@@ -398,16 +398,22 @@ export async function readOpenSessionToken(
   if (isLoopbackUrl(baseUrl)) {
     const local = await localWebappToken(baseUrl, fetchImpl, localTokens())
     if (local) return local
-    throw new AuthError(t('This is Hermes’ Webapp on this computer, and Conduit couldn’t read its sign-in from your Hermes folder (webapp/session-token). Start the gateway as this user, or set HERMES_HOME to its folder, then try again.'))
+    throw new AuthError(webappTokenMissing())
   }
   throw new AuthError(t('This dashboard asks for a sign-in. Try again with your user name and password.'))
+}
+
+function webappTokenMissing(): string {
+  return t('This is Hermes’ Webapp on this computer, and Conduit couldn’t read its sign-in from your Hermes folder (webapp/session-token). Start the gateway as this user, or set HERMES_HOME to its folder, then try again.')
 }
 
 /** The first of `tokens` the server takes on a signed-in read, or null. */
 async function localWebappToken(baseUrl: string, fetchImpl: Fetch, tokens: string[]): Promise<string | null> {
   for (const token of tokens) {
+    // Never followed: a redirect would carry this computer's credential wherever the server points.
     const answer = await timedFetch(fetchImpl, endpoint(baseUrl, '/api/config'), {
-      headers: { Accept: 'application/json', [SESSION_TOKEN_HEADER]: token }
+      headers: { Accept: 'application/json', [SESSION_TOKEN_HEADER]: token },
+      redirect: 'manual'
     }).catch(() => null)
     if (answer?.ok) return token
   }
@@ -498,7 +504,8 @@ export function browserSignedOut(response: Response): boolean {
 export async function browserSession(
   baseUrl: string,
   jar: CookieJar,
-  fetchImpl: Fetch
+  fetchImpl: Fetch,
+  localTokens: () => string[] = webappTokenOnThisComputer
 ): Promise<{ query: Record<string, string>; jar: CookieJar; token?: string }> {
   const signedOut = () => new AuthError(t('Your sign-in to this dashboard ran out. Sign in again.'), 401)
   const read = async (path: string, init: RequestInit, cookies: CookieJar) => {
@@ -525,7 +532,10 @@ export async function browserSession(
   const page = await read('/', { headers: { Accept: 'text/html' } }, status.jar)
   if (!page.response.ok) throw new AuthError(t('The dashboard page didn’t load ({detail}).', { detail: await errorDetail(page.response) }), page.response.status)
   let token = /__HERMES_SESSION_TOKEN__\s*=\s*["']([^"']+)["']/.exec(await page.response.text())?.[1]
-  if (!token && isLoopbackUrl(baseUrl)) token = (await localWebappToken(baseUrl, fetchImpl, webappTokenOnThisComputer())) ?? undefined
+  if (!token && isLoopbackUrl(baseUrl)) {
+    token = (await localWebappToken(baseUrl, fetchImpl, localTokens())) ?? undefined
+    if (!token) throw new AuthError(webappTokenMissing())
+  }
   if (!token) throw signedOut()
   return { query: { token }, jar: page.jar, token }
 }

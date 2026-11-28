@@ -281,6 +281,25 @@ describe('open dashboards', () => {
     await expect(readOpenSessionToken('http://localhost:9120', fetchImpl, () => [])).rejects.toThrow('webapp/session-token')
   })
 
+  it('never follow a redirect with this computer’s token', async () => {
+    const { fetchImpl, calls } = dashboard({
+      '/': () => new Response('<head></head>'),
+      '/api/config': () => new Response(null, { status: 302, headers: { location: 'https://elsewhere.example/' } })
+    })
+    await expect(readOpenSessionToken('http://127.0.0.1:9119', fetchImpl, () => [tokenA])).rejects.toThrow('webapp/session-token')
+    expect(calls.find(call => call.url.includes('/api/config'))?.init.redirect).toBe('manual')
+  })
+
+  it('give a sign-in window’s session on a loopback Webapp the local token', async () => {
+    const { fetchImpl } = dashboard({
+      '/api/status': () => json({ auth_required: false }),
+      '/': () => new Response('<head></head>'),
+      '/api/config': (_url, init) => new Response('{}', { status: new Headers(init.headers).get('X-Hermes-Session-Token') === tokenA ? 200 : 401 })
+    })
+    expect((await browserSession('http://127.0.0.1:9119', {}, fetchImpl, () => [tokenA])).token).toBe(tokenA)
+    await expect(browserSession('http://127.0.0.1:9119', {}, fetchImpl, () => [])).rejects.toThrow('webapp/session-token')
+  })
+
   it('never send this computer’s token to another address', async () => {
     const { fetchImpl, calls } = webapp(tokenA)
     await expect(readOpenSessionToken('http://192.168.1.20:9119', fetchImpl, () => [tokenA])).rejects.toThrow('asks for a sign-in')
