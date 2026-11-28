@@ -76,7 +76,7 @@ interface Props {
   /** How full the chat's context window is; the ring opens the Context panel. */
   context?: ContextWindow
   onContext?: () => void
-  /** The newest reply's speed while Show reply speed in the composer is on (desktop#718); it opens Settings > Chat. */
+  /** The newest reply's speed while Show reply speed in the composer is on (desktop#718); informational only. */
   speed?: ComposerReplySpeed
   /** The slash commands this chat takes, suggested as a `/` is typed. None in a room. */
   commands?: SlashCommand[]
@@ -951,16 +951,14 @@ export function Composer({
             </button>
           ) : null}
           {speed ? (
-            <button
-              className={`chip chip-button reply-speed-chip${speed.stale ? ' stale' : ''}`}
+            <span
+              className={`chip reply-speed-chip${speed.stale ? ' stale' : ''}`}
               title={replySpeedSpoken(speed.rate)}
               aria-label={replySpeedSpoken(speed.rate)}
-              disabled={disabled}
-              onClick={() => window.conduit.openChatSettings()}
             >
               <Icon name="bolt" />
               {replySpeedLabel(speed.rate)}
-            </button>
+            </span>
           ) : null}
           {project ? (
             <button
