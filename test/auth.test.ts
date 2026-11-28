@@ -302,7 +302,9 @@ describe('open dashboards', () => {
 
   it('never send this computer’s token to another address', async () => {
     const { fetchImpl, calls } = webapp(tokenA)
-    await expect(readOpenSessionToken('http://192.168.1.20:9119', fetchImpl, () => [tokenA])).rejects.toThrow('asks for a sign-in')
+    for (const address of ['http://192.168.1.20:9119', 'http://127.0.0.1.example.com', 'http://127.attacker.example:9119']) {
+      await expect(readOpenSessionToken(address, fetchImpl, () => [tokenA])).rejects.toThrow('asks for a sign-in')
+    }
     expect(calls.some(call => call.url.includes('/api/config'))).toBe(false)
   })
 })

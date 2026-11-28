@@ -28,6 +28,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { HostProbe, SignInMethod } from '../shared/ipc'
 import { t } from '../shared/i18n'
+import { isLoopbackHost } from '../shared/browserAddress'
 import { httpsIssue, proxyFetch, type ProxyHeaders } from './proxyHeaders'
 import { accessDeniedMessage, connectionFailureKind, connectionFailureMessage, troubleshootingTopic } from './connectionFailure'
 
@@ -342,11 +343,10 @@ export function signInMethods(status: Record<string, unknown>, metadata?: Record
   return methods
 }
 
-/** Whether a dashboard address is this computer's loopback, where only this computer's own clients reach it. */
+/** Whether a dashboard address is this computer's loopback by an exact spelling (an IP literal or localhost), never a DNS name that only starts like one. */
 export function isLoopbackUrl(baseUrl: string): boolean {
   try {
-    const host = new URL(baseUrl).hostname.toLowerCase().replace(/^\[|\]$/g, '')
-    return host === 'localhost' || host === '::1' || /^127\./.test(host)
+    return isLoopbackHost(new URL(baseUrl).hostname)
   } catch {
     return false
   }
