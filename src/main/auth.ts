@@ -3,7 +3,10 @@
  *
  * - `open`: a dashboard without its sign-in gate (on the same machine or a
  *   trusted network) prints its session token into `/`; the socket takes it as
- *   `?token=`.
+ *   `?token=`. The gateway's private Webapp on this computer's loopback (what
+ *   `hermes gateway migrate --backends` leaves where `hermes dashboard` was)
+ *   prints none: its token is the user-only `webapp/session-token` file in the
+ *   gateway's Hermes home, read from disk here (webappTokenOnThisComputer).
  * - `password`: `POST /auth/password-login` sets session cookies, which mint a
  *   single-use ticket (`POST /api/auth/ws-ticket`) for each socket.
  * - `token`: a gated dashboard that takes Hermes' session token as a sign-in
@@ -20,6 +23,9 @@
  * Everything here takes its `fetch` as an argument so the tests can stand in
  * for a dashboard.
  */
+import { readFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import type { HostProbe, SignInMethod } from '../shared/ipc'
 import { t } from '../shared/i18n'
 import { httpsIssue, proxyFetch, type ProxyHeaders } from './proxyHeaders'
@@ -336,16 +342,76 @@ export function signInMethods(status: Record<string, unknown>, metadata?: Record
   return methods
 }
 
-/** The session token an ungated dashboard prints into its page. */
-export async function readOpenSessionToken(baseUrl: string, fetchImpl: Fetch): Promise<string> {
+/** Whether a dashboard address is this computer's loopback, where only this computer's own clients reach it. */
+export function isLoopbackUrl(baseUrl: string): boolean {
+  try {
+    const host = new URL(baseUrl).hostname.toLowerCase().replace(/^\[|\]$/g, '')
+    return host === 'localhost' || host === '::1' || /^127\./.test(host)
+  } catch {
+    return false
+  }
+}
+
+// secrets.token_urlsafe(32), the only shape Hermes' Webapp keeps (gateway/webapp_listener.py).
+const WEBAPP_TOKEN = /^[A-Za-z0-9_-]{43}$/
+
+/** The Hermes homes a gateway on this computer may keep its Webapp token in: HERMES_HOME, then the platform default. */
+export function webappTokenHomes(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform, home = homedir()): string[] {
+  const suffix = env.HERMES_DATA_DIR_SUFFIX ?? ''
+  const fallback = platform === 'win32'
+    ? join(env.LOCALAPPDATA?.trim() || join(home, 'AppData', 'Local'), `hermes${suffix}`)
+    : join(home, `.hermes${suffix}`)
+  const set = env.HERMES_HOME?.trim()
+  const homes = set ? [set.replace(/^~(?=$|[\\/])/, home), fallback] : [fallback]
+  return [...new Set(homes)]
+}
+
+/** The Webapp session tokens this computer's Hermes homes hold, in webappTokenHomes' order; unreadable or malformed ones are left out. */
+export function webappTokenOnThisComputer(homes = webappTokenHomes()): string[] {
+  const tokens: string[] = []
+  for (const home of homes) {
+    try {
+      const token = readFileSync(join(home, 'webapp', 'session-token'), 'utf8').replace(/^\uFEFF/, '').trim()
+      if (WEBAPP_TOKEN.test(token) && !tokens.includes(token)) tokens.push(token)
+    } catch {
+      // No Webapp in this home.
+    }
+  }
+  return tokens
+}
+
+/**
+ * The session token an ungated dashboard prints into its page. A private
+ * Webapp on this computer's loopback prints none; its token is read from the
+ * gateway's home instead (`localTokens`), the first one the server takes.
+ */
+export async function readOpenSessionToken(
+  baseUrl: string,
+  fetchImpl: Fetch,
+  localTokens: () => string[] = webappTokenOnThisComputer
+): Promise<string> {
   const response = await timedFetch(fetchImpl, endpoint(baseUrl, '/'), { headers: { Accept: 'text/html' } })
   if (!response.ok) throw new AuthError(t('The dashboard page didn’t load ({detail}).', { detail: await errorDetail(response) }), response.status)
   const html = await response.text()
   const match = /__HERMES_SESSION_TOKEN__\s*=\s*["']([^"']+)["']/.exec(html)
-  if (!match?.[1]) {
-    throw new AuthError(t('This dashboard asks for a sign-in. Try again with your user name and password.'))
+  if (match?.[1]) return match[1]
+  if (isLoopbackUrl(baseUrl)) {
+    const local = await localWebappToken(baseUrl, fetchImpl, localTokens())
+    if (local) return local
+    throw new AuthError(t('This is Hermes’ Webapp on this computer, and Conduit couldn’t read its sign-in from your Hermes folder (webapp/session-token). Start the gateway as this user, or set HERMES_HOME to its folder, then try again.'))
   }
-  return match[1]
+  throw new AuthError(t('This dashboard asks for a sign-in. Try again with your user name and password.'))
+}
+
+/** The first of `tokens` the server takes on a signed-in read, or null. */
+async function localWebappToken(baseUrl: string, fetchImpl: Fetch, tokens: string[]): Promise<string | null> {
+  for (const token of tokens) {
+    const answer = await timedFetch(fetchImpl, endpoint(baseUrl, '/api/config'), {
+      headers: { Accept: 'application/json', [SESSION_TOKEN_HEADER]: token }
+    }).catch(() => null)
+    if (answer?.ok) return token
+  }
+  return null
 }
 
 /** Cookies as `name → value`, from one host. */
@@ -458,7 +524,8 @@ export async function browserSession(
   }
   const page = await read('/', { headers: { Accept: 'text/html' } }, status.jar)
   if (!page.response.ok) throw new AuthError(t('The dashboard page didn’t load ({detail}).', { detail: await errorDetail(page.response) }), page.response.status)
-  const token = /__HERMES_SESSION_TOKEN__\s*=\s*["']([^"']+)["']/.exec(await page.response.text())?.[1]
+  let token = /__HERMES_SESSION_TOKEN__\s*=\s*["']([^"']+)["']/.exec(await page.response.text())?.[1]
+  if (!token && isLoopbackUrl(baseUrl)) token = (await localWebappToken(baseUrl, fetchImpl, webappTokenOnThisComputer())) ?? undefined
   if (!token) throw signedOut()
   return { query: { token }, jar: page.jar, token }
 }

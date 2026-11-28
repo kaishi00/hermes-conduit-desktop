@@ -49858,5 +49858,20 @@
     "tr": "Hermes sunucunuzun ana klasöründe klasör yok. Bunun yerine bir klasör yolu yazın.",
     "zh-Hans": "你的 Hermes 主机的主文件夹中没有文件夹。请改为输入文件夹路径。",
     "zh-Hant": "你的 Hermes 主機的主資料夾中沒有資料夾。請改為輸入資料夾路徑。"
+  },
+  "This is Hermes’ Webapp on this computer, and Conduit couldn’t read its sign-in from your Hermes folder (webapp/session-token). Start the gateway as this user, or set HERMES_HOME to its folder, then try again.": {
+    "de": "Das ist die Hermes-Webapp auf diesem Computer, und Conduit konnte ihre Anmeldung nicht aus deinem Hermes-Ordner lesen (webapp/session-token). Starte das Gateway als dieser Benutzer oder setze HERMES_HOME auf seinen Ordner und versuche es dann erneut.",
+    "es": "Esta es la Webapp de Hermes en este ordenador, y Conduit no pudo leer su inicio de sesión de tu carpeta de Hermes (webapp/session-token). Inicia el gateway con este usuario o define HERMES_HOME con su carpeta y vuelve a intentarlo.",
+    "fr": "C’est la Webapp de Hermes sur cet ordinateur, et Conduit n’a pas pu lire sa connexion dans votre dossier Hermes (webapp/session-token). Lancez la passerelle avec cet utilisateur, ou définissez HERMES_HOME sur son dossier, puis réessayez.",
+    "id": "Ini Webapp Hermes di komputer ini, dan Conduit tidak dapat membaca data masuknya dari folder Hermes Anda (webapp/session-token). Jalankan gateway sebagai pengguna ini, atau setel HERMES_HOME ke foldernya, lalu coba lagi.",
+    "it": "Questa è la Webapp di Hermes su questo computer e Conduit non è riuscito a leggerne l’accesso dalla tua cartella Hermes (webapp/session-token). Avvia il gateway con questo utente o imposta HERMES_HOME sulla sua cartella, poi riprova.",
+    "ja": "これはこのコンピュータ上の Hermes の Webapp ですが、Conduit は Hermes フォルダからサインイン情報 (webapp/session-token) を読み取れませんでした。このユーザでゲートウェイを起動するか、HERMES_HOME をそのフォルダに設定してから、もう一度お試しください。",
+    "ko": "이 컴퓨터의 Hermes Webapp이지만 Conduit가 Hermes 폴더에서 로그인 정보(webapp/session-token)를 읽지 못했습니다. 이 사용자로 게이트웨이를 시작하거나 HERMES_HOME을 해당 폴더로 설정한 뒤 다시 시도하세요.",
+    "pl": "To Webapp Hermesa na tym komputerze, a Conduit nie mógł odczytać jego logowania z folderu Hermesa (webapp/session-token). Uruchom bramę jako ten użytkownik albo ustaw HERMES_HOME na jej folder i spróbuj ponownie.",
+    "pt-BR": "Este é o Webapp do Hermes neste computador, e o Conduit não conseguiu ler o login dele na sua pasta do Hermes (webapp/session-token). Inicie o gateway com este usuário ou defina HERMES_HOME para a pasta dele e tente de novo.",
+    "ru": "Это Webapp Hermes на этом компьютере, и Conduit не смог прочитать его данные входа из папки Hermes (webapp/session-token). Запустите шлюз от этого пользователя или укажите его папку в HERMES_HOME и попробуйте снова.",
+    "tr": "Bu, bu bilgisayardaki Hermes Webapp’i ve Conduit oturum açma bilgisini Hermes klasörünüzden (webapp/session-token) okuyamadı. Ağ geçidini bu kullanıcıyla başlatın veya HERMES_HOME’u onun klasörüne ayarlayıp yeniden deneyin.",
+    "zh-Hans": "这是本机上的 Hermes Webapp，Conduit 无法从你的 Hermes 文件夹读取它的登录信息（webapp/session-token）。请以此用户启动网关，或将 HERMES_HOME 设为它的文件夹，然后重试。",
+    "zh-Hant": "這是本機上的 Hermes Webapp，Conduit 無法從你的 Hermes 資料夾讀取它的登入資訊（webapp/session-token）。請以此使用者啟動閘道，或將 HERMES_HOME 設為它的資料夾，然後再試一次。"
   }
 }

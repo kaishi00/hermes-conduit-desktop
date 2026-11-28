@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   AuthError,
@@ -12,6 +15,8 @@ import {
   passwordLogin,
   probeHost,
   readOpenSessionToken,
+  webappTokenHomes,
+  webappTokenOnThisComputer,
   signInMethods,
   webSocketUrl,
   type Fetch
@@ -244,6 +249,9 @@ describe('sign-in methods', () => {
   })
 })
 
+const tokenA = 'A'.repeat(43)
+const tokenB = 'b_-'.repeat(14) + 'b'
+
 describe('open dashboards', () => {
   it('read the session token from the page', async () => {
     const { fetchImpl } = dashboard({
@@ -255,6 +263,45 @@ describe('open dashboards', () => {
   it('send a gated one to the sign-in', async () => {
     const { fetchImpl } = dashboard({ '/': () => new Response('<head><script>window.__HERMES_AUTH_REQUIRED__=true</script></head>') })
     await expect(readOpenSessionToken('http://h', fetchImpl)).rejects.toThrow('asks for a sign-in')
+  })
+
+  // What `hermes gateway migrate --backends` leaves on loopback: the gateway's private Webapp, whose page carries no token.
+  const webapp = (accepted: string) => dashboard({
+    '/': () => new Response('<head><title>Hermes</title></head>'),
+    '/api/config': (_url: string, init?: RequestInit) =>
+      new Response('{}', { status: new Headers(init?.headers).get('X-Hermes-Session-Token') === accepted ? 200 : 401 })
+  })
+  it('read a loopback Webapp’s token from this computer’s Hermes home, the one it takes', async () => {
+    const { fetchImpl } = webapp(tokenB)
+    expect(await readOpenSessionToken('http://127.0.0.1:9119', fetchImpl, () => [tokenA, tokenB])).toBe(tokenB)
+  })
+
+  it('say why a loopback Webapp’s token can’t be found', async () => {
+    const { fetchImpl } = webapp(tokenA)
+    await expect(readOpenSessionToken('http://localhost:9120', fetchImpl, () => [])).rejects.toThrow('webapp/session-token')
+  })
+
+  it('never send this computer’s token to another address', async () => {
+    const { fetchImpl, calls } = webapp(tokenA)
+    await expect(readOpenSessionToken('http://192.168.1.20:9119', fetchImpl, () => [tokenA])).rejects.toThrow('asks for a sign-in')
+    expect(calls.some(call => call.url.includes('/api/config'))).toBe(false)
+  })
+})
+
+describe('a Webapp’s token on this computer', () => {
+  it('looks in HERMES_HOME, then the platform default', () => {
+    expect(webappTokenHomes({ HERMES_HOME: '/srv/hermes' }, 'linux', '/home/u')).toEqual(['/srv/hermes', '/home/u/.hermes'])
+    expect(webappTokenHomes({}, 'darwin', '/Users/u')).toEqual(['/Users/u/.hermes'])
+    expect(webappTokenHomes({ LOCALAPPDATA: 'C:\\Users\\u\\AppData\\Local' }, 'win32', 'C:\\Users\\u')[0]).toMatch(/hermes$/)
+  })
+
+  it('reads only well-formed tokens', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'webapp-token-'))
+    mkdirSync(join(dir, 'good', 'webapp'), { recursive: true })
+    mkdirSync(join(dir, 'bad', 'webapp'), { recursive: true })
+    writeFileSync(join(dir, 'good', 'webapp', 'session-token'), `\uFEFF${tokenA}\n`)
+    writeFileSync(join(dir, 'bad', 'webapp', 'session-token'), 'short\n')
+    expect(webappTokenOnThisComputer([join(dir, 'bad'), join(dir, 'missing'), join(dir, 'good')])).toEqual([tokenA])
   })
 })
 
