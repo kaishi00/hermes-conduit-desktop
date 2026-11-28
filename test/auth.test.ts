@@ -286,7 +286,7 @@ describe('open dashboards', () => {
       '/': () => new Response('<head></head>'),
       '/api/config': () => new Response(null, { status: 302, headers: { location: 'https://elsewhere.example/' } })
     })
-    await expect(readOpenSessionToken('http://127.0.0.1:9119', fetchImpl, () => [tokenA])).rejects.toThrow('webapp/session-token')
+    await expect(readOpenSessionToken('http://127.0.0.1:9119', fetchImpl, () => [tokenA])).rejects.toThrow('didn’t answer')
     expect(calls.find(call => call.url.includes('/api/config'))?.init.redirect).toBe('manual')
   })
 
@@ -511,5 +511,28 @@ describe('a dashboard behind a sign-in page', () => {
     // An outage is not a sign-out: the dial tries again.
     const outage = await signedOut({ '/api/status': () => new Response('bad gateway', { status: 502 }) })
     expect(outage!.signedOut).toBe(false)
+  })
+})
+
+
+describe('a loopback Webapp whose probe fails', () => {
+  const page = () => new Response('<head><title>Hermes</title></head>')
+
+  it('blames the Webapp, not the token file, on a 5xx or dropped probe', async () => {
+    const down = dashboard({ '/': page, '/api/config': () => new Response('{"detail":"restarting"}', { status: 503 }) })
+    await expect(readOpenSessionToken('http://127.0.0.1:9119', down.fetchImpl, () => [tokenA])).rejects.toThrow('restarting')
+    const dropped = dashboard({ '/': page, '/api/config': () => Promise.reject(new Error('connect ECONNREFUSED')) })
+    await expect(readOpenSessionToken('http://127.0.0.1:9119', dropped.fetchImpl, () => [tokenA])).rejects.toThrow('ECONNREFUSED')
+  })
+
+  it('stops after one failed probe instead of trying every token', async () => {
+    const calls: string[] = []
+    const fetchImpl: Fetch = async (input, init = {}) => {
+      calls.push(String(new Headers(init.headers).get('X-Hermes-Session-Token')))
+      const path = new URL(String(input)).pathname
+      return path === '/' ? page() : new Response('{}', { status: 500 })
+    }
+    await expect(readOpenSessionToken('http://127.0.0.1:9119', fetchImpl, () => [tokenA, tokenB])).rejects.toThrow('didn’t answer')
+    expect(calls.filter(call => call === tokenA || call === tokenB)).toHaveLength(1)
   })
 })

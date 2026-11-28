@@ -403,6 +403,14 @@ export async function readOpenSessionToken(
   throw new AuthError(t('This dashboard asks for a sign-in. Try again with your user name and password.'))
 }
 
+/** The loopback Webapp's own probe failed; the token file is not to blame. */
+export class WebappProbeFailed extends AuthError {
+  constructor(detail: string) {
+    super(t("Hermes’ Webapp on this computer didn’t answer ({detail}). Start the gateway and try again.", { detail }))
+    this.name = 'WebappProbeFailed'
+  }
+}
+
 /** The loopback Webapp's token file couldn't be read or wasn't taken: signing in again won't help until it can. */
 export class WebappTokenMissing extends AuthError {
   constructor() {
@@ -422,8 +430,13 @@ async function localWebappToken(baseUrl: string, fetchImpl: Fetch, tokens: strin
     const answer = await timedFetch(fetchImpl, endpoint(baseUrl, '/api/config'), {
       headers: { Accept: 'application/json', [SESSION_TOKEN_HEADER]: token },
       redirect: 'manual'
-    }).catch(() => null)
-    if (answer?.ok) return token
+    }).catch((error: unknown) => {
+      throw new WebappProbeFailed(error instanceof Error ? error.message : String(error))
+    })
+    // Only a refusal says the token isn't taken; every other answer means the Webapp didn't serve the probe.
+    if (answer.status === 401 || answer.status === 403) continue
+    if (!answer.ok) throw new WebappProbeFailed(await errorDetail(answer))
+    return token
   }
   return null
 }

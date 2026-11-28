@@ -680,6 +680,10 @@ export class Connection {
    * sign in again, as they can't be renewed from here; an ungated Hermes' new session token sends the request again.
    */
   private async browserRequest(saved: SavedConnection, method: string, path: string, body: unknown, signal: AbortSignal | undefined, accept: string, raw?: RawRequest): Promise<Response> {
+    // A failed sign-in stays failed for this host: don't repeat the whole status/page/token check for each queued request.
+    if (this.saved === saved && this.status.phase === 'failed' && this.status.url === saved.url) {
+      return new Response(JSON.stringify({ detail: this.status.error ?? t('Not signed in.') }), { status: 401, headers: { 'Content-Type': 'application/json' } })
+    }
     const send = async (): Promise<Response> => {
       const headers: Record<string, string> = { Accept: accept, ...CONDUIT_HEADERS, ...raw?.headers }
       if (body !== undefined) headers['Content-Type'] = 'application/json'

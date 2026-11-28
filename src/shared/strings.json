@@ -49873,5 +49873,20 @@
     "tr": "Bu, bu bilgisayardaki Hermes Webapp’i ve Conduit oturum açma bilgisini Hermes klasörünüzden (webapp/session-token) okuyamadı. Ağ geçidini bu kullanıcıyla başlatın veya HERMES_HOME’u onun klasörüne ayarlayıp yeniden deneyin.",
     "zh-Hans": "这是本机上的 Hermes Webapp，Conduit 无法从你的 Hermes 文件夹读取它的登录信息（webapp/session-token）。请以此用户启动网关，或将 HERMES_HOME 设为它的文件夹，然后重试。",
     "zh-Hant": "這是本機上的 Hermes Webapp，Conduit 無法從你的 Hermes 資料夾讀取它的登入資訊（webapp/session-token）。請以此使用者啟動閘道，或將 HERMES_HOME 設為它的資料夾，然後再試一次。"
+  },
+  "Hermes’ Webapp on this computer didn’t answer ({detail}). Start the gateway and try again.": {
+    "de": "Hermes’ Webapp auf diesem Rechner hat nicht geantwortet ({detail}). Starte das Gateway und versuche es erneut.",
+    "es": "El Webapp de Hermes en este equipo no respondió ({detail}). Inicia el gateway e inténtalo de nuevo.",
+    "fr": "Le Webapp de Hermes sur cet ordinateur n’a pas répondu ({detail}). Redémarrez le passerelle et réessayez.",
+    "id": "Webapp Hermes di komputer ini tidak menjawab ({detail}). Mulai gateway lalu coba lagi.",
+    "it": "Il Webapp di Hermes su questo computer non ha risposto ({detail}). Avvia il gateway e riprova.",
+    "ja": "このコンピューターの Hermes Webapp が応答しませんでした ({detail}). ゲートウェイを起動して再試行してください。",
+    "ko": "이 컴퓨터의 Hermes Webapp이 응답하지 않았습니다 ({detail}). 게이트웨이를 시작하고 다시 시도하세요.",
+    "pl": "Webapp Hermes na tym komputerze nie odpowiedział ({detail}). Uruchom gateway i spróbuj ponownie.",
+    "pt-BR": "O Webapp do Hermes neste computador não respondeu ({detail}). Inicie o gateway e tente novamente.",
+    "ru": "Webapp Hermes на этом компьютере не ответил ({detail}). Запустите шлюз и попробуйте снова.",
+    "tr": "Bu bilgisayardaki Hermes Webapp yanıt vermedi ({detail}). Gateway’i başlatıp tekrar deneyin.",
+    "zh-Hans": "此计算机上的 Hermes Webapp 未响应（{detail}）。请启动网关后重试。",
+    "zh-Hant": "此電腦上的 Hermes Webapp 未回應（{detail}）。請啟動閘道後重試。"
   }
 }
