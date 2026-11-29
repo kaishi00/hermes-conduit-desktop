@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   MAX_TABS,
   SEARCH_URL,
@@ -20,7 +20,7 @@ import {
   type BrowserState
 } from '../src/shared/sharedBrowser'
 import { NO_PAGE, PAGE_TEXT_NOTE, PREVIEW_READ_MAX_CHARS, answer, failure, windowText, withTabs } from '../src/main/sharedBrowserBot'
-import { BROWSER_COLUMN, CHAT_BESIDE_BROWSER, askedDraft, botAtWork, clippedBox, coverPoints, reachesOver, shownBrowserWidth, viewedPage } from '../src/renderer/src/state/sharedBrowser'
+import { BROWSER_COLUMN, CHAT_BESIDE_BROWSER, askedDraft, botAtWork, clippedBox, coverPoints, drawnBox, reachesOver, shownBrowserWidth, viewedPage } from '../src/renderer/src/state/sharedBrowser'
 import { reportBody, surfaceFor } from '../src/renderer/src/state/turnSurface'
 
 const HOST = 'https://hermes.example.com'
@@ -204,6 +204,63 @@ describe("the browser's panel beside the chat", () => {
     expect(reachesOver(page, drawn)).toBe(false)
     // Clipped away whole: nothing is drawn.
     expect(clippedBox(menu, [{ left: 600, top: 0, right: 700, bottom: 100 }])).toMatchObject({ width: 0, height: 0 })
+  })
+
+  describe('the drawn part of a menu, by where it sits', () => {
+    // Just enough of a page for drawnBox's walk: each node has its box, its position and overflow, and what it's placed against.
+    class Node {
+      parentElement: Node | null = null
+      offsetParent: Node | null = null
+      constructor(
+        readonly box: { left: number; top: number; right: number; bottom: number },
+        readonly style: { position: string; overflowX: string; overflowY: string }
+      ) {}
+      getBoundingClientRect() {
+        return this.box
+      }
+    }
+    const plain = { position: 'static', overflowX: 'visible', overflowY: 'visible' }
+    const body = new Node({ left: 0, top: 0, right: 1400, bottom: 900 }, plain)
+    const under = (parent: Node, node: Node, against: Node = parent) => {
+      node.parentElement = parent
+      node.offsetParent = against
+      return node
+    }
+    const page = { left: 760, top: 150, right: 1340, bottom: 850 }
+    const stub = () => {
+      vi.stubGlobal('HTMLElement', Node)
+      vi.stubGlobal('document', { body, documentElement: null })
+      vi.stubGlobal('getComputedStyle', (node: Node) => node.style)
+    }
+    afterEach(() => vi.unstubAllGlobals())
+
+    it('cuts a menu placed inside the chat\'s scroller at the scroller\'s edge', () => {
+      stub()
+      const scroller = under(body, new Node({ left: 500, top: 60, right: 735, bottom: 700 }, { position: 'static', overflowX: 'auto', overflowY: 'auto' }))
+      const message = under(scroller, new Node({ left: 520, top: 200, right: 720, bottom: 260 }, { ...plain, position: 'relative' }))
+      // Absolute against the message, which sits in the scroller: its box runs 109 px past the scroller and over the page.
+      const menu = under(message, new Node({ left: 640, top: 230, right: 844, bottom: 330 }, { ...plain, position: 'absolute' }), message)
+      const drawn = drawnBox(menu as unknown as Element)
+      expect(drawn).toMatchObject({ left: 640, right: 735, width: 95 })
+      expect(reachesOver(page, drawn)).toBe(false)
+    })
+
+    it('leaves a fixed menu whole, whatever it sits in', () => {
+      stub()
+      const scroller = under(body, new Node({ left: 500, top: 60, right: 735, bottom: 700 }, { position: 'static', overflowX: 'auto', overflowY: 'auto' }))
+      const menu = under(scroller, new Node({ left: 680, top: 230, right: 844, bottom: 330 }, { ...plain, position: 'fixed' }))
+      const drawn = drawnBox(menu as unknown as Element)
+      expect(drawn).toMatchObject({ left: 680, right: 844, width: 164 })
+      expect(reachesOver(page, drawn)).toBe(true)
+    })
+
+    it('skips a scroller an absolute menu isn\'t placed against', () => {
+      stub()
+      // Placed against the body: the plain scroller between them doesn't clip it.
+      const scroller = under(body, new Node({ left: 500, top: 60, right: 735, bottom: 700 }, { position: 'static', overflowX: 'hidden', overflowY: 'hidden' }))
+      const menu = under(scroller, new Node({ left: 680, top: 230, right: 844, bottom: 330 }, { ...plain, position: 'absolute' }), body)
+      expect(reachesOver(page, drawnBox(menu as unknown as Element))).toBe(true)
+    })
   })
 
   it('shows the orb only while the bot\'s hands are on the browser', () => {
