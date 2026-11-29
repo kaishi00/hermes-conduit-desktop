@@ -2851,6 +2851,16 @@ html[data-window='quick'] body {
   font-size: 12px;
 }
 
+/* The page the browser beside the chat shows, going with the message. */
+.viewing-chip {
+  max-width: min(320px, 100%);
+}
+
+.viewing-chip-label {
+  flex: none;
+  color: var(--text-3);
+}
+
 .staged-chip.busy {
   padding: 0 10px;
   color: var(--text-3);

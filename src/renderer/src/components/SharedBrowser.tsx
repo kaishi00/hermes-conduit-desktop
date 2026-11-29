@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { t } from '@shared/i18n'
 import { browserKey, shownUrl, tabTitle, type BrowserBot, type BrowserPlace, type BrowserState, type BrowserTab } from '@shared/sharedBrowser'
-import { coverPoints, useBrowserState } from '../state/sharedBrowser'
+import { coverPoints, OVER_PAGE, reachesOver, useBrowserState } from '../state/sharedBrowser'
 import { Icon } from './icons'
 
 /**
@@ -102,7 +102,8 @@ export function SharedBrowserPanel({
           coverPoints(rect).some(([x, y]) => {
             const top = document.elementFromPoint(x, y)
             return !!top && top !== el && !el.contains(top)
-          })
+          }) ||
+          [...document.querySelectorAll(OVER_PAGE)].some(over => !el.contains(over) && !over.contains(el) && over.checkVisibility({ visibilityProperty: true }) && reachesOver(rect, over.getBoundingClientRect()))
       }
       const place: BrowserPlace = { x: rect.left, y: rect.top, width: rect.width, height: rect.height, covered }
       const said = `${Math.round(place.x)},${Math.round(place.y)},${Math.round(place.width)},${Math.round(place.height)},${covered}`

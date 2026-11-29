@@ -80,6 +80,17 @@ export function coverPoints(rect: { left: number; top: number; width: number; he
   ]
 }
 
+/** What the app draws above everything else: a menu or a popover that only reaches over the page's edge misses every one of coverPoints. */
+export const OVER_PAGE = '[role=menu],[role=listbox],[role=dialog],[role=alertdialog],[role=tooltip]'
+
+/** Whether a box drawn by the app reaches over the page area. */
+export function reachesOver(
+  rect: { left: number; top: number; right: number; bottom: number },
+  over: { left: number; top: number; right: number; bottom: number; width: number; height: number }
+): boolean {
+  return over.width > 0 && over.height > 0 && over.left < rect.right && over.right > rect.left && over.top < rect.bottom && over.bottom > rect.top
+}
+
 /** The page that goes with a message, as the composer's Viewing chip draws it. */
 export interface ViewingChip {
   site: string

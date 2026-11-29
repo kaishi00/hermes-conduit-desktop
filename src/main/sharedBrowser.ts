@@ -586,7 +586,11 @@ export class SharedBrowser {
       tab.ready = true
       tab.document = ++this.documents
     })
-    contents.on('did-navigate', (_event, url) => moved(url))
+    contents.on('did-navigate', (_event, url) => {
+      // A new document starts untitled: one with no <title> never sends page-title-updated, so the last page's title would stay on the tab.
+      if (alive()) tab.title = ''
+      moved(url)
+    })
     contents.on('did-navigate-in-page', (_event, url, isMainFrame) => {
       if (isMainFrame) moved(url)
     })

@@ -20,7 +20,7 @@ import {
   type BrowserState
 } from '../src/shared/sharedBrowser'
 import { NO_PAGE, PAGE_TEXT_NOTE, PREVIEW_READ_MAX_CHARS, answer, failure, windowText, withTabs } from '../src/main/sharedBrowserBot'
-import { BROWSER_COLUMN, CHAT_BESIDE_BROWSER, askedDraft, coverPoints, shownBrowserWidth, viewedPage } from '../src/renderer/src/state/sharedBrowser'
+import { BROWSER_COLUMN, CHAT_BESIDE_BROWSER, askedDraft, coverPoints, reachesOver, shownBrowserWidth, viewedPage } from '../src/renderer/src/state/sharedBrowser'
 import { reportBody, surfaceFor } from '../src/renderer/src/state/turnSurface'
 
 const HOST = 'https://hermes.example.com'
@@ -179,6 +179,18 @@ describe("the browser's panel beside the chat", () => {
       expect(y).toBeGreaterThan(50)
       expect(y).toBeLessThan(350)
     }
+  })
+
+  it('counts a menu that only reaches over the page\'s edge as over it', () => {
+    const page = { left: 100, top: 50, right: 500, bottom: 350 }
+    const box = (left: number, top: number, width: number, height: number) => ({ left, top, right: left + width, bottom: top + height, width, height })
+    // Over the left edge by a few pixels, where no checked point is.
+    expect(reachesOver(page, box(20, 200, 85, 60))).toBe(true)
+    expect(reachesOver(page, box(20, 200, 80, 60))).toBe(false)
+    expect(reachesOver(page, box(200, 10, 100, 40))).toBe(false)
+    expect(reachesOver(page, box(200, 340, 100, 40))).toBe(true)
+    // Something not drawn covers nothing.
+    expect(reachesOver(page, box(200, 200, 0, 0))).toBe(false)
   })
 
   const browser = (over: Partial<BrowserState> = {}): BrowserState => ({

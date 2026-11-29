@@ -713,8 +713,19 @@ export function Composer({
             {t('Drop to attach')}
           </div>
         ) : null}
-        {attachments.length || staging ? (
+        {attachments.length || staging || browserPage ? (
           <div className="staged">
+            {browserPage ? (
+              // The page beside the chat goes with the message like a file does, so it's a chip among them.
+              <span className="staged-chip viewing-chip" title={t('This page goes with your message, with what you selected on it ({site}).', { site: browserPage.site })}>
+                <Icon name="globe" />
+                <span className="viewing-chip-label">{t('Viewing')}</span>
+                <span className="staged-name">{browserPage.title}</span>
+                <button className="staged-remove" aria-label={t('Leave the page out')} title={t('Leave the page out')} onClick={browserPage.onLeaveOut}>
+                  <Icon name="close" />
+                </button>
+              </span>
+            ) : null}
             {attachments.map(a => (
               <span key={a.id} className="staged-chip" title={a.pastedText !== undefined ? t('Click to put the text back in the message') : t('Preview {name}', { name: a.name })}>
                 {a.pastedText !== undefined ? (
@@ -774,17 +785,6 @@ export function Composer({
                 <span className="slash-description">{bot.title}</span>
               </button>
             ))}
-          </div>
-        ) : null}
-        {browserPage ? (
-          <div className="reply-chip viewing-chip" title={t('This page goes with your message, with what you selected on it ({site}).', { site: browserPage.site })}>
-            <span className="reply-chip-body">
-              <span className="reply-chip-name">{t('Viewing')}</span>
-              <span className="reply-chip-text">{browserPage.title}</span>
-            </span>
-            <button className="staged-remove" aria-label={t('Leave the page out')} title={t('Leave the page out')} onClick={browserPage.onLeaveOut}>
-              <Icon name="close" />
-            </button>
           </div>
         ) : null}
         {replyTo ? (
