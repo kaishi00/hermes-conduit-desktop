@@ -73,6 +73,9 @@ const api: ConduitApi = {
   setAskHostAtLaunch: on => ipcRenderer.invoke(IPC.setAskHost, on),
   hideDock: () => ipcRenderer.invoke(IPC.hideDock),
   setHideDock: on => ipcRenderer.invoke(IPC.setHideDock, on),
+  graphics: () => ipcRenderer.invoke(IPC.graphics),
+  setGraphics: on => ipcRenderer.invoke(IPC.setGraphics, on),
+  restartApp: () => ipcRenderer.send(IPC.restartApp),
   wake: {
     models: () => ipcRenderer.invoke(IPC.wakeModels),
     download: lang => ipcRenderer.invoke(IPC.wakeDownload, lang),
@@ -87,6 +90,7 @@ const api: ConduitApi = {
   sendDeviceReports: ids => ipcRenderer.invoke(IPC.sendDeviceReports, ids),
   declineDeviceReports: ids => ipcRenderer.invoke(IPC.declineDeviceReports, ids),
   onDeviceReports: listener => listen<void>(IPC.deviceReportsChanged, () => listener()),
+  onGraphics: listener => listen<void>(IPC.graphicsChanged, () => listener()),
   updates: {
     state: () => ipcRenderer.invoke(IPC.updateState),
     check: () => ipcRenderer.invoke(IPC.checkForUpdates),

@@ -95,6 +95,7 @@ import {
   themeChoice
 } from './settings'
 import { lockKind, promptUnlock } from './appLock'
+import { applyGraphicsChoice, currentGraphics, restartApp, setGraphics, watchGraphics } from './graphics'
 import { declineDeviceReports, deviceReports, sendDeviceReports, watchDeviceReports, watchWindowFreezes } from './deviceReports'
 import type { WebSocketLike } from '../vendor/hermes-shared/json-rpc-gateway'
 import { jsonRpcErrorReason } from '../vendor/hermes-shared/json-rpc-channel'
@@ -721,6 +722,9 @@ function registerIpc(): void {
     dockPresence.setEnabled(on)
     return on
   })
+  ipcMain.handle(IPC.graphics, () => currentGraphics())
+  ipcMain.handle(IPC.setGraphics, (_event, on: unknown) => (typeof on === 'boolean' ? setGraphics(on) : currentGraphics()))
+  ipcMain.on(IPC.restartApp, () => restartApp())
   ipcMain.on(IPC.openChat, (_event, chat: OpenChatRequest) => {
     quickAsk.hide()
     showWindow()
@@ -1452,6 +1456,8 @@ if (!app.requestSingleInstanceLock()) {
   app.on('will-quit', () => globalShortcut.unregisterAll())
   app.setAppUserModelId('dev.conduit.desktop')
   registerPageScheme(FILE_SCHEME_PRIVILEGES, HOST_PAGE_PRIVILEGES)
+  // Before ready, as Chromium needs: acceleration off draws the window in software from the start (desktop#816).
+  applyGraphicsChoice()
   // A root installed on this computer covers the dashboard's calls and sockets, as on the phone.
   trustSystemRoots()
   void app.whenReady().then(() => {
@@ -1466,6 +1472,7 @@ if (!app.requestSingleInstanceLock()) {
     app.on('web-contents-created', (_event, contents) => watchEditMenu(contents))
     registerIpc()
     watchDeviceReports(() => send(IPC.deviceReportsChanged, null))
+    watchGraphics(() => send(IPC.graphicsChanged, null))
     createWindow()
     applyAppIcon(appIconChoice())
     tray.create(appIconChoice())

@@ -252,6 +252,7 @@ import { LoginItemSetting } from './components/LoginItemSetting'
 import { PcControlSetting } from './components/PcControlSetting'
 import { usePcControl, usePcControlState } from './state/pcControl'
 import { HideDockSetting } from './components/HideDockSetting'
+import { GraphicsSetting } from './components/GraphicsSetting'
 import { AttachmentLimitSetting } from './components/AttachmentLimitSetting'
 import { TerminalSettings } from './components/TerminalSettings'
 import { SectionRail } from './components/SectionRail'
@@ -4473,6 +4474,7 @@ function Settings({
           <CombineDashboardsSetting hosts={status.hosts ?? []} />
           <LoginItemSetting />
           <HideDockSetting />
+          <GraphicsSetting />
           <UpdatesSetting />
         </dl>
       </section>

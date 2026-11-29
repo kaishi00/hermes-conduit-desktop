@@ -5,6 +5,7 @@
  */
 import type { Language } from './i18n'
 import type { DeviceReport } from './deviceReports'
+import type { GraphicsState } from './graphics'
 import type { UpdateState } from './updates'
 
 /** How a dashboard lets us in, from its public sign-in discovery and status. */
@@ -249,6 +250,10 @@ export interface ConduitApi {
   /** The Mac's Hide from the Dock while every window is closed (main/dockPresence.ts); null off the Mac. */
   hideDock(): Promise<boolean | null>
   setHideDock(on: boolean): Promise<boolean | null>
+  /** Settings › Graphics (desktop#816): whether Conduit draws with the graphics card, and Restart Now. */
+  graphics(): Promise<GraphicsState>
+  setGraphics(on: boolean): Promise<GraphicsState>
+  restartApp(): void
   /** Asks for Touch ID or Windows Hello and, once given, opens the saved hosts. */
   unlock(): Promise<boolean>
   /** Crash and freeze reports kept on this computer, and those Conduit still asks about. */
@@ -270,6 +275,8 @@ export interface ConduitApi {
   /** Not now: Conduit doesn't ask about them again. */
   declineDeviceReports(ids: string[]): Promise<void>
   onDeviceReports(listener: () => void): () => void
+  /** Conduit turned graphics acceleration off after the GPU process kept stopping. */
+  onGraphics(listener: () => void): () => void
   /** Conduit's own updates (shared/updates.ts). */
   updates: {
     state(): Promise<UpdateState>
@@ -709,6 +716,9 @@ export const IPC = {
   setAskHost: 'conduit:set-ask-host',
   hideDock: 'conduit:hide-dock',
   setHideDock: 'conduit:set-hide-dock',
+  graphics: 'conduit:graphics',
+  setGraphics: 'conduit:set-graphics',
+  restartApp: 'conduit:restart-app',
   unlock: 'conduit:unlock',
   wakeModels: 'conduit:wake-models',
   wakeDownload: 'conduit:wake-download',
@@ -726,6 +736,7 @@ export const IPC = {
   sendDeviceReports: 'conduit:send-device-reports',
   declineDeviceReports: 'conduit:decline-device-reports',
   deviceReportsChanged: 'conduit:device-reports-changed',
+  graphicsChanged: 'conduit:graphics-changed',
   updateState: 'conduit:update-state',
   loginItem: 'conduit:login-item',
   pcControlState: 'conduit:pc-control-state',

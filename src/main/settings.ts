@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs'
 import { writeFileAtomic } from './atomicWrite'
 import { join } from 'node:path'
 import { LANGUAGES, pickLanguage, setLanguage, type Language } from '../shared/i18n'
+import { storedGraphicsChoice, type GraphicsChoice } from '../shared/graphics'
 import type { AppIconChoice, HotkeyName, LanguageChoice, PcControlSettings, ThemeChoice } from '../shared/ipc'
 import { storedHotkey } from '../shared/accelerator'
 
@@ -23,6 +24,7 @@ interface StoredSettings {
   liveCall?: unknown
   liveCallHere?: unknown
   hideDock?: unknown
+  graphics?: unknown
   pcControl?: unknown
 }
 
@@ -123,6 +125,18 @@ export const hideDockWhenClosed = (): boolean => read().hideDock === true
 export function chooseHideDock(on: boolean): boolean {
   try {
     writeFileAtomic(path(), JSON.stringify({ ...read(), hideDock: on }, null, 2))
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** Settings › Graphics (desktop#816): acceleration on, turned off by the user, or by Conduit after the GPU process kept stopping. */
+export const graphicsChoice = (): GraphicsChoice => storedGraphicsChoice(read().graphics)
+
+export function chooseGraphics(choice: GraphicsChoice): boolean {
+  try {
+    writeFileAtomic(path(), JSON.stringify({ ...read(), graphics: choice }, null, 2))
     return true
   } catch {
     return false
