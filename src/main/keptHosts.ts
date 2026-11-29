@@ -68,7 +68,7 @@ export interface KeptHostsDeps {
   onEvent?: (url: string, event: GatewayEventMessage) => void
   onRequests?: (url: string, requests: PendingRequest[]) => void
   /** One of Hermes' requests a window's own surface answers (connection.ts's windowRequest), for the host it came from. */
-  windowRequest?: (url: string, method: string, params: Record<string, unknown>) => Promise<Record<string, unknown>> | null
+  windowRequest?: (url: string, method: string, params: Record<string, unknown>, id: string) => Promise<Record<string, unknown>> | null
   /**
    * A kept host is about to stop (it left the group, or the one on screen signed out): what still has to go
    * through its connection, such as handing back its bots' screens (desktop#351). The connection is still
@@ -197,7 +197,7 @@ export class KeptHosts {
       onRequests: requests => {
         if (this.kept.get(url)?.connection === connection) this.deps.onRequests?.(url, requests)
       },
-      windowRequest: (method, params) => (this.kept.get(url)?.connection === connection ? (this.deps.windowRequest?.(url, method, params) ?? null) : null),
+      windowRequest: (method, params, id) => (this.kept.get(url)?.connection === connection ? (this.deps.windowRequest?.(url, method, params, id) ?? null) : null),
       onHermesName: this.deps.onHermesName,
       refusedWaits: true,
       backoff: KEPT_BACKOFF,

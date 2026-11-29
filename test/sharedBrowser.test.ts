@@ -13,6 +13,8 @@ import {
   shownUrl,
   siteOf,
   tabAfterClose,
+  tabToMakeRoom,
+  askWindow,
   tabTitle,
   typedAddress,
   type BrowserState
@@ -222,5 +224,40 @@ describe("the browser's panel beside the chat", () => {
     expect(reportBody('s1', 'abc', 'mac', 'typed', false, null)).not.toHaveProperty('browser')
     expect(surfaceFor('linux', ['turn-surface', 'turn-surface-linux'])).toBe('linux')
     expect(surfaceFor('linux', ['turn-surface'])).toBeNull()
+  })
+})
+
+describe('a browser at its most tabs', () => {
+  const tabs = (count: number, byBot: number[] = []) => Array.from({ length: count }, (_, i) => ({ id: `t${i}`, byBot: byBot.includes(i) }))
+
+  it('has room below the limit', () => {
+    expect(tabToMakeRoom(tabs(MAX_TABS - 1), 't0')).toBeNull()
+  })
+
+  it('gives up the oldest tab the bot opened, else the oldest one', () => {
+    expect(tabToMakeRoom(tabs(MAX_TABS, [5, 9]), 't0')).toBe('t5')
+    expect(tabToMakeRoom(tabs(MAX_TABS), 't7')).toBe('t0')
+  })
+
+  it('keeps the tab on screen and the page whose window the new tab is', () => {
+    // A page opening a window: the page stays, whoever opened it.
+    expect(tabToMakeRoom(tabs(MAX_TABS, [0, 1]), 't0', 't1')).toBe('t2')
+    expect(tabToMakeRoom(tabs(MAX_TABS), 't0', 't1')).toBe('t2')
+    expect(tabToMakeRoom(tabs(2), 't0', 't1', 2)).toBeNull()
+  })
+})
+
+describe('the page menu’s Ask', () => {
+  it('goes to the window whose panel has the page, when it shows a chat with the bot', () => {
+    expect(askWindow([3, 8, 12], id => id === 8, 1)).toBe(8)
+  })
+
+  it('goes to one chat with the bot when the page is in a window of its own, never to all of them', () => {
+    expect(askWindow([3, 8, 12], () => false, 1)).toBe(3)
+  })
+
+  it('goes to the app’s first window when no chat with the bot is open', () => {
+    expect(askWindow([], () => false, 1)).toBe(1)
+    expect(askWindow([], () => false)).toBeUndefined()
   })
 })

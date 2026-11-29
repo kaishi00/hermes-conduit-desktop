@@ -258,6 +258,7 @@ import { ShortcutsSheet } from './components/ShortcutsSheet'
 import { HotkeySetting } from './components/HotkeySetting'
 import { LoginItemSetting } from './components/LoginItemSetting'
 import { PcControlSetting } from './components/PcControlSetting'
+import { SharedBrowserSetting } from './components/SharedBrowserSetting'
 import { usePcControl, usePcControlState } from './state/pcControl'
 import { HideDockSetting } from './components/HideDockSetting'
 import { GraphicsSetting } from './components/GraphicsSetting'
@@ -1362,6 +1363,7 @@ function Shell({
   openTabRef.current = openTab
   const browserShown = shownTab === 'browser' && !benchShown && !dockedChat && section === 'chats'
   // The chat's side of its bot's browser: the bot's requests reach it, its opens show it, Ask lands in the draft, and the page on screen goes with a message.
+  const sendRef = useRef<((text: string) => Promise<unknown>) | null>(null)
   const chatBrowser = useChatBrowser({
     bot: dockedChat ? null : browserBot,
     sessionId: chat.liveId ?? null,
@@ -1372,7 +1374,9 @@ function Shell({
       if (draft) setQuote(quoteRequest(draft))
       window.focus()
       requestAnimationFrame(() => chatPane.current?.querySelector<HTMLTextAreaElement>('textarea')?.focus())
-    }
+    },
+    // An "allow" given after the bot stopped waiting goes to it as the user's message, the way they'd have typed it.
+    onGoAhead: text => void sendRef.current?.(text)
   })
   const workDot = workHere ? workCount(work.snapshot) : null
   // The tabs show where there's more than one to pick between.
@@ -1941,6 +1945,7 @@ function Shell({
     },
     [send, command, notice, commands, newChat, list, botTitle, roster.bots, selected.profile, selected.botChat, selected.draft, openBotChat, chat.liveId]
   )
+  sendRef.current = onSend
   // The bots a chat can tag, in their order: every shown bot but the chat's own.
   const mentionBots = useMemo(() => mentionCandidates(orderedRoster, '', selected.profile ?? 'default'), [orderedRoster, selected.profile])
 
@@ -4619,6 +4624,7 @@ function Settings({
           </dl>
         </section>
         <PcControlSetting state={pcControlState} bots={bots} host={status.url ?? ''} />
+        <SharedBrowserSetting bots={bots} host={status.url ?? ''} />
         <section className="settings-group">
           <h2>{t('Support')}</h2>
           <dl className="settings-card">

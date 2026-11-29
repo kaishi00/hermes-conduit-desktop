@@ -59,6 +59,8 @@ export interface BrowserState {
   working: boolean
   /** The bot's actions are paused by the user. */
   paused: boolean
+  /** The bot is held at a press, waiting for the user's OK on the card in the chat. */
+  asking?: boolean
 }
 
 export const emptyBrowser = (key: string): BrowserState => ({ key, tabs: [], activeId: null, inWindow: false, working: false, paused: false })
@@ -174,6 +176,27 @@ export function tabAfterClose(ids: readonly string[], closing: string, active: s
   return ids[at + 1] ?? ids[at - 1] ?? null
 }
 
+/**
+ * The tab that gives way before another is added to a browser already at
+ * its most (`MAX_TABS`): the oldest one the bot opened, else the oldest
+ * one, never the tab on screen nor `keep` (the page whose window the new
+ * tab is). Null while there's room, or when nothing can go.
+ */
+export function tabToMakeRoom(tabs: readonly { id: string; byBot: boolean }[], active: string | null, keep?: string, most = MAX_TABS): string | null {
+  if (tabs.length < most) return null
+  const spare = (tab: { id: string }) => tab.id !== active && tab.id !== keep
+  return (tabs.find(tab => tab.byBot && spare(tab)) ?? tabs.find(spare))?.id ?? null
+}
+
+/**
+ * The one window the page menu's Ask goes to: the window whose panel has
+ * the page when it shows a chat with this bot, else the first window that
+ * does, else the app's first window.
+ */
+export function askWindow(chatWindows: readonly number[], presents: (id: number) => boolean, first?: number): number | undefined {
+  return chatWindows.find(presents) ?? chatWindows[0] ?? first
+}
+
 /** The page hash a browser's own window opens on. */
 export function browserWindowHash(bot: BrowserBot): string {
   return `#browser=${encodeURIComponent(JSON.stringify(bot))}`
@@ -227,6 +250,37 @@ export interface BrowserViewing {
   selection: string
 }
 
+/** What a press the guard holds would do. `press` is any press, for a bot set to ask before every one. */
+export type GuardKind = 'spend' | 'send' | 'delete' | 'press'
+/** A bot's guard: ask before a press that buys, sends or deletes; before every press; or never. */
+export type GuardLevel = 'ask' | 'every' | 'never'
+
+/** A kind of press a bot may always make on a site without asking. */
+export interface Allowance {
+  site: string
+  kind: GuardKind
+  at: number
+}
+
+/** A bot's guard, as it's kept between runs and as Settings shows it. */
+export interface BotGuard {
+  level: GuardLevel
+  always: Allowance[]
+}
+
+/** The user allowed a held press after the bot stopped waiting: the chat tells the bot to go ahead. */
+/** Words the app has for the line under a browser's bar. */
+export interface BrowserNote {
+  key: string
+  text: string
+}
+
+export interface BrowserGoAhead {
+  key: string
+  sessionId: string
+  text: string
+}
+
 /** Which chat a window shows, so the bot's requests for that chat reach the browser beside it. */
 export interface BrowserChat {
   /** The chat's live session id; null when the window shows no chat. */
@@ -261,4 +315,15 @@ export interface SharedBrowserApi {
   viewing(key: string): Promise<BrowserViewing | null>
   /** Closes a bot's tabs and signs its browser out of every site. */
   clear(key: string): Promise<void>
+  /** A bot's guard: its level and the sites where a kind of press is always allowed. */
+  guard(key: string): Promise<BotGuard>
+  setGuardLevel(key: string, level: GuardLevel): Promise<BotGuard>
+  /** Takes back an "always allow". */
+  forgetAllowance(key: string, site: string, kind: GuardKind): Promise<BotGuard>
+  /** The user allowed a held press late: this chat's window sends the bot its go-ahead. */
+  onGoAhead(listener: (go: BrowserGoAhead) => void): () => void
+  /** The key button: the sign-ins Hermes' vault keeps for the page's site, as a menu; picking one fills it in (never submits). */
+  vaultMenu(key: string): void
+  /** Words for the line under a browser's bar (a fill's outcome). */
+  onNote(listener: (note: BrowserNote) => void): () => void
 }

@@ -17,7 +17,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { t } from '../shared/i18n'
 import {
-  MAX_TABS,
+  tabToMakeRoom,
   botAddress,
   emptyBrowser,
   keptBrowser,
@@ -34,6 +34,7 @@ import {
 import { writeFileAtomic } from './atomicWrite'
 import { plainUserAgent } from './browserSignInRules'
 import { browserGoes, namesThisComputer } from './hostPageRules'
+import type { HandsPage } from './sharedBrowserHands'
 
 const isMac = process.platform === 'darwin'
 
@@ -51,6 +52,20 @@ interface Tab {
   loading: boolean
   error?: string
   byBot: boolean
+  /** Where the bot's pointer was left on this tab's page. */
+  pointer?: { x: number; y: number; placed: boolean }
+  /** The bot's own input is going in now: it isn't the user's. */
+  sending?: number
+  /** When the bot last turned the wheel: the page sends one more wheel event of its own after it. */
+  wheeledAt?: number
+  /** How many times the tab has started for another page. */
+  loads?: number
+  /** The app's page that had the keys before the bot's typing took them, to give them back. */
+  keysFrom?: WebContents | null
+  /** The document the tab shows, numbered across the app: another one the moment the tab starts for a new page, and again once that page's document is in. */
+  document?: number
+  /** That document is in (not between two pages). */
+  ready?: boolean
 }
 
 interface Presenter {
@@ -70,6 +85,8 @@ interface Workspace {
   /** The window the tab on screen is laid over now, and that tab. */
   attached: { window: BrowserWindow; tabId: string } | null
   working: boolean
+  /** Its bot is held at a press, waiting for the user's OK. */
+  asking?: boolean
   paused: boolean
   /** The tab whose page gave way to its still picture, while one has. */
   still: string | null
@@ -85,12 +102,20 @@ export interface SharedBrowserDeps {
   /** The still picture of the page on screen, for the window showing it; null takes it down. */
   onStill(contentsId: number, key: string, picture: string | null): void
   /** The user did something in a page (a key, a click, a scroll): the bot's hands give way. */
-  onHumanInput?(key: string, tabId: string, kind: 'key' | 'mouse'): void
+  onHumanInput?(key: string, tabId: string, kind: HumanInput): void
+  /** The user paused the bot in a browser, or let it go on. */
+  onPaused?(key: string, paused: boolean): void
   /** The page menu's Ask: what the user picked on a page goes to the chat beside it. */
   onAsk?(key: string, ask: { url: string; title: string; selection?: string; link?: string; image?: string }): void
   /** A tab's page moved to another address or another tab came on screen. */
   onPageChanged?(key: string): void
 }
+
+/** What the user did in a page. */
+export type HumanInput = 'key' | 'mouse' | 'scroll'
+
+/** How long after the user's last key in the app's own page the bot's typing leaves the keys with them. */
+const TYPING_HOLDS_KEYS_MS = 5000
 
 /** Why a typed address wasn't opened. */
 function addressNote(note: 'this-computer' | 'unsupported' | 'empty'): string | undefined {
@@ -116,7 +141,8 @@ export class SharedBrowser {
       activeId: space.activeId,
       inWindow: space.windowContents !== null,
       working: space.working,
-      paused: space.paused
+      paused: space.paused,
+      ...(space.asking ? { asking: true } : {})
     }
   }
 
@@ -238,6 +264,97 @@ export class SharedBrowser {
     return { tabId: tab.id, url: tab.url, title: tab.title, contents: view.webContents }
   }
 
+  /**
+   * The page on screen, for the bot's hands: null unless a window shows it
+   * now with nothing of the app's over it. A page that isn't drawn doesn't
+   * run its frames, and the bot acts where the user can watch.
+   */
+  hands(key: string): { tabId: string; contents: WebContents; page: HandsPage } | null {
+    const space = this.spaces.get(key)
+    const tab = space && this.tab(space, space.activeId)
+    const view = tab?.view
+    if (!space || !tab || !view || !tab.url || space.attached?.tabId !== tab.id || space.still === tab.id) return null
+    const contents = view.webContents
+    if (contents.isDestroyed()) return null
+    const window = space.attached.window
+    const page: HandsPage = {
+      run: code => contents.executeJavaScript(code, false),
+      send: event => {
+        const zoom = contents.getZoomFactor() || 1
+        const scaled = 'x' in event && zoom !== 1 ? { ...event, x: Math.round(event.x * zoom), y: Math.round(event.y * zoom) } : event
+        if (event.type === 'mouseWheel') tab.wheeledAt = Date.now()
+        tab.sending = (tab.sending ?? 0) + 1
+        try {
+          contents.sendInputEvent(scaled as Parameters<WebContents['sendInputEvent']>[0])
+        } finally {
+          tab.sending -= 1
+        }
+      },
+      focus: () => {
+        if (window.isDestroyed() || contents.isFocused()) return
+        // Someone typing in the chat keeps the keys: what the bot types still goes in, without them.
+        if (Date.now() - (this.typedAt.get(window.webContents.id) ?? 0) < TYPING_HOLDS_KEYS_MS) return
+        tab.keysFrom = window.webContents.isFocused() ? window.webContents : null
+        contents.focus()
+      },
+      loads: () => tab.loads ?? 0,
+      loading: () => !contents.isDestroyed() && contents.isLoadingMainFrame(),
+      get pointer() {
+        return tab.pointer ?? { x: 0, y: 0, placed: false }
+      },
+      set pointer(at) {
+        tab.pointer = at
+      },
+      mac: isMac,
+      who: this.botNames.get(key) ?? ''
+    }
+    return { tabId: tab.id, contents, page }
+  }
+
+  private documents = 0
+
+  /**
+   * The document on screen in a browser, for a vault fill pinned to it
+   * (sharedBrowserVault.ts): null while the tab is between two pages. What
+   * runs through it runs in that document or not at all.
+   */
+  pinned(key: string): { tabId: string; document: number; url: string; run(code: string): Promise<unknown> } | null {
+    const space = this.spaces.get(key)
+    const tab = space && this.tab(space, space.activeId)
+    const contents = tab?.view?.webContents
+    if (!space || !tab || !contents || contents.isDestroyed() || !tab.url || !tab.ready || tab.document === undefined) return null
+    const { id: tabId, document } = tab
+    return {
+      tabId,
+      document,
+      url: tab.url,
+      run: code => (this.showsDocument(key, tabId, document) ? contents.executeJavaScript(code, false) : Promise.reject(new Error('gone')))
+    }
+  }
+
+  /** Whether a pinned document is still the one on screen in its browser. */
+  showsDocument(key: string, tabId: string, document: number): boolean {
+    const space = this.spaces.get(key)
+    const tab = space && this.tab(space, space.activeId)
+    const contents = tab?.view?.webContents
+    return !!tab && tab.id === tabId && tab.ready === true && tab.document === document && !!contents && !contents.isDestroyed()
+  }
+
+  /** The bot's action is over: the keys go back to the app's page that had them. */
+  handsDone(key: string, tabId: string): void {
+    const space = this.spaces.get(key)
+    const tab = space && this.tab(space, tabId)
+    const from = tab?.keysFrom
+    if (!tab || !from) return
+    tab.keysFrom = null
+    const contents = tab.view?.webContents
+    if (contents && !contents.isDestroyed() && contents.isFocused() && !from.isDestroyed()) from.focus()
+  }
+
+  /** When the user last pressed a key in each window's own page (its chat, its address bar). */
+  private readonly typedAt = new Map<number, number>()
+  private readonly typingWatched = new WeakSet<WebContents>()
+
   /** Whether some window shows this browser's page now. */
   shown(key: string): boolean {
     const space = this.spaces.get(key)
@@ -261,10 +378,8 @@ export class SharedBrowser {
 
   /** Before a tab is added past the most a browser keeps: the oldest tab the bot opened gives way, else the oldest one. A browser left open for weeks doesn't keep every page, and a page that opens windows without end doesn't either. */
   private makeRoom(space: Workspace, keep?: Tab): void {
-    if (space.tabs.length < MAX_TABS) return
-    const spare = (tab: Tab) => tab.id !== space.activeId && tab !== keep
-    const victim = space.tabs.find(tab => tab.byBot && spare(tab)) ?? space.tabs.find(spare)
-    if (victim) this.close(space.key, victim.id)
+    const victim = tabToMakeRoom(space.tabs, space.activeId, keep?.id)
+    if (victim) this.close(space.key, victim)
   }
 
   /** The bot's open: an address it names shows in a tab already on it, else in a new one. */
@@ -309,6 +424,7 @@ export class SharedBrowser {
     if (command.kind === 'pause') {
       space.paused = command.paused
       this.changed(space)
+      this.deps.onPaused?.(key, command.paused)
       return
     }
     const tab = this.tab(space, command.tabId)
@@ -457,6 +573,17 @@ export class SharedBrowser {
       if (blank !== !tab.url) this.place(space)
       this.deps.onPageChanged?.(space.key)
     }
+    contents.on('did-start-navigation', details => {
+      if (!details.isMainFrame || details.isSameDocument) return
+      tab.loads = (tab.loads ?? 0) + 1
+      // What was pinned to the page before stops here, before the next page is in.
+      tab.ready = false
+      tab.document = ++this.documents
+    })
+    contents.on('dom-ready', () => {
+      tab.ready = true
+      tab.document = ++this.documents
+    })
     contents.on('did-navigate', (_event, url) => moved(url))
     contents.on('did-navigate-in-page', (_event, url, isMainFrame) => {
       if (isMainFrame) moved(url)
@@ -484,6 +611,8 @@ export class SharedBrowser {
       this.changed(space)
     })
     contents.on('render-process-gone', () => {
+      tab.ready = false
+      tab.document = ++this.documents
       if (!alive()) return
       tab.loading = false
       tab.error = t('This page stopped working. Reload it to try again.')
@@ -494,9 +623,15 @@ export class SharedBrowser {
       if (alive()) this.close(space.key, tab.id)
     })
     contents.on('before-input-event', (event, input) => {
-      if (input.type !== 'keyDown') return
+      // The bot's own keys aren't the user's, and aren't the browser's shortcuts.
+      if (tab.sending || input.type !== 'keyDown') return
       if (this.shortcut(space, tab, input)) event.preventDefault()
       else this.deps.onHumanInput?.(space.key, tab.id, 'key')
+    })
+    contents.on('input-event', (_event, input) => {
+      if (tab.sending) return
+      if (input.type === 'mouseDown' || input.type === 'gestureTap' || input.type === 'touchStart') this.deps.onHumanInput?.(space.key, tab.id, 'mouse')
+      else if (input.type === 'mouseWheel' && Date.now() - (tab.wheeledAt ?? 0) > 700) this.deps.onHumanInput?.(space.key, tab.id, 'scroll')
     })
     contents.on('context-menu', (_event, params) => this.pageMenu(space, tab, contents, params))
   }
@@ -592,6 +727,14 @@ export class SharedBrowser {
       if (space.windowContents === contents.id) space.windowContents = null
     } else {
       const had = space.presenters.get(contents.id)
+      if (!this.typingWatched.has(contents)) {
+        this.typingWatched.add(contents)
+        const id = contents.id
+        contents.on('before-input-event', (_event, input) => {
+          if (input.type === 'keyDown') this.typedAt.set(id, Date.now())
+        })
+        contents.once('destroyed', () => this.typedAt.delete(id))
+      }
       space.presenters.set(contents.id, { contentsId: contents.id, place, at: had?.at ?? Date.now() })
       if (ownWindow && space.windowContents !== contents.id) {
         space.windowContents = contents.id
@@ -727,6 +870,14 @@ export class SharedBrowser {
     const space = this.spaces.get(key)
     if (!space || space.working === working) return
     space.working = working
+    this.deps.onState(this.state(key))
+  }
+
+  /** The bot is held at a press until the user answers (the working line says so), or was. */
+  setAsking(key: string, asking: boolean): void {
+    const space = this.spaces.get(key)
+    if (!space || space.asking === asking) return
+    space.asking = asking
     this.deps.onState(this.state(key))
   }
 

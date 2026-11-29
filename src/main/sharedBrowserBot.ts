@@ -24,6 +24,17 @@ export const STILL_LOADING_NOTE = 'The page was still loading when this was read
 /** How long a read waits for a page that's still loading. */
 export const READ_WAIT_MS = 4000
 export const PAUSED = 'The user paused you in the shared browser. Wait for them: tell them what you were about to do, and do nothing in the browser until they say to go on.'
+export const NOT_ON_SCREEN =
+  'The shared browser isn’t on screen in Conduit right now (its panel is closed, or something is open over it), so nothing was done. You act in it only where the user can watch: ask them to open the Browser panel beside this chat, then try again.'
+export const USER_BUSY = 'The user is using the page themselves right now, so nothing was done. Their input comes first: wait for them, then look at the page again (elements) before acting.'
+
+/** What the bot is told the user did in the page since its last action there. */
+export function userDid(kinds: ReadonlySet<'key' | 'mouse' | 'scroll'>): string {
+  const did = [kinds.has('mouse') ? 'clicked' : '', kinds.has('key') ? 'typed' : '', kinds.has('scroll') ? 'scrolled' : ''].filter(Boolean)
+  if (!did.length) return ''
+  const list = did.length > 1 ? `${did.slice(0, -1).join(', ')} and ${did[did.length - 1]}` : did[0]
+  return `Since your last action the user ${list} in this page themselves, so it may not be as you left it.`
+}
 
 export interface PageRead {
   kind: 'url'

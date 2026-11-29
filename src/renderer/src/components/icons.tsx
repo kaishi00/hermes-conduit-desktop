@@ -172,6 +172,13 @@ const paths = {
     </>
   ),
   attach: <path d="M12 5v14M5 12h14" />,
+  /** The shared browser's saved sign-ins. */
+  key: (
+    <>
+      <circle cx="8" cy="15" r="4" />
+      <path d="M11 12l8.5-8.5M16 7l2.5 2.5M13.5 9.5L15.5 11.5" />
+    </>
+  ),
   lock: (
     <>
       <rect x="5" y="11" width="14" height="9" rx="2" />

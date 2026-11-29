@@ -457,7 +457,15 @@ function connectionOf(contentsId: number): Connection | null {
 }
 
 /** The shared browser beside the chat: its pages, its windows' calls and the bot's side (sharedBrowserApp.ts). */
-const sharedBrowser = installSharedBrowser()
+const sharedBrowser = installSharedBrowser({
+  // The shared browser's guard asks through the dashboard's own connection, so its card is one of that chat's approvals.
+  ask: (host, sessionId, params) => (host === shownHost ? connection : keptHosts.connection(host))?.ask(sessionId, params) ?? null,
+  // A saved sign-in the user fills is asked of the Hermes that keeps it.
+  rpc: (host, method, params) => {
+    const to = host === shownHost ? connection : keptHosts.connection(host)
+    return to ? to.rpc(method, params) : Promise.reject(new Error('not connected'))
+  }
+})
 
 const hostStore = createFileStore()
 // Browsers' WebSocket can't set headers; `ws` can, and has the same shape.
@@ -481,7 +489,7 @@ const keptHosts: KeptHosts = new KeptHosts({
     sendToFarWindows(url, IPC.event, event, event.session_id)
   },
   onRequests: (url, requests) => sendToFarWindows(url, IPC.requestsChanged, requests),
-  windowRequest: (url, method, params) => sharedBrowser.request(url, method, params),
+  windowRequest: (url, method, params, id) => sharedBrowser.request(url, method, params, id),
   // Its bots' screens close and hand back their holds through its connection, before that closes (desktop#351).
   beforeStop: (url: string): Promise<void> => screenWindows.closeWhere(key => parseScreenKey(key).host === url)
 })
@@ -511,7 +519,7 @@ const connection = new Connection({
     sendGatewayEvent(IPC.event, event, event.session_id)
   },
   onRequests: requests => sendGatewayEvent(IPC.requestsChanged, requests),
-  windowRequest: (method, params) => (shownHost ? sharedBrowser.request(shownHost, method, params) : null),
+  windowRequest: (method, params, id) => (shownHost ? sharedBrowser.request(shownHost, method, params, id) : null),
   onHermesName: (url, name) => noteHermesName(url, name)
 })
 

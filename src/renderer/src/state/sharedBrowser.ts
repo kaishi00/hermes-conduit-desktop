@@ -111,6 +111,8 @@ export function useChatBrowser(options: {
   /** The bot opened a page: show the browser. */
   onReveal: () => void
   onAsk: (ask: BrowserAsk) => void
+  /** The user allowed a press the bot had stopped waiting on: the chat sends the bot its go-ahead. */
+  onGoAhead?: (text: string) => void
 }): { key: string | null; state: BrowserState | null; viewing: ViewingChip | undefined } {
   const { bot, sessionId, panelShown } = options
   const key = bot ? browserKey(bot.host, bot.profile) : null
@@ -119,6 +121,8 @@ export function useChatBrowser(options: {
   latest.current = options
   const keyRef = useRef(key)
   keyRef.current = key
+  const sessionRef = useRef(sessionId)
+  sessionRef.current = sessionId
   useEffect(() => {
     window.conduit.browser.noteChat({ sessionId: key ? sessionId : null, key })
   }, [sessionId, key])
@@ -132,9 +136,13 @@ export function useChatBrowser(options: {
       setLeftOut(null)
       latest.current.onAsk(ask)
     })
+    const offGoAhead = window.conduit.browser.onGoAhead(go => {
+      if (go.key === keyRef.current && go.sessionId === sessionRef.current) latest.current.onGoAhead?.(go.text)
+    })
     return () => {
       offReveal()
       offAsk()
+      offGoAhead()
       window.conduit.browser.noteChat({ sessionId: null, key: null })
     }
   }, [])

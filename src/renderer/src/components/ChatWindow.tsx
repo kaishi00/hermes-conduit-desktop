@@ -297,6 +297,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
     },
     [docked, browserBot]
   )
+  const sendRef = useRef<((text: string) => Promise<unknown>) | null>(null)
   const chatBrowser = useChatBrowser({
     bot: browserBot,
     sessionId: chat.liveId ?? null,
@@ -307,7 +308,9 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
       if (draft) setQuote(quoteRequest(draft))
       window.focus()
       requestAnimationFrame(() => pane.current?.querySelector<HTMLTextAreaElement>('textarea')?.focus())
-    }
+    },
+    // An "allow" given after the bot stopped waiting goes to it as the user's message, the way they'd have typed it.
+    onGoAhead: text => void sendRef.current?.(text)
   })
   const [browserStored, setBrowserStored] = useState(() => readWidth(BROWSER_COLUMN))
   const [browserLive, setBrowserLive] = useState<number | null>(null)
@@ -626,6 +629,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
     },
     [botChat, docked, command, commands, notice, send, roster.bots, profile, botTitle, chat.liveId]
   )
+  sendRef.current = onSend
 
   // A window's chat has no list row beside it, so its header's menu (issue 448) renames and deletes it here. A bot's
   // one chat and a workstream keep their names and aren't deleted from a list either; a docked chat is its dashboard's.

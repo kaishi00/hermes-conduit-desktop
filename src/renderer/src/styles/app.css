@@ -15427,6 +15427,24 @@ button.rail-brand-button:hover {
   image-rendering: pixelated;
 }
 
+/* Settings › Browser: the sites where a bot's kind of press is always allowed. */
+.settings .browser-allowed {
+  list-style: none;
+  margin: 0 0 6px;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.settings .browser-allowed li {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.settings .browser-allowed li .meta {
+  flex: 1;
+  margin: 0;
+}
+
 /* A page waiting on Hermes with nothing kept to show (components/PageLoading.tsx). */
 .page-loading-wait {
   min-height: 1px;

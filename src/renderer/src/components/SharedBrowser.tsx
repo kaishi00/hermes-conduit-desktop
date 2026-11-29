@@ -58,6 +58,9 @@ export function SharedBrowserPanel({
     const offHere = window.conduit.browser.onHere(next => {
       if (next.key === key) setHere(next.here)
     })
+    const offNote = window.conduit.browser.onNote(next => {
+      if (next.key === key) setNote(next.text)
+    })
     const offFocus = window.conduit.browser.onFocusAddress(focused => {
       if (focused !== key) return
       address.current?.focus()
@@ -67,6 +70,7 @@ export function SharedBrowserPanel({
       offStill()
       offHere()
       offFocus()
+      offNote()
     }
   }, [key])
 
@@ -165,6 +169,9 @@ export function SharedBrowserPanel({
             e.currentTarget.blur()
           }}
         />
+        <button type="button" className="staged-remove" aria-label={t('Fill a Saved Sign-In')} title={t('Fill a Saved Sign-In')} disabled={blank} onClick={() => window.conduit.browser.vaultMenu(key)}>
+          <Icon name="key" />
+        </button>
         {ownWindow ? (
           <button type="button" className="staged-remove" aria-label={t('Back Beside the Chat')} title={t('Back Beside the Chat')} onClick={() => window.close()}>
             <Icon name="mainWindow" />
@@ -183,7 +190,7 @@ export function SharedBrowserPanel({
       {state?.working || state?.paused ? (
         <div className="sb-working" role="status">
           <span className={state.paused ? 'sb-working-dot paused' : 'sb-working-dot'} />
-          <span className="sb-working-text">{state.paused ? t('{bot} is paused here', { bot: botName }) : t('{bot} is working here', { bot: botName })}</span>
+          <span className="sb-working-text">{state.paused ? t('{bot} is paused here', { bot: botName }) : state.asking ? t('{bot} is waiting for your OK in the chat', { bot: botName }) : t('{bot} is working here', { bot: botName })}</span>
           <button type="button" className="link" onClick={() => command(key, { kind: 'pause', paused: !state.paused })}>
             {state.paused ? t('Resume') : t('Pause')}
           </button>

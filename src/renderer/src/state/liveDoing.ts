@@ -14,6 +14,10 @@ export function toolTitle(name: string, done: boolean): string {
     web_search: [t('Searching the web'), t('Searched the web')],
     web_extract: [t('Reading a page'), t('Read a page')],
     browser_navigate: [t('Opening a page'), t('Opened a page')],
+    // Hermes' names for the shared browser beside the chat (shared/sharedBrowser.ts).
+    desktop_preview: [t('Using the browser'), t('Used the browser')],
+    drive_preview: [t('Using the browser'), t('Used the browser')],
+    annotate_preview: [t('Pointing at the page'), t('Pointed at the page')],
     memory: [t('Updating memory'), t('Updated memory')],
     todo: [t('Updating the plan'), t('Updated the plan')],
     delegate_task: [t('Handing off a task'), t('Handed off a task')]

@@ -47,6 +47,20 @@ send goes with the page you're on and what you selected on it (the composer's
 Viewing chip; plugin 0.209 or later), so "what does this mean?" needs no
 link. Right-click a page to ask about a selection, a link or a picture.
 
+Your bot uses the page too: it clicks, types and scrolls where you can watch,
+with a pointer that carries its name. Your own input always comes first: use
+the page and the bot stops where it is, and **Pause** above the page holds it
+until you let it go on. It never reads or types into a password or card
+field. Before it presses anything that buys, sends or deletes, Conduit holds
+the press and asks you in the chat: allow once, for this chat, always on that
+site, or deny. That check is the app's, not an instruction to the bot.
+**Settings > Browser** sets how much is asked for each bot (buying, sending
+and deleting; everything it presses; or nothing), lists the sites you
+always allowed, and clears a bot's browsing data. Saved sign-ins come from
+Hermes' vault (Settings > Passwords & logins): the bot fills one in without
+ever seeing it, and the key button in the browser's bar fills yours. A fill
+never signs in for you.
+
 Right-click a chat to archive it; open **Filter > Archived** to search,
 restore or permanently delete archived chats.
 
@@ -214,7 +228,12 @@ releases; a release only releases.
   The shared browser's pages live here too (`sharedBrowser.ts`), one native
   page per tab laid over the panel's page area, so a page stays as it is
   when the chat changes or the browser moves to its own window; Hermes'
-  requests for it are answered here (`sharedBrowserApp.ts`).
+  requests for it are answered here (`sharedBrowserApp.ts`). The bot's
+  clicks and keys go in as real input (`sharedBrowserHands.ts`, finding
+  what to press with Hermes' own engine, `src/vendor/hermes-preview-act`);
+  `sharedBrowserGuard.ts` decides what is held for your say before it's
+  pressed, and `sharedBrowserVault.ts` carries a vault fill to the one page
+  it was pinned to.
 - `src/preload`: the small API the window gets (`window.conduit`).
 - `src/renderer`: the window, in React. `state/` turns Hermes' events into
   the transcript and the chat list; `components/` draws them.

@@ -3,6 +3,7 @@
  * socket with the vendored Hermes client, redials with backoff when it drops,
  * and passes events on to the window.
  */
+import { randomUUID } from 'node:crypto'
 import {
   ANSWERED_REQUEST_METHODS,
   type AnsweredRequestMethod,
@@ -162,7 +163,7 @@ export interface ConnectionDeps {
    * One of Hermes' requests that a window's own surface answers rather than Needs you (the shared browser's
    * `preview.read` and `preview.act`): the answer, or null when nothing here shows that chat, and it's declined.
    */
-  windowRequest?: (method: string, params: Record<string, unknown>) => Promise<Record<string, unknown>> | null
+  windowRequest?: (method: string, params: Record<string, unknown>, id: string) => Promise<Record<string, unknown>> | null
   /** What the host's plugin calls its Hermes, read once each time it connects ('' for nothing). */
   onHermesName?: (url: string, name: string) => void
   /** Timers, replaceable in tests. */
@@ -205,6 +206,8 @@ export class Connection {
   private generation = 0
   /** Approvals and questions waiting on an answer from this window, by request id. */
   private readonly pending = new Map<string, { request: ServerRequest; entry: PendingRequest }>()
+  /** The app's own asks, answered here (see `ask`). */
+  private readonly asks = new Map<string, { entry: PendingRequest; settle: (result: Record<string, unknown> | null) => void }>()
   private readonly setTimer: (fn: () => void, ms: number) => unknown
   private readonly newOidc = new WeakSet<SavedConnection>()
   private browserSignIn: AbortController | null = null
@@ -224,11 +227,12 @@ export class Connection {
   }
 
   requests(): PendingRequest[] {
-    return [...this.pending.values()].map(p => p.entry).sort((a, b) => a.receivedAt - b.receivedAt)
+    return [...[...this.pending.values()].map(p => p.entry), ...[...this.asks.values()].map(a => a.entry)].sort((a, b) => a.receivedAt - b.receivedAt)
   }
 
   /** Sends the answer to the backend that asked; false when the request is gone. */
   answerRequest(id: string, result: Record<string, unknown>): boolean {
+    if (this.settleAsk(id, result)) return true
     const pending = this.pending.get(id)
     if (!pending) return false
     pending.request.respond(result)
@@ -237,18 +241,50 @@ export class Connection {
   }
 
   dropRequest(id: string): void {
+    if (this.settleAsk(id, null)) return
     if (this.pending.delete(id)) this.deps.onRequests?.(this.requests())
   }
 
   private clearRequests(): void {
     if (!this.pending.size) return
     this.pending.clear()
-    this.deps.onRequests?.([])
+    // The app's own asks aren't the backend's to drop: they stay until answered or withdrawn.
+    this.deps.onRequests?.(this.requests())
+  }
+
+  /**
+   * An approval the app itself asks of the user for a chat on this dashboard
+   * (the shared browser's guard): it's drawn, listed and answered as one of
+   * Hermes' approvals is, and its answer comes back here, not to the backend.
+   * `answer` is null when it's withdrawn or dismissed unanswered.
+   */
+  ask(sessionId: string, params: Record<string, unknown>): { id: string; answer: Promise<Record<string, unknown> | null>; withdraw(): void } {
+    const id = `conduit-ask-${randomUUID()}`
+    let settle: (result: Record<string, unknown> | null) => void = () => undefined
+    const answer = new Promise<Record<string, unknown> | null>(resolve => (settle = resolve))
+    this.asks.set(id, { entry: { id, method: 'approval', sessionId, params, receivedAt: Date.now() }, settle })
+    this.deps.onRequests?.(this.requests())
+    return { id, answer, withdraw: () => void this.settleAsk(id, null) }
+  }
+
+  /** The dashboard is left, or the app locked: what was asked for its chats goes unanswered, which allows nothing. */
+  private withdrawAsks(): void {
+    for (const id of [...this.asks.keys()]) this.settleAsk(id, null)
+  }
+
+  private settleAsk(id: string, result: Record<string, unknown> | null): boolean {
+    const ask = this.asks.get(id)
+    if (!ask) return false
+    this.asks.delete(id)
+    ask.settle(result)
+    this.deps.onRequests?.(this.requests())
+    return true
   }
 
   /** Keeps the saved hosts shut until Touch ID or Windows Hello opens them. */
   lock(): void {
     this.locked = true
+    this.withdrawAsks()
     this.setStatus({ phase: 'locked', hosts: this.hosts() })
   }
 
@@ -460,6 +496,7 @@ export class Connection {
     const previous = this.saved
     if (previous?.method === 'oidc' && previous.oidc) this.forgetOidc(previous)
     this.generation++
+    this.withdrawAsks()
     this.teardown()
     this.saved = null
     this.openToken = null
@@ -559,6 +596,7 @@ export class Connection {
   /** Lets this connection go: no socket, no retry, nothing saved. */
   close(): void {
     this.generation++
+    this.withdrawAsks()
     this.teardown()
     this.saved = null
     this.openToken = null
@@ -852,7 +890,7 @@ export class Connection {
       if (this.client !== client) return true
       if (!ANSWERED_REQUEST_METHODS.includes(request.method as AnsweredRequestMethod)) {
         // The shared browser's reads and actions, for a chat a window here shows.
-        const answering = this.deps.windowRequest?.(request.method, request.params)
+        const answering = this.deps.windowRequest?.(request.method, request.params, request.id)
         if (answering) {
           void answering.then(
             result => request.respond(result),

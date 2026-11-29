@@ -130,9 +130,12 @@ const CHOICE_LABELS = (): Record<string, [string, ApprovalChoice['tone']]> => ({
 export function approvalChoices(params: Record<string, unknown>): ApprovalChoice[] {
   const listed = Array.isArray(params.choices) ? params.choices.filter((c): c is string => typeof c === 'string') : []
   const choices = listed.length ? listed : ['once', 'deny']
+  // A choice may come with words of its own (the shared browser's "Always allow on {site}").
+  const own = params.choice_labels && typeof params.choice_labels === 'object' ? (params.choice_labels as Record<string, unknown>) : {}
   return choices.map(choice => {
     const known = CHOICE_LABELS()[choice]
-    return { choice, label: known?.[0] ?? choice.charAt(0).toUpperCase() + choice.slice(1), tone: known?.[1] ?? 'plain' }
+    const said = typeof own[choice] === 'string' && (own[choice] as string).trim() ? (own[choice] as string).trim() : undefined
+    return { choice, label: said ?? known?.[0] ?? choice.charAt(0).toUpperCase() + choice.slice(1), tone: known?.[1] ?? 'plain' }
   })
 }
 

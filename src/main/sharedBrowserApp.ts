@@ -5,11 +5,47 @@
  * the dashboard's connection, in this process; they're answered here, with
  * the browser of the bot whose chat a window shows.
  */
-import { BrowserWindow, app, ipcMain, webContents, type WebContents } from 'electron'
+import { BrowserWindow, Menu, app, ipcMain, webContents, type MenuItemConstructorOptions, type WebContents } from 'electron'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { t } from '../shared/i18n'
 import { IPC, type GatewayEventMessage } from '../shared/ipc'
-import { browserKey, parseBrowserKey, type BrowserAsk, type BrowserBot, type BrowserChat, type BrowserCommand, type BrowserPlace, type BrowserViewing } from '../shared/sharedBrowser'
-import { SharedBrowser } from './sharedBrowser'
-import { MAX_SELECTION_CHARS, NOT_READY, NO_PAGE, READ_PAGE_TEXT, READ_SELECTION, READ_WAIT_MS, STILL_LOADING_NOTE, answer, failure, windowText, withTabs } from './sharedBrowserBot'
+import { askWindow, browserKey, parseBrowserKey, siteOf, type BrowserAsk, type BrowserBot, type BrowserChat, type BrowserCommand, type BrowserGoAhead, type BrowserNote, type BrowserPlace, type BrowserViewing } from '../shared/sharedBrowser'
+import { writeFileAtomic } from './atomicWrite'
+import { SharedBrowser, type HumanInput } from './sharedBrowser'
+import { MAX_SELECTION_CHARS, NOT_ON_SCREEN, NOT_READY, NO_PAGE, PAUSED, READ_PAGE_TEXT, READ_SELECTION, READ_WAIT_MS, STILL_LOADING_NOTE, USER_BUSY, answer, failure, userDid, windowText, withTabs } from './sharedBrowserBot'
+import {
+  GUARD_LEVELS,
+  GuardBook,
+  deniedNote,
+  guardCard,
+  guardChoice,
+  guardGoAhead,
+  heldKind,
+  heldNote,
+  pressProbe,
+  pressSign,
+  type GuardChoice,
+  type GuardKind,
+  type GuardLevel,
+  type PressProbe
+} from './sharedBrowserGuard'
+import { actOnPage, actionFrom, landed, restScript, stopped, type HandsGuard, type HandsResult, type StopReason } from './sharedBrowserHands'
+import {
+  BOT_PIN_MS,
+  USER_PIN_MS,
+  VAULT_INVALID,
+  VAULT_NO_PAGE,
+  VAULT_PAUSED,
+  VAULT_CHANGED,
+  VaultPins,
+  fillOutcome,
+  loginsFor,
+  pageOrigin,
+  vaultRequest,
+  type VaultAnswer,
+  type VaultLogin
+} from './sharedBrowserVault'
 import { createBrowserWindow } from './sharedBrowserWindows'
 
 /** Hermes' requests the shared browser answers. */
@@ -34,10 +70,45 @@ export interface SharedBrowserApp {
    * answer, or null when no window here shows that chat (the connection
    * declines it, so Hermes hears that at once).
    */
-  request(host: string, method: string, params: Record<string, unknown>): Promise<Record<string, unknown>> | null
+  request(host: string, method: string, params: Record<string, unknown>, id?: string): Promise<Record<string, unknown>> | null
 }
 
-export function installSharedBrowser(): SharedBrowserApp {
+/** How long the bot waits for the panel to come up before it's told the browser isn't on screen. */
+const REVEAL_WAIT_MS = 1500
+/** How long the user must have left the page alone before the bot acts in it again, and how long it waits for that. */
+const QUIET_MS = 1200
+const QUIET_WAIT_MS = 5000
+/** How long the working line stays after the bot's last action, so it doesn't flicker between two. */
+const WORKING_LINGERS_MS = 2500
+
+/**
+ * How long the bot's request waits for the user's answer to a held press. Hermes
+ * gives up on a chat's first request after 10 s and on the ones after it at
+ * 45 s, so the bot is told the press is held before that, and asks again.
+ */
+const HOLD_WAIT_FIRST_MS = 4000
+const HOLD_WAIT_MS = 25_000
+/** How long a held press's card stays up unanswered; after it nothing is allowed. */
+const ASK_LASTS_MS = 10 * 60_000
+const COULD_NOT_ASK = 'Conduit could not ask the user to allow this, so nothing was pressed. Tell the user what you were about to press and let them decide.'
+
+const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
+
+/** An approval the app asks of the user for a chat (connection.ts `ask`). */
+export interface UserAsk {
+  id: string
+  answer: Promise<Record<string, unknown> | null>
+  withdraw(): void
+}
+
+export interface SharedBrowserAppDeps {
+  /** Asks the user to approve something for a chat on the dashboard at `host`; null when that dashboard isn't open here. */
+  ask?: (host: string, sessionId: string, params: Record<string, unknown>) => UserAsk | null
+  /** One call to the Hermes of the dashboard at `host`; rejects when that dashboard isn't connected here. */
+  rpc?: (host: string, method: string, params: Record<string, unknown>) => Promise<unknown>
+}
+
+export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBrowserApp {
   /** The chat each window shows, by its page's id. */
   const chats = new Map<number, BrowserChat>()
   const windows = new Map<string, BrowserWindow>()
@@ -56,15 +127,157 @@ export function installSharedBrowser(): SharedBrowserApp {
   /** The windows whose chat is with this browser's bot. */
   const chatWindows = (key: string): number[] => [...chats].filter(([, chat]) => chat.key === key).map(([id]) => id)
 
+  /** The bot's action in flight in each browser, to stop it. */
+  const acting = new Map<string, { id: string | undefined; stop: AbortController }>()
+  /** One action at a time in a browser: the next waits for the one before. */
+  const queue = new Map<string, Promise<unknown>>()
+  /** What the user did in a browser's page since its bot last acted there, and when they last did anything. */
+  const userSince = new Map<string, Set<HumanInput>>()
+  const userAt = new Map<string, number>()
+  /** The browsers a bot has acted in: only those are told what the user did since. */
+  const botActed = new Set<string>()
+  const lingering = new Map<string, ReturnType<typeof setTimeout>>()
+
+  /** The browsers whose page may have the bot's pointer on it. */
+  const pointing = new Set<string>()
+
+  /** The pointer fades from the page on screen: the bot stopped, or the user took over. */
+  const restPointer = (key: string) => {
+    if (!pointing.delete(key)) return
+    const hands = browser.hands(key)
+    if (hands) void hands.page.run(restScript(hands.page.who)).catch(() => undefined)
+  }
+  const stopActing = (key: string, reason: StopReason) => {
+    const action = acting.get(key)
+    if (action && !action.stop.signal.aborted) action.stop.abort(reason)
+    restPointer(key)
+  }
+
+  // --- The guard ---------------------------------------------------------------
+
+  const guardPath = () => join(app.getPath('userData'), 'shared-browser-guard.json')
+  const book = new GuardBook({
+    read: () => {
+      try {
+        return JSON.parse(readFileSync(guardPath(), 'utf8')) as unknown
+      } catch {
+        return null
+      }
+    },
+    write: all => {
+      try {
+        writeFileAtomic(guardPath(), JSON.stringify(all))
+      } catch {
+        // A full disk: what was allowed holds until Conduit quits.
+      }
+    }
+  })
+  /** A held press the user is being asked about, by its browser and its sign: the bot asking again waits on the same card. */
+  interface Asking {
+    ask: UserAsk
+    choice: Promise<GuardChoice | null>
+    /** The bot's requests waiting on the answer now; with none, an "allow" is told to the bot in the chat. */
+    waiters: number
+  }
+  const asking = new Map<string, Asking>()
+  /** The browsers whose bot is waiting for the user's say: the user looking the page over meanwhile doesn't call the press off. */
+  const deciding = new Set<string>()
+  /** The chats whose first request was answered: the ones after it may wait longer. */
+  const answeredIn = new Set<string>()
+
+  const askAbout = (host: string, key: string, sessionId: string, bot: string, probe: PressProbe, kind: GuardKind, level: GuardLevel, typed: string | undefined): Asking | null => {
+    const sign = pressSign(probe, kind)
+    const id = `${key}\u001f${sessionId}\u001f${sign}`
+    const had = asking.get(id)
+    if (had) return had
+    const ask = deps.ask?.(host, sessionId, guardCard(bot, probe, kind, level, typed))
+    if (!ask) return null
+    const expires = setTimeout(() => ask.withdraw(), ASK_LASTS_MS)
+    const entry: Asking = {
+      ask,
+      waiters: 0,
+      choice: ask.answer.then(result => {
+        clearTimeout(expires)
+        asking.delete(id)
+        const choice = guardChoice(result?.choice)
+        if (choice === 'session' || choice === 'always') book.allow(key, sessionId, probe.site, kind, choice)
+        // The bot stopped waiting before the answer came: it's told in the chat, and its next try at this press goes in.
+        if (choice && choice !== 'deny' && entry.waiters === 0) {
+          if (choice === 'once') book.allowOnce(key, sign)
+          const chat = [...chats].find(([, shown]) => shown.sessionId === sessionId && shown.key === key)
+          if (chat) sendTo(chat[0], IPC.browserGoAhead, { key, sessionId, text: guardGoAhead(probe) } satisfies BrowserGoAhead)
+        }
+        return choice
+      })
+    }
+    asking.set(id, entry)
+    return entry
+  }
+
+  /** The guard for one of the bot's actions: what's held waits for the user here, and what isn't allowed isn't pressed. */
+  const guardFor = (host: string, key: string, sessionId: string, bot: string, stop: AbortSignal): HandsGuard => async (press, target, typed) => {
+    const level = book.of(key).level
+    if (level === 'never') return {}
+    let probe = pressProbe(press)
+    let kind: GuardKind | null
+    if (probe) {
+      kind = heldKind(level, probe)
+    } else {
+      // The page couldn't say what this lands on: it's asked about as any press, whatever the level.
+      const url = browser.active(key)?.url ?? ''
+      probe = { mode: 'click', label: target.slice(0, 80), control: 'other', submits: false, writes: false, pays: false, site: siteOf(url), url, title: browser.active(key)?.title ?? '' }
+      kind = 'press'
+    }
+    if (!kind || book.allowed(key, sessionId, probe.site, kind) || book.takeOnce(key, pressSign(probe, kind))) return {}
+    const entry = askAbout(host, key, sessionId, bot, probe, kind, level, typed)
+    if (!entry) return { refuse: { success: false, error: COULD_NOT_ASK } }
+    entry.waiters++
+    deciding.add(key)
+    browser.setAsking(key, true)
+    let stopped_: (() => void) | null = null
+    const outcome = await Promise.race([
+      entry.choice.then(choice => ({ choice })),
+      sleep(answeredIn.has(sessionId) ? HOLD_WAIT_MS : HOLD_WAIT_FIRST_MS).then(() => 'late' as const),
+      new Promise<'stopped'>(resolve => {
+        stopped_ = () => resolve('stopped')
+        if (stop.aborted) resolve('stopped')
+        else stop.addEventListener('abort', stopped_, { once: true })
+      })
+    ])
+    if (stopped_) stop.removeEventListener('abort', stopped_)
+    entry.waiters--
+    deciding.delete(key)
+    browser.setAsking(key, false)
+    if (outcome === 'stopped') {
+      // Paused, or the turn stopped: the question goes with it.
+      entry.ask.withdraw()
+      return { refuse: stopped(stop.reason === 'paused' || stop.reason === 'user' || stop.reason === 'gone' ? stop.reason : 'cancelled') }
+    }
+    if (outcome === 'late') return { refuse: { success: false, error: heldNote(probe, kind) } }
+    if (outcome.choice === 'once' || outcome.choice === 'session' || outcome.choice === 'always') return { waited: true }
+    return { refuse: { success: false, error: deniedNote(probe) } }
+  }
+
   const browser = new SharedBrowser({
     onState: state => broadcast(IPC.browserStateChanged, state),
+    onHumanInput: (key, _tabId, kind) => {
+      userAt.set(key, Date.now())
+      if (!botActed.has(key)) return
+      const did = userSince.get(key) ?? new Set<HumanInput>()
+      did.add(kind)
+      userSince.set(key, did)
+      // The user's input comes first: what the bot was doing stops where it is. A bot waiting for their say on a held press isn't doing anything: they may look the page over before they answer.
+      if (!deciding.has(key)) stopActing(key, 'user')
+    },
+    onPaused: (key, paused) => {
+      if (paused) stopActing(key, 'paused')
+    },
     onHere: (contentsId, key, here) => sendTo(contentsId, IPC.browserHere, { key, here }),
     onStill: (contentsId, key, picture) => sendTo(contentsId, IPC.browserStill, { key, picture }),
     onAsk: (key, ask) => {
       const payload: BrowserAsk = { key, ...ask }
       // To the chat beside the browser, and to that one only: the window whose panel has the page when it shows a chat with this bot, else the first window that does, else the app's first window.
-      const targets = chatWindows(key)
-      const beside = targets.find(id => browser.presents(id, key)) ?? targets[0] ?? BrowserWindow.getAllWindows().find(w => !w.isDestroyed())?.webContents.id
+      const beside = askWindow(chatWindows(key), id => browser.presents(id, key), BrowserWindow.getAllWindows().find(w => !w.isDestroyed())?.webContents.id)
       if (beside !== undefined) sendTo(beside, IPC.browserAsk, payload)
     }
   })
@@ -141,6 +354,121 @@ export function installSharedBrowser(): SharedBrowserApp {
   ipcMain.handle(IPC.browserClear, async (_event, key: unknown) => {
     if (typeof key === 'string' && parseBrowserKey(key)) await browser.clear(key)
   })
+  ipcMain.handle(IPC.browserGuard, (_event, key: unknown) => (typeof key === 'string' && parseBrowserKey(key) ? book.of(key) : { level: 'ask', always: [] }))
+  ipcMain.handle(IPC.browserGuardLevel, (_event, key: unknown, level: unknown) => {
+    if (typeof key !== 'string' || !parseBrowserKey(key)) return { level: 'ask', always: [] }
+    if (GUARD_LEVELS.includes(level as GuardLevel)) book.setLevel(key, level as GuardLevel)
+    return book.of(key)
+  })
+  ipcMain.handle(IPC.browserGuardForget, (_event, key: unknown, site: unknown, kind: unknown) => {
+    if (typeof key !== 'string' || !parseBrowserKey(key)) return { level: 'ask', always: [] }
+    if (typeof site === 'string' && typeof kind === 'string') book.forget(key, site, kind as GuardKind)
+    return book.of(key)
+  })
+
+  // --- Saved sign-ins from Hermes' vault (sharedBrowserVault.ts) ---------------------
+
+  const pins = new VaultPins({ shows: (key, page) => browser.showsDocument(key, page.tabId, page.document) })
+  /** Hermes' vault scripts running now, by their request, to stop one Hermes gave up on. */
+  const filling = new Map<string, AbortController>()
+
+  /**
+   * One step of a vault fill Hermes asked for: null when it isn't this
+   * app's to answer (no window here shows that chat, or the target is
+   * another client's), so the request is declined and Hermes asks the others.
+   */
+  const vault = (host: string, params: Record<string, unknown>, id: string | undefined): Promise<Record<string, unknown>> | null => {
+    const asked = vaultRequest(params)
+    const sessionId = typeof params.session_id === 'string' ? params.session_id : ''
+    const said = (result: VaultAnswer) => Promise.resolve(answer(result as unknown as Record<string, unknown>))
+    if (!asked) return said({ success: false, error: VAULT_INVALID })
+    const scope = { host, sessionId }
+    if (asked.operation === 'open') {
+      // Only a chat pins a page this way; the user's own fill pins before it asks.
+      const found = browserFor(host, sessionId)
+      if (!found) return null
+      if (browser.paused(found.key)) return said({ success: false, error: VAULT_PAUSED })
+      const page = browser.pinned(found.key)
+      if (!page) return said({ success: false, error: VAULT_NO_PAGE })
+      // The page the sign-in goes into is in front of the user, as with everything else the bot does in it.
+      if (!browser.hands(found.key)) sendTo(found.contentsId, IPC.browserReveal, found.key)
+      return said({ success: true, target: pins.open(scope, found.key, page, BOT_PIN_MS) })
+    }
+    if (asked.operation === 'close') {
+      const closed = pins.close(scope, asked.target)
+      return closed ? said(closed) : null
+    }
+    const key = pins.keyOf(scope, asked.target)
+    if (!key) return null
+    const stop = new AbortController()
+    if (id) filling.set(id, stop)
+    working(key, true)
+    return pins
+      .evaluate(
+        scope,
+        asked.target,
+        asked.expression,
+        pinned => {
+          if (browser.paused(pinned)) return VAULT_PAUSED
+          // A bot's fill goes on only while a window still shows its chat with that bot.
+          return sessionId && browserFor(host, sessionId)?.key !== pinned ? VAULT_CHANGED : null
+        },
+        stop.signal
+      )
+      .then(result => answer((result ?? { success: false, error: VAULT_CHANGED }) as unknown as Record<string, unknown>))
+      .finally(() => {
+        if (id) filling.delete(id)
+        working(key, false)
+      })
+  }
+
+  /** The words under the browser's bar, in the windows showing that browser. */
+  const note = (key: string, text: string) => broadcast(IPC.browserNote, { key, text } satisfies BrowserNote)
+
+  /** The user's own fill: the page is pinned here, and Hermes fills the sign-in it keeps; it never submits. */
+  const fillFor = async (key: string, login: VaultLogin): Promise<void> => {
+    const bot = parseBrowserKey(key)
+    const page = browser.pinned(key)
+    if (!bot || !page || !deps.rpc) return note(key, t('The sign-in couldn’t be filled in on this page.'))
+    const target = pins.open({ host: bot.host, sessionId: '' }, key, page, USER_PIN_MS)
+    try {
+      const outcome = fillOutcome(await deps.rpc(bot.host, 'vault.preview.fill', { handle: login.id, target, ...(bot.profile && bot.profile !== 'default' ? { profile: bot.profile } : {}) }))
+      if ('filled' in outcome) note(key, t('Filled in. Look it over, then sign in.'))
+      else note(key, outcome.failed === 'locked' ? t('That password manager is locked. Unlock it in Settings › Passwords & logins.') : t('The sign-in couldn’t be filled in on this page.'))
+    } catch {
+      note(key, t('The sign-in couldn’t be filled in on this page.'))
+    } finally {
+      pins.forget(target)
+    }
+  }
+
+  ipcMain.on(IPC.browserVaultMenu, (event, key: unknown) => {
+    const bot = typeof key === 'string' ? parseBrowserKey(key) : null
+    const window = BrowserWindow.fromWebContents(event.sender)
+    if (typeof key !== 'string' || !bot || !window) return
+    const page = browser.active(key)
+    const origin = page ? pageOrigin(page.url) : null
+    if (!origin || !deps.rpc) return note(key, t('Saved sign-ins fill in on a web page. Open the site’s sign-in page first.'))
+    const site = siteOf(origin)
+    void deps
+      .rpc(bot.host, 'vault.list', bot.profile && bot.profile !== 'default' ? { profile: bot.profile } : {})
+      .then(
+        listed => loginsFor(listed, origin),
+        () => null
+      )
+      .then(logins => {
+        if (window.isDestroyed()) return
+        // The page moved on while Hermes answered: its sign-ins aren't this page's.
+        if (pageOrigin(browser.active(key)?.url ?? '') !== origin) return
+        if (!logins) return note(key, t('The saved sign-ins couldn’t be read from Hermes.'))
+        if (!logins.length) return note(key, t('No sign-in is saved for {site}. Add one in Settings › Passwords & logins.', { site }))
+        const template: MenuItemConstructorOptions[] = [
+          { label: t('Fill a Sign-In Saved for {site}', { site }), enabled: false },
+          ...logins.map(login => ({ label: login.identifier && login.label && login.label !== login.identifier ? `${login.identifier} (${login.label})` : login.identifier || login.label || site, click: () => void fillFor(key, login) }))
+        ]
+        Menu.buildFromTemplate(template).popup({ window })
+      })
+  })
 
   /** The browser of the bot whose chat a window here shows, for one of Hermes' sessions on a dashboard. */
   const browserFor = (host: string, sessionId: unknown): { key: string; contentsId: number } | null => {
@@ -175,9 +503,111 @@ export function installSharedBrowser(): SharedBrowserApp {
     }
   }
 
+  /** The page on screen for the bot's hands, bringing the panel up in the chat's window when it's closed. */
+  const handsFor = async (found: { key: string; contentsId: number }) => {
+    let hands = browser.hands(found.key)
+    if (hands) return hands
+    sendTo(found.contentsId, IPC.browserReveal, found.key)
+    for (let waited = 0; waited < REVEAL_WAIT_MS && !hands; waited += 100) {
+      await sleep(100)
+      hands = browser.hands(found.key)
+    }
+    return hands
+  }
+
+  const working = (key: string, on: boolean) => {
+    clearTimeout(lingering.get(key))
+    lingering.delete(key)
+    if (on) return browser.setWorking(key, true)
+    lingering.set(
+      key,
+      setTimeout(() => {
+        lingering.delete(key)
+        browser.setWorking(key, false)
+      }, WORKING_LINGERS_MS)
+    )
+  }
+
+  const actNow = async (found: { key: string; contentsId: number; host: string; sessionId: string }, params: Record<string, unknown>, id: string | undefined): Promise<HandsResult> => {
+    const { key } = found
+    if (browser.paused(key)) return { success: false, error: PAUSED }
+    const asked = actionFrom(params)
+    if ('error' in asked) return { success: false, error: asked.error }
+    if (!browser.active(key)?.url) return { success: false, error: NO_PAGE }
+    const hands = await handsFor(found)
+    if (!hands) return { success: false, error: NOT_ON_SCREEN }
+    // The user in the middle of something in the page is left to finish it.
+    for (let waited = 0; Date.now() - (userAt.get(key) ?? 0) < QUIET_MS; waited += 200) {
+      if (waited >= QUIET_WAIT_MS) return { success: false, error: USER_BUSY }
+      await sleep(200)
+    }
+    if (browser.paused(key)) return { success: false, error: PAUSED }
+    const did = userSince.get(key)
+    userSince.delete(key)
+    botActed.add(key)
+    let result: HandsResult
+    if ('nav' in asked) {
+      const tab = browser.state(key).tabs.find(open => open.id === hands.tabId)
+      if (asked.nav !== 'reload' && !(asked.nav === 'back' ? tab?.canGoBack : tab?.canGoForward)) {
+        return { success: false, error: asked.nav === 'back' ? 'This tab has no page to go back to.' : 'This tab has no page to go forward to.' }
+      }
+      working(key, true)
+      try {
+        browser.command(key, { kind: asked.nav, tabId: hands.tabId })
+        result = await landed(hands.page, asked.nav === 'reload' ? 'reloaded the page' : `went ${asked.nav}`)
+      } finally {
+        working(key, false)
+      }
+    } else {
+      const stop = new AbortController()
+      acting.set(key, { id, stop })
+      pointing.add(key)
+      working(key, true)
+      try {
+        result = await actOnPage(hands.page, asked.action, stop.signal, guardFor(found.host, key, found.sessionId, hands.page.who, stop.signal))
+      } catch (error) {
+        result = stop.signal.aborted ? stopped('gone') : { success: false, error: `The page rejected the action: ${error instanceof Error ? error.message : String(error)}` }
+      } finally {
+        acting.delete(key)
+        working(key, false)
+        browser.handsDone(key, hands.tabId)
+      }
+    }
+    const notes = [result.note ?? '']
+    // A link that opened a tab of its own: the bot's next action is in that one.
+    const now = browser.active(key)
+    if (now && now.tabId !== hands.tabId) notes.push(`A new tab opened and is on screen now (${now.title || now.url}): what you do next happens there. Call elements to see it.`)
+    if (did?.size) notes.push(userDid(did))
+    const note = notes.filter(Boolean).join(' ')
+    return note ? { ...result, note } : result
+  }
+
+  const act = (found: { key: string; contentsId: number; host: string; sessionId: string }, params: Record<string, unknown>, id: string | undefined): Promise<Record<string, unknown>> => {
+    const before = queue.get(found.key) ?? Promise.resolve()
+    const mine = before.then(() => actNow(found, params, id)).then(
+      result => {
+        answeredIn.add(found.sessionId)
+        return answer(result as unknown as Record<string, unknown>)
+      },
+      () => failure('Conduit’s shared browser couldn’t do that.')
+    )
+    queue.set(found.key, mine)
+    void mine.finally(() => {
+      if (queue.get(found.key) === mine) queue.delete(found.key)
+    })
+    return mine
+  }
+
   return {
     browser,
     event(host, event) {
+      if (event.type === 'request.cancel') {
+        // Hermes gave up on a request (its tool timed out, or the turn stopped): the action in flight stops.
+        const id = (event.payload as { id?: unknown } | undefined)?.id
+        for (const [key, action] of acting) if (typeof id === 'string' && action.id === id) stopActing(key, 'cancelled')
+        if (typeof id === 'string') filling.get(id)?.abort()
+        return
+      }
       if (event.type !== 'preview.open' && event.type !== 'preview.close') return
       const found = browserFor(host, event.session_id)
       if (!found) return
@@ -190,12 +620,14 @@ export function installSharedBrowser(): SharedBrowserApp {
       // The panel shows in the window whose chat asked, so the page the bot opened is in front of the user.
       if (opened) sendTo(found.contentsId, IPC.browserReveal, found.key)
     },
-    request(host, method, params) {
+    request(host, method, params, id) {
       if (!BOT_METHODS.has(method)) return null
+      // A vault fill's steps: the bot's come with its chat, the user's own with none.
+      if (method === 'preview.act' && params.action === 'vault') return vault(host, params, id)
       const found = browserFor(host, params.session_id)
       if (!found) return null
       if (method === 'preview.read') return read(found.key, params)
-      return Promise.resolve(failure('Conduit’s shared browser can’t be driven by this version of the app yet.'))
+      return act({ ...found, host, sessionId: String(params.session_id) }, params, id)
     }
   }
 }

@@ -148,6 +148,18 @@ function drawnSettings(): IndexedSetting[] {
     },
     { id: 'main.pcName', label: t('This computer’s name'), page: 'main', section: t('Control from Hermes') },
     { id: 'main.pcBots', label: t('Bots allowed'), page: 'main', section: t('Control from Hermes') },
+    // Settings home: Browser (each bot's guard in the browser it shares with the user).
+    { id: 'main.browserBot', label: t('Bot'), page: 'main', section: t('Browser'), terms: [t('Each bot has a browser of its own: its tabs, its sign-ins, and what it may do there without asking.')], needs: 'connected' },
+    {
+      id: 'main.browserGuard',
+      label: t('Ask before the bot presses'),
+      page: 'main',
+      section: t('Browser'),
+      terms: [t('What buys, sends or deletes'), t('Everything'), t('Nothing (never ask)'), t('A press that’s held waits for your OK on a card in the chat, and nothing is pressed until you answer. Your own clicks are never held.')],
+      needs: 'connected'
+    },
+    { id: 'main.browserAllowed', label: t('Always allowed'), page: 'main', section: t('Browser'), terms: [t('Nothing yet. “Always allow” on a card adds its site here.')], needs: 'connected' },
+    { id: 'main.browserData', label: t('Browsing data'), page: 'main', section: t('Browser'), terms: [t('Clear Browsing Data…')], needs: 'connected' },
     // Settings home: Support.
     { id: 'main.lastCall', label: t('Last live call'), page: 'main', section: support },
     { id: 'main.lastReadAloud', label: t('Last Read Aloud'), page: 'main', section: support },
