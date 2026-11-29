@@ -3467,7 +3467,7 @@ html[data-window='quick'] body {
   white-space: nowrap;
 }
 
-.model-card-busy {
+.spinner.model-card-busy {
   width: 16px;
   height: 16px;
   color: var(--text-3);

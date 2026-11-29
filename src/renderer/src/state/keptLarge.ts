@@ -10,8 +10,8 @@ import { keptAnswersHost, withoutCredentials } from './keptAnswers'
  * Reads are async; a page draws what comes back unless Hermes answered first.
  */
 
-/** Nothing bigger than this is kept, so a write stays a moment's work. */
-export const KEPT_LARGE_BYTES = 8_000_000
+/** Nothing longer than this (JSON characters, about as many bytes for a catalog) is kept, so a write stays a moment's work. */
+export const KEPT_LARGE_CHARS = 8_000_000
 
 export interface LargeStore {
   get(key: string): Promise<unknown>
@@ -23,6 +23,9 @@ export interface LargeStore {
 const keyOf = (host: string, path: string) => `${host}\n${path}`
 
 let store: LargeStore | null = null
+/** The saved dashboards as last told, and those taken out since: a write still out for one taken out is taken back when it lands. */
+let savedHosts: readonly string[] = []
+let removedHosts = new Set<string>()
 
 /** The store in use: IndexedDB in the app, in memory where there's none (tests). */
 export function largeStore(): LargeStore {
@@ -32,6 +35,8 @@ export function largeStore(): LargeStore {
 /** For tests: another store, or the default again with null. */
 export function setLargeStore(next: LargeStore | null): void {
   store = next
+  savedHosts = []
+  removedHosts = new Set()
 }
 
 export function memoryLargeStore(): LargeStore {
@@ -95,15 +100,21 @@ export function largeKeeper(path: string): (value: unknown) => void {
     } catch {
       return
     }
-    if (!size || size > KEPT_LARGE_BYTES) return
+    if (!size || size > KEPT_LARGE_CHARS) return
+    const key = keyOf(asked, path)
     void largeStore()
-      .put(keyOf(asked, path), clean)
+      .put(key, clean)
+      // A dashboard forgotten while the write was out takes it with it.
+      .then(() => (removedHosts.has(asked) ? largeStore().remove(key) : undefined))
       .catch(() => undefined)
   }
 }
 
 /** Forgets the answers of every dashboard not in `hosts` (signed out or removed). */
 export async function forgetKeptLarge(hosts: readonly string[]): Promise<void> {
+  for (const host of savedHosts) if (!hosts.includes(host)) removedHosts.add(host)
+  for (const host of hosts) removedHosts.delete(host)
+  savedHosts = [...hosts]
   try {
     const all = await largeStore().keys()
     for (const key of all) if (!hosts.includes(key.split('\n')[0]!)) await largeStore().remove(key)

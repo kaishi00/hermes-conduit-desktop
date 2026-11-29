@@ -7,6 +7,25 @@
  */
 export const HUB_PATH = '/api/dashboard/plugins/hub'
 export const CATALOG_PATH = '/api/dashboard/plugins/catalog'
+/**
+ * The same catalog built once and kept by the Conduit plugin, with only the
+ * fields this tab reads (notifier#1166): Hermes rebuilds its own on every read,
+ * about 2.2 s on a host with a few catalog installs (2026-11-29).
+ */
+export const KEPT_CATALOG_PATH = '/api/plugins/conduit_push/plugin-catalog'
+
+type Http = (method: 'GET', path: string, body: undefined, timeoutMs: number) => Promise<unknown>
+
+/** The catalog from the plugin's kept copy, else, on a plugin without it or a Hermes it can't build on, Hermes' own route. */
+export async function readCatalog(http: Http): Promise<unknown> {
+  try {
+    return await http('GET', KEPT_CATALOG_PATH, undefined, 30_000)
+  } catch (e) {
+    const code = (e as { code?: unknown })?.code
+    if (code !== 404 && code !== 405 && code !== 501 && code !== 500) throw e
+    return http('GET', CATALOG_PATH, undefined, 30_000)
+  }
+}
 export const INSTALL_PATH = '/api/dashboard/agent-plugins/install'
 
 export interface InstalledPlugin {
@@ -111,11 +130,15 @@ export const tierOf = (tier: unknown): Tier => (tier === 'official' || tier === 
  * The catalog with only what parseCatalog reads, for keeping: Hermes' answer
  * is about 10 MB, 40% of it capability summaries the tab never shows (2026-11-29).
  */
+/** What parseCatalog reads of an entry and of its capabilities: catalogToKeep keeps these and no more. */
+export const CATALOG_ENTRY_KEYS = ['name', 'title', 'description', 'tier', 'installed', 'update_available', 'maintainer', 'category', 'version', 'repo', 'docs_url', 'image', 'screenshots', 'known_issues'] as const
+export const CATALOG_CAPABILITY_KEYS = ['provides_tools', 'provides_hooks', 'provides_middleware', 'requires_env'] as const
+
 export function catalogToKeep(response: unknown): { entries: Row[] } {
   const list = ((response ?? {}) as Row).entries
   if (!Array.isArray(list)) throw new Error('catalog')
-  const keys = ['name', 'title', 'description', 'tier', 'installed', 'update_available', 'maintainer', 'category', 'version', 'repo', 'docs_url', 'image', 'screenshots', 'known_issues']
-  const capabilityKeys = ['provides_tools', 'provides_hooks', 'provides_middleware', 'requires_env']
+  const keys = CATALOG_ENTRY_KEYS
+  const capabilityKeys = CATALOG_CAPABILITY_KEYS
   return {
     entries: list.map(raw => {
       const r = (raw ?? {}) as Row

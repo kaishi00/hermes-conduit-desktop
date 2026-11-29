@@ -16,6 +16,7 @@ import {
   parseInstall,
   parseInstalled,
   parseUpdate,
+  readCatalog,
   pluginPath,
   sourceEntry,
   type CatalogPlugin,
@@ -100,7 +101,7 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
         if (current()) setError(`${t("Couldn't load agent plugins")} ${message(reason)}`)
       }
     )
-    const catalogRead = gateway.http('GET', CATALOG_PATH, undefined, 30_000).then(
+    const catalogRead = readCatalog((method, path, body, timeout) => gateway.http(method, path, body, timeout)).then(
       value => {
         // A read a newer load replaced says nothing: it would draw over the newer one's answer.
         if (!current()) return
