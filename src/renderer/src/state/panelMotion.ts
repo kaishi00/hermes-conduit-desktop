@@ -13,8 +13,10 @@ import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
  * - `pop`: a sheet or a card over the chat, which fades and settles in.
  *
  * Only a change while mounted moves: a panel already open when its pane is
- * drawn shows at once, and swapping one open panel for another doesn't
- * slide. Under Reduce Motion nothing moves.
+ * drawn shows at once. Swapping one open panel for another (the side
+ * panel's tabs, Browser to Work) doesn't slide: the new one grows or
+ * shrinks from the old one's width as its content fades in (`swap`).
+ * Under Reduce Motion nothing moves.
  */
 export type PanelEdge = 'start' | 'end' | 'pop'
 
@@ -72,6 +74,21 @@ export function panelKeyframes(edge: PanelEdge, box: PanelBox): Keyframe[] {
       translate: '0 0',
       clipPath: 'inset(0 0px 0 0)'
     }
+  ]
+}
+
+export const PANEL_SWAP_MS = 220
+
+/**
+ * A swap's keyframes: the new panel starts at the old one's width, so the
+ * chat beside it eases to its new width rather than jumping, and its
+ * content fades in over the first part of it.
+ */
+export function swapKeyframes(from: number, to: number): Keyframe[] {
+  return [
+    { width: `${from}px`, opacity: 0, offset: 0 },
+    { opacity: 1, offset: 0.6 },
+    { width: `${to}px`, opacity: 1, offset: 1 }
   ]
 }
 
@@ -150,9 +167,14 @@ export function usePanelPresence(
   // The `shown` the last slide started from. A ref rather than a one-shot
   // flag, so StrictMode's second effect run on mount still sees no flip.
   const lastShown = useRef(shown)
+  // A swap's animation, kept apart from the slides: a close mid-swap stops it and slides out
+  // from where the panel is, rather than turning it around.
+  const swapping = useRef<Animation | null>(null)
   useLayoutEffect(() => {
     if (lastShown.current === shown) return
     lastShown.current = shown
+    swapping.current?.cancel()
+    swapping.current = null
     // Flipped back partway through a slide (a reopen mid-close, or a close
     // mid-open or mid-turn): the slide turns around where it is instead of
     // snapping to its end and starting over.
@@ -211,5 +233,42 @@ export function usePanelPresence(
     // Only a flip of `shown` starts a slide; `leaving` is read as that flip set it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shown])
+  // The panel on screen and its width, for the next swap: the old panel is gone from the page by
+  // the time the new one is drawn, so its width is kept as it changes (a drag, the window, a swap
+  // still under way, so the next one starts where this one is).
+  const lastPanel = useRef<Element | null>(null)
+  const lastWidth = useRef(0)
+  const swapShown = useRef(shown)
+  const watching = useRef<ResizeObserver | null>(null)
+  useLayoutEffect(() => {
+    const panel = holder.current?.firstElementChild ?? null
+    const flipped = swapShown.current !== shown
+    swapShown.current = shown
+    if (panel === lastPanel.current) return
+    const previous = lastPanel.current
+    const from = lastWidth.current
+    lastPanel.current = panel
+    watching.current?.disconnect()
+    watching.current = null
+    if (!(panel instanceof HTMLElement)) return
+    lastWidth.current = panel.getBoundingClientRect().width
+    if (typeof ResizeObserver === 'function') {
+      watching.current = new ResizeObserver(() => (lastWidth.current = panel.getBoundingClientRect().width))
+      watching.current.observe(panel)
+    }
+    // Only a swap while open: an open or a close slides instead (above).
+    if (flipped || !previous || !shown || holding || edge === 'pop' || motionStill() || typeof panel.animate !== 'function') return
+    const to = panel.getBoundingClientRect().width
+    // A slide or swap left on the old panel stops; the new one takes over from its width.
+    for (const animation of running.current) animation.cancel()
+    running.current = []
+    swapping.current?.cancel()
+    const animation = panel.animate(swapKeyframes(from || to, to), { duration: PANEL_SWAP_MS, easing: OPEN_EASE })
+    animation.onfinish = () => {
+      if (swapping.current === animation) swapping.current = null
+    }
+    swapping.current = animation
+  })
+  useLayoutEffect(() => () => watching.current?.disconnect(), [])
   return { holder, present: shown || holding, leaving: holding }
 }

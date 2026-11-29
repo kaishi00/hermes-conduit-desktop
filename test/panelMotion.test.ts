@@ -2,7 +2,7 @@
 import { act, createElement, StrictMode, type ComponentType, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { PANEL_CLOSE_MS, panelKeyframes, usePanelPresence, type PanelEdge } from '../src/renderer/src/state/panelMotion'
+import { PANEL_CLOSE_MS, panelKeyframes, swapKeyframes, usePanelPresence, type PanelEdge } from '../src/renderer/src/state/panelMotion'
 
 let PanelPresence: ComponentType<{ edge: PanelEdge; children?: ReactNode }>
 beforeAll(async () => {
@@ -31,12 +31,20 @@ const finish = (fake: Fake) => {
 let started: Fake[] = []
 let still = false
 const realAnimate = Element.prototype.animate
+const realRect = Element.prototype.getBoundingClientRect
+/** Panels' widths by their data-name; happy-dom lays nothing out. */
+let widths: Record<string, number> = {}
 const realMatchMedia = window.matchMedia
 
 beforeEach(() => {
   vi.useFakeTimers()
   started = []
   still = false
+  widths = {}
+  Element.prototype.getBoundingClientRect = function (this: Element) {
+    const width = widths[this.getAttribute('data-name') ?? ''] ?? 0
+    return { width, height: 0, x: 0, y: 0, top: 0, left: 0, right: width, bottom: 0, toJSON() {} } as DOMRect
+  }
   Element.prototype.animate = function (this: Element, keyframes: Keyframe[], options: KeyframeAnimationOptions) {
     const target = this
     const fake: Fake = {
@@ -70,6 +78,7 @@ afterEach(() => {
     host.remove()
   }
   Element.prototype.animate = realAnimate
+  Element.prototype.getBoundingClientRect = realRect
   window.matchMedia = realMatchMedia
   vi.useRealTimers()
 })
@@ -84,7 +93,7 @@ function draw(edge: 'start' | 'end' | 'pop', first: ReactNode) {
   render(first)
   return { host, render }
 }
-const panel = (name: string) => createElement('aside', { className: 'ws-panel', 'data-name': name }, name)
+const panel = (name: string) => createElement('aside', { key: name, className: 'ws-panel', 'data-name': name }, name)
 
 describe('panelKeyframes', () => {
   it('takes a trailing panel out of the row and past its edge', () => {
@@ -162,11 +171,51 @@ describe('PanelPresence', () => {
     expect(host.querySelector('[data-name="Work"]')).toBeNull()
   })
 
-  it("doesn't slide when one open panel swaps for another", () => {
-    const { host, render } = draw('end', panel('Work'))
-    render(panel('Files'))
-    expect(host.querySelector('[data-name="Files"]')).not.toBeNull()
+  it("eases a swapped-in panel from the old one's width as its content fades in", () => {
+    widths = { Browser: 560, Work: 340 }
+    const { host, render } = draw('end', panel('Browser'))
+    render(panel('Work'))
+    expect(host.querySelector('[data-name="Work"]')).not.toBeNull()
+    expect(host.querySelector('[data-name="Browser"]')).toBeNull()
+    expect(started).toHaveLength(1)
+    expect(started[0].effect.target).toBe(host.querySelector('[data-name="Work"]'))
+    expect(started[0].keyframes).toEqual(swapKeyframes(560, 340))
+    expect(started[0].keyframes[0]).toMatchObject({ width: '560px', opacity: 0 })
+    expect(started[0].keyframes[2]).toMatchObject({ width: '340px', opacity: 1 })
+    // It holds no pose once done: the panel's own width takes over.
+    expect(started[0].options.fill).toBeUndefined()
+  })
+
+  it("doesn't ease a swap under Reduce Motion", () => {
+    still = true
+    widths = { Browser: 560, Work: 340 }
+    const { render } = draw('end', panel('Browser'))
+    render(panel('Work'))
     expect(started).toHaveLength(0)
+  })
+
+  it('closing mid-swap stops the swap and slides the panel out', () => {
+    widths = { Browser: 560, Work: 340 }
+    const { host, render } = draw('end', panel('Browser'))
+    render(panel('Work'))
+    render(null)
+    expect(started).toHaveLength(2)
+    expect(started[0].cancelled).toBe(true)
+    expect(started[0].reversed).toBe(false)
+    expect(started[1].options.direction).toBe('reverse')
+    act(() => finish(started[1]))
+    expect(host.querySelector('[data-name="Work"]')).toBeNull()
+  })
+
+  it("doesn't ease a panel that opens after the last one closed", () => {
+    widths = { Browser: 560, Work: 340 }
+    const { render } = draw('end', panel('Browser'))
+    render(null)
+    act(() => finish(started[0]))
+    render(panel('Work'))
+    expect(started).toHaveLength(2)
+    expect(started[1].options.direction).toBe('normal')
+    expect(started[1].keyframes[0]).not.toHaveProperty('width')
   })
 
   it('turns a closing panel around where it is when it reopens', () => {
@@ -213,11 +262,13 @@ describe('PanelPresence', () => {
     render(createElement('aside', { key: 'work', 'data-name': 'Work' }, 'Work'))
     render(createElement('aside', { key: 'files', 'data-name': 'Files' }, 'Files'))
     render(null)
-    expect(started).toHaveLength(2)
+    // The open's slide stopped at the swap, the swap stopped at the close, and the close slides Files.
+    expect(started).toHaveLength(3)
     expect(started[0].cancelled).toBe(true)
     expect(started[0].reversed).toBe(false)
-    expect(started[1].effect.target).toBe(host.querySelector('[data-name="Files"]'))
-    expect(started[1].options.direction).toBe('reverse')
+    expect(started[1].cancelled).toBe(true)
+    expect(started[2].effect.target).toBe(host.querySelector('[data-name="Files"]'))
+    expect(started[2].options.direction).toBe('reverse')
   })
 
   it('opens and closes at once under Reduce Motion', () => {
