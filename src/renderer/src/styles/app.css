@@ -12134,10 +12134,21 @@ button.secondary.danger {
 }
 
 /* The bots list beside a bot's chat, a group chat, New Bot and Edit Bot (BotsHome's side layout). */
+.bot-side-head h1 {
+  /* The heading keeps its width; the search field beside it is what shrinks
+     (.chatlist-head h1 is flex: 1 with min-width: 0 for the Projects title). */
+  flex: none;
+}
+
 .bot-side-head .bot-side-search {
   flex: 1;
+  min-width: 0;
   max-width: 240px;
   margin: 0;
+}
+
+.bot-side-head .bot-side-search input {
+  min-width: 0;
 }
 
 .bot-side-head .round {
