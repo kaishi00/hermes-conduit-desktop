@@ -75,7 +75,11 @@ export function readOver(state: TranscriptState): boolean {
  * message isn't stored yet, and draws it where the turn began.
  */
 
-/** When after the start the stored rows are read, while the message isn't stored yet. */
+/**
+ * The waits before each read, the first from the start and each next from the read before (reads at
+ * about 0.7, 2.2 and 5.2 s), while the message isn't stored yet. One not drawn by the last, or by the
+ * turn's end, is read with the chat once the turn ends.
+ */
 export const ELSEWHERE_READS_MS = [700, 1_500, 3_000]
 
 /** Whether a turn starting now is another app's: nothing this window sent is on its way, held or named to start. */
