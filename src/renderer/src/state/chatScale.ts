@@ -149,8 +149,18 @@ export function drawChatScale(scale: number): void {
   if (root.style.getPropertyValue('--chat-scale') === String(scale)) return
   const was = chatScaleNow()
   for (const el of scrollers) if (el.clientHeight === 0) owed.set(el, ((owed.get(el) ?? 1) * scale) / was)
+  keepPlaces(() => root.style.setProperty('--chat-scale', String(scale)))
+}
+
+/**
+ * Runs a change that lays the transcripts out anew (a text size, the chat's width), every transcript on
+ * show staying on what it showed: a reader at the end stays there, one scrolled up keeps their row.
+ */
+export function keepPlaces(change: () => void): void {
+  // A hidden pane's rows lay out anew too: once shown, a reader who was at the end goes back to it (settleOwed).
+  for (const el of scrollers) if (el.clientHeight === 0 && !owed.has(el)) owed.set(el, 1)
   const places = [...scrollers].map(el => placeOf(asScaleScroller(el)))
-  root.style.setProperty('--chat-scale', String(scale))
-  // Reading the rows after the change lays them out at the new size, before the window paints.
+  change()
+  // Reading the rows after the change lays them out anew, before the window paints.
   for (const put of places) put?.()
 }

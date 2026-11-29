@@ -4,6 +4,8 @@ import { locale, t } from '@shared/i18n'
 import { money, parseBreakdown, parseSessionUsage, sessionUsagePath, type ContextBreakdown, type SessionUsage } from '../state/context'
 import type { OpenChat } from '../state/useChat'
 import { Icon } from './icons'
+import { promptCacheClock } from '../state/promptCache'
+import { usePromptCacheState } from '../state/usePromptCache'
 
 interface Props {
   chat: OpenChat
@@ -97,6 +99,7 @@ export function ContextPanel({ chat, profile, running, onClose, onCompress }: Pr
           <dd>{t('{count} tokens', { count: count(window_?.used ?? 0) })}</dd>
           <dt>{t('Capacity')}</dt>
           <dd>{capacity ? t('{count} tokens', { count: count(capacity) }) : '—'}</dd>
+          <PromptCacheFact warmUntil={chat.cacheWarmUntil} />
         </dl>
         <div className="context-meter">
           <div className="context-meter-top">
@@ -166,6 +169,20 @@ export function ContextPanel({ chat, profile, running, onClose, onCompress }: Pr
         </section>
       </div>
     </div>
+  )
+}
+
+/** The prompt cache's state, as the composer's chip has it, with when it goes cold; nothing while it's unknown. */
+function PromptCacheFact({ warmUntil }: { warmUntil?: number }) {
+  const { live, timeLeft } = usePromptCacheState(warmUntil)
+  if (live === undefined || warmUntil === undefined) return null
+  return (
+    <>
+      <dt>{t('Prompt cache')}</dt>
+      <dd title={live ? t('Your next message reuses the cached prompt, so it costs less and starts faster.') : t('Your next message processes the whole prompt again.')}>
+        {live ? t('Live, {time} left (until {clock})', { time: timeLeft ?? '', clock: promptCacheClock(warmUntil) }) : t('Cold')}
+      </dd>
+    </>
   )
 }
 

@@ -71,3 +71,34 @@ describe('a text size change a hidden or parked chat missed (#641)', () => {
     expect(rescaledTop(900, undefined, 2)).toBe(900)
   })
 })
+
+describe('a chat width change a hidden chat missed', () => {
+  afterEach(() => delete document.documentElement.dataset.chatWidth)
+
+  it('puts a covered pane that was at its end back at its end', async () => {
+    const { drawChatWidth } = await import('../src/renderer/src/state/chatWidth')
+    const { el, size } = scroller(500, 4000, 3500)
+    const off = keepPlaceOnScale(el)
+    size.view = 0
+    settleOwed(el)
+    drawChatWidth('full')
+    // Shown again: its rows rewrapped shorter, its scrollTop past the new end.
+    size.view = 500
+    size.height = 3000
+    settleOwed(el)
+    expect(size.top).toBe(3000)
+    off()
+  })
+
+  it('leaves a covered pane scrolled up where it was', async () => {
+    const { drawChatWidth } = await import('../src/renderer/src/state/chatWidth')
+    const { el, size } = scroller(500, 4000, 1000)
+    const off = keepPlaceOnScale(el)
+    size.view = 0
+    drawChatWidth('wide')
+    size.view = 500
+    settleOwed(el)
+    expect(size.top).toBe(1000)
+    off()
+  })
+})

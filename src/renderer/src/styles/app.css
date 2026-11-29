@@ -608,7 +608,7 @@ a:hover {
 }
 
 .transcript-inner {
-  max-width: 780px;
+  max-width: var(--chat-column);
   margin: 0 auto;
   padding: 12px 32px 24px;
   display: flex;
@@ -998,8 +998,24 @@ a:hover {
 
 /* Composer ----------------------------------------------------------- */
 
+/* The chat's column (Settings › Chat width, state/chatWidth.ts): the transcript, the docks above the
+   composer and the composer share it. Comfortable 780 px, Wide up to 1040 px, Full width the whole pane. */
 :root {
-  --composer-max-width: 780px;
+  --chat-column: 780px;
+}
+:root[data-chat-width='wide'] {
+  --chat-column: 1040px;
+}
+:root[data-chat-width='full'] {
+  --chat-column: 100%;
+}
+/* The transcript is zoomed by the text size, so it fills its pane outright rather than by a percentage. */
+:root[data-chat-width='full'] .transcript-inner {
+  max-width: none;
+}
+
+:root {
+  --composer-max-width: var(--chat-column);
   --composer-inline-padding: 24px;
 }
 
@@ -4989,6 +5005,28 @@ html[data-window='quick'] body {
   opacity: 0.55;
 }
 
+/* Hermes' live/cold prompt cache pill (hermes-agent#161103). */
+.prompt-cache-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.prompt-cache-chip svg {
+  width: 12px;
+  height: 12px;
+  flex: none;
+}
+
+.prompt-cache-chip.live {
+  color: var(--success);
+}
+
+.prompt-cache-chip.cold {
+  color: var(--warning);
+}
+
 .context-ring {
   flex: none;
 }
@@ -7510,7 +7548,7 @@ button.cap-row-text {
 /* The agent's plan above the composer: a line that opens into the list. */
 .plan-dock {
   margin: 0 auto 6px;
-  width: min(100%, 760px);
+  width: min(100%, calc(var(--chat-column) - 20px));
   padding: 0 12px;
   box-sizing: border-box;
 }
@@ -7519,7 +7557,7 @@ button.cap-row-text {
   align-items: center;
   gap: 12px;
   margin: 0 auto 6px;
-  width: min(100% - 24px, 736px);
+  width: min(100% - 24px, calc(var(--chat-column) - 44px));
   padding: 8px 10px 8px 14px;
   box-sizing: border-box;
   border: 1px solid var(--line);
@@ -7719,7 +7757,7 @@ button.cap-row-text {
 /* The chat's goal, loop and heartbeat above the composer. */
 .control-dock {
   margin: 0 auto 6px;
-  width: min(100%, 760px);
+  width: min(100%, calc(var(--chat-column) - 20px));
   padding: 0 12px;
   box-sizing: border-box;
   display: flex;
@@ -9766,7 +9804,7 @@ button.cap-row-text {
 
 .suggested-replies {
   width: 100%;
-  max-width: 780px;
+  max-width: var(--chat-column);
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
@@ -10825,7 +10863,7 @@ button.secondary.danger {
  * Ctrl/Cmd with + and -) at any width: opening or closing the sidebar or a
  * side panel, or resizing the window, never changes it (a reader on Reddit,
  * 2026-11-25: the font size changed as the side panels opened and closed).
- * The column stays 780 px, and a wider chat shows wider margins.
+ * The column follows Settings › Chat width (780 px by default), and a chat wider than it shows wider margins.
  */
 .chat {
   container: chat / inline-size;
@@ -11152,7 +11190,7 @@ button.secondary.danger {
   /* Lined up with the message box under it (.composer-wrap's padding, .composer's width and inset). */
   box-sizing: border-box;
   width: 100%;
-  max-width: 828px;
+  max-width: calc(var(--chat-column) + 48px);
   margin: 0 auto -6px;
   padding: 0 24px 0 36px;
   overflow-x: auto;
@@ -11212,7 +11250,7 @@ button.secondary.danger {
   flex-direction: column;
   gap: 8px;
   width: 100%;
-  max-width: 780px;
+  max-width: var(--chat-column);
   max-height: 300px;
   margin: 0 auto;
   overflow-y: auto;
