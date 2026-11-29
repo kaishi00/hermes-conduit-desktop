@@ -62,3 +62,36 @@ describe('a Markdown picture inside a link', () => {
     expect(html).toContain('linked-picture')
   })
 })
+
+describe('a Markdown picture beside a link’s words (issue 3485)', () => {
+  const t3 = '[![T3](https://app.t3.codes/favicon-32x32.png) Open in T3](https://app.t3.codes/threads/abc)'
+
+  it('draws in the line as the link’s icon, followed by its words', () => {
+    const html = draw(t3)
+    expect(html).toMatch(
+      /<a href="https:\/\/app.t3.codes\/threads\/abc"[^>]*><img class="link-icon" src="https:\/\/app.t3.codes\/favicon-32x32.png" alt="T3" title="T3"[^>]*\/> Open in T3<\/a>/
+    )
+    expect(html).not.toContain('linked-picture')
+    expect(html).not.toContain('<button')
+  })
+
+  it('takes the place of the site’s own icon', () => {
+    expect(draw(t3)).not.toContain('link-favicon')
+  })
+
+  it('is the text’s height, its shape kept', () => {
+    const css = readFileSync(new URL('../src/renderer/src/styles/app.css', import.meta.url), 'utf8')
+    expect(css).toMatch(/\.link-icon \{[^}]*width: 1\.25em;[^}]*height: 1\.25em;[^}]*object-fit: contain;/)
+  })
+
+  it('is an icon in a chat link too', async () => {
+    const card = '../src/renderer/src/components/WorkLinkCard.tsx'
+    const { WorkLinks } = (await import(/* @vite-ignore */ card)) as { WorkLinks: { Provider: unknown } }
+    const actions = { open: () => {}, item: () => undefined, titleOf: () => undefined }
+    const html = renderToStaticMarkup(
+      createElement(WorkLinks.Provider as never, { value: actions }, createElement(Markdown as never, { text: '[![W](https://example.com/w.png) Open W3](conduit://session/abc)' }))
+    )
+    expect(html).toContain('class="chat-link"')
+    expect(html).toContain('class="link-icon"')
+  })
+})

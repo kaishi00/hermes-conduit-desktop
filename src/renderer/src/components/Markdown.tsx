@@ -166,7 +166,7 @@ function Pre({ children }: { children?: ReactNode }) {
 }
 
 /** A link to a chat (`conduit://session/…`): opens it in the chat's column, where there is one; plain words elsewhere. */
-function ChatLink({ href, children }: { href: string; children?: ReactNode }) {
+function ChatLink({ href, icons, children }: { href: string; icons: boolean; children?: ReactNode }) {
   const actions = useContext(WorkLinks)
   const session = sessionInLink(href)
   if (!actions || !session) return <span>{children}</span>
@@ -179,17 +179,56 @@ function ChatLink({ href, children }: { href: string; children?: ReactNode }) {
         actions.open(session.sessionId, session.profile)
       }}
     >
-      <InLink.Provider value>{children}</InLink.Provider>
+      <InLink.Provider value={icons ? 'icon' : 'picture'}>{children}</InLink.Provider>
     </a>
   )
 }
 
-/** Set inside a link: a picture there is part of the link, so a click follows it. */
-const InLink = createContext(false)
+/**
+ * Set inside a link: a picture there is part of the link, so a click follows it. Beside the
+ * link's words it's the link's icon, the text's height (issue 3485); a link that is only a
+ * picture draws it as a reply's picture.
+ */
+const InLink = createContext<false | 'picture' | 'icon'>(false)
 
-/** A Markdown picture: a reply's picture that opens larger, or inside a link the same picture as the link's (Eric 2026-11-27). */
+/** A hast node, as react-markdown hands it to a component. */
+type HastNode = { type: string; tagName?: string; value?: string; children?: HastNode[] }
+
+/** Whether a link holds a picture and words beside it, `[![T3](…/favicon.png) Open in T3](…)`. */
+export function pictureBesideWords(node?: HastNode): boolean {
+  let pictures = 0
+  let words = ''
+  const walk = (n: HastNode) => {
+    if (n.type === 'element' && n.tagName === 'img') pictures++
+    else if (n.type === 'text') words += n.value ?? ''
+    n.children?.forEach(walk)
+  }
+  node?.children?.forEach(walk)
+  return pictures > 0 && words.trim() !== ''
+}
+
+/** A picture beside a link's words: in the line at the text's height, its alt text if it won't load. */
+function LinkIcon({ src, name, title }: { src: string; name: string; title?: string }) {
+  const [failed, setFailed] = useState(false)
+  if (failed) return <>{name}</>
+  return (
+    <img
+      className="link-icon"
+      src={src}
+      alt={name}
+      title={title || name}
+      decoding="async"
+      referrerPolicy="no-referrer"
+      onError={() => setFailed(true)}
+    />
+  )
+}
+
+/** A Markdown picture: a reply's picture that opens larger, or inside a link the same picture as the link's (Eric 2026-11-27), or the link's icon beside its words (issue 3485). */
 function MarkdownPicture({ src, name, title }: { src: string; name: string; title?: string }) {
-  return useContext(InLink) ? (
+  const inLink = useContext(InLink)
+  if (inLink === 'icon') return <LinkIcon src={src} name={name} title={title} />
+  return inLink ? (
     <span className="reply-picture linked-picture">
       <img src={src} alt={name} title={title || name} />
     </span>
@@ -204,15 +243,20 @@ const urlTransform = (url: string) => (url.startsWith(SESSION_LINK) ? url : defa
 // Made once, so each element keeps its component across renders: a streaming
 // reply redraws its last block, and a fresh renderer would remount its Copy button.
 const components: Components = {
-  a: ({ href, children }) =>
-    href?.startsWith(SESSION_LINK) ? (
-      <ChatLink href={href}>{children}</ChatLink>
+  // A link with its own icon beside its words (issue 3485) shows that, not its site's.
+  a: ({ href, children, node }) => {
+    const icons = pictureBesideWords(node as HastNode | undefined)
+    return href?.startsWith(SESSION_LINK) ? (
+      <ChatLink href={href} icons={icons}>
+        {children}
+      </ChatLink>
     ) : (
       <a href={href} target="_blank" rel="noreferrer">
-        <Favicon href={href} />
-        <InLink.Provider value>{children}</InLink.Provider>
+        {icons ? null : <Favicon href={href} />}
+        <InLink.Provider value={icons ? 'icon' : 'picture'}>{children}</InLink.Provider>
       </a>
-    ),
+    )
+  },
   pre: ({ children }) => <Pre>{children}</Pre>,
   code: ({ className, children }) => <Code className={className}>{children}</Code>,
   // A Markdown picture draws as a reply's picture: never wider than its column, a click opens it larger.
