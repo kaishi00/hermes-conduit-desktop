@@ -1145,7 +1145,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
         reported = params.text as string
         await reportTurnSurface(sid, reported, options.spoken ? 'spoken' : 'typed', readsRepliesAloud())
         const submit = async () => {
-          let receipt: { status?: unknown; admission_id?: unknown; forwarded?: unknown } | null
+          let receipt: { status?: unknown; admission_id?: unknown; forwarded?: unknown; voice_stopped?: unknown } | null
           try {
             receipt = await gateway.rpc('prompt.submit', params)
           } catch (e) {
@@ -1153,6 +1153,11 @@ export function useChat(storedId: string | null, profile: string | undefined, se
             if (!preview || !String(e instanceof Error ? e.message : e).includes('title_preview')) throw e
             delete params.title_preview
             receipt = await gateway.rpc('prompt.submit', params)
+          }
+          // A bare stop phrase ended the chat's Local Live voice chat: nothing was admitted, so no turn settles the row.
+          if (receipt?.voice_stopped === true) {
+            dispatch({ type: 'corrected', key, steer: false })
+            return
           }
           // The Webapp's queue took it behind the running turn: it waits in the dock until its turn starts.
           // `hermes dashboard` forwards a send into a turn the gateway runs to the gateway's queue: it waits

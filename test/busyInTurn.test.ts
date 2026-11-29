@@ -9,7 +9,7 @@ import { useTranscript } from '../src/renderer/src/state/transcriptStore'
 import { busyModeOf, sendIntoRunningTurn } from '../src/renderer/src/state/busyMode'
 import { turnControl } from '../src/renderer/src/state/turnControl'
 import { GatewayError } from '../src/renderer/src/gateway'
-import { noteDashboardProfiles } from '../src/renderer/src/state/dashboardProfile'
+import { dashboardProfilePath, noteDashboardProfiles, setDashboardProfilesHost } from '../src/renderer/src/state/dashboardProfile'
 
 /**
  * A message into a running turn on the Webapp takes the chat's busy mode, and the
@@ -73,7 +73,7 @@ let mounted: { unmount: () => void }[] = []
 afterEach(() => {
   mounted.forEach(hook => hook.unmount())
   mounted = []
-  noteDashboardProfiles('h1', null)
+  setDashboardProfilesHost('')
 })
 
 const chatOnWebapp = ({ profile }: { profile?: string }) => {
@@ -258,7 +258,9 @@ describe('busy mode', () => {
   })
 
   it("reads the chat's profile with Hermes' own parameter once the plugin scopes its routes", async () => {
+    setDashboardProfilesHost('h1')
     noteDashboardProfiles('h1', ['dashboard-profiles'])
+    expect(dashboardProfilePath('/api/x', 'yelan')).toBe('/api/x?conduit_profile=yelan')
     busy = 'steer'
     const hook = await runningChat('yelan')
     await act(async () => {
@@ -275,6 +277,17 @@ describe('busy mode', () => {
       await hook.result().send('stop')
     })
     expect(sent('prompt.submit')).toEqual([])
+    expect(hook.result().transcript.items.find(i => i.kind === 'user')).toMatchObject({ text: 'stop', pending: false })
+  })
+
+  it('a stop phrase the ordinary send took settles its row', async () => {
+    busy = 'queue'
+    answers['prompt.submit'] = { ok: true, result: { voice_stopped: true } }
+    const hook = await runningChat()
+    await act(async () => {
+      await hook.result().send('stop')
+    })
+    expect(sent('prompt.submit')).toHaveLength(1)
     expect(hook.result().transcript.items.find(i => i.kind === 'user')).toMatchObject({ text: 'stop', pending: false })
   })
 
