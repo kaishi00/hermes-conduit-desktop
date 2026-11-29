@@ -1,0 +1,265 @@
+// @vitest-environment happy-dom
+import { act } from 'react'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { renderHook, settle } from './hookHarness'
+import { useChat } from '../src/renderer/src/state/useChat'
+import { forgetTranscripts } from '../src/renderer/src/state/transcriptCache'
+import { forgetChatLengths } from '../src/renderer/src/state/chatLength'
+import { useTranscript } from '../src/renderer/src/state/transcriptStore'
+import { busyModeOf, sendIntoRunningTurn } from '../src/renderer/src/state/busyMode'
+import { turnControl } from '../src/renderer/src/state/turnControl'
+import { GatewayError } from '../src/renderer/src/gateway'
+
+/**
+ * A message into a running turn on the Webapp takes the chat's busy mode, and the
+ * Webapp's turn controls and queue verbs name the turn and the chat's profile
+ * (hermes-conduit-desktop: Interrupt setting ignored, Send now refused in a Bot Chat).
+ */
+
+type Event = { type: string; session_id?: string; payload?: unknown }
+type Call = { method: string; params: Record<string, unknown> }
+let listeners: ((event: Event) => void)[] = []
+let calls: Call[] = []
+let busy = 'interrupt'
+let running = true
+let answers: Record<string, unknown> = {}
+let reads: string[] = []
+
+const refusal = (reason: string) => ({ ok: false, error: reason, code: 4001, reason })
+
+beforeEach(() => {
+  forgetTranscripts()
+  forgetChatLengths()
+  listeners = []
+  calls = []
+  busy = 'interrupt'
+  running = true
+  answers = {}
+  reads = []
+  ;(window as unknown as { conduit: unknown }).conduit = {
+    rpcOutcome: async (method: string, params: Record<string, unknown>) => {
+      calls.push({ method, params })
+      if (method in answers) {
+        const answer = answers[method]
+        return typeof answer === 'function' ? (answer as (p: Record<string, unknown>) => unknown)(params) : answer
+      }
+      if (method === 'session.resume') {
+        if (params.omit_messages) return { ok: true, result: { session_id: String(params.session_id), running, execution_generation: 7 } }
+        return { ok: true, result: { session_id: 'live-a', stored_session_id: 'a', messages: [] } }
+      }
+      if (method === 'session.redirect') return params.execution_generation === 7 ? { ok: true, result: { status: 'redirected', text: params.text } } : refusal('invalid_params')
+      if (method === 'session.steer') return params.execution_generation === 7 ? { ok: true, result: { status: 'queued', text: params.text } } : refusal('invalid_params')
+      if (method === 'session.interrupt') return params.execution_generation === 7 ? { ok: true, result: {} } : refusal('stale_generation')
+      if (method === 'prompt.submit') return { ok: true, result: { status: 'queued', admission_id: 'adm-1' } }
+      if (method === 'prompt.steer_queued') return params.profile === 'yelan' ? { ok: true, result: { status: 'started' } } : refusal('not_found')
+      return { ok: true, result: {} }
+    },
+    httpOutcome: async (method: string, path: string) => {
+      if (method === 'GET' && path.startsWith('/api/config')) {
+        reads.push(path)
+        return { ok: true, result: { display: { busy_input_mode: busy } } }
+      }
+      return { ok: false, error: 'none', code: 404 }
+    },
+    onEvent: (listener: (event: Event) => void) => {
+      listeners.push(listener)
+      return () => (listeners = listeners.filter(l => l !== listener))
+    }
+  }
+})
+
+let mounted: { unmount: () => void }[] = []
+afterEach(() => {
+  mounted.forEach(hook => hook.unmount())
+  mounted = []
+})
+
+const chatOnWebapp = ({ profile }: { profile?: string }) => {
+  const chat = useChat('a', profile, true, true, false, undefined, 'h1')
+  return { ...chat, transcript: useTranscript(chat.transcriptStore) }
+}
+
+async function runningChat(profile?: string) {
+  const hook = renderHook(chatOnWebapp, { profile })
+  mounted.push(hook)
+  await settle()
+  act(() => listeners.forEach(l => l({ type: 'message.start', session_id: 'live-a', payload: {} })))
+  await settle()
+  expect(hook.result().transcript.running).toBe(true)
+  calls = []
+  return hook
+}
+
+const sent = (method: string) => calls.filter(c => c.method === method)
+
+describe('a message into a running turn on the Webapp', () => {
+  it('Interrupt turns the reply to it, naming the turn, and never queues it', async () => {
+    const hook = await runningChat()
+    await act(async () => {
+      await hook.result().send('do this instead')
+    })
+    expect(reads).toEqual(['/api/config'])
+    expect(sent('session.redirect')[0]?.params).toMatchObject({ session_id: 'live-a', text: 'do this instead', execution_generation: 7 })
+    expect(sent('prompt.submit')).toEqual([])
+    const row = hook.result().transcript.items.find(i => i.kind === 'user')
+    expect(row).toMatchObject({ text: 'do this instead', pending: false })
+    expect(row && 'steer' in row ? row.steer : undefined).toBeUndefined()
+  })
+
+  it('Steer adds it to the reply', async () => {
+    busy = 'steer'
+    const hook = await runningChat('yelan')
+    await act(async () => {
+      await hook.result().send('keep it short')
+    })
+    expect(reads).toEqual(['/api/config?profile=yelan'])
+    expect(sent('session.steer')[0]?.params).toMatchObject({ text: 'keep it short', execution_generation: 7, profile: 'yelan' })
+    expect(sent('prompt.submit')).toEqual([])
+    expect(hook.result().transcript.items.find(i => i.kind === 'user')).toMatchObject({ text: 'keep it short', steer: true, pending: false })
+  })
+
+  it('Queue lets it wait its turn', async () => {
+    busy = 'queue'
+    const hook = await runningChat()
+    await act(async () => {
+      await hook.result().send('after that')
+    })
+    expect(sent('session.redirect')).toEqual([])
+    expect(sent('session.steer')).toEqual([])
+    expect(sent('prompt.submit')).toHaveLength(1)
+  })
+
+  it('goes as a send when the turn ended before the redirect reached it', async () => {
+    const hook = await runningChat()
+    running = false
+    await act(async () => {
+      await hook.result().send('next one')
+    })
+    expect(sent('session.redirect')).toEqual([])
+    expect(sent('prompt.submit')).toHaveLength(1)
+  })
+
+  it('goes as a send when Hermes refuses the correction', async () => {
+    answers['session.redirect'] = refusal('execution_not_ready')
+    const hook = await runningChat()
+    await act(async () => {
+      await hook.result().send('next one')
+    })
+    expect(sent('prompt.submit')).toHaveLength(1)
+  })
+
+  it('a message with files always waits its turn', async () => {
+    const hook = await runningChat()
+    await act(async () => {
+      await hook.result().send('see this', [{ kind: 'file', name: 'a.txt', path: '/tmp/a.txt' } as never])
+    })
+    expect(reads).toEqual([])
+    expect(sent('session.redirect')).toEqual([])
+  })
+})
+
+describe('the Webapp names what it acts on', () => {
+  it('Stop names the running turn', async () => {
+    const hook = await runningChat()
+    await act(async () => {
+      await hook.result().stop()
+    })
+    expect(sent('session.interrupt')[0]?.params).toMatchObject({ session_id: 'live-a', execution_generation: 7 })
+    expect(hook.result().transcript.items.some(i => i.kind === 'notice')).toBe(false)
+  })
+
+  it("Send now in another profile's chat names that profile", async () => {
+    const hook = await runningChat('yelan')
+    await act(async () => {
+      await hook.result().sendQueuedNow({ admissionId: 'adm-9', inputId: '', text: 'x', status: 'queued', sequence: 1, canSendNow: true, canEdit: true, steering: false })
+    })
+    expect(sent('prompt.steer_queued')[0]?.params).toEqual({ session_id: 'live-a', admission_id: 'adm-9', profile: 'yelan' })
+  })
+
+  it('a Webapp that takes no profile on a queue verb gets it without', async () => {
+    answers['prompt.cancel'] = (params: Record<string, unknown>) => (params.profile ? refusal('invalid_params') : { ok: true, result: { status: 'terminal' } })
+    const hook = await runningChat('yelan')
+    await act(async () => {
+      await hook.result().cancelQueued({ admissionId: 'adm-9', inputId: '', text: 'x', status: 'queued', sequence: 1, canSendNow: true, canEdit: true, steering: false })
+    })
+    expect(sent('prompt.cancel').map(c => c.params.profile)).toEqual(['yelan', undefined])
+  })
+})
+
+describe('turnControl', () => {
+  const rpcOf = (answer: (method: string, params: Record<string, unknown>) => unknown) => {
+    const log: Call[] = []
+    const rpc = async (method: string, params: Record<string, unknown>) => {
+      log.push({ method, params })
+      const result = answer(method, params)
+      if (result instanceof GatewayError) throw result
+      return result
+    }
+    return { rpc, log }
+  }
+
+  it("sends the dashboard's shape on hermes dashboard", async () => {
+    const { rpc, log } = rpcOf(() => ({ status: 'redirected' }))
+    expect(await turnControl(rpc, 'session.redirect', 's', { text: 'x', profile: 'p' })).toEqual({ status: 'redirected' })
+    expect(log).toEqual([{ method: 'session.redirect', params: { session_id: 's', text: 'x', profile: 'p' } }])
+  })
+
+  it("follows a refusal of the dashboard's shape with the authority's", async () => {
+    const { rpc, log } = rpcOf((method, params) => {
+      if (method === 'session.resume') return { running: true, execution_generation: 3 }
+      return params.execution_generation === 3 ? { ok: 1 } : new GatewayError('stale_generation', 4001, 'stale_generation')
+    })
+    expect(await turnControl(rpc, 'session.interrupt', 's')).toEqual({ ok: 1 })
+    expect(log.map(c => c.method)).toEqual(['session.interrupt', 'session.resume', 'session.interrupt'])
+  })
+
+  it('reads the turn again when it moved on meanwhile', async () => {
+    let generation = 3
+    const { rpc } = rpcOf((method, params) => {
+      if (method === 'session.resume') return { running: true, execution_generation: generation++ }
+      return params.execution_generation === 4 ? { ok: 1 } : new GatewayError('stale_generation', 4001, 'stale_generation')
+    })
+    expect(await turnControl(rpc, 'session.steer', 's', { text: 'x', authority: true })).toEqual({ ok: 1 })
+  })
+
+  it('is null when no turn runs there', async () => {
+    const { rpc, log } = rpcOf(method => (method === 'session.resume' ? { running: false } : { ok: 1 }))
+    expect(await turnControl(rpc, 'session.interrupt', 's', { authority: true })).toBeNull()
+    expect(log.map(c => c.method)).toEqual(['session.resume'])
+  })
+
+  it("keeps the dashboard's other errors", async () => {
+    const { rpc } = rpcOf(() => new GatewayError('session not found', 4004))
+    await expect(turnControl(rpc, 'session.interrupt', 's')).rejects.toThrow('session not found')
+  })
+})
+
+describe('busy mode', () => {
+  it('reads unset and unknown values as Interrupt, as Hermes does', () => {
+    expect(busyModeOf(undefined)).toBe('interrupt')
+    expect(busyModeOf('Steer')).toBe('steer')
+    expect(busyModeOf('queue')).toBe('queue')
+    expect(busyModeOf('later')).toBe('interrupt')
+  })
+
+  it('a mode it can’t read is Queue, which loses nothing', async () => {
+    const rpc = async () => {
+      throw new Error('not reached')
+    }
+    expect(await sendIntoRunningTurn(rpc, async () => Promise.reject(new Error('timed out')), 's', 'x')).toBeNull()
+  })
+
+  it('a change in Settings applies to a chat already open', async () => {
+    const hook = await runningChat()
+    busy = 'steer'
+    await act(async () => {
+      await hook.result().send('one')
+    })
+    busy = 'interrupt'
+    await act(async () => {
+      await hook.result().send('two')
+    })
+    expect(sent('session.steer').map(c => c.params.text)).toEqual(['one'])
+    expect(sent('session.redirect').map(c => c.params.text)).toEqual(['two'])
+  })
+})

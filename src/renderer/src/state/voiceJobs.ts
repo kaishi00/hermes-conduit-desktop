@@ -21,6 +21,7 @@ import { GatewayError, gateway } from '../gateway'
 import { tagVoiceSession } from './voiceList'
 import { namingFiles } from './media'
 import { correctTurn, type Correction } from './localLive'
+import { turnControl } from './turnControl'
 import { STATUS_PATH, pluginStatus, serves } from './plugin'
 import { modelWords } from './requestWords'
 import { discardTurnSurface, reportTurnSurface } from './turnSurface'
@@ -520,7 +521,7 @@ export class VoiceJobs {
     if (!targets.length) return { message: jobId ? 'Unknown job_id. Call list_jobs for the jobs’ ids.' : 'There are no background jobs to cancel.' }
     for (const job of targets) {
       this.update(job.id, { status: 'cancelled' })
-      if (job.sid) await this.rpc('session.interrupt', { session_id: job.sid, ...(this.profile ? { profile: this.profile } : {}) }).catch(() => undefined)
+      if (job.sid) await turnControl(this.rpc, 'session.interrupt', job.sid, { profile: this.profile }).catch(() => undefined)
     }
     return { message: targets.length === 1 ? `Cancelled ${targets[0]!.title}.` : `Cancelled ${targets.length} background jobs.` }
   }

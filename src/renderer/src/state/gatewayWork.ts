@@ -11,6 +11,7 @@
  */
 import { useSyncExternalStore } from 'react'
 import { locale, t } from '../../../shared/i18n'
+import { turnControl } from './turnControl'
 
 export const GATEWAY_WORK = 'gateway-work'
 export const GATEWAY_WORK_PATH = '/api/plugins/conduit_push/self/gateway-work'
@@ -171,7 +172,8 @@ export function restartNowSteps(host: RestartNowHost, pauseMs = 2_000): RestartN
     readWork: () => readGatewayWork(host.http),
     stop: async unit => {
       if (!unit.sessionId) return
-      await host.rpc('session.interrupt', { session_id: unit.sessionId, ...(unit.profile ? { profile: unit.profile } : {}) })
+      // The Webapp names the turn it stops (turnControl.ts).
+      await turnControl(host.rpc, 'session.interrupt', unit.sessionId, { profile: unit.profile })
     },
     force: async () => {
       try {

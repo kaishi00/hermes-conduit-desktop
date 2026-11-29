@@ -12,6 +12,7 @@
  */
 import { t } from '../../../shared/i18n'
 import { gateway } from '../gateway'
+import { turnControl } from './turnControl'
 import type { ClarifyQuestion } from './needsYou'
 
 export const STATUS_PATH = '/api/plugins/conduit_push/local-live/status'
@@ -423,16 +424,15 @@ export type Correction = 'redirected' | 'queued' | 'rejected'
  * running to take them. A Hermes without session.redirect gets session.steer.
  */
 export async function correctTurn(sessionId: string, text: string, profile?: string): Promise<Correction> {
-  const params: Record<string, unknown> = { session_id: sessionId, text }
-  if (profile) params.profile = profile
+  // The Webapp names the turn it corrects (turnControl.ts); no turn running there is a rejection.
   try {
-    const result = await gateway.rpc<{ status?: string } | null>('session.redirect', params)
+    const result = await turnControl<{ status?: string } | null>(gateway.rpc, 'session.redirect', sessionId, { profile, text })
     const status = result?.status?.toLowerCase()
     return status === 'redirected' || status === 'queued' ? status : 'rejected'
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e)
     if (!/unknown method|method not found|not supported/i.test(message)) throw e
-    const result = await gateway.rpc<{ status?: string } | null>('session.steer', params)
+    const result = await turnControl<{ status?: string } | null>(gateway.rpc, 'session.steer', sessionId, { profile, text })
     return result && result.status !== 'rejected' ? 'redirected' : 'rejected'
   }
 }

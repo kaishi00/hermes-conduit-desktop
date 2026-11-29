@@ -69,6 +69,8 @@ import { dashboardProfilePath } from './dashboardProfile'
 import { authorityModelPick } from './chatActions'
 import { isResumeTooLong, LONG_CHAT_PAGE, LONG_CHAT_PAGES, mergedOlderAt, newestPageItems, newestPages, olderRows, rowsSince, rowsStandIn, settleRunning } from './longChat'
 import { knownChatLength, noteChatLength } from './chatLength'
+import { sendIntoRunningTurn } from './busyMode'
+import { turnControl } from './turnControl'
 import { CATCH_UP_FOCUS_MS, CATCH_UP_RELOAD_MS, CATCH_UP_SETTLE_MS, catchUpStep, newestRowId, readOver, tipOf } from './chatCatchUp'
 
 type Action =
@@ -85,6 +87,8 @@ type Action =
   | { type: 'edited'; admission: string; edited: string; text: string }
   | { type: 'failed'; error: string }
   | { type: 'withdrawn' }
+  /** A send the running turn took by the busy mode: a steer joins the reply, a redirect turns the reply to it. */
+  | { type: 'corrected'; key: string; steer: boolean }
   /** A reply's reactions, painted at once and then as Hermes saved them. */
   | { type: 'reactions'; key: string; reactions: Reaction[]; rowId?: number }
   /** The stored page before the chat's rows, drawn above them. */
@@ -289,6 +293,13 @@ function reducer(state: TranscriptState, action: Action): TranscriptState {
       return failPendingUser(state, action.error)
     case 'withdrawn':
       return withdrawPendingUser(state)
+    case 'corrected':
+      return {
+        ...state,
+        items: state.items.map(item =>
+          item.kind === 'user' && item.key === action.key ? { ...item, pending: false, ...(action.steer ? { steer: true as const } : {}) } : item
+        )
+      }
     case 'output':
       return addOutput(state, action)
     case 'notice':
@@ -1118,6 +1129,16 @@ export function useChat(storedId: string | null, profile: string | undefined, se
         // A message sent while a connection card waits continues it first, as in Hermes Desktop, so the message doesn't wait behind it.
         const waiting = openConnection(transcriptRef.current)
         if (waiting && waiting.sessionId === sid) await respondConnection(waiting, [], true).catch(() => undefined)
+        // Into a running turn on the Webapp, the chat's busy mode decides (busyMode.ts): the Webapp queues every
+        // send, and `hermes dashboard` applies the mode to the send itself. Files always wait their turn.
+        if (sessionAuthority && !createdStoredId && !attachments.length && transcriptRef.current.running && !lostRows(queueRef.current).length) {
+          const taken = await sendIntoRunningTurn(gateway.rpc, path => gateway.http('GET', path), sid, params.text as string, profile)
+          if (taken) {
+            dispatch({ type: 'corrected', key, steer: taken === 'steer' })
+            setTakeover(null)
+            return null
+          }
+        }
         const preview = titlePreview(attachments)
         if (preview) params.title_preview = preview
         // Where it was sent from, for its turn's line (the phone's TurnSurface).
@@ -1206,14 +1227,13 @@ export function useChat(storedId: string | null, profile: string | undefined, se
   const stop = useCallback(async () => {
     const sid = liveId.current
     if (!sid) return
-    const params: Record<string, unknown> = { session_id: sid }
-    if (profile) params.profile = profile
     try {
-      await gateway.rpc('session.interrupt', params)
+      // The Webapp names the turn it stops (turnControl.ts).
+      await turnControl(gateway.rpc, 'session.interrupt', sid, { profile, authority: sessionAuthority })
     } catch (e) {
       dispatch({ type: 'event', event: { type: 'error', payload: { message: e instanceof Error ? e.message : String(e) } } })
     }
-  }, [profile])
+  }, [profile, sessionAuthority])
 
   /**
    * Runs a typed `/command`: Conduit's own, else Hermes' `slash.exec` (`command.dispatch` when that turns it down).
@@ -1494,11 +1514,19 @@ export function useChat(storedId: string | null, profile: string | undefined, se
   const queueVerb = useCallback(async <T = Record<string, unknown>>(method: string, row: QueuedPrompt, extra: Record<string, unknown> = {}): Promise<T> => {
     const sid = liveId.current
     if (!sid) throw new Error(t('Not connected to Hermes.'))
-    // Hermes' queue verbs take a closed set of params, never `profile`: the ids name the row on any profile.
-    const result = await gateway.rpc<T>(method, { session_id: sid, admission_id: row.admissionId, ...extra })
+    const params: Record<string, unknown> = { session_id: sid, admission_id: row.admissionId, ...extra }
+    // Another profile's chat (a Bot Chat) is found only under its profile: without it Hermes answers not_found.
+    // A Webapp that takes no profile on these verbs refuses it before anything runs, and gets them without it.
+    let result: T
+    try {
+      result = await gateway.rpc<T>(method, profile ? { ...params, profile } : params)
+    } catch (e) {
+      if (!profile || !(e instanceof GatewayError) || (e.reason ?? e.message) !== 'invalid_params') throw e
+      result = await gateway.rpc<T>(method, params)
+    }
     if (liveId.current === sid) setQueue(rows => rows.filter(r => r.admissionId !== row.admissionId))
     return result
-  }, [])
+  }, [profile])
 
   /** Remove from queue: it never runs. */
   const cancelQueued = useCallback(

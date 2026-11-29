@@ -1,0 +1,65 @@
+/**
+ * What a message typed into a running turn does, after the phone's
+ * BusyInputMode: Steer adds it to the reply, Interrupt turns the reply to
+ * it, Queue lets it wait its turn. It's Settings > Chat's During a response,
+ * the profile's `display.busy_input_mode` (unset is Interrupt, as Hermes has
+ * it). `hermes dashboard` applies it to the send itself; the gateway's own
+ * listener (the Webapp) queues every send and leaves the mode to the client.
+ * It's read from the profile at each such send, not from the Webapp's
+ * `config.get busy`, which keeps the value the chat started with: a change
+ * in Settings applies to the chats already open too.
+ */
+import { GatewayError } from '../gateway'
+import { dashboardProfilePath } from './dashboardProfile'
+import { turnControl, type Rpc } from './turnControl'
+
+export type BusyMode = 'steer' | 'interrupt' | 'queue'
+
+export function busyModeOf(value: unknown): BusyMode {
+  const mode = typeof value === 'string' ? value.trim().toLowerCase() : ''
+  return mode === 'steer' || mode === 'queue' ? mode : 'interrupt'
+}
+
+/** A dashboard read: this one's, or a test's. */
+export type ConfigRead = (path: string) => Promise<unknown>
+
+/** The profile's busy mode; a read that fails is Queue, which loses nothing. */
+export async function profileBusyMode(read: ConfigRead, profile?: string): Promise<BusyMode> {
+  try {
+    const config = (await read(dashboardProfilePath('/api/config', profile))) as { display?: { busy_input_mode?: unknown } } | null
+    return busyModeOf(config?.display?.busy_input_mode)
+  } catch {
+    return 'queue'
+  }
+}
+
+/**
+ * A message into the chat's running turn on the Webapp, by its busy mode:
+ * `steer` when the reply took it in, `redirect` when the reply turned to it,
+ * null when it should go as an ordinary send (Queue, no turn running any
+ * more, or a refusal, which Hermes gives before the words reach the turn).
+ */
+export async function sendIntoRunningTurn(
+  rpc: Rpc,
+  read: ConfigRead,
+  sessionId: string,
+  text: string,
+  profile?: string
+): Promise<'steer' | 'redirect' | null> {
+  const mode = await profileBusyMode(read, profile)
+  if (mode === 'queue') return null
+  try {
+    const answer = await turnControl<{ status?: unknown } | null>(rpc, mode === 'steer' ? 'session.steer' : 'session.redirect', sessionId, {
+      profile,
+      text,
+      authority: true
+    })
+    // A turn whose agent is still starting takes the words as queued: it reads them once it's up.
+    const status = answer?.status
+    if (status !== 'queued' && status !== 'redirected') return null
+    return mode === 'steer' ? 'steer' : 'redirect'
+  } catch (e) {
+    if (e instanceof GatewayError && e.reason) return null
+    throw e
+  }
+}
