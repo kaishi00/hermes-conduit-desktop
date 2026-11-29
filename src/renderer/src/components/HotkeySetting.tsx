@@ -9,6 +9,10 @@ const ROWS: Record<HotkeyName, { label: () => string; caption: () => string }> =
   liveCall: {
     label: () => t('Live Call'),
     caption: () => t('Starts a live call with the bot open in Conduit, in a small window over other apps. The tray menu has it too.')
+  },
+  liveCallHere: {
+    label: () => t('Call in This Chat'),
+    caption: () => t('Starts a live call in the chat open in Conduit, as its Call button does, or in a small window when no chat is open.')
   }
 }
 
@@ -18,11 +22,12 @@ const LISTEN_EVENT = 'conduit:hotkey-listening'
 
 /**
  * A global shortcut's row in Settings: the keys that open Quick Ask from
- * anywhere (desktop issue 406), or that start a Live call in a small window
- * (Eric, 2026-11-27). Change listens for the next key press, Esc or Cancel
- * keeps the keys as they were, Turn Off leaves it to the tray's menu, and
- * keys another app (or the other shortcut) already has are refused with a
- * line saying so.
+ * anywhere (desktop issue 406), that start a Live call in a small window
+ * (Eric, 2026-11-27), or that start one in the chat on screen (Call in This
+ * Chat, Eric, 2026-11-29). Change listens for the next key press, Esc or
+ * Cancel keeps the keys as they were, Turn Off leaves it to the tray's menu,
+ * and keys another app (or another of these shortcuts) already has are
+ * refused with a line saying so.
  */
 export function HotkeySetting({ which }: { which: HotkeyName }) {
   const fallback = DEFAULT_HOTKEYS[which]
@@ -30,7 +35,7 @@ export function HotkeySetting({ which }: { which: HotkeyName }) {
   const [shortcut, setShortcut] = useState<HotkeyState | null>(null)
   const [recording, setRecording] = useState(false)
   const [refused, setRefused] = useState<string | null>(null)
-  // The other shortcut, when it's the one that has the keys just refused.
+  // Another of these shortcuts, when it's the one that has the keys just refused.
   const [refusedBy, setRefusedBy] = useState<HotkeyName | null>(null)
   const platform = window.conduit.platform
   // Settings left mid-pick: the read made as listening ends lands after the row is gone.

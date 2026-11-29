@@ -217,7 +217,7 @@ export type ThemeChoice = 'system' | 'dark' | 'light'
 export type AppIconChoice = 'dark' | 'light'
 
 /** A global shortcut picked in Settings: Quick Ask's, or the one that starts a Live call. */
-export type HotkeyName = 'quickAsk' | 'liveCall'
+export type HotkeyName = 'quickAsk' | 'liveCall' | 'liveCallHere'
 
 export interface HotkeyState {
   accelerator: string | null
@@ -559,6 +559,8 @@ export type MenuAction =
   | 'go-6'
   /** The Live call shortcut or the tray's Start Live Call: a call in a small window of its own. */
   | 'live-call'
+  /** The Call in This Chat shortcut: a call in the chat on screen, as its Call pill starts one, else in the small window. */
+  | 'live-call-here'
   /** To a call window: the main window started a call, which takes the microphone. */
   | 'end-call'
   /** To the main window: Settings > Chat, asked from a composer's reply speed chip in any window. */

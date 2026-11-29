@@ -335,24 +335,28 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
   const calling = calls && chatCall.calling
   const endCall = chatCall.end
   endCallRef.current = endCall
-  // The call window starts its call as it first connects, and again when its shortcut is pressed with none running;
-  // the main window starting a call of its own ends this one, as the microphone is the newest call's.
+  // The call window starts its call as it first connects, and again when its shortcut is pressed with none running.
+  // A docked chat starts its own when the main window's shortcut points at it. The main window starting a call of
+  // its own ends this one, as the microphone is the newest call's.
   const startCall = useRef(chatCall.start)
   startCall.current = chatCall.start
   const callAsked = useRef(callWindow)
   const [callAskedTick, setCallAskedTick] = useState(0)
   const callingNow = useRef(calling)
   callingNow.current = calling
+  const askCall = useRef(() => undefined)
+  askCall.current = () => {
+    if (callingNow.current) return
+    callAsked.current = true
+    setCallAskedTick(n => n + 1)
+  }
   useEffect(() => {
-    if (!callWindow) return
+    if (!docked && !callWindow) return
     return window.conduit.onMenu(action => {
-      if (action === 'live-call') {
-        if (callingNow.current) return
-        callAsked.current = true
-        setCallAskedTick(n => n + 1)
-      } else if (action === 'end-call') endCallRef.current()
+      if (action === 'live-call') askCall.current()
+      else if (action === 'end-call') endCallRef.current()
     })
-  }, [callWindow])
+  }, [docked, callWindow])
   useEffect(() => {
     if (!callAsked.current || !connected) return
     callAsked.current = false
@@ -466,8 +470,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
     if (!docked) return
     const off = window.conduit.onDockedShown(shown => {
       paneShown.current = shown
-      // Chats went (another section): the call ends, as the main window's does.
-      if (!shown) endCallRef.current()
+      // Chats going away keeps the call: this pane stays mounted and hidden, and returning shows the call again.
     })
     // A tell sent before this listened is asked for again.
     window.conduit.dockedToPane('ask')

@@ -50038,5 +50038,35 @@
     "tr": "İşlemler: {count}",
     "zh-Hans": "进程：{count}",
     "zh-Hant": "程序：{count}"
+  },
+  "Call in This Chat": {
+    "de": "Anruf in diesem Chat",
+    "es": "Llamada en este chat",
+    "fr": "Appel dans ce chat",
+    "id": "Panggilan di chat ini",
+    "it": "Chiamata in questa chat",
+    "ja": "このチャットで通話",
+    "ko": "이 채팅에서 통화",
+    "pl": "Rozmowa w tym czacie",
+    "pt-BR": "Chamada neste chat",
+    "ru": "Звонок в этом чате",
+    "tr": "Bu sohbette arama",
+    "zh-Hans": "在此聊天中通话",
+    "zh-Hant": "在此聊天中通話"
+  },
+  "Starts a live call in the chat open in Conduit, as its Call button does, or in a small window when no chat is open.": {
+    "de": "Startet einen Live-Anruf im in Conduit geöffneten Chat, wie dessen Anruftaste, oder in einem kleinen Fenster, wenn kein Chat geöffnet ist.",
+    "es": "Inicia una llamada en vivo en el chat abierto en Conduit, como su botón Llamar, o en una ventana pequeña si no hay ningún chat abierto.",
+    "fr": "Lance un appel en direct dans le chat ouvert dans Conduit, comme son bouton Appeler, ou dans une petite fenêtre si aucun chat n’est ouvert.",
+    "id": "Memulai panggilan langsung di chat yang terbuka di Conduit, seperti tombol Panggil-nya, atau di jendela kecil jika tidak ada chat yang terbuka.",
+    "it": "Avvia una chiamata dal vivo nella chat aperta in Conduit, come il suo pulsante Chiama, o in una piccola finestra se non c’è una chat aperta.",
+    "ja": "Conduit で開いているチャットで、その通話ボタンと同じようにライブ通話を開始します。チャットが開いていないときは小さなウインドウで開始します。",
+    "ko": "Conduit에 열려 있는 채팅에서 통화 버튼처럼 라이브 통화를 시작하고, 열린 채팅이 없으면 작은 창에서 시작합니다.",
+    "pl": "Rozpoczyna rozmowę na żywo w czacie otwartym w Conduit, tak jak jego przycisk Zadzwoń, lub w małym oknie, gdy żaden czat nie jest otwarty.",
+    "pt-BR": "Inicia uma chamada ao vivo no chat aberto no Conduit, como o botão Ligar dele, ou em uma janela pequena quando nenhum chat está aberto.",
+    "ru": "Начинает живой звонок в чате, открытом в Conduit, как его кнопка звонка, или в маленьком окне, если чат не открыт.",
+    "tr": "Conduit’te açık olan sohbette, Ara düğmesi gibi canlı arama başlatır; açık sohbet yoksa küçük bir pencerede başlatır.",
+    "zh-Hans": "在 Conduit 中打开的聊天里开始实时通话，如同其通话按钮；没有打开的聊天时，则在小窗口中开始。",
+    "zh-Hant": "在 Conduit 中開啟的聊天裡開始即時通話，如同其通話按鈕；沒有開啟的聊天時，則在小視窗中開始。"
   }
 }

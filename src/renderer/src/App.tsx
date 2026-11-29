@@ -4,6 +4,7 @@ import { isPanePick, notificationTitleFor } from './state/notifications'
 import { ROOM_FILES_CAPABILITY, ROOM_FILES_LINKED_CAPABILITY, ROOM_FILE_PICTURES_CAPABILITY } from './state/roomFiles'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type ComponentProps, type RefObject } from 'react'
 import { gateway } from './gateway'
+import { liveCallTarget } from './state/liveCallTarget'
 import { draftAgents, type OwnHermesBot } from './state/roomDrafts'
 import { arrange, farBotFor, mixedTiles, orderedBots, useBotOrder, useMixedBotOrder, useSyncedOrder, type MixedTile } from './state/botOrder'
 import { STATUS_PATH as PLUGIN_STATUS_PATH, pluginStatus } from './state/plugin'
@@ -73,7 +74,8 @@ import { Brand, TitleBar } from './components/TitleBar'
 import { RailFaces } from './components/RailFaces'
 import { setRunningCall, switchEndingCall } from './state/callSwitch'
 import { LiveTranscript, prefillRequest, quoteRequest, revealLatest, revealMessage } from './components/Transcript'
-import { useTranscriptValue } from './state/transcriptStore'
+import { TranscriptStore, useTranscriptValue } from './state/transcriptStore'
+import { emptyTranscript } from './state/transcript'
 import { liveDoing, stepTitle } from './state/liveDoing'
 import { lastReplyOf } from './state/transcriptReads'
 import { useRevealRow } from './state/revealRow'
@@ -212,6 +214,7 @@ import { PanelTabs, workCount, type PanelTab } from './components/PanelTabs'
 import { ChatHeader } from './components/ChatHeader'
 import { chatMenuItems } from './state/chatMenu'
 import { useChatCall } from './components/ChatCall'
+import { CallChatBridge, type CallChatData, type CallChatTarget } from './components/CallChatBridge'
 import { screenKey } from '@shared/screenWindows'
 import { useWork, useWorkSessions } from './state/useWork'
 import { shownTitle, type WorkItem } from './state/work'
@@ -260,7 +263,7 @@ import { ask, askText, tell } from './state/dialogs'
 import { isNewChatUrl, newChatLink, NEW_CHAT_PREVIEW_MAX, type NewChatLink } from '@shared/linkUrls'
 import { Select } from './components/Select'
 import { KeptPane } from './components/KeptPane'
-import { DockedChatPane, tellDockedShown, type DockedChat, type DockedFrame } from './components/DockedChat'
+import { DockedChatPane, tellDockedLiveCall, tellDockedShown, type DockedChat, type DockedFrame } from './components/DockedChat'
 import { DockedPulseFrame } from './components/DockedPulse'
 import { keepsBotChatPlace } from './state/chatPlaces'
 import { botSideScroll, ScrollPane, useBackScroll, useShownAgain } from './state/keptScroll'
@@ -269,6 +272,8 @@ import { botSideScroll, ScrollPane, useBackScroll, useShownAgain } from './state
 
 /** The host's synced preferences, for the bots' order. */
 const prefsHttp = (method: 'GET' | 'PUT', path: string, body?: unknown) => gateway.http(method, path, body)
+/** A call's screen for the instant before its off-screen chat's bridge has drawn. */
+const EMPTY_CALL_STORE = new TranscriptStore(emptyTranscript)
 
 export function App() {
   const [status, setStatus] = useState<ConnectionStatus | null>(null)
@@ -329,13 +334,13 @@ export function App() {
   const keptForAlert = useKeptHosts(url ?? '')
   const updateAway = updateBanner(useHostActions(url ?? '').update)
 
-  // The Live call shortcut or the tray's Start Live Call with no dashboard open (locked, signed out, picking or
+  // A Live call shortcut or the tray's Start Live Call with no dashboard open (locked, signed out, picking or
   // adding one): the window comes forward, as the shell that would start the call isn't there to hear it.
   const shellShown = useRef(false)
   useEffect(
     () =>
       window.conduit.onMenu(action => {
-        if (action === 'live-call' && !shellShown.current) window.conduit.window.show()
+        if ((action === 'live-call' || action === 'live-call-here') && !shellShown.current) window.conduit.window.show()
       }),
     []
   )
@@ -713,6 +718,7 @@ function Shell({
       const target = pinnedRailRef.current[Number(action.slice(3)) - 1]
       if (target) selectRailSection(target)
     } else if (action === 'live-call') startWindowCall()
+    else if (action === 'live-call-here') startLiveCall()
   }
   useEffect(() => {
     const offMenu = window.conduit.onMenu(action => runShortcut.current(action))
@@ -863,23 +869,122 @@ function Shell({
   const openPath = fileLinks?.open ?? null
   // Each reply's end reads the open folders again: the agent may have changed files.
   const [turnsDone, setTurnsDone] = useState(0)
-  // The chat's call (components/ChatCall.tsx), drawn over the chat below.
-  const chatCall = useChatCall({
-    profile: selected.profile,
-    chatId: selected.id,
-    liveId: chat.liveId,
-    connected,
+  // The chat's call (components/ChatCall.tsx), drawn over the chat below. A call belongs to the chat it
+  // started in: another chat opening doesn't end it, and CallChatBridge below keeps that chat's session,
+  // transcript and send alive while another chat is on screen.
+  const [callTarget, setCallTarget] = useState<CallChatTarget | null>(null)
+  const [bridgeCall, setBridgeCall] = useState<CallChatData | null>(null)
+  const [callTurnsDone, setCallTurnsDone] = useState(0)
+  const callWasRunning = useRef(false)
+  const callTargetSelected =
+    !!callTarget &&
+    (callTarget.profile ?? 'default') === (selected.profile ?? 'default') &&
+    (callTarget.id ? callTarget.id === selected.id : !selected.id && callTarget.draft === selected.draft)
+  const mainCallSend = useCallback(
+    async (text: string, attachments: StagedAttachment[], options: { takeOver?: boolean; spoken?: boolean }) => {
+      const created = await send(text, attachments, undefined, options)
+      return created === false ? false : created ?? true
+    },
+    [send]
+  )
+  const mainCallData: CallChatData = {
     store: transcriptStore,
+    liveId: chat.liveId,
+    storedId: chat.storedId ?? selected.id,
     running,
-    turnsDone,
-    onStop: () => void stop(),
-    onCorrected: noteCorrection,
+    send: mainCallSend,
+    stop: () => void stop(),
+    noteCorrection
+  }
+  // The call's own chat while it isn't the chat on screen. Before its bridge draws, the call keeps
+  // its controls but sends nothing and draws nothing from the chat that just opened.
+  const emptyCallData: CallChatData = {
+    store: EMPTY_CALL_STORE,
+    liveId: null,
+    storedId: callTarget?.id ?? null,
+    running: false,
+    send: async () => false,
+    stop: () => undefined,
+    noteCorrection: () => undefined
+  }
+  const callData = callTarget ? (callTargetSelected ? mainCallData : bridgeCall ?? emptyCallData) : mainCallData
+  // Which view holds the call's chat: a handoff between them isn't a turn ending.
+  const callSource = callTarget ? (callTargetSelected ? 'main' : bridgeCall ? 'bridge' : 'empty') : 'none'
+  const callSourceRef = useRef(callSource)
+  const chatCall = useChatCall({
+    profile: callTarget?.profile ?? selected.profile,
+    chatId: callTarget ? callData.storedId ?? callTarget.id : selected.id,
+    liveId: callTarget ? callData.liveId : chat.liveId,
+    connected,
+    store: callData.store,
+    running: callData.running,
+    turnsDone: callTarget ? callTurnsDone : turnsDone,
+    onStop: callData.stop,
+    onCorrected: callData.noteCorrection,
     tell: message => void tell(message)
   })
   const calling = chatCall.calling
   const endCall = chatCall.end
-  // The Live call shortcut's call, in a small window of its own (Eric, 2026-11-27): a new chat for the bot open here.
-  // A call already running here, or no dashboard to call, brings this window forward instead.
+  /** The call runs in the chat on screen (not merely somewhere else in this window). */
+  const callHere = calling && callTargetSelected
+  // A finished turn in the call's chat, whether that chat or another is on screen. A change of view
+  // (the chat opening or closing) isn't a finished turn, so it only moves the starting point.
+  useEffect(() => {
+    if (callSourceRef.current !== callSource) {
+      callSourceRef.current = callSource
+      callWasRunning.current = callData.running
+      return
+    }
+    if (!callTarget) {
+      callWasRunning.current = false
+      return
+    }
+    if (callWasRunning.current && !callData.running) setCallTurnsDone(n => n + 1)
+    callWasRunning.current = callData.running
+  }, [callData.running, callSource, callTarget])
+  const callTargetForSelection = (): CallChatTarget => ({
+    id: selected.id,
+    profile: selected.profile,
+    title: selected.title ?? chat.title,
+    host: status.url ?? '',
+    botChat: selected.botChat === true,
+    ...(selected.id ? {} : { draft: selected.draft })
+  })
+  /** Starts a call in the chat on screen, keeping that chat as the call's own. */
+  const startCallHere = () => {
+    if (!connected || chatCall.calling) return
+    setCallTurnsDone(0)
+    callWasRunning.current = false
+    setBridgeCall(null)
+    setCallTarget(callTargetForSelection())
+    chatCall.start()
+  }
+  /** Brings the call's chat back on screen, from wherever the reader went. */
+  const openCallChat = () => {
+    if (!callTarget) return
+    setSection('chats')
+    if (callTarget.id) setSelected({ id: callTarget.id, profile: callTarget.profile, title: callTarget.title, ...(callTarget.botChat ? { botChat: true } : {}) })
+    else if (callTarget.draft !== undefined) setSelected({ id: null, profile: callTarget.profile, title: callTarget.title, draft: callTarget.draft })
+  }
+  // A call that ended keeps its chat for a moment, for what it left unsent; then its bridge can go.
+  useEffect(() => {
+    if (!callTarget || chatCall.calling || chatCall.afterCall) return
+    const timer = window.setTimeout(() => setCallTarget(null), 5000)
+    return () => window.clearTimeout(timer)
+  }, [callTarget, chatCall.calling, chatCall.afterCall])
+  const onCallBridgeData = useCallback((data: CallChatData | null) => setBridgeCall(data), [])
+  const onCallChatCreated = useCallback(
+    (id: string) => {
+      setCallTarget(current => (current && !current.id ? { ...current, id } : current))
+      void list.refresh()
+    },
+    // `refresh` is the list's stable refresh; the list object itself is new each render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [list.refresh]
+  )
+  // The Live call shortcut's and the tray's small window: a call in a new chat for the bot open here, over other apps
+  // (Eric, 2026-11-27). Call in This Chat falls back to it with no chat to call from; a call already running comes
+  // forward instead of a second call taking the microphone.
   const [windowCalling, setWindowCalling] = useState(false)
   useEffect(() => window.conduit.onWindowCall(setWindowCalling), [])
   const startWindowCall = () => {
@@ -892,6 +997,25 @@ function Shell({
       window.conduit.window.show()
       void tell(t('Up to {count} chats can have windows of their own. Close one to open another.', { count: CHAT_WINDOW_LIMIT }))
     })
+  }
+  // Call in This Chat's shortcut (Eric, 2026-11-29): a call in the chat on screen, as its Call pill starts one;
+  // another dashboard's chat docked over it runs its own call. The small window is the fallback above.
+  const startLiveCall = () => {
+    const target = liveCallTarget({
+      onChats: section === 'chats',
+      connected,
+      running: calling || dockedCalling || windowCalling,
+      docked: !!dockedChat
+    })
+    if (target === 'chat') {
+      window.conduit.window.show()
+      startCallHere()
+    } else if (target === 'docked') {
+      window.conduit.window.show()
+      void tellDockedLiveCall(dockedFrame.current).then(sent => {
+        if (!sent) void tell(t('That didn’t reach the chat. Try again.'))
+      })
+    } else startWindowCall()
   }
   // The microphone is the newest call's: one started here ends the call window's, and one started there ends this one.
   const windowCallingRef = useRef(windowCalling)
@@ -915,9 +1039,26 @@ function Shell({
     return () => setRunningCall(null)
   }, [calling, dockedCalling, windowCalling, endCall, closeDocked])
   const nextMode = chatCall.nextMode
+  // The Call pill: ends the call wherever its chat is, or starts one in the chat on screen.
+  const callHeader = {
+    ...chatCall.header,
+    disabled: !connected,
+    onToggle: () => {
+      if (chatCall.calling) {
+        endCall()
+        return
+      }
+      startCallHere()
+    }
+  }
   // Resume call, from a saved call's card: a live call in its chat that continues it, on the mode picked now.
   const resumeCall = (callId: string, saved: CallTranscript) => {
     setOpenCall(null)
+    if (chatCall.calling) return
+    setCallTurnsDone(0)
+    callWasRunning.current = false
+    setBridgeCall(null)
+    setCallTarget(callTargetForSelection())
     chatCall.resume(callId, saved)
   }
   // The open chat's saved voice calls, read again once a call here ends (its save lands a moment later).
@@ -948,23 +1089,16 @@ function Shell({
   // New Bot made on another combined dashboard: the sheet's words, carried over the switch.
   const [carriedBot, setCarriedBot] = useState<NewBotCarry | null>(null)
   const [botNotice, setBotNotice] = useState<string | null>(null)
-  // A call is the open chat's: another chat, or another screen, ends it. A
-  // new chat getting its id from its first message is the same chat (onSend
-  // notes it); any other chat opened from the new-chat draft ends a call
-  // started there (desktop#538).
-  const callChat = useRef(selected.id)
-  useEffect(() => {
-    const was = callChat.current
-    callChat.current = selected.id
-    if (was !== selected.id) endCall()
-  }, [selected.id])
-  useEffect(() => endCall(), [selected.profile, section])
-  // A call from Hermes answered here: its chat opens, then the call starts in it (after the resets above).
+  // A call belongs to the chat it started in, and keeps running while another chat or
+  // another section opens. Its own chat's session, transcript and send are kept by
+  // CallChatBridge while that chat is off screen; only End call, another bot's
+  // dashboard or quitting the app ends it.
+  // A call from Hermes answered here: its chat opens, then the call starts in it.
   const answeredCall = useRef<string | null>(null)
   useEffect(() => {
     if (!answeredCall.current || answeredCall.current !== selected.id || section !== 'chats') return
     answeredCall.current = null
-    chatCall.start()
+    startCallHere()
   }, [selected.id, selected.profile, section])
   // Edit Bot closes when another section opens.
   /** Edit profile from Settings or the profile strip: the section to go back to, and a switch to Bots that keeps the editor. */
@@ -1394,7 +1528,7 @@ function Shell({
       // A call in the chat on screen would end with it: the header says so, and a row's menu does the same.
       // So would one in the docked chat, which a new window of its own would close (one it has already only comes forward).
       const dockedHere = dockedCalling && !!docked && docked.chat.id === target.id && (docked.chat.host === (target.host ?? status.url)) && !chatWindowIds.includes(target.id)
-      if ((onScreen && calling) || dockedHere) {
+      if ((onScreen && callHere) || dockedHere) {
         void tell(t('End the call to move this chat to a window of its own'))
         return
       }
@@ -1439,7 +1573,7 @@ function Shell({
       }
       setBeside(current => (current?.id === target.id ? null : current))
     },
-    [roster.bots, orderedRoster, openBot, selected.id, selected.profile, chat.storedId, status.url, calling, dockedCalling, docked, chatWindowIds]
+    [roster.bots, orderedRoster, openBot, selected.id, selected.profile, chat.storedId, status.url, callHere, dockedCalling, docked, chatWindowIds]
   )
   /** A row whose chat has a window of its own brings that window to the front; any other opens here. */
   const selectRow = useCallback(
@@ -1735,7 +1869,7 @@ function Shell({
         clearExpired(chat.liveId)
       }
       if (created) {
-        callChat.current = created
+        setCallTarget(current => (current && !current.id && current.draft === startedDraft ? { ...current, id: created } : current))
         setSelected(s => claimSentSelection(s, startedDraft, created))
         void list.refresh()
       }
@@ -2218,7 +2352,7 @@ function Shell({
       void tell(t('Not connected to Hermes.'))
       return false
     }
-    if (archived !== false && (liveStatus.has(row.id) || runningIds.has(row.id) || waitingIds.has(row.id) || (calling && (selected.id === row.id || chat.storedId === row.id)))) {
+    if (archived !== false && (liveStatus.has(row.id) || runningIds.has(row.id) || waitingIds.has(row.id) || (calling && (callTarget?.id === row.id || callData.storedId === row.id)))) {
       void tell(t('Hermes is still busy in this chat. Try again in a moment.'))
       return false
     }
@@ -2695,14 +2829,14 @@ function Shell({
     const pending = wakeCall.current
     if (!pending || section !== 'chats' || selected.id !== pending.id || !sameProfile(selected.profile, pending.profile)) return
     wakeCall.current = null
-    chatCall.start()
+    startCallHere()
   }, [selected.id, selected.profile, section])
   const heardWake = useRef<(binding: WakeBinding) => void>(() => undefined)
   heardWake.current = binding => {
     if (calling || dockedCalling || windowCalling) return
     const id = binding.fresh ? null : wakeChat(binding.profile, selected, list.rows)
     if (section === 'chats' && selected.id === id && sameProfile(selected.profile, binding.profile)) {
-      chatCall.start()
+      startCallHere()
       return
     }
     wakeCall.current = { id, profile: binding.profile }
@@ -2729,7 +2863,7 @@ function Shell({
     const profile = known?.profile ?? call.profile
     if (selected.id === id && section === 'chats' && (selected.profile ?? '') === (profile ?? '')) {
       if (!calling) {
-        chatCall.start()
+        startCallHere()
       }
       return
     }
@@ -2948,6 +3082,17 @@ function Shell({
 
   return (
     <GlowContext.Provider value={glowOf}>
+      {/* The chat a call belongs to, kept live while another chat or section is on screen. */}
+      {callTarget && !callTargetSelected ? (
+        <CallChatBridge
+          target={callTarget}
+          host={status.url ?? ''}
+          sessionAuthority={status.sessionAuthority === true}
+          connected={connected}
+          onData={onCallBridgeData}
+          onCreated={onCallChatCreated}
+        />
+      ) : null}
       {shownConfirm && !ring ? (
         <ConfirmPanel
           key={shownConfirm.prompt.id}
@@ -3154,13 +3299,13 @@ function Shell({
                       }
                     : undefined
                 }
-                call={chatCall.header}
+                call={callHeader}
                 newWindow={
                   selected.id && section === 'chats'
                     ? {
                         label: t('Open in New Window'),
-                        title: calling ? t('End the call to move this chat to a window of its own') : `${t('Open in New Window')}: ${t('Moves this chat to a window of its own.')}`,
-                        disabled: calling,
+                        title: callHere ? t('End the call to move this chat to a window of its own') : `${t('Open in New Window')}: ${t('Moves this chat to a window of its own.')}`,
+                        disabled: callHere,
                         onClick: () =>
                           void popOut({
                             id: chat.storedId ?? selected.id!,
@@ -3277,7 +3422,23 @@ function Shell({
                   setYolo={setYolo}
                 />
               ) : null}
-              {chatCall.view({ requests: openRequests, onSend })}
+              {chatCall.view({
+                requests: callTarget ? requests.filter(request => request.sessionId && request.sessionId === callData.liveId) : openRequests,
+                onSend: callTarget ? (callTargetSelected ? onSend : callData.send) : onSend
+              })}
+              <div className="call-elsewhere" hidden={!(calling && !callTargetSelected && callTarget)}>
+                {callTarget ? (
+                  <>
+                    <span className="call-elsewhere-dot" />
+                    <span>
+                      {t('Voice call')}: {callTarget.title || t('Chat')}
+                    </span>
+                    <button className="link" onClick={openCallChat}>
+                      {t('Open chat')}
+                    </button>
+                  </>
+                ) : null}
+              </div>
               <ControlDock liveId={chat.liveId} profile={selected.profile} connected={connected} pulse={controlPulse} />
               <BackgroundWorkDock
                 agents={delegates.agents}
@@ -4308,6 +4469,7 @@ function Settings({
           <SettingsLink label={t('Keyboard')} detail={t('Keyboard Shortcuts')} onOpen={onShortcuts} />
           <HotkeySetting which="quickAsk" />
           <HotkeySetting which="liveCall" />
+          <HotkeySetting which="liveCallHere" />
           <AppLockSetting />
           <AskDashboardSetting hosts={status.hosts?.length ?? 0} />
           <CombineDashboardsSetting hosts={status.hosts ?? []} />

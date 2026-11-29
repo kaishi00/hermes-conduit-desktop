@@ -11,7 +11,7 @@ import type { HotkeyName } from './ipc'
  * on the Mac; the Live call one is off until the user picks keys, as no keys
  * are free on every computer.
  */
-export const DEFAULT_HOTKEYS: Record<HotkeyName, string | null> = { quickAsk: 'Alt+Space', liveCall: null }
+export const DEFAULT_HOTKEYS: Record<HotkeyName, string | null> = { quickAsk: 'Alt+Space', liveCall: null, liveCallHere: null }
 
 const MODIFIERS = ['Ctrl', 'Alt', 'Shift', 'Cmd', 'Super'] as const
 

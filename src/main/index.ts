@@ -174,14 +174,18 @@ function sendCommand(action: MenuAction): void {
 
 const quickAsk = new QuickAsk()
 /**
- * The global shortcuts picked in Settings: Quick Ask's, and the Live call's,
+ * The global shortcuts picked in Settings: Quick Ask's; the Live call's,
  * which the main window answers with a call in a small window of its own
- * (or by coming forward to the call it already has).
+ * (or by coming forward to the call it already has); and Call in This
+ * Chat's, a call in the chat on screen, as its Call pill starts one, with
+ * the small window when no chat is open (Eric, 2026-11-29).
  */
 const hotkeys: Record<HotkeyName, GlobalHotkey> = {
   quickAsk: new GlobalHotkey(() => quickAsk.toggle()),
-  liveCall: new GlobalHotkey(() => sendCommand('live-call'))
+  liveCall: new GlobalHotkey(() => sendCommand('live-call')),
+  liveCallHere: new GlobalHotkey(() => sendCommand('live-call-here'))
 }
+const HOTKEY_NAMES = Object.keys(hotkeys) as HotkeyName[]
 const showHotkeys = () => tray.setHotkeys(hotkeys.quickAsk.held, hotkeys.liveCall.held)
 
 /** The Mac's Hide from the Dock (desktop#586): the Dock icon only while a window of Conduit's own is open. */
@@ -867,7 +871,8 @@ function registerIpc(): void {
     if (typeof text === 'string') clipboard.writeText(text)
   })
   ipcMain.on(IPC.quickAskExpanded, (_event, expanded: unknown) => quickAsk.setExpanded(typeof expanded === 'number' ? expanded : expanded === true))
-  const hotkeyName = (which: unknown): HotkeyName | null => (which === 'quickAsk' || which === 'liveCall' ? which : null)
+  const hotkeyName = (which: unknown): HotkeyName | null =>
+    which === 'quickAsk' || which === 'liveCall' || which === 'liveCallHere' ? which : null
   const hotkeyState = (keys: GlobalHotkey) => ({ accelerator: keys.accelerator, registered: keys.registered })
   ipcMain.handle(IPC.hotkey, (_event, which: unknown) => {
     const name = hotkeyName(which)
@@ -886,14 +891,14 @@ function registerIpc(): void {
     if (!name) return { accelerator: null, registered: false, changed: false }
     const keys = hotkeys[name]
     const next = accelerator === null ? null : validAccelerator(accelerator) ? accelerator : undefined
-    // The other shortcut's keys are Conduit's own: the system would let them be held twice.
-    const other = hotkeys[name === 'quickAsk' ? 'liveCall' : 'quickAsk']
-    const clash = !!next && other.accelerator === next
+    // Another shortcut's keys are Conduit's own: the system would let them be held twice.
+    const takenBy = next ? HOTKEY_NAMES.find(other => other !== name && hotkeys[other].accelerator === next) : undefined
+    const clash = !!takenBy
     const changed = next !== undefined && !clash && keys.change(next)
     if (changed) chooseHotkeyAccelerator(name, next)
     // Also after a refusal: taking the keys before back may have just worked where it hadn't at launch.
     showHotkeys()
-    return { ...hotkeyState(keys), changed, ...(clash ? { takenBy: other === hotkeys.quickAsk ? 'quickAsk' : 'liveCall' } : {}) }
+    return { ...hotkeyState(keys), changed, ...(takenBy ? { takenBy } : {}) }
   })
   // Settings is listening for new keys: the Mac's menu bar would take ⌘N and the rest first, and the keys held now would open Quick Ask or a call.
   let recordingIn: Electron.WebContents | null = null
@@ -1468,7 +1473,7 @@ if (!app.requestSingleInstanceLock()) {
     createWindow()
     applyAppIcon(appIconChoice())
     tray.create(appIconChoice())
-    for (const name of ['quickAsk', 'liveCall'] as const) hotkeys[name].register(hotkeyAccelerator(name))
+    for (const name of HOTKEY_NAMES) hotkeys[name].register(hotkeyAccelerator(name))
     showHotkeys()
     startUpdates(state => {
       send(IPC.updateStateChanged, state)
