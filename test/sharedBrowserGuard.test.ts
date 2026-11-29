@@ -136,6 +136,9 @@ describe('what the page says a press lands on', () => {
     expect(severalWords('こんにちは、元気ですか')).toBe(true)
     expect(severalWords('明天下午见')).toBe(true)
     expect(severalWords('สวัสดีครับ')).toBe(true)
+    expect(severalWords('ｺﾝﾆﾁﾊ')).toBe(true)
+    expect(severalWords('𠮷野家𠮷野')).toBe(true)
+    expect(severalWords('𠮷野')).toBe(false)
     expect(severalWords('東京')).toBe(false)
     expect(severalWords('北京市')).toBe(false)
     expect(severalWords('')).toBe(false)
@@ -144,6 +147,8 @@ describe('what the page says a press lands on', () => {
     ;($('#c') as HTMLInputElement).value = 'こんにちは、元気ですか'
     expect(typedProbe($('#c'), 'Enter', 0)).toMatchObject({ writes: true })
     expect(run($('#b'), '', false)).toMatchObject({ writes: true })
+    ;($('#c') as HTMLInputElement).value = 'ｺﾝﾆﾁﾊ'
+    expect(typedProbe($('#c'), 'Enter', 0)).toMatchObject({ writes: true })
     ;($('#c') as HTMLInputElement).value = '東京'
     expect(typedProbe($('#c'), 'Enter', 0)).toMatchObject({ writes: false })
     expect(run($('#b'), '', false)).toMatchObject({ writes: false })
