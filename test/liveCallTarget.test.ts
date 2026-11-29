@@ -7,7 +7,11 @@ describe("Call in This Chat's shortcut", () => {
   })
 
   it("calls in another dashboard's chat docked over the chat pane", () => {
-    expect(liveCallTarget({ onChats: true, connected: true, running: false, docked: true })).toBe('docked')
+    expect(liveCallTarget({ onChats: true, connected: true, running: false, docked: true, dockedConnected: true })).toBe('docked')
+  })
+
+  it("keeps the small window when the docked chat's dashboard isn't live", () => {
+    expect(liveCallTarget({ onChats: true, connected: true, running: false, docked: true, dockedConnected: false })).toBe('window')
   })
 
   it('keeps the small window for every other case, bringing a running call forward', () => {

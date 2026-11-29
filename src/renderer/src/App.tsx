@@ -1005,7 +1005,8 @@ function Shell({
       onChats: section === 'chats',
       connected,
       running: calling || dockedCalling || windowCalling,
-      docked: !!dockedChat
+      docked: !!dockedChat,
+      dockedConnected: !!dockedChat && keptHosts.some(h => h.url === dockedChat.host && h.state === 'live')
     })
     if (target === 'chat') {
       window.conduit.window.show()

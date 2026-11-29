@@ -17,7 +17,10 @@ export function liveCallTarget(input: {
   running: boolean
   /** Another dashboard's chat is docked over the main window's chat pane. */
   docked: boolean
+  /** That docked chat's dashboard is live; one connecting, down or signed out can't take a call now. */
+  dockedConnected?: boolean
 }): LiveCallTarget {
   if (!input.onChats || !input.connected || input.running) return 'window'
-  return input.docked ? 'docked' : 'chat'
+  if (!input.docked) return 'chat'
+  return input.dockedConnected ? 'docked' : 'window'
 }
