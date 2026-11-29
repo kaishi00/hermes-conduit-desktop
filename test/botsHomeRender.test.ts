@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeAll, describe, expect, it } from 'vitest'
@@ -108,4 +109,10 @@ describe('a category holding only group chats', () => {
     expect(html).toContain('Meetings')
     expect(html).toContain('Standup')
   })
+})
+
+it('uses one trimmed searching flag for the bot list', () => {
+  const source = readFileSync(new URL('../src/renderer/src/components/BotsHome.tsx', import.meta.url), 'utf8')
+  expect(source).toContain('const searching = !!botQuery.trim();')
+  expect(source).not.toMatch(/!botQuery &&|\{botQuery &&|aria-expanded=\{showHidden \|\| !!botQuery\}/)
 })

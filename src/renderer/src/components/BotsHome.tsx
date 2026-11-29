@@ -389,11 +389,12 @@ export function BotsHome({
     ? mixedTiles(hostUrl!, bots ?? [], otherBots, savedHosts, mixedOrder)
     : (bots ?? []).map((bot) => ({ key: bot.name, host: hostUrl ?? "", bot, own: true }));
   const [botQuery, setBotQuery] = useState("");
+  const searching = !!botQuery.trim();
   const foundTiles = tiles.filter((tile) => matchesBot(tile.bot.name, tile.bot.title, botQuery));
   const foundHidden = (hidden ?? []).filter((bot) => matchesBot(bot.name, bot.title, botQuery));
   // Dragging a filtered subset would rewrite the whole order with only its rows, so keep it still while searching.
-  const shownKeys = (botQuery ? foundTiles : tiles).map((tile) => tile.key);
-  const canMove = !botQuery && tiles.length > 1 && !!(mixed ? onMoveMixed : onMoveBot);
+  const shownKeys = (searching ? foundTiles : tiles).map((tile) => tile.key);
+  const canMove = !searching && tiles.length > 1 && !!(mixed ? onMoveMixed : onMoveBot);
   const move = (dragged: string, target: string | null) => {
     if (mixed) onMoveMixed?.(dragged, target, shownKeys);
     else onMoveBot?.(dragged, target, shownKeys);
@@ -759,7 +760,7 @@ export function BotsHome({
   })() : null;
   /** A category's heading: a click folds it; folded, its faces small and what its bots wait on you for. A bot dropped on it files there. */
   const heading = (section: CategorySection<MixedTile>) => {
-    const isFolded = !sectionOpen(folded, section.key, botQuery);
+    const isFolded = !sectionOpen(folded, section.key, searching ? botQuery : "");
     const waiting = isFolded
       ? section.items.reduce((sum, tile) => sum + ((tile.own ? work?.get(tile.bot.name) : otherWork?.get(keptWorkKey(tile.host, tile.bot.name)))?.needsYou ?? 0), 0)
       : 0;
@@ -1120,7 +1121,7 @@ export function BotsHome({
         <div className="chatlist-search bot-side-search" onMouseDown={(e) => e.currentTarget.querySelector("input")?.focus()}>
           <Icon name="search" />
           <input aria-label={t("Search bots")} value={botQuery} onChange={(e) => setBotQuery(e.target.value)} placeholder={t("Search bots")} />
-          {botQuery ? (
+          {searching ? (
             <button className="chatlist-search-clear" aria-label={t("Clear search")} title={t("Clear search")} onClick={() => setBotQuery("")}>
               <Icon name="close" />
             </button>
@@ -1154,16 +1155,16 @@ export function BotsHome({
       >
         {bots === null && !error ? <div className="empty">{t("Loading your bots…")}</div> : null}
         {error ? <div className="empty">{t("Couldn’t load your bots: {error}", { error })}</div> : null}
-        {botQuery && !foundTiles.length && !foundHidden.length ? <div className="empty">{t("No bots match")}</div> : null}
+        {searching && !foundTiles.length && !foundHidden.length ? <div className="empty">{t("No bots match")}</div> : null}
         {sections
           ? sections
               .map((section) => ({ ...section, items: section.items.filter((tile) => matchesBot(tile.bot.name, tile.bot.title, botQuery)) }))
-              .filter((section) => !botQuery.trim() || section.items.length || roomsIn(section.name).length)
+              .filter((section) => !searching || section.items.length || roomsIn(section.name).length)
               .map((section) => (
               <Fragment key={section.key}>
                 {heading(section)}
-                {sectionOpen(folded, section.key, botQuery) ? section.items.map(botRow) : null}
-                {sectionOpen(folded, section.key, botQuery) ? roomsIn(section.name).map(ownRoomRow) : null}
+                {sectionOpen(folded, section.key, searching ? botQuery : "") ? section.items.map(botRow) : null}
+                {sectionOpen(folded, section.key, searching ? botQuery : "") ? roomsIn(section.name).map(ownRoomRow) : null}
               </Fragment>
             ))
           : foundTiles.map(botRow)}
@@ -1218,10 +1219,10 @@ export function BotsHome({
         ) : null}
         {foundHidden.length > 0 ? (
           <div className="bot-side-section bots-hidden">
-            <button className="link bot-side-hidden" aria-expanded={showHidden || !!botQuery} disabled={!!botQuery.trim()} onClick={() => !botQuery && setShowHidden(!showHidden)}>
+            <button className="link bot-side-hidden" aria-expanded={showHidden || searching} disabled={searching} onClick={() => !searching && setShowHidden(!showHidden)}>
               {t("Hidden")} ({foundHidden.length})
             </button>
-            {showHidden || botQuery
+            {showHidden || searching
               ? foundHidden.map((bot) => (
                   <div key={bot.name} className="row bot-side-bot hidden-row">
                     <span className="bot-side-face">
