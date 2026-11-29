@@ -4,6 +4,7 @@ import { reasoningTitle, type ModelProviderRow } from '../state/models'
 import { providerQuotaLine } from '../state/usage'
 import { ProviderLogo } from './ProviderLogo'
 import { Icon } from './icons'
+import { Spinner } from './Spinner'
 
 /**
  * The parts the Model panel and every setting's Model page share, after the
@@ -46,7 +47,7 @@ export function ModelCard({
           <span className="model-card-name">{model}</span>
           {name || note ? <span className="model-card-provider">{[name, note].filter(Boolean).join(' · ')}</span> : null}
         </span>
-        {busy ? <Icon name="spinner" className="model-card-busy" style={{ animation: 'spin 1s linear infinite' }} /> : null}
+        {busy ? <Spinner className="model-card-busy" /> : null}
         {actions}
       </div>
       {children}
@@ -201,7 +202,7 @@ export function PickRow({
             </span>
           ) : null}
         </span>
-        {busy ? <Icon name="spinner" style={{ animation: 'spin 1s linear infinite' }} /> : on ? <Icon name="check" className="pick-row-check" /> : null}
+        {busy ? <Spinner /> : on ? <Icon name="check" className="pick-row-check" /> : null}
       </button>
       <button
         className={`pick-row-pin${pinned ? ' pinned' : ''}`}

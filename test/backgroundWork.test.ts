@@ -70,13 +70,13 @@ describe('The background work dock', () => {
     act(() => root.unmount())
   })
 
-  it('is one spinning line for processes and tasks, opening to both, with no ×', async () => {
+  it('is one working line for processes and tasks, opening to both, with no ×', async () => {
     const { box, root } = await draw({
       processes: [{ id: 'p1', command: 'npm run dev', status: 'running' }],
       tasks: [task('a', 'running')]
     })
     expect(box.querySelectorAll('.background-work-dock')).toHaveLength(1)
-    expect(box.querySelector('.plan-toggle .spinner')).not.toBeNull()
+    expect(box.querySelector('.plan-toggle canvas.orb[data-state="working"]')).not.toBeNull()
     expect(box.querySelector('.plan-toggle')?.textContent).toContain('Working in the background')
     expect(box.querySelector('.background-work-details')?.textContent).toBe('Kanban: 1 in progress · Processes: 1')
     expect(box.querySelector('.staged-remove')).toBeNull()
@@ -90,7 +90,7 @@ describe('The background work dock', () => {
 
   it('stops spinning once the work is done, and × hides it until new work starts', async () => {
     const { box, root, render } = await draw({ tasks: [task('a', 'done')] })
-    expect(box.querySelector('.plan-toggle .spinner')).toBeNull()
+    expect(box.querySelector('.plan-toggle canvas.orb')).toBeNull()
     expect(box.querySelector('.plan-toggle')?.textContent).toContain('Background work finished')
     act(() => (box.querySelector('.plan-toggle') as HTMLElement).click())
     act(() => (box.querySelector('.chat-task-open') as HTMLElement).click())

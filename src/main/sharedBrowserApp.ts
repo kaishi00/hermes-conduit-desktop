@@ -62,10 +62,10 @@ export function installSharedBrowser(): SharedBrowserApp {
     onStill: (contentsId, key, picture) => sendTo(contentsId, IPC.browserStill, { key, picture }),
     onAsk: (key, ask) => {
       const payload: BrowserAsk = { key, ...ask }
-      // To the chat beside the browser: the windows showing a chat with its bot, the main window first.
+      // To the chat beside the browser, and to that one only: the window whose panel has the page when it shows a chat with this bot, else the first window that does, else the app's first window.
       const targets = chatWindows(key)
-      const target = targets.length ? targets : BrowserWindow.getAllWindows().filter(w => !w.isDestroyed()).slice(0, 1).map(w => w.webContents.id)
-      for (const id of target) sendTo(id, IPC.browserAsk, payload)
+      const beside = targets.find(id => browser.presents(id, key)) ?? targets[0] ?? BrowserWindow.getAllWindows().find(w => !w.isDestroyed())?.webContents.id
+      if (beside !== undefined) sendTo(beside, IPC.browserAsk, payload)
     }
   })
   browser.focusRequests = (contentsId, key) => sendTo(contentsId, IPC.browserFocusAddress, key)

@@ -18,6 +18,7 @@ import { ask } from '../state/dialogs'
 import { FileViewer } from './FileViewer'
 import { replySpeedLabel, replySpeedSpoken } from '../state/replySpeeds'
 import type { ComposerReplySpeed } from '../state/useReplySpeeds'
+import { Spinner } from './Spinner'
 import { promptCacheChipLabel, promptCacheChipTitle } from '../state/promptCache'
 import { usePromptCacheInComposer, usePromptCacheState } from '../state/usePromptCache'
 
@@ -824,7 +825,7 @@ export function Composer({
             {transcribing ? (
               <>
                 <span className="voice-busy">
-                  <Icon name="spinner" style={{ animation: 'spin 1s linear infinite' }} />
+                  <Spinner />
                   {t('Transcribing')}
                 </span>
                 {waitingOn.current ? (
@@ -900,7 +901,7 @@ export function Composer({
                   disabled={disabled || screenshot.capturing}
                   onClick={screenshot.take}
                 >
-                  <Icon name={screenshot.capturing ? 'spinner' : 'image'} />
+                  {screenshot.capturing ? <Spinner /> : <Icon name="image" />}
                 </button>
               ) : null}
             </>

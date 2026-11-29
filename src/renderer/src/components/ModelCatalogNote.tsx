@@ -1,6 +1,7 @@
 import { t } from '@shared/i18n'
 import { Icon } from './icons'
 import { catalogNote, type ModelCatalog } from '../state/modelCatalog'
+import { Spinner } from './Spinner'
 
 /**
  * What a model picker says under its models, as the phone's
@@ -33,7 +34,7 @@ export function RefreshModelsButton({ catalog }: { catalog: ModelCatalog }) {
       disabled={catalog.refreshing}
       onClick={catalog.refresh}
     >
-      <Icon name={catalog.refreshing ? 'spinner' : 'refresh'} style={catalog.refreshing ? { animation: 'spin 1s linear infinite' } : undefined} />
+      {catalog.refreshing ? <Spinner /> : <Icon name="refresh" />}
     </button>
   )
 }

@@ -17,6 +17,8 @@ import { canDelete } from "../state/botActions";
 import { matchesBot, sectionOpen } from "../state/botSearch";
 import { HideListButton } from "./HideListButton";
 import { Icon } from "./icons";
+import { Orb } from "./Orb";
+import { orbForDoing } from "../state/liveDoing";
 import { inviteRowLine, type RoomInvite } from "../state/roomInvites";
 import { copyLine, copyRoom, isOver, type RoomCopy } from "../state/roomCopies";
 import { draftLine, type RoomDraft } from "../state/roomDrafts";
@@ -1082,8 +1084,11 @@ export function BotsHome({
             <span className="meta bot-side-pill needs">{pill!.text}</span>
           ) : busy ? (
             <>
-              {/* What it's doing now, else Working, shimmering while it works. */}
-              <span className="meta bot-side-working">{doingNow || t("Working")}</span>
+              {/* What it's doing now, else Working, after an orb of what kind of step it is. */}
+              <span className="meta bot-side-working">
+                <Orb state={orbForDoing(doingNow)} />
+                <span className="bot-side-doing">{doingNow || t("Working")}</span>
+              </span>
               {doingNow ? <span className="sr-only">{status}</span> : null}
             </>
           ) : bot.lastLine ? (

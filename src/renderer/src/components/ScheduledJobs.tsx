@@ -43,6 +43,7 @@ import { ModelCatalogNote, RefreshModelsButton } from './ModelCatalogNote'
 import { ask } from '../state/dialogs'
 import { useFittedMenu } from '../state/menuFit'
 import { Select } from './Select'
+import { PageLoading } from './PageLoading'
 
 interface Props {
   bots: Bot[] | null
@@ -259,7 +260,7 @@ export function ScheduledJobs({ bots, connected, profile, onProfile, tiles = [],
           </button>
         </div>
         <div className="chatlist-scroll">
-          {cron.jobs === null && !cron.error ? <div className="empty">{t('Loading…')}</div> : null}
+          {cron.jobs === null && !cron.error ? <PageLoading /> : null}
           {cron.error ? <div className="empty">{cron.error}</div> : null}
           {cron.jobs && !jobs.length && !cron.error ? <div className="empty">{t('No scheduled jobs yet. Make one with the + button, or ask Hermes to run something on a schedule.')}</div> : null}
           {pinned.length ? (

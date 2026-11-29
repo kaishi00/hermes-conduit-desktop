@@ -25,6 +25,7 @@ import { useModelCatalog } from '../state/modelCatalog'
 import { ModelCatalogNote, RefreshModelsButton } from './ModelCatalogNote'
 import { useMouseBack } from '../state/mouseBack'
 import { Select } from './Select'
+import { PageLoading } from './PageLoading'
 
 const http: Http = (method, path, body) => gateway.http(method, path, body)
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
@@ -124,7 +125,7 @@ export function MemoryPage({ bots, profile: initialProfile, onBack }: Props) {
             </button>
           </div>
         ) : (
-          <p className="meta">{t('Loading…')}</p>
+          <PageLoading />
         )
       ) : (
         <>

@@ -247,11 +247,7 @@ export class SharedBrowser {
   /** A new tab, on screen. With no address it's blank, and the address bar takes the keys. */
   open(key: string, url: string | undefined, options: { byBot?: boolean; background?: boolean; label?: string } = {}): string | null {
     const space = this.space(key)
-    if (space.tabs.length >= MAX_TABS) {
-      // The oldest tab the bot opened gives way, else the oldest one: a browser left open for weeks doesn't keep every page.
-      const victim = space.tabs.find(tab => tab.byBot && tab.id !== space.activeId) ?? space.tabs.find(tab => tab.id !== space.activeId)
-      if (victim) this.close(key, victim.id)
-    }
+    this.makeRoom(space)
     // Its address is set as it loads, so one a tab doesn't load is never left on it to be loaded later.
     const tab: Tab = { id: randomUUID(), view: null, url: '', title: options.label ?? '', loading: false, byBot: options.byBot === true }
     space.tabs.push(tab)
@@ -261,6 +257,14 @@ export class SharedBrowser {
     this.changed(space)
     this.deps.onPageChanged?.(key)
     return tab.id
+  }
+
+  /** Before a tab is added past the most a browser keeps: the oldest tab the bot opened gives way, else the oldest one. A browser left open for weeks doesn't keep every page, and a page that opens windows without end doesn't either. */
+  private makeRoom(space: Workspace, keep?: Tab): void {
+    if (space.tabs.length < MAX_TABS) return
+    const spare = (tab: Tab) => tab.id !== space.activeId && tab !== keep
+    const victim = space.tabs.find(tab => tab.byBot && spare(tab)) ?? space.tabs.find(spare)
+    if (victim) this.close(space.key, victim.id)
   }
 
   /** The bot's open: an address it names shows in a tab already on it, else in a new one. */
@@ -431,6 +435,8 @@ export class SharedBrowser {
           view.setBackgroundColor('#ffffff')
           opened.view = view
           this.wire(space, opened, view.webContents)
+          // A page's windows count toward the most a browser keeps, as tabs opened any other way do; the page that opened this one stays.
+          this.makeRoom(space, tab)
           const at = space.tabs.indexOf(tab)
           space.tabs.splice(at < 0 ? space.tabs.length : at + 1, 0, opened)
           if (disposition !== 'background-tab') space.activeId = opened.id

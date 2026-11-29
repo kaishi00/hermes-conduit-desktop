@@ -139,6 +139,8 @@ export function useChatBrowser(options: {
     }
   }, [])
   const [leftOut, setLeftOut] = useState<string | null>(null)
+  // A page left out of one bot's messages isn't left out of another's that happens to be on the same address.
+  useEffect(() => setLeftOut(null), [key])
   const page = viewedPage(state, panelShown, leftOut)
   const sent = !!page && !!sessionId && !!key
   useEffect(() => {

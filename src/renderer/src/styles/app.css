@@ -3467,7 +3467,7 @@ html[data-window='quick'] body {
   white-space: nowrap;
 }
 
-.model-card-busy {
+.spinner.model-card-busy {
   width: 16px;
   height: 16px;
   color: var(--text-3);
@@ -7308,15 +7308,37 @@ code.file-link:hover {
   display: block;
   margin-top: 4px;
 }
-.host-status .spinner,
-.banner > .spinner {
-  display: inline-block;
+/*
+ * The one spinner (components/Spinner.tsx): the app waiting on something the person did, in the
+ * color of the text around it. A bot doing something is an orb (canvas.orb) instead.
+ */
+.spinner {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  fill: currentColor;
+  vertical-align: -2px;
+}
+.spinner .spinner-arc {
+  transform-origin: center;
+  animation: spin 0.75s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .spinner .spinner-arc {
+    animation: none;
+  }
+}
+.host-status .spinner {
   width: 12px;
   height: 12px;
-  border: 2px solid var(--line-strong);
-  border-top-color: var(--accent);
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
+  color: var(--accent);
+}
+
+/* What a bot is doing (components/Orb.tsx), drawn on its own canvas at the size it's given. */
+canvas.orb {
+  display: inline-block;
+  flex: none;
+  vertical-align: middle;
 }
 .host-news ul {
   margin: 4px 0 0;
@@ -7631,16 +7653,6 @@ button.cap-row-text {
 }
 .plan-item.status-in_progress .plan-mark {
   color: var(--accent);
-}
-.agents-dock .spinner {
-  display: inline-block;
-  width: 11px;
-  height: 11px;
-  flex: none;
-  border: 2px solid var(--line-strong);
-  border-top-color: var(--accent);
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
 }
 .agent-cards {
   padding: 4px;
@@ -10573,10 +10585,9 @@ button.secondary.danger {
   gap: 6px;
 }
 
-.content-spinner .ico {
+.content-spinner .spinner {
   width: 12px;
   height: 12px;
-  animation: spin 1s linear infinite;
 }
 
 .content-snippet {
@@ -12360,13 +12371,19 @@ button.secondary.danger {
   top: -5px;
   bottom: auto;
 }
+/* A busy bot's line: an orb of the kind of step, then what it's doing, in the working blue. */
 .bot-side-working {
-  background: linear-gradient(90deg, var(--text-3) 0%, var(--text-3) 40%, var(--working) 50%, var(--text-3) 60%, var(--text-3) 100%);
-  background-size: 250% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: work-line-sweep 2.6s linear infinite;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  color: var(--working);
+}
+.bot-side-doing {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 @keyframes work-ring-spin {
   to {
@@ -12383,23 +12400,10 @@ button.secondary.danger {
     opacity: 0;
   }
 }
-@keyframes work-line-sweep {
-  from {
-    background-position: 100% 0;
-  }
-  to {
-    background-position: -150% 0;
-  }
-}
 @media (prefers-reduced-motion: reduce) {
   .work-ring.working,
-  .work-ring.needs::after,
-  .bot-side-working {
+  .work-ring.needs::after {
     animation: none;
-  }
-  .bot-side-working {
-    background: none;
-    color: var(--working);
   }
 }
 
@@ -12423,10 +12427,6 @@ button.secondary.danger {
   border-color: var(--danger);
   color: #fff;
 }
-.banner > .spinner {
-  flex: none;
-}
-
 /*
  * Status, the same on every card (Eric, 2026-11-20, option D): a round mark
  * beside the title and a chip at the top right. Needs you orange, working
@@ -12460,15 +12460,6 @@ button.secondary.danger {
   color: var(--working);
 }
 
-.status-mark.tone-working svg {
-  animation: spin 1s linear infinite;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .status-mark.tone-working svg {
-    animation: none;
-  }
-}
 
 .status-mark.tone-ready {
   background: color-mix(in srgb, var(--success) 16%, transparent);
@@ -13979,6 +13970,22 @@ button.rail-brand-button:hover {
   display: block;
 }
 
+/* Reconnecting: the connecting orb over the dimmed mark. */
+.rail-brand-orb {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  display: grid;
+  pointer-events: none;
+}
+.rail-brand-mark:has(.rail-brand-orb) > :first-child {
+  opacity: 0.3;
+}
+.brand-orb {
+  margin-left: 6px;
+  vertical-align: -5px;
+}
+
 .rail-brand-state {
   position: absolute;
   right: -3px;
@@ -13989,28 +13996,9 @@ button.rail-brand-button:hover {
   box-shadow: 0 0 0 2px var(--rail);
 }
 
-.rail-brand-state.quiet {
-  background: var(--surface);
-  border: 2px solid color-mix(in srgb, var(--text) 35%, transparent);
-  border-top-color: transparent;
-  animation: rail-brand-reconnecting 1.1s linear infinite;
-}
-
 .rail-brand-state.warn,
 .rail-brand-state.signIn {
   background: var(--warning);
-}
-
-@keyframes rail-brand-reconnecting {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .rail-brand-state.quiet {
-    animation: none;
-  }
 }
 
 /* The same mark in the title bar, which stands in for the rail's brand while a banner is up. */
@@ -14022,19 +14010,6 @@ button.rail-brand-button:hover {
   border-radius: 50%;
   vertical-align: 1px;
   background: var(--warning);
-}
-
-.brand-state.quiet {
-  background: none;
-  border: 1.5px solid color-mix(in srgb, var(--text) 35%, transparent);
-  border-top-color: transparent;
-  animation: rail-brand-reconnecting 1.1s linear infinite;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .brand-state.quiet {
-    animation: none;
-  }
 }
 
 .rail-brand-host.rail-brand-sign-in {
@@ -15450,4 +15425,40 @@ button.rail-brand-button:hover {
   background: #fff;
   padding: 6px;
   image-rendering: pixelated;
+}
+
+/* A page waiting on Hermes with nothing kept to show (components/PageLoading.tsx). */
+.page-loading-wait {
+  min-height: 1px;
+}
+.page-loading {
+  display: grid;
+  gap: 8px;
+}
+.page-loading-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--surface);
+}
+.page-loading-words {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  font-size: 13.5px;
+}
+.page-loading-words strong {
+  font-weight: 600;
+}
+.page-loading-rows {
+  display: grid;
+  gap: 8px;
+}
+.page-loading-rows span {
+  display: block;
+  height: 44px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
 }

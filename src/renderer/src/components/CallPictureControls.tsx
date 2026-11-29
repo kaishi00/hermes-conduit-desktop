@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
 import { Icon } from './icons'
 import type { CallPicture, PictureKind } from '../state/callPicture'
+import { Spinner } from './Spinner'
 
 /**
  * Show a picture on a call, after the phone's Camera on the call screen and
@@ -51,7 +52,7 @@ export function CallPictureControls({
             setMenu(open => !open)
           }}
         >
-          <Icon name={busy ? 'spinner' : 'image'} />
+          {busy ? <Spinner /> : <Icon name="image" />}
         </button>
         {menu ? (
           <div className="host-menu message-menu call-picture-menu" role="menu">

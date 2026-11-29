@@ -4,22 +4,28 @@
  * takes ten seconds or more on a host with a large library (desktop#444): the usage
  * route alone measured 14.7 s, the plugins hub 11.9 s. The pane must not wait for
  * them one after another, and it must say it is still working rather than sit on a
- * bare "Loading…".
+ * bare "Loading…": the loading block (PageLoading) says Loading from Hermes…, then that it's
+ * taking longer than usual.
  */
 import { act, createElement, type ComponentType } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setLanguage } from '../src/shared/i18n'
-import { setKeptAnswersHost } from '../src/renderer/src/state/keptAnswers'
+import { keptAnswersHost, setKeptAnswersHost } from '../src/renderer/src/state/keptAnswers'
+import { memoryLargeStore, setLargeStore, type LargeStore } from '../src/renderer/src/state/keptLarge'
 import { settle } from './hookHarness'
 
 type Asked = { method: string; path: string }
 const asked: Asked[] = []
 const pending = new Map<string, (value: unknown) => void>()
+const failing = new Map<string, (error: unknown) => void>()
 
 /** A read that answers only when the test says so, like a route that takes its time. */
 function held(key: string): Promise<unknown> {
-  return new Promise(resolve => pending.set(key, resolve))
+  return new Promise((resolve, reject) => {
+    pending.set(key, resolve)
+    failing.set(key, reject)
+  })
 }
 
 const http = vi.fn((_method: string, path: string) => {
@@ -62,6 +68,7 @@ beforeEach(() => {
   setKeptAnswersHost(`http://host.test/${++hostCount}`)
   asked.length = 0
   pending.clear()
+  failing.clear()
   http.mockClear()
   rpc.mockClear()
   localStorage.clear()
@@ -208,7 +215,11 @@ describe('Settings > Usage', () => {
     vi.useFakeTimers()
     const view = await mount(USAGE_PANE, 'UsagePage', { bots: [{ name: 'default', title: 'Hermes' }], profile: 'default', onBack: () => {} })
     await settle()
-    expect(text(view.host)).toContain('Loading…')
+    // A quick read never flashes the loading block; past half a second it says what it waits on.
+    expect(text(view.host)).not.toContain('Loading from Hermes…')
+    act(() => void vi.advanceTimersByTime(500))
+    await settle()
+    expect(text(view.host)).toContain('Loading from Hermes…')
 
     act(() => void vi.advanceTimersByTime(10_000))
     await settle()
@@ -231,7 +242,10 @@ describe('Capabilities > Plugins', () => {
     vi.useFakeTimers()
     const view = await mount(PLUGINS_TAB, 'PluginsTab', { profile: 'default', query: '', host: undefined })
     await settle()
-    expect(text(view.host)).toContain('Loading…')
+    act(() => void vi.advanceTimersByTime(500))
+    await settle()
+    expect(text(view.host)).toContain('Loading from Hermes…')
+    expect(view.host.querySelector('.page-loading canvas.orb[data-state="searching"]')).not.toBeNull()
 
     act(() => void vi.advanceTimersByTime(10_000))
     await settle()
@@ -250,11 +264,15 @@ describe('Capabilities > Plugins, one answer at a time', () => {
         pending.get('/api/dashboard/plugins/hub')!({ plugins: [{ name: 'zeta', source: 'git', can_update_git: true }] })
       })
       await settle()
-      expect(text(view.host)).toContain('Loading…')
+      act(() => void vi.advanceTimersByTime(500))
+      await settle()
+      expect(text(view.host)).toContain('Loading from Hermes…')
       act(() => void vi.advanceTimersByTime(10_000))
       await settle()
+      // The installed list is drawn; only the catalog's section still waits, and says so.
+      expect(text(view.host)).toContain('zeta')
+      expect(view.host.querySelectorAll('.page-loading')).toHaveLength(1)
       expect(text(view.host)).toContain('This is taking longer than usual.')
-      expect(text(view.host)).not.toContain('Loading…')
     } finally {
       view.unmount()
     }
@@ -274,7 +292,7 @@ describe('Capabilities > Plugins, one answer at a time', () => {
       expect(installedOnly).toBe(1)
       // The catalog's rows join when their own route answers, without a second look at the list.
       await act(async () => {
-        pending.get('/api/dashboard/plugins/catalog')!({ entries: [{ name: 'alpha', title: 'Alpha' }, { name: 'beta', title: 'Beta' }] })
+        pending.get('/api/plugins/conduit_push/plugin-catalog')!({ entries: [{ name: 'alpha', title: 'Alpha' }, { name: 'beta', title: 'Beta' }] })
       })
       await settle()
       expect(view.host.querySelectorAll('.cap-row').length).toBe(installedOnly + 2)
@@ -283,4 +301,75 @@ describe('Capabilities > Plugins, one answer at a time', () => {
     }
   })
 
+})
+
+const KEPT_ROUTE = '/api/plugins/conduit_push/plugin-catalog'
+const HERMES_ROUTE = '/api/dashboard/plugins/catalog'
+const catalogRows = (host: HTMLElement) => [...host.querySelectorAll('.cap-row')].map(row => row.textContent ?? '')
+
+describe('Capabilities > Plugins, the catalog kept and the plugin\'s copy (notifier#1166)', () => {
+  afterEach(() => setLargeStore(null))
+
+  it('draws the catalog kept from last time until the fresh one lands, which replaces it', async () => {
+    const store = memoryLargeStore()
+    setLargeStore(store)
+    await store.put(`${keptAnswersHost()}\n${HERMES_ROUTE}`, { entries: [{ name: 'old', title: 'Old one' }] })
+    const view = await mount(PLUGINS_TAB, 'PluginsTab', { profile: 'default', query: '', host: undefined })
+    await settle()
+    try {
+      await act(async () => pending.get('/api/dashboard/plugins/hub')!({ plugins: [] }))
+      await settle()
+      expect(catalogRows(view.host).join()).toContain('Old one')
+      await act(async () => pending.get(KEPT_ROUTE)!({ entries: [{ name: 'new', title: 'New one' }] }))
+      await settle()
+      expect(catalogRows(view.host).join()).toContain('New one')
+      expect(catalogRows(view.host).join()).not.toContain('Old one')
+    } finally {
+      view.unmount()
+    }
+  })
+
+  it('never covers the fresh catalog with a kept one read after it', async () => {
+    let releaseKept: () => void = () => undefined
+    const base = memoryLargeStore()
+    const slow: LargeStore = {
+      ...base,
+      get: async key => {
+        await new Promise<void>(resolve => (releaseKept = resolve))
+        return base.get(key)
+      }
+    }
+    setLargeStore(slow)
+    await base.put(`${keptAnswersHost()}\n${HERMES_ROUTE}`, { entries: [{ name: 'old', title: 'Old one' }] })
+    const view = await mount(PLUGINS_TAB, 'PluginsTab', { profile: 'default', query: '', host: undefined })
+    await settle()
+    try {
+      await act(async () => pending.get('/api/dashboard/plugins/hub')!({ plugins: [] }))
+      await act(async () => pending.get(KEPT_ROUTE)!({ entries: [{ name: 'new', title: 'New one' }] }))
+      await settle()
+      await act(async () => releaseKept())
+      await settle()
+      expect(catalogRows(view.host).join()).toContain('New one')
+      expect(catalogRows(view.host).join()).not.toContain('Old one')
+    } finally {
+      view.unmount()
+    }
+  })
+
+  it("reads Hermes' own catalog on a plugin without the kept copy", async () => {
+    setLargeStore(memoryLargeStore())
+    const view = await mount(PLUGINS_TAB, 'PluginsTab', { profile: 'default', query: '', host: undefined })
+    await settle()
+    try {
+      await act(async () => pending.get('/api/dashboard/plugins/hub')!({ plugins: [] }))
+      await act(async () => failing.get(KEPT_ROUTE)!(Object.assign(new Error('Not Found'), { code: 404 })))
+      await settle()
+      expect(asked.map(a => a.path)).toContain(HERMES_ROUTE)
+      await act(async () => pending.get(HERMES_ROUTE)!({ entries: [{ name: 'alpha', title: 'Alpha' }] }))
+      await settle()
+      expect(catalogRows(view.host).join()).toContain('Alpha')
+    } finally {
+      view.unmount()
+    }
+  })
 })

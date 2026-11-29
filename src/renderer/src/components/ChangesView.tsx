@@ -26,6 +26,7 @@ import {
 } from '../state/sourceControl'
 import { ask, askText } from '../state/dialogs'
 import { Icon } from './icons'
+import { Spinner } from './Spinner'
 
 /** How often the shown Changes reads the folder again: files change under it from the bot and the terminals. */
 export const CHANGES_POLL_MS = 6_000
@@ -327,7 +328,7 @@ export function ChangesView({
           {branch.behind ? <span className="meta" title={t('Commits to pull')}>↓{branch.behind}</span> : null}
           <span className="spacer" />
           <button className="git-icon" title={t('Fetch')} aria-label={t('Fetch')} disabled={busy !== null || !branch.upstream} onClick={() => void act('fetch')}>
-            {busy === 'fetch' ? <Icon name="spinner" /> : <Icon name="refresh" />}
+            {busy === 'fetch' ? <Spinner /> : <Icon name="refresh" />}
           </button>
           <button className="secondary small" disabled={busy !== null || !branch.upstream || !branch.behind} onClick={() => void act('pull')}>
             {busy === 'pull' ? t('Pulling…') : t('Pull')}

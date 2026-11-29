@@ -29,10 +29,10 @@ describe('a bot at work, on its face', () => {
     expect(needs.querySelector('.work-ring-count')?.textContent).toBe('3')
   })
 
-  it('shows what a working bot is doing now, else Working (never its last message), shimmering, and the words for needs you (BotsHome.tsx)', () => {
+  it('shows what a working bot is doing now, else Working (never its last message), after an orb of the step, and the words for needs you (BotsHome.tsx)', () => {
     const src = readFileSync(join(__dirname, '../src/renderer/src/components/BotsHome.tsx'), 'utf8')
     expect(src).toMatch(/\(tile\.own && liveDoing\?\.bot\.toLowerCase\(\) === bot\.name\.toLowerCase\(\) \? liveDoing\.text : null\) \|\| \(tile\.own \? otherChatsDoing\?\.get\(bot\.name\) : null\) \|\| botWork\?\.doing \|\| null;/)
-    expect(src).toMatch(/<span className="meta bot-side-working">\{doingNow \|\| t\("Working"\)\}<\/span>/)
+    expect(src).toMatch(/<span className="meta bot-side-working">\s*<Orb state=\{orbForDoing\(doingNow\)\} \/>\s*<span className="bot-side-doing">\{doingNow \|\| t\("Working"\)\}<\/span>/)
     const app = readFileSync(join(__dirname, '../src/renderer/src/App.tsx'), 'utf8')
     expect(app).toMatch(/useTranscriptValue\(transcriptStore, state => \(state\.running \? liveDoing\(state\.items\) : null\)\)/)
     expect(app).toMatch(/liveDoing: liveDoingNow \? \{ bot: selected\.profile \?\? 'default', text: liveDoingNow \} : null,/)
@@ -41,7 +41,7 @@ describe('a bot at work, on its face', () => {
     expect(src).toMatch(/\{needs \|\| busy \? <WorkRing needs=\{needs\} \/> : null\}/)
   })
 
-  it('spins and sweeps only with motion allowed, and pulses a needs-you ring once (app.css)', () => {
+  it('spins only with motion allowed, and pulses a needs-you ring once (app.css)', () => {
     const css = readFileSync(join(__dirname, '../src/renderer/src/styles/app.css'), 'utf8')
     expect(css).toMatch(/\.work-ring\.needs::after \{[^}]*animation: work-ring-ping 1\.1s ease-out 1;/)
     // A far bot's dashboard badge and the count never share a corner: bottom-right badge and top count in
@@ -50,7 +50,9 @@ describe('a bot at work, on its face', () => {
     expect(css).toMatch(/\.bot-side-face \.work-ring-count \{[^}]*top: -5px;\s*bottom: auto;/)
     expect(css).toMatch(/\.rail-face-badge \{[^}]*top: 1px;/)
     expect(css).toMatch(/\.work-ring-count \{[^}]*bottom: -5px;/)
-    expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*\.work-ring\.working,\s*\.work-ring\.needs::after,\s*\.bot-side-working \{\s*animation: none;/)
+    expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*\.work-ring\.working,\s*\.work-ring\.needs::after \{\s*animation: none;/)
+    // The line under a busy bot's name is steady text after its orb, no sweep.
+    expect(css).not.toMatch(/work-line-sweep/)
   })
 })
 

@@ -35,6 +35,7 @@ import { timeLabel } from '../state/chats'
 import { askedInOf, dropExpiredAsking, type AskedIn, type OpenChat } from '../state/expiredQuestions'
 import { useFittedMenu } from '../state/menuFit'
 import type { WaitingRow } from '../state/needsYou'
+import { Orb } from './Orb'
 
 interface Props {
   profile?: string
@@ -118,7 +119,7 @@ function WorkCard({
   const tone = workTone(item)
   // The mark follows the status, as the phone's BotWorkLook.symbol: a stopped card is grey with a stop mark, not a check.
   const mark =
-    tone === 'needs' ? 'bell' : tone === 'working' ? 'spinner' : tone === 'failed' ? 'close' : !item.closed && item.status === 'stopped' ? 'stop' : 'check'
+    tone === 'needs' ? 'bell' : tone === 'working' ? 'orb' : tone === 'failed' ? 'close' : !item.closed && item.status === 'stopped' ? 'stop' : 'check'
 
   return (
     <div
@@ -152,7 +153,7 @@ function WorkCard({
     >
       <div className="work-card-top">
         <span className={`status-mark tone-${tone}`} aria-hidden="true">
-          <Icon name={mark} />
+          {mark === 'orb' ? <Orb state="working" /> : <Icon name={mark} />}
         </span>
         <button
           className="work-card-head"

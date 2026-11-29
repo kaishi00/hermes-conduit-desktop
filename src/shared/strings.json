@@ -50699,6 +50699,21 @@
     "zh-Hans": "由机器人打开",
     "zh-Hant": "由機器人打開"
   },
+  "Loading from Hermes…": {
+    "de": "Wird von Hermes geladen…",
+    "es": "Cargando desde Hermes…",
+    "fr": "Chargement depuis Hermes…",
+    "id": "Memuat dari Hermes…",
+    "it": "Caricamento da Hermes…",
+    "ja": "Hermes から読み込み中…",
+    "ko": "Hermes에서 불러오는 중…",
+    "pl": "Wczytywanie z Hermesa…",
+    "pt-BR": "Carregando do Hermes…",
+    "ru": "Загрузка из Hermes…",
+    "tr": "Hermes'ten yükleniyor…",
+    "zh-Hans": "正在从 Hermes 载入…",
+    "zh-Hant": "正在從 Hermes 載入…"
+  },
   "Cache live · {time}": {
     "de": "Cache aktiv · {time}",
     "es": "Caché activa · {time}",

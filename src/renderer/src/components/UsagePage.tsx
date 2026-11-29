@@ -32,8 +32,8 @@ import {
 import { ProviderLogo } from './ProviderLogo'
 import { Icon } from './icons'
 import { useMouseBack } from '../state/mouseBack'
-import { useSlowWait } from '../state/slowWait'
 import { Select } from './Select'
+import { PageLoading } from './PageLoading'
 
 interface Props {
   /** The profiles to choose from, when there's more than one. */
@@ -174,8 +174,6 @@ export function UsagePage({ bots, profile: initialProfile, onBack }: Props) {
   const [failure, setFailure] = useState<UsageFailure | null>(null)
   const [loading, setLoading] = useState(false)
   const generation = useRef(0)
-  // "Loading…" for ten seconds reads as a frozen screen when the host's usage route is slow (desktop#444).
-  const slow = useSlowWait(loading)
 
   const load = useCallback(async () => {
     const mine = ++generation.current
@@ -336,7 +334,7 @@ export function UsagePage({ bots, profile: initialProfile, onBack }: Props) {
           <p className="meta">{usageFailureText(failure)}</p>
         </section>
       ) : (
-        <p className="meta">{slow ? t('This is taking longer than usual.') : t('Loading…')}</p>
+        <PageLoading />
       )}
 
       {quotas ? (

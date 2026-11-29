@@ -1,10 +1,12 @@
 import { answerKeeper, keptAnswer } from '../state/keptAnswers'
+import { keptLarge, largeKeeper } from '../state/keptLarge'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
 import { gateway } from '../gateway'
 import { startRestart } from '../state/hostActions'
 import {
   CATALOG_PATH,
+  catalogToKeep,
   HUB_PATH,
   INSTALL_PATH,
   filterCatalog,
@@ -14,16 +16,17 @@ import {
   parseInstall,
   parseInstalled,
   parseUpdate,
+  readCatalog,
   pluginPath,
   sourceEntry,
   type CatalogPlugin,
   type InstalledPlugin
 } from '../state/plugins'
 import { scoped } from '../state/capabilities'
-import { useSlowWait } from '../state/slowWait'
 import { settingsRow } from '../state/pluginSettings'
 import { PluginSettingsForm } from './PluginSettingsForm'
 import { ask, tell } from '../state/dialogs'
+import { PageLoading } from './PageLoading'
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 const restartRequest = (method: 'GET' | 'POST', path: string) => gateway.http(method, path, method === 'POST' ? {} : undefined, 30_000)
@@ -67,13 +70,10 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
   // Hermes' own plugin list, for each plugin's settings form; none on a Hermes without it.
   const [manage, setManage] = useState<unknown>(null)
   const canManage = profile === 'default'
-  // The hub route takes ten seconds or more on a host with a large library, and a bare
-  // "Loading…" for that long reads as a frozen tab (desktop#444).
-  const slow = useSlowWait(!installed && !error)
-  // The catalog is the slower read on a large host, and waits under its own heading.
-  const catalogSlow = useSlowWait(!catalog && !catalogFailed)
 
   const generation = useRef(0)
+  /** The load whose catalog answer was drawn, so a kept one read later never covers it. */
+  const catalogAnswered = useRef(0)
 
   const load = useCallback(async () => {
     // Another profile's answer landing late is dropped, not drawn under this one.
@@ -81,8 +81,9 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
     const current = () => generation.current === mine
     setError(null)
     const keepHub = answerKeeper(scoped(HUB_PATH, profile))
-    // The catalog is the same for every profile: kept once per dashboard.
-    const keepCatalog = answerKeeper(CATALOG_PATH)
+    // The catalog is the same for every profile: kept once per dashboard, trimmed to what the tab
+    // draws and in IndexedDB, since it's far past what one localStorage entry holds.
+    const keepCatalog = largeKeeper(CATALOG_PATH)
     // Each answer is drawn the moment it lands: the installed list comes from the hub and
     // must not wait on the catalog, which is the slower of the two on a large host
     // (desktop#444).
@@ -100,14 +101,15 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
         if (current()) setError(`${t("Couldn't load agent plugins")} ${message(reason)}`)
       }
     )
-    const catalogRead = gateway.http('GET', CATALOG_PATH, undefined, 30_000).then(
+    const catalogRead = readCatalog((method, path, body, timeout) => gateway.http(method, path, body, timeout)).then(
       value => {
         // A read a newer load replaced says nothing: it would draw over the newer one's answer.
         if (!current()) return
         try {
           setCatalog(parseCatalog(value))
           setCatalogFailed(false)
-          keepCatalog(value)
+          catalogAnswered.current = mine
+          keepCatalog(catalogToKeep(value))
         } catch {
           if (current()) setCatalogFailed(true)
         }
@@ -135,8 +137,19 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
   useEffect(() => {
     // What the tab listed last time on this dashboard and profile, until Hermes answers again.
     setInstalled(keptList(scoped(HUB_PATH, profile), parseInstalled))
-    setCatalog(current => current ?? keptList(CATALOG_PATH, parseCatalog))
+    const asked = generation.current + 1
     void load()
+    // The kept catalog comes from IndexedDB, so it may land after Hermes' answer: it's drawn only
+    // while none has come for this load.
+    void keptLarge(CATALOG_PATH).then(kept => {
+      if (kept === undefined || generation.current !== asked || catalogAnswered.current === asked) return
+      try {
+        const list = parseCatalog(kept)
+        setCatalog(current => current ?? list)
+      } catch {
+        // A kept answer that no longer parses is just not shown.
+      }
+    })
   }, [load])
 
   async function act(name: string, run: () => Promise<void>) {
@@ -196,7 +209,7 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
   }
 
   if (!installed && !error)
-    return <p className="meta">{slow ? t('This is taking longer than usual.') : t('Loading…')}</p>
+    return <PageLoading />
   const shown = filterInstalled(installed ?? [], query)
   const available = filterCatalog(catalog ?? [], query)
   return (
@@ -297,7 +310,7 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
         <h2>{t('Plugin catalog')}</h2>
         <p className="meta">{t("Reviewed plugins from Hermes' catalog.")}</p>
         {catalogFailed && !catalog ? <p className="meta">{t("Couldn't load the catalog.")}</p> : null}
-        {!catalog && !catalogFailed ? <p className="meta">{catalogSlow ? t('This is taking longer than usual.') : t('Loading…')}</p> : null}
+        {!catalog && !catalogFailed ? <PageLoading /> : null}
         {catalog && !available.length ? <p className="meta">{t('No matching plugins')}</p> : null}
         {available.map(entry => {
           const expanded = open === `c:${entry.name}`
