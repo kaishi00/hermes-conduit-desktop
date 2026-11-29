@@ -113,6 +113,44 @@ describe('what the page says a press lands on', () => {
     expect(run($('#t'), 'Enter', true)).toMatchObject({ control: 'field', writes: true })
   })
 
+  it('takes several words in a one-line box as written words, by Enter or by the form’s button', () => {
+    const typedProbe = run as unknown as (el: Element | null, key: string, typing: number) => Record<string, unknown> | null
+    document.body.innerHTML = '<form method="post"><input id="c" name="comment"><button id="b">Continue</button></form>'
+    // Typed first, then Enter: several words go with it, a single word doesn't.
+    expect(typedProbe($('#c'), 'Enter', 2)).toMatchObject({ mode: 'key', control: 'field', submits: true, writes: true })
+    expect(typedProbe($('#c'), 'Enter', 1)).toMatchObject({ writes: false })
+    expect(run($('#c'), 'Enter', true)).toMatchObject({ writes: true })
+    // Already in the box: Enter there, or a click on the form's button, sends them.
+    ;($('#c') as HTMLInputElement).value = 'see you at noon'
+    expect(run($('#c'), 'Enter', false)).toMatchObject({ writes: true })
+    expect(run($('#b'), '', false)).toMatchObject({ mode: 'click', control: 'button', writes: true })
+    ;($('#c') as HTMLInputElement).value = 'Lisbon'
+    expect(run($('#c'), 'Enter', false)).toMatchObject({ writes: false })
+    expect(run($('#b'), '', false)).toMatchObject({ writes: false })
+  })
+
+  it('doesn’t take a search, a sign-in, a named kind of field or another type of input as written words', () => {
+    const typedProbe = run as unknown as (el: Element | null, key: string, typing: number) => Record<string, unknown> | null
+    const quiet = (markup: string) => {
+      document.body.innerHTML = markup
+      expect(typedProbe($('#f'), 'Enter', 2), markup).toMatchObject({ writes: false })
+      ;($('#f') as HTMLInputElement).value = 'two words'
+      expect(run($('#f'), 'Enter', false), markup).toMatchObject({ writes: false })
+      const button = document.querySelector('button')
+      if (button) expect(run(button, '', false), markup).toMatchObject({ writes: false })
+    }
+    quiet('<form><input id="f" name="q"><button>Go</button></form>')
+    quiet('<form><input id="f" placeholder="Search the docs"><button>Go</button></form>')
+    quiet('<form><input id="f" type="search"><button>Go</button></form>')
+    quiet('<form><input id="f" type="email"><button>Go</button></form>')
+    quiet('<form role="search"><input id="f" name="words"><button>Go</button></form>')
+    quiet('<form method="get"><input id="f" name="words"><button>Go</button></form>')
+    quiet('<form><input id="f" name="user"><input type="password"><button>Sign in</button></form>')
+    quiet('<form><input id="f" autocomplete="street-address"><button>Next</button></form>')
+    quiet('<form><input id="f" role="combobox"><button>Next</button></form>')
+    quiet('<form><input id="f" aria-label="搜索"><button>Go</button></form>')
+  })
+
   it('says a click in a field is only that, and Space in one presses nothing', () => {
     document.body.innerHTML = '<input id="q" aria-label="Send a message"><div id="d">Plain text</div>'
     expect(run($('#q'), '', false)).toMatchObject({ control: 'field', mode: 'click', label: '' })

@@ -60,7 +60,8 @@ export function pressProbe(raw: unknown): PressProbe | null {
  * Read in the page before a press: `function (el, key, typing)`, where `el`
  * is the element aimed at (or the one with the keys), `key` is 'Enter' or
  * 'Space' for a key press and '' for a click, and `typing` says words are
- * about to be typed into `el` first. Answers null for a press that presses
+ * about to be typed into `el` first (1 for a single word, 2 or true for
+ * several). Answers null for a press that presses
  * nothing (Space in a text field). Needs `secretKind` in scope.
  */
 export const PRESS_PROBE = `function (el, key, typing) {
@@ -94,12 +95,36 @@ export const PRESS_PROBE = `function (el, key, typing) {
       return node.isContentEditable === true && /\\S/.test(node.innerText || node.textContent || '');
     };
     var formOf = function (node) { return node ? (node.form || (node.closest ? node.closest('form') : null)) : null; };
+    var several = function (text) { return /\\S\\s+\\S/.test(String(text || '')); };
+    // A one-line box that takes words written to be read (a comment, a subject, a one-line chat box): not a search, not a name, an address or a code, not part of a sign-in.
+    var prose = function (node) {
+      if (!node || node.tagName !== 'INPUT' || !/^(text)?$/i.test(node.getAttribute('type') || '')) { return false; }
+      if (secretKind(node)) { return false; }
+      var auto = (node.getAttribute('autocomplete') || '').toLowerCase();
+      if (auto && auto !== 'on' && auto !== 'off') { return false; }
+      var role = (node.getAttribute('role') || '').toLowerCase();
+      if (role === 'searchbox' || role === 'combobox' || node.getAttribute('list') || node.getAttribute('aria-autocomplete')) { return false; }
+      var named = [node.getAttribute('name'), node.id, node.getAttribute('placeholder'), node.getAttribute('aria-label')].join(' ');
+      if (/(^|[^a-z])(q|query|search|find|filter|keywords?|lookup|suche|suchen|buscar|busca|chercher|recherche|cari|cerca|szukaj|ara)([^a-z]|$)|поиск|найти|検索|검색|搜索|搜尋/i.test(named)) { return false; }
+      var form = formOf(node);
+      if (form) {
+        if ((form.getAttribute('role') || '').toLowerCase() === 'search') { return false; }
+        // A form that says it only asks for a page (a search, a filter) sends nothing in.
+        if ((form.getAttribute('method') || '').toLowerCase() === 'get') { return false; }
+        if (form.querySelector('input[type="password"]')) { return false; }
+      }
+      return true;
+    };
     var formWrites = function (form) {
       if (!form) { return false; }
       var parts = form.querySelectorAll('textarea, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]');
       for (var i = 0; i < parts.length; i++) { if (written(parts[i])) { return true; } }
+      var lines = form.querySelectorAll('input');
+      for (var j = 0; j < lines.length && j < 200; j++) { if (several(lines[j].value) && prose(lines[j])) { return true; } }
       return false;
     };
+    // Words about to be typed first: 0 none, 1 a single word, 2 several.
+    var typed = typing === true ? 2 : (typing === 1 || typing === 2 ? typing : 0);
     var submitOf = function (form) {
       return form ? form.querySelector('button:not([type]), button[type="submit"], input[type="submit"], input[type="image"]') : null;
     };
@@ -138,8 +163,8 @@ export const PRESS_PROBE = `function (el, key, typing) {
       var form = formOf(el);
       out.submits = !!form || !texty;
       out.label = words(submitOf(form));
-      // Enter where words are written sends them, in a chat's box as in a comment's.
-      out.writes = texty ? (typing === true || written(el)) : formWrites(form);
+      // Enter where words are written sends them, in a chat's box as in a comment's. In a one-line box it takes several words: one alone is a name, a code, a place.
+      out.writes = texty ? (typed > 0 || written(el)) : (typed === 2 || (typed === 0 && several(el.value))) ? prose(el) || formWrites(form) : formWrites(form);
       return out;
     }
     if (key === 'Space' && !(el.getAttribute && el.getAttribute('tabindex') !== null)) { return null; }

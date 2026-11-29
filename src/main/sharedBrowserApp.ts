@@ -130,6 +130,8 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
 
   /** The bot's action in flight in each browser, to stop it. */
   const acting = new Map<string, { id: string | undefined; stop: AbortController }>()
+  /** The bot's actions asked for and not yet over, by dashboard and request: one Hermes gave up on while it waited isn't started. */
+  const waiting = new Map<string, { cancelled: boolean }>()
   /** One action at a time in a browser: the next waits for the one before. */
   const queue = new Map<string, Promise<unknown>>()
   /** What the user did in a browser's page since its bot last acted there, and when they last did anything. */
@@ -531,8 +533,9 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
     )
   }
 
-  const actNow = async (found: { key: string; contentsId: number; host: string; sessionId: string }, params: Record<string, unknown>, id: string | undefined): Promise<HandsResult> => {
+  const actNow = async (found: { key: string; contentsId: number; host: string; sessionId: string }, params: Record<string, unknown>, id: string | undefined, cancelled: () => boolean): Promise<HandsResult> => {
     const { key } = found
+    if (cancelled()) return stopped('cancelled')
     if (browser.paused(key)) return { success: false, error: PAUSED }
     const asked = actionFrom(params)
     if ('error' in asked) return { success: false, error: asked.error }
@@ -545,6 +548,8 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
       await sleep(200)
     }
     if (browser.paused(key)) return { success: false, error: PAUSED }
+    // Hermes gave up on it while it waited its turn, for the panel or for the user: nothing is pressed.
+    if (cancelled()) return stopped('cancelled')
     const did = userSince.get(key)
     userSince.delete(key)
     botActed.add(key)
@@ -587,7 +592,11 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
 
   const act = (found: { key: string; contentsId: number; host: string; sessionId: string }, params: Record<string, unknown>, id: string | undefined): Promise<Record<string, unknown>> => {
     const before = queue.get(found.key) ?? Promise.resolve()
-    const mine = before.then(() => actNow(found, params, id)).then(
+    // Known from the moment it's asked, so a cancel reaches it while it still waits behind another.
+    const ticket = { cancelled: false }
+    const waits = id ? `${found.host}\u001f${id}` : null
+    if (waits) waiting.set(waits, ticket)
+    const mine = before.then(() => actNow(found, params, id, () => ticket.cancelled)).then(
       result => {
         answeredIn.add(found.sessionId)
         // Kept for the chats of this run, the oldest let go: a chat forgotten only waits the shorter time once more.
@@ -599,6 +608,7 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
     queue.set(found.key, mine)
     void mine.finally(() => {
       if (queue.get(found.key) === mine) queue.delete(found.key)
+      if (waits && waiting.get(waits) === ticket) waiting.delete(waits)
     })
     return mine
   }
@@ -607,11 +617,14 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
     browser,
     event(host, event) {
       if (event.type === 'request.cancel') {
-        // Hermes gave up on a request (its tool timed out, or the turn stopped): the action in flight stops.
+        // Hermes gave up on a request (its tool timed out, or the turn stopped): the action in flight stops, and one still waiting never starts.
         const id = (event.payload as { id?: unknown } | undefined)?.id
         // Each Hermes numbers its own requests: only this dashboard's is stopped.
         for (const [key, action] of acting) if (typeof id === 'string' && action.id === id && parseBrowserKey(key)?.host === host) stopActing(key, 'cancelled')
-        if (typeof id === 'string') filling.get(`${host}\u001f${id}`)?.abort()
+        if (typeof id !== 'string') return
+        filling.get(`${host}\u001f${id}`)?.abort()
+        const ticket = waiting.get(`${host}\u001f${id}`)
+        if (ticket) ticket.cancelled = true
         return
       }
       if (event.type !== 'preview.open' && event.type !== 'preview.close') return

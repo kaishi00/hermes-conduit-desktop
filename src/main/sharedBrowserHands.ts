@@ -265,7 +265,8 @@ const script = (who: string, body: string): string => `(function () {\n${preambl
 /** Brings the target on screen, puts the pointer's ring on it, and says where it came to rest. */
 function locateScript(who: string, action: HandsAction, focus: boolean, press: PressKey | null = null): string {
   const locate = { focus, kind: 'locate', ref: action.ref, selector: action.selector }
-  const typing = action.kind === 'type'
+  // What the guard's probe hears of the words typed first: none, one word, or several.
+  const typing = action.kind === 'type' ? (/\S\s+\S/.test(action.text ?? '') ? 2 : 1) : 0
   return script(
     who,
     `  var locate = ${JSON.stringify(locate)};
