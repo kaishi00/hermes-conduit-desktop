@@ -72,7 +72,8 @@ export interface AfterCallStep {
  * What to do with what a call left. Nothing while a call runs (its own
  * requests have the chat), while a reply runs, or until the reply to the last
  * one sent has ended (or `AFTER_CALL_STALL_MS` passed with no reply started,
- * as after a slash command); all of it is dropped once another chat is open.
+ * as after a slash command); all of it is dropped once the chat it names isn't
+ * the call's own (the desktop passes the call's chat, on screen or not).
  * A new chat getting its id from the first one sent is the same chat.
  */
 export function afterCallStep(

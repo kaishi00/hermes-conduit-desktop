@@ -908,6 +908,12 @@ function Shell({
     noteCorrection: () => undefined
   }
   const callData = callTarget ? (callTargetSelected ? mainCallData : bridgeCall ?? emptyCallData) : mainCallData
+  // The call's sends while its chat is off screen keep what the composer's add: a tagged bot's note, and a bot
+  // chat's refusal to reset with attachments. Slash commands still go as text there (a follow-up).
+  const offScreenCallSend = (text: string, attachments: StagedAttachment[], options: { takeOver?: boolean; spoken?: boolean }) => {
+    if (callTarget?.botChat && attachments.length && isResetCommand(text)) return Promise.resolve(false)
+    return callData.send(withMentionNote(text, roster.bots, callTarget?.profile ?? 'default'), attachments, options)
+  }
   // Which view holds the call's chat: a handoff between them isn't a turn ending.
   const callSource = callTarget ? (callTargetSelected ? 'main' : bridgeCall ? 'bridge' : 'empty') : 'none'
   const callSourceRef = useRef(callSource)
@@ -3425,7 +3431,7 @@ function Shell({
               ) : null}
               {chatCall.view({
                 requests: callTarget ? requests.filter(request => request.sessionId && request.sessionId === callData.liveId) : openRequests,
-                onSend: callTarget ? (callTargetSelected ? onSend : callData.send) : onSend
+                onSend: callTarget ? (callTargetSelected ? onSend : offScreenCallSend) : onSend
               })}
               <div className="call-elsewhere" hidden={!(calling && !callTargetSelected && callTarget)}>
                 {callTarget ? (
