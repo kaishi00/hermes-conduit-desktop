@@ -159,13 +159,13 @@ describe('a read shared with the other devices (issue 3492)', () => {
 
   it('writes a refused share again for the same activity', async () => {
     let marks: ChatMarks = { stars: [], seen: {}, baseline: 1000, unread: [] }
-    const writes: string[] = []
+    const writes: [string, boolean][] = []
     let accept = false
     const updateMarks = (change: (current: ChatMarks) => ChatMarks) => {
       marks = change(marks)
     }
-    const writeUnread = (r: ChatRow) => {
-      writes.push(r.id)
+    const writeUnread = (r: ChatRow, unread: boolean) => {
+      writes.push([r.id, unread])
       return Promise.resolve(accept)
     }
     const untracked = row('a', 2000, false, null)
@@ -180,6 +180,35 @@ describe('a read shared with the other devices (issue 3492)', () => {
     await act(async () => {})
     hook.rerender({ openId: null, openRow: undefined })
     hook.rerender({ openId: 'a', openRow: untracked })
+    expect(writes).toEqual([['a', false], ['a', false]])
+  })
+
+  it('retries a refused share when the gateway comes back, without navigating', async () => {
+    let marks: ChatMarks = { stars: [], seen: {}, baseline: 1000, unread: [] }
+    const writes: string[] = []
+    let accept = false
+    const updateMarks = (change: (current: ChatMarks) => ChatMarks) => {
+      marks = change(marks)
+    }
+    const writeUnread = (r: ChatRow) => {
+      writes.push(r.id)
+      return Promise.resolve(accept)
+    }
+    const untracked = row('a', 2000, false, null)
+    const hook = renderHook((p: { openRow: ChatRow | undefined; revive: boolean }) =>
+      useOpenChatRead(p.openRow ? 'a' : null, p.openRow, marks, updateMarks, writeUnread, p.revive), {
+        openRow: untracked,
+        revive: false
+      })
+    await act(async () => {})
+    expect(writes).toEqual(['a'])
+    accept = true
+    hook.rerender({ openRow: untracked, revive: true })
+    await act(async () => {})
     expect(writes).toEqual(['a', 'a'])
+    hook.rerender({ openRow: untracked, revive: false })
+    hook.rerender({ openRow: untracked, revive: true })
+    await act(async () => {})
+    expect(writes).toHaveLength(2)
   })
 })

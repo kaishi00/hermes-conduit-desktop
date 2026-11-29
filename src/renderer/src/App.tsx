@@ -1859,7 +1859,7 @@ function Shell({
   // Voice and auto-archived rows are only in `listedRows`: using `list.rows` here would
   // leave an open voice chat's seen time unadvanced, so its dot comes back (issue 527).
   const readRow = readRowFor(listedRows, list.rows, dockedChat ? null : openId)
-  const toggleRead = useOpenChatRead(dockedChat ? null : openId, readRow, marks, updateMarks, writeUnread)
+  const toggleRead = useOpenChatRead(dockedChat ? null : openId, readRow, marks, updateMarks, writeUnread, connected)
   const connectionActions = useMemo(
     () => ({ respond: respondConnection, reissue: reissueConnection, wake: wakeConnection }),
     [respondConnection, reissueConnection, wakeConnection]

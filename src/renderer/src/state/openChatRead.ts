@@ -49,7 +49,9 @@ export function useOpenChatRead(
   marks: ChatMarks,
   updateMarks: (change: (current: ChatMarks) => ChatMarks) => void,
   /** Hermes' shared read flag; resolves whether Hermes took it, when it says. */
-  writeUnread: (row: ChatRow, unread: boolean) => void | Promise<boolean>
+  writeUnread: (row: ChatRow, unread: boolean) => void | Promise<boolean>,
+  /** A generation that changes when the gateway comes back; retries a refused share (issue 801). */
+  revive?: number | boolean
 ): (row: ChatRow) => void {
   const kept = useRef<KeptUnread | null>(null)
   /** Row key → the activity an untracked chat's read was written through, so it's written once. */
@@ -75,7 +77,7 @@ export function useOpenChatRead(
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the row's key, activity and flag read it again; a new row object alone doesn't
-  }, [openId, openKey, openRow?.activeAt, openRow?.unread, updateMarks, writeUnread])
+  }, [openId, openKey, openRow?.activeAt, openRow?.unread, updateMarks, writeUnread, revive])
   return useCallback(
     (row: ChatRow) => {
       const unread = isUnread(marks, row)
