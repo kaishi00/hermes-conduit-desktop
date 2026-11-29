@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { catchUpStep, newestRowId, readOver, tipOf } from '../src/renderer/src/state/chatCatchUp'
-import { emptyTranscript, olderPagesOf, prependOlder } from '../src/renderer/src/state/transcript'
+import { catchUpStep, drawFromElsewhere, messageStartingTurn, newestRowId, readOver, startsElsewhere, tipOf } from '../src/renderer/src/state/chatCatchUp'
+import { addPendingUser, applyEvent, emptyTranscript, fromHistory, olderPagesOf, prependOlder, type TranscriptState, type UserItem } from '../src/renderer/src/state/transcript'
 
 describe('tipOf', () => {
   it('is the newest row id, whatever order the rows come in', () => {
@@ -86,5 +86,54 @@ describe('olderPagesOf', () => {
   it('keeps nothing of a chat with no pages read, or one the new page no longer reaches', () => {
     expect(olderPagesOf({ ...emptyTranscript, items: rows(3, 4) }, { ...emptyTranscript, items: rows(3, 4, 5) })).toEqual([])
     expect(olderPagesOf({ ...emptyTranscript, items: rows(1, 2) }, { ...emptyTranscript, items: rows(8, 9) })).toEqual([])
+  })
+})
+
+describe('a turn another app started (hermes-conduit 3553)', () => {
+  const earlier = fromHistory([
+    { role: 'user', text: 'Earlier', row_id: 1 },
+    { role: 'assistant', text: 'Earlier reply', row_id: 2 }
+  ])
+  const chat: TranscriptState = { ...emptyTranscript, items: earlier }
+
+  it('is a start with nothing of this window on its way', () => {
+    expect(startsElsewhere(chat)).toBe(true)
+    expect(startsElsewhere(addPendingUser(chat, 'mine'))).toBe(false)
+    expect(startsElsewhere({ ...chat, running: true })).toBe(false)
+  })
+
+  it('reads the newest stored message, when nothing replied after it', () => {
+    const rows = [
+      { role: 'user', text: 'Earlier', row_id: 1 },
+      { role: 'assistant', text: 'Earlier reply', row_id: 2 },
+      { role: 'user', text: 'From my phone', row_id: 3 }
+    ]
+    expect(messageStartingTurn(rows)).toMatchObject({ kind: 'user', text: 'From my phone', key: 'row-3' })
+    expect(messageStartingTurn([...rows, { role: 'tool', content: 'ok', row_id: 4 }])).toMatchObject({ key: 'row-3' })
+    // Its turn's message isn't stored yet: the newest is an earlier turn's, answered.
+    expect(messageStartingTurn(rows.slice(0, 2))).toBeNull()
+    expect(messageStartingTurn([])).toBeNull()
+  })
+
+  it('draws it where the turn began, above the reply already streaming', () => {
+    const started = applyEvent(applyEvent(chat, { type: 'message.start' }), { type: 'message.delta', payload: { text: 'Sure' } })
+    const item = messageStartingTurn([{ role: 'user', text: 'From my phone', row_id: 3 }]) as UserItem
+    const drawn = drawFromElsewhere(started, item, 2)
+    expect(drawn).not.toBe('shown')
+    expect(drawn).not.toBe('notYet')
+    const state = drawn as TranscriptState
+    expect(state.items.map(i => i.kind)).toEqual(['user', 'assistant', 'user', 'assistant'])
+    expect(state.items[2]).toMatchObject({ text: 'From my phone', key: 'row-3' })
+    expect(state.turnFrom).toBe(3)
+    // Once drawn, it's never drawn again.
+    expect(drawFromElsewhere(state, item, 2)).toBe('shown')
+  })
+
+  it('leaves a message the chat drew before this turn, or sent itself a moment before', () => {
+    const item = messageStartingTurn([{ role: 'user', text: 'Earlier', row_id: 1 }]) as UserItem
+    expect(drawFromElsewhere({ ...chat, items: earlier.slice(1) }, item, 2)).toBe('notYet')
+    const sent = messageStartingTurn([{ role: 'user', text: 'Call  words', row_id: 5 }]) as UserItem
+    const live = applyEvent(chat, { type: 'user.message', payload: { text: 'Call words' } })
+    expect(drawFromElsewhere(live, sent, 2)).toBe('shown')
   })
 })

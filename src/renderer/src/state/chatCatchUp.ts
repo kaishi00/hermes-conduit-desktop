@@ -10,7 +10,8 @@
  * stored counts).
  */
 import { storedRow } from './longChat'
-import type { HistoryRow, TranscriptState } from './transcript'
+import { fromHistory } from './transcript'
+import type { HistoryRow, TranscriptState, UserItem } from './transcript'
 
 type Http = (method: 'GET', path: string) => Promise<unknown>
 
@@ -63,3 +64,72 @@ export function catchUpStep(tip: number | null, drawn: number | null, followedLi
 export function readOver(state: TranscriptState): boolean {
   return state.running || !!state.held?.length || state.items.some(item => item.kind === 'user' && item.pending)
 }
+
+/*
+ * A turn another app started in the open chat (hermes-conduit 3553). Hermes
+ * streams its reply to every window of the chat but announces the message
+ * that began it to none (its gateway sends no `user.message`), so the chat
+ * showed Hermes working, and then the reply, under no message. Hermes
+ * stores the message before the turn's first model call, so the chat reads
+ * its newest stored page (longChat.ts newestRows) a moment after the start, and again while the
+ * message isn't stored yet, and draws it where the turn began.
+ */
+
+/** When after the start the stored rows are read, while the message isn't stored yet. */
+export const ELSEWHERE_READS_MS = [700, 1_500, 3_000]
+
+/** Whether a turn starting now is another app's: nothing this window sent is on its way, held or named to start. */
+export function startsElsewhere(state: TranscriptState): boolean {
+  return !state.running && !state.held?.length && !state.readStarted?.length && !state.items.some(item => item.kind === 'user' && item.pending)
+}
+
+/** The stored row a transcript key names, or null for a row drawn live. */
+function rowOf(key: string): number | null {
+  const match = /^row-(\d+)$/.exec(key)
+  return match ? Number(match[1]) : null
+}
+
+const words = (text: string) => text.split(/\s+/).filter(Boolean).join(' ')
+
+/**
+ * The message that began the turn running now, from the newest stored rows: the newest row with
+ * words, when it's a stored user message. A reply after it means this turn's message isn't stored yet
+ * (the newest message is an earlier turn's) or the turn is past it, and its rows are read when it ends.
+ */
+export function messageStartingTurn(rows: readonly HistoryRow[]): UserItem | null {
+  const items = fromHistory(rows.map(storedRow))
+  for (let i = items.length - 1; i >= 0; i--) {
+    const item = items[i]!
+    if (item.kind === 'assistant' && !item.text.trim()) continue
+    if (item.kind !== 'user' && item.kind !== 'assistant') continue
+    return item.kind === 'user' && !item.steer && rowOf(item.key) !== null ? item : null
+  }
+  return null
+}
+
+/**
+ * The transcript with another app's message drawn where the running turn began: 'shown' when it's drawn
+ * already (by its stored row, or as the message this window sent a moment before without one), 'notYet'
+ * when the chat has drawn it, or a newer row, before this turn. `tip` is the newest stored row the
+ * transcript accounts for.
+ */
+export function drawFromElsewhere(state: TranscriptState, item: UserItem, tip: number | null): TranscriptState | 'shown' | 'notYet' {
+  const row = rowOf(item.key)
+  if (row === null) return 'notYet'
+  if (state.items.some(shown => shown.key === item.key)) return 'shown'
+  if ((tip !== null && row <= tip) || state.items.some(shown => (rowOf(shown.key) ?? -1) > row)) return 'notYet'
+  let latest = -1
+  for (let i = state.items.length - 1; i >= 0; i--) {
+    if (state.items[i]!.kind === 'user') {
+      latest = i
+      break
+    }
+  }
+  const last = latest >= 0 ? (state.items[latest] as UserItem) : null
+  if (last && rowOf(last.key) === null && !state.items.slice(latest + 1).some(i => i.kind === 'assistant') && words(last.text) === words(item.text))
+    return 'shown'
+  const at = Math.min(state.turnFrom ?? state.items.length, state.items.length)
+  const turnFrom = state.turnFrom === undefined ? undefined : at + 1
+  return { ...state, items: [...state.items.slice(0, at), item, ...state.items.slice(at)], turnFrom }
+}
+
