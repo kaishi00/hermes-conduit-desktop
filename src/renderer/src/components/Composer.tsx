@@ -18,6 +18,8 @@ import { ask } from '../state/dialogs'
 import { FileViewer } from './FileViewer'
 import { replySpeedLabel, replySpeedSpoken } from '../state/replySpeeds'
 import type { ComposerReplySpeed } from '../state/useReplySpeeds'
+import { promptCacheChipLabel, promptCacheChipTitle } from '../state/promptCache'
+import { usePromptCacheInComposer, usePromptCacheState } from '../state/usePromptCache'
 
 /** The last folder of a path, the way the phone's chip shows it. */
 function folderName(path: string): string {
@@ -78,6 +80,8 @@ interface Props {
   onContext?: () => void
   /** The newest reply's speed while Show reply speed in the composer is on (desktop#718); informational only. */
   speed?: ComposerReplySpeed
+  /** The prompt cache's deadline (epoch seconds) while Hermes knows it; shown while Show prompt cache in the composer is on. */
+  promptCache?: number
   /** The slash commands this chat takes, suggested as a `/` is typed. None in a room. */
   commands?: SlashCommand[]
   /** The draft's words as they go, before any reply wraps them (a room's To row puts its picks' tags in front). */
@@ -126,6 +130,7 @@ export function Composer({
   onModel,
   context,
   onContext,
+  promptCache,
   speed,
   voice,
   mentionBots
@@ -174,6 +179,7 @@ export function Composer({
 
   // A draft belongs to the chat it was typed in (the phone's ComposerDraftStore): leaving keeps it, coming back brings it.
   const host = useContext(SummaryHost)
+  const promptCacheShown = usePromptCacheInComposer()
   const storeKey = draftStoreKey(host, draftKey ?? focusKey)
   const shownDraft = useRef<ComposerDraft>({ text: '', attachments: [], replyTo: null })
   shownDraft.current = { text, attachments, replyTo }
@@ -950,6 +956,7 @@ export function Composer({
               {Math.round(context.percent)}%
             </button>
           ) : null}
+          {promptCacheShown ? <PromptCacheChip warmUntil={promptCache} /> : null}
           {speed ? (
             <span
               className={`chip reply-speed-chip${speed.stale ? ' stale' : ''}`}
@@ -999,6 +1006,22 @@ export function Composer({
 }
 
 /** The window's fullness as a small ring, amber, then orange past 80%. */
+/**
+ * Hermes' live/cold pill (hermes-agent#161103): live, with the time left, while the next message would reuse the
+ * cached prompt; cold once it wouldn't. Absent while the window is unknown.
+ */
+export function PromptCacheChip({ warmUntil }: { warmUntil?: number }) {
+  const { live, timeLeft } = usePromptCacheState(warmUntil)
+  if (live === undefined || warmUntil === undefined) return null
+  const title = promptCacheChipTitle(live, warmUntil)
+  return (
+    <span className={`chip prompt-cache-chip ${live ? 'live' : 'cold'}`} title={title} aria-label={title}>
+      <Icon name={live ? 'flame' : 'snowflake'} />
+      {promptCacheChipLabel(live, timeLeft ?? '')}
+    </span>
+  )
+}
+
 export function ContextRing({ percent, size = 14 }: { percent: number; size?: number }) {
   const radius = (size - 3) / 2
   const length = 2 * Math.PI * radius

@@ -209,6 +209,7 @@ import {
 import { categoryFiler, categoryPatch, refilingRooms, useCategoryOrder, useRoomCategories } from './state/botCategories'
 import { StepSummarySettings } from './components/StepSummarySettings'
 import { ReplySpeedSetting } from './components/ReplySpeedSetting'
+import { PromptCacheSetting } from './components/PromptCacheSetting'
 import { PredictiveSettings } from './components/PredictiveSettings'
 import { advancedSections, chatSections, workspaceSections } from './state/profileConfig'
 import { canDelete, duplicateBot, writeMeta } from './state/botActions'
@@ -3517,6 +3518,7 @@ function Shell({
                 }
                 context={chat.context}
                 speed={replySpeeds.composer}
+                promptCache={chat.cacheWarmUntil}
                 onContext={
                   chat.liveId
                     ? () => {
@@ -4315,6 +4317,7 @@ function Settings({
           <TakeoverSettings />
           <StepSummarySettings />
           <ReplySpeedSetting />
+          <PromptCacheSetting />
           <PredictiveSettings />
         </ConfigPage>
       </SettingsPane>
