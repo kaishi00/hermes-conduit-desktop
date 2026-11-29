@@ -98,6 +98,8 @@ export function isUnread(marks: ChatMarks, row: ChatRow): boolean {
   const at = row.activeAt ?? 0
   // Hermes' own flag, unless this computer has seen the chat since its last activity.
   if (row.unread && (marks.seen[key] ?? -1) < at) return true
+  // Hermes' watermark covers the activity: read here or on another device (issue 3492).
+  if (!row.unread && row.readAt && at <= row.readAt) return false
   return at > marks.baseline && at > (marks.seen[key] ?? 0)
 }
 

@@ -21,6 +21,11 @@ export interface ChatRow {
   lineageRoot?: string
   /** Hermes' shared read flag (Hermes Desktop's Mark as unread sets it). */
   unread?: boolean
+  /**
+   * Hermes' read watermark (`last_read_at`), in milliseconds: 0 when marked unread, none when
+   * the chat was never tracked (issue 3492).
+   */
+  readAt?: number
   source?: string
   /** Where the chat came from, for its badge and the Sources filter. */
   sourceKind?: ChatSource
@@ -222,6 +227,7 @@ export function rowsFromResponse(body: unknown): ChatRow[] {
       pinned: obj.pinned === true || obj.pinned === 1,
       lineageRoot: typeof obj._lineage_root_id === 'string' && obj._lineage_root_id.trim() ? obj._lineage_root_id.trim() : undefined,
       unread: obj.unread === true || obj.unread === 1 || undefined,
+      readAt: obj.last_read_at === 0 ? 0 : toMillis(obj.last_read_at),
       source,
       sourceKind: classifySource(obj),
       messageCount: typeof obj.message_count === 'number' ? obj.message_count : undefined,
