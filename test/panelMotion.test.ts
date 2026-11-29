@@ -21,7 +21,7 @@ type Fake = {
   playState: AnimationPlayState
   reverse: () => void
   reversed: boolean
-  effect: { updateTiming: (timing: OptionalEffectTiming) => void }
+  effect: { target: Element; updateTiming: (timing: OptionalEffectTiming) => void }
 }
 /** Plays a fake animation to its end, as the browser would. */
 const finish = (fake: Fake) => {
@@ -37,7 +37,8 @@ beforeEach(() => {
   vi.useFakeTimers()
   started = []
   still = false
-  Element.prototype.animate = function (keyframes: Keyframe[], options: KeyframeAnimationOptions) {
+  Element.prototype.animate = function (this: Element, keyframes: Keyframe[], options: KeyframeAnimationOptions) {
+    const target = this
     const fake: Fake = {
       keyframes,
       options,
@@ -50,7 +51,7 @@ beforeEach(() => {
       playState: 'running',
       reversed: false,
       reverse: () => (fake.reversed = !fake.reversed),
-      effect: { updateTiming: timing => (fake.options = { ...fake.options, ...timing } as KeyframeAnimationOptions) }
+      effect: { target, updateTiming: timing => (fake.options = { ...fake.options, ...timing } as KeyframeAnimationOptions) }
     }
     started.push(fake)
     return fake as unknown as Animation
@@ -202,9 +203,21 @@ describe('PanelPresence', () => {
     render(null)
     expect(started).toHaveLength(1)
     expect(started[0].reversed).toBe(true)
-    expect(started[0].options.fill).toBe('forwards')
+    expect(started[0].options.fill).toBe('both')
     act(() => finish(started[0]))
     expect(host.querySelector('[data-name="Work"]')).toBeNull()
+  })
+
+  it('closing after the panel swapped mid-open slides the panel on screen, not the one swapped out', () => {
+    const { host, render } = draw('end', null)
+    render(createElement('aside', { key: 'work', 'data-name': 'Work' }, 'Work'))
+    render(createElement('aside', { key: 'files', 'data-name': 'Files' }, 'Files'))
+    render(null)
+    expect(started).toHaveLength(2)
+    expect(started[0].cancelled).toBe(true)
+    expect(started[0].reversed).toBe(false)
+    expect(started[1].effect.target).toBe(host.querySelector('[data-name="Files"]'))
+    expect(started[1].options.direction).toBe('reverse')
   })
 
   it('opens and closes at once under Reduce Motion', () => {

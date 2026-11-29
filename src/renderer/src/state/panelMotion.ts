@@ -156,11 +156,20 @@ export function usePanelPresence(
     // Flipped back partway through a slide (a reopen mid-close, or a close
     // mid-open or mid-turn): the slide turns around where it is instead of
     // snapping to its end and starting over.
+    // Only a slide of the panel on screen now turns: one left on a panel since
+    // swapped out (another tab, a remount) is stopped, and the new one slides.
     const turning = running.current
-    if (turning.length && turning.every(animation => animation.playState === 'running') && !motionStill() && (shown || leaving)) {
+    const onScreen = holder.current?.firstElementChild
+    const ofPanel = (animation: Animation) => {
+      const target = (animation.effect as KeyframeEffect | null)?.target
+      return !!onScreen && !!target && onScreen.contains(target)
+    }
+    if (turning.length && turning.every(animation => animation.playState === 'running' && ofPanel(animation)) && !motionStill() && (shown || leaving)) {
       for (const animation of turning) {
-        // Held at its end, so a close doesn't show the open pose for a frame before the panel is let go.
-        animation.effect?.updateTiming({ fill: 'forwards' })
+        // Held at both ends: a turned close ends at its end, a turned open at its start (the before
+        // phase, which only a backwards fill holds), and neither may show the open pose for a frame
+        // before the panel is let go.
+        animation.effect?.updateTiming({ fill: 'both' })
         animation.onfinish = null
         animation.reverse()
       }
