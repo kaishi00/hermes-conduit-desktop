@@ -14,7 +14,6 @@ import { useCommands } from '../state/useCommands'
 import { useAgents } from '../state/useAgents'
 import { useChatTasks } from '../state/useChatTasks'
 import { useReplySpeeds } from '../state/useReplySpeeds'
-import { ChatTasksDock } from './ChatTasksDock'
 import { usePredictions } from '../state/usePredictions'
 import { SummaryHost } from '../state/useStepSummaries'
 import { chatDraft } from '../state/composerDrafts'
@@ -37,7 +36,7 @@ import { LiveTranscript, prefillRequest, quoteRequest } from './Transcript'
 import { useTranscriptValue } from '../state/transcriptStore'
 import type { QuoteRequest } from '../state/quote'
 import { PlanDock } from './PlanDock'
-import { AgentsDock } from './AgentsDock'
+import { BackgroundWorkDock } from './BackgroundWorkDock'
 import { ControlDock } from './ControlDock'
 import { ChatQueueDock } from './ChatQueueDock'
 import { LiveWorkDock } from './LiveWorkDock'
@@ -757,7 +756,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
         ) : null}
         {calls ? chatCall.view({ requests: openRequests, onSend }) : null}
         <ControlDock liveId={chat.liveId} profile={profile} connected={connected} pulse={turnsDone + outputs} />
-        <AgentsDock
+        <BackgroundWorkDock
           agents={delegates.agents}
           running={running}
           chatKey={request.id}
@@ -766,8 +765,10 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
           tail={delegates.tail}
           processes={delegates.processes}
           kill={delegates.kill}
+          tasks={chatTasks.tasks}
+          bots={roster.bots}
+          onTasksChanged={() => void chatTasks.refresh()}
         />
-        <ChatTasksDock tasks={chatTasks.tasks} chatKey={request.id} bots={roster.bots} onChanged={() => void chatTasks.refresh()} />
         <PlanDock plan={plan} running={running} chatKey={request.id} />
         {takeover ? (
           <div className="takeover-offer" role="status">

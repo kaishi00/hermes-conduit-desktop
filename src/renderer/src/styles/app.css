@@ -7415,9 +7415,9 @@ button.cap-row-text {
 .agent-cards {
   padding: 4px;
 }
-/* A chat's Kanban tasks (desktop#553): red while one is blocked. */
-.chat-tasks-dock.blocked .plan-toggle strong,
-.chat-tasks-dock.blocked .plan-toggle svg,
+/* A chat's background work (desktop issue 779): red while a Kanban task is blocked (desktop#553). */
+.background-work-dock.blocked .plan-toggle strong,
+.background-work-dock.blocked .plan-toggle svg,
 .chat-task-error {
   color: var(--danger);
 }

@@ -130,8 +130,7 @@ import { onAppsDirectory, type AppsRequest } from './state/appsDirectory'
 import { onModelsSettings, type ModelsRequest } from './state/modelsLink'
 import { MemoryPage } from './components/MemoryPage'
 import { PlanDock } from './components/PlanDock'
-import { AgentsDock } from './components/AgentsDock'
-import { ChatTasksDock } from './components/ChatTasksDock'
+import { BackgroundWorkDock } from './components/BackgroundWorkDock'
 import { useChatTasks } from './state/useChatTasks'
 import { useReplySpeeds } from './state/useReplySpeeds'
 import type { TaskFocus } from './components/KanbanBoard'
@@ -3275,7 +3274,7 @@ function Shell({
               ) : null}
               {chatCall.view({ requests: openRequests, onSend })}
               <ControlDock liveId={chat.liveId} profile={selected.profile} connected={connected} pulse={controlPulse} />
-              <AgentsDock
+              <BackgroundWorkDock
                 agents={delegates.agents}
                 running={running}
                 chatKey={selected.id ?? 'new'}
@@ -3284,13 +3283,10 @@ function Shell({
                 tail={delegates.tail}
                 processes={delegates.processes}
                 kill={delegates.kill}
-              />
-              <ChatTasksDock
                 tasks={chatTasks.tasks}
-                chatKey={selected.id ?? 'new'}
                 bots={roster.bots}
-                onChanged={() => void chatTasks.refresh()}
-                onOpen={task => {
+                onTasksChanged={() => void chatTasks.refresh()}
+                onOpenTask={task => {
                   setTaskFocus(focus => ({ slug: task.board, id: task.id, n: (focus?.n ?? 0) + 1 }))
                   setSection('tasks')
                 }}
