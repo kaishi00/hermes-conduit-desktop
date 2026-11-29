@@ -94,7 +94,9 @@ describe('what the open reply is doing now', () => {
 
   it("draws the chat's status line with the Bots line's words and orb", async () => {
     const src = readFileSync(join(__dirname, '../src/renderer/src/components/Transcript.tsx'), 'utf8')
-    expect(src).toContain("<Orb state={orbForDoing(state.status || t('Thinking…'))} />")
+    // The same call as the Bots line's, so a change to its rules reaches both.
+    expect(src).toContain('<Orb state={orbForDoing(liveDoing(state.items, state.status))} />')
+    expect(src).toContain('{liveDoing(state.items, state.status)}')
     const { orbForDoing } = await import('../src/renderer/src/state/liveDoing')
     expect(orbForDoing('Thinking…')).toBe('composing')
   })
