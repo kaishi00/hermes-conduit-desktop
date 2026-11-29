@@ -69,7 +69,7 @@ import { discardTurnSurface, reportTurnSurface } from './turnSurface'
 import { readsRepliesAloud } from './readAloud'
 import { dashboardProfilePath } from './dashboardProfile'
 import { authorityModelPick } from './chatActions'
-import { isResumeTooLong, LONG_CHAT_PAGE, LONG_CHAT_PAGES, mergedOlderAt, newestPageItems, newestPages, newestRows, olderRows, rowsSince, rowsStandIn, settleRunning } from './longChat'
+import { isResumeTooLong, LONG_CHAT_PAGE, LONG_CHAT_PAGES, mergedOlderAt, newestPageItems, newestPages, olderRows, rowsSince, rowsStandIn, settleRunning } from './longChat'
 import { knownChatLength, noteChatLength } from './chatLength'
 import { sendIntoRunningTurn } from './busyMode'
 import { turnControl } from './turnControl'
@@ -83,6 +83,7 @@ import {
   messageStartingTurn,
   newestRowId,
   readOver,
+  rowsForElsewhere,
   startsElsewhere,
   tipOf
 } from './chatCatchUp'
@@ -998,7 +999,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
         await new Promise(resolve => setTimeout(resolve, wait))
         if (!sameChat()) return
         if (!transcriptRef.current.running) return readAtEnd()
-        const rows = await newestRows((method, path) => gateway.http(method, path), stored, profile, () => true).catch(() => null)
+        const rows = await rowsForElsewhere((method, path) => gateway.http(method, path), stored, profile).catch(() => null)
         if (!sameChat()) return
         if (!transcriptRef.current.running) return readAtEnd()
         const item = rows && messageStartingTurn(rows)

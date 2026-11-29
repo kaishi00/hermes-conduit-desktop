@@ -15,6 +15,9 @@ let resumes: unknown[] = []
 let newest: number | null = null
 /** Holds the next `session.resume` answers until it is let go. */
 let resumeGate: Promise<void> | null = null
+/** The chat's newest stored rows, as a turn another app started reads them (hermes-conduit 3553). */
+let page: { role: string; text: string; id: number }[] = []
+let pageReads = 0
 
 const emit = (event: { type: string; session_id?: string; payload?: unknown }) => act(() => listeners.forEach(l => l(event)))
 const resumeCalls = () => calls.filter(c => c.method === 'session.resume').length
@@ -28,6 +31,8 @@ beforeEach(() => {
   resumes = []
   newest = null
   resumeGate = null
+  page = []
+  pageReads = 0
   ;(window as unknown as { conduit: unknown }).conduit = {
     platform: 'win32',
     rpcOutcome: async (method: string, params?: Record<string, unknown>) => {
@@ -44,6 +49,10 @@ beforeEach(() => {
       if (path.includes('/messages?') && path.includes('limit=1')) {
         reads.push(path)
         return { ok: true, result: { messages: newest === null ? [] : [{ role: 'assistant', id: newest }] } }
+      }
+      if (path.includes('/messages?') && path.includes('limit=20')) {
+        pageReads++
+        return { ok: true, result: { messages: page } }
       }
       return { ok: false, error: 'not here', code: 404 }
     },
@@ -172,6 +181,7 @@ describe('rows another process wrote into the open chat (desktop#432)', () => {
     resumes = [stored([{ role: 'user', text: 'Hi', row_id: 1 }, { role: 'assistant', text: 'Hello.', row_id: 2 }])]
     const hook = open({ id: 's3', connected: true })
     await until(() => texts(hook).length === 2, 'the chat opening')
+    await act(async () => void hook.result().send('Go'))
     emit({ type: 'message.start', session_id: 'live-3' })
     emit({ type: 'message.complete', session_id: 'live-3', payload: { text: 'Done.' } })
     newest = 4
@@ -179,7 +189,8 @@ describe('rows another process wrote into the open chat (desktop#432)', () => {
     await until(() => reads.length === 1, 'the newest row being asked for')
     await settle()
     expect(resumeCalls()).toBe(1)
-    expect(texts(hook)).toEqual(['Hi', 'Hello.', 'Done.'])
+    expect(pageReads).toBe(0)
+    expect(texts(hook)).toEqual(['Hi', 'Hello.', 'Go', 'Done.'])
 
     // A note written later, with no turn here, is read in.
     newest = 5
@@ -246,4 +257,41 @@ describe('rows another process wrote into the open chat (desktop#432)', () => {
     expect(texts(hook)).toEqual(['Hi', 'Hello.', 'A note.', 'More', 'Sure.'])
     hook.unmount()
   }, 20_000)
+
+  it('draws the message of a turn another app started above its reply, once (hermes-conduit 3553)', async () => {
+    const before = [{ role: 'user', text: 'Hi', row_id: 1 }, { role: 'assistant', text: 'Hello.', row_id: 2 }]
+    resumes = [stored(before)]
+    const hook = open({ id: 's3', connected: true })
+    await until(() => texts(hook).length === 2, 'the chat opening')
+    page = [
+      { role: 'user', text: 'Hi', id: 1 },
+      { role: 'assistant', text: 'Hello.', id: 2 },
+      { role: 'user', text: 'From my phone', id: 3 }
+    ]
+    emit({ type: 'message.start', session_id: 'live-3' })
+    emit({ type: 'message.delta', session_id: 'live-3', payload: { text: 'Sure' } })
+    await until(() => texts(hook).includes('From my phone'), 'the message being drawn')
+    expect(texts(hook)).toEqual(['Hi', 'Hello.', 'From my phone', 'Sure'])
+    emit({ type: 'message.complete', session_id: 'live-3', payload: { text: 'Sure.' } })
+    await settle()
+    // Drawn once, above the reply, and the chat isn't read again for it.
+    expect(texts(hook).filter(t => t === 'From my phone')).toHaveLength(1)
+    expect(texts(hook).slice(0, 3)).toEqual(['Hi', 'Hello.', 'From my phone'])
+    expect(pageReads).toBe(1)
+    expect(resumeCalls()).toBe(1)
+    hook.unmount()
+  }, 15_000)
+
+  it('reads the chat again when a turn another app started ends before its message is read', async () => {
+    const before = [{ role: 'user', text: 'Hi', row_id: 1 }, { role: 'assistant', text: 'Hello.', row_id: 2 }]
+    resumes = [stored(before), stored([...before, { role: 'user', text: 'Quick one', row_id: 3 }, { role: 'assistant', text: 'Done.', row_id: 4 }])]
+    const hook = open({ id: 's3', connected: true })
+    await until(() => texts(hook).length === 2, 'the chat opening')
+    emit({ type: 'message.start', session_id: 'live-3' })
+    emit({ type: 'message.complete', session_id: 'live-3', payload: { text: 'Done.' } })
+    await until(() => resumeCalls() === 2, 'the chat being read again')
+    await settle()
+    expect(texts(hook)).toEqual(['Hi', 'Hello.', 'Quick one', 'Done.'])
+    hook.unmount()
+  }, 15_000)
 })
