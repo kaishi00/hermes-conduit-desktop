@@ -20,6 +20,31 @@ beforeAll(async () => {
   ;({ ColumnDivider } = (await import(/* @vite-ignore */ component)) as { ColumnDivider: ComponentType<Props> })
 })
 
+it("measures the side panel past a closing Workbench's holder", () => {
+  const host = document.createElement('div')
+  document.body.appendChild(host)
+  const root = createRoot(host)
+  const onCommit = vi.fn()
+  act(() =>
+    root.render(
+      createElement(
+        'div',
+        null,
+        createElement(ColumnDivider, { label: 'Side panel width', bounds: PANEL_COLUMN, sign: -1, width: null, onLive: () => {}, onCommit }),
+        // The Workbench sliding away: its holder is inert until the slide ends.
+        createElement('div', { className: 'panel-motion', inert: true }, createElement('aside', { className: 'bench' })),
+        createElement('div', { className: 'panel-motion' }, createElement('aside', { className: 'ws-panel' }))
+      )
+    )
+  )
+  vi.spyOn(host.querySelector('.bench')!, 'getBoundingClientRect').mockReturnValue({ width: 640 } as DOMRect)
+  vi.spyOn(host.querySelector('.ws-panel')!, 'getBoundingClientRect').mockReturnValue({ width: 400 } as DOMRect)
+  act(() => host.querySelector('.column-divider')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true })))
+  expect(onCommit).toHaveBeenCalledWith(440)
+  act(() => root.unmount())
+  host.remove()
+})
+
 it("measures the side panel past a closed panel's empty slide holder", () => {
   const host = document.createElement('div')
   document.body.appendChild(host)

@@ -21,6 +21,7 @@ type Fake = {
   playState: AnimationPlayState
   reverse: () => void
   reversed: boolean
+  effect: { updateTiming: (timing: OptionalEffectTiming) => void }
 }
 /** Plays a fake animation to its end, as the browser would. */
 const finish = (fake: Fake) => {
@@ -48,7 +49,8 @@ beforeEach(() => {
       },
       playState: 'running',
       reversed: false,
-      reverse: () => (fake.reversed = true)
+      reverse: () => (fake.reversed = !fake.reversed),
+      effect: { updateTiming: timing => (fake.options = { ...fake.options, ...timing } as KeyframeAnimationOptions) }
     }
     started.push(fake)
     return fake as unknown as Animation
@@ -179,6 +181,30 @@ describe('PanelPresence', () => {
     act(() => finish(started[0]))
     expect(started[0].cancelled).toBe(true)
     expect(host.querySelector('[data-name="Work"]')).not.toBeNull()
+  })
+
+  it('closing again mid-turn turns the slide back out where it is, then lets the panel go', () => {
+    const { host, render } = draw('end', panel('Work'))
+    render(null)
+    render(panel('Work'))
+    render(null)
+    expect(started).toHaveLength(1)
+    expect(started[0].reversed).toBe(false)
+    expect(started[0].cancelled).toBe(false)
+    expect(host.querySelector('[data-name="Work"]')).not.toBeNull()
+    act(() => finish(started[0]))
+    expect(host.querySelector('[data-name="Work"]')).toBeNull()
+  })
+
+  it('closing mid-open turns the slide back and holds its closed end until the panel goes', () => {
+    const { host, render } = draw('end', null)
+    render(panel('Work'))
+    render(null)
+    expect(started).toHaveLength(1)
+    expect(started[0].reversed).toBe(true)
+    expect(started[0].options.fill).toBe('forwards')
+    act(() => finish(started[0]))
+    expect(host.querySelector('[data-name="Work"]')).toBeNull()
   })
 
   it('opens and closes at once under Reduce Motion', () => {

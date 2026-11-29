@@ -153,15 +153,23 @@ export function usePanelPresence(
   useLayoutEffect(() => {
     if (lastShown.current === shown) return
     lastShown.current = shown
-    // Reopened partway through its close: the slide turns around where it is
-    // instead of snapping shut and starting over.
+    // Flipped back partway through a slide (a reopen mid-close, or a close
+    // mid-open or mid-turn): the slide turns around where it is instead of
+    // snapping to its end and starting over.
     const turning = running.current
-    if (shown && turning.length && turning.every(animation => animation.playState === 'running') && !motionStill()) {
+    if (turning.length && turning.every(animation => animation.playState === 'running') && !motionStill() && (shown || leaving)) {
       for (const animation of turning) {
-        animation.onfinish = () => animation.cancel()
+        // Held at its end, so a close doesn't show the open pose for a frame before the panel is let go.
+        animation.effect?.updateTiming({ fill: 'forwards' })
+        animation.onfinish = null
         animation.reverse()
       }
-      return
+      if (shown) {
+        // Back open, the slide drops its pose rather than holding it.
+        for (const animation of turning) animation.onfinish = () => animation.cancel()
+        return
+      }
+      return letGoAfter(turning)
     }
     for (const animation of running.current) animation.cancel()
     running.current = []
@@ -180,12 +188,17 @@ export function usePanelPresence(
       return
     }
     running.current = animations
-    let finished = 0
-    const done = () => setLeaving(false)
-    for (const animation of animations) animation.onfinish = () => ++finished === animations.length && done()
-    // A slide that never finishes (a hidden window may not run it) still lets go.
-    const fallback = window.setTimeout(done, PANEL_CLOSE_MS + 150)
-    return () => window.clearTimeout(fallback)
+    return letGoAfter(animations)
+
+    /** Lets the closing panel go once all its animations finish, or after a fallback; returns the cleanup. */
+    function letGoAfter(animations: Animation[]) {
+      let finished = 0
+      const done = () => setLeaving(false)
+      for (const animation of animations) animation.onfinish = () => ++finished === animations.length && done()
+      // A slide that never finishes (a hidden window may not run it) still lets go.
+      const fallback = window.setTimeout(done, PANEL_CLOSE_MS + 150)
+      return () => window.clearTimeout(fallback)
+    }
     // Only a flip of `shown` starts a slide; `leaving` is read as that flip set it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shown])
