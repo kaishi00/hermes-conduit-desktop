@@ -18,6 +18,7 @@ import { addChatNote, chatNotes, rememberChatNotes, withChatNotes } from './chat
 import { TranscriptStore } from './transcriptStore'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { contextFromUsage, parseBreakdown, type ContextWindow } from './context'
+import { applyPromptCache, promptCacheReading } from './promptCache'
 import { parsePlan } from './plan'
 import {
   addNotice,
@@ -379,6 +380,8 @@ export interface OpenChat {
   yolo?: boolean
   /** How full the context window is, once Hermes says. */
   context?: ContextWindow
+  /** Until when the prompt cache is warm (epoch seconds, 0 cold); unset while unknown (promptCache.ts). */
+  cacheWarmUntil?: number
 }
 
 /** The chat's settings from a session info Hermes sent (resume, create, `session.info`, a `config.set`). */
@@ -666,7 +669,8 @@ export function useChat(storedId: string | null, profile: string | undefined, se
           liveId: result.session_id,
           profile,
           title: result.info?.title,
-          ...chatSettings(result.info)
+          ...chatSettings(result.info),
+          cacheWarmUntil: applyPromptCache(undefined, promptCacheReading({ usage: (result.info as { usage?: unknown } | undefined)?.usage }))
         })
         // The tool answers the kept copy had come along, so only new ones are read (desktop#293).
         let state = withKeptDetails(resumedTranscript(result, rows, open.tooLong), cached ?? pageCopy)
@@ -743,7 +747,8 @@ export function useChat(storedId: string | null, profile: string | undefined, se
         }
         if (event.type === 'session.info') {
           const settings = chatSettings(event.payload as ChatInfo | undefined)
-          setChat(c => ({ ...c, ...settings }))
+          const cache = promptCacheReading({ usage: (event.payload as { usage?: unknown } | undefined)?.usage })
+          setChat(c => ({ ...c, ...settings, cacheWarmUntil: applyPromptCache(c.cacheWarmUntil, cache) }))
           const rows = queueFrom((event.payload as { pending?: unknown } | undefined)?.pending)
           if (rows) setQueue(rows)
           return
@@ -751,6 +756,9 @@ export function useChat(storedId: string | null, profile: string | undefined, se
         if (event.type === 'session.usage' || event.type === 'message.complete') {
           const context = contextFromUsage((event.payload as { usage?: unknown } | undefined)?.usage)
           if (context) setChat(c => ({ ...c, context }))
+          // A keep-alive's frame moves the deadline on; a model switch, compaction or /new sends 0.
+          const cache = promptCacheReading(event.payload)
+          if (cache.kind !== 'unchanged') setChat(c => (c.cacheWarmUntil === applyPromptCache(c.cacheWarmUntil, cache) ? c : { ...c, cacheWarmUntil: applyPromptCache(c.cacheWarmUntil, cache) }))
           if (event.type === 'session.usage') return
         }
         if (event.type === 'session.title') {
@@ -852,7 +860,8 @@ export function useChat(storedId: string | null, profile: string | undefined, se
       }
       const { result, rows } = open
       liveId.current = result.session_id
-      setChat(c => ({ ...c, liveId: result.session_id, profile, title: result.info?.title ?? c.title }))
+      const cache = promptCacheReading({ usage: (result.info as { usage?: unknown } | undefined)?.usage })
+      setChat(c => ({ ...c, liveId: result.session_id, profile, title: result.info?.title ?? c.title, cacheWarmUntil: applyPromptCache(c.cacheWarmUntil, cache) }))
       setError(null)
       // The details the rows on screen already had come along, so only new ones are read.
       let state = withKeptDetails(resumedTranscript(result, rows, open.tooLong), transcriptRef.current)
@@ -1183,7 +1192,9 @@ export function useChat(storedId: string | null, profile: string | undefined, se
           liveId.current = result.session_id
           sid = result.session_id
           params.session_id = result.session_id
-          setChat(c => ({ ...c, liveId: result.session_id, profile, storedId: result.stored_session_id ?? c.storedId }))
+          // The reaped runtime's cache went with it: the new one's resume says what's warm now.
+          const cache = promptCacheReading({ usage: (result.info as { usage?: unknown } | undefined)?.usage })
+          setChat(c => ({ ...c, liveId: result.session_id, profile, storedId: result.stored_session_id ?? c.storedId, cacheWarmUntil: applyPromptCache(c.cacheWarmUntil, cache) }))
           return true
         }
         try {

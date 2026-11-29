@@ -211,6 +211,7 @@ import {
 import { categoryFiler, categoryPatch, refilingRooms, useCategoryOrder, useRoomCategories } from './state/botCategories'
 import { StepSummarySettings } from './components/StepSummarySettings'
 import { ReplySpeedSetting } from './components/ReplySpeedSetting'
+import { PromptCacheSetting } from './components/PromptCacheSetting'
 import { PredictiveSettings } from './components/PredictiveSettings'
 import { advancedSections, chatSections, workspaceSections } from './state/profileConfig'
 import { canDelete, duplicateBot, writeMeta } from './state/botActions'
@@ -268,6 +269,7 @@ import { LANGUAGES, LANGUAGE_NAMES, t } from '@shared/i18n'
 import { ask, askText, tell } from './state/dialogs'
 import { isNewChatUrl, newChatLink, NEW_CHAT_PREVIEW_MAX, type NewChatLink } from '@shared/linkUrls'
 import { Select } from './components/Select'
+import { ChatWidthSetting } from './components/ChatWidthSetting'
 import { KeptPane } from './components/KeptPane'
 import { DockedChatPane, tellDockedLiveCall, tellDockedShown, type DockedChat, type DockedFrame } from './components/DockedChat'
 import { DockedPulseFrame } from './components/DockedPulse'
@@ -3559,6 +3561,7 @@ function Shell({
                 }
                 context={chat.context}
                 speed={replySpeeds.composer}
+                promptCache={chat.cacheWarmUntil}
                 onContext={
                   chat.liveId
                     ? () => {
@@ -4361,6 +4364,7 @@ function Settings({
           <TakeoverSettings />
           <StepSummarySettings />
           <ReplySpeedSetting />
+          <PromptCacheSetting />
           <PredictiveSettings />
         </ConfigPage>
       </SettingsPane>
@@ -4557,6 +4561,7 @@ function Settings({
               />
               <span className="meta">{Math.round(chatScale * 100)}%</span>
             </dd>
+            <ChatWidthSetting />
             <AttachmentLimitSetting />
             <dt data-setting="main.notifications">{t('Notifications')}</dt>
             <dd>

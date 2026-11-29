@@ -20,6 +20,7 @@ import { setLanguage } from '@shared/i18n'
 import { applyStoredAppearance } from './state/appearance'
 import { installMouseBack } from './state/mouseBack'
 import { watchScrolling } from './state/scrollbars'
+import { followChatWidth } from './state/chatWidth'
 
 setLanguage(window.conduit.language.resolved)
 document.documentElement.lang = window.conduit.language.resolved
@@ -61,6 +62,10 @@ function ChatPage({ first }: { first: ChatWindowRequest }) {
 // Every page primes the Mac's View menu with the rail kept on this computer (they share one saved layout), so the menu is
 // right before a dashboard is connected and the rail shows.
 window.conduit.setRailSections?.(pinnedSections(readRailLayout()))
+
+// Every page draws the chat at the width Settings › Chat width keeps, and follows a change another window makes:
+// the main window, a chat in its own window, a docked room or Pulse.
+followChatWidth()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

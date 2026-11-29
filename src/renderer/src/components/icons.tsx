@@ -12,6 +12,9 @@ const paths = {
   pulse: <path d="M3 12h4l2-5 4 10 2-5h6" />,
   /** The composer's reply speed chip (desktop#718). */
   bolt: <path d="M13 3L5 14h6l-1 7 8-11h-6z" />,
+  /** The composer's prompt cache chip, live and cold (hermes-agent#161103). */
+  flame: <path d="M12 21c-3.6 0-6-2.4-6-5.6 0-3 2.2-4.6 3.2-7.4.6 1.6 1.6 2.4 2.4 2.6C11.4 7 13 4.6 15 3c-.3 2.6.7 4.4 1.9 6 1 1.4 1.1 2.6 1.1 4.4C18 18.6 15.6 21 12 21z" />,
+  snowflake: <path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9M9.5 4.5L12 7l2.5-2.5M9.5 19.5L12 17l2.5 2.5" />,
   settings: (
     <>
       <path d="M4 7h10M18 7h2M4 17h4M12 17h8" />

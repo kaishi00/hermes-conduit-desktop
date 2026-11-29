@@ -10,7 +10,7 @@ import { useTranscript, useTranscriptValue } from '../src/renderer/src/state/tra
 
 type Event = { type: string; session_id?: string; payload?: unknown }
 let listeners: ((event: Event) => void)[] = []
-let resumes: Record<string, { messages: unknown[]; held?: boolean }> = {}
+let resumes: Record<string, { messages: unknown[]; held?: boolean; info?: Record<string, unknown> }> = {}
 let pendingResumes: (() => void)[] = []
 let holdResumes = false
 let calls: string[] = []
@@ -28,7 +28,7 @@ beforeEach(() => {
       calls.push(method)
       if (method === 'session.resume') {
         const id = String(params.session_id)
-        const answer = { ok: true, result: { session_id: `live-${id}`, stored_session_id: id, messages: resumes[id]?.messages ?? [] } }
+        const answer = { ok: true, result: { session_id: `live-${id}`, stored_session_id: id, messages: resumes[id]?.messages ?? [], ...(resumes[id]?.info ? { info: resumes[id]!.info } : {}) } }
         if (!holdResumes) return Promise.resolve(answer)
         return new Promise(resolve => pendingResumes.push(() => resolve(answer)))
       }
@@ -933,5 +933,31 @@ describe('whether a chat has rows before the ones it holds, while it opens (desk
     hook.rerender({ storedId: null, connected: true })
     await settle()
     expect(hook.result().olderRows).toBe(false)
+  })
+})
+
+describe("the open chat's prompt cache (hermes-agent#161103)", () => {
+  it('takes the resume’s deadline, follows the usage frames, and leaves it behind with the chat', async () => {
+    resumes.a = { messages: history('one'), info: { usage: { calls: 1, cache_warm_until: 1_700_000_300 } } }
+    resumes.b = { messages: history('two') }
+    const hook = mount(chatInApp, { storedId: 'a', connected: true, url: 'h1' })
+    await settle()
+    expect(hook.result().chat.cacheWarmUntil).toBe(1_700_000_300)
+
+    // A keep-alive moves it on; a partial frame changes nothing; another chat's frame isn't this one's.
+    emit({ type: 'session.usage', session_id: 'live-a', payload: { prompt_cache_warm_until: 1_700_000_600, usage: { calls: 2, cache_warm_until: 1_700_000_600 } } })
+    emit({ type: 'session.usage', session_id: 'live-a', payload: { usage: { context_used: 10, context_max: 100 } } })
+    emit({ type: 'session.usage', session_id: 'live-b', payload: { prompt_cache_warm_until: 0 } })
+    expect(hook.result().chat.cacheWarmUntil).toBe(1_700_000_600)
+
+    // A complete view without it: unknown. A model switch, compaction or /new: cold.
+    emit({ type: 'session.usage', session_id: 'live-a', payload: { usage: { calls: 3 } } })
+    expect(hook.result().chat.cacheWarmUntil).toBeUndefined()
+    emit({ type: 'session.usage', session_id: 'live-a', payload: { prompt_cache_warm_until: 0 } })
+    expect(hook.result().chat.cacheWarmUntil).toBe(0)
+
+    hook.rerender({ storedId: 'b', connected: true, url: 'h1' })
+    await settle()
+    expect(hook.result().chat.cacheWarmUntil).toBeUndefined()
   })
 })

@@ -116,6 +116,7 @@ function drawnSettings(): IndexedSetting[] {
     { id: 'main.gateway', label: t('Gateway'), page: 'main', section: connection },
     // Settings home: App.
     { id: 'main.textSize', label: t('Chat text size'), page: 'main', section: app },
+    { id: 'main.chatWidth', label: t('Chat width'), page: 'main', section: app, terms: [t('Comfortable'), t('Wide'), t('Full width')] },
     { id: 'main.attachments', label: t('Attachments'), page: 'main', section: app, terms: [t('Maximum file size')] },
     {
       id: 'main.notifications',
@@ -191,6 +192,7 @@ function drawnSettings(): IndexedSetting[] {
     { id: 'chat.takeover', label: t('Take over automatically'), page: 'chat', section: t('Chats open on your computer') },
     { id: 'chat.stepSummaries', label: t('Describe finished steps'), page: 'chat', section: t('Step summaries') },
     { id: 'chat.replySpeed', label: t('Show reply speed'), page: 'chat', section: t('Reply speed'), terms: [t('Show reply speed in the composer')] },
+    { id: 'chat.promptCache', label: t('Show prompt cache in the composer'), page: 'chat', section: t('Prompt cache'), terms: [t('Cache live'), t('Cache cold')] },
     { id: 'chat.suggest', label: t('Suggest replies'), page: 'chat', section: t('Predictive') },
     { id: 'chat.suggestCount', label: t('How many'), page: 'chat', section: t('Predictive'), fallback: 'chat.suggest' },
     { id: 'chat.suggestPause', label: t('Suggest while I pause'), page: 'chat', section: t('Predictive'), fallback: 'chat.suggest' },

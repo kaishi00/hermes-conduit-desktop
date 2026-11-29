@@ -843,6 +843,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
           }
           context={chat.context}
           speed={replySpeeds.composer}
+          promptCache={chat.cacheWarmUntil}
           onContext={
             chat.liveId
               ? () => {
