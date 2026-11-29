@@ -29,7 +29,7 @@ import { namingKit } from '../vendor/hermes-preview-act/naming'
 import type { PreviewActResult } from '../vendor/hermes-preview-act/types'
 import { visibilityKit } from '../vendor/hermes-preview-act/visibility'
 import { PAUSED } from './sharedBrowserBot'
-import { GUARD_PAGE_CHANGED, PRESS_PROBE, pressProbe } from './sharedBrowserGuard'
+import { GUARD_PAGE_CHANGED, PRESS_PROBE, pressProbe, severalWords } from './sharedBrowserGuard'
 import { watchInPage } from './sharedBrowserWatch'
 
 export type HandsResult = PreviewActResult
@@ -266,7 +266,7 @@ const script = (who: string, body: string): string => `(function () {\n${preambl
 function locateScript(who: string, action: HandsAction, focus: boolean, press: PressKey | null = null): string {
   const locate = { focus, kind: 'locate', ref: action.ref, selector: action.selector }
   // What the guard's probe hears of the words typed first: none, one word, or several.
-  const typing = action.kind === 'type' ? (/\S\s+\S/.test(action.text ?? '') ? 2 : 1) : 0
+  const typing = action.kind === 'type' ? (severalWords(action.text ?? '') ? 2 : 1) : 0
   return script(
     who,
     `  var locate = ${JSON.stringify(locate)};

@@ -14,6 +14,7 @@ import {
   keptGuards,
   pressProbe,
   pressSign,
+  severalWords,
   wordKind,
   type BotGuard,
   type PressProbe
@@ -127,6 +128,28 @@ describe('what the page says a press lands on', () => {
     ;($('#c') as HTMLInputElement).value = 'Lisbon'
     expect(run($('#c'), 'Enter', false)).toMatchObject({ writes: false })
     expect(run($('#b'), '', false)).toMatchObject({ writes: false })
+  })
+
+  it('takes words in a script that writes no spaces as several, a short name or place as one', () => {
+    expect(severalWords('see you at noon')).toBe(true)
+    expect(severalWords('Lisbon')).toBe(false)
+    expect(severalWords('こんにちは、元気ですか')).toBe(true)
+    expect(severalWords('明天下午见')).toBe(true)
+    expect(severalWords('สวัสดีครับ')).toBe(true)
+    expect(severalWords('東京')).toBe(false)
+    expect(severalWords('北京市')).toBe(false)
+    expect(severalWords('')).toBe(false)
+    const typedProbe = run as unknown as (el: Element | null, key: string, typing: number) => Record<string, unknown> | null
+    document.body.innerHTML = '<form method="post"><input id="c" name="comment"><button id="b">Continue</button></form>'
+    ;($('#c') as HTMLInputElement).value = 'こんにちは、元気ですか'
+    expect(typedProbe($('#c'), 'Enter', 0)).toMatchObject({ writes: true })
+    expect(run($('#b'), '', false)).toMatchObject({ writes: true })
+    ;($('#c') as HTMLInputElement).value = '東京'
+    expect(typedProbe($('#c'), 'Enter', 0)).toMatchObject({ writes: false })
+    expect(run($('#b'), '', false)).toMatchObject({ writes: false })
+    // A search stays a search, whatever it's written in.
+    document.body.innerHTML = '<form><input id="q" name="q" value="東京の天気予報"><button id="b">検索</button></form>'
+    expect(typedProbe($('#q'), 'Enter', 0)).toMatchObject({ writes: false })
   })
 
   it('doesn’t take a search, a sign-in, a named kind of field or another type of input as written words', () => {
@@ -291,8 +314,14 @@ describe('what is said', () => {
 
   it('tells the bot a held press pressed nothing, and a denied one isn’t to be tried another way', () => {
     expect(heldNote(probe({ label: 'Place order' }), 'spend')).toContain('pressed nothing: pressing “Place order” on shop.example.com needs the user')
-    expect(deniedNote(probe({ label: '' }))).toContain('did not allow sending the form on shop.example.com')
+    expect(deniedNote(probe({ label: '' }))).toContain('did not allow pressing something on shop.example.com')
     expect(guardGoAhead(probe({ label: 'Send' }))).toBe('I allowed it: go ahead and press “Send” on shop.example.com.')
+    // A press with no words of its own: a form going in says so, a plain click doesn't claim one, as on the card.
+    expect(guardGoAhead(probe({ label: '', submits: true }))).toBe('I allowed it: go ahead and send the form on shop.example.com.')
+    expect(guardGoAhead(probe({ label: '', mode: 'key' }))).toBe('I allowed it: go ahead and send the form on shop.example.com.')
+    expect(guardGoAhead(probe({ label: '' }))).toBe('I allowed it: go ahead and press it on shop.example.com.')
+    expect(heldNote(probe({ label: '' }), 'press')).toContain('pressed nothing: pressing something on shop.example.com needs the user')
+    expect(deniedNote(probe({ label: '', submits: true }))).toContain('did not allow sending the form on shop.example.com')
   })
 })
 

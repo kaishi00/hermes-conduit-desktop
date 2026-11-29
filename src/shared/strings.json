@@ -51538,5 +51538,20 @@
     "tr": "Girişleri okunurken sayfa değişti. Yeniden deneyin.",
     "zh-Hans": "读取登录信息时页面已变化。请重试。",
     "zh-Hant": "讀取登入資訊時頁面已變更。請再試一次。"
+  },
+  "I allowed it: go ahead and press it on {site}.": {
+    "de": "Ich habe es erlaubt: Drücke es auf {site} jetzt.",
+    "es": "Lo he permitido: adelante, púlsalo en {site}.",
+    "fr": "Je l’ai autorisé : vous pouvez appuyer dessus sur {site}.",
+    "id": "Saya sudah mengizinkannya: silakan tekan di {site}.",
+    "it": "L’ho consentito: procedi e premilo su {site}.",
+    "ja": "許可しました。{site} で押してください。",
+    "ko": "허용했습니다. {site}에서 눌러 주세요.",
+    "pl": "Zgadzam się: śmiało, naciśnij to na {site}.",
+    "pt-BR": "Eu permiti: pode pressionar em {site}.",
+    "ru": "Разрешаю: нажимайте на {site}.",
+    "tr": "İzin verdim: {site} sitesinde ona basabilirsin.",
+    "zh-Hans": "我已允许：请在 {site} 上按下它。",
+    "zh-Hant": "我已允許：請在 {site} 上按下它。"
   }
 }

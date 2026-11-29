@@ -56,6 +56,17 @@ export function pressProbe(raw: unknown): PressProbe | null {
   }
 }
 
+/** Letters of the scripts written with no spaces between words (Chinese, Japanese, Thai, Lao, Burmese, Khmer), as a character class. */
+const UNSPACED = '[\\u3040-\\u30ff\\u3400-\\u4dbf\\u4e00-\\u9fff\\uf900-\\ufaff\\u0e00-\\u0eff\\u1000-\\u109f\\u1780-\\u17ff]'
+/** This many of those letters read as words written to be read, not a name or a place. */
+const UNSPACED_WORDS = 4
+
+/** Whether text is several words: two with a space between, or enough letters of a script that writes none. The page's probe reads one-line boxes by the same rule. */
+export function severalWords(text: string): boolean {
+  if (/\S\s+\S/.test(text)) return true
+  return (text.match(new RegExp(UNSPACED, 'g'))?.length ?? 0) >= UNSPACED_WORDS
+}
+
 /**
  * Read in the page before a press: `function (el, key, typing)`, where `el`
  * is the element aimed at (or the one with the keys), `key` is 'Enter' or
@@ -95,7 +106,12 @@ export const PRESS_PROBE = `function (el, key, typing) {
       return node.isContentEditable === true && /\\S/.test(node.innerText || node.textContent || '');
     };
     var formOf = function (node) { return node ? (node.form || (node.closest ? node.closest('form') : null)) : null; };
-    var several = function (text) { return /\\S\\s+\\S/.test(String(text || '')); };
+    var several = function (text) {
+      text = String(text || '');
+      if (/\\S\\s+\\S/.test(text)) { return true; }
+      var unspaced = text.match(/${UNSPACED}/g);
+      return !!unspaced && unspaced.length >= ${UNSPACED_WORDS};
+    };
     // A one-line box that takes words written to be read (a comment, a subject, a one-line chat box): not a search, not a name, an address or a code, not part of a sign-in.
     var prose = function (node) {
       if (!node || node.tagName !== 'INPUT' || !/^(text)?$/i.test(node.getAttribute('type') || '')) { return false; }
@@ -406,11 +422,14 @@ export class GuardBook {
 
 // --- What's said ---------------------------------------------------------------
 
+/** A press with no words of its own that sends a form in (a form's button, or Enter), not a plain click on something unnamed. */
+const sendsForm = (probe: Pick<PressProbe, 'submits' | 'mode'>): boolean => probe.submits || probe.mode === 'key'
+
 /** What the approval card says: Hermes' approval shape, so the chat's card, Needs you and a live call's voice all take it. */
 export function guardCard(bot: string, probe: PressProbe, kind: GuardKind, level: GuardLevel, typed?: string): Record<string, unknown> {
   const first = probe.label
     ? t('{bot} wants to press “{label}” on {site}.', { bot, label: probe.label, site: probe.site })
-    : probe.submits || probe.mode === 'key'
+    : sendsForm(probe)
       ? t('{bot} wants to send a form in on {site}.', { bot, site: probe.site })
       : t('{bot} wants to press something on {site}.', { bot, site: probe.site })
   const why =
@@ -432,8 +451,9 @@ export function guardCard(bot: string, probe: PressProbe, kind: GuardKind, level
 }
 
 /** What the user's late "allow" says to the bot, as their message in the chat. */
-export function guardGoAhead(probe: Pick<PressProbe, 'label' | 'site'>): string {
-  return probe.label ? t('I allowed it: go ahead and press “{label}” on {site}.', { label: probe.label, site: probe.site }) : t('I allowed it: go ahead and send the form on {site}.', { site: probe.site })
+export function guardGoAhead(probe: Pick<PressProbe, 'label' | 'site' | 'submits' | 'mode'>): string {
+  if (probe.label) return t('I allowed it: go ahead and press “{label}” on {site}.', { label: probe.label, site: probe.site })
+  return sendsForm(probe) ? t('I allowed it: go ahead and send the form on {site}.', { site: probe.site }) : t('I allowed it: go ahead and press it on {site}.', { site: probe.site })
 }
 
 const KIND_WORDS: Record<GuardKind, string> = {
@@ -443,7 +463,8 @@ const KIND_WORDS: Record<GuardKind, string> = {
   press: 'the user is asked before every press'
 }
 
-const pressWords = (probe: Pick<PressProbe, 'label' | 'site'>): string => (probe.label ? `pressing “${probe.label}” on ${probe.site}` : `sending the form on ${probe.site}`)
+const pressWords = (probe: Pick<PressProbe, 'label' | 'site' | 'submits' | 'mode'>): string =>
+  probe.label ? `pressing “${probe.label}” on ${probe.site}` : sendsForm(probe) ? `sending the form on ${probe.site}` : `pressing something on ${probe.site}`
 
 /** To the bot: the press is held and the user hasn't answered yet. */
 export const heldNote = (probe: PressProbe, kind: GuardKind): string =>
