@@ -18,6 +18,14 @@ type Fake = {
   onfinish: (() => void) | null
   cancel: () => void
   cancelled: boolean
+  playState: AnimationPlayState
+  reverse: () => void
+  reversed: boolean
+}
+/** Plays a fake animation to its end, as the browser would. */
+const finish = (fake: Fake) => {
+  fake.playState = 'finished'
+  fake.onfinish?.()
 }
 let started: Fake[] = []
 let still = false
@@ -34,7 +42,13 @@ beforeEach(() => {
       options,
       onfinish: null,
       cancelled: false,
-      cancel: () => (fake.cancelled = true)
+      cancel: () => {
+        fake.cancelled = true
+        fake.playState = 'idle'
+      },
+      playState: 'running',
+      reversed: false,
+      reverse: () => (fake.reversed = true)
     }
     started.push(fake)
     return fake as unknown as Animation
@@ -133,7 +147,7 @@ describe('PanelPresence', () => {
     expect(holder.hasAttribute('inert')).toBe(true)
     expect(started).toHaveLength(1)
     expect(started[0].options.direction).toBe('reverse')
-    act(() => started[0].onfinish?.())
+    act(() => finish(started[0]))
     expect(host.querySelector('[data-name="Work"]')).toBeNull()
     expect(holder.hasAttribute('inert')).toBe(false)
   })
@@ -152,13 +166,18 @@ describe('PanelPresence', () => {
     expect(started).toHaveLength(0)
   })
 
-  it('reopening a closing panel stops its slide out and slides it back in', () => {
+  it('turns a closing panel around where it is when it reopens', () => {
     const { host, render } = draw('end', panel('Work'))
     render(null)
     render(panel('Work'))
-    expect(started[0].cancelled).toBe(true)
-    expect(started[1].options.direction).toBe('normal')
+    expect(started).toHaveLength(1)
+    expect(started[0].reversed).toBe(true)
+    expect(started[0].cancelled).toBe(false)
     act(() => vi.advanceTimersByTime(PANEL_CLOSE_MS + 200))
+    expect(host.querySelector('[data-name="Work"]')).not.toBeNull()
+    // Back open, the turned slide drops its pose rather than holding it.
+    act(() => finish(started[0]))
+    expect(started[0].cancelled).toBe(true)
     expect(host.querySelector('[data-name="Work"]')).not.toBeNull()
   })
 
@@ -181,14 +200,14 @@ describe('PanelPresence', () => {
     expect(started[1].keyframes).toEqual([{ opacity: 0 }, { opacity: 1 }])
   })
 
-  it("stops a turned-around sheet's settle as well as its backdrop's fade", () => {
+  it("turns a sheet's settle around as well as its backdrop's fade", () => {
     const sheet = createElement('div', { className: 'shortcuts-backdrop' }, createElement('div', { className: 'shortcuts-sheet' }, 'Shortcuts'))
     const { host, render } = draw('pop', sheet)
     render(null)
     expect(started).toHaveLength(2)
     render(sheet)
-    expect(started[0].cancelled).toBe(true)
-    expect(started[1].cancelled).toBe(true)
+    expect(started[0].reversed).toBe(true)
+    expect(started[1].reversed).toBe(true)
     expect(host.querySelector('.shortcuts-sheet')).not.toBeNull()
   })
 
@@ -196,9 +215,9 @@ describe('PanelPresence', () => {
     const sheet = createElement('div', { className: 'shortcuts-backdrop' }, createElement('div', { className: 'shortcuts-sheet' }, 'Shortcuts'))
     const { host, render } = draw('pop', sheet)
     render(null)
-    act(() => started[0].onfinish?.())
+    act(() => finish(started[0]))
     expect(host.querySelector('.shortcuts-sheet')).not.toBeNull()
-    act(() => started[1].onfinish?.())
+    act(() => finish(started[1]))
     expect(host.querySelector('.shortcuts-sheet')).toBeNull()
   })
 
@@ -227,7 +246,7 @@ describe('usePanelPresence on a kept list', () => {
     const render = (shown: boolean) => act(() => root.render(createElement(Keeper, { shown })))
     render(true)
     render(false)
-    act(() => started[0].onfinish?.())
+    act(() => finish(started[0]))
     expect(host.querySelector('div')!.hidden).toBe(true)
     expect(started[0].options.fill).toBe('forwards')
     render(true)

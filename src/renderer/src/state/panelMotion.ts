@@ -153,6 +153,16 @@ export function usePanelPresence(
   useLayoutEffect(() => {
     if (lastShown.current === shown) return
     lastShown.current = shown
+    // Reopened partway through its close: the slide turns around where it is
+    // instead of snapping shut and starting over.
+    const turning = running.current
+    if (shown && turning.length && turning.every(animation => animation.playState === 'running') && !motionStill()) {
+      for (const animation of turning) {
+        animation.onfinish = () => animation.cancel()
+        animation.reverse()
+      }
+      return
+    }
     for (const animation of running.current) animation.cancel()
     running.current = []
     const panel = holder.current?.firstElementChild

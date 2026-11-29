@@ -33,8 +33,15 @@ export function ColumnDivider({
   const columnWidth = (line: HTMLElement) => {
     if (width !== null) return width
     let column = sign === 1 ? line.previousElementSibling : line.nextElementSibling
-    // A wrapper that lays nothing out (the list's, display: contents) is measured by what it holds.
-    if (column && !column.getBoundingClientRect().width && column.firstElementChild) column = column.firstElementChild
+    // A wrapper that lays nothing out (the list's, display: contents) is measured by what it holds,
+    // and an empty one (a closed panel's slide holder, PanelMotion.tsx) is passed over.
+    while (column && !column.getBoundingClientRect().width) {
+      if (column.firstElementChild) {
+        column = column.firstElementChild
+        break
+      }
+      column = sign === 1 ? column.previousElementSibling : column.nextElementSibling
+    }
     // The chat list with its profile column beside it: the list's own width, as --list-width holds it.
     const main = column?.querySelector(':scope > .chatlist-main')
     if (main) return main.getBoundingClientRect().width
