@@ -275,6 +275,8 @@ import { isNewChatUrl, newChatLink, NEW_CHAT_PREVIEW_MAX, type NewChatLink } fro
 import { Select } from './components/Select'
 import { ChatWidthSetting } from './components/ChatWidthSetting'
 import { KeptPane } from './components/KeptPane'
+import { PanelPresence } from './components/PanelMotion'
+import { usePanelPresence } from './state/panelMotion'
 import { DockedChatPane, tellDockedLiveCall, tellDockedShown, type DockedChat, type DockedFrame } from './components/DockedChat'
 import { DockedPulseFrame } from './components/DockedPulse'
 import { keepsBotChatPlace } from './state/chatPlaces'
@@ -1397,6 +1399,9 @@ function Shell({
   const [listHiddenPref, setListHidden] = useState(readListHidden)
   // The workbench tucks the list to its faces; showing the list again keeps it beside the bench until the bench closes.
   const listHidden = listHiddenPref || (benchShown && !benchKeepsList)
+  // The lists slide out and back in (Ctrl+\\, the « and the rail's »): one for the Chats pane's, one for a group chat's or a bot page's.
+  const chatsListMotion = usePanelPresence(!listHidden, 'start')
+  const botsListMotion = usePanelPresence(!listHidden, 'start')
   const hideList = useCallback(
     (hidden: boolean) => {
       if (benchShownRef.current) {
@@ -3258,7 +3263,7 @@ function Shell({
           <KeptPane away={section !== 'chats'} onShown={() => botSideScroll.opened()}>
             {/* The side pane's Bots list opens at the spot it shares with a group chat page's, which may have moved it meanwhile (desktop#256). */}
             {/* Hidden, the list stays mounted, so its search and an open project are there when it comes back. */}
-            <div className="list-keeper" hidden={listHidden}>
+            <div className="list-keeper" ref={chatsListMotion.holder} hidden={!chatsListMotion.present} inert={chatsListMotion.leaving || undefined}>
               {projectsOpen ? (
                 <ProjectsPane
                   profile={chatProfile}
@@ -3450,49 +3455,57 @@ function Shell({
                   </ConnectionActionsContext.Provider>
                 </WorkLinks.Provider>
               </FileLinks.Provider>
-              {pinSheet ? (
-                <PinnedRepliesSheet
-                  pins={pins}
-                  open={{ profile: selected.profile, chat: pinChat }}
-                  initialScope={pinSheet.scope}
-                  editing={pinSheet.editing}
-                  chatTitle={pinChatTitle}
-                  onOpen={openPin}
-                  onUnpin={pin => updatePins(current => current.filter(p => p.id !== pin.id))}
-                  onLabel={(pin, label) => updatePins(current => current.map(p => (p.id === pin.id ? { ...p, label } : p)))}
-                  onClose={() => setPinSheet(null)}
-                />
-              ) : null}
-              {openCall && selected.id ? (
-                <CallTranscriptSheet
-                  profile={selected.profile}
-                  chatId={selected.id}
-                  callId={openCall}
-                  onResume={!calling && connected && nextMode !== 'classic' ? call => resumeCall(openCall, call) : undefined}
-                  onClose={() => setOpenCall(null)}
-                />
-              ) : null}
-              {contextOpen && chat.liveId ? (
-                <ContextPanel
-                  chat={chat}
-                  profile={selected.profile}
-                  running={running}
-                  onClose={closeContext}
-                  onCompress={() => void onSend('/compress')}
-                />
-              ) : null}
-              {modelOpen && canPickModel ? (
-                <ModelPicker
-                  chat={chat}
-                  profile={selected.profile}
-                  defaultModel={defaultModel}
-                  onClose={closeModel}
-                  setModel={setModel}
-                  setReasoning={setReasoning}
-                  setSpeed={setSpeed}
-                  setYolo={setYolo}
-                />
-              ) : null}
+              <PanelPresence edge="pop">
+                {pinSheet ? (
+                  <PinnedRepliesSheet
+                    pins={pins}
+                    open={{ profile: selected.profile, chat: pinChat }}
+                    initialScope={pinSheet.scope}
+                    editing={pinSheet.editing}
+                    chatTitle={pinChatTitle}
+                    onOpen={openPin}
+                    onUnpin={pin => updatePins(current => current.filter(p => p.id !== pin.id))}
+                    onLabel={(pin, label) => updatePins(current => current.map(p => (p.id === pin.id ? { ...p, label } : p)))}
+                    onClose={() => setPinSheet(null)}
+                  />
+                ) : null}
+              </PanelPresence>
+              <PanelPresence edge="pop">
+                {openCall && selected.id ? (
+                  <CallTranscriptSheet
+                    profile={selected.profile}
+                    chatId={selected.id}
+                    callId={openCall}
+                    onResume={!calling && connected && nextMode !== 'classic' ? call => resumeCall(openCall, call) : undefined}
+                    onClose={() => setOpenCall(null)}
+                  />
+                ) : null}
+              </PanelPresence>
+              <PanelPresence edge="pop">
+                {contextOpen && chat.liveId ? (
+                  <ContextPanel
+                    chat={chat}
+                    profile={selected.profile}
+                    running={running}
+                    onClose={closeContext}
+                    onCompress={() => void onSend('/compress')}
+                  />
+                ) : null}
+              </PanelPresence>
+              <PanelPresence edge="pop">
+                {modelOpen && canPickModel ? (
+                  <ModelPicker
+                    chat={chat}
+                    profile={selected.profile}
+                    defaultModel={defaultModel}
+                    onClose={closeModel}
+                    setModel={setModel}
+                    setReasoning={setReasoning}
+                    setSpeed={setSpeed}
+                    setYolo={setYolo}
+                  />
+                ) : null}
+              </PanelPresence>
               {chatCall.view({
                 requests: callTarget ? requests.filter(request => request.sessionId && request.sessionId === callData.liveId) : openRequests,
                 onSend: callTarget ? (callTargetSelected ? onSend : offScreenCallSend) : onSend
@@ -3600,8 +3613,15 @@ function Shell({
               />
             </main>
             {benchShown && benchRoot ? (
-              <>
-                <ColumnDivider label={t('Workbench width')} bounds={BENCH_COLUMN} sign={-1} width={benchWidth} onLive={setBenchLive} onCommit={commitBench} />
+              <ColumnDivider label={t('Workbench width')} bounds={BENCH_COLUMN} sign={-1} width={benchWidth} onLive={setBenchLive} onCommit={commitBench} />
+            ) : dockedChat ? null : browserShown ? (
+              <ColumnDivider label={t('Browser width')} bounds={BROWSER_COLUMN} sign={-1} width={browserWidth} onLive={setBrowserLive} onCommit={commitBrowser} />
+            ) : (artifactsOpen && selected.id) || showWork || (filesOpen && chat.cwd) || (beside && besideFits) ? (
+              <ColumnDivider label={t('Side panel width')} bounds={PANEL_COLUMN} sign={-1} width={panelWidth} onLive={setPanelLive} onCommit={commitPanel} />
+            ) : null}
+            {/* The Workbench and the side panels slide in and out (PanelMotion.tsx). */}
+            <PanelPresence edge="end">
+              {benchShown && benchRoot ? (
                 <Workbench
                   root={benchRoot}
                   waiting={benchWaiting}
@@ -3613,12 +3633,9 @@ function Shell({
                   onInsertPath={path => setQuote(quoteRequest({ insert: pathForDraft(path) }))}
                   onClose={() => showBench(false)}
                 />
-              </>
-            ) : dockedChat ? null : browserShown ? (
-              <ColumnDivider label={t('Browser width')} bounds={BROWSER_COLUMN} sign={-1} width={browserWidth} onLive={setBrowserLive} onCommit={commitBrowser} />
-            ) : (artifactsOpen && selected.id) || showWork || (filesOpen && chat.cwd) || (beside && besideFits) ? (
-              <ColumnDivider label={t('Side panel width')} bounds={PANEL_COLUMN} sign={-1} width={panelWidth} onLive={setPanelLive} onCommit={commitPanel} />
-            ) : null}
+              ) : null}
+            </PanelPresence>
+            <PanelPresence edge="end">
             {dockedChat || benchShown ? null : artifactsOpen && selected.id ? (
               <ArtifactsPanel
                 profile={selected.profile}
@@ -3679,12 +3696,13 @@ function Shell({
                 onOpenInWindow={() => void popOut(beside)}
               />
             ) : null}
+            </PanelPresence>
           </KeptPane>
         ) : null}
         {/* A group chat, New Bot and Edit Bot keep the bots beside them, as an open Bot Chat does, hidden and shown with it (its « and the rail's »). */}
         {/* Hidden, it stays mounted, so a group chat being started in it keeps its picked bots and name. */}
         {section === 'room' || section === 'bots' ? (
-          <div className="list-keeper" hidden={listHidden}>
+          <div className="list-keeper" ref={botsListMotion.holder} hidden={!botsListMotion.present} inert={botsListMotion.leaving || undefined}>
             <BotsHome
               {...botsHomeProps}
               side={{ openRoomId: section === 'room' ? (shownCopy?.roomId ?? openRoom?.roomId ?? dockedRoom?.roomId) : undefined, openHost: section === 'room' && !shownCopy && !openRoom ? dockedRoom?.host : undefined, openProfile: editingBot?.name }}
@@ -3924,7 +3942,7 @@ function Shell({
           />
         )}
       </div>
-      {shortcutsOpen ? <ShortcutsSheet sections={pinnedRail} onClose={closeShortcuts} /> : null}
+      <PanelPresence edge="pop">{shortcutsOpen ? <ShortcutsSheet sections={pinnedRail} onClose={closeShortcuts} /> : null}</PanelPresence>
       {archivedOpen && section === 'chats' && connected ? (
         <ArchivedChats
           host={status.url ?? ''}

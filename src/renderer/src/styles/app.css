@@ -15491,3 +15491,8 @@ button.rail-brand-button:hover {
   border-radius: 12px;
   background: color-mix(in srgb, var(--surface) 70%, transparent);
 }
+
+/* A panel's slide holder (PanelMotion.tsx): out of the layout, so the panel keeps its place in the row. */
+.panel-motion {
+  display: contents;
+}

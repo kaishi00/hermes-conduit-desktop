@@ -1,0 +1,177 @@
+import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
+
+/**
+ * Panels that slide in and out instead of appearing and vanishing at once
+ * (docs/design/animation-libraries.md in hermes-conduit, "Where motion would
+ * go": panels). CSS can't animate something React unmounts, so a closing
+ * panel is held on screen, inert, until its slide out ends.
+ *
+ * - `start`: a column on the window's leading side (the chats and bots
+ *   lists, Ctrl+\). It slides out to the left as the chat widens.
+ * - `end`: a column on the trailing side (Work, Artifacts, Files, the
+ *   shared browser, a chat beside, the Workbench).
+ * - `pop`: a sheet or a card over the chat, which fades and settles in.
+ *
+ * Only a change while mounted moves: a panel already open when its pane is
+ * drawn shows at once, and swapping one open panel for another doesn't
+ * slide. Under Reduce Motion nothing moves.
+ */
+export type PanelEdge = 'start' | 'end' | 'pop'
+
+export const PANEL_OPEN_MS = 220
+export const PANEL_CLOSE_MS = 170
+const OPEN_EASE = 'cubic-bezier(0.2, 0, 0, 1)'
+const CLOSE_EASE = 'cubic-bezier(0.4, 0, 1, 1)'
+
+/** The box a slide moves: the panel's width and its margins. */
+export type PanelBox = {
+  width: number
+  marginLeft: number
+  marginRight: number
+}
+
+/**
+ * The keyframes of a panel opening (closing plays them backwards). A side
+ * panel's negative margin takes its column away from the row, so the chat
+ * beside it widens, while `translate` carries it out past its edge and a
+ * clip hides what crosses into the rail or past the window. Each runs on
+ * the same easing, so they stay in step. `translate` and `scale` are their
+ * own properties, so they add to a panel's `transform` instead of replacing
+ * it (the model card's centering).
+ */
+export function panelKeyframes(edge: PanelEdge, box: PanelBox): Keyframe[] {
+  if (edge === 'pop') {
+    return [
+      { opacity: 0, scale: '0.97', translate: '0 6px' },
+      { opacity: 1, scale: '1', translate: '0 0' }
+    ]
+  }
+  const taken = Math.max(0, box.width + box.marginLeft + box.marginRight)
+  if (edge === 'start') {
+    return [
+      {
+        marginRight: `${box.marginRight - taken}px`,
+        translate: `${-taken}px 0`,
+        clipPath: `inset(0 0 0 ${taken}px)`
+      },
+      {
+        marginRight: `${box.marginRight}px`,
+        translate: '0 0',
+        clipPath: 'inset(0 0 0 0px)'
+      }
+    ]
+  }
+  return [
+    {
+      marginLeft: `${box.marginLeft - taken}px`,
+      translate: `${taken}px 0`,
+      clipPath: `inset(0 ${taken}px 0 0)`
+    },
+    {
+      marginLeft: `${box.marginLeft}px`,
+      translate: '0 0',
+      clipPath: 'inset(0 0px 0 0)'
+    }
+  ]
+}
+
+/** Whether the system asks for less motion. */
+export function motionStill(): boolean {
+  try {
+    return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+  } catch {
+    return false
+  }
+}
+
+function boxOf(element: HTMLElement): PanelBox {
+  const style = getComputedStyle(element)
+  return {
+    width: element.getBoundingClientRect().width,
+    marginLeft: parseFloat(style.marginLeft) || 0,
+    marginRight: parseFloat(style.marginRight) || 0
+  }
+}
+
+/** Starts a panel's slide in or out, or returns null where it can't move. */
+function slide(element: HTMLElement, edge: PanelEdge, opening: boolean): Animation | null {
+  if (typeof element.animate !== 'function') return null
+  const timing: KeyframeAnimationOptions = {
+    duration: opening ? PANEL_OPEN_MS : PANEL_CLOSE_MS,
+    easing: opening ? OPEN_EASE : CLOSE_EASE,
+    direction: opening ? 'normal' : 'reverse',
+    fill: opening ? 'none' : 'forwards'
+  }
+  // A sheet's backdrop fades while the sheet on it settles.
+  const sheet = edge === 'pop' && element.classList.contains('shortcuts-backdrop') ? (element.firstElementChild as HTMLElement | null) : null
+  if (sheet && typeof sheet.animate === 'function') {
+    sheet.animate(
+      panelKeyframes('pop', boxOf(sheet)).map(({ opacity: _opacity, ...frame }) => frame),
+      timing
+    )
+    return element.animate([{ opacity: 0 }, { opacity: 1 }], timing)
+  }
+  return element.animate(panelKeyframes(edge, boxOf(element)), timing)
+}
+
+/**
+ * A panel's presence: `present` stays true while a closing panel slides
+ * out (`leaving`), and `holder` is the element whose first child is the
+ * panel. A display: contents wrapper (or the lists' keeper) holds it, so
+ * the panel keeps its place in the row and every rule that lays it out.
+ */
+export function usePanelPresence(
+  shown: boolean,
+  edge: PanelEdge
+): {
+  holder: RefObject<HTMLDivElement | null>
+  present: boolean
+  leaving: boolean
+} {
+  const holder = useRef<HTMLDivElement>(null)
+  const [was, setWas] = useState(shown)
+  const [leaving, setLeaving] = useState(false)
+  // Flipped this render: a close holds the panel before it's taken off screen.
+  let holding = leaving
+  if (was !== shown) {
+    holding = !shown && !motionStill()
+    setWas(shown)
+    setLeaving(holding)
+  }
+  const running = useRef<Animation | null>(null)
+  const drawn = useRef(false)
+  useLayoutEffect(() => {
+    if (!drawn.current) {
+      drawn.current = true
+      return
+    }
+    running.current?.cancel()
+    running.current = null
+    const panel = holder.current?.firstElementChild
+    if (!(panel instanceof HTMLElement)) {
+      if (!shown) setLeaving(false)
+      return
+    }
+    if (shown) {
+      if (!motionStill()) running.current = slide(panel, edge, true)
+      return
+    }
+    const animation = leaving ? slide(panel, edge, false) : null
+    if (!animation) {
+      setLeaving(false)
+      return
+    }
+    running.current = animation
+    const done = () => {
+      if (running.current === animation) running.current = null
+      setLeaving(false)
+    }
+    animation.onfinish = done
+    // A slide that never finishes (a hidden window may not run it) still lets go.
+    const fallback = window.setTimeout(done, PANEL_CLOSE_MS + 150)
+    return () => window.clearTimeout(fallback)
+    // Only a flip of `shown` starts a slide; `leaving` is read as that flip set it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shown])
+  return { holder, present: shown || holding, leaving: holding }
+}

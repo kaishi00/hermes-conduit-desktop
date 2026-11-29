@@ -1,0 +1,183 @@
+// @vitest-environment happy-dom
+import { act, createElement, type ComponentType, type ReactNode } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { PANEL_CLOSE_MS, panelKeyframes, type PanelEdge } from '../src/renderer/src/state/panelMotion'
+
+let PanelPresence: ComponentType<{ edge: PanelEdge; children?: ReactNode }>
+beforeAll(async () => {
+  // The node test tsconfig has no JSX; resolve the component the same way as the other render tests.
+  const component = '../src/renderer/src/components/PanelMotion.tsx'
+  ;({ PanelPresence } = (await import(/* @vite-ignore */ component)) as { PanelPresence: typeof PanelPresence })
+})
+;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+
+type Fake = {
+  keyframes: Keyframe[]
+  options: KeyframeAnimationOptions
+  onfinish: (() => void) | null
+  cancel: () => void
+  cancelled: boolean
+}
+let started: Fake[] = []
+let still = false
+const realAnimate = Element.prototype.animate
+const realMatchMedia = window.matchMedia
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  started = []
+  still = false
+  Element.prototype.animate = function (keyframes: Keyframe[], options: KeyframeAnimationOptions) {
+    const fake: Fake = {
+      keyframes,
+      options,
+      onfinish: null,
+      cancelled: false,
+      cancel: () => (fake.cancelled = true)
+    }
+    started.push(fake)
+    return fake as unknown as Animation
+  } as typeof Element.prototype.animate
+  window.matchMedia = ((query: string) => ({
+    matches: still && query.includes('reduce'),
+    media: query,
+    addEventListener() {},
+    removeEventListener() {}
+  })) as unknown as typeof window.matchMedia
+})
+
+afterEach(() => {
+  for (const { root, host } of mounted.splice(0)) {
+    act(() => root.unmount())
+    host.remove()
+  }
+  Element.prototype.animate = realAnimate
+  window.matchMedia = realMatchMedia
+  vi.useRealTimers()
+})
+
+const mounted: { root: Root; host: HTMLElement }[] = []
+function draw(edge: 'start' | 'end' | 'pop', first: ReactNode) {
+  const host = document.createElement('div')
+  document.body.appendChild(host)
+  const root = createRoot(host)
+  mounted.push({ root, host })
+  const render = (children: ReactNode) => act(() => root.render(createElement(PanelPresence, { edge }, children)))
+  render(first)
+  return { host, render }
+}
+const panel = (name: string) => createElement('aside', { className: 'ws-panel', 'data-name': name }, name)
+
+describe('panelKeyframes', () => {
+  it('takes a trailing panel out of the row and past its edge', () => {
+    const [from, to] = panelKeyframes('end', {
+      width: 340,
+      marginLeft: 0,
+      marginRight: 12
+    })
+    expect(from).toMatchObject({
+      marginLeft: '-352px',
+      translate: '352px 0',
+      clipPath: 'inset(0 352px 0 0)'
+    })
+    expect(to).toMatchObject({ marginLeft: '0px', translate: '0 0' })
+  })
+
+  it('takes a leading list out to the left, clipped at the rail', () => {
+    const [from, to] = panelKeyframes('start', {
+      width: 280,
+      marginLeft: 0,
+      marginRight: 0
+    })
+    expect(from).toMatchObject({
+      marginRight: '-280px',
+      translate: '-280px 0',
+      clipPath: 'inset(0 0 0 280px)'
+    })
+    expect(to).toMatchObject({ marginRight: '0px', translate: '0 0' })
+  })
+
+  it('settles a sheet in with scale and translate, which add to its own transform', () => {
+    const [from, to] = panelKeyframes('pop', {
+      width: 400,
+      marginLeft: 0,
+      marginRight: 0
+    })
+    expect(from).toMatchObject({ opacity: 0, scale: '0.97' })
+    expect(to).toMatchObject({ opacity: 1, scale: '1' })
+    expect(from).not.toHaveProperty('transform')
+  })
+})
+
+describe('PanelPresence', () => {
+  it('shows a panel open when drawn without sliding it', () => {
+    const { host } = draw('end', panel('Work'))
+    expect(host.querySelector('[data-name="Work"]')).not.toBeNull()
+    expect(started).toHaveLength(0)
+  })
+
+  it('slides a panel in when it opens', () => {
+    const { host, render } = draw('end', null)
+    render(panel('Work'))
+    expect(host.querySelector('[data-name="Work"]')).not.toBeNull()
+    expect(started).toHaveLength(1)
+    expect(started[0].options.direction).toBe('normal')
+  })
+
+  it('holds a closing panel, inert, until its slide out ends', () => {
+    const { host, render } = draw('end', panel('Work'))
+    render(null)
+    const holder = host.querySelector('.panel-motion')!
+    expect(host.querySelector('[data-name="Work"]')).not.toBeNull()
+    expect(holder.hasAttribute('inert')).toBe(true)
+    expect(started).toHaveLength(1)
+    expect(started[0].options.direction).toBe('reverse')
+    act(() => started[0].onfinish?.())
+    expect(host.querySelector('[data-name="Work"]')).toBeNull()
+    expect(holder.hasAttribute('inert')).toBe(false)
+  })
+
+  it('lets a closing panel go even when its slide never finishes', () => {
+    const { host, render } = draw('end', panel('Work'))
+    render(null)
+    act(() => vi.advanceTimersByTime(PANEL_CLOSE_MS + 200))
+    expect(host.querySelector('[data-name="Work"]')).toBeNull()
+  })
+
+  it("doesn't slide when one open panel swaps for another", () => {
+    const { host, render } = draw('end', panel('Work'))
+    render(panel('Files'))
+    expect(host.querySelector('[data-name="Files"]')).not.toBeNull()
+    expect(started).toHaveLength(0)
+  })
+
+  it('reopening a closing panel stops its slide out and slides it back in', () => {
+    const { host, render } = draw('end', panel('Work'))
+    render(null)
+    render(panel('Work'))
+    expect(started[0].cancelled).toBe(true)
+    expect(started[1].options.direction).toBe('normal')
+    act(() => vi.advanceTimersByTime(PANEL_CLOSE_MS + 200))
+    expect(host.querySelector('[data-name="Work"]')).not.toBeNull()
+  })
+
+  it('opens and closes at once under Reduce Motion', () => {
+    still = true
+    const { host, render } = draw('end', null)
+    render(panel('Work'))
+    render(null)
+    expect(host.querySelector('[data-name="Work"]')).toBeNull()
+    expect(started).toHaveLength(0)
+  })
+
+  it("fades a sheet's backdrop while the sheet on it settles", () => {
+    const sheet = createElement('div', { className: 'shortcuts-backdrop' }, createElement('div', { className: 'shortcuts-sheet' }, 'Shortcuts'))
+    const { render } = draw('pop', null)
+    render(sheet)
+    expect(started).toHaveLength(2)
+    expect(started[0].keyframes[0]).toMatchObject({ scale: '0.97' })
+    expect(started[0].keyframes[0]).not.toHaveProperty('opacity')
+    expect(started[1].keyframes).toEqual([{ opacity: 0 }, { opacity: 1 }])
+  })
+})
