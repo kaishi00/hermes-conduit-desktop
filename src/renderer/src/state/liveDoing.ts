@@ -35,13 +35,16 @@ export function toolItemTitle(item: ToolItem): string {
 }
 
 /**
- * The newest running step or thought, for the bot's line in the Bots list.
- * Null lets the line say Working rather than showing the chat's last message.
+ * The open reply's line, for the bot's line in the Bots list and the chat's own status line, so both
+ * say the same thing: Hermes' status when it sends one, Thinking… from the send until the first step
+ * or word arrives, else the newest running step or thought. Null lets the Bots line say Working
+ * rather than showing the chat's last message.
  */
-export function liveDoing(items: readonly TranscriptItem[]): string | null {
+export function liveDoing(items: readonly TranscriptItem[], status?: string | null): string | null {
+  if (status) return status
   for (let i = items.length - 1; i >= 0; i--) {
     const item = items[i]!
-    if (item.kind === 'user') return null
+    if (item.kind === 'user') return i === items.length - 1 ? t('Thinking…') : null
     if (item.kind === 'tool' && item.status === 'running' && !item.board) return toolItemTitle(item)
     if (item.kind === 'thinking' && item.streaming) return t('Thinking…')
     if (item.kind === 'assistant' && item.streaming) return null
@@ -49,7 +52,6 @@ export function liveDoing(items: readonly TranscriptItem[]): string | null {
   return null
 }
 
-/** A background chat's step, as the plugin notes it (GET /live-steps: a phase, and a tool's category). */
 export function stepTitle(step: { phase: string; tool?: string | null }): string | null {
   if (step.phase === 'thinking') return t('Thinking…')
   if (step.phase === 'approval') return t('Needs approval')

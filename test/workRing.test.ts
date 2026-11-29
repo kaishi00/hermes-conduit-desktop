@@ -34,7 +34,7 @@ describe('a bot at work, on its face', () => {
     expect(src).toMatch(/\(tile\.own && liveDoing\?\.bot\.toLowerCase\(\) === bot\.name\.toLowerCase\(\) \? liveDoing\.text : null\) \|\| \(tile\.own \? otherChatsDoing\?\.get\(bot\.name\) : null\) \|\| botWork\?\.doing \|\| null;/)
     expect(src).toMatch(/<span className="meta bot-side-working">\s*<Orb state=\{orbForDoing\(doingNow\)\} \/>\s*<span className="bot-side-doing">\{doingNow \|\| t\("Working"\)\}<\/span>/)
     const app = readFileSync(join(__dirname, '../src/renderer/src/App.tsx'), 'utf8')
-    expect(app).toMatch(/useTranscriptValue\(transcriptStore, state => \(state\.running \? liveDoing\(state\.items\) : null\)\)/)
+    expect(app).toMatch(/useTranscriptValue\(transcriptStore, state => \(state\.running \? liveDoing\(state\.items, state\.status\) : null\)\)/)
     expect(app).toMatch(/liveDoing: liveDoingNow \? \{ bot: selected\.profile \?\? 'default', text: liveDoingNow \} : null,/)
     expect(app).toMatch(/otherChatsDoing: answering,/)
     expect(src).toMatch(/\{needs \? \(\s*<span className="meta bot-side-pill needs">/)
@@ -77,7 +77,7 @@ describe('what a bot is doing now', () => {
 })
 
 describe('what the open reply is doing now', () => {
-  it('names the running step, Thinking… while it reasons, and nothing for the words or before it starts', async () => {
+  it('names the running step, Thinking… while it reasons or before it starts, and nothing for the words', async () => {
     const { liveDoing } = await import('../src/renderer/src/state/liveDoing')
     const user = { kind: 'user', key: 'u', text: 'Run the tests' } as const
     const tool = (name: string, status: 'running' | 'done') => ({ kind: 'tool', key: `t-${name}`, toolId: name, name, status }) as const
@@ -85,7 +85,17 @@ describe('what the open reply is doing now', () => {
     expect(liveDoing([user, tool('read_file', 'done'), tool('patch', 'running')])).toBe('Editing a file')
     expect(liveDoing([user, tool('terminal', 'done'), { kind: 'thinking', key: 'r', text: '…', streaming: true }])).toBe('Thinking…')
     expect(liveDoing([user, { kind: 'assistant', key: 'a', text: 'Done', streaming: true }])).toBeNull()
-    // An earlier turn's step that never closed isn't this one's.
-    expect(liveDoing([tool('terminal', 'running'), user])).toBeNull()
+    // Sent and waiting, as the chat's own line says (an earlier turn's step that never closed isn't this one's).
+    expect(liveDoing([user])).toBe('Thinking…')
+    expect(liveDoing([tool('terminal', 'running'), user])).toBe('Thinking…')
+    // Hermes' status, as the chat's line shows it.
+    expect(liveDoing([user, tool('terminal', 'running')], 'Compressing context…')).toBe('Compressing context…')
+  })
+
+  it("draws the chat's status line with the Bots line's words and orb", async () => {
+    const src = readFileSync(join(__dirname, '../src/renderer/src/components/Transcript.tsx'), 'utf8')
+    expect(src).toContain("<Orb state={orbForDoing(state.status || t('Thinking…'))} />")
+    const { orbForDoing } = await import('../src/renderer/src/state/liveDoing')
+    expect(orbForDoing('Thinking…')).toBe('composing')
   })
 })

@@ -29,7 +29,7 @@ import { blockquote, copyableReply, excerpt, parseReplyEnvelope, sameQuotedText,
 import { BoardFollowUps, BoardView } from './BoardView'
 import { placeBoards, sameBoards, type PlacedBoard } from '../state/boards'
 import { DEFAULT_DISPLAY, type ChatDisplay } from '../state/display'
-import { orbForTool, toolItemTitle } from '../state/liveDoing'
+import { orbForDoing, orbForTool, toolItemTitle } from '../state/liveDoing'
 import { readAloud, stopReading, useReadingKey } from '../state/readAloud'
 import { VOICE_FILE_PREFIX, parseVoiceMessage } from '../state/voice'
 import { foldRuns, isStep, span, spanText, type Row } from '../state/runs'
@@ -1710,9 +1710,10 @@ export function Transcript({
           ))}
           {state.running && (state.status || state.items[state.items.length - 1]?.kind === 'user') ? (
             // Hermes' own status, else Thinking… until the reply's first step or word arrives, so a sent
-            // message never sits there with nothing under it.
+            // message never sits there with nothing under it. Its words and orb are the Bots line's
+            // (liveDoing, orbForDoing), so the two never disagree.
             <div className="status-line" role="status">
-              <Orb state={state.status ? 'working' : 'composing'} />
+              <Orb state={orbForDoing(state.status || t('Thinking…'))} />
               {state.status || t('Thinking…')}
             </div>
           ) : null}
