@@ -11,6 +11,9 @@
  * A message sent with the shared browser open beside the chat carries the
  * page on screen too (its address, its title and what's selected on it), so
  * the bot knows what "this page" is without being told (Eric, 2026-11-29).
+ * A message no page goes with still says its chat has that browser: a bot
+ * asked to use it with nothing open said it had no browser tools until a
+ * page went with a message (Hermes defers them, so they aren't in its list).
  */
 import type { BrowserViewing } from '../../../shared/sharedBrowser'
 import { gateway, GatewayError } from '../gateway'
@@ -40,9 +43,11 @@ export async function sha256Hex(text: string): Promise<string> {
   return Array.from(hash, b => b.toString(16).padStart(2, '0')).join('')
 }
 
-export function reportBody(sessionId: string, digest: string, surface: Surface, input: Input, heard: boolean, browser?: BrowserViewing | null): Record<string, unknown> {
+export function reportBody(sessionId: string, digest: string, surface: Surface, input: Input, heard: boolean, browser?: BrowserViewing | null, sharedBrowser = false): Record<string, unknown> {
   const body: Record<string, unknown> = { session_id: sessionId, text_sha256: digest, surface, input }
   if (heard && input !== 'spoken') body.heard = true
+  // The chat's bot has the shared browser, page or no page (a plugin before 0.211.3 ignores the key).
+  if (sharedBrowser) body.shared_browser = true
   if (browser?.url) body.browser = { url: browser.url, ...(browser.title ? { title: browser.title } : {}), ...(browser.selection ? { selection: browser.selection } : {}) }
   return body
 }
@@ -50,23 +55,25 @@ export function reportBody(sessionId: string, digest: string, surface: Surface, 
 /** How long a send waits to hear what the shared browser shows. */
 export const VIEWING_WAIT_MS = 300
 
-/** The chats whose messages go with the page on screen in the shared browser beside them, each with its bot's browser. */
-const viewing = new Map<string, string>()
+/** The chats this window shows that have a shared browser, each with its bot's browser and whether the page on screen in it goes with the chat's messages. */
+const browsers = new Map<string, { key: string; page: boolean }>()
 
 /**
- * A chat's messages go with the page on screen in this browser (the
- * composer's Viewing chip); with no browser they go alone, as when the page
- * is left out or no browser shows.
+ * A chat's bot has this browser, and with `page` the chat's messages go with
+ * the page on screen in it (the composer's Viewing chip); without, they go
+ * alone, as when the page is left out or no browser shows. No key: the chat
+ * has no shared browser here.
  */
-export function setTurnViewing(sessionId: string, key: string | null): void {
-  if (key) viewing.set(sessionId, key)
-  else viewing.delete(sessionId)
+export function setTurnBrowser(sessionId: string, key: string | null, page = false): void {
+  if (key) browsers.set(sessionId, { key, page })
+  else browsers.delete(sessionId)
 }
 
 /** The page a message from this chat goes with, read as it's sent: its address, its title and what's selected on it. */
 async function viewingFor(sessionId: string, capabilities: string[]): Promise<BrowserViewing | null> {
-  const key = viewing.get(sessionId)
-  if (!key || !capabilities.includes('turn-surface-browser')) return null
+  const browser = browsers.get(sessionId)
+  if (!browser?.page || !capabilities.includes('turn-surface-browser')) return null
+  const key = browser.key
   const read = window.conduit.browser.viewing(key).catch(() => null)
   return Promise.race([read, new Promise<null>(resolve => setTimeout(() => resolve(null), VIEWING_WAIT_MS))])
 }
@@ -110,7 +117,7 @@ export async function reportTurnSurface(sessionId: string, text: string, input: 
     const capabilities = await pluginCapabilities(host)
     const surface = surfaceFor(window.conduit.platform, capabilities)
     if (!surface) return
-    const body = reportBody(sessionId, await sha256Hex(text), surface, input, heard, await viewingFor(sessionId, capabilities))
+    const body = reportBody(sessionId, await sha256Hex(text), surface, input, heard, await viewingFor(sessionId, capabilities), browsers.has(sessionId))
     await gateway.http('POST', TURN_SURFACE_PATH, body, 5_000)
   })().catch(() => undefined)
   await Promise.race([report, new Promise(resolve => setTimeout(resolve, REPORT_WAIT_MS))])

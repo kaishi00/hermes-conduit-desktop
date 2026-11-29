@@ -312,6 +312,10 @@ describe("the browser's panel beside the chat", () => {
     })
     expect(reportBody('s1', 'abc', 'mac', 'typed', false, { url: 'https://a.example/', title: '', selection: '' }).browser).toEqual({ url: 'https://a.example/' })
     expect(reportBody('s1', 'abc', 'mac', 'typed', false, null)).not.toHaveProperty('browser')
+    // A chat whose bot has the browser says so with or without a page; one without it never does.
+    expect(reportBody('s1', 'abc', 'mac', 'typed', false, null, true)).toEqual({ session_id: 's1', text_sha256: 'abc', surface: 'mac', input: 'typed', shared_browser: true })
+    expect(reportBody('s1', 'abc', 'mac', 'typed', false, { url: 'https://a.example/', title: '', selection: '' }, true)).toMatchObject({ browser: { url: 'https://a.example/' }, shared_browser: true })
+    expect(reportBody('s1', 'abc', 'mac', 'typed', false, null)).not.toHaveProperty('shared_browser')
     expect(surfaceFor('linux', ['turn-surface', 'turn-surface-linux'])).toBe('linux')
     expect(surfaceFor('linux', ['turn-surface'])).toBeNull()
   })

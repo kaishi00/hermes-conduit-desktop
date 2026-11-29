@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { browserKey, emptyBrowser, siteOf, tabTitle, type BrowserAsk, type BrowserBot, type BrowserState } from '../../../shared/sharedBrowser'
 import type { ColumnBounds } from './columnWidths'
-import { setTurnViewing } from './turnSurface'
+import { setTurnBrowser } from './turnSurface'
 
 /** A bot's browser, read now and kept as it changes. */
 export function useBrowserState(key: string | null): BrowserState | null {
@@ -197,10 +197,11 @@ export function useChatBrowser(options: {
   useEffect(() => setLeftOut(null), [key])
   const page = viewedPage(state, panelShown, leftOut)
   const sent = !!page && !!sessionId && !!key
+  // Page or no page, the chat's messages say its bot has this browser, so the bot knows it can open one.
   useEffect(() => {
     if (!sessionId) return
-    setTurnViewing(sessionId, sent ? key : null)
-    return () => setTurnViewing(sessionId, null)
+    setTurnBrowser(sessionId, key, sent)
+    return () => setTurnBrowser(sessionId, null)
   }, [sent, sessionId, key])
   const url = page?.url
   return {
