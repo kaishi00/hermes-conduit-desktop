@@ -286,7 +286,14 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
     const path = pinsPath(profile)
     const keep = answerKeeper(path)
     const kept = keptAnswer(path)
-    if (kept !== undefined) setSaved(current => current ?? parsePins(kept))
+    if (kept !== undefined) {
+      try {
+        const rows = parsePins(kept)
+        setSaved(current => current ?? rows)
+      } catch {
+        // A malformed kept answer waits for the host's read, like the other stores' branch.
+      }
+    }
     gateway
       .http('GET', path, undefined, 20_000)
       .then(r => {
@@ -429,7 +436,13 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
       } else {
         // Saved in the profile its store reads. Saving copies the file on the host, which takes a moment for a large one.
         await gateway.http('POST', pinsPath(item.storeProfile ?? profile), pinBody(item), 90_000)
-        readSaved()
+        // The store that owns the row may be slow to read back: flip its star now (#798).
+        if (item.storeProfile)
+          setOtherPins(current => ({
+            ...current,
+            [item.storeProfile!]: [...(current[item.storeProfile!] ?? []).filter(i => i.id !== item.id), item]
+          }))
+        else readSaved()
       }
     } catch (e) {
       setNote(savedIds.has(item.id) ? t("Couldn't Remove from Saved") : t("Couldn't Save"))

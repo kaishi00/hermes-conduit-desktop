@@ -448,3 +448,62 @@ describe('the Artifacts page: desktop#790 review leftovers', () => {
     act(() => root.unmount())
   })
 })
+
+
+describe('the Artifacts page: desktop#798 review leftovers', () => {
+  const draw = async (props: Record<string, unknown>) => {
+    const path = '../src/renderer/src/components/ArtifactsPanel.tsx'
+    const { ArtifactsPanel } = (await import(/* @vite-ignore */ path)) as { ArtifactsPanel: unknown }
+    const host = document.createElement('div')
+    const root = createRoot(host)
+    act(() => root.render(createElement(ArtifactsPanel as never, { page: true, sessionIds: [], ...props } as never)))
+    await settle()
+    return { host, root }
+  }
+
+  it('keeps a row’s star disabled while another store’s pins are still pending', async () => {
+    http.mockImplementation(async (_method: string, path: string) => {
+      if (path.includes('profile=atlas')) return new Promise(() => {})
+      if (path.includes('/artifacts/pins')) return { ok: true, pins: [] }
+      return { ok: true, items: [row('/here/shared.png', 5_000)], next_before: null }
+    })
+    const { host, root } = await draw({ otherStores: [{ profile: 'atlas', ids: [], label: 'Atlas' }] })
+    expect(host.querySelector<HTMLButtonElement>('button[aria-label="Save"]')?.disabled).toBe(true)
+    act(() => root.unmount())
+  })
+
+  it('flips a distant row’s star at once when the store reads back stale', async () => {
+    http.mockImplementation(async (method: string, path: string) => {
+      if (path.startsWith('/api/fs/read-data-url')) return { dataUrl: 'data:image/png;base64,AAAA' }
+      if (path.includes('/artifacts/pins')) return method === 'POST' ? { ok: true } : { ok: true, pins: [] }
+      if (path.includes('profile=atlas')) return { ok: true, items: [row('/atlas/plan.png', 3_000)], next_before: null }
+      return { ok: true, items: [], next_before: null }
+    })
+    const { host, root } = await draw({ otherStores: [{ profile: 'atlas', ids: [], label: 'Atlas' }] })
+    const rowNamed = (name: string) => [...host.querySelectorAll('.artifact-row')].find(r => r.querySelector('.artifact-name')?.textContent === name)!
+    act(() => rowNamed('plan.png').querySelector<HTMLButtonElement>('button[aria-label="Save"]')!.click())
+    await settle()
+    expect(rowNamed('plan.png').querySelector('button[aria-label="Remove from Saved"]')).not.toBeNull()
+    act(() => root.unmount())
+  })
+
+  it('shows an unreadable own Saved set above the other stores and keeps the Saved chip', async () => {
+    http.mockImplementation(async (_method: string, path: string) => {
+      if (path.includes('profile=atlas'))
+        return { ok: true, pins: [{ ...row('/atlas/plan.png', 1_000), pinned_at: 4_000 }] }
+      if (path.includes('/artifacts/pins')) throw new Error('pins unavailable')
+      return { ok: true, items: [], next_before: null }
+    })
+    const { host, root } = await draw({ otherStores: [{ profile: 'atlas', ids: [], label: 'Atlas' }] })
+    const chip = [...host.querySelectorAll('button')].find(b => b.textContent?.startsWith('Saved'))!
+    act(() => chip.click())
+    await settle()
+    const note = host.querySelector('.error-text')!
+    const plan = host.querySelector('.artifact-name')!
+    expect(note).not.toBeNull()
+    expect(plan.textContent).toBe('plan.png')
+    expect(note.compareDocumentPosition(plan) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(chip.textContent).toContain('Saved')
+    act(() => root.unmount())
+  })
+})
