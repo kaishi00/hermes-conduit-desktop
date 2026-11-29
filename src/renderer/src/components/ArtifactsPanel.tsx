@@ -18,6 +18,7 @@ import {
   parsePins,
   pinBody,
   pinsPath,
+  savedAcross,
   unpinPath,
   type ArtifactFilter,
   type ArtifactItem,
@@ -146,6 +147,8 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
   const [pageFailed, setPageFailed] = useState(false)
   const [onlyHost, setOnlyHost] = useState<string | null>(null)
   const [saved, setSaved] = useState<ArtifactItem[] | null | { error: string }>(null)
+  // The other stores' saved sets, by profile: one that couldn't be read keeps what it read last, or lists none.
+  const [otherPins, setOtherPins] = useState<Record<string, ArtifactItem[]>>({})
   const [viewer, setViewer] = useState<Viewer | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [note, setNote] = useState<string | null>(null)
@@ -275,6 +278,10 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [profile, ids, filter, words, refreshKey, tab, reload, showMissing, onlyHost, live, here, others])
 
+  const otherProfiles = useMemo(
+    () => [...new Set((JSON.parse(others) as OtherStore[]).map(store => store.profile))].filter(p => p !== (profile ?? 'default')),
+    [others, profile]
+  )
   const readSaved = useCallback(() => {
     const path = pinsPath(profile)
     const keep = answerKeeper(path)
@@ -287,7 +294,31 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
         setSaved(parsePins(r))
       })
       .catch((e: unknown) => setSaved({ error: failure(e) }))
-  }, [profile])
+    // Each other store's saved set, in its own profile (the phone's reloadSaved), one after another.
+    void (async () => {
+      for (const other of otherProfiles) {
+        const otherPath = pinsPath(other)
+        const keepOther = answerKeeper(otherPath)
+        const keptOther = keptAnswer(otherPath)
+        if (keptOther !== undefined) {
+          try {
+            const rows = parsePins(keptOther)
+            setOtherPins(current => (other in current ? current : { ...current, [other]: rows }))
+          } catch {
+            // A kept answer it can't read waits for the host's.
+          }
+        }
+        try {
+          const r = await gateway.http('GET', otherPath, undefined, 20_000)
+          keepOther(r)
+          const rows = parsePins(r)
+          setOtherPins(current => ({ ...current, [other]: rows }))
+        } catch (e) {
+          console.warn(e)
+        }
+      }
+    })()
+  }, [profile, otherProfiles])
   useEffect(() => readSaved(), [readSaved])
 
   const elsewhere = (item: ArtifactItem): KeptArtifact | null => ('dashboard' in item && typeof item.dashboard === 'string' ? (item as KeptArtifact) : null)
@@ -302,11 +333,24 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
     return outcome.result
   }
 
-  const savedItems = Array.isArray(saved) ? saved : []
   const chats = useMemo(() => new Set(sessionIds), [ids]) // eslint-disable-line react-hooks/exhaustive-deps
-  // A chat's own saved ones; every chat's on the page.
-  const ownSaved = savedItems.filter(item => !chats.size || chats.has(item.sessionId))
-  const savedIds = new Set(savedItems.map(item => item.id))
+  // A chat's own saved ones; every chat's on the page, with each other store's (a Bot Chat's only its own chats').
+  const ownSaved = useMemo(
+    () =>
+      savedAcross([
+        { rows: Array.isArray(saved) ? saved : undefined, ids: sessionIds },
+        ...(JSON.parse(others) as OtherStore[]).map(store => ({
+          rows: store.profile === (profile ?? 'default') ? undefined : otherPins[store.profile],
+          ids: store.ids,
+          tag: (item: ArtifactItem) => fromStore([item], store)[0]
+        }))
+      ]),
+    [saved, ids, others, otherPins, profile] // eslint-disable-line react-hooks/exhaustive-deps
+  )
+  // Every saved one by id, the pin's store with it, so Remove from Saved acts where it's kept.
+  const savedById = new Map(ownSaved.map(item => [item.id, item]))
+  for (const item of Array.isArray(saved) ? saved : []) if (!savedById.has(item.id)) savedById.set(item.id, item)
+  const savedIds = new Set(savedById.keys())
 
   const next = nextStore(feed.stores)
   /** The next page of the store whose rows reach the least far back. */
@@ -373,12 +417,16 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
   const toggleSaved = async (item: ArtifactItem) => {
     setBusy(item.id)
     try {
-      if (savedIds.has(item.id)) {
-        await gateway.http('DELETE', unpinPath(item, profile), undefined, 20_000)
-        setSaved(current => (Array.isArray(current) ? current.filter(i => i.id !== item.id) : current))
+      const pin = savedById.get(item.id)
+      if (pin) {
+        // Removed from the store that holds the pin, whichever store's row showed it.
+        const store = pin.storeProfile
+        await gateway.http('DELETE', unpinPath(item, store ?? profile), undefined, 20_000)
+        if (store) setOtherPins(current => ({ ...current, [store]: (current[store] ?? []).filter(i => i.id !== item.id) }))
+        else setSaved(current => (Array.isArray(current) ? current.filter(i => i.id !== item.id) : current))
       } else {
-        // Saving copies the file on the host, which takes a moment for a large one.
-        await gateway.http('POST', pinsPath(profile), pinBody(item), 90_000)
+        // Saved in the profile its store reads. Saving copies the file on the host, which takes a moment for a large one.
+        await gateway.http('POST', pinsPath(item.storeProfile ?? profile), pinBody(item), 90_000)
         readSaved()
       }
     } catch (e) {
@@ -506,12 +554,12 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
           </span>
         </button>
         <span className="artifact-actions">
-          {elsewhere(item) || item.storeProfile ? null : (
+          {elsewhere(item) ? null : (
           <button
             className={`staged-remove${savedIds.has(item.id) ? ' on' : ''}`}
             aria-label={savedIds.has(item.id) ? t('Remove from Saved') : t('Save')}
             title={savedIds.has(item.id) ? t('Remove from Saved') : t('Save')}
-            disabled={busy === item.id || saved === null || (!Array.isArray(saved) && !savedIds.has(item.id))}
+            disabled={busy === item.id || (item.storeProfile ? !(item.storeProfile in otherPins) : saved === null || (!Array.isArray(saved) && !savedIds.has(item.id)))}
             onClick={() => void toggleSaved(item)}
           >
             <Icon name="star" />

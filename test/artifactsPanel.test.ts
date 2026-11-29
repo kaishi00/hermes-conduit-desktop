@@ -267,6 +267,76 @@ describe('the Artifacts page: pictures the phone shows (Eric, 2026-11-29)', () =
     act(() => root.unmount())
   })
 
+  it("saves a Bot Chat's row in the bot's profile, lists it under Saved and removes it there", async () => {
+    let furinaPins: unknown[] = []
+    http.mockImplementation(async (method: string, path: string) => {
+      if (path.startsWith('/api/fs/read-data-url')) return { dataUrl: 'data:image/png;base64,AAAA' }
+      if (path.includes('/artifacts/pins')) {
+        if (!path.includes('profile=furina')) return { ok: true, pins: [] }
+        if (method === 'POST') {
+          furinaPins = [{ ...row('/furina/sky.png', 2_000), session_id: 'bc1', pinned_at: 3_000 }]
+          return { ok: true }
+        }
+        if (method === 'DELETE') {
+          furinaPins = []
+          return { ok: true }
+        }
+        return { ok: true, pins: furinaPins }
+      }
+      if (path.includes('profile=furina')) return { ok: true, items: [{ ...row('/furina/sky.png', 2_000), session_id: 'bc1' }], next_before: null }
+      return { ok: true, items: [row('/here/new.png', 5_000)], next_before: null }
+    })
+    const { host, root } = await render({ otherStores: [{ profile: 'furina', ids: ['bc1'], label: 'Furina' }] })
+    const rows = [...host.querySelectorAll('.artifact-row')]
+    const star = rows[1]!.querySelector<HTMLButtonElement>('button[aria-label="Save"]')!
+    expect(star).toBeTruthy()
+    act(() => star.click())
+    await settle()
+    const post = http.mock.calls.find(call => call[0] === 'POST')!
+    expect(post[1]).toContain('/artifacts/pins')
+    expect(post[1]).toContain('profile=furina')
+    const savedChip = [...host.querySelectorAll('button')].find(b => b.textContent?.startsWith('Saved'))!
+    expect(savedChip.textContent).toBe('Saved 1')
+    act(() => savedChip.click())
+    await settle()
+    expect([...host.querySelectorAll('.artifact-name')].map(n => n.textContent)).toEqual(['sky.png'])
+    act(() => host.querySelector<HTMLButtonElement>('button[aria-label="Remove from Saved"]')!.click())
+    await settle()
+    const remove = http.mock.calls.find(call => call[0] === 'DELETE')!
+    expect(remove[1]).toContain('profile=furina')
+    expect(host.querySelectorAll('.artifact-name').length).toBe(0)
+    act(() => root.unmount())
+  })
+
+  it("lists another profile's saved ones whole, and a Bot Chat's only from its own chats", async () => {
+    http.mockImplementation(async (_method: string, path: string) => {
+      if (path.includes('/artifacts/pins')) {
+        if (path.includes('profile=atlas')) return { ok: true, pins: [{ ...row('/atlas/plan.png', 1_000), session_id: 'any', pinned_at: 4_000 }] }
+        if (path.includes('profile=furina'))
+          return {
+            ok: true,
+            pins: [
+              { ...row('/furina/sky.png', 1_000), session_id: 'bc1', pinned_at: 3_000 },
+              { ...row('/furina/other.png', 1_000), session_id: 'elsewhere', pinned_at: 5_000 }
+            ]
+          }
+        return { ok: true, pins: [{ ...row('/here/mine.png', 1_000), pinned_at: 2_000 }] }
+      }
+      return { ok: true, items: [], next_before: null }
+    })
+    const { host, root } = await render({
+      otherStores: [
+        { profile: 'atlas', ids: [], label: 'Atlas' },
+        { profile: 'furina', ids: ['bc1'], label: 'Furina' }
+      ]
+    })
+    const savedChip = [...host.querySelectorAll('button')].find(b => b.textContent?.startsWith('Saved'))!
+    act(() => savedChip.click())
+    await settle()
+    expect([...host.querySelectorAll('.artifact-name')].map(n => n.textContent)).toEqual(['plan.png', 'sky.png', 'mine.png'])
+    act(() => root.unmount())
+  })
+
   it("draws another dashboard's picture, read through its kept connection", async () => {
     http.mockImplementation(async () => ({ ok: true, items: [], next_before: null }))
     ;(window as unknown as { conduit: unknown }).conduit = {

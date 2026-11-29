@@ -148,6 +148,26 @@ export const pinsPath = (profile?: string | null) => withProfile(PINS_PATH, prof
 export const unpinPath = (item: ArtifactItem, profile?: string | null) =>
   withProfile(`${PINS_PATH}?id=${encodeURIComponent(item.path ?? item.url ?? '')}`, profile)
 
+/**
+ * What Saved lists from each store's saved set (the phone's ArtifactPinsClient.items): a store read for some chats
+ * (`ids`) lists only theirs, every one tagged by `tag`. An artifact saved in more than one store is its newest pin,
+ * tagged with the store that holds it, so removing it acts there. Saved last first.
+ */
+export function savedAcross(stores: readonly { rows: readonly ArtifactItem[] | undefined; ids: readonly string[]; tag?: (item: ArtifactItem) => ArtifactItem }[]): ArtifactItem[] {
+  const newest = new Map<string, ArtifactItem>()
+  for (const store of stores) {
+    if (!store.rows) continue
+    const chats = new Set(store.ids)
+    for (const row of store.rows) {
+      if (chats.size && !chats.has(row.sessionId)) continue
+      const item = store.tag ? store.tag(row) : row
+      const current = newest.get(item.id)
+      if (!current || (item.savedAt ?? 0) > (current.savedAt ?? 0)) newest.set(item.id, item)
+    }
+  }
+  return [...newest.values()].sort((a, b) => (b.savedAt ?? 0) - (a.savedAt ?? 0))
+}
+
 /** The saved ones, saved last first. */
 export function parsePins(response: unknown): ArtifactItem[] {
   const r = (response ?? {}) as Row
