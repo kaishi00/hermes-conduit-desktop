@@ -158,6 +158,11 @@ export interface ConnectionDeps {
   onEvent: (event: GatewayEventMessage) => void
   /** The questions Hermes is waiting on, whenever they change. */
   onRequests?: (requests: PendingRequest[]) => void
+  /**
+   * One of Hermes' requests that a window's own surface answers rather than Needs you (the shared browser's
+   * `preview.read` and `preview.act`): the answer, or null when nothing here shows that chat, and it's declined.
+   */
+  windowRequest?: (method: string, params: Record<string, unknown>) => Promise<Record<string, unknown>> | null
   /** What the host's plugin calls its Hermes, read once each time it connects ('' for nothing). */
   onHermesName?: (url: string, name: string) => void
   /** Timers, replaceable in tests. */
@@ -846,6 +851,15 @@ export class Connection {
     unbind.push(client.onRequest(request => {
       if (this.client !== client) return true
       if (!ANSWERED_REQUEST_METHODS.includes(request.method as AnsweredRequestMethod)) {
+        // The shared browser's reads and actions, for a chat a window here shows.
+        const answering = this.deps.windowRequest?.(request.method, request.params)
+        if (answering) {
+          void answering.then(
+            result => request.respond(result),
+            () => request.fail(-32603, 'Conduit desktop couldn’t answer this request')
+          )
+          return true
+        }
         request.decline?.('Conduit desktop doesn’t answer this kind of request')
         return true
       }

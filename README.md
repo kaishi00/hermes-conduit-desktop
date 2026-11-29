@@ -38,6 +38,15 @@ chat asks you first, naming the Hermes that asks, and while a bot is in
 control a bar on top of your screen says so, with Stop (Ctrl+Alt+Shift+S, or
 ⌘⌥⇧S on the Mac). Windows and the Mac; plugin 0.203 or later.
 
+The side panel's **Browser** is a browser you and your bot share: real
+pages with tabs, an address bar and sign-ins that stay, beside the chat or
+in a window of its own. Each bot keeps its own tabs and sign-ins. Browse in
+it yourself, with or without your bot; your bot opens pages there and reads
+the one on screen with Hermes' own in-app browser tools, and a message you
+send goes with the page you're on and what you selected on it (the composer's
+Viewing chip; plugin 0.209 or later), so "what does this mean?" needs no
+link. Right-click a page to ask about a selection, a link or a picture.
+
 Right-click a chat to archive it; open **Filter > Archived** to search,
 restore or permanently delete archived chats.
 
@@ -202,6 +211,10 @@ releases; a release only releases.
 - `src/main`: the Electron main process. It owns the connection to Hermes
   (`connection.ts`), signs in (`auth.ts`, and `browserSignIn.ts` for a
   dashboard behind a login page) and keeps the sign-in (`store.ts`). The window never sees a password, cookie or token.
+  The shared browser's pages live here too (`sharedBrowser.ts`), one native
+  page per tab laid over the panel's page area, so a page stays as it is
+  when the chat changes or the browser moves to its own window; Hermes'
+  requests for it are answered here (`sharedBrowserApp.ts`).
 - `src/preload`: the small API the window gets (`window.conduit`).
 - `src/renderer`: the window, in React. `state/` turns Hermes' events into
   the transcript and the chat list; `components/` draws them.

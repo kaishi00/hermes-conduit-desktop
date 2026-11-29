@@ -14776,6 +14776,280 @@ button.rail-brand-button:hover {
   background: #fff;
 }
 
+/* The shared browser beside the chat: its tabs, its address bar and the room its native page is laid over. */
+.sb-panel {
+  width: var(--browser-width, 560px);
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  border-left: 1px solid var(--line);
+  background: var(--list);
+}
+
+.sb-window-page {
+  position: fixed;
+  inset: 0;
+  display: flex;
+}
+
+.sb-panel.sb-window {
+  width: auto;
+  flex: 1;
+  border-left: 0;
+}
+
+.sb-tabs {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 8px 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.sb-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.sb-tab {
+  flex: 0 1 180px;
+  min-width: 64px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 4px 0 10px;
+  border-radius: 8px 8px 0 0;
+  color: var(--text-2);
+  font-size: 12.5px;
+  cursor: default;
+  user-select: none;
+}
+
+.sb-tab:hover {
+  background: var(--surface-hover);
+}
+
+.sb-tab.on {
+  background: var(--field);
+  color: var(--text);
+}
+
+.sb-tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.sb-tab-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sb-tab-loading {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 2px solid var(--line);
+  border-top-color: var(--accent);
+  animation: sb-spin 0.8s linear infinite;
+}
+
+@keyframes sb-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sb-tab-loading {
+    animation: none;
+  }
+}
+
+.sb-tab-bot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.sb-tab-close {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--text-3);
+  opacity: 0;
+}
+
+.sb-tab:hover .sb-tab-close,
+.sb-tab.on .sb-tab-close,
+.sb-tab-close:focus-visible {
+  opacity: 1;
+}
+
+.sb-tab-close:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.sb-tab-close svg {
+  width: 11px;
+  height: 11px;
+}
+
+.sb-tab-new {
+  flex: none;
+  width: 26px;
+  height: 26px;
+}
+
+.sb-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+  background: var(--field);
+}
+
+.sb-bar .staged-remove {
+  width: 28px;
+  height: 28px;
+}
+
+.sb-bar .staged-remove svg {
+  width: 16px;
+  height: 16px;
+}
+
+.sb-bar .staged-remove:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.sb-address {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  margin: 0 4px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--list);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.sb-address:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.sb-working {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+.sb-working-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sb-working-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: sb-pulse 1.4s ease-in-out infinite;
+}
+
+.sb-working-dot.paused {
+  background: var(--text-3);
+  animation: none;
+}
+
+@keyframes sb-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sb-working-dot {
+    animation: none;
+  }
+}
+
+/* The room the native page is laid over. While something of the app covers it, the page's still picture is drawn here. */
+.sb-page {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background-color: var(--list);
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+}
+
+.sb-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px;
+  text-align: center;
+  color: var(--text-2);
+}
+
+.sb-empty > svg {
+  width: 32px;
+  height: 32px;
+  color: var(--text-3);
+}
+
+.sb-empty p {
+  margin: 0;
+  max-width: 340px;
+}
+
+.sb-empty-more {
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+.sb-empty-actions {
+  display: flex;
+  gap: 16px;
+}
+
 /* The workbench's timeline (issue 453): the chat's steps on a scrubber over the bench. */
 .bench-timeline {
   position: relative;

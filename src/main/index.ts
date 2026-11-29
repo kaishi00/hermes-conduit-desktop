@@ -68,6 +68,7 @@ import { LIVE_CALL_WINDOW_ID, dockedFrameHost, onTopKey } from '../shared/chatWi
 import { keepOnTop } from './chatWindowsOnTop'
 import { ScreenWindowSet } from './screenWindowSet'
 import { createScreenWindow } from './screenWindows'
+import { installSharedBrowser } from './sharedBrowserApp'
 import { keepWindowPlace, openingPlace, saveWindowPlaces } from './windowPlaces'
 import { parseScreenKey, releaseScreen } from '../shared/screenWindows'
 import { ConduitTray } from './tray'
@@ -455,6 +456,9 @@ function connectionOf(contentsId: number): Connection | null {
   return connection
 }
 
+/** The shared browser beside the chat: its pages, its windows' calls and the bot's side (sharedBrowserApp.ts). */
+const sharedBrowser = installSharedBrowser()
+
 const hostStore = createFileStore()
 // Browsers' WebSocket can't set headers; `ws` can, and has the same shape.
 const createSocket = (url: string, headers: Record<string, string>) => new WebSocket(url, { headers }) as unknown as WebSocketLike
@@ -471,11 +475,13 @@ const keptHosts: KeptHosts = new KeptHosts({
   onHermesName: (url, name) => noteHermesName(url, name),
   onStatus: (url, status) => sendToFarWindows(url, IPC.statusChanged, status),
   onEvent: (url, event) => {
+    sharedBrowser.event(url, event)
     // Its chats on the main window's Chats list are read again now, not on the minute's poll, as on the phone.
     if (event.type === 'sessions.changed' && mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.keptChatsChanged, url)
     sendToFarWindows(url, IPC.event, event, event.session_id)
   },
   onRequests: (url, requests) => sendToFarWindows(url, IPC.requestsChanged, requests),
+  windowRequest: (url, method, params) => sharedBrowser.request(url, method, params),
   // Its bots' screens close and hand back their holds through its connection, before that closes (desktop#351).
   beforeStop: (url: string): Promise<void> => screenWindows.closeWhere(key => parseScreenKey(key).host === url)
 })
@@ -500,8 +506,12 @@ const connection = new Connection({
       if (before) sendToFarWindows(before, IPC.statusChanged, { phase: 'connecting', url: before } satisfies ConnectionStatus)
     }
   },
-  onEvent: (event: GatewayEventMessage) => sendGatewayEvent(IPC.event, event, event.session_id),
+  onEvent: (event: GatewayEventMessage) => {
+    if (shownHost) sharedBrowser.event(shownHost, event)
+    sendGatewayEvent(IPC.event, event, event.session_id)
+  },
   onRequests: requests => sendGatewayEvent(IPC.requestsChanged, requests),
+  windowRequest: (method, params) => (shownHost ? sharedBrowser.request(shownHost, method, params) : null),
   onHermesName: (url, name) => noteHermesName(url, name)
 })
 

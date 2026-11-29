@@ -17,7 +17,7 @@ export interface WindowPlace extends Rect {
 }
 
 /** The call window is the Live call shortcut's small one, kept apart from the chat windows' size. */
-export type WindowKind = 'main' | 'chat' | 'screen' | 'call'
+export type WindowKind = 'main' | 'chat' | 'screen' | 'call' | 'browser'
 
 /** How much of the window's top strip must be on a screen to keep it where it was: enough to grab and drag. */
 const GRAB_WIDTH = 120

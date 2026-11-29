@@ -7,7 +7,12 @@
  * report, tried again after 1, 3 and 9 seconds, so the same words sent from
  * another app in that chat don't take its line; a send whose answer was only
  * lost keeps it. The routes are the dashboard's own, never a profile's.
+ *
+ * A message sent with the shared browser open beside the chat carries the
+ * page on screen too (its address, its title and what's selected on it), so
+ * the bot knows what "this page" is without being told (Eric, 2026-11-29).
  */
+import type { BrowserViewing } from '../../../shared/sharedBrowser'
 import { gateway, GatewayError } from '../gateway'
 import { STATUS_PATH, pluginStatus } from './plugin'
 
@@ -18,7 +23,7 @@ export const DISCARD_RETRY_MS = [1000, 3000, 9000]
 /** How long a capabilities answer stands before it's read again. */
 const CAPABILITIES_MS = 10 * 60_000
 
-export type Surface = 'mac' | 'windows'
+export type Surface = 'mac' | 'windows' | 'linux'
 export type Input = 'typed' | 'spoken'
 
 /** The surface this computer reports, or null when the plugin wouldn't take it. */
@@ -26,6 +31,7 @@ export function surfaceFor(platform: string, capabilities: string[]): Surface | 
   if (!capabilities.includes('turn-surface')) return null
   if (platform === 'darwin') return 'mac'
   if (platform === 'win32' && capabilities.includes('turn-surface-windows')) return 'windows'
+  if (platform === 'linux' && capabilities.includes('turn-surface-linux')) return 'linux'
   return null
 }
 
@@ -34,10 +40,35 @@ export async function sha256Hex(text: string): Promise<string> {
   return Array.from(hash, b => b.toString(16).padStart(2, '0')).join('')
 }
 
-export function reportBody(sessionId: string, digest: string, surface: Surface, input: Input, heard: boolean): Record<string, unknown> {
+export function reportBody(sessionId: string, digest: string, surface: Surface, input: Input, heard: boolean, browser?: BrowserViewing | null): Record<string, unknown> {
   const body: Record<string, unknown> = { session_id: sessionId, text_sha256: digest, surface, input }
   if (heard && input !== 'spoken') body.heard = true
+  if (browser?.url) body.browser = { url: browser.url, ...(browser.title ? { title: browser.title } : {}), ...(browser.selection ? { selection: browser.selection } : {}) }
   return body
+}
+
+/** How long a send waits to hear what the shared browser shows. */
+export const VIEWING_WAIT_MS = 300
+
+/** The chats whose messages go with the page on screen in the shared browser beside them, each with its bot's browser. */
+const viewing = new Map<string, string>()
+
+/**
+ * A chat's messages go with the page on screen in this browser (the
+ * composer's Viewing chip); with no browser they go alone, as when the page
+ * is left out or no browser shows.
+ */
+export function setTurnViewing(sessionId: string, key: string | null): void {
+  if (key) viewing.set(sessionId, key)
+  else viewing.delete(sessionId)
+}
+
+/** The page a message from this chat goes with, read as it's sent: its address, its title and what's selected on it. */
+async function viewingFor(sessionId: string, capabilities: string[]): Promise<BrowserViewing | null> {
+  const key = viewing.get(sessionId)
+  if (!key || !capabilities.includes('turn-surface-browser')) return null
+  const read = window.conduit.browser.viewing(key).catch(() => null)
+  return Promise.race([read, new Promise<null>(resolve => setTimeout(() => resolve(null), VIEWING_WAIT_MS))])
 }
 
 /** A send Hermes refused (it answered with an error), so no turn of it is coming; a timeout or a dropped socket may have delivered it. */
@@ -76,9 +107,10 @@ export function setTurnSurfaceHost(next: string): void {
 /** Reports where `text` was sent from, ending once the plugin answered or 600 ms passed. */
 export async function reportTurnSurface(sessionId: string, text: string, input: Input, heard: boolean): Promise<void> {
   const report = (async () => {
-    const surface = surfaceFor(window.conduit.platform, await pluginCapabilities(host))
+    const capabilities = await pluginCapabilities(host)
+    const surface = surfaceFor(window.conduit.platform, capabilities)
     if (!surface) return
-    const body = reportBody(sessionId, await sha256Hex(text), surface, input, heard)
+    const body = reportBody(sessionId, await sha256Hex(text), surface, input, heard, await viewingFor(sessionId, capabilities))
     await gateway.http('POST', TURN_SURFACE_PATH, body, 5_000)
   })().catch(() => undefined)
   await Promise.race([report, new Promise(resolve => setTimeout(resolve, REPORT_WAIT_MS))])

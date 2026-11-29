@@ -1,0 +1,254 @@
+/**
+ * The shared browser (Eric, 2026-11-29): a browser beside the chat that the
+ * user and the bot both use. It looks and works as a desktop browser does
+ * (native pages, tabs, an address bar, sign-ins that stay), the user browses
+ * in it with or without the bot, and the bot opens, reads and uses the same
+ * pages through Hermes' own in-app browser tools, which this app answers.
+ *
+ * Each bot has its own browser: its tabs and its sign-ins are kept per
+ * dashboard and profile ("i do different things with each bot", Eric,
+ * 2026-11-29), and every chat with that bot shows the same tabs. The pages
+ * live in the main process (main/sharedBrowser.ts), so they stay as they are
+ * when the chat changes, when the panel closes and when the browser moves to
+ * a window of its own.
+ *
+ * Kept free of Electron so the rules are tested on their own.
+ */
+import { isLoopbackHost } from './browserAddress'
+
+/** The bot a browser belongs to: its dashboard's address and its profile. */
+export interface BrowserBot {
+  host: string
+  profile: string
+  /** The bot's name, for the window's title and the page menu's Ask. */
+  botName?: string
+}
+
+/** A browser's key: its dashboard and its profile. */
+export function browserKey(host: string, profile: string | undefined): string {
+  return `${host}\u001f${profile || 'default'}`
+}
+
+export function parseBrowserKey(key: string): { host: string; profile: string } | null {
+  const at = key.lastIndexOf('\u001f')
+  return at <= 0 || at === key.length - 1 ? null : { host: key.slice(0, at), profile: key.slice(at + 1) }
+}
+
+/** One tab, as the panel draws it. */
+export interface BrowserTab {
+  id: string
+  url: string
+  title: string
+  loading: boolean
+  canGoBack: boolean
+  canGoForward: boolean
+  /** Why the page didn't open, when it didn't. */
+  error?: string
+  /** The bot opened this tab. */
+  byBot?: boolean
+}
+
+/** A bot's browser, as its panel or its window draws it. */
+export interface BrowserState {
+  key: string
+  tabs: BrowserTab[]
+  activeId: string | null
+  /** It's in a window of its own: the panel points there. */
+  inWindow: boolean
+  /** The bot is acting in it now (its working line). */
+  working: boolean
+  /** The bot's actions are paused by the user. */
+  paused: boolean
+}
+
+export const emptyBrowser = (key: string): BrowserState => ({ key, tabs: [], activeId: null, inWindow: false, working: false, paused: false })
+
+/** Where the panel's page area is in its window, in CSS pixels, and whether something of the app's covers it. */
+export interface BrowserPlace {
+  x: number
+  y: number
+  width: number
+  height: number
+  /** A menu, a sheet or a dialog is drawn over the page area: the page gives way to a still picture of itself. */
+  covered: boolean
+}
+
+export type BrowserCommand =
+  | { kind: 'new'; url?: string }
+  | { kind: 'close'; tabId: string }
+  | { kind: 'activate'; tabId: string }
+  | { kind: 'go'; tabId: string; address: string }
+  | { kind: 'back' | 'forward' | 'reload' | 'stop'; tabId: string }
+  | { kind: 'move'; tabId: string; before: string | null }
+  | { kind: 'pause'; paused: boolean }
+
+/** The most tabs one bot's browser keeps open; the bot's oldest unpinned tab gives way past it. */
+export const MAX_TABS = 40
+
+export const SEARCH_URL = 'https://www.google.com/search?q='
+
+const SCHEME = /^[a-z][a-z0-9+.-]*:/i
+/** A typed word that reads as a site: a dotted name, an IP address, with an optional port and path. */
+const SITE = /^(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d{1,5})?(?:[/?#].*)?$|^(?:\d{1,3}\.){3}\d{1,3}(?::\d{1,5})?(?:[/?#].*)?$|^\[[0-9a-f:]+\](?::\d{1,5})?(?:[/?#].*)?$/i
+
+/** A typed address by its number (a device on the user's network): those answer plain http far more often than https. */
+const NUMBERED = /^(?:(?:\d{1,3}\.){3}\d{1,3}|\[[0-9a-f:]+\])(?::\d{1,5})?(?:[/?#].*)?$/i
+
+export type TypedAddress = { url: string } | { note: 'this-computer' | 'unsupported' | 'empty' }
+
+/**
+ * What a typed address opens: an http or https address as it is, a site's
+ * name with https before it (a numbered address with http), anything else
+ * as a search. An address on this
+ * computer (localhost) isn't opened: a web page here never reaches it.
+ */
+export function typedAddress(typed: string): TypedAddress {
+  const text = typed.trim()
+  if (!text) return { note: 'empty' }
+  let url: string
+  if (/^https?:\/\//i.test(text)) url = text
+  else if (/^localhost(?::\d{1,5})?(?:[/?#].*)?$/i.test(text)) return { note: 'this-computer' }
+  else if (SCHEME.test(text) && !/^[^/]+:\d{1,5}(?:[/?#].*)?$/.test(text)) return { note: 'unsupported' }
+  else if (!/\s/.test(text) && SITE.test(text)) url = `${NUMBERED.test(text) ? 'http' : 'https'}://${text}`
+  else return { url: `${SEARCH_URL}${encodeURIComponent(text)}` }
+  let parsed: URL
+  try {
+    parsed = new URL(url)
+  } catch {
+    return { url: `${SEARCH_URL}${encodeURIComponent(text)}` }
+  }
+  if (isLoopbackHost(parsed.hostname)) return { note: 'this-computer' }
+  return { url: parsed.toString() }
+}
+
+/** An address the bot asked to open: http or https only, never this computer. */
+export function botAddress(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null
+  const typed = typedAddress(raw)
+  if (!('url' in typed)) return null
+  // A bot's words are an address, never a search.
+  return typed.url.startsWith(SEARCH_URL) && !raw.trim().startsWith(SEARCH_URL) ? null : typed.url
+}
+
+/** What the address bar shows for a page: its address without the scheme's clutter. */
+export function shownUrl(url: string): string {
+  const bare = url.replace(/^https:\/\//i, '')
+  return /^[^/?#]+\/$/.test(bare) ? bare.slice(0, -1) : bare
+}
+
+/** A tab's name: its page's title, else its site. */
+export function tabTitle(tab: Pick<BrowserTab, 'title' | 'url'>, blank: string): string {
+  if (tab.title.trim()) return tab.title.trim()
+  if (!tab.url) return blank
+  try {
+    return new URL(tab.url).hostname.replace(/^www\./, '') || blank
+  } catch {
+    return blank
+  }
+}
+
+/** The site a page is on, for the lines that name it. */
+export function siteOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '')
+  } catch {
+    return ''
+  }
+}
+
+/** The tab shown after `closing` goes: the one after it, else the one before. */
+export function tabAfterClose(ids: readonly string[], closing: string, active: string | null): string | null {
+  if (active !== closing) return active
+  const at = ids.indexOf(closing)
+  if (at < 0) return active
+  return ids[at + 1] ?? ids[at - 1] ?? null
+}
+
+/** The page hash a browser's own window opens on. */
+export function browserWindowHash(bot: BrowserBot): string {
+  return `#browser=${encodeURIComponent(JSON.stringify(bot))}`
+}
+
+/** The bot whose browser a window of its own shows, from its page's hash; null for any other page. */
+export function browserWindowRequest(hash: string): BrowserBot | null {
+  const match = /^#browser=(.+)$/.exec(hash)
+  if (!match) return null
+  try {
+    const raw = JSON.parse(decodeURIComponent(match[1]!)) as Partial<BrowserBot> | null
+    if (!raw || typeof raw.host !== 'string' || !raw.host || typeof raw.profile !== 'string' || !raw.profile) return null
+    return { host: raw.host, profile: raw.profile, ...(typeof raw.botName === 'string' && raw.botName ? { botName: raw.botName } : {}) }
+  } catch {
+    return null
+  }
+}
+
+/** What's kept of a browser between runs: its tabs' addresses and the one shown. */
+export interface KeptBrowser {
+  tabs: { url: string; title: string }[]
+  active: number
+}
+
+export function keptBrowser(raw: unknown): KeptBrowser | null {
+  const value = raw as Partial<KeptBrowser> | null
+  if (!value || !Array.isArray(value.tabs)) return null
+  const tabs = value.tabs
+    .filter((tab): tab is { url: string; title: string } => !!tab && typeof tab.url === 'string' && /^https?:\/\//i.test(tab.url))
+    .slice(0, MAX_TABS)
+    .map(tab => ({ url: tab.url, title: typeof tab.title === 'string' ? tab.title.slice(0, 300) : '' }))
+  if (!tabs.length) return null
+  const active = typeof value.active === 'number' && Number.isInteger(value.active) && value.active >= 0 && value.active < tabs.length ? value.active : 0
+  return { tabs, active }
+}
+
+/** What the user picked on a page to ask the bot about (the page menu's Ask). */
+export interface BrowserAsk {
+  key: string
+  url: string
+  title: string
+  selection?: string
+  link?: string
+  image?: string
+}
+
+/** The page on screen in a bot's browser, as a message sent with it tells the bot. */
+export interface BrowserViewing {
+  url: string
+  title: string
+  selection: string
+}
+
+/** Which chat a window shows, so the bot's requests for that chat reach the browser beside it. */
+export interface BrowserChat {
+  /** The chat's live session id; null when the window shows no chat. */
+  sessionId: string | null
+  /** Its bot's browser. */
+  key: string | null
+}
+
+/** The shared browser, as a window's page reaches it. */
+export interface SharedBrowserApi {
+  state(key: string): Promise<BrowserState>
+  onState(listener: (state: BrowserState) => void): () => void
+  command(key: string, command: BrowserCommand): void
+  /** This window shows the browser with its page area at `place`; null when it stops. */
+  present(key: string, place: BrowserPlace | null, botName?: string): void
+  /** Another window has this browser's page: take it here. */
+  claim(key: string): void
+  /** Whether this window has the page, now and as it changes (another window showing the same browser may take it). */
+  onHere(listener: (here: { key: string; here: boolean }) => void): () => void
+  /** The still picture that stands in while something covers the page area; null takes it down. */
+  onStill(listener: (still: { key: string; picture: string | null }) => void): () => void
+  /** A page's Ctrl+L or a new tab: the address bar takes the keys. */
+  onFocusAddress(listener: (key: string) => void): () => void
+  openWindow(bot: BrowserBot): void
+  closeWindow(key: string): void
+  /** The page menu's Ask, for the chat beside the browser. */
+  onAsk(listener: (ask: BrowserAsk) => void): () => void
+  /** The bot opened a page: the panel shows. */
+  onReveal(listener: (key: string) => void): () => void
+  noteChat(chat: BrowserChat): void
+  /** The page on screen, with what's selected on it, for a message sent with it. */
+  viewing(key: string): Promise<BrowserViewing | null>
+  /** Closes a bot's tabs and signs its browser out of every site. */
+  clear(key: string): Promise<void>
+}

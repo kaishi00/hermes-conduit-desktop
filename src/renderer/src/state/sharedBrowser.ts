@@ -1,0 +1,162 @@
+/**
+ * The shared browser's panel state (shared/sharedBrowser.ts has what the
+ * browser is): a bot's tabs as the main process holds them, and whether the
+ * panel beside the chat was left open on this computer.
+ */
+import { useEffect, useRef, useState } from 'react'
+import { browserKey, emptyBrowser, siteOf, tabTitle, type BrowserAsk, type BrowserBot, type BrowserState } from '../../../shared/sharedBrowser'
+import type { ColumnBounds } from './columnWidths'
+import { setTurnViewing } from './turnSurface'
+
+/** A bot's browser, read now and kept as it changes. */
+export function useBrowserState(key: string | null): BrowserState | null {
+  const [state, setState] = useState<BrowserState | null>(null)
+  useEffect(() => {
+    if (!key) {
+      setState(null)
+      return
+    }
+    let live = true
+    setState(current => (current?.key === key ? current : emptyBrowser(key)))
+    const off = window.conduit.browser.onState(next => {
+      if (next.key === key) setState(next)
+    })
+    void window.conduit.browser.state(key).then(first => {
+      if (live && first) setState(first)
+    })
+    return () => {
+      live = false
+      off()
+    }
+  }, [key])
+  return state
+}
+
+export const BROWSER_COLUMN: ColumnBounds = { key: 'conduit.browserWidth', min: 380, max: 1800 }
+/** Beside an open browser the chat narrows to a column, down to this. */
+export const CHAT_BESIDE_BROWSER = 340
+/** The browser's share of the room beside the rail and list when no width was dragged. */
+export const BROWSER_SHARE = 0.58
+
+/** The browser panel's width in the room the chat and it share: the user's, short of the chat's least width beside it. */
+export function shownBrowserWidth(stored: number | null, room: number): number {
+  const most = room - CHAT_BESIDE_BROWSER
+  const wanted = stored ?? Math.round(room * BROWSER_SHARE)
+  return Math.max(Math.min(BROWSER_COLUMN.min, most), Math.min(wanted, most, BROWSER_COLUMN.max))
+}
+
+const OPEN_KEY = 'conduit.browserOpen'
+
+/** Whether the browser was left open beside the chat, on this computer. */
+export function readBrowserOpen(): boolean {
+  try {
+    return localStorage.getItem(OPEN_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+export function writeBrowserOpen(open: boolean): void {
+  try {
+    if (open) localStorage.setItem(OPEN_KEY, '1')
+    else localStorage.removeItem(OPEN_KEY)
+  } catch {
+    // Kept for this window only.
+  }
+}
+
+/** The points of the page area checked for something of the app's drawn over it: its middle and near each corner. */
+export function coverPoints(rect: { left: number; top: number; width: number; height: number }): [number, number][] {
+  const inset = Math.min(12, rect.width / 4, rect.height / 4)
+  const [l, t, r, b] = [rect.left + inset, rect.top + inset, rect.left + rect.width - inset, rect.top + rect.height - inset]
+  return [
+    [rect.left + rect.width / 2, rect.top + rect.height / 2],
+    [l, t],
+    [r, t],
+    [l, b],
+    [r, b],
+    [rect.left + rect.width / 2, t],
+    [rect.left + rect.width / 2, b]
+  ]
+}
+
+/** The page that goes with a message, as the composer's Viewing chip draws it. */
+export interface ViewingChip {
+  site: string
+  title: string
+  onLeaveOut: () => void
+}
+
+/** Which page a chat's messages go with: the one on screen in its bot's browser, unless it was left out. */
+export function viewedPage(state: BrowserState | null, shown: boolean, leftOut: string | null): { url: string; title: string } | null {
+  if (!state || !(shown || state.inWindow)) return null
+  const page = state.tabs.find(tab => tab.id === state.activeId)
+  if (!page?.url || page.url === leftOut) return null
+  return { url: page.url, title: tabTitle(page, siteOf(page.url) || page.url) }
+}
+
+/**
+ * A chat's side of its bot's browser: the main process hears which chat
+ * this page shows (so the bot's requests for it reach that browser), a page
+ * the bot opens shows the browser, the page menu's Ask lands in the draft,
+ * and the page on screen goes with each message until it's left out.
+ */
+export function useChatBrowser(options: {
+  /** The chat's bot, null where this page shows no chat. */
+  bot: BrowserBot | null
+  /** The chat's live session id. */
+  sessionId: string | null
+  /** The browser's panel is open beside this chat. */
+  panelShown: boolean
+  /** The bot opened a page: show the browser. */
+  onReveal: () => void
+  onAsk: (ask: BrowserAsk) => void
+}): { key: string | null; state: BrowserState | null; viewing: ViewingChip | undefined } {
+  const { bot, sessionId, panelShown } = options
+  const key = bot ? browserKey(bot.host, bot.profile) : null
+  const state = useBrowserState(key)
+  const latest = useRef(options)
+  latest.current = options
+  const keyRef = useRef(key)
+  keyRef.current = key
+  useEffect(() => {
+    window.conduit.browser.noteChat({ sessionId: key ? sessionId : null, key })
+  }, [sessionId, key])
+  useEffect(() => {
+    const offReveal = window.conduit.browser.onReveal(revealed => {
+      if (revealed === keyRef.current) latest.current.onReveal()
+    })
+    const offAsk = window.conduit.browser.onAsk(ask => {
+      if (ask.key !== keyRef.current) return
+      // What was asked about is this page: it goes with the message even if it had been left out.
+      setLeftOut(null)
+      latest.current.onAsk(ask)
+    })
+    return () => {
+      offReveal()
+      offAsk()
+      window.conduit.browser.noteChat({ sessionId: null, key: null })
+    }
+  }, [])
+  const [leftOut, setLeftOut] = useState<string | null>(null)
+  const page = viewedPage(state, panelShown, leftOut)
+  const sent = !!page && !!sessionId && !!key
+  useEffect(() => {
+    if (!sessionId) return
+    setTurnViewing(sessionId, sent ? key : null)
+    return () => setTurnViewing(sessionId, null)
+  }, [sent, sessionId, key])
+  const url = page?.url
+  return {
+    key,
+    state,
+    viewing: page ? { site: siteOf(page.url), title: page.title, onLeaveOut: () => setLeftOut(url ?? null) } : undefined
+  }
+}
+
+/** What the page menu's Ask puts in the draft: the selected words as a quote, a link or a picture as its address. */
+export function askedDraft(ask: BrowserAsk): { text: string } | { insert: string } | null {
+  if (ask.selection) return { text: ask.selection }
+  const picked = ask.link ?? ask.image
+  return picked ? { insert: picked } : null
+}

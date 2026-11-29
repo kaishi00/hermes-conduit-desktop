@@ -1,7 +1,7 @@
 import { t } from '@shared/i18n'
 import type { WorkSnapshot } from '../state/work'
 
-export type PanelTab = 'work' | 'chat' | 'files'
+export type PanelTab = 'work' | 'chat' | 'files' | 'browser'
 
 /** The count a bot's work shows, as its status's colour: needs you orange, then ready green, then working blue. */
 export function workCount(snapshot: WorkSnapshot | null | undefined): { tone: 'needs' | 'ready' | 'working'; count: number; label: string } | null {
@@ -13,12 +13,13 @@ export function workCount(snapshot: WorkSnapshot | null | undefined): { tone: 'n
 }
 
 export function panelTabTitle(tab: PanelTab): string {
-  return tab === 'work' ? t('Work') : tab === 'chat' ? t('In This Chat') : t('Files')
+  return tab === 'work' ? t('Work') : tab === 'chat' ? t('In This Chat') : tab === 'files' ? t('Files') : t('Browser')
 }
 
 /**
  * The tabs atop the side panel (Eric, 2026-11-20, option C, softer): the
- * bot's Work, In This Chat and the chat's Files, where the chat has them.
+ * bot's Work, In This Chat and the chat's Files, where the chat has them,
+ * and the bot's Browser (Eric, 2026-11-29).
  * The header keeps one button that shows or hides the panel.
  */
 export function PanelTabs({ tabs, shown, onPick, work }: { tabs: PanelTab[]; shown: PanelTab; onPick: (tab: PanelTab) => void; work?: WorkSnapshot | null }) {

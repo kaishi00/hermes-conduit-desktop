@@ -1,0 +1,749 @@
+/**
+ * The shared browser's pages (shared/sharedBrowser.ts has what it is). Each
+ * tab is a WebContentsView owned here, in a session of its bot's own, with no
+ * preload and no way into the app. A tab isn't part of any window's page: a
+ * window that shows a bot's browser says where its page area is, and the tab
+ * on screen is laid over it. So a page stays as it is when the chat changes,
+ * when the panel closes, and when the browser moves to a window of its own.
+ *
+ * A native page is drawn above the window's own page, so nothing of the app
+ * can be drawn over it. When a menu, a sheet or a dialog would be (the panel
+ * says so), the page gives way to a still picture of itself, which the panel
+ * draws in its place, until it's clear again.
+ */
+import { BrowserWindow, Menu, WebContentsView, app, clipboard, session, shell, type MenuItemConstructorOptions, type Session, type WebContents } from 'electron'
+import { createHash, randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { t } from '../shared/i18n'
+import {
+  MAX_TABS,
+  botAddress,
+  emptyBrowser,
+  keptBrowser,
+  parseBrowserKey,
+  tabAfterClose,
+  typedAddress,
+  type BrowserCommand,
+  type BrowserPlace,
+  type BrowserState,
+  type BrowserTab,
+  type KeptBrowser
+} from '../shared/sharedBrowser'
+import { writeFileAtomic } from './atomicWrite'
+import { plainUserAgent } from './browserSignInRules'
+import { browserGoes, namesThisComputer } from './hostPageRules'
+
+const isMac = process.platform === 'darwin'
+
+/** The session a bot's browser keeps: its sign-ins, apart from the app's and every other bot's. */
+export function browserPartition(key: string): string {
+  return `persist:conduit-browser-${createHash('sha256').update(key).digest('hex').slice(0, 24)}`
+}
+
+interface Tab {
+  id: string
+  /** Made when the tab is first shown: a tab kept from the last run loads when it's picked. */
+  view: WebContentsView | null
+  url: string
+  title: string
+  loading: boolean
+  error?: string
+  byBot: boolean
+}
+
+interface Presenter {
+  contentsId: number
+  place: BrowserPlace
+  at: number
+}
+
+interface Workspace {
+  key: string
+  tabs: Tab[]
+  activeId: string | null
+  /** The windows showing this browser, by their page's id; the newest one has the page, unless the browser has a window of its own. */
+  presenters: Map<number, Presenter>
+  /** Its own window's page id, while it has one. */
+  windowContents: number | null
+  /** The window the tab on screen is laid over now, and that tab. */
+  attached: { window: BrowserWindow; tabId: string } | null
+  working: boolean
+  paused: boolean
+  /** The tab whose page gave way to its still picture, while one has. */
+  still: string | null
+  /** The window that has the page, as its panels were last told. */
+  holder: number | null
+}
+
+export interface SharedBrowserDeps {
+  /** A browser changed: its panels draw it again. */
+  onState(state: BrowserState): void
+  /** Whether a window showing a browser has its page, or another window does. */
+  onHere(contentsId: number, key: string, here: boolean): void
+  /** The still picture of the page on screen, for the window showing it; null takes it down. */
+  onStill(contentsId: number, key: string, picture: string | null): void
+  /** The user did something in a page (a key, a click, a scroll): the bot's hands give way. */
+  onHumanInput?(key: string, tabId: string, kind: 'key' | 'mouse'): void
+  /** The page menu's Ask: what the user picked on a page goes to the chat beside it. */
+  onAsk?(key: string, ask: { url: string; title: string; selection?: string; link?: string; image?: string }): void
+  /** A tab's page moved to another address or another tab came on screen. */
+  onPageChanged?(key: string): void
+}
+
+/** Why a typed address wasn't opened. */
+function addressNote(note: 'this-computer' | 'unsupported' | 'empty'): string | undefined {
+  return note === 'this-computer' ? t('A page here can’t open an address on this computer.') : note === 'unsupported' ? t('That address isn’t one a browser opens.') : undefined
+}
+
+export class SharedBrowser {
+  private readonly spaces = new Map<string, Workspace>()
+  private readonly sessions = new Set<string>()
+  private kept: Record<string, KeptBrowser> | null = null
+  private saveTimer: ReturnType<typeof setTimeout> | null = null
+
+  constructor(private readonly deps: SharedBrowserDeps) {}
+
+  // --- State ----------------------------------------------------------------
+
+  state(key: string): BrowserState {
+    const space = this.spaces.get(key) ?? this.restore(key)
+    if (!space) return emptyBrowser(key)
+    return {
+      key,
+      tabs: space.tabs.map(tab => this.tabState(tab)),
+      activeId: space.activeId,
+      inWindow: space.windowContents !== null,
+      working: space.working,
+      paused: space.paused
+    }
+  }
+
+  private tabState(tab: Tab): BrowserTab {
+    const contents = tab.view?.webContents
+    const live = contents && !contents.isDestroyed() ? contents : null
+    return {
+      id: tab.id,
+      url: tab.url,
+      title: tab.title,
+      loading: tab.loading,
+      canGoBack: live?.navigationHistory.canGoBack() ?? false,
+      canGoForward: live?.navigationHistory.canGoForward() ?? false,
+      ...(tab.error ? { error: tab.error } : {}),
+      ...(tab.byBot ? { byBot: true } : {})
+    }
+  }
+
+  private space(key: string): Workspace {
+    const had = this.spaces.get(key) ?? this.restore(key)
+    if (had) return had
+    const space: Workspace = { key, tabs: [], activeId: null, presenters: new Map(), windowContents: null, attached: null, working: false, paused: false, still: null, holder: null }
+    this.spaces.set(key, space)
+    return space
+  }
+
+  /** The browser as it was left: its tabs come back unloaded, and each loads when it's picked. */
+  private restore(key: string): Workspace | null {
+    if (this.spaces.has(key) || !parseBrowserKey(key)) return null
+    const kept = this.loadKept()[key]
+    if (!kept) return null
+    const tabs: Tab[] = kept.tabs.map(tab => ({ id: randomUUID(), view: null, url: tab.url, title: tab.title, loading: false, byBot: false }))
+    const space: Workspace = { key, tabs, activeId: tabs[kept.active]?.id ?? tabs[0]?.id ?? null, presenters: new Map(), windowContents: null, attached: null, working: false, paused: false, still: null, holder: null }
+    this.spaces.set(key, space)
+    return space
+  }
+
+  private changed(space: Workspace): void {
+    this.deps.onState(this.state(space.key))
+    this.saveSoon()
+  }
+
+  // --- What's kept between runs ----------------------------------------------
+
+  private keptPath(): string {
+    return join(app.getPath('userData'), 'shared-browser.json')
+  }
+
+  private loadKept(): Record<string, KeptBrowser> {
+    if (this.kept) return this.kept
+    this.kept = {}
+    try {
+      const stored = JSON.parse(readFileSync(this.keptPath(), 'utf8')) as Record<string, unknown>
+      for (const [key, value] of Object.entries(stored ?? {})) {
+        const browser = keptBrowser(value)
+        if (browser && parseBrowserKey(key)) this.kept[key] = browser
+      }
+    } catch {
+      // None yet, or unreadable: browsers open empty.
+    }
+    return this.kept
+  }
+
+  private saveSoon(): void {
+    if (this.saveTimer) clearTimeout(this.saveTimer)
+    this.saveTimer = setTimeout(() => this.save(), 800)
+  }
+
+  /** Writes the tabs now, as Conduit quits. */
+  save(): void {
+    if (this.saveTimer) clearTimeout(this.saveTimer)
+    this.saveTimer = null
+    const kept = this.loadKept()
+    for (const space of this.spaces.values()) {
+      const tabs = space.tabs.filter(tab => /^https?:\/\//i.test(tab.url))
+      if (!tabs.length) {
+        delete kept[space.key]
+        continue
+      }
+      kept[space.key] = { tabs: tabs.map(tab => ({ url: tab.url, title: tab.title })), active: Math.max(0, tabs.findIndex(tab => tab.id === space.activeId)) }
+    }
+    try {
+      writeFileAtomic(this.keptPath(), JSON.stringify(kept))
+    } catch {
+      // Not saved: the next change tries again.
+    }
+  }
+
+  // --- Sessions ---------------------------------------------------------------
+
+  /** A bot's browser session, set up once: no permissions, no way to this computer's own addresses, a browser's own name. */
+  session(key: string): Session {
+    const partition = browserPartition(key)
+    const pages = session.fromPartition(partition)
+    if (this.sessions.has(partition)) return pages
+    this.sessions.add(partition)
+    // A page may copy what the user picked to copy; nothing else is granted yet (camera, location and notifications ask in a later stage).
+    pages.setPermissionRequestHandler((_contents, permission, callback) => callback(permission === 'clipboard-sanitized-write'))
+    pages.setPermissionCheckHandler((_contents, permission) => permission === 'clipboard-sanitized-write')
+    // A web page never reaches this computer by an address: no request of its, a fetch, an image or a socket, names one.
+    pages.webRequest.onBeforeRequest((details, callback) => callback({ cancel: namesThisComputer(details.url) }))
+    // Sites that turn away browsers inside apps read this (Google's sign-in does).
+    pages.setUserAgent(plainUserAgent(pages.getUserAgent(), app.getName()))
+    return pages
+  }
+
+  // --- Tabs -------------------------------------------------------------------
+
+  private tab(space: Workspace, tabId: string | null | undefined): Tab | null {
+    return (tabId && space.tabs.find(tab => tab.id === tabId)) || null
+  }
+
+  /** The tab on screen and its page, for the bot's side. */
+  active(key: string): { tabId: string; url: string; title: string; contents: WebContents } | null {
+    const space = this.spaces.get(key)
+    const tab = space && this.tab(space, space.activeId)
+    if (!space || !tab) return null
+    const view = this.ensureView(space, tab)
+    return { tabId: tab.id, url: tab.url, title: tab.title, contents: view.webContents }
+  }
+
+  /** Whether some window shows this browser's page now. */
+  shown(key: string): boolean {
+    const space = this.spaces.get(key)
+    return !!space && this.presenter(space) !== null
+  }
+
+  /** A new tab, on screen. With no address it's blank, and the address bar takes the keys. */
+  open(key: string, url: string | undefined, options: { byBot?: boolean; background?: boolean; label?: string } = {}): string | null {
+    const space = this.space(key)
+    if (space.tabs.length >= MAX_TABS) {
+      // The oldest tab the bot opened gives way, else the oldest one: a browser left open for weeks doesn't keep every page.
+      const victim = space.tabs.find(tab => tab.byBot && tab.id !== space.activeId) ?? space.tabs.find(tab => tab.id !== space.activeId)
+      if (victim) this.close(key, victim.id)
+    }
+    const tab: Tab = { id: randomUUID(), view: null, url: url ?? '', title: options.label ?? '', loading: false, byBot: options.byBot === true }
+    space.tabs.push(tab)
+    if (!options.background || !space.activeId) space.activeId = tab.id
+    if (url) this.load(space, tab, url)
+    this.place(space)
+    this.changed(space)
+    this.deps.onPageChanged?.(key)
+    return tab.id
+  }
+
+  /** The bot's open: an address it names shows in a tab already on it, else in a new one. */
+  openForBot(key: string, raw: unknown, label?: string): { tabId: string; url: string } | null {
+    const url = botAddress(raw)
+    if (!url) return null
+    const space = this.space(key)
+    const had = space.tabs.find(tab => sameAddress(tab.url, url))
+    if (had) {
+      this.activate(key, had.id)
+      return { tabId: had.id, url: had.url }
+    }
+    const tabId = this.open(key, url, { byBot: true, label })
+    return tabId ? { tabId, url } : null
+  }
+
+  /** The bot's close: the tab on an address, or with none, every tab the bot opened. */
+  closeForBot(key: string, raw: unknown): number {
+    const space = this.spaces.get(key)
+    if (!space) return 0
+    const url = typeof raw === 'string' && raw.trim() ? botAddress(raw) : null
+    const gone = space.tabs.filter(tab => (url ? sameAddress(tab.url, url) : tab.byBot))
+    for (const tab of gone) this.close(key, tab.id)
+    return gone.length
+  }
+
+  command(key: string, command: BrowserCommand): void {
+    const space = this.space(key)
+    if (command.kind === 'new') {
+      const typed = command.url ? typedAddress(command.url) : null
+      const tabId = this.open(key, typed && 'url' in typed ? typed.url : undefined)
+      const opened = tabId ? this.tab(space, tabId) : null
+      // An address a browser doesn't open says so in its new tab, as it does in one already open.
+      if (opened && typed && !('url' in typed) && typed.note !== 'empty') {
+        opened.error = addressNote(typed.note)
+        this.changed(space)
+      }
+      return
+    }
+    if (command.kind === 'pause') {
+      space.paused = command.paused
+      this.changed(space)
+      return
+    }
+    const tab = this.tab(space, command.tabId)
+    if (!tab) return
+    if (command.kind === 'close') return this.close(key, tab.id)
+    if (command.kind === 'activate') return this.activate(key, tab.id)
+    if (command.kind === 'move') {
+      const from = space.tabs.indexOf(tab)
+      space.tabs.splice(from, 1)
+      const to = command.before ? space.tabs.findIndex(other => other.id === command.before) : -1
+      space.tabs.splice(to < 0 ? space.tabs.length : to, 0, tab)
+      return this.changed(space)
+    }
+    if (command.kind === 'go') {
+      const typed = typedAddress(command.address)
+      if (!('url' in typed)) {
+        tab.error = addressNote(typed.note)
+        return this.changed(space)
+      }
+      this.load(space, tab, typed.url)
+      this.focusPage(space, tab)
+      return
+    }
+    const contents = tab.view?.webContents
+    if (!contents || contents.isDestroyed()) {
+      if (command.kind === 'reload' && tab.url) this.load(space, tab, tab.url)
+      return
+    }
+    if (command.kind === 'back') contents.navigationHistory.goBack()
+    else if (command.kind === 'forward') contents.navigationHistory.goForward()
+    else if (command.kind === 'reload') contents.reload()
+    else contents.stop()
+  }
+
+  activate(key: string, tabId: string): void {
+    const space = this.space(key)
+    const tab = this.tab(space, tabId)
+    if (!tab || space.activeId === tab.id) return
+    space.activeId = tab.id
+    this.place(space)
+    this.changed(space)
+    this.deps.onPageChanged?.(key)
+  }
+
+  close(key: string, tabId: string): void {
+    const space = this.spaces.get(key)
+    const tab = space && this.tab(space, tabId)
+    if (!space || !tab) return
+    const next = tabAfterClose(space.tabs.map(other => other.id), tab.id, space.activeId)
+    space.tabs = space.tabs.filter(other => other !== tab)
+    space.activeId = next
+    this.dropView(space, tab)
+    this.place(space)
+    this.changed(space)
+    this.deps.onPageChanged?.(key)
+  }
+
+  private dropView(space: Workspace, tab: Tab): void {
+    const view = tab.view
+    tab.view = null
+    if (!view) return
+    if (space.attached?.tabId === tab.id) {
+      this.detach(space)
+    }
+    const contents = view.webContents
+    if (!contents.isDestroyed()) contents.close()
+  }
+
+  private load(space: Workspace, tab: Tab, url: string): void {
+    tab.url = url
+    tab.error = undefined
+    tab.loading = true
+    const view = this.ensureView(space, tab)
+    void view.webContents.loadURL(url).catch(() => undefined)
+    // A blank tab has no page laid over the panel until it has an address.
+    if (space.activeId === tab.id) this.place(space)
+    this.changed(space)
+  }
+
+  private ensureView(space: Workspace, tab: Tab): WebContentsView {
+    if (tab.view && !tab.view.webContents.isDestroyed()) return tab.view
+    const view = new WebContentsView({
+      webPreferences: { session: this.session(space.key), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: true }
+    })
+    view.setBackgroundColor('#ffffff')
+    tab.view = view
+    this.wire(space, tab, view.webContents)
+    if (tab.url && !tab.loading) {
+      // A tab kept from the last run: its page loads now that it's wanted.
+      tab.loading = true
+      void view.webContents.loadURL(tab.url).catch(() => undefined)
+    }
+    return view
+  }
+
+  /** What a tab's page tells its tab, where it may go, and what it may open. */
+  private wire(space: Workspace, tab: Tab, contents: WebContents): void {
+    const alive = () => space.tabs.includes(tab) && tab.view?.webContents === contents
+    const go = (url: string, event: { preventDefault(): void }) => {
+      const where = browserGoes('web', url, contents.getURL(), isMac)
+      if (where === 'stay') return
+      event.preventDefault()
+      if (where === 'external') void shell.openExternal(url)
+    }
+    contents.on('will-navigate', (event, url) => go(url, event))
+    contents.on('will-redirect', (event, url) => go(url, event))
+    contents.setWindowOpenHandler(({ url, disposition }) => {
+      const where = browserGoes('web', url, contents.getURL(), isMac)
+      if (where === 'external') void shell.openExternal(url)
+      if (where !== 'stay' && url !== 'about:blank' && url !== '') return { action: 'deny' }
+      // A page's new window is a new tab, made here so the page that opened it can still talk to it (a sign-in's popup).
+      return {
+        action: 'allow',
+        outlivesOpener: true,
+        createWindow: options => {
+          const opened: Tab = { id: randomUUID(), view: null, url: url === 'about:blank' ? '' : url, title: '', loading: true, byBot: tab.byBot }
+          // The page Chromium made for the popup (options.webContents) is the tab's: it keeps its opener.
+          const view = new WebContentsView(options as Electron.WebContentsViewConstructorOptions)
+          view.setBackgroundColor('#ffffff')
+          opened.view = view
+          this.wire(space, opened, view.webContents)
+          const at = space.tabs.indexOf(tab)
+          space.tabs.splice(at < 0 ? space.tabs.length : at + 1, 0, opened)
+          if (disposition !== 'background-tab') space.activeId = opened.id
+          this.place(space)
+          this.changed(space)
+          return view.webContents
+        }
+      }
+    })
+    const moved = (url: string) => {
+      if (!alive()) return
+      const blank = !tab.url
+      tab.url = url === 'about:blank' ? '' : url
+      tab.error = undefined
+      this.changed(space)
+      if (space.activeId !== tab.id) return
+      // A popup that opened blank and then went somewhere has a page to lay over the panel now.
+      if (blank !== !tab.url) this.place(space)
+      this.deps.onPageChanged?.(space.key)
+    }
+    contents.on('did-navigate', (_event, url) => moved(url))
+    contents.on('did-navigate-in-page', (_event, url, isMainFrame) => {
+      if (isMainFrame) moved(url)
+    })
+    contents.on('page-title-updated', (_event, title) => {
+      if (!alive()) return
+      tab.title = title
+      this.changed(space)
+    })
+    contents.on('did-start-loading', () => {
+      if (!alive()) return
+      tab.loading = true
+      this.changed(space)
+    })
+    contents.on('did-stop-loading', () => {
+      if (!alive()) return
+      tab.loading = false
+      this.changed(space)
+    })
+    contents.on('did-fail-load', (_event, code, description, _url, isMainFrame) => {
+      // -3 is a load another one cut short (a redirect, a new address).
+      if (!alive() || !isMainFrame || code === -3) return
+      tab.loading = false
+      tab.error = `${t('This page couldn’t be opened.')}${description ? ` (${description})` : ''}`
+      this.changed(space)
+    })
+    contents.on('render-process-gone', () => {
+      if (!alive()) return
+      tab.loading = false
+      tab.error = t('This page stopped working. Reload it to try again.')
+      this.changed(space)
+    })
+    contents.on('destroyed', () => {
+      // A page that closed itself (window.close) takes its tab with it.
+      if (alive()) this.close(space.key, tab.id)
+    })
+    contents.on('before-input-event', (event, input) => {
+      if (input.type !== 'keyDown') return
+      if (this.shortcut(space, tab, input)) event.preventDefault()
+      else this.deps.onHumanInput?.(space.key, tab.id, 'key')
+    })
+    contents.on('context-menu', (_event, params) => this.pageMenu(space, tab, contents, params))
+  }
+
+  /** A browser's own keys, pressed while a page has them. */
+  private shortcut(space: Workspace, tab: Tab, input: Electron.Input): boolean {
+    const mod = isMac ? input.meta : input.control
+    const key = input.key.toLowerCase()
+    const contents = tab.view?.webContents
+    if (!contents) return false
+    if (mod && !input.alt && key === 'r') return contents.reload(), true
+    if (key === 'f5') return contents.reload(), true
+    if (mod && !input.alt && !input.shift && key === 'w') return this.close(space.key, tab.id), true
+    if (mod && !input.alt && !input.shift && key === 't') return this.open(space.key, undefined), this.focusAddress(space), true
+    if (mod && !input.alt && !input.shift && key === 'l') return this.focusAddress(space), true
+    if ((isMac ? mod && key === '[' : input.alt && key === 'arrowleft') && contents.navigationHistory.canGoBack()) return contents.navigationHistory.goBack(), true
+    if ((isMac ? mod && key === ']' : input.alt && key === 'arrowright') && contents.navigationHistory.canGoForward()) return contents.navigationHistory.goForward(), true
+    if (input.control && key === 'tab') {
+      const at = space.tabs.indexOf(tab)
+      const next = space.tabs[(at + (input.shift ? space.tabs.length - 1 : 1)) % space.tabs.length]
+      if (next) this.activate(space.key, next.id)
+      return true
+    }
+    return false
+  }
+
+  /** The address bar takes the keys, in the window showing the browser. */
+  private focusAddress(space: Workspace): void {
+    const presenter = this.presenter(space)
+    const window = presenter && windowOf(presenter.contentsId)
+    if (!presenter || !window) return
+    window.webContents.focus()
+    this.focusRequests?.(presenter.contentsId, space.key)
+  }
+
+  /** Set by the app: tells a window's panel to put the keys in its address bar. */
+  focusRequests: ((contentsId: number, key: string) => void) | null = null
+
+  private focusPage(space: Workspace, tab: Tab): void {
+    if (space.attached?.tabId === tab.id) tab.view?.webContents.focus()
+  }
+
+  private pageMenu(space: Workspace, tab: Tab, contents: WebContents, params: Electron.ContextMenuParams): void {
+    const items: MenuItemConstructorOptions[] = []
+    const selection = params.selectionText.trim()
+    const picked = { url: tab.url, title: tab.title }
+    const bot = this.botNames.get(space.key) ?? 'Hermes'
+    if (params.linkURL) {
+      items.push({ label: t('Open Link in New Tab'), click: () => this.open(space.key, params.linkURL, { background: true }) })
+      items.push({ label: t('Copy Link'), click: () => clipboard.writeText(params.linkURL) })
+      items.push({ type: 'separator' })
+    }
+    if (this.deps.onAsk) {
+      if (selection) items.push({ label: t('Ask {bot} About This', { bot }), click: () => this.deps.onAsk?.(space.key, { ...picked, selection }) })
+      else if (params.mediaType === 'image' && params.srcURL) items.push({ label: t('Ask {bot} About This Picture', { bot }), click: () => this.deps.onAsk?.(space.key, { ...picked, image: params.srcURL }) })
+      else if (params.linkURL) items.push({ label: t('Ask {bot} About This Link', { bot }), click: () => this.deps.onAsk?.(space.key, { ...picked, link: params.linkURL }) })
+      else items.push({ label: t('Ask {bot} About This Page', { bot }), click: () => this.deps.onAsk?.(space.key, picked) })
+      items.push({ type: 'separator' })
+    }
+    if (params.isEditable) {
+      items.push({ role: 'cut', enabled: params.editFlags.canCut }, { role: 'copy', enabled: params.editFlags.canCopy }, { role: 'paste', enabled: params.editFlags.canPaste }, { role: 'selectAll' })
+    } else if (selection) {
+      items.push({ role: 'copy' })
+    }
+    if (params.mediaType === 'image' && params.srcURL) items.push({ label: t('Copy Picture Address'), click: () => clipboard.writeText(params.srcURL) })
+    if (items.length && items[items.length - 1]!.type !== 'separator') items.push({ type: 'separator' })
+    items.push(
+      { label: t('Back'), enabled: contents.navigationHistory.canGoBack(), click: () => contents.navigationHistory.goBack() },
+      { label: t('Forward'), enabled: contents.navigationHistory.canGoForward(), click: () => contents.navigationHistory.goForward() },
+      { label: t('Reload'), click: () => contents.reload() }
+    )
+    if (tab.url) items.push({ type: 'separator' }, { label: t('Open in Browser'), click: () => void shell.openExternal(tab.url) })
+    const window = space.attached?.window
+    Menu.buildFromTemplate(items).popup(window && !window.isDestroyed() ? { window } : {})
+  }
+
+  /** The bots' names, for the page menu's Ask, as the windows showing their browsers say them. */
+  private readonly botNames = new Map<string, string>()
+
+  // --- Where the page is drawn --------------------------------------------------
+
+  /** A window shows this browser with its page area at `place`, or (null) no longer shows it. */
+  present(contents: WebContents, key: string, place: BrowserPlace | null, botName?: string, ownWindow = false): void {
+    const space = this.space(key)
+    if (botName) this.botNames.set(key, botName)
+    if (!place) {
+      space.presenters.delete(contents.id)
+      if (space.windowContents === contents.id) space.windowContents = null
+    } else {
+      const had = space.presenters.get(contents.id)
+      space.presenters.set(contents.id, { contentsId: contents.id, place, at: had?.at ?? Date.now() })
+      if (ownWindow && space.windowContents !== contents.id) {
+        space.windowContents = contents.id
+        this.changed(space)
+      }
+      // A window that starts showing a browser another one has hears so.
+      if (!had) this.deps.onHere(contents.id, key, this.presenter(space)?.contentsId === contents.id)
+    }
+    this.place(space)
+  }
+
+  /** This window's panel takes the page from another window showing the same browser. */
+  claim(contents: WebContents, key: string): void {
+    const space = this.spaces.get(key)
+    const presenter = space?.presenters.get(contents.id)
+    if (!space || !presenter) return
+    presenter.at = Date.now()
+    this.place(space)
+  }
+
+  /** A window's page went away (closed, reloaded): it shows no browser. */
+  forget(contentsId: number): void {
+    for (const space of this.spaces.values()) {
+      const was = space.presenters.delete(contentsId)
+      const own = space.windowContents === contentsId
+      if (own) space.windowContents = null
+      if (was || own) {
+        this.place(space)
+        if (own) this.changed(space)
+      }
+    }
+  }
+
+  /** Which window has the page: the browser's own window, else the one that showed it last. */
+  private presenter(space: Workspace): Presenter | null {
+    const own = space.windowContents !== null ? space.presenters.get(space.windowContents) : null
+    if (own) return own
+    let newest: Presenter | null = null
+    for (const presenter of space.presenters.values()) if (!newest || presenter.at > newest.at) newest = presenter
+    return newest
+  }
+
+  /** Whether this window's panel has the page, or another window does. */
+  presents(contentsId: number, key: string): boolean {
+    const space = this.spaces.get(key)
+    return !!space && this.presenter(space)?.contentsId === contentsId
+  }
+
+  private detach(space: Workspace): void {
+    const attached = space.attached
+    space.attached = null
+    if (!attached) return
+    const view = this.tab(space, attached.tabId)?.view
+    if (view && !attached.window.isDestroyed()) {
+      try {
+        attached.window.contentView.removeChildView(view)
+      } catch {
+        // Already gone with its window.
+      }
+    }
+  }
+
+  /** Lays the tab on screen over its window's page area, or takes it off. */
+  private place(space: Workspace): void {
+    const presenter = this.presenter(space)
+    const holder = presenter?.contentsId ?? null
+    if (holder !== space.holder) {
+      space.holder = holder
+      for (const id of space.presenters.keys()) this.deps.onHere(id, space.key, id === holder)
+    }
+    const window = presenter ? windowOf(presenter.contentsId) : null
+    const tab = this.tab(space, space.activeId)
+    if (!presenter || !window || !tab || !tab.url || presenter.place.width < 1 || presenter.place.height < 1) {
+      this.detach(space)
+      this.endStill(space)
+      return
+    }
+    const view = this.ensureView(space, tab)
+    if (space.attached && (space.attached.window !== window || space.attached.tabId !== tab.id)) this.detach(space)
+    if (!space.attached) {
+      window.contentView.addChildView(view)
+      space.attached = { window, tabId: tab.id }
+    }
+    // The panel measures in its page's own pixels: a zoomed app (its text size) scales them.
+    const zoom = window.webContents.getZoomFactor() || 1
+    const { x, y, width, height } = presenter.place
+    view.setBounds({ x: Math.round(x * zoom), y: Math.round(y * zoom), width: Math.round(width * zoom), height: Math.round(height * zoom) })
+    if (presenter.place.covered) {
+      if (space.still !== tab.id) void this.giveWay(space, presenter.contentsId, tab, view)
+    } else {
+      view.setVisible(true)
+      this.endStill(space)
+    }
+  }
+
+  /** Something of the app's is over the page area: a picture of the page stands in, and the page itself hides. */
+  private async giveWay(space: Workspace, contentsId: number, tab: Tab, view: WebContentsView): Promise<void> {
+    space.still = tab.id
+    let picture: string | null = null
+    try {
+      const image = await view.webContents.capturePage()
+      picture = image.isEmpty() ? null : image.toDataURL()
+    } catch {
+      // No picture: the area shows the panel's own background.
+    }
+    // Uncovered meanwhile (endStill took the mark down): the page stays as it is.
+    if (space.still !== tab.id) return
+    const now = this.presenter(space)
+    if (!now || now.contentsId !== contentsId || !now.place.covered || space.attached?.tabId !== tab.id || tab.view !== view) {
+      // Another tab or window took over while the picture was taken: laid out again for what shows now.
+      space.still = null
+      this.place(space)
+      return
+    }
+    this.stillFor.set(space.key, contentsId)
+    this.deps.onStill(contentsId, space.key, picture ?? '')
+    view.setVisible(false)
+  }
+
+  /** The window each browser's still picture was sent to, so it's taken down there even after another window took the page. */
+  private readonly stillFor = new Map<string, number>()
+
+  private endStill(space: Workspace): void {
+    space.still = null
+    const shownIn = this.stillFor.get(space.key)
+    if (shownIn === undefined) return
+    this.stillFor.delete(space.key)
+    this.deps.onStill(shownIn, space.key, null)
+  }
+
+  /** The bot is acting in this browser (its working line), or stopped. */
+  setWorking(key: string, working: boolean): void {
+    const space = this.spaces.get(key)
+    if (!space || space.working === working) return
+    space.working = working
+    this.deps.onState(this.state(key))
+  }
+
+  paused(key: string): boolean {
+    return this.spaces.get(key)?.paused === true
+  }
+
+  /** Every page closes, as Conduit quits. */
+  closeAll(): void {
+    this.save()
+    for (const space of this.spaces.values()) {
+      this.detach(space)
+      for (const tab of space.tabs) {
+        const contents = tab.view?.webContents
+        tab.view = null
+        if (contents && !contents.isDestroyed()) contents.close()
+      }
+    }
+  }
+
+  /** Signs a bot's browser out everywhere and closes its tabs. */
+  async clear(key: string): Promise<void> {
+    const space = this.spaces.get(key)
+    if (space) for (const tab of [...space.tabs]) this.close(key, tab.id)
+    delete this.loadKept()[key]
+    this.saveSoon()
+    await session.fromPartition(browserPartition(key)).clearStorageData()
+  }
+}
+
+function windowOf(contentsId: number): BrowserWindow | null {
+  for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed() && window.webContents.id === contentsId) return window
+  return null
+}
+
+/** Two addresses of one page: the same but for a trailing slash and a fragment. */
+function sameAddress(a: string, b: string): boolean {
+  const bare = (url: string) => url.replace(/#.*$/, '').replace(/\/$/, '')
+  return !!a && bare(a) === bare(b)
+}

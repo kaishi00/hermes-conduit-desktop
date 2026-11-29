@@ -55,6 +55,8 @@ interface Props {
   onStagedChange?: (staged: boolean) => void
   /** Why the staged files can't go with this message, checked on Send, or null. */
   checkAttachments?: (attachments: StagedAttachment[]) => string | null
+  /** The page on screen in the shared browser beside the chat, which goes with the message until it's left out. */
+  browserPage?: { site: string; title: string; onLeaveOut: () => void }
   /** A quote from the transcript: words go in the draft, a whole message becomes the "Replying to" chip. */
   quote?: QuoteRequest | null
   /** Files to stage now (Quick ask's screenshot), once per id. */
@@ -112,6 +114,7 @@ export function Composer({
   dropZone,
   onStagedChange,
   checkAttachments,
+  browserPage,
   quote,
   stageFiles,
   screenshot,
@@ -764,6 +767,17 @@ export function Composer({
                 <span className="slash-description">{bot.title}</span>
               </button>
             ))}
+          </div>
+        ) : null}
+        {browserPage ? (
+          <div className="reply-chip viewing-chip" title={t('This page goes with your message, with what you selected on it ({site}).', { site: browserPage.site })}>
+            <span className="reply-chip-body">
+              <span className="reply-chip-name">{t('Viewing')}</span>
+              <span className="reply-chip-text">{browserPage.title}</span>
+            </span>
+            <button className="staged-remove" aria-label={t('Leave the page out')} title={t('Leave the page out')} onClick={browserPage.onLeaveOut}>
+              <Icon name="close" />
+            </button>
           </div>
         ) : null}
         {replyTo ? (

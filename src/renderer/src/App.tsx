@@ -43,7 +43,7 @@ import { useDashboardProfiles } from './state/useDashboardProfiles'
 import { setDesktopCardsHost } from './state/desktopCards'
 import { setKanbanHost } from './state/useKanban'
 import { setPictureHost } from './state/gatewayPictures'
-import { LIST_COLUMN, PANEL_COLUMN, besideChatFits, readListHidden, readWidth, shownListWidth, shownPanelWidth, writeListHidden, writeWidth } from './state/columnWidths'
+import { LIST_COLUMN, PANEL_COLUMN, RAIL_WIDTH, besideChatFits, readListHidden, readWidth, shownListWidth, shownPanelWidth, writeListHidden, writeWidth } from './state/columnWidths'
 import { BesideChatPane, type BesideChat } from './components/BesideChat'
 import { WorkspaceTabStrip, type TabLabel } from './components/WorkspaceTabStrip'
 import {
@@ -65,6 +65,8 @@ import { useLinkOpener } from './state/linkOpener'
 import { HeaderMenu, useHeaderMenu, type HeaderMenuItem } from './components/HeaderMenu'
 import { Workbench } from './components/Workbench'
 import { BENCH_COLUMN, benchHold, benchPlace, readBenchOpen, shownBenchWidth, writeBenchOpen } from './state/workbench'
+import { BROWSER_COLUMN, askedDraft, readBrowserOpen, shownBrowserWidth, useChatBrowser, writeBrowserOpen } from './state/sharedBrowser'
+import { SharedBrowserPanel } from './components/SharedBrowser'
 import { FileLinks } from './components/Markdown'
 import { WorkLinks, type WorkLinkActions } from './components/WorkLinkCard'
 import { readChatAhead } from './state/readAhead'
@@ -827,6 +829,12 @@ function Shell({
       // Kept for this window only.
     }
   }, [])
+  // The shared browser beside the chat (Eric, 2026-11-29): open until closed, for whichever bot the chat is with.
+  const [browserOpen, setBrowserOpen] = useState(readBrowserOpen)
+  const showBrowser = useCallback((open: boolean) => {
+    setBrowserOpen(open)
+    writeBrowserOpen(open)
+  }, [])
   // The workbench beside a chat with a folder (Eric, 2026-11-26, "B · Project mode"): ⌘B or Ctrl+B, or the header's button.
   // Open, it takes the side panel's place and tucks the chat list to its faces, until the list is shown again.
   const [benchOpen, setBenchOpen] = useState(readBenchOpen)
@@ -865,6 +873,7 @@ function Shell({
       lastTab.current = 'files'
       setArtifactsOpen(false)
       setWorkOpen(false)
+      showBrowser(false)
       showFiles(true)
     },
     notice: text => notice(text, 'info')
@@ -1249,6 +1258,11 @@ function Shell({
   const outputs = useTranscriptValue(transcriptStore, state => state.items.filter(item => item.kind === 'output').length)
   const controlPulse = turnsDone + outputs
   const workBot = roster.bots?.find(bot => bot.name === (selected.profile ?? 'default'))
+  // The bot's browser: its own tabs and sign-ins, per dashboard and profile, the same in every chat with it.
+  const browserBot = useMemo(
+    () => (section === 'chats' && status.url ? { host: status.url, profile: selected.profile ?? 'default', botName: workBot?.title ?? 'Hermes' } : null),
+    [section, status.url, selected.profile, workBot?.title]
+  )
   /** The Bot Chat a workstream's chat is going back to, which opens where it was left (desktop#755). */
   const backToBotChat = useRef<string | null>(null)
   // A bot's chat (its Bot Chat, one not resolved yet, or a workstream's) offers its work once the host answers with some.
@@ -1325,9 +1339,10 @@ function Shell({
   const panelTabs: PanelTab[] = [
     ...(workHere && (work.snapshot || work.error) ? (['work'] as const) : []),
     ...(selected.id ? (['chat'] as const) : []),
-    ...(chat.cwd ? (['files'] as const) : [])
+    ...(chat.cwd ? (['files'] as const) : []),
+    ...(browserBot ? (['browser'] as const) : [])
   ]
-  const shownTab: PanelTab | null = artifactsOpen && selected.id ? 'chat' : showWork ? 'work' : filesOpen && chat.cwd ? 'files' : null
+  const shownTab: PanelTab | null = artifactsOpen && selected.id ? 'chat' : showWork ? 'work' : filesOpen && chat.cwd ? 'files' : browserOpen && browserBot ? 'browser' : null
   const lastTab = useRef<PanelTab>('work')
   const openTab = (tab: PanelTab | null) => {
     if (tab) lastTab.current = tab
@@ -1336,7 +1351,24 @@ function Shell({
     setArtifactsOpen(tab === 'chat')
     setWorkOpen(tab === 'work')
     showFiles(tab === 'files')
+    showBrowser(tab === 'browser')
   }
+  const openTabRef = useRef(openTab)
+  openTabRef.current = openTab
+  const browserShown = shownTab === 'browser' && !benchShown && !dockedChat && section === 'chats'
+  // The chat's side of its bot's browser: the bot's requests reach it, its opens show it, Ask lands in the draft, and the page on screen goes with a message.
+  const chatBrowser = useChatBrowser({
+    bot: dockedChat ? null : browserBot,
+    sessionId: chat.liveId ?? null,
+    panelShown: browserShown,
+    onReveal: () => openTabRef.current('browser'),
+    onAsk: ask => {
+      const draft = askedDraft(ask)
+      if (draft) setQuote(quoteRequest(draft))
+      window.focus()
+      requestAnimationFrame(() => chatPane.current?.querySelector<HTMLTextAreaElement>('textarea')?.focus())
+    }
+  })
   const workDot = workHere ? workCount(work.snapshot) : null
   // The tabs show where there's more than one to pick between.
   const panelTabBar = shownTab && panelTabs.length > 1 ? <PanelTabs tabs={panelTabs} shown={shownTab} onPick={openTab} work={work.snapshot} /> : null
@@ -1388,6 +1420,14 @@ function Shell({
   const listWidth = shownListWidth(listLive ?? listStored, windowWidth - listColumn)
   const listTaken = (section === 'chats' || section === 'room' || section === 'bots') && listHidden ? 0 : (listWidth ?? Math.min(320, Math.max(240, windowWidth * 0.28))) + listColumn
   const panelWidth = shownPanelWidth(panelLive ?? panelStored, windowWidth, listTaken)
+  const [browserStored, setBrowserStored] = useState(() => readWidth(BROWSER_COLUMN))
+  const [browserLive, setBrowserLive] = useState<number | null>(null)
+  const browserWidth = shownBrowserWidth(browserLive ?? browserStored, windowWidth - RAIL_WIDTH - listTaken)
+  const commitBrowser = (width: number | null) => {
+    setBrowserLive(null)
+    setBrowserStored(width)
+    writeWidth(BROWSER_COLUMN, width)
+  }
   const [benchStored, setBenchStored] = useState(() => readWidth(BENCH_COLUMN))
   const [benchLive, setBenchLive] = useState<number | null>(null)
   const benchWidth = shownBenchWidth(benchLive ?? benchStored, windowWidth, listTaken)
@@ -3147,7 +3187,8 @@ function Shell({
           {
             ...(listWidth !== null ? { '--list-width': `${listWidth}px` } : {}),
             ...(panelWidth !== null ? { '--panel-width': `${panelWidth}px` } : {}),
-            '--bench-width': `${benchWidth}px`
+            '--bench-width': `${benchWidth}px`,
+            '--browser-width': `${browserWidth}px`
           } as CSSProperties
         }
       >
@@ -3503,6 +3544,7 @@ function Shell({
                 }}
               />
               <Composer
+                browserPage={chatBrowser.viewing}
                 sendNow={sendNow}
                 placeholder={t('Message {name}…', { name: botTitle })}
                 quote={quote}
@@ -3559,7 +3601,9 @@ function Shell({
                   onClose={() => showBench(false)}
                 />
               </>
-            ) : dockedChat ? null : (artifactsOpen && selected.id) || showWork || (filesOpen && chat.cwd) || (beside && besideFits) ? (
+            ) : dockedChat ? null : browserShown ? (
+              <ColumnDivider label={t('Browser width')} bounds={BROWSER_COLUMN} sign={-1} width={browserWidth} onLive={setBrowserLive} onCommit={commitBrowser} />
+            ) : (artifactsOpen && selected.id) || showWork || (filesOpen && chat.cwd) || (beside && besideFits) ? (
               <ColumnDivider label={t('Side panel width')} bounds={PANEL_COLUMN} sign={-1} width={panelWidth} onLive={setPanelLive} onCommit={commitPanel} />
             ) : null}
             {dockedChat || benchShown ? null : artifactsOpen && selected.id ? (
@@ -3605,6 +3649,8 @@ function Shell({
                 onClose={() => showFiles(false)}
                 tabs={panelTabBar}
               />
+            ) : browserShown && browserBot ? (
+              <SharedBrowserPanel bot={browserBot} tabs={panelTabBar} onClose={() => showBrowser(false)} />
             ) : beside && besideFits ? (
               <BesideChatPane
                 key={beside.id}

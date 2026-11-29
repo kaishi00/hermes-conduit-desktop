@@ -7,6 +7,7 @@ import type { Language } from './i18n'
 import type { DeviceReport } from './deviceReports'
 import type { GraphicsState } from './graphics'
 import type { UpdateState } from './updates'
+import type { SharedBrowserApi } from './sharedBrowser'
 
 /** How a dashboard lets us in, from its public sign-in discovery and status. */
 /** `browser`: signed in on the dashboard's own page, or its login proxy's, in Conduit's sign-in window; its cookies are the sign-in. */
@@ -483,6 +484,8 @@ export interface ConduitApi {
   /** A docked chat's page hears whether its pane is on screen (the main window's Chats), from the main window's frame. */
   onDockedShown(listener: (shown: boolean) => void): () => void
   /** Opens a bot's screen in a window of its own, or focuses the one it has; `host` is its dashboard, the one on screen when left out. */
+  /** The shared browser beside the chat (shared/sharedBrowser.ts). */
+  browser: SharedBrowserApi
   openScreenWindow(screen: { profile: string; botName: string; host?: string }): void
   /** The bots whose screen has a window open (their screen keys, shared/screenWindows.ts), now and whenever that changes. */
   screenWindows(): Promise<string[]>
@@ -645,6 +648,21 @@ export const IPC = {
   dockedToPane: 'conduit:docked-to-pane',
   chatWindowsChanged: 'conduit:chat-windows-changed',
   openScreenWindow: 'conduit:open-screen-window',
+  browserState: 'conduit:browser-state',
+  browserStateChanged: 'conduit:browser-state-changed',
+  browserCommand: 'conduit:browser-command',
+  browserPresent: 'conduit:browser-present',
+  browserClaim: 'conduit:browser-claim',
+  browserHere: 'conduit:browser-here',
+  browserStill: 'conduit:browser-still',
+  browserFocusAddress: 'conduit:browser-focus-address',
+  browserOpenWindow: 'conduit:browser-open-window',
+  browserCloseWindow: 'conduit:browser-close-window',
+  browserAsk: 'conduit:browser-ask',
+  browserReveal: 'conduit:browser-reveal',
+  browserChat: 'conduit:browser-chat',
+  browserViewing: 'conduit:browser-viewing',
+  browserClear: 'conduit:browser-clear',
   screenWindows: 'conduit:screen-windows',
   screenWindowsChanged: 'conduit:screen-windows-changed',
   noteScreenViewer: 'conduit:note-screen-viewer',

@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import type { BrowserAsk, BrowserState } from '../shared/sharedBrowser'
 import {
   IPC,
   type AppIconChoice,
@@ -199,6 +200,23 @@ const api: ConduitApi = {
   setChatWindowOnTop: on => ipcRenderer.invoke(IPC.setChatWindowOnTop, on),
   chatWindowOf: (sessionId, show, storedIds) => ipcRenderer.invoke(IPC.chatWindowOf, sessionId, show === true, storedIds ? [...storedIds] : []),
   onChatWindows: listener => listen<string[]>(IPC.chatWindowsChanged, listener),
+  browser: {
+    state: key => ipcRenderer.invoke(IPC.browserState, key),
+    onState: listener => listen<BrowserState>(IPC.browserStateChanged, listener),
+    command: (key, command) => ipcRenderer.send(IPC.browserCommand, key, command),
+    present: (key, place, botName) => ipcRenderer.send(IPC.browserPresent, key, place, botName),
+    claim: key => ipcRenderer.send(IPC.browserClaim, key),
+    onHere: listener => listen<{ key: string; here: boolean }>(IPC.browserHere, listener),
+    onStill: listener => listen<{ key: string; picture: string | null }>(IPC.browserStill, listener),
+    onFocusAddress: listener => listen<string>(IPC.browserFocusAddress, listener),
+    openWindow: bot => ipcRenderer.send(IPC.browserOpenWindow, bot),
+    closeWindow: key => ipcRenderer.send(IPC.browserCloseWindow, key),
+    onAsk: listener => listen<BrowserAsk>(IPC.browserAsk, listener),
+    onReveal: listener => listen<string>(IPC.browserReveal, listener),
+    noteChat: chat => ipcRenderer.send(IPC.browserChat, chat),
+    viewing: key => ipcRenderer.invoke(IPC.browserViewing, key),
+    clear: key => ipcRenderer.invoke(IPC.browserClear, key)
+  },
   openScreenWindow: screen => ipcRenderer.send(IPC.openScreenWindow, screen),
   screenWindows: () => ipcRenderer.invoke(IPC.screenWindows),
   onScreenWindows: listener => listen<string[]>(IPC.screenWindowsChanged, listener),

@@ -1,0 +1,211 @@
+import { describe, expect, it } from 'vitest'
+import {
+  MAX_TABS,
+  SEARCH_URL,
+  botAddress,
+  browserKey,
+  browserWindowHash,
+  browserWindowRequest,
+  emptyBrowser,
+  keptBrowser,
+  parseBrowserKey,
+  shownUrl,
+  siteOf,
+  tabAfterClose,
+  tabTitle,
+  typedAddress,
+  type BrowserState
+} from '../src/shared/sharedBrowser'
+import { NO_PAGE, PAGE_TEXT_NOTE, PREVIEW_READ_MAX_CHARS, answer, failure, windowText, withTabs } from '../src/main/sharedBrowserBot'
+import { BROWSER_COLUMN, CHAT_BESIDE_BROWSER, askedDraft, coverPoints, shownBrowserWidth, viewedPage } from '../src/renderer/src/state/sharedBrowser'
+import { reportBody, surfaceFor } from '../src/renderer/src/state/turnSurface'
+
+const HOST = 'https://hermes.example.com'
+
+describe('the shared browser (Eric, 2026-11-29)', () => {
+  it('keeps a browser per dashboard and profile', () => {
+    expect(browserKey(HOST, 'work')).not.toBe(browserKey(HOST, 'home'))
+    expect(browserKey(HOST, 'work')).not.toBe(browserKey('https://other.example.com', 'work'))
+    expect(browserKey(HOST, undefined)).toBe(browserKey(HOST, 'default'))
+    expect(parseBrowserKey(browserKey(HOST, 'work'))).toEqual({ host: HOST, profile: 'work' })
+    expect(parseBrowserKey('no-separator')).toBeNull()
+    expect(parseBrowserKey(`${HOST}\u001f`)).toBeNull()
+  })
+
+  it('opens a typed address as a browser does', () => {
+    expect(typedAddress('https://example.com/a?b=1')).toEqual({ url: 'https://example.com/a?b=1' })
+    expect(typedAddress('example.com')).toEqual({ url: 'https://example.com/' })
+    expect(typedAddress('  news.example.co.uk/path  ')).toEqual({ url: 'https://news.example.co.uk/path' })
+    // A numbered address is a device on the user's network: plain http.
+    expect(typedAddress('192.168.1.20:8080/x')).toEqual({ url: 'http://192.168.1.20:8080/x' })
+    expect(typedAddress('[2001:db8::1]:8080')).toEqual({ url: 'http://[2001:db8::1]:8080/' })
+    // Words are a search.
+    expect(typedAddress('best tide clock')).toEqual({ url: `${SEARCH_URL}best%20tide%20clock` })
+    expect(typedAddress('heron')).toEqual({ url: `${SEARCH_URL}heron` })
+    expect(typedAddress('what is a.b testing')).toEqual({ url: `${SEARCH_URL}what%20is%20a.b%20testing` })
+    expect(typedAddress('   ')).toEqual({ note: 'empty' })
+  })
+
+  it("doesn't open this computer or another scheme", () => {
+    for (const here of ['localhost', 'localhost:3000/x', 'http://localhost:5173', 'http://127.0.0.1:9119/', 'https://[::1]/', 'app.localhost', '127.0.0.1:8080'])
+      expect(typedAddress(here), here).toEqual({ note: 'this-computer' })
+    for (const other of ['file:///etc/passwd', 'javascript:alert(1)', 'chrome://settings', 'data:text/html,hi', 'ttp://example.com'])
+      expect(typedAddress(other), other).toEqual({ note: 'unsupported' })
+  })
+
+  it("takes the bot's words as an address, never as a search", () => {
+    expect(botAddress('https://example.com/menu')).toBe('https://example.com/menu')
+    expect(botAddress('example.com')).toBe('https://example.com/')
+    expect(botAddress('tide clocks')).toBeNull()
+    expect(botAddress('http://localhost:3000')).toBeNull()
+    expect(botAddress('file:///etc/passwd')).toBeNull()
+    expect(botAddress(42)).toBeNull()
+    // A search it spelled out itself is an address like any other.
+    expect(botAddress(`${SEARCH_URL}tide%20clocks`)).toBe(`${SEARCH_URL}tide%20clocks`)
+  })
+
+  it('shows an address without its clutter, and names a tab', () => {
+    expect(shownUrl('https://example.com/')).toBe('example.com')
+    expect(shownUrl('https://example.com/a/b?c')).toBe('example.com/a/b?c')
+    // A page that isn't secure keeps its scheme, so that shows.
+    expect(shownUrl('http://example.com/')).toBe('http://example.com/')
+    expect(tabTitle({ title: ' Field Notes ', url: 'https://www.example.com/x' }, 'New Tab')).toBe('Field Notes')
+    expect(tabTitle({ title: '', url: 'https://www.example.com/x' }, 'New Tab')).toBe('example.com')
+    expect(tabTitle({ title: '', url: '' }, 'New Tab')).toBe('New Tab')
+    expect(siteOf('https://www.shop.example.com/cart')).toBe('shop.example.com')
+    expect(siteOf('nonsense')).toBe('')
+  })
+
+  it('shows the next tab when the one on screen closes', () => {
+    expect(tabAfterClose(['a', 'b', 'c'], 'b', 'b')).toBe('c')
+    expect(tabAfterClose(['a', 'b', 'c'], 'c', 'c')).toBe('b')
+    expect(tabAfterClose(['a'], 'a', 'a')).toBeNull()
+    // Closing a tab behind the one on screen changes nothing.
+    expect(tabAfterClose(['a', 'b', 'c'], 'a', 'c')).toBe('c')
+  })
+
+  it("carries the bot to the browser's own window in its page's hash", () => {
+    const bot = { host: HOST, profile: 'work', botName: 'Yelan & co' }
+    expect(browserWindowRequest(browserWindowHash(bot))).toEqual(bot)
+    expect(browserWindowRequest(browserWindowHash({ host: HOST, profile: 'work' }))).toEqual({ host: HOST, profile: 'work' })
+    expect(browserWindowRequest('#chat=1')).toBeNull()
+    expect(browserWindowRequest('#browser=%7B%22host%22%3A%22%22%7D')).toBeNull()
+    expect(browserWindowRequest('#browser=not-json')).toBeNull()
+  })
+
+  it('keeps only web pages between runs', () => {
+    expect(keptBrowser({ tabs: [{ url: 'https://a.example/', title: 'A' }, { url: 'file:///x', title: 'no' }, { url: 'http://b.example/', title: 5 }], active: 2 })).toEqual({
+      tabs: [
+        { url: 'https://a.example/', title: 'A' },
+        { url: 'http://b.example/', title: '' }
+      ],
+      active: 0
+    })
+    expect(keptBrowser({ tabs: [{ url: 'https://a.example/', title: 'A' }, { url: 'https://b.example/', title: 'B' }], active: 1 })?.active).toBe(1)
+    expect(keptBrowser({ tabs: [] })).toBeNull()
+    expect(keptBrowser(null)).toBeNull()
+    expect(keptBrowser({ tabs: Array.from({ length: MAX_TABS + 5 }, (_, i) => ({ url: `https://e.example/${i}`, title: '' })), active: 0 })?.tabs).toHaveLength(MAX_TABS)
+  })
+})
+
+describe("the bot's reads of the shared browser", () => {
+  const page = { url: 'https://example.com/a', title: 'A', text: 'x'.repeat(30_000) }
+
+  it("answers a read in Hermes' shape, a window at a time", () => {
+    const first = windowText(page, undefined, undefined)
+    expect(first).toMatchObject({ kind: 'url', url: page.url, title: 'A', start: 0, end: PREVIEW_READ_MAX_CHARS, total_chars: 30_000, note: PAGE_TEXT_NOTE })
+    expect(first.text).toHaveLength(PREVIEW_READ_MAX_CHARS)
+    const rest = windowText(page, first.end, 50_000)
+    expect(rest).toMatchObject({ start: PREVIEW_READ_MAX_CHARS, end: 30_000 })
+    expect(windowText(page, -5, 10)).toMatchObject({ start: 0, end: 10 })
+    expect(windowText(page, 99_999, 10)).toMatchObject({ start: 30_000, end: 30_000, text: '' })
+    expect(windowText(page, 'x', 0)).toMatchObject({ start: 0, end: 1 })
+  })
+
+  it('names the tabs when there are several', () => {
+    const read = windowText({ url: 'https://a.example/', title: 'A', text: 'hello' }, 0, 10)
+    expect(withTabs(read, [{ id: 't1', title: 'A', url: 'https://a.example/' }], 't1')).toBe(read)
+    const several = withTabs(read, [{ id: 't1', title: 'A', url: 'https://a.example/' }, { id: 't2', title: 'B', url: 'https://b.example/' }], 't1')
+    expect(several.active_tab_id).toBe('t1')
+    expect(several.tabs).toEqual([
+      { id: 't1', kind: 'url', label: 'A', url: 'https://a.example/' },
+      { id: 't2', kind: 'url', label: 'B', url: 'https://b.example/' }
+    ])
+    expect(several.note).toContain(PAGE_TEXT_NOTE)
+  })
+
+  it('answers as JSON text, which Hermes hands the model', () => {
+    expect(JSON.parse(answer({ success: true, a: 1 }).value)).toEqual({ success: true, a: 1 })
+    expect(JSON.parse(failure(NO_PAGE).value)).toEqual({ success: false, error: NO_PAGE })
+  })
+})
+
+describe("the browser's panel beside the chat", () => {
+  it("gives the browser the user's width, short of the chat's least beside it", () => {
+    expect(shownBrowserWidth(700, 1400)).toBe(700)
+    expect(shownBrowserWidth(1200, 1400)).toBe(1400 - CHAT_BESIDE_BROWSER)
+    // No width dragged yet: the larger share of the room.
+    expect(shownBrowserWidth(null, 1000)).toBe(580)
+    // A narrow window keeps the chat's column, down to the browser's own least.
+    expect(shownBrowserWidth(700, 600)).toBe(600 - CHAT_BESIDE_BROWSER)
+    expect(shownBrowserWidth(100, 1400)).toBe(BROWSER_COLUMN.min)
+  })
+
+  it('checks the page area in its middle and near its corners', () => {
+    const points = coverPoints({ left: 100, top: 50, width: 400, height: 300 })
+    expect(points[0]).toEqual([300, 200])
+    expect(points).toContainEqual([112, 62])
+    expect(points).toContainEqual([488, 338])
+    for (const [x, y] of points) {
+      expect(x).toBeGreaterThan(100)
+      expect(x).toBeLessThan(500)
+      expect(y).toBeGreaterThan(50)
+      expect(y).toBeLessThan(350)
+    }
+  })
+
+  const browser = (over: Partial<BrowserState> = {}): BrowserState => ({
+    ...emptyBrowser(browserKey(HOST, 'work')),
+    tabs: [
+      { id: 't1', url: 'https://a.example/', title: 'A', loading: false, canGoBack: false, canGoForward: false },
+      { id: 't2', url: 'https://www.b.example/menu', title: '', loading: false, canGoBack: false, canGoForward: false }
+    ],
+    activeId: 't2',
+    ...over
+  })
+
+  it('sends the page on screen with a message, while the browser shows', () => {
+    expect(viewedPage(browser(), true, null)).toEqual({ url: 'https://www.b.example/menu', title: 'b.example' })
+    expect(viewedPage(browser({ activeId: 't1' }), true, null)).toEqual({ url: 'https://a.example/', title: 'A' })
+    // Closed beside the chat and not in a window of its own: the user isn't looking at it.
+    expect(viewedPage(browser(), false, null)).toBeNull()
+    expect(viewedPage(browser({ inWindow: true }), false, null)?.url).toBe('https://www.b.example/menu')
+    // Left out for this page, until another page is on screen.
+    expect(viewedPage(browser(), true, 'https://www.b.example/menu')).toBeNull()
+    expect(viewedPage(browser({ activeId: 't1' }), true, 'https://www.b.example/menu')?.url).toBe('https://a.example/')
+    expect(viewedPage(browser({ tabs: [], activeId: null }), true, null)).toBeNull()
+    expect(viewedPage(null, true, null)).toBeNull()
+  })
+
+  it("puts what the page menu's Ask picked in the draft", () => {
+    const ask = { key: 'k', url: 'https://a.example/', title: 'A' }
+    expect(askedDraft({ ...ask, selection: 'the heron' })).toEqual({ text: 'the heron' })
+    expect(askedDraft({ ...ask, link: 'https://b.example/' })).toEqual({ insert: 'https://b.example/' })
+    expect(askedDraft({ ...ask, image: 'https://a.example/p.png' })).toEqual({ insert: 'https://a.example/p.png' })
+    expect(askedDraft(ask)).toBeNull()
+  })
+
+  it('reports the page with the message, and a Linux PC as its surface', () => {
+    expect(reportBody('s1', 'abc', 'linux', 'typed', false, { url: 'https://a.example/', title: 'A', selection: 'the heron' })).toEqual({
+      session_id: 's1',
+      text_sha256: 'abc',
+      surface: 'linux',
+      input: 'typed',
+      browser: { url: 'https://a.example/', title: 'A', selection: 'the heron' }
+    })
+    expect(reportBody('s1', 'abc', 'mac', 'typed', false, { url: 'https://a.example/', title: '', selection: '' }).browser).toEqual({ url: 'https://a.example/' })
+    expect(reportBody('s1', 'abc', 'mac', 'typed', false, null)).not.toHaveProperty('browser')
+    expect(surfaceFor('linux', ['turn-surface', 'turn-surface-linux'])).toBe('linux')
+    expect(surfaceFor('linux', ['turn-surface'])).toBeNull()
+  })
+})
