@@ -291,3 +291,41 @@ describe('the Artifacts page: pictures the phone shows (Eric, 2026-11-29)', () =
     act(() => root.unmount())
   })
 })
+
+describe('the Artifacts page: desktop#790 review leftovers', () => {
+  it("lists a file once when another profile's row and another address of the same Hermes both carry it", async () => {
+    http.mockImplementation(async (_method: string, path: string) =>
+      path.includes('profile=atlas')
+        ? { ok: true, items: [row('/atlas/plan.png', 3_000)], next_before: null }
+        : { ok: true, items: [], next_before: null }
+    )
+    ;(window as unknown as { conduit: unknown }).conduit = {
+      keptHttp: async (_url: string, path: string) => {
+        if (path === '/api/profiles') return { ok: true, result: { profiles: [{ name: 'atlas' }] } }
+        if (path.startsWith('/api/fs/read-data-url')) return { ok: false, error: '404' }
+        return { ok: true, result: { ok: true, items: [row('/atlas/plan.png', 3_000)], next_before: null } }
+      }
+    }
+    const path = '../src/renderer/src/components/ArtifactsPanel.tsx'
+    const { ArtifactsPanel } = (await import(/* @vite-ignore */ path)) as { ArtifactsPanel: unknown }
+    const host = document.createElement('div')
+    const root = createRoot(host)
+    act(() =>
+      root.render(
+        createElement(ArtifactsPanel as never, {
+          page: true,
+          sessionIds: [],
+          otherStores: [{ profile: 'atlas', ids: [], label: 'Atlas' }],
+          kept: [{ url: 'https://twin.example', state: 'live' }],
+          dashboards: [
+            { url: 'https://here.example', name: 'Here', badge: null },
+            { url: 'https://twin.example', name: 'Twin', badge: null }
+          ]
+        } as never)
+      )
+    )
+    await settle()
+    expect([...host.querySelectorAll('.artifact-name')].map(n => n.textContent)).toEqual(['plan.png'])
+    act(() => root.unmount())
+  })
+})

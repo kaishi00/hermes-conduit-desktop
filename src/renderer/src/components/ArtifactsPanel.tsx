@@ -542,7 +542,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
             className="staged-remove"
             aria-label={item.path ? t('Copy Path') : t('Copy Link')}
             title={item.path ? t('Copy Path') : t('Copy Link')}
-            onClick={() => void navigator.clipboard.writeText(item.url ?? item.path ?? '')}
+            onClick={() => void navigator.clipboard.writeText(item.path ?? item.url ?? '')}
           >
             <Icon name="copy" />
           </button>
@@ -578,7 +578,8 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
       return grouped(shown, item => item.savedAt ?? item.at)
     }
     // One Hermes saved at two or more addresses lists each file once, this host's row first (desktop#308).
-    const hereRows = feed.stores.find(s => s.key === 'here')?.read ?? []
+    // This host's rows, every profile's it read, stand for a file before another address's copy does.
+    const hereRows = feed.stores.filter(s => !s.dashboard).flatMap(s => s.read)
     const items = withoutCopies(feedItems(feed.stores), hereRows, item => !!elsewhere(item)).filter(item => includes(filter, item.kind))
     const reading = feed.pending > 0 || next !== null
     const hiddenNote = showMissing ? null : (

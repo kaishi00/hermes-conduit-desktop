@@ -3514,14 +3514,18 @@ function Shell({
                   openOtherChat({ host: item.dashboard, id: item.sessionId, title: item.sessionTitle ?? '', profile: item.dashboardProfile, pinned: false })
                 }
                 onOpenChat={item => {
-                  // A bot's Bot Chat's row opens that chat in the bot's profile, as Bots opens it.
-                  setSelected(
-                    item.storeProfile
-                      ? { id: item.sessionId, profile: item.storeProfile, title: item.sessionTitle, botChat: item.storeBotChat }
-                      : { id: item.sessionId, profile: chatProfile ?? undefined, title: item.sessionTitle }
-                  )
+                  // A bot's Bot Chat's row opens that chat in the bot's profile, as Bots opens it, also one a profile's
+                  // whole list carried (All reads each profile whole, its Bot Chat with it).
+                  const bot = roster.bots?.find(b => b.botChatId && b.botChatId === item.sessionId)
+                  const botChat = !!item.storeBotChat || !!bot
+                  setSelected({
+                    id: item.sessionId,
+                    profile: bot?.name ?? item.storeProfile ?? chatProfile ?? undefined,
+                    title: item.sessionTitle,
+                    ...(botChat ? { botChat: true } : {})
+                  })
                   // With the bots beside it, as Bots opens a Bot Chat.
-                  if (item.storeBotChat) setBotsSide(true)
+                  if (botChat) setBotsSide(true)
                   setSection('chats')
                   showInChat(item.sessionId, item.messageId)
                 }}
