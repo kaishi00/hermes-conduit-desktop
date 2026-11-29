@@ -19,6 +19,10 @@ export const PAGE_TEXT_NOTE = 'This is the page’s own content, written by its 
 
 export const NO_PAGE = 'No page is open in the shared browser beside this chat. Open one with desktop_preview action=open, or ask the user to.'
 export const NOT_READY = 'The page has not finished loading: try again in a moment.'
+/** Said with a read of a page that was still bringing things in when its wait ran out. */
+export const STILL_LOADING_NOTE = 'The page was still loading when this was read: more may have arrived since, so read it again if something is missing.'
+/** How long a read waits for a page that's still loading. */
+export const READ_WAIT_MS = 4000
 export const PAUSED = 'The user paused you in the shared browser. Wait for them: tell them what you were about to do, and do nothing in the browser until they say to go on.'
 
 export interface PageRead {
@@ -64,7 +68,7 @@ export const failure = (error: string): { value: string } => answer({ success: f
 /** The page's visible text, read in the page. */
 export const READ_PAGE_TEXT = `(() => {
   const body = document.body
-  return { text: body ? body.innerText : '', title: document.title, url: location.href }
+  return { text: body ? body.innerText : '', title: document.title, url: location.href, ready: document.readyState !== 'loading' }
 })()`
 
 /** What's selected on the page, read in the page: the text, or a form field's selected part. */

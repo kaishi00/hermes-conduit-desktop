@@ -130,6 +130,16 @@ export function botAddress(raw: unknown): string | null {
   return typed.url.startsWith(SEARCH_URL) && !raw.trim().startsWith(SEARCH_URL) ? null : typed.url
 }
 
+/** Whether a tab may load an address at all: a web page, never a file, an app page or this computer. Every way in is checked before it; this is the last word. */
+export function tabLoads(url: string): boolean {
+  if (!/^https?:\/\//i.test(url)) return false
+  try {
+    return !isLoopbackHost(new URL(url).hostname)
+  } catch {
+    return false
+  }
+}
+
 /** What the address bar shows for a page: its address without the scheme's clutter. */
 export function shownUrl(url: string): string {
   const bare = url.replace(/^https:\/\//i, '')
@@ -184,7 +194,7 @@ export function browserWindowRequest(hash: string): BrowserBot | null {
 
 /** What's kept of a browser between runs: its tabs' addresses and the one shown. */
 export interface KeptBrowser {
-  tabs: { url: string; title: string }[]
+  tabs: { url: string; title: string; byBot?: boolean }[]
   active: number
 }
 
@@ -192,9 +202,9 @@ export function keptBrowser(raw: unknown): KeptBrowser | null {
   const value = raw as Partial<KeptBrowser> | null
   if (!value || !Array.isArray(value.tabs)) return null
   const tabs = value.tabs
-    .filter((tab): tab is { url: string; title: string } => !!tab && typeof tab.url === 'string' && /^https?:\/\//i.test(tab.url))
+    .filter((tab): tab is { url: string; title: string; byBot?: boolean } => !!tab && typeof tab.url === 'string' && /^https?:\/\//i.test(tab.url))
     .slice(0, MAX_TABS)
-    .map(tab => ({ url: tab.url, title: typeof tab.title === 'string' ? tab.title.slice(0, 300) : '' }))
+    .map(tab => ({ url: tab.url, title: typeof tab.title === 'string' ? tab.title.slice(0, 300) : '', ...(tab.byBot === true ? { byBot: true } : {}) }))
   if (!tabs.length) return null
   const active = typeof value.active === 'number' && Number.isInteger(value.active) && value.active >= 0 && value.active < tabs.length ? value.active : 0
   return { tabs, active }

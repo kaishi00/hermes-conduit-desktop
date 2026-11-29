@@ -23,6 +23,7 @@ import {
   keptBrowser,
   parseBrowserKey,
   tabAfterClose,
+  tabLoads,
   typedAddress,
   type BrowserCommand,
   type BrowserPlace,
@@ -147,7 +148,7 @@ export class SharedBrowser {
     if (this.spaces.has(key) || !parseBrowserKey(key)) return null
     const kept = this.loadKept()[key]
     if (!kept) return null
-    const tabs: Tab[] = kept.tabs.map(tab => ({ id: randomUUID(), view: null, url: tab.url, title: tab.title, loading: false, byBot: false }))
+    const tabs: Tab[] = kept.tabs.map(tab => ({ id: randomUUID(), view: null, url: tab.url, title: tab.title, loading: false, byBot: tab.byBot === true }))
     const space: Workspace = { key, tabs, activeId: tabs[kept.active]?.id ?? tabs[0]?.id ?? null, presenters: new Map(), windowContents: null, attached: null, working: false, paused: false, still: null, holder: null }
     this.spaces.set(key, space)
     return space
@@ -195,7 +196,7 @@ export class SharedBrowser {
         delete kept[space.key]
         continue
       }
-      kept[space.key] = { tabs: tabs.map(tab => ({ url: tab.url, title: tab.title })), active: Math.max(0, tabs.findIndex(tab => tab.id === space.activeId)) }
+      kept[space.key] = { tabs: tabs.map(tab => ({ url: tab.url, title: tab.title, ...(tab.byBot ? { byBot: true } : {}) })), active: Math.max(0, tabs.findIndex(tab => tab.id === space.activeId)) }
     }
     try {
       writeFileAtomic(this.keptPath(), JSON.stringify(kept))
@@ -251,7 +252,8 @@ export class SharedBrowser {
       const victim = space.tabs.find(tab => tab.byBot && tab.id !== space.activeId) ?? space.tabs.find(tab => tab.id !== space.activeId)
       if (victim) this.close(key, victim.id)
     }
-    const tab: Tab = { id: randomUUID(), view: null, url: url ?? '', title: options.label ?? '', loading: false, byBot: options.byBot === true }
+    // Its address is set as it loads, so one a tab doesn't load is never left on it to be loaded later.
+    const tab: Tab = { id: randomUUID(), view: null, url: '', title: options.label ?? '', loading: false, byBot: options.byBot === true }
     space.tabs.push(tab)
     if (!options.background || !space.activeId) space.activeId = tab.id
     if (url) this.load(space, tab, url)
@@ -269,6 +271,8 @@ export class SharedBrowser {
     const had = space.tabs.find(tab => sameAddress(tab.url, url))
     if (had) {
       this.activate(key, had.id)
+      // A tab whose page didn't open is tried again: the bot asked for the page, not for what's left of it.
+      if (had.error) this.load(space, had, url)
       return { tabId: had.id, url: had.url }
     }
     const tabId = this.open(key, url, { byBot: true, label })
@@ -370,6 +374,11 @@ export class SharedBrowser {
   }
 
   private load(space: Workspace, tab: Tab, url: string): void {
+    if (!tabLoads(url)) {
+      // A file, an app page, this computer: no way in leads here, and none that's added later will.
+      tab.error = addressNote(namesThisComputer(url) ? 'this-computer' : 'unsupported')
+      return this.changed(space)
+    }
     tab.url = url
     tab.error = undefined
     tab.loading = true
@@ -388,7 +397,7 @@ export class SharedBrowser {
     view.setBackgroundColor('#ffffff')
     tab.view = view
     this.wire(space, tab, view.webContents)
-    if (tab.url && !tab.loading) {
+    if (tab.url && !tab.loading && tabLoads(tab.url)) {
       // A tab kept from the last run: its page loads now that it's wanted.
       tab.loading = true
       void view.webContents.loadURL(tab.url).catch(() => undefined)
@@ -529,8 +538,13 @@ export class SharedBrowser {
     const selection = params.selectionText.trim()
     const picked = { url: tab.url, title: tab.title }
     const bot = this.botNames.get(space.key) ?? 'Hermes'
+    // The page's own controls outlive it only by a moment: a tab the bot closed under an open menu does nothing.
+    const live = (act: () => void) => () => {
+      if (!contents.isDestroyed() && space.tabs.includes(tab)) act()
+    }
     if (params.linkURL) {
-      items.push({ label: t('Open Link in New Tab'), click: () => this.open(space.key, params.linkURL, { background: true }) })
+      // Only a link the page itself could follow in place opens in a tab: a web page's link to a file or to the app's own pages doesn't.
+      if (browserGoes('web', params.linkURL, contents.getURL(), isMac) === 'stay') items.push({ label: t('Open Link in New Tab'), click: live(() => this.open(space.key, params.linkURL, { background: true })) })
       items.push({ label: t('Copy Link'), click: () => clipboard.writeText(params.linkURL) })
       items.push({ type: 'separator' })
     }
@@ -549,9 +563,9 @@ export class SharedBrowser {
     if (params.mediaType === 'image' && params.srcURL) items.push({ label: t('Copy Picture Address'), click: () => clipboard.writeText(params.srcURL) })
     if (items.length && items[items.length - 1]!.type !== 'separator') items.push({ type: 'separator' })
     items.push(
-      { label: t('Back'), enabled: contents.navigationHistory.canGoBack(), click: () => contents.navigationHistory.goBack() },
-      { label: t('Forward'), enabled: contents.navigationHistory.canGoForward(), click: () => contents.navigationHistory.goForward() },
-      { label: t('Reload'), click: () => contents.reload() }
+      { label: t('Back'), enabled: contents.navigationHistory.canGoBack(), click: live(() => contents.navigationHistory.goBack()) },
+      { label: t('Forward'), enabled: contents.navigationHistory.canGoForward(), click: live(() => contents.navigationHistory.goForward()) },
+      { label: t('Reload'), click: live(() => contents.reload()) }
     )
     if (tab.url) items.push({ type: 'separator' }, { label: t('Open in Browser'), click: () => void shell.openExternal(tab.url) })
     const window = space.attached?.window

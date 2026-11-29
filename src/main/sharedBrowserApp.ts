@@ -9,7 +9,7 @@ import { BrowserWindow, app, ipcMain, webContents, type WebContents } from 'elec
 import { IPC, type GatewayEventMessage } from '../shared/ipc'
 import { browserKey, parseBrowserKey, type BrowserAsk, type BrowserBot, type BrowserChat, type BrowserCommand, type BrowserPlace, type BrowserViewing } from '../shared/sharedBrowser'
 import { SharedBrowser } from './sharedBrowser'
-import { MAX_SELECTION_CHARS, NOT_READY, NO_PAGE, READ_PAGE_TEXT, READ_SELECTION, answer, failure, windowText, withTabs } from './sharedBrowserBot'
+import { MAX_SELECTION_CHARS, NOT_READY, NO_PAGE, READ_PAGE_TEXT, READ_SELECTION, READ_WAIT_MS, STILL_LOADING_NOTE, answer, failure, windowText, withTabs } from './sharedBrowserBot'
 import { createBrowserWindow } from './sharedBrowserWindows'
 
 /** Hermes' requests the shared browser answers. */
@@ -155,17 +155,21 @@ export function installSharedBrowser(): SharedBrowserApp {
   const read = async (key: string, params: Record<string, unknown>): Promise<Record<string, unknown>> => {
     const page = browser.active(key)
     if (!page || !page.url) return failure(NO_PAGE)
+    // A page still loading is waited for: read too early it's half a page that looks whole.
+    const loading = () => browser.state(key).tabs.find(tab => tab.id === page.tabId)?.loading === true
+    for (let waited = 0; waited < READ_WAIT_MS && loading(); waited += 100) await new Promise(resolve => setTimeout(resolve, 100))
     try {
-      const got = (await page.contents.executeJavaScript(READ_PAGE_TEXT, true)) as { text?: unknown; title?: unknown; url?: unknown } | null
+      const got = (await page.contents.executeJavaScript(READ_PAGE_TEXT, true)) as { text?: unknown; title?: unknown; url?: unknown; ready?: unknown } | null
+      // Still without its document after the wait: there's nothing to read yet. A page whose document is in but keeps bringing things in (a feed, an ad) is read, and says so.
+      if (got?.ready === false) return failure(NOT_READY)
       const text = typeof got?.text === 'string' ? got.text : ''
       const state = browser.state(key)
-      return answer(
-        withTabs(
-          windowText({ url: typeof got?.url === 'string' && got.url ? got.url : page.url, title: typeof got?.title === 'string' && got.title ? got.title : page.title, text }, params.start, params.count),
-          state.tabs,
-          page.tabId
-        )
+      const read = withTabs(
+        windowText({ url: typeof got?.url === 'string' && got.url ? got.url : page.url, title: typeof got?.title === 'string' && got.title ? got.title : page.title, text }, params.start, params.count),
+        state.tabs,
+        page.tabId
       )
+      return answer(loading() ? { ...read, note: `${read.note ?? ''} ${STILL_LOADING_NOTE}`.trim() } : read)
     } catch {
       return failure(NOT_READY)
     }

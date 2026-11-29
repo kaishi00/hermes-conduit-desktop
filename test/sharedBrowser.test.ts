@@ -8,6 +8,7 @@ import {
   browserWindowRequest,
   emptyBrowser,
   keptBrowser,
+  tabLoads,
   parseBrowserKey,
   shownUrl,
   siteOf,
@@ -102,9 +103,23 @@ describe('the shared browser (Eric, 2026-11-29)', () => {
       active: 0
     })
     expect(keptBrowser({ tabs: [{ url: 'https://a.example/', title: 'A' }, { url: 'https://b.example/', title: 'B' }], active: 1 })?.active).toBe(1)
+    // A tab the bot opened is still the bot's after a restart, so its "close what you opened" finds it.
+    expect(keptBrowser({ tabs: [{ url: 'https://a.example/', title: 'A', byBot: true }, { url: 'https://b.example/', title: 'B', byBot: 'yes' }], active: 0 })?.tabs).toEqual([
+      { url: 'https://a.example/', title: 'A', byBot: true },
+      { url: 'https://b.example/', title: 'B' }
+    ])
     expect(keptBrowser({ tabs: [] })).toBeNull()
     expect(keptBrowser(null)).toBeNull()
     expect(keptBrowser({ tabs: Array.from({ length: MAX_TABS + 5 }, (_, i) => ({ url: `https://e.example/${i}`, title: '' })), active: 0 })?.tabs).toHaveLength(MAX_TABS)
+  })
+})
+
+describe('what a tab loads', () => {
+  it('loads web pages and nothing else, whatever way the address came in', () => {
+    expect(tabLoads('https://example.com/a?b=1')).toBe(true)
+    expect(tabLoads('http://192.168.1.20:8080/')).toBe(true)
+    for (const url of ['file:///etc/passwd', 'conduit-host-page://abc/', 'javascript:alert(1)', 'data:text/html,hi', 'chrome://settings', 'about:blank', '', 'http://localhost:3000/', 'http://127.0.0.1/', 'https://[::1]/', 'https://'])
+      expect(tabLoads(url), url).toBe(false)
   })
 })
 
