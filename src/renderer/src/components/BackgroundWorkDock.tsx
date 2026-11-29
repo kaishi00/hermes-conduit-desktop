@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { t } from '@shared/i18n'
 import { isActive, type DelegateAgent } from '../state/agents'
 import { isRunningProcess, type BackgroundProcess } from '../state/processes'
@@ -48,14 +48,8 @@ export function BackgroundWorkDock({ agents, running, chatKey, steer, stop, tail
   const [hidden, setHidden] = useState(false)
   const [shownKey, setShownKey] = useState<string | null>(null)
   const [now, setNow] = useState(Date.now())
-  // An exited process shows only once the chat saw it running while it showed, as a finished task does: a chat
-  // reopened long after its last command ended shows nothing.
-  const seenRunning = useRef({ chatKey, ids: new Set<string>() })
-  if (seenRunning.current.chatKey !== chatKey) seenRunning.current = { chatKey, ids: new Set<string>() }
-  for (const process of listed) if (isRunningProcess(process)) seenRunning.current.ids.add(process.id)
-  const processes = listed.filter(process => seenRunning.current.ids.has(process.id))
   const active = agents.filter(isActive).length
-  const line = backgroundWorkLine({ agents: active, turnRunning: running, processes: processes.filter(isRunningProcess).length, tasks })
+  const line = backgroundWorkLine({ agents: active, turnRunning: running, processes: listed.filter(isRunningProcess).length, tasks })
 
   useEffect(() => {
     setOpen(false)
@@ -79,7 +73,7 @@ export function BackgroundWorkDock({ agents, running, chatKey, steer, stop, tail
     if (shownKey && !shownTask) setShownKey(null)
   }, [shownKey, shownTask])
 
-  if ((!agents.length && !processes.length && !tasks.length) || hidden) return null
+  if ((!agents.length && !listed.length && !tasks.length) || hidden) return null
   const boards = new Set(tasks.map(task => task.board))
 
   return (
@@ -95,8 +89,8 @@ export function BackgroundWorkDock({ agents, running, chatKey, steer, stop, tail
           {agents.map(agent => (
             <AgentCard key={agent.id} agent={agent} now={now} steer={steer} stop={stop} tail={tail} />
           ))}
-          {processes.length ? <li className="agent-section">{t('Background processes')}</li> : null}
-          {processes.map(process => (
+          {listed.length ? <li className="agent-section">{t('Background processes')}</li> : null}
+          {listed.map(process => (
             <ProcessCard key={process.id} process={process} kill={kill} />
           ))}
           {tasks.length ? (

@@ -60,3 +60,9 @@ export function killFailure(raw: unknown): string | null {
   if (!status || status === 'killed' || status === 'already_exited' || status === 'not_found') return null
   return str(row?.error) || status
 }
+
+/** An exited process shows only once this chat saw it running while it showed (issue 802). */
+export function seenRunningProcesses(seen: Set<string>, listed: BackgroundProcess[]): BackgroundProcess[] {
+  for (const process of listed) if (isRunningProcess(process)) seen.add(process.id)
+  return listed.filter(process => seen.has(process.id))
+}

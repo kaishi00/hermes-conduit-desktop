@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { gateway } from '../gateway'
 import { agentFromEvent, isActive, merged, parseRoster, withRoster, type DelegateAgent } from './agents'
-import { isRunningProcess, killFailure, parseProcesses, type BackgroundProcess } from './processes'
+import { isRunningProcess, killFailure, parseProcesses, seenRunningProcesses, type BackgroundProcess } from './processes'
 
 /**
  * The delegate agents of the open chat: built from its `subagent.*` events,
@@ -15,6 +15,8 @@ export function useAgents(liveId: string | null, connected: boolean, running: bo
   const [processes, setProcesses] = useState<BackgroundProcess[]>([])
   const current = useRef(liveId)
   current.current = liveId
+  // Process ids are session-scoped: another chat starts with an empty set.
+  const seenRunning = useRef({ liveId, ids: new Set<string>() })
 
   const readRoster = useCallback(async () => {
     const sid = current.current
@@ -27,7 +29,10 @@ export function useAgents(liveId: string | null, connected: boolean, running: bo
     }
     try {
       const listed = parseProcesses(await gateway.rpc('process.list', { session_id: sid }))
-      if (listed && current.current === sid) setProcesses(listed)
+      if (listed && current.current === sid) {
+        if (seenRunning.current.liveId !== sid) seenRunning.current = { liveId: sid, ids: new Set() }
+        setProcesses(seenRunningProcesses(seenRunning.current.ids, listed))
+      }
     } catch {
       // A Hermes without process.list shows none.
     }

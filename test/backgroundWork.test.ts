@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { backgroundWorkLine } from '../src/renderer/src/state/backgroundWork'
+import { seenRunningProcesses } from '../src/renderer/src/state/processes'
 import type { ChatTask } from '../src/renderer/src/state/chatTasks'
 
 // A chat still working in the background says so on one line (desktop issue 779, Eric 2026-11-29).
@@ -106,14 +107,29 @@ describe('The background work dock', () => {
 
   it('leaves out a process that had already exited, but keeps one it saw running', async () => {
     const exited = { id: 'p0', command: 'old build', status: 'exited', output: '' }
-    const { box, root, render } = await draw({ processes: [exited] })
+    // The chat's seen-running gate lives in useAgents now; the dock receives its result.
+    const seen = new Set<string>()
+    const gated = (list: typeof exited[]) => seenRunningProcesses(seen, list as never) as typeof exited[]
+    const { box, root, render } = await draw({ processes: gated([exited]) })
     expect(box.querySelector('.background-work-dock')).toBeNull()
-    render({ processes: [exited, { id: 'p1', command: 'npm run dev', status: 'running', output: '' }] })
+    render({ processes: gated([exited, { id: 'p1', command: 'npm run dev', status: 'running', output: '' }]) })
     expect(box.querySelector('.plan-toggle')?.textContent).toContain('Working in the background')
-    render({ processes: [exited, { id: 'p1', command: 'npm run dev', status: 'exited', output: '' }] })
+    render({ processes: gated([exited, { id: 'p1', command: 'npm run dev', status: 'exited', output: '' }]) })
     expect(box.querySelector('.plan-toggle')?.textContent).toContain('Background work finished')
     act(() => (box.querySelector('.plan-toggle') as HTMLElement).click())
     expect([...box.querySelectorAll('.process-command')].map(el => el.textContent)).toEqual(['npm run dev'])
     act(() => root.unmount())
+  })
+})
+
+describe('a process the chat saw running', () => {
+  const running = { id: 'p1', title: 'build', status: 'running', startedAt: 1 } as never
+  const exited = { id: 'p1', title: 'build', status: 'exited', startedAt: 1 } as never
+  it('shows its exit in this chat but not in another', () => {
+    const first = new Set<string>()
+    expect(seenRunningProcesses(first, [running])).toEqual([running])
+    expect(seenRunningProcesses(first, [exited])).toEqual([exited])
+    const other = new Set<string>()
+    expect(seenRunningProcesses(other, [exited])).toEqual([])
   })
 })
