@@ -93,25 +93,30 @@ function boxOf(element: HTMLElement): PanelBox {
   }
 }
 
-/** Starts a panel's slide in or out, or returns null where it can't move. */
-function slide(element: HTMLElement, edge: PanelEdge, opening: boolean): Animation | null {
-  if (typeof element.animate !== 'function') return null
+/**
+ * Starts a panel's slide in or out: its animations, none where it can't
+ * move. A sheet on a backdrop has two, the backdrop's fade and the sheet's
+ * settle, and both are returned so a turn-around stops both.
+ */
+function slide(element: HTMLElement, edge: PanelEdge, opening: boolean): Animation[] {
+  if (typeof element.animate !== 'function') return []
   const timing: KeyframeAnimationOptions = {
     duration: opening ? PANEL_OPEN_MS : PANEL_CLOSE_MS,
     easing: opening ? OPEN_EASE : CLOSE_EASE,
     direction: opening ? 'normal' : 'reverse',
     fill: opening ? 'none' : 'forwards'
   }
-  // A sheet's backdrop fades while the sheet on it settles.
   const sheet = edge === 'pop' && element.classList.contains('shortcuts-backdrop') ? (element.firstElementChild as HTMLElement | null) : null
   if (sheet && typeof sheet.animate === 'function') {
-    sheet.animate(
-      panelKeyframes('pop', boxOf(sheet)).map(({ opacity: _opacity, ...frame }) => frame),
-      timing
-    )
-    return element.animate([{ opacity: 0 }, { opacity: 1 }], timing)
+    return [
+      sheet.animate(
+        panelKeyframes('pop', boxOf(sheet)).map(({ opacity: _opacity, ...frame }) => frame),
+        timing
+      ),
+      element.animate([{ opacity: 0 }, { opacity: 1 }], timing)
+    ]
   }
-  return element.animate(panelKeyframes(edge, boxOf(element)), timing)
+  return [element.animate(panelKeyframes(edge, boxOf(element)), timing)]
 }
 
 /**
@@ -138,15 +143,18 @@ export function usePanelPresence(
     setWas(shown)
     setLeaving(holding)
   }
-  const running = useRef<Animation | null>(null)
-  const drawn = useRef(false)
+  // The last slide's animations. A finished close keeps its closed pose
+  // (fill: forwards) until the next slide cancels it: a list's keeper only
+  // hides, so its element comes back, and must come back without that pose.
+  const running = useRef<Animation[]>([])
+  // The `shown` the last slide started from. A ref rather than a one-shot
+  // flag, so StrictMode's second effect run on mount still sees no flip.
+  const lastShown = useRef(shown)
   useLayoutEffect(() => {
-    if (!drawn.current) {
-      drawn.current = true
-      return
-    }
-    running.current?.cancel()
-    running.current = null
+    if (lastShown.current === shown) return
+    lastShown.current = shown
+    for (const animation of running.current) animation.cancel()
+    running.current = []
     const panel = holder.current?.firstElementChild
     if (!(panel instanceof HTMLElement)) {
       if (!shown) setLeaving(false)
@@ -156,17 +164,15 @@ export function usePanelPresence(
       if (!motionStill()) running.current = slide(panel, edge, true)
       return
     }
-    const animation = leaving ? slide(panel, edge, false) : null
-    if (!animation) {
+    const animations = leaving ? slide(panel, edge, false) : []
+    if (!animations.length) {
       setLeaving(false)
       return
     }
-    running.current = animation
-    const done = () => {
-      if (running.current === animation) running.current = null
-      setLeaving(false)
-    }
-    animation.onfinish = done
+    running.current = animations
+    let finished = 0
+    const done = () => setLeaving(false)
+    for (const animation of animations) animation.onfinish = () => ++finished === animations.length && done()
     // A slide that never finishes (a hidden window may not run it) still lets go.
     const fallback = window.setTimeout(done, PANEL_CLOSE_MS + 150)
     return () => window.clearTimeout(fallback)

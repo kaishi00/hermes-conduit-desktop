@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
-import { act, createElement, type ComponentType, type ReactNode } from 'react'
+import { act, createElement, StrictMode, type ComponentType, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { PANEL_CLOSE_MS, panelKeyframes, type PanelEdge } from '../src/renderer/src/state/panelMotion'
+import { PANEL_CLOSE_MS, panelKeyframes, usePanelPresence, type PanelEdge } from '../src/renderer/src/state/panelMotion'
 
 let PanelPresence: ComponentType<{ edge: PanelEdge; children?: ReactNode }>
 beforeAll(async () => {
@@ -179,5 +179,60 @@ describe('PanelPresence', () => {
     expect(started[0].keyframes[0]).toMatchObject({ scale: '0.97' })
     expect(started[0].keyframes[0]).not.toHaveProperty('opacity')
     expect(started[1].keyframes).toEqual([{ opacity: 0 }, { opacity: 1 }])
+  })
+
+  it("stops a turned-around sheet's settle as well as its backdrop's fade", () => {
+    const sheet = createElement('div', { className: 'shortcuts-backdrop' }, createElement('div', { className: 'shortcuts-sheet' }, 'Shortcuts'))
+    const { host, render } = draw('pop', sheet)
+    render(null)
+    expect(started).toHaveLength(2)
+    render(sheet)
+    expect(started[0].cancelled).toBe(true)
+    expect(started[1].cancelled).toBe(true)
+    expect(host.querySelector('.shortcuts-sheet')).not.toBeNull()
+  })
+
+  it('lets a sheet go once both its fade and its settle finish', () => {
+    const sheet = createElement('div', { className: 'shortcuts-backdrop' }, createElement('div', { className: 'shortcuts-sheet' }, 'Shortcuts'))
+    const { host, render } = draw('pop', sheet)
+    render(null)
+    act(() => started[0].onfinish?.())
+    expect(host.querySelector('.shortcuts-sheet')).not.toBeNull()
+    act(() => started[1].onfinish?.())
+    expect(host.querySelector('.shortcuts-sheet')).toBeNull()
+  })
+
+  it("doesn't slide a panel open on mount under StrictMode's second effect run", () => {
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const root = createRoot(host)
+    mounted.push({ root, host })
+    act(() => root.render(createElement(StrictMode, null, createElement(PanelPresence, { edge: 'end' }, panel('Work')))))
+    expect(started).toHaveLength(0)
+  })
+})
+
+describe('usePanelPresence on a kept list', () => {
+  // The lists' keeper only hides, so the same element comes back on the next open.
+  function Keeper({ shown }: { shown: boolean }) {
+    const motion = usePanelPresence(shown, 'start')
+    return createElement('div', { ref: motion.holder, hidden: !motion.present }, createElement('section', { 'data-name': 'list' }))
+  }
+
+  it("drops a finished close's closed pose before the list slides back in", () => {
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const root = createRoot(host)
+    mounted.push({ root, host })
+    const render = (shown: boolean) => act(() => root.render(createElement(Keeper, { shown })))
+    render(true)
+    render(false)
+    act(() => started[0].onfinish?.())
+    expect(host.querySelector('div')!.hidden).toBe(true)
+    expect(started[0].options.fill).toBe('forwards')
+    render(true)
+    expect(started[0].cancelled).toBe(true)
+    expect(started[1].options.direction).toBe('normal')
+    expect(host.querySelector('div')!.hidden).toBe(false)
   })
 })
