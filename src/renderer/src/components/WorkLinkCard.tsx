@@ -3,6 +3,7 @@ import { t } from '@shared/i18n'
 import { shownTitle, statusText, workTone, type WorkItem } from '../state/work'
 import { workLinkTarget, type WorkLink } from '../state/workLinks'
 import { Icon } from './icons'
+import { Orb } from './Orb'
 
 /** What a reply's links to chats and work reach: the chat's column, and the open bot's work. */
 export interface WorkLinkActions {
@@ -38,7 +39,7 @@ export function WorkLinkCard({ link }: { link: WorkLink }) {
     : tone === 'needs'
       ? 'bell'
       : tone === 'working'
-        ? 'spinner'
+        ? 'orb'
         : tone === 'failed'
           ? 'close'
           : !item.closed && item.status === 'stopped'
@@ -57,7 +58,7 @@ export function WorkLinkCard({ link }: { link: WorkLink }) {
       onClick={() => actions?.open(target.sessionId, target.profile)}
     >
       <span className={`status-mark${tone ? ` tone-${tone}` : ' tone-link'}`} aria-hidden="true">
-        <Icon name={mark} />
+        {mark === 'orb' ? <Orb state="working" /> : <Icon name={mark} />}
       </span>
       <span className="work-link-text">
         <span className="work-link-line">

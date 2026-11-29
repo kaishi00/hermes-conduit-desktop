@@ -27,6 +27,7 @@ import { hiddenSourcesReader, hidesSource, offeredSources, writeHiddenSources } 
 import type { Project } from '../state/projects'
 import { ProfileColumn } from './ProfileColumn'
 import type { MixedTile } from '../state/botOrder'
+import { Spinner } from './Spinner'
 
 const EXPANDED_NESTS = 'conduit.expanded-nests'
 function readExpandedNests(): Set<string> {
@@ -1072,7 +1073,7 @@ export function ChatList({
               {t('In messages')}
               {content.searching ? (
                 <span className="content-spinner" role="status" aria-label={t('Searching messages')}>
-                  <Icon name="spinner" />
+                  <Spinner />
                 </span>
               ) : null}
             </div>

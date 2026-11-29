@@ -50218,5 +50218,20 @@
     "tr": "“{query}” ile eşleşen ayar yok",
     "zh-Hans": "没有与“{query}”匹配的设置",
     "zh-Hant": "沒有符合「{query}」的設定"
+  },
+  "Loading from Hermes…": {
+    "de": "Wird von Hermes geladen…",
+    "es": "Cargando desde Hermes…",
+    "fr": "Chargement depuis Hermes…",
+    "id": "Memuat dari Hermes…",
+    "it": "Caricamento da Hermes…",
+    "ja": "Hermes から読み込み中…",
+    "ko": "Hermes에서 불러오는 중…",
+    "pl": "Wczytywanie z Hermesa…",
+    "pt-BR": "Carregando do Hermes…",
+    "ru": "Загрузка из Hermes…",
+    "tr": "Hermes'ten yükleniyor…",
+    "zh-Hans": "正在从 Hermes 载入…",
+    "zh-Hant": "正在從 Hermes 載入…"
   }
 }

@@ -25,6 +25,7 @@ import { useMouseBack } from '../state/mouseBack'
 import { ask } from '../state/dialogs'
 import { Select } from './Select'
 import { ToolsetPage } from './ToolsetPage'
+import { PageLoading } from './PageLoading'
 
 interface Props {
   bots: { name: string; title: string }[]
@@ -154,7 +155,7 @@ export function ModelsPage({ bots, profile: initialProfile, onBack }: Props) {
             </button>
           </div>
         ) : (
-          <p className="meta">{t('Loading…')}</p>
+          <PageLoading />
         )
       ) : (
         <>

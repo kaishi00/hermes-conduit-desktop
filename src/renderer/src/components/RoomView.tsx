@@ -39,6 +39,7 @@ import { t } from "@shared/i18n";
 import { JumpToLatest } from "./JumpToLatest"
 import { atEnd } from "../state/scrollEnd";
 import { keepPlaceOnScale } from "../state/chatScale";
+import { Spinner } from "./Spinner";
 
 interface Props {
   room: Room;
@@ -107,7 +108,7 @@ function RoomApprovalCard({
           {t("Needs your OK")}
           <span className="ask-chat"> · {name}</span>
         </span>
-        {sending ? <Icon name="spinner" style={{ animation: "spin 1s linear infinite" }} /> : null}
+        {sending ? <Spinner /> : null}
       </header>
       {approval.description ? <p className="ask-text">{approval.description}</p> : null}
       {approval.command ? <pre className="ask-command">{approval.command}</pre> : null}

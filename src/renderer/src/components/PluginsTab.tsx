@@ -20,10 +20,10 @@ import {
   type InstalledPlugin
 } from '../state/plugins'
 import { scoped } from '../state/capabilities'
-import { useSlowWait } from '../state/slowWait'
 import { settingsRow } from '../state/pluginSettings'
 import { PluginSettingsForm } from './PluginSettingsForm'
 import { ask, tell } from '../state/dialogs'
+import { PageLoading } from './PageLoading'
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 const restartRequest = (method: 'GET' | 'POST', path: string) => gateway.http(method, path, method === 'POST' ? {} : undefined, 30_000)
@@ -67,11 +67,6 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
   // Hermes' own plugin list, for each plugin's settings form; none on a Hermes without it.
   const [manage, setManage] = useState<unknown>(null)
   const canManage = profile === 'default'
-  // The hub route takes ten seconds or more on a host with a large library, and a bare
-  // "Loading…" for that long reads as a frozen tab (desktop#444).
-  const slow = useSlowWait(!installed && !error)
-  // The catalog is the slower read on a large host, and waits under its own heading.
-  const catalogSlow = useSlowWait(!catalog && !catalogFailed)
 
   const generation = useRef(0)
 
@@ -196,7 +191,7 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
   }
 
   if (!installed && !error)
-    return <p className="meta">{slow ? t('This is taking longer than usual.') : t('Loading…')}</p>
+    return <PageLoading />
   const shown = filterInstalled(installed ?? [], query)
   const available = filterCatalog(catalog ?? [], query)
   return (
@@ -297,7 +292,7 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
         <h2>{t('Plugin catalog')}</h2>
         <p className="meta">{t("Reviewed plugins from Hermes' catalog.")}</p>
         {catalogFailed && !catalog ? <p className="meta">{t("Couldn't load the catalog.")}</p> : null}
-        {!catalog && !catalogFailed ? <p className="meta">{catalogSlow ? t('This is taking longer than usual.') : t('Loading…')}</p> : null}
+        {!catalog && !catalogFailed ? <PageLoading /> : null}
         {catalog && !available.length ? <p className="meta">{t('No matching plugins')}</p> : null}
         {available.map(entry => {
           const expanded = open === `c:${entry.name}`

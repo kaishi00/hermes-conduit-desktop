@@ -141,7 +141,6 @@ const paths = {
       <path d="M16 8V6a2 2 0 00-2-2H6a2 2 0 00-2 2v8a2 2 0 002 2h2" />
     </>
   ),
-  spinner: <path d="M12 4a8 8 0 108 8" />,
   bench: (
     <>
       <rect x="3.5" y="4.5" width="17" height="15" rx="2.5" />

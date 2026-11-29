@@ -20,6 +20,7 @@ import {
 } from '../state/hostActions'
 import { ask } from '../state/dialogs'
 import { GatewayWait } from './GatewayWait'
+import { Spinner } from './Spinner'
 
 // Hermes' update check probes its checkout's git remotes and can take most of a minute (40 s on a real host).
 const request = (method: 'GET' | 'POST', path: string) =>
@@ -38,7 +39,7 @@ function Status({ row, onDismiss }: { row: Row; onDismiss?: () => void }) {
   return (
     <div className={`host-status tone-${row.tone}`} role="status">
       <span className="host-status-mark" aria-hidden="true">
-        {row.tone === 'busy' ? <span className="spinner" /> : row.tone === 'good' ? '✓' : row.tone === 'news' ? '↑' : '!'}
+        {row.tone === 'busy' ? <Spinner /> : row.tone === 'good' ? '✓' : row.tone === 'news' ? '↑' : '!'}
       </span>
       <div className="host-status-text">
         <strong>{row.title}</strong>

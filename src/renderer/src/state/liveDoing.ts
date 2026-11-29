@@ -1,4 +1,5 @@
 import { t } from '../../../shared/i18n'
+import type { OrbState } from '../vendor/thinking-orbs/engine.js'
 import type { TranscriptItem } from './transcript'
 
 /** "terminal" → "Ran a command", the way the phone names its tool steps. */
@@ -58,4 +59,50 @@ export function stepTitle(step: { phase: string; tool?: string | null }): string
     browser: t('Using the browser')
   }
   return byCategory[step.tool ?? ''] ?? t('Using a tool')
+}
+
+/**
+ * The orb a step draws (components/Orb.tsx): searching while it looks things
+ * up, solving while it runs or changes something, connecting while it hands
+ * off or messages someone, composing while it thinks, else working. By tool
+ * name, as Hermes calls it.
+ */
+export function orbForTool(name: string | null | undefined): OrbState {
+  const tool = (name ?? '').toLowerCase()
+  if (!tool) return 'working'
+  if (/search|read|extract|browser|fetch|recall|lookup|find|grep|list|vision/.test(tool)) return 'searching'
+  if (/terminal|exec|code|patch|write|edit|shell|process|run/.test(tool)) return 'solving'
+  if (/delegate|message|send|mcp_|handoff/.test(tool)) return 'connecting'
+  return 'working'
+}
+
+/** The orb a background chat's step draws, by the category the plugin notes (GET /live-steps). */
+export function orbForStep(step: { phase: string; tool?: string | null } | null | undefined): OrbState {
+  if (!step || step.phase !== 'tool') return step?.phase === 'thinking' ? 'composing' : 'working'
+  const byCategory: Record<string, OrbState> = {
+    terminal: 'solving',
+    code: 'solving',
+    files: 'searching',
+    web: 'searching',
+    browser: 'searching',
+    agents: 'connecting',
+    messages: 'connecting'
+  }
+  return byCategory[step.tool ?? ''] ?? 'working'
+}
+
+/**
+ * The orb for a line that only has the words: what `liveDoing` or
+ * `stepTitle` said ("Running a command", "Thinking…"), else working.
+ */
+export function orbForDoing(doing: string | null | undefined): OrbState {
+  if (!doing) return 'working'
+  if (doing === t('Thinking…')) return 'composing'
+  const searching = [t('Searching the web'), t('Searching files'), t('Reading a file'), t('Reading a page'), t('Opening a page'), t('Working with files'), t('Using the browser')]
+  const solving = [t('Running a command'), t('Running code'), t('Writing a file'), t('Editing a file')]
+  const connecting = [t('Handing off a task'), t('Sending a message')]
+  if (searching.includes(doing)) return 'searching'
+  if (solving.includes(doing)) return 'solving'
+  if (connecting.includes(doing)) return 'connecting'
+  return 'working'
 }

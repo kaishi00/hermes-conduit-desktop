@@ -9,6 +9,7 @@ import { backgroundWorkLine } from '../state/backgroundWork'
 import { AgentCard, ProcessCard } from './BackgroundWorkCards'
 import { ChatTaskPanel } from './ChatTaskPanel'
 import { Icon } from './icons'
+import { Orb } from './Orb'
 
 interface Props {
   agents: DelegateAgent[]
@@ -125,7 +126,7 @@ export function BackgroundWorkDock({ agents, running, chatKey, steer, stop, tail
       ) : null}
       <div className="plan-line">
         <button className="plan-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
-          {line.working ? <span className="spinner" aria-hidden="true" /> : null}
+          {line.working ? <Orb state="working" /> : null}
           {!line.working && line.blocked ? <Icon name="tasks" /> : null}
           <strong>{line.headline}</strong>
           {line.details.length ? <span className="plan-now background-work-details">{line.details.join(' · ')}</span> : null}

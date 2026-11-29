@@ -21,6 +21,7 @@ import {
 } from '../state/toolsetPage'
 import { Icon } from './icons'
 import { useMouseBack } from '../state/mouseBack'
+import { PageLoading } from './PageLoading'
 
 interface Props {
   name: string
@@ -207,7 +208,7 @@ export function ToolsetPage({ name, label, profile, onBack }: Props) {
             </button>
           </div>
         ) : (
-          <p className="meta">{t('Loading…')}</p>
+          <PageLoading rows={2} />
         )
       ) : !hasModels ? (
         <p className="meta">{t('This tool has no backends to set up.')}</p>

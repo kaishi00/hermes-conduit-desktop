@@ -29,7 +29,7 @@ import { blockquote, copyableReply, excerpt, parseReplyEnvelope, sameQuotedText,
 import { BoardFollowUps, BoardView } from './BoardView'
 import { placeBoards, sameBoards, type PlacedBoard } from '../state/boards'
 import { DEFAULT_DISPLAY, type ChatDisplay } from '../state/display'
-import { toolTitle } from '../state/liveDoing'
+import { orbForTool, toolTitle } from '../state/liveDoing'
 import { readAloud, stopReading, useReadingKey } from '../state/readAloud'
 import { VOICE_FILE_PREFIX, parseVoiceMessage } from '../state/voice'
 import { foldRuns, isStep, span, spanText, type Row } from '../state/runs'
@@ -42,6 +42,7 @@ import { PinnedReplyBar, type PinControls } from './PinnedReplies'
 import { barOrder, pinFor, pinForPassage, pinnedWhole, refreshed, resolved } from '../state/pinnedReplies'
 import { delivery, inbound, teammateName, teammateReplies } from '../state/teammateMessages'
 import { ask } from '../state/dialogs'
+import { Orb } from './Orb'
 
 export interface MessageMenuItem {
   label: string
@@ -930,7 +931,7 @@ const Item = memo(function Item({
       const head = (
         <>
           <span className={`card-icon${done ? '' : ' running'}`}>
-            <Icon name={done ? 'code' : 'spinner'} style={done ? undefined : { animation: 'spin 1s linear infinite' }} />
+            {done ? <Icon name="code" /> : <Orb state={orbForTool(item.name)} />}
           </span>
           <span className="card-body">
             <span className="card-title">
@@ -1707,10 +1708,12 @@ export function Transcript({
           {requests.map(request => (
             <RequestCard key={request.id} request={request} />
           ))}
-          {state.running && state.status ? (
-            <div className="status-line">
-              <span className="running" />
-              {state.status}
+          {state.running && (state.status || state.items[state.items.length - 1]?.kind === 'user') ? (
+            // Hermes' own status, else Thinking… until the reply's first step or word arrives, so a sent
+            // message never sits there with nothing under it.
+            <div className="status-line" role="status">
+              <Orb state={state.status ? 'working' : 'composing'} />
+              {state.status || t('Thinking…')}
             </div>
           ) : null}
         </div>

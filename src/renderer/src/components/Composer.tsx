@@ -18,6 +18,7 @@ import { ask } from '../state/dialogs'
 import { FileViewer } from './FileViewer'
 import { replySpeedLabel, replySpeedSpoken } from '../state/replySpeeds'
 import type { ComposerReplySpeed } from '../state/useReplySpeeds'
+import { Spinner } from './Spinner'
 
 /** The last folder of a path, the way the phone's chip shows it. */
 function folderName(path: string): string {
@@ -804,7 +805,7 @@ export function Composer({
             {transcribing ? (
               <>
                 <span className="voice-busy">
-                  <Icon name="spinner" style={{ animation: 'spin 1s linear infinite' }} />
+                  <Spinner />
                   {t('Transcribing')}
                 </span>
                 {waitingOn.current ? (
@@ -880,7 +881,7 @@ export function Composer({
                   disabled={disabled || screenshot.capturing}
                   onClick={screenshot.take}
                 >
-                  <Icon name={screenshot.capturing ? 'spinner' : 'image'} />
+                  {screenshot.capturing ? <Spinner /> : <Icon name="image" />}
                 </button>
               ) : null}
             </>

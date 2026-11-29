@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { t } from '@shared/i18n'
 import { elapsed } from '../state/agents'
-import { stepTitle } from '../state/liveDoing'
+import { orbForStep, stepTitle } from '../state/liveDoing'
 import type { LiveWork } from '../state/liveWork'
+import { Orb } from './Orb'
 
 /**
  * A turn of the open chat running in the gateway, on `hermes dashboard`,
@@ -45,7 +46,7 @@ export function LiveWorkDock({ work, running }: { work: LiveWork; running: boole
       ) : null}
       <div className="plan-line">
         <div className="plan-toggle" role="status">
-          <span className="spinner" aria-hidden="true" />
+          <Orb state={orbForStep(work.step)} />
           <strong>{(work.step && stepTitle(work.step)) ?? t('Working…')}</strong>
           <span className="spacer" />
           {work.agents.length ? <span className="meta">{t('Subagents working: {count}', { count: String(work.agents.length) })}</span> : null}

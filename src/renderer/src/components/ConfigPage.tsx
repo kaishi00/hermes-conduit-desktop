@@ -19,6 +19,7 @@ import { Icon } from './icons'
 import { configSettingId } from '../state/settingsIndex'
 import { useMouseBack } from '../state/mouseBack'
 import { Select } from './Select'
+import { PageLoading } from './PageLoading'
 
 const http: Http = (method, path, body) => gateway.http(method, path, body)
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
@@ -123,7 +124,7 @@ export function ConfigPage({ title, subtitle, sections, bots, profile: initialPr
             </button>
           </div>
         ) : (
-          <p className="meta">{t('Loading…')}</p>
+          <PageLoading />
         )
       ) : (
         sections(config).map(section => {

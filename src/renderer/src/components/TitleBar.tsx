@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent } from 'react'
 import type { HostSummary } from '@shared/ipc'
 import { Icon } from './icons'
+import { Orb } from './Orb'
 import { t } from '@shared/i18n'
 import { hostBadge, keptStateLabel, useKeptHosts, type HostBadge } from '../state/keptHosts'
 import { lookPictureUrl } from '../state/roomLooks'
@@ -204,7 +205,14 @@ export function Brand({ subtitle, hosts = [], currentUrl, onSwitch, inRail = fal
       alert?.tone === 'signIn' ? (
         <span className="rail-brand-host rail-brand-sign-in">{t('Sign In')}</span>
       ) : null
-    const state = alert ? <span className={`rail-brand-state ${alert.tone}`} aria-hidden="true" /> : null
+    // Reconnecting draws the connecting orb over the mark; the rest keep their dot.
+    const state = !alert ? null : alert.tone === 'quiet' ? (
+      <span className="rail-brand-orb">
+        <Orb state="connecting" size={32} />
+      </span>
+    ) : (
+      <span className={`rail-brand-state ${alert.tone}`} aria-hidden="true" />
+    )
     // The tooltip says what a press does: switch Hermes, or choose your picture with one Hermes.
     const does = switchable ? t('Switch Hermes') : onPicture ? (picture ? t('Change Your Picture…') : t('Choose Your Picture…')) : null
     const tip = [label, alert?.text, does].filter(Boolean).join('\n')
@@ -264,7 +272,7 @@ export function Brand({ subtitle, hosts = [], currentUrl, onSwitch, inRail = fal
           >
             · {subtitle}
             {/* The title bar stands in for the rail's brand while a banner is up: the same mark of what's wrong (desktop#594). */}
-            {alert ? <span className={`brand-state ${alert.tone}`} aria-hidden="true" /> : null}
+            {!alert ? null : alert.tone === 'quiet' ? <Orb state="connecting" className="brand-orb" /> : <span className={`brand-state ${alert.tone}`} aria-hidden="true" />}
             {switchable ? ' ▾' : null}
           </button>
           {menu}

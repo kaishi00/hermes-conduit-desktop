@@ -16,6 +16,7 @@ import {
   type ConnectionField,
   type ConnectionTarget
 } from '../state/connections'
+import { Spinner } from './Spinner'
 
 /** The open chat's answers to its connection cards (useChat's), so the transcript can draw them. */
 export interface ConnectionActions {
@@ -99,7 +100,7 @@ export function ConnectionCardView({ card }: { card: ConnectionCard }) {
           <Icon name="link" />
         </span>
         <span className="ask-title">{caption}</span>
-        {sending ? <Icon name="spinner" style={{ animation: 'spin 1s linear infinite' }} /> : null}
+        {sending ? <Spinner /> : null}
       </header>
       <p className="ask-text">
         <strong>{title}</strong>
@@ -202,7 +203,7 @@ export function ConnectionCardView({ card }: { card: ConnectionCard }) {
           {t('Try Again')}
         </button>
       )
-    if (target.kind === 'connector' && target.state === 'pending') return <Icon name="spinner" style={{ animation: 'spin 1s linear infinite' }} />
+    if (target.kind === 'connector' && target.state === 'pending') return <Spinner />
     return null
   }
 
