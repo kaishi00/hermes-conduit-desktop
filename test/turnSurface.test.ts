@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { mayGoLater, refusedSend, reportBody, sha256Hex, surfaceFor } from '../src/renderer/src/state/turnSurface'
+import { addTurnBrowser, mayGoLater, refusedSend, reportBody, sha256Hex, surfaceFor, turnBrowserOf } from '../src/renderer/src/state/turnSurface'
 import { GatewayError } from '../src/renderer/src/gateway'
 
 describe('where a message was sent from', () => {
@@ -17,6 +17,19 @@ describe('where a message was sent from', () => {
     expect(reportBody('s1', digest, 'mac', 'typed', true)).toEqual({ session_id: 's1', text_sha256: digest, surface: 'mac', input: 'typed', heard: true })
     // A spoken message's reply is a call's: heard goes only with a typed one.
     expect(reportBody('s1', digest, 'windows', 'spoken', true)).toEqual({ session_id: 's1', text_sha256: digest, surface: 'windows', input: 'spoken' })
+  })
+
+  it("finds a chat's shared browser by the chat's session as it stands at the send", () => {
+    // A new chat has no session until its first send makes one, and that send reports before the page draws again.
+    let live: string | null = null
+    const remove = addTurnBrowser({ session: () => live, key: 'furina', page: false })
+    expect(turnBrowserOf('s1')).toBeNull()
+    live = 's1'
+    expect(turnBrowserOf('s1')).toMatchObject({ key: 'furina', page: false })
+    // Another chat's send in the same window isn't this chat's.
+    expect(turnBrowserOf('s2')).toBeNull()
+    remove()
+    expect(turnBrowserOf('s1')).toBeNull()
   })
 
   it('drops a report only for a send Hermes refused, and tries a discard again only when it may go later', () => {

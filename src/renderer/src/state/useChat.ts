@@ -1867,7 +1867,11 @@ export function useChat(storedId: string | null, profile: string | undefined, se
     [sessionAuthority, transcriptRef, reloadHistory]
   )
 
+  /** The chat's live session as it stands: a new chat's is set as its first send makes it, before `chat.liveId` draws. */
+  const liveSession = useCallback(() => liveId.current, [])
+
   return {
+    liveSession,
     /**
      * Whether the chat has stored rows before the ones it holds. While it opens, that isn't
      * read yet: a chat long enough to open on its newest page, or one whose length isn't

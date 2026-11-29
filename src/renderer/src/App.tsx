@@ -584,6 +584,7 @@ function Shell({
     loadingOlder,
     olderRows,
     seekRow,
+    liveSession,
     react: reactTo
   } = useChat(selected.id, selected.profile, status.sessionAuthority === true, connected, selected.botChat === true, selected.id ? undefined : selected.folder, status.url ?? '', selected.draft, selected.id ? undefined : selected.title, draftTabOpen)
   // A turn of the chat running in the gateway, on hermes dashboard, and the gateway's queue (liveWork.ts).
@@ -1370,6 +1371,7 @@ function Shell({
   const chatBrowser = useChatBrowser({
     bot: dockedChat ? null : browserBot,
     sessionId: chat.liveId ?? null,
+    liveSession,
     panelShown: browserShown,
     onReveal: () => openTabRef.current('browser'),
     onAsk: ask => {

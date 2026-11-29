@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { browserKey, emptyBrowser, siteOf, tabTitle, type BrowserAsk, type BrowserBot, type BrowserState } from '../../../shared/sharedBrowser'
 import type { ColumnBounds } from './columnWidths'
-import { setTurnBrowser } from './turnSurface'
+import { addTurnBrowser } from './turnSurface'
 
 /** A bot's browser, read now and kept as it changes. */
 export function useBrowserState(key: string | null): BrowserState | null {
@@ -152,6 +152,8 @@ export function useChatBrowser(options: {
   bot: BrowserBot | null
   /** The chat's live session id. */
   sessionId: string | null
+  /** The same as it stands this instant: a new chat's is made by its first send, before this page draws it. */
+  liveSession?: () => string | null
   /** The browser's panel is open beside this chat. */
   panelShown: boolean
   /** The bot opened a page: show the browser. */
@@ -196,13 +198,13 @@ export function useChatBrowser(options: {
   // A page left out of one bot's messages isn't left out of another's that happens to be on the same address.
   useEffect(() => setLeftOut(null), [key])
   const page = viewedPage(state, panelShown, leftOut)
-  const sent = !!page && !!sessionId && !!key
+  const sent = !!page
   // Page or no page, the chat's messages say its bot has this browser, so the bot knows it can open one.
+  // A new chat's first message too: its session is asked for as it's sent.
   useEffect(() => {
-    if (!sessionId) return
-    setTurnBrowser(sessionId, key, sent)
-    return () => setTurnBrowser(sessionId, null)
-  }, [sent, sessionId, key])
+    if (!key) return
+    return addTurnBrowser({ session: () => (latest.current.liveSession ? latest.current.liveSession() : sessionRef.current), key, page: sent })
+  }, [sent, key])
   const url = page?.url
   return {
     key,

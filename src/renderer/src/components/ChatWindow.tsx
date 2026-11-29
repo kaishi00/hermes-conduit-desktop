@@ -205,6 +205,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
     olderRows,
     seekRow,
     react,
+    liveSession,
     noteCorrection
   } = useChat(request.fresh ? null : request.id, profile, status.sessionAuthority === true, connected, botChat, undefined, host)
   // A turn of the chat running in the gateway, on hermes dashboard, and the gateway's queue (liveWork.ts).
@@ -301,6 +302,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
   const chatBrowser = useChatBrowser({
     bot: browserBot,
     sessionId: chat.liveId ?? null,
+    liveSession,
     panelShown: shownTab === 'browser',
     onReveal: () => openTab('browser'),
     onAsk: ask => {
