@@ -86,6 +86,7 @@ import { forgetSummaries } from './state/stepSummaries'
 import { WAKE_EVENT, wakeBindings, wakeChat, wakeProfiles, type WakeBinding } from './state/wakeSettings'
 import { forgetChatLists } from './state/savedChatList'
 import { forgetKeptAnswers, setKeptAnswersHost } from './state/keptAnswers'
+import { forgetKeptLarge } from './state/keptLarge'
 import { forgetHostCaches } from './state/hostCaches'
 import { keepTabs, launchPage, syncedTabs, type LaunchPage } from './state/launchTab'
 import { dropFromSavedOrder, PREFS_PATH } from './state/pinnedOrder'
@@ -329,6 +330,7 @@ export function App() {
     forgetSummaries(hostList ? hostList.split('\n') : [])
     forgetChatLists(hostList ? hostList.split('\n') : [])
     forgetKeptAnswers(hostList ? hostList.split('\n') : [])
+    void forgetKeptLarge(hostList ? hostList.split('\n') : [])
     forgetHostCaches(hostList ? hostList.split('\n') : [])
   }, [hostList])
 

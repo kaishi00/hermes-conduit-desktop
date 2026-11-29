@@ -20,6 +20,11 @@ type Entry = { at: number; value: unknown }
 let host = ''
 let memory: Record<string, Entry> | null = null
 
+/** The dashboard whose answers pages read and keep now ('' before one opens). */
+export function keptAnswersHost(): string {
+  return host
+}
+
 /** The dashboard whose answers pages read and keep; another one's are never shown. */
 export function setKeptAnswersHost(next: string): void {
   if (next === host) return

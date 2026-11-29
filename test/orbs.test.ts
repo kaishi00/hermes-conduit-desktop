@@ -2,7 +2,7 @@ import { readFileSync } from 'fs'
 import { join } from 'path'
 import { describe, expect, it } from 'vitest'
 import { orbForDoing, orbForStep, orbForTool } from '../src/renderer/src/state/liveDoing'
-import { hexTint } from '../src/renderer/src/components/Orb'
+import { hexTint } from '../src/renderer/src/state/orbTint'
 import { MODE_FRAMES, resolvePreset } from '../src/renderer/src/vendor/thinking-orbs/engine.js'
 
 const read = (path: string) => readFileSync(join(__dirname, '../src/renderer/src', path), 'utf8')

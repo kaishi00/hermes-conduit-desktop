@@ -107,6 +107,29 @@ export function catalogImage(text: string): string | undefined {
 
 export const tierOf = (tier: unknown): Tier => (tier === 'official' || tier === 'bundled' ? 'official' : tier === 'verified' ? 'verified' : 'community')
 
+/**
+ * The catalog with only what parseCatalog reads, for keeping: Hermes' answer
+ * is about 10 MB, 40% of it capability summaries the tab never shows (2026-11-29).
+ */
+export function catalogToKeep(response: unknown): { entries: Row[] } {
+  const list = ((response ?? {}) as Row).entries
+  if (!Array.isArray(list)) throw new Error('catalog')
+  const keys = ['name', 'title', 'description', 'tier', 'installed', 'update_available', 'maintainer', 'category', 'version', 'repo', 'docs_url', 'image', 'screenshots', 'known_issues']
+  const capabilityKeys = ['provides_tools', 'provides_hooks', 'provides_middleware', 'requires_env']
+  return {
+    entries: list.map(raw => {
+      const r = (raw ?? {}) as Row
+      const kept: Row = {}
+      for (const key of keys) if (r[key] !== undefined && r[key] !== null) kept[key] = r[key]
+      const caps = (r.capabilities ?? {}) as Row
+      const keptCaps: Row = {}
+      for (const key of capabilityKeys) if (Array.isArray(caps[key]) && (caps[key] as unknown[]).length) keptCaps[key] = caps[key]
+      if (Object.keys(keptCaps).length) kept.capabilities = keptCaps
+      return kept
+    })
+  }
+}
+
 export function parseCatalog(response: unknown): CatalogPlugin[] {
   const list = ((response ?? {}) as Row).entries
   if (!Array.isArray(list)) throw new Error('catalog')

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { MODE_FRAMES, paintFrame, resolvePreset, type OrbSize, type OrbState, type OrbTint } from '../vendor/thinking-orbs/engine.js'
+import { hexTint } from '../state/orbTint'
 
 export type { OrbState } from '../vendor/thinking-orbs/engine.js'
 
@@ -92,10 +93,4 @@ function tick() {
 function lookOf(element: Element): { dark: boolean; tint?: OrbTint } {
   const style = getComputedStyle(element)
   return { dark: style.colorScheme !== 'light', tint: hexTint(style.getPropertyValue('--working')) }
-}
-
-export function hexTint(value: string): OrbTint | undefined {
-  const hex = value.trim().match(/^#([0-9a-f]{6})$/i)?.[1]
-  if (!hex) return undefined
-  return { r: parseInt(hex.slice(0, 2), 16), g: parseInt(hex.slice(2, 4), 16), b: parseInt(hex.slice(4, 6), 16) }
 }
