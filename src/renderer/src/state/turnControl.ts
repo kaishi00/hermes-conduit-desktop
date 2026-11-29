@@ -55,10 +55,10 @@ export async function turnControl<T = Row>(
   const named = async (refusal?: unknown): Promise<T | null> => {
     const generation = await runningTurn(rpc, sessionId, options.profile)
     if (generation === null) return null
-    // A turn runs but the chat doesn't name it: the refusal stands.
+    // A turn runs but the chat doesn't name it: a refusal of the unnamed shape stands; else that shape goes.
     if (generation === undefined) {
       if (refusal) throw refusal
-      throw new GatewayError('stale_generation', undefined, 'stale_generation')
+      return (await rpc(verb, params)) as T
     }
     return (await rpc(verb, { ...params, execution_generation: generation })) as T
   }

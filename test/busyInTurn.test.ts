@@ -9,6 +9,7 @@ import { useTranscript } from '../src/renderer/src/state/transcriptStore'
 import { busyModeOf, sendIntoRunningTurn } from '../src/renderer/src/state/busyMode'
 import { turnControl } from '../src/renderer/src/state/turnControl'
 import { GatewayError } from '../src/renderer/src/gateway'
+import { noteDashboardProfiles } from '../src/renderer/src/state/dashboardProfile'
 
 /**
  * A message into a running turn on the Webapp takes the chat's busy mode, and the
@@ -72,6 +73,7 @@ let mounted: { unmount: () => void }[] = []
 afterEach(() => {
   mounted.forEach(hook => hook.unmount())
   mounted = []
+  noteDashboardProfiles('h1', null)
 })
 
 const chatOnWebapp = ({ profile }: { profile?: string }) => {
@@ -228,6 +230,12 @@ describe('turnControl', () => {
     expect(log.map(c => c.method)).toEqual(['session.resume'])
   })
 
+  it('sends the unnamed shape when a running turn has no generation to name', async () => {
+    const { rpc, log } = rpcOf(method => (method === 'session.resume' ? { running: true } : { ok: 1 }))
+    expect(await turnControl(rpc, 'session.interrupt', 's', { authority: true })).toEqual({ ok: 1 })
+    expect(log.at(-1)).toEqual({ method: 'session.interrupt', params: { session_id: 's' } })
+  })
+
   it("keeps the dashboard's other errors", async () => {
     const { rpc } = rpcOf(() => new GatewayError('session not found', 4004))
     await expect(turnControl(rpc, 'session.interrupt', 's')).rejects.toThrow('session not found')
@@ -247,6 +255,27 @@ describe('busy mode', () => {
       throw new Error('not reached')
     }
     expect(await sendIntoRunningTurn(rpc, async () => Promise.reject(new Error('timed out')), 's', 'x')).toBeNull()
+  })
+
+  it("reads the chat's profile with Hermes' own parameter once the plugin scopes its routes", async () => {
+    noteDashboardProfiles('h1', ['dashboard-profiles'])
+    busy = 'steer'
+    const hook = await runningChat('yelan')
+    await act(async () => {
+      await hook.result().send('keep it short')
+    })
+    expect(reads).toEqual(['/api/config?profile=yelan'])
+    expect(sent('session.steer')).toHaveLength(1)
+  })
+
+  it('a stop phrase that ended the voice chat is never sent as a prompt', async () => {
+    answers['session.redirect'] = { ok: true, result: { voice_stopped: true } }
+    const hook = await runningChat()
+    await act(async () => {
+      await hook.result().send('stop')
+    })
+    expect(sent('prompt.submit')).toEqual([])
+    expect(hook.result().transcript.items.find(i => i.kind === 'user')).toMatchObject({ text: 'stop', pending: false })
   })
 
   it('a change in Settings applies to a chat already open', async () => {

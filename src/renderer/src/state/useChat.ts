@@ -1516,7 +1516,8 @@ export function useChat(storedId: string | null, profile: string | undefined, se
     if (!sid) throw new Error(t('Not connected to Hermes.'))
     const params: Record<string, unknown> = { session_id: sid, admission_id: row.admissionId, ...extra }
     // Another profile's chat (a Bot Chat) is found only under its profile: without it Hermes answers not_found.
-    // A Webapp that takes no profile on these verbs refuses it before anything runs, and gets them without it.
+    // A Webapp that takes no profile on these verbs refuses it before anything runs, and gets them without it:
+    // the contract's refusals all come before the verb acts, so the resend can't act twice.
     let result: T
     try {
       result = await gateway.rpc<T>(method, profile ? { ...params, profile } : params)

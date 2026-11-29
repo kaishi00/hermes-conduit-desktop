@@ -10,7 +10,7 @@
  * in Settings applies to the chats already open too.
  */
 import { GatewayError } from '../gateway'
-import { dashboardProfilePath } from './dashboardProfile'
+import { configPath } from './profileConfig'
 import { turnControl, type Rpc } from './turnControl'
 
 export type BusyMode = 'steer' | 'interrupt' | 'queue'
@@ -26,7 +26,8 @@ export type ConfigRead = (path: string) => Promise<unknown>
 /** The profile's busy mode; a read that fails is Queue, which loses nothing. */
 export async function profileBusyMode(read: ConfigRead, profile?: string): Promise<BusyMode> {
   try {
-    const config = (await read(dashboardProfilePath('/api/config', profile))) as { display?: { busy_input_mode?: unknown } } | null
+    // Hermes' own route takes `?profile=`, as every reader of the display block does (never the plugin's parameter).
+    const config = (await read(configPath(profile ?? ''))) as { display?: { busy_input_mode?: unknown } } | null
     return busyModeOf(config?.display?.busy_input_mode)
   } catch {
     return 'queue'
@@ -36,6 +37,7 @@ export async function profileBusyMode(read: ConfigRead, profile?: string): Promi
 /**
  * A message into the chat's running turn on the Webapp, by its busy mode:
  * `steer` when the reply took it in, `redirect` when the reply turned to it,
+ * `stopped` when the words were a stop phrase that ended the chat's voice chat,
  * null when it should go as an ordinary send (Queue, no turn running any
  * more, or a refusal, which Hermes gives before the words reach the turn).
  */
@@ -45,15 +47,17 @@ export async function sendIntoRunningTurn(
   sessionId: string,
   text: string,
   profile?: string
-): Promise<'steer' | 'redirect' | null> {
+): Promise<'steer' | 'redirect' | 'stopped' | null> {
   const mode = await profileBusyMode(read, profile)
   if (mode === 'queue') return null
   try {
-    const answer = await turnControl<{ status?: unknown } | null>(rpc, mode === 'steer' ? 'session.steer' : 'session.redirect', sessionId, {
+    const answer = await turnControl<{ status?: unknown; voice_stopped?: unknown } | null>(rpc, mode === 'steer' ? 'session.steer' : 'session.redirect', sessionId, {
       profile,
       text,
       authority: true
     })
+    // A bare stop phrase ended the chat's Local Live voice chat: taken, and never sent as a prompt.
+    if (answer?.voice_stopped === true) return 'stopped'
     // A turn whose agent is still starting takes the words as queued: it reads them once it's up.
     const status = answer?.status
     if (status !== 'queued' && status !== 'redirected') return null
