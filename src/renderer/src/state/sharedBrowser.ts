@@ -84,19 +84,54 @@ export function coverPoints(rect: { left: number; top: number; width: number; he
 export const OVER_PAGE = '[role=menu],[role=listbox],[role=dialog],[role=alertdialog],[role=tooltip]'
 
 /** Whether a box drawn by the app reaches over the page area. */
-export function reachesOver(
-  rect: { left: number; top: number; right: number; bottom: number },
-  over: { left: number; top: number; right: number; bottom: number; width: number; height: number }
-): boolean {
+export function reachesOver(rect: { left: number; top: number; right: number; bottom: number }, over: { left: number; top: number; right: number; bottom: number; width: number; height: number }): boolean {
   return over.width > 0 && over.height > 0 && over.left < rect.right && over.right > rect.left && over.top < rect.bottom && over.bottom > rect.top
+}
+
+type Box = { left: number; top: number; right: number; bottom: number; width: number; height: number }
+
+/** A box cut down to what the boxes that clip it leave of it. */
+export function clippedBox(box: Pick<Box, 'left' | 'top' | 'right' | 'bottom'>, clips: Pick<Box, 'left' | 'top' | 'right' | 'bottom'>[]): Box {
+  const left = Math.max(box.left, ...clips.map(clip => clip.left))
+  const top = Math.max(box.top, ...clips.map(clip => clip.top))
+  const right = Math.min(box.right, ...clips.map(clip => clip.right))
+  const bottom = Math.min(box.bottom, ...clips.map(clip => clip.bottom))
+  return { left, top, right, bottom, width: Math.max(0, right - left), height: Math.max(0, bottom - top) }
+}
+
+/**
+ * The part of an element that is drawn: its box, cut by every scrolling or
+ * clipping box it sits in. A menu inside the chat's scroller has a box that
+ * runs past the scroller's edge while nothing of it is drawn there. A fixed
+ * one is clipped by nothing, and an absolute one only from the box it is
+ * placed against.
+ */
+export function drawnBox(element: Element): Box {
+  const clips: DOMRect[] = []
+  let node: Element | null = element
+  while (node) {
+    const style = getComputedStyle(node)
+    if (style.position === 'fixed') break
+    const parent: Element | null = style.position === 'absolute' && node instanceof HTMLElement ? node.offsetParent : node.parentElement
+    if (!parent || parent === document.body || parent === document.documentElement) break
+    const around = getComputedStyle(parent)
+    if (around.overflowX !== 'visible' || around.overflowY !== 'visible') clips.push(parent.getBoundingClientRect())
+    node = parent
+  }
+  return clippedBox(element.getBoundingClientRect(), clips)
 }
 
 /** The page that goes with a message, as the composer's Viewing chip draws it. */
 export interface ViewingChip {
   site: string
   title: string
+  /** The bot is acting in the browser now: the chip's globe is the orb. */
+  working: boolean
   onLeaveOut: () => void
 }
+
+/** The bot's hands are on the browser: acting, not paused and not held waiting for the user's OK. */
+export const botAtWork = (state: Pick<BrowserState, 'working' | 'paused' | 'asking'> | null): boolean => !!state && state.working && !state.paused && !state.asking
 
 /** Which page a chat's messages go with: the one on screen in its bot's browser, unless it was left out. */
 export function viewedPage(state: BrowserState | null, shown: boolean, leftOut: string | null): { url: string; title: string } | null {
@@ -171,7 +206,7 @@ export function useChatBrowser(options: {
   return {
     key,
     state,
-    viewing: page ? { site: siteOf(page.url), title: page.title, onLeaveOut: () => setLeftOut(url ?? null) } : undefined
+    viewing: page ? { site: siteOf(page.url), title: page.title, working: botAtWork(state), onLeaveOut: () => setLeftOut(url ?? null) } : undefined
   }
 }
 

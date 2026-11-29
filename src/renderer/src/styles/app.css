@@ -2856,6 +2856,11 @@ html[data-window='quick'] body {
   max-width: min(320px, 100%);
 }
 
+/* The orb, while the bot is using the browser, sits where the globe does. */
+.viewing-chip > canvas.orb {
+  margin-left: 2px;
+}
+
 .viewing-chip-label {
   flex: none;
   color: var(--text-3);
@@ -15016,10 +15021,12 @@ button.rail-brand-button:hover {
   white-space: nowrap;
 }
 
+/* Held for the user's OK, or paused: a dot. At work it's the orb. */
 .sb-working-dot {
   flex: none;
   width: 8px;
   height: 8px;
+  margin: 0 6px;
   border-radius: 50%;
   background: var(--accent);
   animation: sb-pulse 1.4s ease-in-out infinite;

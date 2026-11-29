@@ -20,7 +20,7 @@ import {
   type BrowserState
 } from '../src/shared/sharedBrowser'
 import { NO_PAGE, PAGE_TEXT_NOTE, PREVIEW_READ_MAX_CHARS, answer, failure, windowText, withTabs } from '../src/main/sharedBrowserBot'
-import { BROWSER_COLUMN, CHAT_BESIDE_BROWSER, askedDraft, coverPoints, reachesOver, shownBrowserWidth, viewedPage } from '../src/renderer/src/state/sharedBrowser'
+import { BROWSER_COLUMN, CHAT_BESIDE_BROWSER, askedDraft, botAtWork, clippedBox, coverPoints, reachesOver, shownBrowserWidth, viewedPage } from '../src/renderer/src/state/sharedBrowser'
 import { reportBody, surfaceFor } from '../src/renderer/src/state/turnSurface'
 
 const HOST = 'https://hermes.example.com'
@@ -191,6 +191,27 @@ describe("the browser's panel beside the chat", () => {
     expect(reachesOver(page, box(200, 340, 100, 40))).toBe(true)
     // Something not drawn covers nothing.
     expect(reachesOver(page, box(200, 200, 0, 0))).toBe(false)
+  })
+
+  it('counts only the part of a menu that is drawn', () => {
+    const page = { left: 500, top: 50, right: 900, bottom: 650 }
+    // A menu in the chat's scroller, whose box runs 40 px past the scroller's right edge and over the page.
+    const menu = { left: 380, top: 200, right: 540, bottom: 320 }
+    const scroller = { left: 100, top: 60, right: 490, bottom: 640 }
+    expect(reachesOver(page, clippedBox(menu, []))).toBe(true)
+    const drawn = clippedBox(menu, [scroller])
+    expect(drawn).toEqual({ left: 380, top: 200, right: 490, bottom: 320, width: 110, height: 120 })
+    expect(reachesOver(page, drawn)).toBe(false)
+    // Clipped away whole: nothing is drawn.
+    expect(clippedBox(menu, [{ left: 600, top: 0, right: 700, bottom: 100 }])).toMatchObject({ width: 0, height: 0 })
+  })
+
+  it('shows the orb only while the bot\'s hands are on the browser', () => {
+    expect(botAtWork({ working: true, paused: false })).toBe(true)
+    expect(botAtWork({ working: true, paused: false, asking: true })).toBe(false)
+    expect(botAtWork({ working: true, paused: true })).toBe(false)
+    expect(botAtWork({ working: false, paused: false })).toBe(false)
+    expect(botAtWork(null)).toBe(false)
   })
 
   const browser = (over: Partial<BrowserState> = {}): BrowserState => ({

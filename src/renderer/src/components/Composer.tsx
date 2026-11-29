@@ -1,6 +1,7 @@
 import { useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type ClipboardEvent, type DragEvent, type KeyboardEvent, type RefObject } from 'react'
 import type { ContextWindow } from '../state/context'
 import { Icon } from './icons'
+import { Orb } from './Orb'
 import { t } from '@shared/i18n'
 import { LONG_PASTE_CHARACTERS, attachmentLimitBytes, displayName, stagePaste, tooLargeMessage, voiceTooLargeMessage, type StagedAttachment } from '../state/attachments'
 import { stageFile } from '../state/picture'
@@ -59,7 +60,7 @@ interface Props {
   /** Why the staged files can't go with this message, checked on Send, or null. */
   checkAttachments?: (attachments: StagedAttachment[]) => string | null
   /** The page on screen in the shared browser beside the chat, which goes with the message until it's left out. */
-  browserPage?: { site: string; title: string; onLeaveOut: () => void }
+  browserPage?: { site: string; title: string; working?: boolean; onLeaveOut: () => void }
   /** A quote from the transcript: words go in the draft, a whole message becomes the "Replying to" chip. */
   quote?: QuoteRequest | null
   /** Files to stage now (Quick ask's screenshot), once per id. */
@@ -364,7 +365,8 @@ export function Composer({
   }, [mentionMenu])
   useEffect(() => setHighlight(0), [text])
 
-  // Staged files, a note, a reply chip or the suggestions: a small window makes room for them.
+  // Staged files, a note, a reply chip or the suggestions: a small window makes room for them. The Viewing chip sits in
+  // the files' row and isn't counted: the page goes along without being something the user staged.
   const staged = attachments.length > 0 || staging > 0 || !!notice || !!replyTo || !!picked || !!pickedBot
 
   // While I pause: the draft, asked about once after the chosen pause; its guesses count only while it stays the same.
@@ -718,7 +720,7 @@ export function Composer({
             {browserPage ? (
               // The page beside the chat goes with the message like a file does, so it's a chip among them.
               <span className="staged-chip viewing-chip" title={t('This page goes with your message, with what you selected on it ({site}).', { site: browserPage.site })}>
-                <Icon name="globe" />
+                {browserPage.working ? <Orb state="searching" /> : <Icon name="globe" />}
                 <span className="viewing-chip-label">{t('Viewing')}</span>
                 <span className="staged-name">{browserPage.title}</span>
                 <button className="staged-remove" aria-label={t('Leave the page out')} title={t('Leave the page out')} onClick={browserPage.onLeaveOut}>

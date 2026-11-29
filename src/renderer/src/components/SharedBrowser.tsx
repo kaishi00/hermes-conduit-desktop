@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { t } from '@shared/i18n'
 import { browserKey, shownUrl, tabTitle, type BrowserBot, type BrowserPlace, type BrowserState, type BrowserTab } from '@shared/sharedBrowser'
-import { coverPoints, OVER_PAGE, reachesOver, useBrowserState } from '../state/sharedBrowser'
+import { botAtWork, coverPoints, drawnBox, OVER_PAGE, reachesOver, useBrowserState } from '../state/sharedBrowser'
 import { Icon } from './icons'
+import { Orb } from './Orb'
 
 /**
  * The shared browser beside the chat (Eric, 2026-11-29): a browser the user
@@ -103,7 +104,7 @@ export function SharedBrowserPanel({
             const top = document.elementFromPoint(x, y)
             return !!top && top !== el && !el.contains(top)
           }) ||
-          [...document.querySelectorAll(OVER_PAGE)].some(over => !el.contains(over) && !over.contains(el) && over.checkVisibility({ visibilityProperty: true }) && reachesOver(rect, over.getBoundingClientRect()))
+          [...document.querySelectorAll(OVER_PAGE)].some(over => !el.contains(over) && !over.contains(el) && over.checkVisibility({ visibilityProperty: true }) && reachesOver(rect, drawnBox(over)))
       }
       const place: BrowserPlace = { x: rect.left, y: rect.top, width: rect.width, height: rect.height, covered }
       const said = `${Math.round(place.x)},${Math.round(place.y)},${Math.round(place.width)},${Math.round(place.height)},${covered}`
@@ -196,7 +197,7 @@ export function SharedBrowserPanel({
       </form>
       {state?.working || state?.paused ? (
         <div className="sb-working" role="status">
-          <span className={state.paused ? 'sb-working-dot paused' : 'sb-working-dot'} />
+          {botAtWork(state) ? <Orb state="searching" /> : <span className={state.paused ? 'sb-working-dot paused' : 'sb-working-dot'} />}
           <span className="sb-working-text">{state.paused ? t('{bot} is paused here', { bot: botName }) : state.asking ? t('{bot} is waiting for your OK in the chat', { bot: botName }) : t('{bot} is working here', { bot: botName })}</span>
           <button type="button" className="link" onClick={() => command(key, { kind: 'pause', paused: !state.paused })}>
             {state.paused ? t('Resume') : t('Pause')}
