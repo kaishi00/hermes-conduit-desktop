@@ -46,6 +46,13 @@ export function SharedBrowserPanel({
     if (!editing) setTyped(shown)
   }, [shown, editing, active?.id])
   useEffect(() => setNote(null), [active?.id, active?.url])
+  // A tab just asked for takes the keys before it is there: the bar is emptied of the tab before it once it comes.
+  const awaited = useRef(false)
+  useEffect(() => {
+    if (!awaited.current) return
+    awaited.current = false
+    setTyped(active?.url ?? '')
+  }, [active?.id])
   // Taking the keys selects the whole address, once it's drawn, so typing replaces it; never after a key has landed.
   useLayoutEffect(() => {
     if (editing) address.current?.select()
@@ -125,9 +132,10 @@ export function SharedBrowserPanel({
   const blank = !active || !active.url
 
   return (
-    <aside className={ownWindow ? 'sb-panel sb-window' : 'sb-panel'} aria-label={t('Browser')}>
+    <aside className={ownWindow ? 'ws-panel sb-panel sb-window' : 'ws-panel sb-panel'} aria-label={t('Browser')}>
       {tabs}
       <BrowserTabs state={state} onPick={id => command(key, { kind: 'activate', tabId: id })} onClose={id => command(key, { kind: 'close', tabId: id })} onNew={() => {
+        awaited.current = true
         command(key, { kind: 'new' })
         address.current?.focus()
       }} />

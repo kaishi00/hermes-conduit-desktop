@@ -116,6 +116,8 @@ export type HumanInput = 'key' | 'mouse' | 'scroll'
 
 /** How long after the user's last key in the app's own page the bot's typing leaves the keys with them. */
 const TYPING_HOLDS_KEYS_MS = 5000
+/** The page's rounded corners, in the panel's own pixels: `.sb-page`'s border-radius in app.css. */
+const PAGE_CORNER = 12
 
 /** Why a typed address wasn't opened. */
 function addressNote(note: 'this-computer' | 'unsupported' | 'empty'): string | undefined {
@@ -822,6 +824,8 @@ export class SharedBrowser {
     const zoom = window.webContents.getZoomFactor() || 1
     const { x, y, width, height } = presenter.place
     view.setBounds({ x: Math.round(x * zoom), y: Math.round(y * zoom), width: Math.round(width * zoom), height: Math.round(height * zoom) })
+    // The page sits in the panel with the corners its room has (.sb-page in app.css).
+    view.setBorderRadius(Math.round(PAGE_CORNER * zoom))
     if (presenter.place.covered) {
       if (space.still !== tab.id) void this.giveWay(space, presenter.contentsId, tab, view)
     } else {

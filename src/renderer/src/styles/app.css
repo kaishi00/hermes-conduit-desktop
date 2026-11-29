@@ -14789,28 +14789,30 @@ button.rail-brand-button:hover {
   background: #fff;
 }
 
-/* The shared browser beside the chat: its tabs, its address bar and the room its native page is laid over. */
+/* The shared browser beside the chat: its tabs, its address bar and the room its native page is laid over.
+   It is one of the side panel's tabs, so it is the same card (.ws-panel) with a width of its own. */
 .sb-panel {
   width: var(--browser-width, 560px);
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
   min-width: 0;
-  border-left: 1px solid var(--line);
-  background: var(--list);
 }
 
 .sb-window-page {
   position: fixed;
   inset: 0;
   display: flex;
+  /* A chat's own window stands on the same ground (.chat-window-page). */
+  background: var(--canvas);
 }
 
-.sb-panel.sb-window {
+/* In its own window it fills the window: no gap, no corners, no card. */
+.ws-panel.sb-panel.sb-window {
   width: auto;
   flex: 1;
-  border-left: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: none;
 }
 
 .sb-tabs {
@@ -14818,7 +14820,7 @@ button.rail-brand-button:hover {
   display: flex;
   align-items: center;
   gap: 2px;
-  padding: 6px 8px 0;
+  padding: 8px 10px 0;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -14834,20 +14836,22 @@ button.rail-brand-button:hover {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 0 4px 0 10px;
-  border-radius: 8px 8px 0 0;
-  color: var(--text-2);
+  padding: 0 5px 0 12px;
+  /* A pill, as the panel's own tabs above are. */
+  border-radius: 999px;
+  color: var(--text-3);
   font-size: 12.5px;
+  font-weight: 500;
   cursor: default;
   user-select: none;
 }
 
 .sb-tab:hover {
-  background: var(--surface-hover);
+  color: var(--text);
 }
 
 .sb-tab.on {
-  background: var(--field);
+  background: var(--surface-hover);
   color: var(--text);
 }
 
@@ -14902,7 +14906,7 @@ button.rail-brand-button:hover {
   align-items: center;
   justify-content: center;
   border: 0;
-  border-radius: 5px;
+  border-radius: 50%;
   background: none;
   color: var(--text-3);
   opacity: 0;
@@ -14935,9 +14939,7 @@ button.rail-brand-button:hover {
   display: flex;
   align-items: center;
   gap: 2px;
-  padding: 6px 8px;
-  border-bottom: 1px solid var(--line);
-  background: var(--field);
+  padding: 6px 10px 8px;
 }
 
 .sb-bar .staged-remove {
@@ -14958,12 +14960,13 @@ button.rail-brand-button:hover {
 .sb-address {
   flex: 1;
   min-width: 0;
-  height: 28px;
+  /* The app's search field (.chatlist-search). */
+  height: 32px;
   margin: 0 4px;
   padding: 0 10px;
   border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--list);
+  border-radius: 10px;
+  background: var(--field);
   color: var(--text);
   font: inherit;
   font-size: 13px;
@@ -14979,8 +14982,7 @@ button.rail-brand-button:hover {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 12px;
-  border-bottom: 1px solid var(--line);
+  padding: 0 14px 8px;
   font-size: 12.5px;
   color: var(--text-2);
 }
@@ -15019,12 +15021,15 @@ button.rail-brand-button:hover {
   }
 }
 
-/* The room the native page is laid over. While something of the app covers it, the page's still picture is drawn here. */
+/* The room the native page is laid over, set into the panel with corners of its own (the native page takes the
+   same corners, sharedBrowser.ts PAGE_CORNER). While something of the app covers it, the page's still picture is drawn here. */
 .sb-page {
   position: relative;
   flex: 1;
   min-height: 0;
-  background-color: var(--list);
+  margin: 0 8px 8px;
+  border-radius: 12px;
+  overflow: hidden;
   background-repeat: no-repeat;
   background-size: 100% 100%;
 }
