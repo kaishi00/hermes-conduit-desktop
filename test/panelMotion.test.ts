@@ -21,7 +21,12 @@ type Fake = {
   playState: AnimationPlayState
   reverse: () => void
   reversed: boolean
-  effect: { target: Element; updateTiming: (timing: OptionalEffectTiming) => void }
+  pause: () => void
+  play: () => void
+  paused: boolean
+  /** How far its easing has carried it, as the browser's computed timing would say. */
+  progress: number | null
+  effect: { target: Element; updateTiming: (timing: OptionalEffectTiming) => void; getComputedTiming: () => ComputedEffectTiming }
 }
 /** Plays a fake animation to its end, as the browser would. */
 const finish = (fake: Fake) => {
@@ -34,6 +39,10 @@ const realAnimate = Element.prototype.animate
 const realRect = Element.prototype.getBoundingClientRect
 /** Panels' widths by their data-name; happy-dom lays nothing out. */
 let widths: Record<string, number> = {}
+/** The panels being watched for their width, as a ResizeObserver would; `resized()` tells them all. */
+let observers: { callback: ResizeObserverCallback; targets: Element[]; on: boolean }[] = []
+const resized = () => act(() => observers.filter(o => o.on).forEach(o => o.callback([], {} as ResizeObserver)))
+const realResizeObserver = globalThis.ResizeObserver
 const realMatchMedia = window.matchMedia
 
 beforeEach(() => {
@@ -41,6 +50,21 @@ beforeEach(() => {
   started = []
   still = false
   widths = {}
+  observers = []
+  globalThis.ResizeObserver = class {
+    entry: (typeof observers)[number]
+    constructor(callback: ResizeObserverCallback) {
+      this.entry = { callback, targets: [], on: true }
+      observers.push(this.entry)
+    }
+    observe(target: Element) {
+      this.entry.targets.push(target)
+    }
+    unobserve() {}
+    disconnect() {
+      this.entry.on = false
+    }
+  } as unknown as typeof ResizeObserver
   Element.prototype.getBoundingClientRect = function (this: Element) {
     const width = widths[this.getAttribute('data-name') ?? ''] ?? 0
     return { width, height: 0, x: 0, y: 0, top: 0, left: 0, right: width, bottom: 0, toJSON() {} } as DOMRect
@@ -59,7 +83,15 @@ beforeEach(() => {
       playState: 'running',
       reversed: false,
       reverse: () => (fake.reversed = !fake.reversed),
-      effect: { target, updateTiming: timing => (fake.options = { ...fake.options, ...timing } as KeyframeAnimationOptions) }
+      paused: false,
+      pause: () => (fake.paused = true),
+      play: () => (fake.paused = false),
+      progress: null,
+      effect: {
+        target,
+        updateTiming: timing => (fake.options = { ...fake.options, ...timing } as KeyframeAnimationOptions),
+        getComputedTiming: () => ({ progress: fake.progress, direction: fake.options.direction ?? 'normal' }) as ComputedEffectTiming
+      }
     }
     started.push(fake)
     return fake as unknown as Animation
@@ -79,6 +111,7 @@ afterEach(() => {
   }
   Element.prototype.animate = realAnimate
   Element.prototype.getBoundingClientRect = realRect
+  globalThis.ResizeObserver = realResizeObserver
   window.matchMedia = realMatchMedia
   vi.useRealTimers()
 })
@@ -194,17 +227,68 @@ describe('PanelPresence', () => {
     expect(started).toHaveLength(0)
   })
 
-  it('closing mid-swap stops the swap and slides the panel out', () => {
+  it('closing mid-swap holds the swap where it is and slides the panel out from there', () => {
     widths = { Browser: 560, Work: 340 }
     const { host, render } = draw('end', panel('Browser'))
     render(panel('Work'))
     render(null)
     expect(started).toHaveLength(2)
-    expect(started[0].cancelled).toBe(true)
-    expect(started[0].reversed).toBe(false)
+    expect(started[0].paused).toBe(true)
+    expect(started[0].cancelled).toBe(false)
     expect(started[1].options.direction).toBe('reverse')
     act(() => finish(started[1]))
     expect(host.querySelector('[data-name="Work"]')).toBeNull()
+    // Let go, the next panel neither swaps nor keeps the old swap.
+    render(panel('Files'))
+    expect(started[0].cancelled).toBe(true)
+  })
+
+  it('reopening mid-close plays the rest of a held swap', () => {
+    widths = { Browser: 560, Work: 340 }
+    const { render } = draw('end', panel('Browser'))
+    render(panel('Work'))
+    render(null)
+    render(panel('Work'))
+    expect(started[0].paused).toBe(false)
+    expect(started[0].cancelled).toBe(false)
+  })
+
+  it('a second swap starts from where the first had got to', () => {
+    widths = { Browser: 560, Work: 340, Files: 360 }
+    const { render } = draw('end', panel('Browser'))
+    render(panel('Work'))
+    // Partway through, the Work panel is 450 wide.
+    widths.Work = 450
+    resized()
+    render(panel('Files'))
+    expect(started).toHaveLength(2)
+    expect(started[0].cancelled).toBe(true)
+    expect(started[1].keyframes).toEqual(swapKeyframes(450, 360))
+  })
+
+  it('a swap while the panel slides open starts from the part of its column it had taken', () => {
+    widths = { Browser: 560, Work: 340 }
+    const { render } = draw('end', null)
+    render(panel('Browser'))
+    started[0].progress = 0.5
+    render(panel('Work'))
+    expect(started[0].cancelled).toBe(true)
+    expect(started[1].keyframes).toEqual(swapKeyframes(280, 340))
+  })
+
+  it("keeps watching the panel's width after StrictMode remounts it", () => {
+    widths = { Browser: 560, Work: 340 }
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const root = createRoot(host)
+    mounted.push({ root, host })
+    const render = (child: ReactNode) => act(() => root.render(createElement(StrictMode, null, createElement(PanelPresence, { edge: 'end' }, child))))
+    render(panel('Browser'))
+    expect(observers.some(o => o.on)).toBe(true)
+    widths.Browser = 600
+    resized()
+    render(panel('Work'))
+    expect(started.at(-1)!.keyframes).toEqual(swapKeyframes(600, 340))
   })
 
   it("doesn't ease a panel that opens after the last one closed", () => {
@@ -262,11 +346,11 @@ describe('PanelPresence', () => {
     render(createElement('aside', { key: 'work', 'data-name': 'Work' }, 'Work'))
     render(createElement('aside', { key: 'files', 'data-name': 'Files' }, 'Files'))
     render(null)
-    // The open's slide stopped at the swap, the swap stopped at the close, and the close slides Files.
+    // The open's slide stopped at the swap, the swap is held where it got to, and the close slides Files.
     expect(started).toHaveLength(3)
     expect(started[0].cancelled).toBe(true)
     expect(started[0].reversed).toBe(false)
-    expect(started[1].cancelled).toBe(true)
+    expect(started[1].paused).toBe(true)
     expect(started[2].effect.target).toBe(host.querySelector('[data-name="Files"]'))
     expect(started[2].options.direction).toBe('reverse')
   })
@@ -327,6 +411,22 @@ describe('usePanelPresence on a kept list', () => {
     const motion = usePanelPresence(shown, 'start')
     return createElement('div', { ref: motion.holder, hidden: !motion.present }, createElement('section', { 'data-name': 'list' }))
   }
+
+  it("doesn't fade or resize a list when its keeper's content changes (Projects)", () => {
+    widths = { list: 332, projects: 280 }
+    function Lists({ projects }: { projects: boolean }) {
+      const motion = usePanelPresence(true, 'start')
+      return createElement('div', { ref: motion.holder }, createElement('section', { key: String(projects), 'data-name': projects ? 'projects' : 'list' }))
+    }
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const root = createRoot(host)
+    mounted.push({ root, host })
+    act(() => root.render(createElement(Lists, { projects: false })))
+    act(() => root.render(createElement(Lists, { projects: true })))
+    expect(host.querySelector('[data-name="projects"]')).not.toBeNull()
+    expect(started).toHaveLength(0)
+  })
 
   it("drops a finished close's closed pose before the list slides back in", () => {
     const host = document.createElement('div')

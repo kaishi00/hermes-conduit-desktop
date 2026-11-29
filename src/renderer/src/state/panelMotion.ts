@@ -167,14 +167,17 @@ export function usePanelPresence(
   // The `shown` the last slide started from. A ref rather than a one-shot
   // flag, so StrictMode's second effect run on mount still sees no flip.
   const lastShown = useRef(shown)
-  // A swap's animation, kept apart from the slides: a close mid-swap stops it and slides out
-  // from where the panel is, rather than turning it around.
+  // A swap's animation, kept apart from the slides. A close mid-swap pauses it, so the panel
+  // slides out at the width and fade it had reached rather than snapping to its own first, and a
+  // reopen before it's gone plays the rest.
   const swapping = useRef<Animation | null>(null)
   useLayoutEffect(() => {
     if (lastShown.current === shown) return
     lastShown.current = shown
-    swapping.current?.cancel()
-    swapping.current = null
+    if (swapping.current) {
+      if (shown) swapping.current.play()
+      else swapping.current.pause()
+    }
     // Flipped back partway through a slide (a reopen mid-close, or a close
     // mid-open or mid-turn): the slide turns around where it is instead of
     // snapping to its end and starting over.
@@ -239,26 +242,37 @@ export function usePanelPresence(
   const lastPanel = useRef<Element | null>(null)
   const lastWidth = useRef(0)
   const swapShown = useRef(shown)
-  const watching = useRef<ResizeObserver | null>(null)
+  const watching = useRef<{ panel: Element; observer: ResizeObserver } | null>(null)
   useLayoutEffect(() => {
     const panel = holder.current?.firstElementChild ?? null
     const flipped = swapShown.current !== shown
     swapShown.current = shown
+    // Watch the panel on screen; again after StrictMode's unmount and remount, which stopped it.
+    if (watching.current?.panel !== panel) {
+      watching.current?.observer.disconnect()
+      watching.current = null
+      if (panel instanceof HTMLElement && typeof ResizeObserver === 'function') {
+        const observer = new ResizeObserver(() => (lastWidth.current = panel.getBoundingClientRect().width))
+        observer.observe(panel)
+        watching.current = { panel, observer }
+      }
+    }
     if (panel === lastPanel.current) return
     const previous = lastPanel.current
-    const from = lastWidth.current
+    const from = occupied(lastWidth.current)
     lastPanel.current = panel
-    watching.current?.disconnect()
-    watching.current = null
+    // A swap paused on a panel since let go stops with it.
+    const swapped = (swapping.current?.effect as KeyframeEffect | null)?.target
+    if (swapping.current && swapped !== panel) {
+      swapping.current.cancel()
+      swapping.current = null
+    }
     if (!(panel instanceof HTMLElement)) return
     lastWidth.current = panel.getBoundingClientRect().width
-    if (typeof ResizeObserver === 'function') {
-      watching.current = new ResizeObserver(() => (lastWidth.current = panel.getBoundingClientRect().width))
-      watching.current.observe(panel)
-    }
-    // Only a swap while open: an open or a close slides instead (above).
-    if (flipped || !previous || !shown || holding || edge === 'pop' || motionStill() || typeof panel.animate !== 'function') return
-    const to = panel.getBoundingClientRect().width
+    // Only a side panel's swap while open: an open or a close slides instead (above), and a list's
+    // keeper changing what it holds (Projects, the bots beside a chat) stays still.
+    if (flipped || !previous || !shown || holding || edge !== 'end' || motionStill() || typeof panel.animate !== 'function') return
+    const to = lastWidth.current
     // A slide or swap left on the old panel stops; the new one takes over from its width.
     for (const animation of running.current) animation.cancel()
     running.current = []
@@ -268,7 +282,23 @@ export function usePanelPresence(
       if (swapping.current === animation) swapping.current = null
     }
     swapping.current = animation
+
+    /**
+     * The width the old panel took from the row: all of it, unless it was still sliding open, when
+     * its negative margin had only given it part of its column (the slide's eased progress of it).
+     */
+    function occupied(width: number) {
+      const open = running.current.find(animation => animation.playState === 'running' && animation.effect?.getComputedTiming().direction !== 'reverse')
+      const progress = open?.effect?.getComputedTiming().progress
+      return typeof progress === 'number' ? width * progress : width
+    }
   })
-  useLayoutEffect(() => () => watching.current?.disconnect(), [])
+  useLayoutEffect(
+    () => () => {
+      watching.current?.observer.disconnect()
+      watching.current = null
+    },
+    []
+  )
   return { holder, present: shown || holding, leaving: holding }
 }
