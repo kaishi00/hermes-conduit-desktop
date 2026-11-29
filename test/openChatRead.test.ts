@@ -6,7 +6,15 @@ import { isUnread, type ChatMarks } from '../src/renderer/src/state/chatMarks'
 import { openRowIn, readRowFor, useOpenChatRead } from '../src/renderer/src/state/openChatRead'
 import type { ChatRow } from '../src/renderer/src/state/chats'
 
-const row = (id: string, activeAt: number, unread = false): ChatRow => ({ id, title: id, activeAt, pinned: false, unread })
+/** A chat Hermes tracks (it has a read watermark), unless `readAt` is null: never tracked. */
+const row = (id: string, activeAt: number, unread = false, readAt: number | null = 1): ChatRow => ({
+  id,
+  title: id,
+  activeAt,
+  pinned: false,
+  unread,
+  readAt: readAt ?? undefined
+})
 
 interface Props {
   openId: string | null
@@ -126,5 +134,52 @@ describe('the open chat’s read state', () => {
     t.show({ openId: 'a', openRow: row('a', 3000) })
     expect(isUnread(t.marks(), row('a', 3000))).toBe(false)
     t.unmount()
+  })
+})
+
+describe('a read shared with the other devices (issue 3492)', () => {
+  it('writes an untracked chat read once per activity, so the phone and Hermes see it read', () => {
+    const t = mount({ openId: 'a', openRow: row('a', 2000, false, null) })
+    expect(t.writes).toEqual([['a', false]])
+    // A list read that doesn't report the watermark yet writes nothing again for the same activity.
+    t.show({ openId: 'a', openRow: { ...row('a', 2000, false, null), title: 'renamed' } })
+    expect(t.writes).toEqual([['a', false]])
+    t.show({ openId: 'a', openRow: row('a', 3000, false, null) })
+    expect(t.writes).toEqual([['a', false], ['a', false]])
+    // Tracked now: only Hermes' flag asks for a write.
+    t.show({ openId: 'a', openRow: row('a', 4000, false, 3500) })
+    expect(t.writes).toEqual([['a', false], ['a', false]])
+  })
+
+  it('shares Mark as read on an untracked chat too', () => {
+    const t = mount({ openId: null, openRow: undefined })
+    t.toggle(row('b', 2000, false, null))
+    expect(t.writes).toEqual([['b', false]])
+  })
+
+  it('writes a refused share again for the same activity', async () => {
+    let marks: ChatMarks = { stars: [], seen: {}, baseline: 1000, unread: [] }
+    const writes: string[] = []
+    let accept = false
+    const updateMarks = (change: (current: ChatMarks) => ChatMarks) => {
+      marks = change(marks)
+    }
+    const writeUnread = (r: ChatRow) => {
+      writes.push(r.id)
+      return Promise.resolve(accept)
+    }
+    const untracked = row('a', 2000, false, null)
+    const hook = renderHook((p: Props) => useOpenChatRead(p.openId, p.openRow, marks, updateMarks, writeUnread), {
+      openId: 'a',
+      openRow: untracked
+    })
+    await act(async () => {})
+    accept = true
+    hook.rerender({ openId: null, openRow: undefined })
+    hook.rerender({ openId: 'a', openRow: untracked })
+    await act(async () => {})
+    hook.rerender({ openId: null, openRow: undefined })
+    hook.rerender({ openId: 'a', openRow: untracked })
+    expect(writes).toEqual(['a', 'a'])
   })
 })

@@ -25,7 +25,7 @@ export function AskDashboardSetting({ hosts }: { hosts: number }) {
       <dd>
         <label className="toggle">
           <input
-            type="checkbox"
+            type="checkbox" role="switch"
             checked={on}
             onChange={async e => {
               const next = e.target.checked

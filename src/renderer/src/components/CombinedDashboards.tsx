@@ -21,7 +21,7 @@ export function CombineDashboardsSetting({ hosts }: { hosts: HostSummary[] }) {
       <dd className="combine-dashboards">
         {hosts.map(host => (
           <label key={host.url} className="toggle">
-            <input type="checkbox" checked={!!host.combined} onChange={e => void window.conduit.setCombined(host.url, e.target.checked)} />
+            <input type="checkbox" role="switch" checked={!!host.combined} onChange={e => void window.conduit.setCombined(host.url, e.target.checked)} />
             {hostName(host.url)}
           </label>
         ))}

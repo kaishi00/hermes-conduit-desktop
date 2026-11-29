@@ -23,6 +23,7 @@ import { EMPTY_NESTING, ancestorsOf, descendants, nestRows, nestSummary } from '
 import { ChatFilterMenu, type FilterChoice } from './ChatFilterMenu'
 import { MUTE_CHOICES, muteEnd } from '../state/chatMute'
 import { filterProjects, hiddenNow, hiddenProjectsSlot, hidesChat, projectIndex, projectOf, readHiddenProjects, writeHiddenProjects, NO_PROJECT } from '../state/hiddenProjects'
+import { hiddenSourcesReader, hidesSource, offeredSources, writeHiddenSources } from '../state/hiddenSources'
 import type { Project } from '../state/projects'
 import { ProfileColumn } from './ProfileColumn'
 import type { MixedTile } from '../state/botOrder'
@@ -361,6 +362,30 @@ export function ChatList({
   const [showInAll, setShowInAll] = useState(false)
   const botNames = useMemo(() => (bots ?? []).map(b => b.name), [bots])
   const allLeftOut = canGroup ? leftOut : []
+  // Filter › Sources › Show in Chats, kept per dashboard and profile (issue 3483). All with several profiles asks
+  // each row's own profile, so the menu and the chip are on one profile's list, or All's only profile, where the
+  // choice is made (a one-profile dashboard lists All).
+  const [sourcesVersion, setSourcesVersion] = useState(0)
+  const readSources = useMemo(
+    () => hiddenSourcesReader(),
+    // sourcesVersion: read again after a write.
+    [sourcesVersion]
+  )
+  const sourcesProfile = useMemo(() => {
+    if (profile) return profile
+    const included = includedInAll(botNames, allLeftOut)
+    return included.length === 1 ? included[0] : null
+  }, [profile, botNames, allLeftOut])
+  const hiddenSources = useMemo(
+    () => (sourcesProfile && !otherProfile ? readSources(searchScope, sourcesProfile) : new Set<ChatSource>()),
+    [readSources, searchScope, sourcesProfile, otherProfile]
+  )
+  const setHiddenSources = (sources: ChatSource[]) => {
+    if (!sourcesProfile) return
+    writeHiddenSources(searchScope, sourcesProfile, sources)
+    setSourcesVersion(v => v + 1)
+  }
+
   // New Chat under All asks which profile, as the phone's "New chat in" menu does (issue 394).
   // In the column's order (Bots Home's, this dashboard's own profiles), the main one first.
   const columnBots = useMemo(() => {
@@ -424,19 +449,28 @@ export function ChatList({
         ? (rows ?? []).filter(r => shownInAll(r.profile, botNames, allLeftOut))
         : (rows ?? [])
     const selected = marks && active.length ? selectRows(inProfile, active, filterContext!) : inProfile
-    // A search looks through every chat, a hidden project's too; Needs approval keeps every wait, as the amber dot counts them.
+    // A search looks through every chat, a hidden project's or source's too; Needs approval keeps every wait, as the
+    // amber dot counts them, and a source the filter chose lists its chats.
     const listsWaits = active.includes('waiting')
-    const sourced =
-      q || !hiddenProjects.size
-        ? selected
-        : selected.filter(r => !hidesChat(projectOf(projectsIndex, r), r.pinned, listsWaits && waitingIds.has(r.id), hiddenProjects))
+    const chosenSources = new Set(active.filter(isSourceKey).map(k => k.slice(7)))
+    const sourceHides = (r: ChatRow, host: string) => {
+      const kind = r.sourceKind ?? 'chat'
+      // Voice lists a chat a call was kept with whatever its source.
+      const chosen = chosenSources.has(kind) || (chosenSources.has('voice') && !!r.hasVoiceCalls)
+      return hidesSource(kind, r.pinned, listsWaits && waitingIds.has(r.id), chosen, readSources(host, r.profile || 'default'))
+    }
+    const sourced = q
+      ? selected
+      : selected.filter(
+          r => !(hiddenProjects.size && hidesChat(projectOf(projectsIndex, r), r.pinned, listsWaits && waitingIds.has(r.id), hiddenProjects)) && !sourceHides(r, searchScope)
+        )
     const filtered = q ? sourced.filter(r => searchText(r).includes(q)) : sourced
     // Another combined host's chats, only in All with no filter: found by title or by the host's name. Another
     // dashboard's face shows only its profile's, and none of this dashboard's.
     const others = otherProfile
       ? otherRows.filter(r => r.host === otherProfile.host && sameProfile(r, otherProfile.name) && (!q || searchText(r).includes(q)))
       : !profile && !active.length
-        ? otherRows.filter(r => !q || searchText(r).includes(q) || searchFold(badgeFor?.(r.host)?.name ?? '').includes(q))
+        ? otherRows.filter(r => (q ? searchText(r).includes(q) || searchFold(badgeFor?.(r.host)?.name ?? '').includes(q) : !sourceHides(r, r.host)))
         : []
     const sections = sectionRows(grouped ? filtered : [...filtered, ...others])
     // The Pinned section in the person's order, arranged from every pinned chat the profile shown has.
@@ -486,7 +520,7 @@ export function ChatList({
       nesting,
       hidesEverything: !filtered.length && selected.length > 0 && !q
     }
-  }, [rows, query, profile, marks, active, looksUp, filterContext, pinOrder.orders, grouped, showingAll, groupOpenId, bots, botNames, allLeftOut, otherRows, otherProfile, badgeFor, hiddenProjects, projectsIndex, waitingIds])
+  }, [rows, query, profile, marks, active, looksUp, filterContext, pinOrder.orders, grouped, showingAll, groupOpenId, bots, botNames, allLeftOut, otherRows, otherProfile, badgeFor, hiddenProjects, projectsIndex, waitingIds, readSources, searchScope])
   /**
    * The pins a pinned row moves among: the Pinned section, or grouped by
    * profile its own section's, so a move there orders only that profile's
@@ -589,8 +623,22 @@ export function ChatList({
   const chipParts = [
     ...active.map(k => (isSourceKey(k) ? sourceName(k.slice(7) as ChatSource) : FILTER_LABELS[k]())),
     ...(hiddenProjects.has(NO_PROJECT) ? [homeTitle ? t('{name} hidden', { name: homeTitle }) : t('Chats outside projects hidden')] : []),
-    ...(hiddenOthers ? [hiddenOthers === 1 ? t('1 project hidden') : t('{count} projects hidden', { count: hiddenOthers })] : [])
+    ...(hiddenOthers ? [hiddenOthers === 1 ? t('1 project hidden') : t('{count} projects hidden', { count: hiddenOthers })] : []),
+    ...(hiddenSources.size === 1
+      ? [t('{source} chats hidden', { source: sourceName([...hiddenSources][0]) })]
+      : hiddenSources.size
+        ? [t('{count} sources hidden', { count: hiddenSources.size })]
+        : [])
   ]
+  // The Show in Chats page: the other apps' sources the profile's chats come from, and the hidden ones.
+  const sourceChoices = useMemo(() => {
+    if (!sourcesProfile || otherProfile) return undefined
+    const list = offeredSources(shownSources, hiddenSources)
+    return list.length
+      ? { list: list.map(key => ({ key, label: sourceName(key) })), hidden: hiddenSources, onHidden: (sources: ChatSource[]) => setHiddenSources(sources) }
+      : undefined
+    // setHiddenSources reads sourcesProfile and searchScope.
+  }, [sourcesProfile, otherProfile, shownSources, hiddenSources, searchScope])
   const waitingShown = useMemo(() => inShown.filter(r => waitingIds.has(r.id)).length, [inShown, waitingIds])
   const botName = (row: ChatRow) => {
     if (!row.profile || row.profile === 'default' || profile) return null
@@ -832,10 +880,11 @@ export function ChatList({
             onNeedsYou={onNeedsYou}
             onArchived={onArchived}
             projects={projectChoices}
+            shownSources={sourceChoices}
           />
         ) : null}
       </div>
-      {!otherProfile && (active.length || hiddenProjects.size) ? (
+      {!otherProfile && (active.length || hiddenProjects.size || hiddenSources.size) ? (
         <div className="filter-active">
           <button className="filter-active-chip" onClick={() => setFilterOpen(true)}>
             {chipParts.join(', ')}
@@ -847,6 +896,7 @@ export function ChatList({
             onClick={() => {
               setSelection([])
               if (hiddenProjects.size) setHiddenProjects([])
+              if (hiddenSources.size) setHiddenSources([])
             }}
           >
             <Icon name="close" />
@@ -868,8 +918,14 @@ export function ChatList({
         ))}
         {rows && sections.length === 0 && !query.trim() && !error && !(explained && emptyFilter === null) ? (
           <div className="empty">
-            {hidesEverything && hiddenProjects.size
+            {hidesEverything && hiddenProjects.size && hiddenSources.size
+              ? t('The chats here are hidden in Filter > Projects and Filter > Sources > Show in Chats. Tick them again to show them.')
+              : hidesEverything && hiddenProjects.size
               ? t('The chats here are hidden in Filter > Projects. Tick them again to show them.')
+              : hidesEverything && !sourcesProfile
+              ? t("The chats here are hidden in their profile's Filter > Sources > Show in Chats. Pick the profile to tick them again.")
+              : hidesEverything
+              ? t('The chats here are hidden in Filter > Sources > Show in Chats. Tick them again to show them.')
               : emptyFilter === 'starred'
               ? t('No starred chats. Star one from its menu to keep it here.')
               : emptyFilter === 'unread'

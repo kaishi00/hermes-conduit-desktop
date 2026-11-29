@@ -1,11 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { t } from '@shared/i18n'
 import { elapsed, isActive, statusTitle, type DelegateAgent } from '../state/agents'
 import { isRunningProcess, type BackgroundProcess } from '../state/processes'
-import { Icon } from './icons'
 import { ask } from '../state/dialogs'
 
-interface Props {
+export interface Props {
   agents: DelegateAgent[]
   /** The chat's own turn is still running. */
   running: boolean
@@ -17,7 +16,7 @@ interface Props {
   kill: (id: string) => Promise<string | null>
 }
 
-function AgentCard({ agent, now, steer, stop, tail }: { agent: DelegateAgent; now: number } & Pick<Props, 'steer' | 'stop' | 'tail'>) {
+export function AgentCard({ agent, now, steer, stop, tail }: { agent: DelegateAgent; now: number } & Pick<Props, 'steer' | 'stop' | 'tail'>) {
   const [words, setWords] = useState('')
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<string | null>(null)
@@ -99,7 +98,7 @@ function AgentCard({ agent, now, steer, stop, tail }: { agent: DelegateAgent; no
   )
 }
 
-function ProcessCard({ process, kill }: { process: BackgroundProcess; kill: Props['kill'] }) {
+export function ProcessCard({ process, kill }: { process: BackgroundProcess; kill: Props['kill'] }) {
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<string | null>(null)
   const running = isRunningProcess(process)
@@ -139,76 +138,5 @@ function ProcessCard({ process, kill }: { process: BackgroundProcess; kill: Prop
       {process.output ? <pre className="agent-output">{process.output}</pre> : null}
       {note ? <div className="meta">{note}</div> : null}
     </li>
-  )
-}
-
-/**
- * The delegate agents a chat started, after the phone's waiting line and
- * sheet: "Waiting for 2 background agents" above the composer once the
- * chat's own turn has ended, opening into a card per agent with Steer,
- * Stop and its live output. Ended agents stay until the chat changes or
- * the × hides them. The chat's background processes (servers, watchers,
- * long builds) list under them, each with Stop, as the phone's sheet does.
- */
-export function AgentsDock({ agents, running, chatKey, steer, stop, tail, processes, kill }: Props) {
-  const [open, setOpen] = useState(false)
-  const [hidden, setHidden] = useState(false)
-  const [now, setNow] = useState(Date.now())
-  const active = agents.filter(isActive).length
-  const serving = processes.filter(isRunningProcess).length
-
-  useEffect(() => {
-    setOpen(false)
-    setHidden(false)
-  }, [chatKey])
-  // A new agent shows the line again.
-  useEffect(() => {
-    if (active || serving) setHidden(false)
-  }, [active, serving])
-  useEffect(() => {
-    if (!active) return
-    const timer = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(timer)
-  }, [active])
-
-  if ((!agents.length && !processes.length) || hidden) return null
-  const label = active
-    ? running
-      ? t('{count} background agents running', { count: String(active) })
-      : t('Waiting for {count} background agents', { count: String(active) })
-    : serving
-      ? `${t('Background processes')} · ${serving}`
-      : agents.length
-        ? t('Background agents finished')
-        : t('Background processes')
-
-  return (
-    <div className={`plan-dock agents-dock${open ? ' open' : ''}`}>
-      {open ? (
-        <ul className="plan-items agent-cards" aria-label={t('Delegate agents')}>
-          <li className="meta agent-caption">{t('Started by Hermes for this chat. They keep running until they finish or you stop them.')}</li>
-          {agents.map(agent => (
-            <AgentCard key={agent.id} agent={agent} now={now} steer={steer} stop={stop} tail={tail} />
-          ))}
-          {processes.length ? <li className="agent-section">{t('Background processes')}</li> : null}
-          {processes.map(process => (
-            <ProcessCard key={process.id} process={process} kill={kill} />
-          ))}
-        </ul>
-      ) : null}
-      <div className="plan-line">
-        <button className="plan-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
-          {active ? <span className="spinner" aria-hidden="true" /> : null}
-          <strong>{label}</strong>
-          <span className="spacer" />
-          <Icon name="chevron" />
-        </button>
-        {!active && !serving ? (
-          <button className="staged-remove" aria-label={t('Hide')} title={t('Hide')} onClick={() => setHidden(true)}>
-            <Icon name="close" />
-          </button>
-        ) : null}
-      </div>
-    </div>
   )
 }

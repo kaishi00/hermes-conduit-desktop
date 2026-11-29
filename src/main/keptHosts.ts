@@ -34,9 +34,10 @@ export function keptRpcWritable(method: string, params: Record<string, unknown>)
 /**
  * What another dashboard takes besides reads: its scheduled jobs and its task board, which Tasks
  * shows and changes in place, with no switch (Eric, 2026-11-22: Scheduled's faces and Board's
- * dropdown reach every combined dashboard).
+ * dropdown reach every combined dashboard), and its Conduit plugin's update, which Settings >
+ * Conduit plugin starts there (Eric, 2026-11-28).
  */
-export const KEPT_WRITE_PATHS: readonly string[] = ['/api/cron/jobs', '/api/plugins/kanban/']
+export const KEPT_WRITE_PATHS: readonly string[] = ['/api/cron/jobs', '/api/plugins/kanban/', '/api/plugins/conduit_push/self/update']
 const KEPT_WRITE_METHODS: readonly string[] = ['POST', 'PUT', 'PATCH', 'DELETE']
 /**
  * Whether a change may go to `path` on another dashboard: under KEPT_WRITE_PATHS once the URL
@@ -78,6 +79,10 @@ export interface KeptHostsDeps {
 
 const stateOf = (status: ConnectionStatus): KeptHostState | null =>
   status.phase === 'open' ? 'live' : status.phase === 'connecting' ? 'connecting' : status.phase === 'reconnecting' ? 'down' : status.phase === 'failed' ? 'signIn' : null
+
+
+/** A kept host not connected now: the request never left, which the renderer tells apart (`not_connected`). */
+const notConnected = () => Object.assign(new Error('Not connected to that Hermes.'), { data: { reason: 'not_connected' } })
 
 export class KeptHosts {
   private readonly kept = new Map<string, { connection: Connection; state: KeptHostState }>()
@@ -143,7 +148,7 @@ export class KeptHosts {
   async http<T>(url: string, path: string, method = 'GET', body?: unknown): Promise<T> {
     if (method !== 'GET' && !(KEPT_WRITE_METHODS.includes(method) && keptWritable(path))) throw new Error('Only reads can go to another dashboard.')
     const kept = this.kept.get(url)
-    if (!kept || kept.state !== 'live') throw new Error('Not connected to that Hermes.')
+    if (!kept || kept.state !== 'live') throw notConnected()
     return method === 'GET' ? kept.connection.http<T>('GET', path, undefined, 6_000) : kept.connection.http<T>(method, path, body)
   }
 
@@ -154,7 +159,7 @@ export class KeptHosts {
   async rpc<T>(url: string, method: string, params: Record<string, unknown> = {}): Promise<T> {
     if (!KEPT_RPC_METHODS.includes(method) && !keptRpcWritable(method, params)) throw new Error('Only reads can go to another dashboard.')
     const kept = this.kept.get(url)
-    if (!kept || kept.state !== 'live') throw new Error('Not connected to that Hermes.')
+    if (!kept || kept.state !== 'live') throw notConnected()
     return kept.connection.rpc<T>(method, params)
   }
 

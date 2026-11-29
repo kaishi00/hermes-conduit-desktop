@@ -97,6 +97,15 @@ describe('glyphs and groups', () => {
     expect(shortcutGroups(false, undefined, 'Alt+Space', null)[0].rows).toHaveLength(10)
   })
 
+  it('lists Call in This Chat with its keys after Start Live Call, and leaves it out without any', () => {
+    const rows = shortcutGroups(false, undefined, 'Alt+Space', 'Ctrl+Alt+L', 'Ctrl+Alt+K')[0].rows
+    expect(rows.slice(-2).map(r => [r.title, r.keys[0]])).toEqual([
+      ['Start Live Call', 'Ctrl+Alt+L'],
+      ['Call in This Chat', 'Ctrl+Alt+K']
+    ])
+    expect(shortcutGroups(false, undefined, 'Alt+Space', 'Ctrl+Alt+L', null)[0].rows).toHaveLength(11)
+  })
+
   it('lists the chat tabs’ keys, Ctrl on a Mac too', () => {
     const tabsOf = (mac: boolean) => shortcutGroups(mac)[0].rows.filter(r => r.title.endsWith('Tab')).map(r => r.keys[0])
     expect(tabsOf(false)).toEqual(['Ctrl+Tab', 'Ctrl+Shift+Tab'])

@@ -35,6 +35,11 @@ describe('chat rows', () => {
     expect(rowsFromResponse({ sessions: [{ id: 'x', title: 'Hi', started_at: 1 }] })[0]?.id).toBe('x')
   })
 
+  it('reads Hermes’ read watermark: a time, 0 for a mark, none when untracked (issue 3492)', () => {
+    const rows = rowsFromResponse({ sessions: [{ id: 'a', last_read_at: 1_763_000_000 }, { id: 'b', last_read_at: 0 }, { id: 'c', last_read_at: null }] })
+    expect(rows.map(r => r.readAt)).toEqual([1_763_000_000_000, 0, undefined])
+  })
+
   it('takes seconds, milliseconds and finer units', () => {
     expect(toMillis(1_763_000_000)).toBe(1_763_000_000_000)
     expect(toMillis(1_763_000_000_000)).toBe(1_763_000_000_000)

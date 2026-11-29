@@ -31,6 +31,15 @@ describe('stars and read state', () => {
     expect(isUnread(m, flagged)).toBe(false)
   })
 
+  it('reads a chat whose Hermes watermark covers its activity, read on another device (issue 3492)', () => {
+    const m = marks()
+    expect(isUnread(m, row('new', 2000))).toBe(true)
+    expect(isUnread(m, { ...row('new', 2000), readAt: 2500 })).toBe(false)
+    // Activity after that read is unread, and a hand mark here outranks the watermark.
+    expect(isUnread(m, { ...row('new', 3000), readAt: 2500, unread: true })).toBe(true)
+    expect(isUnread(markUnread(m, row('new', 2000)), { ...row('new', 2000), readAt: 2500 })).toBe(true)
+  })
+
   it('stars a chat in its profile, and filters by star, unread and running', () => {
     let m = toggleStar(marks(), row('a', 900, 'work'))
     expect(isStarred(m, row('a', 900, 'work'))).toBe(true)

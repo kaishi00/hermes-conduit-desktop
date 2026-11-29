@@ -20,14 +20,14 @@ export function ReplySpeedSetting() {
       <div className="pset-row">
         <span>{t('Show reply speed')}</span>
         <label className="switch-inline">
-          <input type="checkbox" checked={shown} aria-label={t('Show reply speed')} onChange={e => setReplySpeedShown(e.target.checked)} />
+          <input type="checkbox" role="switch" checked={shown} aria-label={t('Show reply speed')} onChange={e => setReplySpeedShown(e.target.checked)} />
         </label>
       </div>
       <div className="pset-row">
         <span>{t('Show reply speed in the composer')}</span>
         <label className="switch-inline">
           <input
-            type="checkbox"
+            type="checkbox" role="switch"
             checked={inComposer}
             aria-label={t('Show reply speed in the composer')}
             onChange={e => setReplySpeedInComposer(e.target.checked)}

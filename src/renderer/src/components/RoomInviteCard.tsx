@@ -273,7 +273,7 @@ function ChoicesEditor({
       </div>
       <p className="meta">{shareDetail(choices.share)}</p>
       <label className="toggle">
-        <input type="checkbox" checked={choices.searchChats} onChange={e => set({ searchChats: e.target.checked })} />
+        <input type="checkbox" role="switch" checked={choices.searchChats} onChange={e => set({ searchChats: e.target.checked })} />
         <span>{t('Search my past chats')}</span>
       </label>
       <p className="meta">{t("It can search your other chats to answer here, other people's messages in them included.")}</p>

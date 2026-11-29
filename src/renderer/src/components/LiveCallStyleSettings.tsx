@@ -38,7 +38,7 @@ export function LiveCallStyleSettings({ mode, profile }: { mode: VoiceMode; prof
       <span className="meta">{t('Live call style')}</span>
       <label className="toggle">
         <input
-          type="checkbox"
+          type="checkbox" role="switch"
           checked={greeting !== null}
           onChange={e => {
             const next = e.target.checked ? '' : null
@@ -118,7 +118,7 @@ export function LiveCallStyleSettings({ mode, profile }: { mode: VoiceMode; prof
       </p>
       <label className="toggle">
         <input
-          type="checkbox"
+          type="checkbox" role="switch"
           checked={style.backchannels}
           onChange={e => {
             const backchannels = e.target.checked
@@ -131,7 +131,7 @@ export function LiveCallStyleSettings({ mode, profile }: { mode: VoiceMode; prof
       <p className="meta settings-caption">{t('Short sounds like “mm-hmm” while you talk. Turn them off for a quieter listener. Applies to the next call.')}</p>
       <label className="toggle">
         <input
-          type="checkbox"
+          type="checkbox" role="switch"
           checked={asksFirst}
           onChange={e => {
             setAsksFirst(e.target.checked)

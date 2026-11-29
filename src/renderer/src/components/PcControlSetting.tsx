@@ -23,7 +23,7 @@ export function PcControlSetting({ state, bots, host }: { state: PcControlState 
         <dt>{t('Let bots control this computer')}</dt>
         <dd>
           <label className="toggle">
-            <input type="checkbox" checked={state.on} onChange={e => set({ on: e.target.checked })} />
+            <input type="checkbox" role="switch" checked={state.on} onChange={e => set({ on: e.target.checked })} />
             {t('Bots you pick can see this screen, click and type, wherever their Hermes runs')}
           </label>
           <p className="meta">{t('Each chat asks you here first. A bar on top of your screen shows while a bot is in control, with Stop ({keys}).', { keys: state.platform === 'mac' ? '⌘⌥⇧S' : 'Ctrl+Alt+Shift+S' })}</p>

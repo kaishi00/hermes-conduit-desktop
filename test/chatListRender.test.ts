@@ -152,6 +152,67 @@ describe('the chat list draws', () => {
     expect(render({})).toContain('Website copy')
     localStorage.removeItem('conduit.hiddenChatProjects')
   })
+  it('leaves the sources Show in Chats unticked out, per profile, but not a pinned chat, a chosen source or a search', async () => {
+    const path = '../src/renderer/src/components/ChatList.tsx'
+    const { ChatList } = (await import(/* @vite-ignore */ path)) as { ChatList: unknown }
+    const now = Date.now()
+    localStorage.setItem('conduit.hiddenChatSources', JSON.stringify({ 'https://host\tcoder': ['telegram', 'imessage'] }))
+    const rows = [
+      { id: 'c', title: 'Conduit chat', activeAt: now, pinned: false, profile: 'coder' },
+      { id: 't1', title: 'Telegram thread', activeAt: now, pinned: false, profile: 'coder', sourceKind: 'telegram' },
+      { id: 't2', title: 'Telegram pinned', activeAt: now, pinned: true, profile: 'coder', sourceKind: 'telegram' },
+      { id: 'w', title: 'Writer telegram', activeAt: now, pinned: false, profile: 'writer', sourceKind: 'telegram' }
+    ]
+    const render = (extra: Record<string, unknown>) =>
+      renderToStaticMarkup(
+        createElement(ChatList as never, {
+          rows,
+          error: null,
+          selectedId: null,
+          runningIds: new Set(),
+          onSelect: () => {},
+          onNewChat: () => {},
+          profile: 'coder',
+          searchScope: 'https://host',
+          marks: { stars: [], seen: {}, baseline: now + 1, unread: [] },
+          ...extra
+        } as never)
+      )
+    try {
+      const shown = render({})
+      expect(shown).toContain('Conduit chat')
+      expect(shown).not.toContain('Telegram thread')
+      expect(shown).toContain('Telegram pinned')
+      expect(shown).toContain('2 sources hidden')
+      // All asks each row's own profile: the writer hid nothing.
+      const all = render({ profile: null })
+      expect(all).toContain('Writer telegram')
+      expect(all).not.toContain('Telegram thread')
+      // A one-profile dashboard lists All, and offers that profile's choice there.
+      const one = renderToStaticMarkup(
+        createElement(ChatList as never, {
+          rows: rows.filter(r => r.profile === 'coder'),
+          bots: [{ name: 'coder', title: 'Coder', hasAvatar: false }],
+          error: null,
+          selectedId: null,
+          runningIds: new Set(),
+          onSelect: () => {},
+          onNewChat: () => {},
+          profile: null,
+          searchScope: 'https://host',
+          marks: { stars: [], seen: {}, baseline: now + 1, unread: [] }
+        } as never)
+      )
+      expect(one).not.toContain('Telegram thread')
+      expect(one).toContain('2 sources hidden')
+      // Telegram's own filter still lists its chats.
+      localStorage.setItem('conduit.chatFilters', JSON.stringify(['source:telegram']))
+      expect(render({})).toContain('Telegram thread')
+    } finally {
+      localStorage.removeItem('conduit.chatFilters')
+      localStorage.removeItem('conduit.hiddenChatSources')
+    }
+  })
   it('shows only another dashboard’s profile under its face, with no Filter menu or chip for this one’s chats', async () => {
     const path = '../src/renderer/src/components/ChatList.tsx'
     const { ChatList } = (await import(/* @vite-ignore */ path)) as { ChatList: unknown }

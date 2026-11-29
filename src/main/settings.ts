@@ -21,6 +21,7 @@ interface StoredSettings {
   appIcon?: unknown
   quickAsk?: unknown
   liveCall?: unknown
+  liveCallHere?: unknown
   hideDock?: unknown
   pcControl?: unknown
 }

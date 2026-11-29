@@ -856,7 +856,7 @@ function EndpointForm({
         </label>
       ) : null}
       <label className="toggle">
-        <input type="checkbox" checked={makeDefault} onChange={e => setMakeDefault(e.target.checked)} disabled={busy} />
+        <input type="checkbox" role="switch" checked={makeDefault} onChange={e => setMakeDefault(e.target.checked)} disabled={busy} />
         {t('Use as default model')}
       </label>
       <div>

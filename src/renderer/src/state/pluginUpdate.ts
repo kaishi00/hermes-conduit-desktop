@@ -11,7 +11,10 @@ import {
   HOST_FOLLOW_LIMIT_MS,
   SELF_UPDATE_PATH,
   STATUS_PATH,
+  isOlder,
   outcomeAfterStall,
+  runningVersion,
+  updateAvailable,
   selfUpdatePath,
   stallLimitMs,
   untilQuiet,
@@ -21,6 +24,7 @@ import {
   type UpdateState
 } from './plugin'
 import { dashboardHost } from './dashboardProfile'
+import { STATUS_PATH as HOST_STATUS_PATH, isServing, parseGatewayStatus } from './hostActions'
 import { forgetCapabilityAnswers } from './usePredictions'
 
 /** How the run reaches the host: the gateway's own `http` in the app. */
@@ -57,9 +61,9 @@ export async function readStatus(http: UpdateHttp = hostHttp): Promise<PluginSta
   }
 }
 
-const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
+export const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 /** How often the update's watchdog looks at it. */
-const STALL_CHECK_MS = 15_000
+export const STALL_CHECK_MS = 15_000
 
 /**
  * Hands the update to the host and follows its job, as the phone's runOnHost does. A run whose steps go
@@ -86,7 +90,7 @@ export async function runUpdate(onDone: () => void, acceptScan = false, latest: 
       heard =>
         follow(http, set, heard, acceptScan, following, id => {
           jobId = id
-        }),
+        }, { current: currentUpdate, startedAt: runStarted }),
       () => stallLimitMs(update),
       STALL_CHECK_MS
     )
@@ -117,17 +121,25 @@ export async function runUpdate(onDone: () => void, acceptScan = false, latest: 
   }
 }
 
+/** The row a run follows: where it stands now, and when the run started. */
+export interface FollowedRow {
+  current: () => UpdateState
+  startedAt: number
+}
+
 /**
  * Starts the host's job and follows it, reporting each step through `set`, each answer from the host
  * through `heard` and the job it follows through `onJob`. Stops once the run is no longer `live`.
+ * `row` is the row it reports to: this dashboard's, or another combined one's (otherHostsPluginUpdate.ts).
  */
-async function follow(
+export async function follow(
   http: UpdateHttp,
   set: (next: UpdateState) => void,
   heard: () => void,
   acceptScan: boolean,
   live: () => boolean,
-  onJob: (id: string) => void
+  onJob: (id: string) => void,
+  row: FollowedRow
 ) {
   let job: Record<string, unknown> | null = null
   try {
@@ -147,8 +159,8 @@ async function follow(
   for (;;) {
     const state = jobState(job)
     if (state && state.phase !== 'updating') return set(state)
-    set(state ?? update)
-    if (Date.now() - startedAt > HOST_FOLLOW_LIMIT_MS) return set({ phase: 'runningOnHost' })
+    set(state ?? row.current())
+    if (Date.now() - row.startedAt > HOST_FOLLOW_LIMIT_MS) return set({ phase: 'runningOnHost' })
     await pause(2000)
     if (!live()) return
     // Reads fail while the dashboard restarts; the next poll asks again. Only an answer counts as word
@@ -204,4 +216,54 @@ export async function guardUpdateRow(host: string = dashboardHost(), http: Updat
   } catch {
     // Left as it was.
   }
+}
+
+/** Whether the host's gateway serves now (Hermes' `/api/status`), asked once; one that doesn't report it counts as serving. */
+export async function gatewayServes(http: UpdateHttp = hostHttp): Promise<boolean> {
+  try {
+    const body = await http('GET', HOST_STATUS_PATH)
+    if (!body || typeof body !== 'object' || !('gateway_running' in body)) return true
+    const gateway = parseGatewayStatus(body)
+    return !!gateway && isServing(gateway)
+  } catch {
+    return false
+  }
+}
+
+/**
+ * A finished row's outcome that a later report settles, by the phone's rules (NotifierPluginStatus.settles,
+ * hermes-conduit#3477): a dashboard restart done, a host run that now serves the offered version, and a failure or a
+ * held scan the report contradicts once the gateway serves too. The row's new state (updated), or null while the
+ * outcome stands.
+ */
+export async function settledOutcome(row: UpdateState, status: PluginStatus, latest: string | null, http: UpdateHttp = hostHttp): Promise<UpdateState | null> {
+  if (status.state !== 'reported') return null
+  const running = runningVersion(status)
+  const offered = updateAvailable(status, latest)
+  switch (row.phase) {
+    case 'needsDashboardRestart':
+      return offered || status.restartNeeded ? null : { phase: 'updated', version: running }
+    case 'runningOnHost':
+    case 'failed':
+    case 'scanHeld': {
+      // Until the release is read, nothing says whether the version running is the one on offer (desktop#776 review).
+      if (latest === null) return null
+      if (status.restartNeeded || !running || isOlder(running, latest)) return null
+      // Running the offered version, past a restart: no update is on offer any more.
+      if (row.phase === 'runningOnHost') return { phase: 'updated', version: running }
+      if (!(await gatewayServes(http))) return null
+      return { phase: 'updated', version: running }
+    }
+    default:
+      return null
+  }
+}
+
+/** Settles this dashboard's finished row by a report read since (`settledOutcome`); a row that changed meanwhile stays. */
+export async function settleUpdateRow(status: PluginStatus, latest: string | null, http: UpdateHttp = hostHttp): Promise<void> {
+  const held = update
+  if (running || held.phase === 'idle' || held.phase === 'updating' || held.phase === 'updated') return
+  if (updateHost !== dashboardHost()) return
+  const next = await settledOutcome(held, status, latest, http)
+  if (next && update === held) setUpdate(next)
 }

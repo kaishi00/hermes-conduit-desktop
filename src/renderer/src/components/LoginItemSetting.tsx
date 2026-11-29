@@ -31,7 +31,7 @@ export function LoginItemSetting() {
         {state.kind === 'switch' ? (
           <>
             <label className="toggle">
-              <input type="checkbox" checked={state.on} onChange={e => void window.conduit.loginItem.set(e.target.checked).then(setState, () => undefined)} />
+              <input type="checkbox" role="switch" checked={state.on} onChange={e => void window.conduit.loginItem.set(e.target.checked).then(setState, () => undefined)} />
               {t('Open Conduit when I sign in to this computer')}
             </label>
             <p className="meta">{t('It starts in the background, without a window.')}</p>

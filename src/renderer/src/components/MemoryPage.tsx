@@ -260,7 +260,7 @@ function PauseDelegation() {
           </div>
           <label className="switch-inline">
             <input
-              type="checkbox"
+              type="checkbox" role="switch"
               checked={paused}
               disabled={saving}
               aria-label={t('Pause new delegate agents')}

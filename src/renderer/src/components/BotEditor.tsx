@@ -76,7 +76,7 @@ function CapabilityList({
         <div className="bot-caps-list">
           {rows.map(row => (
             <label key={row.name} className="toggle" title={row.description}>
-              <input type="checkbox" checked={row.enabled} disabled={disabled} onChange={e => onToggle(list, row.name, e.target.checked)} />
+              <input type="checkbox" role="switch" checked={row.enabled} disabled={disabled} onChange={e => onToggle(list, row.name, e.target.checked)} />
               <span>
                 {row.label ?? row.name}
                 {row.description ? <span className="meta"> · {row.description}</span> : null}

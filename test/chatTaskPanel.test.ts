@@ -25,18 +25,21 @@ beforeEach(() => {
 
 async function draw(onOpen?: (task: unknown) => void, status = 'running') {
   // A path the node typecheck doesn't follow: the component is the renderer's, checked by tsconfig.web.json.
-  const path = '../src/renderer/src/components/ChatTasksDock.tsx'
-  const { ChatTasksDock } = (await import(/* @vite-ignore */ path)) as { ChatTasksDock: unknown }
+  const path = '../src/renderer/src/components/BackgroundWorkDock.tsx'
+  const { BackgroundWorkDock } = (await import(/* @vite-ignore */ path)) as { BackgroundWorkDock: unknown }
   const box = document.createElement('div')
   document.body.append(box)
   const root = createRoot(box)
   const render = (now: string) => {
     const tasks = [{ id: 't2', title: 'Dig in', status: now, assignee: 'scout', board: 'research', boardName: 'Research' }]
-    act(() => root.render(createElement(ChatTasksDock as never, { tasks, chatKey: 'c1', onOpen, bots: [] })))
+    act(() => root.render(createElement(BackgroundWorkDock as never, { ...noOtherWork, tasks, chatKey: 'c1', onOpenTask: onOpen, bots: [] })))
   }
   render(status)
   return { box, root, render }
 }
+
+// The dock's other kinds of work, none here.
+const noOtherWork = { agents: [], running: false, processes: [], steer: async () => true, stop: async () => undefined, tail: async () => null, kill: async () => null }
 
 const click = (el: Element | null | undefined) => act(() => (el as HTMLElement).click())
 
@@ -140,8 +143,8 @@ describe('A chat’s Kanban task in the chat', () => {
       if (deleted && path.startsWith('/api/plugins/kanban/tasks/t2')) return { ok: false, error: 'task not found', code: 404 }
       return answer(method, path)
     }
-    const path = '../src/renderer/src/components/ChatTasksDock.tsx'
-    const { ChatTasksDock } = (await import(/* @vite-ignore */ path)) as { ChatTasksDock: unknown }
+    const path = '../src/renderer/src/components/BackgroundWorkDock.tsx'
+    const { BackgroundWorkDock } = (await import(/* @vite-ignore */ path)) as { BackgroundWorkDock: unknown }
     const box = document.createElement('div')
     document.body.append(box)
     const root = createRoot(box)
@@ -149,11 +152,11 @@ describe('A chat’s Kanban task in the chat', () => {
     const draw2 = (status: string) =>
       act(() =>
         root.render(
-          createElement(ChatTasksDock as never, {
+          createElement(BackgroundWorkDock as never, { ...noOtherWork,
             tasks: [{ id: 't2', title: 'Dig in', status, board: 'research', boardName: 'Research' }],
             chatKey: 'c1',
             bots: [],
-            onChanged: () => changed++
+            onTasksChanged: () => changed++
           })
         )
       )
@@ -181,8 +184,8 @@ describe('A chat’s Kanban task in the chat', () => {
       }
       return answer(method, path)
     }
-    const path = '../src/renderer/src/components/ChatTasksDock.tsx'
-    const { ChatTasksDock } = (await import(/* @vite-ignore */ path)) as { ChatTasksDock: unknown }
+    const path = '../src/renderer/src/components/BackgroundWorkDock.tsx'
+    const { BackgroundWorkDock } = (await import(/* @vite-ignore */ path)) as { BackgroundWorkDock: unknown }
     const box = document.createElement('div')
     document.body.append(box)
     const root = createRoot(box)
@@ -191,7 +194,7 @@ describe('A chat’s Kanban task in the chat', () => {
       { id: 't2', title: 'Dig in', status: 'running', board: 'research', boardName: 'Research' },
       { id: 't3', title: 'Write it up', status: 'running', board: 'research', boardName: 'Research' }
     ]
-    act(() => root.render(createElement(ChatTasksDock as never, { tasks, chatKey: 'c1', bots: [], onChanged: () => changed++ })))
+    act(() => root.render(createElement(BackgroundWorkDock as never, { ...noOtherWork, tasks, chatKey: 'c1', bots: [], onTasksChanged: () => changed++ })))
     click(box.querySelector('.plan-toggle'))
     const rows = () => [...box.querySelectorAll('.chat-task-open')]
     click(rows()[0])
@@ -236,9 +239,9 @@ describe('A chat’s Kanban task in the chat', () => {
       }
       return { ok: true, result: {} }
     }
-    const dockPath = '../src/renderer/src/components/ChatTasksDock.tsx'
+    const dockPath = '../src/renderer/src/components/BackgroundWorkDock.tsx'
     const dialogPath = '../src/renderer/src/components/Dialogs.tsx'
-    const { ChatTasksDock } = (await import(/* @vite-ignore */ dockPath)) as { ChatTasksDock: unknown }
+    const { BackgroundWorkDock } = (await import(/* @vite-ignore */ dockPath)) as { BackgroundWorkDock: unknown }
     const { DialogHost } = (await import(/* @vite-ignore */ dialogPath)) as { DialogHost: unknown }
     const box = document.createElement('div')
     document.body.append(box)
@@ -246,7 +249,7 @@ describe('A chat’s Kanban task in the chat', () => {
     let changed = 0
     const tasks = [{ id: 't2', title: 'Dig in', status: 'running', board: 'research', boardName: 'Research' }]
     act(() => root.render(createElement('div', null,
-      createElement(ChatTasksDock as never, { tasks, chatKey: 'c1', bots: [], onChanged: () => changed++ }),
+      createElement(BackgroundWorkDock as never, { ...noOtherWork, tasks, chatKey: 'c1', bots: [], onTasksChanged: () => changed++ }),
       createElement(DialogHost as never)
     )))
     click(box.querySelector('.plan-toggle'))
@@ -278,9 +281,9 @@ describe('A chat’s Kanban task in the chat', () => {
       const id = path.startsWith('/api/plugins/kanban/tasks/t3') ? 't3' : 't2'
       return { ok: true, result: { task: { id, title: id === 't3' ? 'Write it up' : 'Dig in', status: 'running', body: id === 't3' ? 'The report' : 'Find the cause' }, comments: [], events: [], links: { parents: [], children: [] } } }
     }
-    const dockPath = '../src/renderer/src/components/ChatTasksDock.tsx'
+    const dockPath = '../src/renderer/src/components/BackgroundWorkDock.tsx'
     const dialogPath = '../src/renderer/src/components/Dialogs.tsx'
-    const { ChatTasksDock } = (await import(/* @vite-ignore */ dockPath)) as { ChatTasksDock: unknown }
+    const { BackgroundWorkDock } = (await import(/* @vite-ignore */ dockPath)) as { BackgroundWorkDock: unknown }
     const { DialogHost } = (await import(/* @vite-ignore */ dialogPath)) as { DialogHost: unknown }
     const box = document.createElement('div')
     document.body.append(box)
@@ -291,7 +294,7 @@ describe('A chat’s Kanban task in the chat', () => {
       { id: 't3', title: 'Write it up', status: 'running', board: 'research', boardName: 'Research' }
     ]
     act(() => root.render(createElement('div', null,
-      createElement(ChatTasksDock as never, { tasks, chatKey: 'c1', bots: [], onChanged: () => changed++ }),
+      createElement(BackgroundWorkDock as never, { ...noOtherWork, tasks, chatKey: 'c1', bots: [], onTasksChanged: () => changed++ }),
       createElement(DialogHost as never)
     )))
     click(box.querySelector('.plan-toggle'))

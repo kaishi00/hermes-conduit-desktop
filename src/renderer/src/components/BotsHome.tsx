@@ -757,7 +757,7 @@ export function BotsHome({
   })() : null;
   /** A category's heading: a click folds it; folded, its faces small and what its bots wait on you for. A bot dropped on it files there. */
   const heading = (section: CategorySection<MixedTile>) => {
-    const isFolded = folded.includes(section.key);
+    const isFolded = !sectionOpen(folded, section.key, botQuery);
     const waiting = isFolded
       ? section.items.reduce((sum, tile) => sum + ((tile.own ? work?.get(tile.bot.name) : otherWork?.get(keptWorkKey(tile.host, tile.bot.name)))?.needsYou ?? 0), 0)
       : 0;
@@ -1153,7 +1153,7 @@ export function BotsHome({
         {sections
           ? sections
               .map((section) => ({ ...section, items: section.items.filter((tile) => matchesBot(tile.bot.name, tile.bot.title, botQuery)) }))
-              .filter((section) => section.items.length)
+              .filter((section) => !botQuery.trim() || section.items.length || roomsIn(section.name).length)
               .map((section) => (
               <Fragment key={section.key}>
                 {heading(section)}
@@ -1213,7 +1213,7 @@ export function BotsHome({
         ) : null}
         {foundHidden.length > 0 ? (
           <div className="bot-side-section bots-hidden">
-            <button className="link bot-side-hidden" aria-expanded={showHidden || !!botQuery} onClick={() => !botQuery && setShowHidden(!showHidden)}>
+            <button className="link bot-side-hidden" aria-expanded={showHidden || !!botQuery} disabled={!!botQuery.trim()} onClick={() => !botQuery && setShowHidden(!showHidden)}>
               {t("Hidden")} ({foundHidden.length})
             </button>
             {showHidden || botQuery

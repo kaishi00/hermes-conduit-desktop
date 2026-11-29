@@ -58,4 +58,18 @@ describe('timeline rows', () => {
       { kind: 'notice', text: 'npm test finished' }
     ])
   })
+
+  it("a scheduled job's shown report draws as its card, not the note's raw text (issue 785)", () => {
+    const note = '[Cron job "Morning news" report: shown in the chat, no reply asked for]\n\n**Three** stories today.\n- one'
+    const items = fromHistory([
+      { role: 'user', content: note, display_kind: 'internal_notification' },
+      { role: 'user', content: 'x', display_content: '\n' + note, display_kind: 'internal_notification' },
+      { role: 'user', content: '[System: Woke up]', display_kind: 'internal_notification' }
+    ])
+    expect(items).toMatchObject([
+      { kind: 'cron', job: 'Morning news', report: '**Three** stories today.\n- one' },
+      { kind: 'cron', job: 'Morning news' },
+      { kind: 'notice', text: 'Woke up' }
+    ])
+  })
 })

@@ -217,7 +217,7 @@ export type ThemeChoice = 'system' | 'dark' | 'light'
 export type AppIconChoice = 'dark' | 'light'
 
 /** A global shortcut picked in Settings: Quick Ask's, or the one that starts a Live call. */
-export type HotkeyName = 'quickAsk' | 'liveCall'
+export type HotkeyName = 'quickAsk' | 'liveCall' | 'liveCallHere'
 
 export interface HotkeyState {
   accelerator: string | null
@@ -385,7 +385,7 @@ export interface ConduitApi {
   setCombined(url: string, on: boolean): Promise<void>
   /** Settings' Rename for a saved host: '' goes back to the automatic name. */
   renameHost(url: string, name: string): Promise<void>
-  /** A GET through a kept host's connection, or a change to its scheduled jobs or task board (KEPT_WRITE_PATHS). */
+  /** A GET through a kept host's connection, or a change to its scheduled jobs, task board or plugin update (KEPT_WRITE_PATHS). */
   keptHttp<T = unknown>(url: string, path: string, method?: string, body?: unknown): Promise<RpcOutcome<T>>
   /** A read over a kept host's socket (its bots: `profiles.list`). */
   keptRpc<T = unknown>(url: string, method: string, params?: Record<string, unknown>): Promise<RpcOutcome<T>>
@@ -506,10 +506,18 @@ export interface ConduitApi {
   noteCallWindowChat(storedId: string): void
   /** Ends the call running in its own window: a call started in the main window takes the microphone. */
   endWindowCall(): void
-  /** How many things wait on the user, for the tray and the Dock's badge. */
+  /** How many things wait on the user, for the tray. */
   setWaiting(count: number): void
+  /**
+   * The app icon's number (state/appBadge): the Mac's Dock and Linux
+   * launchers show `count`, Windows `image` (a PNG data URL) over the
+   * taskbar button; 0 shows none.
+   */
+  setBadge(count: number, image: string | null): void
   /** A menu bar command (the Mac's File > New Chat). */
   onMenu(listener: (action: MenuAction) => void): () => void
+  /** The window's Back from outside the page: Windows' browser-backward command, a Mac's swipe back (navigateBack.ts). */
+  onNavigateBack(listener: () => void): () => void
   /** Updates the sections the Mac's View menu binds to ⌘1–⌘6, in rail order. */
   setRailSections(sections: readonly RailSection[]): void
   /** A Link invite opened from another app before the window could take it, taken once. */
@@ -551,6 +559,8 @@ export type MenuAction =
   | 'go-6'
   /** The Live call shortcut or the tray's Start Live Call: a call in a small window of its own. */
   | 'live-call'
+  /** The Call in This Chat shortcut: a call in the chat on screen, as its Call pill starts one, else in the small window. */
+  | 'live-call-here'
   /** To a call window: the main window started a call, which takes the microphone. */
   | 'end-call'
   /** To the main window: Settings > Chat, asked from a composer's reply speed chip in any window. */
@@ -610,6 +620,7 @@ export interface ChatWindowRequest {
 
 export const IPC = {
   menu: 'conduit:menu',
+  navigateBack: 'conduit:navigate-back',
   setRailSections: 'conduit:set-rail-sections',
   takeLinkUrl: 'conduit:take-link-url',
   linkUrl: 'conduit:link-url',
@@ -618,6 +629,7 @@ export const IPC = {
   answerRequest: 'conduit:answer-request',
   dismissRequest: 'conduit:dismiss-request',
   setWaiting: 'conduit:set-waiting',
+  setBadge: 'conduit:set-badge',
   openChat: 'conduit:open-chat',
   openChatSettings: 'conduit:open-chat-settings',
   openChatWindow: 'conduit:open-chat-window',

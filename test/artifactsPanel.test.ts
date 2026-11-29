@@ -211,3 +211,240 @@ describe('the Artifacts page: #304 review leftovers (desktop#308)', () => {
     act(() => root.unmount())
   })
 })
+
+describe('the Artifacts page: pictures the phone shows (Eric, 2026-11-29)', () => {
+  const render = async (props: Record<string, unknown>) => {
+    const path = '../src/renderer/src/components/ArtifactsPanel.tsx'
+    const { ArtifactsPanel } = (await import(/* @vite-ignore */ path)) as { ArtifactsPanel: unknown }
+    const host = document.createElement('div')
+    const root = createRoot(host)
+    act(() => root.render(createElement(ArtifactsPanel as never, { page: true, sessionIds: [], ...props } as never)))
+    await settle()
+    return { host, root }
+  }
+
+  it('draws a picture on the web from its address and opens it, not as a file gone from the host', async () => {
+    const web = { kind: 'image', source: 'link', session_id: 's1', session_title: 'Chat', message_id: 1, timestamp: 1_000, url: 'https://cdn.example/cat.png' }
+    http.mockImplementation(async () => ({ ok: true, items: [web], next_before: null }))
+    const { host, root } = await render({})
+    expect(host.querySelector('.artifact-thumb img')?.getAttribute('src')).toBe('https://cdn.example/cat.png')
+    act(() => (host.querySelector('.artifact-main') as HTMLButtonElement).click())
+    await settle()
+    expect(host.querySelector('.ws-image img')?.getAttribute('src')).toBe('https://cdn.example/cat.png')
+    expect(host.textContent).not.toContain('no longer on your Hermes host')
+    act(() => root.unmount())
+  })
+
+  it("reads every other bot's Bot Chat in the bot's profile, its rows by the bot's name and its pictures from there", async () => {
+    http.mockImplementation(async (_method: string, path: string) => {
+      if (path.startsWith('/api/fs/read-data-url')) return { dataUrl: 'data:image/png;base64,AAAA' }
+      if (path.includes('profile=furina')) return { ok: true, items: [{ ...row('/furina/sky.png', 2_000), session_id: 'bc1' }], next_before: null }
+      return { ok: true, items: [row('/here/new.png', 5_000)], next_before: null }
+    })
+    const { host, root } = await render({ otherStores: [{ profile: 'furina', ids: ['bc1'], label: 'Furina' }] })
+    const list = http.mock.calls.map(call => call[1] as string).find(p => p.includes('profile=furina') && p.includes('/artifacts'))!
+    expect(list).toContain('session_id=bc1')
+    const names = [...host.querySelectorAll('.artifact-name')].map(n => n.textContent)
+    expect(names).toEqual(['new.png', 'sky.png'])
+    expect(host.textContent).toContain('Furina')
+    const pictures = http.mock.calls.map(call => call[1] as string).filter(p => p.startsWith('/api/fs/read-data-url'))
+    expect(pictures.some(p => p.includes(encodeURIComponent('/furina/sky.png')) && p.includes('profile=furina'))).toBe(true)
+    act(() => root.unmount())
+  })
+
+  it('reads another profile All shows whole, its rows named by it', async () => {
+    http.mockImplementation(async (_method: string, path: string) =>
+      path.includes('profile=atlas')
+        ? { ok: true, items: [row('/atlas/plan.png', 3_000)], next_before: null }
+        : { ok: true, items: [row('/here/new.png', 5_000)], next_before: null }
+    )
+    const { host, root } = await render({ otherStores: [{ profile: 'atlas', ids: [], label: 'Atlas' }] })
+    const list = http.mock.calls.map(call => call[1] as string).find(p => p.includes('profile=atlas') && p.includes('/artifacts'))!
+    expect(list).not.toContain('session_id=')
+    const metas = [...host.querySelectorAll('.artifact-meta')].map(n => n.textContent)
+    expect(metas[1]).toContain('Atlas')
+    expect(host.querySelectorAll('.artifact-row').length).toBe(2)
+    act(() => root.unmount())
+  })
+
+  it("saves a Bot Chat's row in the bot's profile, lists it under Saved and removes it there", async () => {
+    let furinaPins: unknown[] = []
+    http.mockImplementation(async (method: string, path: string) => {
+      if (path.startsWith('/api/fs/read-data-url')) return { dataUrl: 'data:image/png;base64,AAAA' }
+      if (path.includes('/artifacts/pins')) {
+        if (!path.includes('profile=furina')) return { ok: true, pins: [] }
+        if (method === 'POST') {
+          furinaPins = [{ ...row('/furina/sky.png', 2_000), session_id: 'bc1', pinned_at: 3_000 }]
+          return { ok: true }
+        }
+        if (method === 'DELETE') {
+          furinaPins = []
+          return { ok: true }
+        }
+        return { ok: true, pins: furinaPins }
+      }
+      if (path.includes('profile=furina')) return { ok: true, items: [{ ...row('/furina/sky.png', 2_000), session_id: 'bc1' }], next_before: null }
+      return { ok: true, items: [row('/here/new.png', 5_000)], next_before: null }
+    })
+    const { host, root } = await render({ otherStores: [{ profile: 'furina', ids: ['bc1'], label: 'Furina' }] })
+    const rows = [...host.querySelectorAll('.artifact-row')]
+    const star = rows[1]!.querySelector<HTMLButtonElement>('button[aria-label="Save"]')!
+    expect(star).toBeTruthy()
+    act(() => star.click())
+    await settle()
+    const post = http.mock.calls.find(call => call[0] === 'POST')!
+    expect(post[1]).toContain('/artifacts/pins')
+    expect(post[1]).toContain('profile=furina')
+    const savedChip = [...host.querySelectorAll('button')].find(b => b.textContent?.startsWith('Saved'))!
+    expect(savedChip.textContent).toBe('Saved 1')
+    act(() => savedChip.click())
+    await settle()
+    expect([...host.querySelectorAll('.artifact-name')].map(n => n.textContent)).toEqual(['sky.png'])
+    act(() => host.querySelector<HTMLButtonElement>('button[aria-label="Remove from Saved"]')!.click())
+    await settle()
+    const remove = http.mock.calls.find(call => call[0] === 'DELETE')!
+    expect(remove[1]).toContain('profile=furina')
+    expect(host.querySelectorAll('.artifact-name').length).toBe(0)
+    act(() => root.unmount())
+  })
+
+  it("lists another profile's saved ones whole, and a Bot Chat's only from its own chats", async () => {
+    http.mockImplementation(async (_method: string, path: string) => {
+      if (path.includes('/artifacts/pins')) {
+        if (path.includes('profile=atlas')) return { ok: true, pins: [{ ...row('/atlas/plan.png', 1_000), session_id: 'any', pinned_at: 4_000 }] }
+        if (path.includes('profile=furina'))
+          return {
+            ok: true,
+            pins: [
+              { ...row('/furina/sky.png', 1_000), session_id: 'bc1', pinned_at: 3_000 },
+              { ...row('/furina/other.png', 1_000), session_id: 'elsewhere', pinned_at: 5_000 }
+            ]
+          }
+        return { ok: true, pins: [{ ...row('/here/mine.png', 1_000), pinned_at: 2_000 }] }
+      }
+      return { ok: true, items: [], next_before: null }
+    })
+    const { host, root } = await render({
+      otherStores: [
+        { profile: 'atlas', ids: [], label: 'Atlas' },
+        { profile: 'furina', ids: ['bc1'], label: 'Furina' }
+      ]
+    })
+    const savedChip = [...host.querySelectorAll('button')].find(b => b.textContent?.startsWith('Saved'))!
+    act(() => savedChip.click())
+    await settle()
+    expect([...host.querySelectorAll('.artifact-name')].map(n => n.textContent)).toEqual(['plan.png', 'sky.png', 'mine.png'])
+    act(() => root.unmount())
+  })
+
+  it("saves a whole profile's row in that profile, and removes a pin from the store that holds it, whichever row showed it", async () => {
+    let atlasPins: unknown[] = [{ ...row('/here/shared.png', 1_000), pinned_at: 9_000 }]
+    http.mockImplementation(async (method: string, path: string) => {
+      if (path.startsWith('/api/fs/read-data-url')) return { dataUrl: 'data:image/png;base64,AAAA' }
+      if (path.includes('/artifacts/pins')) {
+        if (!path.includes('profile=atlas')) return method === 'GET' ? { ok: true, pins: [] } : { ok: true }
+        if (method === 'POST') {
+          atlasPins = [...atlasPins, { ...row('/atlas/plan.png', 3_000), pinned_at: 10_000 }]
+          return { ok: true }
+        }
+        if (method === 'DELETE') {
+          atlasPins = atlasPins.filter(p => !path.includes(encodeURIComponent((p as { path: string }).path)))
+          return { ok: true }
+        }
+        return { ok: true, pins: atlasPins }
+      }
+      if (path.includes('profile=atlas')) return { ok: true, items: [row('/atlas/plan.png', 3_000)], next_before: null }
+      return { ok: true, items: [row('/here/shared.png', 5_000)], next_before: null }
+    })
+    const { host, root } = await render({ otherStores: [{ profile: 'atlas', ids: [], label: 'Atlas' }] })
+    const rowNamed = (name: string) => [...host.querySelectorAll('.artifact-row')].find(r => r.querySelector('.artifact-name')?.textContent === name)!
+    // This profile's row, saved in Atlas: removed there.
+    act(() => rowNamed('shared.png').querySelector<HTMLButtonElement>('button[aria-label="Remove from Saved"]')!.click())
+    await settle()
+    expect(http.mock.calls.find(call => call[0] === 'DELETE')![1]).toContain('profile=atlas')
+    // Atlas's row: saved in Atlas.
+    act(() => rowNamed('plan.png').querySelector<HTMLButtonElement>('button[aria-label="Save"]')!.click())
+    await settle()
+    expect(http.mock.calls.find(call => call[0] === 'POST')![1]).toContain('profile=atlas')
+    act(() => root.unmount())
+  })
+
+  it("still offers Save when another store's saved set can't be read", async () => {
+    http.mockImplementation(async (_method: string, path: string) => {
+      if (path.startsWith('/api/fs/read-data-url')) return { dataUrl: 'data:image/png;base64,AAAA' }
+      if (path.includes('/artifacts/pins')) {
+        if (path.includes('profile=furina')) throw new Error('offline')
+        return { ok: true, pins: [] }
+      }
+      if (path.includes('profile=furina')) return { ok: true, items: [{ ...row('/furina/sky.png', 2_000), session_id: 'bc1' }], next_before: null }
+      return { ok: true, items: [row('/here/new.png', 5_000)], next_before: null }
+    })
+    const { host, root } = await render({ otherStores: [{ profile: 'furina', ids: ['bc1'], label: 'Furina' }] })
+    const stars = [...host.querySelectorAll<HTMLButtonElement>('button[aria-label="Save"]')]
+    expect(stars.length).toBe(2)
+    expect(stars.every(star => !star.disabled)).toBe(true)
+    act(() => root.unmount())
+  })
+
+  it("draws another dashboard's picture, read through its kept connection", async () => {
+    http.mockImplementation(async () => ({ ok: true, items: [], next_before: null }))
+    ;(window as unknown as { conduit: unknown }).conduit = {
+      keptHttp: async (_url: string, path: string) => {
+        farPaths.push(path)
+        if (path === '/api/profiles') return { ok: true, result: { profiles: [{ name: 'default' }] } }
+        if (path.startsWith('/api/fs/read-data-url')) return { ok: true, result: { dataUrl: 'data:image/png;base64,BBBB' } }
+        return { ok: true, result: { ok: true, items: [row('/far/fresh.png', 1_000)], next_before: null } }
+      }
+    }
+    const { host, root } = await render({
+      profile: 'furina',
+      kept: [{ url: FAR, state: 'live' }],
+      dashboards: [
+        { url: 'https://here.example', name: 'Here', badge: null },
+        { url: FAR, name: 'Far', badge: null }
+      ]
+    })
+    expect(host.querySelector('.artifact-thumb img')?.getAttribute('src')).toBe('data:image/png;base64,BBBB')
+    // Asked for in that host's default profile, not this window's.
+    expect(farPaths.filter(p => p.startsWith('/api/fs/read-data-url')).every(p => !p.includes('profile='))).toBe(true)
+    act(() => root.unmount())
+  })
+})
+
+describe('the Artifacts page: desktop#790 review leftovers', () => {
+  it("lists a file once when another profile's row and another address of the same Hermes both carry it", async () => {
+    http.mockImplementation(async (_method: string, path: string) =>
+      path.includes('profile=atlas')
+        ? { ok: true, items: [row('/atlas/plan.png', 3_000)], next_before: null }
+        : { ok: true, items: [], next_before: null }
+    )
+    ;(window as unknown as { conduit: unknown }).conduit = {
+      keptHttp: async (_url: string, path: string) => {
+        if (path === '/api/profiles') return { ok: true, result: { profiles: [{ name: 'atlas' }] } }
+        if (path.startsWith('/api/fs/read-data-url')) return { ok: false, error: '404' }
+        return { ok: true, result: { ok: true, items: [row('/atlas/plan.png', 3_000)], next_before: null } }
+      }
+    }
+    const path = '../src/renderer/src/components/ArtifactsPanel.tsx'
+    const { ArtifactsPanel } = (await import(/* @vite-ignore */ path)) as { ArtifactsPanel: unknown }
+    const host = document.createElement('div')
+    const root = createRoot(host)
+    act(() =>
+      root.render(
+        createElement(ArtifactsPanel as never, {
+          page: true,
+          sessionIds: [],
+          otherStores: [{ profile: 'atlas', ids: [], label: 'Atlas' }],
+          kept: [{ url: 'https://twin.example', state: 'live' }],
+          dashboards: [
+            { url: 'https://here.example', name: 'Here', badge: null },
+            { url: 'https://twin.example', name: 'Twin', badge: null }
+          ]
+        } as never)
+      )
+    )
+    await settle()
+    expect([...host.querySelectorAll('.artifact-name')].map(n => n.textContent)).toEqual(['plan.png'])
+    act(() => root.unmount())
+  })
+})

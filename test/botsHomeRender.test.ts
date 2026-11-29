@@ -93,3 +93,19 @@ describe('the Bots screen search', () => {
     expect(html).toContain('Search bots')
   })
 })
+
+
+describe('a category holding only group chats', () => {
+  it('keeps its rooms visible with no search', async () => {
+    const path = '../src/renderer/src/components/BotsHome.tsx'
+    const { BotsHome } = (await import(/* @vite-ignore */ path)) as { BotsHome: unknown }
+    const room = { roomId: 'r1', name: 'Standup', members: [{ memberId: 'nahida', profile: 'nahida' }] }
+    const html = renderToStaticMarkup(createElement(BotsHome as never, {
+      bots: [], error: null, runningProfiles: new Set(), rooms: [room], canStartRooms: true,
+      onOpen: () => {}, onOpenRoom: () => {}, onCreateRoom: async () => ({}), side: {},
+      categories: { order: ['Meetings'], rooms: { r1: 'Meetings' }, setOrder: () => {}, file: async () => null }
+    } as never))
+    expect(html).toContain('Meetings')
+    expect(html).toContain('Standup')
+  })
+})

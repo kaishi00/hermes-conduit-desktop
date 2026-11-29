@@ -98,11 +98,29 @@ import { lockKind, promptUnlock } from './appLock'
 import { declineDeviceReports, deviceReports, sendDeviceReports, watchDeviceReports, watchWindowFreezes } from './deviceReports'
 import type { WebSocketLike } from '../vendor/hermes-shared/json-rpc-gateway'
 import { jsonRpcErrorReason } from '../vendor/hermes-shared/json-rpc-channel'
+
+/**
+ * A failed request as the renderer gets it: the error, a status or JSON-RPC code, and the reason (a gateway
+ * refusal's, or one of Conduit's own: `not_connected`, never sent). The same for the dashboard showing and a kept
+ * one, so a kept dashboard's request that never left isn't read as one with no answer back (desktop#744 review).
+ */
+function rpcFailure(error: unknown): RpcOutcome {
+  const code = (error as { code?: unknown } | null)?.code
+  const reason = jsonRpcErrorReason(error) ?? (error as { data?: { reason?: unknown } } | null)?.data?.reason
+  return {
+    ok: false,
+    error: error instanceof Error ? error.message : String(error),
+    ...(typeof code === 'number' ? { code } : {}),
+    ...(typeof reason === 'string' ? { reason } : {})
+  }
+}
 import { LIVE_TOKEN_PATHS, mintedSocket, type LiveSocketEvent } from '../shared/ipc'
 import { setLanguage, t } from '../shared/i18n'
 import { STALLED_CLOSE_CODE, STALLED_REASON, liveSendDecision } from './liveBacklog'
 import { trustSystemRoots } from './systemRoots'
+import { watchNavigateBack } from './navigateBack'
 import { checkForUpdates, downloadUpdate, installUpdate, setAutoUpdate, startUpdates, updateState } from './updates'
+import { applyOverlay, cleanCount, cleanImage, setAppBadge } from './appBadge'
 
 const isMac = process.platform === 'darwin'
 let mainWindow: BrowserWindow | null = null
@@ -156,14 +174,18 @@ function sendCommand(action: MenuAction): void {
 
 const quickAsk = new QuickAsk()
 /**
- * The global shortcuts picked in Settings: Quick Ask's, and the Live call's,
+ * The global shortcuts picked in Settings: Quick Ask's; the Live call's,
  * which the main window answers with a call in a small window of its own
- * (or by coming forward to the call it already has).
+ * (or by coming forward to the call it already has); and Call in This
+ * Chat's, a call in the chat on screen, as its Call pill starts one, with
+ * the small window when no chat is open (Eric, 2026-11-29).
  */
 const hotkeys: Record<HotkeyName, GlobalHotkey> = {
   quickAsk: new GlobalHotkey(() => quickAsk.toggle()),
-  liveCall: new GlobalHotkey(() => sendCommand('live-call'))
+  liveCall: new GlobalHotkey(() => sendCommand('live-call')),
+  liveCallHere: new GlobalHotkey(() => sendCommand('live-call-here'))
 }
+const HOTKEY_NAMES = Object.keys(hotkeys) as HotkeyName[]
 const showHotkeys = () => tray.setHotkeys(hotkeys.quickAsk.held, hotkeys.liveCall.held)
 
 /** The Mac's Hide from the Dock (desktop#586): the Dock icon only while a window of Conduit's own is open. */
@@ -320,6 +342,8 @@ process.on('uncaughtException', error => {
 
 app.on('browser-window-created', (_event, window) => {
   const id = window.webContents.id
+  // A mouse's Back that arrives as a window command rather than a button press (desktop#755).
+  watchNavigateBack(window)
   // A reloaded page (a language change) opens its sessions again: until it does, it hasn't, so a notification
   // for one isn't left to a page that can't tell it's its own yet.
   window.webContents.on('did-start-navigation', navigation => {
@@ -564,6 +588,8 @@ function createWindow(): void {
   window.on('ready-to-show', () => {
     if (!startInTray) reveal(window)
     startInTray = false
+    // The app icon's number on Windows rides on the taskbar button, which a new window starts without.
+    applyOverlay(window)
     // Hide from the Dock takes over once the window has shown, or stayed in the tray, so a launch doesn't flicker the icon.
     dockPresence?.setEnabled(hideDockWhenClosed())
   })
@@ -605,6 +631,7 @@ function registerIpc(): void {
   })
   ipcMain.handle(IPC.requests, event => connectionOf(event.sender.id)?.requests() ?? [])
   ipcMain.on(IPC.setWaiting, (_event, count: number) => tray.setWaiting(Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0))
+  ipcMain.on(IPC.setBadge, (_event, count: unknown, image: unknown) => setAppBadge(cleanCount(count), cleanImage(image), mainWindow))
   ipcMain.on(IPC.windowShow, () => showWindow())
   ipcMain.on(IPC.language, event => {
     const choice = languageChoice()
@@ -844,7 +871,8 @@ function registerIpc(): void {
     if (typeof text === 'string') clipboard.writeText(text)
   })
   ipcMain.on(IPC.quickAskExpanded, (_event, expanded: unknown) => quickAsk.setExpanded(typeof expanded === 'number' ? expanded : expanded === true))
-  const hotkeyName = (which: unknown): HotkeyName | null => (which === 'quickAsk' || which === 'liveCall' ? which : null)
+  const hotkeyName = (which: unknown): HotkeyName | null =>
+    which === 'quickAsk' || which === 'liveCall' || which === 'liveCallHere' ? which : null
   const hotkeyState = (keys: GlobalHotkey) => ({ accelerator: keys.accelerator, registered: keys.registered })
   ipcMain.handle(IPC.hotkey, (_event, which: unknown) => {
     const name = hotkeyName(which)
@@ -863,14 +891,14 @@ function registerIpc(): void {
     if (!name) return { accelerator: null, registered: false, changed: false }
     const keys = hotkeys[name]
     const next = accelerator === null ? null : validAccelerator(accelerator) ? accelerator : undefined
-    // The other shortcut's keys are Conduit's own: the system would let them be held twice.
-    const other = hotkeys[name === 'quickAsk' ? 'liveCall' : 'quickAsk']
-    const clash = !!next && other.accelerator === next
+    // Another shortcut's keys are Conduit's own: the system would let them be held twice.
+    const takenBy = next ? HOTKEY_NAMES.find(other => other !== name && hotkeys[other].accelerator === next) : undefined
+    const clash = !!takenBy
     const changed = next !== undefined && !clash && keys.change(next)
     if (changed) chooseHotkeyAccelerator(name, next)
     // Also after a refusal: taking the keys before back may have just worked where it hadn't at launch.
     showHotkeys()
-    return { ...hotkeyState(keys), changed, ...(clash ? { takenBy: other === hotkeys.quickAsk ? 'quickAsk' : 'liveCall' } : {}) }
+    return { ...hotkeyState(keys), changed, ...(takenBy ? { takenBy } : {}) }
   })
   // Settings is listening for new keys: the Mac's menu bar would take ⌘N and the rest first, and the keys held now would open Quick Ask or a call.
   let recordingIn: Electron.WebContents | null = null
@@ -1006,7 +1034,7 @@ function registerIpc(): void {
   // A project's folder from Finder or Explorer, only while the dashboard runs on this computer (desktop#605).
   ipcMain.handle(IPC.hostIsThisComputer, event => isThisComputer(connectionOf(event.sender.id)?.current().url))
   ipcMain.handle(IPC.pickLocalFolder, async (event): Promise<string[] | null> => {
-    if (!isThisComputer(connectionOf(event.sender.id)?.current().url)) return null
+    if (!(await isThisComputer(connectionOf(event.sender.id)?.current().url))) return null
     const owner = BrowserWindow.fromWebContents(event.sender)
     const options: Electron.OpenDialogOptions = { properties: ['openDirectory', 'createDirectory'] }
     const picked = owner ? await dialog.showOpenDialog(owner, options) : await dialog.showOpenDialog(options)
@@ -1019,7 +1047,7 @@ function registerIpc(): void {
   ipcMain.handle(IPC.pathLinkMenu, async (event, at: unknown): Promise<'folder' | 'computer' | 'copy' | null> => {
     const owner = BrowserWindow.fromWebContents(event.sender)
     if (!owner) return null
-    const here = isThisComputer(connectionOf(event.sender.id)?.current().url)
+    const here = await isThisComputer(connectionOf(event.sender.id)?.current().url)
     const onComputer = showOnComputerLabel(process.platform, t)
     return new Promise(resolve => {
       let chosen: 'folder' | 'computer' | 'copy' | null = null
@@ -1039,7 +1067,7 @@ function registerIpc(): void {
   // Shows a path the Hermes host named in Finder or Explorer: only while the dashboard runs on this computer, and
   // only a path that's here. False otherwise, for the page to say so.
   ipcMain.handle(IPC.showOnComputer, async (event, path: unknown): Promise<boolean> => {
-    if (typeof path !== 'string' || !path.trim() || !isThisComputer(connectionOf(event.sender.id)?.current().url)) return false
+    if (typeof path !== 'string' || !path.trim() || !(await isThisComputer(connectionOf(event.sender.id)?.current().url))) return false
     const local = localSpelling(path, { home: homedir(), windows: process.platform === 'win32' })
     if (!local || !(await stat(local).then(() => true, () => false))) return false
     shell.showItemInFolder(local)
@@ -1211,7 +1239,7 @@ function registerIpc(): void {
       if (keptRpcWritable(method, given) && _e.sender !== mainWindow?.webContents) return { ok: false, error: 'Only reads can go to another dashboard.' }
       return { ok: true, result: await keptHosts.rpc(url, method, given) }
     } catch (error) {
-      return { ok: false, error: error instanceof Error ? error.message : String(error) }
+      return rpcFailure(error)
     }
   })
   ipcMain.handle(IPC.keptHttp, async (event, url: unknown, path: unknown, method: unknown, body: unknown): Promise<RpcOutcome> => {
@@ -1222,27 +1250,19 @@ function registerIpc(): void {
     try {
       return { ok: true, result: await keptHosts.http(url, path, method ?? 'GET', body) }
     } catch (error) {
-      const code = (error as { code?: unknown }).code
-      return { ok: false, error: error instanceof Error ? error.message : String(error), ...(typeof code === 'number' ? { code } : {}) }
+      return rpcFailure(error)
     }
   })
   ipcMain.handle(IPC.reconnect, event => connectionOf(event.sender.id)?.reconnectNow())
   ipcMain.handle(IPC.rpc, async (event, method: string, params?: Record<string, unknown>): Promise<RpcOutcome> => {
     try {
       const through = connectionOf(event.sender.id)
-      if (!through) throw new Error('Not connected to that Hermes.')
+      if (!through) throw Object.assign(new Error('Not connected to that Hermes.'), { data: { reason: 'not_connected' } })
       const result = await through.rpc(method, params ?? {})
       eventRouter.noteOpened(event.sender.id, method, params, result)
       return { ok: true, result }
     } catch (error) {
-      const code = (error as { code?: unknown }).code
-      const reason = jsonRpcErrorReason(error)
-      return {
-        ok: false,
-        error: error instanceof Error ? error.message : String(error),
-        code: typeof code === 'number' ? code : undefined,
-        reason: typeof reason === 'string' ? reason : undefined
-      }
+      return rpcFailure(error)
     }
   })
   ipcMain.handle(IPC.http, async (event, method: string, path: string, body?: unknown, timeoutMs?: unknown): Promise<RpcOutcome> => {
@@ -1453,7 +1473,7 @@ if (!app.requestSingleInstanceLock()) {
     createWindow()
     applyAppIcon(appIconChoice())
     tray.create(appIconChoice())
-    for (const name of ['quickAsk', 'liveCall'] as const) hotkeys[name].register(hotkeyAccelerator(name))
+    for (const name of HOTKEY_NAMES) hotkeys[name].register(hotkeyAccelerator(name))
     showHotkeys()
     startUpdates(state => {
       send(IPC.updateStateChanged, state)

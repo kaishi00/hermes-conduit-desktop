@@ -1,8 +1,8 @@
 /**
- * A global shortcut the user picks in Settings: Quick Ask's keys, and the
- * keys that start a Live call in a window of its own. It holds the keys while
- * the system lets it, keeps the ones before when new keys are refused, and
- * lets go of them while Settings listens for a pick.
+ * A global shortcut the user picks in Settings: Quick Ask's keys, the keys
+ * that start a Live call in a window of its own, and Call in This Chat's. It
+ * holds the keys while the system lets it, keeps the ones before when new
+ * keys are refused, and lets go of them while Settings listens for a pick.
  */
 import { globalShortcut } from 'electron'
 

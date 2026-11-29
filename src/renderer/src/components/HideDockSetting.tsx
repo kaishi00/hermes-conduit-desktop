@@ -23,7 +23,7 @@ export function HideDockSetting() {
       <dt>{t('Menu Bar')}</dt>
       <dd>
         <label className="toggle">
-          <input type="checkbox" checked={on} onChange={e => void window.conduit.setHideDock(e.target.checked).then(next => next !== null && setOn(next), () => undefined)} />
+          <input type="checkbox" role="switch" checked={on} onChange={e => void window.conduit.setHideDock(e.target.checked).then(next => next !== null && setOn(next), () => undefined)} />
           {t('Hide from the Dock when the window is closed')}
         </label>
         <p className="meta">{t('Conduit stays in the menu bar, with Quick Ask and notifications. The Dock icon comes back when a window opens.')}</p>

@@ -754,7 +754,7 @@ describe('a dashboard signed in through the sign-in window', () => {
   const redirect = (location: string) => new Response(null, { status: 302, headers: { Location: location } })
 
   /** A Hermes behind a login proxy: `passes` says whether the proxy's cookie is still good, `gated` whether Hermes asks for its own session. */
-  function proxied(opts: { gated?: boolean; heldSockets?: boolean } = {}) {
+  function proxied(opts: { gated?: boolean; heldSockets?: boolean; url?: string } = {}) {
     const state = { passes: true, down: false, token: 'open-1', refused: new Set<string>(), hold: null as PromiseWithResolvers<void> | null }
     const seen: { path: string; headers: Headers }[] = []
     const fetchImpl: Fetch = async (input, init = {}) => {
@@ -801,7 +801,7 @@ describe('a dashboard signed in through the sign-in window', () => {
       clearTimeout: () => {}
     })
     const signIn = async (jar: Record<string, string> = { _proxy: 'first' }) => {
-      const result = connection.signIn({ url, method: 'browser' })
+      const result = connection.signIn({ url: opts.url ?? url, method: 'browser' })
       await until(() => windows.length > 0)
       answer(jar)
       return result
@@ -868,6 +868,17 @@ describe('a dashboard signed in through the sign-in window', () => {
     expect(await h.connection.http('GET', '/api/x')).toEqual({ ok: true })
     expect(h.seen.at(-1)!.headers.get('x-hermes-session-token')).toBe('open-2')
     expect(h.connection.current().phase).toBe('open')
+  })
+
+  it('names the token file when the loopback Webapp stops printing its token and the file can’t be read', async () => {
+    const h = proxied({ url: 'http://127.0.0.1:9120' })
+    await h.signIn()
+    await until(() => h.connection.current().phase === 'open')
+    // The gateway started again as another user: no token in the page, and none on disk it takes.
+    h.state.token = ''
+    h.state.refused.add('/api/config')
+    await expect(h.connection.http('GET', '/api/x')).rejects.toThrow()
+    expect(h.connection.current()).toMatchObject({ phase: 'failed', error: expect.stringContaining('webapp/session-token') })
   })
 
   it('asks to sign in again at a dial the cookies no longer pass, instead of retrying', async () => {

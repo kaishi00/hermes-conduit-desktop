@@ -3,6 +3,7 @@ import { t } from '@shared/i18n'
 import { Icon } from './icons'
 import type { ChatFilterKey } from '../state/chatMarks'
 import { NO_PROJECT } from '../state/hiddenProjects'
+import type { ChatSource } from '../state/chatSources'
 
 /** One choice in the menu: its key, its words and how many rows it would list beside what's chosen. */
 export interface FilterChoice {
@@ -20,13 +21,20 @@ export interface ProjectChoices {
   onHidden: (ids: string[]) => void
 }
 
+/** Filter › Sources › Show in Chats: the other apps' sources, each ticked while its chats show (issue 3483). */
+export interface SourceChoices {
+  list: { key: ChatSource; label: string }[]
+  hidden: ReadonlySet<ChatSource>
+  onHidden: (sources: ChatSource[]) => void
+}
+
 /**
  * The chat list's Filter button and its menu, after the phone's (V2ChatsView
  * filterMenu): All, Starred, then Status, In progress and Done, and Sources,
  * each with its count. Filters combine, so the menu stays open while picking;
  * All, which clears them, closes it. Needs you leads it, every profile's
- * waits; Projects opens a page of the profile's projects to untick, which
- * All leaves as they are. Archived opens the manually archived chats, and
+ * waits; Projects opens a page of the profile's projects to untick, and
+ * Show in Chats one of its sources, both of which All leaves as they are. Archived opens the manually archived chats, and
  * Group by profile sits at its foot while the list shows every profile.
  */
 export function ChatFilterMenu({
@@ -45,7 +53,8 @@ export function ChatFilterMenu({
   onOpen,
   onNeedsYou,
   onArchived,
-  projects
+  projects,
+  shownSources
 }: {
   selection: readonly ChatFilterKey[]
   allCount: number
@@ -70,12 +79,14 @@ export function ChatFilterMenu({
   onArchived?: () => void
   /** Offered once the profile has a project besides Home, never in All. */
   projects?: ProjectChoices
+  /** Offered on one profile's list once its chats come from another app, never in All. */
+  shownSources?: SourceChoices
 }) {
   const ref = useRef<HTMLDivElement>(null)
-  const [page, setPage] = useState<'filters' | 'projects'>('filters')
+  const [page, setPage] = useState<'filters' | 'projects' | 'sources'>('filters')
   useEffect(() => {
-    if (!open || !projects) setPage('filters')
-  }, [open, projects])
+    if (!open || (page === 'projects' && !projects) || (page === 'sources' && !shownSources)) setPage('filters')
+  }, [open, projects, shownSources, page])
   useEffect(() => {
     if (!open) return
     const onDown = (e: MouseEvent) => {
@@ -155,6 +166,40 @@ export function ChatFilterMenu({
             )
           })}
         </div>
+      ) : open && page === 'sources' && shownSources ? (
+        <div className="host-menu filter-menu" role="menu" aria-label={t('Show in Chats')}>
+          <button role="menuitem" className="filter-item filter-back" onClick={() => setPage('filters')}>
+            <span className="filter-check" aria-hidden="true">
+              ‹
+            </span>
+            <span className="filter-label">{t('Filter')}</span>
+          </button>
+          <hr />
+          <button role="menuitem" className="filter-item" disabled={!shownSources.hidden.size} onClick={() => shownSources.onHidden([])}>
+            <span className="filter-check" aria-hidden="true" />
+            <span className="filter-label">{t('Show all sources')}</span>
+          </button>
+          <hr />
+          {shownSources.list.map(source => {
+            const shown = !shownSources.hidden.has(source.key)
+            return (
+              <button
+                key={source.key}
+                role="menuitemcheckbox"
+                aria-checked={shown}
+                className="filter-item"
+                onClick={() =>
+                  shownSources.onHidden(shown ? [...shownSources.hidden, source.key] : [...shownSources.hidden].filter(key => key !== source.key))
+                }
+              >
+                <span className="filter-check" aria-hidden="true">
+                  {shown ? '✓' : ''}
+                </span>
+                <span className="filter-label">{source.label}</span>
+              </button>
+            )
+          })}
+        </div>
       ) : open ? (
         <div className="host-menu filter-menu" role="menu" aria-label={t('Filter')}>
           {onNeedsYou ? (
@@ -197,11 +242,14 @@ export function ChatFilterMenu({
               {progress.map(item)}
             </>
           ) : null}
-          {sources.length > 1 ? (
-            <>
-              <div className="filter-head">{t('Sources')}</div>
-              {sources.map(item)}
-            </>
+          {sources.length > 1 || shownSources ? <div className="filter-head">{t('Sources')}</div> : null}
+          {sources.length > 1 ? sources.map(item) : null}
+          {shownSources ? (
+            <button role="menuitem" aria-haspopup="menu" className="filter-item" onClick={() => setPage('sources')}>
+              <span className="filter-check" aria-hidden="true" />
+              <span className="filter-label">{t('Show in Chats')}</span>
+              <span className="filter-count">›</span>
+            </button>
           ) : null}
           {projects ? (
             <>

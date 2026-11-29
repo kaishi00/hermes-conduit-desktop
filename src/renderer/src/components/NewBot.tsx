@@ -342,11 +342,11 @@ export function NewBot({ bots, protocol, onClose, onCreated, dashboards, onCreat
             </Select>
           </div>
           <label className="toggle">
-            <input type="checkbox" checked={shareAuth} onChange={e => setShareAuth(e.target.checked)} />
+            <input type="checkbox" role="switch" checked={shareAuth} onChange={e => setShareAuth(e.target.checked)} />
             {t('Share Keys and Accounts')}
           </label>
           <label className="toggle">
-            <input type="checkbox" checked={noSkills} onChange={e => setNoSkills(e.target.checked)} />
+            <input type="checkbox" role="switch" checked={noSkills} onChange={e => setNoSkills(e.target.checked)} />
             {t('Skip Bundled Skills')}
           </label>
           <p className="meta">

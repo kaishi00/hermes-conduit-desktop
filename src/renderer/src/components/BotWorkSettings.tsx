@@ -102,7 +102,7 @@ export function BotWorkSettings({ bot, botName, providers }: Props) {
         ) : null}
         <label className="toggle">
           <input
-            type="checkbox"
+            type="checkbox" role="switch"
             checked={on}
             disabled={saving}
             onChange={e => void save({ policy: e.target.checked ? 'lookups' : 'off' }, { policy: e.target.checked ? 'lookups' : 'off' })}

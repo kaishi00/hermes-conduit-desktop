@@ -31,6 +31,7 @@ import {
   normalizeBaseUrl,
   passwordLogin,
   readOpenSessionToken,
+  WebappTokenMissing,
   webSocketUrl
 } from './auth'
 import { cleanHeaders, httpsIssue, proxyFetch, withProxyHeaders, type ProxyHeaders } from './proxyHeaders'
@@ -205,7 +206,7 @@ export class Connection {
   /** A host the sign-in window just signed in to, dialing and not saved yet: cancelling the sign-in lets it go. */
   private newBrowser: SavedConnection | null = null
   /** One look at whether a sign-in window's cookies still pass, shared by the requests that were refused together. */
-  private browserCheck: Promise<boolean> | null = null
+  private browserCheck: Promise<true | string> | null = null
   private readonly clearTimer: (handle: unknown) => void
 
   constructor(private readonly deps: ConnectionDeps) {
@@ -576,7 +577,8 @@ export class Connection {
   }
 
   async rpc<T>(method: string, params: Record<string, unknown> = {}): Promise<T> {
-    if (!this.client || this.status.phase !== 'open') throw new Error(t('Not connected to Hermes.'))
+    // Never sent: a caller can tell it from a request that may have reached Hermes.
+    if (!this.client || this.status.phase !== 'open') throw Object.assign(new Error(t('Not connected to Hermes.')), { data: { reason: 'not_connected' } })
     return this.client.request<T>(method, params, uploadTimeoutMs(params))
   }
 
@@ -678,6 +680,10 @@ export class Connection {
    * sign in again, as they can't be renewed from here; an ungated Hermes' new session token sends the request again.
    */
   private async browserRequest(saved: SavedConnection, method: string, path: string, body: unknown, signal: AbortSignal | undefined, accept: string, raw?: RawRequest): Promise<Response> {
+    // A failed sign-in stays failed for this host: don't repeat the whole status/page/token check for each queued request.
+    if (this.saved === saved && this.status.phase === 'failed' && this.status.url === saved.url) {
+      return new Response(JSON.stringify({ detail: this.status.error ?? t('Not signed in.') }), { status: 401, headers: { 'Content-Type': 'application/json' } })
+    }
     const send = async (): Promise<Response> => {
       const headers: Record<string, string> = { Accept: accept, ...CONDUIT_HEADERS, ...raw?.headers }
       if (body !== undefined) headers['Content-Type'] = 'application/json'
@@ -696,19 +702,25 @@ export class Connection {
     const response = await send()
     if (!browserSignedOut(response) || this.saved !== saved) return response
     const token = this.openToken
-    const check: Promise<boolean> = this.browserCheck ??= browserSession(saved.url, saved.cookies ?? {}, this.fetchFor(saved))
+    // True: the cookies pass. Otherwise why this computer is signed out.
+    const check: Promise<true | string> = this.browserCheck ??= browserSession(saved.url, saved.cookies ?? {}, this.fetchFor(saved))
       .then(session => {
         this.keepCookies(saved, session.jar)
         if (this.saved === saved) this.openToken = session.token ?? null
-        return true
-      }, error => !(error instanceof AuthError && error.signedOut))
+        return true as const
+      }, error => {
+        // The loopback Webapp's token file is gone: say so, rather than retrying it on every route.
+        if (error instanceof WebappTokenMissing) return error.message
+        return error instanceof AuthError && error.signedOut ? t('Hermes signed this computer out. Sign in again.') : true
+      })
       .finally(() => {
         if (this.browserCheck === check) this.browserCheck = null
       })
-    if (!(await check)) {
+    const checked = await check
+    if (checked !== true) {
       if (this.saved === saved && this.status.phase !== 'failed') {
         this.teardown()
-        this.setStatus({ ...this.identity(), phase: 'failed', error: t('Hermes signed this computer out. Sign in again.') })
+        this.setStatus({ ...this.identity(), phase: 'failed', error: checked })
       }
       return response
     }

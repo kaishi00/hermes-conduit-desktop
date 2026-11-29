@@ -179,7 +179,7 @@ export function FieldRow({ field, value, busy, onSave }: { field: Field; value: 
       {control.kind === 'toggle' || control.kind === 'textToggle' ? (
         <label className="switch-inline">
           <input
-            type="checkbox"
+            type="checkbox" role="switch"
             checked={value === true}
             disabled={busy}
             aria-label={field.label}

@@ -47,7 +47,7 @@ export function TerminalSettings() {
       <div className="pset-row">
         <span>{t('Allow terminals')}</span>
         <label className="switch-inline">
-          <input type="checkbox" checked={state.enabled} disabled={busy} aria-label={t('Allow terminals')} onChange={e => void change(e.target.checked)} />
+          <input type="checkbox" role="switch" checked={state.enabled} disabled={busy} aria-label={t('Allow terminals')} onChange={e => void change(e.target.checked)} />
         </label>
       </div>
       {state.enabled ? <p className="meta">{t('Turning terminals off ends every terminal running on this host.')}</p> : null}

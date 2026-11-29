@@ -6,6 +6,7 @@
  * folder Hermes sorts them under. Home holds the chats in no project.
  */
 import { t } from '../../../shared/i18n'
+import { toMillis } from './chats'
 
 export interface ProjectChat {
   id: string
@@ -13,6 +14,9 @@ export interface ProjectChat {
   lastActive?: number
   profile?: string
   preview?: string
+  /** Hermes' shared read flag and watermark, when the project's rows carry them (state/chats' ChatRow). */
+  unread?: boolean
+  readAt?: number
 }
 
 export interface Project {
@@ -72,7 +76,9 @@ export function parseChat(raw: Row, profile?: string): ProjectChat | null {
     title: text(raw.title) ?? text(raw.preview) ?? t('New chat'),
     lastActive: lastActive === undefined ? undefined : lastActive * 1000,
     profile: text(raw.profile) ?? profile,
-    preview: text(raw.preview)
+    preview: text(raw.preview),
+    unread: raw.unread === true || raw.unread === 1 || undefined,
+    readAt: raw.last_read_at === 0 ? 0 : toMillis(raw.last_read_at)
   }
 }
 

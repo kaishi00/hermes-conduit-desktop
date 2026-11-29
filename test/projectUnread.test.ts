@@ -21,6 +21,13 @@ describe('a project chat’s unread dot (issue 527)', () => {
     expect(projectChatUnread(marks({ unread: ['default\ta'] }), chat('a', 2000), [], null)).toBe(true)
   })
 
+  it('follows Hermes’ watermark on a chat only the project lists, read on another device (issue 3492)', () => {
+    const read: ProjectChat = { ...chat('a', 2000), readAt: 2500 }
+    expect(projectChatUnread(marks(), read, [], null)).toBe(false)
+    const flagged: ProjectChat = { ...chat('a', 3000), readAt: 2500, unread: true }
+    expect(projectChatUnread(marks(), flagged, [], null)).toBe(true)
+  })
+
   it('hides the dot for an open chat unless it was marked unread by hand, including while docked', () => {
     const m = marks()
     // Hermes' flag says unread, but an open chat reads as it goes unless marked by hand.

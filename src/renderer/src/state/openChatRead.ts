@@ -28,6 +28,13 @@ export function readRowFor(listed: readonly ChatRow[] | null | undefined, all: r
   return openRowIn(listed, openId) ?? openRowIn(all, openId)
 }
 
+/**
+ * Whether reading the row should write Hermes' read flag: Hermes flags it, or it was never
+ * tracked (no watermark), which Hermes reports as read and no other device can follow
+ * (issue 3492). The phone's ChatReadState.readNeedsSharing.
+ */
+export const readNeedsSharing = (row: ChatRow): boolean => !!row.unread || row.readAt === undefined
+
 /** The open chat marked unread: the selection it was marked under, and its row's key. */
 interface KeptUnread {
   openId: string
@@ -41,10 +48,12 @@ export function useOpenChatRead(
   openRow: ChatRow | undefined,
   marks: ChatMarks,
   updateMarks: (change: (current: ChatMarks) => ChatMarks) => void,
-  /** Hermes' shared read flag. */
-  writeUnread: (row: ChatRow, unread: boolean) => void
+  /** Hermes' shared read flag; resolves whether Hermes took it, when it says. */
+  writeUnread: (row: ChatRow, unread: boolean) => void | Promise<boolean>
 ): (row: ChatRow) => void {
   const kept = useRef<KeptUnread | null>(null)
+  /** Row key → the activity an untracked chat's read was written through, so it's written once. */
+  const shared = useRef(new Map<string, number | undefined>())
   const openKey = openRow ? markKey(openRow) : undefined
   useEffect(() => {
     // Another chat opened, or none: the mark is the list's again. A list read
@@ -54,6 +63,17 @@ export function useOpenChatRead(
     if (kept.current?.key === openKey) return
     updateMarks(current => markRead(current, openRow))
     if (openRow.unread) writeUnread(openRow, false)
+    else if (openKey && readNeedsSharing(openRow)) {
+      const written = shared.current
+      const activeAt = openRow.activeAt
+      if (!written.has(openKey) || written.get(openKey) !== activeAt) {
+        written.set(openKey, activeAt)
+        // A refused write may go again for the same activity.
+        void writeUnread(openRow, false)?.then(ok => {
+          if (!ok && written.get(openKey) === activeAt) written.delete(openKey)
+        })
+      }
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the row's key, activity and flag read it again; a new row object alone doesn't
   }, [openId, openKey, openRow?.activeAt, openRow?.unread, updateMarks, writeUnread])
   return useCallback(
@@ -61,7 +81,7 @@ export function useOpenChatRead(
       const unread = isUnread(marks, row)
       if (openId && openKey === markKey(row)) kept.current = unread ? null : { openId, key: openKey }
       updateMarks(current => (unread ? markRead(current, row) : markUnread(current, row)))
-      if (unread ? row.unread : !row.unread) writeUnread(row, !unread)
+      if (unread ? readNeedsSharing(row) : !row.unread) writeUnread(row, !unread)
     },
     [marks, openId, openKey, updateMarks, writeUnread]
   )

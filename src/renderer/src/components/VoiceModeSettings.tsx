@@ -220,7 +220,7 @@ export function VoiceModeSettings({ profile }: { profile?: string }) {
           </p>
           <label className="toggle">
             <input
-              type="checkbox"
+              type="checkbox" role="switch"
               checked={geminiMemory}
               onChange={e => {
                 setGeminiMemory(e.target.checked)
@@ -236,7 +236,7 @@ export function VoiceModeSettings({ profile }: { profile?: string }) {
           </p>
           <label className="toggle">
             <input
-              type="checkbox"
+              type="checkbox" role="switch"
               checked={geminiPersona}
               onChange={e => {
                 setGeminiPersona(e.target.checked)
@@ -305,7 +305,7 @@ export function VoiceModeSettings({ profile }: { profile?: string }) {
           <p className="meta settings-caption">{t('Qwen uses Hermes web search. Native search is disabled while function tools are enabled.')}</p>
           <label className="toggle">
             <input
-              type="checkbox"
+              type="checkbox" role="switch"
               checked={qwenMemory}
               onChange={e => {
                 setQwenMemory(e.target.checked)
@@ -321,7 +321,7 @@ export function VoiceModeSettings({ profile }: { profile?: string }) {
           </p>
           <label className="toggle">
             <input
-              type="checkbox"
+              type="checkbox" role="switch"
               checked={qwenPersona}
               onChange={e => {
                 setQwenPersona(e.target.checked)
@@ -359,7 +359,7 @@ export function VoiceModeSettings({ profile }: { profile?: string }) {
           <p className="meta settings-caption">{t("The voice and model are set on your Hermes server (voice.grok_live in the profile's config).")}</p>
           <label className="toggle">
             <input
-              type="checkbox"
+              type="checkbox" role="switch"
               checked={grokMemory}
               onChange={e => {
                 setGrokMemory(e.target.checked)
@@ -375,7 +375,7 @@ export function VoiceModeSettings({ profile }: { profile?: string }) {
           </p>
           <label className="toggle">
             <input
-              type="checkbox"
+              type="checkbox" role="switch"
               checked={grokPersona}
               onChange={e => {
                 setGrokPersona(e.target.checked)
@@ -480,7 +480,7 @@ export function VoiceModeSettings({ profile }: { profile?: string }) {
           </p>
           <label className="toggle">
             <input
-              type="checkbox"
+              type="checkbox" role="switch"
               checked={memory}
               onChange={e => {
                 setMemory(e.target.checked)
@@ -496,7 +496,7 @@ export function VoiceModeSettings({ profile }: { profile?: string }) {
           </p>
           <label className="toggle">
             <input
-              type="checkbox"
+              type="checkbox" role="switch"
               checked={persona}
               onChange={e => {
                 setPersona(e.target.checked)
@@ -519,7 +519,7 @@ export function VoiceModeSettings({ profile }: { profile?: string }) {
           </p>
           <label className="toggle">
             <input
-              type="checkbox"
+              type="checkbox" role="switch"
               checked={holdToTalk}
               onChange={e => {
                 setHoldToTalk(e.target.checked)
@@ -533,7 +533,7 @@ export function VoiceModeSettings({ profile }: { profile?: string }) {
           </p>
           <label className="toggle">
             <input
-              type="checkbox"
+              type="checkbox" role="switch"
               checked={continuous}
               disabled={holdToTalk}
               onChange={e => {
@@ -559,7 +559,7 @@ export function VoiceModeSettings({ profile }: { profile?: string }) {
         <>
           <label className="toggle">
             <input
-              type="checkbox"
+              type="checkbox" role="switch"
               checked={talkOver}
               onChange={e => {
                 setTalkOver(e.target.checked)
@@ -579,7 +579,7 @@ export function VoiceModeSettings({ profile }: { profile?: string }) {
         <>
           <label className="toggle">
             <input
-              type="checkbox"
+              type="checkbox" role="switch"
               checked={saveCalls}
               onChange={e => {
                 setSaveCalls(e.target.checked)

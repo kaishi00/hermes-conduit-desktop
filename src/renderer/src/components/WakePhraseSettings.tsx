@@ -67,7 +67,7 @@ export function WakePhraseSettings({ host, profile }: { host: string; profile: s
     <div className="voice-mode-settings wake-settings">
       <label className="toggle">
         <input
-          type="checkbox"
+          type="checkbox" role="switch"
           checked={enabled}
           onChange={e => {
             setEnabled(e.target.checked)
@@ -154,7 +154,7 @@ export function WakePhraseSettings({ host, profile }: { host: string; profile: s
             {lines.some(line => !isUsableWakePhrase(line)) ? <p className="meta warns">{t('Phrases with a single word are ignored.')}</p> : null}
           </div>
           <label className="toggle">
-            <input type="checkbox" checked={saved?.fresh ?? true} disabled={!saved} onChange={e => save(saved?.phrases ?? [], e.target.checked)} />
+            <input type="checkbox" role="switch" checked={saved?.fresh ?? true} disabled={!saved} onChange={e => save(saved?.phrases ?? [], e.target.checked)} />
             {t('Start a new conversation')}
           </label>
           <p className="meta settings-caption">

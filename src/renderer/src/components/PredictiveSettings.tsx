@@ -123,7 +123,7 @@ export function PredictiveSettings() {
         <span>{t('Suggest replies')}</span>
         <label className="switch-inline">
           <input
-            type="checkbox"
+            type="checkbox" role="switch"
             checked={on}
             disabled={served === false}
             aria-label={t('Suggest replies')}
@@ -169,7 +169,7 @@ export function PredictiveSettings() {
         <span>{t('Suggest while I pause')}</span>
         <label className="switch-inline">
           <input
-            type="checkbox"
+            type="checkbox" role="switch"
             checked={pause}
             disabled={served === false}
             aria-label={t('Suggest while I pause')}
@@ -215,7 +215,7 @@ export function PredictiveSettings() {
         <span>{t('Let Hermes follow up')}</span>
         <label className="switch-inline">
           <input
-            type="checkbox"
+            type="checkbox" role="switch"
             checked={followUp}
             disabled={served === false}
             aria-label={t('Let Hermes follow up')}

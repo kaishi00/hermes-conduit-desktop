@@ -18,6 +18,7 @@ import {
   parsePins,
   pinBody,
   pinsPath,
+  savedAcross,
   unpinPath,
   type ArtifactFilter,
   type ArtifactItem,
@@ -28,7 +29,7 @@ import { dataUrlPath, parsePreview, readTextPath, sizeText } from '../state/work
 import { PageFrame, pageAddress } from './PagePreview'
 import { openPageInBrowser } from '../state/saveMedia'
 import { isPagePath } from '@shared/viewFileRules'
-import { GatewayPicture, PictureProfile } from './Picture'
+import { GatewayPicture, PictureImage, PictureProfile } from './Picture'
 import { Icon, type IconName } from './icons'
 import { KEPT_PROFILES_MAX_AGE_MS, keptArtifactKey, profileNames, type HostBadge, type KeptArtifact } from '../state/keptHosts'
 import type { KeptHost } from '@shared/ipc'
@@ -56,11 +57,24 @@ interface Props {
   dashboards?: { url: string; name: string; badge: HostBadge | null }[]
   /** Show in Chat on another host's artifact: switch there and open it. */
   onOpenOtherChat?: (item: KeptArtifact) => void
+  /**
+   * On the page, read after the profile's own (the phone's artifactSources): each other profile All shows, whole,
+   * and every other bot's Bot Chat, kept in the bot's own profile.
+   */
+  otherStores?: readonly OtherStore[]
+}
+
+/** A store the page reads besides the profile's own: a profile whole (no `ids`), or a bot's Bot Chat by its ids. */
+export interface OtherStore {
+  profile: string
+  ids: string[]
+  /** The profile's name, or the bot's. */
+  label: string
 }
 
 type Tab = ArtifactFilter | 'saved'
 /** A store the list reads: this host's profile ('here'), or a profile of another combined host. */
-type Store = FeedStore & { key: string; dashboard?: string; profile?: string }
+type Store = FeedStore & { key: string; dashboard?: string; profile?: string; other?: OtherStore }
 /** The stores read so far, how many hosts' first pages are still out, and the read failure the list shows (this host's, or a dashboard its chip shows alone). */
 type Feed = { stores: Store[]; pending: number; error: string | null }
 type Viewer = { item: ArtifactItem; image?: string; page?: string; text?: string; error?: string }
@@ -97,6 +111,14 @@ function readShowMissing(): boolean {
 const fromHost = (items: ArtifactItem[], dashboard: string, profile?: string): KeptArtifact[] =>
   items.map(item => ({ ...item, id: keptArtifactKey(dashboard, item.id), dashboard, dashboardProfile: profile }))
 
+/** Another store's rows, read through its profile: a Bot Chat's by the bot's name, a profile's named by it. */
+const fromStore = (items: ArtifactItem[], store: OtherStore): ArtifactItem[] =>
+  items.map(item =>
+    store.ids.length
+      ? { ...item, storeProfile: store.profile, storeBotChat: true, sessionTitle: store.label || item.sessionTitle }
+      : { ...item, storeProfile: store.profile, storeLabel: store.label }
+  )
+
 /** Other dashboards' profiles, read again after KEPT_PROFILES_MAX_AGE_MS as Needs you does, not on every reload (desktop#308). */
 const farProfileNames = new Map<string, { names: string[]; at: number }>()
 async function farProfiles(url: string): Promise<{ names: string[]; error: string | null }> {
@@ -116,7 +138,7 @@ const inside = (path: string, folder?: string | null) =>
   !!folder && (path === folder || path.startsWith(folder.replace(/[\\/]+$/, '') + '/') || path.startsWith(folder.replace(/[\\/]+$/, '') + '\\'))
 
 /** Artifacts beside a chat, or every chat's on a page, after the phone's In This Chat sheet and Artifacts screen. */
-export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShowInFolder, onOpenChat, onClose, page, kept, dashboards, onOpenOtherChat, tabs }: Props) {
+export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShowInFolder, onOpenChat, onClose, page, kept, dashboards, onOpenOtherChat, tabs, otherStores }: Props) {
   const [tab, setTab] = useState<Tab>('all')
   const [query, setQuery] = useState('')
   const [words, setWords] = useState('')
@@ -125,6 +147,8 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
   const [pageFailed, setPageFailed] = useState(false)
   const [onlyHost, setOnlyHost] = useState<string | null>(null)
   const [saved, setSaved] = useState<ArtifactItem[] | null | { error: string }>(null)
+  // The other stores' saved sets, by profile: one that couldn't be read keeps what it read last, or lists none.
+  const [otherPins, setOtherPins] = useState<Record<string, ArtifactItem[]>>({})
   const [viewer, setViewer] = useState<Viewer | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [note, setNote] = useState<string | null>(null)
@@ -153,6 +177,8 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
           .map(h => h.url)
           .join('\n')
       : ''
+  // Other profiles and bots' Bot Chats, on the page: by value, so a roster read that changes nothing reads nothing again.
+  const others = page ? JSON.stringify(otherStores ?? []) : '[]'
 
   // Every store's first page, then each pages on from its own cursor, merged newest first (the phone's ArtifactFeed).
   useEffect(() => {
@@ -162,6 +188,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
     const ownShown = !onlyHost || onlyHost === here
     const urls = (live ? live.split('\n') : []).filter(url => !onlyHost || onlyHost === url)
     const path = listPath({ profile, sessionIds, filter, query: words, showMissing })
+    const otherList = JSON.parse(others) as OtherStore[]
     // A list without a search opens on what it showed last time, then reads Hermes again (keptAnswers.ts).
     const keep = words ? null : answerKeeper(path)
     const keptRows = words || !ownShown ? undefined : keptAnswer(path)
@@ -185,7 +212,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
           ? // Kept until each answers, without paging on: their cursors were for the last request.
             current.stores.map(s => ({ ...s, cursor: null }))
           : opening,
-      pending: (ownShown ? 1 : 0) + urls.length,
+      pending: (ownShown ? 1 : 0) + urls.length + (ownShown && otherList.length ? 1 : 0),
       error: null
     }))
     if (ownShown)
@@ -200,6 +227,25 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
           // Rows it opened on stay, without paging on.
           settle(f => ({ ...f, pending: f.pending - 1, error: failure(e), stores: f.stores.map(s => (s.key === 'here' ? { ...s, cursor: null } : s)) }))
         )
+    // Each other store, one after another beside the profile's read: the host reads two lists at once at most.
+    // One that can't be read leaves the rest listed.
+    if (ownShown && otherList.length)
+      void (async () => {
+        for (const other of otherList) {
+          if (id !== load.current) return
+          try {
+            const page = parsePage(
+              await gateway.http('GET', listPath({ profile: other.profile, sessionIds: other.ids, filter, query: words, showMissing }), undefined, 30_000),
+              showMissing
+            )
+            const store: Store = { key: `other\u0000${other.profile}`, profile: other.profile, other, read: fromStore(page.items, other), cursor: page.nextBefore }
+            settle(f => ({ ...f, stores: put(f.stores, store) }))
+          } catch {
+            // Its rows stay out; the profile's own list is the list.
+          }
+        }
+        settle(f => ({ ...f, pending: f.pending - 1 }))
+      })()
     for (const url of urls)
       void (async () => {
         const { names, error: why0 } = await farProfiles(url)
@@ -230,8 +276,12 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
         .catch(() => undefined)
         .finally(() => settle(f => ({ ...f, pending: f.pending - 1 })))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [profile, ids, filter, words, refreshKey, tab, reload, showMissing, onlyHost, live, here])
+  }, [profile, ids, filter, words, refreshKey, tab, reload, showMissing, onlyHost, live, here, others])
 
+  const otherProfiles = useMemo(
+    () => [...new Set((JSON.parse(others) as OtherStore[]).map(store => store.profile))].filter(p => p !== (profile ?? 'default')),
+    [others, profile]
+  )
   const readSaved = useCallback(() => {
     const path = pinsPath(profile)
     const keep = answerKeeper(path)
@@ -244,7 +294,33 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
         setSaved(parsePins(r))
       })
       .catch((e: unknown) => setSaved({ error: failure(e) }))
-  }, [profile])
+    // Each other store's saved set, in its own profile (the phone's reloadSaved), one after another.
+    void (async () => {
+      for (const other of otherProfiles) {
+        const otherPath = pinsPath(other)
+        const keepOther = answerKeeper(otherPath)
+        const keptOther = keptAnswer(otherPath)
+        if (keptOther !== undefined) {
+          try {
+            const rows = parsePins(keptOther)
+            setOtherPins(current => (other in current ? current : { ...current, [other]: rows }))
+          } catch {
+            // A kept answer it can't read waits for the host's.
+          }
+        }
+        try {
+          const r = await gateway.http('GET', otherPath, undefined, 20_000)
+          keepOther(r)
+          const rows = parsePins(r)
+          setOtherPins(current => ({ ...current, [other]: rows }))
+        } catch (e) {
+          // Unread, it keeps what it read last, or lists none, so its rows' stars still answer.
+          setOtherPins(current => (other in current ? current : { ...current, [other]: [] }))
+          console.warn(e)
+        }
+      }
+    })()
+  }, [profile, otherProfiles])
   useEffect(() => readSaved(), [readSaved])
 
   const elsewhere = (item: ArtifactItem): KeptArtifact | null => ('dashboard' in item && typeof item.dashboard === 'string' ? (item as KeptArtifact) : null)
@@ -253,17 +329,30 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
   /** A file's data, from the host it's on. */
   const fileData = async (item: ArtifactItem, path: string): Promise<unknown> => {
     const other = elsewhere(item)
-    if (!other) return gateway.http('GET', dataUrlPath(path, profile), undefined, 60_000)
+    if (!other) return gateway.http('GET', dataUrlPath(path, item.storeProfile ?? profile), undefined, 60_000)
     const outcome = await window.conduit.keptHttp(other.dashboard, dataUrlPath(path, other.dashboardProfile))
     if (!outcome.ok) throw new Error(outcome.error)
     return outcome.result
   }
 
-  const savedItems = Array.isArray(saved) ? saved : []
   const chats = useMemo(() => new Set(sessionIds), [ids]) // eslint-disable-line react-hooks/exhaustive-deps
-  // A chat's own saved ones; every chat's on the page.
-  const ownSaved = savedItems.filter(item => !chats.size || chats.has(item.sessionId))
-  const savedIds = new Set(savedItems.map(item => item.id))
+  // A chat's own saved ones; every chat's on the page, with each other store's (a Bot Chat's only its own chats').
+  const ownSaved = useMemo(
+    () =>
+      savedAcross([
+        { rows: Array.isArray(saved) ? saved : undefined, ids: sessionIds },
+        ...(JSON.parse(others) as OtherStore[]).map(store => ({
+          rows: store.profile === (profile ?? 'default') ? undefined : otherPins[store.profile],
+          ids: store.ids,
+          tag: (item: ArtifactItem) => fromStore([item], store)[0]
+        }))
+      ]),
+    [saved, ids, others, otherPins, profile] // eslint-disable-line react-hooks/exhaustive-deps
+  )
+  // Every saved one by id, the pin's store with it, so Remove from Saved acts where it's kept.
+  const savedById = new Map(ownSaved.map(item => [item.id, item]))
+  for (const item of Array.isArray(saved) ? saved : []) if (!savedById.has(item.id)) savedById.set(item.id, item)
+  const savedIds = new Set(savedById.keys())
 
   const next = nextStore(feed.stores)
   /** The next page of the store whose rows reach the least far back. */
@@ -274,7 +363,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
     const before = store.cursor
     setBusy('more')
     try {
-      const path = listPath({ profile: store.profile, sessionIds: store.dashboard ? [] : sessionIds, filter, query: words, showMissing, before })
+      const path = listPath({ profile: store.profile, sessionIds: store.other ? store.other.ids : store.dashboard ? [] : sessionIds, filter, query: words, showMissing, before })
       let read: ArtifactItem[]
       let cursor: number | null
       if (store.dashboard) {
@@ -285,7 +374,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
         cursor = page.nextBefore
       } else {
         const page = parsePage(await gateway.http('GET', path, undefined, 30_000), showMissing)
-        read = page.items
+        read = store.other ? fromStore(page.items, store.other) : page.items
         cursor = page.nextBefore
       }
       if (id !== load.current) return
@@ -330,12 +419,16 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
   const toggleSaved = async (item: ArtifactItem) => {
     setBusy(item.id)
     try {
-      if (savedIds.has(item.id)) {
-        await gateway.http('DELETE', unpinPath(item, profile), undefined, 20_000)
-        setSaved(current => (Array.isArray(current) ? current.filter(i => i.id !== item.id) : current))
+      const pin = savedById.get(item.id)
+      if (pin) {
+        // Removed from the store that holds the pin, whichever store's row showed it.
+        const store = pin.storeProfile
+        await gateway.http('DELETE', unpinPath(item, store ?? profile), undefined, 20_000)
+        if (store) setOtherPins(current => ({ ...current, [store]: (current[store] ?? []).filter(i => i.id !== item.id) }))
+        else setSaved(current => (Array.isArray(current) ? current.filter(i => i.id !== item.id) : current))
       } else {
-        // Saving copies the file on the host, which takes a moment for a large one.
-        await gateway.http('POST', pinsPath(profile), pinBody(item), 90_000)
+        // Saved in the profile its store reads. Saving copies the file on the host, which takes a moment for a large one.
+        await gateway.http('POST', pinsPath(item.storeProfile ?? profile), pinBody(item), 90_000)
         readSaved()
       }
     } catch (e) {
@@ -367,6 +460,8 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
 
   const open = async (item: ArtifactItem) => {
     if (item.kind === 'link' && item.url) return void window.open(item.url, '_blank')
+    // A picture on the web (one image generation hosted, or one a reply drew from its address) shows from there.
+    if (item.kind === 'image' && !item.path && item.url) return setViewer({ item, image: item.url })
     const path = openablePath(item)
     if (!path) return setViewer({ item, error: t('This file is no longer on your Hermes host.') })
     setViewer({ item })
@@ -388,12 +483,13 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
         setViewer(current => (current?.item.id === item.id ? (url ? { item, image: url } : { item, error: t("Couldn't open this file.") }) : current))
         return
       }
+      const itsProfile = item.storeProfile ?? profile
       if (item.kind === 'page') {
-        const url = await pageAddress(path, profile)
+        const url = await pageAddress(path, itsProfile)
         setViewer(current => (current?.item.id === item.id ? (url ? { item, page: url } : { item, error: t("Couldn't open this file.") }) : current))
         return
       }
-      const preview = parsePreview(await gateway.http('GET', readTextPath(path, profile), undefined, 30_000))
+      const preview = parsePreview(await gateway.http('GET', readTextPath(path, itsProfile), undefined, 30_000))
       setViewer(current =>
         current?.item.id !== item.id
           ? current
@@ -408,7 +504,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
 
   const meta = (item: ArtifactItem) =>
     [
-      dashboardOf(item) ? [dashboardOf(item)!.name, elsewhere(item)?.dashboardProfile].filter(Boolean).join(' · ') : '',
+      dashboardOf(item) ? [dashboardOf(item)!.name, elsewhere(item)?.dashboardProfile].filter(Boolean).join(' · ') : (item.storeLabel ?? ''),
       kindTitle(item.kind),
       item.source === 'attached' ? t('You sent') : '',
       item.host ?? '',
@@ -424,10 +520,31 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
     const path = openablePath(item)
     return (
       <div key={item.id} className={`artifact-row${item.exists || item.keptPath ? '' : ' gone'}`}>
-        <button className="artifact-main" title={item.path ?? item.url} onClick={() => void open(item)}>
+        <button
+          className="artifact-main"
+          title={item.path ?? item.url}
+          onClick={event => {
+            // The thumbnail opens its picture over the window itself: not the panel's viewer too, under it.
+            if ((event.target as HTMLElement).closest?.('.picture-button')) return
+            void open(item)
+          }}
+        >
           <span className="artifact-thumb">
-            {dashboardOf(item)?.badge ? <HostBadgeMark badge={dashboardOf(item)!.badge!} /> : item.kind === 'image' && path ? (
-              <GatewayPicture path={path} name={item.name} className="artifact-picture" fallback={<Icon name="image" />} />
+            {item.kind === 'image' && path ? (
+              // Another dashboard's picture is read there, its badge standing in until it shows.
+              <GatewayPicture
+                path={path}
+                name={item.name}
+                className="artifact-picture"
+                // A far row's profile is that host's (its default when unnamed), never this window's.
+                profile={elsewhere(item) ? (elsewhere(item)!.dashboardProfile ?? 'default') : item.storeProfile}
+                dashboard={elsewhere(item)?.dashboard}
+                fallback={dashboardOf(item)?.badge ? <HostBadgeMark badge={dashboardOf(item)!.badge!} /> : <Icon name="image" />}
+              />
+            ) : item.kind === 'image' && item.url ? (
+              <PictureImage src={item.url} name={item.name} className="artifact-picture" />
+            ) : dashboardOf(item)?.badge ? (
+              <HostBadgeMark badge={dashboardOf(item)!.badge!} />
             ) : (
               <Icon name={ICONS[item.kind]} />
             )}
@@ -444,7 +561,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
             className={`staged-remove${savedIds.has(item.id) ? ' on' : ''}`}
             aria-label={savedIds.has(item.id) ? t('Remove from Saved') : t('Save')}
             title={savedIds.has(item.id) ? t('Remove from Saved') : t('Save')}
-            disabled={busy === item.id || saved === null || (!Array.isArray(saved) && !savedIds.has(item.id))}
+            disabled={busy === item.id || otherProfiles.some(p => !(p in otherPins)) || (!item.storeProfile && (saved === null || (!Array.isArray(saved) && !savedIds.has(item.id))))}
             onClick={() => void toggleSaved(item)}
           >
             <Icon name="star" />
@@ -473,9 +590,9 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
           ) : null}
           <button
             className="staged-remove"
-            aria-label={item.kind === 'link' ? t('Copy Link') : t('Copy Path')}
-            title={item.kind === 'link' ? t('Copy Link') : t('Copy Path')}
-            onClick={() => void navigator.clipboard.writeText(item.url ?? item.path ?? '')}
+            aria-label={item.path ? t('Copy Path') : t('Copy Link')}
+            title={item.path ? t('Copy Path') : t('Copy Link')}
+            onClick={() => void navigator.clipboard.writeText(item.path ?? item.url ?? '')}
           >
             <Icon name="copy" />
           </button>
@@ -495,8 +612,17 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
   const list = () => {
     if (tab === 'saved') {
       if (saved === null) return <div className="ws-note">{t('Loading…')}</div>
-      if (!Array.isArray(saved)) return <div className="ws-note error-text">{saved.error}</div>
+      // The profile's own saved set unread: its failure, above what the other stores keep.
+      const failed = Array.isArray(saved) ? null : <div className="ws-note error-text">{saved.error}</div>
       const shown = ownSaved.filter(item => matches(item, query))
+      if (failed && !ownSaved.length) return failed
+      if (failed)
+        return (
+          <>
+            {failed}
+            {grouped(shown, item => item.savedAt ?? item.at)}
+          </>
+        )
       if (!shown.length)
         return query.trim() ? (
           <div className="ws-note">{t('Nothing here matches.')}</div>
@@ -511,7 +637,8 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
       return grouped(shown, item => item.savedAt ?? item.at)
     }
     // One Hermes saved at two or more addresses lists each file once, this host's row first (desktop#308).
-    const hereRows = feed.stores.find(s => s.key === 'here')?.read ?? []
+    // This host's rows, every profile's it read, stand for a file before another address's copy does.
+    const hereRows = feed.stores.filter(s => !s.dashboard).flatMap(s => s.read)
     const items = withoutCopies(feedItems(feed.stores), hereRows, item => !!elsewhere(item)).filter(item => includes(filter, item.kind))
     const reading = feed.pending > 0 || next !== null
     const hiddenNote = showMissing ? null : (
@@ -590,7 +717,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
         </span>
         <span className="spacer" />
         {viewer.item.kind === 'page' && openablePath(viewer.item) && isPagePath(openablePath(viewer.item)!) && !elsewhere(viewer.item) ? (
-          <button className="secondary" onClick={() => void openPageInBrowser(openablePath(viewer.item)!, profile)}>
+          <button className="secondary" onClick={() => void openPageInBrowser(openablePath(viewer.item)!, viewer.item.storeProfile ?? profile)}>
             {t('Open in Browser')}
           </button>
         ) : null}
@@ -662,7 +789,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
                   {filterTitle(f)}
                 </button>
               ))}
-              {Array.isArray(saved) || saved === null ? (
+              {Array.isArray(saved) || saved === null || ownSaved.length ? (
                 <button className={tab === 'saved' ? 'on' : ''} aria-pressed={tab === 'saved'} onClick={() => setTab('saved')}>
                   {t('Saved')}
                   {ownSaved.length ? ` ${ownSaved.length}` : ''}

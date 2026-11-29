@@ -165,7 +165,7 @@ export function PulseSettings({
           {t("Pulse reads your chats, keeps track of what you and Hermes said you'd do, and brings things up as cards on the Pulse screen.")}
         </p>
         <label className="toggle">
-          <input type="checkbox" checked={state.enabled} disabled={saving} onChange={e => void change({ enabled: e.target.checked })} />
+          <input type="checkbox" role="switch" checked={state.enabled} disabled={saving} onChange={e => void change({ enabled: e.target.checked })} />
           {t('Pulse')}
         </label>
         {state.enabled ? (
@@ -202,7 +202,7 @@ export function PulseSettings({
             </div>
             <p className="meta">{nudgeDetail(state.nudge)}</p>
             <label className="toggle">
-              <input type="checkbox" checked={state.dailyReport} disabled={saving} onChange={e => void change({ daily_report: e.target.checked })} />
+              <input type="checkbox" role="switch" checked={state.dailyReport} disabled={saving} onChange={e => void change({ daily_report: e.target.checked })} />
               {t('Look through your chats')}
             </label>
             {state.dailyReport ? <ReportTimes times={state.reportTimes} saving={saving} onSave={times => change({ report_times: times })} /> : null}
@@ -223,7 +223,7 @@ export function PulseSettings({
             </p>
             {state.privatePushes !== null ? (
               <label className="toggle">
-                <input type="checkbox" checked={state.privatePushes} disabled={saving} onChange={e => void change({ private_pushes: e.target.checked })} />
+                <input type="checkbox" role="switch" checked={state.privatePushes} disabled={saving} onChange={e => void change({ private_pushes: e.target.checked })} />
                 {t('Hide private reminders on the Lock Screen')}
               </label>
             ) : null}
@@ -256,7 +256,7 @@ export function PulseSettings({
             </div>
             <label className="toggle">
               <input
-                type="checkbox"
+                type="checkbox" role="switch"
                 checked={state.quietUntil !== null}
                 disabled={saving}
                 onChange={e =>
@@ -287,7 +287,7 @@ export function PulseSettings({
             </p>
             <label className="toggle">
               <input
-                type="checkbox"
+                type="checkbox" role="switch"
                 checked={state.night !== null}
                 disabled={saving}
                 onChange={e =>
@@ -407,7 +407,7 @@ export function PulseSettings({
               </>
             ) : null}
             <label className="toggle">
-              <input type="checkbox" checked={state.memory} disabled={saving} onChange={e => void change({ memory: e.target.checked })} />
+              <input type="checkbox" role="switch" checked={state.memory} disabled={saving} onChange={e => void change({ memory: e.target.checked })} />
               {t('Memory')}
             </label>
             <button className="pset-link" onClick={() => setShowMemory(true)}>
@@ -419,7 +419,7 @@ export function PulseSettings({
             {state.lookFirst !== null ? (
               <>
                 <label className="toggle">
-                  <input type="checkbox" checked={state.lookFirst} disabled={saving} onChange={e => void change({ look_first: e.target.checked })} />
+                  <input type="checkbox" role="switch" checked={state.lookFirst} disabled={saving} onChange={e => void change({ look_first: e.target.checked })} />
                   {t('Look things up first')}
                 </label>
                 <p className="meta">

@@ -20,7 +20,7 @@ export function TakeoverSettings() {
         <span>{t('Take over automatically')}</span>
         <label className="switch-inline">
           <input
-            type="checkbox"
+            type="checkbox" role="switch"
             checked={automatic}
             aria-label={t('Take over automatically')}
             onChange={e => {

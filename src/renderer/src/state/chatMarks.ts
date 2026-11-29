@@ -1,8 +1,10 @@
 /**
  * Stars and read state for the chat list, after the phone's (#757, #454):
- * both kept on this computer, per host, never on Hermes. A chat is unread
- * when it moved on after it was last open here; chats from before the
- * first look count as read, so a new install doesn't light every row up.
+ * both kept on this computer, per host. A chat is unread when it moved on
+ * after it was last open here; chats from before the first look count as
+ * read, so a new install doesn't light every row up. Hermes' shared flag
+ * and read watermark (`unread`, `readAt`) answer beside them, so a read on
+ * another device reads here too (issue 3492).
  */
 import type { ChatRow } from './chats'
 import type { ProjectChat } from './projects'
@@ -98,6 +100,8 @@ export function isUnread(marks: ChatMarks, row: ChatRow): boolean {
   const at = row.activeAt ?? 0
   // Hermes' own flag, unless this computer has seen the chat since its last activity.
   if (row.unread && (marks.seen[key] ?? -1) < at) return true
+  // Hermes' watermark covers the activity: read here or on another device (issue 3492).
+  if (!row.unread && row.readAt && at <= row.readAt) return false
   return at > marks.baseline && at > (marks.seen[key] ?? 0)
 }
 
@@ -125,7 +129,9 @@ export function projectChatUnread(
     title: chat.title,
     pinned: false,
     profile: chat.profile,
-    activeAt: chat.lastActive
+    activeAt: chat.lastActive,
+    unread: chat.unread,
+    readAt: chat.readAt
   }
   return showsUnread(marks, row, chat.id === openId)
 }

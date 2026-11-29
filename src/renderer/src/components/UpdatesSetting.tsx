@@ -67,7 +67,7 @@ export function UpdatesSetting() {
               ) : null}
             </div>
             <label className="toggle">
-              <input type="checkbox" checked={state.auto} onChange={e => void window.conduit.updates.setAuto(e.target.checked).then(setState, () => undefined)} />
+              <input type="checkbox" role="switch" checked={state.auto} onChange={e => void window.conduit.updates.setAuto(e.target.checked).then(setState, () => undefined)} />
               {t('Install updates automatically')}
             </label>
             <p className="meta">

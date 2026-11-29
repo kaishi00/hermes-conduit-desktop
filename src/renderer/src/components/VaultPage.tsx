@@ -229,7 +229,7 @@ export function VaultPage({ bots, profile: initialProfile, onBack }: Props) {
                 {source.installed ? (
                   <label className="switch-inline">
                     <input
-                      type="checkbox"
+                      type="checkbox" role="switch"
                       checked={source.enabled}
                       disabled={busy.has(source.name)}
                       aria-label={source.displayName}

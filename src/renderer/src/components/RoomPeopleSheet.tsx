@@ -206,7 +206,7 @@ function AgentChoicesEditor({ roomId, profile, name, freeBusy }: { roomId: strin
       </div>
       <p className="meta">{shareDetail(choices.share)}</p>
       <label className="toggle">
-        <input type="checkbox" checked={choices.searchChats} disabled={saving} onChange={e => void change('search_chats', e.target.checked, { searchChats: e.target.checked })} />
+        <input type="checkbox" role="switch" checked={choices.searchChats} disabled={saving} onChange={e => void change('search_chats', e.target.checked, { searchChats: e.target.checked })} />
         <span>{t('Search my past chats')}</span>
       </label>
       <p className="meta">{t("It can search your other chats to answer here, other people's messages in them included.")}</p>
@@ -214,7 +214,7 @@ function AgentChoicesEditor({ roomId, profile, name, freeBusy }: { roomId: strin
       {choices.runWork !== null ? (
         <>
           <label className="toggle">
-            <input type="checkbox" checked={choices.runWork} disabled={saving} onChange={e => void change('run_work', e.target.checked, { runWork: e.target.checked })} />
+            <input type="checkbox" role="switch" checked={choices.runWork} disabled={saving} onChange={e => void change('run_work', e.target.checked, { runWork: e.target.checked })} />
             <span>{t('Run work')}</span>
           </label>
           <p className="meta">

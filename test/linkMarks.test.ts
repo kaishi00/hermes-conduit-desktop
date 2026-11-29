@@ -94,6 +94,22 @@ describe('a reply’s marks', () => {
     expect(faviconUrl('https://example.com/elsewhere')).toBeNull()
   })
 
+  it('shows a link’s own icon’s alt text when the icon won’t load (issue 3485)', async () => {
+    await render('[![T3](https://app.t3.codes/favicon-32x32.png) Open in T3](https://app.t3.codes/threads/abc)')
+    const icon = host.querySelector<HTMLImageElement>('a img.link-icon')
+    expect(icon?.getAttribute('loading')).toBe('lazy')
+    expect(host.querySelector('img.link-favicon')).toBeNull()
+    act(() => icon!.dispatchEvent(new Event('error')))
+    expect(host.querySelector('a img')).toBeNull()
+    expect(host.querySelector('a')!.textContent).toBe('T3 Open in T3')
+  })
+
+  it('keeps the site’s icon when the link’s own picture is refused', async () => {
+    await render('[![](javascript:alert(1)) Open in T3](https://example.com/t3)')
+    expect(host.querySelector('img.link-favicon')?.getAttribute('src')).toBe('https://example.com/favicon.ico')
+    expect(host.querySelector('img.link-icon')).toBeNull()
+  })
+
   it('draws a file’s type beside its name, whether or not it opens', async () => {
     await render('Edit `src/app.ts`, not `owner/repo` or `docs/`.')
     const codes = [...host.querySelectorAll('code')]

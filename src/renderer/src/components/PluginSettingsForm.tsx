@@ -82,7 +82,7 @@ export function PluginSettingsForm({
         <div key={f.key} className="plugin-setting">
           {f.kind === 'boolean' ? (
             <label className="plugin-setting-check">
-              <input type="checkbox" checked={value(f) === 'true'} disabled={disabled} onChange={e => set(f, e.target.checked ? 'true' : 'false')} />
+              <input type="checkbox" role="switch" checked={value(f) === 'true'} disabled={disabled} onChange={e => set(f, e.target.checked ? 'true' : 'false')} />
               <FieldTitle field={f} />
             </label>
           ) : (

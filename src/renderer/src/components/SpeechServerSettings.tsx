@@ -255,7 +255,7 @@ export function SpeechServerSettings({ profile, onChanged }: { profile?: string;
         <>
           <label className="toggle">
             <input
-              type="checkbox"
+              type="checkbox" role="switch"
               checked={driveTurns}
               disabled={saving}
               onChange={e => {

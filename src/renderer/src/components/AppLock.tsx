@@ -27,7 +27,7 @@ export function AppLockSetting() {
       <dd>
         <label className="toggle">
           <input
-            type="checkbox"
+            type="checkbox" role="switch"
             checked={state.on}
             disabled={busy}
             onChange={async e => {

@@ -75,7 +75,7 @@ export function HermesCallSettings({ profile, onNewChat }: { profile?: string; o
 
   const toggle = (label: string, checked: boolean, onChange: (on: boolean) => void, disabled = false) => (
     <label className="toggle">
-      <input type="checkbox" checked={checked} disabled={disabled} onChange={e => onChange(e.target.checked)} />
+      <input type="checkbox" role="switch" checked={checked} disabled={disabled} onChange={e => onChange(e.target.checked)} />
       {label}
     </label>
   )

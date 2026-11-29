@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   AuthError,
@@ -12,6 +15,8 @@ import {
   passwordLogin,
   probeHost,
   readOpenSessionToken,
+  webappTokenHomes,
+  webappTokenOnThisComputer,
   signInMethods,
   webSocketUrl,
   type Fetch
@@ -244,6 +249,9 @@ describe('sign-in methods', () => {
   })
 })
 
+const tokenA = 'A'.repeat(43)
+const tokenB = 'b_-'.repeat(14) + 'b'
+
 describe('open dashboards', () => {
   it('read the session token from the page', async () => {
     const { fetchImpl } = dashboard({
@@ -255,6 +263,66 @@ describe('open dashboards', () => {
   it('send a gated one to the sign-in', async () => {
     const { fetchImpl } = dashboard({ '/': () => new Response('<head><script>window.__HERMES_AUTH_REQUIRED__=true</script></head>') })
     await expect(readOpenSessionToken('http://h', fetchImpl)).rejects.toThrow('asks for a sign-in')
+  })
+
+  // What `hermes gateway migrate --backends` leaves on loopback: the gateway's private Webapp, whose page carries no token.
+  const webapp = (accepted: string) => dashboard({
+    '/': () => new Response('<head><title>Hermes</title></head>'),
+    '/api/config': (_url: string, init?: RequestInit) =>
+      new Response('{}', { status: new Headers(init?.headers).get('X-Hermes-Session-Token') === accepted ? 200 : 401 })
+  })
+  it('read a loopback Webapp’s token from this computer’s Hermes home, the one it takes', async () => {
+    const { fetchImpl } = webapp(tokenB)
+    expect(await readOpenSessionToken('http://127.0.0.1:9119', fetchImpl, () => [tokenA, tokenB])).toBe(tokenB)
+  })
+
+  it('say why a loopback Webapp’s token can’t be found', async () => {
+    const { fetchImpl } = webapp(tokenA)
+    await expect(readOpenSessionToken('http://localhost:9120', fetchImpl, () => [])).rejects.toThrow('webapp/session-token')
+  })
+
+  it('never follow a redirect with this computer’s token', async () => {
+    const { fetchImpl, calls } = dashboard({
+      '/': () => new Response('<head></head>'),
+      '/api/config': () => new Response(null, { status: 302, headers: { location: 'https://elsewhere.example/' } })
+    })
+    await expect(readOpenSessionToken('http://127.0.0.1:9119', fetchImpl, () => [tokenA])).rejects.toThrow('didn’t answer')
+    expect(calls.find(call => call.url.includes('/api/config'))?.init.redirect).toBe('manual')
+  })
+
+  it('give a sign-in window’s session on a loopback Webapp the local token', async () => {
+    const { fetchImpl } = dashboard({
+      '/api/status': () => json({ auth_required: false }),
+      '/': () => new Response('<head></head>'),
+      '/api/config': (_url, init) => new Response('{}', { status: new Headers(init.headers).get('X-Hermes-Session-Token') === tokenA ? 200 : 401 })
+    })
+    expect((await browserSession('http://127.0.0.1:9119', {}, fetchImpl, () => [tokenA])).token).toBe(tokenA)
+    await expect(browserSession('http://127.0.0.1:9119', {}, fetchImpl, () => [])).rejects.toThrow('webapp/session-token')
+  })
+
+  it('never send this computer’s token to another address', async () => {
+    const { fetchImpl, calls } = webapp(tokenA)
+    for (const address of ['http://192.168.1.20:9119', 'http://127.0.0.1.example.com', 'http://127.attacker.example:9119']) {
+      await expect(readOpenSessionToken(address, fetchImpl, () => [tokenA])).rejects.toThrow('asks for a sign-in')
+    }
+    expect(calls.some(call => call.url.includes('/api/config'))).toBe(false)
+  })
+})
+
+describe('a Webapp’s token on this computer', () => {
+  it('looks in HERMES_HOME, then the platform default', () => {
+    expect(webappTokenHomes({ HERMES_HOME: '/srv/hermes' }, 'linux', '/home/u')).toEqual(['/srv/hermes', '/home/u/.hermes'])
+    expect(webappTokenHomes({}, 'darwin', '/Users/u')).toEqual(['/Users/u/.hermes'])
+    expect(webappTokenHomes({ LOCALAPPDATA: 'C:\\Users\\u\\AppData\\Local' }, 'win32', 'C:\\Users\\u')[0]).toMatch(/hermes$/)
+  })
+
+  it('reads only well-formed tokens', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'webapp-token-'))
+    mkdirSync(join(dir, 'good', 'webapp'), { recursive: true })
+    mkdirSync(join(dir, 'bad', 'webapp'), { recursive: true })
+    writeFileSync(join(dir, 'good', 'webapp', 'session-token'), `\uFEFF${tokenA}\n`)
+    writeFileSync(join(dir, 'bad', 'webapp', 'session-token'), 'short\n')
+    expect(webappTokenOnThisComputer([join(dir, 'bad'), join(dir, 'missing'), join(dir, 'good')])).toEqual([tokenA])
   })
 })
 
@@ -443,5 +511,28 @@ describe('a dashboard behind a sign-in page', () => {
     // An outage is not a sign-out: the dial tries again.
     const outage = await signedOut({ '/api/status': () => new Response('bad gateway', { status: 502 }) })
     expect(outage!.signedOut).toBe(false)
+  })
+})
+
+
+describe('a loopback Webapp whose probe fails', () => {
+  const page = () => new Response('<head><title>Hermes</title></head>')
+
+  it('blames the Webapp, not the token file, on a 5xx or dropped probe', async () => {
+    const down = dashboard({ '/': page, '/api/config': () => new Response('{"detail":"restarting"}', { status: 503 }) })
+    await expect(readOpenSessionToken('http://127.0.0.1:9119', down.fetchImpl, () => [tokenA])).rejects.toThrow('restarting')
+    const dropped = dashboard({ '/': page, '/api/config': () => Promise.reject(new Error('connect ECONNREFUSED')) })
+    await expect(readOpenSessionToken('http://127.0.0.1:9119', dropped.fetchImpl, () => [tokenA])).rejects.toThrow('ECONNREFUSED')
+  })
+
+  it('stops after one failed probe instead of trying every token', async () => {
+    const calls: string[] = []
+    const fetchImpl: Fetch = async (input, init = {}) => {
+      calls.push(String(new Headers(init.headers).get('X-Hermes-Session-Token')))
+      const path = new URL(String(input)).pathname
+      return path === '/' ? page() : new Response('{}', { status: 500 })
+    }
+    await expect(readOpenSessionToken('http://127.0.0.1:9119', fetchImpl, () => [tokenA, tokenB])).rejects.toThrow('didn’t answer')
+    expect(calls.filter(call => call === tokenA || call === tokenB)).toHaveLength(1)
   })
 })

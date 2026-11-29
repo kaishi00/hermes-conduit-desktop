@@ -274,7 +274,7 @@ function HelperSwitchRow({ profile, words }: { profile: string; words: HelperSwi
           {words.title}: {words.label}
         </span>
         <label className="switch-inline">
-          <input type="checkbox" checked={on} disabled={!loaded || saving} aria-label={words.title} onChange={e => void save(words.key, e.target.checked)} />
+          <input type="checkbox" role="switch" checked={on} disabled={!loaded || saving} aria-label={words.title} onChange={e => void save(words.key, e.target.checked)} />
         </label>
       </div>
       <p className="meta">{words.caption}</p>

@@ -90,7 +90,7 @@ export function LocalLiveAgentSettings({
       <strong className="local-live-step">{t('3. Your fast model')}</strong>
       <label className="toggle">
         <input
-          type="checkbox"
+          type="checkbox" role="switch"
           checked={agent}
           onChange={e => {
             setAgent(e.target.checked)
@@ -107,7 +107,7 @@ export function LocalLiveAgentSettings({
           {ownModel !== null ? (
             <>
               <label className="toggle">
-                <input type="checkbox" checked={ownDraft ?? ownModel} disabled={ownDraft !== null} onChange={e => void saveOwnModel(e.target.checked)} />
+                <input type="checkbox" role="switch" checked={ownDraft ?? ownModel} disabled={ownDraft !== null} onChange={e => void saveOwnModel(e.target.checked)} />
                 {t("The speech server's own model answers")}
               </label>
               <p className="meta settings-caption">
@@ -157,7 +157,7 @@ export function LocalLiveAgentSettings({
               </p>
               <label className="toggle">
                 <input
-                  type="checkbox"
+                  type="checkbox" role="switch"
                   checked={persona}
                   onChange={e => {
                     setPersona(e.target.checked)

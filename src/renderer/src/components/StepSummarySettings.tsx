@@ -22,7 +22,7 @@ export function StepSummarySettings() {
         <span>{t('Describe finished steps')}</span>
         <label className="switch-inline">
           <input
-            type="checkbox"
+            type="checkbox" role="switch"
             checked={enabled}
             aria-label={t('Describe finished steps')}
             onChange={e => {
