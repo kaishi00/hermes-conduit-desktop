@@ -18,12 +18,9 @@ import { ask } from '../state/dialogs'
 import { FileViewer } from './FileViewer'
 import { replySpeedLabel, replySpeedSpoken } from '../state/replySpeeds'
 import type { ComposerReplySpeed } from '../state/useReplySpeeds'
-<<<<<<< HEAD
 import { Spinner } from './Spinner'
-=======
 import { promptCacheChipLabel, promptCacheChipTitle } from '../state/promptCache'
 import { usePromptCacheInComposer, usePromptCacheState } from '../state/usePromptCache'
->>>>>>> origin/main
 
 /** The last folder of a path, the way the phone's chip shows it. */
 function folderName(path: string): string {
