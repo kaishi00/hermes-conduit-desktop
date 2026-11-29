@@ -62,7 +62,7 @@ export function pressProbe(raw: unknown): PressProbe | null {
  * character class. The rarer Han letters beyond the first plane count by the
  * first half of their pair.
  */
-const UNSPACED = '[\\u3040-\\u30ff\\u3400-\\u4dbf\\u4e00-\\u9fff\\uf900-\\ufaff\\uff66-\\uff9f\\ud840-\\ud87f\\u0e00-\\u0eff\\u1000-\\u109f\\u1780-\\u17ff]'
+const UNSPACED = '[\\u3040-\\u30ff\\u3400-\\u4dbf\\u4e00-\\u9fff\\uf900-\\ufaff\\uff66-\\uff9f\\ud840-\\ud8bf\\u0e00-\\u0eff\\u1000-\\u109f\\u1780-\\u17ff]'
 const UNSPACED_LETTERS = new RegExp(UNSPACED, 'g')
 /** This many of those letters read as words written to be read, not a name or a place. */
 const UNSPACED_WORDS = 4

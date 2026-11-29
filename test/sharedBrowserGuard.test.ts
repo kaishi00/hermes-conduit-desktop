@@ -139,6 +139,7 @@ describe('what the page says a press lands on', () => {
     expect(severalWords('ｺﾝﾆﾁﾊ')).toBe(true)
     expect(severalWords('𠮷野家𠮷野')).toBe(true)
     expect(severalWords('𠮷野')).toBe(false)
+    expect(severalWords('\u{30000}\u{30001}\u{30002}\u{30003}')).toBe(true)
     expect(severalWords('東京')).toBe(false)
     expect(severalWords('北京市')).toBe(false)
     expect(severalWords('')).toBe(false)
