@@ -245,7 +245,10 @@ describe('what is said', () => {
       ['always', 'Always allow on shop.example.com'],
       ['deny', 'Deny']
     ])
-    expect(guardCard('Yelan', probe({ label: '' }), 'press', 'every').description).toBe('Yelan wants to send a form in on shop.example.com.')
+    // A control with no words of its own: a form going in says so, a plain click doesn't claim one.
+    expect(guardCard('Yelan', probe({ label: '', submits: true }), 'press', 'every').description).toBe('Yelan wants to send a form in on shop.example.com.')
+    expect(guardCard('Yelan', probe({ label: '', mode: 'key' }), 'press', 'every').description).toBe('Yelan wants to send a form in on shop.example.com.')
+    expect(guardCard('Yelan', probe({ label: '' }), 'press', 'every').description).toBe('Yelan wants to press something on shop.example.com.')
   })
 
   it('tells the bot a held press pressed nothing, and a denied one isn’t to be tried another way', () => {

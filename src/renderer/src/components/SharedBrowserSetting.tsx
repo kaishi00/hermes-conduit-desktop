@@ -25,6 +25,7 @@ export function SharedBrowserSetting({ bots, host }: { bots: readonly { name: st
   const [cleared, setCleared] = useState<string | null>(null)
   useEffect(() => {
     setGuard(null)
+    setCleared(null)
     if (!key) return
     let current = true
     void window.conduit.browser

@@ -364,6 +364,8 @@ export class GuardBook {
 
   /** One press allowed after the bot stopped waiting: good for its next try at that press, for a while. */
   allowOnce(key: string, sign: string): void {
+    // One the bot never came back for goes once its time is up.
+    for (const [id, until] of this.once) if (until < this.now()) this.once.delete(id)
     this.once.set(`${key}\u001f${sign}`, this.now() + ONCE_LASTS_MS)
   }
 
@@ -383,7 +385,9 @@ export class GuardBook {
 export function guardCard(bot: string, probe: PressProbe, kind: GuardKind, level: GuardLevel, typed?: string): Record<string, unknown> {
   const first = probe.label
     ? t('{bot} wants to press “{label}” on {site}.', { bot, label: probe.label, site: probe.site })
-    : t('{bot} wants to send a form in on {site}.', { bot, site: probe.site })
+    : probe.submits || probe.mode === 'key'
+      ? t('{bot} wants to send a form in on {site}.', { bot, site: probe.site })
+      : t('{bot} wants to press something on {site}.', { bot, site: probe.site })
   const why =
     kind === 'spend'
       ? t('That looks like it spends money.')

@@ -51508,5 +51508,35 @@
     "tr": "Kayıtlı girişi doldur",
     "zh-Hans": "填入已保存的登录信息",
     "zh-Hant": "填入已儲存的登入資訊"
+  },
+  "{bot} wants to press something on {site}.": {
+    "de": "{bot} möchte auf {site} etwas drücken.",
+    "es": "{bot} quiere pulsar algo en {site}.",
+    "fr": "{bot} veut appuyer sur quelque chose sur {site}.",
+    "id": "{bot} ingin menekan sesuatu di {site}.",
+    "it": "{bot} vuole premere qualcosa su {site}.",
+    "ja": "{bot} が {site} で何かを押そうとしています。",
+    "ko": "{bot}이(가) {site}에서 무언가를 누르려고 합니다.",
+    "pl": "{bot} chce coś nacisnąć na {site}.",
+    "pt-BR": "{bot} quer pressionar algo em {site}.",
+    "ru": "{bot} хочет что-то нажать на {site}.",
+    "tr": "{bot}, {site} sitesinde bir şeye basmak istiyor.",
+    "zh-Hans": "{bot} 想在 {site} 上按下某个控件。",
+    "zh-Hant": "{bot} 想在 {site} 上按下某個控制項。"
+  },
+  "The page changed while its sign-ins were read. Try again.": {
+    "de": "Die Seite hat sich geändert, während ihre Anmeldungen gelesen wurden. Versuch es noch einmal.",
+    "es": "La página cambió mientras se leían sus inicios de sesión. Inténtalo de nuevo.",
+    "fr": "La page a changé pendant la lecture de ses identifiants. Réessayez.",
+    "id": "Halaman berubah saat login-nya dibaca. Coba lagi.",
+    "it": "La pagina è cambiata mentre venivano letti i suoi accessi. Riprova.",
+    "ja": "ログイン情報の読み込み中にページが変わりました。もう一度お試しください。",
+    "ko": "로그인 정보를 읽는 동안 페이지가 바뀌었습니다. 다시 시도하세요.",
+    "pl": "Strona zmieniła się podczas odczytywania danych logowania. Spróbuj ponownie.",
+    "pt-BR": "A página mudou enquanto os logins eram lidos. Tente de novo.",
+    "ru": "Страница изменилась, пока читались данные для входа. Попробуйте ещё раз.",
+    "tr": "Girişleri okunurken sayfa değişti. Yeniden deneyin.",
+    "zh-Hans": "读取登录信息时页面已变化。请重试。",
+    "zh-Hant": "讀取登入資訊時頁面已變更。請再試一次。"
   }
 }

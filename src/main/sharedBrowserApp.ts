@@ -90,6 +90,7 @@ const HOLD_WAIT_FIRST_MS = 4000
 const HOLD_WAIT_MS = 25_000
 /** How long a held press's card stays up unanswered; after it nothing is allowed. */
 const ASK_LASTS_MS = 10 * 60_000
+const MOST_ANSWERED = 500
 const COULD_NOT_ASK = 'Conduit could not ask the user to allow this, so nothing was pressed. Tell the user what you were about to press and let them decide.'
 
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
@@ -369,7 +370,7 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
   // --- Saved sign-ins from Hermes' vault (sharedBrowserVault.ts) ---------------------
 
   const pins = new VaultPins({ shows: (key, page) => browser.showsDocument(key, page.tabId, page.document) })
-  /** Hermes' vault scripts running now, by their request, to stop one Hermes gave up on. */
+  /** Hermes' vault scripts running now, by their dashboard and request, to stop one Hermes gave up on. */
   const filling = new Map<string, AbortController>()
 
   /**
@@ -401,7 +402,8 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
     const key = pins.keyOf(scope, asked.target)
     if (!key) return null
     const stop = new AbortController()
-    if (id) filling.set(id, stop)
+    const filled = id ? `${host}\u001f${id}` : null
+    if (filled) filling.set(filled, stop)
     working(key, true)
     return pins
       .evaluate(
@@ -409,7 +411,8 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
         asked.target,
         asked.expression,
         pinned => {
-          if (browser.paused(pinned)) return VAULT_PAUSED
+          // Pause holds the bot; the user's own fill (no chat) goes on.
+          if (sessionId && browser.paused(pinned)) return VAULT_PAUSED
           // A bot's fill goes on only while a window still shows its chat with that bot.
           return sessionId && browserFor(host, sessionId)?.key !== pinned ? VAULT_CHANGED : null
         },
@@ -417,7 +420,7 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
       )
       .then(result => answer((result ?? { success: false, error: VAULT_CHANGED }) as unknown as Record<string, unknown>))
       .finally(() => {
-        if (id) filling.delete(id)
+        if (filled) filling.delete(filled)
         working(key, false)
       })
   }
@@ -459,7 +462,7 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
       .then(logins => {
         if (window.isDestroyed()) return
         // The page moved on while Hermes answered: its sign-ins aren't this page's.
-        if (pageOrigin(browser.active(key)?.url ?? '') !== origin) return
+        if (pageOrigin(browser.active(key)?.url ?? '') !== origin) return note(key, t('The page changed while its sign-ins were read. Try again.'))
         if (!logins) return note(key, t('The saved sign-ins couldn’t be read from Hermes.'))
         if (!logins.length) return note(key, t('No sign-in is saved for {site}. Add one in Settings › Passwords & logins.', { site }))
         const template: MenuItemConstructorOptions[] = [
@@ -587,6 +590,8 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
     const mine = before.then(() => actNow(found, params, id)).then(
       result => {
         answeredIn.add(found.sessionId)
+        // Kept for the chats of this run, the oldest let go: a chat forgotten only waits the shorter time once more.
+        if (answeredIn.size > MOST_ANSWERED) answeredIn.delete(answeredIn.values().next().value as string)
         return answer(result as unknown as Record<string, unknown>)
       },
       () => failure('Conduit’s shared browser couldn’t do that.')
@@ -604,8 +609,9 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
       if (event.type === 'request.cancel') {
         // Hermes gave up on a request (its tool timed out, or the turn stopped): the action in flight stops.
         const id = (event.payload as { id?: unknown } | undefined)?.id
-        for (const [key, action] of acting) if (typeof id === 'string' && action.id === id) stopActing(key, 'cancelled')
-        if (typeof id === 'string') filling.get(id)?.abort()
+        // Each Hermes numbers its own requests: only this dashboard's is stopped.
+        for (const [key, action] of acting) if (typeof id === 'string' && action.id === id && parseBrowserKey(key)?.host === host) stopActing(key, 'cancelled')
+        if (typeof id === 'string') filling.get(`${host}\u001f${id}`)?.abort()
         return
       }
       if (event.type !== 'preview.open' && event.type !== 'preview.close') return
