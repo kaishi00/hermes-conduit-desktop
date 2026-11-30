@@ -17,6 +17,7 @@ import {
   SECRET_KIND,
   SETTLE_PROBE,
   TOP_MOVED,
+  BOTTOM_MOVED,
   STILL_DRAWING,
   actOnPage,
   actionFrom,
@@ -948,6 +949,16 @@ describe('what a page is asked, run for real', () => {
     expect(result.note).toBeUndefined()
   })
 
+  it('drops a bottom chase that gave up when the settled look is at the bottom', async () => {
+    const page = jumpedPage(
+      { jumps: 3, note: `${BOTTOM_MOVED} (3 jumps): it is at view.scrollY now. Send it again.`, heightWas: 5000 },
+      { view: { scrollY: 900, pageHeight: 1000, atBottom: true } }
+    )
+    const result = await actOnPage(page, { kind: 'scroll', to: 'bottom' }, live())
+    expect(result.view).toMatchObject({ scrollY: 900, atBottom: true })
+    expect(result.note).toBeUndefined()
+  })
+
   it('promises more controls only when this look actually lists the most a look holds', async () => {
     document.body.innerHTML = Array.from({ length: INVENTORY_MAX + 10 }, (_, i) => `<button>Item ${i}</button>`).join('')
     const first = await actOnPage(realPage(), { kind: 'elements' }, live())
@@ -962,6 +973,15 @@ describe('what a page is asked, run for real', () => {
     document.body.innerHTML =
       Array.from({ length: INVENTORY_MAX }, (_, i) => `<button>Shown ${i}</button>`).join('') +
       Array.from({ length: 10 }, (_, i) => `<button aria-hidden="true">Hidden ${i}</button>`).join('')
+    const result = await actOnPage(realPage(), { kind: 'elements' }, live())
+    expect(result.elements).toHaveLength(INVENTORY_MAX)
+    expect(result.note ?? '').not.toContain(LIST_FULL)
+  })
+
+  it('does not count controls with no label and no value as more to list', async () => {
+    document.body.innerHTML =
+      Array.from({ length: INVENTORY_MAX }, (_, i) => `<button>Shown ${i}</button>`).join('') +
+      Array.from({ length: 10 }, () => '<button></button>').join('')
     const result = await actOnPage(realPage(), { kind: 'elements' }, live())
     expect(result.elements).toHaveLength(INVENTORY_MAX)
     expect(result.note ?? '').not.toContain(LIST_FULL)
