@@ -257,7 +257,7 @@ describe('Scheduled after a change', () => {
     box.remove()
   })
 
-  it("tapping the chosen far face again goes back to Chats' profile, not to All", async () => {
+  it('tapping the chosen far face again keeps it, and Chats\' own face goes back (desktop #948)', async () => {
     const path = '../src/renderer/src/components/ScheduledJobs.tsx'
     const { ScheduledJobs } = (await import(/* @vite-ignore */ path)) as { ScheduledJobs: unknown }
     const bot = (name: string) => ({ name, title: name, pinned: false, hidden: false, isDefault: false })
@@ -279,11 +279,14 @@ describe('Scheduled after a change', () => {
     act(() => face().click())
     await settle()
     expect(face().getAttribute('aria-selected')).toBe('true')
-    const before = calls.length
     act(() => face().click())
     await settle()
+    expect(face().getAttribute('aria-selected')).toBe('true')
+    const own = () => [...box.querySelectorAll<HTMLButtonElement>('button.profile-column-face')].find(b => b.getAttribute('aria-label')?.startsWith('mira'))!
+    const before = calls.length
+    act(() => own().click())
+    await settle()
     expect(face().getAttribute('aria-selected')).toBe('false')
-    expect(picked).toEqual([])
     expect(calls.slice(before).some(c => c.host === null && c.path.includes('profile=mira'))).toBe(true)
     act(() => root.unmount())
     box.remove()

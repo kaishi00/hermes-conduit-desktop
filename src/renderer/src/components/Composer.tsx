@@ -899,6 +899,7 @@ export function Composer({
         <textarea
           id="composer-input"
           ref={area}
+          dir="auto"
           rows={1}
           value={text}
           placeholder={placeholder}

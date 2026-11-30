@@ -1,6 +1,9 @@
 import { createElement } from 'react'
-import { renderToStaticMarkup } from 'react-dom/server'
+import { renderToStaticMarkup as renderMarkup } from 'react-dom/server'
 import { beforeAll, describe, expect, it } from 'vitest'
+
+// Each block's dir="auto" (textDirection, desktop #943) has its own test; these read the rest.
+const renderToStaticMarkup = (element: Parameters<typeof renderMarkup>[0]) => renderMarkup(element).replaceAll(' dir="auto"', '')
 
 beforeAll(() => {
   const store = new Map<string, string>()

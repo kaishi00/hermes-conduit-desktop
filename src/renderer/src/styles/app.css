@@ -849,6 +849,9 @@ a:hover {
    block wider than the column scrolls on its own rather than widening the reply. */
 .katex {
   font-size: 1.1em;
+  /* Left to right inside a right-to-left line too (desktop #943). */
+  direction: ltr;
+  unicode-bidi: isolate;
 }
 
 .katex-display {

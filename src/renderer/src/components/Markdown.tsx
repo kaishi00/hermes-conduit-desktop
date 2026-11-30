@@ -12,6 +12,7 @@ import { remarkDesktopCards } from '../state/desktopCards'
 import { remarkHtmlTags, withFoldsApart } from '../state/htmlInReplies'
 import { markdownBlocks } from '../state/markdownBlocks'
 import { withMathMarked } from '../state/replyMath'
+import { rehypeTextDirection } from '../state/textDirection'
 import { DesktopCard } from './DesktopCard'
 import { PictureImage } from './Picture'
 import { Icon } from './icons'
@@ -33,7 +34,11 @@ const plugins: Options['remarkPlugins'] = [
   remarkDesktopCards,
   remarkHtmlTags
 ]
-const rehypePlugins: Options['rehypePlugins'] = [[rehypeKatex, { throwOnError: false, errorColor: 'inherit', strict: 'ignore' }]]
+// Each block reads right to left or left to right from its first letter (textDirection, desktop #943).
+const rehypePlugins: Options['rehypePlugins'] = [
+  [rehypeKatex, { throwOnError: false, errorColor: 'inherit', strict: 'ignore' }],
+  rehypeTextDirection
+]
 
 /** Opens a file path a reply names in inline code, in the Folder, and its right-click menu; null where there's no folder. */
 export const FileLinks = createContext<FileLinkActions | null>(null)

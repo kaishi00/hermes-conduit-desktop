@@ -26,7 +26,6 @@ export function ProfileColumn({
   otherProfile = null,
   onProfile,
   onOther,
-  onLeaveOther,
   badgeFor,
   unread,
   waits,
@@ -40,8 +39,6 @@ export function ProfileColumn({
   onProfile: (profile: string | null) => void
   /** Another dashboard's profile: the list shows its chats, with no switch. */
   onOther?: (tile: MixedTile) => void
-  /** Tapping the chosen far face again; without it, that goes to All. */
-  onLeaveOther?: () => void
   badgeFor?: (tile: MixedTile) => HostBadge | null
   /** Whether a profile has unread chats. */
   unread: (tile: MixedTile) => boolean
@@ -119,7 +116,9 @@ export function ProfileColumn({
               onMouseLeave={unname(tile.key)}
               onFocus={name(tile.key, badge ? `${bot.title} · ${badge.name}` : bot.title)}
               onBlur={unname(tile.key)}
-              onClick={() => (tile.own ? onProfile(chosen ? null : bot.name) : chosen ? (onLeaveOther ? onLeaveOther() : onProfile(null)) : onOther?.(tile))}
+              // The chosen face stays chosen: only All picks All (desktop #948, as the
+              // phone's strip, where a tap on the chosen profile never leaves it).
+              onClick={() => (chosen ? undefined : tile.own ? onProfile(bot.name) : onOther?.(tile))}
               onContextMenu={
                 tile.own && onEditProfile
                   ? e => {
