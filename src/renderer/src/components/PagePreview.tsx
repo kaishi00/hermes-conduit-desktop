@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { t } from '@shared/i18n'
 import { gateway } from '../gateway'
 import { parsePreview, readTextPath } from '../state/workspace'
@@ -149,23 +149,41 @@ export function ReplyPage({ html, ready }: { html: string; ready: boolean }) {
   return <PageCard url={url} name={t('Page')} title={t('Page')} />
 }
 
+/** A page over the whole window, with its name, the buttons its caller gives it and Done; Escape closes it. */
+export function PageFull({ url, name, onClose, children }: { url: string; name: string; onClose: () => void; children?: ReactNode }) {
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !inSelectMenu(event)) {
+        event.preventDefault()
+        event.stopPropagation()
+        onClose()
+      }
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [onClose])
+  return (
+    <OverWindow>
+      <div className="page-full" role="dialog" aria-label={name}>
+        <div className="page-full-head">
+          <span className="page-preview-name">{name}</span>
+          {children}
+          <button className="secondary" onClick={onClose}>
+            {t('Done')}
+          </button>
+        </div>
+        <PageFrame url={url} title={name} />
+      </div>
+    </OverWindow>
+  )
+}
+
 /** A page's card in a message: its name, Open full screen, and the page up to 900 px, the rest full screen. */
 function PageCard({ url, name, title, browser }: { url: string | undefined; name: string; title: string; browser?: () => void }) {
   const [height, setHeight] = useState(PLACEHOLDER)
   const [cut, setCut] = useState(false)
   const [full, setFull] = useState(false)
-  useEffect(() => {
-    if (!full) return
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !inSelectMenu(event)) {
-        event.preventDefault()
-        event.stopPropagation()
-        setFull(false)
-      }
-    }
-    window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
-  }, [full])
+  const close = useCallback(() => setFull(false), [])
   return (
     <div className="page-preview" title={title}>
       <div className="page-preview-head">
@@ -189,22 +207,13 @@ function PageCard({ url, name, title, browser }: { url: string | undefined; name
       )}
       {cut ? <div className="meta page-preview-cut">{t('The page goes on. Open it full screen to see the rest.')}</div> : null}
       {full && url ? (
-        <OverWindow>
-          <div className="page-full" role="dialog" aria-label={name}>
-            <div className="page-full-head">
-              <span className="page-preview-name">{name}</span>
-              {browser ? (
-                <button className="secondary" onClick={browser}>
-                  {t('Open in Browser')}
-                </button>
-              ) : null}
-              <button className="secondary" onClick={() => setFull(false)}>
-                {t('Done')}
-              </button>
-            </div>
-            <PageFrame url={url} title={name} />
-          </div>
-        </OverWindow>
+        <PageFull url={url} name={name} onClose={close}>
+          {browser ? (
+            <button className="secondary" onClick={browser}>
+              {t('Open in Browser')}
+            </button>
+          ) : null}
+        </PageFull>
       ) : null}
     </div>
   )

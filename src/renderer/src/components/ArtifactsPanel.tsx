@@ -26,7 +26,7 @@ import {
 } from '../state/artifacts'
 import { dayLabel } from '../state/groups'
 import { dataUrlPath, parsePreview, readTextPath, sizeText } from '../state/workspace'
-import { PageFrame, pageAddress } from './PagePreview'
+import { PageFrame, PageFull, pageAddress } from './PagePreview'
 import { openPageInBrowser } from '../state/saveMedia'
 import { isPagePath } from '@shared/viewFileRules'
 import { GatewayPicture, PictureImage, PictureProfile } from './Picture'
@@ -150,6 +150,11 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
   // The other stores' saved sets, by profile: one that couldn't be read keeps what it read last, or lists none.
   const [otherPins, setOtherPins] = useState<Record<string, ArtifactItem[]>>({})
   const [viewer, setViewer] = useState<Viewer | null>(null)
+  // The page in the viewer, over the whole window (desktop#882): the list's column is narrow for a dashboard.
+  const [fullPage, setFullPage] = useState(false)
+  const closeFullPage = useCallback(() => setFullPage(false), [])
+  const viewedId = viewer?.item.id
+  useEffect(() => setFullPage(false), [viewedId])
   const [busy, setBusy] = useState<string | null>(null)
   const [note, setNote] = useState<string | null>(null)
   const [reload, setReload] = useState(0)
@@ -719,6 +724,22 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
     )
   }
 
+  /** What the viewer's file can do besides being read here: a page in the browser, any file saved. */
+  const viewerActions = (shown: Viewer) => (
+    <>
+      {shown.item.kind === 'page' && openablePath(shown.item) && isPagePath(openablePath(shown.item)!) && !elsewhere(shown.item) ? (
+        <button className="secondary" onClick={() => void openPageInBrowser(openablePath(shown.item)!, shown.item.storeProfile ?? profile)}>
+          {t('Open in Browser')}
+        </button>
+      ) : null}
+      {openablePath(shown.item) ? (
+        <button className="secondary" disabled={busy === shown.item.id} onClick={() => void download(shown.item)}>
+          {t('Download')}
+        </button>
+      ) : null}
+    </>
+  )
+
   const shownViewer = viewer ? (
     <div className="ws-viewer">
       <div className="ws-viewer-head">
@@ -729,16 +750,12 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
           {viewer.item.name}
         </span>
         <span className="spacer" />
-        {viewer.item.kind === 'page' && openablePath(viewer.item) && isPagePath(openablePath(viewer.item)!) && !elsewhere(viewer.item) ? (
-          <button className="secondary" onClick={() => void openPageInBrowser(openablePath(viewer.item)!, viewer.item.storeProfile ?? profile)}>
-            {t('Open in Browser')}
+        {viewer.page !== undefined ? (
+          <button className="secondary" onClick={() => setFullPage(true)}>
+            {t('Full Screen')}
           </button>
         ) : null}
-        {openablePath(viewer.item) ? (
-          <button className="secondary" disabled={busy === viewer.item.id} onClick={() => void download(viewer.item)}>
-            {t('Download')}
-          </button>
-        ) : null}
+        {viewerActions(viewer)}
       </div>
       {viewer.error ? (
         <p className="meta artifact-viewer-note">{viewer.error}</p>
@@ -747,7 +764,14 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
           <img src={viewer.image} alt={viewer.item.name} />
         </div>
       ) : viewer.page !== undefined ? (
-        <PageFrame url={viewer.page} title={viewer.item.name} />
+        <>
+          <PageFrame url={viewer.page} title={viewer.item.name} />
+          {fullPage ? (
+            <PageFull url={viewer.page} name={viewer.item.name} onClose={closeFullPage}>
+              {viewerActions(viewer)}
+            </PageFull>
+          ) : null}
+        </>
       ) : viewer.text !== undefined ? (
         <pre className="ws-code artifact-text">{viewer.text}</pre>
       ) : (

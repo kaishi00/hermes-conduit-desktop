@@ -9514,6 +9514,16 @@ button.cap-row-text {
   min-height: 70vh;
 }
 
+/* A page in the Artifacts screen's viewer has the window's width, not the list's column (desktop#882): a
+   dashboard drawn for a wide screen was shown 720 px wide with the window's sides empty. */
+.artifacts-section .needs-inner:has(.ws-viewer .page-frame) {
+  max-width: none;
+}
+
+.artifacts-section .needs-inner:has(.ws-viewer .page-frame) .ws-viewer .page-frame {
+  min-height: max(70vh, calc(100vh - 150px));
+}
+
 /* Projects, the phone's Chats › Projects. */
 .chatlist-head h1 {
   flex: 1;
