@@ -20,6 +20,13 @@ const kept: PageCache = new Map()
 const reading = new Map<string, Promise<string | null>>()
 let keptHost: string | null = null
 
+/** Artifacts Refresh forgets every page on this host so an edited HTML file is read again. */
+export function forgetPageCache(): void {
+  kept.clear()
+  reading.clear()
+  keptHost = null
+}
+
 /** A page's address on the page scheme, read from this host once; null when it can't be shown. */
 export async function pageAddress(path: string, profile?: string): Promise<string | null> {
   const host = pictureHost()

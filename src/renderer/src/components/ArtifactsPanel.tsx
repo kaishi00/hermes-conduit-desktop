@@ -26,7 +26,7 @@ import {
 } from '../state/artifacts'
 import { dayLabel } from '../state/groups'
 import { dataUrlPath, parsePreview, readTextPath, sizeText } from '../state/workspace'
-import { PageFrame, PageFull, pageAddress } from './PagePreview'
+import { forgetPageCache, PageFrame, PageFull, pageAddress } from './PagePreview'
 import { openPageInBrowser } from '../state/saveMedia'
 import { isPagePath } from '@shared/viewFileRules'
 import { GatewayPicture, PictureImage, PictureProfile } from './Picture'
@@ -793,6 +793,9 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
             aria-label={t('Refresh')}
             title={t('Refresh')}
             onClick={() => {
+              forgetPageCache()
+              // A page open in the viewer keeps its old URL otherwise: read it again now.
+              if (viewer?.page) void open(viewer.item)
               setFeed({ stores: [], pending: 1, error: null })
               setReload(n => n + 1)
               readSaved()

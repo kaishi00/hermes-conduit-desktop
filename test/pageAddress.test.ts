@@ -4,10 +4,11 @@ import { setPictureHost } from '../src/renderer/src/state/gatewayPictures'
 
 /** A page preview's reads over a stubbed gateway and main process (desktop#591). */
 let pageAddress: (path: string, profile?: string) => Promise<string | null>
+let forgetPageCache: () => void
 beforeAll(async () => {
   // A .tsx module: imported by a path the node type check doesn't follow, as the other component tests do.
   const path = '../src/renderer/src/components/PagePreview'
-  ;({ pageAddress } = (await import(/* @vite-ignore */ path)) as { pageAddress: typeof pageAddress })
+  ;({ forgetPageCache, pageAddress } = (await import(/* @vite-ignore */ path)) as { forgetPageCache: () => void; pageAddress: typeof pageAddress })
 })
 
 let reads: string[] = []
@@ -63,6 +64,18 @@ describe('page previews (desktop#591)', () => {
     const again = await pageAddress('/r/report.html')
     expect(again).not.toBe(first)
     expect(reads.length).toBe(2)
+  })
+
+  it('reads an edited page again after Artifacts Refresh forgets the cache (desktop#890)', async () => {
+    answers['/r/edited.html'] = { ok: true, result: { text: '<p>old</p>' } }
+    const first = await pageAddress('/r/edited.html')
+    expect(await pageAddress('/r/edited.html')).toBe(first)
+    expect(reads.filter(p => p.includes('edited')).length).toBe(1)
+    answers['/r/edited.html'] = { ok: true, result: { text: '<p>new</p>' } }
+    forgetPageCache()
+    const again = await pageAddress('/r/edited.html')
+    expect(again).not.toBe(first)
+    expect(reads.filter(p => p.includes('edited')).length).toBe(2)
   })
 
   it('drops another dashboard’s copies once this window follows a new host', async () => {
