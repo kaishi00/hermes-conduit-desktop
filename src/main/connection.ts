@@ -786,7 +786,7 @@ export class Connection {
     }
     const sentWith = saved.cookies
     let response = await send()
-    if (response.status === 401 && saved.method === 'password' && saved.username && saved.password) {
+    if (response.status === 401 && saved.method === 'password' && saved.username && saved.password && this.saved === saved) {
       await this.renewPassword(saved, sentWith)
       response = await send()
     } else if (response.status === 401 && saved.method === 'oidc' && (method === 'GET' || method === 'HEAD')) {
@@ -1116,7 +1116,7 @@ export class Connection {
           this.keepCookies(saved, jar)
           return webSocketUrl(saved.url, { ticket: minted.ticket }, path)
         } catch (error) {
-          if (!(error instanceof AuthError && error.signedOut) || !saved.username || !saved.password) throw error
+          if (!(error instanceof AuthError && error.signedOut) || !saved.username || !saved.password || this.saved !== saved) throw error
           // The session ran out: sign in again with the saved password.
           await this.renewPassword(saved, jar)
           const minted = await mintTicket(saved.url, saved.cookies ?? {}, this.fetchFor(saved))
