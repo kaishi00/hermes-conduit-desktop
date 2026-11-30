@@ -64,11 +64,16 @@ type OpenFile = {
   back?: WorkspaceEntry[]
   /** A reply ended since its text was read: going back to the tab reads it again. */
   stale?: boolean
+  /** The file changed on the host while its changes were being typed: the editor says so, and Save asks first. */
+  changedOnHost?: boolean
 }
 
 type Menu = { entry: WorkspaceEntry; x: number; y: number }
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
+
+/** The least time between two refreshes from the window coming back into focus. */
+const FOCUS_REFRESH_GAP = 5000
 
 /**
  * The Folder beside the chat, after the phone's: the chat's working folder
@@ -145,6 +150,49 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
     void list(root)
   }, [root, profile, list])
 
+  /**
+   * The file on screen read again in place, its old text shown until the new
+   * one lands (PocketManey, Reddit 2026-11-30: a file a scheduled job rewrote
+   * kept its old text, Refresh too). Its folder's date is read first, so a
+   * save never checks a date newer than the text shown. A tab with changes
+   * keeps them, and says so when the file moved on; a failure keeps the text.
+   */
+  const reloadShown = useCallback(async () => {
+    const current = filesRef.current
+    const shown = current.files.find(f => f.entry.path === current.active)
+    if (!shown || shown.entry.isDirectory || shown.folder || shown.image !== undefined || shown.saving || !shown.preview) return
+    const path = shown.entry.path
+    const mine = generation.current
+    let dated = shown.entry
+    if (pluginRef.current) {
+      try {
+        const folder = parseListing(await gateway.http('GET', listPath(root, parentPath(path), profile)))
+        dated = folder.entries.find(row => row.path === path) ?? shown.entry
+      } catch {
+        // Outside the open folder, or not listed: the date it had.
+      }
+    }
+    // Being edited with changes: kept, and told when the file moved on.
+    if (shown.draft !== undefined && shown.draft !== shown.preview.text) {
+      if (mine === generation.current && dated.mtime !== undefined && dated.mtime !== shown.entry.mtime) {
+        setTab(path, tab => (tab.draft !== undefined ? { ...tab, changedOnHost: true } : tab))
+      }
+      return
+    }
+    try {
+      const preview = parsePreview(await gateway.http('GET', readTextPath(path, profile)))
+      if (mine !== generation.current) return
+      setTab(path, tab => {
+        if (tab.saving || !tab.preview) return tab
+        // Typed into meanwhile: the changes stay, on the text they began from.
+        if (tab.draft !== undefined && tab.draft !== tab.preview.text) return tab
+        return { ...tab, entry: dated, preview, error: undefined, stale: false, draft: tab.draft === undefined ? undefined : preview.text }
+      })
+    } catch {
+      // The text shown stays; a file that's gone shows its failure when opened again.
+    }
+  }, [root, profile])
+
   const refresh = useCallback(() => {
     for (const path of expanded) void list(path)
     // A folder shown in a tab (one a reply named) lists again too.
@@ -157,9 +205,31 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
         .then(listing => setTab(path, current => ({ ...current, folder: listing, error: undefined })))
         .catch(e => setTab(path, current => ({ ...current, error: message(e) })))
     }
-    // The agent may have changed an open file: a tab without changes reads it again when it's next picked.
-    setFiles(current => ({ ...current, files: current.files.map(f => (f.draft === undefined && !f.entry.isDirectory ? { ...f, stale: true } : f)) }))
-  }, [expanded, list, profile])
+    // The agent may have changed an open file: a tab without changes reads it again when
+    // it's next picked, and the one on screen now, in place.
+    setFiles(current => ({
+      ...current,
+      files: current.files.map(f => (f.draft === undefined && !f.entry.isDirectory ? { ...f, stale: true } : f))
+    }))
+    void reloadShown()
+  }, [expanded, list, profile, reloadShown])
+
+  // Back to this window: a scheduled job or another app may have changed the open files.
+  // At most once in a few seconds, as focus comes and goes.
+  const focusRefreshed = useRef(0)
+  useEffect(() => {
+    const onFocus = () => {
+      if (document.visibilityState === 'hidden' || Date.now() - focusRefreshed.current < FOCUS_REFRESH_GAP) return
+      focusRefreshed.current = Date.now()
+      refresh()
+    }
+    window.addEventListener('focus', onFocus)
+    document.addEventListener('visibilitychange', onFocus)
+    return () => {
+      window.removeEventListener('focus', onFocus)
+      document.removeEventListener('visibilitychange', onFocus)
+    }
+  }, [refresh])
 
   // After a reply: the open folders again.
   const firstRefresh = useRef(true)
@@ -325,6 +395,7 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
         entry: { ...entry, mtime },
         preview: current.preview && { ...current.preview, text: draft },
         draft: current.draft === draft ? undefined : current.draft,
+        changedOnHost: undefined,
         saving: false
       }))
       void list(parentPath(entry.path))
@@ -421,7 +492,7 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
         <span className="spacer" />
         {open.draft !== undefined ? (
           <>
-            <button className="secondary" disabled={open.saving} onClick={() => setTab(open.entry.path, current => ({ ...current, draft: undefined }))}>
+            <button className="secondary" disabled={open.saving} onClick={() => setTab(open.entry.path, current => ({ ...current, draft: undefined, changedOnHost: undefined }))}>
               {t('Cancel')}
             </button>
             <button className="primary" disabled={open.saving} onClick={() => void save()}>
@@ -466,29 +537,36 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
           <img src={open.image} alt={open.entry.name} />
         </div>
       ) : open.draft !== undefined ? (
-        <textarea
-          className="ws-editor"
-          value={open.draft}
-          spellCheck={false}
-          autoFocus
-          onChange={e => {
-            const draft = e.target.value
-            setTab(open.entry.path, current => ({ ...current, draft }))
-          }}
-          onKeyDown={e => {
-            if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
-              e.preventDefault()
-              void save()
-            } else if (e.key === 'Tab') {
-              e.preventDefault()
-              const el = e.currentTarget
-              const { selectionStart, selectionEnd } = el
-              const next = `${open.draft!.slice(0, selectionStart)}  ${open.draft!.slice(selectionEnd)}`
-              setTab(open.entry.path, current => ({ ...current, draft: next }))
-              requestAnimationFrame(() => el.setSelectionRange(selectionStart + 2, selectionStart + 2))
-            }
-          }}
-        />
+        <>
+          {open.changedOnHost ? (
+            <p className="meta" role="status">
+              {t('This file changed on your Hermes host after you started editing. Saving asks before replacing it.')}
+            </p>
+          ) : null}
+          <textarea
+            className="ws-editor"
+            value={open.draft}
+            spellCheck={false}
+            autoFocus
+            onChange={e => {
+              const draft = e.target.value
+              setTab(open.entry.path, current => ({ ...current, draft }))
+            }}
+            onKeyDown={e => {
+              if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+                e.preventDefault()
+                void save()
+              } else if (e.key === 'Tab') {
+                e.preventDefault()
+                const el = e.currentTarget
+                const { selectionStart, selectionEnd } = el
+                const next = `${open.draft!.slice(0, selectionStart)}  ${open.draft!.slice(selectionEnd)}`
+                setTab(open.entry.path, current => ({ ...current, draft: next }))
+                requestAnimationFrame(() => el.setSelectionRange(selectionStart + 2, selectionStart + 2))
+              }
+            }}
+          />
+        </>
       ) : open.preview ? (
         open.preview.binary ? (
           <p className="meta">{t("This file isn't text, so it can't be shown here.")}</p>
