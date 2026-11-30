@@ -27,4 +27,9 @@ describe('each block reads its own direction', () => {
     expect(html).toContain('<td dir="auto">')
     expect(html).not.toMatch(/<(pre|code)[^>]*dir=/)
   })
+
+  it('marks a fold\'s summary', () => {
+    const html = draw('<details>\n<summary>סיכום summary</summary>\n\nגוף\n\n</details>')
+    expect(html).toContain('<summary dir="auto">')
+  })
 })

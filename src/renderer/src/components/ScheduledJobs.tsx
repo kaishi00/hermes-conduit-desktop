@@ -107,8 +107,8 @@ export function ScheduledJobs({ bots, connected, profile, onProfile, tiles = [],
     setFar(null)
     onProfile(next)
   }
-  // Chats' profile, shared with this list, stays as it was: a far face shows over it, and tapping
-  // that face again goes back to it.
+  // Chats' profile, shared with this list, stays as it was: a far face shows over it, a second tap
+  // on it keeps it (desktop #948), and the own face or All goes back.
   const pickFar = (tile: MixedTile) => setFar({ host: tile.host, name: tile.bot.name })
   const [pins, setPins] = useState(readPins)
   const [pane, setPane] = useState<Pane>(null)

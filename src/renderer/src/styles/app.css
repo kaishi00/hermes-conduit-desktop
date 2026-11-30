@@ -716,8 +716,9 @@ a:hover {
 }
 
 .md-bubble blockquote {
-  padding-left: 10px;
-  border-left: 3px solid color-mix(in srgb, currentColor 45%, transparent);
+  /* Logical sides: a right-to-left quote keeps its bar beside its text (desktop #943). */
+  padding-inline-start: 10px;
+  border-inline-start: 3px solid color-mix(in srgb, currentColor 45%, transparent);
 }
 
 .md-bubble table {
@@ -929,8 +930,8 @@ a:hover {
 
 .assistant blockquote {
   margin: 0 0 10px;
-  padding-left: 12px;
-  border-left: 3px solid var(--accent-line);
+  padding-inline-start: 12px;
+  border-inline-start: 3px solid var(--accent-line);
   color: var(--text-2);
 }
 

@@ -287,6 +287,13 @@ describe('Scheduled after a change', () => {
     act(() => own().click())
     await settle()
     expect(face().getAttribute('aria-selected')).toBe('false')
+    // The chosen own face clicked again stays chosen too: no pick of All (desktop #948).
+    expect(own().getAttribute('aria-selected')).toBe('true')
+    const picks = picked.length
+    act(() => own().click())
+    await settle()
+    expect(own().getAttribute('aria-selected')).toBe('true')
+    expect(picked.slice(picks)).not.toContain(null)
     expect(calls.slice(before).some(c => c.host === null && c.path.includes('profile=mira'))).toBe(true)
     act(() => root.unmount())
     box.remove()
