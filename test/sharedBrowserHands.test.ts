@@ -16,6 +16,7 @@ import {
   SECRET_FIELD,
   SECRET_KIND,
   SETTLE_PROBE,
+  TOP_MOVED,
   STILL_DRAWING,
   actOnPage,
   actionFrom,
@@ -804,8 +805,8 @@ describe('what a page is asked, run for real', () => {
       const top = await up
       expect(top.success).toBe(true)
       expect(top.jumps).toBeGreaterThan(2)
-      expect(top.note).toContain('kept moving as it was sent to the top')
-      expect(top.note).toContain(`${top.jumps} jumps`)
+      // One text for a top that would not hold, whether the chase gave up or the page moved after it.
+      expect(top.note).toBe(TOP_MOVED)
     } finally {
       page.undo()
       vi.useRealTimers()
@@ -855,6 +856,18 @@ describe('what a page is asked, run for real', () => {
     expect(result.elements?.slice(0, 3).map(element => element.label)).toEqual(['Link 140', 'Preview card', 'Link 0'])
     expect(result.view?.inView).toHaveLength(2)
     expect(result.note).toBe(LIST_FULL)
+    // A page landed on or reloaded says so too, after what the landing says.
+    delete (window as unknown as Record<string, unknown>).__conduitActHolder
+    const reloaded = await landed(realPage(), 'reloaded the page', RELOADED)
+    expect(reloaded.elements).toHaveLength(INVENTORY_MAX)
+    expect(reloaded.note).toBe(`${RELOADED} ${LIST_FULL}`)
+    // A page with exactly as many as a look holds has all of them in it, and is told nothing.
+    document.body.innerHTML = Array.from({ length: INVENTORY_MAX }, (_, n) => `<a href="/${n}">Link ${n}</a>`).join('')
+    for (const link of Array.from(document.querySelectorAll('a'))) rects.set(link, { left: 20, top: 5000, width: 120, height: 20 })
+    delete (window as unknown as Record<string, unknown>).__conduitActHolder
+    const exact = await actOnPage(realPage(), { kind: 'elements' }, live())
+    expect(exact.elements).toHaveLength(INVENTORY_MAX)
+    expect(exact.note).toBeUndefined()
     // A page within the list is read in its own order, and is told nothing of it.
     document.body.innerHTML = '<a href="/a">First</a><a href="/b" id="b">Second</a>'
     rects.set(document.getElementById('b')!, { left: 20, top: 100, width: 120, height: 20 })

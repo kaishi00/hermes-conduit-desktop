@@ -286,6 +286,7 @@ export const ENGINE_READS = ['contains', 'defaultView', 'location', 'querySelect
 export const LIST_FULL = `This lists ${INVENTORY_MAX} controls, the most a look holds, and the page has more: those on screen come first, so scroll to bring others into the list. A ref that left the list is still on the page.`
 export function engineSource(): string {
   engine ??= `(function (doc, holder, action) {
+  holder.wide = false;
   var naming = (${namingKit.toString()})(doc);
   var plainValue = naming.valueOf;
   var plainLabel = naming.labelOf;
@@ -320,6 +321,8 @@ export function engineSource(): string {
       var all = doc.querySelectorAll(selector);
       var view = doc.defaultView;
       if (all.length <= ${INVENTORY_MAX} || !view) { return all; }
+      // More than a look holds: only then can the list have left any out, and only then is it put in this order.
+      holder.wide = true;
       var near = [];
       var far = [];
       for (var i = 0; i < all.length; i++) {
@@ -664,7 +667,7 @@ function scriptedScript(who: string, action: HandsAction, settleMs: number, prob
         result.jumps = jumps;
         if (!there) {
           result.note = end === 'top'
-            ? 'The page kept moving as it was sent to the top (' + jumps + ' jumps): it is at view.scrollY now, not at the top. It loads as it scrolls; send it again.'
+            ? ${JSON.stringify(TOP_MOVED)}
             : 'The page kept moving as it was sent to the bottom (' + jumps + ' jumps): it is at view.scrollY now. Send it again.';
         } else if (jumps > 1 && end === 'top') {
           // Said of the top alone: a bottom that moved is a page that grew, which the look after says.
@@ -680,7 +683,7 @@ function scriptedScript(who: string, action: HandsAction, settleMs: number, prob
   if (!result.success) { return Promise.resolve(JSON.stringify(result)); }
   if (${settleMs} <= 0) {
     try { result.view = viewOf(true); } catch (err) {}
-    if (result.elements && holder.book && holder.book.length >= ${INVENTORY_MAX}) { result.note = (result.note ? result.note + ' ' : '') + ${JSON.stringify(LIST_FULL)}; }
+    if (result.elements && holder.wide && holder.book && holder.book.length >= ${INVENTORY_MAX}) { result.note = (result.note ? result.note + ' ' : '') + ${JSON.stringify(LIST_FULL)}; }
     // For a page just landed on: whether it shows anything at all, words or pictures, controls or none.
     if (${probe}) {
       try {
@@ -1138,7 +1141,8 @@ export async function landed(page: HandsPage, acted: string, note = 'That opened
     const read = await trip(page, scriptedScript(page.who, { kind: 'elements' }, 0, true))
     if (read.kind !== 'answered' || !read.result.success) return { acted, note: NAVIGATED, success: true }
     const { drawn, ...result } = read.result
-    if (!blank(result)) return withPointer(page, { ...result, acted, note, success: true })
+    // What the look itself says (a list that is full) stays in the answer, after what the landing says.
+    if (!blank(result)) return withPointer(page, { ...result, acted, note: [note, result.note].filter(Boolean).join(' '), success: true })
     // A page of words or pictures with nothing to press (an article, a "thank you") is drawn all the same:
     // it is given a moment for controls to come, and then it is the page.
     if (drawn === true && Date.now() >= began + WORDS_WAIT_MS) return withPointer(page, { ...result, acted, note: `${note} ${NOTHING_TO_PRESS}`, success: true })
