@@ -4334,6 +4334,36 @@
     "zh-Hans": "为{bot}标记内容",
     "zh-Hant": "為{bot}標記內容"
   },
+  "Mark This for {bot}": {
+    "de": "Das für {bot} markieren",
+    "es": "Marcar esto para {bot}",
+    "fr": "Marquer ceci pour {bot}",
+    "id": "Tandai Ini untuk {bot}",
+    "it": "Segna questo per {bot}",
+    "ja": "これを{bot}用にマーク",
+    "ko": "이것을 {bot}에게 표시",
+    "pl": "Zaznacz to dla {bot}",
+    "pt-BR": "Marcar isto para {bot}",
+    "ru": "Отметить это для {bot}",
+    "tr": "Bunu {bot} için işaretle",
+    "zh-Hans": "为{bot}标记这里",
+    "zh-Hant": "為{bot}標記這裡"
+  },
+  "Mark": {
+    "de": "Markieren",
+    "es": "Marcar",
+    "fr": "Marquer",
+    "id": "Tandai",
+    "it": "Segna",
+    "ja": "マーク",
+    "ko": "표시",
+    "pl": "Zaznacz",
+    "pt-BR": "Marcar",
+    "ru": "Отметить",
+    "tr": "İşaretle",
+    "zh-Hans": "标记",
+    "zh-Hant": "標記"
+  },
   "No output recorded.": {
     "de": "Keine Ausgabe aufgezeichnet.",
     "es": "No se registró ninguna salida.",

@@ -38,7 +38,7 @@ import { UpdatesSetting } from './components/UpdatesSetting'
 import { GlowContext, useGlowColors } from './components/GlowColors'
 import { useVoiceList, withVoice } from './state/voiceList'
 import { setCatalogHost } from './state/modelCatalog'
-import { setTurnSurfaceHost } from './state/turnSurface'
+import { useTurnSurfaceHost } from './state/useTurnSurfaceHost'
 import { useDashboardProfiles } from './state/useDashboardProfiles'
 import { setDesktopCardsHost } from './state/desktopCards'
 import { setKanbanHost } from './state/useKanban'
@@ -320,11 +320,12 @@ export function App() {
   // Model pickers open on the catalog kept from this host's last answer, never another host's.
   setCatalogHost(url ?? '')
   setKeptAnswersHost(url ?? '')
-  setTurnSurfaceHost(url ?? '')
   setDesktopCardsHost(url ?? '')
   setKanbanHost(url ?? '')
   setPictureHost(url ?? '')
   const phase = status?.phase
+  // Sends are reported on this dashboard, and what its plugin takes is read again when it comes back from a restart.
+  useTurnSurfaceHost(phase, url)
   // A host Hermes signed out opens on Repair; one that opens needs none.
   useEffect(() => {
     if (phase === 'open') setRepairing(null)

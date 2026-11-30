@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { browserKey, emptyBrowser, isWebAddress, siteOf, tabTitle, type BrowserAsk, type BrowserBot, type BrowserState } from '../../../shared/sharedBrowser'
 import type { ColumnBounds } from './columnWidths'
-import { addTurnBrowser, marksServed } from './turnSurface'
+import { addTurnBrowser, watchMarksServed } from './turnSurface'
 
 /** A bot's browser, read now and kept as it changes. */
 export function useBrowserState(key: string | null): BrowserState | null {
@@ -182,16 +182,11 @@ export function useChatBrowser(options: {
   sessionRef.current = sessionId
   // Whether this chat's plugin takes the user's marks with a message: the browser's bar has Mark only then.
   // Null until the chat's dashboard has said: the browser keeps the Mark it has, which another window's chat may have given it.
+  // Asked again when the dashboard comes back from a restart, which is how a plugin update that brings Mark takes hold.
   const [marksTaken, setMarksTaken] = useState<{ key: string; taken: boolean } | null>(null)
   useEffect(() => {
     if (!key) return
-    let live = true
-    void marksServed().then(served => {
-      if (live && served !== null) setMarksTaken({ key, taken: served })
-    })
-    return () => {
-      live = false
-    }
+    return watchMarksServed(taken => setMarksTaken({ key, taken }))
   }, [sessionId, key])
   const marks = key && marksTaken?.key === key ? marksTaken.taken : null
   useEffect(() => {

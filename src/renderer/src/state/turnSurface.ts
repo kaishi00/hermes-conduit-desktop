@@ -17,7 +17,7 @@
  */
 import { marksNamed, type BrowserViewing } from '../../../shared/sharedBrowser'
 import { gateway, GatewayError } from '../gateway'
-import { STATUS_PATH, pluginStatus } from './plugin'
+import { STATUS_PATH, askAgainMs, pluginStatus } from './plugin'
 
 export const TURN_SURFACE_PATH = '/api/plugins/conduit_push/turn-surface'
 export const DISCARD_PATH = '/api/plugins/conduit_push/turn-surface/discard'
@@ -128,6 +128,46 @@ export async function marksServed(): Promise<boolean | null> {
   return list === UNREAD ? null : list.includes(MARKS_CAPABILITY)
 }
 
+/** How many asks in a row may go unanswered before a watch stops asking: a dashboard with no plugin never answers. */
+export const MARKS_ASKS = 7
+
+/**
+ * Whether the plugin takes marks, told as soon as it's known and again each time the dashboard comes back
+ * from a drop (`pluginMayHaveChanged`): a plugin updated while a chat was open gave its browser no Mark
+ * until Conduit was restarted. An ask that got no answer, as while the plugin's host is still starting, is
+ * made again with the plugin's back-off.
+ */
+export function watchMarksServed(
+  onAnswer: (served: boolean) => void,
+  wait: (ms: number, then: () => void) => () => void = (ms, then) => {
+    const timer = setTimeout(then, ms)
+    return () => clearTimeout(timer)
+  }
+): () => void {
+  let live = true
+  let run = 0
+  let cancel = () => {}
+  const attempt = (n: number, mine: number) => {
+    void marksServed().then(served => {
+      if (!live || mine !== run) return
+      if (served !== null) onAnswer(served)
+      else if (host && n + 1 < MARKS_ASKS) cancel = wait(askAgainMs(n), () => attempt(n + 1, mine))
+    })
+  }
+  const start = () => {
+    cancel()
+    cancel = () => {}
+    attempt(0, ++run)
+  }
+  start()
+  const off = onPluginMayHaveChanged(start)
+  return () => {
+    live = false
+    cancel()
+    off()
+  }
+}
+
 /** The marks a report took to the plugin: which browser's, on which of its tabs, and which marks (marksNamed). */
 export interface SentMarks {
   key: string
@@ -232,6 +272,25 @@ function pluginCapabilities(host: string): Promise<string[]> {
     })
   capabilities = { host, at: Date.now(), list }
   return list
+}
+
+const changes = new Set<() => void>()
+
+/**
+ * The dashboard is back after a drop. A restart is how a plugin update takes hold, so what the plugin can do
+ * is read again now, not when the kept answer runs out, and whoever watches it is told.
+ */
+export function pluginMayHaveChanged(): void {
+  capabilities = null
+  for (const told of [...changes]) told()
+}
+
+/** Hears each time the plugin's capabilities are worth asking again, until the returned call. */
+export function onPluginMayHaveChanged(listener: () => void): () => void {
+  changes.add(listener)
+  return () => {
+    changes.delete(listener)
+  }
 }
 
 let host = ''

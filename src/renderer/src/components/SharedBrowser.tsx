@@ -191,6 +191,8 @@ export function SharedBrowserPanel({
             onClick={() => active && command(key, { kind: 'mark', tabId: active.id, on: !active.marking })}
           >
             <Icon name="pin" />
+            {/* The pin alone said too little (Eric, 2026-11-30: "i can't even figure out how to mark something"); a narrow bar keeps only the pin. */}
+            <span className="sb-mark-label">{t('Mark')}</span>
           </button>
         ) : null}
         <button type="button" className="staged-remove" aria-label={t('Fill a Saved Sign-In')} title={t('Fill a Saved Sign-In')} disabled={blank} onClick={() => window.conduit.browser.vaultMenu(key)}>

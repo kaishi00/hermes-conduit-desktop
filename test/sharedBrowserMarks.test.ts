@@ -141,6 +141,26 @@ describe('the user’s marks on a page', () => {
     expect(mark('read')).toEqual({ on: false, marks: [] })
   })
 
+  // Eric, 2026-11-30: "i can't even figure out how to mark something". The page's right-click menu has Mark This.
+  it('turns Mark on with what was right-clicked as its first mark', () => {
+    const at = (el: Element | null) => {
+      pointed = el
+      return markInPage(document, 'at', null, MAX_MARKS, MARK_TEXT_CHARS, [10, 10]) as { on: boolean; marks: PageMark[] }
+    }
+    const said = at(document.querySelector('#pine b'))
+    expect(said.on).toBe(true)
+    // The link the right-clicked word is part of, as a click would have marked it.
+    expect(said.marks).toMatchObject([{ n: 1, what: 'link "Pine Cabin"', link: 'https://cabins.example/pine' }])
+    // Mark is on: the next clicks pin more.
+    click(document.getElementById('book')!)
+    expect(mark('read').marks.map(m => m.n)).toEqual([1, 2])
+    // Mark This on something marked keeps its mark, where a click would take it off.
+    expect(at(document.getElementById('book')).marks.map(m => m.n)).toEqual([1, 2])
+    // A right-click on the bare page, or one with no point, turns Mark on and marks nothing.
+    expect(at(document.body).marks).toHaveLength(2)
+    expect((markInPage(document, 'at', null, MAX_MARKS, MARK_TEXT_CHARS) as { on: boolean; marks: PageMark[] }).marks).toHaveLength(2)
+  })
+
   it('names nothing it isn’t handed, so it runs from its source', () => {
     const fromSource = new Function(`return (${markInPage.toString()})`)() as typeof markInPage
     expect(fromSource(document, 'on', null, MAX_MARKS, MARK_TEXT_CHARS)).toEqual({ on: true, marks: [] })
@@ -148,6 +168,8 @@ describe('the user’s marks on a page', () => {
     expect(fromSource(document, 'read', null, MAX_MARKS, MARK_TEXT_CHARS).marks).toHaveLength(1)
     expect(marksScript('remove', 2)).toContain('(document, "remove", 2, 9, 200)')
     expect(marksScript('read')).toContain('(document, "read", null, 9, 200)')
+    expect(marksScript('at', undefined, { x: 120.4, y: 88.6 })).toContain('(document, "at", null, 9, 200, [120, 89])')
+    expect(marksScript('at', undefined, { x: Number.NaN, y: 3 })).toContain('(document, "at", null, 9, 200)')
   })
 })
 

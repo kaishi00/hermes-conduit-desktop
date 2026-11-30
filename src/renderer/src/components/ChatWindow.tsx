@@ -67,7 +67,7 @@ import { useLinkOpener } from '../state/linkOpener'
 import { useRevealRow } from '../state/revealRow'
 import { PANEL_COLUMN, readWidth, shownWindowPanelWidth, writeWidth } from '../state/columnWidths'
 import { screenKey } from '@shared/screenWindows'
-import { setTurnSurfaceHost } from '../state/turnSurface'
+import { useTurnSurfaceHost } from '../state/useTurnSurfaceHost'
 
 const muteHttp = (method: 'GET' | 'PUT', path: string, body?: unknown) => gateway.http(method, path, body)
 
@@ -156,7 +156,7 @@ export function ChatWindow({ chat: request }: { chat: ChatWindowRequest }) {
     if (!request.docked && status && (status.phase === 'locked' || status.phase === 'signed-out' || !status.url)) window.close()
   }, [status, request.docked])
   // A chat in a window of its own reports its sends, and asks whether its plugin takes marks, on its dashboard (turnSurface.ts).
-  setTurnSurfaceHost(status?.url ?? '')
+  useTurnSurfaceHost(status?.phase, status?.url)
   if (!status?.url) return <div className="chat-window-page" />
   return (
     <SummaryHost.Provider value={status.url}>

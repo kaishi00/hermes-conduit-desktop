@@ -4,7 +4,10 @@
  * can point things out to the user (sharedBrowserWatch.ts); with Mark on, the
  * user points back: a click pins a number on what it lands on, a second click
  * takes it off, and the marks go to the bot with the user's next message, so
- * "is 1 cheaper than 2?" means something.
+ * "is 1 cheaper than 2?" means something. The page's right-click menu has a
+ * way in too, Mark This, which turns Mark on with what was right-clicked as
+ * its first mark (Eric, 2026-11-30: "i can't even figure out how to mark
+ * something").
  *
  * `markInPage` is put into the page as source, so it names nothing it isn't
  * handed: no import, no constant of this module. While Mark is on a shield in
@@ -47,10 +50,13 @@ export interface PageMarks {
   marks: PageMark[]
 }
 
-/** What the page is told: turn Mark on or off, say its marks, take one off, take them all off, or take everything down. */
-export type MarkCommand = 'on' | 'off' | 'read' | 'remove' | 'clear' | 'end'
+/**
+ * What the page is told: turn Mark on or off, turn it on with a mark on what is at a point, say its marks,
+ * take one off, take them all off, or take everything down.
+ */
+export type MarkCommand = 'on' | 'off' | 'at' | 'read' | 'remove' | 'clear' | 'end'
 
-export function markInPage(doc: Document, command: string, arg: number | null, most: number, chars: number): { on: boolean; marks: unknown[] } {
+export function markInPage(doc: Document, command: string, arg: number | null, most: number, chars: number, at?: number[] | null): { on: boolean; marks: unknown[] } {
   const win = doc.defaultView
   const top = doc.documentElement
   if (!win || !top) return { on: false, marks: [] }
@@ -128,7 +134,7 @@ export function markInPage(doc: Document, command: string, arg: number | null, m
   }
 
   if (!kept.__conduitMarks) {
-    if (command !== 'on') return { on: false, marks: [] }
+    if (command !== 'on' && command !== 'at') return { on: false, marks: [] }
     kept.__conduitMarks = build()
   }
   const drawn = kept.__conduitMarks
@@ -366,7 +372,12 @@ export function markInPage(doc: Document, command: string, arg: number | null, m
   }
 
   if (command === 'on') on()
-  else if (command === 'off') off()
+  else if (command === 'at') {
+    on()
+    // What was right-clicked is marked, and stays marked if it was: Mark This never takes a mark off.
+    const el = at && at.length === 2 ? thing(under(at[0], at[1])) : null
+    if (el && !drawn.marks.some(mark => mark.el === el)) toggle(el)
+  } else if (command === 'off') off()
   else if (command === 'remove') drop(mark => mark.n !== arg)
   else if (command === 'clear') drop(() => false)
   else if (command === 'end') {
@@ -384,10 +395,11 @@ export function markInPage(doc: Document, command: string, arg: number | null, m
 
 let source: string | null = null
 
-/** The page script for one command: it answers with the page's marks as they are after it. */
-export function marksScript(command: MarkCommand, n?: number): string {
+/** The page script for one command: it answers with the page's marks as they are after it. `at` is the point of an `at`, in the page's own pixels. */
+export function marksScript(command: MarkCommand, n?: number, at?: { x: number; y: number }): string {
   source ??= markInPage.toString()
-  return `(${source})(document, ${JSON.stringify(command)}, ${JSON.stringify(typeof n === 'number' ? n : null)}, ${MAX_MARKS}, ${MARK_TEXT_CHARS})`
+  const point = at && Number.isFinite(at.x) && Number.isFinite(at.y) ? `, [${Math.round(at.x)}, ${Math.round(at.y)}]` : ''
+  return `(${source})(document, ${JSON.stringify(command)}, ${JSON.stringify(typeof n === 'number' ? n : null)}, ${MAX_MARKS}, ${MARK_TEXT_CHARS}${point})`
 }
 
 const words = (value: unknown, limit: number): string =>

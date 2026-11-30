@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { ConnectionStatus } from '@shared/ipc'
 import { useChat } from '../state/useChat'
 import { useTranscript } from '../state/transcriptStore'
-import { setTurnSurfaceHost } from '../state/turnSurface'
+import { useTurnSurfaceHost } from '../state/useTurnSurfaceHost'
 import { setPictureHost } from '../state/gatewayPictures'
 import { useRequests } from '../state/useNeedsYou'
 import { Composer } from './Composer'
@@ -54,7 +54,7 @@ export function QuickAsk() {
 function QuickChat({ status, onNew }: { status: ConnectionStatus; onNew: () => void }) {
   const connected = status.phase === 'open'
   // This window's sends report where they came from on the dashboard it shows.
-  setTurnSurfaceHost(status.url ?? '')
+  useTurnSurfaceHost(status.phase, status.url)
   // Pictures are kept per dashboard here too: this window outlives a switch (desktop#222).
   setPictureHost(status.url ?? '')
   useDashboardProfiles(status.phase, status.url)

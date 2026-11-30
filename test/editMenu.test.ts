@@ -124,6 +124,22 @@ describe('the right-click menu in a page of the shared browser', () => {
     expect(did.ask).toHaveBeenCalledWith({})
   })
 
+  // Eric, 2026-11-30: "i can't even figure out how to mark something". Mark has a way in where he looked for one.
+  it('offers Mark This under Ask where the page can be marked', () => {
+    const did = { ...run(), mark: vi.fn() }
+    const items = pageMenuTemplate(params(), page({ canMark: true }), did)
+    expect(labels(items)).toEqual(['Ask Furina About This Page', 'Mark This for Furina', '—', 'Back', 'Forward', 'Reload', '—', 'Open in Browser'])
+    items.find(i => i.label === 'Mark This for Furina')?.click?.({} as never, undefined as never, {} as never)
+    expect(did.mark).toHaveBeenCalledTimes(1)
+    expect(did.ask).not.toHaveBeenCalled()
+    // On a link, a picture or selected words too, each under its own Ask.
+    expect(labels(pageMenuTemplate(params({ linkURL: 'https://example.com/a' }), page({ canMark: true }), did))).toContain('Mark This for Furina')
+    // Not where the bar has no Mark (an older plugin, a page Hermes drew), nor where nothing takes an Ask.
+    expect(labels(pageMenuTemplate(params(), page(), did))).not.toContain('Mark This for Furina')
+    expect(labels(pageMenuTemplate(params(), page({ bot: undefined, canMark: true }), did))).not.toContain('Mark This for Furina')
+    expect(labels(pageMenuTemplate(params(), page({ canMark: true }), run()))).not.toContain('Mark This for Furina')
+  })
+
   it('gives a link its tab, Ask and Copy Link in one menu', () => {
     const did = run()
     const items = pageMenuTemplate(params({ linkURL: 'https://example.com/a' }), page({ linkOpensHere: true }), did)

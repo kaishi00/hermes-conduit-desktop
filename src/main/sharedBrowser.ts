@@ -207,8 +207,11 @@ export class SharedBrowser {
     return tab.marks ?? []
   }
 
-  /** Turns Mark on in a tab's page, once the page is in: one still coming is given a moment, and has nothing to mark until then. */
-  private async markOn(space: Workspace, tab: Tab): Promise<void> {
+  /**
+   * Turns Mark on in a tab's page, once the page is in: one still coming is given a moment, and has nothing
+   * to mark until then. With a point (the page menu's Mark This), what is there is its first mark.
+   */
+  private async markOn(space: Workspace, tab: Tab, at?: { x: number; y: number }): Promise<void> {
     for (let waited = 0; !tab.ready && waited < MARK_READY_WAIT_MS; waited += 100) await new Promise(resolve => setTimeout(resolve, 100))
     // Still not in, closed, or no longer the page on screen: the keys stay where they were.
     if (!tab.ready || !space.tabs.includes(tab) || space.activeId !== tab.id) return
@@ -216,17 +219,17 @@ export class SharedBrowser {
     this.deps.onMarking?.(space.key)
     // The page has the keys while it's marked, so Escape there ends it.
     this.focusPage(space, tab)
-    await this.markPage(space, tab, 'on')
+    await this.markPage(space, tab, at ? 'at' : 'on', undefined, at)
   }
 
   /** Tells a tab's page about its marks and takes its answer: what the page says is what the tab shows. */
-  private async markPage(space: Workspace, tab: Tab, command: MarkCommand, n?: number): Promise<void> {
+  private async markPage(space: Workspace, tab: Tab, command: MarkCommand, n?: number, at?: { x: number; y: number }): Promise<void> {
     const contents = tab.view?.webContents
     const document = tab.document
     let said: unknown = null
     if (contents && !contents.isDestroyed() && tab.ready) {
       try {
-        said = await contents.executeJavaScript(marksScript(command, n), false)
+        said = await contents.executeJavaScript(marksScript(command, n, at), false)
       } catch {
         // The page went away under the question: it has no marks.
       }
@@ -830,11 +833,18 @@ export class SharedBrowser {
         canGoBack: contents.navigationHistory.canGoBack(),
         canGoForward: contents.navigationHistory.canGoForward(),
         // A page Hermes drew has no address a browser outside Conduit opens.
-        hasAddress: isWebAddress(tab.url)
+        hasAddress: isWebAddress(tab.url),
+        // Mark is where the bar has it: a web page on screen, beside a chat whose plugin takes marks.
+        canMark: space.canMark === true && isWebAddress(tab.url) && space.activeId === tab.id
       },
       {
         openLink: url => live(() => this.open(space.key, url, { background: true }))(),
         ask: about => this.deps.onAsk?.(space.key, { ...picked, ...about }),
+        // The menu's point is in the window's pixels; the page counts in its own, which a zoomed page's aren't.
+        mark: live(() => {
+          const zoom = contents.getZoomFactor() || 1
+          void this.markOn(space, tab, { x: params.x / zoom, y: params.y / zoom })
+        }),
         back: live(() => contents.navigationHistory.goBack()),
         forward: live(() => contents.navigationHistory.goForward()),
         reload: live(() => contents.reload()),

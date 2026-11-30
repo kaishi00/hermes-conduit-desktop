@@ -102,11 +102,15 @@ export interface PageMenuPage {
   canGoForward: boolean
   /** Whether the tab has an address to open in the computer's own browser. */
   hasAddress: boolean
+  /** Whether the user can mark this page for the bot (the bar's Mark is there). */
+  canMark?: boolean
 }
 
 export interface PageMenuActions extends EditMenuActions {
   openLink: (url: string) => void
   ask: (about: { selection?: string; image?: string; link?: string }) => void
+  /** Turns Mark on with what was right-clicked as its first mark. */
+  mark?: () => void
   back: () => void
   forward: () => void
   reload: () => void
@@ -116,8 +120,8 @@ export interface PageMenuActions extends EditMenuActions {
 type PageParams = Params & Partial<Pick<ContextMenuParams, 'srcURL'>>
 
 /**
- * The right-click menu in a page of the shared browser: the link, Ask the bot about what was clicked, the
- * text menu every window has (spelling, the edit commands, Copy, Copy Image, Copy Link), then the page's own
+ * The right-click menu in a page of the shared browser: the link, Ask the bot about what was clicked and
+ * Mark This (the bar's Mark, starting with what was clicked), the text menu every window has (spelling, the edit commands, Copy, Copy Image, Copy Link), then the page's own
  * Back, Forward, Reload and Open in Browser.
  */
 export function pageMenuTemplate(params: PageParams, page: PageMenuPage, actions: PageMenuActions): MenuItemConstructorOptions[] {
@@ -128,10 +132,14 @@ export function pageMenuTemplate(params: PageParams, page: PageMenuPage, actions
   if (link && page.linkOpensHere) groups.push([{ label: t('Open Link in New Tab'), click: () => actions.openLink(link) }])
   if (page.bot) {
     const bot = page.bot
-    if (selection) groups.push([{ label: t('Ask {bot} About This', { bot }), click: () => actions.ask({ selection }) }])
-    else if (picture) groups.push([{ label: t('Ask {bot} About This Picture', { bot }), click: () => actions.ask({ image: picture }) }])
-    else if (link) groups.push([{ label: t('Ask {bot} About This Link', { bot }), click: () => actions.ask({ link }) }])
-    else groups.push([{ label: t('Ask {bot} About This Page', { bot }), click: () => actions.ask({}) }])
+    const forBot: MenuItemConstructorOptions[] = []
+    if (selection) forBot.push({ label: t('Ask {bot} About This', { bot }), click: () => actions.ask({ selection }) })
+    else if (picture) forBot.push({ label: t('Ask {bot} About This Picture', { bot }), click: () => actions.ask({ image: picture }) })
+    else if (link) forBot.push({ label: t('Ask {bot} About This Link', { bot }), click: () => actions.ask({ link }) })
+    else forBot.push({ label: t('Ask {bot} About This Page', { bot }), click: () => actions.ask({}) })
+    const mark = actions.mark
+    if (page.canMark && mark) forBot.push({ label: t('Mark This for {bot}', { bot }), click: () => mark() })
+    groups.push(forBot)
   }
   const text = editMenuTemplate(params, actions)
   if (picture) {
