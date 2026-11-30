@@ -16,6 +16,11 @@ import { cancelFrontDialog } from './dialogs'
  * browser-backward command or a Mac's swipe back reach the page from the main
  * process (navigateBack.ts), and a Mac's ⌘[ is a Back as in Safari. One press
  * that arrives both ways goes back once.
+ *
+ * A Mac trackpad's two-finger swipe right is a Back too, as in Safari and Chrome
+ * (desktop#900). Electron's window `swipe` only sees a three-finger swipe, and
+ * only when Trackpad settings ask for one, so the swipe is read here from the
+ * wheel events it makes: see `swipeStep`.
  */
 const backs: Array<{ current: () => void }> = []
 
@@ -115,7 +120,7 @@ function answers(): boolean {
 export const SAME_PRESS_MS = 500
 
 /** The paths a Back press arrives by. */
-export type BackSource = 'button' | 'key' | 'window'
+export type BackSource = 'button' | 'key' | 'window' | 'swipe'
 
 /**
  * Whether a press is the one just answered arriving again by another path: Windows may send a mouse's Back as
@@ -129,6 +134,58 @@ export function samePress(last: { source: BackSource; at: number } | null, sourc
 function editsText(target: EventTarget | null): boolean {
   return target instanceof HTMLElement && (target.isContentEditable || target.matches('input, textarea, select'))
 }
+
+/** How far two fingers move right, in pixels of sideways scroll, before the swipe is a Back. */
+export const SWIPE_BACK_PX = 120
+/** A pause in wheel events this long ends a swipe; the glide after the fingers lift comes without one. */
+export const SWIPE_GAP_MS = 200
+
+/** One trackpad swipe as it builds up: its sideways and up-down travel, and whether it is spent. */
+export interface SwipeGesture {
+  /** When its last wheel event came. */
+  at: number
+  /** Sideways travel so far; fingers moving right make it negative. */
+  x: number
+  /** Up-down travel so far. */
+  y: number
+  /** It went Back, or scrolled something sideways, so the rest of it does nothing more. */
+  spent: boolean
+}
+
+/**
+ * Feeds one wheel event into the swipe it belongs to. `scrolls` is whether something under the pointer would
+ * scroll left with it. The swipe goes Back once, when the fingers have moved right far enough, mostly sideways,
+ * and nothing under them scrolled: a swipe that scrolls a code block or the board never goes Back, even once
+ * that reaches its left edge. A pause ends the swipe, so the glide after a Back can't go back a second time.
+ */
+export function swipeStep(
+  gesture: SwipeGesture | null,
+  event: { at: number; dx: number; dy: number; scrolls: boolean }
+): { gesture: SwipeGesture; back: boolean } {
+  const fresh = !gesture || event.at - gesture.at > SWIPE_GAP_MS
+  const next: SwipeGesture = fresh
+    ? { at: event.at, x: 0, y: 0, spent: false }
+    : { ...gesture, at: event.at }
+  if (next.spent) return { gesture: next, back: false }
+  if (event.dx < 0 && event.scrolls) return { gesture: { ...next, spent: true }, back: false }
+  next.x += event.dx
+  next.y += Math.abs(event.dy)
+  const back = -next.x >= SWIPE_BACK_PX && -next.x > 2 * next.y
+  return { gesture: back ? { ...next, spent: true } : next, back }
+}
+
+/** Whether something from `target` up would scroll left with a sideways wheel. */
+function scrollsLeft(target: EventTarget | null): boolean {
+  for (let at = target instanceof Element ? target : null; at; at = at.parentElement) {
+    if (at.scrollLeft <= 0 || at.scrollWidth <= at.clientWidth) continue
+    const overflow = getComputedStyle(at).overflowX
+    if (overflow === 'auto' || overflow === 'scroll' || at === document.scrollingElement) return true
+  }
+  return false
+}
+
+/** Pixels per line, for a wheel that counts lines (WheelEvent.DOM_DELTA_LINE). */
+const LINE_PX = 16
 
 let listening = false
 /** Listens for the back button and Alt+Left; main.tsx calls it once per window. */
@@ -166,6 +223,27 @@ export function installMouseBack(): void {
   window.conduit?.onNavigateBack?.(() => {
     press('window', pointer ?? document.activeElement)
   })
+  // A Mac trackpad's two-finger swipe right. Pinch (ctrl) and a mouse's Shift+wheel aren't swipes.
+  if (mac) {
+    let swipe: SwipeGesture | null = null
+    window.addEventListener(
+      'wheel',
+      event => {
+        if (event.ctrlKey || event.shiftKey || event.deltaMode === WheelEvent.DOM_DELTA_PAGE) return
+        const scale = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? LINE_PX : 1
+        const dx = event.deltaX * scale
+        const step = swipeStep(swipe, {
+          at: performance.now(),
+          dx,
+          dy: event.deltaY * scale,
+          scrolls: dx < 0 && scrollsLeft(event.target)
+        })
+        swipe = step.gesture
+        if (step.back) press('swipe', event.target)
+      },
+      { passive: true }
+    )
+  }
 }
 
 /** While `onBack` is given, a back press with no Back on screen calls it. */

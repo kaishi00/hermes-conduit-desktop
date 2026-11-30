@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { currentBack, isBackButton, nearestBack, SAME_PRESS_MS, samePress } from '../src/renderer/src/state/mouseBack'
+import {
+  currentBack,
+  isBackButton,
+  nearestBack,
+  SAME_PRESS_MS,
+  samePress,
+  SWIPE_BACK_PX,
+  SWIPE_GAP_MS,
+  swipeStep,
+  type SwipeGesture
+} from '../src/renderer/src/state/mouseBack'
 import { isBackCommand } from '../src/main/backCommand'
 
 interface Fake {
@@ -58,5 +68,49 @@ describe('a Back from the window', () => {
     expect(isBackCommand('app-command', 'browser-forward')).toBe(false)
     expect(isBackCommand('swipe', 'left')).toBe(true)
     expect(isBackCommand('swipe', 'right')).toBe(false)
+  })
+})
+
+describe("a Mac trackpad's two-finger swipe", () => {
+  type Wheel = { at: number; dx: number; dy?: number; scrolls?: boolean }
+  /** Runs wheel events through one swipe after another; how many Backs they made. */
+  const backs = (events: Wheel[]): number => {
+    let gesture: SwipeGesture | null = null
+    let count = 0
+    for (const e of events) {
+      const step = swipeStep(gesture, { at: e.at, dx: e.dx, dy: e.dy ?? 0, scrolls: e.scrolls ?? false })
+      gesture = step.gesture
+      if (step.back) count++
+    }
+    return count
+  }
+  /** Fingers moving right: `n` wheel events of `dx` each, 16 ms apart from `from`. */
+  const swipeRight = (n: number, dx = -20, from = 0, extra: Partial<Wheel> = {}): Wheel[] =>
+    Array.from({ length: n }, (_, i) => ({ at: from + i * 16, dx, ...extra }))
+
+  it('goes back once the fingers have moved right far enough', () => {
+    expect(backs(swipeRight(Math.ceil(SWIPE_BACK_PX / 20)))).toBe(1)
+    expect(backs(swipeRight(Math.floor(SWIPE_BACK_PX / 20) - 1))).toBe(0)
+  })
+
+  it('goes back once per swipe, glide included, and again on the next swipe', () => {
+    const glide = Array.from({ length: 60 }, (_, i) => ({ at: 400 + i * 16, dx: -5 }))
+    expect(backs([...swipeRight(20), ...glide])).toBe(1)
+    const after = 400 + 60 * 16 + SWIPE_GAP_MS + 1
+    expect(backs([...swipeRight(20), ...glide, ...swipeRight(10, -20, after)])).toBe(2)
+  })
+
+  it('ignores a swipe left and an up-down scroll', () => {
+    expect(backs(swipeRight(20, 20))).toBe(0)
+    expect(backs(swipeRight(20, -10, 0, { dy: 30 }))).toBe(0)
+  })
+
+  it('leaves sideways content scrolling, even once it reaches its left edge', () => {
+    const scrolling = swipeRight(3, -20, 0, { scrolls: true })
+    expect(backs([...scrolling, ...swipeRight(20, -20, 48)])).toBe(0)
+  })
+
+  it('goes back over sideways content already at its left edge', () => {
+    expect(backs(swipeRight(10, -20, 0, { scrolls: false }))).toBe(1)
   })
 })
