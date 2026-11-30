@@ -162,7 +162,7 @@ function markInline(text: string): string {
 /**
  * A formula block starting at `lines[i]` whose first line sits on its opening delimiter
  * (`$$\begin{aligned}`): it opens only when a line ending in its close follows before a
- * blank line, so "$$5 is the price" stays a paragraph (the phone's mathBlockStart).
+ * blank line and within BLOCK_LOOKAHEAD lines, so "$$5 is the price" stays a paragraph (the phone's mathBlockStart).
  */
 export function blockWithFirstLine(lines: readonly string[], i: number): { close: string; first: string } | null {
   const trimmed = lines[i]!.trim()
@@ -172,13 +172,17 @@ export function blockWithFirstLine(lines: readonly string[], i: number): { close
   const close = open === '$$' ? '$$' : '\\]'
   const first = trimmed.slice(open.length)
   if (!first.trim() || first.includes(close)) return null
-  for (let j = i + 1; j < lines.length; j++) {
+  // Only the next BLOCK_LOOKAHEAD lines, so thousands of `$$x` lines don't parse in n² time.
+  for (let j = i + 1; j < Math.min(lines.length, i + 1 + BLOCK_LOOKAHEAD); j++) {
     const line = lines[j]!.trim()
     if (!line) return null
     if (line.endsWith(close)) return { close, first }
   }
   return null
 }
+
+/** How many lines past its opening line a block carrying its first line may run (the phone's mathBlockLookahead). */
+export const BLOCK_LOOKAHEAD = 200
 
 /** `text` with every formula written the way remark-math reads it (see the top of this file). */
 export function withMathMarked(text: string): string {
