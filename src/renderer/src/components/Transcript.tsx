@@ -235,6 +235,29 @@ export function ReactionChips({ reactions, author, onPick }: { reactions: Reacti
 }
 
 /** The "Replying to" card on a sent message: the quoted message in a line, a click away. */
+/**
+ * Your message's words: a voice message's transcript as it was said, anything else as Markdown,
+ * as the phone's bubble draws it (UserMessageContent's MarkdownText; araidai, 2026-11-30).
+ */
+export function UserWords({ words }: { words: string }) {
+  const voice = parseVoiceMessage(words)
+  if (voice)
+    return (
+      <div className="bubble voice-bubble">
+        <span className="voice-head">
+          <Icon name="mic" />
+          {t('Voice message')} · {voice.duration}
+        </span>
+        {voice.transcript ? <span>{voice.transcript}</span> : null}
+      </div>
+    )
+  return words.trim() ? (
+    <div className="bubble md-bubble">
+      <Markdown text={words} />
+    </div>
+  ) : null
+}
+
 export function QuotedCard({ name, quote, onJump }: { name: string; quote: string; onJump?: () => void }) {
   return (
     <button className="quoted-card" title={onJump ? t('Show the message') : quote} onClick={onJump} disabled={!onJump}>
@@ -863,20 +886,7 @@ const Item = memo(function Item({
         <div className={`user${item.pending ? ' pending' : ''}`} data-key={item.key}>
           {envelope ? <QuotedCard name={author} quote={envelope.quote} onJump={jump(envelope.quote)} /> : null}
           {files?.length ? <AttachmentChips attachments={files} /> : null}
-          {voice ? (
-            <div className="bubble voice-bubble">
-              <span className="voice-head">
-                <Icon name="mic" />
-                {t('Voice message')} · {voice.duration}
-              </span>
-              {voice.transcript ? <span>{voice.transcript}</span> : null}
-            </div>
-          ) : words.trim() ? (
-            // Markdown as the phone's bubble draws it (UserMessageContent's MarkdownText; araidai, 2026-11-30).
-            <div className="bubble md-bubble">
-              <Markdown text={words} />
-            </div>
-          ) : null}
+          <UserWords words={words} />
           <span className="time">{item.pending ? t('Sending…') : clock(item.at)}</span>
           {!item.pending && words.trim() ? (
             <MessageActions

@@ -669,7 +669,11 @@ export function RoomView({ room: givenRoom, storesFiles = false, readsStoredFile
               </Fragment>
             );
           })}
-          {pending.map((p) => (
+          {pending.map((p) => {
+            // Parsed once: the quote above the bubble and the words in it (a reply envelope while it sends).
+            const reply = parseRoomReply(p.text);
+            const words = reply?.message ?? p.text;
+            return (
             <div
               key={p.eventId}
               className={`user pending${p.failed ? " failed" : ""}`}
@@ -684,12 +688,10 @@ export function RoomView({ room: givenRoom, storesFiles = false, readsStoredFile
                   }))}
                 />
               ) : null}
-              {parseRoomReply(p.text) ? (
-                <QuotedCard name={parseRoomReply(p.text)!.author} quote={parseRoomReply(p.text)!.quote} />
-              ) : null}
-              {(parseRoomReply(p.text)?.message ?? p.text).trim() ? (
+              {reply ? <QuotedCard name={reply.author} quote={reply.quote} /> : null}
+              {words.trim() ? (
                 <div className="bubble md-bubble">
-                  <Markdown text={parseRoomReply(p.text)?.message ?? p.text} />
+                  <Markdown text={words} />
                 </div>
               ) : null}
               {p.failed ? (
@@ -706,7 +708,8 @@ export function RoomView({ room: givenRoom, storesFiles = false, readsStoredFile
                 <span className="time">{t('Sending…')}</span>
               )}
             </div>
-          ))}
+            );
+          })}
           {copy
             ? copied.outbox.map((o) => {
                 const row = postRow(copied.posts[o.eventId], copied.inFlight.has(o.eventId), copy, canPostInCopy);
