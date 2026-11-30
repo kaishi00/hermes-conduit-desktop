@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { userDid } from '../src/main/sharedBrowserBot'
 import {
   HOVER_NO_CHANGE,
+  NOTHING_TO_PRESS,
   RELOADED,
   SECRET_FIELD,
   SECRET_KIND,
@@ -340,7 +341,7 @@ describe('the bot’s hands', () => {
     const page = scrollPage({ span: 0, frame: true }, { scrolled: { by: 0, of: 'the page', how: 'frame' }, ends: { top: true, bottom: true } })
     const result = await actOnPage(page, { kind: 'scroll', amount: 300 }, live())
     expect(result).toMatchObject({ success: true, acted: 'wheeled over a frame in the page' })
-    expect(result.note).toContain('can’t be measured from here')
+    expect(result.note).toContain('Whether that scrolled, and how far, can’t be measured from here')
     expect(wheeled(page).reduce((sum, event) => sum + event.deltaY, 0)).toBe(-300)
   })
 
@@ -453,7 +454,9 @@ describe('a page that has loaded and not drawn yet', () => {
     const answer = landed(page, 'clicked button "Pay"')
     await vi.advanceTimersByTimeAsync(1500)
     const result = await answer
-    expect(result).toMatchObject({ success: true, acted: 'clicked button "Pay"', title: 'Thank you', note: 'That opened another page: this is what is on it.' })
+    expect(result).toMatchObject({ success: true, acted: 'clicked button "Pay"', title: 'Thank you' })
+    // It may be the whole page, or its controls may be late: the answer says which it saw and what to do.
+    expect(result.note).toBe(`That opened another page: this is what is on it. ${NOTHING_TO_PRESS}`)
     expect(result).not.toHaveProperty('drawn')
     expect(page.scripts.length).toBeLessThan(5)
   })
@@ -522,6 +525,54 @@ describe('what a page is asked, run for real', () => {
     expect(document.activeElement).toBe(document.body)
     expect(kinds(page)).toEqual(['keyDown', 'keyUp'])
     expect(result.view).toMatchObject({ scrollY: 0 })
+  })
+
+  it('leaves the keys with a field when a printable key for the page is refused', async () => {
+    document.body.innerHTML = '<input id="q" placeholder="Search">'
+    const field = document.getElementById('q') as HTMLInputElement
+    field.focus()
+    const page = realPage()
+    const result = await actOnPage(page, { kind: 'press', selector: 'body', key: 'j' }, live())
+    expect(result.success).toBe(false)
+    expect(result.error).toContain('printable key “j”')
+    expect(document.activeElement).toBe(field)
+    expect(page.sent).toEqual([])
+    // Allowed, it goes to the page, and the field gives the keys up.
+    expect(await actOnPage(page, { kind: 'press', selector: 'body', key: 'j', allowShortcut: true }, live())).toMatchObject({ success: true })
+    expect(document.activeElement).toBe(document.body)
+  })
+
+  it('says a page that is still loading its parts is not drawn, whatever words it shows', async () => {
+    // A "Loading…" or a logo comes before the page: only a page that has finished loading is taken at its word.
+    vi.useFakeTimers()
+    try {
+      document.body.innerHTML = '<p>Loading…</p>'
+      Object.defineProperty(document, 'readyState', { value: 'interactive', configurable: true })
+      const loading = landed(realPage(), 'reloaded the page', RELOADED)
+      await vi.advanceTimersByTimeAsync(6000)
+      expect(await loading).toMatchObject({ success: true, note: STILL_DRAWING })
+      Object.defineProperty(document, 'readyState', { value: 'complete', configurable: true })
+      const done = landed(realPage(), 'reloaded the page', RELOADED)
+      await vi.advanceTimersByTimeAsync(1500)
+      expect(await done).toMatchObject({ success: true, note: `${RELOADED} ${NOTHING_TO_PRESS}` })
+    } finally {
+      vi.useRealTimers()
+      delete (document as unknown as Record<string, unknown>).readyState
+    }
+  })
+
+  it('finds a frame under the wheel and says its scroll can’t be measured', async () => {
+    document.body.innerHTML = '<p>Where we are</p>'
+    const frame = document.createElement('iframe')
+    ;(document as unknown as { elementFromPoint: unknown }).elementFromPoint = () => frame
+    const page = realPage()
+    const result = await actOnPage(page, { kind: 'scroll', amount: 300 }, live())
+    expect(result).toMatchObject({ success: true, acted: 'wheeled over a frame in the page', scrolled: { how: 'frame' } })
+    expect(result.view).toMatchObject({ scrollY: 0, height: 600 })
+    expect(page.sent.filter(event => event.type === 'mouseWheel').reduce((sum, event) => sum + (event as { deltaY: number }).deltaY, 0)).toBe(-300)
+    // The same page with words under the wheel has nothing to scroll.
+    ;(document as unknown as { elementFromPoint: unknown }).elementFromPoint = () => document.body
+    expect(await actOnPage(realPage(), { kind: 'scroll', amount: 300 }, live())).toMatchObject({ success: true, acted: 'did not scroll' })
   })
 
   it('names what is under the pointer after a hover', async () => {

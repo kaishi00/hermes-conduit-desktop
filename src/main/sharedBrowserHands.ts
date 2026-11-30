@@ -353,18 +353,22 @@ function preamble(who: string): string {
 const script = (who: string, body: string): string => `(function () {\n${preamble(who)}\n${body}\n})()`
 
 /** Brings the target on screen, puts the pointer's ring on it, and says where it came to rest. */
-function locateScript(who: string, action: HandsAction, focus: boolean, press: PressKey | null = null): string {
+function locateScript(who: string, action: HandsAction, focus: boolean, press: PressKey | null = null, looksOnly = false): string {
   const locate = { focus, kind: 'locate', ref: action.ref, selector: action.selector }
   // What the guard's probe hears of the words typed first: none, one word, or several.
   const typing = action.kind === 'type' ? (severalWords(action.text ?? '') ? 2 : 1) : 0
   if (keysWhereTheyAre(action)) {
     // A key for the page itself: a field that had the keys gives them up, as when a hand clicks beside it.
-    // With no target at all it goes where the keys already are.
+    // With no target at all it goes where the keys already are. A key that will be refused only looks: the
+    // field keeps the keys it had.
     return script(
       who,
       `  var locate = null;
   var el = document.activeElement;
-  if (${JSON.stringify(!!action.selector)} && el && el !== document.body && el.blur) { el.blur(); el = document.activeElement; }
+  if (${JSON.stringify(!!action.selector)} && el && el !== document.body) {
+    if (${JSON.stringify(looksOnly)}) { el = document.body; }
+    else if (el.blur) { el.blur(); el = document.activeElement; }
+  }
   if (!el || el === document.documentElement) { el = document.body; }
   holder.aimed = el;
   var tag = el.tagName || '';
@@ -509,7 +513,8 @@ function scriptedScript(who: string, action: HandsAction, settleMs: number, prob
     if (${probe}) {
       try {
         var body = document.body;
-        result.drawn = !!body && (String(body.innerText || '').trim().length > 0 || !!document.querySelector('img, picture, canvas, video, svg'));
+        // A page still loading its own parts shows a "Loading…" or a logo first: that is not the page yet.
+        result.drawn = document.readyState === 'complete' && !!body && (String(body.innerText || '').trim().length > 0 || !!document.querySelector('img, picture, canvas, video, svg'));
       } catch (err) {}
     }
     return Promise.resolve(JSON.stringify(result));
@@ -727,6 +732,8 @@ const WHEEL_MS = 240
 
 export const NAVIGATED = 'The page stopped answering right after — it is probably navigating. Call elements to see where you landed.'
 export const STILL_DRAWING = 'The page has loaded but nothing on it can be used yet: it is still drawing. Call elements again in a moment.'
+/** Added to the answer for a page that shows words or pictures and no control: it may be the page, or its controls may still be coming. */
+export const NOTHING_TO_PRESS = 'It shows words or pictures and nothing to press. If you expected controls here, call elements again in a moment.'
 export const HOVER_NO_CHANGE =
   'The pointer is resting on it and the page has it hovered (hovering: true), but nothing you can use appeared or changed. A control that opens on a click doesn’t open on hover: click it instead.'
 export const RELOADED = 'This is the page as it is after the reload.'
@@ -914,7 +921,7 @@ export async function landed(page: HandsPage, acted: string, note = 'That opened
     if (!blank(result)) return withPointer(page, { ...result, acted, note, success: true })
     // A page of words or pictures with nothing to press (an article, a "thank you") is drawn all the same:
     // it is given a moment for controls to come, and then it is the page.
-    if (drawn === true && Date.now() >= began + WORDS_WAIT_MS) return withPointer(page, { ...result, acted, note, success: true })
+    if (drawn === true && Date.now() >= began + WORDS_WAIT_MS) return withPointer(page, { ...result, acted, note: `${note} ${NOTHING_TO_PRESS}`, success: true })
     if (Date.now() >= began + DRAW_WAIT_MS) return withPointer(page, { ...result, acted, note: STILL_DRAWING, success: true })
     await sleep(250)
   }
@@ -967,7 +974,9 @@ async function drive(page: HandsPage, action: HandsAction, signal: AbortSignal, 
   const loads = page.loads()
   const pressing = pressOf(action, key)
   // A key must not come after a click, which would use the control: the page gives it the keys instead.
-  const locate = locateScript(page.who, action, action.kind === 'press', pressing)
+  // A printable key for the page itself is refused below: looking at the page for it takes no field's keys.
+  const refusedKey = !!key && key.printable && action.allowShortcut !== true
+  const locate = locateScript(page.who, action, action.kind === 'press', pressing, refusedKey)
   const located = await trip(page, locate)
   if (located.kind === 'failed') return { success: false, error: located.error }
   if (located.kind === 'silent') return { success: false, error: UNANSWERED }
@@ -1114,7 +1123,7 @@ function scrolledResult(result: HandsResult, asked: number, ends?: { top: boolea
   const end = asked > 0 ? 'bottom' : 'top'
   const atEnd = asked > 0 ? ends?.bottom === true : ends?.top === true
   if (result.scrolled?.how === 'frame') {
-    return { ...result, success: true, acted: 'wheeled over a frame in the page', note: 'The wheel went into a frame, a page of its own inside this one, and how far that scrolled can’t be measured from here. Call elements to see what shows now.' }
+    return { ...result, success: true, acted: 'wheeled over a frame in the page', note: 'The wheel was turned over a frame, a page of its own inside this one. Whether that scrolled, and how far, can’t be measured from here: call elements to see what shows now.' }
   }
   if (!went) {
     if (atEnd) return { ...result, success: true, acted: 'did not scroll', note: `${of === 'the page' ? 'The page' : of} is already at the ${end}: there is nothing further ${way}.` }
