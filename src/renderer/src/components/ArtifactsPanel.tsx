@@ -816,8 +816,8 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
             title={t('Refresh')}
             onClick={() => {
               forgetPageCache()
-              // A page open in the viewer keeps its old URL otherwise: read it again now.
-              if (viewer?.page) void open(viewer.item)
+              // A page open in the viewer keeps its old URL otherwise: read it again now, even if it refused before.
+              if (viewer?.item.kind === 'page') void open(viewer.item)
               setFeed({ stores: [], pending: 1, error: null })
               setReload(n => n + 1)
               readSaved()
