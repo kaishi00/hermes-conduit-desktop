@@ -32,6 +32,11 @@ extraResources:
     filter: ['tray*.png', 'app-icon-*.png']
 mac:
   category: public.app-category.productivity
+  # An Icon Composer icon (issue 855): macOS 26 draws it in the Dock's dark,
+  # tinted and clear styles, and actool (Xcode 26) makes the .icns older macOS
+  # reads from it. One full-bleed layer, the phone's icon (hermes-conduit's
+  # AppIcon.appiconset/icon.png).
+  icon: build/Conduit.icon
   # The dmg for people, the zip for the updater; names without the version, so
   # releases/latest/download/Conduit-mac.dmg always gets the newest. A pattern
   # we set is used as written: electron-builder adds no arch to it.

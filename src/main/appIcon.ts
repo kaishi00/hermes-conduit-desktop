@@ -4,6 +4,11 @@
  * built with; what a running app can change follows the choice: each window's
  * icon (the taskbar button on Windows and Linux), the Mac's Dock icon, and the
  * tray icon (ConduitTray).
+ *
+ * On the Mac the dark icon is the bundle's own (build/Conduit.icon), which
+ * macOS 26 draws in the Dock's dark, tinted and clear styles. A Dock icon set
+ * at run time is a flat picture macOS shows as it is, so only the light one is
+ * set; choosing dark again hands the Dock back to the bundle (issue 855).
  */
 import { BrowserWindow, app, nativeImage, type NativeImage } from 'electron'
 import type { AppIconChoice } from '../shared/ipc'
@@ -12,6 +17,8 @@ import { trayIconPath } from './tray'
 const mac = process.platform === 'darwin'
 let current: AppIconChoice = 'dark'
 let image: NativeImage | null = null
+/** The Mac's Dock wears a picture set at run time, not the bundle's icon. */
+let dockSet = false
 
 /** The packaged icon for a choice: the Mac's has the inset its Dock expects. */
 export function appIconFile(choice: AppIconChoice, platform: string = process.platform): string {
@@ -23,13 +30,29 @@ function iconImage(): NativeImage {
   return image
 }
 
+/** The picture the Mac's Dock is given for a choice, or null for the bundle's own icon. */
+export function macDockIcon(choice: AppIconChoice): string | null {
+  return choice === 'dark' ? null : appIconFile(choice, 'darwin')
+}
+
 /** Shows the choice wherever a running app can. */
 export function applyAppIcon(choice: AppIconChoice): void {
   current = choice
   image = null
   if (mac) {
-    // The dark icon is the app's own: setting it back puts the bundle's icon there.
-    app.dock?.setIcon(iconImage())
+    if (macDockIcon(choice) !== null) {
+      app.dock?.setIcon(iconImage())
+      dockSet = true
+    } else if (dockSet) {
+      // Electron takes null (its types leave it out) and puts the bundle's icon back; an Electron that
+      // refuses it keeps the light one until the next launch, which starts on the bundle's.
+      try {
+        app.dock?.setIcon(null as unknown as NativeImage)
+        dockSet = false
+      } catch {
+        // as above
+      }
+    }
     return
   }
   for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed()) window.setIcon(iconImage())
