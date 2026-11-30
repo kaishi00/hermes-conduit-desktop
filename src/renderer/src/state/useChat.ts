@@ -85,6 +85,7 @@ import {
   messageStartingTurn,
   newestRowId,
   readOver,
+  readUntilAnswered,
   rowsForElsewhere,
   startsElsewhere,
   tipOf
@@ -1015,13 +1016,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
       gapPending.current = true
       // The turn's own end may have passed already: read now (catchUp waits out a chat still busy), and
       // again while it answers a wait (another read was running), so the read isn't dropped.
-      const read = () => {
-        if (!sameChat() || !gapPending.current) return
-        void catchUp().then(again => {
-          if (again !== null) setTimeout(read, again)
-        })
-      }
-      if (!transcriptRef.current.running) read()
+      if (!transcriptRef.current.running) readUntilAnswered(catchUp, () => sameChat() && gapPending.current)
     }
     void (async () => {
       for (const wait of ELSEWHERE_READS_MS) {

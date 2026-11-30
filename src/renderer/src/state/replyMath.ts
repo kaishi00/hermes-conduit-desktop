@@ -80,10 +80,30 @@ export function linkDestinations(text: string): Array<[number, number]> {
     for (const m of text.matchAll(/<[A-Za-z][A-Za-z0-9+.-]{1,31}:[^<>\s]*>/g)) found.push([m.index, m.index + m[0].length])
   }
   if (text.includes('://') || text.includes('www.')) {
-    // It ends before a `\)`, so `\(\text{https://…}\)` keeps its close (issue 3591).
-    for (const m of text.matchAll(/\b(?:https?:\/\/|www\.)(?:[^\s<$\\]|\\(?!\))|\$(?!\$))*/g)) found.push([m.index, m.index + m[0].length])
+    // It ends before a `\)`, so `\(\text{https://…}\)` keeps its close (issue 3591), and at a `)` it
+    // didn't open, as the phone's MarkdownTildes reads it: `(https://example.com/)$x$` (issue 3612).
+    for (const m of text.matchAll(/\b(?:https?:\/\/|www\.)(?:[^\s<$\\]|\\(?!\))|\$(?!\$))*/g)) {
+      found.push([m.index, m.index + bareAddressLength(m[0])])
+    }
   }
   return found
+}
+
+/** How much of a bare address match is the address: up to a `)` it didn't open. An escaped `\(` or `\)` is its own. */
+function bareAddressLength(match: string): number {
+  let depth = 0
+  for (let i = 0; i < match.length; i++) {
+    const c = match[i]
+    if (c === '\\' && i + 1 < match.length) {
+      i++
+    } else if (c === '(') {
+      depth++
+    } else if (c === ')') {
+      if (depth === 0) return i
+      depth--
+    }
+  }
+  return match.length
 }
 
 /** The inline links' addresses, `](…)`: a formula holding a whole one would hide the link, so none may (issue 3591). */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { catchUpStep, drawFromElsewhere, messageStartingTurn, newestRowId, readOver, startsElsewhere, tipOf } from '../src/renderer/src/state/chatCatchUp'
+import { catchUpStep, drawFromElsewhere, messageStartingTurn, newestRowId, readOver, readUntilAnswered, startsElsewhere, tipOf } from '../src/renderer/src/state/chatCatchUp'
 import { addPendingUser, applyEvent, emptyTranscript, fromHistory, olderPagesOf, prependOlder, type TranscriptState, type UserItem } from '../src/renderer/src/state/transcript'
 
 describe('tipOf', () => {
@@ -135,5 +135,60 @@ describe('a turn another app started (hermes-conduit 3553)', () => {
     const sent = messageStartingTurn([{ role: 'user', text: 'Call  words', row_id: 5 }]) as UserItem
     const live = applyEvent(chat, { type: 'user.message', payload: { text: 'Call words' } })
     expect(drawFromElsewhere(live, sent, 2)).toBe('shown')
+  })
+})
+
+describe('readUntilAnswered', () => {
+  it('reads again after the wait a read answers, as when the turn-end read meets a catch-up read in flight', async () => {
+    const answers: Array<number | null> = [1_500, 1_500, null]
+    const waits: number[] = []
+    let reads = 0
+    const queued: Array<() => void> = []
+    readUntilAnswered(
+      async () => {
+        reads++
+        return answers.shift() ?? null
+      },
+      () => true,
+      (again, ms) => {
+        waits.push(ms)
+        queued.push(again)
+      }
+    )
+    for (let i = 0; i < 5; i++) {
+      await Promise.resolve()
+      await Promise.resolve()
+      queued.shift()?.()
+    }
+    expect(reads).toBe(3)
+    expect(waits).toEqual([1_500, 1_500])
+  })
+
+  it('stops once the read is no longer wanted, as when the chat closes during a wait', async () => {
+    let wanted = true
+    let reads = 0
+    const queued: Array<() => void> = []
+    readUntilAnswered(
+      async () => {
+        reads++
+        return 1_500
+      },
+      () => wanted,
+      again => queued.push(again)
+    )
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(reads).toBe(1)
+    wanted = false
+    queued.shift()?.()
+    await Promise.resolve()
+    expect(reads).toBe(1)
+    expect(queued).toEqual([])
+  })
+
+  it('reads nothing when it is not wanted to begin with', () => {
+    let reads = 0
+    readUntilAnswered(async () => (reads++, null), () => false)
+    expect(reads).toBe(0)
   })
 })

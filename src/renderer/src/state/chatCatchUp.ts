@@ -82,6 +82,25 @@ export function readOver(state: TranscriptState): boolean {
  */
 export const ELSEWHERE_READS_MS = [700, 1_500, 3_000]
 
+/**
+ * The turn-end read of a message another app sent: read now, and again after the wait `read` answers
+ * (another read was running, or the chat is still busy), until it answers none or `wanted` says the
+ * read no longer is (the chat changed or closed, or a read took it).
+ */
+export function readUntilAnswered(
+  read: () => Promise<number | null>,
+  wanted: () => boolean,
+  schedule: (again: () => void, ms: number) => void = (again, ms) => void setTimeout(again, ms)
+): void {
+  const step = () => {
+    if (!wanted()) return
+    void read().then(again => {
+      if (again !== null) schedule(step, again)
+    })
+  }
+  step()
+}
+
 /** Whether a turn starting now is another app's: nothing this window sent is on its way, held or named to start. */
 export function startsElsewhere(state: TranscriptState): boolean {
   return !state.running && !state.held?.length && !state.readStarted?.length && !state.items.some(item => item.kind === 'user' && item.pending)
