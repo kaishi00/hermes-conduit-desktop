@@ -994,14 +994,14 @@ function Shell({
     botChat: selected.botChat === true || !!openBotChat,
     ...(selected.id ? {} : { draft: selected.draft })
   })
-  /** Starts a call in the chat on screen, keeping that chat as the call's own. */
-  const startCallHere = () => {
+  /** Starts a call in the chat on screen, keeping that chat as the call's own; `ringId` when it answers Hermes' call. */
+  const startCallHere = (ringId?: string) => {
     if (!connected || chatCall.calling) return
     setCallTurnsDone(0)
     callWasRunning.current = false
     setBridgeCall(null)
     setCallTarget(callTargetForSelection())
-    chatCall.start()
+    chatCall.start(ringId)
   }
   /** Brings the call's chat back on screen, from wherever the reader went. */
   const openCallChat = () => {
@@ -1139,11 +1139,12 @@ function Shell({
   // CallChatBridge while that chat is off screen; only End call, another bot's
   // dashboard or quitting the app ends it.
   // A call from Hermes answered here: its chat opens, then the call starts in it.
-  const answeredCall = useRef<string | null>(null)
+  const answeredCall = useRef<{ id: string; ring: string } | null>(null)
   useEffect(() => {
-    if (!answeredCall.current || answeredCall.current !== selected.id || section !== 'chats') return
+    const answered = answeredCall.current
+    if (!answered || answered.id !== selected.id || section !== 'chats') return
     answeredCall.current = null
-    startCallHere()
+    startCallHere(answered.ring)
   }, [selected.id, selected.profile, section])
   // Edit Bot closes when another section opens.
   /** Edit profile from Settings or the profile strip: the section to go back to, and a switch to Bots that keeps the editor. */
@@ -2961,11 +2962,11 @@ function Shell({
     const profile = known?.profile ?? call.profile
     if (selected.id === id && section === 'chats' && (selected.profile ?? '') === (profile ?? '')) {
       if (!calling) {
-        startCallHere()
+        startCallHere(call.id)
       }
       return
     }
-    answeredCall.current = id
+    answeredCall.current = { id, ring: call.id }
     setSelected({ id, profile, title: known?.title ?? call.title })
     setSection('chats')
   }

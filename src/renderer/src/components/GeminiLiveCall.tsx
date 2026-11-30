@@ -112,6 +112,8 @@ interface Props {
   requests?: PendingRequest[]
   /** Resume call: the saved call this one continues, its id and turns. */
   resume?: CallResume
+  /** The ring of a call from Hermes this call answers, sent with its save. */
+  ringId?: string | null
 }
 
 /** What the call says, by provider: each a literal key, so translations find it. */
@@ -168,7 +170,8 @@ export function GeminiLiveCall({
   onLeft,
   provider = 'gemini',
   requests = [],
-  resume
+  resume,
+  ringId
 }: Props) {
   const qwen = provider === 'qwen'
   const copy = COPY[provider]
@@ -272,7 +275,7 @@ export function GeminiLiveCall({
   const save = () => {
     if (saved.current) return
     saved.current = true
-    void saveCall(profile, callId.current, qwen ? 'qwen-live' : 'gemini-live', record.current, live.current.chatId, resumed.current?.from ?? 0)
+    void saveCall(profile, callId.current, qwen ? 'qwen-live' : 'gemini-live', record.current, live.current.chatId, resumed.current?.from ?? 0, ringId)
   }
 
   const send = (message: Record<string, unknown>) => {

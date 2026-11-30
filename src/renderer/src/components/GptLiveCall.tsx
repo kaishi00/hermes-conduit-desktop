@@ -92,6 +92,8 @@ interface Props {
   requests?: PendingRequest[]
   /** Resume call: the saved call this one continues, its id and turns. */
   resume?: CallResume
+  /** The ring of a call from Hermes this call answers, sent with its save. */
+  ringId?: string | null
 }
 
 type Phase = 'starting' | 'listening' | 'speaking' | 'ending' | 'failed'
@@ -133,7 +135,8 @@ export function GptLiveCall({
   onClassic,
   onLeft,
   requests = [],
-  resume
+  resume,
+  ringId
 }: Props) {
   const [phase, setPhase] = useState<Phase>('starting')
   const [problem, setProblem] = useState<string | null>(null)
@@ -214,7 +217,7 @@ export function GptLiveCall({
   const save = () => {
     if (saved.current) return
     saved.current = true
-    void saveCall(profile, callId.current, 'gpt-live', record.current, live.current.chatId, resumed.current?.from ?? 0)
+    void saveCall(profile, callId.current, 'gpt-live', record.current, live.current.chatId, resumed.current?.from ?? 0, ringId)
   }
 
   const append = (text: string, channelName: Channel, delegationId: string | null) => {

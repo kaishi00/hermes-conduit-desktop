@@ -121,6 +121,8 @@ interface Props {
   requests?: PendingRequest[]
   /** Resume call: the saved call this one continues, its id and turns. */
   resume?: CallResume
+  /** The ring of a call from Hermes this call answers, sent with its save. */
+  ringId?: string | null
 }
 
 type Phase = 'starting' | 'reconnecting' | 'listening' | 'speaking' | 'failed'
@@ -177,7 +179,8 @@ export function LocalLiveCall({
   onClassic,
   onLeft,
   requests = [],
-  resume
+  resume,
+  ringId
 }: Props) {
   const [phase, setPhase] = useState<Phase>('starting')
   const [problem, setProblem] = useState<string | null>(null)
@@ -291,7 +294,7 @@ export function LocalLiveCall({
     saved.current = true
     // A reply still arriving when the call ends is saved as what was heard of it.
     keep('assistant', reply.current.ended())
-    void saveCall(profile, callId.current, 'local-live', record.current, live.current.chatId, resumed.current?.from ?? 0)
+    void saveCall(profile, callId.current, 'local-live', record.current, live.current.chatId, resumed.current?.from ?? 0, ringId)
   }
 
   const send = (message: Record<string, unknown>) => {

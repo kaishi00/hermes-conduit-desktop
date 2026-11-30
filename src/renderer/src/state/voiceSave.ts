@@ -32,8 +32,19 @@ export interface CallResume {
   from: number
 }
 
-/** The request body: finished turns in order, numbered from `from` (0, or after a resumed call's); null when there's nothing to keep. */
-export function saveBody(callId: string, engine: LiveEngine, turns: CallTurn[], chatId?: string | null, from = 0): Record<string, unknown> | null {
+/**
+ * The request body: finished turns in order, numbered from `from` (0, or after a resumed call's); null when there's
+ * nothing to keep. `ringId`, a call from Hermes answered here, goes with the chat: the host then hands the chat what
+ * was said on the call (notifier#1205), as the phone's saves do.
+ */
+export function saveBody(
+  callId: string,
+  engine: LiveEngine,
+  turns: CallTurn[],
+  chatId?: string | null,
+  from = 0,
+  ringId?: string | null
+): Record<string, unknown> | null {
   const kept = turns.map(turn => ({ ...turn, text: turn.text.trim() })).filter(turn => turn.text)
   if (!kept.length) return null
   const body: Record<string, unknown> = {
@@ -47,6 +58,7 @@ export function saveBody(callId: string, engine: LiveEngine, turns: CallTurn[], 
     }))
   }
   if (chatId) body.chat_id = chatId
+  if (chatId && ringId) body.ring_id = ringId
   return body
 }
 
@@ -57,10 +69,11 @@ export async function saveCall(
   engine: LiveEngine,
   turns: CallTurn[],
   chatId?: string | null,
-  from = 0
+  from = 0,
+  ringId?: string | null
 ): Promise<boolean> {
   if (!savesCalls()) return false
-  const body = saveBody(callId, engine, turns, chatId, from)
+  const body = saveBody(callId, engine, turns, chatId, from, ringId)
   if (!body) return false
   try {
     await gateway.http('POST', withProfile(SESSIONS_PATH, profile), body)
