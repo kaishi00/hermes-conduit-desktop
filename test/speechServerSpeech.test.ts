@@ -89,3 +89,66 @@ describe('Read Aloud on your speech server', () => {
     expect(pcm).toEqual([2])
   })
 })
+
+// Desktop #940: a context that starts suspended (a Live call holding the device) is resumed, so
+// Read Aloud plays during the call instead of after the next click.
+describe('Read Aloud wakes a suspended audio context', () => {
+  it('resumes at the start and on a chunk while suspended, never while running', async () => {
+    const resumes: string[] = []
+    let live: ((event: Record<string, unknown>) => void) | null = null
+    class FakeContext {
+      state = 'suspended'
+      currentTime = 0
+      destination = {}
+      constructor() {
+        contexts.push(this)
+      }
+      resume() {
+        resumes.push(this.state)
+        return Promise.resolve()
+      }
+      createBuffer(_c: number, length: number, rate: number) {
+        return { duration: length / rate, copyToChannel() {} }
+      }
+      createBufferSource() {
+        return { buffer: null, connect() {}, start() {}, onended: null as null | (() => void) }
+      }
+      close() {
+        return Promise.resolve()
+      }
+    }
+    const contexts: FakeContext[] = []
+    const g = globalThis as Record<string, unknown>
+    const saved = { AudioContext: g.AudioContext, window: g.window }
+    g.AudioContext = FakeContext
+    g.window = {
+      conduit: {
+        liveSend: () => true,
+        liveClose: () => undefined,
+        onLive: (fn: (event: Record<string, unknown>) => void) => {
+          live = fn
+          return () => undefined
+        },
+        liveOpen: () => Promise.resolve({ ok: true, id: 's1' })
+      }
+    }
+    try {
+      const { speakWithSpeechServer } = await import('../src/renderer/src/state/speechServerSpeech')
+      const spoken = speakWithSpeechServer('Hello there.')
+      spoken.done.catch(() => undefined)
+      expect(resumes).toEqual(['suspended'])
+      await Promise.resolve()
+      await Promise.resolve()
+      live!({ id: 's1', type: 'open' })
+      live!({ id: 's1', type: 'message', data: audio(8) })
+      expect(resumes.length).toBe(2)
+      contexts[0]!.state = 'running'
+      live!({ id: 's1', type: 'message', data: audio(8) })
+      expect(resumes.length).toBe(2)
+      spoken.stop()
+    } finally {
+      g.AudioContext = saved.AudioContext
+      g.window = saved.window
+    }
+  })
+})

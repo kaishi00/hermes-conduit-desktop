@@ -732,7 +732,8 @@ a:hover {
 .md-bubble td {
   padding: 4px 10px;
   border-bottom: 1px solid color-mix(in srgb, currentColor 25%, transparent);
-  text-align: left;
+  /* Start, so a right-to-left cell reads from the right (desktop #943). */
+  text-align: start;
 }
 
 .time {
@@ -951,7 +952,8 @@ a:hover {
 .assistant td {
   padding: 9px 14px;
   border-bottom: 1px solid var(--line);
-  text-align: left;
+  /* Start, so a right-to-left cell reads from the right (desktop #943). */
+  text-align: start;
   font-size: 14px;
 }
 
