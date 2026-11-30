@@ -325,7 +325,7 @@ export class SharedBrowser {
     // A web page never reaches this computer by an address: no request of its, a fetch, an image or a socket, names one.
     pages.webRequest.onBeforeRequest((details, callback) => callback({ cancel: namesThisComputer(details.url) }))
     // A page Hermes drew that the user opened here from Conduit (an artifact's Open in Browser).
-    serveOpenedPages(pages, () => errorPage(t('This page is no longer open here. Open it again from Conduit.')))
+    serveOpenedPages(pages, key, () => errorPage(t('This page is no longer open here. Open it again from Conduit.')))
     // Sites that turn away browsers inside apps read this (Google's sign-in does).
     pages.setUserAgent(plainUserAgent(pages.getUserAgent(), app.getName()))
     return pages
@@ -607,11 +607,11 @@ export class SharedBrowser {
    * `url` is one `openedPageUrl` gave; no other address of the app's loads.
    */
   openPage(key: string, url: string, label?: string): string | null {
-    return openedPageServed(url) ? this.open(key, url, { label }) : null
+    return openedPageServed(url, key) ? this.open(key, url, { label }) : null
   }
 
   private load(space: Workspace, tab: Tab, url: string): void {
-    if (!tabLoads(url) && !openedPageServed(url)) {
+    if (!tabLoads(url) && !openedPageServed(url, space.key)) {
       // A file, an app page, this computer: no way in leads here, and none that's added later will.
       tab.error = addressNote(namesThisComputer(url) ? 'this-computer' : 'unsupported')
       return this.changed(space)
@@ -647,7 +647,7 @@ export class SharedBrowser {
     const alive = () => space.tabs.includes(tab) && tab.view?.webContents === contents
     const go = (url: string, event: { preventDefault(): void }) => {
       // A page Hermes drew may load itself again (its own Refresh); it goes to no other page of the app's.
-      if (url === contents.getURL() && openedPageServed(url)) return
+      if (url === contents.getURL() && openedPageServed(url, space.key)) return
       const where = browserGoes('web', url, contents.getURL(), isMac)
       if (where === 'stay') return
       event.preventDefault()
@@ -730,6 +730,10 @@ export class SharedBrowser {
     contents.on('did-stop-loading', () => {
       if (!alive()) return
       tab.loading = false
+      // A page loaded again with the title it had sends no page-title-updated: the one it has is read here.
+      // A page with none answers with its address, which is no title.
+      const title = contents.getTitle()
+      if (!tab.title && title && !contents.getURL().includes(title)) tab.title = title
       this.changed(space)
     })
     contents.on('did-fail-load', (_event, code, description, _url, isMainFrame) => {

@@ -150,19 +150,29 @@ export function marksReported(key: string, viewing: BrowserViewing | null, capab
  * try. The report and the send end in either order (a send waits for its report 600 ms at most), so a
  * send's marks are held here until both have: `start` as the report is made, `reported` with the marks it
  * took, `gone` once Hermes has the message, `dropped` when it didn't go. A send is known by its chat and
- * its words, so two of a chat's in flight at once each settle their own. Only a send whose chat has a
- * browser is held: a call's job has none, and nothing to take down.
+ * its words, so two of a chat's in flight at once each settle their own; the same words sent twice settle
+ * in the order they were sent. Only a send whose chat has a browser is held: a call's job has none, and
+ * nothing to take down.
  */
 export function sendsWithMarks(takeDown: (marks: SentMarks) => void) {
   interface Send {
     gone: boolean
     marks: SentMarks | null
   }
-  const sends = new Map<string, Send>()
+  const sends = new Map<string, Send[]>()
+  /** The oldest send of these words still on its way, no longer held. */
+  const next = (sessionId: string, text: string): Send | undefined => {
+    const key = sendKey(sessionId, text)
+    const waiting = sends.get(key)
+    const send = waiting?.shift()
+    if (waiting && !waiting.length) sends.delete(key)
+    return send
+  }
   return {
     start(sessionId: string, text: string): Send {
       const send: Send = { gone: false, marks: null }
-      sends.set(sendKey(sessionId, text), send)
+      const key = sendKey(sessionId, text)
+      sends.set(key, [...(sends.get(key) ?? []), send])
       return send
     },
     reported(send: Send, marks: SentMarks | null): void {
@@ -171,17 +181,16 @@ export function sendsWithMarks(takeDown: (marks: SentMarks) => void) {
       else send.marks = marks
     },
     gone(sessionId: string, text: string): void {
-      const send = sends.get(sendKey(sessionId, text))
+      const send = next(sessionId, text)
       if (!send) return
-      sends.delete(sendKey(sessionId, text))
       send.gone = true
       if (send.marks) takeDown(send.marks)
     },
     dropped(sessionId: string, text: string): void {
-      sends.delete(sendKey(sessionId, text))
+      next(sessionId, text)
     },
     /** How many sends are held, for the tests. */
-    held: (): number => sends.size
+    held: (): number => [...sends.values()].reduce((count, waiting) => count + waiting.length, 0)
   }
 }
 

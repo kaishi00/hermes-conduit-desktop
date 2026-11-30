@@ -79,8 +79,8 @@ export const isPageUrl = (url: string) => url.startsWith(`${PAGE_SCHEME}://`)
 
 // --- A page opened in a bot's browser -------------------------------------------
 
-/** The pages opened in the shared browser from Conduit, newest last: a tab reloads its page from here. */
-const opened = new Map<string, { html: string; path: string }>()
+/** The pages opened in the shared browser from Conduit, newest last, each for the one bot's browser it was opened in: a tab reloads its page from here. */
+const opened = new Map<string, { html: string; path: string; browser: string }>()
 const MAX_OPENED = 12
 
 /**
@@ -88,32 +88,34 @@ const MAX_OPENED = 12
  * Conduit's browser): its address there. It runs as it does in the
  * computer's browser, with no policy added: the tab is a browser's, in the
  * bot's own session, and the page's origin is its own, so it has no site's
- * cookies and nothing of the app's. Null for what isn't a page's text.
+ * cookies and nothing of the app's. `browser` is the bot's browser it opens
+ * in (its key), the only one it is served to. Null for what isn't a page's text.
  */
-export function openedPageUrl(html: unknown, name: string): string | null {
+export function openedPageUrl(html: unknown, name: string, browser: string): string | null {
   if (typeof html !== 'string' || html.length > MAX_BYTES) return null
   const id = randomUUID()
   const url = drawnPageAddress(id, name)
-  opened.set(id, { html, path: new URL(url).pathname })
+  opened.set(id, { html, path: new URL(url).pathname, browser })
   while (opened.size > MAX_OPENED) opened.delete(opened.keys().next().value!)
   return url
 }
 
-/** Whether a tab may load this address: a page opened from Conduit that is still kept. */
-export function openedPageServed(url: string): boolean {
+/** Whether a tab of this bot's browser may load this address: a page opened in it from Conduit that is still kept. */
+export function openedPageServed(url: string, browser: string): boolean {
   if (!isPageUrl(url)) return false
   try {
-    return opened.has(new URL(url).hostname)
+    return opened.get(new URL(url).hostname)?.browser === browser
   } catch {
     return false
   }
 }
 
-/** Serves the opened pages in a bot's browser session; the app's own windows never get one from here. */
-export function serveOpenedPages(pages: Session, gone: () => string): void {
+/** Serves a bot's browser session the pages opened in it; another bot's browser and the app's own windows never get one from here. */
+export function serveOpenedPages(pages: Session, browser: string, gone: () => string): void {
   pages.protocol.handle(PAGE_SCHEME, request => {
     const asked = new URL(request.url)
-    const page = opened.get(asked.hostname)
+    const kept = opened.get(asked.hostname)
+    const page = kept?.browser === browser ? kept : undefined
     // Only the page itself is here: a file it names beside it stayed on the host.
     if (page && asked.pathname !== page.path) return new Response(null, { status: 404 })
     return new Response(page?.html ?? gone(), {

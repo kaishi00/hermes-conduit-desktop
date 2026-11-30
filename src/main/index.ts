@@ -1228,7 +1228,7 @@ function registerIpc(): void {
     try {
       if (choice === 'conduit' && key) {
         const text = await pageTextForTab(path as string, routes.readText)
-        const url = text === null ? null : openedPageUrl(text, hostFileName(path as string))
+        const url = text === null ? null : openedPageUrl(text, hostFileName(path as string), key)
         if (url && sharedBrowser.openPage(event.sender.id, key, url, hostFileName(path as string))) return null
         // Too long to read as text: it opens from a download, in the computer's browser.
       }

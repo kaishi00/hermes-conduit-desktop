@@ -1318,7 +1318,11 @@ export function useChat(storedId: string | null, profile: string | undefined, se
             waitMs: options.takeOver ? CALL_TAKEOVER_WAIT_MS : undefined,
             keepWaiting: () => liveId.current === forChat
           })
-          if (!end) return false
+          if (!end) {
+            // The takeover was left: the message didn't go, and its marks stay on the page.
+            turnSurfaceNotSent(reportedFor, reportedText)
+            return false
+          }
           if (end.kind === 'failed') throw new Error(end.message)
           await submit()
         }

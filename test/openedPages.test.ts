@@ -7,18 +7,18 @@ const { PAGE_POLICY, openedPageServed, openedPageUrl, pageServed, pageUrl, serve
 const { confineNavigation, openLinksInConduit } = await import('../src/main/navigation')
 
 /** A bot's browser session, as far as serving a page goes: what it answers a request with. */
-function session(): (url: string) => Promise<Response> {
+function session(browser = 'furina'): (url: string) => Promise<Response> {
   let handler: ((request: { url: string }) => Response | Promise<Response>) | null = null
-  serveOpenedPages({ protocol: { handle: (_scheme: string, to: typeof handler) => (handler = to) } } as never, () => '<p>gone</p>')
+  serveOpenedPages({ protocol: { handle: (_scheme: string, to: typeof handler) => (handler = to) } } as never, browser, () => '<p>gone</p>')
   return async url => handler!({ url })
 }
 
 describe('a page Hermes drew, opened in Conduit’s browser (desktop issue 882)', () => {
   it('is served to the bot’s browser as it is, with no policy added', async () => {
     const ask = session()
-    const url = openedPageUrl('<h1>Sales board</h1><script>fetch("https://api.example.com")</script>', 'sales-board.html')!
+    const url = openedPageUrl('<h1>Sales board</h1><script>fetch("https://api.example.com")</script>', 'sales-board.html', 'furina')!
     expect(url).toMatch(/^conduit-page:\/\/[0-9a-f-]{36}\/sales-board\.html$/)
-    expect(openedPageServed(url)).toBe(true)
+    expect(openedPageServed(url, 'furina')).toBe(true)
     const answer = await ask(url)
     expect(answer.status).toBe(200)
     expect(await answer.text()).toBe('<h1>Sales board</h1><script>fetch("https://api.example.com")</script>')
@@ -30,7 +30,7 @@ describe('a page Hermes drew, opened in Conduit’s browser (desktop issue 882)'
 
   it('serves the page alone: a file it names beside it stayed on the host', async () => {
     const ask = session()
-    const url = openedPageUrl('<link rel="stylesheet" href="style.css">', 'report.html')!
+    const url = openedPageUrl('<link rel="stylesheet" href="style.css">', 'report.html', 'furina')!
     const beside = await ask(url.replace('report.html', 'style.css'))
     expect(beside.status).toBe(404)
     expect(await beside.text()).toBe('')
@@ -40,19 +40,32 @@ describe('a page Hermes drew, opened in Conduit’s browser (desktop issue 882)'
     const ask = session()
     // A page in a chat's frame is not one a tab loads, and one opened in a tab is not served to a frame.
     const framed = pageUrl('<p>in a chat</p>')!
-    expect(openedPageServed(framed)).toBe(false)
+    expect(openedPageServed(framed, 'furina')).toBe(false)
     expect((await ask(framed)).status).toBe(404)
-    const tabbed = openedPageUrl('<p>in a tab</p>', 'a.html')!
+    const tabbed = openedPageUrl('<p>in a tab</p>', 'a.html', 'furina')!
     expect(pageServed(tabbed)).toBe(false)
-    expect(openedPageServed('https://example.com/a.html')).toBe(false)
-    expect(openedPageUrl(42, 'a.html')).toBeNull()
+    expect(openedPageServed('https://example.com/a.html', 'furina')).toBe(false)
+    expect(openedPageUrl(42, 'a.html', 'furina')).toBeNull()
+  })
+
+  it('serves a page only to the bot’s browser it was opened in', async () => {
+    const hers = session('furina')
+    const his = session('neuvillette')
+    const url = openedPageUrl('<p>for one bot</p>', 'a.html', 'furina')!
+    expect(openedPageServed(url, 'furina')).toBe(true)
+    expect((await hers(url)).status).toBe(200)
+    // Another bot's browser neither loads it nor is served it.
+    expect(openedPageServed(url, 'neuvillette')).toBe(false)
+    const refused = await his(url)
+    expect(refused.status).toBe(404)
+    expect(await refused.text()).toBe('<p>gone</p>')
   })
 
   it('forgets the oldest past twelve, and says so in its tab', async () => {
     const ask = session()
-    const first = openedPageUrl('<p>first</p>', 'first.html')!
-    for (let i = 0; i < 12; i++) openedPageUrl(`<p>${i}</p>`, `p${i}.html`)
-    expect(openedPageServed(first)).toBe(false)
+    const first = openedPageUrl('<p>first</p>', 'first.html', 'furina')!
+    for (let i = 0; i < 12; i++) openedPageUrl(`<p>${i}</p>`, `p${i}.html`, 'furina')
+    expect(openedPageServed(first, 'furina')).toBe(false)
     const answer = await ask(first)
     expect(answer.status).toBe(404)
     expect(await answer.text()).toBe('<p>gone</p>')

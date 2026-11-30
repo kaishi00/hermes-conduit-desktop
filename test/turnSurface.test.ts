@@ -128,6 +128,26 @@ describe('where a message was sent from', () => {
     expect(sends.held()).toBe(0)
   })
 
+  it('settles the same words sent twice in the order they were sent', () => {
+    const down: SentMarks[] = []
+    const sends = sendsWithMarks(marks => down.push(marks))
+    const first = { key: 'furina', tabId: 't2', marks: '1 #dates' }
+    const again = { key: 'furina', tabId: 't2', marks: '1 #dates\n2 #pine' }
+    // An impatient second send of the same words, the first still on its way.
+    const one = sends.start('s1', 'book 1')
+    const two = sends.start('s1', 'book 1')
+    expect(sends.held()).toBe(2)
+    sends.reported(one, first)
+    // The first goes: its marks come down, and the second's report, still to come, takes nothing down early.
+    sends.gone('s1', 'book 1')
+    expect(down).toEqual([first])
+    sends.reported(two, again)
+    expect(down).toEqual([first])
+    sends.gone('s1', 'book 1')
+    expect(down).toEqual([first, again])
+    expect(sends.held()).toBe(0)
+  })
+
   it("finds a chat's shared browser by the chat's session as it stands at the send", () => {
     // A new chat has no session until its first send makes one, and that send reports before the page draws again.
     let live: string | null = null

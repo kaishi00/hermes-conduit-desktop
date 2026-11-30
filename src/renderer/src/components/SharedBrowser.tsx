@@ -168,8 +168,9 @@ export function SharedBrowserPanel({
           onChange={e => setTyped(e.target.value)}
           onFocus={() => {
             setEditing(true)
-            // The whole address, as it is, to change or copy.
-            if (active?.url) setTyped(active.url)
+            // The whole address, as it is, to change or copy. A page Hermes drew keeps its file's name: the
+            // address the app made for it is no one to copy or go to, and Enter on the name loads it again.
+            if (active?.url && drawnPageName(active.url) === null) setTyped(active.url)
           }}
           onBlur={() => setEditing(false)}
           onKeyDown={e => {
