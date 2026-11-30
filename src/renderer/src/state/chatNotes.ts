@@ -172,8 +172,8 @@ export function newNoteKey(): string {
 
 /**
  * `state` with the kept notes it doesn't draw put back: each after the row
- * it followed, or at the end when that row isn't drawn, never above a note
- * that came before it.
+ * it followed, or by its stored row's id when a compaction re-ided that row,
+ * never above a note that came before it.
  */
 export function withChatNotes(state: TranscriptState, kept: readonly ChatNote[]): TranscriptState {
   if (!kept.length) return state
@@ -187,7 +187,11 @@ export function withChatNotes(state: TranscriptState, kept: readonly ChatNote[])
   let floor = -1
   for (const note of missing) {
     const end = state.items.length - 1
-    const anchor = note.after === null ? -1 : note.after === undefined ? end : (at.get(note.after) ?? end)
+    const afterKey = note.after
+    const found = afterKey === undefined || afterKey === null ? undefined : at.get(afterKey)
+    // A compaction stores its kept rows under new ids: place the note by the old row's id instead of the end.
+    const compacted = found === undefined && afterKey !== null && afterKey !== undefined ? afterRowId(state, afterKey) : null
+    const anchor = afterKey === null ? -1 : afterKey === undefined ? end : (found ?? compacted ?? end)
     floor = Math.max(floor, anchor)
     const item: OutputItem = { kind: 'output', key: note.key, ...(note.command ? { command: note.command } : {}), text: note.text, format: note.format }
     after.set(floor, [...(after.get(floor) ?? []), item])
@@ -195,6 +199,25 @@ export function withChatNotes(state: TranscriptState, kept: readonly ChatNote[])
   const items: TranscriptItem[] = [...(after.get(-1) ?? [])]
   state.items.forEach((item, index) => items.push(item, ...(after.get(index) ?? [])))
   return { ...state, items }
+}
+
+/** The index of the last drawn `row-` older than `anchor`; -1 when every drawn row is newer. */
+function afterRowId(state: TranscriptState, anchor: string): number | null {
+  const id = rowNumber(anchor)
+  if (id === null) return null
+  let found = -1
+  state.items.forEach((item, index) => {
+    if (!isRow(item)) return
+    const drawn = rowNumber(item.key)
+    if (drawn !== null && drawn < id) found = index
+  })
+  return found
+}
+
+/** Hermes' stored row ids only grow, so their number says where a note belongs after a compaction. */
+function rowNumber(key: string): number | null {
+  const match = /^row-(\d+)$/.exec(key)
+  return match ? Number(match[1]) : null
 }
 
 /** Forgets every kept note (tests). */

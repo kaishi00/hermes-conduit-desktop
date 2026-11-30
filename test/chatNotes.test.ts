@@ -201,6 +201,29 @@ describe('withChatNotes', () => {
     expect(withChatNotes(state(row('row-1')), [note('late', undefined)]).items.map(i => i.key)).toEqual(['row-1', 'late'])
   })
 
+  it('keeps a note above newer turns when a compaction re-ided the row it followed', () => {
+    const note = (key: string, after: string): ChatNote => ({ key, after, text: key, format: 'plain' })
+    // The note followed row-4 before the compaction; the kept tail is stored under 10.. again.
+    const first = withChatNotes(state(row('row-10'), row('row-11'), row('row-12')), [note('note-1', 'row-4')])
+    expect(first.items.map(i => i.key)).toEqual(['note-1', 'row-10', 'row-11', 'row-12'])
+    // Two more turns, re-read: it stays above them.
+    const reread = withChatNotes(state(row('row-10'), row('row-16')), [note('note-1', 'row-4')])
+    expect(reread.items.map(i => i.key)).toEqual(['note-1', 'row-10', 'row-16'])
+    // A second compression: both notes stay above its summary, in their order.
+    const second = withChatNotes(state(row('row-20'), row('row-21'), row('row-22')), [note('note-1', 'row-4'), note('note-2', 'row-16')])
+    expect(second.items.map(i => i.key)).toEqual(['note-1', 'note-2', 'row-20', 'row-21', 'row-22'])
+    // A missing row with drawn rows on both sides: after the last older one.
+    expect(withChatNotes(state(row('row-10'), row('row-12')), [note('note-3', 'row-11')]).items.map(i => i.key)).toEqual([
+      'row-10',
+      'note-3',
+      'row-12'
+    ])
+  })
+
+  it('still puts a note at the end when its anchor is not a stored row', () => {
+    expect(withChatNotes(state(row('row-10')), [note('note-4', 'live-7')]).items.map(i => i.key)).toEqual(['row-10', 'note-4'])
+  })
+
   it("doesn't draw a note twice", () => {
     const drawn = withChatNotes(state(row('row-1')), [note('n1', 'row-1')])
     expect(withChatNotes(drawn, [note('n1', 'row-1')])).toBe(drawn)
