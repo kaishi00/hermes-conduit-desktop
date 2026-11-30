@@ -805,7 +805,7 @@ export function GrokLiveCall({
         aria-label={t('Voice call')}
       >
         <div className="voice-call-status">
-          <MicOrb stream={micStream} active={phase === 'listening' && !muted} />
+          <MicOrb stream={micStream} phase={phase} muted={muted} />
           <div className="voice-call-words">
             <strong>{status}</strong>
             {problem ? <span className="voice-call-problem">{problem}</span> : modeMenu ? null : <span className="meta">{t('Grok Live')}</span>}

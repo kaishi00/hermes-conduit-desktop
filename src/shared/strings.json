@@ -51628,5 +51628,35 @@
     "tr": "Sıkıştırma arka planda sürüyor; bittiğinde transkript yenilenecek.",
     "zh-Hans": "压缩正在后台继续；完成后对话记录将刷新。",
     "zh-Hant": "壓縮會在背景繼續；完成後對話記錄會重新整理。"
+  },
+  "Animate the call orb": {
+    "de": "Anrufkugel animieren",
+    "es": "Animar el orbe de la llamada",
+    "fr": "Animer l'orbe d'appel",
+    "id": "Animasikan bola panggilan",
+    "it": "Anima la sfera della chiamata",
+    "ja": "通話中のオーブを動かす",
+    "ko": "통화 오브 애니메이션",
+    "pl": "Animuj kulę połączenia",
+    "pt-BR": "Animar o orbe da chamada",
+    "ru": "Анимировать сферу звонка",
+    "tr": "Arama küresini canlandır",
+    "zh-Hans": "通话光球动画",
+    "zh-Hant": "通話光球動畫"
+  },
+  "The orb on a call moves with the call. Turn this off for a still orb that uses less power. It also holds still when your system asks for reduced motion. Applies to every voice mode, on this computer.": {
+    "de": "Die Kugel bei einem Anruf bewegt sich mit dem Gespräch. Schalte dies aus, um eine ruhende Kugel zu sehen, die weniger Energie verbraucht. Sie bleibt auch ruhig, wenn dein System weniger Bewegung verlangt. Gilt für jeden Sprachmodus, auf diesem Computer.",
+    "es": "El orbe de una llamada se mueve con la llamada. Desactívalo para tener un orbe quieto que consume menos energía. También se queda quieto cuando tu sistema pide reducir el movimiento. Se aplica a todos los modos de voz, en este ordenador.",
+    "fr": "L'orbe d'un appel bouge avec l'appel. Désactivez cette option pour un orbe immobile qui consomme moins d'énergie. Il reste aussi immobile quand votre système demande de réduire les animations. S'applique à tous les modes vocaux, sur cet ordinateur.",
+    "id": "Bola pada panggilan bergerak mengikuti panggilan. Matikan ini agar bola diam dan hemat daya. Bola juga diam saat sistem Anda meminta gerakan dikurangi. Berlaku untuk semua mode suara, di komputer ini.",
+    "it": "La sfera di una chiamata si muove con la chiamata. Disattiva questa opzione per una sfera ferma che consuma meno energia. Resta ferma anche quando il sistema chiede di ridurre il movimento. Vale per tutte le modalità vocali, su questo computer.",
+    "ja": "通話中のオーブは通話に合わせて動きます。オフにすると、電力消費の少ない静止したオーブになります。システムで視差効果を減らす設定がオンのときも静止します。すべての音声モードに適用され、このコンピュータでのみ有効です。",
+    "ko": "통화 중 오브가 통화에 맞춰 움직입니다. 끄면 전력을 덜 쓰는 정지된 오브가 표시됩니다. 시스템에서 동작 줄이기를 요청할 때도 멈춰 있습니다. 모든 음성 모드에 적용되며, 이 컴퓨터에서만 적용됩니다.",
+    "pl": "Kula podczas połączenia porusza się wraz z rozmową. Wyłącz to, aby kula była nieruchoma i zużywała mniej energii. Pozostaje też nieruchoma, gdy system prosi o ograniczenie ruchu. Dotyczy wszystkich trybów głosowych, na tym komputerze.",
+    "pt-BR": "O orbe de uma chamada se move com a chamada. Desative para ter um orbe parado que gasta menos energia. Ele também fica parado quando o sistema pede para reduzir o movimento. Vale para todos os modos de voz, neste computador.",
+    "ru": "Сфера во время звонка движется вместе с разговором. Выключите, чтобы сфера стояла на месте и расходовала меньше энергии. Она также не движется, когда система просит уменьшить движение. Действует для всех голосовых режимов, на этом компьютере.",
+    "tr": "Aramadaki küre, aramayla birlikte hareket eder. Daha az güç harcayan sabit bir küre için bunu kapatın. Sisteminiz hareketin azaltılmasını istediğinde de sabit kalır. Tüm ses modlarında, bu bilgisayarda geçerlidir.",
+    "zh-Hans": "通话中的光球会随通话而动。关闭后光球保持静止，更省电。系统要求减弱动态效果时，它也会保持静止。适用于所有语音模式，仅限这台电脑。",
+    "zh-Hant": "通話中的光球會隨通話而動。關閉後光球保持靜止，更省電。系統要求減少動態效果時，它也會保持靜止。適用於所有語音模式，僅限這台電腦。"
   }
 }

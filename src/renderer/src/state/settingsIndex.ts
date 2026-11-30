@@ -181,6 +181,7 @@ function drawnSettings(): IndexedSetting[] {
     { id: 'voice.speechToText', label: t('Speech to text'), page: 'voice', section: t('Classic'), fallback: 'voice.mode' },
     { id: 'voice.talkOver', label: t('Talk over it on the speaker'), page: 'voice', section: voiceMode, fallback: 'voice.mode' },
     { id: 'voice.saveCalls', label: t('Save calls to Sessions'), page: 'voice', section: voiceMode, fallback: 'voice.mode' },
+    { id: 'voice.animateCallOrb', label: t('Animate the call orb'), page: 'voice' },
     { id: 'voice.greeting', label: t('Greet me when a call connects'), page: 'voice', section: liveStyle, terms: [t('Greeting')], fallback: 'voice.mode' },
     { id: 'voice.tone', label: t('Tone'), page: 'voice', section: liveStyle, fallback: 'voice.mode' },
     { id: 'voice.answerLength', label: t('Answer length'), page: 'voice', section: liveStyle, fallback: 'voice.mode' },

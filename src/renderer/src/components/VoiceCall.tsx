@@ -3,7 +3,8 @@ import { t } from '@shared/i18n'
 import { useRecorder } from '../state/useRecorder'
 import { stopReading } from '../state/readAloud'
 import { blobToBase64, speak, spokenText, transcribe } from '../state/voice'
-import { MAX_TURN_S, callStep, micScale, type CallPhase } from '../state/call'
+import { MAX_TURN_S, callStep, type CallPhase } from '../state/call'
+import { CallOrb } from './CallOrb'
 import { speechOutput } from '../state/speechOutput'
 import { speakHere } from '../state/speechServerSpeech'
 import { afterReply, continuousConversation, pushToTalk } from '../state/classicVoice'
@@ -101,8 +102,8 @@ export function VoiceCall({ profile, onSay, running, turnsDone, lastReply, onSto
   }, [recorder.error])
 
   // While listening: the end of what was said is a pause after speech. Heard each frame from the
-  // microphone, with the orb moved on the page, not drawn again through React (desktop#545).
-  const orb = useRef<HTMLSpanElement | null>(null)
+  // microphone, with the orb reading the level each frame, not drawn again through React (desktop#545).
+  const micLevel = useRef(0)
   const elapsedNow = useRef(0)
   elapsedNow.current = recorder.elapsed
   const finishNow = useRef(finishTurn)
@@ -111,7 +112,7 @@ export function VoiceCall({ profile, onSay, running, turnsDone, lastReply, onSto
     if (phase !== 'listening' || !recorder.recording) return
     let finished = false
     const unsubscribe = recorder.onLevel(level => {
-      if (orb.current) orb.current.style.transform = `scale(${micScale(level)})`
+      micLevel.current = level
       if (finished) return
       const step = callStep(voice.current, level, performance.now(), elapsedNow.current)
       voice.current = step.state
@@ -123,7 +124,7 @@ export function VoiceCall({ profile, onSay, running, turnsDone, lastReply, onSto
     })
     return () => {
       unsubscribe()
-      if (orb.current) orb.current.style.transform = ''
+      micLevel.current = 0
     }
   }, [phase, recorder.recording, recorder.onLevel])
 
@@ -278,7 +279,7 @@ export function VoiceCall({ profile, onSay, running, turnsDone, lastReply, onSto
   return (
     <div className={`voice-call phase-${phase}`} role="region" aria-label={t('Voice call')}>
       <div className="voice-call-status">
-        <span ref={orb} className="voice-call-orb" />
+        <CallOrb phase={phase} level={micLevel} />
         <div className="voice-call-words">
           <strong>{status}</strong>
           {problem ? (

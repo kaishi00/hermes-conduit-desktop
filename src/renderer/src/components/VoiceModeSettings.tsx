@@ -76,6 +76,7 @@ import { Select } from './Select'
 import { LiveCallStyleSettings } from './LiveCallStyleSettings'
 import { HermesSpeechSettings } from './HermesSpeechSettings'
 import { continuousConversation, pushToTalk, setContinuousConversation, setPushToTalk } from '../state/classicVoice'
+import { animatesCallOrb, setAnimatesCallOrb } from '../state/liquidOrb'
 import { setTalksOver, talksOver } from '../state/speakerGate'
 
 /** Settings > Voice's mode, after the phone's Voice mode: Classic, or GPT-Live with how it's paid for. */
@@ -93,6 +94,7 @@ export function VoiceModeSettings({ profile }: { profile?: string }) {
   const [talkOver, setTalkOver] = useState(talksOver)
   const [holdToTalk, setHoldToTalk] = useState(pushToTalk)
   const [continuous, setContinuous] = useState(continuousConversation)
+  const [animateOrb, setAnimateOrb] = useState(() => animatesCallOrb())
   const [geminiMemory, setGeminiMemory] = useState(geminiSendsMemory)
   const [geminiPersona, setGeminiPersona] = useState(geminiSendsPersona)
   const [geminiPick, setGeminiPick] = useState(geminiVoice)
@@ -596,6 +598,20 @@ export function VoiceModeSettings({ profile }: { profile?: string }) {
           <LiveCallStyleSettings mode={mode} profile={profile} />
         </>
       ) : null}
+      <label className="toggle" data-setting="voice.animateCallOrb">
+        <input
+          type="checkbox" role="switch"
+          checked={animateOrb}
+          onChange={e => {
+            setAnimateOrb(e.target.checked)
+            setAnimatesCallOrb(e.target.checked)
+          }}
+        />
+        {t('Animate the call orb')}
+      </label>
+      <p className="meta settings-caption">
+        {t('The orb on a call moves with the call. Turn this off for a still orb that uses less power. It also holds still when your system asks for reduced motion. Applies to every voice mode, on this computer.')}
+      </p>
     </div>
   )
 }
