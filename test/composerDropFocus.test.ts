@@ -68,4 +68,27 @@ describe('a file dropped into a chat leaves the caret in the composer (desktop#9
     expect(after.selectionStart).toBe(5)
     act(() => root.unmount())
   })
+
+  it('keeps a selected range instead of collapsing it to a caret', async () => {
+    const { host, root, zone } = await draw()
+    const field = host.querySelector<HTMLTextAreaElement>('#composer-input')!
+    act(() => {
+      field.focus()
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!
+      setter.call(field, 'hello')
+      field.setSelectionRange(2, 5)
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await settle()
+    field.setSelectionRange(2, 5)
+    dropFile(zone, new File(['a note'], 'note.txt', { type: 'text/plain' }))
+    await settle()
+    await new Promise(resolve => setTimeout(resolve, 20))
+    await settle()
+    const after = host.querySelector<HTMLTextAreaElement>('#composer-input')!
+    expect(document.activeElement).toBe(after)
+    expect(after.selectionStart).toBe(2)
+    expect(after.selectionEnd).toBe(5)
+    act(() => root.unmount())
+  })
 })

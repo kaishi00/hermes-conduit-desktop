@@ -161,6 +161,7 @@ export function Composer({
   const [dismissed, setDismissed] = useState<string | null>(null)
   const area = useRef<HTMLTextAreaElement>(null)
   const picker = useRef<HTMLInputElement>(null)
+  const focusTimer = useRef<number | null>(null)
   const recorder = useRecorder()
   const [transcribing, setTranscribing] = useState(false)
   // The recording's meter moves on the page each frame, not through a draw of the composer (desktop#545).
@@ -197,7 +198,11 @@ export function Composer({
     setAttachments(kept?.attachments ?? [])
     setNotice(null)
     setReplyTo(kept?.replyTo ?? null)
-    return () => composerDrafts.save(storeKey, shownDraft.current)
+    return () => {
+      // A staged file that finishes after the chat changed must not take the new chat's focus.
+      if (focusTimer.current) clearTimeout(focusTimer.current)
+      composerDrafts.save(storeKey, shownDraft.current)
+    }
   }, [storeKey])
 
   // A quote lands once per request.
@@ -242,8 +247,10 @@ export function Composer({
     const tooLarge = files.filter(f => f.size > limit)
     const fitting = files.filter(f => f.size <= limit)
     const unread: string[] = []
-    // A drop takes focus from the field; keep the place it had, or the end of the draft when it wasn't focused.
-    const place = document.activeElement === area.current ? (area.current?.selectionStart ?? caret) : text.length
+    // A drop takes focus from the field; keep the place or selection it had, or the end of an unfocused draft.
+    const focused = document.activeElement === area.current
+    const from = focused ? (area.current?.selectionStart ?? caret) : text.length
+    const to = focused ? (area.current?.selectionEnd ?? from) : from
     setNotice(tooLarge.length ? tooLargeMessage(tooLarge.map(f => f.name)) : null)
     setStaging(n => n + 1)
     try {
@@ -260,12 +267,15 @@ export function Composer({
     } finally {
       setStaging(n => n - 1)
       // After the drop has finished: the browser's own focus change would otherwise take it back.
-      window.setTimeout(() => {
+      if (focusTimer.current) clearTimeout(focusTimer.current)
+      focusTimer.current = window.setTimeout(() => {
+        focusTimer.current = null
         const field = area.current
-        if (!field) return
-        const at = Math.min(place, field.value.length)
+        if (!field || shownKey.current !== storeKey) return
+        const start = Math.min(from, field.value.length)
+        const end = Math.min(to, field.value.length)
         field.focus()
-        field.setSelectionRange(at, at)
+        field.setSelectionRange(start, end)
       }, 0)
     }
   }
