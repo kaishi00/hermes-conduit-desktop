@@ -915,6 +915,57 @@ describe('what a page is asked, run for real', () => {
     // A page with a long poll would otherwise hold every reload for the whole wait.
     expect(LONG_MS).toBeLessThan(SETTLE_MAX_MS)
   })
+
+  /** A page that answers a scroll script, the settle probe and the one look after the jump. */
+  function jumpedPage(scroll: Record<string, unknown>, look: Record<string, unknown>): FakePage {
+    const page = fakePage()
+    page.run = async code => {
+      if (code.includes('if (0 <= 0)')) return JSON.stringify({ success: true, elements: [], ...look })
+      if (code.includes('var chaseBegan')) return JSON.stringify({ success: true, acted: 'sent to the top', ...scroll })
+      if (code.includes('aria-busy')) return JSON.stringify({ success: true, shape: 'same', busy: false })
+      return JSON.stringify({ success: true })
+    }
+    return page
+  }
+
+  it('says a top that held in the chase but moved while the page settled', async () => {
+    const page = jumpedPage(
+      { jumps: 2, note: 'The page moved as it loaded, so it took 2 jumps to stay at the top.', heightWas: 5000 },
+      { view: { scrollY: 900, pageHeight: 6000, atTop: false } }
+    )
+    const result = await actOnPage(page, { kind: 'scroll', to: 'top' }, live())
+    expect(result.view).toMatchObject({ scrollY: 900, atTop: false })
+    expect(result.note).toBe(TOP_MOVED)
+  })
+
+  it('drops a chase that gave up when the settled look is at the top', async () => {
+    const page = jumpedPage(
+      { jumps: 3, note: TOP_MOVED, heightWas: 5000 },
+      { view: { scrollY: 0, pageHeight: 5000, atTop: true } }
+    )
+    const result = await actOnPage(page, { kind: 'scroll', to: 'top' }, live())
+    expect(result.view).toMatchObject({ scrollY: 0, atTop: true })
+    expect(result.note).toBeUndefined()
+  })
+
+  it('promises more controls only when this look actually lists the most a look holds', async () => {
+    document.body.innerHTML = Array.from({ length: INVENTORY_MAX + 10 }, (_, i) => `<button>Item ${i}</button>`).join('')
+    const first = await actOnPage(realPage(), { kind: 'elements' }, live())
+    expect(first.note).toContain(LIST_FULL)
+    // A later look asks for fewer: the book still holds the 120 from the first, but this list has 40.
+    const second = await actOnPage(realPage(), { kind: 'elements', full: true, max: 40 }, live())
+    expect(second.elements).toHaveLength(40)
+    expect(second.note ?? '').not.toContain(LIST_FULL)
+  })
+
+  it('does not promise hidden controls will scroll into the list', async () => {
+    document.body.innerHTML =
+      Array.from({ length: INVENTORY_MAX }, (_, i) => `<button>Shown ${i}</button>`).join('') +
+      Array.from({ length: 10 }, (_, i) => `<button aria-hidden="true">Hidden ${i}</button>`).join('')
+    const result = await actOnPage(realPage(), { kind: 'elements' }, live())
+    expect(result.elements).toHaveLength(INVENTORY_MAX)
+    expect(result.note ?? '').not.toContain(LIST_FULL)
+  })
 })
 
 describe('the bot’s pointer and marks', () => {

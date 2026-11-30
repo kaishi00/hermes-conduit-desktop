@@ -322,13 +322,17 @@ export function engineSource(): string {
       var view = doc.defaultView;
       if (all.length <= ${INVENTORY_MAX} || !view) { return all; }
       // More than a look holds: only then can the list have left any out, and only then is it put in this order.
-      holder.wide = true;
       var near = [];
       var far = [];
+      var shown = 0;
       for (var i = 0; i < all.length; i++) {
+        if (!visibility.visible(all[i])) { continue; }
+        shown++;
         var r = all[i].getBoundingClientRect();
         (r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < view.innerHeight && r.right > 0 && r.left < view.innerWidth ? near : far).push(all[i]);
       }
+      // Only what a look could list counts: hidden and unlabelled candidates never scroll into it.
+      if (shown > ${INVENTORY_MAX}) { holder.wide = true; }
       return near.concat(far);
     }
   };
@@ -683,7 +687,7 @@ function scriptedScript(who: string, action: HandsAction, settleMs: number, prob
   if (!result.success) { return Promise.resolve(JSON.stringify(result)); }
   if (${settleMs} <= 0) {
     try { result.view = viewOf(true); } catch (err) {}
-    if (result.elements && holder.wide && holder.book && holder.book.length >= ${INVENTORY_MAX}) { result.note = (result.note ? result.note + ' ' : '') + ${JSON.stringify(LIST_FULL)}; }
+    if (result.elements && holder.wide && result.elements.length >= ${INVENTORY_MAX}) { result.note = (result.note ? result.note + ' ' : '') + ${JSON.stringify(LIST_FULL)}; }
     // For a page just landed on: whether it shows anything at all, words or pictures, controls or none.
     if (${probe}) {
       try {
@@ -1390,8 +1394,10 @@ async function jumped(page: HandsPage, end: 'top' | 'bottom', jump: HandsResult 
   if (look.kind !== 'answered' || !look.result.success) return { ...result, note: [said, NAVIGATED].filter(Boolean).join(' ') }
   const { elements, delta, url, title, view } = look.result
   const grew = end === 'bottom' && view && typeof heightWas === 'number' && view.pageHeight > heightWas + GREW_PX ? { from: heightWas, to: view.pageHeight } : null
-  const moved = end === 'top' && view && !view.atTop && !said ? TOP_MOVED : null
+  const moved = end === 'top' && view && !view.atTop && said !== TOP_MOVED ? TOP_MOVED : null
+  // A chase that gave up said the top moved; a look that now holds there makes that note stale.
+  const stale = end === 'top' && view?.atTop && said === TOP_MOVED ? null : said
   // The words for a page that grew stand in for how many jumps it took: the jumps were the page growing.
-  const note = [grew ? bottomGrew(grew.from, grew.to) : (moved ?? said), look.result.note].filter(Boolean).join(' ')
+  const note = [grew ? bottomGrew(grew.from, grew.to) : (moved ?? stale), look.result.note].filter(Boolean).join(' ')
   return { ...result, ...(elements ? { elements } : {}), ...(delta ? { delta } : {}), url, title, ...(view ? { view } : {}), ...(grew ? { grew } : {}), ...(note ? { note } : {}) }
 }
