@@ -50,7 +50,8 @@ export function readHiddenOnly(marks: ChatMarks, rows: ChatRow[], visible: Recor
     const key = markKey(row)
     if (marks.unread.includes(key)) continue
     const at = visible[row.id]
-    const seenAt = marks.seen[key] ?? marks.baseline
+    // A read on another device (Hermes' watermark, issue 3492) counts as a look too.
+    const seenAt = Math.max(marks.seen[key] ?? marks.baseline, row.readAt ?? 0)
     if (at !== null && at * 1000 > seenAt) continue
     if ((row.activeAt ?? 0) <= seenAt) continue
     seen = seen ?? { ...marks.seen }
@@ -104,9 +105,12 @@ export function useHiddenRowReads(
           if (!visible || askedHost !== hostNow.current) return
           updateMarks(current => readHiddenOnly(current, batch, visible))
         })
-        .catch(() => {
-          // An older plugin, or the host away: the dots stay by activity.
-          unserved.current = true
+        .catch((error: unknown) => {
+          // An older plugin without the route: asked again only after a reconnect.
+          // Any other failure (a timeout, the host away) tries again on the next change.
+          if ((error as { code?: unknown })?.code === 404) unserved.current = true
+          else for (const row of batch) asked.current.delete(markKey(row))
+          // Either way the dots stay by activity.
         })
     }
   }, [http, connected, rows, marks, updateMarks, host])

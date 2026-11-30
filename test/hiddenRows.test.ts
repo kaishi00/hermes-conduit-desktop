@@ -47,4 +47,11 @@ describe('hidden rows (hermes-conduit#3594)', () => {
     expect(lastVisiblePath('default')).toBe('/api/plugins/conduit_push/sessions/last-visible')
     expect(lastVisiblePath('work bot')).toBe('/api/plugins/conduit_push/sessions/last-visible?profile=work%20bot')
   })
+
+  it("counts a read on another device as the last look", () => {
+    const bot = row('bot', 200_000, { readAt: 150_000 })
+    const before = marks({ 'default\tbot': 100_000 })
+    // Shown at 120 s: after the look here, before the read on the phone.
+    expect(readHiddenOnly(before, [bot], { bot: 120 }).seen['default\tbot']).toBe(200_000)
+  })
 })

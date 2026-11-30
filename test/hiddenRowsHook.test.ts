@@ -28,9 +28,9 @@ describe('useHiddenRowReads (hermes-conduit#3594)', () => {
     expect(http).toHaveBeenCalledTimes(2)
   })
 
-  it('stops asking a host without the route until it reconnects', async () => {
+  it('stops asking a host without the route until it reconnects, and retries other failures', async () => {
     const http = vi.fn(async () => {
-      throw new Error('404')
+      throw Object.assign(new Error('not found'), { code: 404 })
     })
     const props = { http, rows: [row('bot', 200_000)], host: 'a', update: () => undefined }
     const rendered = renderHook(hook, props)
@@ -38,6 +38,15 @@ describe('useHiddenRowReads (hermes-conduit#3594)', () => {
     rendered.rerender({ ...props, rows: [row('bot', 300_000)] })
     await settle()
     expect(http).toHaveBeenCalledTimes(1)
+
+    const flaky = vi.fn(async () => {
+      throw Object.assign(new Error('timeout'), { code: 504 })
+    })
+    const again = renderHook(hook, { ...props, http: flaky })
+    await settle()
+    again.rerender({ ...props, http: flaky, rows: [row('bot', 200_000)] })
+    await settle()
+    expect(flaky).toHaveBeenCalledTimes(2)
   })
 
   it("drops an answer that lands after a switch to another dashboard", async () => {
