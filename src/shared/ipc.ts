@@ -8,6 +8,7 @@ import type { DeviceReport } from './deviceReports'
 import type { GraphicsState } from './graphics'
 import type { UpdateState } from './updates'
 import type { SharedBrowserApi } from './sharedBrowser'
+import type { StorageBackup } from './storageBackup'
 
 /** How a dashboard lets us in, from its public sign-in discovery and status. */
 /** `browser`: signed in on the dashboard's own page, or its login proxy's, in Conduit's sign-in window; its cookies are the sign-in. */
@@ -244,6 +245,8 @@ export interface ConduitApi {
   language: { choice: LanguageChoice; resolved: Language }
   /** Saves a new choice; every window reloads in it. */
   setLanguage(choice: LanguageChoice): void
+  /** Sends the whole local storage to the copy the main process keeps (shared/storageBackup.ts). */
+  saveStorage(backup: StorageBackup): void
   /** Light or dark, as picked in Settings > Appearance when the window opened. */
   theme: ThemeChoice
   /** Saves a new choice; the window follows it at once. */
@@ -758,6 +761,8 @@ export const IPC = {
   language: 'conduit:language',
   setLanguage: 'conduit:set-language',
   theme: 'conduit:theme',
+  storageBackup: 'conduit:storage-backup',
+  saveStorage: 'conduit:save-storage',
   setTheme: 'conduit:set-theme',
   appIcon: 'conduit:app-icon',
   setAppIcon: 'conduit:set-app-icon',

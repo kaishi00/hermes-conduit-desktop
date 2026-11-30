@@ -16,6 +16,14 @@ import {
   type Platform,
   type RpcOutcome
 } from '../shared/ipc'
+import { cleanBackup, restoreStorage } from '../shared/storageBackup'
+
+// Before the page's scripts read it: local storage that came up empty gets the copy back (shared/storageBackup.ts).
+try {
+  restoreStorage(window.localStorage, cleanBackup(ipcRenderer.sendSync(IPC.storageBackup)), () => crypto.randomUUID())
+} catch {
+  // No storage in this frame: nothing to restore.
+}
 
 /**
  * One ipcRenderer listener per channel, fanned out to every subscriber: many
@@ -65,6 +73,7 @@ const api: ConduitApi = {
   setLanguage: choice => ipcRenderer.send(IPC.setLanguage, choice),
   theme: ipcRenderer.sendSync(IPC.theme) as ConduitApi['theme'],
   setTheme: choice => ipcRenderer.send(IPC.setTheme, choice),
+  saveStorage: backup => ipcRenderer.send(IPC.saveStorage, backup),
   appIcon: ipcRenderer.sendSync(IPC.appIcon) as ConduitApi['appIcon'],
   setAppIcon: choice => ipcRenderer.send(IPC.setAppIcon, choice),
   onAppIcon: listener => listen<AppIconChoice>(IPC.setAppIcon, listener),

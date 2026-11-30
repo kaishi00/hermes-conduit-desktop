@@ -1,3 +1,5 @@
+// First: a run from source keeps its own data folder (devProfile.ts).
+import './devProfile'
 import {
   BrowserWindow,
   ClipboardItem,
@@ -125,6 +127,7 @@ import { setLanguage, t } from '../shared/i18n'
 import { STALLED_CLOSE_CODE, STALLED_REASON, liveSendDecision } from './liveBacklog'
 import { trustSystemRoots } from './systemRoots'
 import { naturalScroll, watchNavigateBack } from './navigateBack'
+import { flushStorageBackup, saveStorageBackup, storageBackup } from './storageBackup'
 import { checkForUpdates, downloadUpdate, installUpdate, setAutoUpdate, startUpdates, updateState } from './updates'
 import { applyOverlay, cleanCount, cleanImage, setAppBadge } from './appBadge'
 
@@ -673,6 +676,10 @@ function registerIpc(): void {
       if (!window.isDestroyed()) window.webContents.reload()
     }
   })
+  ipcMain.on(IPC.storageBackup, event => {
+    event.returnValue = storageBackup()
+  })
+  ipcMain.on(IPC.saveStorage, (_event, backup: unknown) => saveStorageBackup(backup))
   ipcMain.on(IPC.theme, event => {
     event.returnValue = themeChoice()
   })
@@ -1498,7 +1505,10 @@ if (!app.requestSingleInstanceLock()) {
   if (process.defaultApp && process.argv.length >= 2) app.setAsDefaultProtocolClient(LINK_SCHEME, process.execPath, [resolve(process.argv[1]!)])
   else app.setAsDefaultProtocolClient(LINK_SCHEME)
   // After every window has closed, so a move or maximize just before Quit is kept too.
-  app.on('will-quit', () => saveWindowPlaces())
+  app.on('will-quit', () => {
+    saveWindowPlaces()
+    flushStorageBackup()
+  })
   app.on('before-quit', () => {
     quitting = true
     saveWindowPlaces()

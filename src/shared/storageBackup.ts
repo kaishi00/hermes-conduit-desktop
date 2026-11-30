@@ -1,0 +1,93 @@
+/**
+ * A copy of the app's local storage, kept by the main process beside
+ * settings.json, so the choices kept only on this computer (the voice mode,
+ * live voices, consents, appearance, the installation id…) survive Chromium
+ * starting the app with empty local storage. That happened after a relaunch
+ * whose store couldn't be opened: the app came up as if new, Classic voice
+ * and all, and what it saved went to files the next launch didn't read.
+ *
+ * Local storage holds a mark that the copy holds too. A store without it is
+ * one that came up empty, so every value of the copy it lacks goes back in,
+ * before the page's own scripts read it (the preload restores). A store with
+ * the mark is the real one and is never touched. Values over VALUE_MAX
+ * (caches of chats and answers, which fill again) are left out of the copy.
+ */
+
+export const STORAGE_MARK_KEY = 'conduit.storageMark'
+export const VALUE_MAX = 64 * 1024
+export const BACKUP_MAX = 4 * 1024 * 1024
+
+export interface StorageBackup {
+  mark: string
+  items: Record<string, string>
+}
+
+type Storage = Pick<globalThis.Storage, 'getItem' | 'setItem' | 'key' | 'length'>
+
+/** The copy as read from disk or sent over IPC; null for anything else. */
+export function cleanBackup(raw: unknown): StorageBackup | null {
+  if (!raw || typeof raw !== 'object') return null
+  const { mark, items } = raw as { mark?: unknown; items?: unknown }
+  if (typeof mark !== 'string' || !mark || mark.length > 100 || !items || typeof items !== 'object' || Array.isArray(items)) return null
+  const clean: Record<string, string> = {}
+  let size = 0
+  for (const [key, value] of Object.entries(items as Record<string, unknown>)) {
+    if (typeof value !== 'string' || value.length > VALUE_MAX || key.length > 1000) continue
+    size += key.length + value.length
+    if (size > BACKUP_MAX) break
+    clean[key] = value
+  }
+  return { mark, items: clean }
+}
+
+/** What the copy keeps of `storage`: every value up to VALUE_MAX, smallest first once the whole passes BACKUP_MAX. */
+export function snapshot(storage: Storage, mark: string): StorageBackup {
+  const entries: [string, string][] = []
+  try {
+    for (let i = 0; i < storage.length; i++) {
+      const key = storage.key(i)
+      if (key === null || key === STORAGE_MARK_KEY) continue
+      const value = storage.getItem(key)
+      if (value !== null && value.length <= VALUE_MAX) entries.push([key, value])
+    }
+  } catch {
+    // Storage blocked: what was read so far.
+  }
+  entries.sort((a, b) => a[0].length + a[1].length - (b[0].length + b[1].length))
+  const items: Record<string, string> = {}
+  let size = 0
+  for (const [key, value] of entries) {
+    size += key.length + value.length
+    if (size > BACKUP_MAX) break
+    items[key] = value
+  }
+  return { mark, items }
+}
+
+/**
+ * Puts the copy back into a store that came up empty, and gives the store its
+ * mark. Returns the mark the store now has and how many values came back;
+ * `newMark` names a store that never had a copy.
+ */
+export function restoreStorage(storage: Storage, backup: StorageBackup | null, newMark: () => string): { mark: string; restored: number } {
+  let current: string | null = null
+  try {
+    current = storage.getItem(STORAGE_MARK_KEY)
+  } catch {
+    return { mark: backup?.mark ?? newMark(), restored: 0 }
+  }
+  if (current) return { mark: current, restored: 0 }
+  const mark = backup?.mark ?? newMark()
+  let restored = 0
+  try {
+    for (const [key, value] of Object.entries(backup?.items ?? {})) {
+      if (key === STORAGE_MARK_KEY || storage.getItem(key) !== null) continue
+      storage.setItem(key, value)
+      restored++
+    }
+    storage.setItem(STORAGE_MARK_KEY, mark)
+  } catch {
+    // Storage full or blocked: the rest stays as it is.
+  }
+  return { mark, restored }
+}
