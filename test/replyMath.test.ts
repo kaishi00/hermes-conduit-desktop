@@ -144,6 +144,8 @@ describe('math in replies (issue 3572)', () => {
     expect(latex('see $[a\\]b](https://example.com)$ here')).toEqual([])
     // A refused pair's close opens nothing.
     expect(latex('so $$[docs](/help)$$ and $$x$$ holds')).toEqual(['x'])
+    // Even when a formula in the label stops the scan before it.
+    expect(latex('so $$[a $y$ b](/help)$$ and $$z$$ holds')).toEqual(['y', 'z'])
     // A definition after a thematic break is taken out of the text.
     expect(latex('Intro\n\n---\n[id]: /target/$x$')).toEqual([])
   })
