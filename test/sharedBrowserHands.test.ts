@@ -330,6 +330,36 @@ describe('the bot’s hands', () => {
     expect(fits.sent).toEqual([])
   })
 
+  it('says where the page is in a scroll that went nowhere too', async () => {
+    const view = { scrollY: 0, pageHeight: 600, height: 600, width: 800, atTop: true, atBottom: true }
+    expect(await actOnPage(scrollPage({ span: 0, view }, {}), { kind: 'scroll' }, live())).toMatchObject({ acted: 'did not scroll', view })
+    expect(await actOnPage(scrollPage({ view }, {}), { kind: 'scroll', amount: 0 }, live())).toMatchObject({ success: false, view })
+  })
+
+  it('wheels over a frame in a page that fits, and says its scroll can’t be measured', async () => {
+    const page = scrollPage({ span: 0, frame: true }, { scrolled: { by: 0, of: 'the page', how: 'frame' }, ends: { top: true, bottom: true } })
+    const result = await actOnPage(page, { kind: 'scroll', amount: 300 }, live())
+    expect(result).toMatchObject({ success: true, acted: 'wheeled over a frame in the page' })
+    expect(result.note).toContain('can’t be measured from here')
+    expect(wheeled(page).reduce((sum, event) => sum + event.deltaY, 0)).toBe(-300)
+  })
+
+  it('stops the wheel when the user takes the page mid-scroll', async () => {
+    const page = scrollPage({}, { scrolled: { by: 400, of: 'the page', how: 'wheel' }, ends: { top: false, bottom: false } })
+    const stop = new AbortController()
+    const send = page.send
+    page.send = event => {
+      send(event)
+      if (wheeled(page).length === 2) stop.abort('user')
+    }
+    const result = await actOnPage(page, { kind: 'scroll', amount: 400 }, stop.signal)
+    expect(result.success).toBe(false)
+    expect(result.error).toContain('The user started using the page')
+    expect(wheeled(page)).toHaveLength(2)
+    // The page isn't read for an answer the bot no longer gets.
+    expect(page.scripts).toEqual(['anchor'])
+  })
+
   // --- A hover: "reports success, no observable effect" -------------------------------------------------
 
   it('says whether the page has the pointer over the target, and what is under it', async () => {
@@ -341,6 +371,9 @@ describe('the bot’s hands', () => {
     // Hovered, and nothing came of it: the bot hears that the control may open on a click.
     const quiet = await actOnPage(fakePage({ finish: { hit: null, hovering: true, under: 'button "Buy"' } }), { kind: 'hover', ref: 'btn-buy' }, live())
     expect(quiet).toMatchObject({ success: true, note: HOVER_NO_CHANGE })
+    // A page that changed before it could be read again says so, and nothing about a hover it didn't see.
+    const unread = await actOnPage(fakePage({ finish: { delta: undefined, hit: undefined, note: 'The page changed before it could be re-read: gone' } }), { kind: 'hover', ref: 'btn-buy' }, live())
+    expect(unread).toMatchObject({ success: true, note: 'The page changed before it could be re-read: gone' })
   })
 
   it('nudges a pointer the page doesn’t see over the target, and fails a hover that never took', async () => {
@@ -368,6 +401,8 @@ describe('the bot’s hands', () => {
     const field = fakePage({ locate: { tag: 'INPUT' } })
     await actOnPage(field, { kind: 'press', ref: 'inp-q', key: 'Escape' }, live())
     expect(kinds(field).slice(0, 3)).toEqual(['mouseMove', 'mouseMove', 'mouseMove'])
+    // No key named is Enter, and the answer names it.
+    expect((await actOnPage(fakePage({ locate: { tag: 'INPUT' } }), { kind: 'press', ref: 'inp-q' }, live())).acted).toBe('pressed Enter on button "Buy"')
   })
 
   it('says how to allow a printable key on the page, in a field every Hermes carries too', async () => {
@@ -405,6 +440,22 @@ describe('a page that has loaded and not drawn yet', () => {
     await vi.advanceTimersByTimeAsync(2000)
     expect(await answer).toMatchObject({ success: true, acted: 'reloaded the page', title: 'Slow App', note: RELOADED, elements: [{ ref: 'btn-go-on' }] })
     expect(page.scripts).toHaveLength(3)
+  })
+
+  it('takes a page of words with nothing to press as drawn, after a moment for controls to come', async () => {
+    // An article, a "thank you" page: no elements on any read, and it is not still drawing.
+    vi.useFakeTimers()
+    const page = fakePage()
+    page.run = async () => {
+      page.scripts.push('read')
+      return JSON.stringify({ success: true, elements: [], title: 'Thank you', drawn: true, note: 'No interactive elements found — the page may still be loading.' })
+    }
+    const answer = landed(page, 'clicked button "Pay"')
+    await vi.advanceTimersByTimeAsync(1500)
+    const result = await answer
+    expect(result).toMatchObject({ success: true, acted: 'clicked button "Pay"', title: 'Thank you', note: 'That opened another page: this is what is on it.' })
+    expect(result).not.toHaveProperty('drawn')
+    expect(page.scripts.length).toBeLessThan(5)
   })
 
   it('says it is still drawing when nothing came in time', async () => {

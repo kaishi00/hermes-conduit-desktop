@@ -53,7 +53,7 @@ export interface HandsView {
 export type HandsResult = PreviewActResult & {
   view?: HandsView
   /** A scroll: how far it went (down is positive), what scrolled, and whether the wheel did it or script had to. */
-  scrolled?: { by: number; of: string; how: 'wheel' | 'script' }
+  scrolled?: { by: number; of: string; how: 'wheel' | 'script' | 'frame' }
   /** A hover: whether the page has the pointer over the target, and what is under the pointer. */
   hovering?: boolean
   under?: string
@@ -481,7 +481,7 @@ function finishScript(who: string, settleMs: number, at: { x: number; y: number 
       var out = act({ kind: 'elements' });
       watch('sweep');
       out.hit = w.__conduitHit || null;
-      out.view = viewOf(false);
+      out.view = viewOf(true);
       if (at) {
         var aimed = holder.aimed && holder.aimed.isConnected ? holder.aimed : null;
         var top = document.elementFromPoint(at.x, at.y);
@@ -498,13 +498,20 @@ function finishScript(who: string, settleMs: number, at: { x: number; y: number 
 }
 
 /** What needs no real input: a read of the page, a jump to its top or bottom, a scroll inside one part of it. */
-function scriptedScript(who: string, action: HandsAction, settleMs: number): string {
+function scriptedScript(who: string, action: HandsAction, settleMs: number, probe = false): string {
   return script(
     who,
     `  var result = act(${JSON.stringify(action)});
   if (!result.success) { return Promise.resolve(JSON.stringify(result)); }
   if (${settleMs} <= 0) {
     try { result.view = viewOf(true); } catch (err) {}
+    // For a page just landed on: whether it shows anything at all, words or pictures, controls or none.
+    if (${probe}) {
+      try {
+        var body = document.body;
+        result.drawn = !!body && (String(body.innerText || '').trim().length > 0 || !!document.querySelector('img, picture, canvas, video, svg'));
+      } catch (err) {}
+    }
     return Promise.resolve(JSON.stringify(result));
   }
   return wait(${settleMs}).then(function () { return scrollRest(); }).then(function () {
@@ -570,6 +577,9 @@ function scrollAnchorScript(who: string, at: { x: number; y: number } | null): s
   }
   if (!point) { point = { x: Math.round(window.innerWidth / 2), y: Math.round(track / 2) }; }
   w.__conduitScrolls = part;
+  // A frame under the wheel scrolls its own page, which can't be measured from this one.
+  var over = document.elementFromPoint(point.x, point.y);
+  w.__conduitScrollFrame = !part && !!over && /^(IFRAME|FRAME)$/.test(over.tagName);
   return Promise.resolve(JSON.stringify({
     page: Math.round((part ? part.clientHeight : window.innerHeight) * 0.9),
     point: point,
@@ -578,6 +588,8 @@ function scrollAnchorScript(who: string, at: { x: number; y: number } | null): s
     part: part ? nameOf(part) : '',
     partTop: part ? Math.round(part.scrollTop) : 0,
     partSpan: part ? part.scrollHeight - part.clientHeight : 0,
+    frame: w.__conduitScrollFrame,
+    view: viewOf(false),
     success: true
   }));`
   )
@@ -604,6 +616,8 @@ function scrollFinishScript(who: string, by: number, before: { pageTop: number; 
   return scrollRest(part).then(function () {
     var moved = went();
     if (moved.page || moved.part) { return; }
+    // The wheel went into a frame: its page took it, and this one stays where it is.
+    if (w.__conduitScrollFrame) { how = 'frame'; return; }
     var el = part && room(part) ? part : room(sc) ? sc : null;
     if (!el) { return; }
     how = 'script';
@@ -635,7 +649,9 @@ function markScript(who: string, action: HandsAction): string {
       `  var found = act(${locate});
   if (!found.success) { return JSON.stringify(found); }
   watch('pin', ${JSON.stringify(action.text ?? '')});
-  return JSON.stringify({ acted: 'pinned ' + String(found.acted || 'it').replace(/^looking at /, ''), success: true });`
+  var pinned = { acted: 'pinned ' + String(found.acted || 'it').replace(/^looking at /, ''), success: true };
+  try { pinned.view = viewOf(true); } catch (err) {}
+  return JSON.stringify(pinned);`
     )
   }
   if (action.kind === 'unpin') {
@@ -651,7 +667,9 @@ function markScript(who: string, action: HandsAction): string {
   var gone = 'cleared every pin';`
       }
   watch('unpin');
-  return JSON.stringify({ acted: gone, success: true });`
+  var cleared = { acted: gone, success: true };
+  try { cleared.view = viewOf(true); } catch (err) {}
+  return JSON.stringify(cleared);`
     )
   }
   const hold = action.kind === 'hold'
@@ -692,6 +710,8 @@ const SETTLE_MS = 220
 const HOVER_SETTLE_MS = 650
 /** How long a page that has loaded is given to draw something, when its first read finds nothing on it. */
 const DRAW_WAIT_MS = 3_000
+/** How long a page that shows words and nothing to use is given for its controls to come. */
+const WORDS_WAIT_MS = 750
 /** How long a click's re-render is given before the field is selected to be typed over. */
 const TYPE_RENDER_SETTLE_MS = 120
 const TYPE_CLEAR_ATTEMPTS = 2
@@ -801,9 +821,9 @@ async function clickAt(page: HandsPage): Promise<void> {
 }
 
 /** Wheels `down` pixels at the pointer; negative scrolls up. The channel's delta is the other way round. */
-async function wheelBy(page: HandsPage, down: number): Promise<void> {
+async function wheelBy(page: HandsPage, down: number, signal?: AbortSignal): Promise<void> {
   let sent = 0
-  for (let step = 1; step <= WHEEL_STEPS; step++) {
+  for (let step = 1; step <= WHEEL_STEPS && !signal?.aborted; step++) {
     const soFar = Math.round(down * easeOut(step / WHEEL_STEPS))
     const notch = soFar - sent
     sent = soFar
@@ -886,19 +906,23 @@ export async function landed(page: HandsPage, acted: string, note = 'That opened
   await sleep(150)
   // A page that builds itself by script has loaded before it has drawn anything: an empty read is asked again
   // for a moment, so the answer isn't a blank page that fills in right after (a reload of one, Eric's bot, 2026-11-29).
-  const drawnBy = Date.now() + DRAW_WAIT_MS
+  const began = Date.now()
   for (;;) {
-    const read = await trip(page, scriptedScript(page.who, { kind: 'elements' }, 0))
+    const read = await trip(page, scriptedScript(page.who, { kind: 'elements' }, 0, true))
     if (read.kind !== 'answered' || !read.result.success) return { acted, note: NAVIGATED, success: true }
-    if (!blank(read.result)) return withPointer(page, { ...read.result, acted, note, success: true })
-    if (Date.now() >= drawnBy) return withPointer(page, { ...read.result, acted, note: STILL_DRAWING, success: true })
+    const { drawn, ...result } = read.result
+    if (!blank(result)) return withPointer(page, { ...result, acted, note, success: true })
+    // A page of words or pictures with nothing to press (an article, a "thank you") is drawn all the same:
+    // it is given a moment for controls to come, and then it is the page.
+    if (drawn === true && Date.now() >= began + WORDS_WAIT_MS) return withPointer(page, { ...result, acted, note, success: true })
+    if (Date.now() >= began + DRAW_WAIT_MS) return withPointer(page, { ...result, acted, note: STILL_DRAWING, success: true })
     await sleep(250)
   }
 }
 
 function describeDone(action: HandsAction, target: string): string {
   if (action.kind === 'type') return `typed into ${target}${action.submit ? ' and submitted' : ''}`
-  if (action.kind === 'press') return `pressed ${action.key ?? ''} on ${target}`
+  if (action.kind === 'press') return `pressed ${action.key ?? 'Enter'} on ${target}`
   if (action.kind === 'hover') return `hovered over ${target}`
   return `clicked ${target}`
 }
@@ -1050,7 +1074,8 @@ function hovered(result: HandsResult, target: string): HandsResult {
     return { ...result, success: false, error: `The pointer went to ${what}, but the page doesn’t have it hovered: ${over}. Something may be covering it; call elements and try what is on top.` }
   }
   const acted = `hovered over ${what}`
-  if (changedPage(result)) return { ...result, acted, success: true }
+  // A read that failed says so itself, and knows nothing of the hover.
+  if (changedPage(result) || result.hovering !== true) return { ...result, acted, success: true }
   return { ...result, acted, success: true, note: HOVER_NO_CHANGE }
 }
 
@@ -1064,14 +1089,17 @@ async function driveScroll(page: HandsPage, action: HandsAction, signal: AbortSi
   const anchored = await trip(page, scrollAnchorScript(page.who, page.pointer.placed ? { x: page.pointer.x, y: page.pointer.y } : null))
   if (anchored.kind === 'failed') return { success: false, error: anchored.error }
   if (anchored.kind === 'silent') return { acted: 'scrolled', note: NAVIGATED, success: true }
-  const anchor = anchored.result as HandsResult & { page?: number; span?: number; pageTop?: number; part?: string; partTop?: number; partSpan?: number }
-  if (!anchor.span && !anchor.partSpan) return { success: true, acted: 'did not scroll', note: 'The page has nothing to scroll — it all fits already.' }
+  const anchor = anchored.result as HandsResult & { page?: number; span?: number; pageTop?: number; part?: string; partTop?: number; partSpan?: number; frame?: boolean }
+  const here = anchor.view ? { view: anchor.view } : {}
+  if (!anchor.span && !anchor.partSpan && !anchor.frame) return { ...here, success: true, acted: 'did not scroll', note: 'The page has nothing to scroll — it all fits already.' }
   // Nothing under the pointer scrolls, and the page doesn't: the wheel goes over the part of it that does.
   if (anchor.point && (!page.pointer.placed || anchor.point.x !== page.pointer.x || anchor.point.y !== page.pointer.y)) await glideTo(page, anchor.point)
   if (signal.aborted) return stopped(reasonOf(signal))
   const by = action.amount ?? anchor.page ?? 600
-  if (!by) return { success: false, error: 'An amount of 0 scrolls nowhere: give the pixels to scroll (negative is up), or leave it out for one screen.' }
-  await wheelBy(page, by)
+  if (!by) return { ...here, success: false, error: 'An amount of 0 scrolls nowhere: give the pixels to scroll (negative is up), or leave it out for one screen.' }
+  await wheelBy(page, by, signal)
+  // The user took the page, or paused the bot, as it scrolled: the wheel stopped there.
+  if (signal.aborted) return stopped(reasonOf(signal))
   const after = await trip(page, scrollFinishScript(page.who, by, { pageTop: anchor.pageTop ?? 0, partTop: anchor.partTop ?? 0 }, SETTLE_MS))
   if (after.kind !== 'answered') return { acted: 'scrolled the page', note: NAVIGATED, success: true }
   const { ends, ...result } = after.result as HandsResult & { ends?: { top: boolean; bottom: boolean } }
@@ -1085,6 +1113,9 @@ function scrolledResult(result: HandsResult, asked: number, ends?: { top: boolea
   const way = asked > 0 ? 'down' : 'up'
   const end = asked > 0 ? 'bottom' : 'top'
   const atEnd = asked > 0 ? ends?.bottom === true : ends?.top === true
+  if (result.scrolled?.how === 'frame') {
+    return { ...result, success: true, acted: 'wheeled over a frame in the page', note: 'The wheel went into a frame, a page of its own inside this one, and how far that scrolled can’t be measured from here. Call elements to see what shows now.' }
+  }
   if (!went) {
     if (atEnd) return { ...result, success: true, acted: 'did not scroll', note: `${of === 'the page' ? 'The page' : of} is already at the ${end}: there is nothing further ${way}.` }
     return { ...result, success: false, error: `Nothing scrolled: neither the wheel nor a scroll by script moved ${of}. view.scrollY is where the page is; try scroll with to: "${end}", or a ref of the part that scrolls.` }
