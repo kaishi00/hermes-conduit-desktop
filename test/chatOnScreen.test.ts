@@ -5,6 +5,7 @@ function harness(overrides: Partial<HolderDeps> = {}) {
   const sent: { profile?: string; body: Record<string, unknown> }[] = []
   let clock = 1_000_000
   let tick: (() => void) | null = null
+  let settle: (() => void) | null = null
   let engaged = true
   const holder = new ChatOnScreenHolder({
     device: 'mac',
@@ -14,6 +15,12 @@ function harness(overrides: Partial<HolderDeps> = {}) {
     takes: async () => true,
     engaged: () => engaged,
     now: () => clock,
+    after: (_ms, run) => {
+      settle = run
+      return () => {
+        settle = null
+      }
+    },
     every: (_ms, t) => {
       tick = t
       return () => {
@@ -30,6 +37,7 @@ function harness(overrides: Partial<HolderDeps> = {}) {
       tick?.()
     },
     renewing: () => tick !== null,
+    settle: () => settle?.(),
     setEngaged(value: boolean) {
       engaged = value
     }
@@ -81,6 +89,14 @@ describe('chat on screen', () => {
     h.holder.update(null, false)
     await h.holder.settled()
     expect(h.sent.at(-1)?.body).toEqual({ device: 'mac', hold_s: 0 })
+  })
+
+  it('sends the hold once more just after it starts, past a release another window sent as focus left it', async () => {
+    const h = harness()
+    h.holder.update(chat, true)
+    h.settle()
+    await h.holder.settled()
+    expect(h.sent.map(s => s.body.hold_s)).toEqual([90, 90])
   })
 
   it('lets a long turn left unattended push', async () => {

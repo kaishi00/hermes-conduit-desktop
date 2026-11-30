@@ -218,7 +218,9 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
   const running = useTranscriptValue(transcriptStore, state => state.running)
   const plan = useTranscriptValue(transcriptStore, state => state.plan)
   // A reply in this window's chat sends the phone no push while a turn runs in it here (chatOnScreen.ts).
-  useChatOnScreen(profile, [chat.liveId, chat.storedId], running, true, connected)
+  // Docked in the main window, only while its pane is shown (dockedShown, below).
+  const [dockedShown, setDockedShown] = useState(true)
+  useChatOnScreen(profile, [chat.liveId, chat.storedId], running, !docked || dockedShown, connected)
 
   // A Bot Chat goes by its bot's name: Hermes titles every one "Bot Chat".
   // A name given from this window's menu shows at once: Hermes sends no title for a rename.
@@ -509,6 +511,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
     if (!docked) return
     const off = window.conduit.onDockedShown(shown => {
       paneShown.current = shown
+      setDockedShown(shown)
       // Chats going away keeps the call: this pane stays mounted and hidden, and returning shows the call again.
     })
     // A tell sent before this listened is asked for again.

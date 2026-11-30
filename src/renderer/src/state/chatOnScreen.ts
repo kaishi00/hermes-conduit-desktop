@@ -28,6 +28,13 @@ export const CHAT_ON_SCREEN_PATH = '/api/plugins/conduit_push/notifications/on-s
 export const RENEW_MS = 30_000
 /** Three renewals, so one lost on the way doesn't end the hold (the plugin takes at most 600). */
 export const HOLD_S = 90
+/**
+ * A hold is sent again this soon after it starts: focus moving from one of this computer's windows to another, the
+ * one losing it lets the device's hold go, and that release can land after the new window's first hold.
+ */
+export const SETTLE_MS = 1_500
+/** A plugin that didn't take reports is asked again after this, so one updated while a window stays open is found. */
+export const ASK_AGAIN_MS = 5 * 60_000
 /** Nobody has used the window for this long: the hold goes and the reply pushes, as on the phone. */
 export const ENGAGED_MS = 120_000
 /** The plugin's own bound on a chat's ids (chat_on_screen.py MAX_IDS). */
@@ -69,6 +76,7 @@ export interface HolderDeps {
   engaged: () => boolean
   now?: () => number
   every?: (ms: number, tick: () => void) => () => void
+  after?: (ms: number, run: () => void) => () => void
 }
 
 /**
@@ -128,8 +136,19 @@ export class ChatOnScreenHolder {
         this.report(claim, 0)
       }
     }
+    const after =
+      this.deps.after ??
+      ((ms: number, run: () => void) => {
+        const timer = setTimeout(run, ms)
+        return () => clearTimeout(timer)
+      })
     tick()
-    this.stopTimer = every(RENEW_MS, tick)
+    const stopEvery = every(RENEW_MS, tick)
+    const stopSettle = after(SETTLE_MS, tick)
+    this.stopTimer = () => {
+      stopEvery()
+      stopSettle()
+    }
   }
 
   private stopRenewing() {
@@ -164,8 +183,8 @@ export class ChatOnScreenHolder {
   }
 }
 
-// Someone used this window: typed, clicked, scrolled or touched it.
-let usedAt = Date.now()
+// Someone used this window: typed, clicked, scrolled or touched it. A window nobody has touched yet isn't in use.
+let usedAt = Date.now() - ENGAGED_MS - 1
 let watchingUse = false
 function watchUse() {
   if (watchingUse || typeof window === 'undefined') return
@@ -205,9 +224,9 @@ export function useChatOnScreen(profile: string | undefined, ids: readonly (stri
   const holder = useRef<ChatOnScreenHolder | null>(null)
   const device = deviceFor(window.conduit.platform)
   if (!holder.current && device) {
-    watchUse()
-    // The plugin's answer per profile, kept for this window's life; one that couldn't tell is asked again next time.
-    const takes = new Map<string, boolean>()
+    // The plugin's answer per profile: a yes is kept for this window's life, a no for ASK_AGAIN_MS, and one that
+    // couldn't tell is asked again next time.
+    const takes = new Map<string, { answer: boolean; at: number }>()
     holder.current = new ChatOnScreenHolder({
       device,
       engaged: () => usedWithin(ENGAGED_MS),
@@ -215,11 +234,11 @@ export function useChatOnScreen(profile: string | undefined, ids: readonly (stri
       takes: async p => {
         const key = p ?? ''
         const known = takes.get(key)
-        if (known !== undefined) return known
+        if (known && (known.answer || Date.now() - known.at < ASK_AGAIN_MS)) return known.answer
         const status = await askPluginStatus(() => gateway.http('GET', withProfile(STATUS_PATH, p), undefined, 10_000))
         if (!status) return false
         const answer = serves(status, [CHAT_ON_SCREEN_CAPABILITY])
-        takes.set(key, answer)
+        takes.set(key, { answer, at: Date.now() })
         return answer
       }
     })
@@ -230,5 +249,8 @@ export function useChatOnScreen(profile: string | undefined, ids: readonly (stri
     holder.current?.update(claim, running)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the claim is its key
   }, [key, running])
-  useEffect(() => () => holder.current?.dispose(), [])
+  useEffect(() => {
+    watchUse()
+    return () => holder.current?.dispose()
+  }, [])
 }
