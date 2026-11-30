@@ -2,10 +2,10 @@ import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('electron', () => ({}))
 
-const { editMenuTemplate } = await import('../src/main/editMenu')
+const { editMenuTemplate, pageMenuTemplate } = await import('../src/main/editMenu')
 
 const flags = { canUndo: false, canRedo: false, canCut: true, canCopy: true, canPaste: true, canSelectAll: true, canDelete: true, canEditRichly: false }
-const params = (over: Partial<Parameters<typeof editMenuTemplate>[0]> = {}) => ({
+const params = (over: Partial<Parameters<typeof pageMenuTemplate>[0]> = {}) => ({
   isEditable: false,
   selectionText: '',
   misspelledWord: '',
@@ -81,5 +81,60 @@ describe('the right-click menu on text', () => {
     ])
     // A picture that hasn't loaded has nothing to copy.
     expect(editMenuTemplate(params({ mediaType: 'image', hasImageContents: false }), run)).toEqual([])
+  })
+})
+
+describe('the right-click menu in a page of the shared browser', () => {
+  // Eric, 2026-11-29: "there's no right-click menu for the user in the browser". The page's menu and the
+  // app's text menu were both asked for at one click on a link, a picture, selected text or a field, and
+  // two menus at once cancel each other on Windows and Linux. The page now has the one menu, with both in it.
+  const page = (over: Partial<Parameters<typeof pageMenuTemplate>[1]> = {}) => ({ bot: 'Furina', linkOpensHere: false, canGoBack: true, canGoForward: false, hasAddress: true, ...over })
+  const run = () => ({ ...actions(), openLink: vi.fn(), ask: vi.fn(), back: vi.fn(), forward: vi.fn(), reload: vi.fn(), openOutside: vi.fn() })
+
+  it('gives a bare spot of the page Ask and the page’s own commands', () => {
+    const did = run()
+    const items = pageMenuTemplate(params(), page(), did)
+    expect(labels(items)).toEqual(['Ask Furina About This Page', '—', 'Back', 'Forward', 'Reload', '—', 'Open in Browser'])
+    expect(items.find(i => i.label === 'Forward')?.enabled).toBe(false)
+    items.find(i => i.label === 'Ask Furina About This Page')?.click?.({} as never, undefined as never, {} as never)
+    expect(did.ask).toHaveBeenCalledWith({})
+  })
+
+  it('gives a link its tab, Ask and Copy Link in one menu', () => {
+    const did = run()
+    const items = pageMenuTemplate(params({ linkURL: 'https://example.com/a' }), page({ linkOpensHere: true }), did)
+    expect(labels(items)).toEqual(['Open Link in New Tab', '—', 'Ask Furina About This Link', '—', 'Copy Link', '—', 'Back', 'Forward', 'Reload', '—', 'Open in Browser'])
+    items.find(i => i.label === 'Open Link in New Tab')?.click?.({} as never, undefined as never, {} as never)
+    items.find(i => i.label === 'Copy Link')?.click?.({} as never, undefined as never, {} as never)
+    expect(did.openLink).toHaveBeenCalledWith('https://example.com/a')
+    expect(did.copyText).toHaveBeenCalledWith('https://example.com/a')
+    // A link the page couldn't follow in place (a file, the app's own pages) gets no tab.
+    expect(labels(pageMenuTemplate(params({ linkURL: 'file:///etc/hosts' }), page(), run()))).not.toContain('Open Link in New Tab')
+  })
+
+  it('asks about the selection before a picture or a link, and copies it', () => {
+    const did = run()
+    const items = pageMenuTemplate(params({ selectionText: ' the price ', linkURL: 'https://example.com/a' }), page(), did)
+    expect(labels(items).slice(0, 3)).toEqual(['Ask Furina About This', '—', 'Copy'])
+    items[0]?.click?.({} as never, undefined as never, {} as never)
+    expect(did.ask).toHaveBeenCalledWith({ selection: 'the price' })
+  })
+
+  it('gives a picture Ask, Copy Image and its address', () => {
+    const did = run()
+    const items = pageMenuTemplate(params({ mediaType: 'image', hasImageContents: true, srcURL: 'https://example.com/p.png' }), page(), did)
+    expect(labels(items)).toEqual(['Ask Furina About This Picture', '—', 'Copy Image', 'Copy Picture Address', '—', 'Back', 'Forward', 'Reload', '—', 'Open in Browser'])
+    items.find(i => i.label === 'Copy Picture Address')?.click?.({} as never, undefined as never, {} as never)
+    expect(did.copyText).toHaveBeenCalledWith('https://example.com/p.png')
+    expect(did.ask).not.toHaveBeenCalled()
+  })
+
+  it('gives a text field spelling and the edit commands, as every other field in the app has', () => {
+    const items = pageMenuTemplate(params({ isEditable: true, misspelledWord: 'teh', dictionarySuggestions: ['the'] }), page(), run())
+    expect(labels(items)).toEqual(['Ask Furina About This Page', '—', 'the', 'Add to Dictionary', '—', 'Undo', 'Redo', '—', 'Cut', 'Copy', 'Paste', '—', 'Select All', '—', 'Back', 'Forward', 'Reload', '—', 'Open in Browser'])
+  })
+
+  it('leaves Ask out where nothing takes one, and Open in Browser out of a blank tab', () => {
+    expect(labels(pageMenuTemplate(params(), page({ bot: undefined, hasAddress: false }), run()))).toEqual(['Back', 'Forward', 'Reload'])
   })
 })

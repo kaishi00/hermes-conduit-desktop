@@ -11,7 +11,7 @@
  * says so), the page gives way to a still picture of itself, which the panel
  * draws in its place, until it's clear again.
  */
-import { BrowserWindow, Menu, WebContentsView, app, clipboard, session, shell, type MenuItemConstructorOptions, type Session, type WebContents } from 'electron'
+import { BrowserWindow, Menu, WebContentsView, app, clipboard, session, shell, type Session, type WebContents } from 'electron'
 import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -32,6 +32,7 @@ import {
   type KeptBrowser
 } from '../shared/sharedBrowser'
 import { writeFileAtomic } from './atomicWrite'
+import { hasOwnMenu, pageMenuTemplate } from './editMenu'
 import { plainUserAgent } from './browserSignInRules'
 import { browserGoes, namesThisComputer } from './hostPageRules'
 import type { HandsPage } from './sharedBrowserHands'
@@ -639,6 +640,8 @@ export class SharedBrowser {
       if (input.type === 'mouseDown' || input.type === 'gestureTap' || input.type === 'touchStart') this.deps.onHumanInput?.(space.key, tab.id, 'mouse')
       else if (input.type === 'mouseWheel' && Date.now() - (tab.wheeledAt ?? 0) > 700) this.deps.onHumanInput?.(space.key, tab.id, 'scroll')
     })
+    // The page's one right-click menu is this one: the app's text menu, which watches every page, stays out of it.
+    hasOwnMenu(contents)
     contents.on('context-menu', (_event, params) => this.pageMenu(space, tab, contents, params))
   }
 
@@ -681,40 +684,34 @@ export class SharedBrowser {
   }
 
   private pageMenu(space: Workspace, tab: Tab, contents: WebContents, params: Electron.ContextMenuParams): void {
-    const items: MenuItemConstructorOptions[] = []
-    const selection = params.selectionText.trim()
     const picked = { url: tab.url, title: tab.title }
-    const bot = this.botNames.get(space.key) ?? 'Hermes'
     // The page's own controls outlive it only by a moment: a tab the bot closed under an open menu does nothing.
     const live = (act: () => void) => () => {
       if (!contents.isDestroyed() && space.tabs.includes(tab)) act()
     }
-    if (params.linkURL) {
-      // Only a link the page itself could follow in place opens in a tab: a web page's link to a file or to the app's own pages doesn't.
-      if (browserGoes('web', params.linkURL, contents.getURL(), isMac) === 'stay') items.push({ label: t('Open Link in New Tab'), click: live(() => this.open(space.key, params.linkURL, { background: true })) })
-      items.push({ label: t('Copy Link'), click: () => clipboard.writeText(params.linkURL) })
-      items.push({ type: 'separator' })
-    }
-    if (this.deps.onAsk) {
-      if (selection) items.push({ label: t('Ask {bot} About This', { bot }), click: () => this.deps.onAsk?.(space.key, { ...picked, selection }) })
-      else if (params.mediaType === 'image' && params.srcURL) items.push({ label: t('Ask {bot} About This Picture', { bot }), click: () => this.deps.onAsk?.(space.key, { ...picked, image: params.srcURL }) })
-      else if (params.linkURL) items.push({ label: t('Ask {bot} About This Link', { bot }), click: () => this.deps.onAsk?.(space.key, { ...picked, link: params.linkURL }) })
-      else items.push({ label: t('Ask {bot} About This Page', { bot }), click: () => this.deps.onAsk?.(space.key, picked) })
-      items.push({ type: 'separator' })
-    }
-    if (params.isEditable) {
-      items.push({ role: 'cut', enabled: params.editFlags.canCut }, { role: 'copy', enabled: params.editFlags.canCopy }, { role: 'paste', enabled: params.editFlags.canPaste }, { role: 'selectAll' })
-    } else if (selection) {
-      items.push({ role: 'copy' })
-    }
-    if (params.mediaType === 'image' && params.srcURL) items.push({ label: t('Copy Picture Address'), click: () => clipboard.writeText(params.srcURL) })
-    if (items.length && items[items.length - 1]!.type !== 'separator') items.push({ type: 'separator' })
-    items.push(
-      { label: t('Back'), enabled: contents.navigationHistory.canGoBack(), click: live(() => contents.navigationHistory.goBack()) },
-      { label: t('Forward'), enabled: contents.navigationHistory.canGoForward(), click: live(() => contents.navigationHistory.goForward()) },
-      { label: t('Reload'), click: live(() => contents.reload()) }
+    const items = pageMenuTemplate(
+      params,
+      {
+        bot: this.deps.onAsk ? (this.botNames.get(space.key) ?? 'Hermes') : undefined,
+        // Only a link the page itself could follow in place opens in a tab: a web page's link to a file or to the app's own pages doesn't.
+        linkOpensHere: !!params.linkURL && browserGoes('web', params.linkURL, contents.getURL(), isMac) === 'stay',
+        canGoBack: contents.navigationHistory.canGoBack(),
+        canGoForward: contents.navigationHistory.canGoForward(),
+        hasAddress: !!tab.url
+      },
+      {
+        openLink: url => live(() => this.open(space.key, url, { background: true }))(),
+        ask: about => this.deps.onAsk?.(space.key, { ...picked, ...about }),
+        back: live(() => contents.navigationHistory.goBack()),
+        forward: live(() => contents.navigationHistory.goForward()),
+        reload: live(() => contents.reload()),
+        openOutside: () => void shell.openExternal(tab.url),
+        replaceMisspelling: word => live(() => contents.replaceMisspelling(word))(),
+        addToDictionary: word => contents.session.addWordToSpellCheckerDictionary(word),
+        copyText: text => clipboard.writeText(text),
+        copyImage: live(() => contents.copyImageAt(params.x, params.y))
+      }
     )
-    if (tab.url) items.push({ type: 'separator' }, { label: t('Open in Browser'), click: () => void shell.openExternal(tab.url) })
     const window = space.attached?.window
     Menu.buildFromTemplate(items).popup(window && !window.isDestroyed() ? { window } : {})
   }

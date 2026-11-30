@@ -69,9 +69,78 @@ export function editMenuTemplate(params: Params, actions: EditMenuActions): Menu
   return items
 }
 
+/** What a page of the shared browser is, to its right-click menu. */
+export interface PageMenuPage {
+  /** The bot the page's Ask goes to; none where nothing takes an Ask. */
+  bot?: string
+  /** Whether the link right-clicked is one the page could follow in a tab of this browser. */
+  linkOpensHere: boolean
+  canGoBack: boolean
+  canGoForward: boolean
+  /** Whether the tab has an address to open in the computer's own browser. */
+  hasAddress: boolean
+}
+
+export interface PageMenuActions extends EditMenuActions {
+  openLink: (url: string) => void
+  ask: (about: { selection?: string; image?: string; link?: string }) => void
+  back: () => void
+  forward: () => void
+  reload: () => void
+  openOutside: () => void
+}
+
+type PageParams = Params & Partial<Pick<ContextMenuParams, 'srcURL'>>
+
+/**
+ * The right-click menu in a page of the shared browser: the link, Ask the bot about what was clicked, the
+ * text menu every window has (spelling, the edit commands, Copy, Copy Image, Copy Link), then the page's own
+ * Back, Forward, Reload and Open in Browser.
+ */
+export function pageMenuTemplate(params: PageParams, page: PageMenuPage, actions: PageMenuActions): MenuItemConstructorOptions[] {
+  const groups: MenuItemConstructorOptions[][] = []
+  const selection = params.selectionText.trim()
+  const picture = params.mediaType === 'image' && params.srcURL ? params.srcURL : ''
+  const link = params.linkURL
+  if (link && page.linkOpensHere) groups.push([{ label: t('Open Link in New Tab'), click: () => actions.openLink(link) }])
+  if (page.bot) {
+    const bot = page.bot
+    if (selection) groups.push([{ label: t('Ask {bot} About This', { bot }), click: () => actions.ask({ selection }) }])
+    else if (picture) groups.push([{ label: t('Ask {bot} About This Picture', { bot }), click: () => actions.ask({ image: picture }) }])
+    else if (link) groups.push([{ label: t('Ask {bot} About This Link', { bot }), click: () => actions.ask({ link }) }])
+    else groups.push([{ label: t('Ask {bot} About This Page', { bot }), click: () => actions.ask({}) }])
+  }
+  const text = editMenuTemplate(params, actions)
+  if (picture) {
+    if (text.length && !params.hasImageContents) text.push({ type: 'separator' })
+    text.push({ label: t('Copy Picture Address'), click: () => actions.copyText(picture) })
+  }
+  if (text.length) groups.push(text)
+  groups.push([
+    { label: t('Back'), enabled: page.canGoBack, click: () => actions.back() },
+    { label: t('Forward'), enabled: page.canGoForward, click: () => actions.forward() },
+    { label: t('Reload'), click: () => actions.reload() }
+  ])
+  if (page.hasAddress) groups.push([{ label: t('Open in Browser'), click: () => actions.openOutside() }])
+  return groups.flatMap((group, at) => (at ? [{ type: 'separator' as const }, ...group] : group))
+}
+
+/**
+ * Pages that show a right-click menu of their own (the shared browser's). Two menus asked for at one click
+ * cancel each other on Windows and Linux, and neither shows: a right-click on a link, a picture, selected
+ * text or a text field in the browser brought up nothing.
+ */
+const ownMenu = new WeakSet<WebContents>()
+
+/** This page shows its own right-click menu: the text menu stays out of it. */
+export function hasOwnMenu(contents: WebContents): void {
+  ownMenu.add(contents)
+}
+
 /** Shows the menu for each right-click in this page, its frames included. */
 export function watchEditMenu(contents: WebContents): void {
   contents.on('context-menu', (_event, params) => {
+    if (ownMenu.has(contents)) return
     const template = editMenuTemplate(params, {
       replaceMisspelling: word => contents.replaceMisspelling(word),
       addToDictionary: word => contents.session.addWordToSpellCheckerDictionary(word),
