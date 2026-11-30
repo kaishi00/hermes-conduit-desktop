@@ -7,6 +7,7 @@ import { useTranscript } from '../src/renderer/src/state/transcriptStore'
 import { forgetTranscripts } from '../src/renderer/src/state/transcriptCache'
 import { newestPages, olderRows, storedRow } from '../src/renderer/src/state/longChat'
 import { forgetChatLengths, noteChatLength } from '../src/renderer/src/state/chatLength'
+import { forgetChatNotes } from '../src/renderer/src/state/chatNotes'
 import { prependOlder } from '../src/renderer/src/state/transcript'
 import type { HistoryRow } from '../src/renderer/src/state/transcript'
 
@@ -27,6 +28,7 @@ let morePages = false
 beforeEach(() => {
   forgetTranscripts()
   forgetChatLengths()
+  forgetChatNotes()
   paths = []
   calls = []
   pages = {}
@@ -355,7 +357,8 @@ describe('a chat opened on its newest stored page (desktop#291)', () => {
     await settle()
     // The page belonged to the read before the reload: it draws nothing, and its line ends.
     expect(hook.result().loadingOlder).toBe(false)
-    expect(hook.result().transcript.items.length).toBe(500)
+    // The compression's own note stays, after the 500 rows.
+    expect(hook.result().transcript.items.filter(item => item.kind !== 'output').length).toBe(500)
     hook.unmount()
   })
 

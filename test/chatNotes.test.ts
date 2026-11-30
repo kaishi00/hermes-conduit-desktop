@@ -98,7 +98,8 @@ describe("a chat's own notes (issue 3394)", () => {
     await act(async () => {
       await hook.result().command('/compress', [])
     })
-    expect(hook.result().transcript.items.filter(item => item.kind === 'output')).toHaveLength(1)
+    // /help's note, then the compression's own.
+    expect(words({ items: hook.result().transcript.items.filter(item => item.kind === 'output') })).toEqual([expect.stringContaining('Slash commands'), 'Nothing to compress.'])
   })
 
   it("from a command that ends after its chat was left go to that chat, not the one shown", async () => {

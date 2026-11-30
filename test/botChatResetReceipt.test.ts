@@ -33,6 +33,8 @@ it('keeps a fresh Bot Chat reset explanation visible without saving it as histor
   const rpc = bridge.rpcOutcome
   bridge.rpcOutcome = (method, params) => {
     if (method === 'slash.exec') slashCalls.push(String(params.command))
+    // A compaction goes to Hermes' compression route, never slash.exec.
+    if (method === 'session.compress') slashCalls.push('/compress')
     return rpc(method, params)
   }
   const mount = () => renderHook(() => {
@@ -58,7 +60,8 @@ it('keeps a fresh Bot Chat reset explanation visible without saving it as histor
   const reopened = mount()
   try {
     await settle()
-    expect(shown(reopened).map(x => x.command)).toEqual(['/help', '/help'])
+    // The compaction's own result is the chat's note and stays; the reset explanation doesn't.
+    expect(shown(reopened).map(x => x.command)).toEqual(['/help', '/compress', '/help'])
     expect(slashCalls).toEqual(['/compress'])
   } finally { reopened.unmount() }
 })

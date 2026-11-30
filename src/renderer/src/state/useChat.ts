@@ -69,6 +69,7 @@ import { discardTurnSurface, reportTurnSurface } from './turnSurface'
 import { readsRepliesAloud } from './readAloud'
 import { dashboardProfilePath } from './dashboardProfile'
 import { authorityModelPick } from './chatActions'
+import { compressChat, compressionNote, missingMethod } from './compress'
 import { isResumeTooLong, LONG_CHAT_PAGE, LONG_CHAT_PAGES, mergedOlderAt, newestPageItems, newestPages, olderRows, rowsSince, rowsStandIn, settleRunning } from './longChat'
 import { knownChatLength, noteChatLength } from './chatLength'
 import { sendIntoRunningTurn } from './busyMode'
@@ -1424,6 +1425,24 @@ export function useChat(storedId: string | null, profile: string | undefined, se
         }
       }
 
+      // Never through slash.exec, which the Webapp refuses for /compress: Hermes' own route, as the phone sends it.
+      if (name === 'compress' || name === 'compact') {
+        try {
+          const outcome = await compressChat(gateway.rpc, gateway.http, sid, profile, sessionAuthority, arg)
+          await reloadHistory()
+          showCompactNote()
+          output(compressionNote(outcome))
+          return done
+        } catch (e) {
+          // Only a gateway with neither route takes it through slash.exec.
+          if (!missingMethod(e)) {
+            showCompactNote()
+            failed(e)
+            return done
+          }
+        }
+      }
+
       let result: SlashResult | null
       let current = typed
       for (let hops = 0; ; hops++) {
@@ -1473,7 +1492,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
           return done
       }
     },
-    [profile, host, sessionFor, reloadHistory, send, stop, isDraft]
+    [profile, host, sessionAuthority, sessionFor, reloadHistory, send, stop, isDraft]
   )
 
   /** A line in the chat from Conduit itself (a refusal, say), as a command's notice shows. */

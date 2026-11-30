@@ -622,7 +622,7 @@ export class Connection {
   async rpc<T>(method: string, params: Record<string, unknown> = {}): Promise<T> {
     // Never sent: a caller can tell it from a request that may have reached Hermes.
     if (!this.client || this.status.phase !== 'open') throw Object.assign(new Error(t('Not connected to Hermes.')), { data: { reason: 'not_connected' } })
-    return this.client.request<T>(method, params, uploadTimeoutMs(params))
+    return this.client.request<T>(method, params, rpcTimeoutMs(method, params))
   }
 
   /**
@@ -1205,6 +1205,12 @@ export function httpErrorText(detail: unknown, status: number): string {
     if (words.length) return words.join(': ')
   }
   return `HTTP ${status}`
+}
+
+/** A compression's summary is an LLM call over the whole chat: it gets the wait Hermes' own clients give it (660 s). */
+export function rpcTimeoutMs(method: string, params: Record<string, unknown>): number {
+  if (method === 'session.compress' || (method === 'session.mutate' && params.operation === 'compress')) return 660_000
+  return uploadTimeoutMs(params)
 }
 
 export function uploadTimeoutMs(params: Record<string, unknown>): number {
