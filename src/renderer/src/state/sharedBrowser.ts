@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { browserKey, emptyBrowser, siteOf, tabTitle, type BrowserAsk, type BrowserBot, type BrowserState } from '../../../shared/sharedBrowser'
 import type { ColumnBounds } from './columnWidths'
-import { addTurnBrowser } from './turnSurface'
+import { addTurnBrowser, marksServed } from './turnSurface'
 
 /** A bot's browser, read now and kept as it changes. */
 export function useBrowserState(key: string | null): BrowserState | null {
@@ -128,6 +128,9 @@ export interface ViewingChip {
   /** The bot is acting in the browser now: the chip's globe is the orb. */
   working: boolean
   onLeaveOut: () => void
+  /** What the user marked on the page, each a chip beside this one. */
+  marks: { n: number; label: string }[]
+  onUnmark: (n: number) => void
 }
 
 /** The bot's hands are on the browser: acting, not paused and not held waiting for the user's OK. */
@@ -171,9 +174,21 @@ export function useChatBrowser(options: {
   keyRef.current = key
   const sessionRef = useRef(sessionId)
   sessionRef.current = sessionId
+  // Whether this chat's plugin takes the user's marks with a message: the browser's bar has Mark only then.
+  const [marksTaken, setMarksTaken] = useState(false)
   useEffect(() => {
-    window.conduit.browser.noteChat({ sessionId: key ? sessionId : null, key })
+    if (!key) return
+    let live = true
+    void marksServed().then(served => {
+      if (live) setMarksTaken(served)
+    })
+    return () => {
+      live = false
+    }
   }, [sessionId, key])
+  useEffect(() => {
+    window.conduit.browser.noteChat({ sessionId: key ? sessionId : null, key, ...(key ? { marks: marksTaken } : {}) })
+  }, [sessionId, key, marksTaken])
   useEffect(() => {
     const offReveal = window.conduit.browser.onReveal(revealed => {
       if (revealed === keyRef.current) latest.current.onReveal()
@@ -206,10 +221,22 @@ export function useChatBrowser(options: {
     return addTurnBrowser({ session: () => (latest.current.liveSession ? latest.current.liveSession() : sessionRef.current), key, page: sent })
   }, [sent, key])
   const url = page?.url
+  const shown = state?.tabs.find(tab => tab.id === state.activeId)
   return {
     key,
     state,
-    viewing: page ? { site: siteOf(page.url), title: page.title, working: botAtWork(state), onLeaveOut: () => setLeftOut(url ?? null) } : undefined
+    viewing: page
+      ? {
+          site: siteOf(page.url),
+          title: page.title,
+          working: botAtWork(state),
+          onLeaveOut: () => setLeftOut(url ?? null),
+          marks: shown?.marks ?? [],
+          onUnmark: n => {
+            if (key && shown) window.conduit.browser.command(key, { kind: 'unmark', tabId: shown.id, n })
+          }
+        }
+      : undefined
   }
 }
 

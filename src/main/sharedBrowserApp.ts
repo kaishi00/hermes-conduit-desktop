@@ -31,6 +31,7 @@ import {
   type PressProbe
 } from './sharedBrowserGuard'
 import { RELOADED, actOnPage, actionFrom, landed, restScript, stopped, type HandsGuard, type HandsResult, type StopReason } from './sharedBrowserHands'
+import { MARKING_NOTE } from './sharedBrowserMarks'
 import {
   BOT_PIN_MS,
   USER_PIN_MS,
@@ -339,6 +340,8 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
     // A docked chat's frame goes without its window closing: its chat goes with it.
     if (!chats.has(id)) event.sender.once('destroyed', () => chats.delete(id))
     chats.set(id, { sessionId, key })
+    // Mark shows in a browser's bar once a chat beside it can send the marks on.
+    if (key && typeof chat?.marks === 'boolean') browser.setCanMark(key, chat.marks)
   })
   ipcMain.handle(IPC.browserViewing, async (_event, key: unknown): Promise<BrowserViewing | null> => {
     if (typeof key !== 'string') return null
@@ -351,7 +354,8 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
     } catch {
       // The page is still loading, or went away: the message goes with the page alone.
     }
-    return { url: page.url, title: page.title, selection }
+    const marks = await browser.marks(key)
+    return { url: page.url, title: page.title, selection, ...(marks.length ? { marks } : {}) }
   })
   ipcMain.handle(IPC.browserClear, async (_event, key: unknown) => {
     if (typeof key === 'string' && parseBrowserKey(key)) await browser.clear(key)
@@ -524,6 +528,8 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
     const { key } = found
     if (cancelled()) return stopped('cancelled')
     if (browser.paused(key)) return { success: false, error: PAUSED }
+    // The page is the user's while they mark it: a press would land on their shield, or move what they are marking.
+    if (browser.marking(key)) return { success: false, error: MARKING_NOTE }
     const asked = actionFrom(params)
     if ('error' in asked) return { success: false, error: asked.error }
     if (!browser.active(key)?.url) return { success: false, error: NO_PAGE }

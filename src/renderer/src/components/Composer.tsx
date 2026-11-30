@@ -60,7 +60,7 @@ interface Props {
   /** Why the staged files can't go with this message, checked on Send, or null. */
   checkAttachments?: (attachments: StagedAttachment[]) => string | null
   /** The page on screen in the shared browser beside the chat, which goes with the message until it's left out. */
-  browserPage?: { site: string; title: string; working?: boolean; onLeaveOut: () => void }
+  browserPage?: { site: string; title: string; working?: boolean; onLeaveOut: () => void; marks?: { n: number; label: string }[]; onUnmark?: (n: number) => void }
   /** A quote from the transcript: words go in the draft, a whole message becomes the "Replying to" chip. */
   quote?: QuoteRequest | null
   /** Files to stage now (Quick ask's screenshot), once per id. */
@@ -729,6 +729,16 @@ export function Composer({
                 </button>
               </span>
             ) : null}
+            {/* What the user marked on that page, by the number each has there: "is 1 cheaper than 2?" */}
+            {browserPage?.marks?.map(mark => (
+              <span key={mark.n} className="staged-chip mark-chip">
+                <span className="mark-chip-n">{mark.n}</span>
+                <span className="staged-name">{mark.label}</span>
+                <button className="staged-remove" aria-label={t('Remove Mark {n}', { n: String(mark.n) })} title={t('Remove Mark {n}', { n: String(mark.n) })} onClick={() => browserPage.onUnmark?.(mark.n)}>
+                  <Icon name="close" />
+                </button>
+              </span>
+            ))}
             {attachments.map(a => (
               <span key={a.id} className="staged-chip" title={a.pastedText !== undefined ? t('Click to put the text back in the message') : t('Preview {name}', { name: a.name })}>
                 {a.pastedText !== undefined ? (

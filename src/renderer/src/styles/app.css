@@ -2879,6 +2879,26 @@ html[data-window='quick'] body {
   color: var(--text-3);
 }
 
+/* One of the user's marks on that page: its number as it is drawn there, in the marks' blue. */
+.mark-chip {
+  max-width: min(220px, 100%);
+}
+
+.mark-chip-n {
+  flex: none;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  box-sizing: border-box;
+  border-radius: 9px;
+  background: #2f7cf6;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+}
+
 .staged-chip.busy {
   padding: 0 10px;
   color: var(--text-3);
@@ -15033,6 +15053,13 @@ button.rail-brand-button:hover {
   border-color: var(--accent);
 }
 
+/* Mark is on: the bar's pin is lit in the marks' blue. */
+.sb-mark.on,
+.sb-mark.on:hover {
+  background: #2f7cf6;
+  color: #fff;
+}
+
 .sb-working {
   flex: none;
   display: flex;
@@ -15060,6 +15087,16 @@ button.rail-brand-button:hover {
   border-radius: 50%;
   background: var(--accent);
   animation: sb-pulse 1.4s ease-in-out infinite;
+}
+
+.sb-working-dot.marking {
+  background: #2f7cf6;
+  animation: none;
+}
+
+/* What Mark does is a full sentence: it takes a second line in a narrow panel. */
+.sb-working-text.marking {
+  white-space: normal;
 }
 
 .sb-working-dot.paused {

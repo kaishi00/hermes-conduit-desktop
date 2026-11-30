@@ -3734,6 +3734,21 @@
     "zh-Hans": "按模型",
     "zh-Hant": "依模型"
   },
+  "Click what you want {bot} to look at. Your marks go with your next message.": {
+    "de": "Klicke an, was {bot} sich ansehen soll. Deine Markierungen gehen mit deiner nächsten Nachricht mit.",
+    "es": "Haz clic en lo que quieres que {bot} mire. Tus marcas se envían con tu próximo mensaje.",
+    "fr": "Cliquez sur ce que {bot} doit regarder. Vos marques partent avec votre prochain message.",
+    "id": "Klik apa yang ingin Anda tunjukkan ke {bot}. Tanda Anda ikut terkirim bersama pesan berikutnya.",
+    "it": "Fai clic su ciò che vuoi far vedere a {bot}. I tuoi segni partono con il prossimo messaggio.",
+    "ja": "{bot}に見てほしい箇所をクリックしてください。マークは次のメッセージと一緒に送られます。",
+    "ko": "{bot}에게 보여줄 부분을 클릭하세요. 표시는 다음 메시지와 함께 전송됩니다.",
+    "pl": "Kliknij to, na co {bot} ma spojrzeć. Zaznaczenia zostaną wysłane z następną wiadomością.",
+    "pt-BR": "Clique no que você quer que {bot} veja. Suas marcas vão com a próxima mensagem.",
+    "ru": "Нажмите на то, на что {bot} нужно посмотреть. Отметки уйдут вместе со следующим сообщением.",
+    "tr": "{bot} tarafından bakılmasını istediğiniz yerlere tıklayın. İşaretleriniz bir sonraki mesajınızla birlikte gider.",
+    "zh-Hans": "点击想让{bot}查看的内容。标记会随下一条消息一起发送。",
+    "zh-Hant": "點按想讓{bot}查看的內容。標記會隨下一則訊息一起傳送。"
+  },
   "Conduit can only force a restart for a gateway that systemd runs. Run hermes gateway stop, then hermes gateway start, on the host.": {
     "de": "Conduit kann einen Neustart nur für ein Gateway erzwingen, das systemd ausführt. Führe auf dem Host hermes gateway stop und danach hermes gateway start aus.",
     "es": "Conduit solo puede forzar un reinicio de un gateway que ejecuta systemd. Ejecuta hermes gateway stop y luego hermes gateway start en el host.",
@@ -4304,6 +4319,21 @@
     "zh-Hans": "对话字号",
     "zh-Hant": "聊天文字大小"
   },
+  "Mark Things for {bot}": {
+    "de": "Dinge für {bot} markieren",
+    "es": "Marcar cosas para {bot}",
+    "fr": "Marquer des éléments pour {bot}",
+    "id": "Tandai Sesuatu untuk {bot}",
+    "it": "Segna elementi per {bot}",
+    "ja": "{bot}に見せたい箇所をマーク",
+    "ko": "{bot}에게 보여줄 부분 표시",
+    "pl": "Zaznacz elementy dla {bot}",
+    "pt-BR": "Marcar itens para {bot}",
+    "ru": "Отметить элементы для {bot}",
+    "tr": "{bot} için ögeleri işaretle",
+    "zh-Hans": "为{bot}标记内容",
+    "zh-Hant": "為{bot}標記內容"
+  },
   "No output recorded.": {
     "de": "Keine Ausgabe aufgezeichnet.",
     "es": "No se registró ninguna salida.",
@@ -4318,6 +4348,21 @@
     "tr": "Kaydedilmiş çıktı yok.",
     "zh-Hans": "未记录输出。",
     "zh-Hant": "未記錄輸出。"
+  },
+  "Remove Mark {n}": {
+    "de": "Markierung {n} entfernen",
+    "es": "Quitar marca {n}",
+    "fr": "Retirer la marque {n}",
+    "id": "Hapus Tanda {n}",
+    "it": "Rimuovi segno {n}",
+    "ja": "マーク{n}を削除",
+    "ko": "표시 {n} 제거",
+    "pl": "Usuń zaznaczenie {n}",
+    "pt-BR": "Remover marca {n}",
+    "ru": "Убрать отметку {n}",
+    "tr": "{n}. işareti kaldır",
+    "zh-Hans": "移除标记 {n}",
+    "zh-Hant": "移除標記 {n}"
   },
   "Shows this run's output. It has no chat.": {
     "de": "Zeigt die Ausgabe dieses Laufs. Er hat keinen Chat.",

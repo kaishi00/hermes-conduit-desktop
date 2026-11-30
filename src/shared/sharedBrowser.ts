@@ -46,6 +46,10 @@ export interface BrowserTab {
   error?: string
   /** The bot opened this tab. */
   byBot?: boolean
+  /** Mark is on in this tab's page: a click pins a mark for the bot instead of pressing. */
+  marking?: boolean
+  /** The user's marks on this tab's page, by number, each with a few words for its chip. */
+  marks?: { n: number; label: string }[]
 }
 
 /** A bot's browser, as its panel or its window draws it. */
@@ -61,6 +65,8 @@ export interface BrowserState {
   paused: boolean
   /** The bot is held at a press, waiting for the user's OK on the card in the chat. */
   asking?: boolean
+  /** A chat showing this browser can send the user's marks to its bot (its plugin takes them): the bar has Mark. */
+  canMark?: boolean
 }
 
 export const emptyBrowser = (key: string): BrowserState => ({ key, tabs: [], activeId: null, inWindow: false, working: false, paused: false })
@@ -83,6 +89,12 @@ export type BrowserCommand =
   | { kind: 'back' | 'forward' | 'reload' | 'stop'; tabId: string }
   | { kind: 'move'; tabId: string; before: string | null }
   | { kind: 'pause'; paused: boolean }
+  /** Mark on or off in a tab's page. */
+  | { kind: 'mark'; tabId: string; on: boolean }
+  /** One of the user's marks comes off, or with no number all of them, and Mark ends. */
+  | { kind: 'unmark'; tabId: string; n?: number }
+  /** The marks on the page on screen went with a message: they come down, and Mark ends. */
+  | { kind: 'marks-sent' }
 
 /** The most tabs one bot's browser keeps open; the bot's oldest unpinned tab gives way past it. */
 export const MAX_TABS = 40
@@ -248,6 +260,21 @@ export interface BrowserViewing {
   url: string
   title: string
   selection: string
+  /** What the user marked on the page, by number. */
+  marks?: BrowserMark[]
+}
+
+/** One of the user's marks on a page, as a message sent with it tells the bot. */
+export interface BrowserMark {
+  n: number
+  /** What it is, in a few words. */
+  what: string
+  /** Its words on the page. */
+  text: string
+  /** A CSS selector that finds it, for the bot's own actions on it. */
+  selector: string
+  link?: string
+  image?: string
 }
 
 /** What a press the guard holds would do. `press` is any press, for a bot set to ask before every one. */
@@ -287,6 +314,8 @@ export interface BrowserChat {
   sessionId: string | null
   /** Its bot's browser. */
   key: string | null
+  /** The chat's plugin takes the user's marks with a message. */
+  marks?: boolean
 }
 
 /** The shared browser, as a window's page reaches it. */

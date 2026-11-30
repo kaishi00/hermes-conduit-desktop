@@ -177,6 +177,19 @@ export function SharedBrowserPanel({
             e.currentTarget.blur()
           }}
         />
+        {state?.canMark ? (
+          <button
+            type="button"
+            className={`staged-remove sb-mark${active?.marking ? ' on' : ''}`}
+            aria-label={t('Mark Things for {bot}', { bot: botName })}
+            title={t('Mark Things for {bot}', { bot: botName })}
+            aria-pressed={!!active?.marking}
+            disabled={blank}
+            onClick={() => active && command(key, { kind: 'mark', tabId: active.id, on: !active.marking })}
+          >
+            <Icon name="pin" />
+          </button>
+        ) : null}
         <button type="button" className="staged-remove" aria-label={t('Fill a Saved Sign-In')} title={t('Fill a Saved Sign-In')} disabled={blank} onClick={() => window.conduit.browser.vaultMenu(key)}>
           <Icon name="key" />
         </button>
@@ -201,6 +214,17 @@ export function SharedBrowserPanel({
           <span className="sb-working-text">{state.paused ? t('{bot} is paused here', { bot: botName }) : state.asking ? t('{bot} is waiting for your OK in the chat', { bot: botName }) : t('{bot} is working here', { bot: botName })}</span>
           <button type="button" className="link" onClick={() => command(key, { kind: 'pause', paused: !state.paused })}>
             {state.paused ? t('Resume') : t('Pause')}
+          </button>
+        </div>
+      ) : null}
+      {active?.marking ? (
+        <div className="sb-working" role="status">
+          <span className="sb-working-dot marking" />
+          <span className="sb-working-text marking">
+            {t('Click what you want {bot} to look at. Your marks go with your next message.', { bot: botName })}
+          </span>
+          <button type="button" className="link" onClick={() => command(key, { kind: 'mark', tabId: active.id, on: false })}>
+            {t('Done')}
           </button>
         </div>
       ) : null}

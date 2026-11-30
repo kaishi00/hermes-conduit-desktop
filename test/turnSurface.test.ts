@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addTurnBrowser, mayGoLater, refusedSend, reportBody, sha256Hex, surfaceFor, turnBrowserOf } from '../src/renderer/src/state/turnSurface'
+import { MARKS_CAPABILITY, addTurnBrowser, mayGoLater, refusedSend, reportBody, sha256Hex, surfaceFor, turnBrowserOf, viewingForPlugin } from '../src/renderer/src/state/turnSurface'
 import { GatewayError } from '../src/renderer/src/gateway'
 
 describe('where a message was sent from', () => {
@@ -17,6 +17,18 @@ describe('where a message was sent from', () => {
     expect(reportBody('s1', digest, 'mac', 'typed', true)).toEqual({ session_id: 's1', text_sha256: digest, surface: 'mac', input: 'typed', heard: true })
     // A spoken message's reply is a call's: heard goes only with a typed one.
     expect(reportBody('s1', digest, 'windows', 'spoken', true)).toEqual({ session_id: 's1', text_sha256: digest, surface: 'windows', input: 'spoken' })
+  })
+
+  it('sends what the user marked on the page with it, to a plugin that takes marks', () => {
+    const marks = [{ n: 1, what: 'button "Check dates"', text: 'Check dates', selector: '#book', link: 'https://cabins.example/dates' }]
+    const viewing = { url: 'https://cabins.example/', title: 'Lakeside Cabins', selection: '', marks }
+    expect(reportBody('s1', 'abc', 'mac', 'typed', false, viewing, true).browser).toEqual({ url: 'https://cabins.example/', title: 'Lakeside Cabins', marks })
+    // No marks, no key: an older plugin's report is what it was.
+    expect(reportBody('s1', 'abc', 'mac', 'typed', false, { ...viewing, marks: [] }, true).browser).toEqual({ url: 'https://cabins.example/', title: 'Lakeside Cabins' })
+    // A plugin from before the marks gets the page without them.
+    expect(viewingForPlugin(viewing, ['turn-surface', 'turn-surface-browser'])).toEqual({ url: 'https://cabins.example/', title: 'Lakeside Cabins', selection: '' })
+    expect(viewingForPlugin(viewing, ['turn-surface-browser', MARKS_CAPABILITY])).toBe(viewing)
+    expect(viewingForPlugin(null, [MARKS_CAPABILITY])).toBeNull()
   })
 
   it("finds a chat's shared browser by the chat's session as it stands at the send", () => {

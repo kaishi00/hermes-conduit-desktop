@@ -48,9 +48,20 @@ export function reportBody(sessionId: string, digest: string, surface: Surface, 
   if (heard && input !== 'spoken') body.heard = true
   // The chat's bot has the shared browser, page or no page (a plugin before 0.211.3 ignores the key).
   if (sharedBrowser) body.shared_browser = true
-  if (browser?.url) body.browser = { url: browser.url, ...(browser.title ? { title: browser.title } : {}), ...(browser.selection ? { selection: browser.selection } : {}) }
+  if (browser?.url) {
+    body.browser = {
+      url: browser.url,
+      ...(browser.title ? { title: browser.title } : {}),
+      ...(browser.selection ? { selection: browser.selection } : {}),
+      // What the user marked on the page, by number (the plugin's turn-surface-browser-marks).
+      ...(browser.marks?.length ? { marks: browser.marks } : {})
+    }
+  }
   return body
 }
+
+/** The plugin takes the user's marks on a page with a message. */
+export const MARKS_CAPABILITY = 'turn-surface-browser-marks'
 
 /** How long a send waits to hear what the shared browser shows. */
 export const VIEWING_WAIT_MS = 300
@@ -86,11 +97,29 @@ export function turnBrowserOf(sessionId: string): TurnBrowser | null {
 }
 
 /** The page a message from this chat goes with, read as it's sent: its address, its title and what's selected on it. */
+/**
+ * The page as this plugin takes it. One from before the marks would drop them, or refuse a report they made
+ * larger than it takes: they stay on the page (which has no Mark button there, sharedBrowser.ts canMark).
+ */
+export function viewingForPlugin(viewing: BrowserViewing | null, capabilities: string[]): BrowserViewing | null {
+  if (!viewing?.marks || capabilities.includes(MARKS_CAPABILITY)) return viewing
+  const { marks: _left, ...page } = viewing
+  return page
+}
+
 async function viewingFor(browser: TurnBrowser | null, capabilities: string[]): Promise<BrowserViewing | null> {
   if (!browser?.page || !capabilities.includes('turn-surface-browser')) return null
   const key = browser.key
-  const read = window.conduit.browser.viewing(key).catch(() => null)
+  const read = window.conduit.browser
+    .viewing(key)
+    .then(viewing => viewingForPlugin(viewing, capabilities))
+    .catch(() => null)
   return Promise.race([read, new Promise<null>(resolve => setTimeout(() => resolve(null), VIEWING_WAIT_MS))])
+}
+
+/** Whether the dashboard signed in to takes the user's marks with a message: a browser beside its chats has Mark. */
+export async function marksServed(): Promise<boolean> {
+  return host ? (await pluginCapabilities(host)).includes(MARKS_CAPABILITY) : false
 }
 
 /** A send Hermes refused (it answered with an error), so no turn of it is coming; a timeout or a dropped socket may have delivered it. */
@@ -134,8 +163,12 @@ export async function reportTurnSurface(sessionId: string, text: string, input: 
     const capabilities = await pluginCapabilities(host)
     const surface = surfaceFor(window.conduit.platform, capabilities)
     if (!surface) return
-    const body = reportBody(sessionId, await sha256Hex(text), surface, input, heard, await viewingFor(browser, capabilities), !!browser)
+    const viewing = await viewingFor(browser, capabilities)
+    const body = reportBody(sessionId, await sha256Hex(text), surface, input, heard, viewing, !!browser)
     await gateway.http('POST', TURN_SURFACE_PATH, body, 5_000)
+    // The page went with this message, the user's marks on it too: they come down and Mark ends, so the
+    // page is the bot's to act on. A report that went without the page keeps them for the next message.
+    if (browser && viewing) window.conduit.browser.command(browser.key, { kind: 'marks-sent' })
   })().catch(() => undefined)
   await Promise.race([report, new Promise(resolve => setTimeout(resolve, REPORT_WAIT_MS))])
 }
