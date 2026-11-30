@@ -30,7 +30,7 @@ import {
   type GuardLevel,
   type PressProbe
 } from './sharedBrowserGuard'
-import { actOnPage, actionFrom, landed, restScript, stopped, type HandsGuard, type HandsResult, type StopReason } from './sharedBrowserHands'
+import { RELOADED, actOnPage, actionFrom, landed, restScript, stopped, type HandsGuard, type HandsResult, type StopReason } from './sharedBrowserHands'
 import {
   BOT_PIN_MS,
   USER_PIN_MS,
@@ -549,7 +549,7 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
       line.began(key, { host: found.host, sessionId: found.sessionId })
       try {
         browser.command(key, { kind: asked.nav, tabId: hands.tabId })
-        result = await landed(hands.page, asked.nav === 'reload' ? 'reloaded the page' : `went ${asked.nav}`)
+        result = asked.nav === 'reload' ? await landed(hands.page, 'reloaded the page', RELOADED) : await landed(hands.page, `went ${asked.nav}`)
       } finally {
         line.ended(key)
       }

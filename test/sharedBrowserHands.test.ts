@@ -1,15 +1,18 @@
 // @vitest-environment happy-dom
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { userDid } from '../src/main/sharedBrowserBot'
 import {
+  HOVER_NO_CHANGE,
+  RELOADED,
   SECRET_FIELD,
   SECRET_KIND,
+  STILL_DRAWING,
   actOnPage,
   actionFrom,
   engineSource,
+  landed,
   pressedKey,
   stopped,
-  type HandsAction,
   type HandsInput,
   type HandsPage,
   type HandsResult
@@ -257,19 +260,228 @@ describe('the bot’s hands', () => {
     expect((await actOnPage(fakePage(), { kind: 'type', ref: 'btn-buy', text: 'x' }, live())).error).toContain('not a text field')
   })
 
-  it('turns the wheel for a plain scroll', async () => {
+  // --- A scroll: Eric's bot, 2026-11-29, could not tell one from none ("no scroll-position readback anywhere") ---
+
+  /** A page that answers the look before a scroll and the look after it. */
+  function scrollPage(before: Record<string, unknown>, after: Record<string, unknown>): FakePage {
     const page = fakePage()
     page.run = async code => {
-      page.scripts.push(code.includes('scrollHeight - track') ? 'anchor' : 'finish')
-      return code.includes('scrollHeight - track') ? JSON.stringify({ success: true, page: 500, span: 2000, point: { x: 200, y: 150 } }) : JSON.stringify({ success: true, delta: { same: 1 }, hit: null })
+      const anchor = code.includes('scrollHeight - track')
+      page.scripts.push(anchor ? 'anchor' : 'finish')
+      return anchor
+        ? JSON.stringify({ success: true, page: 500, span: 2000, pageTop: 0, part: '', partTop: 0, partSpan: 0, point: { x: 200, y: 150 }, ...before })
+        : JSON.stringify({ success: true, delta: { same: 1 }, view: { scrollY: 240, pageHeight: 2600, height: 600, width: 800, atTop: false, atBottom: false, inView: ['lnk-a'] }, ...after })
     }
-    const action: HandsAction = { kind: 'scroll', amount: 240 }
-    const result = await actOnPage(page, action, live())
-    expect(result).toMatchObject({ success: true, acted: 'scrolled the page' })
-    const wheel = page.sent.filter((event): event is Extract<HandsInput, { type: 'mouseWheel' }> => event.type === 'mouseWheel')
+    return page
+  }
+  const wheeled = (page: FakePage) => page.sent.filter((event): event is Extract<HandsInput, { type: 'mouseWheel' }> => event.type === 'mouseWheel')
+
+  it('turns the wheel for a plain scroll, and says how far the page went and where it is now', async () => {
+    const page = scrollPage({}, { scrolled: { by: 240, of: 'the page', how: 'wheel' }, ends: { top: false, bottom: false } })
+    const result = await actOnPage(page, { kind: 'scroll', amount: 240 }, live())
+    expect(result).toMatchObject({ success: true, acted: 'scrolled the page 240 px down', scrolled: { by: 240, of: 'the page', how: 'wheel' } })
+    expect(result.view).toMatchObject({ scrollY: 240, inView: ['lnk-a'], pointer: { x: 200, y: 150 } })
+    expect(result).not.toHaveProperty('ends')
+    expect(result).not.toHaveProperty('note')
     // Down the page is a negative delta on the input channel.
-    expect(wheel.reduce((sum, event) => sum + event.deltaY, 0)).toBe(-240)
-    expect(wheel.every(event => event.x === 200 && event.y === 150)).toBe(true)
+    expect(wheeled(page).reduce((sum, event) => sum + event.deltaY, 0)).toBe(-240)
+    expect(wheeled(page).every(event => event.x === 200 && event.y === 150)).toBe(true)
+    expect(page.scripts).toEqual(['anchor', 'finish'])
+  })
+
+  it('scrolls up for a negative amount, and a screenful with none', async () => {
+    const up = scrollPage({ pageTop: 900 }, { scrolled: { by: -300, of: 'the page', how: 'wheel' }, ends: { top: false, bottom: false } })
+    expect((await actOnPage(up, { kind: 'scroll', amount: -300 }, live())).acted).toBe('scrolled the page 300 px up')
+    expect(wheeled(up).reduce((sum, event) => sum + event.deltaY, 0)).toBe(300)
+    const screenful = scrollPage({}, { scrolled: { by: 500, of: 'the page', how: 'wheel' }, ends: { top: false, bottom: false } })
+    await actOnPage(screenful, { kind: 'scroll' }, live())
+    expect(wheeled(screenful).reduce((sum, event) => sum + event.deltaY, 0)).toBe(-500)
+  })
+
+  it('says so when the page is already at the end, or stopped short at it', async () => {
+    const atEnd = await actOnPage(scrollPage({}, { scrolled: { by: 0, of: 'the page', how: 'wheel' }, ends: { top: false, bottom: true } }), { kind: 'scroll', amount: 400 }, live())
+    expect(atEnd).toMatchObject({ success: true, acted: 'did not scroll', note: 'The page is already at the bottom: there is nothing further down.' })
+    const atTop = await actOnPage(scrollPage({}, { scrolled: { by: 0, of: 'the page', how: 'wheel' }, ends: { top: true, bottom: false } }), { kind: 'scroll', amount: -400 }, live())
+    expect(atTop.note).toBe('The page is already at the top: there is nothing further up.')
+    const short = await actOnPage(scrollPage({}, { scrolled: { by: 130, of: 'the page', how: 'wheel' }, ends: { top: false, bottom: true } }), { kind: 'scroll', amount: 400 }, live())
+    expect(short).toMatchObject({ success: true, acted: 'scrolled the page 130 px down', note: 'It reached the bottom after 130 px.' })
+  })
+
+  it('never reports a scroll that moved nothing as one that did', async () => {
+    const stuck = await actOnPage(scrollPage({}, { scrolled: { by: 0, of: 'the page', how: 'script' }, ends: { top: false, bottom: false } }), { kind: 'scroll', amount: 400 }, live())
+    expect(stuck.success).toBe(false)
+    expect(stuck.error).toContain('Nothing scrolled')
+    expect(stuck.error).toContain('to: "bottom"')
+    // A page that takes the wheel for itself is scrolled by script, and the answer says which it was.
+    const eaten = await actOnPage(scrollPage({}, { scrolled: { by: 400, of: 'the page', how: 'script' }, ends: { top: false, bottom: false } }), { kind: 'scroll', amount: 400 }, live())
+    expect(eaten).toMatchObject({ success: true, acted: 'scrolled the page 400 px down', note: 'The wheel moved nothing here, so it was scrolled by script instead.' })
+    expect((await actOnPage(scrollPage({}, {}), { kind: 'scroll', amount: 0 }, live())).error).toContain('scrolls nowhere')
+  })
+
+  it('wheels over the part of an app that scrolls when the page itself doesn’t', async () => {
+    const page = scrollPage({ span: 0, part: 'div "Messages"', partSpan: 4000, point: { x: 400, y: 320 } }, { scrolled: { by: 300, of: 'div "Messages"', how: 'wheel' }, ends: { top: false, bottom: false } })
+    page.pointer = { x: 30, y: 60, placed: true }
+    const result = await actOnPage(page, { kind: 'scroll', amount: 300 }, live())
+    expect(result.acted).toBe('scrolled div "Messages" 300 px down')
+    expect(wheeled(page).every(event => event.x === 400 && event.y === 320)).toBe(true)
+    // Nothing anywhere to scroll: no wheel at all.
+    const fits = scrollPage({ span: 0 }, {})
+    expect(await actOnPage(fits, { kind: 'scroll' }, live())).toMatchObject({ success: true, acted: 'did not scroll' })
+    expect(fits.sent).toEqual([])
+  })
+
+  // --- A hover: "reports success, no observable effect" -------------------------------------------------
+
+  it('says whether the page has the pointer over the target, and what is under it', async () => {
+    const opened = fakePage({ finish: { hit: null, delta: { same: 3, added: [{ label: 'Sign out', ref: 'lnk-sign-out', role: 'a' }] }, hovering: true, under: 'button "Buy"', view: { scrollY: 0, pageHeight: 900, height: 600, width: 800, atTop: true, atBottom: false } } })
+    const result = await actOnPage(opened, { kind: 'hover', ref: 'btn-buy' }, live())
+    expect(result).toMatchObject({ success: true, acted: 'hovered over button "Buy"', hovering: true, under: 'button "Buy"', view: { pointer: { x: 100, y: 60 } } })
+    expect(result).not.toHaveProperty('note')
+    expect(kinds(opened)).toEqual(['mouseMove', 'mouseMove', 'mouseMove'])
+    // Hovered, and nothing came of it: the bot hears that the control may open on a click.
+    const quiet = await actOnPage(fakePage({ finish: { hit: null, hovering: true, under: 'button "Buy"' } }), { kind: 'hover', ref: 'btn-buy' }, live())
+    expect(quiet).toMatchObject({ success: true, note: HOVER_NO_CHANGE })
+  })
+
+  it('nudges a pointer the page doesn’t see over the target, and fails a hover that never took', async () => {
+    const page = fakePage({ finish: { hit: null, hovering: false, under: 'div "Cookie banner"' } })
+    const result = await actOnPage(page, { kind: 'hover', ref: 'btn-buy' }, live())
+    expect(result.success).toBe(false)
+    expect(result.error).toContain('doesn’t have it hovered')
+    expect(result.error).toContain('div "Cookie banner" is under the pointer there instead')
+    // The walk, then one step off the target and back onto it.
+    expect(kinds(page)).toEqual(['mouseMove', 'mouseMove', 'mouseMove', 'mouseMove', 'mouseMove'])
+    expect(page.sent.slice(-2)).toEqual([{ type: 'mouseMove', x: 101, y: 61 }, { type: 'mouseMove', x: 100, y: 60 }])
+    expect(page.scripts.filter(kind => kind === 'finish')).toHaveLength(2)
+  })
+
+  // --- A key for the page itself -----------------------------------------------------------------------
+
+  it('presses a key for the page itself without walking the pointer anywhere', async () => {
+    const page = fakePage({ locate: { acted: 'looking at the page', tag: 'BODY', point: undefined } })
+    page.pointer = { x: 31, y: 60, placed: true }
+    const result = await actOnPage(page, { kind: 'press', selector: 'body', key: 'PageDown' }, live())
+    expect(result).toMatchObject({ success: true, acted: 'pressed PageDown on the page' })
+    expect(kinds(page)).toEqual(['keyDown', 'keyUp'])
+    expect(page.pointer).toEqual({ x: 31, y: 60, placed: true })
+    // A key aimed at a field still walks to it.
+    const field = fakePage({ locate: { tag: 'INPUT' } })
+    await actOnPage(field, { kind: 'press', ref: 'inp-q', key: 'Escape' }, live())
+    expect(kinds(field).slice(0, 3)).toEqual(['mouseMove', 'mouseMove', 'mouseMove'])
+  })
+
+  it('says how to allow a printable key on the page, in a field every Hermes carries too', async () => {
+    const refused = await actOnPage(fakePage({ locate: { acted: 'looking at the page', tag: 'BODY' } }), { kind: 'press', selector: 'body', key: 'j' }, live())
+    expect(refused.success).toBe(false)
+    for (const words of ['printable key “j”', 'allow_shortcut: true', 'text: "allow_shortcut"', 'PageDown']) expect(refused.error).toContain(words)
+    // Hermes' inline dispatch drops allow_shortcut on some versions: text carries the same say.
+    expect(actionFrom({ action: 'press', selector: 'body', key: 'j', text: 'allow_shortcut' })).toMatchObject({ action: { allowShortcut: true } })
+    expect(actionFrom({ action: 'type', ref: 'inp-q', text: 'allow_shortcut' })).not.toMatchObject({ action: { allowShortcut: true } })
+  })
+})
+
+describe('a page that has loaded and not drawn yet', () => {
+  afterEach(() => vi.useRealTimers())
+
+  /** A page whose reads find nothing until `drawn` reads have been made. */
+  function slowPage(drawn: number): FakePage {
+    const page = fakePage()
+    let reads = 0
+    page.run = async () => {
+      reads += 1
+      page.scripts.push('read')
+      return reads > drawn
+        ? JSON.stringify({ success: true, elements: [{ label: 'Go on', ref: 'btn-go-on', role: 'button' }], title: 'Slow App', view: { scrollY: 0, pageHeight: 600, height: 600, width: 800, atTop: true, atBottom: true } })
+        : JSON.stringify({ success: true, elements: [], title: '', note: 'No interactive elements found — the page may still be loading.' })
+    }
+    return page
+  }
+
+  it('is read again until something is on it, so a reload doesn’t answer with a blank page', async () => {
+    // Eric's bot, 2026-11-29: reload answered {"elements": [], "title": ""} and a read a moment later had the page.
+    vi.useFakeTimers()
+    const page = slowPage(2)
+    const answer = landed(page, 'reloaded the page', RELOADED)
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(await answer).toMatchObject({ success: true, acted: 'reloaded the page', title: 'Slow App', note: RELOADED, elements: [{ ref: 'btn-go-on' }] })
+    expect(page.scripts).toHaveLength(3)
+  })
+
+  it('says it is still drawing when nothing came in time', async () => {
+    vi.useFakeTimers()
+    const answer = landed(slowPage(Infinity), 'went back')
+    await vi.advanceTimersByTimeAsync(6000)
+    expect(await answer).toMatchObject({ success: true, acted: 'went back', note: STILL_DRAWING })
+  })
+})
+
+// --- The scripts themselves, run in a page: a slip in one is a page that never answers -----------------
+
+describe('what a page is asked, run for real', () => {
+  const rects = new WeakMap<Element, { left: number; top: number; width: number; height: number }>()
+
+  /** A page that runs what it is sent, as the tab does. */
+  function realPage(): FakePage {
+    const page = fakePage()
+    page.run = async code => {
+      page.scripts.push('run')
+      return (0, eval)(code) as unknown
+    }
+    return page
+  }
+
+  beforeEach(() => {
+    document.body.innerHTML = ''
+    for (const key of ['__conduitActHolder', '__conduitScrolls', '__conduitHit']) delete (window as unknown as Record<string, unknown>)[key]
+    Element.prototype.getBoundingClientRect = function (this: Element) {
+      const rect = rects.get(this) ?? { left: 20, top: 20, width: 120, height: 30 }
+      return { ...rect, right: rect.left + rect.width, bottom: rect.top + rect.height, x: rect.left, y: rect.top, toJSON: () => rect } as DOMRect
+    }
+    ;(document as unknown as { elementFromPoint: unknown }).elementFromPoint = () => document.body
+    Object.defineProperty(window, 'innerHeight', { value: 600, configurable: true })
+    Object.defineProperty(window, 'innerWidth', { value: 800, configurable: true })
+  })
+
+  it('answers a look with where the page is and which refs are on screen', async () => {
+    document.body.innerHTML = '<button>Sign in</button><a id="far" href="/x">Far below</a>'
+    rects.set(document.getElementById('far')!, { left: 20, top: 2400, width: 120, height: 30 })
+    const result = await actOnPage(realPage(), { kind: 'elements' }, live())
+    expect(result.success).toBe(true)
+    expect(result.elements?.map(element => element.ref)).toEqual(['btn-sign-in', 'lnk-far-below'])
+    expect(result.view).toMatchObject({ scrollY: 0, height: 600, width: 800, atTop: true, inView: ['btn-sign-in'] })
+  })
+
+  it('tells the bot what a strobe lit, since nothing it reads changes', async () => {
+    document.body.innerHTML = '<button>Sign in</button><button>Sign up</button>'
+    const result = await actOnPage(realPage(), { kind: 'strobe' }, live())
+    expect(result).toMatchObject({ success: true, acted: 'strobed the field' })
+    expect(result.note).toContain('over the 2 controls on screen')
+    expect(result.note).toContain('don’t repeat it')
+    expect(result.view?.inView).toEqual(['btn-sign-in', 'btn-sign-up'])
+  })
+
+  it('gives a key for the page itself to the page, taking the keys from a field that had them', async () => {
+    document.body.innerHTML = '<input id="q" placeholder="Search">'
+    const field = document.getElementById('q') as HTMLInputElement
+    field.focus()
+    expect(document.activeElement).toBe(field)
+    const page = realPage()
+    const result = await actOnPage(page, { kind: 'press', selector: 'body', key: 'PageDown' }, live())
+    expect(result).toMatchObject({ success: true, acted: 'pressed PageDown on the page' })
+    expect(document.activeElement).toBe(document.body)
+    expect(kinds(page)).toEqual(['keyDown', 'keyUp'])
+    expect(result.view).toMatchObject({ scrollY: 0 })
+  })
+
+  it('names what is under the pointer after a hover', async () => {
+    document.body.innerHTML = '<button aria-label="More   options">More</button>'
+    const button = document.querySelector('button')!
+    ;(document as unknown as { elementFromPoint: unknown }).elementFromPoint = () => button
+    const result = await actOnPage(realPage(), { kind: 'hover', selector: 'button' }, live())
+    // The test page has no pointer, so the page never has it hovered: the answer says what was there.
+    expect(result.success).toBe(false)
+    expect(result.under).toBe('button "More options"')
+    expect(result.hovering).toBe(false)
   })
 })
 

@@ -32,7 +32,32 @@ import { PAUSED } from './sharedBrowserBot'
 import { GUARD_PAGE_CHANGED, PRESS_PROBE, pressProbe, severalWords } from './sharedBrowserGuard'
 import { watchInPage } from './sharedBrowserWatch'
 
-export type HandsResult = PreviewActResult
+/** Where the page is scrolled to and how much of it shows, so the bot can tell a move from none. In the page's own pixels. */
+export interface HandsView {
+  scrollY: number
+  scrollX?: number
+  /** The whole page's height, and the window's onto it. */
+  pageHeight: number
+  height: number
+  width: number
+  atTop: boolean
+  atBottom: boolean
+  /** The refs on screen now, in page order (after a look or a scroll), and how many more there are past the list. */
+  inView?: string[]
+  inViewMore?: number
+  /** Where the bot's pointer rests, once it has been somewhere. */
+  pointer?: { x: number; y: number }
+}
+
+/** The engine's answer, with what Conduit adds so an action that only moves or points can be checked. */
+export type HandsResult = PreviewActResult & {
+  view?: HandsView
+  /** A scroll: how far it went (down is positive), what scrolled, and whether the wheel did it or script had to. */
+  scrolled?: { by: number; of: string; how: 'wheel' | 'script' }
+  /** A hover: whether the page has the pointer over the target, and what is under the pointer. */
+  hovering?: boolean
+  under?: string
+}
 
 /** One real input event, in the page's own pixels. */
 export type HandsInput =
@@ -80,6 +105,9 @@ export interface HandsAction {
   allowShortcut?: boolean
 }
 
+/** What a press's `text` says to allow a printable key on the page itself, where `allow_shortcut` didn't arrive. */
+export const ALLOW_SHORTCUT_TEXT = 'allow_shortcut'
+
 const VERBS: readonly HandsVerb[] = ['elements', 'click', 'hover', 'type', 'scroll', 'press', 'strobe', 'pin', 'hold', 'unpin']
 const NAVS: readonly NavVerb[] = ['back', 'forward', 'reload']
 
@@ -102,7 +130,9 @@ export function actionFrom(params: Record<string, unknown>): { nav: NavVerb } | 
   if (text(params.key)) action.key = text(params.key)
   if (params.submit === true) action.submit = true
   if (params.full === true) action.full = true
-  if (params.allow_shortcut === true) action.allowShortcut = true
+  // Some Hermes versions drop allow_shortcut on the way here (their inline dispatch names only some of the
+  // tool's fields), so the refusal offers a field every version carries: text, which a press has no use for.
+  if (params.allow_shortcut === true || (kind === 'press' && params.text === ALLOW_SHORTCUT_TEXT)) action.allowShortcut = true
   if (whole(params.amount) !== undefined) action.amount = whole(params.amount)
   if (whole(params.max) !== undefined) action.max = whole(params.max)
   if (params.to === 'top' || params.to === 'bottom') action.to = params.to
@@ -221,6 +251,12 @@ export function engineSource(): string {
   return engine
 }
 
+/** The most refs a result names as on screen. */
+const IN_VIEW_MAX = 40
+/** How often a scroll is looked at to see whether it has come to rest, and for how many looks at most. */
+const SCROLL_REST_MS = 60
+const SCROLL_REST_TURNS = 15
+
 let watch: string | null = null
 
 /** What every script below starts with: the engine, the marks, and the helpers they share. */
@@ -237,6 +273,60 @@ function preamble(who: string): string {
     try { watchFn(document, holder, stage, text, ${JSON.stringify(who)}); } catch (err) {}
   };
   var wait = function (ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); };
+  // A short name for an element, as the bot's results say it. Never a field's value.
+  var nameOf = function (el) {
+    if (!el || !el.tagName) { return ''; }
+    if (el === document.body || el === document.documentElement) { return 'the page'; }
+    var label = '';
+    try {
+      label = el.getAttribute('aria-label') || el.getAttribute('title') || el.getAttribute('alt') || el.getAttribute('placeholder') || el.innerText || el.textContent || '';
+    } catch (err) {}
+    label = String(label).replace(/\\s+/g, ' ').trim();
+    if (label.length > 60) { label = label.slice(0, 59) + '\u2026'; }
+    return el.tagName.toLowerCase() + (label ? ' "' + label + '"' : '');
+  };
+  // Where the page is scrolled to and how much of it shows; with refs, which of the bot's refs are on screen.
+  var viewOf = function (refs) {
+    var sc = document.scrollingElement || document.documentElement;
+    var h = window.innerHeight;
+    var wd = window.innerWidth;
+    var y = Math.round(sc.scrollTop);
+    var room = Math.max(0, sc.scrollHeight - sc.clientHeight);
+    var out = { scrollY: y, pageHeight: sc.scrollHeight, height: h, width: wd, atTop: y <= 0, atBottom: y >= room - 1 };
+    if (sc.scrollLeft) { out.scrollX = Math.round(sc.scrollLeft); }
+    if (refs) {
+      var seen = [];
+      var more = 0;
+      var book = holder.book || [];
+      for (var i = 0; i < book.length; i++) {
+        var r = book[i].el.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < h && r.right > 0 && r.left < wd) {
+          if (seen.length < ${IN_VIEW_MAX}) { seen.push(book[i].ref); } else { more++; }
+        }
+      }
+      out.inView = seen;
+      if (more) { out.inViewMore = more; }
+    }
+    return out;
+  };
+  // Waits for scrolling to come to rest: a wheel and a keyed scroll both glide for a moment after the input.
+  var scrollRest = function (extra) {
+    return new Promise(function (resolve) {
+      var sc = document.scrollingElement || document.documentElement;
+      var read = function () { return sc.scrollTop + sc.scrollLeft + (extra && extra.isConnected ? extra.scrollTop : 0); };
+      var last = read();
+      var same = 0;
+      var turns = 0;
+      var tick = function () {
+        var now = read();
+        turns++;
+        if (now === last) { same++; } else { same = 0; last = now; }
+        if (same >= 2 || turns >= ${SCROLL_REST_TURNS}) { return resolve(); }
+        setTimeout(tick, ${SCROLL_REST_MS});
+      };
+      setTimeout(tick, ${SCROLL_REST_MS});
+    });
+  };
   // Sits out a scroll, so the pointer is aimed at a target that has stopped moving.
   var restAfterScroll = function () {
     return new Promise(function (resolve) {
@@ -267,6 +357,28 @@ function locateScript(who: string, action: HandsAction, focus: boolean, press: P
   const locate = { focus, kind: 'locate', ref: action.ref, selector: action.selector }
   // What the guard's probe hears of the words typed first: none, one word, or several.
   const typing = action.kind === 'type' ? (severalWords(action.text ?? '') ? 2 : 1) : 0
+  if (keysWhereTheyAre(action)) {
+    // A key for the page itself: a field that had the keys gives them up, as when a hand clicks beside it.
+    // With no target at all it goes where the keys already are.
+    return script(
+      who,
+      `  var locate = null;
+  var el = document.activeElement;
+  if (${JSON.stringify(!!action.selector)} && el && el !== document.body && el.blur) { el.blur(); el = document.activeElement; }
+  if (!el || el === document.documentElement) { el = document.body; }
+  holder.aimed = el;
+  var tag = el.tagName || '';
+  var best = {
+    acted: 'looking at ' + nameOf(el),
+    success: true,
+    tag: tag,
+    typable: tag === 'TEXTAREA' || tag === 'INPUT' || el.isContentEditable === true
+  };
+  best.secret = secretKind(el);
+  ${press === null ? '' : `try { best.press = pressProbe(el, ${JSON.stringify(press)}, 0); } catch (err) {}`}
+  return Promise.resolve(JSON.stringify(best));`
+    )
+  }
   return script(
     who,
     `  var locate = ${JSON.stringify(locate)};
@@ -355,16 +467,28 @@ function directSetScript(value: string): string {
   })()`
 }
 
-/** Marks the press, lets the page answer it, and reads the page again. */
-function finishScript(who: string, settleMs: number): string {
+/**
+ * Marks the press, lets the page answer it, and reads the page again, with where it is scrolled to. For a
+ * hover (`at`, the pointer): whether the page has the pointer over the target, and what is under it.
+ */
+function finishScript(who: string, settleMs: number, at: { x: number; y: number } | null = null): string {
   return script(
     who,
     `  watch('strike');
-  return wait(${settleMs}).then(function () {
+  var at = ${JSON.stringify(at)};
+  return wait(${settleMs}).then(function () { return scrollRest(); }).then(function () {
     try {
       var out = act({ kind: 'elements' });
       watch('sweep');
       out.hit = w.__conduitHit || null;
+      out.view = viewOf(false);
+      if (at) {
+        var aimed = holder.aimed && holder.aimed.isConnected ? holder.aimed : null;
+        var top = document.elementFromPoint(at.x, at.y);
+        var named = top && top.closest ? top.closest('a[href], button, input, select, textarea, summary, label, [role]') || top : top;
+        out.hovering = !!(aimed && aimed.matches(':hover'));
+        out.under = nameOf(named);
+      }
       return JSON.stringify(out);
     } catch (err) {
       return JSON.stringify({ note: 'The page changed before it could be re-read: ' + err, success: true });
@@ -378,14 +502,19 @@ function scriptedScript(who: string, action: HandsAction, settleMs: number): str
   return script(
     who,
     `  var result = act(${JSON.stringify(action)});
-  if (!result.success || ${settleMs} <= 0) { return Promise.resolve(JSON.stringify(result)); }
-  return wait(${settleMs}).then(function () {
+  if (!result.success) { return Promise.resolve(JSON.stringify(result)); }
+  if (${settleMs} <= 0) {
+    try { result.view = viewOf(true); } catch (err) {}
+    return Promise.resolve(JSON.stringify(result));
+  }
+  return wait(${settleMs}).then(function () { return scrollRest(); }).then(function () {
     try {
       var after = act({ kind: 'elements' });
       result.elements = after.elements;
       result.delta = after.delta;
       result.url = after.url;
       result.title = after.title;
+      result.view = viewOf(true);
     } catch (err) {
       result.note = 'The page changed before it could be re-read: ' + err;
     }
@@ -394,18 +523,107 @@ function scriptedScript(who: string, action: HandsAction, settleMs: number): str
   )
 }
 
-/** How far a screenful is, whether there's anywhere to go, and a spot to wheel over. */
-function scrollAnchorScript(who: string): string {
+/**
+ * What a wheel at the pointer (`at`, null when it has been nowhere) would scroll: the scrolling part under
+ * it, else the page, else (a page that doesn't scroll itself, an app with a scrolling part) the biggest
+ * such part on screen. Says how far a screenful is there, where it is scrolled to, how far it can go, and
+ * the spot to wheel over. The part is kept for the look after the wheel.
+ */
+function scrollAnchorScript(who: string, at: { x: number; y: number } | null): string {
   return script(
     who,
     `  var sc = document.scrollingElement || document.documentElement;
   var track = sc.clientHeight || window.innerHeight;
+  var at = ${JSON.stringify(at)};
+  var scrolls = function (el) {
+    if (!el || el === document.body || el === document.documentElement || el === sc) { return false; }
+    if (el.scrollHeight - el.clientHeight <= 1) { return false; }
+    return /(auto|scroll|overlay)/.test(getComputedStyle(el).overflowY);
+  };
+  var part = null;
+  if (at) {
+    var el = document.elementFromPoint(at.x, at.y);
+    while (el && !scrolls(el)) { el = el.parentElement; }
+    part = el || null;
+  }
+  var point = at;
+  if (!part && sc.scrollHeight - track <= 1) {
+    var best = null;
+    var most = 0;
+    var all = document.querySelectorAll('*');
+    for (var i = 0; i < all.length; i++) {
+      var one = all[i];
+      if (one.clientHeight < 40 || !scrolls(one)) { continue; }
+      var r = one.getBoundingClientRect();
+      var wide = Math.min(r.right, window.innerWidth) - Math.max(r.left, 0);
+      var tall = Math.min(r.bottom, window.innerHeight) - Math.max(r.top, 0);
+      if (wide > 0 && tall > 0 && wide * tall > most) { most = wide * tall; best = one; }
+    }
+    if (best) {
+      var box = best.getBoundingClientRect();
+      part = best;
+      point = {
+        x: Math.round((Math.max(box.left, 0) + Math.min(box.right, window.innerWidth)) / 2),
+        y: Math.round((Math.max(box.top, 0) + Math.min(box.bottom, window.innerHeight)) / 2)
+      };
+    }
+  }
+  if (!point) { point = { x: Math.round(window.innerWidth / 2), y: Math.round(track / 2) }; }
+  w.__conduitScrolls = part;
   return Promise.resolve(JSON.stringify({
-    page: Math.round(window.innerHeight * 0.9),
-    point: { x: Math.round(window.innerWidth / 2), y: Math.round(track / 2) },
+    page: Math.round((part ? part.clientHeight : window.innerHeight) * 0.9),
+    point: point,
     span: sc.scrollHeight - track,
+    pageTop: Math.round(sc.scrollTop),
+    part: part ? nameOf(part) : '',
+    partTop: part ? Math.round(part.scrollTop) : 0,
+    partSpan: part ? part.scrollHeight - part.clientHeight : 0,
     success: true
   }));`
+  )
+}
+
+/**
+ * After the wheel: how far the part under it, or the page, really went (measured once it has come to rest).
+ * A wheel that moved nothing where there was room to go is done again by script, so a page that takes the
+ * wheel for itself still scrolls. Then the page is read again.
+ */
+function scrollFinishScript(who: string, by: number, before: { pageTop: number; partTop: number }, settleMs: number): string {
+  return script(
+    who,
+    `  var sc = document.scrollingElement || document.documentElement;
+  var part = w.__conduitScrolls && w.__conduitScrolls.isConnected ? w.__conduitScrolls : null;
+  var by = ${by};
+  var before = ${JSON.stringify(before)};
+  var went = function () {
+    return { page: Math.round(sc.scrollTop) - before.pageTop, part: part ? Math.round(part.scrollTop) - before.partTop : 0 };
+  };
+  var room = function (el) { return by > 0 ? el.scrollTop < el.scrollHeight - el.clientHeight - 1 : el.scrollTop > 0; };
+  var how = 'wheel';
+  watch('strike');
+  return scrollRest(part).then(function () {
+    var moved = went();
+    if (moved.page || moved.part) { return; }
+    var el = part && room(part) ? part : room(sc) ? sc : null;
+    if (!el) { return; }
+    how = 'script';
+    el.scrollBy({ top: by, behavior: 'instant' });
+    return scrollRest(part);
+  }).then(function () { return wait(${settleMs}); }).then(function () {
+    var moved = went();
+    var out;
+    try {
+      out = act({ kind: 'elements' });
+      watch('sweep');
+    } catch (err) {
+      out = { note: 'The page changed before it could be re-read: ' + err, success: true };
+    }
+    try { out.view = viewOf(true); } catch (err) {}
+    var ofPart = !!(part && moved.part);
+    out.scrolled = { by: ofPart ? moved.part : moved.page, of: ofPart ? nameOf(part) : 'the page', how: how };
+    out.ends = { top: ofPart ? part.scrollTop <= 0 : sc.scrollTop <= 0, bottom: !room(ofPart ? part : sc) && by > 0 };
+    return JSON.stringify(out);
+  });`
   )
 }
 
@@ -442,10 +660,24 @@ function markScript(who: string, action: HandsAction): string {
     `  var found = act({ kind: 'elements' });
   if (!found.success) { return JSON.stringify(found); }
   watch(${JSON.stringify(hold ? 'hold' : 'strobe')});
+  var lit = Math.min((holder.field || []).length, ${hold ? 600 : STROBE_MOST});
   found.acted = ${JSON.stringify(hold ? 'held the field' : 'strobed the field')};
+  // Drawn over the page for the user, not in it: nothing the bot reads changes, so it is told what was shown.
+  found.note = lit
+    ? ${JSON.stringify(hold ? HOLD_NOTE : STROBE_NOTE)}.replace('{count}', String(lit))
+    : ${JSON.stringify(NOTHING_TO_LIGHT)};
+  try { found.view = viewOf(true); } catch (err) {}
   return JSON.stringify(found);`
   )
 }
+
+/** How many controls one strobe lights (sharedBrowserWatch.ts). */
+const STROBE_MOST = 80
+export const STROBE_NOTE =
+  'A light ran once over the {count} controls on screen (view.inView), for the user to see. It is drawn over the page, not in it, so nothing you read changes and there is nothing to check: don’t repeat it.'
+export const HOLD_NOTE =
+  'The {count} controls on screen (view.inView) are outlined for the user until unpin. The outlines are drawn over the page, not in it, so nothing you read changes.'
+export const NOTHING_TO_LIGHT = 'No control is on screen to light up: scroll to what you want to show first.'
 
 /** The pointer and its ring fade: the bot stopped, or the user took over. */
 export function restScript(who: string): string {
@@ -456,6 +688,10 @@ export function restScript(who: string): string {
 
 /** How long a press is given to land before the page is read again. */
 const SETTLE_MS = 220
+/** How long a hover is given: a menu or a card that opens on hover waits a moment before it shows. */
+const HOVER_SETTLE_MS = 650
+/** How long a page that has loaded is given to draw something, when its first read finds nothing on it. */
+const DRAW_WAIT_MS = 3_000
 /** How long a click's re-render is given before the field is selected to be typed over. */
 const TYPE_RENDER_SETTLE_MS = 120
 const TYPE_CLEAR_ATTEMPTS = 2
@@ -470,6 +706,10 @@ const WHEEL_STEPS = 12
 const WHEEL_MS = 240
 
 export const NAVIGATED = 'The page stopped answering right after — it is probably navigating. Call elements to see where you landed.'
+export const STILL_DRAWING = 'The page has loaded but nothing on it can be used yet: it is still drawing. Call elements again in a moment.'
+export const HOVER_NO_CHANGE =
+  'The pointer is resting on it and the page has it hovered (hovering: true), but nothing you can use appeared or changed. A control that opens on a click doesn’t open on hover: click it instead.'
+export const RELOADED = 'This is the page as it is after the reload.'
 const UNANSWERED = 'The page did not answer in time, so no input was sent. Call elements to see whether it is still the same page.'
 const TYPE_FAILED_CLEAR =
   'The field kept refilling while it was being cleared, so nothing was typed — typing would only append to its old value. Click it again and retype.'
@@ -477,6 +717,23 @@ export const SECRET_FIELD =
   'That is a password or card field. You never type into those or read them. If you have the browser_vault tool, call it with target "preview" to fill a saved sign-in or card into this page without seeing it; otherwise ask the user to fill it in themselves, here or with the key button in the browser’s bar.'
 export const USER_TOOK_OVER =
   'The user started using the page themselves, so you stopped. Their input comes first: look at the page again (elements) before doing anything more, and don’t undo what they did.'
+
+/**
+ * A key for the page itself: `body` or `html` as its target (Hermes' tool wants a target for every key), or
+ * none. It is pressed without the walk to a target: looking a target up brings it to the middle of the
+ * window, which for the page itself is a jump to the middle of the page.
+ */
+const PAGE_ITSELF = /^(body|html|:root)$/i
+const keysWhereTheyAre = (action: HandsAction): boolean => action.kind === 'press' && !action.ref && (!action.selector || PAGE_ITSELF.test(action.selector))
+
+/** A result with where the bot's pointer rests, beside where the page is scrolled to. */
+function withPointer<T extends HandsResult>(page: HandsPage, result: T): T {
+  if (!page.pointer.placed || !result.view) return result
+  return { ...result, view: { ...result.view, pointer: { x: page.pointer.x, y: page.pointer.y } } }
+}
+
+/** A read that found nothing at all on the page: it hasn't drawn yet. */
+const blank = (result: HandsResult): boolean => !result.delta && !(result.elements ?? []).length
 
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
 const easeOut = (t: number) => 1 - Math.pow(1 - t, 3)
@@ -621,15 +878,22 @@ async function replaceField(page: HandsPage, value: string, signal: AbortSignal)
  * The action took the tab to another page: it's given a moment to come in,
  * and the answer says what's on it, so the bot needn't ask.
  */
-export async function landed(page: HandsPage, acted: string): Promise<HandsResult> {
+export async function landed(page: HandsPage, acted: string, note = 'That opened another page: this is what is on it.'): Promise<HandsResult> {
   const until = Date.now() + LOAD_WAIT_MS
   await sleep(150)
   while (page.loading() && Date.now() < until) await sleep(100)
   if (page.loading()) return { acted, note: NAVIGATED, success: true }
   await sleep(150)
-  const read = await trip(page, scriptedScript(page.who, { kind: 'elements' }, 0))
-  if (read.kind !== 'answered' || !read.result.success) return { acted, note: NAVIGATED, success: true }
-  return { ...read.result, acted, note: 'That opened another page: this is what is on it.', success: true }
+  // A page that builds itself by script has loaded before it has drawn anything: an empty read is asked again
+  // for a moment, so the answer isn't a blank page that fills in right after (a reload of one, Eric's bot, 2026-11-29).
+  const drawnBy = Date.now() + DRAW_WAIT_MS
+  for (;;) {
+    const read = await trip(page, scriptedScript(page.who, { kind: 'elements' }, 0))
+    if (read.kind !== 'answered' || !read.result.success) return { acted, note: NAVIGATED, success: true }
+    if (!blank(read.result)) return withPointer(page, { ...read.result, acted, note, success: true })
+    if (Date.now() >= drawnBy) return withPointer(page, { ...read.result, acted, note: STILL_DRAWING, success: true })
+    await sleep(250)
+  }
 }
 
 function describeDone(action: HandsAction, target: string): string {
@@ -685,7 +949,9 @@ async function drive(page: HandsPage, action: HandsAction, signal: AbortSignal, 
   if (located.kind === 'silent') return { success: false, error: UNANSWERED }
   let found = located.result
   if (!found.success) return found
-  if (!found.point) return { success: false, error: 'Could not work out where that element is on screen.' }
+  // A key with no target is pressed where the keys are, so the pointer stays where it was.
+  const walks = !keysWhereTheyAre(action)
+  if (walks && !found.point) return { success: false, error: 'Could not work out where that element is on screen.' }
   if (signal.aborted) return stopped(reasonOf(signal))
   const target = String(found.acted ?? '').replace(/^looking at /, '')
   const secret = typeof found.secret === 'string' && found.secret !== ''
@@ -696,7 +962,10 @@ async function drive(page: HandsPage, action: HandsAction, signal: AbortSignal, 
     return { success: false, error: `${target || 'That'} is not a text field, so typing into it would only select the text under the pointer. Click it if it opens one, then type into that.` }
   }
   if (key && key.printable && action.allowShortcut !== true && isPageRoot(found.tag)) {
-    return { success: false, error: `Refused to press a printable key on ${found.tag || 'body'}. That would be a page shortcut; pass allow_shortcut to opt in.` }
+    return {
+      success: false,
+      error: `Refused to press the printable key “${action.key ?? ''}” on the page itself (${(found.tag || 'body').toLowerCase()}): there it would be a page shortcut. To press it anyway, send the same call with allow_shortcut: true (if this comes back again, your Hermes dropped that field: add text: "${ALLOW_SHORTCUT_TEXT}" as well). To type it into a field, give that field’s ref. Keys that type nothing (PageDown, Space, ArrowDown, Escape, Home, End) need neither.`
+    }
   }
 
   // A press that buys, sends or deletes waits here for the user's say, before any input goes in. `null` from the page is a press that presses nothing.
@@ -709,14 +978,15 @@ async function drive(page: HandsPage, action: HandsAction, signal: AbortSignal, 
       // The page had time to change under the question: what's pressed is what was asked about, or nothing.
       const again = await trip(page, locate)
       const now = again.kind === 'answered' && again.result.success ? again.result : null
-      if (!now?.point || !samePress(landing, (now as { press?: unknown }).press)) return { success: false, error: GUARD_PAGE_CHANGED }
+      if (!now || (walks && !now.point) || !samePress(landing, (now as { press?: unknown }).press)) return { success: false, error: GUARD_PAGE_CHANGED }
       found = now
     }
   }
-  if (!found.point) return { success: false, error: 'Could not work out where that element is on screen.' }
-
-  await glideTo(page, found.point)
-  if (signal.aborted) return stopped(reasonOf(signal))
+  if (walks) {
+    if (!found.point) return { success: false, error: 'Could not work out where that element is on screen.' }
+    await glideTo(page, found.point)
+    if (signal.aborted) return stopped(reasonOf(signal))
+  }
 
   if (action.kind === 'click') {
     await clickAt(page)
@@ -742,32 +1012,87 @@ async function drive(page: HandsPage, action: HandsAction, signal: AbortSignal, 
   }
   // A hover is the walk and nothing else: the pointer is on the target.
 
-  const after = await trip(page, finishScript(page.who, SETTLE_MS), loads)
+  const hovering = action.kind === 'hover'
+  let after = await trip(page, finishScript(page.who, hovering ? HOVER_SETTLE_MS : SETTLE_MS, hovering ? page.pointer : null), loads)
   const acted = describeDone(action, target)
   // The input went in as real input, so a page that won't answer the read is one that went somewhere.
   if (after.kind !== 'answered') return landed(page, acted)
+  if (hovering && after.result.hovering === false && !signal.aborted) {
+    // The page doesn't have the pointer over the target: one more nudge, as a hand that overshot would give.
+    const { x, y } = page.pointer
+    page.send({ type: 'mouseMove', x: x + 1, y: y + 1 })
+    await sleep(GLIDE_MS)
+    page.send({ type: 'mouseMove', x, y })
+    const again = await trip(page, finishScript(page.who, HOVER_SETTLE_MS, page.pointer), loads)
+    if (again.kind !== 'answered') return landed(page, acted)
+    after = again
+  }
   const { hit, ...result } = after.result as HandsResult & { hit?: { tag: string } | null }
   if (!hit && (action.kind === 'click' || action.kind === 'type')) {
     return { ...result, success: false, error: `The pointer input never reached the page, so nothing was ${acted.split(' ')[0]}.` }
   }
-  return { ...result, acted, success: true }
+  if (hovering) return withPointer(page, hovered(result, target))
+  return withPointer(page, { ...result, acted, success: true })
 }
 
-/** Scrolls the page as a hand does, by its wheel, so what a page does as it scrolls happens. */
+/** Whether anything the bot can use appeared, went or changed since the look before. */
+const changedPage = (result: HandsResult): boolean => {
+  if (result.elements) return true
+  const delta = result.delta
+  return !!(delta && (delta.added?.length || delta.changed?.length || delta.removed?.length))
+}
+
+/** A hover's answer: whether the page has the pointer over the target, and what to make of a page that didn't answer it. */
+function hovered(result: HandsResult, target: string): HandsResult {
+  const what = target || 'that element'
+  if (result.hovering === false) {
+    const over = result.under && result.under !== what ? `${result.under} is under the pointer there instead` : 'nothing of it is under the pointer there'
+    return { ...result, success: false, error: `The pointer went to ${what}, but the page doesn’t have it hovered: ${over}. Something may be covering it; call elements and try what is on top.` }
+  }
+  const acted = `hovered over ${what}`
+  if (changedPage(result)) return { ...result, acted, success: true }
+  return { ...result, acted, success: true, note: HOVER_NO_CHANGE }
+}
+
+/**
+ * Scrolls as a hand does, by the wheel, so what a page does as it scrolls happens, and says how far it
+ * really went. Eric's bot, 2026-11-29: three scrolls by an amount "silently did nothing" as far as it could
+ * tell, with no position in any answer to tell a scroll from none.
+ */
 async function driveScroll(page: HandsPage, action: HandsAction, signal: AbortSignal): Promise<HandsResult> {
-  const anchored = await trip(page, scrollAnchorScript(page.who))
+  // The wheel turns where the pointer already is; it goes to the middle only if it has been nowhere.
+  const anchored = await trip(page, scrollAnchorScript(page.who, page.pointer.placed ? { x: page.pointer.x, y: page.pointer.y } : null))
   if (anchored.kind === 'failed') return { success: false, error: anchored.error }
   if (anchored.kind === 'silent') return { acted: 'scrolled', note: NAVIGATED, success: true }
-  const anchor = anchored.result as HandsResult & { page?: number; span?: number }
-  if (!anchor.span) return { success: true, acted: 'scrolled the page', note: 'The page has nothing to scroll — it all fits already.' }
-  // The wheel turns where the pointer already is; it goes to the middle only if it has been nowhere.
-  if (!page.pointer.placed && anchor.point) await glideTo(page, anchor.point)
+  const anchor = anchored.result as HandsResult & { page?: number; span?: number; pageTop?: number; part?: string; partTop?: number; partSpan?: number }
+  if (!anchor.span && !anchor.partSpan) return { success: true, acted: 'did not scroll', note: 'The page has nothing to scroll — it all fits already.' }
+  // Nothing under the pointer scrolls, and the page doesn't: the wheel goes over the part of it that does.
+  if (anchor.point && (!page.pointer.placed || anchor.point.x !== page.pointer.x || anchor.point.y !== page.pointer.y)) await glideTo(page, anchor.point)
   if (signal.aborted) return stopped(reasonOf(signal))
-  await wheelBy(page, action.amount ?? anchor.page ?? 600)
-  const after = await trip(page, finishScript(page.who, SETTLE_MS))
+  const by = action.amount ?? anchor.page ?? 600
+  if (!by) return { success: false, error: 'An amount of 0 scrolls nowhere: give the pixels to scroll (negative is up), or leave it out for one screen.' }
+  await wheelBy(page, by)
+  const after = await trip(page, scrollFinishScript(page.who, by, { pageTop: anchor.pageTop ?? 0, partTop: anchor.partTop ?? 0 }, SETTLE_MS))
   if (after.kind !== 'answered') return { acted: 'scrolled the page', note: NAVIGATED, success: true }
-  const { hit: _hit, ...result } = after.result as HandsResult & { hit?: unknown }
-  return { ...result, acted: 'scrolled the page', success: true }
+  const { ends, ...result } = after.result as HandsResult & { ends?: { top: boolean; bottom: boolean } }
+  return withPointer(page, scrolledResult(result, by, ends))
+}
+
+/** A scroll's answer, by how far it went: all the way asked, short of it at an end, or nowhere. */
+function scrolledResult(result: HandsResult, asked: number, ends?: { top: boolean; bottom: boolean }): HandsResult {
+  const went = result.scrolled?.by ?? 0
+  const of = result.scrolled?.of || 'the page'
+  const way = asked > 0 ? 'down' : 'up'
+  const end = asked > 0 ? 'bottom' : 'top'
+  const atEnd = asked > 0 ? ends?.bottom === true : ends?.top === true
+  if (!went) {
+    if (atEnd) return { ...result, success: true, acted: 'did not scroll', note: `${of === 'the page' ? 'The page' : of} is already at the ${end}: there is nothing further ${way}.` }
+    return { ...result, success: false, error: `Nothing scrolled: neither the wheel nor a scroll by script moved ${of}. view.scrollY is where the page is; try scroll with to: "${end}", or a ref of the part that scrolls.` }
+  }
+  const notes: string[] = []
+  if (result.scrolled?.how === 'script') notes.push('The wheel moved nothing here, so it was scrolled by script instead.')
+  if (Math.abs(went) < Math.abs(asked) - 2 && atEnd) notes.push(`It reached the ${end} after ${Math.abs(went)} px.`)
+  return { ...result, success: true, acted: `scrolled ${of} ${Math.abs(went)} px ${went > 0 ? 'down' : 'up'}`, ...(notes.length ? { note: notes.join(' ') } : {}) }
 }
 
 /** One of the bot's actions on a page, start to finish. */
@@ -776,12 +1101,12 @@ export async function actOnPage(page: HandsPage, action: HandsAction, signal: Ab
   if (action.kind === 'pin' || action.kind === 'unpin' || action.kind === 'hold' || action.kind === 'strobe') {
     const marked = await trip(page, markScript(page.who, action))
     if (marked.kind === 'failed') return { success: false, error: marked.error }
-    return marked.kind === 'answered' ? marked.result : { acted: action.kind, note: NAVIGATED, success: true }
+    return marked.kind === 'answered' ? withPointer(page, marked.result) : { acted: action.kind, note: NAVIGATED, success: true }
   }
   if (action.kind === 'click' || action.kind === 'hover' || action.kind === 'press' || action.kind === 'type') return drive(page, action, signal, guard)
   // A plain scroll is a wheel. A jump to an end isn't (no hand wheels to the bottom of a long page), nor a scroll inside one part.
   if (action.kind === 'scroll' && !action.to && !action.ref && !action.selector) return driveScroll(page, action, signal)
   const scripted = await trip(page, scriptedScript(page.who, action, action.kind === 'elements' ? 0 : SETTLE_MS))
   if (scripted.kind === 'failed') return { success: false, error: scripted.error }
-  return scripted.kind === 'silent' ? { acted: action.kind, note: NAVIGATED, success: true } : scripted.result
+  return scripted.kind === 'silent' ? { acted: action.kind, note: NAVIGATED, success: true } : withPointer(page, scripted.result)
 }
