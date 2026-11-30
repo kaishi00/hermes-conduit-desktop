@@ -68,8 +68,8 @@ export function TabStrip<T>({
     }
   })
   const arrowTo = (e: React.KeyboardEvent<HTMLButtonElement>, at: number, fixed: boolean) => {
-    // Delete closes the focused tab: its × is for the pointer, out of the tab order (a tab list holds only tabs).
-    if (e.key === 'Delete' && !fixed && onClose) {
+    // Delete closes the focused tab (Backspace too: a Mac's Delete key): its × is for the pointer, out of the tab order (a tab list holds only tabs).
+    if ((e.key === 'Delete' || e.key === 'Backspace') && !fixed && onClose) {
       e.preventDefault()
       const strip = e.currentTarget.closest('[role="tablist"]')
       onClose(tabs[at]!)
@@ -106,7 +106,7 @@ export function TabStrip<T>({
                 tabIndex={on ? 0 : -1}
                 title={[shown.title, shown.bot, status, shown.hint].filter(Boolean).join(' · ')}
                 onClick={() => onPick(tab)}
-                aria-keyshortcuts={fixed ? undefined : 'Delete'}
+                aria-keyshortcuts={fixed ? undefined : 'Delete Backspace'}
                 onKeyDown={e => arrowTo(e, at, fixed)}
                 {...middleCloses(tab, fixed)}
               >

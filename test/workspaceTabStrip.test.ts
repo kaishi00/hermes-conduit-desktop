@@ -61,7 +61,11 @@ describe('the tab strip over the chat column', () => {
     onClose.mockClear()
     act(() => shown[1]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true })))
     expect(onClose).toHaveBeenCalledWith(tabs.tabs[1])
-    expect(shown.map(tab => tab.getAttribute('aria-keyshortcuts'))).toEqual(['Delete', 'Delete'])
+    // A Mac's Delete key sends Backspace.
+    onClose.mockClear()
+    act(() => shown[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true })))
+    expect(onClose).toHaveBeenCalledWith(tabs.tabs[0])
+    expect(shown.map(tab => tab.getAttribute('aria-keyshortcuts'))).toEqual(['Delete Backspace', 'Delete Backspace'])
     expect(host.querySelector('.ws-tab-close')!.getAttribute('tabindex')).toBe('-1')
     expect(host.querySelector('[role="tablist"] .ws-tab-new')).toBeNull()
     act(() => root.unmount())

@@ -8,7 +8,9 @@
  * through a portal (a sheet, a Select's list, the model chooser) is read
  * with it: whatever else the page holds then. A test running under node
  * draws nothing and is passed over. A failing test lists every rule broken
- * in every root, not only the first.
+ * in every root, not only the first. Markup a test renders to a string
+ * (renderToStaticMarkup) draws no root and isn't checked: such a test can call
+ * expectAccessible (test/axe.ts) on it.
  */
 import { act } from 'react'
 import { afterEach, expect, vi } from 'vitest'

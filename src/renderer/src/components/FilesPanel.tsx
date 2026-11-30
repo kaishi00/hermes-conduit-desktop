@@ -467,10 +467,10 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
                       : void openFile(file.entry)
                 }
                 onAuxClick={e => e.button === 1 && void closeFile(file)}
-                aria-keyshortcuts="Delete"
-                // Delete closes the focused tab: its × is for the pointer, out of the tab order (a tab list holds only tabs).
+                aria-keyshortcuts="Delete Backspace"
+                // Delete closes the focused tab (Backspace too: a Mac's Delete key): its × is for the pointer, out of the tab order.
                 onKeyDown={e => {
-                  if (e.key !== 'Delete') return
+                  if (e.key !== 'Delete' && e.key !== 'Backspace') return
                   e.preventDefault()
                   const strip = e.currentTarget.closest('[role="tablist"]')
                   const at = files.files.indexOf(file)
