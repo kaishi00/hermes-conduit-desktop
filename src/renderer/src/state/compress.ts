@@ -8,19 +8,17 @@
  */
 import { authorityMutation } from './chatActions'
 import { t } from '../../../shared/i18n'
+import { isMissingMethod } from './missingMethod'
 
 type Rpc = <T = unknown>(method: string, params?: Record<string, unknown>) => Promise<T>
 type Http = <T = unknown>(method: 'GET' | 'PATCH' | 'DELETE', path: string, body?: unknown) => Promise<T>
 
-/** Whether the gateway has no such method: only then does `/compress` go through `slash.exec`. */
-export function missingMethod(error: unknown): boolean {
-  if ((error as { code?: unknown } | null)?.code === -32601) return true
-  return /method not found|unknown method|no such method|-32601/i.test(error instanceof Error ? error.message : String(error))
-}
-
 /**
  * Runs the compression. `arg` is what followed `/compress`, sent whole: Hermes
  * parses it as every native client does (`here [N]`, `--preview`, a focus).
+ * A chat opened before the Webapp's `gateway.ready` named it the authority
+ * asks `session.compress`, which the Webapp doesn't have: that goes again as
+ * the mutation, as a model pick does, so the refusal never reaches `slash.exec`.
  */
 export async function compressChat(
   rpc: Rpc,
@@ -35,7 +33,12 @@ export async function compressChat(
   const params: Record<string, unknown> = { session_id: sessionId }
   if (focus) params.focus_topic = focus
   if (profile) params.profile = profile
-  return rpc('session.compress', params)
+  try {
+    return await rpc('session.compress', params)
+  } catch (e) {
+    if (!isMissingMethod(e)) throw e
+    return authorityMutation(rpc, http, sessionId, profile, 'compress', focus ? { focus } : {})
+  }
 }
 
 const text = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : null)

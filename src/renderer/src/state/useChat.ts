@@ -69,7 +69,8 @@ import { discardTurnSurface, reportTurnSurface } from './turnSurface'
 import { readsRepliesAloud } from './readAloud'
 import { dashboardProfilePath } from './dashboardProfile'
 import { authorityModelPick } from './chatActions'
-import { compressChat, compressionNote, missingMethod } from './compress'
+import { compressChat, compressionNote } from './compress'
+import { isMissingMethod } from './missingMethod'
 import { isResumeTooLong, LONG_CHAT_PAGE, LONG_CHAT_PAGES, mergedOlderAt, newestPageItems, newestPages, olderRows, rowsSince, rowsStandIn, settleRunning } from './longChat'
 import { knownChatLength, noteChatLength } from './chatLength'
 import { sendIntoRunningTurn } from './busyMode'
@@ -1379,7 +1380,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
             const result = await gateway.rpc<{ killed?: number }>('process.stop', profile ? { session_id: sid, profile } : { session_id: sid })
             if ((result.killed ?? 0) > 0) lines.push(t('Background processes stopped: {count}', { count: result.killed ?? 0 }))
           } catch (e) {
-            if (!/method not found|unknown method|-32601/i.test(message(e))) lines.push(t('Command failed: {reason}', { reason: message(e) }))
+            if (!isMissingMethod(e)) lines.push(t('Command failed: {reason}', { reason: message(e) }))
           }
           output(lines.length ? lines.join('\n\n') : t('Nothing was running.'), 'markdown')
           return { kind: 'done', created: null }
@@ -1418,7 +1419,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
           )
           return done
         } catch (e) {
-          if (!/method not found|unknown method|-32601/i.test(message(e))) {
+          if (!isMissingMethod(e)) {
             failed(e)
             return done
           }
@@ -1435,7 +1436,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
           return done
         } catch (e) {
           // Only a gateway with neither route takes it through slash.exec.
-          if (!missingMethod(e)) {
+          if (!isMissingMethod(e)) {
             showCompactNote()
             failed(e)
             return done

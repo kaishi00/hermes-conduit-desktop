@@ -21,9 +21,10 @@ import { Icon } from './icons'
 import { useMouseBack } from '../state/mouseBack'
 import { ask } from '../state/dialogs'
 import { Select } from './Select'
+import { isMissingMethod } from '../state/missingMethod'
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
-const unsupported = (e: unknown) => /method not found|unknown method|-32601/i.test(message(e)) || (e as { code?: unknown })?.code === -32601
+const unsupported = isMissingMethod
 
 interface Props {
   bots: { name: string; title: string }[]

@@ -5,6 +5,8 @@
  * chat that moved on in between is refused rather than overwritten, with
  * one retry on a fresh snapshot.
  */
+import { isMissingMethod } from './missingMethod'
+
 type Http = <T = unknown>(method: 'GET' | 'PATCH' | 'DELETE', path: string, body?: unknown) => Promise<T>
 
 const UNRESERVED = /^[A-Za-z0-9\-._~]*$/
@@ -34,8 +36,7 @@ export async function busyOnGateway(
   try {
     return sessionIsBusy(await rpc('session.active_list', profile && profile !== 'default' ? { profile } : undefined), id)
   } catch (error) {
-    const text = error instanceof Error ? error.message : String(error)
-    if ((error as { code?: unknown } | null)?.code === -32601 || /method not found|unknown method|-32601/i.test(text)) return false
+    if (isMissingMethod(error)) return false
     throw error
   }
 }

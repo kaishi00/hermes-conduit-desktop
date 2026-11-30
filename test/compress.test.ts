@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { compressChat, compressionNote, missingMethod } from '../src/renderer/src/state/compress'
+import { compressChat, compressionNote } from '../src/renderer/src/state/compress'
+import { isMissingMethod as missingMethod } from '../src/renderer/src/state/missingMethod'
 import { rpcTimeoutMs } from '../src/main/connection'
 
 const recorder = () => {
@@ -32,6 +33,26 @@ describe('/compress', () => {
     const { calls, rpc, http } = recorder()
     await compressChat(rpc, http, 's1', 'work', false, 'the deploy')
     expect(calls).toEqual([['session.compress', { session_id: 's1', focus_topic: 'the deploy', profile: 'work' }]])
+  })
+
+  it('goes again as the mutation when the Webapp wasn’t known yet to be the authority', async () => {
+    const { calls, http } = recorder()
+    const rpc = async <T,>(method: string, params?: Record<string, unknown>): Promise<T> => {
+      calls.push([method, params])
+      if (method === 'session.compress') throw Object.assign(new Error('unknown method: session.compress'), { code: -32601 })
+      return { status: 'compressed' } as T
+    }
+    await compressChat(rpc, http, 's1', undefined, false, 'focus')
+    expect(calls.map(([method]) => method)).toEqual(['session.compress', 'session.mutate'])
+    expect(calls[1]![1]).toMatchObject({ operation: 'compress', payload: { focus: 'focus' } })
+  })
+
+  it('keeps any other refusal of session.compress', async () => {
+    const { http } = recorder()
+    const rpc = async <T,>(): Promise<T> => {
+      throw Object.assign(new Error('session_busy'), { code: 4009 })
+    }
+    await expect(compressChat(rpc, http, 's1', undefined, false, '')).rejects.toThrow('session_busy')
   })
 
   it('goes back to slash.exec only for a gateway without the method', () => {

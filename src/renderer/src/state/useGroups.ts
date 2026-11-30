@@ -23,6 +23,7 @@ import type { Bot } from './bots'
 import { t } from '../../../shared/i18n'
 import { everyWhileVisible } from './visibility'
 import { keepsFor } from './savedHosts'
+import { isMissingMethod } from './missingMethod'
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 const uuid = () => crypto.randomUUID()
@@ -52,7 +53,7 @@ export function useRooms(connected: boolean, host = '') {
     } catch (e) {
       // A gateway without the method has no rooms; anything else is worth saying.
       const text = message(e)
-      if (/method not found|unknown method|-32601/i.test(text)) {
+      if (isMissingMethod(e)) {
         setCapabilities({ supported: false, canStop: false, attachments: false })
         setRooms([])
       } else setError(text)
