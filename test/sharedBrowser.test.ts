@@ -6,7 +6,10 @@ import {
   browserKey,
   browserWindowHash,
   browserWindowRequest,
+  drawnPageAddress,
+  drawnPageName,
   emptyBrowser,
+  isWebAddress,
   keptBrowser,
   tabLoads,
   parseBrowserKey,
@@ -301,6 +304,28 @@ describe("the browser's panel beside the chat", () => {
     expect(chatNote('s1', 'k', false)).toEqual({ sessionId: 's1', key: 'k', marks: false })
     // A page that shows no chat names none.
     expect(chatNote('s1', null, true)).toEqual({ sessionId: null, key: null })
+  })
+
+  it('names a page Hermes drew by its file, and sends no address of it with a message', () => {
+    // Desktop issue 882: an HTML artifact opened in Conduit's browser. Its address is the app's own, made for that tab.
+    const url = drawnPageAddress('2f6c1d1e-0000-4000-8000-000000000001', 'sales board.html')
+    expect(url).toBe('conduit-page://2f6c1d1e-0000-4000-8000-000000000001/sales%20board.html')
+    expect(drawnPageName(url)).toBe('sales board.html')
+    expect(drawnPageName(drawnPageAddress('id', '../etc/passwd'))).toBe('.. etc passwd')
+    expect(drawnPageName(drawnPageAddress('id', ''))).toBe('page.html')
+    expect(drawnPageName('https://example.com/sales.html')).toBeNull()
+    expect(shownUrl(url)).toBe('sales board.html')
+    expect(tabTitle({ title: '', url }, 'New Tab')).toBe('sales board.html')
+    expect(tabTitle({ title: 'Sales board', url }, 'New Tab')).toBe('Sales board')
+    // No address typed, no link and no bot leads to one: only the app opens it.
+    expect(tabLoads(url)).toBe(false)
+    expect(botAddress(url)).toBeNull()
+    expect(typedAddress(url)).toEqual({ note: 'unsupported' })
+    expect(isWebAddress(url)).toBe(false)
+    expect(isWebAddress('HTTPS://example.com/')).toBe(true)
+    // The turn hears of the browser, not of a page with no web address.
+    const drawn = browser({ tabs: [{ id: 't1', url, title: 'Sales board', loading: false, canGoBack: false, canGoForward: false }], activeId: 't1' })
+    expect(viewedPage(drawn, true, null)).toBeNull()
   })
 
   it("puts what the page menu's Ask picked in the draft", () => {

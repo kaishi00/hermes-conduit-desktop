@@ -154,8 +154,36 @@ export function tabLoads(url: string): boolean {
   }
 }
 
-/** What the address bar shows for a page: its address without the scheme's clutter. */
+/** A web page's address: what a tab keeps between runs, sends with a message and opens in the computer's browser. */
+export const isWebAddress = (url: string): boolean => /^https?:\/\//i.test(url)
+
+/**
+ * The address of a page Hermes drew, opened in a tab from Conduit (an HTML
+ * artifact's Open in Browser): `conduit-page://<id>/<file name>`. The app
+ * alone opens one; no address typed, no link and no bot leads to it.
+ */
+const DRAWN_PAGE = /^conduit-page:\/\/[^/?#]+\/([^?#]*)/i
+
+/** The file name of a page Hermes drew, from its tab's address; null for any other address. */
+export function drawnPageName(url: string): string | null {
+  const found = DRAWN_PAGE.exec(url)
+  if (!found) return null
+  try {
+    return decodeURIComponent(found[1]!) || 'page.html'
+  } catch {
+    return found[1] || 'page.html'
+  }
+}
+
+/** The address a page Hermes drew gets in a tab: the id it's served under, then its file's name. */
+export function drawnPageAddress(id: string, name: string): string {
+  return `conduit-page://${id}/${encodeURIComponent(name.replace(/[\\/]/g, ' ').trim() || 'page.html')}`
+}
+
+/** What the address bar shows for a page: its address without the scheme's clutter, or the file's name for a page Hermes drew. */
 export function shownUrl(url: string): string {
+  const drawn = drawnPageName(url)
+  if (drawn !== null) return drawn
   const bare = url.replace(/^https:\/\//i, '')
   return /^[^/?#]+\/$/.test(bare) ? bare.slice(0, -1) : bare
 }
@@ -164,6 +192,8 @@ export function shownUrl(url: string): string {
 export function tabTitle(tab: Pick<BrowserTab, 'title' | 'url'>, blank: string): string {
   if (tab.title.trim()) return tab.title.trim()
   if (!tab.url) return blank
+  const drawn = drawnPageName(tab.url)
+  if (drawn !== null) return drawn
   try {
     return new URL(tab.url).hostname.replace(/^www\./, '') || blank
   } catch {

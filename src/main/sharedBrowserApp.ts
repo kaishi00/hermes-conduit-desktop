@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { t } from '../shared/i18n'
 import { IPC, type GatewayEventMessage } from '../shared/ipc'
-import { askWindow, browserKey, parseBrowserKey, siteOf, type BrowserAsk, type BrowserBot, type BrowserChat, type BrowserCommand, type BrowserGoAhead, type BrowserNote, type BrowserPlace, type BrowserViewing } from '../shared/sharedBrowser'
+import { askWindow, browserKey, isWebAddress, parseBrowserKey, siteOf, type BrowserAsk, type BrowserBot, type BrowserChat, type BrowserCommand, type BrowserGoAhead, type BrowserNote, type BrowserPlace, type BrowserViewing } from '../shared/sharedBrowser'
 import { writeFileAtomic } from './atomicWrite'
 import { SharedBrowser, type HumanInput } from './sharedBrowser'
 import { MAX_SELECTION_CHARS, NOT_ON_SCREEN, NOT_READY, NO_PAGE, PAUSED, READ_PAGE_TEXT, READ_SELECTION, READ_WAIT_MS, STILL_LOADING_NOTE, USER_BUSY, WorkingLine, answer, failure, userDid, windowText, withTabs } from './sharedBrowserBot'
@@ -72,6 +72,20 @@ export interface SharedBrowserApp {
    * declines it, so Hermes hears that at once).
    */
   request(host: string, method: string, params: Record<string, unknown>, id?: string): Promise<Record<string, unknown>> | null
+  /** The browser of the chat a page of the app shows (a window's, or a docked chat's), null where it shows none. */
+  chatBrowser(contentsId: number): string | null
+  /**
+   * A link the user opened from the chat `contentsId` shows, in that chat's
+   * browser, which comes up beside it. False when that page shows no chat or
+   * the address is one no tab loads: the link goes to the computer's browser.
+   */
+  openLink(contentsId: number, url: string): boolean
+  /**
+   * A page Hermes drew (`url` from pages.ts openedPageUrl) in the browser
+   * `key`, opened from the page `contentsId`: beside its chat when that chat
+   * is with the same bot, else in the browser's own window.
+   */
+  openPage(contentsId: number, key: string, url: string, label?: string): boolean
 }
 
 /** How long the bot waits for the panel to come up before it's told the browser isn't on screen. */
@@ -318,17 +332,35 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
   ipcMain.on(IPC.browserClaim, (event, key: unknown) => {
     if (typeof key === 'string') browser.claim(event.sender, key)
   })
-  ipcMain.on(IPC.browserOpenWindow, (_event, raw: unknown) => {
-    const bot = raw as Partial<BrowserBot> | null
-    if (!bot || typeof bot.host !== 'string' || !bot.host || typeof bot.profile !== 'string' || !bot.profile) return
+  /** A bot's browser in a window of its own: the one it has comes to the front, else a new one. */
+  const showWindow = (bot: BrowserBot): void => {
     const key = browserKey(bot.host, bot.profile)
     const had = windows.get(key)
     if (had && !had.isDestroyed()) return had.focus()
-    const window = createBrowserWindow({ host: bot.host, profile: bot.profile, ...(typeof bot.botName === 'string' && bot.botName ? { botName: bot.botName } : {}) }, () => {
+    const window = createBrowserWindow(bot, () => {
       if (windows.get(key) === window) windows.delete(key)
     })
     windows.set(key, window)
+  }
+  ipcMain.on(IPC.browserOpenWindow, (_event, raw: unknown) => {
+    const bot = raw as Partial<BrowserBot> | null
+    if (!bot || typeof bot.host !== 'string' || !bot.host || typeof bot.profile !== 'string' || !bot.profile) return
+    showWindow({ host: bot.host, profile: bot.profile, ...(typeof bot.botName === 'string' && bot.botName ? { botName: bot.botName } : {}) })
   })
+  /**
+   * Puts a browser in front of the user after they opened something in it
+   * from the page `from`: its own window when it has one, the panel beside
+   * the chat `from` shows when that chat is with this bot (a docked chat
+   * opens the window instead), else a window of its own.
+   */
+  const bringUp = (from: number, key: string): void => {
+    const own = windows.get(key)
+    if (own && !own.isDestroyed()) return own.focus()
+    if (chats.get(from)?.key === key) return sendTo(from, IPC.browserReveal, key)
+    const bot = parseBrowserKey(key)
+    const botName = browser.botName(key)
+    if (bot) showWindow({ host: bot.host, profile: bot.profile, ...(botName ? { botName } : {}) })
+  }
   ipcMain.on(IPC.browserCloseWindow, (_event, key: unknown) => {
     const window = typeof key === 'string' ? windows.get(key) : undefined
     if (window && !window.isDestroyed()) window.close()
@@ -348,7 +380,8 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
   ipcMain.handle(IPC.browserViewing, async (_event, key: unknown): Promise<BrowserViewing | null> => {
     if (typeof key !== 'string') return null
     const page = browser.active(key)
-    if (!page || !/^https?:\/\//i.test(page.url)) return null
+    // A page Hermes drew has no web address to send: the turn hears of the browser, not of that page.
+    if (!page || !isWebAddress(page.url)) return null
     let selection = ''
     try {
       const picked: unknown = await page.contents.executeJavaScript(READ_SELECTION, true)
@@ -642,6 +675,18 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
       stepped()
       // The panel shows in the window whose chat asked, so the page the bot opened is in front of the user.
       if (opened) sendTo(found.contentsId, IPC.browserReveal, found.key)
+    },
+    chatBrowser: contentsId => chats.get(contentsId)?.key ?? null,
+    openLink(contentsId, url) {
+      const key = chats.get(contentsId)?.key
+      if (!key || !browser.openForUser(key, url)) return false
+      bringUp(contentsId, key)
+      return true
+    },
+    openPage(contentsId, key, url, label) {
+      if (!parseBrowserKey(key) || !browser.openPage(key, url, label)) return false
+      bringUp(contentsId, key)
+      return true
     },
     request(host, method, params, id) {
       if (!BOT_METHODS.has(method)) return null

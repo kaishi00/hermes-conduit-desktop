@@ -215,6 +215,8 @@ export type Platform = 'win32' | 'darwin' | 'linux'
 export type LanguageChoice = 'system' | Language
 /** "system" follows the computer's light or dark mode. */
 export type ThemeChoice = 'system' | 'dark' | 'light'
+/** Which browser a web link in a chat opens in when clicked: the computer's, or Conduit's own beside the chat. */
+export type LinksOpenIn = 'computer' | 'conduit'
 /** The app icon, as on the phone: dark (the default) or light. */
 export type AppIconChoice = 'dark' | 'light'
 
@@ -364,8 +366,17 @@ export interface ConduitApi {
    * the file scheme, or what went wrong (desktop#611).
    */
   viewStagedFile(name: string, mime: string, base64: string): Promise<{ url: string } | { error: string }>
-  /** Copies a page (.html, .htm, .xhtml) on the Hermes host down and opens it in the default browser; null, or what went wrong (desktop#554). */
-  openHostPageInBrowser(path: string, profile?: string): Promise<string | null>
+  /**
+   * Opens a page (.html, .htm, .xhtml) on the Hermes host in a browser: null,
+   * or what went wrong (desktop#554). With no `where` the person picks from a
+   * menu, Conduit's browser or the computer's, where the bot has a browser
+   * here (desktop#882); in the computer's it is copied down and runs as any
+   * downloaded page does.
+   */
+  openHostPageInBrowser(path: string, profile?: string, where?: LinksOpenIn): Promise<string | null>
+  /** Settings > Browser: where a web link in a chat opens when clicked. */
+  linksOpenIn(): Promise<LinksOpenIn>
+  setLinksOpenIn(where: LinksOpenIn): Promise<LinksOpenIn>
   /** Saves bytes already on hand (a picture's data) where the person picks; false when they didn't. */
   saveBytes(name: string, bytes: ArrayBuffer): Promise<boolean>
   /** Puts a picture's bytes (PNG or JPEG) on the system clipboard as a picture; false when they aren't one the system reads. */
@@ -738,6 +749,8 @@ export const IPC = {
   setAppLock: 'conduit:set-app-lock',
   askHost: 'conduit:ask-host',
   setAskHost: 'conduit:set-ask-host',
+  linksOpenIn: 'conduit:links-open-in',
+  setLinksOpenIn: 'conduit:set-links-open-in',
   hideDock: 'conduit:hide-dock',
   setHideDock: 'conduit:set-hide-dock',
   graphics: 'conduit:graphics',

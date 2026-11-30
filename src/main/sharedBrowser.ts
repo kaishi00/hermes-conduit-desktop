@@ -20,6 +20,7 @@ import {
   tabToMakeRoom,
   botAddress,
   emptyBrowser,
+  isWebAddress,
   keptBrowser,
   parseBrowserKey,
   tabAfterClose,
@@ -34,7 +35,8 @@ import {
 import { writeFileAtomic } from './atomicWrite'
 import { hasOwnMenu, pageMenuTemplate } from './editMenu'
 import { plainUserAgent } from './browserSignInRules'
-import { browserGoes, namesThisComputer } from './hostPageRules'
+import { browserGoes, errorPage, namesThisComputer } from './hostPageRules'
+import { openedPageServed, serveOpenedPages } from './pages'
 import type { HandsPage } from './sharedBrowserHands'
 import { markLabel, marksFrom, marksScript, type MarkCommand, type PageMark } from './sharedBrowserMarks'
 
@@ -293,7 +295,8 @@ export class SharedBrowser {
     this.saveTimer = null
     const kept = this.loadKept()
     for (const space of this.spaces.values()) {
-      const tabs = space.tabs.filter(tab => /^https?:\/\//i.test(tab.url))
+      // A page Hermes drew is opened again from Conduit, not kept: its address is gone with this run.
+      const tabs = space.tabs.filter(tab => isWebAddress(tab.url))
       if (!tabs.length) {
         delete kept[space.key]
         continue
@@ -320,6 +323,8 @@ export class SharedBrowser {
     pages.setPermissionCheckHandler((_contents, permission) => permission === 'clipboard-sanitized-write')
     // A web page never reaches this computer by an address: no request of its, a fetch, an image or a socket, names one.
     pages.webRequest.onBeforeRequest((details, callback) => callback({ cancel: namesThisComputer(details.url) }))
+    // A page Hermes drew that the user opened here from Conduit (an artifact's Open in Browser).
+    serveOpenedPages(pages, () => errorPage(t('This page is no longer open here. Open it again from Conduit.')))
     // Sites that turn away browsers inside apps read this (Google's sign-in does).
     pages.setUserAgent(plainUserAgent(pages.getUserAgent(), app.getName()))
     return pages
@@ -474,6 +479,17 @@ export class SharedBrowser {
     return tabId ? { tabId, url } : null
   }
 
+  /** A link the user opened from Conduit: the tab already on it, else a new one. False for an address no tab loads. */
+  openForUser(key: string, url: string): boolean {
+    if (!tabLoads(url)) return false
+    const space = this.space(key)
+    const had = space.tabs.find(tab => sameAddress(tab.url, url))
+    if (!had) return this.open(key, url) !== null
+    this.activate(key, had.id)
+    if (had.error) this.load(space, had, url)
+    return true
+  }
+
   /** The bot's close: the tab on an address, or with none, every tab the bot opened. */
   closeForBot(key: string, raw: unknown): number {
     const space = this.spaces.get(key)
@@ -511,6 +527,8 @@ export class SharedBrowser {
       return
     }
     if (command.kind === 'mark') {
+      // Marks go with the page's address in a message, and a page Hermes drew has none to send.
+      if (command.on && !isWebAddress(tab.url)) return
       void (command.on ? this.markOn(space, tab) : this.markPage(space, tab, 'off'))
       return
     }
@@ -582,8 +600,16 @@ export class SharedBrowser {
     if (!contents.isDestroyed()) contents.close()
   }
 
+  /**
+   * A page Hermes drew, in a new tab: the user opened it here from Conduit.
+   * `url` is one `openedPageUrl` gave; no other address of the app's loads.
+   */
+  openPage(key: string, url: string, label?: string): string | null {
+    return openedPageServed(url) ? this.open(key, url, { label }) : null
+  }
+
   private load(space: Workspace, tab: Tab, url: string): void {
-    if (!tabLoads(url)) {
+    if (!tabLoads(url) && !openedPageServed(url)) {
       // A file, an app page, this computer: no way in leads here, and none that's added later will.
       tab.error = addressNote(namesThisComputer(url) ? 'this-computer' : 'unsupported')
       return this.changed(space)
@@ -618,6 +644,8 @@ export class SharedBrowser {
   private wire(space: Workspace, tab: Tab, contents: WebContents): void {
     const alive = () => space.tabs.includes(tab) && tab.view?.webContents === contents
     const go = (url: string, event: { preventDefault(): void }) => {
+      // A page Hermes drew may load itself again (its own Refresh); it goes to no other page of the app's.
+      if (url === contents.getURL() && openedPageServed(url)) return
       const where = browserGoes('web', url, contents.getURL(), isMac)
       if (where === 'stay') return
       event.preventDefault()
@@ -795,7 +823,8 @@ export class SharedBrowser {
         linkOpensHere: !!params.linkURL && browserGoes('web', params.linkURL, contents.getURL(), isMac) === 'stay',
         canGoBack: contents.navigationHistory.canGoBack(),
         canGoForward: contents.navigationHistory.canGoForward(),
-        hasAddress: !!tab.url
+        // A page Hermes drew has no address a browser outside Conduit opens.
+        hasAddress: isWebAddress(tab.url)
       },
       {
         openLink: url => live(() => this.open(space.key, url, { background: true }))(),
@@ -816,6 +845,11 @@ export class SharedBrowser {
 
   /** The bots' names, for the page menu's Ask, as the windows showing their browsers say them. */
   private readonly botNames = new Map<string, string>()
+
+  /** The bot's name, once a window has shown its browser. */
+  botName(key: string): string | undefined {
+    return this.botNames.get(key)
+  }
 
   // --- Where the page is drawn --------------------------------------------------
 

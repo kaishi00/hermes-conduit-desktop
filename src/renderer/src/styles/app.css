@@ -5698,6 +5698,23 @@ html[data-window='quick'] body {
   padding: 0 10px 8px;
 }
 
+/* An artifact's head: in a narrow side panel a page's three buttons go under its name, at the right, each on one line. */
+.ws-viewer-head.wraps {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  row-gap: 6px;
+}
+
+/* The name takes the room left on its line, so the buttons after it sit at the right. */
+.ws-viewer-head.wraps .spacer {
+  display: none;
+}
+
+.ws-viewer-head.wraps .ws-viewer-name {
+  flex: 1 1 60px;
+  min-width: 0;
+}
+
 .ws-viewer-head .staged-remove {
   font-size: 20px;
 }
@@ -5708,6 +5725,8 @@ html[data-window='quick'] body {
   padding: 0 12px;
   font-size: 13px;
   align-self: center;
+  flex: none;
+  white-space: nowrap;
 }
 
 .ws-viewer-name {

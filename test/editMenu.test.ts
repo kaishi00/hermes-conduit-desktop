@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('electron', () => ({}))
 
-const { editMenuTemplate, pageMenuTemplate } = await import('../src/main/editMenu')
+const { browserChoiceTemplate, editMenuTemplate, pageMenuTemplate } = await import('../src/main/editMenu')
 
 const flags = { canUndo: false, canRedo: false, canCut: true, canCopy: true, canPaste: true, canSelectAll: true, canDelete: true, canEditRichly: false }
 const params = (over: Partial<Parameters<typeof pageMenuTemplate>[0]> = {}) => ({
@@ -33,6 +33,30 @@ describe('the right-click menu on text', () => {
     expect(run.replaceMisspelling).toHaveBeenCalledWith('the')
     items[2].click?.({} as never, undefined, {} as never)
     expect(run.addToDictionary).toHaveBeenCalledWith('teh')
+  })
+
+  it('offers both browsers for a web link beside a chat that has Conduit’s browser', () => {
+    // Desktop issue 882, Eric 2026-11-29: "a way to choose open with in-app browser or normal computer one".
+    const run = { ...actions(), openLinkInConduit: vi.fn(), openLinkOutside: vi.fn() }
+    const items = editMenuTemplate(params({ linkURL: 'https://example.com/a?b=1' }), run)
+    expect(labels(items)).toEqual(['Open in Conduit’s Browser', 'Open in Default Browser', 'Copy Link'])
+    items[0].click?.({} as never, undefined, {} as never)
+    items[1].click?.({} as never, undefined, {} as never)
+    expect(run.openLinkInConduit).toHaveBeenCalledWith('https://example.com/a?b=1')
+    expect(run.openLinkOutside).toHaveBeenCalledWith('https://example.com/a?b=1')
+    // A mail link is no page, and a page with no chat beside it has no browser of Conduit's to offer.
+    expect(labels(editMenuTemplate(params({ linkURL: 'mailto:a@example.com' }), run))).toEqual(['Copy Link'])
+    expect(labels(editMenuTemplate(params({ linkURL: 'https://example.com/a' }), actions()))).toEqual(['Copy Link'])
+  })
+
+  it('offers both browsers for a page Hermes drew, the one links open in first', () => {
+    const picked: string[] = []
+    const computerFirst = browserChoiceTemplate('computer', where => picked.push(where))
+    expect(labels(computerFirst)).toEqual(['Open in Default Browser', 'Open in Conduit’s Browser'])
+    expect(labels(browserChoiceTemplate('conduit', () => undefined))).toEqual(['Open in Conduit’s Browser', 'Open in Default Browser'])
+    computerFirst[1].click?.({} as never, undefined, {} as never)
+    computerFirst[0].click?.({} as never, undefined, {} as never)
+    expect(picked).toEqual(['conduit', 'computer'])
   })
 
   it('says so when a misspelled word has no suggestions', () => {

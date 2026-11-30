@@ -40,11 +40,13 @@ import {
 } from '../shared/ipc'
 import { probeHost } from './auth'
 import { forgetSignInSession, openSignInWindow } from './browserSignIn'
-import { pageServed, pageUrl, registerPageScheme, servePages } from './pages'
+import { openedPageUrl, pageServed, pageUrl, registerPageScheme, servePages } from './pages'
+import { browserKey } from '../shared/sharedBrowser'
+import type { LinksOpenIn } from '../shared/ipc'
 import { HOST_PAGE_PRIVILEGES, attachedBrowserKind, browserFrameKind, confineBrowserPage, hostPageKey, serveHostPages } from './hostPages'
-import { FILE_SCHEME_PRIVILEGES, openPageInBrowser, serveViewedFiles, viewHostFile, viewStagedFile } from './viewFiles'
+import { FILE_SCHEME_PRIVILEGES, openPageInBrowser, pageTextForTab, serveViewedFiles, viewHostFile, viewStagedFile } from './viewFiles'
 import { isPagePath, pageDownloadDecision, type PageRead } from '../shared/viewFileRules'
-import { confineNavigation } from './navigation'
+import { confineNavigation, openLinksInConduit } from './navigation'
 import { endSocket, LiveOwners, PAGE_CLOSED, PAGE_RELOADED, replacesPage, type LiveClose } from './liveOwners'
 import { pluginRelease } from './pluginRelease'
 import { cleanHeaders } from './proxyHeaders'
@@ -75,7 +77,7 @@ import { ConduitTray } from './tray'
 import { DockPresence } from './dockPresence'
 import { applyAppIcon, watchNewWindows } from './appIcon'
 import { rebuildMenu } from './menuGate'
-import { watchEditMenu } from './editMenu'
+import { browserChoiceTemplate, editMenuOpensLinks, watchEditMenu } from './editMenu'
 import { launchedAtLogin, loginItemState, openStartupSettings, setLoginItem } from './loginItem'
 import { askPc, closePcAsk, deletePcDriver, initPcControl, installPcDriver, pcControlState, resumePcDriverInstall, runPcRequest, setPcControl, stopControl } from './pcControl'
 import {
@@ -84,6 +86,8 @@ import {
   chooseAppIcon,
   chooseAskHost,
   chooseHideDock,
+  chooseLinksOpenIn,
+  linksOpenIn,
   hideDockWhenClosed,
   chooseHotkeyAccelerator,
   hotkeyAccelerator,
@@ -466,6 +470,10 @@ const sharedBrowser = installSharedBrowser({
     return to ? to.rpc(method, params) : Promise.reject(new Error('not connected'))
   }
 })
+
+// A web link clicked beside a chat opens in that chat's browser where Settings > Browser says so, and its right-click offers it either way.
+openLinksInConduit((contents, url) => linksOpenIn() === 'conduit' && sharedBrowser.openLink(contents.id, url))
+editMenuOpensLinks(contents => (sharedBrowser.chatBrowser(contents.id) ? url => void (sharedBrowser.openLink(contents.id, url) || shell.openExternal(url)) : null))
 
 const hostStore = createFileStore()
 // Browsers' WebSocket can't set headers; `ws` can, and has the same shape.
@@ -1198,15 +1206,39 @@ function registerIpc(): void {
       return { error: t("Couldn't open this file") }
     }
   })
-  ipcMain.handle(IPC.openHostPageInBrowser, async (event, path: unknown, profile: unknown): Promise<string | null> => {
+  /** The menu under Open in Browser: which of the two, or null when it was closed with neither picked. */
+  const pickBrowser = (sender: Electron.WebContents): Promise<LinksOpenIn | null> =>
+    new Promise(resolve => {
+      let picked: LinksOpenIn | null = null
+      const window = BrowserWindow.fromWebContents(sender) ?? undefined
+      Menu.buildFromTemplate(browserChoiceTemplate(linksOpenIn(), where => (picked = where))).popup({
+        window,
+        // A click's handler runs as the menu closes, on some systems just after it.
+        callback: () => setTimeout(() => resolve(picked), 0)
+      })
+    })
+  ipcMain.handle(IPC.openHostPageInBrowser, async (event, path: unknown, profile: unknown, where: unknown): Promise<string | null> => {
     const routes = typeof path === 'string' && path ? copyRoutes(event.sender.id, path, profile) : null
     if (!routes) return t("Couldn't open this file")
+    // The browser the page would open in: the chat's, where this page shows one, else its bot's on this dashboard.
+    const host = farHost(event.sender.id) ?? shownHost
+    const key = sharedBrowser.chatBrowser(event.sender.id) ?? (host ? browserKey(host, typeof profile === 'string' && profile ? profile : 'default') : null)
+    const choice = !key ? 'computer' : where === 'conduit' || where === 'computer' ? where : await pickBrowser(event.sender)
+    if (!choice) return null
     try {
+      if (choice === 'conduit' && key) {
+        const text = await pageTextForTab(path as string, routes.readText)
+        const url = text === null ? null : openedPageUrl(text, hostFileName(path as string))
+        if (url && sharedBrowser.openPage(event.sender.id, key, url, hostFileName(path as string))) return null
+        // Too long to read as text: it opens from a download, in the computer's browser.
+      }
       return (await openPageInBrowser(path as string, routes.readText, routes.download, routes.dataUrl)) ? null : t("Couldn't open this file")
     } catch (error) {
       return openFailure(error)
     }
   })
+  ipcMain.handle(IPC.linksOpenIn, () => linksOpenIn())
+  ipcMain.handle(IPC.setLinksOpenIn, (_event, where: unknown) => chooseLinksOpenIn(where === 'conduit' ? 'conduit' : 'computer'))
   ipcMain.handle(IPC.saveBytes, async (event, name: unknown, bytes: unknown) => {
     if (typeof name !== 'string' || !(bytes instanceof ArrayBuffer || ArrayBuffer.isView(bytes))) return false
     const owner = BrowserWindow.fromWebContents(event.sender)

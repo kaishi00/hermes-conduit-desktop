@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { t } from '@shared/i18n'
-import { browserKey, shownUrl, tabTitle, type BrowserBot, type BrowserPlace, type BrowserState, type BrowserTab } from '@shared/sharedBrowser'
+import { browserKey, drawnPageName, shownUrl, tabTitle, type BrowserBot, type BrowserPlace, type BrowserState, type BrowserTab } from '@shared/sharedBrowser'
 import { botAtWork, coverPoints, drawnBox, OVER_PAGE, reachesOver, useBrowserState } from '../state/sharedBrowser'
 import { Icon } from './icons'
 import { Orb } from './Orb'
@@ -127,7 +127,9 @@ export function SharedBrowserPanel({
     if (!text) return
     setEditing(false)
     address.current?.blur()
-    if (active) command(key, { kind: 'go', tabId: active.id, address: text })
+    // A page Hermes drew shows its file's name there, which is no address to go to: Enter on it loads the page again.
+    if (active && text === shown && drawnPageName(active.url) !== null) command(key, { kind: 'reload', tabId: active.id })
+    else if (active) command(key, { kind: 'go', tabId: active.id, address: text })
     else command(key, { kind: 'new', url: text })
   }
   const blank = !active || !active.url
@@ -177,7 +179,7 @@ export function SharedBrowserPanel({
             e.currentTarget.blur()
           }}
         />
-        {state?.canMark ? (
+        {state?.canMark && !(active && drawnPageName(active.url) !== null) ? (
           <button
             type="button"
             className={`staged-remove sb-mark${active?.marking ? ' on' : ''}`}

@@ -149,6 +149,14 @@ function drawnSettings(): IndexedSetting[] {
     { id: 'main.pcName', label: t('This computer’s name'), page: 'main', section: t('Control from Hermes') },
     { id: 'main.pcBots', label: t('Bots allowed'), page: 'main', section: t('Control from Hermes') },
     // Settings home: Browser (each bot's guard in the browser it shares with the user).
+    {
+      id: 'main.browserLinks',
+      label: t('Open links in'),
+      page: 'main',
+      section: t('Browser'),
+      terms: [t('Default browser'), t('Conduit’s browser'), t('Where a link in a chat opens when you click it. A right-click on a link offers both.')],
+      needs: 'connected'
+    },
     { id: 'main.browserBot', label: t('Bot'), page: 'main', section: t('Browser'), terms: [t('Each bot has a browser of its own: its tabs, its sign-ins, and what it may do there without asking.')], needs: 'connected' },
     {
       id: 'main.browserGuard',

@@ -742,7 +742,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
 
   const shownViewer = viewer ? (
     <div className="ws-viewer">
-      <div className="ws-viewer-head">
+      <div className="ws-viewer-head wraps">
         <button className="staged-remove" data-back aria-label={t('Back')} title={t('Back')} onClick={() => setViewer(null)}>
           ‹
         </button>

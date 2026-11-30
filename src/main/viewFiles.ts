@@ -102,6 +102,16 @@ function keepView(id: string, file: string, type: string, path: string): string 
 }
 
 /**
+ * A page's text for a tab of Conduit's browser (desktop#882): read as the
+ * in-app frame reads it. Null when it isn't a page, or is too long for that
+ * read (it opens in the computer's browser instead, from a download).
+ */
+export async function pageTextForTab(path: string, readText: ReadText): Promise<string | null> {
+  if (!isPagePath(path)) return null
+  return pageReadResult(await readText())?.text ?? null
+}
+
+/**
  * Copies a page (.html, .htm, .xhtml) down and opens it in the default
  * browser, where it runs as any downloaded page does (Eric 2026-11-25,
  * desktop#554). It's read as text, as the in-app frame reads it, so a

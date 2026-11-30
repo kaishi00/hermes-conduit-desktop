@@ -11,7 +11,7 @@
  * menu) cancels the page's contextmenu event, and then Electron never asks
  * for this one.
  */
-import { BrowserWindow, Menu, clipboard, type ContextMenuParams, type MenuItemConstructorOptions, type WebContents } from 'electron'
+import { BrowserWindow, Menu, clipboard, shell, type ContextMenuParams, type MenuItemConstructorOptions, type WebContents } from 'electron'
 import { t } from '../shared/i18n'
 
 type Params = Pick<ContextMenuParams, 'isEditable' | 'selectionText' | 'misspelledWord' | 'dictionarySuggestions' | 'editFlags' | 'linkURL'> &
@@ -23,6 +23,13 @@ export interface EditMenuActions {
   copyText: (text: string) => void
   /** Copies the picture right-clicked. */
   copyImage: () => void
+  /**
+   * Opens a web link in Conduit's browser, where the page right-clicked
+   * shows a chat whose bot has one: the link then offers both browsers.
+   */
+  openLinkInConduit?: (url: string) => void
+  /** Opens a web link in the computer's browser. */
+  openLinkOutside?: (url: string) => void
 }
 
 /** Copy Link only for the links Conduit opens itself: web pages, mail and phone links. */
@@ -63,10 +70,26 @@ export function editMenuTemplate(params: Params, actions: EditMenuActions): Menu
     const text = /^https?:/i.test(params.linkURL) ? params.linkURL : params.linkURL.replace(/^(mailto|tel|sms):([^?#&]*).*$/i, '$2')
     if (text) {
       if (items.length) items.push({ type: 'separator' })
+      // Beside a chat with a browser, a web link opens in either one, whichever a click opens it in.
+      const link = params.linkURL
+      if (/^https?:/i.test(link) && actions.openLinkInConduit && actions.openLinkOutside) {
+        const { openLinkInConduit, openLinkOutside } = actions
+        items.push({ label: t('Open in Conduit’s Browser'), click: () => openLinkInConduit(link) }, { label: t('Open in Default Browser'), click: () => openLinkOutside(link) })
+      }
       items.push({ label: t('Copy Link'), click: () => actions.copyText(text) })
     }
   }
   return items
+}
+
+/**
+ * The menu under Open in Browser for a page Hermes drew, where its bot has a
+ * browser in Conduit: both browsers, the one links open in first.
+ */
+export function browserChoiceTemplate(first: 'computer' | 'conduit', pick: (where: 'computer' | 'conduit') => void): MenuItemConstructorOptions[] {
+  const conduit: MenuItemConstructorOptions = { label: t('Open in Conduit’s Browser'), click: () => pick('conduit') }
+  const computer: MenuItemConstructorOptions = { label: t('Open in Default Browser'), click: () => pick('computer') }
+  return first === 'conduit' ? [conduit, computer] : [computer, conduit]
 }
 
 /** What a page of the shared browser is, to its right-click menu. */
@@ -137,15 +160,25 @@ export function hasOwnMenu(contents: WebContents): void {
   ownMenu.add(contents)
 }
 
+/** A page's way to open a link in Conduit's browser, null where it shows no chat with one. */
+let linkOpener: ((contents: WebContents) => ((url: string) => void) | null) | null = null
+
+/** Set once, as the app starts: the shared browser's way in for a link's right-click. */
+export function editMenuOpensLinks(opener: (contents: WebContents) => ((url: string) => void) | null): void {
+  linkOpener = opener
+}
+
 /** Shows the menu for each right-click in this page, its frames included. */
 export function watchEditMenu(contents: WebContents): void {
   contents.on('context-menu', (_event, params) => {
     if (ownMenu.has(contents)) return
+    const openLinkInConduit = params.linkURL ? linkOpener?.(contents) : null
     const template = editMenuTemplate(params, {
       replaceMisspelling: word => contents.replaceMisspelling(word),
       addToDictionary: word => contents.session.addWordToSpellCheckerDictionary(word),
       copyText: text => clipboard.writeText(text),
-      copyImage: () => contents.copyImageAt(params.x, params.y)
+      copyImage: () => contents.copyImageAt(params.x, params.y),
+      ...(openLinkInConduit ? { openLinkInConduit, openLinkOutside: (url: string) => void shell.openExternal(url) } : {})
     })
     const window = BrowserWindow.fromWebContents(contents) ?? undefined
     if (template.length) Menu.buildFromTemplate(template).popup({ window })

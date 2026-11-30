@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { t } from '@shared/i18n'
+import type { LinksOpenIn } from '@shared/ipc'
 import { browserKey, type BotGuard, type GuardKind, type GuardLevel } from '@shared/sharedBrowser'
 import { ask } from '../state/dialogs'
 import { Select } from './Select'
@@ -15,7 +16,8 @@ export function guardKindName(kind: GuardKind): string {
  * deletes waits for the user's OK on a card (Eric, 2026-11-29: enforced, with
  * the user able to override); here they pick what's asked about, take back an
  * "always allow", and clear a bot's browsing data. Kept per dashboard and
- * bot, as each bot's browser is.
+ * bot, as each bot's browser is. Above them, for the whole app: which
+ * browser a link in a chat opens in (desktop#882).
  */
 export function SharedBrowserSetting({ bots, host }: { bots: readonly { name: string; title: string }[]; host: string }) {
   const [picked, setPicked] = useState('')
@@ -23,6 +25,16 @@ export function SharedBrowserSetting({ bots, host }: { bots: readonly { name: st
   const key = host && bot ? browserKey(host, bot.name) : null
   const [guard, setGuard] = useState<BotGuard | null>(null)
   const [cleared, setCleared] = useState<string | null>(null)
+  // Where a link in a chat opens: one choice for the app, not a bot's.
+  const [links, setLinks] = useState<LinksOpenIn>('computer')
+  useEffect(() => {
+    let current = true
+    void window.conduit.linksOpenIn().then(where => current && setLinks(where), () => undefined)
+    return () => {
+      current = false
+    }
+  }, [])
+  const pickLinks = (where: string) => void window.conduit.setLinksOpenIn(where === 'conduit' ? 'conduit' : 'computer').then(setLinks, () => undefined)
   useEffect(() => {
     setGuard(null)
     setCleared(null)
@@ -49,6 +61,14 @@ export function SharedBrowserSetting({ bots, host }: { bots: readonly { name: st
     <section className="settings-group">
       <h2>{t('Browser')}</h2>
       <dl className="settings-card browser-setting">
+        <dt data-setting="main.browserLinks">{t('Open links in')}</dt>
+        <dd>
+          <Select value={links} onChange={pickLinks} aria-label={t('Open links in')}>
+            <option value="computer">{t('Default browser')}</option>
+            <option value="conduit">{t('Conduit’s browser')}</option>
+          </Select>
+          <p className="meta">{t('Where a link in a chat opens when you click it. A right-click on a link offers both.')}</p>
+        </dd>
         {bots.length > 1 && (
           <>
             <dt data-setting="main.browserBot">{t('Bot')}</dt>

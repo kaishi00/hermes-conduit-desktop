@@ -4,10 +4,11 @@
  * their own scripts (charts need them) under a policy of their own, while
  * the window's stays strict. A page keeps nothing (an opaque origin in a
  * sandboxed frame), can't reach the app beyond its height, can't fetch, and
- * a link it opens goes to the browser.
+ * a link it opens goes to a browser.
  */
-import { protocol } from 'electron'
+import { protocol, type Session } from 'electron'
 import { randomUUID } from 'node:crypto'
+import { drawnPageAddress } from '../shared/sharedBrowser'
 
 export const PAGE_SCHEME = 'conduit-page'
 const MAX_PAGES = 40
@@ -26,6 +27,16 @@ export const PAGE_POLICY = [
 const HEIGHT_SCRIPT =
   '<script>(()=>{const send=()=>parent.postMessage({conduitPageHeight:Math.ceil(document.documentElement.scrollHeight)},"*");' +
   'addEventListener("load",send);new ResizeObserver(send).observe(document.documentElement)})()</script>'
+
+/**
+ * A web link clicked in the page opens as a new window, which the app sends
+ * to a browser. Followed in place it would load in the frame, which the
+ * window's policy refuses, and the frame was left blank with the page gone.
+ */
+const LINK_SCRIPT =
+  '<script>addEventListener("click",e=>{if(e.defaultPrevented||e.button||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;' +
+  'const a=e.target&&e.target.closest?e.target.closest("a[href]"):null;' +
+  'if(a&&/^https?:/i.test(a.href)&&(!a.target||a.target==="_self"||a.target==="_top"||a.target==="_parent")){e.preventDefault();open(a.href)}})</script>'
 
 const pages = new Map<string, string>()
 
@@ -49,7 +60,7 @@ export function servePages(): void {
 export function pageUrl(html: unknown): string | null {
   if (typeof html !== 'string' || html.length > MAX_BYTES) return null
   const id = randomUUID()
-  pages.set(id, html + HEIGHT_SCRIPT)
+  pages.set(id, html + HEIGHT_SCRIPT + LINK_SCRIPT)
   while (pages.size > MAX_PAGES) pages.delete(pages.keys().next().value!)
   return `${PAGE_SCHEME}://${id}/`
 }
@@ -65,3 +76,49 @@ export function pageServed(url: unknown): boolean {
 }
 
 export const isPageUrl = (url: string) => url.startsWith(`${PAGE_SCHEME}://`)
+
+// --- A page opened in a bot's browser -------------------------------------------
+
+/** The pages opened in the shared browser from Conduit, newest last: a tab reloads its page from here. */
+const opened = new Map<string, { html: string; path: string }>()
+const MAX_OPENED = 12
+
+/**
+ * A page Hermes drew, for a tab of the shared browser (Open in Browser, then
+ * Conduit's browser): its address there. It runs as it does in the
+ * computer's browser, with no policy added: the tab is a browser's, in the
+ * bot's own session, and the page's origin is its own, so it has no site's
+ * cookies and nothing of the app's. Null for what isn't a page's text.
+ */
+export function openedPageUrl(html: unknown, name: string): string | null {
+  if (typeof html !== 'string' || html.length > MAX_BYTES) return null
+  const id = randomUUID()
+  const url = drawnPageAddress(id, name)
+  opened.set(id, { html, path: new URL(url).pathname })
+  while (opened.size > MAX_OPENED) opened.delete(opened.keys().next().value!)
+  return url
+}
+
+/** Whether a tab may load this address: a page opened from Conduit that is still kept. */
+export function openedPageServed(url: string): boolean {
+  if (!isPageUrl(url)) return false
+  try {
+    return opened.has(new URL(url).hostname)
+  } catch {
+    return false
+  }
+}
+
+/** Serves the opened pages in a bot's browser session; the app's own windows never get one from here. */
+export function serveOpenedPages(pages: Session, gone: () => string): void {
+  pages.protocol.handle(PAGE_SCHEME, request => {
+    const asked = new URL(request.url)
+    const page = opened.get(asked.hostname)
+    // Only the page itself is here: a file it names beside it stayed on the host.
+    if (page && asked.pathname !== page.path) return new Response(null, { status: 404 })
+    return new Response(page?.html ?? gone(), {
+      status: page ? 200 : 404,
+      headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }
+    })
+  })
+}

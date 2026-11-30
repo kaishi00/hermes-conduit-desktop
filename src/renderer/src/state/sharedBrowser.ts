@@ -4,7 +4,7 @@
  * panel beside the chat was left open on this computer.
  */
 import { useEffect, useRef, useState } from 'react'
-import { browserKey, emptyBrowser, siteOf, tabTitle, type BrowserAsk, type BrowserBot, type BrowserState } from '../../../shared/sharedBrowser'
+import { browserKey, emptyBrowser, isWebAddress, siteOf, tabTitle, type BrowserAsk, type BrowserBot, type BrowserState } from '../../../shared/sharedBrowser'
 import type { ColumnBounds } from './columnWidths'
 import { addTurnBrowser, marksServed } from './turnSurface'
 
@@ -145,7 +145,8 @@ export function chatNote(sessionId: string | null, key: string | null, marks: bo
 export function viewedPage(state: BrowserState | null, shown: boolean, leftOut: string | null): { url: string; title: string } | null {
   if (!state || !(shown || state.inWindow)) return null
   const page = state.tabs.find(tab => tab.id === state.activeId)
-  if (!page?.url || page.url === leftOut) return null
+  // Only a web page goes with a message: a page Hermes drew, opened here from Conduit, has no address to send.
+  if (!page?.url || !isWebAddress(page.url) || page.url === leftOut) return null
   return { url: page.url, title: tabTitle(page, siteOf(page.url) || page.url) }
 }
 

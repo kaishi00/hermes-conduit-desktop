@@ -9,7 +9,7 @@ import { writeFileAtomic } from './atomicWrite'
 import { join } from 'node:path'
 import { LANGUAGES, pickLanguage, setLanguage, type Language } from '../shared/i18n'
 import { storedGraphicsChoice, type GraphicsChoice } from '../shared/graphics'
-import type { AppIconChoice, HotkeyName, LanguageChoice, PcControlSettings, ThemeChoice } from '../shared/ipc'
+import type { AppIconChoice, HotkeyName, LanguageChoice, LinksOpenIn, PcControlSettings, ThemeChoice } from '../shared/ipc'
 import { storedHotkey } from '../shared/accelerator'
 
 const path = () => join(app.getPath('userData'), 'settings.json')
@@ -26,6 +26,7 @@ interface StoredSettings {
   hideDock?: unknown
   graphics?: unknown
   pcControl?: unknown
+  linksOpenIn?: unknown
 }
 
 function read(): StoredSettings {
@@ -120,6 +121,23 @@ export function chooseAskHost(on: boolean): boolean {
 }
 
 /** The Mac's Hide from the Dock (desktop#586): with every window closed, Conduit stays in the menu bar alone. */
+/**
+ * Where a web link clicked in a chat opens: the computer's browser (as it
+ * always has, the default) or Conduit's own beside the chat. A link's
+ * right-click offers both whichever this is.
+ */
+export const linksOpenIn = (): LinksOpenIn => (read().linksOpenIn === 'conduit' ? 'conduit' : 'computer')
+
+export function chooseLinksOpenIn(where: LinksOpenIn): LinksOpenIn {
+  const valid: LinksOpenIn = where === 'conduit' ? 'conduit' : 'computer'
+  try {
+    writeFileAtomic(path(), JSON.stringify({ ...read(), linksOpenIn: valid }, null, 2))
+  } catch {
+    // Not saved: asked again next time.
+  }
+  return valid
+}
+
 export const hideDockWhenClosed = (): boolean => read().hideDock === true
 
 export function chooseHideDock(on: boolean): boolean {
