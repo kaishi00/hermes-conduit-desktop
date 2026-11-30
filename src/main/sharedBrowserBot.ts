@@ -45,20 +45,30 @@ export const TURN_END_EVENTS: ReadonlySet<string> = new Set(['message.complete',
  */
 export class WorkingLine {
   private readonly lingering = new Map<string, ReturnType<typeof setTimeout>>()
-  /** Browser key to the dashboard and chat whose turn is using it. */
-  private readonly turns = new Map<string, { host: string; sessionId: string }>()
+  /** Browser key to the chats whose turns are using it (two chats of one bot share its browser). */
+  private readonly turns = new Map<string, Set<string>>()
+  /** Browser key to its steps still running. */
+  private readonly running = new Map<string, number>()
 
   constructor(private readonly show: (key: string, working: boolean) => void) {}
 
   /** A step in the browser began; `turn` is the chat it is a step of, none for the user's own. */
   began(key: string, turn?: { host: string; sessionId: string }): void {
     this.settle(key)
-    if (turn?.sessionId) this.turns.set(key, turn)
+    if (turn?.sessionId) this.turns.set(key, (this.turns.get(key) ?? new Set()).add(turnKey(turn.host, turn.sessionId)))
+    this.running.set(key, (this.running.get(key) ?? 0) + 1)
     this.show(key, true)
   }
 
   /** That step is over. */
   ended(key: string): void {
+    const left = (this.running.get(key) ?? 1) - 1
+    if (left > 0) {
+      // Another step (a read beside a press) is still running: the line stays on for it.
+      this.running.set(key, left)
+      return
+    }
+    this.running.delete(key)
     this.settle(key)
     const wait = this.turns.has(key) ? WORKING_BETWEEN_STEPS_MS : WORKING_LINGERS_MS
     this.lingering.set(
@@ -76,11 +86,14 @@ export class WorkingLine {
   /** A gateway event of the dashboard at `host`: a turn that ended is no longer using a browser. */
   event(host: string, event: { type: string; session_id?: string }): void {
     if (!TURN_END_EVENTS.has(event.type) || !event.session_id) return
-    for (const [key, turn] of this.turns) {
-      if (turn.host !== host || turn.sessionId !== event.session_id) continue
+    const ended = turnKey(host, event.session_id)
+    for (const [key, turns] of this.turns) {
+      if (!turns.delete(ended)) continue
+      // Another chat's turn is still using this browser: the line is that turn's now.
+      if (turns.size) continue
+      this.turns.delete(key)
       // A step still running (a press Hermes gave up on) ends in its own time, as one with no turn behind it.
       if (this.lingering.has(key)) this.off(key)
-      else this.turns.delete(key)
     }
   }
 
@@ -94,6 +107,10 @@ export class WorkingLine {
     this.turns.delete(key)
     this.show(key, false)
   }
+}
+
+function turnKey(host: string, sessionId: string): string {
+  return `${host}\u001f${sessionId}`
 }
 
 /** What the bot is told the user did in the page since its last action there. */

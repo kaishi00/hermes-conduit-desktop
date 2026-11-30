@@ -421,6 +421,34 @@ describe('whether the bot is using the browser (the working line and the Viewing
     expect(shown).toEqual([true, false])
   })
 
+  it('stays on for another chat of the same bot when one chat’s turn ends', () => {
+    // Two chats of one bot share its browser: the first to finish must not put out the other's orb.
+    vi.useFakeTimers()
+    const { shown, working } = line()
+    working.began(KEY, TURN)
+    working.stepped(KEY, { host: HOST, sessionId: 's2' })
+    working.event(HOST, { type: 'message.complete', session_id: 's2' })
+    working.ended(KEY)
+    // s1's turn is still on: its pause between steps is the long one.
+    vi.advanceTimersByTime(WORKING_BETWEEN_STEPS_MS - 1)
+    expect(shown).not.toContain(false)
+    working.event(HOST, { type: 'message.complete', session_id: 's1' })
+    expect(shown[shown.length - 1]).toBe(false)
+  })
+
+  it('stays on while one of two steps running together is still going', () => {
+    vi.useFakeTimers()
+    const { shown, working } = line()
+    working.began(KEY, TURN)
+    working.began(KEY, TURN)
+    working.ended(KEY)
+    vi.advanceTimersByTime(WORKING_BETWEEN_STEPS_MS * 2)
+    expect(shown).not.toContain(false)
+    working.ended(KEY)
+    vi.advanceTimersByTime(WORKING_BETWEEN_STEPS_MS)
+    expect(shown[shown.length - 1]).toBe(false)
+  })
+
   it('lingers only a moment after a fill the user asked for themselves', () => {
     vi.useFakeTimers()
     const { shown, working } = line()
