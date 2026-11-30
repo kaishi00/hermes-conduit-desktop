@@ -99,11 +99,14 @@ function ClarifyCard({ request, chatTitle }: { request: PendingRequest; chatTitl
       {questions.map(q => (
         <Question key={q.qid} question={q} locked={q.qid in locked ? locked[q.qid] : undefined} onAnswer={a => void lock(q, a)} />
       ))}
-      <div className="ask-actions end">
-        <button className="ask-btn plain" onClick={() => void skipAll()}>
-          {questions.length > 1 ? t('Skip all') : t('Skip')}
-        </button>
-      </div>
+      {/* As on the phone (ClarifyActivity.offersSkipAll): while two or more wait. A lone one has its own Skip. */}
+      {questions.filter(q => !(q.qid in locked)).length > 1 ? (
+        <div className="ask-actions end">
+          <button className="ask-btn plain" onClick={() => void skipAll()}>
+            {t('Skip all')}
+          </button>
+        </div>
+      ) : null}
       {error ? <p className="ask-error">{error}</p> : null}
     </section>
   )

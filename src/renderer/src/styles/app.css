@@ -640,6 +640,100 @@ a:hover {
   opacity: 0.7;
 }
 
+/* Your own message's Markdown (araidai, 2026-11-30), as the phone's accent-surface MarkdownText:
+   remark-breaks keeps its lines, so the bubble stops pre-wrapping, and code, quotes and tables
+   take a tint of the bubble's own ink rather than the reply's surface. */
+.md-bubble {
+  white-space: normal;
+}
+
+.md-bubble > :first-child {
+  margin-top: 0;
+}
+
+.md-bubble > :last-child {
+  margin-bottom: 0;
+}
+
+.md-bubble p,
+.md-bubble ul,
+.md-bubble ol,
+.md-bubble blockquote,
+.md-bubble table,
+.md-bubble .code-block,
+.md-bubble .katex-display {
+  margin: 0 0 8px;
+}
+
+.md-bubble ul,
+.md-bubble ol {
+  padding-left: 20px;
+}
+
+.md-bubble h1,
+.md-bubble h2,
+.md-bubble h3 {
+  margin: 8px 0 6px;
+  font-size: 16px;
+  line-height: 1.3;
+}
+
+.md-bubble a {
+  color: inherit;
+  text-decoration: underline;
+}
+
+.md-bubble code {
+  font-family: var(--mono);
+  font-size: 13px;
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: color-mix(in srgb, currentColor 16%, transparent);
+}
+
+.md-bubble pre {
+  margin: 0;
+  padding: 30px 12px 10px;
+  border-radius: 11px;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  overflow-x: auto;
+  white-space: pre;
+}
+
+.md-bubble pre code {
+  padding: 0;
+  background: none;
+  line-height: 19px;
+}
+
+.md-bubble .code-copy {
+  color: inherit;
+  opacity: 0.7;
+}
+
+.md-bubble .code-copy:hover {
+  opacity: 1;
+}
+
+.md-bubble blockquote {
+  padding-left: 10px;
+  border-left: 3px solid color-mix(in srgb, currentColor 45%, transparent);
+}
+
+.md-bubble table {
+  border-collapse: collapse;
+  display: block;
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.md-bubble th,
+.md-bubble td {
+  padding: 4px 10px;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+  text-align: left;
+}
+
 .time {
   font-size: 11px;
   font-weight: 500;

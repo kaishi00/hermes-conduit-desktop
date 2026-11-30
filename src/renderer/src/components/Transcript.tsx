@@ -867,7 +867,10 @@ const Item = memo(function Item({
               {voice.transcript ? <span>{voice.transcript}</span> : null}
             </div>
           ) : words.trim() ? (
-            <div className="bubble">{words}</div>
+            // Markdown as the phone's bubble draws it (UserMessageContent's MarkdownText; araidai, 2026-11-30).
+            <div className="bubble md-bubble">
+              <Markdown text={words} />
+            </div>
           ) : null}
           <span className="time">{item.pending ? t('Sending…') : clock(item.at)}</span>
           {!item.pending && words.trim() ? (
