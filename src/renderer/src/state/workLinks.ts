@@ -12,6 +12,12 @@ export interface WorkLink {
   ref: string
   sessionId: string
   profile?: string
+  /**
+   * The phone's saved dashboard the link was written on (`?dashboard=<uuid>`,
+   * the phone's ConduitAppLink). This app keeps no such ids, so it can't tell
+   * whether its work list is that dashboard's.
+   */
+  dashboard?: string
 }
 
 /**
@@ -20,16 +26,20 @@ export interface WorkLink {
  * middle of its id (2026-11-29), so its card opened nothing while "W32" in her
  * words opened the chat. The plugin puts such a link back from 0.208.3; this
  * covers replies stored before it, as the phone's BotWorkLinks.target does.
+ * A link naming a saved dashboard is never mended: the phone mends one only
+ * from a list read on that dashboard (notifier issue 1164), and this app
+ * can't tell whether its list is that one's, so it opens as written.
  */
 export function workLinkTarget(link: WorkLink, listed?: { sessionId: string }): { sessionId: string; profile?: string } {
-  const sessionId = listed?.sessionId && listed.sessionId !== link.sessionId ? listed.sessionId : link.sessionId
+  const mend = !link.dashboard && listed?.sessionId && listed.sessionId !== link.sessionId
+  const sessionId = mend ? listed!.sessionId : link.sessionId
   return { sessionId, profile: link.profile }
 }
 
 export const SESSION_LINK = 'conduit://session/'
 
-/** The stored id and profile a `conduit://session/<id>?profile=<p>` link names. */
-export function sessionInLink(href: string): { sessionId: string; profile?: string } | null {
+/** The stored id, profile and saved dashboard a `conduit://session/<id>?profile=<p>&dashboard=<uuid>` link names. */
+export function sessionInLink(href: string): { sessionId: string; profile?: string; dashboard?: string } | null {
   if (!href.startsWith(SESSION_LINK)) return null
   const rest = href.slice(SESSION_LINK.length)
   // A sentence's full stop after it isn't part of the id.
@@ -37,8 +47,10 @@ export function sessionInLink(href: string): { sessionId: string; profile?: stri
   const sessionId = decode(raw)
   if (!sessionId) return null
   const query = rest.includes('?') ? rest.slice(rest.indexOf('?') + 1) : ''
-  const profile = new URLSearchParams(query).get('profile') || undefined
-  return { sessionId, profile }
+  const params = new URLSearchParams(query)
+  const profile = params.get('profile') || undefined
+  const dashboard = params.get('dashboard') || undefined
+  return dashboard ? { sessionId, profile, dashboard } : { sessionId, profile }
 }
 
 export function sessionLink(sessionId: string, profile?: string): string {

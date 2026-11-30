@@ -12,6 +12,10 @@ describe('work links', () => {
     expect(workLinkTarget(link!, { sessionId: good })).toEqual({ sessionId: good, profile: undefined })
     expect(workLinkTarget(link!, undefined)).toEqual({ sessionId: bad, profile: undefined })
     expect(workLinkTarget(link!, { sessionId: '' })).toEqual({ sessionId: bad, profile: undefined })
+    // A link written for a saved dashboard opens as written: this list may be another dashboard's (notifier issue 1164).
+    const far = splitWorkLinks(`[Open W32](conduit://session/${bad}?profile=nahida&dashboard=8F6B2C1E-0A3D-4E5F-9A7B-1C2D3E4F5A6B)`)?.links[0]
+    expect(far?.dashboard).toBe('8F6B2C1E-0A3D-4E5F-9A7B-1C2D3E4F5A6B')
+    expect(workLinkTarget(far!, { sessionId: good })).toEqual({ sessionId: bad, profile: 'nahida' })
   })
 
   it('lifts a work link and its own @session reference out of the reply', () => {
