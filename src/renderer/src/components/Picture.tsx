@@ -93,9 +93,30 @@ function ViewerCopy({ src }: { src: string }) {
   )
 }
 
-/** A picture drawn in place that opens larger when clicked. */
-export function PictureImage({ src, name, title, className = 'sent-picture' }: { src: string; name: string; title?: string; className?: string }) {
+/**
+ * A picture drawn in place that opens larger when clicked. `still` draws it without the button, for a picture
+ * inside a control of its own (an Artifacts row), where a button in a button would be a second, hidden tab stop.
+ */
+export function PictureImage({
+  src,
+  name,
+  title,
+  className = 'sent-picture',
+  still
+}: {
+  src: string
+  name: string
+  title?: string
+  className?: string
+  still?: boolean
+}) {
   const open = useContext(ViewerContext)
+  if (still)
+    return (
+      <span className={className}>
+        <img src={src} alt={name} />
+      </span>
+    )
   return (
     <button className={`picture-button ${className}`} title={title || name} onClick={() => open(src, name)}>
       <img src={src} alt={name} />
@@ -114,7 +135,8 @@ export function GatewayPicture({
   fallback,
   className,
   profile: ownProfile,
-  dashboard
+  dashboard,
+  still
 }: {
   path: string
   name: string
@@ -122,6 +144,7 @@ export function GatewayPicture({
   className?: string
   profile?: string
   dashboard?: string
+  still?: boolean
 }) {
   const shownProfile = useContext(PictureProfile)
   const profile = ownProfile ?? shownProfile
@@ -142,5 +165,5 @@ export function GatewayPicture({
       live = false
     }
   }, [path, profile, dashboard, host])
-  return src ? <PictureImage src={src} name={name} className={className} /> : <>{fallback}</>
+  return src ? <PictureImage src={src} name={name} className={className} still={still} /> : <>{fallback}</>
 }

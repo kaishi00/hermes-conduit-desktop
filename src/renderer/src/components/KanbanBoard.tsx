@@ -332,7 +332,7 @@ export function KanbanBoard({ connected, bots: ownBots, tiles = [], hostBadge, s
                   <span className="lane-title">{columnTitle(column.name)}</span>
                   <span className="meta">{column.tasks.length}</span>
                   {!droppable ? (
-                    <span className="lane-lock" title={t('Locked')} aria-label={t('Locked')}>
+                    <span className="lane-lock" role="img" title={t('Locked')} aria-label={t('Locked')}>
                       <Icon name="lock" />
                     </span>
                   ) : null}

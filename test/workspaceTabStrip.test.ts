@@ -57,6 +57,13 @@ describe('the tab strip over the chat column', () => {
     expect(onPick).toHaveBeenLastCalledWith(tabs.tabs[1])
     act(() => shown[1]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })))
     expect(onPick).toHaveBeenLastCalledWith(tabs.tabs[0])
+    // Delete closes the focused tab; its × is the pointer's, out of the Tab order, and the tab list holds only tabs.
+    onClose.mockClear()
+    act(() => shown[1]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true })))
+    expect(onClose).toHaveBeenCalledWith(tabs.tabs[1])
+    expect(shown.map(tab => tab.getAttribute('aria-keyshortcuts'))).toEqual(['Delete', 'Delete'])
+    expect(host.querySelector('.ws-tab-close')!.getAttribute('tabindex')).toBe('-1')
+    expect(host.querySelector('[role="tablist"] .ws-tab-new')).toBeNull()
     act(() => root.unmount())
   })
 })

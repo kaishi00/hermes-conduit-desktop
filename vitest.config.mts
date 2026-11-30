@@ -17,6 +17,8 @@ export default defineConfig({
   test: {
     include: ['test/**/*.test.ts'],
     environment: 'node',
+    // axe-core's rules on whatever a renderer test draws (test/accessibilitySetup.ts).
+    setupFiles: ['./test/accessibilitySetup.ts'],
     // A renderer test loads the whole renderer graph before it draws anything.
     // The default five seconds is close enough to the load a busy machine adds
     // that the renderer tests timed out in it, so they get room to finish.

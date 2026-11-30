@@ -67,7 +67,13 @@ export function TabStrip<T>({
       if (e.button === 1) e.preventDefault()
     }
   })
-  const arrowTo = (e: React.KeyboardEvent<HTMLButtonElement>, at: number) => {
+  const arrowTo = (e: React.KeyboardEvent<HTMLButtonElement>, at: number, fixed: boolean) => {
+    // Delete closes the focused tab: its × is for the pointer, out of the tab order (a tab list holds only tabs).
+    if (e.key === 'Delete' && !fixed && onClose) {
+      e.preventDefault()
+      onClose(tabs[at]!)
+      return
+    }
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
     e.preventDefault()
     const count = tabs.length
@@ -78,40 +84,50 @@ export function TabStrip<T>({
     requestAnimationFrame(() => strip?.querySelectorAll<HTMLElement>('[role="tab"]')[tabs.indexOf(next)]?.focus())
   }
   return (
-    <div className={`ws-tabs workspace-tabs${className ? ` ${className}` : ''}`} role="tablist" aria-label={ariaLabel}>
-      {tabs.map((tab, at) => {
-        const shown = label(tab)
-        const key = keyOf(tab)
-        const on = key === active
-        const status = shown.waits ? t('Needs approval') : shown.running ? t('Running') : null
-        const fixed = shown.fixed === true || !onClose
-        return (
-          <div key={key} className={`ws-tab${on ? ' on' : ''}${shown.ended ? ' ended' : ''}${fixed ? ' fixed' : ''}`}>
-            <button
-              role="tab"
-              aria-selected={on}
-              tabIndex={on ? 0 : -1}
-              title={[shown.title, shown.bot, status, shown.hint].filter(Boolean).join(' · ')}
-              onClick={() => onPick(tab)}
-              onKeyDown={e => arrowTo(e, at)}
-              {...middleCloses(tab, fixed)}
-            >
-              {shown.waits || shown.running ? (
-                <span className={`ws-tab-dot${shown.waits ? ' waits' : ' running'}`} role="img" aria-label={status ?? undefined} />
-              ) : null}
-              {shown.icon ?? null}
-              <span className="ws-tab-title">{shown.title}</span>
-              {showBots && shown.bot ? <span className="ws-tab-bot">{shown.bot}</span> : null}
-              {shown.count ? <span className="ws-tab-count">{shown.count}</span> : null}
-            </button>
-            {fixed ? null : (
-              <button className="ws-tab-close" aria-label={t('Close Tab')} title={t('Close Tab')} onClick={() => onClose!(tab)} {...middleCloses(tab, fixed)}>
-                ×
+    <div className={`ws-tabs workspace-tabs${className ? ` ${className}` : ''}`}>
+      <div className="ws-tab-list" role="tablist" aria-label={ariaLabel}>
+        {tabs.map((tab, at) => {
+          const shown = label(tab)
+          const key = keyOf(tab)
+          const on = key === active
+          const status = shown.waits ? t('Needs approval') : shown.running ? t('Running') : null
+          const fixed = shown.fixed === true || !onClose
+          return (
+            <div key={key} className={`ws-tab${on ? ' on' : ''}${shown.ended ? ' ended' : ''}${fixed ? ' fixed' : ''}`}>
+              <button
+                role="tab"
+                aria-selected={on}
+                tabIndex={on ? 0 : -1}
+                title={[shown.title, shown.bot, status, shown.hint].filter(Boolean).join(' · ')}
+                onClick={() => onPick(tab)}
+                aria-keyshortcuts={fixed ? undefined : 'Delete'}
+                onKeyDown={e => arrowTo(e, at, fixed)}
+                {...middleCloses(tab, fixed)}
+              >
+                {shown.waits || shown.running ? (
+                  <span className={`ws-tab-dot${shown.waits ? ' waits' : ' running'}`} role="img" aria-label={status ?? undefined} />
+                ) : null}
+                {shown.icon ?? null}
+                <span className="ws-tab-title">{shown.title}</span>
+                {showBots && shown.bot ? <span className="ws-tab-bot">{shown.bot}</span> : null}
+                {shown.count ? <span className="ws-tab-count">{shown.count}</span> : null}
               </button>
-            )}
-          </div>
-        )
-      })}
+              {fixed ? null : (
+                <button
+                  className="ws-tab-close"
+                  tabIndex={-1}
+                  aria-hidden="true"
+                  title={t('Close Tab')}
+                  onClick={() => onClose!(tab)}
+                  {...middleCloses(tab, fixed)}
+                >
+                  ×
+                </button>
+              )}
+            </div>
+          )
+        })}
+      </div>
       {onNewTab ? (
         <button className="ws-tab-new" aria-label={newTabLabel ?? t('New Tab')} title={newTabLabel ?? t('New Tab')} onClick={onNewTab}>
           +

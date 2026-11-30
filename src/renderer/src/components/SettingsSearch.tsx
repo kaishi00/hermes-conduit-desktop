@@ -38,7 +38,8 @@ export function SettingsSearchField({
         value={query}
         placeholder={t('Search settings')}
         aria-label={t('Search settings')}
-        aria-controls="settings-search-results"
+        // The results while a search shows them: a list that isn't drawn can't be pointed at.
+        aria-controls={query.trim() ? 'settings-search-results' : undefined}
         onChange={e => onQuery(e.target.value)}
         onKeyDown={keyDown}
       />
@@ -93,12 +94,12 @@ export function SettingsSearchResults({
     else buttons[next]!.focus()
   }
   return (
-    <section className="settings-group settings-search-results" aria-label={t('Results')}>
+    <section id="settings-search-results" className="settings-group settings-search-results" aria-label={t('Results')}>
       <p className="meta" role="status" aria-live="polite">
         {results.length ? t('Matching settings: {count}', { count: String(results.length) }) : t('No matching settings for “{query}”', { query: query.trim() })}
       </p>
       {results.length ? (
-        <ul id="settings-search-results" className="settings-card settings-search-list" ref={list} onKeyDown={keyDown}>
+        <ul className="settings-card settings-search-list" ref={list} onKeyDown={keyDown}>
           {results.map(entry => {
             const why = unavailable(entry)
             const place = settingPlace(entry).join(' › ')

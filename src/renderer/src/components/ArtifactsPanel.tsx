@@ -541,11 +541,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
         <button
           className="artifact-main"
           title={item.path ?? item.url}
-          onClick={event => {
-            // The thumbnail opens its picture over the window itself: not the panel's viewer too, under it.
-            if ((event.target as HTMLElement).closest?.('.picture-button')) return
-            void open(item)
-          }}
+          onClick={() => void open(item)}
         >
           <span className="artifact-thumb">
             {item.kind === 'image' && path ? (
@@ -554,13 +550,14 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
                 path={path}
                 name={item.name}
                 className="artifact-picture"
+                still
                 // A far row's profile is that host's (its default when unnamed), never this window's.
                 profile={elsewhere(item) ? (elsewhere(item)!.dashboardProfile ?? 'default') : item.storeProfile}
                 dashboard={elsewhere(item)?.dashboard}
                 fallback={dashboardOf(item)?.badge ? <HostBadgeMark badge={dashboardOf(item)!.badge!} /> : <Icon name="image" />}
               />
             ) : item.kind === 'image' && item.url ? (
-              <PictureImage src={item.url} name={item.name} className="artifact-picture" />
+              <PictureImage src={item.url} name={item.name} className="artifact-picture" still />
             ) : dashboardOf(item)?.badge ? (
               <HostBadgeMark badge={dashboardOf(item)!.badge!} />
             ) : (

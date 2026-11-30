@@ -5666,6 +5666,11 @@ html[data-window='quick'] body {
   background: var(--warning);
 }
 
+/* The tabs themselves, beside the strip's + and trailing controls: laid out as the strip's own children. */
+.ws-tab-list {
+  display: contents;
+}
+
 .ws-tab-new {
   flex: none;
   width: 28px;
@@ -9303,8 +9308,8 @@ button.cap-row-text {
   height: 18px;
 }
 
-.artifact-thumb .picture-button,
 .artifact-thumb .artifact-picture {
+  display: block;
   width: 100%;
   height: 100%;
   padding: 0;
@@ -9721,6 +9726,11 @@ button.cap-row-text {
   height: 12px;
   flex: none;
 }
+/* A menu's items, in the box beside its title, search and notes: laid out as the box's own children. */
+.header-menu .menu-items {
+  display: contents;
+}
+
 .row-menu .menu-note {
   padding: 8px 12px;
   color: var(--text-3);

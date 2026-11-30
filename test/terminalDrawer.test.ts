@@ -78,7 +78,7 @@ describe('the terminal drawer when a list read fails (issue 681)', () => {
       if (method === 'GET') throw new Error('connection lost')
       return {}
     })
-    const close = host.querySelectorAll('[aria-label^="Close"]')
+    const close = host.querySelectorAll('.ws-tab-close')
     act(() => (close[close.length - 1] as HTMLElement).click())
     await settle()
     expect(views()).toBe(before - 1) // only the closed one went

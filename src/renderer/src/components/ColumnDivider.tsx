@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { clampWidth, snapsShut, storedAfterDrag, storedAfterStep, type ColumnBounds } from '../state/columnWidths'
 
 /**
@@ -29,6 +29,9 @@ export function ColumnDivider({
   onCollapse?: () => void
 }) {
   const drag = useRef<{ x: number; start: number; moved: number | null; shut: boolean } | null>(null)
+  const line = useRef<HTMLDivElement>(null)
+  // At the standard width the separator still says how wide the column is: a focusable separator needs a value.
+  const [measured, setMeasured] = useState<number | null>(null)
 
   const columnWidth = (line: HTMLElement) => {
     if (width !== null) return width
@@ -48,16 +51,20 @@ export function ColumnDivider({
     if (main) return main.getBoundingClientRect().width
     return column ? column.getBoundingClientRect().width : bounds.min
   }
+  useLayoutEffect(() => {
+    if (width === null && line.current) setMeasured(clampWidth(columnWidth(line.current), bounds))
+  })
 
   return (
     <div
+      ref={line}
       className="column-divider"
       role="separator"
       aria-orientation="vertical"
       aria-label={label}
       aria-valuemin={bounds.min}
       aria-valuemax={bounds.max}
-      aria-valuenow={width ?? undefined}
+      aria-valuenow={width ?? measured ?? bounds.min}
       tabIndex={0}
       onPointerDown={e => {
         if (e.button !== 0) return

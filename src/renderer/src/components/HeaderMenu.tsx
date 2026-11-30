@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
 import { Icon } from './icons'
 
@@ -121,27 +121,39 @@ export function HeaderMenu({ menu, items, title, search }: { menu: ReturnType<ty
       {item.items ? `${item.label} ›` : item.label}
     </button>
   )
+  // The menu holds only its items: the title, the search field and a note sit beside it in the box, since a menu
+  // may hold only menu items. An empty menu isn't drawn.
+  const menuOf = (label: string | undefined, entries: ReactNode) =>
+    entries ? (
+      <div className="menu-items" role="menu" aria-label={label}>
+        {entries}
+      </div>
+    ) : null
   return (
     <div
       ref={box}
       className="host-menu row-menu header-menu"
-      role="menu"
       style={at ? { left: at.left, top: at.top } : { left: 0, top: 0, visibility: 'hidden' }}
     >
       {inside ? (
         <>
-          <button
-            role="menuitem"
-            onClick={e => {
-              e.stopPropagation()
-              setOpen(current => (current ? { ...current, inside: undefined } : current))
-            }}
-          >
-            ‹ {inside.item.label}
-          </button>
+          {menuOf(
+            inside.item.label,
+            <>
+              <button
+                role="menuitem"
+                onClick={e => {
+                  e.stopPropagation()
+                  setOpen(current => (current ? { ...current, inside: undefined } : current))
+                }}
+              >
+                ‹ {inside.item.label}
+              </button>
+              {inside.items?.map(line)}
+            </>
+          )}
           {inside.items === null && inside.item.loading ? <div className="menu-note">{inside.item.loading}</div> : null}
           {inside.items && !inside.items.length && inside.item.empty ? <div className="menu-note">{inside.item.empty}</div> : null}
-          {inside.items?.map(line)}
         </>
       ) : (
         <>
@@ -158,7 +170,7 @@ export function HeaderMenu({ menu, items, title, search }: { menu: ReturnType<ty
               />
             </div>
           ) : null}
-          {items.map(line)}
+          {menuOf(title, items.length ? items.map(line) : null)}
           {!items.length && search?.value && search.empty ? <div className="menu-note">{search.empty}</div> : null}
         </>
       )}
