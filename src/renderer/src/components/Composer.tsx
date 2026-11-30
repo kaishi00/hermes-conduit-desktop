@@ -242,6 +242,8 @@ export function Composer({
     const tooLarge = files.filter(f => f.size > limit)
     const fitting = files.filter(f => f.size <= limit)
     const unread: string[] = []
+    // A drop takes focus from the field; keep the place it had, or the end of the draft when it wasn't focused.
+    const place = document.activeElement === area.current ? (area.current?.selectionStart ?? caret) : text.length
     setNotice(tooLarge.length ? tooLargeMessage(tooLarge.map(f => f.name)) : null)
     setStaging(n => n + 1)
     try {
@@ -257,7 +259,14 @@ export function Composer({
       if (unread.length) setNotice(t("Couldn't read {names}.", { names: unread.join(', ') }))
     } finally {
       setStaging(n => n - 1)
-      area.current?.focus()
+      // After the drop has finished: the browser's own focus change would otherwise take it back.
+      window.setTimeout(() => {
+        const field = area.current
+        if (!field) return
+        const at = Math.min(place, field.value.length)
+        field.focus()
+        field.setSelectionRange(at, at)
+      }, 0)
     }
   }
 
@@ -901,6 +910,7 @@ export function Composer({
                 type="file"
                 multiple
                 hidden
+                aria-label={t('Attach')}
                 onChange={e => {
                   void stage(Array.from(e.target.files ?? []))
                   e.target.value = ''
