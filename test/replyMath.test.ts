@@ -95,6 +95,7 @@ describe('math in replies (issue 3572)', () => {
     expect(withMathMarked('$$5 is the price\nfor two\n\nAfter')).not.toContain('$$\n5')
     const far = '$$a\n' + 'b\n'.repeat(250) + 'c$$'
     expect(withMathMarked(far).startsWith('$$\na')).toBe(false)
+    expect(markdownBlocks('Intro\n\n$$\\begin{aligned}\na &= b\n\\end{aligned}$$\n\nAfter')).toEqual(['Intro', '$$\\begin{aligned}\na &= b\n\\end{aligned}$$', 'After'])
     expect(markdownBlocks('Intro\n\n$$\\begin{aligned}\na\n\nb\\end{aligned}$$\n\nAfter')).toEqual(['Intro', '$$\\begin{aligned}\na', 'b\\end{aligned}$$', 'After'])
   })
 })

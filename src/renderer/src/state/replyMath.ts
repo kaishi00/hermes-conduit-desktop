@@ -166,9 +166,8 @@ function markInline(text: string): string {
  */
 export function blockWithFirstLine(lines: readonly string[], i: number): { close: string; first: string } | null {
   const trimmed = lines[i]!.trim()
-  if (lineFormula(trimmed) !== null) return null
   const open = trimmed.startsWith('$$') ? '$$' : trimmed.startsWith('\\[') ? '\\[' : null
-  if (!open) return null
+  if (!open || lineFormula(trimmed) !== null) return null
   const close = open === '$$' ? '$$' : '\\]'
   const first = trimmed.slice(open.length)
   if (!first.trim() || first.includes(close)) return null
