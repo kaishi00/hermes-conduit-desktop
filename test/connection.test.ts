@@ -608,10 +608,10 @@ describe('Needs you requests', () => {
       expect.objectContaining({ id: 'srq-1', method: 'approval', sessionId: 'live-1', params: { command: 'rm -rf build', description: 'Delete the build folder', choices: ['once', 'deny'] } })
     ])
     expect(h.requests.at(-1)).toHaveLength(1)
-    expect(h.connection.answerRequest('srq-1', { choice: 'once' })).toBe(true)
+    await expect(h.connection.answerRequest('srq-1', { choice: 'once' })).resolves.toBe(true)
     expect(sentFrames(socket)).toContainEqual({ jsonrpc: '2.0', id: 'srq-1', result: { choice: 'once' } })
     expect(h.connection.requests()).toEqual([])
-    expect(h.connection.answerRequest('srq-1', { choice: 'deny' })).toBe(false)
+    await expect(h.connection.answerRequest('srq-1', { choice: 'deny' })).resolves.toBe(false)
   })
 
   it('drops a request the gateway withdraws', async () => {
@@ -629,6 +629,95 @@ describe('Needs you requests', () => {
     expect(h.connection.requests()).toEqual([])
     // Not answered as unhandled, which would tell Hermes no client can answer it.
     expect(sentFrames(h.sockets[0]!).some(f => f.id === 'srq-3' && (f.error as { code?: number } | undefined)?.code === -32601)).toBe(false)
+  })
+
+  /** Answers the call `method` the connection sent last, with `reply` (a result, or `{ error }`). */
+  async function replyTo(socket: FakeSocket, method: string, reply: unknown) {
+    await until(() => sentFrames(socket).some(f => f.method === method))
+    const frame = sentFrames(socket).filter(f => f.method === method).at(-1)!
+    const error = (reply as { error?: unknown } | null)?.error
+    socket.serverSends(error ? { jsonrpc: '2.0', id: frame.id, error } : { jsonrpc: '2.0', id: frame.id, result: reply })
+    return frame.params as Record<string, unknown>
+  }
+  const event = (type: string, payload: unknown, sessionId = 'live-1') => ({ jsonrpc: '2.0', method: 'event', params: { type, session_id: sessionId, payload } })
+
+  it("draws the session authority's question and answers it with clarify.respond, in the chat's profile (issue 3626)", async () => {
+    const h = await open()
+    const socket = h.sockets[0]!
+    // The chat was opened on another profile: its answer is routed there.
+    const opened = h.connection.rpc('session.resume', { session_id: 'live-1', profile: 'furina' })
+    await replyTo(socket, 'session.resume', { session_id: 'live-1', running: true, execution_generation: 3, prompts: [] })
+    await opened
+    socket.serverSends(event('clarify.request', { kind: 'clarify', prompt_id: 'clr-1', execution_generation: 3, question: 'Which ones?', choices: ['A', 'B', 'C'], multi_select: true }))
+    expect(h.connection.requests()).toEqual([
+      expect.objectContaining({
+        id: 'clr-1',
+        method: 'clarify',
+        sessionId: 'live-1',
+        authority: true,
+        params: { questions: [{ qid: 'clr-1', question: 'Which ones?', choices: ['A', 'B', 'C'], multi_select: true }] }
+      })
+    ])
+    const answered = h.connection.answerRequest('clr-1', { answer: ['A', 'C'] })
+    expect(await replyTo(socket, 'clarify.respond', { status: 'resolved', prompt_id: 'clr-1' })).toEqual({
+      session_id: 'live-1',
+      execution_generation: 3,
+      prompt_id: 'clr-1',
+      answer: 'A, C',
+      profile: 'furina'
+    })
+    await expect(answered).resolves.toBe(true)
+    expect(h.connection.requests()).toEqual([])
+  })
+
+  it("answers the authority's approval with approval.respond; one answered elsewhere reads as gone", async () => {
+    const h = await open()
+    const socket = h.sockets[0]!
+    socket.serverSends(event('approval.request', { kind: 'approval', prompt_id: 'apr-1', execution_generation: 5, command: 'rm -rf build', description: 'Delete the build folder', choices: ['once', 'deny'] }))
+    expect(h.connection.requests()).toEqual([
+      expect.objectContaining({ id: 'apr-1', method: 'approval', authority: true, params: { command: 'rm -rf build', description: 'Delete the build folder', choices: ['once', 'deny'] } })
+    ])
+    const answered = h.connection.answerRequest('apr-1', { choice: 'once' })
+    expect(await replyTo(socket, 'approval.respond', { status: 'already_resolved', prompt_id: 'apr-1' })).toEqual({
+      session_id: 'live-1',
+      execution_generation: 5,
+      prompt_id: 'apr-1',
+      choice: 'once'
+    })
+    await expect(answered).resolves.toBe(false)
+    expect(h.connection.requests()).toEqual([])
+  })
+
+  it("lets go of the authority's prompt once it's settled, or its turn has ended", async () => {
+    const h = await open()
+    const socket = h.sockets[0]!
+    socket.serverSends(event('clarify.request', { kind: 'clarify', prompt_id: 'clr-2', execution_generation: 1, question: 'Go on?', choices: [] }))
+    socket.serverSends(event('clarify.request', { kind: 'clarify', prompt_id: 'clr-3', execution_generation: 1, question: 'Which?', choices: ['A'] }))
+    expect(h.connection.requests()).toHaveLength(2)
+    socket.serverSends(event('clarify.settled', { prompt_id: 'clr-2', execution_generation: 1 }))
+    expect(h.connection.requests().map(r => r.id)).toEqual(['clr-3'])
+    const answered = h.connection.answerRequest('clr-3', {})
+    expect((await replyTo(socket, 'clarify.respond', { error: { code: 4001, message: 'stale_generation', data: { reason: 'stale_generation' } } })).answer).toBe('')
+    await expect(answered).resolves.toBe(false)
+    expect(h.connection.requests()).toEqual([])
+  })
+
+  it("takes the authority's open prompts from a chat's snapshot, and lets go of the ones it no longer lists", async () => {
+    const h = await open()
+    const socket = h.sockets[0]!
+    const first = h.connection.rpc('session.resume', { session_id: 'live-1' })
+    await replyTo(socket, 'session.resume', {
+      session_id: 'live-1',
+      running: true,
+      execution_generation: 7,
+      prompts: [{ kind: 'clarify', prompt_id: 'clr-4', execution_generation: 7, question: 'Which?', choices: ['A', 'B'] }]
+    })
+    await first
+    expect(h.connection.requests()).toEqual([expect.objectContaining({ id: 'clr-4', method: 'clarify', sessionId: 'live-1', authority: true })])
+    const second = h.connection.rpc('session.resume', { session_id: 'live-1' })
+    await replyTo(socket, 'session.resume', { session_id: 'live-1', running: false, execution_generation: 7, prompts: [] })
+    await second
+    expect(h.connection.requests()).toEqual([])
   })
 
   it('forgets requests when the socket goes', async () => {

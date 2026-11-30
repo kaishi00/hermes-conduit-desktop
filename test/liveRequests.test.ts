@@ -107,6 +107,31 @@ describe('answering the chat by voice', () => {
   })
 })
 
+describe("the session authority's question (issue 3626)", () => {
+  const prompt = (id = 'clr-1'): PendingRequest => ({
+    id,
+    method: 'clarify',
+    sessionId: 's',
+    authority: true,
+    params: { questions: [{ qid: id, question: 'Which toppings?', choices: ['Ham', 'Olives', 'Basil'], multi_select: true }] },
+    receivedAt: 0
+  })
+
+  it('is answered whole through the main process, never clarify.lock', async () => {
+    const conduit = stubConduit()
+    expect(await answerQuestion([prompt()], '1, 3')).toEqual({ status: 'answered', message: 'Hermes has the answer and goes on.' })
+    expect(conduit.answerRequest).toHaveBeenCalledWith('clr-1', { answer: ['Ham', 'Basil'] })
+    expect(conduit.rpcOutcome).not.toHaveBeenCalled()
+  })
+
+  it('says so when Hermes no longer waits for it', async () => {
+    const conduit = stubConduit()
+    conduit.answerRequest.mockResolvedValueOnce(false)
+    expect(await answerQuestion([prompt('clr-2')], 'skip')).toEqual({ status: 'error', error: 'Hermes stopped waiting for this question.' })
+    expect(conduit.answerRequest).toHaveBeenCalledWith('clr-2', { answer: '' })
+  })
+})
+
 describe('a delegation that marks nothing while a question waits (#602, #609)', () => {
   const base = { text: '', said: 'yes', held: false, answers: true, background: false }
   it('answers the question with the user’s words', () => {

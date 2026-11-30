@@ -198,6 +198,11 @@ export interface PendingRequest {
   sessionId: string
   params: Record<string, unknown>
   receivedAt: number
+  /**
+   * The session authority's prompt (an `approval.request` or `clarify.request` event), not a server
+   * request: a question is one per prompt and is answered whole through `answerRequest`, never `clarify.lock`.
+   */
+  authority?: boolean
 }
 
 /** A failure carries Hermes' code and, for a gateway refusal, its machine-readable `data.reason` (SESSION_NOT_OWNED, say). */

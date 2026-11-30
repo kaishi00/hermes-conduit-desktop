@@ -14,7 +14,8 @@ import {
   type SignInRequest,
   type HostSummary
 } from '../shared/ipc'
-import type { ServerRequest } from '../vendor/hermes-shared/json-rpc-channel'
+import { jsonRpcErrorReason, type ServerRequest } from '../vendor/hermes-shared/json-rpc-channel'
+import { clarifyAnswer, promptRequest, promptsGone, type AuthorityPrompt, type PromptKind } from './authorityPrompts'
 import { JsonRpcGatewayClient, type WebSocketLike } from '../vendor/hermes-shared/json-rpc-gateway'
 import { reconnectBackoffDelayMs, isStableOpen } from '../vendor/hermes-shared/reconnect-backoff'
 import {
@@ -181,8 +182,11 @@ export interface HandedSocket {
   client: JsonRpcGatewayClient
   openToken: string | null
   sessionAuthority?: boolean
-  pending: { request: ServerRequest; entry: PendingRequest }[]
+  pending: Waiting[]
 }
+
+/** One of Hermes' asks waiting here: a server request, or the session authority's prompt (authorityPrompts.ts). */
+type Waiting = { request: ServerRequest; prompt?: undefined; entry: PendingRequest } | { request?: undefined; prompt: AuthorityPrompt; entry: PendingRequest }
 
 /** Keep an outside cancel and the request's own timeout: either one stops a hanging host. */
 export function requestSignal(signal: AbortSignal | undefined, timeoutMs = 30_000): AbortSignal {
@@ -205,7 +209,9 @@ export class Connection {
   /** Bumped on every sign-in and sign-out, so a late dial from an earlier one is dropped. */
   private generation = 0
   /** Approvals and questions waiting on an answer from this window, by request id. */
-  private readonly pending = new Map<string, { request: ServerRequest; entry: PendingRequest }>()
+  private readonly pending = new Map<string, Waiting>()
+  /** The profile each chat's calls name, for answering the authority's prompts in a chat on another profile. */
+  private readonly profiles = new Map<string, string>()
   /** The app's own asks, answered here (see `ask`). */
   private readonly asks = new Map<string, { entry: PendingRequest; settle: (result: Record<string, unknown> | null) => void }>()
   private readonly setTimer: (fn: () => void, ms: number) => unknown
@@ -230,14 +236,62 @@ export class Connection {
     return [...[...this.pending.values()].map(p => p.entry), ...[...this.asks.values()].map(a => a.entry)].sort((a, b) => a.receivedAt - b.receivedAt)
   }
 
-  /** Sends the answer to the backend that asked; false when the request is gone. */
-  answerRequest(id: string, result: Record<string, unknown>): boolean {
+  /** Sends the answer to the backend that asked; false when the request is gone (answered elsewhere, or its turn ended). */
+  async answerRequest(id: string, result: Record<string, unknown>): Promise<boolean> {
     if (this.settleAsk(id, result)) return true
     const pending = this.pending.get(id)
     if (!pending) return false
+    if (pending.prompt) return this.answerPrompt(pending.entry, pending.prompt, result)
     pending.request.respond(result)
     this.dropRequest(id)
     return true
+  }
+
+  /** The authority's prompt answered with its own verb, fenced by the turn that asked. */
+  private async answerPrompt(entry: PendingRequest, prompt: AuthorityPrompt, result: Record<string, unknown>): Promise<boolean> {
+    const params: Record<string, unknown> = { session_id: entry.sessionId, execution_generation: prompt.generation, prompt_id: entry.id }
+    if (prompt.kind === 'approval') params.choice = typeof result.choice === 'string' ? result.choice : 'deny'
+    else params.answer = clarifyAnswer(entry.id, result)
+    const profile = this.profiles.get(entry.sessionId)
+    if (profile) params.profile = profile
+    try {
+      const reply = await this.rpc<{ status?: string } | null>(`${prompt.kind}.respond`, params)
+      this.dropRequest(entry.id)
+      return reply?.status !== 'already_resolved'
+    } catch (e) {
+      // The turn that asked has ended: Hermes no longer waits.
+      if (jsonRpcErrorReason(e) !== 'stale_generation') throw e
+      this.dropRequest(entry.id)
+      return false
+    }
+  }
+
+  /** A prompt the authority asked in a chat, from its event or a snapshot. */
+  private notePrompt(sessionId: string | undefined, raw: unknown, kind?: PromptKind, asking?: number): boolean {
+    const noted = promptRequest(sessionId ?? '', raw, kind, asking)
+    if (!noted) return false
+    const kept = this.pending.get(noted.entry.id)
+    if (kept && !kept.prompt) return false
+    this.pending.set(noted.entry.id, { prompt: noted.prompt, entry: { ...noted.entry, receivedAt: kept?.entry.receivedAt ?? noted.entry.receivedAt } })
+    return true
+  }
+
+  /** What a call tells of a chat: the profile it named, and a snapshot's open prompts. */
+  private noteChat(params: Record<string, unknown>, result: unknown): void {
+    const row = result && typeof result === 'object' && !Array.isArray(result) ? (result as Record<string, unknown>) : null
+    const ids = new Set(
+      [params.session_id, row?.session_id, row?.stored_session_id].filter((id): id is string => typeof id === 'string' && id !== '')
+    )
+    if (typeof params.profile === 'string' && params.profile) for (const id of ids) this.profiles.set(id, params.profile)
+    if (!row || !Array.isArray(row.prompts) || !this.status.sessionAuthority) return
+    const sessionId = typeof row.session_id === 'string' && row.session_id ? row.session_id : typeof params.session_id === 'string' ? params.session_id : ''
+    const kept = [...this.pending.values()].flatMap(w => (w.prompt ? [{ id: w.entry.id, sessionId: w.entry.sessionId, prompt: w.prompt }] : []))
+    let changed = false
+    for (const id of promptsGone(kept, row, ids)) changed = this.pending.delete(id) || changed
+    // A listed prompt is the running turn's when it names none.
+    const asking = row.running === true && typeof row.execution_generation === 'number' ? row.execution_generation : undefined
+    for (const prompt of row.prompts) changed = this.notePrompt(sessionId, prompt, undefined, asking) || changed
+    if (changed) this.deps.onRequests?.(this.requests())
   }
 
   dropRequest(id: string): void {
@@ -622,7 +676,9 @@ export class Connection {
   async rpc<T>(method: string, params: Record<string, unknown> = {}): Promise<T> {
     // Never sent: a caller can tell it from a request that may have reached Hermes.
     if (!this.client || this.status.phase !== 'open') throw Object.assign(new Error(t('Not connected to Hermes.')), { data: { reason: 'not_connected' } })
-    return this.client.request<T>(method, params, rpcTimeoutMs(method, params))
+    const result = await this.client.request<T>(method, params, rpcTimeoutMs(method, params))
+    this.noteChat(params, result)
+    return result
   }
 
   /**
@@ -872,6 +928,14 @@ export class Connection {
         // Answered on another client, timed out, or the turn stopped.
         const id = (event.payload as { id?: unknown } | undefined)?.id
         if (typeof id === 'string') this.dropRequest(id)
+      }
+      // The session authority's approvals and questions: events to every viewer of the chat, no server request.
+      if (event.type === 'approval.request' || event.type === 'clarify.request') {
+        if (this.notePrompt(event.session_id, event.payload, event.type === 'approval.request' ? 'approval' : 'clarify')) this.deps.onRequests?.(this.requests())
+      }
+      if (event.type === 'approval.settled' || event.type === 'clarify.settled') {
+        const id = (event.payload as { prompt_id?: unknown } | undefined)?.prompt_id
+        if (typeof id === 'string' && this.pending.get(id)?.prompt) this.dropRequest(id)
       }
       const admission = (event as { admission_id?: unknown }).admission_id
       this.deps.onEvent({

@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { gateway } from '../gateway'
 import type { PendingRequest } from '@shared/ipc'
 import { approvalView, clarifyQuestions, lockedAnswers, type ClarifyQuestion } from '../state/needsYou'
 import { inputAnswer, inputPromptView, type InputPromptView } from '../state/inputPrompts'
+import { lockAnswer } from '../state/lockAnswer'
 import { answering, markExpired, noteLocked, type ExpiredQuestion } from '../state/expiredQuestions'
 import { Icon } from './icons'
 import { t } from '@shared/i18n'
@@ -22,8 +22,12 @@ function ApprovalCard({ request, chatTitle }: { request: PendingRequest; chatTit
   const answer = async (choice: string) => {
     setBusy(choice)
     setError(null)
-    const ok = await window.conduit.answerRequest(request.id, { choice })
-    if (!ok) setError(t('This was already answered somewhere else.'))
+    try {
+      const ok = await window.conduit.answerRequest(request.id, { choice })
+      if (!ok) setError(t('This was already answered somewhere else.'))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    }
     setBusy(null)
   }
 
@@ -60,11 +64,7 @@ function ClarifyCard({ request, chatTitle }: { request: PendingRequest; chatTitl
   const lock = async (question: ClarifyQuestion, answer: string | string[] | null) => {
     setError(null)
     try {
-      const result = await gateway.rpc<{ status?: string; remaining?: unknown }>('clarify.lock', {
-        request_id: request.id,
-        question_id: question.qid,
-        answer
-      })
+      const result = await lockAnswer(request, question.qid, answer)
       if (result?.status === 'expired') {
         // Kept in the chat with its choices, to answer in a message (expiredQuestions.ts).
         markExpired(request, locked)
@@ -82,7 +82,12 @@ function ClarifyCard({ request, chatTitle }: { request: PendingRequest; chatTitl
   }
 
   const skipAll = async () => {
-    await window.conduit.answerRequest(request.id, {})
+    setError(null)
+    try {
+      await window.conduit.answerRequest(request.id, {})
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    }
   }
 
   return (
