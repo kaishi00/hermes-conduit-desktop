@@ -1,4 +1,4 @@
-import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties } from 'react'
 import { chatScaleNow, keepPlaceOnScale, rescaledTop } from '../state/chatScale'
 import { flushSync } from 'react-dom'
 import { cronReportMediaTags, cronReportPreview, mediaKind, splitReply, withoutBoardLines } from '../state/media'
@@ -660,7 +660,6 @@ function DelegationCard({ title, entries, at }: { title: string; entries: Delega
   )
 }
 
-/** A scheduled job's report the bot was only shown, after the phone's CronReportCard: folded to a preview, Show all opens it. */
 /** A voice call saved with this chat, where it started, after the phone's VoiceCallMarkerCard. */
 function CallCard({ startedAt, endedAt, onOpen }: { startedAt: number; endedAt: number; onOpen?: () => void }) {
   const length = callLength(endedAt - startedAt)
@@ -684,7 +683,32 @@ function CallCard({ startedAt, endedAt, onOpen }: { startedAt: number; endedAt: 
   )
 }
 
-function CronReportCard({ job, report, at }: { job: string; report: string; at?: number }) {
+/**
+ * A card's folded text drawn as its markdown, after the phone's BotWorkLook.rendered (issue desktop#785):
+ * a heading at the text's size, marks and links drawn, never the raw `###` or `**`. It stops at `lines`
+ * lines, fading out its last when there is more.
+ */
+function FoldedMarkdown({ text, lines }: { text: string; lines: number }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [cut, setCut] = useState(false)
+  useLayoutEffect(() => {
+    const box = ref.current
+    if (!box) return
+    const measure = () => setCut(box.scrollHeight > box.clientHeight + 1)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(box)
+    return () => observer.disconnect()
+  }, [text])
+  return (
+    <div ref={ref} className={cut ? 'folded-markdown cut' : 'folded-markdown'} style={{ '--folded-lines': lines } as CSSProperties}>
+      <Markdown text={text} />
+    </div>
+  )
+}
+
+/** A scheduled job's report the bot was only shown, after the phone's CronReportCard: folded to a preview, Show all opens it. */
+export function CronReportCard({ job, report, at }: { job: string; report: string; at?: number }) {
   const [open, setOpen] = useState(false)
   const shown = useMemo(() => cronReportMediaTags(report), [report])
   const folded = useMemo(() => cronReportPreview(report), [report])
@@ -700,7 +724,7 @@ function CronReportCard({ job, report, at }: { job: string; report: string; at?:
           </button>
         ) : null}
       </div>
-      {report ? <div className={open ? 'cron-report-body' : 'cron-report-body folded'}>{open ? <Reply text={shown} /> : folded}</div> : null}
+      {report ? <div className="cron-report-body">{open ? <Reply text={shown} /> : <FoldedMarkdown text={folded} lines={6} />}</div> : null}
       <span className="meta">
         {t('Scheduled job report')}
         {at ? ` · ${clock(at)}` : ''}
@@ -710,7 +734,7 @@ function CronReportCard({ job, report, at }: { job: string; report: string; at?:
 }
 
 /** A workstream's brief from the bot coordinating it, after the phone's WorkstreamBriefCard: the task folded to a few lines, Show all opens it. */
-function BriefCard({ bot, task, words, at }: { bot: string; task: string; words?: string; at?: number }) {
+export function BriefCard({ bot, task, words, at }: { bot: string; task: string; words?: string; at?: number }) {
   const [open, setOpen] = useState(false)
   return (
     <div className="cron-report brief-card">
@@ -721,7 +745,7 @@ function BriefCard({ bot, task, words, at }: { bot: string; task: string; words?
           {open ? t('Show less') : t('Show all')}
         </button>
       </div>
-      <div className={open ? 'cron-report-body' : 'cron-report-body brief-folded'}>{open ? <Markdown text={task} /> : task}</div>
+      <div className="cron-report-body">{open ? <Markdown text={task} /> : <FoldedMarkdown text={task} lines={3} />}</div>
       {words ? <span className={open ? 'meta' : 'meta brief-words'}>{t('For: “{words}”', { words })}</span> : null}
       {at ? <span className="meta">{clock(at)}</span> : null}
     </div>

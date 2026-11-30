@@ -8482,12 +8482,33 @@ button.cap-row-text {
 .cron-report-body {
   font-size: 14px;
 }
-.cron-report-body.folded {
-  white-space: pre-wrap;
-  display: -webkit-box;
-  -webkit-line-clamp: 6;
-  -webkit-box-orient: vertical;
+/* A card's folded text, drawn as markdown at one size (FoldedMarkdown), cut at --folded-lines. */
+.folded-markdown {
+  line-height: 1.45;
+  max-height: calc(var(--folded-lines, 6) * 1.45em);
   overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.folded-markdown.cut {
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 1.45em), transparent);
+}
+.folded-markdown :is(p, ul, ol, blockquote, pre, table, h1, h2, h3, h4, h5, h6) {
+  margin: 0;
+}
+.folded-markdown > * + * {
+  margin-top: 0.35em;
+}
+.folded-markdown :is(h1, h2, h3, h4, h5, h6) {
+  font-size: inherit;
+  line-height: inherit;
+  font-weight: 600;
+}
+.folded-markdown :is(ul, ol) {
+  padding-left: 18px;
+}
+.folded-markdown code {
+  font-family: var(--mono);
+  font-size: 0.92em;
 }
 .cron-report > .meta {
   font-size: 11px;
@@ -8502,13 +8523,6 @@ button.cap-row-text {
 .brief-from {
   color: var(--accent);
   text-transform: uppercase;
-}
-.cron-report-body.brief-folded {
-  white-space: pre-wrap;
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
 }
 .brief-card .meta.brief-words {
   white-space: nowrap;
