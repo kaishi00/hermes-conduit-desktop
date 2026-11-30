@@ -328,9 +328,9 @@ export function engineSource(): string {
       for (var i = 0; i < all.length; i++) {
         var el = all[i];
         if (!visibility.visible(el)) { continue; }
-        // A control with neither a label nor a value is not addressable in prose; the look leaves it out too.
-        if (!naming.labelOf(el) && !naming.valueOf(el)) { continue; }
-        shown++;
+        // A control with neither a label nor a value is not addressable in prose; the look leaves it out of its count,
+        // but the overlay still outlines it.
+        if (naming.labelOf(el) || naming.valueOf(el)) { shown++; }
         var r = el.getBoundingClientRect();
         (r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < view.innerHeight && r.right > 0 && r.left < view.innerWidth ? near : far).push(el);
       }
