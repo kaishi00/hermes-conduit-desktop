@@ -183,7 +183,12 @@ export interface HandedSocket {
   openToken: string | null
   sessionAuthority?: boolean
   pending: Waiting[]
+  /** The profile each chat's calls named, so a prompt waiting across the hand-over is still answered in it. */
+  profiles?: [string, string][]
 }
+
+/** The chats whose profile a connection keeps for answering the authority's prompts. */
+const MOST_PROFILES = 500
 
 /** One of Hermes' asks waiting here: a server request, or the session authority's prompt (authorityPrompts.ts). */
 type Waiting = { request: ServerRequest; prompt?: undefined; entry: PendingRequest } | { request?: undefined; prompt: AuthorityPrompt; entry: PendingRequest }
@@ -251,7 +256,7 @@ export class Connection {
   private async answerPrompt(entry: PendingRequest, prompt: AuthorityPrompt, result: Record<string, unknown>): Promise<boolean> {
     const params: Record<string, unknown> = { session_id: entry.sessionId, execution_generation: prompt.generation, prompt_id: entry.id }
     if (prompt.kind === 'approval') params.choice = typeof result.choice === 'string' ? result.choice : 'deny'
-    else params.answer = clarifyAnswer(entry.id, result)
+    else params.answer = clarifyAnswer(result)
     const profile = this.profiles.get(entry.sessionId)
     if (profile) params.profile = profile
     try {
@@ -276,13 +281,20 @@ export class Connection {
     return true
   }
 
+  private noteProfile(sessionId: string, profile: string): void {
+    this.profiles.delete(sessionId)
+    this.profiles.set(sessionId, profile)
+    // The chats seen lately are enough: the oldest goes first.
+    if (this.profiles.size > MOST_PROFILES) this.profiles.delete(this.profiles.keys().next().value!)
+  }
+
   /** What a call tells of a chat: the profile it named, and a snapshot's open prompts. */
   private noteChat(params: Record<string, unknown>, result: unknown): void {
     const row = result && typeof result === 'object' && !Array.isArray(result) ? (result as Record<string, unknown>) : null
     const ids = new Set(
       [params.session_id, row?.session_id, row?.stored_session_id].filter((id): id is string => typeof id === 'string' && id !== '')
     )
-    if (typeof params.profile === 'string' && params.profile) for (const id of ids) this.profiles.set(id, params.profile)
+    if (typeof params.profile === 'string' && params.profile) for (const id of ids) this.noteProfile(id, params.profile)
     if (!row || !Array.isArray(row.prompts) || !this.status.sessionAuthority) return
     const sessionId = typeof row.session_id === 'string' && row.session_id ? row.session_id : typeof params.session_id === 'string' ? params.session_id : ''
     const kept = [...this.pending.values()].flatMap(w => (w.prompt ? [{ id: w.entry.id, sessionId: w.entry.sessionId, prompt: w.prompt }] : []))
@@ -594,7 +606,7 @@ export class Connection {
   handOver(): HandedSocket | null {
     const { client, saved } = this
     if (this.status.phase !== 'open' || !client || !saved) return null
-    const handed: HandedSocket = { url: saved.url, client, openToken: this.openToken, sessionAuthority: this.status.sessionAuthority, pending: [...this.pending.values()] }
+    const handed: HandedSocket = { url: saved.url, client, openToken: this.openToken, sessionAuthority: this.status.sessionAuthority, pending: [...this.pending.values()], profiles: [...this.profiles] }
     this.unbindClient()
     this.client = null
     this.pending.clear()
@@ -610,6 +622,7 @@ export class Connection {
     this.openToken = handed.openToken
     this.attempt = 0
     for (const each of handed.pending) this.pending.set(each.entry.id, each)
+    for (const [session, profile] of handed.profiles ?? []) this.noteProfile(session, profile)
     // Not sent: the client's state, read as soon as it's attached, says open.
     this.status = { phase: 'connecting', ...this.identityOf(saved), sessionAuthority: handed.sessionAuthority }
     this.client = handed.client

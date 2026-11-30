@@ -58,15 +58,11 @@ export function promptRequest(
 /**
  * The words `clarify.respond` takes for what a card or a call answered: a
  * choice, the choices picked (joined as the card shows them), the user's own
- * words, or a batch's `{answers}` keyed by the prompt; empty skips.
+ * words; anything else (Skip's `{}`) leaves it blank.
  */
-export function clarifyAnswer(promptId: string, result: Row): string {
-  const said = (value: unknown): string | null =>
-    typeof value === 'string' ? value : Array.isArray(value) ? strings(value).join(', ') : null
-  const direct = said(result.answer)
-  if (direct !== null) return direct
-  const answers = result.answers && typeof result.answers === 'object' ? (result.answers as Row) : {}
-  return said(answers[promptId]) ?? ''
+export function clarifyAnswer(result: Row): string {
+  const answer = result.answer
+  return typeof answer === 'string' ? answer : Array.isArray(answer) ? strings(answer).join(', ') : ''
 }
 
 /**
