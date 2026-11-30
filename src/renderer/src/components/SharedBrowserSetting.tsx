@@ -48,7 +48,26 @@ export function SharedBrowserSetting({ bots, host }: { bots: readonly { name: st
       current = false
     }
   }, [key])
-  if (!key || !bot) return null
+  const linksRow = (
+    <>
+      <dt data-setting="main.browserLinks">{t('Open links in')}</dt>
+      <dd>
+        <Select value={links} onChange={pickLinks} aria-label={t('Open links in')}>
+          <option value="computer">{t('Default browser')}</option>
+          <option value="conduit">{t('Conduit’s browser')}</option>
+        </Select>
+        <p className="meta">{t('Where a link in a chat opens when you click it. A right-click on a link offers both.')}</p>
+      </dd>
+    </>
+  )
+  // The app's own choice shows whether or not a bot's rows can: before the bots are read, and on a dashboard that lists none.
+  if (!key || !bot)
+    return (
+      <section className="settings-group">
+        <h2>{t('Browser')}</h2>
+        <dl className="settings-card browser-setting">{linksRow}</dl>
+      </section>
+    )
   const name = bot.title || bot.name
   const setLevel = (level: string) => void window.conduit.browser.setGuardLevel(key, level as GuardLevel).then(setGuard).catch(() => undefined)
   const forget = (site: string, kind: GuardKind) => void window.conduit.browser.forgetAllowance(key, site, kind).then(setGuard).catch(() => undefined)
@@ -61,14 +80,7 @@ export function SharedBrowserSetting({ bots, host }: { bots: readonly { name: st
     <section className="settings-group">
       <h2>{t('Browser')}</h2>
       <dl className="settings-card browser-setting">
-        <dt data-setting="main.browserLinks">{t('Open links in')}</dt>
-        <dd>
-          <Select value={links} onChange={pickLinks} aria-label={t('Open links in')}>
-            <option value="computer">{t('Default browser')}</option>
-            <option value="conduit">{t('Conduit’s browser')}</option>
-          </Select>
-          <p className="meta">{t('Where a link in a chat opens when you click it. A right-click on a link offers both.')}</p>
-        </dd>
+        {linksRow}
         {bots.length > 1 && (
           <>
             <dt data-setting="main.browserBot">{t('Bot')}</dt>
