@@ -9489,9 +9489,10 @@ button.cap-row-text {
 }
 
 
+/* Below the title bar (44 px): at 24 px it lay over the lower half of Windows' minimize, maximize and close. */
 .page-full {
   position: fixed;
-  inset: 24px;
+  inset: 48px 24px 24px;
   z-index: 60;
   display: flex;
   flex-direction: column;
@@ -9537,10 +9538,14 @@ button.cap-row-text {
    dashboard drawn for a wide screen was shown 720 px wide with the window's sides empty. */
 .artifacts-section .needs-inner:has(.ws-viewer .page-frame) {
   max-width: none;
+  /* The screen's own height, so the page takes what its head leaves and nothing scrolls: a height counted
+     from the window's (100vh less a guess) was some 60 px too tall on Windows. */
+  min-height: 100%;
 }
 
+/* In a short window the page keeps a height worth reading, and the screen scrolls. */
 .artifacts-section .needs-inner:has(.ws-viewer .page-frame) .ws-viewer .page-frame {
-  min-height: max(70vh, calc(100vh - 150px));
+  min-height: 320px;
 }
 
 /* Projects, the phone's Chats › Projects. */

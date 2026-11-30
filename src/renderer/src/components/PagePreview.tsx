@@ -67,19 +67,36 @@ async function readPage(path: string, profile?: string): Promise<{ url: string |
   return url === undefined ? { url: null, refused: false } : { url, refused: url === null }
 }
 
-/** A page in a sandboxed frame: its own scripts run, it keeps nothing and reaches nothing but its height. */
-export function PageFrame({ url, title, height, onHeight }: { url: string; title: string; height?: number; onHeight?: (height: number) => void }) {
+/**
+ * A page in a sandboxed frame: its own scripts run, it keeps nothing and reaches nothing but its height and,
+ * for a view Escape closes, that Escape was pressed in it (the keys are the frame's once the page is clicked).
+ */
+export function PageFrame({
+  url,
+  title,
+  height,
+  onHeight,
+  onEscape
+}: {
+  url: string
+  title: string
+  height?: number
+  onHeight?: (height: number) => void
+  onEscape?: () => void
+}) {
   const frame = useRef<HTMLIFrameElement>(null)
   useEffect(() => {
-    if (!onHeight) return
+    if (!onHeight && !onEscape) return
     const listen = (event: MessageEvent) => {
       if (event.source !== frame.current?.contentWindow) return
-      const reported = (event.data as { conduitPageHeight?: unknown } | null)?.conduitPageHeight
-      if (typeof reported === 'number' && Number.isFinite(reported)) onHeight(reported)
+      const data = event.data as { conduitPageHeight?: unknown; conduitPageEscape?: unknown } | null
+      const reported = data?.conduitPageHeight
+      if (typeof reported === 'number' && Number.isFinite(reported)) onHeight?.(reported)
+      if (data?.conduitPageEscape === true) onEscape?.()
     }
     window.addEventListener('message', listen)
     return () => window.removeEventListener('message', listen)
-  }, [onHeight])
+  }, [onHeight, onEscape])
   return (
     <iframe
       ref={frame}
@@ -172,7 +189,7 @@ export function PageFull({ url, name, onClose, children }: { url: string; name: 
             {t('Done')}
           </button>
         </div>
-        <PageFrame url={url} title={name} />
+        <PageFrame url={url} title={name} onEscape={onClose} />
       </div>
     </OverWindow>
   )

@@ -38,6 +38,14 @@ const LINK_SCRIPT =
   'const a=e.target&&e.target.closest?e.target.closest("a[href]"):null;' +
   'if(a&&/^https?:/i.test(a.href)&&(!a.target||a.target==="_self"||a.target==="_top"||a.target==="_parent")){e.preventDefault();open(a.href)}})</script>'
 
+/**
+ * Escape pressed in the page is told to the view that shows it: once the page is clicked the keys are the
+ * frame's, and Escape no longer reached a full screen view to close it. A page that uses Escape itself
+ * (`preventDefault`) keeps it.
+ */
+const ESCAPE_SCRIPT =
+  '<script>addEventListener("keydown",e=>{if(e.key==="Escape"&&!e.defaultPrevented&&!e.isComposing)parent.postMessage({conduitPageEscape:true},"*")})</script>'
+
 const pages = new Map<string, string>()
 
 /** Before the app is ready, with the other schemes Conduit serves: Electron keeps only the last call's list. */
@@ -56,11 +64,11 @@ export function servePages(): void {
   })
 }
 
-/** The page's address, with its height reporter added; the oldest is forgotten past 40. */
+/** The page's address, with its height reporter, its link opener and its Escape reporter added; the oldest is forgotten past 40. */
 export function pageUrl(html: unknown): string | null {
   if (typeof html !== 'string' || html.length > MAX_BYTES) return null
   const id = randomUUID()
-  pages.set(id, html + HEIGHT_SCRIPT + LINK_SCRIPT)
+  pages.set(id, html + HEIGHT_SCRIPT + LINK_SCRIPT + ESCAPE_SCRIPT)
   while (pages.size > MAX_PAGES) pages.delete(pages.keys().next().value!)
   return `${PAGE_SCHEME}://${id}/`
 }

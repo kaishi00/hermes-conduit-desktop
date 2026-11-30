@@ -129,7 +129,7 @@ export function FileViewer({ file, name, onClose }: { file: ViewedFile; name: st
       )
     switch (kind) {
       case 'page':
-        return <PageFrame url={shown.url} title={name} />
+        return <PageFrame url={shown.url} title={name} onEscape={onClose} />
       case 'image':
         return (
           <div className="file-viewer-media">
