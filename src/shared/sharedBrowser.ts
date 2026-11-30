@@ -93,8 +93,8 @@ export type BrowserCommand =
   | { kind: 'mark'; tabId: string; on: boolean }
   /** One of the user's marks comes off, or with no number all of them, and Mark ends. */
   | { kind: 'unmark'; tabId: string; n?: number }
-  /** A message went with the page of this tab, the user's marks on it too: they come down and Mark ends there. */
-  | { kind: 'marks-sent'; tabId: string }
+  /** A message went with the page of this tab and these marks on it (marksNamed): they come down and Mark ends there, unless the user has marked since. */
+  | { kind: 'marks-sent'; tabId: string; marks: string }
 
 /** The most tabs one bot's browser keeps open; the bot's oldest unpinned tab gives way past it. */
 export const MAX_TABS = 40
@@ -294,6 +294,14 @@ export interface BrowserViewing {
   selection: string
   /** What the user marked on the page, by number. */
   marks?: BrowserMark[]
+}
+
+/** Which marks a page has, to tell the ones a message took from ones made since: each one's number and the thing it's on. */
+export function marksNamed(marks: readonly { n: number; selector: string }[] | undefined): string {
+  return (marks ?? [])
+    .map(mark => `${mark.n} ${mark.selector}`)
+    .sort()
+    .join('\n')
 }
 
 /** One of the user's marks on a page, as a message sent with it tells the bot. */

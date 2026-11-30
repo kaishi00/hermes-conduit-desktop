@@ -65,7 +65,7 @@ import { helpText, parseSlashCommand, parseSlashResult, wantsDispatch, type Slas
 import { t } from '../../../shared/i18n'
 import { lostRows, queueFrom, refusalMeansSettled, resendWords, type QueuedPrompt } from './chatQueue'
 import { forwardedRow, type LiveWork } from './liveWork'
-import { discardTurnSurface, reportTurnSurface, turnSurfaceSent } from './turnSurface'
+import { discardTurnSurface, reportTurnSurface, turnSurfaceNotSent, turnSurfaceSent } from './turnSurface'
 import { readsRepliesAloud } from './readAloud'
 import { dashboardProfilePath } from './dashboardProfile'
 import { authorityModelPick } from './chatActions'
@@ -1242,6 +1242,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
         if (preview) params.title_preview = preview
         // Where it was sent from, for its turn's line (the phone's TurnSurface).
         reported = params.text as string
+        const reportedText = reported
         const reportedFor = sid
         await reportTurnSurface(sid, reported, options.spoken ? 'spoken' : 'typed', readsRepliesAloud())
         const submit = async () => {
@@ -1256,13 +1257,14 @@ export function useChat(storedId: string | null, profile: string | undefined, se
           }
           // A bare stop phrase ended the chat's Local Live voice chat: nothing was admitted, so no turn settles the row.
           if (receipt?.voice_stopped === true) {
+            turnSurfaceNotSent(reportedFor, reportedText)
             // Pictures held for it would ride on the next message.
             if (sid && held.length) await releaseHeldImages((method, params) => gateway.rpc(method, params), sid, profile, held)
             dispatch({ type: 'corrected', key, steer: false })
             return
           }
           // Hermes has the message: the marks that went with it come down (turnSurface.ts).
-          turnSurfaceSent(reportedFor)
+          turnSurfaceSent(reportedFor, reportedText)
           // The Webapp's queue took it behind the running turn: it waits in the dock until its turn starts.
           // `hermes dashboard` forwards a send into a turn the gateway runs to the gateway's queue: it waits
           // there too, where the plugin's reads keep it (liveWork.ts).

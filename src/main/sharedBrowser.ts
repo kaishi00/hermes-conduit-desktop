@@ -22,6 +22,7 @@ import {
   emptyBrowser,
   isWebAddress,
   keptBrowser,
+  marksNamed,
   parseBrowserKey,
   tabAfterClose,
   tabLoads,
@@ -522,8 +523,9 @@ export class SharedBrowser {
     const tab = this.tab(space, command.tabId)
     if (!tab) return
     if (command.kind === 'marks-sent') {
-      // The tab the message's page was in, whichever is on screen by now.
-      if (tab.marking || tab.marks?.length) void this.markPage(space, tab, 'end')
+      // The tab the message's page was in, whichever is on screen by now. Marks made or taken off since the
+      // message read them are for the next one: they stay, and the ones that went go again with it.
+      if ((tab.marking || tab.marks?.length) && marksNamed(tab.marks) === command.marks) void this.markPage(space, tab, 'end')
       return
     }
     if (command.kind === 'mark') {
