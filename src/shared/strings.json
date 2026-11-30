@@ -51868,5 +51868,35 @@
     "tr": "Eğik çizgi komutu kullanmak için aramanın sohbetini açın.",
     "zh-Hans": "打开通话的聊天才能使用斜杠命令。",
     "zh-Hant": "打開通話的聊天才能使用斜線指令。"
+  },
+  "Question timeout": {
+    "de": "Zeitlimit für Fragen",
+    "es": "Tiempo límite de preguntas",
+    "fr": "Délai des questions",
+    "id": "Batas waktu pertanyaan",
+    "it": "Timeout delle domande",
+    "ja": "質問のタイムアウト",
+    "ko": "질문 시간 제한",
+    "pl": "Limit czasu pytań",
+    "pt-BR": "Tempo limite de perguntas",
+    "ru": "Тайм-аут вопросов",
+    "tr": "Soru zaman aşımı",
+    "zh-Hans": "问题超时",
+    "zh-Hant": "問題逾時"
+  },
+  "Seconds a question from Hermes waits for your answer before Hermes goes on without one. 0 means no limit.": {
+    "de": "Sekunden, die eine Frage von Hermes auf deine Antwort wartet, bevor Hermes ohne sie weitermacht. 0 heißt ohne Limit.",
+    "es": "Segundos que una pregunta de Hermes espera tu respuesta antes de que Hermes siga sin ella. 0 significa sin límite.",
+    "fr": "Secondes pendant lesquelles une question de Hermes attend ta réponse avant que Hermes continue sans elle. 0 signifie sans limite.",
+    "id": "Detik sebuah pertanyaan dari Hermes menunggu jawabanmu sebelum Hermes melanjutkan tanpanya. 0 berarti tanpa batas.",
+    "it": "Secondi in cui una domanda di Hermes attende la tua risposta prima che Hermes prosegua senza. 0 significa nessun limite.",
+    "ja": "Hermes の質問があなたの回答を待つ秒数。過ぎると Hermes は回答なしで進みます。0 は無制限です。",
+    "ko": "Hermes의 질문이 답을 기다리는 시간(초)입니다. 지나면 Hermes는 답 없이 계속합니다. 0은 제한 없음입니다.",
+    "pl": "Sekundy, przez które pytanie od Hermesa czeka na twoją odpowiedź, zanim Hermes pójdzie dalej bez niej. 0 oznacza brak limitu.",
+    "pt-BR": "Segundos que uma pergunta do Hermes espera sua resposta antes de o Hermes seguir sem ela. 0 significa sem limite.",
+    "ru": "Сколько секунд вопрос от Hermes ждёт вашего ответа, прежде чем Hermes продолжит без него. 0 — без ограничения.",
+    "tr": "Hermes'in bir sorusunun yanıtını beklediği saniye; sonra Hermes yanıtsız devam eder. 0 sınırsız demektir.",
+    "zh-Hans": "Hermes 的问题等待你回答的秒数，超时后 Hermes 会不等回答继续。0 表示不限时。",
+    "zh-Hant": "Hermes 的問題等待你回答的秒數，逾時後 Hermes 會不等回答繼續。0 表示不限時。"
   }
 }
