@@ -1,12 +1,16 @@
 // @vitest-environment happy-dom
-import { act, createElement } from 'react'
+import { act, createElement, type ComponentType } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { PendingRequest } from '../src/shared/ipc'
 
 vi.mock('../src/renderer/src/gateway', () => ({ gateway: { rpc: vi.fn() } }))
 
-const { RequestCard } = await import('../src/renderer/src/components/RequestCard')
+// By a path tsc doesn't follow: the node config that checks tests has no JSX (as archivedChats.test.ts does).
+const component = '../src/renderer/src/components/RequestCard'
+const { RequestCard } = (await import(/* @vite-ignore */ component)) as {
+  RequestCard: ComponentType<{ request: PendingRequest; chatTitle?: string }>
+}
 const mounted: Root[] = []
 afterEach(() => {
   for (const root of mounted.splice(0)) act(() => root.unmount())
