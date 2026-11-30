@@ -5,7 +5,9 @@
  * mergeLocalNotes). Each note remembers the stored row it followed and goes
  * back after it, or at the end when that row isn't drawn (or it came while
  * the chat wasn't on screen); the notes keep
- * their order either way. Kept per dashboard, profile and chat
+ * their order either way. A compaction stores the rows it keeps under new
+ * ids, so a note also remembers what that row said and finds it by that
+ * when its id is gone (desktop#934). Kept per dashboard, profile and chat
  * (transcriptCache's keyOf), across launches.
  */
 import type { OutputItem, TranscriptItem, TranscriptState } from './transcript'
@@ -16,6 +18,8 @@ export interface ChatNote {
   key: string
   /** The stored row (`row-…`) it followed; null when it came before any, left out for a note that goes at the end. */
   after?: string | null
+  /** What that row said (`rowSays`): the row under its new id once a compaction re-stored it. */
+  afterSays?: string
   command?: string
   text: string
   format: OutputItem['format']
@@ -45,6 +49,7 @@ const isNote = (note: unknown): note is ChatNote => {
     typeof n.text === 'string' &&
     (n.format === 'plain' || n.format === 'markdown') &&
     (n.after === undefined || n.after === null || typeof n.after === 'string') &&
+    (n.afterSays === undefined || typeof n.afterSays === 'string') &&
     (n.command === undefined || typeof n.command === 'string')
   )
 }
@@ -102,6 +107,16 @@ function save(kept: Kept, chat: string): void {
 
 const isRow = (item: TranscriptItem) => item.key.startsWith('row-')
 
+/** How long a row's words are kept to find it by. */
+const SAYS_CHARS = 400
+
+/** A stored row as a note finds it again after a compaction re-stores it: its kind and its first words. */
+function rowSays(item: TranscriptItem): string | undefined {
+  if (!isRow(item)) return undefined
+  const text = (item as { text?: unknown }).text
+  return typeof text === 'string' && text.trim() ? `${item.kind}\t${text.trim().slice(0, SAYS_CHARS)}` : undefined
+}
+
 // Output labeled with a reset command is the Bot Chat's immediate explanation:
 // other chats navigate away, and the compaction result itself is labeled /compress.
 // Don't replay the explanation as transcript history, including older saved copies.
@@ -123,14 +138,16 @@ export function withoutResetReceipts(state: TranscriptState): TranscriptState {
 function notesIn(state: TranscriptState): ChatNote[] {
   const found: ChatNote[] = []
   let after: string | null = null
+  let afterSays: string | undefined
   let pastStored = false
   for (const item of state.items) {
     if (item.kind === 'output') {
       if (isResetReceipt(item)) continue
-      const place = pastStored ? {} : { after }
+      const place = pastStored ? {} : { after, ...(afterSays ? { afterSays } : {}) }
       found.push({ key: item.key, ...place, ...(item.command ? { command: item.command } : {}), text: item.text, format: item.format })
     } else if (isRow(item)) {
       after = item.key
+      afterSays = rowSays(item)
       pastStored = false
     } else if (item.kind === 'user' || item.kind === 'assistant') {
       pastStored = true
@@ -181,13 +198,20 @@ export function withChatNotes(state: TranscriptState, kept: readonly ChatNote[])
   const missing = kept.filter(note => !drawn.has(note.key) && !isResetReceipt(note))
   if (!missing.length) return state
   const at = new Map<string, number>()
-  state.items.forEach((item, index) => at.set(item.key, index))
+  // The last row drawn saying each thing: a re-stored row's new place.
+  const says = new Map<string, number>()
+  state.items.forEach((item, index) => {
+    at.set(item.key, index)
+    const said = rowSays(item)
+    if (said) says.set(said, index)
+  })
   // The notes by the item they go after: -1 is the top, items.length - 1 the end.
   const after = new Map<number, OutputItem[]>()
   let floor = -1
   for (const note of missing) {
     const end = state.items.length - 1
-    const anchor = note.after === null ? -1 : note.after === undefined ? end : (at.get(note.after) ?? end)
+    const anchor =
+      note.after === null ? -1 : note.after === undefined ? end : (at.get(note.after) ?? (note.afterSays !== undefined ? says.get(note.afterSays) : undefined) ?? end)
     floor = Math.max(floor, anchor)
     const item: OutputItem = { kind: 'output', key: note.key, ...(note.command ? { command: note.command } : {}), text: note.text, format: note.format }
     after.set(floor, [...(after.get(floor) ?? []), item])

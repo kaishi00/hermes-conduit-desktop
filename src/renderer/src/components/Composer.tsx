@@ -264,8 +264,11 @@ export function Composer({
   // Files dropped on the chat around the composer attach too.
   const stageRef = useRef(stage)
   stageRef.current = stage
+  // A drop puts the cursor in the message box, so typing goes with the files (desktop#932).
   useEffect(() => {
-    if (stageFiles?.files.length) void stageRef.current(stageFiles.files)
+    if (!stageFiles?.files.length) return
+    void stageRef.current(stageFiles.files)
+    area.current?.focus()
   }, [stageFiles])
   useEffect(() => {
     const zone = dropZone?.current
@@ -291,7 +294,9 @@ export function Composer({
       event.preventDefault()
       depth = 0
       setDragging(false)
-      if (!disabled) void stageRef.current(Array.from(event.dataTransfer?.files ?? []))
+      if (disabled) return
+      void stageRef.current(Array.from(event.dataTransfer?.files ?? []))
+      area.current?.focus()
     }
     zone.addEventListener('dragover', over)
     zone.addEventListener('dragenter', enter)

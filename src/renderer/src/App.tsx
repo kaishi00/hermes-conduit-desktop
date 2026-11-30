@@ -254,6 +254,7 @@ import { BADGE_MODE_EVENT, badgeCount, badgeImage, badgeWaitingIds, loadBadgeMod
 import { AppBadgeSetting } from './components/AppBadgeSetting'
 import { readRowFor, useOpenChatRead } from './state/openChatRead'
 import { isDone, useChatDone } from './state/chatDone'
+import { useHiddenRowReads } from './state/hiddenRows'
 import { muteOf, muteOfTarget, muteProfilesToAsk, turnNotifies, useChatMute, type MuteTarget } from './state/chatMute'
 import { SCALES, applyScale, nextScale, readScale, scaleFromStorage, shortcutFor, wheelSteps } from './state/shortcuts'
 import { ShortcutsSheet } from './components/ShortcutsSheet'
@@ -1911,6 +1912,9 @@ function Shell({
       ),
     []
   )
+  // A bot's background work (hidden rows) doesn't make its chat unread (state/hiddenRows).
+  const hiddenRowsHttp = useCallback((method: 'POST', path: string, body?: unknown) => gateway.http(method, path, body), [])
+  useHiddenRowReads(hiddenRowsHttp, connected, list.rows, marks, updateMarks, markHost)
   const openId = chat.storedId ?? selected.id
   const openRow = openId ? list.rows?.find(row => row.id === openId) : undefined
   // The open chat reads as read, unless it was marked unread while open (state/openChatRead).
