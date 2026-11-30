@@ -48,8 +48,12 @@ mac:
   artifactName: Conduit-mac.${ext}
   hardenedRuntime: true
   # The microphone, for dictation and voice messages: macOS asks once, with this.
+  # Local Network (issue 902): without the key macOS never asked, and blocked a
+  # dashboard on the LAN (EHOSTUNREACH) with no entry in Privacy & Security to
+  # turn on. The phone's words (hermes-conduit's Conduit/Info.plist).
   extendInfo:
     NSMicrophoneUsageDescription: Conduit uses the microphone for dictation and voice messages.
+    NSLocalNetworkUsageDescription: Conduit connects to your own Hermes server when it is on your home or local network. Nothing goes to Conduit's developer.
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.plist
   # Signing (CSC_LINK) and notarizing (APPLE_API_KEY) come from the release
