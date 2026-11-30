@@ -12,16 +12,20 @@ import type { ChatWindowRequest } from '../shared/ipc'
 import { chatWindowTitle, onTopKey } from '../shared/chatWindows'
 import { keptOnTop } from './chatWindowsOnTop'
 import { confineNavigation } from './navigation'
-import { keepWindowPlace, openingPlace } from './windowPlaces'
+import { keepWindowPlace, openingPlace, reopeningPlace } from './windowPlaces'
+import type { WindowPlace } from '../shared/windowPlaces'
 
-export function createChatWindow(chat: ChatWindowRequest, onClosed: () => void): BrowserWindow {
+/** `reopen`: the place a window reopened at launch had at the last quit (issue 931). */
+export function createChatWindow(chat: ChatWindowRequest, onClosed: () => void, reopen?: WindowPlace): BrowserWindow {
   // Where this kind of window was last, beside any already open. The Live call shortcut's window is small,
   // and stays over other apps so the call can be watched while working in them.
   const call = chat.call === true
   const kind = call ? 'call' : 'chat'
   const place = call
     ? openingPlace('call', { width: 460, height: 600 }, { width: 340, height: 360 })
-    : openingPlace('chat', { width: 640, height: 780 }, { width: 360, height: 400 })
+    : reopen
+      ? reopeningPlace(reopen, { width: 360, height: 400 })
+      : openingPlace('chat', { width: 640, height: 780 }, { width: 360, height: 400 })
   const window = new BrowserWindow({
     ...place.bounds,
     minWidth: call ? 340 : 360,

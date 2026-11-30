@@ -261,6 +261,7 @@ import { SCALES, applyScale, nextScale, readScale, scaleFromStorage, shortcutFor
 import { ShortcutsSheet } from './components/ShortcutsSheet'
 import { HotkeySetting } from './components/HotkeySetting'
 import { LoginItemSetting } from './components/LoginItemSetting'
+import { ReopenChatWindowsSetting } from './components/ReopenChatWindowsSetting'
 import { PcControlSetting } from './components/PcControlSetting'
 import { SharedBrowserSetting } from './components/SharedBrowserSetting'
 import { usePcControl, usePcControlState } from './state/pcControl'
@@ -1477,6 +1478,17 @@ function Shell({
     void window.conduit.chatWindows().then(setChatWindowIds)
     return off
   }, [])
+  // Chat windows reopened at launch whose chat didn't open (issue 931): said once, together.
+  useEffect(
+    () =>
+      window.conduit.onChatWindowsNotReopened(failed => {
+        const first = failed[0]
+        if (!first) return
+        if (failed.length === 1) void tell(t('“{title}” didn’t reopen in its own window: {reason}', { title: first.title || t('Chat'), reason: first.reason }))
+        else void tell(t('{count} chat windows didn’t reopen: {titles}', { count: failed.length, titles: failed.map(f => `“${f.title || t('Chat')}”`).join(', ') }))
+      }),
+    []
+  )
   // A call started in place (a wake phrase or a ring on the chat on screen) brings back the chat that has its controls.
   useEffect(() => {
     if (calling) setDocked(null)
@@ -4658,6 +4670,7 @@ function Settings({
             <AskDashboardSetting hosts={status.hosts?.length ?? 0} />
             <CombineDashboardsSetting hosts={status.hosts ?? []} />
             <LoginItemSetting />
+            <ReopenChatWindowsSetting />
             <HideDockSetting />
             <GraphicsSetting />
             <UpdatesSetting />

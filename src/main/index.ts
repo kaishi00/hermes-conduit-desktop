@@ -71,7 +71,10 @@ import { keepOnTop } from './chatWindowsOnTop'
 import { ScreenWindowSet } from './screenWindowSet'
 import { createScreenWindow } from './screenWindows'
 import { installSharedBrowser } from './sharedBrowserApp'
-import { keepWindowPlace, openingPlace, saveWindowPlaces } from './windowPlaces'
+import { keepWindowPlace, openingPlace, placeNow, saveWindowPlaces } from './windowPlaces'
+import { readOpenChatWindows, writeOpenChatWindows } from './reopenChatWindows'
+import { dueNow, forNextLaunch, keptChat, type ReopenEntry } from '../shared/reopenChatWindows'
+import type { WindowPlace } from '../shared/windowPlaces'
 import { parseScreenKey, releaseScreen } from '../shared/screenWindows'
 import { ConduitTray } from './tray'
 import { DockPresence } from './dockPresence'
@@ -87,7 +90,9 @@ import {
   chooseAskHost,
   chooseHideDock,
   chooseLinksOpenIn,
+  chooseReopenChatWindows,
   linksOpenIn,
+  reopenChatWindowsOn,
   hideDockWhenClosed,
   chooseHotkeyAccelerator,
   hotkeyAccelerator,
@@ -137,6 +142,8 @@ let quitting = false
 function restartToUpdate(): void {
   installUpdate(() => {
     quitting = true
+    // The update closes every window before it quits: they're kept to reopen first (issue 931).
+    keepChatWindowsForNextLaunch()
   })
 }
 
@@ -396,9 +403,13 @@ function keepClosingCallWindow(window: BrowserWindow): boolean {
 }
 /** What each chat window's pin is remembered by (issue 608). The call window's pin isn't remembered: it opens on top. */
 const chatOnTopKeys = new WeakMap<BrowserWindow, string>()
+/** Where each window being reopened at launch was at the last quit, by its chat's id, taken as it's made (issue 931). */
+const reopenPlaces = new Map<string, WindowPlace>()
 const chatWindows = new ChatWindowSet(
   (chat, onClosed) => {
-    const window = createChatWindow(chat, onClosed)
+    const reopen = reopenPlaces.get(chat.id)
+    reopenPlaces.delete(chat.id)
+    const window = createChatWindow(chat, onClosed, reopen)
     chatBrowserWindows.add(window)
     if (!chat.call) chatOnTopKeys.set(window, onTopKey(chat))
     chatBrowserById.set(chat.id, window)
@@ -419,8 +430,92 @@ const chatWindows = new ChatWindowSet(
       }
     }
   },
-  ids => send(IPC.chatWindowsChanged, ids)
+  ids => {
+    send(IPC.chatWindowsChanged, ids)
+    rememberChatWindowsSoon()
+  }
 )
+
+/**
+ * Reopen Chat Windows (issue 931, Eric 2026-11-30): the chat windows open
+ * when Conduit quits open again at the next launch, where they were, once
+ * the main window shows and their dashboard is on screen or kept beside it.
+ * The list is kept as windows open and close, so a crash keeps it too; a
+ * quit takes it a last time, with each window's place, before its windows
+ * close. A chat that doesn't open closes its window and the main window says
+ * so. Windows a launch hasn't reopened yet (their dashboard wasn't opened)
+ * stay listed while that dashboard is saved.
+ */
+let reopenWaiting: ReopenEntry[] | null = null
+/** The quit has taken the list: the windows closing now don't change it. */
+let reopenListTaken = false
+let rememberTimer: ReturnType<typeof setTimeout> | null = null
+/** The main window has shown: a launch in the tray reopens nothing until it does. */
+let mainWindowShown = false
+
+function waitingToReopen(): ReopenEntry[] {
+  reopenWaiting ??= reopenChatWindowsOn() ? readOpenChatWindows() : []
+  return reopenWaiting
+}
+
+function chatWindowsForNextLaunch(): ReopenEntry[] {
+  if (!reopenChatWindowsOn()) return []
+  const open = chatWindows.requests().flatMap(request => {
+    const chat = keptChat(request)
+    if (!chat) return []
+    const window = chatBrowserById.get(request.id)
+    const place = window ? placeNow(window) : null
+    return [{ chat, ...(place ? { place } : {}) }]
+  })
+  return forNextLaunch(open, waitingToReopen(), connection.hosts().map(host => host.url))
+}
+
+function rememberChatWindowsSoon(): void {
+  if (reopenListTaken) return
+  if (rememberTimer) clearTimeout(rememberTimer)
+  rememberTimer = setTimeout(() => {
+    rememberTimer = null
+    if (!reopenListTaken) writeOpenChatWindows(chatWindowsForNextLaunch())
+  }, 400)
+}
+
+/** At a quit, before its windows close: the list a last time, with where each window is now. */
+function keepChatWindowsForNextLaunch(): void {
+  if (reopenListTaken) return
+  if (rememberTimer) clearTimeout(rememberTimer)
+  rememberTimer = null
+  writeOpenChatWindows(chatWindowsForNextLaunch())
+  reopenListTaken = true
+}
+
+/** Opens the waiting windows whose dashboard can have chat windows now. */
+function reopenWaitingChatWindows(): void {
+  if (!mainWindowShown || !shownHost || reopenListTaken) return
+  const waiting = waitingToReopen()
+  if (!waiting.length) return
+  const { due, rest } = dueNow(waiting, chatWindowDashboards())
+  reopenWaiting = rest
+  for (const entry of due) {
+    if (entry.place) reopenPlaces.set(entry.chat.id, entry.place)
+    if (!chatWindows.show({ ...entry.chat, reopened: true })) reopenPlaces.delete(entry.chat.id)
+  }
+  rememberChatWindowsSoon()
+}
+
+/** The reopened windows whose chat didn't open, told to the main window together. */
+let notReopened: { title: string; reason: string }[] = []
+let notReopenedTimer: ReturnType<typeof setTimeout> | null = null
+function noteNotReopened(title: string, reason: string): void {
+  notReopened.push({ title, reason })
+  if (notReopenedTimer) clearTimeout(notReopenedTimer)
+  notReopenedTimer = setTimeout(() => {
+    notReopenedTimer = null
+    const failed = notReopened
+    notReopened = []
+    send(IPC.chatWindowsNotReopened, failed)
+  }, 1500)
+}
+
 const screenWindows: ScreenWindowSet<BrowserWindow> = new ScreenWindowSet(
   (screen, onClosed) => {
     const window = createScreenWindow(screen, onClosed)
@@ -514,6 +609,7 @@ const connection = new Connection({
     shownHost = status.phase === 'signed-out' || status.phase === 'locked' ? null : (status.url ?? null)
     sendStatus(status)
     keptHosts.sync(status)
+    reopenWaitingChatWindows()
     if (shownHost !== before) {
       // A switch keeps the chat and screen windows on the combined dashboards (the one left becomes a kept one); any other closes them.
       closeStrandedChatWindows()
@@ -612,6 +708,13 @@ function createWindow(): void {
   watchWindowFreezes(window)
   watchDockedChats(window)
   // The sign-in's start stays in the tray (issue 442): the window is made, and shows when asked for.
+  window.once('show', () => {
+    mainWindowShown = true
+    // The chat windows open at the last quit come back once the main window shows (issue 931).
+    reopenWaitingChatWindows()
+  })
+  // Windows shutting down closes every window with no Quit first: the chat windows are kept before they close.
+  window.on('session-end', () => keepChatWindowsForNextLaunch())
   window.on('ready-to-show', () => {
     if (!startInTray) reveal(window)
     startInTray = false
@@ -838,6 +941,19 @@ function registerIpc(): void {
   })
   ipcMain.on(IPC.closeChatWindows, (_event, ids: unknown) => chatWindows.close(Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : undefined))
   ipcMain.handle(IPC.chatWindows, () => chatWindows.ids())
+  ipcMain.on(IPC.chatWindowNotReopened, (event, title: unknown, reason: unknown) => {
+    const window = BrowserWindow.fromWebContents(event.sender)
+    if (!window || !chatBrowserWindows.has(window)) return
+    noteNotReopened(typeof title === 'string' ? title : '', typeof reason === 'string' ? reason : '')
+  })
+  ipcMain.handle(IPC.reopenChatWindows, () => reopenChatWindowsOn())
+  ipcMain.handle(IPC.setReopenChatWindows, (_event, on: unknown) => {
+    if (typeof on !== 'boolean' || !chooseReopenChatWindows(on)) return false
+    // Off forgets the list; on starts it from the windows open now.
+    if (!on) reopenWaiting = []
+    writeOpenChatWindows(chatWindowsForNextLaunch())
+    return true
+  })
   ipcMain.handle(IPC.chatWindowOf, (_event, sessionId: unknown, show: unknown, storedIds: unknown) => {
     if (typeof sessionId !== 'string' || !sessionId) return null
     const live = (window: BrowserWindow | undefined) => (window && !window.isDestroyed() ? window : undefined)
@@ -1501,6 +1617,8 @@ if (!app.requestSingleInstanceLock()) {
   app.on('will-quit', () => saveWindowPlaces())
   app.on('before-quit', () => {
     quitting = true
+    // Before the windows close, so each chat window is kept with its place (issue 931).
+    keepChatWindowsForNextLaunch()
     saveWindowPlaces()
     quickAsk.destroy()
   })

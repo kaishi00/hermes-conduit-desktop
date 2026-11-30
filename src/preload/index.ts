@@ -202,6 +202,10 @@ const api: ConduitApi = {
   setChatWindowOnTop: on => ipcRenderer.invoke(IPC.setChatWindowOnTop, on),
   chatWindowOf: (sessionId, show, storedIds) => ipcRenderer.invoke(IPC.chatWindowOf, sessionId, show === true, storedIds ? [...storedIds] : []),
   onChatWindows: listener => listen<string[]>(IPC.chatWindowsChanged, listener),
+  chatWindowNotReopened: (title, reason) => ipcRenderer.send(IPC.chatWindowNotReopened, title, reason),
+  onChatWindowsNotReopened: listener => listen<{ title: string; reason: string }[]>(IPC.chatWindowsNotReopened, listener),
+  reopenChatWindows: () => ipcRenderer.invoke(IPC.reopenChatWindows),
+  setReopenChatWindows: on => ipcRenderer.invoke(IPC.setReopenChatWindows, on),
   browser: {
     state: key => ipcRenderer.invoke(IPC.browserState, key),
     onState: listener => listen<BrowserState>(IPC.browserStateChanged, listener),

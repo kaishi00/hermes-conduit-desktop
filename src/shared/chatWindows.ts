@@ -35,7 +35,8 @@ export function chatWindowRequest(hash: string): ChatWindowRequest | null {
       ...(raw.docked === true ? { docked: true } : {}),
       ...(typeof raw.draft === 'string' && raw.draft ? { draft: raw.draft } : {}),
       ...(raw.fresh === true ? { fresh: true } : {}),
-      ...(raw.call === true ? { call: true } : {})
+      ...(raw.call === true ? { call: true } : {}),
+      ...(raw.reopened === true ? { reopened: true } : {})
     }
   } catch {
     return null

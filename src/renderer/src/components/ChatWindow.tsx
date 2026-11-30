@@ -231,6 +231,17 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
     if (!docked) document.title = chatWindowTitle(title, botChat ? undefined : botTitle)
   }, [title, botTitle, botChat, docked])
 
+  // A window Conduit reopened at launch (issue 931) whose chat didn't open (deleted since, or no longer there)
+  // closes, and the main window says which and why. Once its chat has opened, a later error stays in the window.
+  const reopenSettled = useRef(!request.reopened)
+  if (chat.liveId) reopenSettled.current = true
+  useEffect(() => {
+    if (reopenSettled.current || !error || loading) return
+    reopenSettled.current = true
+    window.conduit.chatWindowNotReopened(title, error)
+    window.close()
+  }, [error, loading, title])
+
   const requests = useRequests()
   // A question the bot asked here that waits past its turn, as in the main window.
   const waitingProfiles = useMemo(() => [profile ?? ''], [profile])

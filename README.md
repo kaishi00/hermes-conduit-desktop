@@ -17,7 +17,8 @@ phone does.
 Your chats, bots, group chats and Needs you (approvals and questions), in a
 window of their own. Send pictures and files (attach, paste or drop them,
 and click one to preview it before it goes),
-pop a chat out into its own window, ask from anywhere with Quick Ask, call
+pop a chat out into its own window (it opens there again after you quit and
+reopen Conduit), ask from anywhere with Quick Ask, call
 your bot with the phone's voice modes (or from anywhere, in a small window,
 with keys you pick in Settings), and keep several Hermes hosts
 side by side. Close the window and Conduit stays in the tray (the menu bar

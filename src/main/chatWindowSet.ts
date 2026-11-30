@@ -29,6 +29,11 @@ export class ChatWindowSet<W extends ChatWindowHandle = ChatWindowHandle> {
     return [...this.open.keys()]
   }
 
+  /** Each open window's chat, oldest first: what a quit keeps to reopen (issue 931). */
+  requests(): ChatWindowRequest[] {
+    return [...this.chats.values()]
+  }
+
   /** A window for the chat: its own if it has one (brought to the front), a new one while there's room; false when the limit is open. */
   show(chat: ChatWindowRequest): boolean {
     const had = this.open.get(chat.id)

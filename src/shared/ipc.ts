@@ -502,6 +502,13 @@ export interface ConduitApi {
   /** The chats that have a window of their own, now and whenever that changes. */
   chatWindows(): Promise<string[]>
   onChatWindows(listener: (ids: string[]) => void): () => void
+  /** A window reopened at launch whose chat didn't open tells the main window, then closes (issue 931). */
+  chatWindowNotReopened(title: string, reason: string): void
+  /** The main window hears which reopened windows closed that way, a launch's at once. */
+  onChatWindowsNotReopened(listener: (failed: { title: string; reason: string }[]) => void): () => void
+  /** Settings' Reopen Chat Windows (issue 931): whether a launch reopens the chat windows open at the last quit. */
+  reopenChatWindows(): Promise<boolean>
+  setReopenChatWindows(on: boolean): Promise<boolean>
   /** A docked chat's page hears whether its pane is on screen (the main window's Chats), from the main window's frame. */
   onDockedShown(listener: (shown: boolean) => void): () => void
   /** Opens a bot's screen in a window of its own, or focuses the one it has; `host` is its dashboard, the one on screen when left out. */
@@ -648,6 +655,8 @@ export interface ChatWindowRequest {
   fresh?: boolean
   /** A small window that starts a Live call as it opens: the Live call shortcut's (Eric, 2026-11-27). */
   call?: boolean
+  /** Opened again at launch because it was open at the last quit (issue 931): it closes if its chat doesn't open. */
+  reopened?: boolean
 }
 
 export const IPC = {
@@ -674,6 +683,10 @@ export const IPC = {
   dockedShown: 'conduit:docked-shown',
   dockedToPane: 'conduit:docked-to-pane',
   chatWindowsChanged: 'conduit:chat-windows-changed',
+  chatWindowNotReopened: 'conduit:chat-window-not-reopened',
+  chatWindowsNotReopened: 'conduit:chat-windows-not-reopened',
+  reopenChatWindows: 'conduit:reopen-chat-windows',
+  setReopenChatWindows: 'conduit:set-reopen-chat-windows',
   openScreenWindow: 'conduit:open-screen-window',
   browserState: 'conduit:browser-state',
   browserStateChanged: 'conduit:browser-state-changed',

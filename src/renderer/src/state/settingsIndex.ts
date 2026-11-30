@@ -135,6 +135,7 @@ function drawnSettings(): IndexedSetting[] {
     { id: 'main.askDashboard', label: t('Saved Dashboards'), page: 'main', section: app, terms: [t('Ask Which Dashboard at Launch')] },
     { id: 'main.combine', label: t('Combine Dashboards'), page: 'main', section: app },
     { id: 'main.openAtSignIn', label: t('Open at Sign-In'), page: 'main', section: app, terms: [t('Open Conduit when I sign in to this computer')] },
+    { id: 'main.reopenChatWindows', label: t('Chat Windows'), page: 'main', section: app, terms: [t('Reopen Chat Windows')] },
     { id: 'main.menuBar', label: t('Menu Bar'), page: 'main', section: app, terms: [t('Hide from the Dock when the window is closed')] },
     { id: 'main.graphics', label: t('Graphics'), page: 'main', section: app, terms: [t('Use graphics acceleration')] },
     { id: 'main.updates', label: t('Updates'), page: 'main', section: app, terms: [t('Install updates automatically')] },
