@@ -128,21 +128,40 @@ describe('whether the plugin takes marks, watched', () => {
   })
 })
 
-describe('a dashboard that opens again', () => {
-  it('reads its plugin again only after having been open and away', () => {
+describe('a dashboard that opens', () => {
+  it('reads its plugin each time it opens, and once while it stays open', () => {
     const again = vi.fn()
     let seen: 'never' | 'open' | 'away' = 'never'
-    for (const phase of [undefined, 'connecting', 'open']) seen = reopened(seen, phase, again)
-    expect(seen).toBe('open')
-    // The first open has nothing kept from before.
+    for (const phase of [undefined, 'connecting']) seen = reopened(seen, phase, again)
     expect(again).not.toHaveBeenCalled()
+    // The first open reads too: a dashboard slow to come up has outlasted the asks made while waiting.
     seen = reopened(seen, 'open', again)
-    expect(again).not.toHaveBeenCalled()
+    expect(seen).toBe('open')
+    expect(again).toHaveBeenCalledTimes(1)
+    seen = reopened(seen, 'open', again)
+    expect(again).toHaveBeenCalledTimes(1)
     seen = reopened(seen, 'reconnecting', again)
     expect(seen).toBe('away')
     seen = reopened(seen, 'reconnecting', again)
     seen = reopened(seen, 'open', again)
-    expect(again).toHaveBeenCalledTimes(1)
+    expect(again).toHaveBeenCalledTimes(2)
     expect(seen).toBe('open')
+  })
+
+  it('a watch that gave up asking a dashboard slow to start asks again when it opens', async () => {
+    http.mockRejectedValue(new Error('gateway_not_ready'))
+    const { held, wait } = waits()
+    const answers: boolean[] = []
+    const stop = watchMarksServed(served => answers.push(served), wait)
+    for (let ask = 0; ask < MARKS_ASKS; ask++) {
+      await settle()
+      held[ask]?.then()
+    }
+    expect(answers).toEqual([])
+    http.mockResolvedValue({ capabilities: [MARKS_CAPABILITY] })
+    reopened('never', 'open', pluginMayHaveChanged)
+    await settle()
+    expect(answers).toEqual([true])
+    stop()
   })
 })

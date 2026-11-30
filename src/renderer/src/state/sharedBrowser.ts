@@ -187,7 +187,7 @@ export function useChatBrowser(options: {
   useEffect(() => {
     if (!key) return
     return watchMarksServed(taken => setMarksTaken({ key, taken }))
-  }, [sessionId, key])
+  }, [key])
   const marks = key && marksTaken?.key === key ? marksTaken.taken : null
   useEffect(() => {
     window.conduit.browser.noteChat(chatNote(sessionId, key, marks))
