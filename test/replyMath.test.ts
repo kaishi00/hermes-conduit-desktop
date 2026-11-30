@@ -1,0 +1,74 @@
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { beforeAll, describe, expect, it } from 'vitest'
+import { inlineMath, withMathMarked } from '../src/renderer/src/state/replyMath'
+import { markdownBlocks } from '../src/renderer/src/state/markdownBlocks'
+
+// The component through a path tsc doesn't follow, as htmlInReplies' tests: the tests' tsconfig has no JSX.
+let Markdown: (props: { text: string }) => unknown
+beforeAll(async () => {
+  const path = '../src/renderer/src/components/Markdown'
+  Markdown = ((await import(/* @vite-ignore */ path)) as { Markdown: typeof Markdown }).Markdown
+})
+
+const draw = (text: string) => renderToStaticMarkup(createElement(Markdown as never, { text }))
+const formulas = (html: string) => (html.match(/<span class="katex">/g) ?? []).length
+const displays = (html: string) => (html.match(/<span class="katex-display">/g) ?? []).length
+const latex = (text: string) => inlineMath(text).map(s => s.latex)
+
+describe('math in replies (issue 3572)', () => {
+  it('draws $…$ and \\(…\\) inline, $$…$$ and \\[…\\] as blocks', () => {
+    const html = draw('Inline A: The energy is $E=mc^2$.\n\nInline B: The energy is \\(E=mc^2\\).\n\nBlock A:\n$$E=mc^2$$\n\nBlock B:\n\\[E=mc^2\\]')
+    expect(formulas(html)).toBe(4)
+    expect(displays(html)).toBe(2)
+    expect(html).toContain('<p>Inline A: The energy is <span class="katex">')
+    expect(html).toContain('<p>Inline B: The energy is <span class="katex">')
+    expect(html).not.toContain('\\(')
+  })
+
+  it('draws a block written over several lines, either way', () => {
+    expect(displays(draw('Sum:\n$$\n\\sum_{i=1}^n i\n$$'))).toBe(1)
+    expect(displays(draw('Sum:\n\\[\n\\sum_{i=1}^n i\n\\]'))).toBe(1)
+  })
+
+  it('keeps prices, shell variables and escaped dollars as text', () => {
+    expect(latex('It costs $5 and $10 today')).toEqual([])
+    expect(latex('Use $HOME and $PATH here')).toEqual([])
+    expect(latex('A refund of $20,000 or $30,000.')).toEqual([])
+    expect(latex('Escaped \\$x\\$ stays')).toEqual([])
+    expect(latex('No $ x$ spaces $x $ either')).toEqual([])
+    const html = draw('It costs $5 and $10 today')
+    expect(formulas(html)).toBe(0)
+    expect(html).toContain('It costs $5 and $10 today')
+  })
+
+  it('reads letters, operators and a $$…$$ inside a sentence', () => {
+    expect(latex('Let $a_1 * b_2$ and $x<y$ hold')).toEqual(['a_1 * b_2', 'x<y'])
+    expect(inlineMath('so $$\\frac{a}{b}$$ is it')).toMatchObject([{ latex: '\\frac{a}{b}', display: true }])
+    expect(latex('Across \\(a +\nb\\) a break')).toEqual(['a +\nb'])
+    expect(latex('Not across \\(a\n\nb\\) a blank line')).toEqual([])
+    const html = draw('Let $a_1 * b_2$ and $x<y$ hold')
+    expect(formulas(html)).toBe(2)
+    expect(html).not.toContain('<em>')
+  })
+
+  it('leaves code spans and fenced code as written', () => {
+    expect(latex('Run `echo $x$` then $y$')).toEqual(['y'])
+    const fenced = '```sh\necho $a$ \\(b\\)\n$$c$$\n```'
+    expect(withMathMarked(fenced)).toBe(fenced)
+    const html = draw('Run `echo $x$` and\n\n' + fenced)
+    expect(formulas(html)).toBe(0)
+    expect(html).toContain('echo $x$')
+    expect(html).toContain('echo $a$ \\(b\\)')
+  })
+
+  it("shows a formula KaTeX can't read as its source", () => {
+    const html = draw('Bad $\\frac{a$ here')
+    expect(html).toContain('\\frac{a')
+  })
+
+  it("doesn't split a formula block at a blank line while streaming", () => {
+    expect(markdownBlocks('Intro\n\n$$\na\n\nb\n$$\n\nAfter')).toEqual(['Intro', '$$\na\n\nb\n$$', 'After'])
+    expect(markdownBlocks('Intro\n\n\\[\na\n\nb\n\\]\n\nAfter')).toEqual(['Intro', '\\[\na\n\nb\n\\]', 'After'])
+  })
+})

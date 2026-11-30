@@ -5,7 +5,8 @@
  * A finished reply is parsed whole again, so what stays on screen is exactly
  * the single parse.
  *
- * A split falls only on a blank line outside a code fence where the next
+ * A split falls only on a blank line outside a code fence or a formula block
+ * (`$$` or `\[` on a line of its own, up to its `$$` or `\]`, replyMath) where the next
  * line starts a block of its own, which ends whatever came before in
  * CommonMark and GFM alike: not indented (a list item's continuation, an
  * indented code block), and not a list item (a loose list stays one list,
@@ -27,12 +28,18 @@ export function markdownBlocks(text: string): string[] {
   const blocks: string[] = []
   let start = 0
   let fence: string | null = null
+  let mathClose: string | null = null
   let blankBefore = false
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!
     const fenceMatch = FENCE.exec(line)
     if (fence) {
       if (fenceMatch && fenceMatch[1]![0] === fence[0] && fenceMatch[1]!.length >= fence.length && !line.trim().slice(fenceMatch[1]!.length).trim()) fence = null
+      blankBefore = false
+      continue
+    }
+    if (mathClose) {
+      if (line.trim() === mathClose) mathClose = null
       blankBefore = false
       continue
     }
@@ -43,6 +50,8 @@ export function markdownBlocks(text: string): string[] {
       start = i
     }
     if (fenceMatch) fence = fenceMatch[1]!
+    else if (line.trim() === '$$') mathClose = '$$'
+    else if (line.trim() === '\\[') mathClose = '\\]'
     blankBefore = blank
   }
   const last = lines.slice(start).join('\n')

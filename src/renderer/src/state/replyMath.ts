@@ -1,0 +1,203 @@
+/**
+ * Math in a reply (issue 3572), as the phone reads it: `$…$` and `\(…\)` inline
+ * with the words around them, `$$…$$` and `\[…\]` on lines of their own as a
+ * formula block. remark-math reads only dollars, so each formula found here is
+ * written the one way it reads without guessing: inline as `$$…$$` inside the
+ * line (single dollars are off, so a price never opens a formula), a block as
+ * `$$` lines around its source. Code spans and fenced code stay as written.
+ *
+ * A single dollar opens a formula only with a character other than a space
+ * right after it, and closes one only with a character other than a space
+ * right before it and no letter or digit right after it, on the same line, so
+ * "$5 and $10" and "$HOME and $PATH" stay text (Pandoc's rule, with letters
+ * too). `\$` is a dollar. `\(…\)` may run across a line break, not a blank
+ * line. The phone's half is InlineMathMarks (hermes-conduit).
+ */
+
+const FENCE = /^\s{0,3}(`{3,}(?!.*`)|~{3,})/
+
+/** The code spans in `text`: a run of backticks up to the next run of the same length. */
+export function codeSpans(text: string): Array<[number, number]> {
+  const spans: Array<[number, number]> = []
+  if (!text.includes('`')) return spans
+  let i = 0
+  while (i < text.length) {
+    if (text[i] !== '`') {
+      i++
+      continue
+    }
+    let run = i
+    while (run < text.length && text[run] === '`') run++
+    const length = run - i
+    let search = run
+    let closed = false
+    while (search < text.length) {
+      if (text[search] !== '`') {
+        search++
+        continue
+      }
+      let end = search
+      while (end < text.length && text[end] === '`') end++
+      if (end - search === length) {
+        spans.push([i, end])
+        i = end
+        closed = true
+        break
+      }
+      search = end
+    }
+    if (!closed) i = run
+  }
+  return spans
+}
+
+export type MathSpan = { start: number; end: number; latex: string; display: boolean }
+
+const isSpace = (c: string | undefined) => c === undefined || /\s/.test(c)
+const isWordCharacter = (c: string | undefined) => c !== undefined && /[\p{L}\p{N}]/u.test(c)
+
+/** The inline formulas in a paragraph's text, outside its code spans. */
+export function inlineMath(text: string): MathSpan[] {
+  if (!text.includes('$') && !text.includes('\\(')) return []
+  const code = codeSpans(text)
+  const inCode = (at: number) => code.some(([s, e]) => at >= s && at < e)
+  const overlapsCode = (start: number, end: number) => code.some(([s, e]) => start < e && s < end)
+  const spans: MathSpan[] = []
+  let i = 0
+  while (i < text.length) {
+    if (inCode(i)) {
+      i++
+      continue
+    }
+    const c = text[i]
+    if (c === '\\') {
+      if (text[i + 1] === '(') {
+        const close = text.indexOf('\\)', i + 2)
+        const latex = close < 0 ? '' : text.slice(i + 2, close)
+        if (close >= 0 && latex.trim() && !/\n\s*\n/.test(latex) && !overlapsCode(i, close + 2)) {
+          spans.push({ start: i, end: close + 2, latex: latex.trim(), display: false })
+          i = close + 2
+          continue
+        }
+      }
+      // An escaped character, `\$` included, is text.
+      i += 2
+      continue
+    }
+    if (c !== '$') {
+      i++
+      continue
+    }
+    const double = text[i + 1] === '$'
+    const open = double ? 2 : 1
+    const from = i + open
+    if (from >= text.length || isSpace(text[from]) || text[from] === '$') {
+      i += open
+      continue
+    }
+    let j = from
+    let found = -1
+    while (j < text.length && text[j] !== '\n') {
+      if (text[j] === '\\') {
+        j += 2
+        continue
+      }
+      if (text[j] === '$') {
+        if (double) {
+          if (text[j + 1] === '$' && !isSpace(text[j - 1])) found = j
+        } else if (!isSpace(text[j - 1]) && text[j + 1] !== '$' && !isWordCharacter(text[j + 1])) {
+          found = j
+        }
+        break
+      }
+      j++
+    }
+    const end = found < 0 ? -1 : found + open
+    if (found < 0 || overlapsCode(i, end)) {
+      i += open
+      continue
+    }
+    spans.push({ start: i, end, latex: text.slice(from, found).trim(), display: double })
+    i = end
+  }
+  return spans
+}
+
+/** A whole line that's one formula: `$$…$$` or `\[…\]`. */
+function lineFormula(trimmed: string): string | null {
+  const m = /^\$\$(.+)\$\$$/.exec(trimmed) ?? /^\\\[(.+)\\\]$/.exec(trimmed)
+  return m && m[1]!.trim() ? m[1]!.trim() : null
+}
+
+function markInline(text: string): string {
+  const spans = inlineMath(text)
+  if (!spans.length) return text
+  let out = ''
+  let cursor = 0
+  for (const span of spans) {
+    out += text.slice(cursor, span.start)
+    // A `$$…$$` in a sentence draws in display style, as on the phone.
+    out += '$$' + (span.display ? '\\displaystyle ' : '') + span.latex.replace(/\n/g, ' ') + '$$'
+    cursor = span.end
+  }
+  return out + text.slice(cursor)
+}
+
+/** `text` with every formula written the way remark-math reads it (see the top of this file). */
+export function withMathMarked(text: string): string {
+  if (!text.includes('$') && !text.includes('\\(') && !text.includes('\\[')) return text
+  const lines = text.split('\n')
+  const out: string[] = []
+  let fence: string | null = null
+  let mathClose: string | null = null
+  let prose: string[] = []
+  const flush = () => {
+    if (prose.length) out.push(markInline(prose.join('\n')))
+    prose = []
+  }
+  for (const line of lines) {
+    const trimmed = line.trim()
+    if (fence) {
+      out.push(line)
+      const m = FENCE.exec(line)
+      if (m && m[1]![0] === fence[0] && m[1]!.length >= fence.length && !trimmed.slice(m[1]!.length).trim()) fence = null
+      continue
+    }
+    if (mathClose) {
+      if (trimmed === mathClose) {
+        out.push('$$')
+        mathClose = null
+      } else {
+        out.push(line)
+      }
+      continue
+    }
+    const fenceMatch = FENCE.exec(line)
+    if (fenceMatch) {
+      flush()
+      fence = fenceMatch[1]!
+      out.push(line)
+      continue
+    }
+    if (trimmed === '$$' || trimmed === '\\[') {
+      flush()
+      mathClose = trimmed === '$$' ? '$$' : '\\]'
+      out.push('$$')
+      continue
+    }
+    const formula = lineFormula(trimmed)
+    if (formula !== null) {
+      flush()
+      out.push('$$', formula, '$$')
+      continue
+    }
+    if (!trimmed) {
+      flush()
+      out.push(line)
+      continue
+    }
+    prose.push(line)
+  }
+  flush()
+  return out.join('\n')
+}

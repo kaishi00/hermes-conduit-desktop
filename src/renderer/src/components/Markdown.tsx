@@ -2,12 +2,16 @@ import { createContext, isValidElement, memo, useContext, useEffect, useRef, use
 import ReactMarkdown, { defaultUrlTransform, type Components, type Options } from 'react-markdown'
 import remarkBreaks from 'remark-breaks'
 import remarkGfm from 'remark-gfm'
+import remarkMath from 'remark-math'
+import rehypeKatex from 'rehype-katex'
+import 'katex/dist/katex.min.css'
 import { looksLikePath } from '../state/workspace'
 import type { FileLinkActions } from '../state/linkOpener'
 import { faviconFailed, faviconUrl, fileType } from '../state/linkMarks'
 import { remarkDesktopCards } from '../state/desktopCards'
 import { remarkHtmlTags, withFoldsApart } from '../state/htmlInReplies'
 import { markdownBlocks } from '../state/markdownBlocks'
+import { withMathMarked } from '../state/replyMath'
 import { DesktopCard } from './DesktopCard'
 import { PictureImage } from './Picture'
 import { Icon } from './icons'
@@ -19,7 +23,17 @@ import { t } from '@shared/i18n'
 // The few tags that read as text draw (htmlInReplies); any other HTML stays text.
 // Only ~~two tildes~~ strike text: a lone ~ is a range or "about" (10~20분, ~¥500), as in
 // Hermes Desktop and on the phone (issue 825).
-const plugins: Options['remarkPlugins'] = [[remarkGfm, { singleTilde: false }], remarkBreaks, remarkDesktopCards, remarkHtmlTags]
+// Math reads as on the phone (issue 3572): withMathMarked writes each formula as `$$…$$`, so
+// single dollars are off and a price never opens one. KaTeX draws it; a formula it can't
+// read shows its source.
+const plugins: Options['remarkPlugins'] = [
+  [remarkGfm, { singleTilde: false }],
+  [remarkMath, { singleDollarTextMath: false }],
+  remarkBreaks,
+  remarkDesktopCards,
+  remarkHtmlTags
+]
+const rehypePlugins: Options['rehypePlugins'] = [[rehypeKatex, { throwOnError: false, errorColor: 'inherit', strict: 'ignore' }]]
 
 /** Opens a file path a reply names in inline code, in the Folder, and its right-click menu; null where there's no folder. */
 export const FileLinks = createContext<FileLinkActions | null>(null)
@@ -286,10 +300,11 @@ export const Markdown = memo(function Markdown({ text }: { text: string }) {
   return (
     <ReactMarkdown
       remarkPlugins={plugins}
+      rehypePlugins={rehypePlugins}
       urlTransform={urlTransform}
       components={components}
     >
-      {withFoldsApart(text)}
+      {withMathMarked(withFoldsApart(text))}
     </ReactMarkdown>
   )
 })
