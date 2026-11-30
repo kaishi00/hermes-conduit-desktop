@@ -139,7 +139,6 @@ describe("the call orb: the phone's liquid glass orb on the desktop", () => {
     const { CallOrb } = (await import(/* @vite-ignore */ path)) as { CallOrb: (props: { phase: string }) => null }
     const speaking = renderToStaticMarkup(createElement(CallOrb, { phase: 'speaking' }))
     expect(speaking).toContain('voice-call-orb liquid building')
-    expect(speaking).toContain('<canvas')
     expect(speaking).toContain('aria-hidden="true"')
     expect(renderToStaticMarkup(createElement(CallOrb, { phase: 'failed' }))).toBe('<span class="voice-call-orb" aria-hidden="true"></span>')
     for (const file of ['VoiceCall.tsx', 'GptLiveCall.tsx', 'GeminiLiveCall.tsx', 'GrokLiveCall.tsx', 'LocalLiveCall.tsx']) {

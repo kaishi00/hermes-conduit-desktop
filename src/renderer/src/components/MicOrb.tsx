@@ -13,7 +13,13 @@ export function MicOrb({ stream, phase, muted }: { stream: MediaStream | null; p
   useEffect(() => {
     level.current = 0
     if (!stream || !active || !stream.getAudioTracks().some(track => track.readyState === 'live')) return
-    const context = new AudioContext()
+    let context: AudioContext
+    try {
+      context = new AudioContext()
+    } catch {
+      // No audio context (the browser's limit, a policy): the orb just doesn't swell.
+      return
+    }
     const analyser = context.createAnalyser()
     analyser.fftSize = 512
     const source = context.createMediaStreamSource(stream)

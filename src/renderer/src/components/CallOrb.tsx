@@ -35,7 +35,7 @@ export function CallOrb({ phase, muted = false, level }: { phase: CallOrbPhase; 
   // Until the shader's first frame (it builds in the background), the dot.
   const [drawn, setDrawn] = useState(false)
   const liquid = look !== null && !glFailed
-  const canvas = useRef<HTMLCanvasElement>(null)
+  const box = useRef<HTMLSpanElement>(null)
   const dot = useRef<HTMLSpanElement>(null)
   // The renderer reads these each frame, so a phase change never rebuilds it.
   const target = useRef({ state: look?.state ?? 'idle', speech: look?.speech ?? 0 })
@@ -44,14 +44,18 @@ export function CallOrb({ phase, muted = false, level }: { phase: CallOrbPhase; 
   useEffect(() => poke.current(), [look?.state, look?.speech])
 
   useEffect(() => {
-    const element = canvas.current
-    if (!liquid || !element) return
+    const holder = box.current
+    if (!liquid || !holder) return
+    // A canvas of its own for each run: a context closed on cleanup can't be
+    // opened again on the same canvas, and StrictMode runs this twice.
+    const element = document.createElement('canvas')
+    holder.appendChild(element)
     const gl = openOrb(element)
     if (!gl) {
+      element.remove()
       setGlFailed(true)
       return
     }
-    const dpr = Math.min(2, window.devicePixelRatio || 1)
     const transition = new OrbTransition(target.current.state)
     const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)')
     let animates = !motion?.matches && animatesCallOrb()
@@ -70,6 +74,8 @@ export function CallOrb({ phase, muted = false, level }: { phase: CallOrbPhase; 
       setGlFailed(true)
     }
     const draw = (now: number) => {
+      // Read each frame: the window may have moved to another display.
+      const dpr = Math.min(2, window.devicePixelRatio || 1)
       const width = Math.round(element.clientWidth * dpr)
       const height = Math.round(element.clientHeight * dpr)
       if (!width || !height) return
@@ -134,6 +140,7 @@ export function CallOrb({ phase, muted = false, level }: { phase: CallOrbPhase; 
       motion?.removeEventListener?.('change', sync)
       window.removeEventListener(ANIMATE_CALL_ORB_EVENT, sync)
       gl.close()
+      element.remove()
     }
   }, [liquid, level])
 
@@ -156,9 +163,7 @@ export function CallOrb({ phase, muted = false, level }: { phase: CallOrbPhase; 
 
   if (!liquid) return <span ref={dot} className="voice-call-orb" aria-hidden="true" />
   return (
-    <span className={`voice-call-orb liquid${drawn ? '' : ' building'}`} style={{ opacity: look.opacity }} aria-hidden="true">
-      <canvas ref={canvas} />
-    </span>
+    <span ref={box} className={`voice-call-orb liquid${drawn ? '' : ' building'}`} style={{ opacity: look.opacity }} aria-hidden="true" />
   )
 }
 
