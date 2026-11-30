@@ -13,7 +13,7 @@ import { IPC, type GatewayEventMessage } from '../shared/ipc'
 import { askWindow, browserKey, parseBrowserKey, siteOf, type BrowserAsk, type BrowserBot, type BrowserChat, type BrowserCommand, type BrowserGoAhead, type BrowserNote, type BrowserPlace, type BrowserViewing } from '../shared/sharedBrowser'
 import { writeFileAtomic } from './atomicWrite'
 import { SharedBrowser, type HumanInput } from './sharedBrowser'
-import { MAX_SELECTION_CHARS, NOT_ON_SCREEN, NOT_READY, NO_PAGE, PAUSED, READ_PAGE_TEXT, READ_SELECTION, READ_WAIT_MS, STILL_LOADING_NOTE, USER_BUSY, answer, failure, userDid, windowText, withTabs } from './sharedBrowserBot'
+import { MAX_SELECTION_CHARS, NOT_ON_SCREEN, NOT_READY, NO_PAGE, PAUSED, READ_PAGE_TEXT, READ_SELECTION, READ_WAIT_MS, STILL_LOADING_NOTE, USER_BUSY, WorkingLine, answer, failure, userDid, windowText, withTabs } from './sharedBrowserBot'
 import {
   GUARD_LEVELS,
   GuardBook,
@@ -78,8 +78,6 @@ const REVEAL_WAIT_MS = 1500
 /** How long the user must have left the page alone before the bot acts in it again, and how long it waits for that. */
 const QUIET_MS = 1200
 const QUIET_WAIT_MS = 5000
-/** How long the working line stays after the bot's last action, so it doesn't flicker between two. */
-const WORKING_LINGERS_MS = 2500
 
 /**
  * How long the bot's request waits for the user's answer to a held press. Hermes
@@ -139,7 +137,8 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
   const userAt = new Map<string, number>()
   /** The browsers a bot has acted in: only those are told what the user did since. */
   const botActed = new Set<string>()
-  const lingering = new Map<string, ReturnType<typeof setTimeout>>()
+  /** Which browsers a bot is using: the working line under the bar and the orb on the chat's Viewing chip. */
+  const line = new WorkingLine((key, on) => browser.setWorking(key, on))
 
   /** The browsers whose page may have the bot's pointer on it. */
   const pointing = new Set<string>()
@@ -406,7 +405,8 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
     const stop = new AbortController()
     const filled = id ? `${host}\u001f${id}` : null
     if (filled) filling.set(filled, stop)
-    working(key, true)
+    // The bot's fill is a step of its chat's turn; the user's own has no turn behind it.
+    line.began(key, sessionId ? { host, sessionId } : undefined)
     return pins
       .evaluate(
         scope,
@@ -423,7 +423,7 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
       .then(result => answer((result ?? { success: false, error: VAULT_CHANGED }) as unknown as Record<string, unknown>))
       .finally(() => {
         if (filled) filling.delete(filled)
-        working(key, false)
+        line.ended(key)
       })
   }
 
@@ -520,19 +520,6 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
     return hands
   }
 
-  const working = (key: string, on: boolean) => {
-    clearTimeout(lingering.get(key))
-    lingering.delete(key)
-    if (on) return browser.setWorking(key, true)
-    lingering.set(
-      key,
-      setTimeout(() => {
-        lingering.delete(key)
-        browser.setWorking(key, false)
-      }, WORKING_LINGERS_MS)
-    )
-  }
-
   const actNow = async (found: { key: string; contentsId: number; host: string; sessionId: string }, params: Record<string, unknown>, id: string | undefined, cancelled: () => boolean): Promise<HandsResult> => {
     const { key } = found
     if (cancelled()) return stopped('cancelled')
@@ -559,25 +546,25 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
       if (asked.nav !== 'reload' && !(asked.nav === 'back' ? tab?.canGoBack : tab?.canGoForward)) {
         return { success: false, error: asked.nav === 'back' ? 'This tab has no page to go back to.' : 'This tab has no page to go forward to.' }
       }
-      working(key, true)
+      line.began(key, { host: found.host, sessionId: found.sessionId })
       try {
         browser.command(key, { kind: asked.nav, tabId: hands.tabId })
         result = await landed(hands.page, asked.nav === 'reload' ? 'reloaded the page' : `went ${asked.nav}`)
       } finally {
-        working(key, false)
+        line.ended(key)
       }
     } else {
       const stop = new AbortController()
       acting.set(key, { id, stop })
       pointing.add(key)
-      working(key, true)
+      line.began(key, { host: found.host, sessionId: found.sessionId })
       try {
         result = await actOnPage(hands.page, asked.action, stop.signal, guardFor(found.host, key, found.sessionId, hands.page.who, stop.signal))
       } catch (error) {
         result = stop.signal.aborted ? stopped('gone') : { success: false, error: `The page rejected the action: ${error instanceof Error ? error.message : String(error)}` }
       } finally {
         acting.delete(key)
-        working(key, false)
+        line.ended(key)
         browser.handsDone(key, hands.tabId)
       }
     }
@@ -627,9 +614,12 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
         if (ticket) ticket.cancelled = true
         return
       }
+      line.event(host, event)
       if (event.type !== 'preview.open' && event.type !== 'preview.close') return
       const found = browserFor(host, event.session_id)
       if (!found) return
+      // A page the bot opens or closes is the bot using the browser, as a read or a press is.
+      if (event.session_id) line.stepped(found.key, { host, sessionId: event.session_id })
       const payload = (event.payload ?? {}) as { url?: unknown; label?: unknown }
       if (event.type === 'preview.close') {
         browser.closeForBot(found.key, payload.url)
@@ -645,7 +635,10 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
       if (method === 'preview.act' && params.action === 'vault') return vault(host, params, id)
       const found = browserFor(host, params.session_id)
       if (!found) return null
-      if (method === 'preview.read') return read(found.key, params)
+      if (method === 'preview.read') {
+        line.began(found.key, { host, sessionId: String(params.session_id) })
+        return read(found.key, params).finally(() => line.ended(found.key))
+      }
       return act({ ...found, host, sessionId: String(params.session_id) }, params, id)
     }
   }

@@ -28,6 +28,74 @@ export const NOT_ON_SCREEN =
   'The shared browser isn’t on screen in Conduit right now (its panel is closed, or something is open over it), so nothing was done. You act in it only where the user can watch: ask them to open the Browser panel beside this chat, then try again.'
 export const USER_BUSY = 'The user is using the page themselves right now, so nothing was done. Their input comes first: wait for them, then look at the page again (elements) before acting.'
 
+/** How long the working line stays after a step no chat's turn is behind (the user's own fill), so it doesn't flicker between two. */
+export const WORKING_LINGERS_MS = 2500
+/**
+ * How long it stays after a step of a bot's turn: the bot reads what came back and decides its next step, and
+ * to the user it is using the browser all that while. The turn's end takes it off at once.
+ */
+export const WORKING_BETWEEN_STEPS_MS = 20_000
+/** The gateway events that end a chat's turn. */
+export const TURN_END_EVENTS: ReadonlySet<string> = new Set(['message.complete', 'message.interrupted', 'session.interrupted'])
+
+/**
+ * Whether a bot is using each browser (its working line, and the orb on the chat's Viewing chip). On from
+ * the bot's first step in the browser (a page it opens, closes or reads, a press, a fill), through the
+ * pauses between its steps, until its chat's turn ends or it has left the browser alone for a while.
+ */
+export class WorkingLine {
+  private readonly lingering = new Map<string, ReturnType<typeof setTimeout>>()
+  /** Browser key to the dashboard and chat whose turn is using it. */
+  private readonly turns = new Map<string, { host: string; sessionId: string }>()
+
+  constructor(private readonly show: (key: string, working: boolean) => void) {}
+
+  /** A step in the browser began; `turn` is the chat it is a step of, none for the user's own. */
+  began(key: string, turn?: { host: string; sessionId: string }): void {
+    this.settle(key)
+    if (turn?.sessionId) this.turns.set(key, turn)
+    this.show(key, true)
+  }
+
+  /** That step is over. */
+  ended(key: string): void {
+    this.settle(key)
+    const wait = this.turns.has(key) ? WORKING_BETWEEN_STEPS_MS : WORKING_LINGERS_MS
+    this.lingering.set(
+      key,
+      setTimeout(() => this.off(key), wait)
+    )
+  }
+
+  /** A step that is over as it happens (the bot opened or closed a page). */
+  stepped(key: string, turn: { host: string; sessionId: string }): void {
+    this.began(key, turn)
+    this.ended(key)
+  }
+
+  /** A gateway event of the dashboard at `host`: a turn that ended is no longer using a browser. */
+  event(host: string, event: { type: string; session_id?: string }): void {
+    if (!TURN_END_EVENTS.has(event.type) || !event.session_id) return
+    for (const [key, turn] of this.turns) {
+      if (turn.host !== host || turn.sessionId !== event.session_id) continue
+      // A step still running (a press Hermes gave up on) ends in its own time, as one with no turn behind it.
+      if (this.lingering.has(key)) this.off(key)
+      else this.turns.delete(key)
+    }
+  }
+
+  private settle(key: string): void {
+    clearTimeout(this.lingering.get(key))
+    this.lingering.delete(key)
+  }
+
+  private off(key: string): void {
+    this.settle(key)
+    this.turns.delete(key)
+    this.show(key, false)
+  }
+}
+
 /** What the bot is told the user did in the page since its last action there. */
 export function userDid(kinds: ReadonlySet<'key' | 'mouse' | 'scroll'>): string {
   const did = [kinds.has('mouse') ? 'clicked' : '', kinds.has('key') ? 'typed' : '', kinds.has('scroll') ? 'scrolled' : ''].filter(Boolean)

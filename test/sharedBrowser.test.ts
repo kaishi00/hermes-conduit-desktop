@@ -19,7 +19,7 @@ import {
   typedAddress,
   type BrowserState
 } from '../src/shared/sharedBrowser'
-import { NO_PAGE, PAGE_TEXT_NOTE, PREVIEW_READ_MAX_CHARS, answer, failure, windowText, withTabs } from '../src/main/sharedBrowserBot'
+import { NO_PAGE, PAGE_TEXT_NOTE, PREVIEW_READ_MAX_CHARS, WORKING_BETWEEN_STEPS_MS, WORKING_LINGERS_MS, WorkingLine, answer, failure, windowText, withTabs } from '../src/main/sharedBrowserBot'
 import { BROWSER_COLUMN, CHAT_BESIDE_BROWSER, askedDraft, botAtWork, clippedBox, coverPoints, drawnBox, reachesOver, shownBrowserWidth, viewedPage } from '../src/renderer/src/state/sharedBrowser'
 import { reportBody, surfaceFor } from '../src/renderer/src/state/turnSurface'
 
@@ -353,5 +353,82 @@ describe('the page menu’s Ask', () => {
   it('goes to the app’s first window when no chat with the bot is open', () => {
     expect(askWindow([], () => false, 1)).toBe(1)
     expect(askWindow([], () => false)).toBeUndefined()
+  })
+})
+
+describe('whether the bot is using the browser (the working line and the Viewing chip’s orb)', () => {
+  // Eric, 2026-11-29: "not the animated orb", of a chip whose bot had opened and read the page. Only a
+  // press counted as using the browser, for 2.5 s after it, so the globe stood still through most of a turn.
+  const KEY = browserKey(HOST, 'work')
+  const TURN = { host: HOST, sessionId: 's1' }
+  const line = () => {
+    const shown: boolean[] = []
+    return { shown, working: new WorkingLine((key, on) => key === KEY && shown.push(on)) }
+  }
+  afterEach(() => vi.useRealTimers())
+
+  it('is on from a page the bot opens or reads, not only from a press', () => {
+    vi.useFakeTimers()
+    const { shown, working } = line()
+    working.stepped(KEY, TURN)
+    expect(shown).toEqual([true])
+    working.began(KEY, TURN)
+    working.ended(KEY)
+    expect(shown[shown.length - 1]).toBe(true)
+  })
+
+  it('stays on between the steps of a turn, while the bot decides its next one', () => {
+    vi.useFakeTimers()
+    const { shown, working } = line()
+    working.began(KEY, TURN)
+    working.ended(KEY)
+    vi.advanceTimersByTime(WORKING_BETWEEN_STEPS_MS - 1)
+    working.began(KEY, TURN)
+    working.ended(KEY)
+    vi.advanceTimersByTime(WORKING_BETWEEN_STEPS_MS - 1)
+    expect(shown).not.toContain(false)
+    // Left alone for longer than that, the bot has gone on to something else.
+    vi.advanceTimersByTime(1)
+    expect(shown[shown.length - 1]).toBe(false)
+  })
+
+  it('goes off as the turn ends, however it ends', () => {
+    for (const type of ['message.complete', 'message.interrupted', 'session.interrupted']) {
+      vi.useFakeTimers()
+      const { shown, working } = line()
+      working.stepped(KEY, TURN)
+      // Another chat's turn ending, or the same id on another dashboard, is not this one's.
+      working.event(HOST, { type, session_id: 's2' })
+      working.event('https://other.example.com', { type, session_id: 's1' })
+      working.event(HOST, { type: 'message.delta', session_id: 's1' })
+      expect(shown).toEqual([true])
+      working.event(HOST, { type, session_id: 's1' })
+      expect(shown).toEqual([true, false])
+      // Nothing left to fire later.
+      vi.advanceTimersByTime(WORKING_BETWEEN_STEPS_MS * 2)
+      expect(shown).toEqual([true, false])
+    }
+  })
+
+  it('lets a step that outlives its turn end in its own time', () => {
+    vi.useFakeTimers()
+    const { shown, working } = line()
+    working.began(KEY, TURN)
+    working.event(HOST, { type: 'message.interrupted', session_id: 's1' })
+    expect(shown).toEqual([true])
+    working.ended(KEY)
+    vi.advanceTimersByTime(WORKING_LINGERS_MS)
+    expect(shown).toEqual([true, false])
+  })
+
+  it('lingers only a moment after a fill the user asked for themselves', () => {
+    vi.useFakeTimers()
+    const { shown, working } = line()
+    working.began(KEY)
+    working.ended(KEY)
+    vi.advanceTimersByTime(WORKING_LINGERS_MS - 1)
+    expect(shown).toEqual([true])
+    vi.advanceTimersByTime(1)
+    expect(shown).toEqual([true, false])
   })
 })
