@@ -85,4 +85,14 @@ describe('math in replies (issue 3572)', () => {
     expect(withMathMarked(indented)).toBe(indented)
     expect(markdownBlocks('Intro\n\n    $$\n\nAfter')).toEqual(['Intro\n\n    $$', 'After'])
   })
+
+  it('reads a block carrying its first and last lines on its delimiters', () => {
+    const text = 'Then:\n$$\\begin{aligned}\na &= b\n\\end{aligned}$$\nAfter'
+    expect(withMathMarked(text)).toBe('Then:\n$$\n\\begin{aligned}\na &= b\n\\end{aligned}\n$$\nAfter')
+    const html = draw(text)
+    expect(displays(html)).toBe(1)
+    expect(html).toContain('<p>After</p>')
+    expect(withMathMarked('$$5 is the price\nfor two\n\nAfter')).not.toContain('$$\n5')
+    expect(markdownBlocks('Intro\n\n$$\\begin{aligned}\na\n\nb\\end{aligned}$$\n\nAfter')).toEqual(['Intro', '$$\\begin{aligned}\na', 'b\\end{aligned}$$', 'After'])
+  })
 })

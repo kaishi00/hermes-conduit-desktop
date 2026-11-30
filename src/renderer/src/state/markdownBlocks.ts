@@ -16,6 +16,8 @@
  * across blocks.
  */
 
+import { blockWithFirstLine } from './replyMath'
+
 // A backtick fence's info string has no backtick (CommonMark), or the line is a paragraph.
 const FENCE = /^\s{0,3}(`{3,}(?!.*`)|~{3,})/
 const LIST_ITEM = /^\s{0,3}([-*+]|\d{1,9}[.)])(\s|$)/
@@ -39,7 +41,7 @@ export function markdownBlocks(text: string): string[] {
       continue
     }
     if (mathClose) {
-      if (line.trim() === mathClose) mathClose = null
+      if (line.trim().endsWith(mathClose)) mathClose = null
       blankBefore = false
       continue
     }
@@ -52,6 +54,7 @@ export function markdownBlocks(text: string): string[] {
     if (fenceMatch) fence = fenceMatch[1]!
     else if (/^ {0,3}\$\$\s*$/.test(line)) mathClose = '$$'
     else if (/^ {0,3}\\\[\s*$/.test(line)) mathClose = '\\]'
+    else if (/^ {0,3}\S/.test(line)) mathClose = blockWithFirstLine(lines, i)?.close ?? null
     blankBefore = blank
   }
   const last = lines.slice(start).join('\n')

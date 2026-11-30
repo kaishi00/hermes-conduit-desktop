@@ -159,6 +159,27 @@ function markInline(text: string): string {
   return out + text.slice(cursor)
 }
 
+/**
+ * A formula block starting at `lines[i]` whose first line sits on its opening delimiter
+ * (`$$\begin{aligned}`): it opens only when a line ending in its close follows before a
+ * blank line, so "$$5 is the price" stays a paragraph (the phone's mathBlockStart).
+ */
+export function blockWithFirstLine(lines: readonly string[], i: number): { close: string; first: string } | null {
+  const trimmed = lines[i]!.trim()
+  if (lineFormula(trimmed) !== null) return null
+  const open = trimmed.startsWith('$$') ? '$$' : trimmed.startsWith('\\[') ? '\\[' : null
+  if (!open) return null
+  const close = open === '$$' ? '$$' : '\\]'
+  const first = trimmed.slice(open.length)
+  if (!first.trim() || first.includes(close)) return null
+  for (let j = i + 1; j < lines.length; j++) {
+    const line = lines[j]!.trim()
+    if (!line) return null
+    if (line.endsWith(close)) return { close, first }
+  }
+  return null
+}
+
 /** `text` with every formula written the way remark-math reads it (see the top of this file). */
 export function withMathMarked(text: string): string {
   if (!text.includes('$') && !text.includes('\\(') && !text.includes('\\[')) return text
@@ -171,7 +192,8 @@ export function withMathMarked(text: string): string {
     if (prose.length) out.push(markInline(prose.join('\n')))
     prose = []
   }
-  for (const line of lines) {
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!
     const trimmed = line.trim()
     if (fence) {
       out.push(line)
@@ -182,6 +204,10 @@ export function withMathMarked(text: string): string {
     if (mathClose) {
       if (trimmed === mathClose) {
         out.push('$$')
+        mathClose = null
+      } else if (trimmed.endsWith(mathClose)) {
+        // `\end{aligned}$$`: the block's last line carries its close.
+        out.push(trimmed.slice(0, -mathClose.length), '$$')
         mathClose = null
       } else {
         out.push(line)
@@ -201,6 +227,13 @@ export function withMathMarked(text: string): string {
       flush()
       mathClose = trimmed === '$$' ? '$$' : '\\]'
       out.push('$$')
+      continue
+    }
+    const carried = opensBlock ? blockWithFirstLine(lines, i) : null
+    if (carried) {
+      flush()
+      mathClose = carried.close
+      out.push('$$', carried.first)
       continue
     }
     const formula = opensBlock ? lineFormula(trimmed) : null
