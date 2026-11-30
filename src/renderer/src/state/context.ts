@@ -92,6 +92,23 @@ export interface SessionUsage {
 
 export const SESSION_USAGE_PATH = '/api/plugins/conduit_push/sessions/usage'
 
+/**
+ * A new chat's context before its first message: the system prompt, rules,
+ * skills, memory and tools against the model's window, measured by the
+ * Conduit plugin as Hermes' `prompt-size` does (plugin 0.212.0+, capability
+ * `context-baseline`). Hermes only counts it for a session whose agent is
+ * built, which a new chat doesn't have yet. The answer has the breakdown's shape.
+ */
+export const CONTEXT_BASELINE_PATH = '/api/plugins/conduit_push/context/baseline'
+
+export function contextBaselinePath(profile?: string | null, model?: string, provider?: string): string {
+  const query = new URLSearchParams()
+  if (model) query.set('model', model)
+  if (provider) query.set('provider', provider)
+  const search = query.toString()
+  return dashboardProfilePath(search ? `${CONTEXT_BASELINE_PATH}?${search}` : CONTEXT_BASELINE_PATH, profile)
+}
+
 export function sessionUsagePath(sessionId: string, profile?: string | null): string {
   const base = `${SESSION_USAGE_PATH}?session_id=${encodeURIComponent(sessionId)}`
   return dashboardProfilePath(base, profile)

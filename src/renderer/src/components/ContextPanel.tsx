@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { gateway } from '../gateway'
 import { locale, t } from '@shared/i18n'
-import { money, parseBreakdown, parseSessionUsage, sessionUsagePath, type ContextBreakdown, type SessionUsage } from '../state/context'
+import { contextBaselinePath, money, parseBreakdown, parseSessionUsage, sessionUsagePath, type ContextBreakdown, type SessionUsage } from '../state/context'
 import type { OpenChat } from '../state/useChat'
 import { Icon } from './icons'
 import { promptCacheClock } from '../state/promptCache'
@@ -33,14 +33,13 @@ export function ContextPanel({ chat, profile, running, onClose, onCompress }: Pr
 
   useEffect(() => {
     let live = true
-    // A new chat before its first send reads the session made ahead for it: the baseline (preparedSession.ts).
-    const session = chat.liveId ?? chat.preparedId
-    if (session) {
-      gateway
-        .rpc('session.context_breakdown', { session_id: session })
-        .then(raw => live && setBreakdown(parseBreakdown(raw)))
-        .catch(() => undefined)
-    }
+    // A new chat before its first message: the plugin's measure of what it starts with (context.ts).
+    const read = chat.liveId
+      ? gateway.rpc('session.context_breakdown', { session_id: chat.liveId })
+      : chat.storedId
+        ? null
+        : gateway.http('GET', contextBaselinePath(profile, chat.model, chat.provider))
+    read?.then(raw => live && setBreakdown(parseBreakdown(raw))).catch(() => undefined)
     const id = chat.storedId ?? chat.liveId
     if (id) {
       gateway
@@ -59,7 +58,7 @@ export function ContextPanel({ chat, profile, running, onClose, onCompress }: Pr
     return () => {
       live = false
     }
-  }, [chat.liveId, chat.preparedId, chat.storedId, profile])
+  }, [chat.liveId, chat.storedId, chat.model, chat.provider, profile])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

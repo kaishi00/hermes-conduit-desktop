@@ -17,8 +17,7 @@ import { forgetTranscripts, keepTranscript, keptOlderAt, keptTranscript, keyOf }
 import { addChatNote, chatNotes, rememberChatNotes, withChatNotes, withoutResetReceipts } from './chatNotes'
 import { TranscriptStore } from './transcriptStore'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { contextFromUsage, parseBreakdown, type ContextWindow } from './context'
-import { PreparedSession, preparedKey } from './preparedSession'
+import { contextBaselinePath, contextFromUsage, parseBreakdown, type ContextWindow } from './context'
 import { applyPromptCache, promptCacheReading } from './promptCache'
 import { parsePlan } from './plan'
 import {
@@ -400,10 +399,8 @@ export interface OpenChat {
   reasoning?: string
   speed?: 'normal' | 'fast' | 'ultrafast'
   yolo?: boolean
-  /** How full the context window is, once Hermes says: a new chat's baseline before its first send. */
+  /** How full the context window is, once Hermes says; a new chat's baseline before its first message. */
   context?: ContextWindow
-  /** A new chat's session made ahead for its baseline (preparedSession.ts), until a send takes it. */
-  preparedId?: string
   /** Until when the prompt cache is warm (epoch seconds, 0 cold); unset while unknown (promptCache.ts). */
   cacheWarmUntil?: number
 }
@@ -454,9 +451,6 @@ class ChatMovedOn extends Error {}
 
 /** The longest a delta waits when no frame comes (a hidden window). */
 const DELTA_FLUSH_MS = 100
-
-/** How long a new chat waits before its session is made ahead, so picks made in a row make one. */
-const PREPARE_DELAY_MS = 300
 
 /** `host`: the dashboard this window shows, which keeps its own transcripts. */
 /** `title`: a new chat's title from a `conduit://new` link, given to Hermes as the chat is made. */
@@ -545,22 +539,6 @@ export function useChat(storedId: string | null, profile: string | undefined, se
   }, [])
   /** A chat this hook just created: selecting it in the list mustn't resume it over its first turn. */
   const created = useRef<string | null>(null)
-  /** A new chat's session made ahead, for its context ring before the first send (preparedSession.ts). */
-  const [preparedSession] = useState(() => new PreparedSession<CreateResult>((method, params) => gateway.rpc(method, params)))
-  useEffect(() => () => preparedSession.drop(), [preparedSession])
-  /** The made-ahead session's breakdown: the baseline, once Hermes has built its agent (before, it knows no window). */
-  const readBaseline = useCallback(
-    (sid: string) => {
-      gateway
-        .rpc('session.context_breakdown', { session_id: sid })
-        .then(raw => {
-          const context = parseBreakdown(raw).window
-          if (context && preparedSession.sid === sid && !liveId.current) setChat(c => ({ ...c, context }))
-        })
-        .catch(() => undefined)
-    },
-    [preparedSession]
-  )
   /** The open chat's resume while it runs (settles, never rejects): a send or command waits for it (desktop#298). */
   const openingChat = useRef<Promise<void> | null>(null)
   /** The chat whose transcript the store holds, so a switch while offline doesn't show the last chat's rows (desktop#283). */
@@ -624,9 +602,6 @@ export function useChat(storedId: string | null, profile: string | undefined, se
     // A dropped connection clears what was kept, whatever is open, before any return below
     // (desktop#201). It also drops what this re-run's cleanup just kept: React runs that first.
     if (!connected) forgetTranscripts(host)
-    // A session made ahead for the draft that was open goes with it; a drop already took it.
-    if (connected) preparedSession.drop()
-    else preparedSession.forget()
     // A chat just created here: its first turn is already drawn, so no resume, but leaving it keeps it.
     // Only while the socket that made it lasts: after a drop the new socket hears nothing of the chat
     // until it resumes it, so a turn running through the drop would never show its reply (desktop#471).
@@ -775,18 +750,13 @@ export function useChat(storedId: string | null, profile: string | undefined, se
       })
     // Leaving the chat keeps its transcript for coming back.
     return () => leaveChat(storedId)
-  }, [storedId, profile, sessionAuthority, connected, folder, host, draft, preparedSession])
+  }, [storedId, profile, sessionAuthority, connected, folder, host, draft])
 
   // Live events for this chat.
   useEffect(
     () =>
       window.conduit.onEvent(event => {
         if (!event.session_id) return
-        // The made-ahead session's agent is built: its breakdown has the baseline now.
-        if (event.type === 'session.info' && !liveId.current && event.session_id === preparedSession.sid) {
-          readBaseline(event.session_id)
-          return
-        }
         if (event.session_id !== liveId.current) {
           // A /btw or /background answer under the live session its command ran on (issue 3394): drawn when
           // that chat is on screen again under another live session (dispatching keeps it for the chat too),
@@ -832,32 +802,41 @@ export function useChat(storedId: string | null, profile: string | undefined, se
         }
         dispatch({ type: 'event', event })
       }),
-    [dispatch, flushDeltas, preparedSession, readBaseline]
+    [dispatch, flushDeltas]
   )
 
-  /** What a new chat's `session.create` sends: its profile, folder, title and the draft's picks as they stand. */
-  const createParams = useCallback((): Record<string, unknown> => {
+  // A new chat's context ring shows its baseline before the first message, read again when its model is
+  // picked: the plugin measures it, since Hermes counts nothing for a session it hasn't built (context.ts).
+  useEffect(() => {
+    if (!connected || storedId || liveId.current) return
+    let live = true
+    gateway
+      .http('GET', contextBaselinePath(profile, chat.model, chat.provider))
+      .then(raw => {
+        const context = parseBreakdown(raw).window
+        if (live && context && !liveId.current) setChat(c => ({ ...c, context }))
+      })
+      .catch(() => undefined)
+    return () => {
+      live = false
+    }
+  }, [connected, storedId, profile, chat.model, chat.provider, chat.liveId])
+
+  /** A new chat's session, made on its first send or command. */
+  const makeSession = useCallback(async (): Promise<{ sid: string; storedId: string | null }> => {
     const params: Record<string, unknown> = sessionAuthority ? { source: 'gui' } : { cols: 96, source: 'desktop' }
     if (profile) params.profile = profile
     if (botChat) Object.assign(params, { title: 'Bot Chat', hidden: true, follow_profile_config: true })
     else if (folder) params.cwd = folder
     if (!botChat && newChatTitle.current) params.title = newChatTitle.current
-    const draft = draftOverrides.current
+    const draft = { ...draftOverrides.current }
     if (draft.model) params.model = draft.model
     if (draft.provider) params.provider = draft.provider
     if (draft.reasoning !== undefined) params[sessionAuthority ? 'reasoning' : 'reasoning_effort'] = draft.reasoning
     if (draft.speed !== undefined) params.service_tier = draft.speed === 'normal' ? '' : draft.speed === 'fast' ? 'priority' : 'ultrafast'
     if (draft.yolo !== undefined && sessionAuthority) params.yolo = draft.yolo
-    return params
-  }, [profile, sessionAuthority, botChat, folder])
-
-  /** A new chat's session, made on its first send or command, or the one made ahead for it (preparedSession.ts). */
-  const makeSession = useCallback(async (): Promise<{ sid: string; storedId: string | null }> => {
-    const params = createParams()
-    const draft = { ...draftOverrides.current }
     const opening = request.current
-    const ahead = preparedSession.take(preparedKey(params))
-    const made = (ahead && (await ahead)) || (await gateway.rpc<CreateResult>('session.create', params))
+    const made = await gateway.rpc<CreateResult>('session.create', params)
     // Another chat opened meanwhile: this chat isn't on screen any more, so nothing goes in it.
     if (request.current !== opening) throw new ChatMovedOn()
     draftOverrides.current = {}
@@ -889,7 +868,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
       if (liveId.current !== sid) throw new ChatMovedOn()
     }
     return { sid, storedId }
-  }, [profile, sessionAuthority, createParams, preparedSession, dispatch])
+  }, [profile, sessionAuthority, botChat, folder, dispatch])
   const createSession = useCallback((): Promise<{ sid: string; storedId: string | null }> => {
     const run = makeSession()
     creating.current = run
@@ -899,24 +878,6 @@ export function useChat(storedId: string | null, profile: string | undefined, se
     run.then(clear, clear)
     return run
   }, [makeSession])
-
-  // A new chat's context ring shows its baseline before the first send: its session is made ahead,
-  // again when a pick or its folder changes what the create would send (preparedSession.ts).
-  useEffect(() => {
-    if (!connected || sessionAuthority || storedId || liveId.current) return
-    const params = createParams()
-    if (preparedSession.key === preparedKey(params)) return
-    const timer = setTimeout(() => {
-      if (liveId.current || creating.current) return
-      setChat(c => (c.preparedId ? { ...c, preparedId: undefined } : c))
-      preparedSession.prepare(params, sid => {
-        if (liveId.current) return
-        setChat(c => ({ ...c, preparedId: sid }))
-        readBaseline(sid)
-      })
-    }, PREPARE_DELAY_MS)
-    return () => clearTimeout(timer)
-  }, [connected, sessionAuthority, storedId, createParams, preparedSession, readBaseline, chat.model, chat.provider, chat.reasoning, chat.speed, chat.liveId, title, draft])
 
   /** The chat's history read again, after a command changed it (/undo, /retry, /compress). */
   const reloadHistory = useCallback(async (keepOlder = false) => {

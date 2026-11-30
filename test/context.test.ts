@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { noteDashboardProfiles, setDashboardProfilesHost } from '../src/renderer/src/state/dashboardProfile'
-import { contextFromUsage, money, normalizedPercent, parseBreakdown, parseSessionUsage, sessionUsagePath } from '../src/renderer/src/state/context'
+import { contextBaselinePath, contextFromUsage, money, normalizedPercent, parseBreakdown, parseSessionUsage, sessionUsagePath } from '../src/renderer/src/state/context'
 
 describe('the Context panel', () => {
   it('reads the window from a usage tick, and an unknown window as no reading', () => {
@@ -40,5 +40,20 @@ describe('the Context panel', () => {
     noteDashboardProfiles('https://usage-test', ['dashboard-profiles'])
     expect(sessionUsagePath('abc', 'default')).toBe('/api/plugins/conduit_push/sessions/usage?session_id=abc')
     expect(sessionUsagePath('a b', 'work')).toBe('/api/plugins/conduit_push/sessions/usage?session_id=a%20b&conduit_profile=work')
+  })
+})
+
+describe("a new chat's context baseline", () => {
+  it('names the picked model and route, and the profile as the dashboard does', () => {
+    expect(contextBaselinePath()).toBe('/api/plugins/conduit_push/context/baseline')
+    expect(contextBaselinePath(undefined, 'claude-opus', 'anthropic')).toBe('/api/plugins/conduit_push/context/baseline?model=claude-opus&provider=anthropic')
+    expect(contextBaselinePath('work', 'a/b c')).toMatch(/^\/api\/plugins\/conduit_push\/context\/baseline\?model=a%2Fb\+c&[a-z_]+=work$/)
+  })
+
+  it("reads the plugin's answer as a breakdown", () => {
+    const raw = { categories: [{ id: 'system_prompt', label: 'System prompt', tokens: 6400 }, { id: 'tool_definitions', label: 'Tool definitions', tokens: 15000 }], context_used: 21400, context_max: 200000, context_percent: 11, estimated_total: 21400 }
+    const read = parseBreakdown(raw)
+    expect(read.window).toEqual({ used: 21400, max: 200000, percent: 10.7 })
+    expect(read.categories.map(c => c.tokens)).toEqual([6400, 15000])
   })
 })
