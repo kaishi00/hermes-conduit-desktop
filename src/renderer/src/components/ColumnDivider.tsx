@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { clampWidth, snapsShut, storedAfterDrag, storedAfterStep, type ColumnBounds } from '../state/columnWidths'
 
 /**
@@ -51,8 +51,15 @@ export function ColumnDivider({
     if (main) return main.getBoundingClientRect().width
     return column ? column.getBoundingClientRect().width : bounds.min
   }
-  useLayoutEffect(() => {
+  const measure = () => {
     if (width === null && line.current) setMeasured(clampWidth(columnWidth(line.current), bounds))
+  }
+  useLayoutEffect(measure)
+  // The window resizing changes the standard width without a redraw here.
+  useEffect(() => {
+    if (width !== null) return
+    window.addEventListener('resize', measure)
+    return () => window.removeEventListener('resize', measure)
   })
 
   return (

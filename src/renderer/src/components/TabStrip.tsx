@@ -71,7 +71,13 @@ export function TabStrip<T>({
     // Delete closes the focused tab: its × is for the pointer, out of the tab order (a tab list holds only tabs).
     if (e.key === 'Delete' && !fixed && onClose) {
       e.preventDefault()
+      const strip = e.currentTarget.closest('[role="tablist"]')
       onClose(tabs[at]!)
+      // Focus goes to the tab that takes the closed one's place, or the one before it at the end, not to the page.
+      requestAnimationFrame(() => {
+        const left = strip?.querySelectorAll<HTMLElement>('[role="tab"]') ?? []
+        left[Math.min(at, left.length - 1)]?.focus()
+      })
       return
     }
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return

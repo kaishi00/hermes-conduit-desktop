@@ -176,6 +176,7 @@ describe('the Hermes list closes', () => {
   it('when focus tabs out of it, but not when it moves inside it', async () => {
     const { host } = await opened()
     const outside = document.createElement('button')
+    outside.textContent = 'Elsewhere'
     document.body.append(outside)
     const items = [...host.querySelectorAll<HTMLButtonElement>('.host-menu [role="menuitemradio"]')]
     act(() => items[1].focus())

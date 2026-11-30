@@ -472,7 +472,15 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
                 onKeyDown={e => {
                   if (e.key !== 'Delete') return
                   e.preventDefault()
-                  void closeFile(file)
+                  const strip = e.currentTarget.closest('[role="tablist"]')
+                  const at = files.files.indexOf(file)
+                  // Focus goes to the tab that takes the closed one's place, or the one before it at the end, not to the page.
+                  void closeFile(file).then(() =>
+                    requestAnimationFrame(() => {
+                      const left = strip?.querySelectorAll<HTMLElement>('[role="tab"]') ?? []
+                      left[Math.min(at, left.length - 1)]?.focus()
+                    })
+                  )
                 }}
               >
                 {file.draft !== undefined ? <span className="ws-tab-dot" aria-hidden="true" /> : null}
