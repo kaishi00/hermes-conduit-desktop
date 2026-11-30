@@ -1,7 +1,7 @@
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
 import { chatScaleNow, keepPlaceOnScale, rescaledTop } from '../state/chatScale'
 import { flushSync } from 'react-dom'
-import { cronReportMediaTags, mediaKind, namingFiles, splitReply, withoutBoardLines } from '../state/media'
+import { cronReportMediaTags, cronReportPreview, mediaKind, splitReply, withoutBoardLines } from '../state/media'
 import { PagePreview, ReplyPage } from './PagePreview'
 import { baseName, type Attachment } from '../state/text'
 import { displayName } from '../state/attachments'
@@ -687,6 +687,7 @@ function CallCard({ startedAt, endedAt, onOpen }: { startedAt: number; endedAt: 
 function CronReportCard({ job, report, at }: { job: string; report: string; at?: number }) {
   const [open, setOpen] = useState(false)
   const shown = useMemo(() => cronReportMediaTags(report), [report])
+  const folded = useMemo(() => cronReportPreview(report), [report])
   return (
     <div className="cron-report">
       <div className="cron-report-head">
@@ -699,7 +700,7 @@ function CronReportCard({ job, report, at }: { job: string; report: string; at?:
           </button>
         ) : null}
       </div>
-      {report ? <div className={open ? 'cron-report-body' : 'cron-report-body folded'}>{open ? <Reply text={shown} /> : namingFiles(shown)}</div> : null}
+      {report ? <div className={open ? 'cron-report-body' : 'cron-report-body folded'}>{open ? <Reply text={shown} /> : folded}</div> : null}
       <span className="meta">
         {t('Scheduled job report')}
         {at ? ` · ${clock(at)}` : ''}
