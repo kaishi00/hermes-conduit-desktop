@@ -230,18 +230,30 @@ function useWatched(watched: (() => Promise<boolean>) | undefined, asking: boole
     if (!watched || !asking) return
     let live = true
     let inFlight = false
-    // One ask at a time: a stalled one doesn't pile others up behind it.
-    const ask = () => {
-      if (inFlight) return
+    let generation = 0
+    // One ask at a time: a stalled one doesn't pile others up behind it. A turn start is urgent: it replaces a
+    // pending answer instead of using it, and only the newest answer may set the hold.
+    const ask = (urgent = false) => {
+      if (inFlight && !urgent) return
+      const mine = ++generation
       inFlight = true
-      void watched()
-        .then(v => live && setOn(v === true), () => live && setOn(false))
+      let answer: Promise<boolean>
+      try {
+        answer = Promise.resolve(watched())
+      } catch {
+        inFlight = false
+        if (live && mine === generation) setOn(false)
+        return
+      }
+      void answer
+        .then(v => { if (live && mine === generation) setOn(v === true) },
+          () => { if (live && mine === generation) setOn(false) })
         .finally(() => {
-          inFlight = false
+          if (mine === generation) inFlight = false
         })
     }
     ask()
-    askNow.current = ask
+    askNow.current = () => ask(true)
     const timer = setInterval(ask, DOCKED_CHECK_MS)
     return () => {
       live = false

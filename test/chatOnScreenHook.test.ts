@@ -111,4 +111,65 @@ describe('chat on screen in a window', () => {
     expect(puts.map(p => p.body.hold_s)).toEqual([90])
     h.unmount()
   })
+
+  it('asks at a turn start without waiting for the next poll', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] })
+    let watched = false
+    const ask = () => Promise.resolve(watched)
+    const h = hook({ running: false, watched: ask })
+    window.dispatchEvent(new KeyboardEvent('keydown'))
+    await flush()
+    watched = true
+    await flush()
+    expect(puts).toEqual([])
+    h.rerender({ running: true, watched: ask })
+    await flush()
+    expect(puts.map(p => p.body.hold_s)).toEqual([90])
+    h.unmount()
+  })
+
+  it('replaces a pending ask when a turn starts', async () => {
+    const answers: ((v: boolean) => void)[] = []
+    let calls = 0
+    const ask = () => new Promise<boolean>(resolve => {
+      answers.push(resolve)
+      calls++
+    })
+    const h = hook({ running: false, watched: ask })
+    window.dispatchEvent(new KeyboardEvent('keydown'))
+    await flush()
+    expect(calls).toBe(1)
+    // The first ask is still pending when the turn starts; its late answer must not win.
+    h.rerender({ running: true, watched: ask })
+    await flush()
+    expect(calls).toBe(2)
+    answers[1]!(true)
+    await flush()
+    expect(puts.map(p => p.body.hold_s)).toEqual([90])
+    answers[0]!(false)
+    await flush()
+    expect(puts.map(p => p.body.hold_s)).toEqual([90])
+    h.unmount()
+  })
+
+  it('asks again after a watched() that throws synchronously', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] })
+    let calls = 0
+    const ask = () => {
+      calls++
+      if (calls === 1) throw new Error('probe failed before returning a promise')
+      return Promise.resolve(true)
+    }
+    let h: ReturnType<typeof hook> | undefined
+    expect(() => {
+      h = hook({ running: false, watched: ask })
+    }).not.toThrow()
+    window.dispatchEvent(new KeyboardEvent('keydown'))
+    await flush()
+    expect(calls).toBe(1)
+    await vi.advanceTimersByTimeAsync(5_000)
+    await flush()
+    expect(calls).toBe(2)
+    h!.unmount()
+  })
 })
