@@ -38,7 +38,8 @@ import { hasOwnMenu, pageMenuTemplate } from './editMenu'
 import { plainUserAgent } from './browserSignInRules'
 import { browserGoes, errorPage, namesThisComputer } from './hostPageRules'
 import { openedPageServed, serveOpenedPages } from './pages'
-import type { HandsPage } from './sharedBrowserHands'
+import { realInput, type HandsPage } from './sharedBrowserHands'
+import { Traffic } from './sharedBrowserTraffic'
 import { markLabel, marksFrom, marksScript, type MarkCommand, type PageMark } from './sharedBrowserMarks'
 
 const isMac = process.platform === 'darwin'
@@ -68,6 +69,8 @@ interface Tab {
   sending?: number
   /** When the bot last turned the wheel: the page sends one more wheel event of its own after it. */
   wheeledAt?: number
+  /** Where the bot's last pointer event went, in the window's pixels: a move says how far it came from there. */
+  sentAt?: { x: number; y: number }
   /** How many times the tab has started for another page. */
   loads?: number
   /** The app's page that had the keys before the bot's typing took them, to give them back. */
@@ -145,6 +148,8 @@ function addressNote(note: 'this-computer' | 'unsupported' | 'empty'): string | 
 export class SharedBrowser {
   private readonly spaces = new Map<string, Workspace>()
   private readonly sessions = new Set<string>()
+  /** What each tab's page is fetching, for the bot's look at a page that has just loaded. */
+  private readonly traffic = new Traffic()
   private kept: Record<string, KeptBrowser> | null = null
   private saveTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -326,7 +331,13 @@ export class SharedBrowser {
     pages.setPermissionRequestHandler((_contents, permission, callback) => callback(permission === 'clipboard-sanitized-write'))
     pages.setPermissionCheckHandler((_contents, permission) => permission === 'clipboard-sanitized-write')
     // A web page never reaches this computer by an address: no request of its, a fetch, an image or a socket, names one.
-    pages.webRequest.onBeforeRequest((details, callback) => callback({ cancel: namesThisComputer(details.url) }))
+    pages.webRequest.onBeforeRequest((details, callback) => {
+      const cancel = namesThisComputer(details.url)
+      if (!cancel) this.traffic.began(details.id, details.webContentsId, details.resourceType)
+      callback({ cancel })
+    })
+    pages.webRequest.onCompleted(details => this.traffic.ended(details.id))
+    pages.webRequest.onErrorOccurred(details => this.traffic.ended(details.id))
     // A page Hermes drew that the user opened here from Conduit (an artifact's Open in Browser).
     serveOpenedPages(pages, key, () => errorPage(t('This page is no longer open here. Open it again from Conduit.')))
     // Sites that turn away browsers inside apps read this (Google's sign-in does).
@@ -365,12 +376,19 @@ export class SharedBrowser {
     const page: HandsPage = {
       run: code => contents.executeJavaScript(code, false),
       send: event => {
-        const zoom = contents.getZoomFactor() || 1
-        const scaled = 'x' in event && zoom !== 1 ? { ...event, x: Math.round(event.x * zoom), y: Math.round(event.y * zoom) } : event
+        // Where the page is on the screen, so the pointer's events say where they are as a real mouse's do.
+        let origin: { x: number; y: number } | null = null
+        if (!window.isDestroyed()) {
+          const content = window.getContentBounds()
+          const place = view.getBounds()
+          origin = { x: content.x + place.x, y: content.y + place.y }
+        }
+        const real = realInput(event, contents.getZoomFactor() || 1, origin, tab.sentAt ?? null)
+        if ('x' in real) tab.sentAt = { x: real.x, y: real.y }
         if (event.type === 'mouseWheel') tab.wheeledAt = Date.now()
         tab.sending = (tab.sending ?? 0) + 1
         try {
-          contents.sendInputEvent(scaled as Parameters<WebContents['sendInputEvent']>[0])
+          contents.sendInputEvent(real as Parameters<WebContents['sendInputEvent']>[0])
         } finally {
           tab.sending -= 1
         }
@@ -384,6 +402,7 @@ export class SharedBrowser {
       },
       loads: () => tab.loads ?? 0,
       loading: () => !contents.isDestroyed() && contents.isLoadingMainFrame(),
+      busy: () => (contents.isDestroyed() ? 0 : this.traffic.busy(contents.id)),
       get pointer() {
         return tab.pointer ?? { x: 0, y: 0, placed: false }
       },
@@ -754,7 +773,9 @@ export class SharedBrowser {
       tab.error = t('This page stopped working. Reload it to try again.')
       this.changed(space)
     })
+    const contentsId = contents.id
     contents.on('destroyed', () => {
+      this.traffic.forget(contentsId)
       // A page that closed itself (window.close) takes its tab with it.
       if (alive()) this.close(space.key, tab.id)
     })

@@ -26,7 +26,7 @@
 import { actInPageCore } from '../vendor/hermes-preview-act/act-in-page'
 import { identityKit } from '../vendor/hermes-preview-act/identity'
 import { namingKit } from '../vendor/hermes-preview-act/naming'
-import type { PreviewActResult } from '../vendor/hermes-preview-act/types'
+import type { PreviewActDelta, PreviewActResult, PreviewElementChange } from '../vendor/hermes-preview-act/types'
 import { visibilityKit } from '../vendor/hermes-preview-act/visibility'
 import { PAUSED } from './sharedBrowserBot'
 import { GUARD_PAGE_CHANGED, PRESS_PROBE, pressProbe, severalWords } from './sharedBrowserGuard'
@@ -57,6 +57,10 @@ export type HandsResult = PreviewActResult & {
   /** A hover: whether the page has the pointer over the target, and what is under the pointer. */
   hovering?: boolean
   under?: string
+  /** A hover: how long the page was watched, from the pointer's coming to rest, for something to appear. */
+  watchedMs?: number
+  /** A jump to the top or the bottom: how many times the page was sent there before it stayed, or the wait ran out. */
+  jumps?: number
 }
 
 /** One real input event, in the page's own pixels. */
@@ -65,6 +69,49 @@ export type HandsInput =
   | { type: 'mouseDown' | 'mouseUp'; x: number; y: number; button: 'left'; clickCount: number }
   | { type: 'mouseWheel'; x: number; y: number; deltaX: number; deltaY: number }
   | { type: 'keyDown' | 'keyUp' | 'char'; keyCode: string; modifiers?: string[] }
+
+/**
+ * Two looks at a page, one after the other, as the one look they add up to: the first showed nothing new
+ * (a hover still waiting for its card), so what it said had changed or gone still has, as of the second.
+ * Put into the page as source, so it names nothing it isn't handed.
+ */
+export function addUpLooks(before: PreviewActDelta, now: PreviewActDelta): PreviewActDelta {
+  const gone: Record<string, boolean> = {}
+  for (const ref of now.removed || []) gone[ref] = true
+  const changed: Record<string, PreviewElementChange> = {}
+  const order: string[] = []
+  for (const list of [before.changed || [], now.changed || []]) {
+    for (const change of list) {
+      if (!changed[change.ref]) order.push(change.ref)
+      // A later change to the same thing adds to the earlier one: each names only what moved.
+      changed[change.ref] = Object.assign({}, changed[change.ref], change)
+    }
+  }
+  const changes = order.filter(ref => !gone[ref]).map(ref => changed[ref])
+  const removed = (before.removed || []).concat(now.removed || [])
+  const rebound: string[] = []
+  for (const ref of (before.rebound || []).concat(now.rebound || [])) if (!gone[ref] && rebound.indexOf(ref) < 0) rebound.push(ref)
+  const sum: PreviewActDelta = {}
+  if (now.added && now.added.length) sum.added = now.added
+  if (changes.length) sum.changed = changes
+  if (removed.length) sum.removed = removed
+  if (rebound.length) sum.rebound = rebound
+  if (typeof now.same === 'number') sum.same = now.same
+  return sum
+}
+
+/**
+ * An input event as the page's window takes it: in the window's pixels (a zoomed page's own are smaller or
+ * larger), and for the pointer, with where that is on the screen and how far a move came, as a real mouse
+ * says. Without them every event of the bot's read as at the screen's corner, having moved nowhere.
+ */
+export function realInput(event: HandsInput, zoom: number, origin: { x: number; y: number } | null, last: { x: number; y: number } | null): HandsInput & { globalX?: number; globalY?: number; movementX?: number; movementY?: number } {
+  if (!('x' in event)) return event
+  const x = Math.round(event.x * zoom)
+  const y = Math.round(event.y * zoom)
+  const placed = { ...event, x, y, ...(origin ? { globalX: Math.round(origin.x + x), globalY: Math.round(origin.y + y) } : {}) }
+  return event.type === 'mouseMove' && last ? { ...placed, movementX: x - last.x, movementY: y - last.y } : placed
+}
 
 /** A page the hands can use. */
 export interface HandsPage {
@@ -78,6 +125,8 @@ export interface HandsPage {
   loads(): number
   /** Whether the tab's page is still coming in. */
   loading(): boolean
+  /** How many requests the page has out that could still change it (sharedBrowserTraffic.ts); left out where nothing counts them. */
+  busy?(): number
   /** Where the bot's pointer was left on this page. */
   pointer: { x: number; y: number; placed: boolean }
   mac: boolean
@@ -253,6 +302,10 @@ export function engineSource(): string {
 
 /** The most refs a result names as on screen. */
 const IN_VIEW_MAX = 40
+/** How often a hover that has shown nothing yet is looked at again. */
+const HOVER_LOOK_MS = 250
+/** How long a jump to the page's top or bottom is sent again for, while the page keeps moving under it. */
+const END_CHASE_MS = 4_000
 /** How often a scroll is looked at to see whether it has come to rest, and for how many looks at most. */
 const SCROLL_REST_MS = 60
 const SCROLL_REST_TURNS = 15
@@ -474,15 +527,32 @@ function directSetScript(value: string): string {
 /**
  * Marks the press, lets the page answer it, and reads the page again, with where it is scrolled to. For a
  * hover (`at`, the pointer): whether the page has the pointer over the target, and what is under it.
+ *
+ * A hover that shows nothing new at the first look is looked at again until `untilMs` after the pointer
+ * came to rest: a card or a menu that opens on hover often waits a moment and then fetches what it shows
+ * (Eric's bot, 2026-11-30: a profile card "never rendered", when the answer had come back before it could).
+ * The looks in between are added up, so the answer's delta is still everything since the bot's last look.
  */
-function finishScript(who: string, settleMs: number, at: { x: number; y: number } | null = null): string {
+function finishScript(who: string, settleMs: number, at: { x: number; y: number } | null = null, untilMs = 0): string {
   return script(
     who,
     `  watch('strike');
   var at = ${JSON.stringify(at)};
-  return wait(${settleMs}).then(function () { return scrollRest(); }).then(function () {
+  var began = Date.now();
+  var carried = null;
+  var addUp = (${addUpLooks.toString()});
+  var look = function () {
     try {
       var out = act({ kind: 'elements' });
+      var delta = out.delta;
+      if (carried && delta) { delta = out.delta = addUp(carried, delta); }
+      // Something to use came: new things in a delta, or an inventory with anything in it (a page that changed
+      // by half or more is answered whole). A page with nothing on it yet is watched like one that didn't change.
+      var appeared = out.elements ? out.elements.length > 0 : !delta || !!(delta.added && delta.added.length);
+      if (!appeared && Date.now() - began < ${untilMs}) {
+        carried = delta || null;
+        return wait(${HOVER_LOOK_MS}).then(look);
+      }
       watch('sweep');
       out.hit = w.__conduitHit || null;
       out.view = viewOf(true);
@@ -492,20 +562,58 @@ function finishScript(who: string, settleMs: number, at: { x: number; y: number 
         var named = top && top.closest ? top.closest('a[href], button, input, select, textarea, summary, label, [role]') || top : top;
         out.hovering = !!(aimed && aimed.matches(':hover'));
         out.under = nameOf(named);
+        if (${untilMs} > 0) { out.watchedMs = Date.now() - began; }
       }
       return JSON.stringify(out);
     } catch (err) {
       return JSON.stringify({ note: 'The page changed before it could be re-read: ' + err, success: true });
     }
-  });`
+  };
+  return wait(${settleMs}).then(function () { return scrollRest(); }).then(look);`
   )
 }
 
-/** What needs no real input: a read of the page, a jump to its top or bottom, a scroll inside one part of it. */
+/**
+ * What needs no real input: a read of the page, a jump to its top or bottom, a scroll inside one part of it.
+ *
+ * A jump to an end of the page is sent again until the page is there, or `END_CHASE_MS` has gone: a feed
+ * that draws only what is near the screen adds rows above as it nears the top and moves itself to keep its
+ * place, so one jump lands wherever that leaves it (Eric's bot, 2026-11-30: three jumps to the top went
+ * 11,847, 8,701, 5,591 as the page grew). A page with no bottom, one that loads more each time, is told so.
+ */
 function scriptedScript(who: string, action: HandsAction, settleMs: number, probe = false): string {
+  const end = action.kind === 'scroll' && !action.ref && !action.selector && (action.to === 'top' || action.to === 'bottom') ? action.to : null
   return script(
     who,
     `  var result = act(${JSON.stringify(action)});
+  var end = ${JSON.stringify(end)};
+  var chaseBegan = Date.now();
+  var held = 0;
+  var chase = function (jumps) {
+    return wait(${settleMs}).then(function () { return scrollRest(); }).then(function () {
+      if (!end) { return; }
+      var sc = document.scrollingElement || document.documentElement;
+      var room = Math.max(0, sc.scrollHeight - sc.clientHeight);
+      var there = end === 'top' ? Math.round(sc.scrollTop) <= 0 : Math.round(sc.scrollTop) >= room - 1;
+      var out = Date.now() - chaseBegan >= ${END_CHASE_MS};
+      // The top has to hold: rows that load above it push the page down a moment after it gets there.
+      if (there && !out && end === 'top' && held < 1) { held++; return chase(jumps); }
+      if (there || out) {
+        result.jumps = jumps;
+        if (!there) {
+          result.note = end === 'top'
+            ? 'The page kept moving as it was sent to the top (' + jumps + ' jumps): it is at view.scrollY now, not at the top. It loads as it scrolls; send it again.'
+            : 'The page kept growing as it was sent to the bottom (' + jumps + ' jumps, view.pageHeight now): it loads more as it goes, so it may have no bottom to reach. What shows now is the newest it has loaded.';
+        } else if (jumps > 1) {
+          result.note = 'The page moved as it loaded, so it took ' + jumps + ' jumps to stay at the ' + end + '.';
+        }
+        return;
+      }
+      held = 0;
+      sc.scrollTo({ top: end === 'top' ? 0 : sc.scrollHeight, behavior: 'instant' });
+      return chase(jumps + 1);
+    });
+  };
   if (!result.success) { return Promise.resolve(JSON.stringify(result)); }
   if (${settleMs} <= 0) {
     try { result.view = viewOf(true); } catch (err) {}
@@ -519,7 +627,7 @@ function scriptedScript(who: string, action: HandsAction, settleMs: number, prob
     }
     return Promise.resolve(JSON.stringify(result));
   }
-  return wait(${settleMs}).then(function () { return scrollRest(); }).then(function () {
+  return chase(1).then(function () {
     try {
       var after = act({ kind: 'elements' });
       result.elements = after.elements;
@@ -711,10 +819,15 @@ export function restScript(who: string): string {
 
 /** How long a press is given to land before the page is read again. */
 const SETTLE_MS = 220
-/** How long a hover is given: a menu or a card that opens on hover waits a moment before it shows. */
+/** How long a hover is given before its first look: a menu that opens on hover waits a moment before it shows. */
 const HOVER_SETTLE_MS = 650
+/** How long a hover that shows nothing new is watched for something to appear, from the pointer's coming to rest. */
+export const HOVER_WAIT_MS = 2_000
 /** How long a page that has loaded is given to draw something, when its first read finds nothing on it. */
 const DRAW_WAIT_MS = 3_000
+/** How long a page that has loaded is given to stop filling in before it is looked at, and how often it is asked. */
+const SETTLE_MAX_MS = 2_500
+const SETTLE_LOOK_MS = 150
 /** How long a page that shows words and nothing to use is given for its controls to come. */
 const WORDS_WAIT_MS = 750
 /** How long a click's re-render is given before the field is selected to be typed over. */
@@ -735,7 +848,7 @@ export const STILL_DRAWING = 'The page has loaded but nothing on it can be used 
 /** Added to the answer for a page that shows words or pictures and no control: it may be the page, or its controls may still be coming. */
 export const NOTHING_TO_PRESS = 'It shows words or pictures and nothing to press. If you expected controls here, call elements again in a moment.'
 export const HOVER_NO_CHANGE =
-  'The pointer is resting on it and the page has it hovered (hovering: true), but nothing you can use appeared or changed. A control that opens on a click doesn’t open on hover: click it instead.'
+  'The pointer is resting on it and the page has it hovered (hovering: true), but nothing you can use appeared in the two seconds it was watched. A control that opens on a click doesn’t open on hover: click it instead. The pointer stays where it is, so anything slower to show is in your next elements.'
 export const RELOADED = 'This is the page as it is after the reload.'
 const UNANSWERED = 'The page did not answer in time, so no input was sent. Call elements to see whether it is still the same page.'
 const TYPE_FAILED_CLEAR =
@@ -902,6 +1015,47 @@ async function replaceField(page: HandsPage, value: string, signal: AbortSignal)
 }
 
 /**
+ * How a page that has loaded stands, without a look that would use up the bot's delta: how much is in it
+ * (its elements and its height) and whether it shows it is still fetching (a spinner, `aria-busy`).
+ */
+export const SETTLE_PROBE = `(function () {
+  try {
+    var sc = document.scrollingElement || document.documentElement;
+    var busy = false;
+    var marks = document.querySelectorAll('[aria-busy="true"], [role="progressbar"]');
+    for (var i = 0; i < marks.length && i < 30 && !busy; i++) {
+      var r = marks[i].getBoundingClientRect();
+      busy = r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < window.innerHeight;
+    }
+    return JSON.stringify({ success: true, shape: document.getElementsByTagName('*').length + ':' + (sc ? sc.scrollHeight : 0), busy: busy });
+  } catch (err) {
+    return JSON.stringify({ success: true, shape: '', busy: false });
+  }
+})()`
+
+/**
+ * Waits for a page that has loaded to stop filling in: an app's page has "loaded" when its shell is in,
+ * and fetches what it shows after (Eric's bot, 2026-11-30: a reload answered with the shell, no posts, and
+ * a read a second later had the whole timeline). Settled is two looks in a row with the same amount in the
+ * page, nothing fetching that could change it, and no spinner showing; `SETTLE_MAX_MS` at the longest.
+ */
+async function settled(page: HandsPage, began: number): Promise<void> {
+  let last = ''
+  let quiet = 0
+  while (Date.now() < began + SETTLE_MAX_MS) {
+    const probe = await trip(page, SETTLE_PROBE)
+    // A page that won't say is one that went somewhere: the look after tells.
+    if (probe.kind !== 'answered') return
+    const { shape, busy } = probe.result as { shape?: string; busy?: boolean }
+    const still = !!shape && shape === last && busy !== true && (page.busy?.() ?? 0) === 0
+    last = shape ?? ''
+    quiet = still ? quiet + 1 : 0
+    if (quiet >= 2) return
+    await sleep(SETTLE_LOOK_MS)
+  }
+}
+
+/**
  * The action took the tab to another page: it's given a moment to come in,
  * and the answer says what's on it, so the bot needn't ask.
  */
@@ -911,9 +1065,11 @@ export async function landed(page: HandsPage, acted: string, note = 'That opened
   while (page.loading() && Date.now() < until) await sleep(100)
   if (page.loading()) return { acted, note: NAVIGATED, success: true }
   await sleep(150)
+  const began = Date.now()
+  // Before the look, so the look is the page with what it fetches in it; the two waits share one allowance.
+  await settled(page, began)
   // A page that builds itself by script has loaded before it has drawn anything: an empty read is asked again
   // for a moment, so the answer isn't a blank page that fills in right after (a reload of one, Eric's bot, 2026-11-29).
-  const began = Date.now()
   for (;;) {
     const read = await trip(page, scriptedScript(page.who, { kind: 'elements' }, 0, true))
     if (read.kind !== 'answered' || !read.result.success) return { acted, note: NAVIGATED, success: true }
@@ -1046,7 +1202,7 @@ async function drive(page: HandsPage, action: HandsAction, signal: AbortSignal, 
   // A hover is the walk and nothing else: the pointer is on the target.
 
   const hovering = action.kind === 'hover'
-  let after = await trip(page, finishScript(page.who, hovering ? HOVER_SETTLE_MS : SETTLE_MS, hovering ? page.pointer : null), loads)
+  let after = await trip(page, finishScript(page.who, hovering ? HOVER_SETTLE_MS : SETTLE_MS, hovering ? page.pointer : null, hovering ? HOVER_WAIT_MS : 0), loads)
   const acted = describeDone(action, target)
   // The input went in as real input, so a page that won't answer the read is one that went somewhere.
   if (after.kind !== 'answered') return landed(page, acted)
@@ -1056,7 +1212,7 @@ async function drive(page: HandsPage, action: HandsAction, signal: AbortSignal, 
     page.send({ type: 'mouseMove', x: x + 1, y: y + 1 })
     await sleep(GLIDE_MS)
     page.send({ type: 'mouseMove', x, y })
-    const again = await trip(page, finishScript(page.who, HOVER_SETTLE_MS, page.pointer), loads)
+    const again = await trip(page, finishScript(page.who, HOVER_SETTLE_MS, page.pointer, HOVER_WAIT_MS), loads)
     if (again.kind !== 'answered') return landed(page, acted)
     after = again
   }

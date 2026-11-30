@@ -3,16 +3,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { userDid } from '../src/main/sharedBrowserBot'
 import {
   HOVER_NO_CHANGE,
+  HOVER_WAIT_MS,
   NOTHING_TO_PRESS,
   RELOADED,
   SECRET_FIELD,
   SECRET_KIND,
+  SETTLE_PROBE,
   STILL_DRAWING,
   actOnPage,
   actionFrom,
+  addUpLooks,
   engineSource,
   landed,
   pressedKey,
+  realInput,
   stopped,
   type HandsInput,
   type HandsPage,
@@ -416,6 +420,147 @@ describe('the bot’s hands', () => {
   })
 })
 
+describe('a page that has loaded and is still filling in', () => {
+  afterEach(() => vi.useRealTimers())
+
+  // Eric's bot, 2026-11-30: reload "returned the app shell only", no posts, and a read a second later had the timeline.
+  /** An app's page: its shell is in at once, and `fills` probes later its content is; `fetching` says what it has out at each probe. */
+  function appPage(fills: number, options: { fetching?: (probe: number) => number; spinner?: (probe: number) => boolean } = {}): FakePage & { probes: number } {
+    const page = fakePage() as FakePage & { probes: number }
+    page.probes = 0
+    const filled = () => page.probes > fills
+    page.busy = () => options.fetching?.(page.probes) ?? 0
+    page.run = async code => {
+      if (code.includes(SETTLE_PROBE)) {
+        page.probes += 1
+        return JSON.stringify({ success: true, shape: filled() ? '900:5200' : `${60 + page.probes}:800`, busy: options.spinner?.(page.probes) === true })
+      }
+      page.scripts.push('read')
+      const elements = filled() ? [{ label: 'Post 1', ref: 'lnk-post-1', role: 'link' }, { label: 'Home', ref: 'lnk-home', role: 'link' }] : [{ label: 'Home', ref: 'lnk-home', role: 'link' }]
+      return JSON.stringify({ success: true, elements, title: 'Feed' })
+    }
+    return page
+  }
+
+  it('waits for the page to stop changing before the one look the bot gets', async () => {
+    vi.useFakeTimers()
+    const page = appPage(4)
+    const answer = landed(page, 'reloaded the page', RELOADED)
+    await vi.advanceTimersByTimeAsync(3000)
+    const result = await answer
+    expect(result).toMatchObject({ success: true, note: RELOADED })
+    expect(result.elements?.map(e => e.ref)).toEqual(['lnk-post-1', 'lnk-home'])
+    // One look, so its inventory is whole: looks in between would have left the bot a delta of a page it never saw.
+    expect(page.scripts).toEqual(['read'])
+  })
+
+  it('waits while the page has a fetch out or a spinner up, though nothing in it moves', async () => {
+    vi.useFakeTimers()
+    // Its shell stands still for five probes while the timeline is fetched, then it fills.
+    const still = (page: FakePage & { probes: number }) => {
+      const run = page.run
+      page.run = async code => (code.includes(SETTLE_PROBE) && page.probes < 5 ? (page.probes++, JSON.stringify({ success: true, shape: '60:800', busy: false })) : run(code))
+      return page
+    }
+    const fetching = still(appPage(5, { fetching: probe => (probe < 5 ? 1 : 0) }))
+    const first = landed(fetching, 'reloaded the page', RELOADED)
+    await vi.advanceTimersByTimeAsync(3000)
+    expect((await first).elements?.map(e => e.ref)).toContain('lnk-post-1')
+
+    const spinning = appPage(5, { spinner: probe => probe < 5 })
+    const run = spinning.run
+    spinning.run = async code => (code.includes(SETTLE_PROBE) && spinning.probes < 5 ? (spinning.probes++, JSON.stringify({ success: true, shape: '60:800', busy: true })) : run(code))
+    const second = landed(spinning, 'went back')
+    await vi.advanceTimersByTimeAsync(3000)
+    expect((await second).elements?.map(e => e.ref)).toContain('lnk-post-1')
+  })
+
+  it('looks anyway once the wait is up: a page that never rests is still answered', async () => {
+    vi.useFakeTimers()
+    const page = appPage(Infinity, { fetching: () => 2 })
+    const answer = landed(page, 'reloaded the page', RELOADED)
+    await vi.advanceTimersByTimeAsync(2400)
+    expect(page.scripts).toEqual([])
+    await vi.advanceTimersByTimeAsync(600)
+    expect(await answer).toMatchObject({ success: true, elements: [{ ref: 'lnk-home' }] })
+    expect(page.scripts).toEqual(['read'])
+  })
+
+  it('takes a page at rest after three looks, and one that went somewhere at once', async () => {
+    vi.useFakeTimers()
+    const page = appPage(0)
+    const answer = landed(page, 'went forward')
+    await vi.advanceTimersByTimeAsync(1000)
+    await answer
+    // The first look has nothing to compare with; two more the same and it is at rest.
+    expect(page.probes).toBe(3)
+    const gone = fakePage()
+    gone.run = async code => (code.includes(SETTLE_PROBE) ? new Promise(() => undefined) : JSON.stringify({ success: true, elements: [{ label: 'Home', ref: 'lnk-home', role: 'link' }] }))
+    let loads = 0
+    gone.loads = () => loads
+    const left = landed(gone, 'clicked link "Home"')
+    await vi.advanceTimersByTimeAsync(400)
+    loads = 1
+    await vi.advanceTimersByTimeAsync(400)
+    expect(await left).toMatchObject({ success: true, elements: [{ ref: 'lnk-home' }] })
+  })
+})
+
+describe('a hover that shows nothing at first', () => {
+  // Eric's bot, 2026-11-30: a profile card "never rendered". The pointer was on it and the page had it
+  // hovered; the answer came back at 650 ms, and the card takes a second and a fetch to show.
+  it('is watched for two seconds, where a click is looked at once', async () => {
+    const page = fakePage()
+    const codes: string[] = []
+    const run = page.run
+    page.run = async code => (codes.push(code), run(code))
+    await actOnPage(page, { kind: 'hover', ref: 'btn-buy' }, live())
+    await actOnPage(page, { kind: 'click', ref: 'btn-buy' }, live())
+    const [hover, click] = codes.filter(code => code.includes("watch('strike')"))
+    expect(hover).toContain(`Date.now() - began < ${HOVER_WAIT_MS}`)
+    expect(click).toContain('Date.now() - began < 0')
+    expect(HOVER_NO_CHANGE).toContain('two seconds')
+  })
+
+  it('adds its looks up, so the answer is everything since the bot’s last look', () => {
+    const before = { changed: [{ ref: 'btn-like', label: 'Like 12' }, { ref: 'inp-q', value: 'a' }], removed: ['lnk-old'], rebound: ['lnk-a', 'lnk-b'], same: 40 }
+    const now = { added: [{ ref: 'btn-follow', role: 'button', label: 'Follow heron' }], changed: [{ ref: 'btn-like', label: 'Like 13' }, { ref: 'btn-more', disabled: true }], removed: ['lnk-b', 'inp-q'], rebound: ['lnk-a', 'lnk-c'], same: 38 }
+    const sum = addUpLooks(before, now)
+    expect(sum).toEqual({
+      added: [{ ref: 'btn-follow', role: 'button', label: 'Follow heron' }],
+      // The later word on a thing stands; one that has since gone isn't a change.
+      changed: [{ ref: 'btn-like', label: 'Like 13' }, { ref: 'btn-more', disabled: true }],
+      removed: ['lnk-old', 'lnk-b', 'inp-q'],
+      rebound: ['lnk-a', 'lnk-c'],
+      same: 38
+    })
+    // A change in two parts keeps both.
+    expect(addUpLooks({ changed: [{ ref: 'inp-q', value: 'a' }] }, { changed: [{ ref: 'inp-q', disabled: true }] }).changed).toEqual([{ ref: 'inp-q', value: 'a', disabled: true }])
+    // Nothing either time is nothing, with the count as it is now.
+    expect(addUpLooks({ same: 3 }, { same: 3 })).toEqual({ same: 3 })
+    // It goes into the page as source.
+    const fromSource = new Function(`return (${addUpLooks.toString()})`)() as typeof addUpLooks
+    expect(fromSource(before, now)).toEqual(sum)
+  })
+})
+
+describe('the pointer’s events, as a real mouse sends them', () => {
+  it('says where on the screen each is, and how far a move came', () => {
+    const origin = { x: 900, y: 140 }
+    expect(realInput({ type: 'mouseMove', x: 100, y: 60 }, 1, origin, null)).toEqual({ type: 'mouseMove', x: 100, y: 60, globalX: 1000, globalY: 200 })
+    expect(realInput({ type: 'mouseMove', x: 100, y: 60 }, 1, origin, { x: 90, y: 64 })).toEqual({ type: 'mouseMove', x: 100, y: 60, globalX: 1000, globalY: 200, movementX: 10, movementY: -4 })
+    // A zoomed page's pixels aren't the window's.
+    expect(realInput({ type: 'mouseDown', x: 31, y: 60, button: 'left', clickCount: 1 }, 1.5, origin, { x: 0, y: 0 })).toEqual({ type: 'mouseDown', x: 47, y: 90, button: 'left', clickCount: 1, globalX: 947, globalY: 230 })
+    expect(realInput({ type: 'mouseWheel', x: 10, y: 10, deltaX: 0, deltaY: -120 }, 1, null, null)).toEqual({ type: 'mouseWheel', x: 10, y: 10, deltaX: 0, deltaY: -120 })
+    // A key is nowhere.
+    const key = { type: 'keyDown' as const, keyCode: 'Enter' }
+    expect(realInput(key, 2, origin, null)).toBe(key)
+  })
+})
+
+/** The settle probe's answer for a page with nothing coming in. */
+const AT_REST = JSON.stringify({ success: true, shape: '40:600', busy: false })
+
 describe('a page that has loaded and not drawn yet', () => {
   afterEach(() => vi.useRealTimers())
 
@@ -423,7 +568,8 @@ describe('a page that has loaded and not drawn yet', () => {
   function slowPage(drawn: number): FakePage {
     const page = fakePage()
     let reads = 0
-    page.run = async () => {
+    page.run = async code => {
+      if (code.includes(SETTLE_PROBE)) return AT_REST
       reads += 1
       page.scripts.push('read')
       return reads > drawn
@@ -447,7 +593,8 @@ describe('a page that has loaded and not drawn yet', () => {
     // An article, a "thank you" page: no elements on any read, and it is not still drawing.
     vi.useFakeTimers()
     const page = fakePage()
-    page.run = async () => {
+    page.run = async code => {
+      if (code.includes(SETTLE_PROBE)) return AT_REST
       page.scripts.push('read')
       return JSON.stringify({ success: true, elements: [], title: 'Thank you', drawn: true, note: 'No interactive elements found — the page may still be loading.' })
     }
