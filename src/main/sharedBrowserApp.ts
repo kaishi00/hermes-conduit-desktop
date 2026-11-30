@@ -275,6 +275,8 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
     onPaused: (key, paused) => {
       if (paused) stopActing(key, 'paused')
     },
+    // The user took the page to mark it: what the bot was doing in it stops there, before the page's clicks become marks.
+    onMarking: key => stopActing(key, 'user'),
     onHere: (contentsId, key, here) => sendTo(contentsId, IPC.browserHere, { key, here }),
     onStill: (contentsId, key, picture) => sendTo(contentsId, IPC.browserStill, { key, picture }),
     onAsk: (key, ask) => {
@@ -355,7 +357,7 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
       // The page is still loading, or went away: the message goes with the page alone.
     }
     const marks = await browser.marks(key)
-    return { url: page.url, title: page.title, selection, ...(marks.length ? { marks } : {}) }
+    return { tabId: page.tabId, url: page.url, title: page.title, selection, ...(marks.length ? { marks } : {}) }
   })
   ipcMain.handle(IPC.browserClear, async (_event, key: unknown) => {
     if (typeof key === 'string' && parseBrowserKey(key)) await browser.clear(key)

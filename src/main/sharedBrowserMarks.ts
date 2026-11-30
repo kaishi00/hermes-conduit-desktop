@@ -433,7 +433,8 @@ export function marksFrom(value: unknown): PageMarks {
 /** A mark as its chip says it: the thing's own words, or what it is. */
 export function markLabel(mark: Pick<PageMark, 'what' | 'text'>): string {
   const quoted = /"(.+)"$/.exec(mark.what)?.[1]
-  return (quoted || mark.text || mark.what).slice(0, 40)
+  // By character, so a chip never ends on half of one.
+  return [...(quoted || mark.text || mark.what)].slice(0, 40).join('')
 }
 
 /** The bot is told this for an action it asks for while the user is marking the page. */

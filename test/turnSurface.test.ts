@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MARKS_CAPABILITY, addTurnBrowser, mayGoLater, refusedSend, reportBody, sha256Hex, surfaceFor, turnBrowserOf, viewingForPlugin } from '../src/renderer/src/state/turnSurface'
+import { MARKS_CAPABILITY, addTurnBrowser, marksReported, mayGoLater, refusedSend, reportBody, sendsWithMarks, sha256Hex, surfaceFor, turnBrowserOf, viewingForPlugin, type SentMarks } from '../src/renderer/src/state/turnSurface'
 import { GatewayError } from '../src/renderer/src/gateway'
 
 describe('where a message was sent from', () => {
@@ -29,6 +29,65 @@ describe('where a message was sent from', () => {
     expect(viewingForPlugin(viewing, ['turn-surface', 'turn-surface-browser'])).toEqual({ url: 'https://cabins.example/', title: 'Lakeside Cabins', selection: '' })
     expect(viewingForPlugin(viewing, ['turn-surface-browser', MARKS_CAPABILITY])).toBe(viewing)
     expect(viewingForPlugin(null, [MARKS_CAPABILITY])).toBeNull()
+  })
+
+  const marked = { tabId: 't2', url: 'https://cabins.example/', title: 'Lakeside Cabins', selection: '', marks: [{ n: 1, what: 'button "Check dates"', text: 'Check dates', selector: '#dates' }] }
+
+  it("says whose marks a report took, and never sends the tab's id with the message", () => {
+    const takes = ['turn-surface-browser', MARKS_CAPABILITY]
+    expect(marksReported('furina', marked, takes)).toEqual({ key: 'furina', tabId: 't2' })
+    // A page with no marks, a report that went without the page, and a plugin the marks were left out for: nothing went.
+    expect(marksReported('furina', { ...marked, marks: [] }, takes)).toBeNull()
+    expect(marksReported('furina', { tabId: 't2', url: marked.url, title: marked.title, selection: '' }, takes)).toBeNull()
+    expect(marksReported('furina', null, takes)).toBeNull()
+    expect(marksReported('furina', viewingForPlugin(marked, ['turn-surface-browser']), ['turn-surface-browser'])).toBeNull()
+    expect(marksReported('furina', marked, ['turn-surface-browser'])).toBeNull()
+    expect(JSON.stringify(reportBody('s1', 'abc', 'mac', 'typed', false, marked, true))).not.toContain('t2')
+  })
+
+  it('takes marks down once their message has gone, whichever of the report and the send ends first', () => {
+    const down: SentMarks[] = []
+    const sends = sendsWithMarks(marks => down.push(marks))
+    const marks = { key: 'furina', tabId: 't2' }
+    // The report ends, then Hermes takes the send.
+    sends.reported(sends.start('s1'), marks)
+    expect(down).toEqual([])
+    sends.gone('s1')
+    expect(down).toEqual([marks])
+    // A slow report: the send was let go after 600 ms and Hermes has it before the plugin answers.
+    const slow = sends.start('s1')
+    sends.gone('s1')
+    expect(down).toHaveLength(1)
+    sends.reported(slow, { key: 'furina', tabId: 't3' })
+    expect(down).toEqual([marks, { key: 'furina', tabId: 't3' }])
+    // A send with no marks takes nothing down, and one that's gone is gone once.
+    sends.reported(sends.start('s2'), null)
+    sends.gone('s2')
+    sends.gone('s1')
+    expect(down).toHaveLength(2)
+  })
+
+  it('leaves the marks on the page when the send did not go', () => {
+    const down: SentMarks[] = []
+    const sends = sendsWithMarks(marks => down.push(marks))
+    // Refused after its report: the words are back in the composer with the marks still up.
+    sends.reported(sends.start('s1'), { key: 'furina', tabId: 't2' })
+    sends.dropped('s1')
+    sends.gone('s1')
+    expect(down).toEqual([])
+    // Refused before a slow report ends: what the report took stays up too.
+    const slow = sends.start('s1')
+    sends.dropped('s1')
+    sends.reported(slow, { key: 'furina', tabId: 't2' })
+    expect(down).toEqual([])
+    // The next try takes them down, and the earlier send's late report takes nothing more.
+    sends.reported(sends.start('s1'), { key: 'furina', tabId: 't2' })
+    sends.gone('s1')
+    expect(down).toEqual([{ key: 'furina', tabId: 't2' }])
+    // Another chat's send doesn't take this chat's.
+    sends.reported(sends.start('s1'), { key: 'furina', tabId: 't2' })
+    sends.gone('s9')
+    expect(down).toHaveLength(1)
   })
 
   it("finds a chat's shared browser by the chat's session as it stands at the send", () => {

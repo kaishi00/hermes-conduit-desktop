@@ -179,6 +179,8 @@ describe('what a page says of its marks', () => {
     expect(markLabel({ what: 'picture "Pine Cabin by the water"', text: '' })).toBe('Pine Cabin by the water')
     expect(markLabel({ what: 'drawing', text: '' })).toBe('drawing')
     expect(markLabel({ what: 'paragraph', text: 'w'.repeat(90) })).toHaveLength(40)
+    // Cut by character: a picture of two code units is never halved.
+    expect(markLabel({ what: 'paragraph', text: '🏕'.repeat(50) })).toBe('🏕'.repeat(40))
   })
 
   it('tells a bot that acts meanwhile to wait for the message', () => {

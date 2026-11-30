@@ -136,6 +136,11 @@ export interface ViewingChip {
 /** The bot's hands are on the browser: acting, not paused and not held waiting for the user's OK. */
 export const botAtWork = (state: Pick<BrowserState, 'working' | 'paused' | 'asking'> | null): boolean => !!state && state.working && !state.paused && !state.asking
 
+/** What the main process hears of the chat a page shows: its session, its bot's browser, and whether its plugin takes marks once that's known. */
+export function chatNote(sessionId: string | null, key: string | null, marks: boolean | null): { sessionId: string | null; key: string | null; marks?: boolean } {
+  return { sessionId: key ? sessionId : null, key, ...(key && marks !== null ? { marks } : {}) }
+}
+
 /** Which page a chat's messages go with: the one on screen in its bot's browser, unless it was left out. */
 export function viewedPage(state: BrowserState | null, shown: boolean, leftOut: string | null): { url: string; title: string } | null {
   if (!state || !(shown || state.inWindow)) return null
@@ -175,20 +180,22 @@ export function useChatBrowser(options: {
   const sessionRef = useRef(sessionId)
   sessionRef.current = sessionId
   // Whether this chat's plugin takes the user's marks with a message: the browser's bar has Mark only then.
-  const [marksTaken, setMarksTaken] = useState(false)
+  // Null until the chat's dashboard has said: the browser keeps the Mark it has, which another window's chat may have given it.
+  const [marksTaken, setMarksTaken] = useState<{ key: string; taken: boolean } | null>(null)
   useEffect(() => {
     if (!key) return
     let live = true
     void marksServed().then(served => {
-      if (live) setMarksTaken(served)
+      if (live && served !== null) setMarksTaken({ key, taken: served })
     })
     return () => {
       live = false
     }
   }, [sessionId, key])
+  const marks = key && marksTaken?.key === key ? marksTaken.taken : null
   useEffect(() => {
-    window.conduit.browser.noteChat({ sessionId: key ? sessionId : null, key, ...(key ? { marks: marksTaken } : {}) })
-  }, [sessionId, key, marksTaken])
+    window.conduit.browser.noteChat(chatNote(sessionId, key, marks))
+  }, [sessionId, key, marks])
   useEffect(() => {
     const offReveal = window.conduit.browser.onReveal(revealed => {
       if (revealed === keyRef.current) latest.current.onReveal()

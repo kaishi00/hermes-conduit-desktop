@@ -20,7 +20,7 @@ import {
   type BrowserState
 } from '../src/shared/sharedBrowser'
 import { NO_PAGE, PAGE_TEXT_NOTE, PREVIEW_READ_MAX_CHARS, WORKING_BETWEEN_STEPS_MS, WORKING_LINGERS_MS, WorkingLine, answer, failure, windowText, withTabs } from '../src/main/sharedBrowserBot'
-import { BROWSER_COLUMN, CHAT_BESIDE_BROWSER, askedDraft, botAtWork, clippedBox, coverPoints, drawnBox, reachesOver, shownBrowserWidth, viewedPage } from '../src/renderer/src/state/sharedBrowser'
+import { BROWSER_COLUMN, CHAT_BESIDE_BROWSER, askedDraft, botAtWork, chatNote, clippedBox, coverPoints, drawnBox, reachesOver, shownBrowserWidth, viewedPage } from '../src/renderer/src/state/sharedBrowser'
 import { reportBody, surfaceFor } from '../src/renderer/src/state/turnSurface'
 
 const HOST = 'https://hermes.example.com'
@@ -292,6 +292,15 @@ describe("the browser's panel beside the chat", () => {
     expect(viewedPage(browser({ activeId: 't1' }), true, 'https://www.b.example/menu')?.url).toBe('https://a.example/')
     expect(viewedPage(browser({ tabs: [], activeId: null }), true, null)).toBeNull()
     expect(viewedPage(null, true, null)).toBeNull()
+  })
+
+  it('tells the main process whether a chat takes marks only once its dashboard has said', () => {
+    // Not known yet (a chat window just opened): nothing is said, so the browser keeps the Mark another window's chat gave it.
+    expect(chatNote('s1', 'k', null)).toEqual({ sessionId: 's1', key: 'k' })
+    expect(chatNote('s1', 'k', true)).toEqual({ sessionId: 's1', key: 'k', marks: true })
+    expect(chatNote('s1', 'k', false)).toEqual({ sessionId: 's1', key: 'k', marks: false })
+    // A page that shows no chat names none.
+    expect(chatNote('s1', null, true)).toEqual({ sessionId: null, key: null })
   })
 
   it("puts what the page menu's Ask picked in the draft", () => {

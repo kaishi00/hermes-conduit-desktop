@@ -47,6 +47,8 @@ export function browserPartition(key: string): string {
 
 /** How long after a click the page is asked for its marks: the click's own handler has run by then. */
 const MARK_READ_MS = 60
+/** How long turning Mark on waits for a page that is still loading. */
+const MARK_READY_WAIT_MS = 3_000
 
 interface Tab {
   id: string
@@ -114,6 +116,8 @@ export interface SharedBrowserDeps {
   onStill(contentsId: number, key: string, picture: string | null): void
   /** The user did something in a page (a key, a click, a scroll): the bot's hands give way. */
   onHumanInput?(key: string, tabId: string, kind: HumanInput): void
+  /** The user turned Mark on in the page on screen. */
+  onMarking?(key: string): void
   /** The user paused the bot in a browser, or let it go on. */
   onPaused?(key: string, paused: boolean): void
   /** The page menu's Ask: what the user picked on a page goes to the chat beside it. */
@@ -198,6 +202,18 @@ export class SharedBrowser {
     if (!space || !tab || (!tab.marking && !tab.marks?.length)) return []
     await this.markPage(space, tab, 'read')
     return tab.marks ?? []
+  }
+
+  /** Turns Mark on in a tab's page, once the page is in: one still coming is given a moment, and has nothing to mark until then. */
+  private async markOn(space: Workspace, tab: Tab): Promise<void> {
+    for (let waited = 0; !tab.ready && waited < MARK_READY_WAIT_MS; waited += 100) await new Promise(resolve => setTimeout(resolve, 100))
+    // Still not in, closed, or no longer the page on screen: the keys stay where they were.
+    if (!tab.ready || !space.tabs.includes(tab) || space.activeId !== tab.id) return
+    // The bot's action in flight stops first: its clicks would land on the marking and pin marks of its own.
+    this.deps.onMarking?.(space.key)
+    // The page has the keys while it's marked, so Escape there ends it.
+    this.focusPage(space, tab)
+    await this.markPage(space, tab, 'on')
   }
 
   /** Tells a tab's page about its marks and takes its answer: what the page says is what the tab shows. */
@@ -487,17 +503,15 @@ export class SharedBrowser {
       this.deps.onPaused?.(key, command.paused)
       return
     }
-    if (command.kind === 'marks-sent') {
-      const marked = this.tab(space, space.activeId)
-      if (marked && (marked.marking || marked.marks?.length)) void this.markPage(space, marked, 'end')
-      return
-    }
     const tab = this.tab(space, command.tabId)
     if (!tab) return
+    if (command.kind === 'marks-sent') {
+      // The tab the message's page was in, whichever is on screen by now.
+      if (tab.marking || tab.marks?.length) void this.markPage(space, tab, 'end')
+      return
+    }
     if (command.kind === 'mark') {
-      // The page has the keys while it's marked, so Escape there ends it.
-      if (command.on) this.focusPage(space, tab)
-      void this.markPage(space, tab, command.on ? 'on' : 'off')
+      void (command.on ? this.markOn(space, tab) : this.markPage(space, tab, 'off'))
       return
     }
     if (command.kind === 'unmark') {
