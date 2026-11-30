@@ -83,6 +83,11 @@ function ClarifyCard({ request, chatTitle }: { request: PendingRequest; chatTitl
 
   const skipAll = async () => {
     setError(null)
+    // A relayed question's batch is left blank one question at a time, as the plugin takes it.
+    if (request.relay) {
+      for (const q of questions) if (!(q.qid in locked)) await lock(q, null)
+      return
+    }
     try {
       await window.conduit.answerRequest(request.id, {})
     } catch (e) {

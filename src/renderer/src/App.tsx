@@ -106,7 +106,7 @@ import type { Room } from './state/groups'
 import { useRooms } from './state/useGroups'
 import { useChat } from './state/useChat'
 import { useChatList } from './state/useChatList'
-import { askedInChat, chatIdsOf, unmatchedWaiting, type WaitingRow } from './state/needsYou'
+import { askedInChat, chatIdsOf, rowCards, unmatchedWaiting, type WaitingRow } from './state/needsYou'
 import { useRequests, useWaiting } from './state/useNeedsYou'
 import { clearExpired, useExpiredQuestions } from './state/expiredQuestions'
 import {
@@ -2407,7 +2407,14 @@ function Shell({
     return pulseChips(savedHosts ?? [], status.url ?? '', pulseUnseen, counts, hostName).map(chip => ({ ...chip, current: chip.url === shown }))
   }, [savedHosts, status.url, pulseUnseen, keptPulse, shownPulseHost])
   const needsCount = requests.length + waitingRows.length + otherWaiting.length
-  const openRequests = useMemo(() => requests.filter(r => r.sessionId && r.sessionId === chat.liveId), [requests, chat.liveId])
+  // The chat's requests, and the questions the plugin relays from another Hermes process drawn from their rows.
+  const openRequests = useMemo(
+    () => [
+      ...requests.filter(r => r.sessionId && r.sessionId === chat.liveId),
+      ...rowCards(waiting.rows, requests, selected.profile, [chat.liveId, chat.storedId, selected.id])
+    ],
+    [requests, chat.liveId, waiting.rows, selected.profile, chat.storedId, selected.id]
+  )
   const expiredQuestions = useExpiredQuestions(chat.liveId)
   // Running and Needs approval on the list's rows: the gateway's live registry while the list shows, the
   // plugin's waiting list, and the open chat's own turn and requests.

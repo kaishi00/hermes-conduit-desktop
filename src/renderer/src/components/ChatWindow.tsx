@@ -9,7 +9,7 @@ import { useBots } from '../state/useBots'
 import { useDashboardProfiles } from '../state/useDashboardProfiles'
 import { useChat } from '../state/useChat'
 import { useRequests, useWaiting } from '../state/useNeedsYou'
-import { askedInChat } from '../state/needsYou'
+import { askedInChat, rowCards } from '../state/needsYou'
 import { useCommands } from '../state/useCommands'
 import { useAgents } from '../state/useAgents'
 import { useChatTasks } from '../state/useChatTasks'
@@ -232,10 +232,17 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
   }, [title, botTitle, botChat, docked])
 
   const requests = useRequests()
-  const openRequests = useMemo(() => requests.filter(r => r.sessionId && r.sessionId === chat.liveId), [requests, chat.liveId])
   // A question the bot asked here that waits past its turn, as in the main window.
   const waitingProfiles = useMemo(() => [profile ?? ''], [profile])
   const waiting = useWaiting(connected, waitingProfiles)
+  // The chat's requests, and the questions the plugin relays drawn from their rows, as in the main window.
+  const openRequests = useMemo(
+    () => [
+      ...requests.filter(r => r.sessionId && r.sessionId === chat.liveId),
+      ...rowCards(waiting.rows, requests, profile, [chat.liveId, chat.storedId, request.id])
+    ],
+    [requests, chat.liveId, waiting.rows, profile, chat.storedId, request.id]
+  )
   const askedHere = useMemo(
     () => askedInChat(waiting.rows, profile, [chat.storedId, request.id, chat.liveId]),
     [waiting.rows, profile, chat.storedId, request.id, chat.liveId]

@@ -7,6 +7,9 @@
  *   every chat of a profile with a wait, the phone's Needs you list
  *   (hermes-conduit issue 1705). It only reads; a row opens its chat, where
  *   the resume replays the request as a card.
+ * - A relayed question (asked in another Hermes process, so Hermes drew no
+ *   card in the chat): its row's `decision` drawn as a card in the chat that
+ *   asked, answered through the plugin (`rowCards`, hermes-conduit issue 3626).
  * - Its questions: what a bot asked that waits past its turn (work_propose,
  *   and clarify questions kept after they ran out, notifier 0.189.0). Each is a
  *   row that opens the chat that asked, as the phone's (open-only, Eric
@@ -19,6 +22,7 @@ import { inputPromptView } from './inputPrompts'
 import { t } from '../../../shared/i18n'
 
 export const WAITING_PATH = '/api/plugins/conduit_push/waiting'
+export const WAITING_ANSWER_PATH = '/api/plugins/conduit_push/waiting/answer'
 
 /** How often the waiting list is read while the window is on screen, as the phone does. */
 export const WAITING_POLL_MS = 20_000
@@ -39,14 +43,39 @@ export interface WaitingRow {
   roomId?: string
   /** A question that waits past its turn: its card, drawn in the chat that asked. */
   question?: WorkQuestion
+  /**
+   * A relayed question's card (the row's `decision`, notifier 0.177.17), for the chat to draw when Hermes
+   * drew none there; only from a plugin that takes its answer (`card_answers`, notifier 0.215.0).
+   */
+  decision?: { requestId: string; questions: ClarifyQuestion[] }
 }
 
 export function waitingPath(profile?: string): string {
   return profile ? `${WAITING_PATH}?profile=${encodeURIComponent(profile)}` : WAITING_PATH
 }
 
+export function waitingAnswerPath(profile?: string): string {
+  return profile ? `${WAITING_ANSWER_PATH}?profile=${encodeURIComponent(profile)}` : WAITING_ANSWER_PATH
+}
+
+/** A row's `decision` as the card's questions: its batch, or the one question it asks. */
+function rowDecision(raw: unknown): WaitingRow['decision'] {
+  if (!raw || typeof raw !== 'object') return undefined
+  const card = raw as Record<string, unknown>
+  const requestId = typeof card.request_id === 'string' ? card.request_id : ''
+  if (card.kind !== 'clarify' || !requestId) return undefined
+  const batch = clarifyQuestions(card)
+  const questions = batch.length
+    ? batch
+    : typeof card.question === 'string' && card.question.trim()
+      ? clarifyQuestions({ questions: [{ qid: '0', question: card.question, choices: card.choices }] })
+      : []
+  return questions.length ? { requestId, questions } : undefined
+}
+
 export function waitingFromResponse(body: unknown, profile?: string): WaitingRow[] {
   const list = body && typeof body === 'object' ? (body as { waiting?: unknown }).waiting : undefined
+  const cards = !!body && typeof body === 'object' && (body as { card_answers?: unknown }).card_answers === true
   const rows: WaitingRow[] = []
   for (const raw of Array.isArray(list) ? list : []) {
     if (!raw || typeof raw !== 'object') continue
@@ -63,7 +92,8 @@ export function waitingFromResponse(body: unknown, profile?: string): WaitingRow
       questions: typeof item.questions === 'number' ? item.questions : 0,
       at: at > 0 && at < 1e11 ? at * 1000 : at,
       profile,
-      ...(room ? { roomId: room } : {})
+      ...(room ? { roomId: room } : {}),
+      ...(cards && item.kind === 'question' && rowDecision(item.decision) ? { decision: rowDecision(item.decision) } : {})
     })
   }
   return [...rows, ...askedRows(body, profile)]
@@ -79,6 +109,48 @@ export function askedInChat(rows: readonly WaitingRow[], profile: string | undef
   return rows
     .filter(row => row.question && (row.profile && row.profile !== 'default' ? row.profile : '') === name && row.sessionIds.some(id => own.has(id)))
     .sort((a, b) => (a.at || Infinity) - (b.at || Infinity))
+}
+
+/** Relayed questions answered on this computer: their cards go before the next read drops the row. */
+const settledRows = new Set<string>()
+
+export function noteRowSettled(requestId: string): void {
+  settledRows.add(requestId)
+}
+
+/**
+ * The chat's relayed questions as cards, after the phone's (hermes-conduit
+ * issue 2556): its profile's rows naming one of the ids it goes by that carry
+ * a `decision`, unless Hermes' own card in the chat holds the wait (a live
+ * request in that chat). One question per row, drawn and answered as Hermes'
+ * questions are, through the plugin (`lockAnswer`).
+ */
+export function rowCards(
+  rows: readonly WaitingRow[],
+  requests: readonly PendingRequest[],
+  profile: string | undefined,
+  ids: readonly (string | null | undefined)[]
+): PendingRequest[] {
+  const own = new Set(ids.filter((id): id is string => !!id))
+  if (!own.size) return []
+  const name = profile && profile !== 'default' ? profile : ''
+  const live = requests.filter(r => r.method === 'clarify' && own.has(r.sessionId))
+  const sessionId = ids.find((id): id is string => !!id)!
+  return rows.flatMap(row => {
+    const decision = row.decision
+    if (!decision || settledRows.has(decision.requestId) || (row.profile && row.profile !== 'default' ? row.profile : '') !== name) return []
+    if (!row.sessionIds.some(id => own.has(id)) || live.length) return []
+    return [
+      {
+        id: `relay-${decision.requestId}`,
+        method: 'clarify' as const,
+        sessionId,
+        params: { questions: decision.questions.map(q => ({ qid: q.qid, question: q.question, choices: q.choices, multi_select: q.multiSelect })) },
+        receivedAt: row.at,
+        relay: { requestId: decision.requestId, ...(row.profile ? { profile: row.profile } : {}) }
+      }
+    ]
+  })
 }
 
 /** A row for a question that waits past its turn (from /waiting's questions). */

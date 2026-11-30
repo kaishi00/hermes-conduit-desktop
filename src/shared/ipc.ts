@@ -203,6 +203,11 @@ export interface PendingRequest {
    * request: a question is one per prompt and is answered whole through `answerRequest`, never `clarify.lock`.
    */
   authority?: boolean
+  /**
+   * A question the plugin relays (asked in another Hermes process), drawn from its Needs you row's `decision`
+   * as the phone draws it: answered one question at a time through the plugin's `/waiting/answer`.
+   */
+  relay?: { requestId: string; profile?: string }
 }
 
 /** A failure carries Hermes' code and, for a gateway refusal, its machine-readable `data.reason` (SESSION_NOT_OWNED, say). */
