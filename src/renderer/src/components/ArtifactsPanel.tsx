@@ -474,7 +474,8 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
         else readSaved()
       }
     } catch (e) {
-      setNote(savedIds.has(item.id) ? t("Couldn't Remove from Saved") : t("Couldn't Save"))
+      // Not over another dashboard's or profile's list, which it isn't about.
+      if (stillShown()) setNote(savedIds.has(item.id) ? t("Couldn't Remove from Saved") : t("Couldn't Save"))
       console.warn(e)
     } finally {
       setBusy(null)

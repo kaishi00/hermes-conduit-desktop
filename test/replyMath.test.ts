@@ -137,4 +137,14 @@ describe('math in replies (issue 3572)', () => {
     expect(latex('so $\\text{https://example.com}$ holds')).toEqual([])
     expect(latex('so $$\\text{https://example.com}$$ holds')).toEqual(['\\text{https://example.com}'])
   })
+
+  it("reads #923's review cases", () => {
+    // A label with brackets one level deep, or an escaped one, is still a whole link.
+    expect(latex('see $[the [main] branch](https://example.com)$ here')).toEqual([])
+    expect(latex('see $[a\\]b](https://example.com)$ here')).toEqual([])
+    // A refused pair's close opens nothing.
+    expect(latex('so $$[docs](/help)$$ and $$x$$ holds')).toEqual(['x'])
+    // A definition after a thematic break is taken out of the text.
+    expect(latex('Intro\n\n---\n[id]: /target/$x$')).toEqual([])
+  })
 })

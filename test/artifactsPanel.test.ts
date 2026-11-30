@@ -618,4 +618,28 @@ describe('the Artifacts page: Saved follows the dashboard and the profile (deskt
     expect([...host.querySelectorAll('.artifact-name')].map(n => n.textContent)).toEqual(['sky.png'])
     act(() => root.unmount())
   })
+
+  it('leaves the new profile’s Saved set alone when a removal started before the switch answers after it', async () => {
+    let releaseDelete: (value: unknown) => void = () => undefined
+    const shared = { ...row('/shared/both.png', 1_000), pinned_at: 2_000 }
+    http.mockImplementation((method: string, path: string) => {
+      if (path.startsWith('/api/fs/read-data-url')) return Promise.resolve({ dataUrl: 'data:image/png;base64,AAAA' })
+      if (path.includes('/artifacts/pins') && method === 'DELETE') return new Promise(resolve => (releaseDelete = resolve))
+      if (path.includes('/artifacts/pins')) return Promise.resolve({ ok: true, pins: [shared] })
+      if (path.includes('profile=atlas')) return Promise.resolve({ ok: true, items: [row('/shared/both.png', 1_000)], next_before: null })
+      return Promise.resolve({ ok: true, items: [], next_before: null })
+    })
+    const { host, root, render } = await draw()
+    render({ profile: 'atlas' })
+    await settle()
+    act(() => host.querySelector<HTMLButtonElement>('button[aria-label="Remove from Saved"]')!.click())
+    await settle()
+    render({ profile: 'furina' })
+    await settle()
+    expect(savedChip(host).textContent).toBe('Saved 1')
+    releaseDelete({ ok: true })
+    await settle()
+    expect(savedChip(host).textContent).toBe('Saved 1')
+    act(() => root.unmount())
+  })
 })

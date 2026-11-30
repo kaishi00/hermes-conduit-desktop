@@ -57,6 +57,15 @@ export const MAXIMUM_LENGTH = 600
 /** How far past `\(` its close is looked for: room for the spaces around the longest formula drawn (the phone's searchLength). */
 export const SEARCH_LENGTH = 2 * MAXIMUM_LENGTH
 
+/** An inline link's `(address "title")` after its `]`. */
+const DESTINATION = String.raw`\((?:[^()\s]|\([^()\s]*\))*(?:\s+"[^"\n]*")?\)`
+/** A link's `[label]`: escapes, and brackets one level deep, as the parser takes them (`[the [main] branch]`, `[a\]b]`). */
+const LABEL = String.raw`\[(?:\\.|[^\[\]\\\n]|\[(?:\\.|[^\[\]\\\n])*\])*\]`
+const DESTINATION_PATTERN = new RegExp(String.raw`\]` + DESTINATION, 'g')
+const INLINE_LINK_PATTERN = new RegExp(LABEL + DESTINATION, 'g')
+/** A thematic break's line: `---`, `***` or `___`, spaces allowed between. */
+const THEMATIC_BREAK = /^ {0,3}(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$/
+
 /**
  * The link addresses in `text`, where a `$` is never a formula: an inline link's `[…](here)`,
  * a reference definition's `[1]: here`, an autolink's `<here>` and a bare web address.
@@ -64,7 +73,7 @@ export const SEARCH_LENGTH = 2 * MAXIMUM_LENGTH
 export function linkDestinations(text: string): Array<[number, number]> {
   const found: Array<[number, number]> = []
   if (text.includes('](')) {
-    for (const m of text.matchAll(/\]\((?:[^()\s]|\([^()\s]*\))*(?:\s+"[^"\n]*")?\)/g)) found.push([m.index + 1, m.index + m[0].length])
+    for (const m of text.matchAll(DESTINATION_PATTERN)) found.push([m.index + 1, m.index + m[0].length])
   }
   if (text.includes(']:')) found.push(...referenceDefinitions(text))
   if (text.includes('<')) {
@@ -82,13 +91,13 @@ export function inlineLinkDestinations(text: string): Array<[number, number]> {
   const found: Array<[number, number]> = []
   if (!text.includes('](')) return found
   // A whole link, its `[label]` too: `](x)` with no label is text.
-  for (const m of text.matchAll(/\[[^\]\n]*\]\((?:[^()\s]|\([^()\s]*\))*(?:\s+"[^"\n]*")?\)/g)) found.push([m.index, m.index + m[0].length])
+  for (const m of text.matchAll(INLINE_LINK_PATTERN)) found.push([m.index, m.index + m[0].length])
   return found
 }
 
 /**
  * The reference definitions' lines the parser takes out of the text: one at the start, after a
- * blank line, a heading or another definition. One continuing a paragraph is text, so its formulas
+ * blank line, a heading, a thematic break or another definition. One continuing a paragraph is text, so its formulas
  * draw (issue 3591). `[^1]:` is a footnote, whose text is the reply's own.
  */
 export function referenceDefinitions(text: string): Array<[number, number]> {
@@ -98,7 +107,7 @@ export function referenceDefinitions(text: string): Array<[number, number]> {
     const lineStart = start === 0 ? -1 : text.lastIndexOf('\n', start - 2) + 1
     const previous = start === 0 ? '' : text.slice(lineStart, start - 1)
     const last = found[found.length - 1]
-    const heading = /^ {0,3}#{1,6}(?:[ \t]|$)/.test(previous)
+    const heading = /^ {0,3}#{1,6}(?:[ \t]|$)/.test(previous) || THEMATIC_BREAK.test(previous)
     if (start === 0 || !previous.trim() || heading || (last !== undefined && last[0] === lineStart)) found.push([start, start + m[0].length])
   }
   return found
@@ -121,11 +130,15 @@ export function inlineMath(text: string): MathSpan[] {
   /** Inside a code span or a link address: never a formula's start. */
   const isExcluded = (at: number) => inLink(at) || code.some(([s, e]) => at >= s && at < e)
   /** A formula may not touch a code span, open or close inside a link address, or hold a whole inline link's. */
+  const holdsLink = (start: number, end: number) => inlineLinks.some(([s, e]) => start < s && e <= end)
   const isRefused = (start: number, end: number) =>
     code.some(([s, e]) => start < e && s < end) ||
     inLink(start) ||
     inLink(end - 1) ||
-    inlineLinks.some(([s, e]) => start < s && e <= end)
+    holdsLink(start, end)
+  // The close of a `$…$` refused for holding a whole link opens nothing: it's that pair's, not the
+  // next formula's (`$$[docs](/help)$$ and $$x$$`). Formulas inside its label are still read.
+  const spentCloses = new Set<number>()
   const spans: MathSpan[] = []
   let i = 0
   while (i < text.length) {
@@ -156,6 +169,10 @@ export function inlineMath(text: string): MathSpan[] {
     }
     const double = text[i + 1] === '$'
     const open = double ? 2 : 1
+    if (spentCloses.has(i)) {
+      i += open
+      continue
+    }
     const from = i + open
     // Only a single dollar needs a character other than a space beside it: `$$ x+y $$` is a formula.
     if (from >= text.length || (!double && isSpace(text[from])) || text[from] === '$') {
@@ -184,6 +201,7 @@ export function inlineMath(text: string): MathSpan[] {
     const end = found < 0 ? -1 : found + open
     const latex = found < 0 ? '' : text.slice(from, found).trim()
     if (!latex || latex.length > MAXIMUM_LENGTH || isRefused(i, end)) {
+      if (latex && holdsLink(i, end)) spentCloses.add(found)
       i += open
       continue
     }
