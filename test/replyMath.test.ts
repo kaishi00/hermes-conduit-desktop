@@ -146,6 +146,8 @@ describe('math in replies (issue 3572)', () => {
     expect(latex('so $$[docs](/help)$$ and $$x$$ holds')).toEqual(['x'])
     // Even when a formula in the label stops the scan before it.
     expect(latex('so $$[a $y$ b](/help)$$ and $$z$$ holds')).toEqual(['y', 'z'])
+    // A dollar after the link that couldn't have closed the pair is left to open its own.
+    expect(latex('so $[a $y$ b](/help)$$x$$ holds')).toEqual(['y', 'x'])
     // A definition after a thematic break is taken out of the text.
     expect(latex('Intro\n\n---\n[id]: /target/$x$')).toEqual([])
   })
