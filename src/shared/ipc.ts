@@ -537,6 +537,11 @@ export interface ConduitApi {
   onMenu(listener: (action: MenuAction) => void): () => void
   /** The window's Back from outside the page: Windows' browser-backward command, a Mac's swipe back (navigateBack.ts). */
   onNavigateBack(listener: () => void): () => void
+  /**
+   * Whether a Mac scrolls the content the way the fingers move (Trackpad > Scroll direction: Natural, the
+   * default), which decides the sign of a two-finger swipe's wheel deltas (mouseBack.ts). True off a Mac.
+   */
+  naturalScroll(): Promise<boolean>
   /** Updates the sections the Mac's View menu binds to ⌘1–⌘6, in rail order. */
   setRailSections(sections: readonly RailSection[]): void
   /** A Link invite opened from another app before the window could take it, taken once. */
@@ -638,6 +643,7 @@ export interface ChatWindowRequest {
 export const IPC = {
   menu: 'conduit:menu',
   navigateBack: 'conduit:navigate-back',
+  naturalScroll: 'conduit:natural-scroll',
   setRailSections: 'conduit:set-rail-sections',
   takeLinkUrl: 'conduit:take-link-url',
   linkUrl: 'conduit:link-url',

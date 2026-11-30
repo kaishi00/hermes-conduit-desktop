@@ -242,6 +242,7 @@ const api: ConduitApi = {
   noteCallWindowChat: storedId => ipcRenderer.send(IPC.callWindowChat, storedId),
   onMenu: listener => listen<MenuAction>(IPC.menu, listener),
   onNavigateBack: listener => listen<void>(IPC.navigateBack, () => listener()),
+  naturalScroll: () => ipcRenderer.invoke(IPC.naturalScroll),
   setRailSections: sections => ipcRenderer.send(IPC.setRailSections, [...sections]),
   takeLinkUrl: () => ipcRenderer.invoke(IPC.takeLinkUrl),
   onLinkUrl: listener => listen<string>(IPC.linkUrl, listener),

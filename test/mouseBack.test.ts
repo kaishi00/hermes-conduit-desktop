@@ -5,12 +5,13 @@ import {
   nearestBack,
   SAME_PRESS_MS,
   samePress,
+  scrollsToward,
   SWIPE_BACK_PX,
   SWIPE_GAP_MS,
   swipeStep,
   type SwipeGesture
 } from '../src/renderer/src/state/mouseBack'
-import { isBackCommand } from '../src/main/backCommand'
+import { isBackCommand, parseNaturalScroll } from '../src/main/backCommand'
 
 interface Fake {
   name: string
@@ -59,6 +60,10 @@ describe('one Back press arriving two ways', () => {
     expect(samePress({ source: 'key', at: 1000 }, 'window', 1100)).toBe(false)
     expect(samePress({ source: 'button', at: 1000 }, 'key', 1100)).toBe(false)
     expect(samePress({ source: 'button', at: 1000 }, 'window', 1000 + SAME_PRESS_MS)).toBe(false)
+    // A swipe and the window's swipe are one gesture; a swipe and a mouse button are two.
+    expect(samePress({ source: 'swipe', at: 1000 }, 'window', 1100)).toBe(true)
+    expect(samePress({ source: 'swipe', at: 1000 }, 'button', 1100)).toBe(false)
+    expect(samePress({ source: 'button', at: 1000 }, 'swipe', 1100)).toBe(false)
   })
 })
 
@@ -110,7 +115,51 @@ describe("a Mac trackpad's two-finger swipe", () => {
     expect(backs([...scrolling, ...swipeRight(20, -20, 48)])).toBe(0)
   })
 
-  it('goes back over sideways content already at its left edge', () => {
-    expect(backs(swipeRight(10, -20, 0, { scrolls: false }))).toBe(1)
+  it('still goes back when the swipe follows straight on from an up-down scroll', () => {
+    const scroll = Array.from({ length: 20 }, (_, i) => ({ at: i * 16, dx: 0, dy: 30 }))
+    expect(backs([...scroll, ...swipeRight(10, -20, 20 * 16)])).toBe(1)
+  })
+})
+
+describe('what a swipe would scroll', () => {
+  interface Box {
+    parentElement: Box | null
+    scrollLeft: number
+    scrollWidth: number
+    clientWidth: number
+    overflow: string
+  }
+  const box = (scrollLeft: number, scrollWidth: number, overflow = 'auto', parentElement: Box | null = null): Box => ({
+    parentElement,
+    scrollLeft,
+    scrollWidth,
+    clientWidth: 100,
+    overflow
+  })
+  const style = (element: object): string => (element as Box).overflow
+
+  it('finds a sideways scroller under the pointer that has room that way', () => {
+    const code = box(40, 300)
+    const text = box(0, 100, 'visible', code)
+    expect(scrollsToward(text, 'left', style)).toBe(true)
+    expect(scrollsToward(text, 'right', style)).toBe(true)
+  })
+
+  it('lets the swipe through once the scroller is at that edge', () => {
+    expect(scrollsToward(box(0, 300), 'left', style)).toBe(false)
+    expect(scrollsToward(box(200, 300), 'right', style)).toBe(false)
+  })
+
+  it("ignores a box that can't scroll sideways, but not the page's own scroller", () => {
+    expect(scrollsToward(box(40, 300, 'hidden'), 'left', style)).toBe(false)
+    const page = box(40, 300, 'visible')
+    expect(scrollsToward(page, 'left', style, page)).toBe(true)
+  })
+})
+
+describe("a Mac's scroll direction", () => {
+  it('is Natural unless the setting says 0', () => {
+    expect(parseNaturalScroll('1\n')).toBe(true)
+    expect(parseNaturalScroll('0\n')).toBe(false)
   })
 })

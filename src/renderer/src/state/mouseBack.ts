@@ -124,10 +124,12 @@ export type BackSource = 'button' | 'key' | 'window' | 'swipe'
 
 /**
  * Whether a press is the one just answered arriving again by another path: Windows may send a mouse's Back as
- * button 3 and as the browser-backward command both. Two presses by the same path are two presses.
+ * button 3 and as the browser-backward command both, and a Mac swipe may reach the page as wheel events and as
+ * the window's swipe. Two presses by the same path are two presses, and so are a swipe and a mouse button.
  */
 export function samePress(last: { source: BackSource; at: number } | null, source: BackSource, at: number): boolean {
-  return !!last && last.source !== source && last.source !== 'key' && source !== 'key' && at - last.at < SAME_PRESS_MS
+  if (!last || last.source === source || at - last.at >= SAME_PRESS_MS) return false
+  return (last.source === 'window' || source === 'window') && last.source !== 'key' && source !== 'key'
 }
 
 /** Text the keyboard edits, where a Mac's Option+Left moves by a word. */
@@ -153,16 +155,20 @@ export interface SwipeGesture {
 }
 
 /**
- * Feeds one wheel event into the swipe it belongs to. `scrolls` is whether something under the pointer would
- * scroll left with it. The swipe goes Back once, when the fingers have moved right far enough, mostly sideways,
- * and nothing under them scrolled: a swipe that scrolls a code block or the board never goes Back, even once
- * that reaches its left edge. A pause ends the swipe, so the glide after a Back can't go back a second time.
+ * Feeds one wheel event into the swipe it belongs to. `dx` is the fingers' sideways travel, negative to the
+ * right (the wheel's deltaX under Natural scrolling), and `scrolls` whether something under the pointer would
+ * scroll with it. The swipe goes Back once, when the fingers have moved right far enough, mostly sideways, and
+ * nothing under them scrolled: a swipe that scrolls a code block or the board never goes Back, even once that
+ * reaches its left edge. A pause ends the swipe, so the glide after a Back can't go back a second time, and so
+ * does turning sideways from an up-down scroll, so a swipe straight after scrolling the chat still counts.
  */
 export function swipeStep(
   gesture: SwipeGesture | null,
   event: { at: number; dx: number; dy: number; scrolls: boolean }
 ): { gesture: SwipeGesture; back: boolean } {
-  const fresh = !gesture || event.at - gesture.at > SWIPE_GAP_MS
+  const sideways = Math.abs(event.dx) > Math.abs(event.dy)
+  const turned = !!gesture && !gesture.spent && sideways && gesture.y > Math.abs(gesture.x)
+  const fresh = !gesture || turned || event.at - gesture.at > SWIPE_GAP_MS
   const next: SwipeGesture = fresh
     ? { at: event.at, x: 0, y: 0, spent: false }
     : { ...gesture, at: event.at }
@@ -174,15 +180,33 @@ export function swipeStep(
   return { gesture: back ? { ...next, spent: true } : next, back }
 }
 
-/** Whether something from `target` up would scroll left with a sideways wheel. */
-function scrollsLeft(target: EventTarget | null): boolean {
-  for (let at = target instanceof Element ? target : null; at; at = at.parentElement) {
-    if (at.scrollLeft <= 0 || at.scrollWidth <= at.clientWidth) continue
-    const overflow = getComputedStyle(at).overflowX
-    if (overflow === 'auto' || overflow === 'scroll' || at === document.scrollingElement) return true
+interface Scroller {
+  parentElement: Scroller | null
+  scrollLeft: number
+  scrollWidth: number
+  clientWidth: number
+}
+
+/**
+ * Whether something from `target` up would scroll `toward` with a sideways wheel: it isn't at that edge yet and
+ * may scroll sideways (`overflow-x` auto or scroll, or the page's own scroller, `root`).
+ */
+export function scrollsToward(
+  target: Scroller | null,
+  toward: 'left' | 'right',
+  overflowX: (element: Scroller) => string,
+  root: Scroller | null = null
+): boolean {
+  for (let at = target; at; at = at.parentElement) {
+    const room = toward === 'left' ? at.scrollLeft : at.scrollWidth - at.clientWidth - at.scrollLeft
+    if (room < 1 || at.scrollWidth <= at.clientWidth) continue
+    const overflow = overflowX(at)
+    if (overflow === 'auto' || overflow === 'scroll' || at === root) return true
   }
   return false
 }
+
+const overflowX = (element: Scroller): string => getComputedStyle(element as Element).overflowX
 
 /** Pixels per line, for a wheel that counts lines (WheelEvent.DOM_DELTA_LINE). */
 const LINE_PX = 16
@@ -226,17 +250,25 @@ export function installMouseBack(): void {
   // A Mac trackpad's two-finger swipe right. Pinch (ctrl) and a mouse's Shift+wheel aren't swipes.
   if (mac) {
     let swipe: SwipeGesture | null = null
+    // Without Natural scrolling a swipe right scrolls right, so its deltaX turns positive. Read again on focus,
+    // since the setting may have changed while Conduit was in the background.
+    let natural = true
+    const readNatural = () => void window.conduit?.naturalScroll?.().then(on => (natural = on), () => undefined)
+    readNatural()
+    window.addEventListener('focus', readNatural)
     window.addEventListener(
       'wheel',
       event => {
         if (event.ctrlKey || event.shiftKey || event.deltaMode === WheelEvent.DOM_DELTA_PAGE) return
         const scale = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? LINE_PX : 1
-        const dx = event.deltaX * scale
+        const dx = event.deltaX * scale * (natural ? 1 : -1)
+        const target = event.target instanceof Element ? event.target : null
         const step = swipeStep(swipe, {
           at: performance.now(),
           dx,
           dy: event.deltaY * scale,
-          scrolls: dx < 0 && scrollsLeft(event.target)
+          // The content scrolls left when the fingers go right under Natural scrolling, right without it.
+          scrolls: dx < 0 && scrollsToward(target, natural ? 'left' : 'right', overflowX, document.scrollingElement)
         })
         swipe = step.gesture
         if (step.back) press('swipe', event.target)

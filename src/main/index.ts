@@ -124,7 +124,7 @@ import { LIVE_TOKEN_PATHS, mintedSocket, type LiveSocketEvent } from '../shared/
 import { setLanguage, t } from '../shared/i18n'
 import { STALLED_CLOSE_CODE, STALLED_REASON, liveSendDecision } from './liveBacklog'
 import { trustSystemRoots } from './systemRoots'
-import { watchNavigateBack } from './navigateBack'
+import { naturalScroll, watchNavigateBack } from './navigateBack'
 import { checkForUpdates, downloadUpdate, installUpdate, setAutoUpdate, startUpdates, updateState } from './updates'
 import { applyOverlay, cleanCount, cleanImage, setAppBadge } from './appBadge'
 
@@ -878,6 +878,7 @@ function registerIpc(): void {
   ipcMain.on(IPC.noteScreenViewer, (_event, profile: unknown, viewerId: unknown, holds: unknown) => {
     if (typeof profile === 'string' && profile && typeof viewerId === 'string' && viewerId) screenWindows.note(profile, viewerId, holds === true)
   })
+  ipcMain.handle(IPC.naturalScroll, () => naturalScroll())
   ipcMain.handle(IPC.takeLinkUrl, () => {
     const url = pendingLinkUrl
     pendingLinkUrl = null
