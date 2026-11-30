@@ -336,8 +336,8 @@ export class SharedBrowser {
       if (!cancel) this.traffic.began(details.id, details.webContentsId, details.resourceType)
       callback({ cancel })
     })
-    pages.webRequest.onCompleted(details => this.traffic.ended(details.id))
-    pages.webRequest.onErrorOccurred(details => this.traffic.ended(details.id))
+    pages.webRequest.onCompleted(details => this.traffic.ended(details.id, details.webContentsId))
+    pages.webRequest.onErrorOccurred(details => this.traffic.ended(details.id, details.webContentsId))
     // A page Hermes drew that the user opened here from Conduit (an artifact's Open in Browser).
     serveOpenedPages(pages, key, () => errorPage(t('This page is no longer open here. Open it again from Conduit.')))
     // Sites that turn away browsers inside apps read this (Google's sign-in does).

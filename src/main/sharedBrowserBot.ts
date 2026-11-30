@@ -113,6 +113,53 @@ function turnKey(host: string, sessionId: string): string {
   return `${host}\u001f${sessionId}`
 }
 
+/** How long a page a bot opened for a chat off screen waits for that chat to be shown. */
+export const LATER_OPEN_MS = 24 * 60 * 60 * 1000
+/** The most pages kept for one chat (the newest are), and the most chats pages are kept for. */
+export const LATER_OPENS_PER_CHAT = 3
+export const LATER_OPEN_CHATS = 50
+
+/**
+ * Pages a bot opened while no window showed its chat, kept for when one does: a bot that researches for a
+ * while and opens what it found has often lost its user to another chat by then, and Hermes sends the open
+ * once, with no answer to wait for, so it was dropped and the bot's "I've opened it for you" was untrue
+ * (Eric, 2026-11-30: "furina does some research and shows me a relevant page without me clicking"). They
+ * open, and the browser comes up, when the chat is next shown. Kept in memory, a day at the longest.
+ */
+export class LaterOpens {
+  private readonly held = new Map<string, { url: string; label?: string; at: number }[]>()
+
+  private static of(host: string, sessionId: string): string {
+    return `${host}\u001f${sessionId}`
+  }
+
+  hold(host: string, sessionId: string, url: string, label: string | undefined, now = Date.now()): void {
+    const key = LaterOpens.of(host, sessionId)
+    const pages = (this.held.get(key) ?? []).filter(page => page.url !== url)
+    pages.push({ url, ...(label ? { label } : {}), at: now })
+    // Set again so the chat asked for last is the last to be let go.
+    this.held.delete(key)
+    this.held.set(key, pages.slice(-LATER_OPENS_PER_CHAT))
+    while (this.held.size > LATER_OPEN_CHATS) this.held.delete(this.held.keys().next().value as string)
+  }
+
+  /** The bot closed a page, or with no address every page it opened: those no longer wait. */
+  drop(host: string, sessionId: string, url?: string): void {
+    const key = LaterOpens.of(host, sessionId)
+    const pages = url ? (this.held.get(key) ?? []).filter(page => page.url !== url) : []
+    if (pages.length) this.held.set(key, pages)
+    else this.held.delete(key)
+  }
+
+  /** The pages waiting for this chat, oldest first, which wait no longer. */
+  take(host: string, sessionId: string, now = Date.now()): { url: string; label?: string }[] {
+    const key = LaterOpens.of(host, sessionId)
+    const pages = this.held.get(key) ?? []
+    this.held.delete(key)
+    return pages.filter(page => now - page.at < LATER_OPEN_MS).map(({ url, label }) => ({ url, ...(label ? { label } : {}) }))
+  }
+}
+
 /** What the bot is told the user did in the page since its last action there. */
 export function userDid(kinds: ReadonlySet<'key' | 'mouse' | 'scroll'>): string {
   const did = [kinds.has('mouse') ? 'clicked' : '', kinds.has('key') ? 'typed' : '', kinds.has('scroll') ? 'scrolled' : ''].filter(Boolean)

@@ -14,10 +14,25 @@ describe('what a page is fetching', () => {
     expect(traffic.busy(7, 1100)).toBe(2)
     expect(traffic.busy(8, 1100)).toBe(1)
     expect(traffic.busy(9, 1100)).toBe(0)
-    traffic.ended(1)
-    traffic.ended(4)
+    traffic.ended(1, 7)
+    traffic.ended(4, 7)
     expect(traffic.busy(7, 1100)).toBe(1)
-    traffic.ended(2)
+    traffic.ended(2, 7)
+    expect(traffic.busy(7, 1100)).toBe(0)
+  })
+
+  it('keeps two pages’ requests apart when their ids are the same', () => {
+    // Each bot's session numbers its own requests: one page's picture ending isn't another's fetch ending.
+    const traffic = new Traffic()
+    traffic.began(1, 7, 'xhr', 1000)
+    traffic.began(1, 8, 'xhr', 1000)
+    traffic.ended(1, 8)
+    expect(traffic.busy(7, 1100)).toBe(1)
+    expect(traffic.busy(8, 1100)).toBe(0)
+    // An ending no page is named for ends nothing.
+    traffic.ended(1, undefined)
+    expect(traffic.busy(7, 1100)).toBe(1)
+    traffic.ended(1, 7)
     expect(traffic.busy(7, 1100)).toBe(0)
   })
 

@@ -1,8 +1,15 @@
 // @vitest-environment happy-dom
+import { LONG_MS } from '../src/main/sharedBrowserTraffic'
+import { actInPageCore } from '../src/vendor/hermes-preview-act/act-in-page'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { userDid } from '../src/main/sharedBrowserBot'
 import {
+  ENGINE_READS,
   HOVER_NO_CHANGE,
+  INVENTORY_MAX,
+  LIST_FULL,
+  SETTLE_MAX_MS,
+  bottomGrew,
   HOVER_WAIT_MS,
   NOTHING_TO_PRESS,
   RELOADED,
@@ -519,7 +526,7 @@ describe('a hover that shows nothing at first', () => {
     const [hover, click] = codes.filter(code => code.includes("watch('strike')"))
     expect(hover).toContain(`Date.now() - began < ${HOVER_WAIT_MS}`)
     expect(click).toContain('Date.now() - began < 0')
-    expect(HOVER_NO_CHANGE).toContain('two seconds')
+    expect(HOVER_NO_CHANGE).toContain(`in the ${HOVER_WAIT_MS / 1000} seconds it was watched`)
   })
 
   it('adds its looks up, so the answer is everything since the bot’s last look', () => {
@@ -533,6 +540,11 @@ describe('a hover that shows nothing at first', () => {
       removed: ['lnk-old', 'lnk-b', 'inp-q'],
       rebound: ['lnk-a', 'lnk-c'],
       same: 38
+    })
+    // A thing that went in one look and is back in the next is added, not both gone and come.
+    expect(addUpLooks({ removed: ['tip-1', 'lnk-old'] }, { added: [{ ref: 'tip-1', role: 'tooltip', label: 'Saved' }] })).toEqual({
+      added: [{ ref: 'tip-1', role: 'tooltip', label: 'Saved' }],
+      removed: ['lnk-old']
     })
     // A change in two parts keeps both.
     expect(addUpLooks({ changed: [{ ref: 'inp-q', value: 'a' }] }, { changed: [{ ref: 'inp-q', disabled: true }] }).changed).toEqual([{ ref: 'inp-q', value: 'a', disabled: true }])
@@ -708,6 +720,157 @@ describe('what a page is asked, run for real', () => {
     }
   })
 
+  /** A page of the height given whose scrolling is the test's: `moved` is called after each jump lands. */
+  function scrollingPage(tall: number, moved: (top: number, set: (top: number) => void, grow: (by: number) => void) => void): { top: () => number; undo: () => void } {
+    const root = document.documentElement
+    let height = tall
+    let top = 0
+    const room = () => Math.max(0, height - 600)
+    const set = (to: number): void => {
+      top = Math.min(room(), Math.max(0, to))
+    }
+    const land = (to: number): void => {
+      set(to)
+      moved(top, set, by => {
+        height += by
+      })
+    }
+    Object.defineProperty(root, 'scrollTop', { get: () => top, set: land, configurable: true })
+    Object.defineProperty(root, 'scrollHeight', { get: () => height, configurable: true })
+    Object.defineProperty(root, 'clientHeight', { get: () => 600, configurable: true })
+    Object.defineProperty(document, 'scrollingElement', { get: () => root, configurable: true })
+    const scrollTo = root.scrollTo
+    const scrollBy = window.scrollBy
+    root.scrollTo = ((to: { top?: number }) => land(to.top ?? 0)) as typeof root.scrollTo
+    window.scrollBy = ((by: { top?: number }) => land(top + (by.top ?? 0))) as typeof window.scrollBy
+    return {
+      top: () => top,
+      undo: () => {
+        for (const name of ['scrollTop', 'scrollHeight', 'clientHeight']) delete (root as unknown as Record<string, unknown>)[name]
+        delete (document as unknown as Record<string, unknown>).scrollingElement
+        root.scrollTo = scrollTo
+        window.scrollBy = scrollBy
+      }
+    }
+  }
+
+  it('sends a page to the top again when rows loading above push it off, and says how many jumps it took', async () => {
+    // Eric's bot, 2026-11-30: three jumps to the top of a feed went 11,847, 8,701, 5,591 as the page grew.
+    vi.useFakeTimers()
+    let pushes = 1
+    const page = scrollingPage(5000, (top, set) => {
+      // The feed draws the rows above once it nears the top, and keeps its place below them.
+      if (top === 0 && pushes-- > 0) setTimeout(() => set(900), 30)
+    })
+    try {
+      document.body.innerHTML = '<p>A feed</p><button>More</button>'
+      page.top()
+      document.documentElement.scrollTop = 3000
+      pushes = 1
+      const going = actOnPage(realPage(), { kind: 'scroll', to: 'top' }, live())
+      await vi.advanceTimersByTimeAsync(8000)
+      const result = await going
+      expect(result).toMatchObject({ success: true, jumps: 2 })
+      expect(result.note).toContain('took 2 jumps to stay at the top')
+      expect(page.top()).toBe(0)
+      expect(result.view).toMatchObject({ scrollY: 0, atTop: true })
+    } finally {
+      page.undo()
+      vi.useRealTimers()
+    }
+  })
+
+  it('reaches an end that holds in one jump, and says when a page never lets it arrive', async () => {
+    vi.useFakeTimers()
+    let endless = false
+    const page = scrollingPage(5000, (top, set) => {
+      if (endless && top === 0) setTimeout(() => set(900), 30)
+    })
+    try {
+      document.body.innerHTML = '<p>A long page</p><button>More</button>'
+      const down = actOnPage(realPage(), { kind: 'scroll', to: 'bottom' }, live())
+      await vi.advanceTimersByTimeAsync(8000)
+      const bottom = await down
+      expect(bottom).toMatchObject({ success: true, jumps: 1, view: { scrollY: 4400, atBottom: true } })
+      expect(bottom.note).toBeUndefined()
+      expect(bottom.grew).toBeUndefined()
+      expect(bottom).not.toHaveProperty('heightWas')
+      expect(bottom.elements?.map(element => element.ref)).toEqual(['btn-more'])
+      expect(page.top()).toBe(4400)
+      // A page that moves off the top every time is given up on, and the bot is told where it is.
+      endless = true
+      const up = actOnPage(realPage(), { kind: 'scroll', to: 'top' }, live())
+      await vi.advanceTimersByTimeAsync(12000)
+      const top = await up
+      expect(top.success).toBe(true)
+      expect(top.jumps).toBeGreaterThan(2)
+      expect(top.note).toContain('kept moving as it was sent to the top')
+      expect(top.note).toContain(`${top.jumps} jumps`)
+    } finally {
+      page.undo()
+      vi.useRealTimers()
+    }
+  })
+
+  it('says a page loaded more when it got to the bottom, instead of calling that its end', async () => {
+    // The Windows check of desktop#917, a Mastodon feed: "at the bottom" at 40,905 of 42,126, and 52,582 tall 0.6 s later.
+    vi.useFakeTimers()
+    let loads = 0
+    let fetching = 0
+    const page = scrollingPage(5000, (top, _set, grow) => {
+      // The feed fetches its next rows when its bottom comes into view, and draws them when they are in.
+      if (top < 4400 || loads++ > 0) return
+      fetching = 1
+      setTimeout(() => {
+        fetching = 0
+        grow(3000)
+      }, 700)
+    })
+    try {
+      document.body.innerHTML = '<p>A feed</p><button>More</button>'
+      const feed = realPage()
+      feed.busy = () => fetching
+      const down = actOnPage(feed, { kind: 'scroll', to: 'bottom' }, live())
+      await vi.advanceTimersByTimeAsync(8000)
+      const result = await down
+      expect(result).toMatchObject({ success: true, grew: { from: 5000, to: 8000 }, view: { pageHeight: 8000, atBottom: false } })
+      expect(result.note).toBe(bottomGrew(5000, 8000))
+      // One load a call: the page was not sent after its new bottom.
+      expect(page.top()).toBe(4400)
+    } finally {
+      page.undo()
+      vi.useRealTimers()
+    }
+  })
+
+  it('lists what is on screen first on a page with more controls than a look holds', async () => {
+    // The Windows check of desktop#917, a Wikipedia article: a card a hover brought up at the page's end was past the list.
+    document.body.innerHTML = Array.from({ length: INVENTORY_MAX + 30 }, (_, n) => `<a href="/${n}" id="l${n}">Link ${n}</a>`).join('') + '<a href="/card" id="card">Preview card</a>'
+    for (const link of Array.from(document.querySelectorAll('a'))) rects.set(link, { left: 20, top: 5000, width: 120, height: 20 })
+    rects.set(document.getElementById('card')!, { left: 20, top: 300, width: 200, height: 80 })
+    rects.set(document.getElementById('l140')!, { left: 20, top: 100, width: 120, height: 20 })
+    const result = await actOnPage(realPage(), { kind: 'elements' }, live())
+    expect(result.elements).toHaveLength(INVENTORY_MAX)
+    // On screen first, in the page's order, then the rest from the top of the page.
+    expect(result.elements?.slice(0, 3).map(element => element.label)).toEqual(['Link 140', 'Preview card', 'Link 0'])
+    expect(result.view?.inView).toHaveLength(2)
+    expect(result.note).toBe(LIST_FULL)
+    // A page within the list is read in its own order, and is told nothing of it.
+    document.body.innerHTML = '<a href="/a">First</a><a href="/b" id="b">Second</a>'
+    rects.set(document.getElementById('b')!, { left: 20, top: 100, width: 120, height: 20 })
+    delete (window as unknown as Record<string, unknown>).__conduitActHolder
+    const small = await actOnPage(realPage(), { kind: 'elements' }, live())
+    expect(small.elements?.map(element => element.label)).toEqual(['First', 'Second'])
+    expect(small.note).toBeUndefined()
+  })
+
+  it('hands the engine only what it reads of the page', () => {
+    // The engine is given a stand-in for the document, so a copy of it that reads something new has to be given that too.
+    const reads = new Set(Array.from(actInPageCore.toString().matchAll(/\bdoc\.(\w+)/g), match => match[1]))
+    expect([...reads].sort()).toEqual([...ENGINE_READS].sort())
+    expect(actInPageCore.toString()).toContain(`maxElements = ${INVENTORY_MAX}`)
+  })
+
   it('finds a frame under the wheel and says its scroll can’t be measured', async () => {
     document.body.innerHTML = '<p>Where we are</p>'
     const frame = document.createElement('iframe')
@@ -731,6 +894,13 @@ describe('what a page is asked, run for real', () => {
     expect(result.success).toBe(false)
     expect(result.under).toBe('button "More options"')
     expect(result.hovering).toBe(false)
+    // A page that doesn't have the pointer over the target isn't watched for what a hover brings: the nudge comes at once.
+    expect(result.watchedMs).toBeLessThan(HOVER_WAIT_MS / 2)
+  })
+
+  it('takes a request for one that stays open before the wait for a settled page runs out', () => {
+    // A page with a long poll would otherwise hold every reload for the whole wait.
+    expect(LONG_MS).toBeLessThan(SETTLE_MAX_MS)
   })
 })
 

@@ -10,10 +10,10 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { t } from '../shared/i18n'
 import { IPC, type GatewayEventMessage } from '../shared/ipc'
-import { askWindow, browserKey, isWebAddress, parseBrowserKey, siteOf, type BrowserAsk, type BrowserBot, type BrowserChat, type BrowserCommand, type BrowserGoAhead, type BrowserNote, type BrowserPlace, type BrowserViewing } from '../shared/sharedBrowser'
+import { askWindow, botAddress, browserKey, isWebAddress, parseBrowserKey, siteOf, type BrowserAsk, type BrowserBot, type BrowserChat, type BrowserCommand, type BrowserGoAhead, type BrowserNote, type BrowserPlace, type BrowserViewing } from '../shared/sharedBrowser'
 import { writeFileAtomic } from './atomicWrite'
 import { SharedBrowser, type HumanInput } from './sharedBrowser'
-import { MAX_SELECTION_CHARS, NOT_ON_SCREEN, NOT_READY, NO_PAGE, PAUSED, READ_PAGE_TEXT, READ_SELECTION, READ_WAIT_MS, STILL_LOADING_NOTE, USER_BUSY, WorkingLine, answer, failure, userDid, windowText, withTabs } from './sharedBrowserBot'
+import { LaterOpens, MAX_SELECTION_CHARS, NOT_ON_SCREEN, NOT_READY, NO_PAGE, PAUSED, READ_PAGE_TEXT, READ_SELECTION, READ_WAIT_MS, STILL_LOADING_NOTE, USER_BUSY, WorkingLine, answer, failure, userDid, windowText, withTabs } from './sharedBrowserBot'
 import {
   GUARD_LEVELS,
   GuardBook,
@@ -154,6 +154,8 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
   const botActed = new Set<string>()
   /** Which browsers a bot is using: the working line under the bar and the orb on the chat's Viewing chip. */
   const line = new WorkingLine((key, on) => browser.setWorking(key, on))
+  /** Pages a bot opened for a chat no window showed, until one shows it. */
+  const later = new LaterOpens()
 
   /** The browsers whose page may have the bot's pointer on it. */
   const pointing = new Set<string>()
@@ -374,6 +376,13 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
     // A docked chat's frame goes without its window closing: its chat goes with it.
     if (!chats.has(id)) event.sender.once('destroyed', () => chats.delete(id))
     chats.set(id, { sessionId, key })
+    // What the bot opened for this chat while it was off screen opens now, in front of the user.
+    const host = key ? parseBrowserKey(key)?.host : undefined
+    if (sessionId && key && host) {
+      let opened = false
+      for (const page of later.take(host, sessionId)) opened = browser.openForBot(key, page.url, page.label) !== null || opened
+      if (opened) sendTo(id, IPC.browserReveal, key)
+    }
     // Mark shows in a browser's bar once a chat beside it can send the marks on.
     if (key && typeof chat?.marks === 'boolean') browser.setCanMark(key, chat.marks)
   })
@@ -658,8 +667,17 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
       line.event(host, event)
       if (event.type !== 'preview.open' && event.type !== 'preview.close') return
       const found = browserFor(host, event.session_id)
-      if (!found) return
       const payload = (event.payload ?? {}) as { url?: unknown; label?: unknown }
+      if (!found) {
+        // No window shows the chat: the page waits for one that does. An open Conduit is only catching up
+        // on after a reconnect is not kept, it may be from long ago.
+        const sessionId = typeof event.session_id === 'string' ? event.session_id : ''
+        const url = typeof payload.url === 'string' ? botAddress(payload.url) : null
+        if (!sessionId) return
+        if (event.type === 'preview.close') later.drop(host, sessionId, url ?? undefined)
+        else if (url && !event.replayed) later.hold(host, sessionId, url, typeof payload.label === 'string' ? payload.label.slice(0, 120) : undefined)
+        return
+      }
       // A page the bot opens or closes is the bot using the browser, as a read or a press is. Said once the
       // browser has its tabs (a bot's first page makes them), and not for an open Conduit is only catching up
       // on after a reconnect: that bot isn't in the browser now.

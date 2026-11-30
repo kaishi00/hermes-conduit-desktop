@@ -22,7 +22,7 @@ import {
   typedAddress,
   type BrowserState
 } from '../src/shared/sharedBrowser'
-import { NO_PAGE, PAGE_TEXT_NOTE, PREVIEW_READ_MAX_CHARS, WORKING_BETWEEN_STEPS_MS, WORKING_LINGERS_MS, WorkingLine, answer, failure, windowText, withTabs } from '../src/main/sharedBrowserBot'
+import { LATER_OPEN_CHATS, LATER_OPEN_MS, LATER_OPENS_PER_CHAT, LaterOpens, NO_PAGE, PAGE_TEXT_NOTE, PREVIEW_READ_MAX_CHARS, WORKING_BETWEEN_STEPS_MS, WORKING_LINGERS_MS, WorkingLine, answer, failure, windowText, withTabs } from '../src/main/sharedBrowserBot'
 import { BROWSER_COLUMN, CHAT_BESIDE_BROWSER, askedDraft, botAtWork, chatNote, clippedBox, coverPoints, drawnBox, reachesOver, shownBrowserWidth, viewedPage } from '../src/renderer/src/state/sharedBrowser'
 import { reportBody, surfaceFor } from '../src/renderer/src/state/turnSurface'
 
@@ -492,5 +492,52 @@ describe('whether the bot is using the browser (the working line and the Viewing
     expect(shown).toEqual([true])
     vi.advanceTimersByTime(1)
     expect(shown).toEqual([true, false])
+  })
+})
+
+describe('a page the bot opened while its chat was off screen (Eric, 2026-11-30)', () => {
+  const HOST = 'https://hermes.example'
+
+  it('waits for the chat to be shown, then is handed over once', () => {
+    const later = new LaterOpens()
+    later.hold(HOST, 'chat-1', 'https://example.com/found', 'What I found', 1_000)
+    later.hold(HOST, 'chat-2', 'https://example.org/other', undefined, 1_000)
+    // Another chat, or the same chat on another dashboard, takes nothing.
+    expect(later.take(HOST, 'chat-3', 2_000)).toEqual([])
+    expect(later.take('https://other.example', 'chat-1', 2_000)).toEqual([])
+    expect(later.take(HOST, 'chat-1', 2_000)).toEqual([{ url: 'https://example.com/found', label: 'What I found' }])
+    expect(later.take(HOST, 'chat-1', 2_000)).toEqual([])
+    expect(later.take(HOST, 'chat-2', 2_000)).toEqual([{ url: 'https://example.org/other' }])
+  })
+
+  it('keeps a chat’s newest few, each once, oldest first', () => {
+    const later = new LaterOpens()
+    for (let page = 1; page <= LATER_OPENS_PER_CHAT + 2; page++) later.hold(HOST, 'chat-1', `https://example.com/${page}`, undefined, page)
+    // Opened again, a page moves to the end and isn't kept twice.
+    later.hold(HOST, 'chat-1', `https://example.com/${LATER_OPENS_PER_CHAT + 1}`, undefined, 100)
+    const urls = later.take(HOST, 'chat-1', 200).map(page => page.url)
+    expect(urls).toHaveLength(LATER_OPENS_PER_CHAT)
+    expect(urls.at(-1)).toBe(`https://example.com/${LATER_OPENS_PER_CHAT + 1}`)
+    expect(new Set(urls).size).toBe(urls.length)
+    expect(urls).not.toContain('https://example.com/1')
+  })
+
+  it('lets go of a page the bot closed, of one a day old, and of the chats asked for longest ago', () => {
+    const later = new LaterOpens()
+    later.hold(HOST, 'chat-1', 'https://example.com/a', undefined, 0)
+    later.hold(HOST, 'chat-1', 'https://example.com/b', undefined, 0)
+    later.drop(HOST, 'chat-1', 'https://example.com/a')
+    expect(later.take(HOST, 'chat-1', 1).map(page => page.url)).toEqual(['https://example.com/b'])
+    later.hold(HOST, 'chat-1', 'https://example.com/a', undefined, 0)
+    later.hold(HOST, 'chat-1', 'https://example.com/b', undefined, 0)
+    // A close with no address is every page the bot opened.
+    later.drop(HOST, 'chat-1')
+    expect(later.take(HOST, 'chat-1', 1)).toEqual([])
+    later.hold(HOST, 'chat-1', 'https://example.com/old', undefined, 0)
+    later.hold(HOST, 'chat-1', 'https://example.com/new', undefined, LATER_OPEN_MS - 10)
+    expect(later.take(HOST, 'chat-1', LATER_OPEN_MS).map(page => page.url)).toEqual(['https://example.com/new'])
+    for (let chat = 0; chat <= LATER_OPEN_CHATS; chat++) later.hold(HOST, `chat-${chat}`, 'https://example.com/', undefined, 0)
+    expect(later.take(HOST, 'chat-0', 1)).toEqual([])
+    expect(later.take(HOST, `chat-${LATER_OPEN_CHATS}`, 1)).toHaveLength(1)
   })
 })

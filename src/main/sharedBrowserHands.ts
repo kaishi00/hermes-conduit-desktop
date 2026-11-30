@@ -61,6 +61,8 @@ export type HandsResult = PreviewActResult & {
   watchedMs?: number
   /** A jump to the top or the bottom: how many times the page was sent there before it stayed, or the wait ran out. */
   jumps?: number
+  /** A jump to the bottom of a page that loaded more as it got there: its height before and after. */
+  grew?: { from: number; to: number }
 }
 
 /** One real input event, in the page's own pixels. */
@@ -88,7 +90,10 @@ export function addUpLooks(before: PreviewActDelta, now: PreviewActDelta): Previ
     }
   }
   const changes = order.filter(ref => !gone[ref]).map(ref => changed[ref])
-  const removed = (before.removed || []).concat(now.removed || [])
+  // A thing that went in one look and is back in the next is named as added, not as both.
+  const back: Record<string, boolean> = {}
+  for (const element of now.added || []) back[element.ref] = true
+  const removed = (before.removed || []).filter(ref => !back[ref]).concat(now.removed || [])
   const rebound: string[] = []
   for (const ref of (before.rebound || []).concat(now.rebound || [])) if (!gone[ref] && rebound.indexOf(ref) < 0) rebound.push(ref)
   const sum: PreviewActDelta = {}
@@ -268,7 +273,17 @@ let engine: string | null = null
  * never named after one, and what has scrolled out above the window is still
  * on the page (the engine as it comes drops every ref above the fold once
  * the page has scrolled, as if it were hidden). Needs `secretKind` in scope.
+ *
+ * And one thing in what it is handed for the page: the engine lists the first `INVENTORY_MAX` controls it
+ * meets, in the page's order, so on a page with more it never saw what was further down, however far the
+ * page was scrolled, and a card a hover brought up at the page's end was not in the hover's answer (the
+ * Windows check of desktop#917 on a Wikipedia article, 2026-11-30: the preview card showed, and the answer
+ * had the next nine citation links instead). On such a page it meets what is on screen first. `ENGINE_READS`
+ * is all it reads of the page, so that is all it is handed.
  */
+export const INVENTORY_MAX = 120
+export const ENGINE_READS = ['contains', 'defaultView', 'location', 'querySelector', 'querySelectorAll', 'title']
+export const LIST_FULL = `This lists ${INVENTORY_MAX} controls, the most a look holds, and the page has more: those on screen come first, so scroll to bring others into the list. A ref that left the list is still on the page.`
 export function engineSource(): string {
   engine ??= `(function (doc, holder, action) {
   var naming = (${namingKit.toString()})(doc);
@@ -295,7 +310,26 @@ export function engineSource(): string {
     return visibility.shown(el) && !el.closest('[aria-hidden="true"], [inert]');
   };
   var kit = { naming: naming, identity: (${identityKit.toString()})(naming), visibility: visibility };
-  return (${actInPageCore.toString()})(doc, holder, action, kit);
+  var page = {
+    contains: function (node) { return doc.contains(node); },
+    get defaultView() { return doc.defaultView; },
+    get location() { return doc.location; },
+    get title() { return doc.title; },
+    querySelector: function (selector) { return doc.querySelector(selector); },
+    querySelectorAll: function (selector) {
+      var all = doc.querySelectorAll(selector);
+      var view = doc.defaultView;
+      if (all.length <= ${INVENTORY_MAX} || !view) { return all; }
+      var near = [];
+      var far = [];
+      for (var i = 0; i < all.length; i++) {
+        var r = all[i].getBoundingClientRect();
+        (r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < view.innerHeight && r.right > 0 && r.left < view.innerWidth ? near : far).push(all[i]);
+      }
+      return near.concat(far);
+    }
+  };
+  return (${actInPageCore.toString()})(page, holder, action, kit);
 })`
   return engine
 }
@@ -306,6 +340,18 @@ const IN_VIEW_MAX = 40
 const HOVER_LOOK_MS = 250
 /** How long a jump to the page's top or bottom is sent again for, while the page keeps moving under it. */
 const END_CHASE_MS = 4_000
+/** How much taller a page is before it counts as having loaded more. */
+const GREW_PX = 40
+
+/** The end of the page a scroll jumps to, when that is what it is. */
+function endOf(action: HandsAction): 'top' | 'bottom' | null {
+  return action.kind === 'scroll' && !action.ref && !action.selector && (action.to === 'top' || action.to === 'bottom') ? action.to : null
+}
+
+/** Said after a jump to the bottom of a page that loaded more as it got there. */
+export const bottomGrew = (from: number, to: number): string =>
+  `More loaded as the page reached its bottom (its height went from ${from} to ${to}), so this is not its end: view.atBottom says where it is now. What shows is the newest it has loaded. Send it to the bottom again for more; a page like this may have no end.`
+export const TOP_MOVED = 'The page moved after it was sent to the top: it is at view.scrollY now, not at the top. It loads as it scrolls; send it again.'
 /** How often a scroll is looked at to see whether it has come to rest, and for how many looks at most. */
 const SCROLL_REST_MS = 60
 const SCROLL_REST_TURNS = 15
@@ -549,7 +595,10 @@ function finishScript(who: string, settleMs: number, at: { x: number; y: number 
       // Something to use came: new things in a delta, or an inventory with anything in it (a page that changed
       // by half or more is answered whole). A page with nothing on it yet is watched like one that didn't change.
       var appeared = out.elements ? out.elements.length > 0 : !delta || !!(delta.added && delta.added.length);
-      if (!appeared && Date.now() - began < ${untilMs}) {
+      // A page that doesn't have the pointer over the target has nothing to bring up: the answer goes back at
+      // once, and the driver nudges the pointer and watches from there.
+      var over = !at || !holder.aimed || !holder.aimed.isConnected || holder.aimed.matches(':hover');
+      if (!appeared && over && Date.now() - began < ${untilMs}) {
         carried = delta || null;
         return wait(${HOVER_LOOK_MS}).then(look);
       }
@@ -579,23 +628,36 @@ function finishScript(who: string, settleMs: number, at: { x: number; y: number 
  * A jump to an end of the page is sent again until the page is there, or `END_CHASE_MS` has gone: a feed
  * that draws only what is near the screen adds rows above as it nears the top and moves itself to keep its
  * place, so one jump lands wherever that leaves it (Eric's bot, 2026-11-30: three jumps to the top went
- * 11,847, 8,701, 5,591 as the page grew). A page with no bottom, one that loads more each time, is told so.
+ * 11,847, 8,701, 5,591 as the page grew). The engine's jump glides, so the page is put at the end at once
+ * first: what follows then measures the page and not the glide (the Windows check of desktop#917: a still
+ * page "took 2 jumps"). A jump to the bottom stops at the first sign the page loads more there, one load a
+ * call. The look after a jump to an end is the driver's (`jumped`), once the page has settled: the script
+ * answers with the page's height as the jump began (`heightWas`).
  */
 function scriptedScript(who: string, action: HandsAction, settleMs: number, probe = false): string {
-  const end = action.kind === 'scroll' && !action.ref && !action.selector && (action.to === 'top' || action.to === 'bottom') ? action.to : null
+  const end = endOf(action)
   return script(
     who,
     `  var result = act(${JSON.stringify(action)});
   var end = ${JSON.stringify(end)};
   var chaseBegan = Date.now();
   var held = 0;
+  var heightWas = (document.scrollingElement || document.documentElement).scrollHeight;
+  var toEnd = function () {
+    var sc = document.scrollingElement || document.documentElement;
+    sc.scrollTo({ top: end === 'top' ? 0 : sc.scrollHeight, behavior: 'instant' });
+  };
+  if (end && result.success) { try { toEnd(); } catch (err) {} }
   var chase = function (jumps) {
     return wait(${settleMs}).then(function () { return scrollRest(); }).then(function () {
       if (!end) { return; }
       var sc = document.scrollingElement || document.documentElement;
       var room = Math.max(0, sc.scrollHeight - sc.clientHeight);
-      var there = end === 'top' ? Math.round(sc.scrollTop) <= 0 : Math.round(sc.scrollTop) >= room - 1;
+      // A scaled window's scroll sits a fraction of a pixel off the end.
+      var there = end === 'top' ? Math.round(sc.scrollTop) <= 0 : Math.round(sc.scrollTop) >= room - 2;
       var out = Date.now() - chaseBegan >= ${END_CHASE_MS};
+      // More came in below as the page got there: that is the answer, and one load is enough for one call.
+      if (end === 'bottom' && !there && sc.scrollHeight > heightWas + ${GREW_PX}) { result.jumps = jumps; return; }
       // The top has to hold: rows that load above it push the page down a moment after it gets there.
       if (there && !out && end === 'top' && held < 1) { held++; return chase(jumps); }
       if (there || out) {
@@ -603,20 +665,22 @@ function scriptedScript(who: string, action: HandsAction, settleMs: number, prob
         if (!there) {
           result.note = end === 'top'
             ? 'The page kept moving as it was sent to the top (' + jumps + ' jumps): it is at view.scrollY now, not at the top. It loads as it scrolls; send it again.'
-            : 'The page kept growing as it was sent to the bottom (' + jumps + ' jumps, view.pageHeight now): it loads more as it goes, so it may have no bottom to reach. What shows now is the newest it has loaded.';
-        } else if (jumps > 1) {
-          result.note = 'The page moved as it loaded, so it took ' + jumps + ' jumps to stay at the ' + end + '.';
+            : 'The page kept moving as it was sent to the bottom (' + jumps + ' jumps): it is at view.scrollY now. Send it again.';
+        } else if (jumps > 1 && end === 'top') {
+          // Said of the top alone: a bottom that moved is a page that grew, which the look after says.
+          result.note = 'The page moved as it loaded, so it took ' + jumps + ' jumps to stay at the top.';
         }
         return;
       }
       held = 0;
-      sc.scrollTo({ top: end === 'top' ? 0 : sc.scrollHeight, behavior: 'instant' });
+      toEnd();
       return chase(jumps + 1);
     });
   };
   if (!result.success) { return Promise.resolve(JSON.stringify(result)); }
   if (${settleMs} <= 0) {
     try { result.view = viewOf(true); } catch (err) {}
+    if (result.elements && holder.book && holder.book.length >= ${INVENTORY_MAX}) { result.note = (result.note ? result.note + ' ' : '') + ${JSON.stringify(LIST_FULL)}; }
     // For a page just landed on: whether it shows anything at all, words or pictures, controls or none.
     if (${probe}) {
       try {
@@ -628,6 +692,7 @@ function scriptedScript(who: string, action: HandsAction, settleMs: number, prob
     return Promise.resolve(JSON.stringify(result));
   }
   return chase(1).then(function () {
+    if (end) { result.heightWas = heightWas; return JSON.stringify(result); }
     try {
       var after = act({ kind: 'elements' });
       result.elements = after.elements;
@@ -826,7 +891,7 @@ export const HOVER_WAIT_MS = 2_000
 /** How long a page that has loaded is given to draw something, when its first read finds nothing on it. */
 const DRAW_WAIT_MS = 3_000
 /** How long a page that has loaded is given to stop filling in before it is looked at, and how often it is asked. */
-const SETTLE_MAX_MS = 2_500
+export const SETTLE_MAX_MS = 2_500
 const SETTLE_LOOK_MS = 150
 /** How long a page that shows words and nothing to use is given for its controls to come. */
 const WORDS_WAIT_MS = 750
@@ -847,8 +912,7 @@ export const NAVIGATED = 'The page stopped answering right after — it is proba
 export const STILL_DRAWING = 'The page has loaded but nothing on it can be used yet: it is still drawing. Call elements again in a moment.'
 /** Added to the answer for a page that shows words or pictures and no control: it may be the page, or its controls may still be coming. */
 export const NOTHING_TO_PRESS = 'It shows words or pictures and nothing to press. If you expected controls here, call elements again in a moment.'
-export const HOVER_NO_CHANGE =
-  'The pointer is resting on it and the page has it hovered (hovering: true), but nothing you can use appeared in the two seconds it was watched. A control that opens on a click doesn’t open on hover: click it instead. The pointer stays where it is, so anything slower to show is in your next elements.'
+export const HOVER_NO_CHANGE = `The pointer is resting on it and the page has it hovered (hovering: true), but nothing you can use appeared in the ${HOVER_WAIT_MS / 1000} seconds it was watched. A control that opens on a click doesn’t open on hover: click it instead. The pointer stays where it is, so anything slower to show is in your next elements.`
 export const RELOADED = 'This is the page as it is after the reload.'
 const UNANSWERED = 'The page did not answer in time, so no input was sent. Call elements to see whether it is still the same page.'
 const TYPE_FAILED_CLEAR =
@@ -1304,5 +1368,26 @@ export async function actOnPage(page: HandsPage, action: HandsAction, signal: Ab
   if (action.kind === 'scroll' && !action.to && !action.ref && !action.selector) return driveScroll(page, action, signal)
   const scripted = await trip(page, scriptedScript(page.who, action, action.kind === 'elements' ? 0 : SETTLE_MS))
   if (scripted.kind === 'failed') return { success: false, error: scripted.error }
-  return scripted.kind === 'silent' ? { acted: action.kind, note: NAVIGATED, success: true } : withPointer(page, scripted.result)
+  if (scripted.kind === 'silent') return { acted: action.kind, note: NAVIGATED, success: true }
+  const end = endOf(action)
+  return withPointer(page, end && scripted.result.success ? await jumped(page, end, scripted.result) : scripted.result)
+}
+
+/**
+ * The look after a jump to an end, once the page has settled: a feed fetches its next rows when its bottom
+ * comes into view and draws them a moment later, so a look taken at once said the page was at its bottom
+ * while more was on its way (the Windows check of desktop#917 on a Mastodon feed: at the bottom at 40,905
+ * of 42,126, and 52,582 tall 0.6 s later). The answer says so when it grew, or when the top didn't hold.
+ */
+async function jumped(page: HandsPage, end: 'top' | 'bottom', jump: HandsResult & { heightWas?: number }): Promise<HandsResult> {
+  const { heightWas, note: said, ...result } = jump
+  await settled(page, Date.now())
+  const look = await trip(page, scriptedScript(page.who, { kind: 'elements' }, 0))
+  if (look.kind !== 'answered' || !look.result.success) return { ...result, note: [said, NAVIGATED].filter(Boolean).join(' ') }
+  const { elements, delta, url, title, view } = look.result
+  const grew = end === 'bottom' && view && typeof heightWas === 'number' && view.pageHeight > heightWas + GREW_PX ? { from: heightWas, to: view.pageHeight } : null
+  const moved = end === 'top' && view && !view.atTop && !said ? TOP_MOVED : null
+  // The words for a page that grew stand in for how many jumps it took: the jumps were the page growing.
+  const note = [grew ? bottomGrew(grew.from, grew.to) : (moved ?? said), look.result.note].filter(Boolean).join(' ')
+  return { ...result, ...(elements ? { elements } : {}), ...(delta ? { delta } : {}), url, title, ...(view ? { view } : {}), ...(grew ? { grew } : {}), ...(note ? { note } : {}) }
 }
