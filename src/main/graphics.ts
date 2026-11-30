@@ -6,7 +6,7 @@
  * on its own and the choice applies from the next launch.
  */
 import { app } from 'electron'
-import { GpuLoopWatch, graphicsState, type GraphicsState } from '../shared/graphics'
+import { acceleratedAfter, GpuLoopWatch, graphicsState, type GraphicsState } from '../shared/graphics'
 import { chooseGraphics, graphicsChoice } from './settings'
 
 let runningAccelerated = true
@@ -19,9 +19,10 @@ export function applyGraphicsChoice() {
 
 export const currentGraphics = (): GraphicsState => graphicsState(graphicsChoice(), runningAccelerated)
 
+/** The switch's state after a change; one that couldn't be saved says so, and the switch stays as it was (desktop#821). */
 export function setGraphics(on: boolean): GraphicsState {
-  chooseGraphics(on ? 'on' : 'off')
-  return currentGraphics()
+  const saved = chooseGraphics(on ? 'on' : 'off')
+  return saved ? currentGraphics() : { ...currentGraphics(), saveFailed: true }
 }
 
 /** Starts Conduit again; an AppImage starts from its file, since its mount goes away with this process. */
@@ -46,7 +47,7 @@ export function watchGraphics(onChange: () => void) {
   app.on('child-process-gone', (_event, details) => {
     if (!runningAccelerated) return
     const next = watch.processGone(details, quitting, Date.now())
-    if (next === 'nothing') return
+    if (acceleratedAfter(next)) return
     // This launch draws in software from here: Chromium's fallback, or the restart.
     runningAccelerated = false
     onChange()

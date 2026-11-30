@@ -129,7 +129,7 @@ import { turnDecision } from './state/quietTurns'
 import { askerLine } from './state/presented'
 import type { StagedAttachment } from './state/attachments'
 import type { QuoteRequest } from './state/quote'
-import { botChatResetRefused, looksLikeSlashCommand, SEND_REFUSED } from './state/slash'
+import { botChatResetRefused, looksLikeSlashCommand, offScreenCallRefusal, SEND_REFUSED } from './state/slash'
 import { UsagePage } from './components/UsagePage'
 import { ModelsPage } from './components/ModelsPage'
 import { HostActions } from './components/HostActions'
@@ -933,12 +933,14 @@ function Shell({
   }
   const callData = callTarget ? (callTargetSelected ? mainCallData : bridgeCall ?? emptyCallData) : mainCallData
   // The call's sends while its chat is off screen keep what the composer's add: a tagged bot's note, and a bot
-  // chat's refusal to reset with attachments. Slash commands still go as text there (a follow-up).
+  // chat's refusal to reset with attachments. A slash command is refused with a line saying where it works:
+  // its new chat, model sheet and prefill are the chat on screen's, never the call's (desktop#804).
   const offScreenCallSend = async (text: string, attachments: StagedAttachment[], options: { takeOver?: boolean; spoken?: boolean }) => {
     // The roster may load after the call starts: decide from today's bots, not the start's snapshot.
     const botChat = callTarget?.botChat === true || !!callTarget?.id && !!roster.bots?.some(bot => bot.botChatId === callTarget.id)
-    if (botChatResetRefused(botChat, attachments, text)) {
-      void tell(t('This bot chat never resets. Remove the attachments to compact it instead.'))
+    const refusal = offScreenCallRefusal(botChat, attachments, text)
+    if (refusal) {
+      void tell(refusal)
       return SEND_REFUSED
     }
     const liveId = callData.liveId
@@ -1406,7 +1408,8 @@ function Shell({
   // The workbench tucks the list to its faces; showing the list again keeps it beside the bench until the bench closes.
   const listHidden = listHiddenPref || (benchShown && !benchKeepsList)
   // The lists slide out and back in (Ctrl+\\, the « and the rail's »): one for the Chats pane's, one for a group chat's or a bot page's.
-  const chatsListMotion = usePanelPresence(!listHidden, 'start')
+  // Its divider shows while the list does, sliding out with it (desktop#860).
+  const chatsListMotion = usePanelPresence(!listHidden, 'start', { withNext: true })
   const botsListMotion = usePanelPresence(!listHidden, 'start')
   const hideList = useCallback(
     (hidden: boolean) => {
@@ -3348,7 +3351,7 @@ function Shell({
                 />
               )}
             </div>
-            {listHidden ? null : (
+            {!chatsListMotion.present ? null : (
               <ColumnDivider
                 label={t('Chat list width')}
                 bounds={LIST_COLUMN}

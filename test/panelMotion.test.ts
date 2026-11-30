@@ -21,6 +21,7 @@ type Fake = {
   playState: AnimationPlayState
   reverse: () => void
   reversed: boolean
+  playbackRate: number
   pause: () => void
   play: () => void
   paused: boolean
@@ -82,7 +83,11 @@ beforeEach(() => {
       },
       playState: 'running',
       reversed: false,
-      reverse: () => (fake.reversed = !fake.reversed),
+      playbackRate: 1,
+      reverse: () => {
+        fake.reversed = !fake.reversed
+        fake.playbackRate = -fake.playbackRate
+      },
       paused: false,
       pause: () => (fake.paused = true),
       play: () => (fake.paused = false),
@@ -231,11 +236,15 @@ describe('PanelPresence', () => {
     widths = { Browser: 560, Work: 340 }
     const { host, render } = draw('end', panel('Browser'))
     render(panel('Work'))
+    // Held partway, the Work panel is 450 wide: the close measures that, not its own 340 (desktop#870).
+    widths.Work = 450
+    resized()
     render(null)
     expect(started).toHaveLength(2)
     expect(started[0].paused).toBe(true)
     expect(started[0].cancelled).toBe(false)
     expect(started[1].options.direction).toBe('reverse')
+    expect(started[1].keyframes).toEqual(panelKeyframes('end', { width: 450, marginLeft: 0, marginRight: 0 }))
     act(() => finish(started[1]))
     expect(host.querySelector('[data-name="Work"]')).toBeNull()
     // Let go, the next panel neither swaps nor keeps the old swap.
@@ -274,6 +283,18 @@ describe('PanelPresence', () => {
     render(panel('Work'))
     expect(started[0].cancelled).toBe(true)
     expect(started[1].keyframes).toEqual(swapKeyframes(280, 340))
+  })
+
+  it('a swap during a reopened close starts from the part of its column the turned slide gave back (desktop#870)', () => {
+    widths = { Work: 340, Files: 360 }
+    const { render } = draw('end', panel('Work'))
+    render(null)
+    render(panel('Work'))
+    expect(started[0].reversed).toBe(true)
+    started[0].progress = 0.5
+    render(panel('Files'))
+    expect(started[0].cancelled).toBe(true)
+    expect(started[1].keyframes).toEqual(swapKeyframes(170, 360))
   })
 
   it("keeps watching the panel's width after StrictMode remounts it", () => {
@@ -353,6 +374,9 @@ describe('PanelPresence', () => {
     expect(started[1].paused).toBe(true)
     expect(started[2].effect.target).toBe(host.querySelector('[data-name="Files"]'))
     expect(started[2].options.direction).toBe('reverse')
+    // The replacement's close lets the Files panel go (desktop#864).
+    act(() => finish(started[2]))
+    expect(host.querySelector('[data-name="Files"]')).toBeNull()
   })
 
   it('opens and closes at once under Reduce Motion', () => {
@@ -426,6 +450,60 @@ describe('usePanelPresence on a kept list', () => {
     act(() => root.render(createElement(Lists, { projects: true })))
     expect(host.querySelector('[data-name="projects"]')).not.toBeNull()
     expect(started).toHaveLength(0)
+  })
+
+  it("closes the keeper's current child when it was swapped while the list opened (desktop#864)", () => {
+    function Lists({ shown, projects }: { shown: boolean; projects: boolean }) {
+      const motion = usePanelPresence(shown, 'start')
+      return createElement(
+        'div',
+        { ref: motion.holder, hidden: !motion.present },
+        createElement('section', { key: String(projects), 'data-name': projects ? 'projects' : 'list' })
+      )
+    }
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const root = createRoot(host)
+    mounted.push({ root, host })
+    const render = (shown: boolean, projects: boolean) => act(() => root.render(createElement(Lists, { shown, projects })))
+    render(false, false)
+    render(true, false)
+    expect(started).toHaveLength(1)
+    // ChatList to ProjectsPane while the list slides open, then closed.
+    render(true, true)
+    render(false, true)
+    expect(started[0].cancelled).toBe(true)
+    expect(started.at(-1)!.effect.target).toBe(host.querySelector('[data-name="projects"]'))
+    expect(started.at(-1)!.options.direction).toBe('reverse')
+  })
+
+  it('slides the divider beside the list with it, so the chat moves by both (desktop#860)', () => {
+    widths = { list: 332, divider: 12 }
+    function WithDivider({ shown }: { shown: boolean }) {
+      const motion = usePanelPresence(shown, 'start', { withNext: true })
+      return createElement(
+        'div',
+        null,
+        createElement('div', { ref: motion.holder, hidden: !motion.present }, createElement('section', { 'data-name': 'list' })),
+        motion.present ? createElement('div', { 'data-name': 'divider' }) : null
+      )
+    }
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const root = createRoot(host)
+    mounted.push({ root, host })
+    const render = (shown: boolean) => act(() => root.render(createElement(WithDivider, { shown })))
+    render(false)
+    render(true)
+    expect(host.querySelector('[data-name="divider"]')).not.toBeNull()
+    expect(started[0].keyframes).toEqual(panelKeyframes('start', { width: 344, marginLeft: 0, marginRight: 0 }))
+    act(() => finish(started[0]))
+    render(false)
+    // Kept while the list slides out, and gone with it.
+    expect(host.querySelector('[data-name="divider"]')).not.toBeNull()
+    expect(started[1].keyframes).toEqual(panelKeyframes('start', { width: 344, marginLeft: 0, marginRight: 0 }))
+    act(() => finish(started[1]))
+    expect(host.querySelector('[data-name="divider"]')).toBeNull()
   })
 
   it("drops a finished close's closed pose before the list slides back in", () => {

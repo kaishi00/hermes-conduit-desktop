@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LIST_MOVE_MS, useListMotion } from '../src/renderer/src/state/listMotion'
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-type Started = { target: Element; keyframes: Keyframe[]; options: KeyframeAnimationOptions; cancelled: boolean; onfinish: (() => void) | null }
+type Started = { target: Element; keyframes: Keyframe[]; options: KeyframeAnimationOptions; cancelled: boolean; onfinish: (() => void) | null; progress: number }
 let started: Started[] = []
 let still = false
 const realAnimate = Element.prototype.animate
@@ -21,7 +21,8 @@ function rect(this: Element): DOMRect {
   let left = 0
   if (this instanceof HTMLElement && this.dataset.motionKey) {
     const siblings = [...(this.parentElement?.children ?? [])].filter(el => (el as HTMLElement).dataset.motionKey)
-    top = siblings.indexOf(this) * 10
+    // A lane scrolled by itself shows its rows that much higher.
+    top = siblings.indexOf(this) * 10 - (this.parentElement?.scrollTop ?? 0)
     left = Number(this.parentElement?.getAttribute('data-lane') ?? 0) * 100
   }
   return { width: 80, height: 10, x: left, y: top, top, left, right: left + 80, bottom: top + 10, toJSON() {} } as DOMRect
@@ -37,10 +38,11 @@ beforeEach(() => {
     return (hidden ? [] : [rect.call(this)]) as unknown as DOMRectList
   }
   Element.prototype.animate = function (this: Element, keyframes: Keyframe[], options: KeyframeAnimationOptions) {
-    const fake: Started = { target: this, keyframes, options, cancelled: false, onfinish: null }
+    const fake: Started = { target: this, keyframes, options, cancelled: false, onfinish: null, progress: 0 }
     started.push(fake)
     return {
       ...fake,
+      effect: { getComputedTiming: () => ({ progress: fake.progress }) },
       cancel: () => (fake.cancelled = true),
       set onfinish(f: (() => void) | null) {
         fake.onfinish = f
@@ -164,6 +166,54 @@ describe('useListMotion', () => {
     expect(started).toEqual([])
     draw([['a', 'c', 'b']])
     expect(moveOf('a')?.keyframes[0]).toEqual({ translate: '0px 10px' })
+  })
+
+  it('starts a removed row’s copy where its move had it (desktop#885)', () => {
+    const { host, draw } = mount([['a', 'b', 'c']], { exit: true })
+    draw([['c', 'a', 'b']])
+    // c is halfway up from 20px below; then it's answered and goes.
+    moveOf('c')!.progress = 0.5
+    draw([['a', 'b']])
+    const ghost = host.querySelector<HTMLElement>('[aria-hidden="true"]')!
+    expect(ghost.textContent).toBe('c')
+    expect(ghost.style.top).toBe('10px')
+    started = []
+    // A row fading in, a quarter of the way, goes from where its fade had it.
+    const entering = mount([['a']], { enter: true, exit: true })
+    entering.draw([['b', 'a']])
+    moveOf('b')!.progress = 0.25
+    entering.draw([['a']])
+    const copy = entering.host.querySelector<HTMLElement>('[aria-hidden="true"]')!
+    expect(copy.style.top).toBe('-3px')
+    expect(started.at(-1)!.keyframes[0]).toMatchObject({ opacity: 0.25 })
+  })
+
+  it('moves nothing when a lane scrolls by itself between draws', () => {
+    const { host, draw } = mount([['a', 'b', 'c'], ['d']])
+    const lane = host.querySelector<HTMLElement>('[data-lane="0"]')!
+    lane.scrollTop = 10
+    expect(lane.scrollTop).toBe(10)
+    draw([['a', 'b', 'c'], ['d']])
+    expect(started).toEqual([])
+  })
+
+  it('glides a card out of a scrolled lane from where it was seen', () => {
+    const { host, draw } = mount([['a', 'b', 'c'], ['d']])
+    host.querySelector<HTMLElement>('[data-lane="0"]')!.scrollTop = 10
+    draw([['a', 'b', 'c'], ['d']])
+    // c was seen 10px down lane 0 (20 less the lane's 10 of scroll); it lands under d in lane 1.
+    draw([['a', 'b'], ['d', 'c']])
+    expect(moveOf('c')?.keyframes[0]).toEqual({ translate: '-100px 0px' })
+  })
+
+  it('takes its ghosts away when the list goes before they finish (desktop#885)', () => {
+    const { host, draw } = mount([['a', 'b']], { exit: true })
+    draw([['a']])
+    expect(host.querySelector('[aria-hidden="true"]')).not.toBeNull()
+    const entry = mounted.pop()!
+    act(() => entry.root.unmount())
+    expect(vi.getTimerCount()).toBe(0)
+    entry.host.remove()
   })
 
   it('gives the list its own position back once the last ghost goes', () => {

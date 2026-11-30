@@ -507,3 +507,61 @@ describe('the Artifacts page: desktop#798 review leftovers', () => {
     act(() => root.unmount())
   })
 })
+
+describe('the Artifacts page: Saved follows the dashboard and the profile (desktop#807, #808)', () => {
+  const draw = async () => {
+    const path = '../src/renderer/src/components/ArtifactsPanel.tsx'
+    const { ArtifactsPanel } = (await import(/* @vite-ignore */ path)) as { ArtifactsPanel: unknown }
+    const host = document.createElement('div')
+    const root = createRoot(host)
+    const render = (props: Record<string, unknown>) =>
+      act(() => root.render(createElement(ArtifactsPanel as never, { page: true, sessionIds: [], ...props } as never)))
+    return { host, root, render }
+  }
+  const savedChip = (host: HTMLElement) => [...host.querySelectorAll('button')].find(b => b.textContent?.startsWith('Saved'))!
+
+  it('reads the new dashboard’s Saved set on a switch, and never lists the last one’s there', async () => {
+    let on = 'a'
+    http.mockImplementation(async (_method: string, path: string) => {
+      if (path.includes('/artifacts/pins')) return { ok: true, pins: on === 'a' ? [{ ...row('/a/saved.png', 1_000), pinned_at: 2_000 }] : [] }
+      return { ok: true, items: [], next_before: null }
+    })
+    const { host, root, render } = await draw()
+    render({ dashboards: [{ url: 'https://a.example', name: 'A', badge: null }] })
+    await settle()
+    expect(savedChip(host).textContent).toBe('Saved 1')
+    const pinReads = () => http.mock.calls.filter(call => call[0] === 'GET' && String(call[1]).includes('/artifacts/pins')).length
+    const before = pinReads()
+    on = 'b'
+    render({ dashboards: [{ url: 'https://b.example', name: 'B', badge: null }] })
+    await settle()
+    expect(pinReads()).toBe(before + 1)
+    act(() => savedChip(host).click())
+    await settle()
+    expect(host.textContent).not.toContain('saved.png')
+    act(() => root.unmount())
+  })
+
+  it('drops a slower pins answer for the profile it left', async () => {
+    let releaseAtlas: (value: unknown) => void = () => undefined
+    http.mockImplementation((_method: string, path: string) => {
+      if (path.includes('/artifacts/pins') && path.includes('profile=atlas'))
+        return new Promise(resolve => (releaseAtlas = resolve))
+      if (path.includes('/artifacts/pins')) return Promise.resolve({ ok: true, pins: [{ ...row('/furina/sky.png', 1_000), pinned_at: 2_000 }] })
+      return Promise.resolve({ ok: true, items: [], next_before: null })
+    })
+    const { host, root, render } = await draw()
+    render({ profile: 'atlas' })
+    await settle()
+    render({ profile: 'furina' })
+    await settle()
+    expect(savedChip(host).textContent).toBe('Saved 1')
+    releaseAtlas({ ok: true, pins: [{ ...row('/atlas/only.png', 1_000), pinned_at: 2_000 }, { ...row('/atlas/two.png', 1_000), pinned_at: 2_000 }] })
+    await settle()
+    expect(savedChip(host).textContent).toBe('Saved 1')
+    act(() => savedChip(host).click())
+    await settle()
+    expect([...host.querySelectorAll('.artifact-name')].map(n => n.textContent)).toEqual(['sky.png'])
+    act(() => root.unmount())
+  })
+})

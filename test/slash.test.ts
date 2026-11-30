@@ -111,3 +111,13 @@ describe('off-screen call send outcomes (issue 806)', () => {
     expect(sendDidNotGo(undefined)).toBe(false)
   })
 })
+
+describe("a call's send while its chat is off screen (desktop#804)", () => {
+  it('refuses a slash command with a line saying where it works, and a bot chat reset with attachments', async () => {
+    const { offScreenCallRefusal } = await import('../src/renderer/src/state/slash')
+    expect(offScreenCallRefusal(false, [], '/model')).toBe("Open the call's chat to use a slash command.")
+    expect(offScreenCallRefusal(true, [{}], '/new')).toBe('This bot chat never resets. Remove the attachments to compact it instead.')
+    expect(offScreenCallRefusal(false, [], 'What is /etc for?')).toBeNull()
+    expect(offScreenCallRefusal(false, [], 'Hello')).toBeNull()
+  })
+})

@@ -22,12 +22,24 @@ const EASE = 'cubic-bezier(0.2, 0, 0, 1)'
 
 /** Where a row is in its list's content (scrolling aside), and how far the boxes inside the list had scrolled it then. */
 type Place = { x: number; y: number; width: number; height: number; scrollX: number; scrollY: number }
+/** A move under way: its animation, and where it started from (an entering row fades in from 4px up). */
+type Move = { animation: Animation; dx: number; dy: number; entering: boolean }
+/** Where a move has its row now, from how far it has run: the translate and the opacity. */
+type Seen = { dx: number; dy: number; opacity: number }
 
 export function useListMotion(container: RefObject<HTMLElement | null>, options: { enter?: boolean; exit?: boolean } = {}) {
   const places = useRef<Map<string, Place> | null>(null)
   const rows = useRef(new Map<string, HTMLElement>())
-  const moving = useRef(new Map<string, Animation>())
+  const moving = useRef(new Map<string, Move>())
   const drawnIn = useRef<HTMLElement | null>(null)
+  // The ghosts still fading out, each taken away at once if the list goes first (desktop#885).
+  const leaving = useRef(new Set<() => void>())
+  useLayoutEffect(() => {
+    const now = leaving.current
+    return () => {
+      for (const remove of [...now]) remove()
+    }
+  }, [])
   useLayoutEffect(() => {
     const box = container.current
     // A list drawn afresh (its box went away and came back) starts still, as on its first draw.
@@ -40,7 +52,7 @@ export function useListMotion(container: RefObject<HTMLElement | null>, options:
     if (!box) return
     // A list kept but hidden (display: none) measures every row at nothing: it starts still once it shows again.
     if (!box.getClientRects().length) {
-      for (const animation of moving.current.values()) animation.cancel()
+      for (const move of moving.current.values()) move.animation.cancel()
       places.current = null
       rows.current = new Map()
       moving.current = new Map()
@@ -80,7 +92,7 @@ export function useListMotion(container: RefObject<HTMLElement | null>, options:
       if (moved && (Math.abs(dx) >= 1 || Math.abs(dy) >= 1)) starts.push({ row, key, dx, dy, entering: false })
     }
     for (const { row, key, dx, dy, entering } of starts) {
-      moving.current.get(key)?.cancel()
+      moving.current.get(key)?.animation.cancel()
       const animation = entering
         ? row.animate(
             [
@@ -90,18 +102,24 @@ export function useListMotion(container: RefObject<HTMLElement | null>, options:
             { duration: LIST_MOVE_MS, easing: EASE }
           )
         : row.animate([{ translate: `${dx}px ${dy}px` }, { translate: '0 0' }], { duration: LIST_MOVE_MS, easing: EASE })
-      moving.current.set(key, animation)
+      moving.current.set(key, { animation, dx, dy, entering })
       animation.onfinish = () => {
-        if (moving.current.get(key) === animation) moving.current.delete(key)
+        if (moving.current.get(key)?.animation === animation) moving.current.delete(key)
       }
     }
-    // A row that's gone takes its move with it.
-    for (const key of moving.current.keys()) if (!nextRows.has(key)) moving.current.delete(key)
+    // A row that's gone takes its move with it; its ghost starts where the move had it (desktop#885).
+    const seenGone = new Map<string, Seen>()
+    for (const [key, move] of moving.current) {
+      if (nextRows.has(key)) continue
+      seenGone.set(key, seenNow(move))
+      move.animation.cancel()
+      moving.current.delete(key)
+    }
     if (options.exit && before && !still) {
       for (const [key, was] of before) {
         const gone = rows.current.get(key)
         if (next.has(key) || !gone) continue
-        leave(box, gone, was)
+        leave(box, gone, was, seenGone.get(key), leaving.current)
       }
     }
     places.current = next
@@ -120,6 +138,13 @@ function scrolledWithin(row: HTMLElement, box: HTMLElement): [number, number] {
   return [x, y]
 }
 
+/** Where a move has its row now: its start offset (and an entering row's fade) less how far it has run. */
+function seenNow(move: Move): Seen {
+  const progress = Math.min(1, Math.max(0, Number(move.animation.effect?.getComputedTiming?.().progress ?? 1) || 0))
+  const left = 1 - progress
+  return move.entering ? { dx: 0, dy: -4 * left, opacity: progress } : { dx: move.dx * left, dy: move.dy * left, opacity: 1 }
+}
+
 /** The `translate` a running move has a row at now, in pixels. */
 function currentTranslate(row: HTMLElement): [number, number] {
   const value = getComputedStyle(row).translate
@@ -131,8 +156,8 @@ function currentTranslate(row: HTMLElement): [number, number] {
 /** Lists given `position: relative` for their ghosts: how many ghosts are up, and the inline position to put back. */
 const ghosts = new WeakMap<HTMLElement, { count: number; position: string }>()
 
-/** Fades a copy of a removed row out where the row was, then takes the copy away. */
-function leave(box: HTMLElement, gone: HTMLElement, was: Place) {
+/** Fades a copy of a removed row out where the row was (where its move had it, `seen`), then takes the copy away. */
+function leave(box: HTMLElement, gone: HTMLElement, was: Place, seen: Seen | undefined, leaving: Set<() => void>) {
   const ghost = gone.cloneNode(true) as HTMLElement
   if (typeof ghost.animate !== 'function') return
   // The ghosts need a positioned box; the list's own position comes back once the last one goes.
@@ -147,8 +172,8 @@ function leave(box: HTMLElement, gone: HTMLElement, was: Place) {
   ghost.inert = true
   Object.assign(ghost.style, {
     position: 'absolute',
-    left: `${was.x - was.scrollX}px`,
-    top: `${was.y - was.scrollY}px`,
+    left: `${was.x - was.scrollX + (seen?.dx ?? 0)}px`,
+    top: `${was.y - was.scrollY + (seen?.dy ?? 0)}px`,
     width: `${was.width}px`,
     height: `${was.height}px`,
     margin: '0',
@@ -157,15 +182,18 @@ function leave(box: HTMLElement, gone: HTMLElement, was: Place) {
   box.appendChild(ghost)
   const animation = ghost.animate(
     [
-      { opacity: 1, scale: '1' },
+      { opacity: seen?.opacity ?? 1, scale: '1' },
       { opacity: 0, scale: '0.98' }
     ],
     { duration: LIST_MOVE_MS, easing: EASE, fill: 'forwards' }
   )
   let removed = false
+  let timer = 0
   const remove = () => {
     if (removed) return
     removed = true
+    window.clearTimeout(timer)
+    leaving.delete(remove)
     ghost.remove()
     if (held && --held.count === 0) {
       box.style.position = held.position
@@ -173,6 +201,7 @@ function leave(box: HTMLElement, gone: HTMLElement, was: Place) {
     }
   }
   animation.onfinish = remove
+  leaving.add(remove)
   // A move that never finishes (a hidden window may not run it) still goes.
-  window.setTimeout(remove, LIST_MOVE_MS + 150)
+  timer = window.setTimeout(remove, LIST_MOVE_MS + 150)
 }

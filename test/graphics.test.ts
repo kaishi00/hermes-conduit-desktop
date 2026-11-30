@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { countsAsGpuFailure, GPU_LOOP_WINDOW_MS, GpuLoopWatch, gpuFailuresWith, gpuInLoop, graphicsState, storedGraphicsChoice } from '../src/shared/graphics'
+import { acceleratedAfter, countsAsGpuFailure, GPU_LOOP_WINDOW_MS, GpuLoopWatch, gpuFailuresWith, gpuInLoop, graphicsState, storedGraphicsChoice } from '../src/shared/graphics'
 
 describe('graphics acceleration (desktop#816)', () => {
   it('counts a GPU process that crashed or failed to launch, not a clean exit, a quit, a SIGTERM or another process', () => {
@@ -36,6 +36,22 @@ describe('graphics acceleration (desktop#816)', () => {
     const quitting = new GpuLoopWatch('linux', () => true)
     for (const at of [0, 1000, 2000]) expect(quitting.processGone(crash, true, at)).toBe('nothing')
     for (const at of [3000, 4000, 5000]) expect(quitting.processGone({ type: 'GPU', reason: 'clean-exit', exitCode: 0 }, false, at)).toBe('nothing')
+  })
+
+  it('keeps watching after a save that failed, and says Windows and the Mac fell back anyway (desktop#821)', () => {
+    let works = false
+    const windows = new GpuLoopWatch('win32', () => works)
+    for (const at of [0, 1000]) windows.processGone(crash, false, at)
+    expect(windows.processGone(crash, false, 2000)).toBe('fell-back')
+    works = true
+    for (const at of [3000, 4000]) expect(windows.processGone(crash, false, at)).toBe('nothing')
+    expect(windows.processGone(crash, false, 5000)).toBe('turned-off')
+    expect(windows.processGone(crash, false, 6000)).toBe('nothing')
+  })
+
+  it('draws in software after any answer but nothing', () => {
+    expect(acceleratedAfter('nothing')).toBe(true)
+    for (const outcome of ['turned-off', 'restart', 'fell-back'] as const) expect(acceleratedAfter(outcome)).toBe(false)
   })
 
   it('finds a loop in three failures within a minute, not in failures spread out', () => {

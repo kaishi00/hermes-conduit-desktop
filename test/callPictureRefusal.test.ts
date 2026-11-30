@@ -28,6 +28,7 @@ import { emptyTranscript } from '../src/renderer/src/state/transcript'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
+// The node tsconfig has no JSX, so ChatCall.tsx's own type can't be imported here: the fields these tests use.
 interface ChatCallState {
   calling: boolean
   start: () => void
@@ -41,24 +42,28 @@ beforeAll(async () => {
 })
 
 type Send = (text: string, attachments: unknown[]) => Promise<boolean | string>
+// Every mounted root, unmounted after each test, a failing one included (test/voiceModeSync.test.ts).
+const roots: ReturnType<typeof createRoot>[] = []
 function mount(send: Send, tell: (line: string) => void) {
   const store = new TranscriptStore(emptyTranscript)
   let call: ChatCallState
   const root = createRoot(document.createElement('div'))
+  roots.push(root)
   const Probe = () => {
     call = useChatCall({
       profile: 'work', chatId: 'chat-a', liveId: 'chat-a', connected: true, store, running: false, turnsDone: 0,
       onStop: () => undefined, onCorrected: () => undefined, tell
-    })
+    } as never)
     return call.view({ requests: [], onSend: send }) as null
   }
   act(() => root.render(createElement(Probe)))
-  return { call: () => call, unmount: () => act(() => root.unmount()) }
+  return { call: () => call }
 }
 
 const picture = () => new File(['x'], 'Picture.png', { type: 'image/png' })
 
 afterEach(() => {
+  for (const root of roots.splice(0)) act(() => root.unmount())
   localStorage.clear()
   say = null
   pick = null
@@ -78,7 +83,6 @@ describe('a call’s picture on a send that didn’t go (issue 806)', () => {
     outcome = true
     await act(async () => say!('What is this?'))
     expect(sent[1]).toHaveLength(1)
-    view.unmount()
   })
 
   it('puts the picture back and says the words didn’t go when the send failed', async () => {
@@ -93,7 +97,6 @@ describe('a call’s picture on a send that didn’t go (issue 806)', () => {
     outcome = true
     await act(async () => say!('What is this?'))
     expect(sent[1]).toHaveLength(1)
-    view.unmount()
   })
 
   it('never carries an old picture into the next call when the send fails after hang-up', async () => {
@@ -113,7 +116,26 @@ describe('a call’s picture on a send that didn’t go (issue 806)', () => {
     act(() => view.call().start())
     await act(async () => say!('Hello again'))
     expect(sent[1]).toHaveLength(0)
-    view.unmount()
+  })
+
+  it('never hands the first call’s picture to a second call started before its send failed (desktop#888)', async () => {
+    const sent: unknown[][] = []
+    let resolve: (outcome: boolean | string) => void = () => undefined
+    let late = true
+    const view = mount((_text, attachments) => {
+      sent.push(attachments)
+      return late ? new Promise(done => (resolve = done)) : Promise.resolve(true)
+    }, () => undefined)
+    act(() => view.call().start())
+    await act(async () => pick!(picture()))
+    act(() => say!('What is this?'))
+    act(() => view.call().end())
+    late = false
+    // The second call is running, and has no picture of its own waiting, when the first send fails.
+    act(() => view.call().start())
+    await act(async () => resolve(false))
+    await act(async () => say!('Hello again'))
+    expect(sent[1]).toHaveLength(0)
   })
 
   it('keeps a picture picked while the failing send was in flight', async () => {
@@ -132,6 +154,5 @@ describe('a call’s picture on a send that didn’t go (issue 806)', () => {
     late = false
     await act(async () => say!('And this?'))
     expect(sent[1]).toEqual([expect.objectContaining({ name: 'New.png' })])
-    view.unmount()
   })
 })

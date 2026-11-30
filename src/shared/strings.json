@@ -51853,5 +51853,20 @@
     "tr": "Bu dosya, düzenlemeye başladıktan sonra Hermes sunucunuzda değişti. Kaydederken değiştirmeden önce sorulur.",
     "zh-Hans": "你开始编辑后，此文件已在 Hermes 主机上更改。保存时会先询问再替换。",
     "zh-Hant": "你開始編輯後，此檔案已在 Hermes 主機上變更。儲存時會先詢問再取代。"
+  },
+  "Open the call's chat to use a slash command.": {
+    "de": "Öffne den Chat des Anrufs, um einen Slash-Befehl zu verwenden.",
+    "es": "Abre el chat de la llamada para usar un comando de barra.",
+    "fr": "Ouvrez la discussion de l'appel pour utiliser une commande slash.",
+    "id": "Buka obrolan panggilan untuk memakai perintah garis miring.",
+    "it": "Apri la chat della chiamata per usare un comando slash.",
+    "ja": "スラッシュコマンドを使うには、通話のチャットを開いてください。",
+    "ko": "슬래시 명령을 쓰려면 통화의 채팅을 여세요.",
+    "pl": "Otwórz czat połączenia, aby użyć polecenia z ukośnikiem.",
+    "pt-BR": "Abra o chat da chamada para usar um comando de barra.",
+    "ru": "Откройте чат звонка, чтобы использовать команду с косой чертой.",
+    "tr": "Eğik çizgi komutu kullanmak için aramanın sohbetini açın.",
+    "zh-Hans": "打开通话的聊天才能使用斜杠命令。",
+    "zh-Hant": "打開通話的聊天才能使用斜線指令。"
   }
 }

@@ -21,6 +21,8 @@ export interface GraphicsState {
   turnedOffByConduit: boolean
   /** The switch differs from what this launch runs with, until Conduit restarts. */
   restartNeeded: boolean
+  /** The switch's last change couldn't be saved (a read-only profile, a full disk), so it stays as it was. */
+  saveFailed?: boolean
 }
 
 export function storedGraphicsChoice(stored: unknown): GraphicsChoice {
@@ -46,12 +48,16 @@ export function gpuInLoop(failures: readonly number[]): boolean {
   return failures.length >= GPU_LOOP_COUNT
 }
 
+export type GpuLoopOutcome = 'nothing' | 'turned-off' | 'restart' | 'fell-back'
+
 /**
  * What a GPU process ending leads to, once a launch: nothing; acceleration
  * turned off, this launch already drawing in software (Chromium's own
  * fallback on Windows and the Mac); or, on Linux, where Chromium would end
- * the app, a restart into software. Nothing either when the choice couldn't
- * be saved, so a restart can't come back to the same loop over and over.
+ * the app, a restart into software. When the choice couldn't be saved there's
+ * no restart, so one can't come back to the same loop over and over: Windows
+ * and the Mac still fall back for this launch ('fell-back'), and the watch
+ * keeps watching, so a later loop tries the save again (desktop#821).
  */
 export class GpuLoopWatch {
   private failures: number[] = []
@@ -62,15 +68,22 @@ export class GpuLoopWatch {
     private readonly saveOff: () => boolean
   ) {}
 
-  processGone(end: { type: string; reason: string; exitCode: number }, quitting: boolean, now: number): 'nothing' | 'turned-off' | 'restart' {
+  processGone(end: { type: string; reason: string; exitCode: number }, quitting: boolean, now: number): GpuLoopOutcome {
     if (this.handled || !countsAsGpuFailure(end, quitting)) return 'nothing'
     this.failures = gpuFailuresWith(this.failures, now)
     if (!gpuInLoop(this.failures)) return 'nothing'
+    if (!this.saveOff()) {
+      this.failures = []
+      return this.platform === 'linux' ? 'nothing' : 'fell-back'
+    }
     this.handled = true
-    if (!this.saveOff()) return 'nothing'
     return this.platform === 'linux' ? 'restart' : 'turned-off'
   }
 }
+
+/** Whether this launch still draws with the graphics card after the watch's answer: any answer but nothing means software. */
+export const acceleratedAfter = (outcome: GpuLoopOutcome): boolean => outcome === 'nothing'
+
 
 export function graphicsState(choice: GraphicsChoice, runningAccelerated: boolean): GraphicsState {
   return { on: choice === 'on', turnedOffByConduit: choice === 'auto-off', restartNeeded: (choice === 'on') !== runningAccelerated }

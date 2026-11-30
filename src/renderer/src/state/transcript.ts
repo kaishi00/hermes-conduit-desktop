@@ -547,11 +547,14 @@ export function fromHistory(rows: HistoryRow[]): TranscriptItem[] {
         const shownName = wrapper?.name ?? row.name ?? 'tool'
         const given = wrapper ? wrapper.arguments : row.args
         const args = toolDetail(given)
+        // An older gateway's row with no name keeps the one it gave as tool_name for its title, as live (desktop#844).
+        const legacyTitleName = !wrapper && !row.name?.trim() ? row.tool_name?.trim() || undefined : undefined
         items.push({
           kind: 'tool',
           key,
           toolId: row.tool_call_id ?? key,
           name: shownName,
+          ...(legacyTitleName ? { legacyTitleName } : {}),
           context: row.context ?? undefined,
           status: 'done',
           at,
@@ -1030,6 +1033,8 @@ export function withKeptDetails(state: TranscriptState, kept: TranscriptState | 
     if (item.kind !== 'tool') return item
     const known = details.get(item.toolId)
     if (!known) return item
+    // A title the live start named for an older gateway stays on the re-read row (desktop#844).
+    const legacyTitleName = item.legacyTitleName ?? known.legacyTitleName
     // The kept row names the tool the page's answer verified. A fresh resume
     // can still say tool_call (an envelope that won't read), or name another
     // tool than the one that ran (an envelope that diverged from its answer):
@@ -1042,9 +1047,10 @@ export function withKeptDetails(state: TranscriptState, kept: TranscriptState | 
     // An envelope that named another tool gave that tool's arguments, not this one's.
     const args = diverged ? known.args : (item.args ?? known.args)
     const noArgs = diverged ? known.noArgs : (item.noArgs ?? known.noArgs)
-    if (name === item.name && board === item.board && result === item.result && args === item.args && noArgs === item.noArgs) return item
+    if (name === item.name && board === item.board && result === item.result && args === item.args && noArgs === item.noArgs && legacyTitleName === item.legacyTitleName)
+      return item
     changed = true
-    const next: ToolItem = { ...item, ...(name !== item.name ? { name } : {}), ...(board ? { board } : {}), result, args }
+    const next: ToolItem = { ...item, ...(name !== item.name ? { name } : {}), ...(board ? { board } : {}), ...(legacyTitleName ? { legacyTitleName } : {}), result, args }
     if (noArgs) next.noArgs = noArgs
     else delete next.noArgs
     return next

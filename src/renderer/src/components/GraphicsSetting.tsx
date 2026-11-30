@@ -35,6 +35,7 @@ export function GraphicsSetting() {
             ? t('Conduit turned this off because its graphics process kept stopping. Turn it back on to try again.')
             : t('Turn this off if Conduit closes or goes blank when you resize or maximize its window.')}
         </p>
+        {state.saveFailed && <p className="error-text">{t("Couldn't save")}</p>}
         {state.restartNeeded && (
           <p className="meta">
             {t('This applies when Conduit restarts.')} <button onClick={() => window.conduit.restartApp()}>{t('Restart Now')}</button>

@@ -115,7 +115,7 @@ function boxOf(element: HTMLElement): PanelBox {
  * move. A sheet on a backdrop has two, the backdrop's fade and the sheet's
  * settle, and both are returned so a turn-around stops both.
  */
-function slide(element: HTMLElement, edge: PanelEdge, opening: boolean): Animation[] {
+function slide(element: HTMLElement, edge: PanelEdge, opening: boolean, beside = 0): Animation[] {
   if (typeof element.animate !== 'function') return []
   const timing: KeyframeAnimationOptions = {
     duration: opening ? PANEL_OPEN_MS : PANEL_CLOSE_MS,
@@ -133,7 +133,15 @@ function slide(element: HTMLElement, edge: PanelEdge, opening: boolean): Animati
       element.animate([{ opacity: 0 }, { opacity: 1 }], timing)
     ]
   }
-  return [element.animate(panelKeyframes(edge, boxOf(element)), timing)]
+  const box = boxOf(element)
+  // What slides in and out beside it (the list's divider) is taken with it, so nothing else jumps by it.
+  return [element.animate(panelKeyframes(edge, { ...box, width: box.width + beside }), timing)]
+}
+
+/** The width of the element just after the holder, with its margins: a divider kept while the panel is (desktop#860). */
+function besideWidth(holder: HTMLElement | null): number {
+  const next = holder?.nextElementSibling
+  return next instanceof HTMLElement ? boxOf(next).width + boxOf(next).marginLeft + boxOf(next).marginRight : 0
 }
 
 /**
@@ -144,7 +152,9 @@ function slide(element: HTMLElement, edge: PanelEdge, opening: boolean): Animati
  */
 export function usePanelPresence(
   shown: boolean,
-  edge: PanelEdge
+  edge: PanelEdge,
+  /** The element after the holder is shown only with the panel (the list's divider): it slides with it. */
+  options: { withNext?: boolean } = {}
 ): {
   holder: RefObject<HTMLDivElement | null>
   present: boolean
@@ -212,11 +222,12 @@ export function usePanelPresence(
       if (!shown) setLeaving(false)
       return
     }
+    const beside = options.withNext ? besideWidth(holder.current) : 0
     if (shown) {
-      if (!motionStill()) running.current = slide(panel, edge, true)
+      if (!motionStill()) running.current = slide(panel, edge, true, beside)
       return
     }
-    const animations = leaving ? slide(panel, edge, false) : []
+    const animations = leaving ? slide(panel, edge, false, beside) : []
     if (!animations.length) {
       setLeaving(false)
       return
@@ -288,7 +299,10 @@ export function usePanelPresence(
      * its negative margin had only given it part of its column (the slide's eased progress of it).
      */
     function occupied(width: number) {
-      const open = running.current.find(animation => animation.playState === 'running' && animation.effect?.getComputedTiming().direction !== 'reverse')
+      // Opening: an open slide playing forward, or a close slide turned around (reverse() flips the
+      // playback rate, not the timing's direction; desktop#870).
+      const opening = (animation: Animation) => (animation.effect?.getComputedTiming().direction !== 'reverse') !== (animation.playbackRate < 0)
+      const open = running.current.find(animation => animation.playState === 'running' && opening(animation))
       const progress = open?.effect?.getComputedTiming().progress
       return typeof progress === 'number' ? width * progress : width
     }
