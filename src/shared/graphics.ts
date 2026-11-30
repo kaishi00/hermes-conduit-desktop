@@ -84,7 +84,6 @@ export class GpuLoopWatch {
 /** Whether this launch still draws with the graphics card after the watch's answer: any answer but nothing means software. */
 export const acceleratedAfter = (outcome: GpuLoopOutcome): boolean => outcome === 'nothing'
 
-
 export function graphicsState(choice: GraphicsChoice, runningAccelerated: boolean): GraphicsState {
   return { on: choice === 'on', turnedOffByConduit: choice === 'auto-off', restartNeeded: (choice === 'on') !== runningAccelerated }
 }

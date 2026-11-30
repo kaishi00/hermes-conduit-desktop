@@ -44,13 +44,21 @@ export function watchGraphics(onChange: () => void) {
   app.on('before-quit', () => {
     quitting = true
   })
+  // A fall-back whose save failed keeps the watch fed though this launch now
+  // draws in software, so a later loop tries the save again (desktop#821).
+  // Otherwise a launch already in software (the user's off, or Conduit's)
+  // has nothing to watch: its GPU process's ends never change the choice.
+  let saveFailed = false
   app.on('child-process-gone', (_event, details) => {
-    if (!runningAccelerated) return
+    if (!runningAccelerated && !saveFailed) return
     const next = watch.processGone(details, quitting, Date.now())
     if (acceleratedAfter(next)) return
+    saveFailed = next === 'fell-back'
     // This launch draws in software from here: Chromium's fallback, or the restart.
-    runningAccelerated = false
-    onChange()
+    if (runningAccelerated) {
+      runningAccelerated = false
+      onChange()
+    }
     if (next === 'restart') restartApp()
   })
 }

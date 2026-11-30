@@ -305,7 +305,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
     if (kept !== undefined) {
       try {
         const rows = parsePins(kept)
-        setSaved(current => current ?? rows)
+        setSaved(prev => prev ?? rows)
       } catch {
         // A malformed kept answer waits for the host's read, like the other stores' branch.
       }
@@ -328,7 +328,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
         if (keptOther !== undefined) {
           try {
             const rows = parsePins(keptOther)
-            setOtherPins(current => (other in current ? current : { ...current, [other]: rows }))
+            setOtherPins(prev => (other in prev ? prev : { ...prev, [other]: rows }))
           } catch {
             // A kept answer it can't read waits for the host's.
           }
@@ -338,11 +338,11 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
           if (!current()) return
           keepOther(r)
           const rows = parsePins(r)
-          setOtherPins(current => ({ ...current, [other]: rows }))
+          setOtherPins(prev => ({ ...prev, [other]: rows }))
         } catch (e) {
           if (!current()) return
           // Unread, it keeps what it read last, or lists none, so its rows' stars still answer.
-          setOtherPins(current => (other in current ? current : { ...current, [other]: [] }))
+          setOtherPins(prev => (other in prev ? prev : { ...prev, [other]: [] }))
           console.warn(e)
         }
       }
