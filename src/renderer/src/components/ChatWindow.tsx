@@ -770,7 +770,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
             </ConnectionActionsContext.Provider>
           </WorkLinks.Provider>
         </FileLinks.Provider>
-        {contextOpen && chat.liveId ? (
+        {contextOpen ? (
           <ContextPanel
             chat={chat}
             profile={profile}
@@ -850,14 +850,10 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
           context={chat.context}
           speed={replySpeeds.composer}
           promptCache={chat.cacheWarmUntil}
-          onContext={
-            chat.liveId
-              ? () => {
-                  setModelOpen(false)
-                  setContextOpen(open => !open)
-                }
-              : undefined
-          }
+          onContext={() => {
+            setModelOpen(false)
+            setContextOpen(open => !open)
+          }}
           running={running}
           disabled={!connected}
           model={chat.model ?? defaultModel}

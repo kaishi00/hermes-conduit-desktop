@@ -3484,7 +3484,7 @@ function Shell({
                 ) : null}
               </PanelPresence>
               <PanelPresence edge="pop">
-                {contextOpen && chat.liveId ? (
+                {contextOpen ? (
                   <ContextPanel
                     chat={chat}
                     profile={selected.profile}
@@ -3587,14 +3587,10 @@ function Shell({
                 context={chat.context}
                 speed={replySpeeds.composer}
                 promptCache={chat.cacheWarmUntil}
-                onContext={
-                  chat.liveId
-                    ? () => {
-                        setModelOpen(false)
-                        setContextOpen(open => !open)
-                      }
-                    : undefined
-                }
+                onContext={() => {
+                  setModelOpen(false)
+                  setContextOpen(open => !open)
+                }}
                 running={running}
                 disabled={!connected}
                 model={chat.model ?? defaultModel}

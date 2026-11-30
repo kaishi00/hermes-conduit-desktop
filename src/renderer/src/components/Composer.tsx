@@ -79,7 +79,7 @@ interface Props {
   onDrafting?: (drafting: boolean) => void
   /** The model chip's click: the Model panel. Without it the chip only shows the model. */
   onModel?: () => void
-  /** How full the chat's context window is; the ring opens the Context panel. */
+  /** How full the chat's context window is; the ring (shown from the start, at 0% until Hermes says, as the phone's) opens the Context panel. */
   context?: ContextWindow
   onContext?: () => void
   /** The newest reply's speed while Show reply speed in the composer is on (desktop#718); informational only. */
@@ -960,17 +960,17 @@ export function Composer({
               {model}
             </span>
           ) : null}
-          {context && onContext ? (
+          {onContext ? (
             <button
               className="chip chip-button context-chip"
-              title={t('Context: {percent}% full', { percent: Math.round(context.percent) })}
-              aria-label={t('Context: {percent}% full', { percent: Math.round(context.percent) })}
+              title={t('Context: {percent}% full', { percent: Math.round(context?.percent ?? 0) })}
+              aria-label={t('Context: {percent}% full', { percent: Math.round(context?.percent ?? 0) })}
               aria-haspopup="dialog"
               disabled={disabled}
               onClick={onContext}
             >
-              <ContextRing percent={context.percent} />
-              {Math.round(context.percent)}%
+              <ContextRing percent={context?.percent ?? 0} />
+              {Math.round(context?.percent ?? 0)}%
             </button>
           ) : null}
           {promptCacheShown ? <PromptCacheChip warmUntil={promptCache} /> : null}

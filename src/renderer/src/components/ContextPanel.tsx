@@ -33,9 +33,11 @@ export function ContextPanel({ chat, profile, running, onClose, onCompress }: Pr
 
   useEffect(() => {
     let live = true
-    if (chat.liveId) {
+    // A new chat before its first send reads the session made ahead for it: the baseline (preparedSession.ts).
+    const session = chat.liveId ?? chat.preparedId
+    if (session) {
       gateway
-        .rpc('session.context_breakdown', { session_id: chat.liveId })
+        .rpc('session.context_breakdown', { session_id: session })
         .then(raw => live && setBreakdown(parseBreakdown(raw)))
         .catch(() => undefined)
     }
@@ -57,7 +59,7 @@ export function ContextPanel({ chat, profile, running, onClose, onCompress }: Pr
     return () => {
       live = false
     }
-  }, [chat.liveId, chat.storedId, profile])
+  }, [chat.liveId, chat.preparedId, chat.storedId, profile])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -117,7 +119,7 @@ export function ContextPanel({ chat, profile, running, onClose, onCompress }: Pr
         <div className="context-compress">
           <button
             className="secondary"
-            disabled={running}
+            disabled={running || !chat.liveId}
             onClick={() => {
               onClose()
               onCompress()
