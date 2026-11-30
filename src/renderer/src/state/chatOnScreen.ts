@@ -215,12 +215,42 @@ function useWindowInFront(): boolean {
 
 const withProfile = (path: string, profile?: string) => (profile ? `${path}?profile=${encodeURIComponent(profile)}` : path)
 
+/** How often a docked chat asks whether the main window is in front while a turn runs. */
+const DOCKED_CHECK_MS = 5_000
+
+/** Whether the page is watched, by `watched` (a docked chat: the main window in front), asked while `asking`. */
+function useWatched(watched: (() => Promise<boolean>) | undefined, asking: boolean): boolean {
+  const [on, setOn] = useState(false)
+  useEffect(() => {
+    if (!watched || !asking) return
+    let live = true
+    const ask = () => void watched().then(v => live && setOn(v === true), () => live && setOn(false))
+    ask()
+    const timer = setInterval(ask, DOCKED_CHECK_MS)
+    return () => {
+      live = false
+      clearInterval(timer)
+    }
+  }, [watched, asking])
+  return on
+}
+
 /**
  * Holds the chat this window shows as on screen while a turn runs in it.
- * `shown` is false while something covers it (another section, a docked chat).
+ * `shown` is false while something covers it (another section, a docked chat's hidden pane). A docked chat passes
+ * `watched`, since the main window's focus, wherever it is, is what counts there, not the docked page's own.
  */
-export function useChatOnScreen(profile: string | undefined, ids: readonly (string | null | undefined)[], running: boolean, shown: boolean, connected: boolean): void {
-  const inFront = useWindowInFront()
+export function useChatOnScreen(
+  profile: string | undefined,
+  ids: readonly (string | null | undefined)[],
+  running: boolean,
+  shown: boolean,
+  connected: boolean,
+  watched?: () => Promise<boolean>
+): void {
+  const ownFront = useWindowInFront()
+  const dockedFront = useWatched(watched, running && shown && connected)
+  const inFront = watched ? dockedFront : ownFront
   const holder = useRef<ChatOnScreenHolder | null>(null)
   const device = deviceFor(window.conduit.platform)
   if (!holder.current && device) {
