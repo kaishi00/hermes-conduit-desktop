@@ -54,11 +54,24 @@ export function codeSpans(text: string): Array<[number, number]> {
 /** The longest formula drawn, in characters: a longer one stays as written (the phone's InlineMathMarks.maximumLength). */
 export const MAXIMUM_LENGTH = 600
 
-/** The address of each Markdown link in `text`, `[…](here)`: a `$` there is never a formula. */
+/**
+ * The link addresses in `text`, where a `$` is never a formula: an inline link's `[…](here)`,
+ * a reference definition's `[1]: here`, an autolink's `<here>` and a bare web address.
+ */
 export function linkDestinations(text: string): Array<[number, number]> {
-  if (!text.includes('](')) return []
   const found: Array<[number, number]> = []
-  for (const m of text.matchAll(/\]\((?:[^()\s]|\([^()\s]*\))*(?:\s+"[^"\n]*")?\)/g)) found.push([m.index + 1, m.index + m[0].length])
+  if (text.includes('](')) {
+    for (const m of text.matchAll(/\]\((?:[^()\s]|\([^()\s]*\))*(?:\s+"[^"\n]*")?\)/g)) found.push([m.index + 1, m.index + m[0].length])
+  }
+  if (text.includes(']:')) {
+    for (const m of text.matchAll(/^ {0,3}\[[^\]\n]+\]:[^\n]*/gm)) found.push([m.index, m.index + m[0].length])
+  }
+  if (text.includes('<')) {
+    for (const m of text.matchAll(/<[A-Za-z][A-Za-z0-9+.-]{1,31}:[^<>\s]*>/g)) found.push([m.index, m.index + m[0].length])
+  }
+  if (text.includes('://') || text.includes('www.')) {
+    for (const m of text.matchAll(/\b(?:https?:\/\/|www\.)[^\s<]*/g)) found.push([m.index, m.index + m[0].length])
+  }
   return found
 }
 
@@ -170,7 +183,8 @@ export function blockWithFirstLine(lines: readonly string[], i: number): { close
   if (!open || lineFormula(trimmed) !== null) return null
   const close = open === '$$' ? '$$' : '\\]'
   const first = trimmed.slice(open.length)
-  if (!first.trim() || first.includes(close)) return null
+  // A line of only dollars (`$$$`) opens nothing, as lineFormula reads it.
+  if (!first.trim() || /^[\s$]*$/.test(first) || first.includes(close)) return null
   // Only the next BLOCK_LOOKAHEAD lines, so thousands of `$$x` lines don't parse in n² time.
   for (let j = i + 1; j < Math.min(lines.length, i + 1 + BLOCK_LOOKAHEAD); j++) {
     const line = lines[j]!.trim()
@@ -191,6 +205,8 @@ export function withMathMarked(text: string): string {
   let fence: string | null = null
   let mathClose: string | null = null
   let prose: string[] = []
+  // Whether the paragraphs since the last one starting at the margin belong to a list item.
+  let inList = false
   const flush = () => {
     if (prose.length) out.push(markInline(prose.join('\n')))
     prose = []
@@ -250,9 +266,10 @@ export function withMathMarked(text: string): string {
       out.push(line)
       continue
     }
-    // Four spaces in, starting a paragraph and not a list item, a line is an indented code
+    if (opensBlock && !prose.length) inList = /^\s*([-*+]|\d{1,9}[.)])\s/.test(line)
+    // Four spaces in, starting a paragraph outside a list, a line is an indented code
     // block's: written as it is.
-    if (!opensBlock && !prose.length && !/^\s*([-*+]|\d{1,9}[.)])\s/.test(line)) {
+    if (!opensBlock && !prose.length && !inList) {
       out.push(line)
       continue
     }

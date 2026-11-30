@@ -98,4 +98,13 @@ describe('math in replies (issue 3572)', () => {
     expect(markdownBlocks('Intro\n\n$$\\begin{aligned}\na &= b\n\\end{aligned}$$\n\nAfter')).toEqual(['Intro', '$$\\begin{aligned}\na &= b\n\\end{aligned}$$', 'After'])
     expect(markdownBlocks('Intro\n\n$$\\begin{aligned}\na\n\nb\\end{aligned}$$\n\nAfter')).toEqual(['Intro', '$$\\begin{aligned}\na', 'b\\end{aligned}$$', 'After'])
   })
+
+  it("reads the follow-up reviews' cases", () => {
+    expect(latex('[docs][1] at $x$\n\n[1]: https://example.com/$draft$')).toEqual(['x'])
+    expect(latex('see <https://example.com/$x$> and $y$')).toEqual(['y'])
+    expect(latex('see https://example.com/?q=$filter$ now')).toEqual([])
+    expect(withMathMarked('$$$\nx$$')).toBe('$$$\nx$$')
+    expect(withMathMarked('Code:\n\n    - $x$\n')).toBe('Code:\n\n    - $x$\n')
+    expect(withMathMarked('1. Item\n\n    - $x$')).toBe('1. Item\n\n    - $$x$$')
+  })
 })
