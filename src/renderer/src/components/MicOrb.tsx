@@ -1,13 +1,13 @@
 import { useEffect, useRef } from 'react'
-import { CallOrb } from './CallOrb'
-import type { CallOrbPhase } from '../state/liquidOrb'
+import { CallLevelBars } from './CallLevelBars'
+import type { CallBarPhase } from '../state/callLevel'
 
 /**
- * A live call's orb (CallOrb), which swells with the microphone's level
- * while the call listens, so you can see it hears you. Its own analyser,
- * read each frame into the orb without drawing anything again through React.
+ * A live call's level bars (CallLevelBars), which rise with the microphone's
+ * level while the call listens, so you can see it hears you. Its own
+ * analyser, read each frame into the bars without drawing again through React.
  */
-export function MicOrb({ stream, phase, muted }: { stream: MediaStream | null; phase: CallOrbPhase; muted: boolean }) {
+export function MicOrb({ stream, phase, muted }: { stream: MediaStream | null; phase: CallBarPhase; muted: boolean }) {
   const level = useRef(0)
   const active = phase === 'listening' && !muted
   useEffect(() => {
@@ -17,7 +17,7 @@ export function MicOrb({ stream, phase, muted }: { stream: MediaStream | null; p
     try {
       context = new AudioContext()
     } catch {
-      // No audio context (the browser's limit, a policy): the orb just doesn't swell.
+      // No audio context (the browser's limit, a policy): the bars just don't follow your voice.
       return
     }
     const analyser = context.createAnalyser()
@@ -41,5 +41,5 @@ export function MicOrb({ stream, phase, muted }: { stream: MediaStream | null; p
       level.current = 0
     }
   }, [stream, active])
-  return <CallOrb phase={phase} muted={muted} level={level} />
+  return <CallLevelBars phase={phase} muted={muted} level={level} />
 }

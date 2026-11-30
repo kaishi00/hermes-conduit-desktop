@@ -4,7 +4,7 @@ import { useRecorder } from '../state/useRecorder'
 import { stopReading } from '../state/readAloud'
 import { blobToBase64, speak, spokenText, transcribe } from '../state/voice'
 import { MAX_TURN_S, callStep, type CallPhase } from '../state/call'
-import { CallOrb } from './CallOrb'
+import { CallLevelBars } from './CallLevelBars'
 import { speechOutput } from '../state/speechOutput'
 import { speakHere } from '../state/speechServerSpeech'
 import { afterReply, continuousConversation, pushToTalk } from '../state/classicVoice'
@@ -102,7 +102,7 @@ export function VoiceCall({ profile, onSay, running, turnsDone, lastReply, onSto
   }, [recorder.error])
 
   // While listening: the end of what was said is a pause after speech. Heard each frame from the
-  // microphone, with the orb reading the level each frame, not drawn again through React (desktop#545).
+  // microphone, with the level bars reading it each frame, not drawn again through React (desktop#545).
   const micLevel = useRef(0)
   const elapsedNow = useRef(0)
   elapsedNow.current = recorder.elapsed
@@ -279,7 +279,7 @@ export function VoiceCall({ profile, onSay, running, turnsDone, lastReply, onSto
   return (
     <div className={`voice-call phase-${phase}`} role="region" aria-label={t('Voice call')}>
       <div className="voice-call-status">
-        <CallOrb phase={phase} level={micLevel} />
+        <CallLevelBars phase={phase} level={micLevel} />
         <div className="voice-call-words">
           <strong>{status}</strong>
           {problem ? (

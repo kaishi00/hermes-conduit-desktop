@@ -51644,19 +51644,19 @@
     "zh-Hans": "通话光球动画",
     "zh-Hant": "通話光球動畫"
   },
-  "The orb on a call moves with the call. Turn this off for a still orb that uses less power. It also holds still when your system asks for reduced motion. Applies to every voice mode, on this computer.": {
-    "de": "Die Kugel bei einem Anruf bewegt sich mit dem Gespräch. Schalte dies aus, um eine ruhende Kugel zu sehen, die weniger Energie verbraucht. Sie bleibt auch ruhig, wenn dein System weniger Bewegung verlangt. Gilt für jeden Sprachmodus, auf diesem Computer.",
-    "es": "El orbe de una llamada se mueve con la llamada. Desactívalo para tener un orbe quieto que consume menos energía. También se queda quieto cuando tu sistema pide reducir el movimiento. Se aplica a todos los modos de voz, en este ordenador.",
-    "fr": "L'orbe d'un appel bouge avec l'appel. Désactivez cette option pour un orbe immobile qui consomme moins d'énergie. Il reste aussi immobile quand votre système demande de réduire les animations. S'applique à tous les modes vocaux, sur cet ordinateur.",
-    "id": "Bola pada panggilan bergerak mengikuti panggilan. Matikan ini agar bola diam dan hemat daya. Bola juga diam saat sistem Anda meminta gerakan dikurangi. Berlaku untuk semua mode suara, di komputer ini.",
-    "it": "La sfera di una chiamata si muove con la chiamata. Disattiva questa opzione per una sfera ferma che consuma meno energia. Resta ferma anche quando il sistema chiede di ridurre il movimento. Vale per tutte le modalità vocali, su questo computer.",
-    "ja": "通話中のオーブは通話に合わせて動きます。オフにすると、電力消費の少ない静止したオーブになります。システムで視差効果を減らす設定がオンのときも静止します。すべての音声モードに適用され、このコンピュータでのみ有効です。",
-    "ko": "통화 중 오브가 통화에 맞춰 움직입니다. 끄면 전력을 덜 쓰는 정지된 오브가 표시됩니다. 시스템에서 동작 줄이기를 요청할 때도 멈춰 있습니다. 모든 음성 모드에 적용되며, 이 컴퓨터에서만 적용됩니다.",
-    "pl": "Kula podczas połączenia porusza się wraz z rozmową. Wyłącz to, aby kula była nieruchoma i zużywała mniej energii. Pozostaje też nieruchoma, gdy system prosi o ograniczenie ruchu. Dotyczy wszystkich trybów głosowych, na tym komputerze.",
-    "pt-BR": "O orbe de uma chamada se move com a chamada. Desative para ter um orbe parado que gasta menos energia. Ele também fica parado quando o sistema pede para reduzir o movimento. Vale para todos os modos de voz, neste computador.",
-    "ru": "Сфера во время звонка движется вместе с разговором. Выключите, чтобы сфера стояла на месте и расходовала меньше энергии. Она также не движется, когда система просит уменьшить движение. Действует для всех голосовых режимов, на этом компьютере.",
-    "tr": "Aramadaki küre, aramayla birlikte hareket eder. Daha az güç harcayan sabit bir küre için bunu kapatın. Sisteminiz hareketin azaltılmasını istediğinde de sabit kalır. Tüm ses modlarında, bu bilgisayarda geçerlidir.",
-    "zh-Hans": "通话中的光球会随通话而动。关闭后光球保持静止，更省电。系统要求减弱动态效果时，它也会保持静止。适用于所有语音模式，仅限这台电脑。",
-    "zh-Hant": "通話中的光球會隨通話而動。關閉後光球保持靜止，更省電。系統要求減少動態效果時，它也會保持靜止。適用於所有語音模式，僅限這台電腦。"
+  "The level bars on a call move with the call and rise with your voice. Turn this off for still bars. They also hold still when your system asks for reduced motion. Applies to every voice mode, on this computer.": {
+    "de": "Die Pegelbalken bei einem Anruf bewegen sich mit dem Gespräch und steigen mit deiner Stimme. Schalte dies aus, damit die Balken ruhig bleiben. Sie bleiben auch ruhig, wenn dein System weniger Bewegung verlangt. Gilt für jeden Sprachmodus, auf diesem Computer.",
+    "es": "Las barras de nivel de una llamada se mueven con la llamada y suben con tu voz. Desactívalo para que las barras se queden quietas. También se quedan quietas cuando tu sistema pide reducir el movimiento. Se aplica a todos los modos de voz, en este ordenador.",
+    "fr": "Les barres de niveau d'un appel bougent avec l'appel et montent avec votre voix. Désactivez cette option pour des barres immobiles. Elles restent aussi immobiles quand votre système demande de réduire les animations. S'applique à tous les modes vocaux, sur cet ordinateur.",
+    "id": "Bilah level pada panggilan bergerak mengikuti panggilan dan naik mengikuti suara Anda. Matikan ini agar bilah diam. Bilah juga diam saat sistem Anda meminta gerakan dikurangi. Berlaku untuk semua mode suara, di komputer ini.",
+    "it": "Le barre di livello di una chiamata si muovono con la chiamata e salgono con la tua voce. Disattiva questa opzione per barre ferme. Restano ferme anche quando il sistema chiede di ridurre il movimento. Vale per tutte le modalità vocali, su questo computer.",
+    "ja": "通話中のレベルバーは通話に合わせて動き、あなたの声に合わせて伸びます。オフにするとバーは静止します。システムで視差効果を減らす設定がオンのときも静止します。すべての音声モードに適用され、このコンピュータでのみ有効です。",
+    "ko": "통화 중 레벨 막대가 통화에 맞춰 움직이고 목소리에 따라 올라갑니다. 끄면 막대가 멈춰 있습니다. 시스템에서 동작 줄이기를 요청할 때도 멈춰 있습니다. 모든 음성 모드에 적용되며, 이 컴퓨터에서만 적용됩니다.",
+    "pl": "Paski poziomu podczas połączenia poruszają się wraz z rozmową i rosną z Twoim głosem. Wyłącz to, aby paski były nieruchome. Pozostają też nieruchome, gdy system prosi o ograniczenie ruchu. Dotyczy wszystkich trybów głosowych, na tym komputerze.",
+    "pt-BR": "As barras de nível de uma chamada se movem com a chamada e sobem com a sua voz. Desative para deixar as barras paradas. Elas também ficam paradas quando o sistema pede para reduzir o movimento. Vale para todos os modos de voz, neste computador.",
+    "ru": "Полоски уровня во время звонка движутся вместе с разговором и поднимаются от вашего голоса. Выключите, чтобы полоски стояли на месте. Они также не движутся, когда система просит уменьшить движение. Действует для всех голосовых режимов, на этом компьютере.",
+    "tr": "Aramadaki seviye çubukları aramayla birlikte hareket eder ve sesinizle yükselir. Çubukların sabit kalması için bunu kapatın. Sisteminiz hareketin azaltılmasını istediğinde de sabit kalırlar. Tüm ses modlarında, bu bilgisayarda geçerlidir.",
+    "zh-Hans": "通话中的音量条会随通话而动，并随你的声音升高。关闭后音量条保持静止。系统要求减弱动态效果时，它们也会保持静止。适用于所有语音模式，仅限这台电脑。",
+    "zh-Hant": "通話中的音量條會隨通話而動，並隨你的聲音升高。關閉後音量條保持靜止。系統要求減少動態效果時，它們也會保持靜止。適用於所有語音模式，僅限這台電腦。"
   }
 }

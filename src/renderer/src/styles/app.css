@@ -6535,71 +6535,44 @@ code.file-link:hover {
   min-width: 0;
 }
 
-.voice-call-orb {
-  flex: none;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: var(--accent);
-  transition: transform 90ms linear;
-}
-
-/* The plain dot, where WebGL can't draw the liquid orb. */
-.voice-call.phase-thinking .voice-call-orb:not(.liquid),
-.voice-call.phase-hearing .voice-call-orb:not(.liquid),
-.voice-call.phase-starting .voice-call-orb:not(.liquid) {
-  animation: voice-pulse 1.2s ease-in-out infinite;
-}
-
-.voice-call.phase-speaking .voice-call-orb:not(.liquid) {
-  animation: voice-speak 0.8s ease-in-out infinite;
-}
-
-/* The phone's liquid glass orb (CallOrb.tsx). Its glow draws past the
-   sphere, so the canvas is 1.3 times the box, as on the phone, without
-   taking room in the bar. */
-.voice-call-orb.liquid {
+/* A call's level bars, the phone's V2 call screen (CallLevelBars.tsx): an
+   arch of thin bars over a soft glow, in the phase's colour (--tint). The
+   bars scale from their middle; only transform and opacity change. */
+.voice-call-bars {
   position: relative;
-  display: inline-block;
   flex: none;
-  width: 36px;
-  height: 36px;
-  background: none;
-  border-radius: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  width: 56px;
+  height: 32px;
   transition: opacity 450ms ease-in-out;
 }
 
-/* While the shader builds: the dot, where the sphere will be. */
-.voice-call-orb.liquid.building::before {
+.voice-call-bars::before {
   content: '';
   position: absolute;
-  inset: 9px;
+  inset: 2px -6px;
   border-radius: 50%;
-  background: var(--accent);
-}
-
-.voice-call-orb.liquid canvas {
-  position: absolute;
-  inset: -15%;
-  width: 130%;
-  height: 130%;
+  background: var(--tint);
+  filter: blur(10px);
+  opacity: calc(0.18 + 0.14 * var(--breath, 0.5));
   pointer-events: none;
 }
 
+.voice-call-bar {
+  position: relative;
+  flex: 1;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--tint);
+  transition: background-color 450ms ease-in-out;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .voice-call-orb.liquid {
+  .voice-call-bars,
+  .voice-call-bar {
     transition: none;
-  }
-}
-
-.voice-call.phase-muted .voice-call-orb:not(.liquid),
-.voice-call.phase-failed .voice-call-orb:not(.liquid) {
-  background: var(--text-4);
-}
-
-@keyframes voice-speak {
-  50% {
-    transform: scale(1.35);
   }
 }
 
