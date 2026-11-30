@@ -807,6 +807,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
 
   // A new chat's context ring shows its baseline before the first message, read again when its model is
   // picked: the plugin measures it, since Hermes counts nothing for a session it hasn't built (context.ts).
+  // Another New Chat (`draft`) or a draft's folder resets the chat, its reading too, so they read it again.
   useEffect(() => {
     if (!connected || storedId || liveId.current) return
     let live = true
@@ -820,7 +821,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
     return () => {
       live = false
     }
-  }, [connected, storedId, profile, chat.model, chat.provider, chat.liveId])
+  }, [connected, storedId, profile, draft, folder, chat.model, chat.provider, chat.liveId])
 
   /** A new chat's session, made on its first send or command. */
   const makeSession = useCallback(async (): Promise<{ sid: string; storedId: string | null }> => {

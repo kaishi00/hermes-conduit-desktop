@@ -961,3 +961,44 @@ describe("the open chat's prompt cache (hermes-agent#161103)", () => {
     expect(hook.result().chat.cacheWarmUntil).toBeUndefined()
   })
 })
+
+describe("a new chat's context baseline", () => {
+  const baselineReads: string[] = []
+  beforeEach(() => {
+    baselineReads.length = 0
+    const conduit = (window as unknown as { conduit: Record<string, unknown> }).conduit
+    conduit.httpOutcome = async (_method: string, path: string) => {
+      if (!path.startsWith('/api/plugins/conduit_push/context/baseline')) return { ok: false, error: 'none', code: 404 }
+      baselineReads.push(path)
+      return { ok: true, result: { categories: [{ id: 'system_prompt', label: 'System prompt', tokens: 20000 }], context_used: 20000, context_max: 200000, context_percent: 10 } }
+    }
+  })
+
+  it('shows on a new chat before its first message, and is read again for another New Chat and a model pick', async () => {
+    const hook = mount(chatInApp, { storedId: null, connected: true, url: 'h1', profile: 'work', draft: 1 })
+    await settle()
+    expect(hook.result().chat.context).toEqual({ used: 20000, max: 200000, percent: 10 })
+    expect(baselineReads).toHaveLength(1)
+
+    hook.rerender({ storedId: null, connected: true, url: 'h1', profile: 'work', draft: 2 })
+    await settle()
+    expect(hook.result().chat.context?.max).toBe(200000)
+    expect(baselineReads).toHaveLength(2)
+
+    hook.rerender({ storedId: null, connected: true, url: 'h1', profile: 'work', draft: 2, folder: '/srv/site' })
+    await settle()
+    expect(baselineReads).toHaveLength(3)
+
+    await act(async () => {
+      await hook.result().setModel('claude-opus-4-6', 'anthropic')
+    })
+    await settle()
+    expect(baselineReads.at(-1)).toContain('model=claude-opus-4-6&provider=anthropic')
+  })
+
+  it('is never read for a stored chat', async () => {
+    mount(chatInApp, { storedId: 'a', connected: true, url: 'h1' })
+    await settle()
+    expect(baselineReads).toEqual([])
+  })
+})

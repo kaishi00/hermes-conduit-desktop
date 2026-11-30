@@ -33,6 +33,8 @@ export function ContextPanel({ chat, profile, running, onClose, onCompress }: Pr
 
   useEffect(() => {
     let live = true
+    // What another chat, model or draft read isn't this one's.
+    setBreakdown(null)
     // A new chat before its first message: the plugin's measure of what it starts with (context.ts).
     const read = chat.liveId
       ? gateway.rpc('session.context_breakdown', { session_id: chat.liveId })
@@ -58,7 +60,7 @@ export function ContextPanel({ chat, profile, running, onClose, onCompress }: Pr
     return () => {
       live = false
     }
-  }, [chat.liveId, chat.storedId, chat.model, chat.provider, profile])
+  }, [chat.liveId, chat.storedId, chat.model, chat.provider, chat.context === undefined, profile])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
