@@ -87,7 +87,7 @@ export function useHiddenRowReads(
 
   useEffect(() => {
     if (!connected || unserved.current || !rows?.length) return
-    const due = hiddenRowCandidates(marks, rows).filter(row => asked.current.get(markKey(row)) !== row.activeAt)
+    const due = hiddenRowCandidates(marks, rows).filter(row => asked.current.get(markKey(row)) !== (row.activeAt ?? 0))
     if (!due.length) return
     const byProfile = new Map<string, ChatRow[]>()
     for (const row of due) {
@@ -96,22 +96,26 @@ export function useHiddenRowReads(
     }
     const askedHost = host
     for (const [profile, chats] of byProfile) {
-      // Rows past one read's cap are asked on a later pass, once these are marked asked.
-      const batch = chats.slice(0, MAX_IDS)
-      for (const row of batch) asked.current.set(markKey(row), row.activeAt ?? 0)
-      http('POST', lastVisiblePath(profile), { ids: batch.map(row => row.id) })
-        .then(body => {
-          const visible = parseLastVisible(body)
-          if (!visible || askedHost !== hostNow.current) return
-          updateMarks(current => readHiddenOnly(current, batch, visible))
-        })
-        .catch((error: unknown) => {
-          // An older plugin without the route: asked again only after a reconnect.
-          // Any other failure (a timeout, the host away) tries again on the next change.
-          if ((error as { code?: unknown })?.code === 404) unserved.current = true
-          else for (const row of batch) asked.current.delete(markKey(row))
-          // Either way the dots stay by activity.
-        })
+      // One read takes at most MAX_IDS chats, so a long list goes out in several.
+      for (let start = 0; start < chats.length; start += MAX_IDS) {
+        const batch = chats.slice(start, start + MAX_IDS)
+        for (const row of batch) asked.current.set(markKey(row), row.activeAt ?? 0)
+        http('POST', lastVisiblePath(profile), { ids: batch.map(row => row.id) })
+          .then(body => {
+            if (askedHost !== hostNow.current) return
+            const visible = parseLastVisible(body)
+            if (visible) updateMarks(current => readHiddenOnly(current, batch, visible))
+          })
+          .catch((error: unknown) => {
+            // An answer from a dashboard left behind says nothing about this one.
+            if (askedHost !== hostNow.current) return
+            // An older plugin without the route: asked again only after a reconnect.
+            // Any other failure (a timeout, the host away) tries again on the next change.
+            if ((error as { code?: unknown })?.code === 404) unserved.current = true
+            else for (const row of batch) asked.current.delete(markKey(row))
+            // Either way the dots stay by activity.
+          })
+      }
     }
   }, [http, connected, rows, marks, updateMarks, host])
 }

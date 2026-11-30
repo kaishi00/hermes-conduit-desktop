@@ -66,4 +66,14 @@ describe('Restart to Update on the Mac (desktop#930)', () => {
     vi.advanceTimersByTime(60_000)
     expect(updates.updateState().phase).toBe('ready')
   })
+
+  it('does not offer the restart after a failure while it waited for the Mac', async () => {
+    const updates = await import('../src/main/updates')
+    updates.startUpdates(() => undefined)
+    updater.emit('update-available', { version: '1.1.5' })
+    updater.emit('update-downloaded', { version: '1.1.5' })
+    updater.emit('error', new Error('staging failed'))
+    vi.advanceTimersByTime(4 * 60_000)
+    expect(updates.updateState().phase).not.toBe('ready')
+  })
 })

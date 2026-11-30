@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { connectionFailureKind } from '../src/main/connectionFailure'
+import { connectionFailureKind, isLocalNetworkAddress, troubleshootingTopic } from '../src/main/connectionFailure'
 import { trustSystemRoots } from '../src/main/systemRoots'
 
 const failed = (code: string) => new TypeError('fetch failed', { cause: Object.assign(new Error(code), { code }) })
@@ -17,6 +17,21 @@ describe('connection failures', () => {
     // A host with several addresses fails each.
     expect(connectionFailureKind(new TypeError('fetch failed', { cause: new AggregateError([Object.assign(new Error('x'), { code: 'ECONNREFUSED' })]) }))).toBe('unreachable')
     expect(connectionFailureKind(new Error('something else'))).toBeNull()
+  })
+
+  it('names a Mac’s blocked local network only for a local address (issue 902)', () => {
+    const unreachable = (address: string) => new TypeError('fetch failed', { cause: Object.assign(new Error('connect EHOSTUNREACH'), { code: 'EHOSTUNREACH', address }) })
+    expect(connectionFailureKind(unreachable('192.168.1.20'), 'darwin')).toBe('localNetworkBlocked')
+    expect(connectionFailureKind(unreachable('fe80::1'), 'darwin')).toBe('localNetworkBlocked')
+    expect(connectionFailureKind(new TypeError('fetch failed', { cause: new AggregateError([Object.assign(new Error('x'), { code: 'EHOSTUNREACH', address: '10.0.0.5' })]) }), 'darwin')).toBe('localNetworkBlocked')
+    // Not a Mac, not a local address, or not a host unreachable: the plain message.
+    expect(connectionFailureKind(unreachable('192.168.1.20'), 'win32')).toBe('unreachable')
+    expect(connectionFailureKind(unreachable('100.101.102.103'), 'darwin')).toBe('unreachable')
+    expect(connectionFailureKind(unreachable('8.8.8.8'), 'darwin')).toBe('unreachable')
+    expect(connectionFailureKind(failed('ECONNREFUSED'), 'darwin')).toBe('unreachable')
+    expect(troubleshootingTopic('localNetworkBlocked')).toBe('network')
+    for (const address of ['10.1.2.3', '172.16.0.1', '172.31.255.1', '169.254.3.4', '::ffff:192.168.0.2', 'fd12::1']) expect(isLocalNetworkAddress(address)).toBe(true)
+    for (const address of ['172.32.0.1', '100.64.0.1', 'fd7a:115c:a1e0::1', '127.0.0.1', '2001:db8::1']) expect(isLocalNetworkAddress(address)).toBe(false)
   })
 
   it('adds the computer’s own roots to Node’s, or leaves them when it can’t', () => {

@@ -61,4 +61,29 @@ describe('useHiddenRowReads (hermes-conduit#3594)', () => {
     await settle()
     expect(update).not.toHaveBeenCalled()
   })
+
+  it('asks about a long list in reads of at most 200 chats', async () => {
+    const http = vi.fn(async (_m: 'POST', _p: string, body?: unknown) => ({ ok: true, sessions: Object.fromEntries((body as { ids: string[] }).ids.map(id => [id, 999_999])) }))
+    const many = Array.from({ length: 250 }, (_, i) => row(`c${i}`, 200_000))
+    const seen = Object.fromEntries(many.map(r => [`default\t${r.id}`, 100_000]))
+    const local = (p: Props) => useHiddenRowReads(p.http, true, p.rows, { ...marks, seen }, p.update, p.host)
+    renderHook(local, { http, rows: many, host: 'a', update: () => undefined })
+    await settle()
+    expect(http.mock.calls.map(call => (call[2] as { ids: string[] }).ids.length)).toEqual([200, 50])
+  })
+
+  it('ignores a failure from a dashboard left behind', async () => {
+    const fails: Array<(error: unknown) => void> = []
+    const http = vi.fn(() => new Promise<unknown>((_, reject) => fails.push(reject)))
+    const props = { http, rows: [row('bot', 200_000)], host: 'a', update: () => undefined }
+    const rendered = renderHook(hook, props)
+    await settle()
+    rendered.rerender({ ...props, host: 'b' })
+    // The first host's ask fails late; the new host's is still out.
+    fails[0](Object.assign(new Error('not found'), { code: 404 }))
+    await settle()
+    rendered.rerender({ ...props, host: 'b', rows: [row('bot', 300_000)] })
+    await settle()
+    expect(http).toHaveBeenCalledTimes(3) // a, b, then b again for the new activity: not stopped
+  })
 })

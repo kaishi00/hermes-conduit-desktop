@@ -103,7 +103,13 @@ export function startUpdates(changed: (state: UpdateState) => void): void {
     })
   }
   // A failed check or download (offline, GitHub down) shows in Settings and is tried again at the next check or with Try Again.
-  autoUpdater.on('error', () => apply({ kind: 'failed' }))
+  autoUpdater.on('error', () => {
+    // A failure while waiting for Squirrel isn't a download to offer later.
+    if (stagingTimer) clearTimeout(stagingTimer)
+    stagingTimer = null
+    waitingFor = null
+    apply({ kind: 'failed' })
+  })
   setTimeout(() => void checkForUpdates(), FIRST_CHECK_MS)
   timer = setInterval(() => void checkForUpdates(), CHECK_EVERY_MS)
 }
