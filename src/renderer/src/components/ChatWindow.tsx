@@ -34,6 +34,7 @@ import { ModelPicker } from './ModelPicker'
 import { ContextPanel } from './ContextPanel'
 import { LiveTranscript, prefillRequest, quoteRequest } from './Transcript'
 import { useTranscriptValue } from '../state/transcriptStore'
+import { useChatOnScreen } from '../state/chatOnScreen'
 import type { QuoteRequest } from '../state/quote'
 import { PlanDock } from './PlanDock'
 import { BackgroundWorkDock } from './BackgroundWorkDock'
@@ -216,6 +217,8 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
   // The transcript is drawn by LiveTranscript, so a streaming reply runs that, not this window, once a frame (desktop#212).
   const running = useTranscriptValue(transcriptStore, state => state.running)
   const plan = useTranscriptValue(transcriptStore, state => state.plan)
+  // A reply in this window's chat sends the phone no push while a turn runs in it here (chatOnScreen.ts).
+  useChatOnScreen(profile, [chat.liveId, chat.storedId], running, true, connected)
 
   // A Bot Chat goes by its bot's name: Hermes titles every one "Bot Chat".
   // A name given from this window's menu shows at once: Hermes sends no title for a rename.

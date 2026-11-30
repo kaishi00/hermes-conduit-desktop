@@ -1,0 +1,234 @@
+/**
+ * Tells the plugin which chat this computer has on screen while a turn runs
+ * in it, after the phone's ChatOnScreen (plugin chat_on_screen.py): the reply
+ * that lands there sends no push to the iPhone or the Watch, since the user
+ * watched it arrive here. Before this, chatting here buzzed the phone for
+ * every reply (a Bot Chat's included), as the per-source switches can't
+ * quiet Conduit's own sends.
+ *
+ * Only while a turn runs in the chat on screen (this computer's send, another
+ * device's, or a Bot Chat's own work update), with the window in front and
+ * someone having typed, clicked or scrolled in it in the last two minutes:
+ * an idle chat left open sends nothing, and a long turn left running lets its
+ * reply push. Held for 90 seconds, renewed every 30; at the turn's end the
+ * renewal stops and the last hold runs out on its own, so the reply's own
+ * hooks still find it. Leaving the chat or the window lets it go at once.
+ *
+ * Held under the chat's own profile (a Bot Chat's bot), whose reply hooks read
+ * it. One hold per device kind (`mac`, `windows`, `linux`), as the phone keeps
+ * one per iPhone, iPad or Mac; a plugin before 0.210.0 takes only `mac`, and
+ * one that refuses a report just lets the reply push, as before.
+ */
+import { useEffect, useRef, useState } from 'react'
+import { gateway } from '../gateway'
+import { STATUS_PATH, askPluginStatus, serves } from './plugin'
+
+export const CHAT_ON_SCREEN_CAPABILITY = 'chat-on-screen'
+export const CHAT_ON_SCREEN_PATH = '/api/plugins/conduit_push/notifications/on-screen'
+export const RENEW_MS = 30_000
+/** Three renewals, so one lost on the way doesn't end the hold (the plugin takes at most 600). */
+export const HOLD_S = 90
+/** Nobody has used the window for this long: the hold goes and the reply pushes, as on the phone. */
+export const ENGAGED_MS = 120_000
+/** The plugin's own bound on a chat's ids (chat_on_screen.py MAX_IDS). */
+const MAX_IDS = 16
+
+export type Device = 'mac' | 'windows' | 'linux'
+
+export function deviceFor(platform: string): Device | null {
+  if (platform === 'darwin') return 'mac'
+  if (platform === 'win32') return 'windows'
+  if (platform === 'linux') return 'linux'
+  return null
+}
+
+/** What the host holds: a chat, by its own ids, under a profile. */
+export interface Claim {
+  profile?: string
+  sessionIds: string[]
+}
+
+export function claimOf(profile: string | undefined, ids: readonly (string | null | undefined)[]): Claim | null {
+  const sessionIds = [...new Set(ids.filter((id): id is string => typeof id === 'string' && !!id.trim()))].sort().slice(0, MAX_IDS)
+  return sessionIds.length ? { profile: profile && profile !== 'default' ? profile : undefined, sessionIds } : null
+}
+
+const sameProfile = (a: Claim | null, b: Claim | null) => !!a && !!b && (a.profile ?? '') === (b.profile ?? '')
+const sameClaim = (a: Claim | null, b: Claim | null) => sameProfile(a, b) && a!.sessionIds.join('\n') === b!.sessionIds.join('\n')
+
+export function body(device: Device, claim: Claim | null, holdS: number): Record<string, unknown> {
+  return claim && holdS > 0 ? { device, session_ids: claim.sessionIds, hold_s: Math.min(holdS, 600) } : { device, hold_s: 0 }
+}
+
+export interface HolderDeps {
+  device: Device
+  /** One report; a failure is dropped (the reply then pushes). */
+  send: (profile: string | undefined, body: Record<string, unknown>) => Promise<unknown>
+  /** Whether the profile's plugin takes reports. */
+  takes: (profile: string | undefined) => Promise<boolean>
+  engaged: () => boolean
+  now?: () => number
+  every?: (ms: number, tick: () => void) => () => void
+}
+
+/**
+ * The phone's Tracker and its renewal loop in one: `update` with the chat on
+ * screen (null when none is) and whether a turn runs in it.
+ */
+export class ChatOnScreenHolder {
+  private held: Claim | null = null
+  private stopTimer: (() => void) | null = null
+  /** When the host's last hold runs out (0: nothing held). */
+  private heldUntil = 0
+  private last: Promise<unknown> = Promise.resolve()
+
+  constructor(private deps: HolderDeps) {}
+
+  private now() {
+    return (this.deps.now ?? Date.now)()
+  }
+
+  update(wanted: Claim | null, running: boolean): void {
+    if (this.held && !sameClaim(this.held, wanted)) {
+      this.stopRenewing()
+      // The same chat learning another id mid-turn: the next hold replaces this one (one per device and profile).
+      if (!(wanted && running && sameProfile(this.held, wanted))) this.release(this.held)
+      this.held = null
+    }
+    if (!wanted) return
+    if (running) {
+      if (!this.stopTimer) {
+        this.held = wanted
+        this.startRenewing(wanted)
+      }
+    } else this.stopRenewing()
+  }
+
+  /** The window is going: whatever is held goes with it. */
+  dispose(): void {
+    this.stopRenewing()
+    if (this.held) this.release(this.held)
+    this.held = null
+  }
+
+  private startRenewing(claim: Claim) {
+    const every =
+      this.deps.every ??
+      ((ms: number, tick: () => void) => {
+        const timer = setInterval(tick, ms)
+        return () => clearInterval(timer)
+      })
+    const tick = () => {
+      if (this.deps.engaged()) {
+        this.heldUntil = this.now() + HOLD_S * 1000
+        this.report(claim, HOLD_S)
+      } else if (this.heldUntil > this.now()) {
+        // A long turn left running unattended: its reply pushes.
+        this.heldUntil = 0
+        this.report(claim, 0)
+      }
+    }
+    tick()
+    this.stopTimer = every(RENEW_MS, tick)
+  }
+
+  private stopRenewing() {
+    this.stopTimer?.()
+    this.stopTimer = null
+  }
+
+  private release(claim: Claim) {
+    // A hold that already ran out needs nothing.
+    if (this.heldUntil <= this.now()) return
+    this.heldUntil = 0
+    this.report(claim, 0)
+  }
+
+  /** In order, after any report still on its way, so the last one sent is the one the host keeps. */
+  private report(claim: Claim, holdS: number) {
+    const payload = body(this.deps.device, claim, holdS)
+    const previous = this.last
+    this.last = (async () => {
+      await previous
+      try {
+        if (await this.deps.takes(claim.profile)) await this.deps.send(claim.profile, payload)
+      } catch {
+        // Dropped: the reply pushes, as before.
+      }
+    })()
+  }
+
+  /** For tests: the reports sent so far have settled. */
+  settled(): Promise<unknown> {
+    return this.last
+  }
+}
+
+// Someone used this window: typed, clicked, scrolled or touched it.
+let usedAt = Date.now()
+let watchingUse = false
+function watchUse() {
+  if (watchingUse || typeof window === 'undefined') return
+  watchingUse = true
+  const note = () => {
+    usedAt = Date.now()
+  }
+  for (const name of ['keydown', 'pointerdown', 'wheel', 'touchstart'] as const) window.addEventListener(name, note, { capture: true, passive: true })
+}
+export const usedWithin = (ms: number, now = Date.now()) => now - usedAt <= ms
+
+/** Whether this window is in front and shown. */
+function useWindowInFront(): boolean {
+  const [on, setOn] = useState(() => document.hasFocus() && document.visibilityState === 'visible')
+  useEffect(() => {
+    const update = () => setOn(document.hasFocus() && document.visibilityState === 'visible')
+    window.addEventListener('focus', update)
+    window.addEventListener('blur', update)
+    document.addEventListener('visibilitychange', update)
+    return () => {
+      window.removeEventListener('focus', update)
+      window.removeEventListener('blur', update)
+      document.removeEventListener('visibilitychange', update)
+    }
+  }, [])
+  return on
+}
+
+const withProfile = (path: string, profile?: string) => (profile ? `${path}?profile=${encodeURIComponent(profile)}` : path)
+
+/**
+ * Holds the chat this window shows as on screen while a turn runs in it.
+ * `shown` is false while something covers it (another section, a docked chat).
+ */
+export function useChatOnScreen(profile: string | undefined, ids: readonly (string | null | undefined)[], running: boolean, shown: boolean, connected: boolean): void {
+  const inFront = useWindowInFront()
+  const holder = useRef<ChatOnScreenHolder | null>(null)
+  const device = deviceFor(window.conduit.platform)
+  if (!holder.current && device) {
+    watchUse()
+    // The plugin's answer per profile, kept for this window's life; one that couldn't tell is asked again next time.
+    const takes = new Map<string, boolean>()
+    holder.current = new ChatOnScreenHolder({
+      device,
+      engaged: () => usedWithin(ENGAGED_MS),
+      send: (p, b) => gateway.http('PUT', withProfile(CHAT_ON_SCREEN_PATH, p), b, 5_000),
+      takes: async p => {
+        const key = p ?? ''
+        const known = takes.get(key)
+        if (known !== undefined) return known
+        const status = await askPluginStatus(() => gateway.http('GET', withProfile(STATUS_PATH, p), undefined, 10_000))
+        if (!status) return false
+        const answer = serves(status, [CHAT_ON_SCREEN_CAPABILITY])
+        takes.set(key, answer)
+        return answer
+      }
+    })
+  }
+  const claim = connected && shown && inFront ? claimOf(profile, ids) : null
+  const key = claim ? `${claim.profile ?? ''}\n${claim.sessionIds.join('\n')}` : ''
+  useEffect(() => {
+    holder.current?.update(claim, running)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the claim is its key
+  }, [key, running])
+  useEffect(() => () => holder.current?.dispose(), [])
+}

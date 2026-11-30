@@ -80,6 +80,7 @@ import { RailFaces } from './components/RailFaces'
 import { setRunningCall, switchEndingCall } from './state/callSwitch'
 import { LiveTranscript, prefillRequest, quoteRequest, revealLatest, revealMessage } from './components/Transcript'
 import { TranscriptStore, useTranscriptValue } from './state/transcriptStore'
+import { useChatOnScreen } from './state/chatOnScreen'
 import { emptyTranscript } from './state/transcript'
 import { liveDoing, stepTitle } from './state/liveDoing'
 import { lastReplyOf } from './state/transcriptReads'
@@ -2571,6 +2572,8 @@ function Shell({
   const watching = useRef({ liveId: chat.liveId, onChats: section === 'chats' })
   // The chat on screen isn't watched while another dashboard's chat is docked over it.
   watching.current = { liveId: chat.liveId, onChats: section === 'chats' && !dockedChat }
+  // A reply in the chat on screen sends the phone no push while a turn runs in it here (chatOnScreen.ts).
+  useChatOnScreen(selected.profile, [chat.liveId, chat.storedId], running, section === 'chats' && !dockedChat, connected)
   const notify = useCallback(async (spec: NotificationSpec, sessionId: string) => {
     if (!notificationsEnabled() || typeof Notification === 'undefined') return
     // A chat in a window of its own notifies from that window. One still opening its session can't yet, so this
