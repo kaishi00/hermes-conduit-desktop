@@ -564,4 +564,58 @@ describe('the Artifacts page: Saved follows the dashboard and the profile (deskt
     expect([...host.querySelectorAll('.artifact-name')].map(n => n.textContent)).toEqual(['sky.png'])
     act(() => root.unmount())
   })
+
+  it("drops another store's slower pins answer, and its pins, for the profile it left", async () => {
+    let releaseZeta: (value: unknown) => void = () => undefined
+    http.mockImplementation((_method: string, path: string) => {
+      if (path.includes('/artifacts/pins') && path.includes('profile=zeta')) return new Promise(resolve => (releaseZeta = resolve))
+      if (path.includes('/artifacts/pins') && path.includes('profile=furina'))
+        return Promise.resolve({ ok: true, pins: [{ ...row('/furina/sky.png', 1_000), pinned_at: 2_000 }] })
+      if (path.includes('/artifacts/pins')) return Promise.resolve({ ok: true, pins: [] })
+      return Promise.resolve({ ok: true, items: [], next_before: null })
+    })
+    const { host, root, render } = await draw()
+    render({ profile: 'atlas', otherStores: [{ profile: 'zeta', ids: [], label: 'Zeta' }] })
+    await settle()
+    render({ profile: 'furina', otherStores: [] })
+    await settle()
+    expect(savedChip(host).textContent).toBe('Saved 1')
+    releaseZeta({ ok: true, pins: [{ ...row('/zeta/late.png', 1_000), pinned_at: 2_000 }] })
+    await settle()
+    expect(savedChip(host).textContent).toBe('Saved 1')
+    act(() => savedChip(host).click())
+    await settle()
+    expect([...host.querySelectorAll('.artifact-name')].map(n => n.textContent)).toEqual(['sky.png'])
+    act(() => root.unmount())
+  })
+
+  it('leaves the new profile’s Saved set alone when a save started before the switch answers after it', async () => {
+    let releasePost: (value: unknown) => void = () => undefined
+    http.mockImplementation((method: string, path: string) => {
+      if (path.startsWith('/api/fs/read-data-url')) return Promise.resolve({ dataUrl: 'data:image/png;base64,AAAA' })
+      if (path.includes('/artifacts/pins') && method === 'POST') return new Promise(resolve => (releasePost = resolve))
+      if (path.includes('/artifacts/pins') && path.includes('profile=atlas'))
+        return Promise.resolve({ ok: true, pins: [{ ...row('/atlas/old.png', 1_000), pinned_at: 2_000 }] })
+      if (path.includes('/artifacts/pins')) return Promise.resolve({ ok: true, pins: [{ ...row('/furina/sky.png', 1_000), pinned_at: 2_000 }] })
+      if (path.includes('profile=atlas')) return Promise.resolve({ ok: true, items: [row('/atlas/new.png', 5_000)], next_before: null })
+      return Promise.resolve({ ok: true, items: [], next_before: null })
+    })
+    const { host, root, render } = await draw()
+    render({ profile: 'atlas' })
+    await settle()
+    const star = [...host.querySelectorAll('.artifact-row')]
+      .find(r => r.querySelector('.artifact-name')?.textContent === 'new.png')!
+      .querySelector<HTMLButtonElement>('button[aria-label="Save"]')!
+    act(() => star.click())
+    await settle()
+    render({ profile: 'furina' })
+    await settle()
+    expect(savedChip(host).textContent).toBe('Saved 1')
+    releasePost({ ok: true })
+    await settle()
+    act(() => savedChip(host).click())
+    await settle()
+    expect([...host.querySelectorAll('.artifact-name')].map(n => n.textContent)).toEqual(['sky.png'])
+    act(() => root.unmount())
+  })
 })

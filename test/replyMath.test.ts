@@ -123,4 +123,18 @@ describe('math in replies (issue 3572)', () => {
     expect(withMathMarked('- item\n## Head\n\n    $x$')).toBe('- item\n## Head\n\n    $x$')
     expect(withMathMarked('1. Item\n\n$$x$$\n\n    $y$')).toBe('1. Item\n\n$$\nx\n$$\n\n    $y$')
   })
+
+  it("reads the link-address edge cases as the phone does (issue 3591)", () => {
+    expect(latex('see $[docs](https://example.com)$ here')).toEqual([])
+    expect(latex('so $a$ and [docs](https://example.com)')).toEqual(['a'])
+    expect(latex('see $[docs](/help)$ here')).toEqual([])
+    expect(latex('Let $\\text{](x)}$ hold')).toEqual(['\\text{](x)}'])
+    expect(latex('# Heading\n[id]: /target/$x$')).toEqual([])
+    expect(latex('The values:\n[Speed]: $v = d/t$')).toEqual(['v = d/t'])
+    expect(latex('[1]: https://example.com/a\n[2]: https://example.com/$b$')).toEqual([])
+    expect(latex('so \\(\\text{https://example.com}\\) holds')).toEqual(['\\text{https://example.com}'])
+    // A single dollar may be part of an address, so one touching it stays as written; $$…$$ doesn't.
+    expect(latex('so $\\text{https://example.com}$ holds')).toEqual([])
+    expect(latex('so $$\\text{https://example.com}$$ holds')).toEqual(['\\text{https://example.com}'])
+  })
 })

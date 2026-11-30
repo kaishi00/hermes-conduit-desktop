@@ -66,15 +66,40 @@ export function linkDestinations(text: string): Array<[number, number]> {
   if (text.includes('](')) {
     for (const m of text.matchAll(/\]\((?:[^()\s]|\([^()\s]*\))*(?:\s+"[^"\n]*")?\)/g)) found.push([m.index + 1, m.index + m[0].length])
   }
-  if (text.includes(']:')) {
-    // `[^1]:` is a footnote, whose text is the reply's own.
-    for (const m of text.matchAll(/^ {0,3}\[(?!\^)[^\]\n]+\]:[^\n]*/gm)) found.push([m.index, m.index + m[0].length])
-  }
+  if (text.includes(']:')) found.push(...referenceDefinitions(text))
   if (text.includes('<')) {
     for (const m of text.matchAll(/<[A-Za-z][A-Za-z0-9+.-]{1,31}:[^<>\s]*>/g)) found.push([m.index, m.index + m[0].length])
   }
   if (text.includes('://') || text.includes('www.')) {
-    for (const m of text.matchAll(/\b(?:https?:\/\/|www\.)(?:[^\s<$]|\$(?!\$))*/g)) found.push([m.index, m.index + m[0].length])
+    // It ends before a `\)`, so `\(\text{https://…}\)` keeps its close (issue 3591).
+    for (const m of text.matchAll(/\b(?:https?:\/\/|www\.)(?:[^\s<$\\]|\\(?!\))|\$(?!\$))*/g)) found.push([m.index, m.index + m[0].length])
+  }
+  return found
+}
+
+/** The inline links' addresses, `](…)`: a formula holding a whole one would hide the link, so none may (issue 3591). */
+export function inlineLinkDestinations(text: string): Array<[number, number]> {
+  const found: Array<[number, number]> = []
+  if (!text.includes('](')) return found
+  // A whole link, its `[label]` too: `](x)` with no label is text.
+  for (const m of text.matchAll(/\[[^\]\n]*\]\((?:[^()\s]|\([^()\s]*\))*(?:\s+"[^"\n]*")?\)/g)) found.push([m.index, m.index + m[0].length])
+  return found
+}
+
+/**
+ * The reference definitions' lines the parser takes out of the text: one at the start, after a
+ * blank line, a heading or another definition. One continuing a paragraph is text, so its formulas
+ * draw (issue 3591). `[^1]:` is a footnote, whose text is the reply's own.
+ */
+export function referenceDefinitions(text: string): Array<[number, number]> {
+  const found: Array<[number, number]> = []
+  for (const m of text.matchAll(/^ {0,3}\[(?!\^)[^\]\n]+\]:[^\n]*/gm)) {
+    const start = m.index
+    const lineStart = start === 0 ? -1 : text.lastIndexOf('\n', start - 2) + 1
+    const previous = start === 0 ? '' : text.slice(lineStart, start - 1)
+    const last = found[found.length - 1]
+    const heading = /^ {0,3}#{1,6}(?:[ \t]|$)/.test(previous)
+    if (start === 0 || !previous.trim() || heading || (last !== undefined && last[0] === lineStart)) found.push([start, start + m[0].length])
   }
   return found
 }
@@ -91,14 +116,20 @@ export function inlineMath(text: string): MathSpan[] {
   // A link address keeps its own dollars: a formula may not open or close inside one, though a
   // formula may hold an address (`$$\text{https://example.com}$$`).
   const links = linkDestinations(text)
+  const inlineLinks = inlineLinkDestinations(text)
   const inLink = (at: number) => links.some(([s, e]) => at >= s && at < e)
-  const inCode = (at: number) => inLink(at) || code.some(([s, e]) => at >= s && at < e)
-  const overlapsCode = (start: number, end: number) =>
-    code.some(([s, e]) => start < e && s < end) || inLink(start) || inLink(end - 1)
+  /** Inside a code span or a link address: never a formula's start. */
+  const isExcluded = (at: number) => inLink(at) || code.some(([s, e]) => at >= s && at < e)
+  /** A formula may not touch a code span, open or close inside a link address, or hold a whole inline link's. */
+  const isRefused = (start: number, end: number) =>
+    code.some(([s, e]) => start < e && s < end) ||
+    inLink(start) ||
+    inLink(end - 1) ||
+    inlineLinks.some(([s, e]) => start < s && e <= end)
   const spans: MathSpan[] = []
   let i = 0
   while (i < text.length) {
-    if (inCode(i)) {
+    if (isExcluded(i)) {
       i++
       continue
     }
@@ -109,7 +140,7 @@ export function inlineMath(text: string): MathSpan[] {
         const found = text.slice(i + 2, i + 2 + SEARCH_LENGTH + 2).indexOf('\\)')
         const close = found < 0 ? -1 : i + 2 + found
         const latex = close < 0 ? '' : text.slice(i + 2, close)
-        if (close >= 0 && latex.trim() && latex.trim().length <= MAXIMUM_LENGTH && !/\n\s*\n/.test(latex) && !overlapsCode(i, close + 2)) {
+        if (close >= 0 && latex.trim() && latex.trim().length <= MAXIMUM_LENGTH && !/\n\s*\n/.test(latex) && !isRefused(i, close + 2)) {
           spans.push({ start: i, end: close + 2, latex: latex.trim(), display: false })
           i = close + 2
           continue
@@ -152,7 +183,7 @@ export function inlineMath(text: string): MathSpan[] {
     }
     const end = found < 0 ? -1 : found + open
     const latex = found < 0 ? '' : text.slice(from, found).trim()
-    if (!latex || latex.length > MAXIMUM_LENGTH || overlapsCode(i, end)) {
+    if (!latex || latex.length > MAXIMUM_LENGTH || isRefused(i, end)) {
       i += open
       continue
     }

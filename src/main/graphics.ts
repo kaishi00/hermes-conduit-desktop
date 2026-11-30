@@ -10,6 +10,13 @@ import { acceleratedAfter, GpuLoopWatch, graphicsState, type GraphicsState } fro
 import { chooseGraphics, graphicsChoice } from './settings'
 
 let runningAccelerated = true
+/**
+ * A fall-back whose save failed keeps the watch fed though this launch now
+ * draws in software, so a later loop tries the save again (desktop#821).
+ * A choice the user then saves in Settings ends that, so a later loop can't
+ * write over it.
+ */
+let saveFailed = false
 
 /** Before `ready`: a launch with acceleration off draws in software from the start. */
 export function applyGraphicsChoice() {
@@ -22,6 +29,7 @@ export const currentGraphics = (): GraphicsState => graphicsState(graphicsChoice
 /** The switch's state after a change; one that couldn't be saved says so, and the switch stays as it was (desktop#821). */
 export function setGraphics(on: boolean): GraphicsState {
   const saved = chooseGraphics(on ? 'on' : 'off')
+  if (saved) saveFailed = false
   return saved ? currentGraphics() : { ...currentGraphics(), saveFailed: true }
 }
 
@@ -44,11 +52,9 @@ export function watchGraphics(onChange: () => void) {
   app.on('before-quit', () => {
     quitting = true
   })
-  // A fall-back whose save failed keeps the watch fed though this launch now
-  // draws in software, so a later loop tries the save again (desktop#821).
-  // Otherwise a launch already in software (the user's off, or Conduit's)
-  // has nothing to watch: its GPU process's ends never change the choice.
-  let saveFailed = false
+  // Except after a failed save (saveFailed), a launch already in software
+  // (the user's off, or Conduit's) has nothing to watch: its GPU process's
+  // ends never change the choice.
   app.on('child-process-gone', (_event, details) => {
     if (!runningAccelerated && !saveFailed) return
     const next = watch.processGone(details, quitting, Date.now())

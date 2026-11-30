@@ -58,6 +58,20 @@ describe('the GPU loop watch as the app runs it (desktop#821)', () => {
     expect(changes).toHaveBeenCalledTimes(1)
   })
 
+  it('stops watching once the user saves a choice after a failed fall-back save', async () => {
+    const { graphics, gone } = await launch('win32')
+    for (let i = 0; i < 3; i++) gone()
+    expect(settings.saves).toBe(1)
+
+    settings.saveWorks = true
+    graphics.setGraphics(false)
+    expect(settings.choice).toBe('off')
+    const saves = settings.saves
+    for (let i = 0; i < 5; i++) gone()
+    expect(settings.saves).toBe(saves)
+    expect(settings.choice).toBe('off')
+  })
+
   it("leaves a launch the user started in software alone, however its GPU process ends", async () => {
     settings.choice = 'off'
     settings.saveWorks = true

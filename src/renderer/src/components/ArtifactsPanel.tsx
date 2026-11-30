@@ -349,6 +349,9 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
     })()
   }, [here, profile, otherProfiles])
   useEffect(() => readSaved(), [readSaved])
+  // The dashboard and profile on screen now, for a save that answers after a switch.
+  const shownNow = useRef('')
+  shownNow.current = `${here ?? ''}\u0000${profile ?? ''}`
 
   const elsewhere = (item: ArtifactItem): KeptArtifact | null => ('dashboard' in item && typeof item.dashboard === 'string' ? (item as KeptArtifact) : null)
   const dashboardOf = (item: ArtifactItem) => dashboards?.find(d => d.url === elsewhere(item)?.dashboard)
@@ -445,17 +448,23 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
 
   const toggleSaved = async (item: ArtifactItem) => {
     setBusy(item.id)
+    // A save or removal that answers once another dashboard or profile shows leaves that one's
+    // Saved sets alone: they're read for it already, and its fence must not lose to this one.
+    const shown = shownNow.current
+    const stillShown = () => shownNow.current === shown
     try {
       const pin = savedById.get(item.id)
       if (pin) {
         // Removed from the store that holds the pin, whichever store's row showed it.
         const store = pin.storeProfile
         await gateway.http('DELETE', unpinPath(item, store ?? profile), undefined, 20_000)
+        if (!stillShown()) return
         if (store) setOtherPins(current => ({ ...current, [store]: (current[store] ?? []).filter(i => i.id !== item.id) }))
         else setSaved(current => (Array.isArray(current) ? current.filter(i => i.id !== item.id) : current))
       } else {
         // Saved in the profile its store reads. Saving copies the file on the host, which takes a moment for a large one.
         await gateway.http('POST', pinsPath(item.storeProfile ?? profile), pinBody(item), 90_000)
+        if (!stillShown()) return
         // The store that owns the row may be slow to read back: flip its star now (#798).
         if (item.storeProfile)
           setOtherPins(current => ({
