@@ -343,6 +343,15 @@ export function withoutBoardLines(text: string): string {
   return kept.join('\n').replace(/\n{3,}/g, '\n\n').trim()
 }
 
+/** A cron report's `@image:` / `@file:` line as a `MEDIA:` tag the reply renderer already draws (desktop#895). */
+export function cronReportMediaTags(report: string): string {
+  return report.replace(
+    /^([ \t]*)@(?:image|file):(?:`([^`\r\n]+)`|"([^"\r\n]+)"|'([^'\r\n]+)'|(\S+))[ \t]*$/gm,
+    (_whole, indent: string, backticked?: string, quoted?: string, single?: string, bare?: string) =>
+      `${indent}MEDIA:${backticked ?? quoted ?? single ?? bare ?? ''}`
+  )
+}
+
 /**
  * A reply as a voice model gets it, after the phone's GatewayMediaTags.namingFiles:
  * each delivered file or preview named, never given by its path (live models
