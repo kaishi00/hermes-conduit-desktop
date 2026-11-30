@@ -76,6 +76,9 @@ export function useHiddenRowReads(
 ) {
   const asked = useRef(new Map<string, number>())
   const unserved = useRef(false)
+  // The host now, so an answer that lands after a switch to another dashboard is dropped.
+  const hostNow = useRef(host)
+  hostNow.current = host
   useEffect(() => {
     asked.current.clear()
     unserved.current = false
@@ -87,17 +90,18 @@ export function useHiddenRowReads(
     if (!due.length) return
     const byProfile = new Map<string, ChatRow[]>()
     for (const row of due) {
-      asked.current.set(markKey(row), row.activeAt ?? 0)
       const profile = row.profile ?? 'default'
       byProfile.set(profile, [...(byProfile.get(profile) ?? []), row])
     }
     const askedHost = host
     for (const [profile, chats] of byProfile) {
+      // Rows past one read's cap are asked on a later pass, once these are marked asked.
       const batch = chats.slice(0, MAX_IDS)
+      for (const row of batch) asked.current.set(markKey(row), row.activeAt ?? 0)
       http('POST', lastVisiblePath(profile), { ids: batch.map(row => row.id) })
         .then(body => {
           const visible = parseLastVisible(body)
-          if (!visible || askedHost !== host) return
+          if (!visible || askedHost !== hostNow.current) return
           updateMarks(current => readHiddenOnly(current, batch, visible))
         })
         .catch(() => {

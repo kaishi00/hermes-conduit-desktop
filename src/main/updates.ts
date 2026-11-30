@@ -39,6 +39,18 @@ let checkingPastWaiting = false
 const squirrel = process.platform === 'darwin'
 let staged = false
 let waitingFor: string | null = null
+/** Squirrel that never says it has the update (a stall, a silent failure) offers the restart anyway after this, as before #930, so a second try can still install. */
+const STAGING_WAIT_MS = 3 * 60_000
+let stagingTimer: NodeJS.Timeout | null = null
+
+function offerWaiting(): void {
+  if (stagingTimer) clearTimeout(stagingTimer)
+  stagingTimer = null
+  if (waitingFor === null) return
+  const version = waitingFor
+  waitingFor = null
+  apply({ kind: 'downloaded', version })
+}
 
 function apply(event: UpdateEvent): void {
   state = nextUpdateState(state, event, Date.now())
@@ -70,6 +82,8 @@ export function startUpdates(changed: (state: UpdateState) => void): void {
     // A newer release is a new download: Squirrel hasn't got it yet.
     staged = false
     waitingFor = null
+    if (stagingTimer) clearTimeout(stagingTimer)
+    stagingTimer = null
     const before = state
     apply({ kind: 'found', version: info.version })
     // A check past a waiting download doesn't fetch by itself (checkForUpdates), so the same version isn't handed to the installer again; a newer one is fetched here, Install updates automatically or not.
@@ -77,16 +91,15 @@ export function startUpdates(changed: (state: UpdateState) => void): void {
   })
   autoUpdater.on('download-progress', progress => apply({ kind: 'progress', percent: progress.percent }))
   autoUpdater.on('update-downloaded', info => {
-    if (squirrel && !staged) waitingFor = info.version
-    else apply({ kind: 'downloaded', version: info.version })
+    if (!squirrel || staged) return apply({ kind: 'downloaded', version: info.version })
+    waitingFor = info.version
+    if (stagingTimer) clearTimeout(stagingTimer)
+    stagingTimer = setTimeout(offerWaiting, STAGING_WAIT_MS)
   })
   if (squirrel) {
     nativeUpdater.on('update-downloaded', () => {
       staged = true
-      if (waitingFor === null) return
-      const version = waitingFor
-      waitingFor = null
-      apply({ kind: 'downloaded', version })
+      offerWaiting()
     })
   }
   // A failed check or download (offline, GitHub down) shows in Settings and is tried again at the next check or with Try Again.

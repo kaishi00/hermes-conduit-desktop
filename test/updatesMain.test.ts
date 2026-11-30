@@ -55,4 +55,15 @@ describe('Restart to Update on the Mac (desktop#930)', () => {
     native.emit('update-downloaded')
     expect(updates.updateState()).toMatchObject({ phase: 'ready' })
   })
+
+  it("is offered anyway when the Mac's updater never says it has the download", async () => {
+    const updates = await import('../src/main/updates')
+    updates.startUpdates(() => undefined)
+    updater.emit('update-available', { version: '1.1.5' })
+    updater.emit('update-downloaded', { version: '1.1.5' })
+    vi.advanceTimersByTime(2 * 60_000)
+    expect(updates.updateState().phase).not.toBe('ready')
+    vi.advanceTimersByTime(60_000)
+    expect(updates.updateState().phase).toBe('ready')
+  })
 })
