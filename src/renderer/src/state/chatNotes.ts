@@ -173,9 +173,10 @@ export function newNoteKey(): string {
 /**
  * `state` with the kept notes it doesn't draw put back: each after the row
  * it followed, or by its stored row's id when a compaction re-ided that row,
- * never above a note that came before it.
+ * never above a note that came before it. With older pages still unread, an
+ * undrawn anchor may simply be on one of them, so it keeps the end placement.
  */
-export function withChatNotes(state: TranscriptState, kept: readonly ChatNote[]): TranscriptState {
+export function withChatNotes(state: TranscriptState, kept: readonly ChatNote[], olderMayExist = false): TranscriptState {
   if (!kept.length) return state
   const drawn = new Set(state.items.map(item => item.key))
   const missing = kept.filter(note => !drawn.has(note.key) && !isResetReceipt(note))
@@ -184,14 +185,17 @@ export function withChatNotes(state: TranscriptState, kept: readonly ChatNote[])
   state.items.forEach((item, index) => at.set(item.key, index))
   // The notes by the item they go after: -1 is the top, items.length - 1 the end.
   const after = new Map<number, OutputItem[]>()
-  let floor = -1
+  // A long-chat notice stays above the notes, as prependOlder expects it to lead.
+  const top = state.items[0]?.key === 'long-chat' ? 0 : -1
+  let floor = top
   for (const note of missing) {
     const end = state.items.length - 1
     const afterKey = note.after
     const found = afterKey === undefined || afterKey === null ? undefined : at.get(afterKey)
     // A compaction stores its kept rows under new ids: place the note by the old row's id instead of the end.
-    const compacted = found === undefined && afterKey !== null && afterKey !== undefined ? afterRowId(state, afterKey) : null
-    const anchor = afterKey === null ? -1 : afterKey === undefined ? end : (found ?? compacted ?? end)
+    const compacted = !olderMayExist && found === undefined && afterKey !== null && afterKey !== undefined ? afterRowId(state, afterKey) : null
+    const placed = found ?? compacted
+    const anchor = afterKey === null || placed === -1 ? top : afterKey === undefined ? end : (placed ?? end)
     floor = Math.max(floor, anchor)
     const item: OutputItem = { kind: 'output', key: note.key, ...(note.command ? { command: note.command } : {}), text: note.text, format: note.format }
     after.set(floor, [...(after.get(floor) ?? []), item])

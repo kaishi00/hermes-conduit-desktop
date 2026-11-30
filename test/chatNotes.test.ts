@@ -224,6 +224,23 @@ describe('withChatNotes', () => {
     expect(withChatNotes(state(row('row-10')), [note('note-4', 'live-7')]).items.map(i => i.key)).toEqual(['row-10', 'note-4'])
   })
 
+  it('keeps the end placement when older pages may still hold the anchor', () => {
+    expect(withChatNotes(state(row('row-10'), row('row-12')), [note('note-5', 'row-4')], true).items.map(i => i.key)).toEqual([
+      'row-10',
+      'row-12',
+      'note-5'
+    ])
+  })
+
+  it('keeps a long-chat notice above a note that goes to the top', () => {
+    const notice = { kind: 'notice', key: 'long-chat', text: 'long', tone: 'info' } as TranscriptItem
+    expect(withChatNotes(state(notice, row('row-10')), [note('note-6', 'row-4')]).items.map(i => i.key)).toEqual([
+      'long-chat',
+      'note-6',
+      'row-10'
+    ])
+  })
+
   it("doesn't draw a note twice", () => {
     const drawn = withChatNotes(state(row('row-1')), [note('n1', 'row-1')])
     expect(withChatNotes(drawn, [note('n1', 'row-1')])).toBe(drawn)
