@@ -616,6 +616,54 @@ describe('the connection', () => {
     expect(saved!.cookies).toEqual({ hermes_session: 's2' })
   })
 
+  it('shares one sign-in between a redial and a request refused together', async () => {
+    let session = 0
+    let live = ''
+    const log: string[] = []
+    const fetchImpl: Fetch = async (input, init = {}) => {
+      const path = new URL(String(input)).pathname
+      log.push(path)
+      if (path === '/auth/password-login') {
+        await tick()
+        live = `s${++session}`
+        return json({ ok: true }, 200, { 'Set-Cookie': `hermes_session=${live}; Path=/` })
+      }
+      const cookie = new Headers(init.headers).get('Cookie') ?? ''
+      if (cookie !== `hermes_session=${live}`) return json({ detail: 'invalid_or_expired_session' }, 401)
+      if (path === '/api/auth/ws-ticket') return json({ ticket: `T${session}` })
+      if (path === '/api/profiles/sessions') return json({ sessions: [] })
+      return json({ ok: path })
+    }
+    const sockets: FakeSocket[] = []
+    const timers: (() => void)[] = []
+    let saved: SavedConnection | null = null
+    const connection = new Connection({
+      fetch: fetchImpl,
+      store: { load: () => saved, save: s => (saved = { ...s }), clear: () => (saved = null) },
+      createSocket: (url, headers) => {
+        const socket = new FakeSocket(url, headers)
+        sockets.push(socket)
+        return socket as unknown as WebSocketLike
+      },
+      onStatus: () => undefined,
+      onEvent: () => undefined,
+      onRequests: () => undefined,
+      setTimeout: fn => timers.push(fn),
+      clearTimeout: () => undefined
+    })
+    await connection.signIn({ url: 'https://h', method: 'password', username: 'eric', password: 'pw' })
+    await until(() => connection.current().phase === 'open')
+    // The gateway restarted with a new sign-in key: the socket drops and every cookie is dead.
+    live = 'restarted'
+    sockets[0]!.serverDrops()
+    log.length = 0
+    timers.at(-1)!()
+    expect(await connection.http('GET', '/api/a')).toEqual({ ok: '/api/a' })
+    await until(() => connection.current().phase === 'open')
+    expect(log.filter(path => path === '/auth/password-login')).toHaveLength(1)
+    expect(sockets.at(-1)!.headers.Cookie).toBe('hermes_session=s2')
+  })
+
   it('refuses a wrong password without saving anything', async () => {
     const h = harness()
     const result = await h.connection.signIn({ url: 'https://h', method: 'password', username: 'eric', password: '' })
