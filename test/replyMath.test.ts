@@ -107,4 +107,10 @@ describe('math in replies (issue 3572)', () => {
     expect(withMathMarked('Code:\n\n    - $x$\n')).toBe('Code:\n\n    - $x$\n')
     expect(withMathMarked('1. Item\n\n    - $x$')).toBe('1. Item\n\n    - $$x$$')
   })
+
+  it('looks for the close of a \\( only as far as a formula may run', () => {
+    expect(latex('\\(a '.repeat(20000))).toEqual([])
+    expect(latex('\\(' + ' '.repeat(1300) + 'x\\)')).toEqual([])
+    expect(latex('so \\( x \\) holds')).toEqual(['x'])
+  })
 })

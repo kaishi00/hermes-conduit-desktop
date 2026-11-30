@@ -54,6 +54,9 @@ export function codeSpans(text: string): Array<[number, number]> {
 /** The longest formula drawn, in characters: a longer one stays as written (the phone's InlineMathMarks.maximumLength). */
 export const MAXIMUM_LENGTH = 600
 
+/** How far past `\(` its close is looked for: room for the spaces around the longest formula drawn (the phone's searchLength). */
+export const SEARCH_LENGTH = 2 * MAXIMUM_LENGTH
+
 /**
  * The link addresses in `text`, where a `$` is never a formula: an inline link's `[…](here)`,
  * a reference definition's `[1]: here`, an autolink's `<here>` and a bare web address.
@@ -96,7 +99,9 @@ export function inlineMath(text: string): MathSpan[] {
     const c = text[i]
     if (c === '\\') {
       if (text[i + 1] === '(') {
-        const close = text.indexOf('\\)', i + 2)
+        // The close is looked for only as far as a formula may run, so unclosed `\(`s stay linear.
+        const found = text.slice(i + 2, i + 2 + SEARCH_LENGTH + 2).indexOf('\\)')
+        const close = found < 0 ? -1 : i + 2 + found
         const latex = close < 0 ? '' : text.slice(i + 2, close)
         if (close >= 0 && latex.trim() && latex.trim().length <= MAXIMUM_LENGTH && !/\n\s*\n/.test(latex) && !overlapsCode(i, close + 2)) {
           spans.push({ start: i, end: close + 2, latex: latex.trim(), display: false })
