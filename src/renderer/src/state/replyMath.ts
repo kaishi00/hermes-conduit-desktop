@@ -51,6 +51,17 @@ export function codeSpans(text: string): Array<[number, number]> {
   return spans
 }
 
+/** The longest formula drawn, in characters: a longer one stays as written (the phone's InlineMathMarks.maximumLength). */
+export const MAXIMUM_LENGTH = 600
+
+/** The address of each Markdown link in `text`, `[…](here)`: a `$` there is never a formula. */
+export function linkDestinations(text: string): Array<[number, number]> {
+  if (!text.includes('](')) return []
+  const found: Array<[number, number]> = []
+  for (const m of text.matchAll(/\]\((?:[^()\s]|\([^()\s]*\))*(?:\s+"[^"\n]*")?\)/g)) found.push([m.index + 1, m.index + m[0].length])
+  return found
+}
+
 export type MathSpan = { start: number; end: number; latex: string; display: boolean }
 
 const isSpace = (c: string | undefined) => c === undefined || /\s/.test(c)
@@ -59,7 +70,7 @@ const isWordCharacter = (c: string | undefined) => c !== undefined && /[\p{L}\p{
 /** The inline formulas in a paragraph's text, outside its code spans. */
 export function inlineMath(text: string): MathSpan[] {
   if (!text.includes('$') && !text.includes('\\(')) return []
-  const code = codeSpans(text)
+  const code = [...codeSpans(text), ...linkDestinations(text)]
   const inCode = (at: number) => code.some(([s, e]) => at >= s && at < e)
   const overlapsCode = (start: number, end: number) => code.some(([s, e]) => start < e && s < end)
   const spans: MathSpan[] = []
@@ -74,7 +85,7 @@ export function inlineMath(text: string): MathSpan[] {
       if (text[i + 1] === '(') {
         const close = text.indexOf('\\)', i + 2)
         const latex = close < 0 ? '' : text.slice(i + 2, close)
-        if (close >= 0 && latex.trim() && !/\n\s*\n/.test(latex) && !overlapsCode(i, close + 2)) {
+        if (close >= 0 && latex.trim() && latex.trim().length <= MAXIMUM_LENGTH && !/\n\s*\n/.test(latex) && !overlapsCode(i, close + 2)) {
           spans.push({ start: i, end: close + 2, latex: latex.trim(), display: false })
           i = close + 2
           continue
@@ -91,7 +102,8 @@ export function inlineMath(text: string): MathSpan[] {
     const double = text[i + 1] === '$'
     const open = double ? 2 : 1
     const from = i + open
-    if (from >= text.length || isSpace(text[from]) || text[from] === '$') {
+    // Only a single dollar needs a character other than a space beside it: `$$ x+y $$` is a formula.
+    if (from >= text.length || (!double && isSpace(text[from])) || text[from] === '$') {
       i += open
       continue
     }
@@ -99,12 +111,14 @@ export function inlineMath(text: string): MathSpan[] {
     let found = -1
     while (j < text.length && text[j] !== '\n') {
       if (text[j] === '\\') {
+        // A backslash ending the line is a line break, not an escape.
+        if (text[j + 1] === '\n') break
         j += 2
         continue
       }
       if (text[j] === '$') {
         if (double) {
-          if (text[j + 1] === '$' && !isSpace(text[j - 1])) found = j
+          if (text[j + 1] === '$') found = j
         } else if (!isSpace(text[j - 1]) && text[j + 1] !== '$' && !isWordCharacter(text[j + 1])) {
           found = j
         }
@@ -113,11 +127,12 @@ export function inlineMath(text: string): MathSpan[] {
       j++
     }
     const end = found < 0 ? -1 : found + open
-    if (found < 0 || overlapsCode(i, end)) {
+    const latex = found < 0 ? '' : text.slice(from, found).trim()
+    if (!latex || latex.length > MAXIMUM_LENGTH || overlapsCode(i, end)) {
       i += open
       continue
     }
-    spans.push({ start: i, end, latex: text.slice(from, found).trim(), display: double })
+    spans.push({ start: i, end, latex, display: double })
     i = end
   }
   return spans
@@ -126,7 +141,8 @@ export function inlineMath(text: string): MathSpan[] {
 /** A whole line that's one formula: `$$…$$` or `\[…\]`. */
 function lineFormula(trimmed: string): string | null {
   const m = /^\$\$(.+)\$\$$/.exec(trimmed) ?? /^\\\[(.+)\\\]$/.exec(trimmed)
-  return m && m[1]!.trim() ? m[1]!.trim() : null
+  // A line of only dollars is no formula.
+  return m && !/^[\s$]*$/.test(m[1]!) ? m[1]!.trim() : null
 }
 
 function markInline(text: string): string {
@@ -179,13 +195,15 @@ export function withMathMarked(text: string): string {
       out.push(line)
       continue
     }
-    if (trimmed === '$$' || trimmed === '\\[') {
+    // Indented four spaces or more, a line is code or a list item's text, never a formula.
+    const opensBlock = /^ {0,3}\S/.test(line)
+    if (opensBlock && (trimmed === '$$' || trimmed === '\\[')) {
       flush()
       mathClose = trimmed === '$$' ? '$$' : '\\]'
       out.push('$$')
       continue
     }
-    const formula = lineFormula(trimmed)
+    const formula = opensBlock ? lineFormula(trimmed) : null
     if (formula !== null) {
       flush()
       out.push('$$', formula, '$$')
@@ -193,6 +211,12 @@ export function withMathMarked(text: string): string {
     }
     if (!trimmed) {
       flush()
+      out.push(line)
+      continue
+    }
+    // Four spaces in, starting a paragraph and not a list item, a line is an indented code
+    // block's: written as it is.
+    if (!opensBlock && !prose.length && !/^\s*([-*+]|\d{1,9}[.)])\s/.test(line)) {
       out.push(line)
       continue
     }

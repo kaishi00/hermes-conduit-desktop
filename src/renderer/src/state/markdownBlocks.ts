@@ -50,8 +50,8 @@ export function markdownBlocks(text: string): string[] {
       start = i
     }
     if (fenceMatch) fence = fenceMatch[1]!
-    else if (line.trim() === '$$') mathClose = '$$'
-    else if (line.trim() === '\\[') mathClose = '\\]'
+    else if (/^ {0,3}\$\$\s*$/.test(line)) mathClose = '$$'
+    else if (/^ {0,3}\\\[\s*$/.test(line)) mathClose = '\\]'
     blankBefore = blank
   }
   const last = lines.slice(start).join('\n')
