@@ -228,6 +228,12 @@ export class Connection {
   private newBrowser: SavedConnection | null = null
   /** One look at whether a sign-in window's cookies still pass, shared by the requests that were refused together. */
   private browserCheck: Promise<true | string> | null = null
+  /**
+   * One sign-in again with the saved password, shared by the requests and dials a dashboard refused together. When
+   * its sign-in key changes (Hermes without a set key makes a new one at every restart), every open request gets a
+   * 401 at once, and one sign-in each trips Hermes' password rate limit.
+   */
+  private passwordRenewal: { saved: SavedConnection; done: Promise<void> } | null = null
   private readonly clearTimer: (handle: unknown) => void
 
   constructor(private readonly deps: ConnectionDeps) {
@@ -778,9 +784,10 @@ export class Connection {
         signal
       })
     }
+    const sentWith = saved.cookies
     let response = await send()
     if (response.status === 401 && saved.method === 'password' && saved.username && saved.password) {
-      this.keepCookies(saved, await passwordLogin(saved.url, saved.username, saved.password, this.fetchFor(saved)))
+      await this.renewPassword(saved, sentWith)
       response = await send()
     } else if (response.status === 401 && saved.method === 'oidc' && (method === 'GET' || method === 'HEAD')) {
       await this.oidcAccess(saved, true)
@@ -1111,8 +1118,8 @@ export class Connection {
         } catch (error) {
           if (!(error instanceof AuthError && error.signedOut) || !saved.username || !saved.password) throw error
           // The session ran out: sign in again with the saved password.
-          jar = await passwordLogin(saved.url, saved.username, saved.password, this.fetchFor(saved))
-          const minted = await mintTicket(saved.url, jar, this.fetchFor(saved))
+          await this.renewPassword(saved, jar)
+          const minted = await mintTicket(saved.url, saved.cookies ?? {}, this.fetchFor(saved))
           this.keepCookies(saved, minted.jar)
           return webSocketUrl(saved.url, { ticket: minted.ticket }, path)
         }
@@ -1245,6 +1252,25 @@ export class Connection {
       throw error
     }
     return saved.oidc.access_token
+  }
+
+  /**
+   * Signs in again with the saved password after the cookies `refused` were turned away. A request refused with
+   * cookies another one already replaced only needs sending again, and one already signing in is joined.
+   */
+  private async renewPassword(saved: SavedConnection, refused: CookieJar | undefined): Promise<void> {
+    if (cookieHeader(saved.cookies ?? {}) !== cookieHeader(refused ?? {})) return
+    if (this.passwordRenewal?.saved === saved) return this.passwordRenewal.done
+    const done = (async () => {
+      this.keepCookies(saved, await passwordLogin(saved.url, saved.username ?? '', saved.password ?? '', this.fetchFor(saved)))
+    })()
+    const renewal = { saved, done }
+    this.passwordRenewal = renewal
+    try {
+      await done
+    } finally {
+      if (this.passwordRenewal === renewal) this.passwordRenewal = null
+    }
   }
 
   private keepCookies(saved: SavedConnection, jar: CookieJar): void {
