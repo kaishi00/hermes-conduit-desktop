@@ -1091,3 +1091,37 @@ describe('/reload-skills (hermes-conduit issue 3695)', () => {
     expect(catalogChanged).not.toHaveBeenCalled()
   })
 })
+
+describe("a refused send's turn-surface report (#899)", () => {
+  it('is forgotten under the chat it was made in when a send that resumed a reaped runtime is refused', async () => {
+    const discarded: unknown[] = []
+    const conduit = (window as unknown as { conduit: Record<string, unknown> }).conduit
+    conduit.httpOutcome = async (method: string, path: string, body: unknown) => {
+      if (path.endsWith('/capabilities')) return { ok: true, result: { capabilities: ['turn-surface', 'turn-surface-discard'] } }
+      if (method === 'POST' && path.endsWith('/turn-surface/discard')) discarded.push(body)
+      return { ok: true, result: {} }
+    }
+    const base = conduit.rpcOutcome as (method: string, params: Record<string, unknown>) => Promise<unknown>
+    let submits = 0
+    let resumed = 0
+    conduit.rpcOutcome = (method: string, params: Record<string, unknown>) => {
+      if (method === 'prompt.submit') {
+        submits++
+        // The runtime was reaped, then the send into the resumed one is refused.
+        return Promise.resolve(submits === 1 ? { ok: false, error: 'session not found', code: 4001 } : { ok: false, error: 'refused', code: 4009 })
+      }
+      if (method === 'session.resume' && ++resumed > 1) return Promise.resolve({ ok: true, result: { session_id: 'live-a2', stored_session_id: 'a', messages: [] } })
+      return base(method, params)
+    }
+    const hook = mount(chatInApp, { storedId: 'a', connected: true, url: 'h1' })
+    await settle()
+    expect(hook.result().chat.liveId).toBe('live-a')
+    await act(async () => {
+      await hook.result().send('hello')
+    })
+    await settle()
+    expect(submits).toBe(2)
+    expect(hook.result().chat.liveId).toBe('live-a2')
+    expect(discarded).toEqual([expect.objectContaining({ session_id: 'live-a' })])
+  })
+})

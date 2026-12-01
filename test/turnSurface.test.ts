@@ -128,6 +128,26 @@ describe('where a message was sent from', () => {
     expect(sends.held()).toBe(0)
   })
 
+  it('settles the same words sent twice each by its own send, when the caller has it (#899)', () => {
+    const down: SentMarks[] = []
+    const sends = sendsWithMarks(marks => down.push(marks))
+    const first = { key: 'furina', tabId: 't2', marks: '1 #dates' }
+    const again = { key: 'furina', tabId: 't2', marks: '1 #dates\n2 #pine' }
+    const one = sends.start('s1', 'book it')
+    const two = sends.start('s1', 'book it')
+    sends.reported(one, first)
+    sends.reported(two, again)
+    // The second is refused while the first is still on its way: the first's marks stay held, for it.
+    sends.dropped('s1', 'book it', two)
+    expect(sends.held()).toBe(1)
+    sends.gone('s1', 'book it', one)
+    expect(down).toEqual([first])
+    // A send already settled settles nothing else.
+    sends.gone('s1', 'book it', two)
+    expect(down).toEqual([first])
+    expect(sends.held()).toBe(0)
+  })
+
   it('settles the same words sent twice in the order they were sent', () => {
     const down: SentMarks[] = []
     const sends = sendsWithMarks(marks => down.push(marks))

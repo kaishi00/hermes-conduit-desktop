@@ -4,7 +4,7 @@
  * panel beside the chat was left open on this computer.
  */
 import { useEffect, useRef, useState } from 'react'
-import { browserKey, emptyBrowser, isWebAddress, siteOf, tabTitle, type BrowserAsk, type BrowserBot, type BrowserState } from '../../../shared/sharedBrowser'
+import { browserKey, emptyBrowser, isWebAddress, siteOf, tabTitle, type BrowserAsk, type BrowserBot, type BrowserState, type BrowserTab } from '../../../shared/sharedBrowser'
 import type { ColumnBounds } from './columnWidths'
 import { addTurnBrowser, reportBrowserClosed, watchMarksServed } from './turnSurface'
 
@@ -253,4 +253,13 @@ export function askedDraft(ask: BrowserAsk): { text: string } | { insert: string
   if (ask.selection) return { text: ask.selection }
   const picked = ask.link ?? ask.image
   return picked ? { insert: picked } : null
+}
+
+/**
+ * The one line under the browser's bar: Mark's while the user marks (the bot presses nothing on a page being
+ * marked, and its own line comes back with Done), otherwise the bot's while it works or is paused (#899).
+ */
+export function barLine(state: Pick<BrowserState, 'working' | 'paused'> | null | undefined, active: Pick<BrowserTab, 'marking'> | null | undefined): 'marking' | 'working' | null {
+  if (active?.marking) return 'marking'
+  return state?.working || state?.paused ? 'working' : null
 }

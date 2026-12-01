@@ -190,62 +190,66 @@ export function marksReported(key: string, viewing: BrowserViewing | null, capab
  * try. The report and the send end in either order (a send waits for its report 600 ms at most), so a
  * send's marks are held here until both have: `start` as the report is made, `reported` with the marks it
  * took, `gone` once Hermes has the message, `dropped` when it didn't go. A send is known by its chat and
- * its words, so two of a chat's in flight at once each settle their own; the same words sent twice settle
- * in the order they were sent. Only a send whose chat has a browser is held: a call's job has none, and
- * nothing to take down.
+ * its words, so two of a chat's in flight at once each settle their own, and by the `Send` its start gave
+ * when the caller has it: the same words sent twice settle each its own, the second refused while the
+ * first goes (#899); without it, in the order they were sent. Only a send whose chat has a browser is
+ * held: a call's job has none, and nothing to take down.
  */
 export function sendsWithMarks(takeDown: (marks: SentMarks) => void) {
-  interface Send {
-    gone: boolean
-    marks: SentMarks | null
-  }
-  const sends = new Map<string, Send[]>()
-  /** The oldest send of these words still on its way, no longer held. */
-  const next = (sessionId: string, text: string): Send | undefined => {
+  const sends = new Map<string, TurnSend[]>()
+  /** `send`, or else the oldest send of these words still on its way, no longer held. */
+  const next = (sessionId: string, text: string, send?: TurnSend | null): TurnSend | undefined => {
     const key = sendKey(sessionId, text)
     const waiting = sends.get(key)
-    const send = waiting?.shift()
+    const at = send ? (waiting?.indexOf(send) ?? -1) : 0
+    const found = waiting && at >= 0 ? waiting.splice(at, 1)[0] : undefined
     if (waiting && !waiting.length) sends.delete(key)
-    return send
+    return found
   }
   return {
-    start(sessionId: string, text: string): Send {
-      const send: Send = { gone: false, marks: null }
+    start(sessionId: string, text: string): TurnSend {
+      const send: TurnSend = { gone: false, marks: null }
       const key = sendKey(sessionId, text)
       sends.set(key, [...(sends.get(key) ?? []), send])
       return send
     },
-    reported(send: Send, marks: SentMarks | null): void {
+    reported(send: TurnSend, marks: SentMarks | null): void {
       if (!marks) return
       if (send.gone) takeDown(marks)
       else send.marks = marks
     },
-    gone(sessionId: string, text: string): void {
-      const send = next(sessionId, text)
+    gone(sessionId: string, text: string, which?: TurnSend | null): void {
+      const send = next(sessionId, text, which)
       if (!send) return
       send.gone = true
       if (send.marks) takeDown(send.marks)
     },
-    dropped(sessionId: string, text: string): void {
-      next(sessionId, text)
+    dropped(sessionId: string, text: string, which?: TurnSend | null): void {
+      next(sessionId, text, which)
     },
     /** How many sends are held, for the tests. */
     held: (): number => [...sends.values()].reduce((count, waiting) => count + waiting.length, 0)
   }
 }
 
+/** One send held for its marks: `reportTurnSurface` gives it, and the calls that settle the send take it back. */
+export interface TurnSend {
+  gone: boolean
+  marks: SentMarks | null
+}
+
 const sendKey = (sessionId: string, text: string): string => `${sessionId}\n${text}`
 
 const sends = sendsWithMarks(marks => window.conduit.browser.command(marks.key, { kind: 'marks-sent', tabId: marks.tabId, marks: marks.marks }))
 
-/** Hermes took the message this chat reported: the marks that went with it come down. */
-export function turnSurfaceSent(sessionId: string, text: string): void {
-  sends.gone(sessionId, text)
+/** Hermes took the message this chat reported (`send`, as its report gave it): the marks that went with it come down. */
+export function turnSurfaceSent(sessionId: string, text: string, send?: TurnSend | null): void {
+  sends.gone(sessionId, text, send)
 }
 
 /** A reported message that Hermes didn't admit and didn't refuse (a spoken stop phrase): its marks stay on the page. */
-export function turnSurfaceNotSent(sessionId: string, text: string): void {
-  sends.dropped(sessionId, text)
+export function turnSurfaceNotSent(sessionId: string, text: string, send?: TurnSend | null): void {
+  sends.dropped(sessionId, text, send)
 }
 
 /** A send Hermes refused (it answered with an error), so no turn of it is coming; a timeout or a dropped socket may have delivered it. */
@@ -313,8 +317,11 @@ export function setTurnSurfaceHost(next: string): void {
   capabilities = null
 }
 
-/** Reports where `text` was sent from, ending once the plugin answered or 600 ms passed. */
-export async function reportTurnSurface(sessionId: string, text: string, input: Input, heard: boolean): Promise<void> {
+/**
+ * Reports where `text` was sent from, ending once the plugin answered or 600 ms passed. Gives the send held
+ * for its marks, when its chat has a browser, for the call that settles it.
+ */
+export async function reportTurnSurface(sessionId: string, text: string, input: Input, heard: boolean): Promise<TurnSend | null> {
   // Read now, as the send starts: the chat may show another by the time the plugin's capabilities are in.
   const browser = turnBrowserOf(sessionId)
   const send = browser ? sends.start(sessionId, text) : null
@@ -330,6 +337,7 @@ export async function reportTurnSurface(sessionId: string, text: string, input: 
     if (browser && send) sends.reported(send, marksReported(browser.key, viewing, capabilities))
   })().catch(() => undefined)
   await Promise.race([report, new Promise(resolve => setTimeout(resolve, REPORT_WAIT_MS))])
+  return send
 }
 
 export const BROWSER_CLOSED_PATH = '/api/plugins/conduit_push/browser/closed'
@@ -354,9 +362,9 @@ export function reportBrowserClosed(closed: BrowserClosed): void {
 }
 
 /** Drops the report of a send Hermes refused, on the dashboard it was made on. A send that failed any way keeps its marks. */
-export function discardTurnSurface(sessionId: string, text: string, error: unknown): void {
+export function discardTurnSurface(sessionId: string, text: string, error: unknown, send?: TurnSend | null): void {
   // Refused or only unanswered, the words are back in the composer: the page keeps its marks for the next send.
-  sends.dropped(sessionId, text)
+  sends.dropped(sessionId, text, send)
   if (!refusedSend(error)) return
   const madeOn = host
   void (async () => {

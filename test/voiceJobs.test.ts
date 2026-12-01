@@ -54,6 +54,7 @@ function setup(fail = false, correction: 'redirected' | 'queued' | 'rejected' = 
     {
       report: async (sid, text, input, heard) => {
         surfaced.push(['report', sid, text, input, heard])
+        return null
       },
       discard: (sid, text) => {
         surfaced.push(['discard', sid, text])

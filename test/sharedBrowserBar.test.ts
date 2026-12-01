@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { barLine } from '../src/renderer/src/components/SharedBrowser'
+import { barLine } from '../src/renderer/src/state/sharedBrowser'
 
 describe("the browser bar's line (#899)", () => {
   it('is Mark’s alone while the user marks, even as the bot works or is paused', () => {
