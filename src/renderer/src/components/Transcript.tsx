@@ -1296,7 +1296,9 @@ export function Transcript({
   // What React draws an item under: the chat and the row. Every chat's history rows carry the same
   // keys (row-0, row-1, …) and this transcript stays mounted as another chat opens, so the row key
   // alone would hand one chat's card state (Show all tapped on a job report or a brief, a step run's
-  // fold) to the card at the same key in the chat that opens next (issue 1013).
+  // fold) to the card at the same key in the chat that opens next (issue 1013). A draft chat takes
+  // the created session's id as it is claimed; nothing foldable is drawn that early, and a card drawn
+  // then remounts folded under the new key.
   const chatItemKey = (key: string) => `${chatKey}\u0000${key}`
   const [windowed, setWindowed] = useState<{ chat?: string; start: number | null; anchor?: string }>({ start: null })
   const scroller = useRef<HTMLDivElement>(null)
@@ -1774,7 +1776,7 @@ export function Transcript({
                 {row.items.map(renderItem)}
               </ReviewRun>
             ) : row.item.kind === 'tool' && isStep(row.item) ? (
-              <LoneStep key={chatItemKey(row.item.key)} step={row.item} live={state.running && row === rows[rows.length - 1]} summaries={summaries}>
+              <LoneStep key={row.item.key} step={row.item} live={state.running && row === rows[rows.length - 1]} summaries={summaries}>
                 {renderItem(row.item)}
               </LoneStep>
             ) : (

@@ -67,6 +67,29 @@ const stepsChat = (chat: string): TranscriptState => ({
   ] as TranscriptItem[]
 })
 
+const reviewsChat = (chat: string): TranscriptState => ({
+  ...emptyTranscript,
+  items: [
+    { kind: 'review', key: 'row-0', summary: `${chat} first`, details: ['memory: a'] },
+    { kind: 'review', key: 'row-1', summary: `${chat} second`, details: ['skill: b'] }
+  ] as TranscriptItem[]
+})
+
+const loneStepChat = (chat: string): TranscriptState => ({
+  ...emptyTranscript,
+  items: [
+    {
+      kind: 'tool',
+      key: 'row-1',
+      toolId: `${chat}-only`,
+      name: 'terminal',
+      status: 'done',
+      args: `{"command":"ls ${chat}"}`,
+      result: `${chat}.txt`
+    }
+  ] as TranscriptItem[]
+})
+
 describe('a card’s fold belongs to its chat (issue 1013)', () => {
   it('does not open a job report card in the next chat that carries the same row key', () => {
     const el = host()
@@ -107,6 +130,34 @@ describe('a card’s fold belongs to its chat (issue 1013)', () => {
     act(() => el.querySelector<HTMLButtonElement>(head)!.click())
     expect(el.querySelector('.step-run')!.textContent).toContain('b a')
     expect(el.querySelector('.step-run')!.textContent).not.toContain('a a')
+  })
+
+  it('does not open a run of self-improvement reviews in the next chat whose first review has the same key', () => {
+    const el = host()
+    const head = '.review-run .step-run-head'
+    show(el, 'a', reviewsChat('a'))
+    expect(el.querySelectorAll('.review-run').length).toBe(1)
+    act(() => el.querySelector<HTMLButtonElement>(head)!.click())
+    expect(el.querySelector('.review-run')!.className).toContain('open')
+
+    show(el, 'b', reviewsChat('b'))
+    expect(el.querySelector('.review-run')!.className).not.toContain('open')
+    act(() => el.querySelector<HTMLButtonElement>(head)!.click())
+    expect(el.querySelector('.review-run')!.textContent).toContain('b first')
+  })
+
+  it('does not open a lone step’s own details in the next chat that carries the same row key', () => {
+    const el = host()
+    show(el, 'a', loneStepChat('a'))
+    const details = () => el.querySelector<HTMLDetailsElement>('.lone-step details.card-details')!
+    act(() => {
+      details().open = true
+    })
+    expect(details().open).toBe(true)
+
+    show(el, 'b', loneStepChat('b'))
+    expect(details().open).toBe(false)
+    expect(el.querySelector('.lone-step')!.textContent).toContain('ls b')
   })
 
   it('keeps a card open while the chat it belongs to stays, and redraws', () => {
