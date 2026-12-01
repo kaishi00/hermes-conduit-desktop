@@ -168,6 +168,9 @@ describe('math in replies (issue 3572)', () => {
     expect(latex('$$[a $y$ b](/help) $$z$$')).toEqual(['y'])
     // A dollar in the link's address would have closed the pair, so the one after the link opens (x).
     expect(latex('$[a $y$ b](/x$?q)$(x)$')).toEqual(['y', '(x)'])
+    // The phone's InlineMathTests give the same (kaishi00/hermes-conduit#3624).
+    expect(latex('so $$[a $y$ b](/help) $$z$$ holds')).toEqual(['y'])
+    expect(latex('so $[a $y$ b](/x$?q)$(x)$ end')).toEqual(['y', '(x)'])
     // A close on the next line, or one run into a word, is no pair's (the scan's own rules).
     expect(latex('so $[a](/help "t\nx")$x$ holds')).toEqual(['x'])
     expect(latex('so $[a](/help)$x$ holds')).toEqual(['x'])
