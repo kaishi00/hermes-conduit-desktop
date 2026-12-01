@@ -51,6 +51,15 @@ describe('the suggestions', () => {
     expect(catalog.some(c => c.name === 'btw' && c.description)).toBe(true)
   })
 
+  it('hide /backup and /mute, which Hermes refuses for an app chat, and show /pause, which it runs (issue 3633)', () => {
+    const names = normalizeCatalog({
+      categories: [{ name: 'Session', pairs: [['/pause', 'Pause new work'], ['/mute', 'Silence this chat'], ['/backup', 'Snapshots']] }],
+      pairs: [['/snapshot', 'Retired']]
+    }).map(c => c.name)
+    expect(names).toContain('pause')
+    expect(names.some(n => n === 'mute' || n === 'backup' || n === 'snapshot')).toBe(false)
+  })
+
   it('put names that start with what’s typed first, then aliases, then the rest', () => {
     const names = suggestCommands(catalog, '/re').map(c => c.name)
     expect(names.slice(0, 3)).toEqual(['reload-mcp', 'reload-skills', 'retry'])
