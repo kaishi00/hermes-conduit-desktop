@@ -114,3 +114,19 @@ describe('Google’s sign-in page', () => {
 
 })
 
+
+describe("a redirect never renames the page (Electron's main process died after a passkey sign-in, 2026-12-01)", () => {
+  it('keeps setUserAgent out of every did-redirect-navigation handler', async () => {
+    const { readFileSync } = await import('node:fs')
+    for (const file of ['src/main/sharedBrowser.ts', 'src/main/browserSignIn.ts']) {
+      const source = readFileSync(file, 'utf8')
+      const handlers = source.split("on('did-redirect-navigation'").slice(1)
+      expect(handlers.length, file).toBeGreaterThan(0)
+      for (const handler of handlers) {
+        const body = handler.slice(0, handler.indexOf('})'))
+        expect(body, file).not.toMatch(/setUserAgent|nameFor/)
+        expect(body, file).toMatch(/\.went\(/)
+      }
+    }
+  })
+})

@@ -737,9 +737,11 @@ export class SharedBrowser {
       if (blank !== !tab.url) this.place(space)
       this.deps.onPageChanged?.(space.key)
     }
-    // A sign-in button that redirects to Google gets there by a redirect, not a navigation of its own.
+    // A sign-in button that redirects to Google gets there by a redirect, not a navigation of its own:
+    // its requests go as Firefox's from there. The page's name isn't changed here: setUserAgent during
+    // a redirect takes Electron's main process down (seen on Windows after a passkey sign-in, 2026-12-01).
     contents.on('did-redirect-navigation', details => {
-      if (details.isMainFrame) this.nameFor(contents, details.url)
+      if (details.isMainFrame) this.googlePages.went(contents.id, details.url)
     })
     contents.on('did-start-navigation', details => {
       if (!details.isMainFrame || details.isSameDocument) return

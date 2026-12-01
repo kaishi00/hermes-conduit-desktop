@@ -155,7 +155,8 @@ export function openSignInWindow(options: SignInWindowOptions): Promise<CookieJa
     if (!isWebPage(target)) event.preventDefault()
   })
   // The page's own script reads the same name its requests send: Firefox's on Google's sign-in page.
-  // A proxy that signs in with Google redirects there: the name changes with the redirect too.
+  // A proxy that signs in with Google redirects there: its requests go as Firefox's from the redirect on,
+  // though the name isn't changed there, as setUserAgent during a redirect takes Electron's main process down.
   const nameFor = (url: string) => {
     const named = google.went(contents.id, url) ? firefox : store.getUserAgent()
     if (contents.getUserAgent() !== named) contents.setUserAgent(named)
@@ -164,7 +165,7 @@ export function openSignInWindow(options: SignInWindowOptions): Promise<CookieJa
     if (details.isMainFrame && !details.isSameDocument) nameFor(details.url)
   })
   contents.on('did-redirect-navigation', details => {
-    if (details.isMainFrame) nameFor(details.url)
+    if (details.isMainFrame) google.went(contents.id, details.url)
   })
   contents.on('did-navigate', () => {
     loads++

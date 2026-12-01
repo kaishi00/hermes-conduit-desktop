@@ -35,6 +35,8 @@ export function plainUserAgent(userAgent: string, appName: string): string {
  * Taking Electron's name out of the user agent (plainUserAgent) gets past the email step and no further.
  */
 export function isGoogleSignIn(url: string): boolean {
+  // Every request of the shared browser asks: most are answered without parsing the address.
+  if (!url.includes('accounts.google.com')) return false
   try {
     const page = new URL(url)
     return page.protocol === 'https:' && page.hostname === 'accounts.google.com'
