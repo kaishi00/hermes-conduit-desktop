@@ -533,6 +533,12 @@ describe('a page the bot opened while its chat was off screen (Eric, 2026-11-30)
     // A close with no address is every page the bot opened.
     later.drop(HOST, 'chat-1')
     expect(later.take(HOST, 'chat-1', 1)).toEqual([])
+    // A part of an address takes the one waiting page that has it, as it takes a tab; words no page has take none.
+    later.hold(HOST, 'chat-1', 'https://example.com/r/comments/1y9e1nr/a_title/', undefined, 0)
+    later.hold(HOST, 'chat-1', 'https://example.com/b', undefined, 0)
+    later.drop(HOST, 'chat-1', '/comments/1y9e1nr/')
+    later.drop(HOST, 'chat-1', 'the page about llamas')
+    expect(later.take(HOST, 'chat-1', 1).map(page => page.url)).toEqual(['https://example.com/b'])
     later.hold(HOST, 'chat-1', 'https://example.com/old', undefined, 0)
     later.hold(HOST, 'chat-1', 'https://example.com/new', undefined, LATER_OPEN_MS - 10)
     expect(later.take(HOST, 'chat-1', LATER_OPEN_MS).map(page => page.url)).toEqual(['https://example.com/new'])
@@ -572,6 +578,15 @@ describe("the tabs a bot's close takes", () => {
     expect(botCloses(tabs, '/comments/zzz/')).toEqual({ asked: '/comments/zzz/', ids: [], matched: 0 })
     // Too few letters to name a tab by.
     expect(botCloses([tabs[1]], 'it').ids).toEqual([])
+  })
+
+  it('takes words from the start of one of the address’s own, so another site is never closed for a name inside its name', () => {
+    const sites = [{ id: 'not', url: 'https://notexample.com/shop', byBot: true }]
+    expect(botCloses(sites, 'example.com')).toEqual({ asked: 'example.com', ids: [], matched: 0 })
+    expect(botCloses(sites, 'hop').ids).toEqual([])
+    expect(botCloses(sites, 'shop').ids).toEqual(['not'])
+    expect(botCloses(sites, 'notexample.co').ids).toEqual(['not'])
+    expect(botCloses([...sites, { id: 'sub', url: 'https://docs.example.com/', byBot: true }], 'example.com').ids).toEqual(['sub'])
   })
 
   it('closes what the bot opened when nothing is named, and nothing for words that are no address', () => {

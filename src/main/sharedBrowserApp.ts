@@ -674,11 +674,9 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
         const sessionId = typeof event.session_id === 'string' ? event.session_id : ''
         const url = typeof payload.url === 'string' ? botAddress(payload.url) : null
         if (!sessionId) return
-        // A close that names no page drops them all; one whose words are no address drops none (it named something).
-        const named = typeof payload.url === 'string' && payload.url.trim() !== ''
-        if (event.type === 'preview.close') {
-          if (!named || url) later.drop(host, sessionId, url ?? undefined)
-        } else if (url && !event.replayed) later.hold(host, sessionId, url, typeof payload.label === 'string' ? payload.label.slice(0, 120) : undefined)
+        // A close takes a waiting page as it takes a tab: none named drops them all, a part of an address its one page.
+        if (event.type === 'preview.close') later.drop(host, sessionId, payload.url)
+        else if (url && !event.replayed) later.hold(host, sessionId, url, typeof payload.label === 'string' ? payload.label.slice(0, 120) : undefined)
         return
       }
       // A page the bot opens or closes is the bot using the browser, as a read or a press is. Said once the

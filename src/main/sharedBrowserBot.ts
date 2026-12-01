@@ -150,11 +150,24 @@ export function botCloses(tabs: readonly { id: string; url: string; byBot: boole
   for (const part of [asked, url ? bareAddress(url) : '']) {
     const words = part.toLowerCase()
     if (words.length < CLOSE_PART_MIN) continue
-    const having = tabs.filter(tab => tab.url.toLowerCase().includes(words))
+    const having = tabs.filter(tab => hasPart(tab.url.toLowerCase(), words))
     if (having.length === 1) return all(having)
     if (having.length > 1) return { asked, ids: [], matched: having.length }
   }
   return { asked, ids: [], matched: 0 }
+}
+
+/**
+ * Whether an address has these words in it, from the start of one of its own words: `example.com` is no
+ * part of `notexample.com`, which a plain search finds it in, and closing that tab would be closing a
+ * site the bot never named. Words that start with a mark (`/comments/`) are found wherever they are.
+ */
+function hasPart(url: string, words: string): boolean {
+  if (!/^[a-z0-9]/.test(words)) return url.includes(words)
+  for (let at = url.indexOf(words); at !== -1; at = url.indexOf(words, at + 1)) {
+    if (at === 0 || !/[a-z0-9]/.test(url[at - 1])) return true
+  }
+  return false
 }
 
 /** The most addresses a close's outcome names, and the longest one it names. */
@@ -190,11 +203,17 @@ export class LaterOpens {
     while (this.held.size > LATER_OPEN_CHATS) this.held.delete(this.held.keys().next().value as string)
   }
 
-  /** The bot closed a page, or with no address every page it opened: those no longer wait. */
-  drop(host: string, sessionId: string, url?: string): void {
+  /**
+   * The bot closed a page, or with nothing named every page it opened: those no longer wait. What it named
+   * takes a waiting page as it takes a tab (`botCloses`), so a page closed by a part of its address
+   * doesn't open later all the same.
+   */
+  drop(host: string, sessionId: string, raw?: unknown): void {
     const key = LaterOpens.of(host, sessionId)
-    const pages = url ? (this.held.get(key) ?? []).filter(page => page.url !== url) : []
-    if (pages.length) this.held.set(key, pages)
+    const pages = this.held.get(key) ?? []
+    const gone = new Set(botCloses(pages.map((page, at) => ({ id: String(at), url: page.url, byBot: true })), raw).ids)
+    const kept = pages.filter((_, at) => !gone.has(String(at)))
+    if (kept.length) this.held.set(key, kept)
     else this.held.delete(key)
   }
 
