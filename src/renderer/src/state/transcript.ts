@@ -253,10 +253,11 @@ const CRON_PREFIX = '[Cron job "'
 const CRON_SUFFIX = '" report: shown in the chat, no reply asked for]'
 
 /**
- * Hermes' wrapper on a report it hands the bot as a turn (Let the bot act on it): `[Cronjob "<job>" output — …]`,
- * on the first line. The job runs to the line's last `" output`, so a name with a quoted "output" in it stays whole.
+ * Hermes' wrapper on a report it hands the bot as a turn (Let the bot act on it): `[Cronjob "<job>" output — …]`, the
+ * whole first line. The job ends at the first `" output` the rest of the line closes as the wrapper, so a quoted
+ * "output" in the name or in Hermes' instruction, or a `]` in the instruction, leaves the job and the report whole.
  */
-const CRON_TURN = /^\[Cronjob "(?<job>[^\n]*)" output\b[^\]\n]*\]/
+const CRON_TURN = /^\[Cronjob "(?<job>.*?)" output(?: [—-].*)?\]$/
 
 /**
  * The note's job and report, as the phone reads it (CronBotChatReport.parse). A report the bot acts on
@@ -265,10 +266,11 @@ const CRON_TURN = /^\[Cronjob "(?<job>[^\n]*)" output\b[^\]\n]*\]/
  */
 export function cronReport(raw: string): { job: string; report: string; acted?: boolean } | null {
   const text = raw.replace(/\r\n/g, '\n')
-  const turn = CRON_TURN.exec(text)
+  const line = text.split('\n', 1)[0]!
+  const turn = line.startsWith('[Cronjob "') ? CRON_TURN.exec(line) : null
   if (turn) {
     const job = turn.groups!.job!.trim()
-    return job ? { job, report: text.slice(turn[0].length).trim(), acted: true } : null
+    return job ? { job, report: text.slice(line.length).trim(), acted: true } : null
   }
   if (!raw.startsWith(CRON_PREFIX)) return null
   const first = text.split('\n', 1)[0]!
