@@ -97,6 +97,19 @@ describe('Mark on a page that never comes in (#899)', () => {
     }
   })
 
+  it('says nothing over an error line that came while the page was still loading (a refused address typed meanwhile)', async () => {
+    vi.useFakeTimers()
+    try {
+      const { browser, tab, onNote } = loading()
+      tab.error = 'A page here can’t open that address.'
+      browser.command(key, { kind: 'mark', tabId: 't1', on: true })
+      await vi.advanceTimersByTimeAsync(3_100)
+      expect(onNote).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('says nothing when the user moved to another tab meanwhile', async () => {
     vi.useFakeTimers()
     try {
