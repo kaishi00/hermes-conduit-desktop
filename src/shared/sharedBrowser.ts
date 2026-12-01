@@ -288,6 +288,8 @@ export interface BrowserClosed {
   asked: string
   closed: string[]
   open: string[]
+  /** How many tabs were still open, named or not. */
+  openTotal: number
   matched: number
 }
 

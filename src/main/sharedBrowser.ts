@@ -34,7 +34,7 @@ import {
   type KeptBrowser
 } from '../shared/sharedBrowser'
 import { writeFileAtomic } from './atomicWrite'
-import { botCloses, closedAddresses, sameAddress } from './sharedBrowserBot'
+import { botCloses, closedAddresses, openTabs, sameAddress } from './sharedBrowserBot'
 import { hasOwnMenu, pageMenuTemplate } from './editMenu'
 import { plainUserAgent } from './browserSignInRules'
 import { browserGoes, errorPage, namesThisComputer } from './hostPageRules'
@@ -519,12 +519,13 @@ export class SharedBrowser {
    * with what it did, the addresses it closed and the ones still open: Hermes sends a close with no answer
    * to wait for and tells the bot it is done, so what happened is told to the plugin, which tells the bot.
    */
-  closeForBot(key: string, raw: unknown): { asked: string; closed: string[]; open: string[]; matched: number } {
+  closeForBot(key: string, raw: unknown): { asked: string; closed: string[]; open: string[]; openTotal: number; matched: number } {
     const tabs = this.spaces.get(key)?.tabs ?? []
     const { asked, ids, matched } = botCloses(tabs, raw)
     const closed = tabs.filter(tab => ids.includes(tab.id)).map(tab => tab.url)
     for (const id of ids) this.close(key, id)
-    return { asked, closed: closedAddresses(closed), open: closedAddresses((this.spaces.get(key)?.tabs ?? []).map(tab => tab.url)), matched }
+    const left = openTabs(this.spaces.get(key)?.tabs ?? [])
+    return { asked, closed: closedAddresses(closed), open: left.open, openTotal: left.total, matched }
   }
 
   command(key: string, command: BrowserCommand): void {

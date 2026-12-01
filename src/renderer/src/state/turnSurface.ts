@@ -326,7 +326,7 @@ export const BROWSER_CLOSED_CAPABILITY = 'browser-closed'
 
 /** The plugin's body for what a bot's close did (`BrowserClosed`). */
 export function closedBody(closed: BrowserClosed): Record<string, unknown> {
-  return { session_id: closed.sessionId, url: closed.asked, closed: closed.closed, open: closed.open, matched: closed.matched }
+  return { session_id: closed.sessionId, url: closed.asked, closed: closed.closed, open: closed.open, open_total: closed.openTotal, matched: closed.matched }
 }
 
 /**

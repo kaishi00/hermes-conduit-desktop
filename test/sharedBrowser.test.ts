@@ -22,7 +22,7 @@ import {
   typedAddress,
   type BrowserState
 } from '../src/shared/sharedBrowser'
-import { CLOSED_ADDRESSES_MAX, LATER_OPEN_CHATS, LATER_OPEN_MS, LATER_OPENS_PER_CHAT, LaterOpens, NO_PAGE, PAGE_TEXT_NOTE, PREVIEW_READ_MAX_CHARS, WORKING_BETWEEN_STEPS_MS, WORKING_LINGERS_MS, WorkingLine, answer, botCloses, closedAddresses, failure, sameAddress, windowText, withTabs } from '../src/main/sharedBrowserBot'
+import { CLOSED_ADDRESSES_MAX, LATER_OPEN_CHATS, LATER_OPEN_MS, LATER_OPENS_PER_CHAT, LaterOpens, NO_PAGE, PAGE_TEXT_NOTE, PREVIEW_READ_MAX_CHARS, WORKING_BETWEEN_STEPS_MS, WORKING_LINGERS_MS, WorkingLine, answer, botCloses, closedAddresses, failure, openTabs, sameAddress, windowText, withTabs } from '../src/main/sharedBrowserBot'
 import { BROWSER_COLUMN, CHAT_BESIDE_BROWSER, askedDraft, botAtWork, chatNote, clippedBox, coverPoints, drawnBox, reachesOver, shownBrowserWidth, viewedPage } from '../src/renderer/src/state/sharedBrowser'
 import { closedBody, reportBody, surfaceFor } from '../src/renderer/src/state/turnSurface'
 
@@ -607,11 +607,16 @@ describe("the tabs a bot's close takes", () => {
   it('names web addresses in what it tells the plugin, the first few', () => {
     expect(closedAddresses(['https://a.example/', '', 'about:blank', 'https://b.example/x y', `https://c.example/${'x'.repeat(3000)}`, 'http://d.example/'])).toEqual(['https://a.example/', 'http://d.example/'])
     expect(closedAddresses(Array.from({ length: 40 }, (_, n) => `https://a.example/${n}`))).toHaveLength(CLOSED_ADDRESSES_MAX)
-    expect(closedBody({ key: 'k', sessionId: 's1', asked: '/comments/1/', closed: [], open: ['https://a.example/'], matched: 0 })).toEqual({
+    expect(openTabs([{ url: 'https://a.example/' }, ...Array.from({ length: 40 }, (_, n) => ({ url: `https://a.example/${n}` })), { url: '' }])).toEqual({
+      open: ['https://a.example/', ...Array.from({ length: CLOSED_ADDRESSES_MAX - 1 }, (_, n) => `https://a.example/${n}`)],
+      total: 42
+    })
+    expect(closedBody({ key: 'k', sessionId: 's1', asked: '/comments/1/', closed: [], open: ['https://a.example/'], openTotal: 21, matched: 0 })).toEqual({
       session_id: 's1',
       url: '/comments/1/',
       closed: [],
       open: ['https://a.example/'],
+      open_total: 21,
       matched: 0
     })
   })

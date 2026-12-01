@@ -182,6 +182,14 @@ export function closedAddresses(urls: readonly string[]): string[] {
 }
 
 /**
+ * The tabs still open after a close: their addresses, the first few, and how many tabs there are. The total
+ * counts blank tabs and pages Hermes drew too, so the plugin can say "and N more" when the list is cut.
+ */
+export function openTabs(tabs: readonly { url: string }[]): { open: string[]; total: number } {
+  return { open: closedAddresses(tabs.map(tab => tab.url)), total: tabs.length }
+}
+
+/**
  * Pages a bot opened while no window showed its chat, kept for when one does: a bot that researches for a
  * while and opens what it found has often lost its user to another chat by then, and Hermes sends the open
  * once, with no answer to wait for, so it was dropped and the bot's "I've opened it for you" was untrue
