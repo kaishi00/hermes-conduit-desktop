@@ -1323,7 +1323,12 @@ export function useChat(storedId: string | null, profile: string | undefined, se
             discardTurnSurface(reportedFor, reportedText, e, surfaceSend)
             return false
           }
-          if (end.kind === 'failed') throw new Error(end.message)
+          if (end.kind === 'failed') {
+            // Forgotten with Hermes' own refusal, as above: the takeover's words name no refused send (#899).
+            discardTurnSurface(reportedFor, reportedText, e, surfaceSend)
+            reported = null
+            throw new Error(end.message)
+          }
           await submit()
         }
         setTakeover(null)

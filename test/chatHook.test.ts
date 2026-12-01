@@ -1125,3 +1125,37 @@ describe("a refused send's turn-surface report (#899)", () => {
     expect(discarded).toEqual([expect.objectContaining({ session_id: 'live-a' })])
   })
 })
+
+describe("a refused send's turn-surface report when its takeover fails (#899)", () => {
+  it("is forgotten with Hermes' refusal, though the takeover's own words end the send", async () => {
+    const discarded: unknown[] = []
+    const conduit = (window as unknown as { conduit: Record<string, unknown> }).conduit
+    conduit.httpOutcome = async (method: string, path: string, body: unknown) => {
+      if (path.endsWith('/capabilities')) return { ok: true, result: { capabilities: ['turn-surface', 'turn-surface-discard'] } }
+      if (method === 'POST' && path.endsWith('/turn-surface/discard')) discarded.push(body)
+      // This computer holds the chat itself: the takeover can't go on.
+      if (method === 'POST' && path.includes('/sessions/takeover')) return { ok: true, result: { status: 'same_host' } }
+      return { ok: true, result: {} }
+    }
+    const base = conduit.rpcOutcome as (method: string, params: Record<string, unknown>) => Promise<unknown>
+    let submits = 0
+    conduit.rpcOutcome = (method: string, params: Record<string, unknown>) => {
+      if (method === 'prompt.submit') {
+        submits++
+        return Promise.resolve({ ok: false, error: 'held by another app', code: 4009, reason: 'SESSION_NOT_OWNED' })
+      }
+      return base(method, params)
+    }
+    const hook = mount(chatInApp, { storedId: 'a', connected: true, url: 'h1' })
+    await settle()
+    let sent: unknown
+    await act(async () => {
+      sent = await hook.result().send('hello')
+    })
+    await settle()
+    expect(sent).toBe(false)
+    expect(submits).toBe(1)
+    // The discard goes once the plugin's capabilities are read and the words hashed.
+    await vi.waitFor(() => expect(discarded).toEqual([expect.objectContaining({ session_id: 'live-a' })]))
+  })
+})
