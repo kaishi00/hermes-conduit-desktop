@@ -51,6 +51,7 @@ export function BotDirectoryPage({ profile, onBack }: { profile?: string; onBack
       setPolicy(current => (current ? { ...current, categories: current.categories.map(c => (c.category === saved.category ? saved : c)) } : current))
       setPicking(null)
     } catch {
+      if (generation.current !== mine) return
       setError(t('Couldn’t save that. Try again.'))
     } finally {
       setSaving(null)
