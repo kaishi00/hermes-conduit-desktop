@@ -50102,7 +50102,7 @@
   "Hermes’ Webapp on this computer didn’t answer ({detail}). Start the gateway and try again.": {
     "de": "Hermes’ Webapp auf diesem Rechner hat nicht geantwortet ({detail}). Starte das Gateway und versuche es erneut.",
     "es": "El Webapp de Hermes en este equipo no respondió ({detail}). Inicia el gateway e inténtalo de nuevo.",
-    "fr": "Le Webapp de Hermes sur cet ordinateur n’a pas répondu ({detail}). Redémarrez le passerelle et réessayez.",
+    "fr": "Le Webapp de Hermes sur cet ordinateur n’a pas répondu ({detail}). Démarrez la passerelle et réessayez.",
     "id": "Webapp Hermes di komputer ini tidak menjawab ({detail}). Mulai gateway lalu coba lagi.",
     "it": "Il Webapp di Hermes su questo computer non ha risposto ({detail}). Avvia il gateway e riprova.",
     "ja": "このコンピューターの Hermes Webapp が応答しませんでした ({detail}). ゲートウェイを起動して再試行してください。",

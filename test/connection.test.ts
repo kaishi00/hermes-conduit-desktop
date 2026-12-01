@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { Connection, type SavedConnection } from '../src/main/connection'
 import type { Fetch } from '../src/main/auth'
@@ -1004,7 +1007,7 @@ describe('a dashboard signed in through the sign-in window', () => {
 
   /** A Hermes behind a login proxy: `passes` says whether the proxy's cookie is still good, `gated` whether Hermes asks for its own session. */
   function proxied(opts: { gated?: boolean; heldSockets?: boolean; url?: string } = {}) {
-    const state = { passes: true, down: false, token: 'open-1', refused: new Set<string>(), hold: null as PromiseWithResolvers<void> | null }
+    const state = { passes: true, down: false, token: 'open-1', refused: new Set<string>(), answers: new Map<string, () => Response>(), hold: null as PromiseWithResolvers<void> | null }
     const seen: { path: string; headers: Headers }[] = []
     const fetchImpl: Fetch = async (input, init = {}) => {
       const path = new URL(String(input)).pathname
@@ -1015,6 +1018,8 @@ describe('a dashboard signed in through the sign-in window', () => {
       if (state.down) return new Response('bad gateway', { status: 502 })
       if (!state.passes || !(headers.get('cookie') ?? '').includes('_proxy=')) return redirect('https://accounts.google.com/login')
       if (state.refused.has(path)) return json({ detail: 'not yours' }, 401)
+      const answer = state.answers.get(path)
+      if (answer) return answer()
       if (path === '/api/status') return json({ auth_required: !!opts.gated }, 200, { 'Set-Cookie': '_proxy=renewed; Path=/' })
       if (path === '/api/auth/ws-ticket') return json({ ticket: 'tk' })
       if (path === '/') return new Response(`<script>window.__HERMES_SESSION_TOKEN__ = "${state.token}"</script>`)
@@ -1128,6 +1133,44 @@ describe('a dashboard signed in through the sign-in window', () => {
     h.state.refused.add('/api/config')
     await expect(h.connection.http('GET', '/api/x')).rejects.toThrow()
     expect(h.connection.current()).toMatchObject({ phase: 'failed', error: expect.stringContaining('webapp/session-token') })
+  })
+
+  it('says the loopback Webapp didn’t answer when its /api/config probe fails, not the token file', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'conduit-webapp-'))
+    mkdirSync(join(home, 'webapp'))
+    writeFileSync(join(home, 'webapp', 'session-token'), 'a'.repeat(43))
+    const before = process.env.HERMES_HOME
+    process.env.HERMES_HOME = home
+    try {
+      const h = proxied({ url: 'http://127.0.0.1:9120' })
+      await h.signIn()
+      await until(() => h.connection.current().phase === 'open')
+      // The token is on disk, but the Webapp errors on the probe that would take it.
+      h.state.token = ''
+      h.state.refused.add('/api/x')
+      h.state.answers.set('/api/config', () => new Response('unavailable', { status: 503 }))
+      await expect(h.connection.http('GET', '/api/x')).rejects.toThrow()
+      const status = h.connection.current()
+      expect(status).toMatchObject({ phase: 'failed', error: expect.stringContaining('didn’t answer') })
+      expect(status.error).not.toContain('webapp/session-token')
+    } finally {
+      if (before === undefined) delete process.env.HERMES_HOME
+      else process.env.HERMES_HOME = before
+      rmSync(home, { recursive: true, force: true })
+    }
+  })
+
+  it('answers a request after a failed sign-in with its 401 at once, without checking the sign-in again', async () => {
+    const h = proxied()
+    await h.signIn()
+    await until(() => h.connection.current().phase === 'open')
+    h.state.passes = false
+    await expect(h.connection.http('GET', '/api/a')).rejects.toThrow()
+    const failed = h.connection.current()
+    expect(failed.phase).toBe('failed')
+    const before = h.seen.length
+    await expect(h.connection.http('GET', '/api/x')).rejects.toThrow(failed.error!)
+    expect(h.seen.slice(before).map(s => s.path)).toEqual([])
   })
 
   it('asks to sign in again at a dial the cookies no longer pass, instead of retrying', async () => {
