@@ -80,8 +80,18 @@ describe('composed cards on desktop', () => {
     expect(boardFrom('conduit_show', { ok: true, cards: [tapping], markdown: 'fallback' }, undefined)).toMatchObject({ cards: [] })
   })
 
-  it('shows the Markdown for a composed card that would draw blank: icons alone, or an image not on https', () => {
-    for (const items of [[{ kind: 'icon', symbol: 'star' }], [{ kind: 'text', text: 'Hi' }, { kind: 'image', url: 'http://example.com/a.png' }]]) {
+  it('draws a composed card’s text even without a Markdown when its image isn’t on https', () => {
+    const card = { type: 'composed', sections: [{ items: [{ kind: 'text', text: 'Hi' }, { kind: 'image', url: 'http://example.com/a.png' }] }] }
+    expect(boardFrom('conduit_show', { ok: true, cards: [card] }, undefined)?.cards).toHaveLength(1)
+  })
+
+  it('shows the Markdown for a composed card that would draw blank: icons, a divider, empty text, an image not on https', () => {
+    const blanks = [
+      [{ kind: 'icon', symbol: 'star' }],
+      [{ kind: 'divider' }, { kind: 'text', text: ' ' }, { kind: 'badge', text: '' }],
+      [{ kind: 'image', url: 'http://example.com/a.png' }]
+    ]
+    for (const items of blanks) {
       const card = { type: 'composed', sections: [{ items }] }
       expect(boardFrom('conduit_show', { ok: true, cards: [card], markdown: 'fallback' }, undefined)).toMatchObject({ cards: [], markdown: 'fallback' })
     }

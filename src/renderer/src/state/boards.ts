@@ -108,12 +108,30 @@ export function drawnCard(card: Card): boolean {
   const actions = list(card.actions)
   if (!actions.every(drawnButton)) return false
   const items = list(card.sections).flatMap(section => list(section.items))
-  const drawn = (item: Record<string, unknown>) =>
-    DRAWN_ELEMENTS.has(text(item.kind)) &&
-    (item.kind !== 'button' || drawnButton(item)) &&
-    (item.kind !== 'image' || /^https:\/\//i.test(text(item.url)))
-  // Never blank: a card of icons alone would draw nothing where its Markdown had the words.
-  return items.every(drawn) && (actions.length > 0 || items.some(item => item.kind !== 'icon'))
+  if (!items.every(item => DRAWN_ELEMENTS.has(text(item.kind)) && (item.kind !== 'button' || drawnButton(item)))) return false
+  // Never blank: something on the card must show, or its Markdown, which had the words, stays.
+  return actions.length > 0 || items.some(shows)
+}
+
+/** An image drawn here: only one on https. */
+export const drawnImage = (url: unknown): boolean => /^https:\/\//i.test(text(url))
+
+/** Whether a composed card's element shows anything (an icon, a divider or an empty text draws nothing to read). */
+function shows(item: Record<string, unknown>): boolean {
+  switch (item.kind) {
+    case 'text':
+    case 'badge':
+      return text(item.text).trim() !== ''
+    case 'metric':
+      return text(item.value).trim() !== ''
+    case 'image':
+      return drawnImage(item.url)
+    case 'progress':
+    case 'button':
+      return true
+    default:
+      return false
+  }
 }
 
 const object = (value: unknown): Record<string, unknown> | null => {
