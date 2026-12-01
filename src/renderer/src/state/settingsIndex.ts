@@ -165,7 +165,7 @@ function drawnSettings(): IndexedSetting[] {
       section: t('Browser'),
       terms: [
         t('Read pages aloud'),
-        t('In a call, the voice can open a page, scroll it and go back on its own. With this on, it can also read the page to you: the page’s text then goes to the company that runs the call’s voice. Applies to the next call.')
+        t('In a call, the voice is told which page is showing here, and can open a page, scroll it and go back on its own. With this on, it can also read the page to you: the page’s text then goes to the company that runs the call’s voice. Applies to the next call.')
       ],
       needs: 'connected'
     },

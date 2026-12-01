@@ -52109,21 +52109,6 @@
     "zh-Hans": "朗读网页",
     "zh-Hant": "朗讀網頁"
   },
-  "In a call, the voice can open a page, scroll it and go back on its own. With this on, it can also read the page to you: the page’s text then goes to the company that runs the call’s voice. Applies to the next call.": {
-    "de": "In einem Anruf kann die Stimme selbst eine Seite öffnen, darin scrollen und zurückgehen. Ist dies an, kann sie dir die Seite auch vorlesen: Der Text der Seite geht dann an das Unternehmen, das die Stimme des Anrufs betreibt. Gilt ab dem nächsten Anruf.",
-    "es": "En una llamada, la voz puede abrir una página, desplazarla y volver atrás por sí misma. Con esto activado, también puede leerte la página: el texto de la página se envía entonces a la empresa que gestiona la voz de la llamada. Se aplica a la próxima llamada.",
-    "fr": "Pendant un appel, la voix peut ouvrir une page, la faire défiler et revenir en arrière toute seule. Avec ce réglage activé, elle peut aussi vous lire la page : le texte de la page est alors envoyé à l’entreprise qui fournit la voix de l’appel. S’applique au prochain appel.",
-    "id": "Dalam panggilan, suara dapat membuka halaman, menggulirnya, dan kembali dengan sendirinya. Jika ini aktif, suara juga dapat membacakan halaman untuk Anda: teks halaman lalu dikirim ke perusahaan yang menjalankan suara panggilan. Berlaku untuk panggilan berikutnya.",
-    "it": "In una chiamata, la voce può aprire una pagina, scorrerla e tornare indietro da sola. Con questa opzione attiva può anche leggerti la pagina: il testo della pagina viene allora inviato all’azienda che gestisce la voce della chiamata. Vale dalla prossima chiamata.",
-    "ja": "通話中、音声は自分でページを開き、スクロールし、前のページに戻ることができます。これをオンにすると、ページを読み上げることもできます。その場合、ページのテキストは通話の音声を提供する会社に送信されます。次の通話から適用されます。",
-    "ko": "통화 중에 음성이 직접 페이지를 열고, 스크롤하고, 뒤로 갈 수 있습니다. 이 옵션을 켜면 페이지를 읽어 줄 수도 있으며, 이때 페이지의 텍스트가 통화 음성을 운영하는 회사로 전송됩니다. 다음 통화부터 적용됩니다.",
-    "pl": "Podczas połączenia głos może sam otworzyć stronę, przewinąć ją i wrócić. Gdy ta opcja jest włączona, może też przeczytać ci stronę: tekst strony trafia wtedy do firmy, która obsługuje głos połączenia. Obowiązuje od następnego połączenia.",
-    "pt-BR": "Em uma chamada, a voz pode abrir uma página, rolar e voltar por conta própria. Com isto ativado, ela também pode ler a página para você: o texto da página vai então para a empresa que opera a voz da chamada. Vale a partir da próxima chamada.",
-    "ru": "Во время звонка голос может сам открыть страницу, прокрутить её и вернуться назад. Если это включено, он может ещё и прочитать вам страницу: тогда текст страницы отправляется компании, которая обеспечивает голос звонка. Действует со следующего звонка.",
-    "tr": "Bir aramada ses, kendi başına bir sayfa açabilir, sayfayı kaydırabilir ve geri gidebilir. Bu açıkken sayfayı size okuyabilir de: o zaman sayfanın metni, aramanın sesini çalıştıran şirkete gider. Bir sonraki aramadan itibaren geçerlidir.",
-    "zh-Hans": "通话中，语音可以自己打开网页、滚动网页和返回。开启后，它还可以把网页读给你听：这时网页的文字会发送给提供通话语音的公司。从下一次通话起生效。",
-    "zh-Hant": "通話中，語音可以自己打開網頁、捲動網頁和返回。開啟後，它還可以把網頁讀給你聽：這時網頁的文字會傳送給提供通話語音的公司。從下一次通話起生效。"
-  },
   "(The page showing in the browser beside the chat, when it is open as the call starts.)": {
     "de": "(Die Seite, die im Browser neben dem Chat zu sehen ist, wenn er zu Beginn des Anrufs geöffnet ist.)",
     "es": "(La página que se muestra en el navegador junto al chat, si está abierto al empezar la llamada).",
@@ -52138,5 +52123,20 @@
     "tr": "(Arama başladığında açıksa, sohbetin yanındaki tarayıcıda görünen sayfa.)",
     "zh-Hans": "（通话开始时，如果聊天旁边的浏览器已打开，其中显示的网页。）",
     "zh-Hant": "（通話開始時，如果聊天旁邊的瀏覽器已打開，其中顯示的網頁。）"
+  },
+  "In a call, the voice is told which page is showing here, and can open a page, scroll it and go back on its own. With this on, it can also read the page to you: the page’s text then goes to the company that runs the call’s voice. Applies to the next call.": {
+    "de": "In einem Anruf erfährt die Stimme, welche Seite hier zu sehen ist, und kann selbst eine Seite öffnen, darin scrollen und zurückgehen. Ist dies an, kann sie dir die Seite auch vorlesen: Der Text der Seite geht dann an das Unternehmen, das die Stimme des Anrufs betreibt. Gilt ab dem nächsten Anruf.",
+    "es": "En una llamada, la voz sabe qué página se muestra aquí y puede abrir una página, desplazarla y volver atrás por sí misma. Con esto activado, también puede leerte la página: el texto de la página se envía entonces a la empresa que gestiona la voz de la llamada. Se aplica a la próxima llamada.",
+    "fr": "Pendant un appel, la voix sait quelle page est affichée ici et peut ouvrir une page, la faire défiler et revenir en arrière toute seule. Avec ce réglage activé, elle peut aussi vous lire la page : le texte de la page est alors envoyé à l’entreprise qui fournit la voix de l’appel. S’applique au prochain appel.",
+    "id": "Dalam panggilan, suara diberi tahu halaman mana yang tampil di sini, dan dapat membuka halaman, menggulirnya, dan kembali dengan sendirinya. Jika ini aktif, suara juga dapat membacakan halaman untuk Anda: teks halaman lalu dikirim ke perusahaan yang menjalankan suara panggilan. Berlaku untuk panggilan berikutnya.",
+    "it": "In una chiamata, la voce sa quale pagina è mostrata qui e può aprire una pagina, scorrerla e tornare indietro da sola. Con questa opzione attiva può anche leggerti la pagina: il testo della pagina viene allora inviato all’azienda che gestisce la voce della chiamata. Vale dalla prossima chiamata.",
+    "ja": "通話中、音声にはここに表示されているページが伝えられ、音声は自分でページを開き、スクロールし、前のページに戻ることができます。これをオンにすると、ページを読み上げることもできます。その場合、ページのテキストは通話の音声を提供する会社に送信されます。次の通話から適用されます。",
+    "ko": "통화 중에 음성은 여기에 표시된 페이지가 무엇인지 전달받으며, 직접 페이지를 열고, 스크롤하고, 뒤로 갈 수 있습니다. 이 옵션을 켜면 페이지를 읽어 줄 수도 있으며, 이때 페이지의 텍스트가 통화 음성을 운영하는 회사로 전송됩니다. 다음 통화부터 적용됩니다.",
+    "pl": "Podczas połączenia głos wie, która strona jest tu widoczna, i może sam otworzyć stronę, przewinąć ją i wrócić. Gdy ta opcja jest włączona, może też przeczytać ci stronę: tekst strony trafia wtedy do firmy, która obsługuje głos połączenia. Obowiązuje od następnego połączenia.",
+    "pt-BR": "Em uma chamada, a voz fica sabendo qual página está sendo exibida aqui e pode abrir uma página, rolar e voltar por conta própria. Com isto ativado, ela também pode ler a página para você: o texto da página vai então para a empresa que opera a voz da chamada. Vale a partir da próxima chamada.",
+    "ru": "Во время звонка голосу сообщается, какая страница здесь открыта, и он может сам открыть страницу, прокрутить её и вернуться назад. Если это включено, он может ещё и прочитать вам страницу: тогда текст страницы отправляется компании, которая обеспечивает голос звонка. Действует со следующего звонка.",
+    "tr": "Bir aramada sese burada hangi sayfanın göründüğü bildirilir ve ses kendi başına bir sayfa açabilir, sayfayı kaydırabilir ve geri gidebilir. Bu açıkken sayfayı size okuyabilir de: o zaman sayfanın metni, aramanın sesini çalıştıran şirkete gider. Bir sonraki aramadan itibaren geçerlidir.",
+    "zh-Hans": "通话中，语音会得知这里显示的是哪个网页，并且可以自己打开网页、滚动网页和返回。开启后，它还可以把网页读给你听：这时网页的文字会发送给提供通话语音的公司。从下一次通话起生效。",
+    "zh-Hant": "通話中，語音會得知這裡顯示的是哪個網頁，並且可以自己打開網頁、捲動網頁和返回。開啟後，它還可以把網頁讀給你聽：這時網頁的文字會傳送給提供通話語音的公司。從下一次通話起生效。"
   }
 }
