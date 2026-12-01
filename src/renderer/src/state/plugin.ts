@@ -45,6 +45,17 @@ export function pluginStatus(body: unknown): PluginStatus {
   }
 }
 
+type ReportedStatus = Extract<PluginStatus, { state: 'reported' }>
+const statusReads = new Set<(status: ReportedStatus) => void>()
+
+/** Hears each plugin status an ask reads, until the returned call: a new loaded version is a plugin update. */
+export function onPluginStatusRead(listener: (status: ReportedStatus) => void): () => void {
+  statusReads.add(listener)
+  return () => {
+    statusReads.delete(listener)
+  }
+}
+
 /**
  * One capabilities ask, told apart the way a caller that asks again needs:
  * the plugin's answer, `missing` when the route isn't there (a 404: no
@@ -55,7 +66,9 @@ export function pluginStatus(body: unknown): PluginStatus {
 export async function askPluginStatus(get: () => Promise<unknown>): Promise<PluginStatus | null> {
   try {
     const status = pluginStatus(await get())
-    return status.state === 'reported' ? status : null
+    if (status.state !== 'reported') return null
+    for (const told of [...statusReads]) told(status)
+    return status
   } catch (e) {
     return (e as { code?: unknown } | null)?.code === 404 ? { state: 'missing' } : null
   }

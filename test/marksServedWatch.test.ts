@@ -8,6 +8,7 @@ vi.mock('../src/renderer/src/gateway', () => ({
 
 import { MARKS_ASKS, MARKS_CAPABILITY, pluginMayHaveChanged, setTurnSurfaceHost, watchMarksServed } from '../src/renderer/src/state/turnSurface'
 import { reopened } from '../src/renderer/src/state/useTurnSurfaceHost'
+import { askPluginStatus } from '../src/renderer/src/state/plugin'
 
 const settle = async () => {
   for (let i = 0; i < 8; i++) await Promise.resolve()
@@ -61,6 +62,31 @@ describe('whether the plugin takes marks, watched', () => {
     pluginMayHaveChanged()
     await settle()
     expect(answers).toEqual([false, true])
+  })
+
+  it('asks again when another read finds a new plugin version loaded, and not for the same one (#899)', async () => {
+    http.mockResolvedValueOnce({ version: '0.211.5', loaded_version: '0.211.5', capabilities: ['turn-surface-browser'] })
+    const answers: boolean[] = []
+    const stop = watchMarksServed(served => answers.push(served))
+    await settle()
+    expect(answers).toEqual([false])
+
+    // Settings reads the same version: the kept answer stands.
+    await askPluginStatus(async () => ({ version: '0.211.5', loaded_version: '0.211.5', capabilities: [] }))
+    await settle()
+    expect(http).toHaveBeenCalledTimes(1)
+
+    // Updated on disk but not yet loaded: nothing the plugin serves has changed.
+    await askPluginStatus(async () => ({ version: '0.213.2', loaded_version: '0.211.5', restart_needed: true, capabilities: [] }))
+    await settle()
+    expect(http).toHaveBeenCalledTimes(1)
+
+    http.mockResolvedValue({ version: '0.213.2', loaded_version: '0.213.2', capabilities: ['turn-surface-browser', MARKS_CAPABILITY] })
+    await askPluginStatus(async () => ({ version: '0.213.2', loaded_version: '0.213.2', capabilities: [] }))
+    await settle()
+    expect(answers).toEqual([false, true])
+    expect(http).toHaveBeenCalledTimes(2)
+    stop()
   })
 
   it('asks again with back-off while the plugin gives no answer, then tells what it said', async () => {

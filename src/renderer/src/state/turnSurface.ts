@@ -17,7 +17,7 @@
  */
 import { marksNamed, type BrowserClosed, type BrowserViewing } from '../../../shared/sharedBrowser'
 import { gateway, GatewayError } from '../gateway'
-import { STATUS_PATH, askAgainMs, pluginStatus } from './plugin'
+import { STATUS_PATH, askAgainMs, onPluginStatusRead, pluginStatus } from './plugin'
 
 export const TURN_SURFACE_PATH = '/api/plugins/conduit_push/turn-surface'
 export const DISCARD_PATH = '/api/plugins/conduit_push/turn-surface/discard'
@@ -253,26 +253,37 @@ export function refusedSend(error: unknown): boolean {
   return error instanceof GatewayError && typeof error.code === 'number'
 }
 
-let capabilities: { host: string; at: number; list: Promise<string[]> } | null = null
+/** The kept answer, with the plugin version it came from once it's in. */
+let capabilities: { host: string; at: number; list: Promise<string[]>; version: string | null } | null = null
 /** The list of a read that got no answer, which isn't a plugin with no capabilities. */
 const UNREAD: string[] = []
 
 /** The plugin's capabilities on this host, read once in a while. */
 function pluginCapabilities(host: string): Promise<string[]> {
   if (capabilities && capabilities.host === host && Date.now() - capabilities.at < CAPABILITIES_MS) return capabilities.list
-  const list = gateway
+  const kept: { host: string; at: number; list: Promise<string[]>; version: string | null } = { host, at: Date.now(), list: Promise.resolve(UNREAD), version: null }
+  kept.list = gateway
     .http('GET', STATUS_PATH, undefined, 8_000)
     .then(body => {
       const status = pluginStatus(body)
-      return status.state === 'reported' ? status.capabilities : []
+      if (status.state !== 'reported') return []
+      kept.version = status.loadedVersion ?? status.version
+      return status.capabilities
     })
     .catch(() => {
-      capabilities = null
+      if (capabilities === kept) capabilities = null
       return UNREAD
     })
-  capabilities = { host, at: Date.now(), list }
-  return list
+  capabilities = kept
+  return kept.list
 }
+
+// Another read of the plugin's status (Settings, the rings, a chat's checks) that finds a new version loaded
+// means an update took hold: the kept answer goes, rather than hiding Mark for up to CAPABILITIES_MS (#899).
+onPluginStatusRead(status => {
+  const loaded = status.loadedVersion ?? status.version
+  if (capabilities?.version && loaded && loaded !== capabilities.version) pluginMayHaveChanged()
+})
 
 const changes = new Set<() => void>()
 
