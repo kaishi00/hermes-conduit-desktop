@@ -82,7 +82,7 @@ describe('the main process copy of local storage', () => {
 })
 
 describe('restore with storage nearly full', () => {
-  it('puts back what fits and still marks the store', () => {
+  it('leaves the store unmarked when the values do not all fit', () => {
     const map = new Map<string, string>()
     const limit = STORAGE_MARK_KEY.length + 1 + 'a'.length + 3
     const size = () => [...map].reduce((n, [key, value]) => n + key.length + value.length, 0)
@@ -95,12 +95,13 @@ describe('restore with storage nearly full', () => {
       setItem: (k: string, v: string) => {
         if (size() + k.length + v.length > limit) throw new Error('QuotaExceededError')
         map.set(k, v)
-      }
+      },
+      removeItem: (k: string) => map.delete(k)
     }
     // The mark takes most of the quota: written last, it would not fit after the values.
     const result = restoreStorage(storage, { mark: 'm', items: { a: '123', b: '456' } }, () => 'n')
-    expect(result.restored).toBe(1)
-    expect(map.get('a')).toBe('123')
-    expect(map.get('conduit.storageMark')).toBe('m')
+    // All or nothing: a marked store with only `a` would replace the full copy with that partial set.
+    expect(result.restored).toBe(0)
+    expect(map.size).toBe(0)
   })
 })

@@ -22,7 +22,7 @@ export interface StorageBackup {
   items: Record<string, string>
 }
 
-type Storage = Pick<globalThis.Storage, 'getItem' | 'setItem' | 'key' | 'length'>
+type Storage = Pick<globalThis.Storage, 'getItem' | 'setItem' | 'removeItem' | 'key' | 'length'>
 
 /** The copy as read from disk or sent over IPC; null for anything else. */
 export function cleanBackup(raw: unknown): StorageBackup | null {
@@ -105,15 +105,34 @@ export function restoreStorage(storage: Storage, backup: StorageBackup | null, n
     return { mark, restored: 0 }
   }
   let restored = 0
-  // One value that won't go in (storage full) never keeps the rest out, nor the mark.
+  const added: string[] = []
+  let failed = false
+  // A value that won't go in (storage full) fails the whole restore below, not just itself.
   for (const [key, value] of Object.entries(backup?.items ?? {})) {
     try {
       if (key === STORAGE_MARK_KEY || storage.getItem(key) !== null) continue
       storage.setItem(key, value)
+      added.push(key)
       restored++
     } catch {
-      // Left out.
+      failed = true
     }
+  }
+  if (failed) {
+    // All or nothing: a marked store holding only part of the copy would replace the full copy with it.
+    for (const key of added) {
+      try {
+        storage.removeItem(key)
+      } catch {
+        // Left as it is; the store stays unmarked below.
+      }
+    }
+    try {
+      storage.removeItem(STORAGE_MARK_KEY)
+    } catch {
+      // A mark that can't be removed is the one case a partial store can still send.
+    }
+    return { mark, restored: 0 }
   }
   return { mark, restored }
 }
