@@ -11,7 +11,7 @@ const tab = (over: Partial<BrowserTab> = {}): BrowserTab => ({ id: 't1', url: 'h
 /** The bar's note for a tab, with Mark's "still loading" said while its page is coming. */
 function noted() {
   const hook = renderHook(({ active }: { active: BrowserTab | null }) => useBrowserNote(active), { active: tab() })
-  act(() => hook.result()[1](NOTE))
+  act(() => hook.result()[1](NOTE, 'loading'))
   return hook
 }
 
@@ -41,6 +41,16 @@ describe("Mark's still-loading note (#899)", () => {
     const hook = noted()
     hook.rerender({ active: tab({ id: 't2' }) })
     expect(hook.result()[0]).toBeNull()
+    hook.unmount()
+  })
+
+  it("keeps a password manager's note said while the page was loading, once it's in and when marking starts", () => {
+    const hook = renderHook(({ active }: { active: BrowserTab | null }) => useBrowserNote(active), { active: tab() })
+    act(() => hook.result()[1]('No sign-in is saved for cabins.example. Add one in Settings › Passwords & logins.'))
+    hook.rerender({ active: tab({ loading: false }) })
+    expect(hook.result()[0]).toBe('No sign-in is saved for cabins.example. Add one in Settings › Passwords & logins.')
+    hook.rerender({ active: tab({ loading: false, marking: true }) })
+    expect(hook.result()[0]).toBe('No sign-in is saved for cabins.example. Add one in Settings › Passwords & logins.')
     hook.unmount()
   })
 

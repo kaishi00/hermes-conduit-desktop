@@ -294,7 +294,7 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
     },
     // The user took the page to mark it: what the bot was doing in it stops there, before the page's clicks become marks.
     onMarking: key => stopActing(key, 'user'),
-    onNote: (key, text) => note(key, text),
+    onNote: (key, text, kind) => note(key, text, kind),
     onHere: (contentsId, key, here) => sendTo(contentsId, IPC.browserHere, { key, here }),
     onStill: (contentsId, key, picture) => sendTo(contentsId, IPC.browserStill, { key, picture }),
     onAsk: (key, ask) => {
@@ -478,7 +478,7 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
   }
 
   /** The words under the browser's bar, in the windows showing that browser. */
-  const note = (key: string, text: string) => broadcast(IPC.browserNote, { key, text } satisfies BrowserNote)
+  const note = (key: string, text: string, kind?: BrowserNote['kind']) => broadcast(IPC.browserNote, { key, text, ...(kind ? { kind } : {}) } satisfies BrowserNote)
 
   /** The user's own fill: the page is pinned here, and Hermes fills the sign-in it keeps; it never submits. */
   const fillFor = async (key: string, login: VaultLogin): Promise<void> => {

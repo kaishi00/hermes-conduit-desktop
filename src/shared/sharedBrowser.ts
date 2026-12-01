@@ -357,6 +357,8 @@ export interface BotGuard {
 export interface BrowserNote {
   key: string
   text: string
+  /** Mark's "still loading": over once the page is in or marking starts, where other notes stay (#899). */
+  kind?: 'loading'
 }
 
 /** The user allowed a held press after the bot stopped waiting: the chat tells the bot to go ahead. */

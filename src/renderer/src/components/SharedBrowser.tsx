@@ -65,7 +65,7 @@ export function SharedBrowserPanel({
       if (next.key === key) setHere(next.here)
     })
     const offNote = window.conduit.browser.onNote(next => {
-      if (next.key === key) setNote(next.text)
+      if (next.key === key) setNote(next.text, next.kind)
     })
     const offFocus = window.conduit.browser.onFocusAddress(focused => {
       if (focused !== key) return

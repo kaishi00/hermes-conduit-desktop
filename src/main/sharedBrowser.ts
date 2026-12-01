@@ -28,6 +28,7 @@ import {
   tabLoads,
   typedAddress,
   type BrowserCommand,
+  type BrowserNote,
   type BrowserPlace,
   type BrowserState,
   type BrowserTab,
@@ -132,7 +133,7 @@ export interface SharedBrowserDeps {
   /** A tab's page moved to another address or another tab came on screen. */
   onPageChanged?(key: string): void
   /** A line for the browser's panels, under its bar: why something the user asked for didn't happen. */
-  onNote?(key: string, text: string): void
+  onNote?(key: string, text: string, kind?: BrowserNote['kind']): void
 }
 
 /** What the user did in a page. */
@@ -223,8 +224,12 @@ export class SharedBrowser {
     for (let waited = 0; !tab.ready && waited < MARK_READY_WAIT_MS; waited += 100) await new Promise(resolve => setTimeout(resolve, 100))
     // Closed, or no longer the page on screen: the keys stay where they were.
     if (!space.tabs.includes(tab) || space.activeId !== tab.id) return
-    // Still not in: the bar says so, rather than Mark doing nothing (#899).
-    if (!tab.ready) return this.deps.onNote?.(space.key, t('This page is still loading. Try Mark again once it’s in.'))
+    // Still not in: the bar says so, rather than Mark doing nothing (#899). A page that stopped loading
+    // without coming in (it failed, or its process went) isn't loading: its error line says what happened.
+    if (!tab.ready) {
+      if (tab.loading) this.deps.onNote?.(space.key, t('This page is still loading. Try Mark again once it’s in.'), 'loading')
+      return
+    }
     // The bot's action in flight stops first: its clicks would land on the marking and pin marks of its own.
     this.deps.onMarking?.(space.key)
     // The page has the keys while it's marked, so Escape there ends it.

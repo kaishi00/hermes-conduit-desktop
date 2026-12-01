@@ -3,8 +3,8 @@
  * browser is): a bot's tabs as the main process holds them, and whether the
  * panel beside the chat was left open on this computer.
  */
-import { useEffect, useRef, useState } from 'react'
-import { browserKey, emptyBrowser, isWebAddress, siteOf, tabTitle, type BrowserAsk, type BrowserBot, type BrowserState, type BrowserTab } from '../../../shared/sharedBrowser'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { browserKey, emptyBrowser, isWebAddress, siteOf, tabTitle, type BrowserAsk, type BrowserBot, type BrowserNote, type BrowserState, type BrowserTab } from '../../../shared/sharedBrowser'
 import type { ColumnBounds } from './columnWidths'
 import { addTurnBrowser, reportBrowserClosed, watchMarksServed } from './turnSurface'
 
@@ -34,19 +34,19 @@ export function useBrowserState(key: string | null): BrowserState | null {
 
 /**
  * The note under the browser's bar (Mark's "still loading", a password manager's answer): it goes when the tab or its
- * address changes, and once the page is in or marking starts, which change neither (#899).
+ * address changes. Mark's "still loading" also goes once the page is in or marking starts, which change neither;
+ * any other note stays then, a password manager's said while the page was loading included (#899).
  */
-export function useBrowserNote(active: BrowserTab | null): [string | null, (note: string | null) => void] {
-  const [note, setNote] = useState<string | null>(null)
+export function useBrowserNote(active: BrowserTab | null): [string | null, (note: string | null, kind?: BrowserNote['kind']) => void] {
+  const [note, setNote] = useState<{ text: string; kind?: BrowserNote['kind'] } | null>(null)
   useEffect(() => setNote(null), [active?.id, active?.url])
   const loaded = active !== null && !active.loading
+  const marking = active?.marking === true
   useEffect(() => {
-    if (loaded) setNote(null)
-  }, [loaded])
-  useEffect(() => {
-    if (active?.marking) setNote(null)
-  }, [active?.marking])
-  return [note, setNote]
+    if (loaded || marking) setNote(current => (current?.kind === 'loading' ? null : current))
+  }, [loaded, marking])
+  const set = useCallback((text: string | null, kind?: BrowserNote['kind']) => setNote(text === null ? null : { text, kind }), [])
+  return [note?.text ?? null, set]
 }
 
 export const BROWSER_COLUMN: ColumnBounds = { key: 'conduit.browserWidth', min: 380, max: 1800 }

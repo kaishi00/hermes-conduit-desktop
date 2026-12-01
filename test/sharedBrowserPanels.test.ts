@@ -60,7 +60,22 @@ describe('Mark on a page that never comes in (#899)', () => {
       await vi.advanceTimersByTimeAsync(2_900)
       expect(onNote).not.toHaveBeenCalled()
       await vi.advanceTimersByTimeAsync(200)
-      expect(onNote).toHaveBeenCalledWith(key, 'This page is still loading. Try Mark again once it’s in.')
+      expect(onNote).toHaveBeenCalledWith(key, 'This page is still loading. Try Mark again once it’s in.', 'loading')
+      expect(onMarking).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('says nothing for a page that stopped loading without coming in: its error line says what happened', async () => {
+    vi.useFakeTimers()
+    try {
+      const { browser, tab, onNote, onMarking } = loading()
+      // The load failed, or the page's process went: not loading, and never ready.
+      tab.loading = false
+      browser.command(key, { kind: 'mark', tabId: 't1', on: true })
+      await vi.advanceTimersByTimeAsync(3_100)
+      expect(onNote).not.toHaveBeenCalled()
       expect(onMarking).not.toHaveBeenCalled()
     } finally {
       vi.useRealTimers()
