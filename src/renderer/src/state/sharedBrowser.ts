@@ -32,6 +32,23 @@ export function useBrowserState(key: string | null): BrowserState | null {
   return state
 }
 
+/**
+ * The note under the browser's bar (Mark's "still loading", a password manager's answer): it goes when the tab or its
+ * address changes, and once the page is in or marking starts, which change neither (#899).
+ */
+export function useBrowserNote(active: BrowserTab | null): [string | null, (note: string | null) => void] {
+  const [note, setNote] = useState<string | null>(null)
+  useEffect(() => setNote(null), [active?.id, active?.url])
+  const loaded = active !== null && !active.loading
+  useEffect(() => {
+    if (loaded) setNote(null)
+  }, [loaded])
+  useEffect(() => {
+    if (active?.marking) setNote(null)
+  }, [active?.marking])
+  return [note, setNote]
+}
+
 export const BROWSER_COLUMN: ColumnBounds = { key: 'conduit.browserWidth', min: 380, max: 1800 }
 /** Beside an open browser the chat narrows to a column, down to this. */
 export const CHAT_BESIDE_BROWSER = 340

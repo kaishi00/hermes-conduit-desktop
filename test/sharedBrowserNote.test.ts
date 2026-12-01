@@ -1,0 +1,54 @@
+// @vitest-environment happy-dom
+import { act } from 'react'
+import { describe, expect, it } from 'vitest'
+import type { BrowserTab } from '../src/shared/sharedBrowser'
+import { useBrowserNote } from '../src/renderer/src/state/sharedBrowser'
+import { renderHook } from './hookHarness'
+
+const NOTE = 'This page is still loading. Try Mark again once it’s in.'
+const tab = (over: Partial<BrowserTab> = {}): BrowserTab => ({ id: 't1', url: 'https://cabins.example/', title: '', loading: true, canGoBack: false, canGoForward: false, ...over })
+
+/** The bar's note for a tab, with Mark's "still loading" said while its page is coming. */
+function noted() {
+  const hook = renderHook(({ active }: { active: BrowserTab | null }) => useBrowserNote(active), { active: tab() })
+  act(() => hook.result()[1](NOTE))
+  return hook
+}
+
+describe("Mark's still-loading note (#899)", () => {
+  it('stays while the page is still coming', () => {
+    const hook = noted()
+    hook.rerender({ active: tab({ title: 'Cabins' }) })
+    expect(hook.result()[0]).toBe(NOTE)
+    hook.unmount()
+  })
+
+  it('goes once the page is in, though the tab and its address are the same', () => {
+    const hook = noted()
+    hook.rerender({ active: tab({ loading: false }) })
+    expect(hook.result()[0]).toBeNull()
+    hook.unmount()
+  })
+
+  it('goes once marking starts', () => {
+    const hook = noted()
+    hook.rerender({ active: tab({ marking: true }) })
+    expect(hook.result()[0]).toBeNull()
+    hook.unmount()
+  })
+
+  it('goes with another tab', () => {
+    const hook = noted()
+    hook.rerender({ active: tab({ id: 't2' }) })
+    expect(hook.result()[0]).toBeNull()
+    hook.unmount()
+  })
+
+  it("keeps a note said once the page is in, such as a password manager's", () => {
+    const hook = renderHook(({ active }: { active: BrowserTab | null }) => useBrowserNote(active), { active: tab({ loading: false }) })
+    act(() => hook.result()[1]('Filled in. Look it over, then sign in.'))
+    hook.rerender({ active: tab({ loading: false, title: 'Sign in' }) })
+    expect(hook.result()[0]).toBe('Filled in. Look it over, then sign in.')
+    hook.unmount()
+  })
+})

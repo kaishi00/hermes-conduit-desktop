@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { t } from '@shared/i18n'
 import { browserKey, drawnPageName, shownUrl, tabTitle, type BrowserBot, type BrowserPlace, type BrowserState, type BrowserTab } from '@shared/sharedBrowser'
-import { barLine, botAtWork, coverPoints, drawnBox, OVER_PAGE, reachesOver, useBrowserState } from '../state/sharedBrowser'
+import { barLine, botAtWork, coverPoints, drawnBox, OVER_PAGE, reachesOver, useBrowserNote, useBrowserState } from '../state/sharedBrowser'
 import { Icon } from './icons'
 import { Orb } from './Orb'
 
@@ -36,7 +36,7 @@ export function SharedBrowserPanel({
   const address = useRef<HTMLInputElement>(null)
   const [typed, setTyped] = useState('')
   const [editing, setEditing] = useState(false)
-  const [note, setNote] = useState<string | null>(null)
+  const [note, setNote] = useBrowserNote(active)
   const [still, setStill] = useState<string | null>(null)
   const [here, setHere] = useState(true)
   const elsewhere = !ownWindow && state?.inWindow === true
@@ -46,7 +46,6 @@ export function SharedBrowserPanel({
   useEffect(() => {
     if (!editing) setTyped(shown)
   }, [shown, editing, active?.id])
-  useEffect(() => setNote(null), [active?.id, active?.url])
   // A new tab takes the keys before it is there, from the + button and from the keyboard alike: the bar is emptied
   // of the tab before it once the empty one comes.
   const blankTab = active !== null && !active.url
