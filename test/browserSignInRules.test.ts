@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CHECK_WAIT_MAX_MS, checkWait, cookieJarOf, firefoxHeaders, GoogleSignInPages, googleSignInUserAgent, isGoogleSignIn, isWebPage, lookRequest, pastSignIn, plainUserAgent, signInPartition } from '../src/main/browserSignInRules'
+import { CHECK_WAIT_MAX_MS, checkWait, cookieJarOf, firefoxHeaders, GoogleSignInPages, googleSignInUserAgent, isGoogleSignIn, isWebPage, lookRequest, nameAfterLoad, type NamedPage, pastSignIn, plainUserAgent, RELOAD_AGAIN_AFTER_MS, signInPartition } from '../src/main/browserSignInRules'
 
 describe('a page load during an in-flight sign-in check (issue 520)', () => {
   it('remembers the load and runs it once the check ends', () => {
@@ -172,5 +172,86 @@ describe('a page on the sign-in, by its last navigation or redirect', () => {
     pages.went(4, 'https://accounts.google.com/')
     pages.gone(4)
     expect(pages.onSignIn(4)).toBe(false)
+  })
+})
+
+describe('a page takes its name once it has loaded (nameAfterLoad)', () => {
+  const FIREFOX = 'Firefox'
+  const PLAIN = 'Chromium'
+  function page(reads: string | (() => string), id = 7) {
+    const calls = { reloads: 0, names: [] as string[] }
+    let agent = PLAIN
+    const fake: NamedPage = {
+      id,
+      isDestroyed: () => false,
+      getUserAgent: () => agent,
+      setUserAgent: ua => {
+        agent = ua
+        calls.names.push(ua)
+      },
+      executeJavaScript: async () => (typeof reads === 'function' ? reads() : reads),
+      reload: () => {
+        calls.reloads++
+      }
+    }
+    return { fake, calls }
+  }
+
+  it("leaves a page loaded straight to the sign-in alone when it already reads Firefox's name", async () => {
+    const pages = new GoogleSignInPages()
+    pages.went(7, 'https://accounts.google.com/')
+    const { fake, calls } = page(FIREFOX)
+    await nameAfterLoad(fake, pages, FIREFOX, PLAIN)
+    expect(calls.names).toEqual([FIREFOX])
+    expect(calls.reloads).toBe(0)
+  })
+
+  it('loads a page a redirect brought to the sign-in again, once, and not again for a while', async () => {
+    const pages = new GoogleSignInPages()
+    pages.went(7, 'https://accounts.google.com/')
+    const { fake, calls } = page(PLAIN)
+    await nameAfterLoad(fake, pages, FIREFOX, PLAIN, () => 1000)
+    expect(calls.reloads).toBe(1)
+    await nameAfterLoad(fake, pages, FIREFOX, PLAIN, () => 2000)
+    expect(calls.reloads).toBe(1)
+    await nameAfterLoad(fake, pages, FIREFOX, PLAIN, () => 1000 + RELOAD_AGAIN_AFTER_MS)
+    expect(calls.reloads).toBe(2)
+  })
+
+  it('gives a page that left the sign-in its plain name back without loading it again', async () => {
+    const pages = new GoogleSignInPages()
+    pages.went(7, 'https://accounts.google.com/')
+    const { fake, calls } = page(FIREFOX)
+    await nameAfterLoad(fake, pages, FIREFOX, PLAIN)
+    pages.went(7, 'https://myaccount.google.com/')
+    await nameAfterLoad(fake, pages, FIREFOX, PLAIN)
+    expect(calls.names).toEqual([FIREFOX, PLAIN])
+    expect(calls.reloads).toBe(0)
+  })
+
+  it("doesn't reload a page that went elsewhere while its name was being read", async () => {
+    const pages = new GoogleSignInPages()
+    pages.went(7, 'https://accounts.google.com/')
+    const { fake, calls } = page(() => {
+      pages.went(7, 'https://example.com/')
+      return PLAIN
+    })
+    await nameAfterLoad(fake, pages, FIREFOX, PLAIN)
+    expect(calls.reloads).toBe(0)
+  })
+})
+
+describe('the page and its requests go by one rule for the sign-in', () => {
+  it('shares the host between the preload and the main process', async () => {
+    const { GOOGLE_SIGN_IN_HOST } = await import('../src/preload/googleSignInPage')
+    expect(GOOGLE_SIGN_IN_HOST).toBe('accounts.google.com')
+    expect(isGoogleSignIn(`https://${GOOGLE_SIGN_IN_HOST}/v3/signin/identifier`)).toBe(true)
+  })
+
+  it('never loads a URL over a navigation to take the name (a post would lose its body)', async () => {
+    const { readFileSync } = await import('node:fs')
+    for (const file of ['src/main/sharedBrowser.ts', 'src/main/browserSignIn.ts']) {
+      expect(readFileSync(file, 'utf8'), file).not.toMatch(/loadURL\(url, \{ userAgent/)
+    }
   })
 })

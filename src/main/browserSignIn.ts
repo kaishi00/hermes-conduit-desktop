@@ -15,7 +15,7 @@
 import { join } from 'node:path'
 import { app, BrowserWindow, nativeTheme, session } from 'electron'
 import { AuthError, cookieHeader, type CookieJar } from './auth'
-import { checkWait, cookieJarOf, firefoxHeaders, GoogleSignInPages, googleSignInUserAgent, isWebPage, lookRequest, pastSignIn, plainUserAgent, signInPartition } from './browserSignInRules'
+import { checkWait, cookieJarOf, firefoxHeaders, GoogleSignInPages, googleSignInUserAgent, isWebPage, lookRequest, nameAfterLoad, pastSignIn, plainUserAgent, signInPartition } from './browserSignInRules'
 import { carriesHeaders, type ProxyHeaders } from './proxyHeaders'
 import { t } from '../shared/i18n'
 
@@ -157,24 +157,14 @@ export function openSignInWindow(options: SignInWindowOptions): Promise<CookieJa
   })
   // The page's own script reads the same name its requests send: Firefox's on Google's sign-in page.
   // A proxy that signs in with Google redirects there: its requests go as Firefox's from the redirect on,
-  // though the name isn't changed there, as setUserAgent during a redirect takes Electron's main process down.
-  // A new name reaches only the next load: a page that just arrived at Google's sign-in loads again under it.
+  // and the page's name follows once it has loaded (nameAfterLoad), as setUserAgent during a redirect
+  // takes Electron's main process down.
   const nameFor = (url: string) => {
-    const onGoogle = google.went(contents.id, url)
-    const named = onGoogle ? firefox : store.getUserAgent()
-    if (contents.getUserAgent() === named) return
-    contents.setUserAgent(named)
-    if (onGoogle) setImmediate(() => !contents.isDestroyed() && void contents.loadURL(url, { userAgent: named }).catch(() => {}))
+    const named = google.went(contents.id, url) ? firefox : store.getUserAgent()
+    if (contents.getUserAgent() !== named) contents.setUserAgent(named)
   }
-  // A redirect left the name alone: it changes once the page has loaded. Arriving at the sign-in
-  // loads it again under Firefox's; leaving it gets the plain name back without a reload.
   contents.on('did-stop-loading', () => {
-    if (contents.isDestroyed()) return
-    const onSignIn = google.onSignIn(contents.id)
-    const named = onSignIn ? firefox : store.getUserAgent()
-    if (contents.getUserAgent() === named) return
-    contents.setUserAgent(named)
-    if (onSignIn) contents.reload()
+    if (!contents.isDestroyed()) void nameAfterLoad(contents, google, firefox, store.getUserAgent())
   })
   contents.on('did-start-navigation', details => {
     if (details.isMainFrame && !details.isSameDocument) nameFor(details.url)

@@ -38,7 +38,7 @@ import {
 import { writeFileAtomic } from './atomicWrite'
 import { botCloses, closedAddresses, openTabs, sameAddress } from './sharedBrowserBot'
 import { hasOwnMenu, pageMenuTemplate } from './editMenu'
-import { firefoxHeaders, GoogleSignInPages, googleSignInUserAgent, plainUserAgent } from './browserSignInRules'
+import { firefoxHeaders, GoogleSignInPages, googleSignInUserAgent, nameAfterLoad, plainUserAgent } from './browserSignInRules'
 import { browserGoes, errorPage, namesThisComputer } from './hostPageRules'
 import { openedPageServed, serveOpenedPages } from './pages'
 import { realInput, type HandsPage } from './sharedBrowserHands'
@@ -173,30 +173,13 @@ export class SharedBrowser {
 
   /**
    * The name a tab's page reads, as its requests send it: Firefox's while it is on Google's sign-in.
-   * A new name reaches only the next load, so a page that just arrived at the sign-in under the
-   * old one is loaded again: Google turns away a page whose own script reads Chromium's name.
+   * Set as each load starts; a page a redirect brought to the sign-in is seen to once it has loaded (nameAfterLoad).
    */
   private nameFor(contents: WebContents, url: string): void {
-    const firefox = this.googlePages.went(contents.id, url)
-    const named = firefox ? this.firefoxName(contents.session) : contents.session.getUserAgent()
-    if (contents.getUserAgent() === named) return
-    contents.setUserAgent(named)
-    if (firefox) setImmediate(() => !contents.isDestroyed() && void contents.loadURL(url, { userAgent: named }).catch(() => undefined))
+    const named = this.googlePages.went(contents.id, url) ? this.firefoxName(contents.session) : contents.session.getUserAgent()
+    if (contents.getUserAgent() !== named) contents.setUserAgent(named)
   }
 
-  /**
-   * A redirect left the name alone (see did-redirect-navigation): it changes once the page has loaded.
-   * One that arrived at the sign-in loads again under Firefox's; one that left it (where a sign-in
-   * lands) gets its own name back for what it loads next, without a reload that would disturb it.
-   */
-  private nameAfterRedirect(contents: WebContents): void {
-    if (contents.isDestroyed()) return
-    const onSignIn = this.googlePages.onSignIn(contents.id)
-    const named = onSignIn ? this.firefoxName(contents.session) : contents.session.getUserAgent()
-    if (contents.getUserAgent() === named) return
-    contents.setUserAgent(named)
-    if (onSignIn) contents.reload()
-  }
   private kept: Record<string, KeptBrowser> | null = null
   private saveTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -794,7 +777,9 @@ export class SharedBrowser {
     contents.on('did-redirect-navigation', details => {
       if (details.isMainFrame) this.googlePages.went(contents.id, details.url)
     })
-    contents.on('did-stop-loading', () => this.nameAfterRedirect(contents))
+    contents.on('did-stop-loading', () => {
+      if (!contents.isDestroyed()) void nameAfterLoad(contents, this.googlePages, this.firefoxName(contents.session), contents.session.getUserAgent())
+    })
     contents.on('did-start-navigation', details => {
       if (!details.isMainFrame || details.isSameDocument) return
       this.nameFor(contents, details.url)

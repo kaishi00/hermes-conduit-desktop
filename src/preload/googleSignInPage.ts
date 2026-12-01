@@ -17,7 +17,10 @@ export function asFirefox(): void {
   }
 }
 
+/** Google's sign-in page's host: the main process sends its requests as Firefox's by the same rule (isGoogleSignIn). */
+export const GOOGLE_SIGN_IN_HOST = 'accounts.google.com'
+
 /** Only Google's sign-in page: every other page in the shared browser reads the browser as it is. */
 export function isGoogleSignInPage(location: { protocol: string; hostname: string }): boolean {
-  return location.protocol === 'https:' && location.hostname === 'accounts.google.com'
+  return location.protocol === 'https:' && location.hostname === GOOGLE_SIGN_IN_HOST
 }

@@ -5,6 +5,7 @@
  */
 import { createHash } from 'node:crypto'
 import { isSignIn, type CookieJar } from './auth'
+import { GOOGLE_SIGN_IN_HOST, isGoogleSignInPage } from '../preload/googleSignInPage'
 
 /**
  * The browser session a dashboard's sign-in window keeps, one per address
@@ -36,10 +37,10 @@ export function plainUserAgent(userAgent: string, appName: string): string {
  */
 export function isGoogleSignIn(url: string): boolean {
   // Every request of the shared browser asks: most are answered without parsing the address.
-  if (!url.includes('accounts.google.com')) return false
+  if (!url.includes(GOOGLE_SIGN_IN_HOST)) return false
   try {
-    const page = new URL(url)
-    return page.protocol === 'https:' && page.hostname === 'accounts.google.com'
+    // The page's own preload goes by the same rule, so what it reads and what it sends stay in step.
+    return isGoogleSignInPage(new URL(url))
   } catch {
     return false
   }
@@ -100,9 +101,54 @@ export class GoogleSignInPages {
     return this.on.has(id)
   }
 
+  /**
+   * Whether page `id` may load again to take Firefox's name: once, and not again for a while, so a page
+   * that somehow still reads another name never loads over and over.
+   */
+  mayReload(id: number, now: number): boolean {
+    const last = this.reloads.get(id)
+    if (last !== undefined && now - last < RELOAD_AGAIN_AFTER_MS) return false
+    this.reloads.set(id, now)
+    return true
+  }
+
   gone(id: number): void {
     this.on.delete(id)
+    this.reloads.delete(id)
   }
+
+  private readonly reloads = new Map<number, number>()
+}
+
+/** How long after loading a sign-in page again to take Firefox's name it may load again for it. */
+export const RELOAD_AGAIN_AFTER_MS = 10_000
+
+/** A page whose name follows where it is: a WebContents, as nameAfterLoad uses it. */
+export interface NamedPage {
+  readonly id: number
+  isDestroyed(): boolean
+  getUserAgent(): string
+  setUserAgent(userAgent: string): void
+  executeJavaScript(code: string): Promise<unknown>
+  reload(): void
+}
+
+/**
+ * Once a page has loaded, its name follows where it is: Firefox's on Google's sign-in, the plain one
+ * elsewhere. A name set as a load starts reaches a page that was loaded straight, but not one a redirect
+ * brought there (the name never changes during a redirect: that takes Electron's main process down), so a
+ * sign-in page whose own script still reads another name loads again. A reload repeats the request as it
+ * was, a form's post included. Leaving the sign-in only puts the plain name back, for what loads next.
+ */
+export async function nameAfterLoad(page: NamedPage, pages: GoogleSignInPages, firefox: string, plain: string, now: () => number = Date.now): Promise<void> {
+  if (page.isDestroyed()) return
+  const onSignIn = pages.onSignIn(page.id)
+  const named = onSignIn ? firefox : plain
+  if (page.getUserAgent() !== named) page.setUserAgent(named)
+  if (!onSignIn) return
+  const read = await page.executeJavaScript('navigator.userAgent').catch(() => named)
+  if (read === named || page.isDestroyed() || !pages.onSignIn(page.id)) return
+  if (pages.mayReload(page.id, now())) page.reload()
 }
 
 /** The cookies the window holds for the dashboard, as requests send them. A name set twice keeps the one with the longer path, as a browser sends it first. */
