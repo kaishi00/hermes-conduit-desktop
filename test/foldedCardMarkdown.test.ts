@@ -66,4 +66,24 @@ describe('a folded card (issue desktop#785)', () => {
       localStorage.removeItem('conduit.cronReportsOpenInFull')
     }
   })
+
+  it('folds a report the bot acts on to one line, and still opens it in full when the setting is on (notifier issue 1225)', async () => {
+    const { CronReportCard } = await load()
+    const report = 'id: p-0412\n\nchoices: **draft** or list'
+    const folded = renderToStaticMarkup(createElement(CronReportCard as never, { job: 'Proposals', report, acted: true }))
+    expect(folded).toContain('cron-report one-line')
+    expect(folded).not.toContain('folded-markdown')
+    expect(folded).not.toContain('p-0412')
+    expect(folded).toContain('Scheduled job report')
+    expect(folded).toContain('Show all')
+    localStorage.setItem('conduit.cronReportsOpenInFull', 'true')
+    try {
+      const open = renderToStaticMarkup(createElement(CronReportCard as never, { job: 'Proposals', report, acted: true }))
+      expect(open).not.toContain('one-line')
+      expect(open).toContain('<strong>draft</strong>')
+      expect(open).toContain('Show less')
+    } finally {
+      localStorage.removeItem('conduit.cronReportsOpenInFull')
+    }
+  })
 })

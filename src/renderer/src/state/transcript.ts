@@ -252,8 +252,11 @@ export type TranscriptItem =
 const CRON_PREFIX = '[Cron job "'
 const CRON_SUFFIX = '" report: shown in the chat, no reply asked for]'
 
-/** Hermes' wrapper on a report it hands the bot as a turn (Let the bot act on it): `[Cronjob "<job>" output — …]`. */
-const CRON_TURN = /^\[Cronjob "(?<job>[^\n]*?)" output\b[^\]]*\]/
+/**
+ * Hermes' wrapper on a report it hands the bot as a turn (Let the bot act on it): `[Cronjob "<job>" output — …]`,
+ * on the first line. The job runs to the line's last `" output`, so a name with a quoted "output" in it stays whole.
+ */
+const CRON_TURN = /^\[Cronjob "(?<job>[^\n]*)" output\b[^\]\n]*\]/
 
 /**
  * The note's job and report, as the phone reads it (CronBotChatReport.parse). A report the bot acts on
@@ -261,13 +264,13 @@ const CRON_TURN = /^\[Cronjob "(?<job>[^\n]*?)" output\b[^\]]*\]/
  * (notifier issue 1225).
  */
 export function cronReport(raw: string): { job: string; report: string; acted?: boolean } | null {
-  const turn = CRON_TURN.exec(raw.replace(/\r\n/g, '\n'))
+  const text = raw.replace(/\r\n/g, '\n')
+  const turn = CRON_TURN.exec(text)
   if (turn) {
     const job = turn.groups!.job!.trim()
-    return job ? { job, report: raw.replace(/\r\n/g, '\n').slice(turn[0].length).trim(), acted: true } : null
+    return job ? { job, report: text.slice(turn[0].length).trim(), acted: true } : null
   }
   if (!raw.startsWith(CRON_PREFIX)) return null
-  const text = raw.replace(/\r\n/g, '\n')
   const first = text.split('\n', 1)[0]!
   if (!first.endsWith(CRON_SUFFIX) || first.length <= CRON_PREFIX.length + CRON_SUFFIX.length) return null
   return { job: first.slice(CRON_PREFIX.length, -CRON_SUFFIX.length), report: text.slice(first.length).trim() }

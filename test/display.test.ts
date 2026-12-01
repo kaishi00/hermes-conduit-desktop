@@ -411,6 +411,11 @@ describe('cron reports in a Bot Chat', () => {
       report: 'Rex ate',
       acted: true
     })
+    expect(cronReport('[Cronjob "Daily "output" check" output — scheduled job, not the user.]\n\nAll fine [ok]')).toEqual({
+      job: 'Daily "output" check',
+      report: 'All fine [ok]',
+      acted: true
+    })
     expect(cronReport('[Cronjob "" output — scheduled job, not the user.]\n\nx')).toBeNull()
     expect(cronReport('See [Cronjob "x" output — y]')).toBeNull()
     expect(
