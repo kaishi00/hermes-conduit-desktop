@@ -7,7 +7,7 @@
  * routes are the user's, who sees each bot's Holds and may widen who finds
  * them, which a bot can only narrow.
  */
-import { t } from '@shared/i18n'
+import { t } from '../../../shared/i18n'
 import { dashboardProfilePath } from './dashboardProfile'
 
 export const BOT_DIRECTORY_CAPABILITY = 'bot-directory'
