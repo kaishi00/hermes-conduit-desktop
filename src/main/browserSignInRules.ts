@@ -29,6 +29,46 @@ export function plainUserAgent(userAgent: string, appName: string): string {
     .trim()
 }
 
+/**
+ * Google's own sign-in page, where Google turns away a browser it takes for one inside an app: "This
+ * browser or app may not be secure" (Eric, 2026-12-01, signing in with a passkey in the shared browser).
+ * Taking Electron's name out of the user agent (plainUserAgent) gets past the email step and no further.
+ */
+export function isGoogleSignIn(url: string): boolean {
+  try {
+    const page = new URL(url)
+    return page.protocol === 'https:' && page.hostname === 'accounts.google.com'
+  } catch {
+    return false
+  }
+}
+
+/**
+ * The user agent Google's sign-in page is sent: desktop Firefox's, on this computer's system, a release
+ * as new as this Chromium. Google lets Firefox sign in, and Chromium's engine does what that page asks of
+ * Firefox, passkeys included, as Electron browsers that sign in to Google do. Firefox sends no client
+ * hints, so googleSignInHeaders takes Chromium's out.
+ */
+export function googleSignInUserAgent(userAgent: string, platform: NodeJS.Platform): string {
+  const chrome = Number(/Chrome\/(\d+)/.exec(userAgent)?.[1])
+  // Firefox's release numbers run about two ahead of Chrome's.
+  const version = Number.isFinite(chrome) && chrome > 0 ? chrome + 2 : 150
+  const system = platform === 'win32' ? 'Windows NT 10.0; Win64; x64' : platform === 'darwin' ? 'Macintosh; Intel Mac OS X 10.15' : 'X11; Linux x86_64'
+  return `Mozilla/5.0 (${system}; rv:${version}.0) Gecko/20100101 Firefox/${version}.0`
+}
+
+/** A request's headers as Google's sign-in page gets them: Firefox's user agent, and no Chromium client hints. Any other request's as they are. */
+export function googleSignInHeaders(url: string, headers: Record<string, string>, firefox: string): Record<string, string> {
+  if (!isGoogleSignIn(url)) return headers
+  const sent: Record<string, string> = {}
+  for (const [name, value] of Object.entries(headers)) {
+    if (/^sec-ch-ua/i.test(name) || /^user-agent$/i.test(name)) continue
+    sent[name] = value
+  }
+  sent['User-Agent'] = firefox
+  return sent
+}
+
 /** The cookies the window holds for the dashboard, as requests send them. A name set twice keeps the one with the longer path, as a browser sends it first. */
 export function cookieJarOf(cookies: readonly { name: string; value: string; path?: string }[]): CookieJar {
   const jar: CookieJar = {}

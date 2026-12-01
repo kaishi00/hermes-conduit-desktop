@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CHECK_WAIT_MAX_MS, checkWait, cookieJarOf, isWebPage, lookRequest, pastSignIn, plainUserAgent, signInPartition } from '../src/main/browserSignInRules'
+import { CHECK_WAIT_MAX_MS, checkWait, cookieJarOf, googleSignInHeaders, googleSignInUserAgent, isGoogleSignIn, isWebPage, lookRequest, pastSignIn, plainUserAgent, signInPartition } from '../src/main/browserSignInRules'
 
 describe('a page load during an in-flight sign-in check (issue 520)', () => {
   it('remembers the load and runs it once the check ends', () => {
@@ -71,3 +71,30 @@ describe('a dashboard that keeps failing the sign-in window’s check (desktop#5
     expect(checkWait(40, 1_500)).toBe(CHECK_WAIT_MAX_MS)
   })
 })
+
+describe('Google’s sign-in page', () => {
+  const chrome = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.7977.169 Safari/537.36'
+
+  it('is Google’s own accounts page over HTTPS, nothing else', () => {
+    expect(isGoogleSignIn('https://accounts.google.com/v3/signin/identifier?flowName=GlifWebSignIn')).toBe(true)
+    expect(isGoogleSignIn('http://accounts.google.com/')).toBe(false)
+    expect(isGoogleSignIn('https://accounts.google.com.evil.example/')).toBe(false)
+    expect(isGoogleSignIn('https://mail.google.com/')).toBe(false)
+    expect(isGoogleSignIn('not an address')).toBe(false)
+  })
+
+  it('is sent desktop Firefox’s name on this computer’s system, as new as this Chromium', () => {
+    expect(googleSignInUserAgent(chrome, 'win32')).toBe('Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:154.0) Gecko/20100101 Firefox/154.0')
+    expect(googleSignInUserAgent(chrome, 'darwin')).toBe('Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:154.0) Gecko/20100101 Firefox/154.0')
+    expect(googleSignInUserAgent(chrome, 'linux')).toBe('Mozilla/5.0 (X11; Linux x86_64; rv:154.0) Gecko/20100101 Firefox/154.0')
+    expect(googleSignInUserAgent('Mozilla/5.0', 'linux')).toMatch(/Firefox\/150\.0$/)
+  })
+
+  it('gets Firefox’s name and none of Chromium’s client hints; every other page keeps its headers', () => {
+    const headers = { 'User-Agent': chrome, 'sec-ch-ua': '"Chromium";v="152"', 'Sec-CH-UA-Platform': '"Windows"', 'sec-ch-ua-mobile': '?0', Accept: 'text/html' }
+    const firefox = googleSignInUserAgent(chrome, 'win32')
+    expect(googleSignInHeaders('https://accounts.google.com/v3/signin/identifier', headers, firefox)).toEqual({ Accept: 'text/html', 'User-Agent': firefox })
+    expect(googleSignInHeaders('https://www.google.com/search?q=x', headers, firefox)).toBe(headers)
+  })
+})
+

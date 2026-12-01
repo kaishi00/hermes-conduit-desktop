@@ -36,7 +36,7 @@ import {
 import { writeFileAtomic } from './atomicWrite'
 import { botCloses, closedAddresses, openTabs, sameAddress } from './sharedBrowserBot'
 import { hasOwnMenu, pageMenuTemplate } from './editMenu'
-import { plainUserAgent } from './browserSignInRules'
+import { googleSignInHeaders, googleSignInUserAgent, isGoogleSignIn, plainUserAgent } from './browserSignInRules'
 import { browserGoes, errorPage, namesThisComputer } from './hostPageRules'
 import { openedPageServed, serveOpenedPages } from './pages'
 import { realInput, type HandsPage } from './sharedBrowserHands'
@@ -347,6 +347,11 @@ export class SharedBrowser {
     serveOpenedPages(pages, key, () => errorPage(t('This page is no longer open here. Open it again from Conduit.')))
     // Sites that turn away browsers inside apps read this (Google's sign-in does).
     pages.setUserAgent(plainUserAgent(pages.getUserAgent(), app.getName()))
+    // Google's sign-in page turns that away too: it is sent Firefox's name instead (browserSignInRules.ts).
+    const firefox = googleSignInUserAgent(pages.getUserAgent(), process.platform)
+    pages.webRequest.onBeforeSendHeaders({ urls: ['https://accounts.google.com/*'] }, (details, callback) =>
+      callback({ requestHeaders: googleSignInHeaders(details.url, details.requestHeaders, firefox) })
+    )
     return pages
   }
 
@@ -725,6 +730,10 @@ export class SharedBrowser {
     }
     contents.on('did-start-navigation', details => {
       if (!details.isMainFrame || details.isSameDocument) return
+      // The page's own script reads the same name its requests send: Firefox's on Google's sign-in page.
+      const plain = contents.session.getUserAgent()
+      const named = isGoogleSignIn(details.url) ? googleSignInUserAgent(plain, process.platform) : plain
+      if (contents.getUserAgent() !== named) contents.setUserAgent(named)
       tab.loads = (tab.loads ?? 0) + 1
       // What was pinned to the page before stops here, before the next page is in.
       tab.ready = false
