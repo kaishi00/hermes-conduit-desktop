@@ -52048,5 +52048,35 @@
     "tr": "{count} sohbet penceresi yeniden açılmadı: {titles}",
     "zh-Hans": "{count} 个聊天窗口未能重新打开：{titles}",
     "zh-Hant": "{count} 個聊天視窗未能重新開啟：{titles}"
+  },
+  "Rooms don’t run slash commands, so this goes to the bots as written.": {
+    "de": "Räume führen keine Slash-Befehle aus, daher geht dies so an die Bots, wie es dasteht.",
+    "es": "Las salas no ejecutan comandos de barra, así que esto se envía a los bots tal como está escrito.",
+    "fr": "Les salons n’exécutent pas les commandes slash : ce message part aux bots tel quel.",
+    "id": "Ruang tidak menjalankan perintah garis miring, jadi ini dikirim ke bot apa adanya.",
+    "it": "Le stanze non eseguono i comandi slash, quindi questo arriva ai bot così come è scritto.",
+    "ja": "ルームではスラッシュコマンドは実行されないため、これは書いたとおりにボットへ送られます。",
+    "ko": "룸에서는 슬래시 명령어가 실행되지 않으므로 이 내용은 쓴 그대로 봇에게 전달됩니다.",
+    "pl": "Pokoje nie wykonują poleceń z ukośnikiem, więc to trafi do botów tak, jak jest napisane.",
+    "pt-BR": "Salas não executam comandos de barra, então isto vai para os bots como está escrito.",
+    "ru": "В комнатах слэш-команды не выполняются, поэтому это уйдёт ботам как есть.",
+    "tr": "Odalar eğik çizgi komutlarını çalıştırmaz, bu yüzden bu, botlara yazıldığı gibi gider.",
+    "zh-Hans": "房间不运行斜杠命令，所以这条消息会按原样发给机器人。",
+    "zh-Hant": "房間不執行斜線指令，所以這則訊息會照原樣傳給機器人。"
+  },
+  "Everyone": {
+    "de": "Alle",
+    "es": "Todos",
+    "fr": "Tout le monde",
+    "id": "Semua",
+    "it": "Tutti",
+    "ja": "全員",
+    "ko": "모두",
+    "pl": "Wszyscy",
+    "pt-BR": "Todos",
+    "ru": "Все",
+    "tr": "Herkes",
+    "zh-Hans": "所有人",
+    "zh-Hant": "所有人"
   }
 }

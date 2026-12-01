@@ -10,6 +10,7 @@ import {
   memberStatusLabel,
   memberStatuses,
   pickableMembers,
+  roomMentionChoices,
   roomItems,
   routingChoices,
   startsNewDay,
@@ -318,6 +319,8 @@ export function RoomView({ room: givenRoom, storesFiles = false, readsStoredFile
   const settled = useMemo(() => !status.working && latestDiscussionSettled(events, pending.length > 0), [events, pending.length, status.working]);
   // The composer's To row, as the phone's: the next message goes to the bots picked here, or to every bot.
   const pickable = useMemo(() => pickableMembers(room.members), [room.members]);
+  // Typing `@` lists them too, then everyone, as the phone's room composer does (issue 3657).
+  const mentions = useMemo(() => roomMentionChoices(room.members), [room.members]);
   const [recipients, setRecipients] = useState<string[]>([]);
   // A picked bot that leaves drops off, so the row shows who the next message goes to.
   const picked = recipients.filter((h) => pickable.some((m) => m.handle!.trim().toLowerCase() === h.toLowerCase()));
@@ -895,6 +898,8 @@ export function RoomView({ room: givenRoom, storesFiles = false, readsStoredFile
         quote={quote}
         wrapReply={(reply, draft) => roomReplyText(reply.text, reply.author, draft)}
         address={(draft) => addressing(draft, picked, room.members)}
+        mentions={mentions}
+        slashNote={t("Rooms don’t run slash commands, so this goes to the bots as written.")}
       />
       )}
     </main>

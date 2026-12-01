@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   annotated,
+  botMentionChoices,
+  filterMentionChoices,
   insertingMention,
   mentionCandidates,
   mentionHandle,
@@ -76,5 +78,26 @@ describe('bot mentions', () => {
     expect(insertingMention('', roster[2]!)).toBe('@scout ')
     expect(insertingMention('ask ', roster[2]!)).toBe('ask @scout ')
     expect(insertingMention('ask @sc', roster[2]!)).toBe('ask @scout ')
+  })
+})
+
+describe('the @ list rows', () => {
+  it('gives a chat’s bots their tags and names', () => {
+    expect(botMentionChoices([bot('researcher', 'Research Buddy'), bot('scout', 'Scout')])).toEqual([
+      { tag: 'research-buddy', title: 'Research Buddy' },
+      { tag: 'scout', title: 'Scout' }
+    ])
+  })
+
+  it('filters by a tag or a word of the name, in order', () => {
+    const rows = [
+      { tag: 'furina', title: 'Furina' },
+      { tag: 'zhongli', title: 'Rex Lapis' },
+      { tag: 'all', title: 'Everyone' }
+    ]
+    expect(filterMentionChoices(rows, '')).toEqual(rows)
+    expect(filterMentionChoices(rows, 'LA').map(r => r.tag)).toEqual(['zhongli'])
+    expect(filterMentionChoices(rows, 'a').map(r => r.tag)).toEqual(['all'])
+    expect(filterMentionChoices(rows, 'e').map(r => r.tag)).toEqual(['all'])
   })
 })
