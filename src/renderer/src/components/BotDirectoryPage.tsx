@@ -1,0 +1,134 @@
+import { useEffect, useState } from 'react'
+import { t } from '@shared/i18n'
+import { gateway } from '../gateway'
+import { useMouseBack } from '../state/mouseBack'
+import { botNames, categoryTitle, LEVELS, levelCaption, levelTitle, readPolicy, savePolicy, type CategoryRule, type Level, type Policy } from '../state/botDirectory'
+import { Icon } from './icons'
+import { Select } from './Select'
+
+const http = (method: string, path: string, body?: unknown) => gateway.http(method as 'GET' | 'POST', path, body)
+
+/**
+ * Settings > Bot directory, after the phone's: who may find each category's
+ * entries, set once per category. A bot can narrow an entry of its own; only
+ * the user widens, here or in a bot's Holds (Edit Bot).
+ */
+export function BotDirectoryPage({ profile, onBack }: { profile?: string; onBack: () => void }) {
+  useMouseBack(onBack)
+  const [policy, setPolicy] = useState<Policy | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [saving, setSaving] = useState<string | null>(null)
+  const [picking, setPicking] = useState<string | null>(null)
+  const [picked, setPicked] = useState<string[]>([])
+
+  const load = async () => {
+    setError(null)
+    try {
+      setPolicy(await readPolicy(http, profile))
+    } catch {
+      setError(t('Couldn’t read the bot directory.'))
+    }
+  }
+
+  useEffect(() => {
+    void load()
+  }, [profile])
+
+  const save = async (rule: CategoryRule, level: Level, bots: string[] = []) => {
+    setSaving(rule.category)
+    setError(null)
+    try {
+      const saved = await savePolicy(http, rule.category, level, bots, profile)
+      setPolicy(current => (current ? { ...current, categories: current.categories.map(c => (c.category === saved.category ? saved : c)) } : current))
+      setPicking(null)
+    } catch {
+      setError(t('Couldn’t save that. Try again.'))
+    } finally {
+      setSaving(null)
+    }
+  }
+
+  return (
+    <div className="pset">
+      <div className="pulse-head">
+        <button className="staged-remove" aria-label={t('Back')} title={t('Back')} onClick={onBack}>
+          <Icon name="back" />
+        </button>
+        <h1>{t('Bot directory')}</h1>
+      </div>
+      <p className="meta">
+        {t(
+          'Your bots register what they have, keep or can get, so the others know whom to ask. The directory holds titles and where things are, never their contents, and finding an entry gives a bot nothing: it still has to ask the bot that has it. A bot can make one of its entries more private; only you can open one up, here or in a bot’s Holds.'
+        )}
+      </p>
+      <section className="pset-section" data-setting="directory.categories">
+        <h2>{t('Who can find what')}</h2>
+        {error ? <p className="error-text">{error}</p> : null}
+        {!policy ? (
+          error ? (
+            <button className="secondary" onClick={() => void load()}>
+              {t('Try Again')}
+            </button>
+          ) : (
+            <p className="meta">{t('Loading…')}</p>
+          )
+        ) : (
+          policy.categories.map(rule => {
+            const title = categoryTitle(rule.category)
+            return (
+              <div key={rule.category} className="bot-hold-pick">
+                <div className="bot-hold-head">
+                  <span>
+                    {title}
+                    {rule.sensitive ? <span className="meta"> · {t('Sensitive')}</span> : null}
+                  </span>
+                  <Select
+                    className="language-select"
+                    value={rule.level}
+                    aria-label={title}
+                    disabled={saving !== null}
+                    onChange={value => {
+                      if (value === 'selected') {
+                        setPicking(rule.category)
+                        setPicked(rule.bots)
+                      } else void save(rule, value as Level)
+                    }}
+                  >
+                    {LEVELS.map(level => (
+                      <option key={level} value={level}>
+                        {levelTitle(level)}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+                <span className="meta">{rule.level === 'selected' && rule.bots.length ? botNames(rule.bots, policy.bots) : levelCaption(rule.level)}</span>
+                {picking === rule.category ? (
+                  <>
+                    {policy.bots.map(bot => (
+                      <label key={bot.profile} className="bot-hold-check">
+                        <input
+                          type="checkbox"
+                          checked={picked.includes(bot.profile)}
+                          onChange={e => setPicked(all => (e.target.checked ? [...all, bot.profile] : all.filter(p => p !== bot.profile)))}
+                        />
+                        {bot.name}
+                      </label>
+                    ))}
+                    <div className="bot-hold-head">
+                      <button className="secondary" onClick={() => setPicking(null)}>
+                        {t('Cancel')}
+                      </button>
+                      <button disabled={!picked.length || saving !== null} onClick={() => void save(rule, 'selected', picked)}>
+                        {t('Save')}
+                      </button>
+                    </div>
+                  </>
+                ) : null}
+              </div>
+            )
+          })
+        )}
+      </section>
+    </div>
+  )
+}

@@ -29,10 +29,11 @@ export type SettingsPage =
   | 'voice'
   | 'calls'
   | 'pulse'
+  | 'directory'
   | 'iphone'
 
 /** What a page or a setting needs before Settings offers it. */
-export type SettingNeed = 'connected' | 'links' | 'host'
+export type SettingNeed = 'connected' | 'links' | 'directory' | 'host'
 
 export interface IndexedSetting {
   /** The `data-setting` anchor on its row; a page's own entry is `page.<page>`. */
@@ -66,6 +67,7 @@ export const SETTINGS_PAGES: Record<Exclude<SettingsPage, 'main'>, PageInfo> = {
   vault: { title: () => t('Passwords & logins'), detail: () => t('Logins, cards and password managers Hermes signs in with'), needs: 'connected' },
   multiplayer: { title: () => t('Multiplayer'), detail: () => t("Rooms with other people's agents"), needs: 'links' },
   pulse: { title: () => t('Pulse'), detail: () => t('When Pulse speaks up'), needs: 'connected' },
+  directory: { title: () => t('Bot directory'), detail: () => t('Who can find what your bots have'), needs: 'directory' },
   plugin: { title: () => t('Conduit plugin'), detail: () => t('Version, updates and what it does here'), needs: 'connected' },
   voice: { title: () => t('Voice'), detail: () => t('Speech providers, credentials, and device opt-in') },
   calls: { title: () => t('Calls from Hermes'), detail: () => t('When Hermes may phone you') },
@@ -246,6 +248,12 @@ function drawnSettings(): IndexedSetting[] {
     { id: 'vault.managers', label: t('Password managers'), page: 'vault' },
 
     // Pulse.
+    {
+      id: 'directory.categories',
+      label: t('Who can find what'),
+      page: 'directory',
+      terms: [t('Private'), t('Selected bots'), t('My bots'), t('Documents'), t('Identity documents'), t('Health'), t('Finance'), t('Accounts and access'), t('Inventories'), t('Knowledge'), t('Duties')]
+    },
     { id: 'pulse.enabled', label: t('Pulse'), page: 'pulse', terms: [t('Pulse is running on the dashboard.')] },
     { id: 'pulse.howOften', label: t('How often'), page: 'pulse', section: t('When Pulse speaks up'), fallback: 'pulse.enabled' },
     { id: 'pulse.look', label: t('Look through your chats'), page: 'pulse', section: t('When Pulse speaks up'), fallback: 'pulse.enabled' },

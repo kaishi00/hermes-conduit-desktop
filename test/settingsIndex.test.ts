@@ -29,6 +29,7 @@ const SETTINGS_PAGE_FILES = [
   'AppearancePage.tsx',
   'AppLock.tsx',
   'AskDashboard.tsx',
+  'BotDirectoryPage.tsx',
   'CapabilitiesPage.tsx',
   'CombinedDashboards.tsx',
   'ConduitPluginPage.tsx',

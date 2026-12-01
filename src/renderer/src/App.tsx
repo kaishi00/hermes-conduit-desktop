@@ -159,6 +159,7 @@ import { VaultPage } from './components/VaultPage'
 import { AppearancePage } from './components/AppearancePage'
 import { ReadAloudVoiceSetting } from './components/ReadAloudVoiceSetting'
 import { MultiplayerPage } from './components/MultiplayerPage'
+import { BotDirectoryPage } from './components/BotDirectoryPage'
 import { RoomInviteCard } from './components/RoomInviteCard'
 import { useRoomInvites } from './state/useRoomInvites'
 import { useRoomCopies } from './state/useRoomCopies'
@@ -172,6 +173,7 @@ import { usePresented } from './state/usePresented'
 import { ConfirmPanel } from './components/ConfirmPanel'
 import { everyWhileVisible } from './state/visibility'
 import { ROOM_LINKS_CAPABILITY } from './state/roomLinks'
+import { BOT_DIRECTORY_CAPABILITY } from './state/botDirectory'
 import { ChatQueueDock } from './components/ChatQueueDock'
 import { LiveWorkDock } from './components/LiveWorkDock'
 import { useLiveWork } from './state/useLiveWork'
@@ -4176,6 +4178,8 @@ function Settings({
   // Multiplayer shows while the host's plugin keeps Links.
   const [pluginCapabilities, setPluginCapabilities] = useState<string[]>([])
   const linksServed = pluginCapabilities.includes(ROOM_LINKS_CAPABILITY)
+  // The bot directory's page shows while the host's plugin keeps it.
+  const directoryServed = pluginCapabilities.includes(BOT_DIRECTORY_CAPABILITY)
   // Search: the query stays while a found page is open, so Back comes back to the results.
   const [query, setQuery] = useState('')
   const searching = page === 'main' && query.trim() !== ''
@@ -4193,13 +4197,13 @@ function Settings({
   const results = useMemo(() => {
     if (!searching) return []
     const offered = settingsIndex().filter(entry =>
-      entry.page === 'main' ? homeRows.has(entry.id) : entry.needs === 'links' ? linksServed && Boolean(status.url) : entry.needs === 'host' ? Boolean(status.url) : true
+      entry.page === 'main' ? homeRows.has(entry.id) : entry.needs === 'links' ? linksServed && Boolean(status.url) : entry.needs === 'directory' ? directoryServed : entry.needs === 'host' ? Boolean(status.url) : true
     )
     return searchSettings(offered, query)
-  }, [searching, query, homeRows, linksServed, status.url])
+  }, [searching, query, homeRows, linksServed, directoryServed, status.url])
   // Multiplayer's home link is off while disconnected, so its results are too.
   const unavailable = (entry: IndexedSetting) =>
-    (entry.needs === 'connected' || entry.needs === 'links') && status.phase !== 'open' ? t('Not connected to Hermes.') : null
+    (entry.needs === 'connected' || entry.needs === 'links' || entry.needs === 'directory') && status.phase !== 'open' ? t('Not connected to Hermes.') : null
   const openFound = (entry: IndexedSetting) => {
     // A row on Settings home: the search makes way for it, and there's no
     // result to come back to.
@@ -4413,6 +4417,12 @@ function Settings({
         </SettingsSubpage>
       </SettingsPane>
     )
+  if (page === 'directory')
+    return (
+      <SettingsPane pane={pane}>
+        <BotDirectoryPage profile={profile} onBack={() => setPage('main')} />
+      </SettingsPane>
+    )
   if (page === 'pulse')
     return (
       <SettingsPane pane={pane}>
@@ -4603,6 +4613,9 @@ function Settings({
               <SettingsLink label={t('Multiplayer')} detail={t("Rooms with other people's agents")} disabled={status.phase !== 'open'} onOpen={() => setPage('multiplayer')} />
             ) : null}
             <SettingsLink label={t('Pulse')} detail={t('When Pulse speaks up')} disabled={status.phase !== 'open'} onOpen={() => setPage('pulse')} />
+            {directoryServed ? (
+              <SettingsLink label={t('Bot directory')} detail={t('Who can find what your bots have')} disabled={status.phase !== 'open'} onOpen={() => setPage('directory')} />
+            ) : null}
             <SettingsLink label={t('Conduit plugin')} detail={t('Version, updates and what it does here')} disabled={status.phase !== 'open'} onOpen={() => setPage('plugin')} />
           </dl>
         </section>
