@@ -44,6 +44,15 @@ describe('/reload-mcp (issue 987)', () => {
     expect(await reloadMcp(rpc, 's1', 'furina', true, 'now')).toBe('MCP servers reloaded. This chat takes the change once its reply finishes.')
   })
 
+  it("names the servers that didn't connect under a reload that applied (hermes-conduit issue 3695)", async () => {
+    const { rpc } = recorder({ status: 'reloaded', unavailable: ['github', ' ', 'linear '] })
+    expect(await reloadMcp(rpc, 's1', undefined, false, 'now')).toBe("MCP servers reloaded.\nThese MCP servers didn't connect: github, linear")
+    const said = recorder({ status: 'reloaded', message: 'Reloaded 2 servers.', unavailable: ['jira'] })
+    expect(await reloadMcp(said.rpc, 's1', undefined, false, 'now')).toBe("Reloaded 2 servers.\nThese MCP servers didn't connect: jira")
+    const none = recorder({ status: 'reloaded', unavailable: [] })
+    expect(await reloadMcp(none.rpc, 's1', undefined, false, 'now')).toBe('MCP servers reloaded.')
+  })
+
   it("names the servers that didn't connect when nothing reloaded", () => {
     const refusal = new GatewayError('mcp_servers_unavailable', 4001, 'mcp_servers_unavailable', 'did not connect: github, linear')
     expect(mcpReloadFailure(refusal)).toBe("Nothing reloaded: these MCP servers didn't connect: github, linear")

@@ -36,12 +36,16 @@ export async function reloadMcp(
   if (CONFIRM_WORDS.has(word)) params.confirm = true
   if (word === 'always' && !authority) params.always = true
   if (profile && authority) params.profile = profile
-  const result = await rpc<{ status?: unknown; message?: unknown; session?: unknown }>('reload.mcp', params)
+  const result = await rpc<{ status?: unknown; message?: unknown; session?: unknown; unavailable?: unknown }>('reload.mcp', params)
   const message = typeof result?.message === 'string' ? result.message.trim() : ''
   if (result?.status !== 'confirm_required') {
-    if (message) return message
     // The listener holds back this chat's change while a turn runs or waits.
-    return result?.session === 'busy' ? t('MCP servers reloaded. This chat takes the change once its reply finishes.') : t('MCP servers reloaded.')
+    const reloaded = message || (result?.session === 'busy' ? t('MCP servers reloaded. This chat takes the change once its reply finishes.') : t('MCP servers reloaded.'))
+    // A reload that applied can still leave servers out (hermes-conduit issue 3695).
+    const names = (Array.isArray(result?.unavailable) ? result.unavailable : [])
+      .map(name => (typeof name === 'string' ? name.trim() : ''))
+      .filter(Boolean)
+    return names.length ? `${reloaded}\n${t("These MCP servers didn't connect: {names}", { names: names.join(', ') })}` : reloaded
   }
   const goAhead = t('Send /reload-mcp now to reload.')
   if (!message) return goAhead

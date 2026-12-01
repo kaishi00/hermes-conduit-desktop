@@ -7,6 +7,13 @@ import { forgetTranscripts } from '../src/renderer/src/state/transcriptCache'
 import { forgetChatLengths, noteChatLength } from '../src/renderer/src/state/chatLength'
 import { settleRunning } from '../src/renderer/src/state/longChat'
 import { useTranscript, useTranscriptValue } from '../src/renderer/src/state/transcriptStore'
+import { catalogChanged } from '../src/renderer/src/state/useCommands'
+
+// The composers' catalog refresh, counted (hermes-conduit issue 3695).
+vi.mock('../src/renderer/src/state/useCommands', async importOriginal => {
+  const actual = await importOriginal<typeof import('../src/renderer/src/state/useCommands')>()
+  return { ...actual, catalogChanged: vi.fn(actual.catalogChanged) }
+})
 
 type Event = { type: string; session_id?: string; payload?: unknown }
 let listeners: ((event: Event) => void)[] = []
@@ -1028,5 +1035,59 @@ describe("a new chat's context baseline", () => {
     mount(chatInApp, { storedId: 'a', connected: true, url: 'h1' })
     await settle()
     expect(baselineReads).toEqual([])
+  })
+})
+
+describe('/reload-skills (hermes-conduit issue 3695)', () => {
+  const answering = (answers: Record<string, unknown>) => {
+    const conduit = (window as unknown as { conduit: Record<string, unknown> }).conduit
+    const base = conduit.rpcOutcome as (method: string, params: Record<string, unknown>) => Promise<unknown>
+    conduit.rpcOutcome = (method: string, params: Record<string, unknown>) => {
+      if (method in answers) {
+        calls.push(method)
+        return Promise.resolve(answers[method])
+      }
+      return base(method, params)
+    }
+  }
+
+  it("reads every composer's catalog again after skills.reload, under Hermes' words", async () => {
+    vi.mocked(catalogChanged).mockClear()
+    answering({ 'skills.reload': { ok: true, result: { output: 'Added: deploy-notes' } } })
+    const hook = mount(chatInApp, { storedId: 'a', connected: true, url: 'h1' })
+    await settle()
+    await act(async () => {
+      await hook.result().command('/reload-skills', [])
+    })
+    expect(calls).toContain('skills.reload')
+    expect(calls).not.toContain('slash.exec')
+    expect(catalogChanged).toHaveBeenCalledTimes(1)
+    expect(words(hook.result().transcript)).toContain('Added: deploy-notes')
+  })
+
+  it('reads it again too when a gateway without skills.reload rescans through slash.exec', async () => {
+    vi.mocked(catalogChanged).mockClear()
+    answering({
+      'skills.reload': { ok: false, error: 'method not found', code: -32601 },
+      'slash.exec': { ok: true, result: { type: 'output', output: 'Rescanned 4 skills.' } }
+    })
+    const hook = mount(chatInApp, { storedId: 'a', connected: true, url: 'h1' })
+    await settle()
+    await act(async () => {
+      await hook.result().command('/reload-skills', [])
+    })
+    expect(calls).toContain('slash.exec')
+    expect(catalogChanged).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves the catalog alone when the reload is refused', async () => {
+    vi.mocked(catalogChanged).mockClear()
+    answering({ 'skills.reload': { ok: false, error: 'boom', code: 5000 } })
+    const hook = mount(chatInApp, { storedId: 'a', connected: true, url: 'h1' })
+    await settle()
+    await act(async () => {
+      await hook.result().command('/reload-skills', [])
+    })
+    expect(catalogChanged).not.toHaveBeenCalled()
   })
 })

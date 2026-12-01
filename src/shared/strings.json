@@ -4424,6 +4424,21 @@
     "zh-Hans": "未重新加载任何内容：以下 MCP 服务器未能连接：{names}",
     "zh-Hant": "未重新載入任何內容：以下 MCP 伺服器未能連線：{names}"
   },
+  "These MCP servers didn't connect: {names}": {
+    "de": "Diese MCP-Server haben sich nicht verbunden: {names}",
+    "es": "Estos servidores MCP no se conectaron: {names}",
+    "fr": "Ces serveurs MCP ne se sont pas connectés : {names}",
+    "id": "Server MCP ini tidak tersambung: {names}",
+    "it": "Questi server MCP non si sono connessi: {names}",
+    "ja": "次の MCP サーバーに接続できませんでした: {names}",
+    "ko": "다음 MCP 서버가 연결되지 않았습니다: {names}",
+    "pl": "Te serwery MCP się nie połączyły: {names}",
+    "pt-BR": "Estes servidores MCP não se conectaram: {names}",
+    "ru": "Эти MCP-серверы не подключились: {names}",
+    "tr": "Şu MCP sunucuları bağlanmadı: {names}",
+    "zh-Hans": "以下 MCP 服务器未能连接：{names}",
+    "zh-Hant": "以下 MCP 伺服器未能連線：{names}"
+  },
   "Reload MCP servers from config": {
     "de": "MCP-Server aus der Konfiguration neu laden",
     "es": "Recargar los servidores MCP desde la configuración",
