@@ -171,6 +171,7 @@ export function BotHolds({ bot, botName }: { bot: string; botName: string }) {
                   // The menu doesn't answer a pick of what it already shows, so the list opens from here.
                   <button
                     className="secondary"
+                    aria-label={`${t('Change')}: ${hold.title}`}
                     disabled={busy === hold.id}
                     onClick={() => {
                       setPicking(hold.id)

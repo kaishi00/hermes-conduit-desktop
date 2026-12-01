@@ -115,6 +115,7 @@ export function BotDirectoryPage({ profile, onBack }: { profile?: string; onBack
                   // The menu doesn't answer a pick of what it already shows, so the list opens from here.
                   <button
                     className="secondary"
+                    aria-label={`${t('Change')}: ${title}`}
                     disabled={saving !== null}
                     onClick={() => {
                       setPicking(rule.category)
