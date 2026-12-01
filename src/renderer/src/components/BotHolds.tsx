@@ -33,7 +33,7 @@ export function BotHolds({ bot, botName }: { bot: string; botName: string }) {
   const [busy, setBusy] = useState<string | null>(null)
   const [picking, setPicking] = useState<string | null>(null)
   const [picked, setPicked] = useState<string[]>([])
-  // Another bot opened in the editor: the previous bot's answer is dropped.
+  // Another bot opened in the editor, or a change made while a read was out: that read is dropped.
   const generation = useRef(0)
 
   const load = async () => {
@@ -62,7 +62,9 @@ export function BotHolds({ bot, botName }: { bot: string; botName: string }) {
     setBusy(hold.id)
     setError(null)
     try {
-      replace(await setHoldVisibility(http, bot, hold.id, own, bots))
+      const saved = await setHoldVisibility(http, bot, hold.id, own, bots)
+      generation.current++
+      replace(saved)
       setPicking(null)
     } catch {
       setError(t('Couldn’t change who can find it. Try again.'))
@@ -81,6 +83,7 @@ export function BotHolds({ bot, botName }: { bot: string; botName: string }) {
     setError(null)
     try {
       await removeHold(http, bot, hold.id)
+      generation.current++
       setHolds(current => (current ? { ...current, entries: current.entries.filter(h => h.id !== hold.id) } : current))
     } catch {
       setError(t('Couldn’t remove it. Try again.'))
