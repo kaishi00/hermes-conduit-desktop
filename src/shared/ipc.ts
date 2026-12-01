@@ -706,6 +706,7 @@ export const IPC = {
   browserClosed: 'conduit:browser-closed',
   browserChat: 'conduit:browser-chat',
   browserViewing: 'conduit:browser-viewing',
+  browserVoice: 'conduit:browser-voice',
   browserClear: 'conduit:browser-clear',
   browserGuard: 'conduit:browser-guard',
   browserGuardLevel: 'conduit:browser-guard-level',

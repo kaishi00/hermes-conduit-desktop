@@ -78,7 +78,8 @@ import { CANCEL_JOB, INTERRUPT_JOB, LIST_JOBS, START_JOB, VoiceJobs, type VoiceJ
 import { RECONNECT_ATTEMPTS, isRefusalClose, isResumptionLost, reconnectDelayMs, rejoinPrompt } from '@shared/liveReconnect'
 import { LiveHandoff } from '@shared/liveHandoff'
 import { askedQuestionsForCall } from '../state/askedForCalls'
-import { NO_PHONE_READS, loadPhoneReads, phoneTool, readPhone, type PhoneReads } from '../state/phoneReads'
+import { NO_PHONE_READS, loadPhoneReads, phoneTool, type PhoneReads } from '../state/phoneReads'
+import { NO_CALL_BROWSER, callBrowserBlock, callTool, loadCallBrowser, withCallBrowser, type CallBrowser } from '../state/callBrowser'
 import { ECHO_TAIL_MS, SpeakerGate, echoDelay, micLatency, talksOver } from '../state/speakerGate'
 
 interface Props {
@@ -250,6 +251,8 @@ export function GeminiLiveCall({
   const answered = useRef(new Set<string>())
   // What the user's phone lets this mode read (phoneReads), asked as the call starts.
   const phoneRef = useRef<PhoneReads>(NO_PHONE_READS)
+  // The browser beside the chat, as the call started: its tool is declared and answered with the phone's reads.
+  const browserRef = useRef<CallBrowser>(NO_CALL_BROWSER)
   // This turn's words, kept as the call's turns when it completes.
   const heard = useRef('')
   const spoken = useRef('')
@@ -502,10 +505,10 @@ export function GeminiLiveCall({
         // Left unanswered: the call closes once the goodbye has played.
         return endCall()
       default: {
-        // One of the phone's reads the user lets this mode make.
+        // One of Conduit's own: the phone's reads the user lets this mode make, and the browser beside the chat.
         const tool = phoneTool(phoneRef.current, event.name)
         if (!tool) return answer(UNKNOWN_TOOL)
-        void readPhone(profile, qwen ? 'qwen-live' : 'gemini-live', tool, event.args).then(result => !ended.current && answer(result))
+        void callTool(profile, qwen ? 'qwen-live' : 'gemini-live', tool, event.args, browserRef.current).then(result => !ended.current && answer(result))
         return
       }
     }
@@ -828,7 +831,7 @@ export function GeminiLiveCall({
         // The persona and memory only when switched on; a host without them starts the call without.
         const sendsPersona = qwen ? qwenSendsPersona() : geminiSendsPersona()
         const sendsMemory = qwen ? qwenSendsMemory() : geminiSendsMemory()
-        const [persona, memory, searches, phoneReads] = await Promise.all([
+        const [persona, memory, searches, phoneReads, browser] = await Promise.all([
           sendsPersona ? gateway.http('GET', withProfile(PERSONALITY_PATH, profile)).then(personaText, () => '') : '',
           sendsMemory
             ? gateway.http('GET', withProfile(MEMORY_PATH, profile)).then(
@@ -839,12 +842,14 @@ export function GeminiLiveCall({
           // The host's web search when it has one, as on the phone's automatic search: Qwen's native search can't run
           // beside function tools, and Gemini's Google Search is metered on a quota of its own.
           webSearchAvailable(profile),
-          loadPhoneReads(profile, qwen ? 'qwen-live' : 'gemini-live')
+          loadPhoneReads(profile, qwen ? 'qwen-live' : 'gemini-live'),
+          loadCallBrowser()
         ])
         const asked = await askedQuestionsForCall(profile)
         if (over()) return
         recall = memory.recall
-        phoneRef.current = phoneReads
+        browserRef.current = browser
+        phoneRef.current = withCallBrowser(phoneReads, browser)
         search = resolvedSearch(searchMode(provider), searches, provider)
         toldWith = {
           language: language(),
@@ -854,7 +859,8 @@ export function GeminiLiveCall({
           asked,
           chat: chatContext(resumed.current?.turns ?? turns, !!resumed.current),
           phoneNow: phoneReads.context,
-          phoneTools: phoneReads.tools
+          phoneTools: phoneReads.tools,
+          browser: callBrowserBlock(browser)
         }
         told = instructions({ ...toldWith, search })
         if (!(await open())) return

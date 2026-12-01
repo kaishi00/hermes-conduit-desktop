@@ -102,6 +102,7 @@ export function instructions(options: {
   asksFirst?: boolean
   phoneNow?: string
   phoneTools?: PhoneTool[]
+  browser?: string
 }): string {
   return liveInstructions({
     ...options,

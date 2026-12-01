@@ -400,6 +400,11 @@ export interface SharedBrowserApi {
   noteChat(chat: BrowserChat): void
   /** The page on screen, with what's selected on it, for a message sent with it. */
   viewing(key: string): Promise<BrowserViewing | null>
+  /**
+   * A call's voice works the browser beside the chat this window shows: `action` look, open (`url`), scroll
+   * (`to`), back, forward, reload or read (`start`). The answer is for the voice model (main/sharedBrowserVoice.ts).
+   */
+  voice(ask: Record<string, unknown>): Promise<Record<string, unknown>>
   /** Closes a bot's tabs and signs its browser out of every site. */
   clear(key: string): Promise<void>
   /** A bot's guard: its level and the sites where a kind of press is always allowed. */

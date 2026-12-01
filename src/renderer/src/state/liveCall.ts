@@ -220,6 +220,8 @@ export function liveInstructions(options: {
   phoneNow?: string
   /** The phone's read tools this call has (phoneReads): their rule leads the call's blocks. */
   phoneTools?: PhoneTool[]
+  /** The browser beside the chat and its tool, for a chat that has one (callBrowser.ts callBrowserBlock). */
+  browser?: string
   chat?: string
   /** The Live call style; the one saved in Settings when left out. */
   style?: LiveStyle
@@ -241,6 +243,7 @@ When the user says goodbye to you, or asks to end, hang up or close the call, sa
     rules +
     (options.extra ?? '') +
     phoneToolsFirst(options.phoneTools ?? []) +
+    (options.browser ?? '') +
     personaBlock(persona) +
     memoryBlock(options.memory ?? '', options.recall) +
     phoneContextBlock(options.phoneNow ?? '') +

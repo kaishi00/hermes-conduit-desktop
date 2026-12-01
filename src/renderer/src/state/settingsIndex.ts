@@ -158,6 +158,17 @@ function drawnSettings(): IndexedSetting[] {
       terms: [t('Default browser'), t('Conduit’s browser'), t('Where a link in a chat opens when you click it. A right-click on a link offers both.')],
       needs: 'connected'
     },
+    {
+      id: 'main.browserCalls',
+      label: t('Voice calls'),
+      page: 'main',
+      section: t('Browser'),
+      terms: [
+        t('Read pages aloud'),
+        t('In a call, the voice can open a page, scroll it and go back on its own. With this on, it can also read the page to you: the page’s text then goes to the company that runs the call’s voice. Applies to the next call.')
+      ],
+      needs: 'connected'
+    },
     { id: 'main.browserBot', label: t('Bot'), page: 'main', section: t('Browser'), terms: [t('Each bot has a browser of its own: its tabs, its sign-ins, and what it may do there without asking.')], needs: 'connected' },
     {
       id: 'main.browserGuard',

@@ -17,6 +17,7 @@ import { AGENT_INSTRUCTIONS, AGENT_LOOKUPS, localLiveAgent, localLivePersona } f
 import { clockInstructions, liveInstructions } from './liveCall'
 import { openingTurn, spokenGreeting } from './liveGreeting'
 import { PREVIEW_PHONE_TOOLS, gptLivePhoneFirst } from './phoneReads'
+import { callBrowserBlock, callBrowserTool, gptLiveBrowserBlock, previewCallBrowser } from './callBrowser'
 
 /** What a call reads from the host as it starts. */
 export interface PreviewHost {
@@ -46,6 +47,8 @@ export function livePreview(mode: VoiceMode, host: PreviewHost = {}, now = new D
   const memory = t('(What your Hermes agent remembers about you, read when the call starts.)')
   const persona = t("(This profile's SOUL.md, read when the call starts.)")
   const phoneNow = t("(Where you are and your phone's battery and Focus, when your iPhone lets this voice mode read them, read when the call starts.)")
+  // A chat with a bot has its browser beside it: the preview shows what such a call is told of it.
+  const browser = previewCallBrowser(t('(The page showing in the browser beside the chat, when it is open as the call starts.)'))
   const lang = language()
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
   const preview = (text: string | null, isLocalLive = false): LivePreview => ({
@@ -57,7 +60,7 @@ export function livePreview(mode: VoiceMode, host: PreviewHost = {}, now = new D
   switch (mode) {
     case 'gpt':
       return preview(
-        briefing(lang, sendsPersona() ? persona : '', sendsMemory() ? memory : '', '', undefined, undefined, phoneNow, teachesPhoneReads(gptLiveBilling(), host.dialect) ? gptLivePhoneFirst(PREVIEW_PHONE_TOOLS) : '')
+        briefing(lang, sendsPersona() ? persona : '', sendsMemory() ? memory : '', '', undefined, undefined, phoneNow, teachesPhoneReads(gptLiveBilling(), host.dialect) ? gptLivePhoneFirst([...PREVIEW_PHONE_TOOLS, callBrowserTool(browser.reads)]) + gptLiveBrowserBlock(browser) : '')
       )
     case 'gemini':
     case 'qwen': {
@@ -71,7 +74,8 @@ export function livePreview(mode: VoiceMode, host: PreviewHost = {}, now = new D
           recall: sendsMemory && !!host.recall,
           search: resolvedSearch(searchMode(mode), !!host.hostSearch, mode),
           phoneNow,
-          phoneTools: PREVIEW_PHONE_TOOLS
+          phoneTools: PREVIEW_PHONE_TOOLS,
+          browser: callBrowserBlock(browser)
         })
       )
     }
@@ -85,7 +89,8 @@ export function livePreview(mode: VoiceMode, host: PreviewHost = {}, now = new D
           now,
           timeZone,
           phoneNow,
-          phoneTools: PREVIEW_PHONE_TOOLS
+          phoneTools: PREVIEW_PHONE_TOOLS,
+          browser: callBrowserBlock(browser)
         })
       )
     case 'local':
@@ -100,7 +105,8 @@ export function livePreview(mode: VoiceMode, host: PreviewHost = {}, now = new D
           language: lang,
           persona: localLivePersona() ? persona : '',
           phoneNow,
-          phoneTools: PREVIEW_PHONE_TOOLS
+          phoneTools: PREVIEW_PHONE_TOOLS,
+          browser: callBrowserBlock(browser)
         }),
         true
       )

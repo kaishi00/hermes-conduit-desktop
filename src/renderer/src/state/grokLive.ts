@@ -111,6 +111,7 @@ export function instructions(options: {
   asksFirst?: boolean
   phoneNow?: string
   phoneTools?: PhoneTool[]
+  browser?: string
 }): string {
   const timeZone = options.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone
   return liveInstructions({

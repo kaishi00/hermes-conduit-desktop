@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { t } from '@shared/i18n'
 import type { LinksOpenIn } from '@shared/ipc'
 import { browserKey, type BotGuard, type GuardKind, type GuardLevel } from '@shared/sharedBrowser'
+import { callsReadPages, setCallsReadPages } from '../state/callBrowser'
 import { ask } from '../state/dialogs'
 import { Select } from './Select'
 
@@ -17,7 +18,8 @@ export function guardKindName(kind: GuardKind): string {
  * the user able to override); here they pick what's asked about, take back an
  * "always allow", and clear a bot's browsing data. Kept per dashboard and
  * bot, as each bot's browser is. Above them, for the whole app: which
- * browser a link in a chat opens in (desktop#882).
+ * browser a link in a chat opens in (desktop#882), and whether a voice
+ * call may read a page aloud (state/callBrowser.ts).
  */
 export function SharedBrowserSetting({ bots, host }: { bots: readonly { name: string; title: string }[]; host: string }) {
   const [picked, setPicked] = useState('')
@@ -34,6 +36,8 @@ export function SharedBrowserSetting({ bots, host }: { bots: readonly { name: st
       current = false
     }
   }, [])
+  // Whether a call's voice may read a page aloud: the app's choice too, off until switched on (callBrowser.ts).
+  const [callsRead, setCallsRead] = useState(callsReadPages)
   const pickLinks = (where: string) => void window.conduit.setLinksOpenIn(where === 'conduit' ? 'conduit' : 'computer').then(setLinks, () => undefined)
   useEffect(() => {
     setGuard(null)
@@ -57,6 +61,23 @@ export function SharedBrowserSetting({ bots, host }: { bots: readonly { name: st
           <option value="conduit">{t('Conduit’s browser')}</option>
         </Select>
         <p className="meta">{t('Where a link in a chat opens when you click it. A right-click on a link offers both.')}</p>
+      </dd>
+      <dt data-setting="main.browserCalls">{t('Voice calls')}</dt>
+      <dd>
+        <label className="toggle">
+          <input
+            type="checkbox" role="switch"
+            checked={callsRead}
+            onChange={e => {
+              setCallsRead(e.target.checked)
+              setCallsReadPages(e.target.checked)
+            }}
+          />
+          {t('Read pages aloud')}
+        </label>
+        <p className="meta">
+          {t('In a call, the voice can open a page, scroll it and go back on its own. With this on, it can also read the page to you: the page’s text then goes to the company that runs the call’s voice. Applies to the next call.')}
+        </p>
       </dd>
     </>
   )
