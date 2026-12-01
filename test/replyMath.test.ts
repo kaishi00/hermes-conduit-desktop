@@ -157,4 +157,19 @@ describe('math in replies (issue 3572)', () => {
     // A definition after a thematic break is taken out of the text.
     expect(latex('Intro\n\n---\n[id]: /target/$x$')).toEqual([])
   })
+
+  it('carries a refused pair’s close scan through the link, and spends the first close it would accept (issue 3624)', () => {
+    // Text before the link.
+    expect(latex('so $$x [a $y$ b](/help)$$ and $$z$$ holds')).toEqual(['y', 'z'])
+    expect(latex('so $x [a $y$ b](/help)$ and $z$ holds')).toEqual(['y', 'z'])
+    // Spaces before the link (issue 3612).
+    expect(latex('so $$ [a $y$ b](/help)$$ and $$z$$ holds')).toEqual(['y', 'z'])
+    // A space before the close: the pair's, so z's dollars stay text.
+    expect(latex('$$[a $y$ b](/help) $$z$$')).toEqual(['y'])
+    // A dollar in the link's address would have closed the pair, so the one after the link opens (x).
+    expect(latex('$[a $y$ b](/x$?q)$(x)$')).toEqual(['y', '(x)'])
+    // A close on the next line, or one run into a word, is no pair's (the scan's own rules).
+    expect(latex('so $[a](/help "t\nx")$x$ holds')).toEqual(['x'])
+    expect(latex('so $[a](/help)$x$ holds')).toEqual(['x'])
+  })
 })
