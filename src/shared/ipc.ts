@@ -384,7 +384,8 @@ export interface ConduitApi {
    * or what went wrong (desktop#554). With no `where` the person picks from a
    * menu, Conduit's browser or the computer's, where the bot has a browser
    * here (desktop#882); in the computer's it is copied down and runs as any
-   * downloaded page does.
+   * downloaded page does. One picked for Conduit's browser that's too long
+   * for it opens in the computer's, and the answer says why (#899).
    */
   openHostPageInBrowser(path: string, profile?: string, where?: LinksOpenIn): Promise<string | null>
   /** Settings > Browser: where a web link in a chat opens when clicked. */

@@ -54,7 +54,7 @@ async function drawnAsPng(src: string): Promise<ArrayBuffer | null> {
   return blob ? await blob.arrayBuffer() : null
 }
 
-/** Says what went wrong, if anything. */
+/** Says what went wrong, if anything (or, for a page, why it opened somewhere other than where it was asked to). */
 export function sayIfFailed(error: string | null): void {
   if (error) void tell(error)
 }

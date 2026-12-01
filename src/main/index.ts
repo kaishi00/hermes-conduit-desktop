@@ -1366,13 +1366,15 @@ function registerIpc(): void {
     const choice = !key ? 'computer' : where === 'conduit' || where === 'computer' ? where : await pickBrowser(event.sender)
     if (!choice) return null
     try {
+      let elsewhere: string | null = null
       if (choice === 'conduit' && key) {
         const text = await pageTextForTab(path as string, routes.readText)
         const url = text === null ? null : openedPageUrl(text, hostFileName(path as string), key)
         if (url && sharedBrowser.openPage(event.sender.id, key, url, hostFileName(path as string))) return null
-        // Too long to read as text: it opens from a download, in the computer's browser.
+        // Too long to read as text: it opens from a download, in the computer's browser, and says why (#899).
+        elsewhere = `${t('Opened in your computer’s browser')}\n\n${t('This page is too large for Conduit’s browser, so it opened from a download in your computer’s browser instead.')}`
       }
-      return (await openPageInBrowser(path as string, routes.readText, routes.download, routes.dataUrl)) ? null : t("Couldn't open this file")
+      return (await openPageInBrowser(path as string, routes.readText, routes.download, routes.dataUrl)) ? elsewhere : t("Couldn't open this file")
     } catch (error) {
       return openFailure(error)
     }

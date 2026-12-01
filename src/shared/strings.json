@@ -50144,6 +50144,36 @@
     "zh-Hans": "此页面仍在加载。加载完成后再试一次“标记”。",
     "zh-Hant": "此頁面仍在載入。載入完成後再試一次「標記」。"
   },
+  "Opened in your computer’s browser": {
+    "de": "Im Browser des Computers geöffnet",
+    "es": "Abierta en el navegador del equipo",
+    "fr": "Ouverte dans le navigateur de l’ordinateur",
+    "id": "Dibuka di browser komputer",
+    "it": "Aperta nel browser del computer",
+    "ja": "コンピュータのブラウザで開きました",
+    "ko": "컴퓨터의 브라우저에서 열었습니다",
+    "pl": "Otwarto w przeglądarce komputera",
+    "pt-BR": "Aberta no navegador do computador",
+    "ru": "Открыто в браузере компьютера",
+    "tr": "Bilgisayarın tarayıcısında açıldı",
+    "zh-Hans": "已在电脑的浏览器中打开",
+    "zh-Hant": "已在電腦的瀏覽器中開啟"
+  },
+  "This page is too large for Conduit’s browser, so it opened from a download in your computer’s browser instead.": {
+    "de": "Diese Seite ist zu groß für den Browser von Conduit. Sie wurde deshalb als Download im Browser deines Computers geöffnet.",
+    "es": "Esta página es demasiado grande para el navegador de Conduit, así que se abrió desde una descarga en el navegador de tu equipo.",
+    "fr": "Cette page est trop volumineuse pour le navigateur de Conduit : elle s’est ouverte depuis un téléchargement dans le navigateur de votre ordinateur.",
+    "id": "Halaman ini terlalu besar untuk browser Conduit, jadi dibuka dari unduhan di browser komputer Anda.",
+    "it": "Questa pagina è troppo grande per il browser di Conduit, quindi è stata aperta da un download nel browser del tuo computer.",
+    "ja": "このページは Conduit のブラウザには大きすぎるため、ダウンロードしてコンピュータのブラウザで開きました。",
+    "ko": "이 페이지는 Conduit 브라우저에서 열기에 너무 커서, 다운로드한 뒤 컴퓨터의 브라우저에서 열었습니다.",
+    "pl": "Ta strona jest za duża dla przeglądarki Conduit, więc otwarto ją z pobranego pliku w przeglądarce komputera.",
+    "pt-BR": "Esta página é grande demais para o navegador do Conduit, então foi aberta a partir de um download no navegador do seu computador.",
+    "ru": "Эта страница слишком велика для браузера Conduit, поэтому она открыта из загрузки в браузере вашего компьютера.",
+    "tr": "Bu sayfa Conduit’in tarayıcısı için çok büyük, bu yüzden indirilip bilgisayarınızın tarayıcısında açıldı.",
+    "zh-Hans": "此页面对 Conduit 的浏览器来说太大，因此已下载并在你电脑的浏览器中打开。",
+    "zh-Hant": "此頁面對 Conduit 的瀏覽器來說太大，因此已下載並在你電腦的瀏覽器中開啟。"
+  },
   "Show in Chats": {
     "de": "In Chats anzeigen",
     "es": "Mostrar en Chats",
