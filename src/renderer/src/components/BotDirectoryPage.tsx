@@ -43,8 +43,11 @@ export function BotDirectoryPage({ profile, onBack }: { profile?: string; onBack
   const save = async (rule: CategoryRule, level: Level, bots: string[] = []) => {
     setSaving(rule.category)
     setError(null)
+    const mine = generation.current
     try {
       const saved = await savePolicy(http, rule.category, level, bots, profile)
+      // Saved for a profile the page has since left: the table drawn now is another's.
+      if (generation.current !== mine) return
       setPolicy(current => (current ? { ...current, categories: current.categories.map(c => (c.category === saved.category ? saved : c)) } : current))
       setPicking(null)
     } catch {
