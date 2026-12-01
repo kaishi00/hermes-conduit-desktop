@@ -70,6 +70,15 @@ describe('the main process copy of local storage', () => {
     saveStorageBackup({ mark: 'm', items: { late: 'yes' } })
     expect(JSON.parse(readFileSync(file, 'utf8')).items).toEqual({ late: 'yes' })
   })
+
+  it('debounces again after a shutdown that was called off', () => {
+    flushStorageBackup(true)
+    vi.advanceTimersByTime(20_000)
+    saveStorageBackup({ mark: 'm', items: { after: 'yes' } })
+    expect(existsSync(file)).toBe(false)
+    vi.advanceTimersByTime(1000)
+    expect(JSON.parse(readFileSync(file, 'utf8')).items).toEqual({ after: 'yes' })
+  })
 })
 
 describe('restore with storage nearly full', () => {

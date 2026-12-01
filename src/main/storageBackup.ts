@@ -19,6 +19,9 @@ let unreadable = false
 let pending: StorageBackup | null = null
 let timer: ReturnType<typeof setTimeout> | null = null
 let quitting = false
+/** A shutdown that was called off: the final flush's immediacy goes back to the debounce. */
+let finalReset: ReturnType<typeof setTimeout> | null = null
+const FINAL_RESET_MS = 20_000
 
 function read(): StorageBackup | null | typeof BACKUP_UNREADABLE {
   let text: string
@@ -71,7 +74,15 @@ export function saveStorageBackup(raw: unknown): void {
 
 /** Writes what's waiting now. `final`: Conduit is quitting, so what comes after is written at once. */
 export function flushStorageBackup(final = false): void {
-  if (final) quitting = true
+  if (final) {
+    quitting = true
+    if (finalReset) clearTimeout(finalReset)
+    // A logoff or shutdown can be called off and Conduit runs on: the debounce comes back.
+    finalReset = setTimeout(() => {
+      quitting = false
+      finalReset = null
+    }, FINAL_RESET_MS)
+  }
   if (timer) clearTimeout(timer)
   timer = null
   const backup = pending
