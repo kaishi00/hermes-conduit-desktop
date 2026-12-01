@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { t } from '../shared/i18n'
 import { IPC, type GatewayEventMessage } from '../shared/ipc'
-import { askWindow, botAddress, browserKey, isWebAddress, parseBrowserKey, siteOf, type BrowserAsk, type BrowserBot, type BrowserChat, type BrowserCommand, type BrowserGoAhead, type BrowserNote, type BrowserPlace, type BrowserViewing } from '../shared/sharedBrowser'
+import { askWindow, botAddress, browserKey, isWebAddress, parseBrowserKey, siteOf, type BrowserAsk, type BrowserBot, type BrowserChat, type BrowserClosed, type BrowserCommand, type BrowserGoAhead, type BrowserNote, type BrowserPlace, type BrowserViewing } from '../shared/sharedBrowser'
 import { writeFileAtomic } from './atomicWrite'
 import { SharedBrowser, type HumanInput } from './sharedBrowser'
 import { LaterOpens, MAX_SELECTION_CHARS, NOT_ON_SCREEN, NOT_READY, NO_PAGE, PAUSED, READ_PAGE_TEXT, READ_SELECTION, READ_WAIT_MS, STILL_LOADING_NOTE, USER_BUSY, WorkingLine, answer, failure, userDid, windowText, withTabs } from './sharedBrowserBot'
@@ -32,6 +32,7 @@ import {
 } from './sharedBrowserGuard'
 import { RELOADED, actOnPage, actionFrom, landed, restScript, stopped, type HandsGuard, type HandsResult, type StopReason } from './sharedBrowserHands'
 import { MARKING_NOTE } from './sharedBrowserMarks'
+import { VOICE_NO_BROWSER, VOICE_READS_OFF, VOICE_READ_CHARS, voiceAsk, voiceDid, voiceLook, voiceRead } from './sharedBrowserVoice'
 import {
   BOT_PIN_MS,
   USER_PIN_MS,
@@ -650,6 +651,55 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
     return mine
   }
 
+  /**
+   * A call's voice in the browser beside the chat a window shows (sharedBrowserVoice.ts). Its scrolls and
+   * its moves through a tab's pages go the way the bot's hands do, in their turn and under the same Pause;
+   * a page it opens comes up as one the bot opened does. The line above the page says the bot is at work
+   * for as long as each takes, with no turn behind it to wait for.
+   */
+  const voice = async (contentsId: number, raw: unknown): Promise<Record<string, unknown>> => {
+    const key = chats.get(contentsId)?.key
+    const bot = key ? parseBrowserKey(key) : null
+    if (!key || !bot) return { success: false, error: VOICE_NO_BROWSER }
+    const asked = voiceAsk(raw)
+    if ('error' in asked) return { success: false, error: asked.error }
+    if (asked.kind === 'look') return voiceLook(browser.state(key), browser.presents(contentsId, key))
+    const found = { key, contentsId, host: bot.host, sessionId: '' }
+    const answered = (reply: Record<string, unknown>): Record<string, unknown> => {
+      try {
+        return JSON.parse(String(reply.value)) as Record<string, unknown>
+      } catch {
+        return { success: false, error: 'The browser couldn’t do that.' }
+      }
+    }
+    if (asked.kind === 'open') {
+      const opened = browser.openForBot(key, asked.url)
+      if (!opened) return { success: false, error: 'That page couldn’t be opened.' }
+      line.stepped(key, { host: bot.host, sessionId: '' })
+      sendTo(contentsId, IPC.browserReveal, key)
+      return { success: true, did: 'opened the page', address: opened.url.slice(0, 300), note: 'It is loading in the browser beside the chat, in front of the user.' }
+    }
+    if (asked.kind === 'read') {
+      if ((raw as { reads?: unknown } | null)?.reads !== true) return { success: false, error: VOICE_READS_OFF }
+      line.began(key)
+      try {
+        return voiceRead(answered(await read(key, { start: asked.start, count: VOICE_READ_CHARS })))
+      } finally {
+        line.ended(key)
+      }
+    }
+    if (asked.kind === 'nav') return voiceDid(answered(await act(found, { action: asked.nav }, undefined)))
+    if (asked.to === 'top' || asked.to === 'bottom') return voiceDid(answered(await act(found, { action: 'scroll', to: asked.to }, undefined)))
+    // A screen at a time, a little less so the last lines read stay in view: down is the wheel's own screenful, up the same the other way.
+    let amount: number | undefined
+    if (asked.to === 'up') {
+      const height = await browser.active(key)?.contents.executeJavaScript('window.innerHeight', true).catch(() => 0)
+      amount = -Math.max(200, Math.round((typeof height === 'number' && height > 0 ? height : 700) * 0.9))
+    }
+    return voiceDid(answered(await act(found, { action: 'scroll', ...(amount === undefined ? {} : { amount }) }, undefined)))
+  }
+  ipcMain.handle(IPC.browserVoice, (event, raw: unknown) => voice(event.sender.id, raw).catch(() => ({ success: false, error: 'The browser couldn’t do that.' })))
+
   return {
     browser,
     event(host, event) {
@@ -674,7 +724,8 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
         const sessionId = typeof event.session_id === 'string' ? event.session_id : ''
         const url = typeof payload.url === 'string' ? botAddress(payload.url) : null
         if (!sessionId) return
-        if (event.type === 'preview.close') later.drop(host, sessionId, url ?? undefined)
+        // A close takes a waiting page as it takes a tab: none named drops them all, a part of an address its one page.
+        if (event.type === 'preview.close') later.drop(host, sessionId, payload.url)
         else if (url && !event.replayed) later.hold(host, sessionId, url, typeof payload.label === 'string' ? payload.label.slice(0, 120) : undefined)
         return
       }
@@ -685,8 +736,10 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
         if (!event.replayed) line.stepped(found.key, { host, sessionId: String(event.session_id) })
       }
       if (event.type === 'preview.close') {
-        browser.closeForBot(found.key, payload.url)
+        const done = browser.closeForBot(found.key, payload.url)
         stepped()
+        // Told to the window whose chat asked, which tells the plugin: Hermes has already answered the bot "closed".
+        if (!event.replayed) sendTo(found.contentsId, IPC.browserClosed, { key: found.key, sessionId: String(event.session_id), ...done } satisfies BrowserClosed)
         return
       }
       const opened = browser.openForBot(found.key, payload.url, typeof payload.label === 'string' ? payload.label.slice(0, 120) : undefined)

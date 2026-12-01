@@ -15,7 +15,7 @@
  * asked to use it with nothing open said it had no browser tools until a
  * page went with a message (Hermes defers them, so they aren't in its list).
  */
-import { marksNamed, type BrowserViewing } from '../../../shared/sharedBrowser'
+import { marksNamed, type BrowserClosed, type BrowserViewing } from '../../../shared/sharedBrowser'
 import { gateway, GatewayError } from '../gateway'
 import { STATUS_PATH, askAgainMs, pluginStatus } from './plugin'
 
@@ -319,6 +319,27 @@ export async function reportTurnSurface(sessionId: string, text: string, input: 
     if (browser && send) sends.reported(send, marksReported(browser.key, viewing, capabilities))
   })().catch(() => undefined)
   await Promise.race([report, new Promise(resolve => setTimeout(resolve, REPORT_WAIT_MS))])
+}
+
+export const BROWSER_CLOSED_PATH = '/api/plugins/conduit_push/browser/closed'
+export const BROWSER_CLOSED_CAPABILITY = 'browser-closed'
+
+/** The plugin's body for what a bot's close did (`BrowserClosed`). */
+export function closedBody(closed: BrowserClosed): Record<string, unknown> {
+  return { session_id: closed.sessionId, url: closed.asked, closed: closed.closed, open: closed.open, matched: closed.matched }
+}
+
+/**
+ * Tells the plugin what a bot's close of a tab did. Hermes sends the close as an event and answers the bot
+ * "closed" itself; the plugin holds that answer a moment for this, and tells the bot when nothing closed.
+ * Sent once and not again: an answer that comes after the bot has its result is of no use.
+ */
+export function reportBrowserClosed(closed: BrowserClosed): void {
+  void (async () => {
+    const capabilities = await pluginCapabilities(host)
+    if (!capabilities.includes(BROWSER_CLOSED_CAPABILITY)) return
+    await gateway.http('POST', BROWSER_CLOSED_PATH, closedBody(closed), 5_000)
+  })().catch(() => undefined)
 }
 
 /** Drops the report of a send Hermes refused, on the dashboard it was made on. A send that failed any way keeps its marks. */

@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { browserKey, emptyBrowser, isWebAddress, siteOf, tabTitle, type BrowserAsk, type BrowserBot, type BrowserState } from '../../../shared/sharedBrowser'
 import type { ColumnBounds } from './columnWidths'
-import { addTurnBrowser, watchMarksServed } from './turnSurface'
+import { addTurnBrowser, reportBrowserClosed, watchMarksServed } from './turnSurface'
 
 /** A bot's browser, read now and kept as it changes. */
 export function useBrowserState(key: string | null): BrowserState | null {
@@ -205,10 +205,15 @@ export function useChatBrowser(options: {
     const offGoAhead = window.conduit.browser.onGoAhead(go => {
       if (go.key === keyRef.current && go.sessionId === sessionRef.current) latest.current.onGoAhead?.(go.text)
     })
+    // Main tells the window whose chat asked; the chat it is about reports it, once.
+    const offClosed = window.conduit.browser.onClosed(closed => {
+      if (closed.key === keyRef.current && closed.sessionId === sessionRef.current) reportBrowserClosed(closed)
+    })
     return () => {
       offReveal()
       offAsk()
       offGoAhead()
+      offClosed()
       window.conduit.browser.noteChat({ sessionId: null, key: null })
     }
   }, [])

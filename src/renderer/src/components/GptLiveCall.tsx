@@ -60,7 +60,8 @@ import { MicLevelBars } from './MicLevelBars'
 import { openingTurn } from '../state/liveGreeting'
 import { DelegatedAskFirst, liveAsksFirst, switchedNote, type DelegatedStep } from '../state/askFirst'
 import { AskFirstButton } from './AskFirstButton'
-import { NO_PHONE_READS, delegatedPhoneReply, gptLivePhoneRules, loadPhoneReads, markedPhoneRead, readPhoneTyped, type PhoneReads } from '../state/phoneReads'
+import { NO_PHONE_READS, delegatedPhoneReply, gptLivePhoneRules, loadPhoneReads, markedPhoneRead, type PhoneReads } from '../state/phoneReads'
+import { CALL_BROWSER, NO_CALL_BROWSER, callToolTyped, delegatedBrowserReply, gptLiveBrowserBlock, loadCallBrowser, withCallBrowser, type CallBrowser } from '../state/callBrowser'
 import { dashboardHost } from '../state/dashboardProfile'
 
 interface Props {
@@ -161,6 +162,8 @@ export function GptLiveCall({
   const finder = useRef(chatFinder(profile))
   // What the user's phone lets this call read, loaded as the call starts.
   const phoneRef = useRef<PhoneReads>(NO_PHONE_READS)
+  // The browser beside the chat, as the call started: its marker is taught and answered with the phone's reads.
+  const browserRef = useRef<CallBrowser>(NO_CALL_BROWSER)
   const [jobList, setJobList] = useState<VoiceJob[]>([])
   const jobs = useRef<VoiceJobs | null>(null)
   // "Call me when it's done": the call's jobs and its request in the chat, as they run.
@@ -375,10 +378,11 @@ export function GptLiveCall({
       })
       return
     }
-    // "Health: {...}": what the user's phone lets this call read, answered here, never a Hermes job.
+    // "Health: {...}", "Browser: {...}": what the user's phone lets this call read and the browser beside the chat, answered here, never a Hermes job.
     const marked = markedPhoneRead(text, phoneRef.current.tools)
     if (marked) {
-      void readPhoneTyped(profile, 'gpt-live', marked.tool, marked.args).then(result => !ended.current && append(delegatedPhoneReply(result), 'commentary', id))
+      const reply = marked.tool.name === CALL_BROWSER ? delegatedBrowserReply : delegatedPhoneReply
+      void callToolTyped(profile, 'gpt-live', marked.tool, marked.args, browserRef.current).then(result => !ended.current && append(reply(result), 'commentary', id))
       return
     }
     if (isReadBack(text)) {
@@ -597,18 +601,22 @@ export function GptLiveCall({
         // The persona and memory only when switched on; a host without them starts the call without.
         // Where the user is and their phone's state, when their phone lets GPT-Live read it, and the phone's read
         // tools, which GPT-Live reaches with a marked delegation answered here.
-        const [persona, memory, phone] = await Promise.all([
+        const [persona, memory, phoneOnly, browser] = await Promise.all([
           sendsPersona() ? gateway.http('GET', withProfile(PERSONALITY_PATH, profile)).then(personaText, () => '') : '',
           sendsMemory() ? gateway.http('GET', withProfile(MEMORY_PATH, profile)).then(memoryText, () => '') : '',
-          loadPhoneReads(profile, 'gpt-live')
+          loadPhoneReads(profile, 'gpt-live'),
+          loadCallBrowser()
         ])
         const asked = await askedQuestionsForCall(profile)
         if (over()) return
+        // The browser beside the chat is one more marker, taught and answered where the phone's are.
+        const phone = withCallBrowser(phoneOnly, browser)
+        browserRef.current = browser
         phoneRef.current = phone
         // The phone's read rules only where a delegation carries its text: GA's carries none (the request is in the
         // transcript), so a marker could never match there and the model would be taught a read it can't make.
         const briefed = (rules: boolean) =>
-          briefing(language(), persona, memory, asked, undefined, undefined, phone.context, rules ? gptLivePhoneRules(phone.tools) : '')
+          briefing(language(), persona, memory, asked, undefined, undefined, phone.context, rules ? gptLivePhoneRules(phone.tools) + gptLiveBrowserBlock(browser) : '')
         const briefedText = briefed(teachesPhoneReads(billing))
         const body: Record<string, unknown> = { sdp: peer.localDescription?.sdp ?? '', billing, briefing: briefedText }
         if (seed.length) body.history = seed
