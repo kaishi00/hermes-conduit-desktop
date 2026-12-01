@@ -7,9 +7,10 @@ import { useTranscript } from '../src/renderer/src/state/transcriptStore'
 import { forgetTranscripts } from '../src/renderer/src/state/transcriptCache'
 import { newestPages, olderRows, storedRow } from '../src/renderer/src/state/longChat'
 import { forgetChatLengths, noteChatLength } from '../src/renderer/src/state/chatLength'
-import { forgetChatNotes } from '../src/renderer/src/state/chatNotes'
+import { forgetChatNotes, rememberChatNotes } from '../src/renderer/src/state/chatNotes'
+import { keyOf } from '../src/renderer/src/state/transcriptCache'
 import { prependOlder } from '../src/renderer/src/state/transcript'
-import type { HistoryRow } from '../src/renderer/src/state/transcript'
+import type { HistoryRow, TranscriptItem, TranscriptState } from '../src/renderer/src/state/transcript'
 
 type Event = { type: string; session_id?: string; payload?: unknown }
 
@@ -231,6 +232,24 @@ describe('a chat opened on its newest stored page (desktop#291)', () => {
       await hook.result().loadOlder()
     })
     expect(paths.length).toBe(reads)
+    hook.unmount()
+  })
+
+  it('keeps a re-id note above newer turns when a short page ends the read', async () => {
+    // Every row is drawn, but the newest page was all tool steps: the short page before it says there is no more.
+    pages[0] = Array.from({ length: 500 }, (_, i) => ({ id: 501 + i, role: 'tool', content: 'ok', tool_call_id: `c${i}` }) as HistoryRow)
+    pages[500] = page(1, 200)
+    rememberChatNotes(keyOf('big', undefined), {
+      items: [
+        { kind: 'user', key: 'row-400', text: 'message 400' } as TranscriptItem,
+        { kind: 'output', key: 'note-1', command: '/compress', text: 'Compressed', format: 'plain' } as TranscriptItem
+      ]
+    } as TranscriptState)
+    const hook = mount('big')
+    await settle()
+    expect(hook.result().olderRows).toBe(false)
+    const keys = hook.result().transcript.items.map(i => i.key)
+    expect(keys.indexOf('note-1')).toBe(keys.indexOf('row-200') + 1)
     hook.unmount()
   })
 
