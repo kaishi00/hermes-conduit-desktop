@@ -60,6 +60,7 @@ function uuidField(binary, start) {
   const count = binary.readUInt32LE(start + 16)
   let at = start + MACH_HEADER_64_SIZE
   for (let i = 0; i < count; i++) {
+    if (at + 8 > binary.length) break
     const size = binary.readUInt32LE(at + 4)
     if (binary.readUInt32LE(at) === LC_UUID) return { offset: at + 8, cpuType }
     if (size < 8) break
@@ -100,15 +101,20 @@ export default async function afterPack(context) {
   } catch (e) {
     throw new Error(`Couldn't give ${executable} its own UUID: ${e instanceof Error ? e.message : e}`)
   }
-  // The new UUID breaks the launcher's ad-hoc signature, and Apple silicon
-  // won't start an executable with a broken one. Signing it ad hoc again keeps
-  // a build that skips signing (CI's packages) launchable; electron-builder's
-  // own signing replaces this one. It's signed as a copy outside the app:
-  // codesign treats the app's own executable as the whole bundle and refuses
-  // it while Electron Framework is still unsigned (the x64 pass).
-  if (process.platform === 'darwin') adHocSign(executable, id)
+  if (process.platform !== 'darwin') return
+  try {
+    adHocSign(executable, id)
+  } catch (e) {
+    throw new Error(`Couldn't sign ${executable} ad hoc after giving it its own UUID: ${e instanceof Error ? e.message : e}`)
+  }
 }
 
+// The new UUID breaks the launcher's ad-hoc signature, and Apple silicon
+// won't start an executable with a broken one. Signing it ad hoc again keeps
+// a build that skips signing (CI's packages) launchable; electron-builder's
+// own signing replaces this one. It's signed as a copy outside the app:
+// codesign treats the app's own executable as the whole bundle and refuses
+// it while Electron Framework is still unsigned (the x64 pass).
 function adHocSign(executable, id) {
   const dir = mkdtempSync(join(tmpdir(), 'conduit-launcher-'))
   try {

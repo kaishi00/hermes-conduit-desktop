@@ -64,6 +64,10 @@ describe("the Mac launcher's own UUID (issue 902)", () => {
     const once = setUuids(thin(ARM64), 'dev.conduit.desktop')
     expect(setUuids(Buffer.from(once), 'dev.conduit.desktop').equals(once)).toBe(true)
     expect(setUuids(thin(ARM64), 'dev.conduit.desktop').equals(once)).toBe(true)
+    // Pinned: changing these resets every user's Local Network answer. CI's
+    // Mac package job checks the packed app against the same values.
+    expect(readUuids(once)[0]!.uuid).toBe('538ADE0A-0571-8724-A51A-1076939BC59F')
+    expect(readUuids(setUuids(thin(X86_64), 'dev.conduit.desktop'))[0]!.uuid).toBe('FE8BB920-E44C-81DC-8FA4-C0C681FA9506')
   })
 
   it('differs for another app and for each CPU type', () => {

@@ -66,16 +66,15 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           app=release/mac-universal/Conduit.app
-          stock=$(dwarfdump --uuid node_modules/electron/dist/Electron.app/Contents/MacOS/Electron | awk '{print $2}')
-          ours=$(dwarfdump --uuid "$app/Contents/MacOS/Conduit" | awk '{print $2}')
-          echo "Electron: $stock"; echo "Conduit: $ours"
-          [ "$(echo "$ours" | wc -l)" -eq 2 ] || { echo "expected two slices"; exit 1; }
-          for u in $ours; do
-            if echo "$stock" | grep -qx "$u"; then echo "launcher still has Electron's UUID $u"; exit 1; fi
-          done
+          # Each slice must carry exactly the UUID pinned in
+          # test/macExecutableUuid.test.ts (arm64, then x86_64), never Electron's.
+          dwarfdump --uuid "$app/Contents/MacOS/Conduit"
+          ours=$(dwarfdump --uuid "$app/Contents/MacOS/Conduit" | awk '{print $3, $2}' | sort)
+          want=$(printf '%s\n' '(arm64) 538ADE0A-0571-8724-A51A-1076939BC59F' '(x86_64) FE8BB920-E44C-81DC-8FA4-C0C681FA9506' | sort)
+          [ "$ours" = "$want" ] || { echo "launcher UUIDs differ from the pinned ones"; exit 1; }
           # Verified as a copy: in place, codesign checks the whole unsigned app.
           cp "$app/Contents/MacOS/Conduit" "$RUNNER_TEMP/Conduit"
-          codesign --verify --verbose "$RUNNER_TEMP/Conduit"
+          codesign --verify --verbose --all-architectures "$RUNNER_TEMP/Conduit"
       - uses: actions/upload-artifact@v4
         with:
           name: conduit-${{ runner.os }}
