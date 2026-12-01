@@ -53,4 +53,46 @@ describe('HTML written in a reply (#628)', () => {
     expect(host.innerHTML).toContain('about:blank#second')
     act(() => root.unmount())
   })
+
+  it('keeps the page in one frame while it is full screen, and draws the card’s again after (#899)', async () => {
+    ;(window as unknown as { conduit: unknown }).conduit = { pageUrl: () => Promise.resolve('about:blank#page') }
+    const { host, root } = mount()
+    await act(async () => root.render(createElement(await replyPage(), { html: '<p>one</p>', ready: true })))
+    await settle()
+    const frames = () => document.querySelectorAll('iframe.page-frame').length
+    expect(frames()).toBe(1)
+    const open = [...host.querySelectorAll('button')].find(b => b.textContent === 'Open full screen')!
+    act(() => open.click())
+    await settle()
+    expect(document.querySelector('.page-full')).not.toBeNull()
+    expect(frames()).toBe(1)
+    const done = [...document.querySelectorAll('.page-full button')].find(b => b.textContent === 'Done') as HTMLButtonElement
+    act(() => done.click())
+    await settle()
+    expect(document.querySelector('.page-full')).toBeNull()
+    expect(host.querySelectorAll('iframe.page-frame').length).toBe(1)
+    act(() => root.unmount())
+  })
+})
+
+describe("a drawn page's Escape (#899)", () => {
+  it("closes for its own frame's message, and not for another window's", async () => {
+    const path = '../src/renderer/src/components/PagePreview.tsx'
+    const { PageFrame } = (await import(/* @vite-ignore */ path)) as { PageFrame: FunctionComponent<{ url: string; title: string; onEscape?: () => void }> }
+    const { host, root } = mount()
+    let escaped = 0
+    act(() => root.render(createElement(PageFrame, { url: 'about:blank#page', title: 'Page', onEscape: () => escaped++ })))
+    await settle()
+    // Each frame's window stands in for the page in it (the test page loads none).
+    const own = {} as Window
+    const other = {} as Window
+    Object.defineProperty(host.querySelector('iframe')!, 'contentWindow', { value: own })
+    act(() => window.dispatchEvent(new MessageEvent('message', { data: { conduitPageEscape: true }, source: other })))
+    expect(escaped).toBe(0)
+    act(() => window.dispatchEvent(new MessageEvent('message', { data: { conduitPageEscape: false }, source: own })))
+    expect(escaped).toBe(0)
+    act(() => window.dispatchEvent(new MessageEvent('message', { data: { conduitPageEscape: true }, source: own })))
+    expect(escaped).toBe(1)
+    act(() => root.unmount())
+  })
 })

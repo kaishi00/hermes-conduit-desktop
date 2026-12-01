@@ -233,7 +233,8 @@ function PageCard({ url, name, title, browser }: { url: string | undefined; name
           {t('Open full screen')}
         </button>
       </div>
-      {url ? (
+      {/* Full screen has the page: the card's frame goes meanwhile, so the page doesn't run twice (#899). */}
+      {url && !full ? (
         <PageFrame
           url={url}
           title={name}

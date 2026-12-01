@@ -793,7 +793,8 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
         </div>
       ) : viewer.page !== undefined ? (
         <>
-          <PageFrame url={viewer.page} title={viewer.item.name} />
+          {/* Full screen has the page: the viewer's frame goes meanwhile, so the page doesn't run twice (#899). */}
+          {fullPage ? <div className="page-frame page-frame-loading" /> : <PageFrame url={viewer.page} title={viewer.item.name} />}
           {fullPage ? (
             <PageFull url={viewer.page} name={viewer.item.name} onClose={closeFullPage}>
               {viewerActions(viewer)}
