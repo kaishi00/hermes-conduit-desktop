@@ -1293,6 +1293,11 @@ export function Transcript({
   // same keys (row-0, row-1, …), and the row the window starts on (`anchor`), which a
   // pane with no id tells its chats apart by.
   const chatKey = chatId ?? ''
+  // What React draws an item under: the chat and the row. Every chat's history rows carry the same
+  // keys (row-0, row-1, …) and this transcript stays mounted as another chat opens, so the row key
+  // alone would hand one chat's card state (Show all tapped on a job report or a brief, a step run's
+  // fold) to the card at the same key in the chat that opens next (issue 1013).
+  const chatItemKey = (key: string) => `${chatKey}\u0000${key}`
   const [windowed, setWindowed] = useState<{ chat?: string; start: number | null; anchor?: string }>({ start: null })
   const scroller = useRef<HTMLDivElement>(null)
   const pinned = useRef(true)
@@ -1656,9 +1661,11 @@ export function Transcript({
   const newestReply = useMemo(() => state.items.findLast(i => i.kind === 'assistant')?.key, [state.items])
   const reactable = (item: TranscriptItem) =>
     item.kind === 'assistant' && !!item.text.trim() && (!!item.rowId || (!state.running && item.key === newestReply))
+  // An item's key tells chats apart as well as rows, so a card opened in one chat never opens a
+  // same-key card in the chat that opens next (issue 1013).
   const renderItem = (item: TranscriptItem) => (
     <Item
-      key={item.key}
+      key={chatItemKey(item.key)}
       item={item}
       author={author}
       face={face}
@@ -1759,15 +1766,15 @@ export function Transcript({
           ) : null}
           {drawn.map(row =>
             row.type === 'steps' ? (
-              <StepRun key={row.id} row={row} live={row.trailing && state.running} expandTools={display.expandTools} summaries={summaries}>
+              <StepRun key={chatItemKey(row.id)} row={row} live={row.trailing && state.running} expandTools={display.expandTools} summaries={summaries}>
                 {row.items.map(renderItem)}
               </StepRun>
             ) : row.type === 'reviews' ? (
-              <ReviewRun key={row.id} count={row.items.length}>
+              <ReviewRun key={chatItemKey(row.id)} count={row.items.length}>
                 {row.items.map(renderItem)}
               </ReviewRun>
             ) : row.item.kind === 'tool' && isStep(row.item) ? (
-              <LoneStep key={row.item.key} step={row.item} live={state.running && row === rows[rows.length - 1]} summaries={summaries}>
+              <LoneStep key={chatItemKey(row.item.key)} step={row.item} live={state.running && row === rows[rows.length - 1]} summaries={summaries}>
                 {renderItem(row.item)}
               </LoneStep>
             ) : (
