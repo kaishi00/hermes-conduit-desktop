@@ -1,0 +1,62 @@
+/**
+ * `/reload-mcp` and `/reload-skills`, as the phone runs them: never through
+ * `slash.exec`, which Hermes refuses both for an app's chat
+ * (`unsupported_command`), but through Hermes' own `reload.mcp` and
+ * `skills.reload` (issue 987). Only a gateway without the method (`-32601`)
+ * goes back to `slash.exec`.
+ */
+import { t } from '../../../shared/i18n'
+
+type Rpc = <T = unknown>(method: string, params?: Record<string, unknown>) => Promise<T>
+
+/** The words after `/reload-mcp` that go ahead without asking first, as in Hermes' own clients. */
+const CONFIRM_WORDS = new Set(['now', 'yes', 'once', 'approve', 'always'])
+
+export const isReloadMcp = (name: string) => name === 'reload-mcp' || name === 'reload_mcp'
+export const isReloadSkills = (name: string) => name === 'reload-skills' || name === 'reload_skills'
+
+/**
+ * Reloads the chat's MCP servers, and says what happened. Bare, Hermes may
+ * only ask first (`confirm_required`); `now` and the other words go ahead,
+ * `always` also turning the question off where Hermes keeps that setting
+ * (`hermes dashboard`; the Webapp's listener refuses the key). `hermes
+ * dashboard`'s contract has no `profile` for `reload.mcp` and refuses it
+ * (Hermes 0.23.5), while its reload reaches every profile's chats, so the
+ * profile goes only to the listener, which takes the session's.
+ */
+export async function reloadMcp(
+  rpc: Rpc,
+  sessionId: string,
+  profile: string | undefined,
+  authority: boolean,
+  arg: string
+): Promise<string> {
+  const word = arg.trim().toLowerCase()
+  const params: Record<string, unknown> = { session_id: sessionId }
+  if (CONFIRM_WORDS.has(word)) params.confirm = true
+  if (word === 'always' && !authority) params.always = true
+  if (profile && authority) params.profile = profile
+  const result = await rpc<{ status?: unknown; message?: unknown }>('reload.mcp', params)
+  const message = typeof result?.message === 'string' ? result.message.trim() : ''
+  if (result?.status !== 'confirm_required') return message || t('MCP servers reloaded.')
+  const goAhead = t('Send /reload-mcp now to reload.')
+  if (!message) return goAhead
+  // Hermes' dashboard already says which words go ahead.
+  return message.includes('/reload-mcp now') ? message : `${message}\n${goAhead}`
+}
+
+/** A reload in which nothing took effect because servers didn't connect names them, as the phone does. */
+export function mcpReloadFailure(error: unknown): string | null {
+  const { reason, detail } = (error ?? {}) as { reason?: unknown; detail?: unknown }
+  const refused = reason === 'mcp_servers_unavailable' || (error instanceof Error && error.message === 'mcp_servers_unavailable')
+  if (!refused) return null
+  const names = typeof detail === 'string' ? detail.trim().replace(/^did not connect:\s*/, '') : ''
+  return names ? t("Nothing reloaded: these MCP servers didn't connect: {names}", { names }) : null
+}
+
+/** Rescans the profile's skills (the chat's, through its session) and returns what Hermes said changed. */
+export async function reloadSkills(rpc: Rpc, sessionId: string, profile: string | undefined): Promise<string> {
+  const result = await rpc<{ output?: unknown }>('skills.reload', profile ? { session_id: sessionId, profile } : { session_id: sessionId })
+  const output = typeof result?.output === 'string' ? result.output.trim() : ''
+  return output || t('Skills reloaded.')
+}

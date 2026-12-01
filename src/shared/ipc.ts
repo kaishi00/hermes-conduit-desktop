@@ -212,7 +212,7 @@ export interface PendingRequest {
 }
 
 /** A failure carries Hermes' code and, for a gateway refusal, its machine-readable `data.reason` (SESSION_NOT_OWNED, say). */
-export type RpcOutcome<T = unknown> = { ok: true; result: T } | { ok: false; error: string; code?: number; reason?: string }
+export type RpcOutcome<T = unknown> = { ok: true; result: T } | { ok: false; error: string; code?: number; reason?: string; detail?: string }
 
 /** What main of hermes-conduit-notifier holds: nulls when GitHub didn't answer. */
 export interface PluginRelease {

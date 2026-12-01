@@ -3,7 +3,9 @@
  * `commands.catalog` for the chat, and a sent `/command` runs through
  * Hermes' `slash.exec` (`command.dispatch` when that turns one down). A few
  * Conduit runs itself: /new, /help, /stop, and /btw and /background, whose
- * answers `slash.exec` would print after its call had returned.
+ * answers `slash.exec` would print after its call had returned; /compress,
+ * /reload-mcp and /reload-skills go through Hermes' own calls, since
+ * `slash.exec` refuses them (compress.ts, reload.ts).
  */
 import { t } from '../../../shared/i18n'
 

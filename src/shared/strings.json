@@ -4364,6 +4364,21 @@
     "zh-Hans": "标记",
     "zh-Hant": "標記"
   },
+  "MCP servers reloaded.": {
+    "de": "MCP-Server neu geladen.",
+    "es": "Servidores MCP recargados.",
+    "fr": "Serveurs MCP rechargés.",
+    "id": "Server MCP dimuat ulang.",
+    "it": "Server MCP ricaricati.",
+    "ja": "MCP サーバーを再読み込みしました。",
+    "ko": "MCP 서버를 다시 불러왔습니다.",
+    "pl": "Serwery MCP wczytane ponownie.",
+    "pt-BR": "Servidores MCP recarregados.",
+    "ru": "MCP-серверы перезагружены.",
+    "tr": "MCP sunucuları yeniden yüklendi.",
+    "zh-Hans": "已重新加载 MCP 服务器。",
+    "zh-Hant": "已重新載入 MCP 伺服器。"
+  },
   "No output recorded.": {
     "de": "Keine Ausgabe aufgezeichnet.",
     "es": "No se registró ninguna salida.",
@@ -4378,6 +4393,21 @@
     "tr": "Kaydedilmiş çıktı yok.",
     "zh-Hans": "未记录输出。",
     "zh-Hant": "未記錄輸出。"
+  },
+  "Nothing reloaded: these MCP servers didn't connect: {names}": {
+    "de": "Nichts neu geladen: Diese MCP-Server haben sich nicht verbunden: {names}",
+    "es": "No se recargó nada: estos servidores MCP no se conectaron: {names}",
+    "fr": "Rien n’a été rechargé : ces serveurs MCP ne se sont pas connectés : {names}",
+    "id": "Tidak ada yang dimuat ulang: server MCP ini tidak tersambung: {names}",
+    "it": "Nulla è stato ricaricato: questi server MCP non si sono connessi: {names}",
+    "ja": "再読み込みされませんでした。次の MCP サーバーに接続できませんでした: {names}",
+    "ko": "다시 불러온 항목이 없습니다. 다음 MCP 서버가 연결되지 않았습니다: {names}",
+    "pl": "Nic nie wczytano ponownie: te serwery MCP się nie połączyły: {names}",
+    "pt-BR": "Nada foi recarregado: estes servidores MCP não se conectaram: {names}",
+    "ru": "Ничего не перезагружено: эти MCP-серверы не подключились: {names}",
+    "tr": "Hiçbir şey yeniden yüklenmedi: şu MCP sunucuları bağlanmadı: {names}",
+    "zh-Hans": "未重新加载任何内容：以下 MCP 服务器未能连接：{names}",
+    "zh-Hant": "未重新載入任何內容：以下 MCP 伺服器未能連線：{names}"
   },
   "Remove Mark {n}": {
     "de": "Markierung {n} entfernen",
@@ -4394,6 +4424,21 @@
     "zh-Hans": "移除标记 {n}",
     "zh-Hant": "移除標記 {n}"
   },
+  "Send /reload-mcp now to reload.": {
+    "de": "Sende /reload-mcp now, um neu zu laden.",
+    "es": "Envía /reload-mcp now para recargar.",
+    "fr": "Envoyez /reload-mcp now pour recharger.",
+    "id": "Kirim /reload-mcp now untuk memuat ulang.",
+    "it": "Invia /reload-mcp now per ricaricare.",
+    "ja": "再読み込みするには /reload-mcp now を送信してください。",
+    "ko": "다시 불러오려면 /reload-mcp now를 보내세요.",
+    "pl": "Wyślij /reload-mcp now, aby wczytać ponownie.",
+    "pt-BR": "Envie /reload-mcp now para recarregar.",
+    "ru": "Отправьте /reload-mcp now, чтобы перезагрузить.",
+    "tr": "Yeniden yüklemek için /reload-mcp now gönderin.",
+    "zh-Hans": "发送 /reload-mcp now 即可重新加载。",
+    "zh-Hant": "傳送 /reload-mcp now 即可重新載入。"
+  },
   "Shows this run's output. It has no chat.": {
     "de": "Zeigt die Ausgabe dieses Laufs. Er hat keinen Chat.",
     "es": "Muestra la salida de esta ejecución. No tiene chat.",
@@ -4408,6 +4453,21 @@
     "tr": "Bu çalıştırmanın çıktısını gösterir. Sohbeti yok.",
     "zh-Hans": "显示此次运行的输出。它没有对话。",
     "zh-Hant": "顯示此次執行的輸出。它沒有對話。"
+  },
+  "Skills reloaded.": {
+    "de": "Skills neu geladen.",
+    "es": "Habilidades recargadas.",
+    "fr": "Compétences rechargées.",
+    "id": "Skill dimuat ulang.",
+    "it": "Skill ricaricate.",
+    "ja": "スキルを再読み込みしました。",
+    "ko": "스킬을 다시 불러왔습니다.",
+    "pl": "Umiejętności wczytane ponownie.",
+    "pt-BR": "Habilidades recarregadas.",
+    "ru": "Навыки перезагружены.",
+    "tr": "Beceriler yeniden yüklendi.",
+    "zh-Hans": "已重新加载技能。",
+    "zh-Hant": "已重新載入技能。"
   },
   "Zoom the chat text with the wheel": {
     "de": "Chat-Text mit dem Mausrad zoomen",

@@ -61,6 +61,8 @@ import {
 import type { GatewayEventMessage } from '../../../shared/ipc'
 import { promptText, releaseHeldImages, titlePreview, uploadAttachments, type StagedAttachment } from './attachments'
 import type { Attachment } from './text'
+import { isReloadMcp, isReloadSkills, mcpReloadFailure, reloadMcp, reloadSkills } from './reload'
+import { catalogChanged } from './useCommands'
 import { helpText, parseSlashCommand, parseSlashResult, wantsDispatch, type SlashCommand, type SlashResult } from './slash'
 import { t } from '../../../shared/i18n'
 import { lostRows, queueFrom, refusalMeansSettled, resendWords, type QueuedPrompt } from './chatQueue'
@@ -1462,6 +1464,27 @@ export function useChat(storedId: string | null, profile: string | undefined, se
           if (!isMissingMethod(e)) {
             showCompactNote()
             failed(e)
+            return done
+          }
+        }
+      }
+
+      // Never through slash.exec, which Hermes refuses both for an app's chat (issue 987): its own reload calls, as the phone sends them.
+      if (isReloadMcp(name) || isReloadSkills(name)) {
+        try {
+          if (isReloadMcp(name)) output(await reloadMcp(gateway.rpc, sid, profile, sessionAuthority, arg))
+          else {
+            output(await reloadSkills(gateway.rpc, sid, profile))
+            // New skill commands show in the suggestions.
+            catalogChanged()
+          }
+          return done
+        } catch (e) {
+          // Only a gateway without the call takes it through slash.exec.
+          if (!isMissingMethod(e)) {
+            const unavailable = isReloadMcp(name) ? mcpReloadFailure(e) : null
+            if (unavailable) output(unavailable)
+            else failed(e)
             return done
           }
         }

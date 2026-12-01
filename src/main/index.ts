@@ -120,11 +120,14 @@ import { jsonRpcErrorReason } from '../vendor/hermes-shared/json-rpc-channel'
 function rpcFailure(error: unknown): RpcOutcome {
   const code = (error as { code?: unknown } | null)?.code
   const reason = jsonRpcErrorReason(error) ?? (error as { data?: { reason?: unknown } } | null)?.data?.reason
+  // A refusal's `data.detail` (the MCP servers a reload couldn't connect, say).
+  const detail = (error as { data?: { detail?: unknown } } | null)?.data?.detail
   return {
     ok: false,
     error: error instanceof Error ? error.message : String(error),
     ...(typeof code === 'number' ? { code } : {}),
-    ...(typeof reason === 'string' ? { reason } : {})
+    ...(typeof reason === 'string' ? { reason } : {}),
+    ...(typeof detail === 'string' ? { detail } : {})
   }
 }
 import { LIVE_TOKEN_PATHS, mintedSocket, type LiveSocketEvent } from '../shared/ipc'

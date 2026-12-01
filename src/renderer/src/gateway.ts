@@ -12,7 +12,9 @@ export class GatewayError extends Error {
     message: string,
     readonly code?: number,
     /** A gateway refusal's `data.reason`. */
-    readonly reason?: string
+    readonly reason?: string,
+    /** A gateway refusal's `data.detail`. */
+    readonly detail?: string
   ) {
     super(message)
     this.name = 'GatewayError'
@@ -20,7 +22,7 @@ export class GatewayError extends Error {
 }
 
 function settled<T>(outcome: RpcOutcome<T>): T {
-  if (!outcome.ok) throw new GatewayError(outcome.error, outcome.code, outcome.reason)
+  if (!outcome.ok) throw new GatewayError(outcome.error, outcome.code, outcome.reason, outcome.detail)
   return outcome.result
 }
 
