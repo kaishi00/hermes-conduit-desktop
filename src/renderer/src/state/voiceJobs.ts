@@ -486,11 +486,11 @@ export class VoiceJobs {
       const submit: Row = { session_id: sid, text }
       if (this.profile) submit.profile = this.profile
       // Its turn says it was spoken on this computer (the phone's TurnSurface), dropped if Hermes refuses it.
-      await this.surface.report(sid, text, 'spoken', false)
+      const surfaceSend = await this.surface.report(sid, text, 'spoken', false)
       try {
         await this.rpc('prompt.submit', submit)
       } catch (e) {
-        this.surface.discard(sid, text, e)
+        this.surface.discard(sid, text, e, surfaceSend)
         // No answer back (a timeout, a dropped connection): Hermes may have it.
         if (correctionMayHaveGone(e)) deliveryUnknown = true
         throw e

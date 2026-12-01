@@ -54,10 +54,10 @@ function setup(fail = false, correction: 'redirected' | 'queued' | 'rejected' = 
     {
       report: async (sid, text, input, heard) => {
         surfaced.push(['report', sid, text, input, heard])
-        return null
+        return { held: sid } as never
       },
-      discard: (sid, text) => {
-        surfaced.push(['discard', sid, text])
+      discard: (sid, text, _error, send) => {
+        surfaced.push(['discard', sid, text, send])
       }
     }
   )
@@ -102,6 +102,8 @@ describe('background jobs from a call', () => {
     expect((await jobs.start('x')).error).toMatch(/couldn't start: HTTP 500/)
     // A send that failed drops its report.
     expect(surfaced.map(entry => entry[0])).toEqual(['report', 'discard'])
+    // ...settled by the Send its report handed back, not by order.
+    expect(surfaced[1]![3]).toEqual({ held: surfaced[0]![1] })
     expect(jobs.jobs[0]!.status).toBe('failed')
     const second = setup()
     await second.jobs.start('y')
