@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CHECK_WAIT_MAX_MS, checkWait, cookieJarOf, googleSignInHeaders, googleSignInUserAgent, isGoogleSignIn, isWebPage, lookRequest, pastSignIn, plainUserAgent, signInPartition } from '../src/main/browserSignInRules'
+import { CHECK_WAIT_MAX_MS, checkWait, cookieJarOf, firefoxHeaders, GoogleSignInPages, googleSignInUserAgent, isGoogleSignIn, isWebPage, lookRequest, pastSignIn, plainUserAgent, signInPartition } from '../src/main/browserSignInRules'
 
 describe('a page load during an in-flight sign-in check (issue 520)', () => {
   it('remembers the load and runs it once the check ends', () => {
@@ -90,11 +90,27 @@ describe('Google’s sign-in page', () => {
     expect(googleSignInUserAgent('Mozilla/5.0', 'linux')).toMatch(/Firefox\/150\.0$/)
   })
 
-  it('gets Firefox’s name and none of Chromium’s client hints; every other page keeps its headers', () => {
+  it('goes as Firefox for every request a page on Google’s sign-in makes, its scripts on other hosts too', () => {
     const headers = { 'User-Agent': chrome, 'sec-ch-ua': '"Chromium";v="152"', 'Sec-CH-UA-Platform': '"Windows"', 'sec-ch-ua-mobile': '?0', Accept: 'text/html' }
     const firefox = googleSignInUserAgent(chrome, 'win32')
-    expect(googleSignInHeaders('https://accounts.google.com/v3/signin/identifier', headers, firefox)).toEqual({ Accept: 'text/html', 'User-Agent': firefox })
-    expect(googleSignInHeaders('https://www.google.com/search?q=x', headers, firefox)).toBe(headers)
+    expect(firefoxHeaders(headers, firefox)).toEqual({ Accept: 'text/html', 'User-Agent': firefox })
+    const pages = new GoogleSignInPages()
+    const script = 'https://www.gstatic.com/_/mss/boq-identity/_/js/k=boq-identity.AccountsSignInUi.en_US'
+    // A request to the sign-in itself, from any page; another host only from a page on the sign-in.
+    expect(pages.sendsAsFirefox(7, 'https://accounts.google.com/v3/signin/identifier')).toBe(true)
+    expect(pages.sendsAsFirefox(7, script)).toBe(false)
+    // A redirect from a site's Sign in button lands on Google's sign-in: the page goes as Firefox.
+    expect(pages.went(7, 'https://accounts.google.com/o/oauth2/v2/auth?client_id=x')).toBe(true)
+    expect(pages.sendsAsFirefox(7, script)).toBe(true)
+    expect(pages.sendsAsFirefox(8, script)).toBe(false)
+    expect(pages.sendsAsFirefox(undefined, script)).toBe(false)
+    // Back to the site, or the tab gone: its name again.
+    expect(pages.went(7, 'https://example.com/signed-in')).toBe(false)
+    expect(pages.sendsAsFirefox(7, script)).toBe(false)
+    pages.went(9, 'https://accounts.google.com/')
+    pages.gone(9)
+    expect(pages.sendsAsFirefox(9, script)).toBe(false)
   })
+
 })
 

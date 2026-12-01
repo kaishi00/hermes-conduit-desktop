@@ -57,9 +57,13 @@ export function googleSignInUserAgent(userAgent: string, platform: NodeJS.Platfo
   return `Mozilla/5.0 (${system}; rv:${version}.0) Gecko/20100101 Firefox/${version}.0`
 }
 
-/** A request's headers as Google's sign-in page gets them: Firefox's user agent, and no Chromium client hints. Any other request's as they are. */
-export function googleSignInHeaders(url: string, headers: Record<string, string>, firefox: string): Record<string, string> {
-  if (!isGoogleSignIn(url)) return headers
+/**
+ * A request's headers sent as Firefox's: Firefox's name and no Chromium client hints. For every request a
+ * page on Google's sign-in makes, its scripts and fonts from Google's other hosts too: Google turned the
+ * page away while those still said Chromium, and let it through once every request said Firefox (tried on
+ * Windows, 2026-12-01).
+ */
+export function firefoxHeaders(headers: Record<string, string>, firefox: string): Record<string, string> {
   const sent: Record<string, string> = {}
   for (const [name, value] of Object.entries(headers)) {
     if (/^sec-ch-ua/i.test(name) || /^user-agent$/i.test(name)) continue
@@ -67,6 +71,31 @@ export function googleSignInHeaders(url: string, headers: Record<string, string>
   }
   sent['User-Agent'] = firefox
   return sent
+}
+
+/**
+ * The pages whose requests go as Firefox's: a page (by its contents' id) is on the list from the moment a
+ * navigation, or a redirect, takes it to Google's sign-in, until one takes it elsewhere. A request to the
+ * sign-in itself goes as Firefox's whichever page makes it.
+ */
+export class GoogleSignInPages {
+  private readonly on = new Set<number>()
+
+  /** A main-frame navigation or redirect to `url` in page `id`: whether that page now goes as Firefox. */
+  went(id: number, url: string): boolean {
+    if (isGoogleSignIn(url)) this.on.add(id)
+    else this.on.delete(id)
+    return this.on.has(id)
+  }
+
+  /** Whether a request to `url` from page `id` goes as Firefox's. */
+  sendsAsFirefox(id: number | undefined, url: string): boolean {
+    return isGoogleSignIn(url) || (id !== undefined && this.on.has(id))
+  }
+
+  gone(id: number): void {
+    this.on.delete(id)
+  }
 }
 
 /** The cookies the window holds for the dashboard, as requests send them. A name set twice keeps the one with the longer path, as a browser sends it first. */
