@@ -275,11 +275,12 @@ export function keptBrowser(raw: unknown): KeptBrowser | null {
   return { tabs, active }
 }
 
-/** What the user picked on a page to ask the bot about (the page menu's Ask). */
 /**
  * What a bot's close did in the browser of `key`, for the chat `sessionId`: `asked` is what the close named
  * (nothing: the tabs the bot opened), `closed` the addresses of the tabs that went, `open` those still
- * there, and `matched` how many tabs what it named fits (more than one closes none).
+ * there, and `matched` how many tabs what it named fits. Tabs on the very address named all close, however
+ * many; a part of an address more than one tab has closes none. So whether anything closed is `closed`,
+ * never `matched`.
  */
 export interface BrowserClosed {
   key: string
@@ -290,6 +291,7 @@ export interface BrowserClosed {
   matched: number
 }
 
+/** What the user picked on a page to ask the bot about (the page menu's Ask). */
 export interface BrowserAsk {
   key: string
   url: string

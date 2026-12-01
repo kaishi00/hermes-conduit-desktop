@@ -561,6 +561,9 @@ describe("the tabs a bot's close takes", () => {
     expect(botCloses(tabs, ' https://www.reddit.com/r/hermes/#top ').ids).toEqual(['sub'])
     expect(sameAddress('https://a.example/x/', 'https://a.example/x#part')).toBe(true)
     expect(sameAddress('', '')).toBe(false)
+    // Two tabs on the very address named both close: what closed is the ids, however many the words fit.
+    const twice = [...tabs, { id: 'again', url: 'https://www.reddit.com/r/hermes/#new', byBot: true }]
+    expect(botCloses(twice, 'https://www.reddit.com/r/hermes/')).toEqual({ asked: 'https://www.reddit.com/r/hermes/', ids: ['sub', 'again'], matched: 2 })
   })
 
   it('closes the one tab whose address has the words a bot named', () => {
