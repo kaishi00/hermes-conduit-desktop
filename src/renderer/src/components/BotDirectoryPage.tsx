@@ -67,7 +67,7 @@ export function BotDirectoryPage({ profile, onBack }: { profile?: string; onBack
       </div>
       <p className="meta">
         {t(
-          'Your bots register what they have, keep or can get, so the others know whom to ask. The directory holds titles and where things are, never their contents, and finding an entry gives a bot nothing: it still has to ask the bot that has it. A bot can make one of its entries more private; only you can open one up, here or in a bot’s Holds.'
+          'Your bots register what they have, keep or can get, so the others know whom to ask. The directory holds titles, short descriptions and where things are, never their contents, and finding an entry gives a bot nothing: it still has to ask the bot that has it. A bot can make one of its entries more private; only you can open one up, here or in a bot’s Holds.'
         )}
       </p>
       <section className="pset-section" data-setting="directory.categories">

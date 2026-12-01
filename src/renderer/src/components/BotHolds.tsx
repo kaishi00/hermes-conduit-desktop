@@ -99,7 +99,7 @@ export function BotHolds({ bot, botName }: { bot: string; botName: string }) {
     <section className="pset-section bot-holds">
       <h2>{t('Holds')}</h2>
       <p className="meta">
-        {t('What {bot} told the bot directory it has, keeps or can get, so your other bots know to ask it. Only titles and where things are, never their contents.', {
+        {t('What {bot} told the bot directory it has, keeps or can get, so your other bots know to ask it. Only titles, short descriptions and where things are, never their contents.', {
           bot: botName
         })}
       </p>
