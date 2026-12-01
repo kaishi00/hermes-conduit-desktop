@@ -12,6 +12,9 @@ describe('Pulse looks', () => {
     expect(parseLook({ shape: 'number', facts: { label: 'n', value: '3.5', better: 'up' } })?.body).toMatchObject({ value: 3.5, better: 'up', was: null })
     expect(parseLook({ shape: 'drawn', facts: { body: { type: 'stats', items: [] } } })?.body.shape).toBe('drawn')
     expect(parseLook({ shape: 'drawn', facts: { body: { type: 'map' } } })?.body.shape).toBe('plain')
+    const composed = (button: Record<string, unknown>) => ({ type: 'composed', sections: [{ items: [{ kind: 'text', text: 'Draft' }, { kind: 'button', label: 'Copy', ...button }] }] })
+    expect(parseLook({ shape: 'drawn', facts: { body: composed({ action: 'copy', target: 'Hi' }) } })?.body.shape).toBe('drawn')
+    expect(parseLook({ shape: 'drawn', facts: { body: composed({ action: 'tap', target: 'yes' }) } })?.body.shape).toBe('plain')
     expect(parseLook({ shape: 'brief', facts: { summary: 's', today: ['a'], counts: { held: 2 } } })?.body).toEqual({
       shape: 'brief',
       summary: 's',

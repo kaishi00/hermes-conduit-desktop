@@ -79,4 +79,11 @@ describe('composed cards on desktop', () => {
     const tapping = { ...drafted('T', 'x'), actions: [{ label: 'Done', action: 'tap', id: 'done' }] }
     expect(boardFrom('conduit_show', { ok: true, cards: [tapping], markdown: 'fallback' }, undefined)).toMatchObject({ cards: [] })
   })
+
+  it('shows the Markdown for a composed card that would draw blank: icons alone, or an image not on https', () => {
+    for (const items of [[{ kind: 'icon', symbol: 'star' }], [{ kind: 'text', text: 'Hi' }, { kind: 'image', url: 'http://example.com/a.png' }]]) {
+      const card = { type: 'composed', sections: [{ items }] }
+      expect(boardFrom('conduit_show', { ok: true, cards: [card], markdown: 'fallback' }, undefined)).toMatchObject({ cards: [], markdown: 'fallback' })
+    }
+  })
 })

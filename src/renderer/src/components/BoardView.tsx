@@ -93,6 +93,7 @@ function CardButtons({ buttons }: { buttons: Record<string, unknown>[] }) {
 }
 
 const TONES: Record<string, string> = { good: 'good', bad: 'bad', warning: 'warning', accent: 'accent' }
+const ROLES = new Set(['heading', 'body', 'caption', 'mono'])
 
 /** A composed card, after the phone's: its sections of elements, each section's buttons under them. */
 function Composed({ card }: { card: Card }) {
@@ -102,7 +103,7 @@ function Composed({ card }: { card: Card }) {
         const items = list(section.items)
         return (
           <div key={index} className={section.layout === 'row' ? 'shown-composed-row' : 'shown-composed-section'}>
-            {items.filter(item => item.kind !== 'button').map((item, number) => <ComposedElement key={number} element={item} />)}
+            {items.filter(item => item.kind !== 'button').map((item, at) => <ComposedElement key={at} element={item} />)}
             <CardButtons buttons={items.filter(item => item.kind === 'button')} />
           </div>
         )
@@ -115,7 +116,7 @@ function ComposedElement({ element }: { element: Record<string, unknown> }) {
   const tone = TONES[text(element.tone)]
   switch (element.kind) {
     case 'text': {
-      const role = text(element.role) || 'body'
+      const role = ROLES.has(text(element.role)) ? text(element.role) : 'body'
       return <div className={[`shown-composed-${role}`, tone].filter(Boolean).join(' ')}>{text(element.text)}</div>
     }
     case 'metric':

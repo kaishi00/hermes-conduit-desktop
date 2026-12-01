@@ -85,7 +85,7 @@ export const sameBoards = (a: readonly PlacedBoard[] | undefined, b: readonly Pl
   a === b || (!!a && !!b && a.length === b.length && a.every((x, i) => x.id === b[i]!.id && x.board === b[i]!.board && x.key === b[i]!.key))
 
 /** The kinds drawn here; a composed card too, when all of it can be (`drawnCard`). */
-export const DRAWN = new Set(['stats', 'table', 'checklist', 'list', 'progress', 'callout', 'status', 'steps', 'timeline', 'contact'])
+const DRAWN = new Set(['stats', 'table', 'checklist', 'list', 'progress', 'callout', 'status', 'steps', 'timeline', 'contact'])
 
 /** A composed card's elements drawn here; an icon names an SF Symbol, so it draws nothing. Fields wait on Conduit's chat. */
 const DRAWN_ELEMENTS = new Set(['text', 'metric', 'badge', 'image', 'progress', 'divider', 'icon', 'button'])
@@ -105,10 +105,15 @@ export const drawnButton = (button: Record<string, unknown>): boolean =>
  */
 export function drawnCard(card: Card): boolean {
   if (card.type !== 'composed') return DRAWN.has(card.type)
-  if (!list(card.actions).every(drawnButton)) return false
-  return list(card.sections).every(section =>
-    list(section.items).every(item => DRAWN_ELEMENTS.has(text(item.kind)) && (item.kind !== 'button' || drawnButton(item)))
-  )
+  const actions = list(card.actions)
+  if (!actions.every(drawnButton)) return false
+  const items = list(card.sections).flatMap(section => list(section.items))
+  const drawn = (item: Record<string, unknown>) =>
+    DRAWN_ELEMENTS.has(text(item.kind)) &&
+    (item.kind !== 'button' || drawnButton(item)) &&
+    (item.kind !== 'image' || /^https:\/\//i.test(text(item.url)))
+  // Never blank: a card of icons alone would draw nothing where its Markdown had the words.
+  return items.every(drawn) && (actions.length > 0 || items.some(item => item.kind !== 'icon'))
 }
 
 const object = (value: unknown): Record<string, unknown> | null => {
