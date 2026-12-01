@@ -27,7 +27,7 @@ describe('a link in a page Hermes drew, shown in a frame', () => {
 
   it('opens as a new window, which the app sends to a browser, and the page stays', async () => {
     // Followed in place it loaded in the frame, the window's policy refused it, and the frame was left blank.
-    document.body.innerHTML = '<a id="plain" href="https://example.com/a"><b>Read more</b></a><a id="tab" href="https://example.com/b" target="_blank">New tab</a><a id="mail" href="mailto:a@example.com">Mail</a>'
+    document.body.innerHTML = '<a id="plain" href="https://example.com/a"><b>Read more</b></a><a id="tab" href="https://example.com/b" target="_blank">New tab</a><a id="mail" href="mailto:a@example.com">Mail</a><a id="tel" href="tel:+15551234">Call</a><a id="sms" href="sms:+15551234">Text</a>'
     await addedScripts()
     // After the page's script has had its say, the click goes nowhere: this test follows no link.
     let taken = false
@@ -41,10 +41,16 @@ describe('a link in a page Hermes drew, shown in a frame', () => {
     }
     expect(click('plain')).toBe(true)
     expect(opened).toHaveBeenCalledWith('https://example.com/a')
-    // A link that opens a window of its own already goes to the app, and mail is the system's.
+    // Mail goes the same way, to the system's app: followed in place, the frame's refused navigation went nowhere (#899).
+    opened.mockClear()
+    expect(click('mail')).toBe(true)
+    expect(opened).toHaveBeenCalledWith('mailto:a@example.com')
+    // A link that opens a window of its own already goes to the app.
     opened.mockClear()
     expect(click('tab')).toBe(false)
-    expect(click('mail')).toBe(false)
+    for (const id of ['tel', 'sms']) expect(click(id)).toBe(true)
+    expect(opened.mock.calls).toEqual([['tel:+15551234'], ['sms:+15551234']])
+    opened.mockClear()
     // A click with a key held is the page's or the system's to read.
     expect(click('plain', { ctrlKey: true })).toBe(false)
     expect(opened).not.toHaveBeenCalled()

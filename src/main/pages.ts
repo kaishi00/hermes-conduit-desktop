@@ -32,19 +32,22 @@ const HEIGHT_SCRIPT =
  * A web link clicked in the page opens as a new window, which the app sends
  * to a browser. Followed in place it would load in the frame, which the
  * window's policy refuses, and the frame was left blank with the page gone.
+ * A mail, phone or message link goes the same way, to the system's app: the
+ * frame's refused navigation went nowhere for one (#899).
  */
 const LINK_SCRIPT =
   '<script>addEventListener("click",e=>{if(e.defaultPrevented||e.button||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;' +
   'const a=e.target&&e.target.closest?e.target.closest("a[href]"):null;' +
-  'if(a&&/^https?:/i.test(a.href)&&(!a.target||a.target==="_self"||a.target==="_top"||a.target==="_parent")){e.preventDefault();open(a.href)}})</script>'
+  'if(a&&/^(https?|mailto|tel|sms):/i.test(a.href)&&(!a.target||a.target==="_self"||a.target==="_top"||a.target==="_parent")){e.preventDefault();open(a.href)}})</script>'
 
 /**
  * Escape pressed in the page is told to the view that shows it: once the page is clicked the keys are the
  * frame's, and Escape no longer reached a full screen view to close it. A page that uses Escape itself
- * (`preventDefault`) keeps it.
+ * (`preventDefault`) keeps it, even from a listener it adds to the window after this one: the press is read
+ * once its whole dispatch has finished (#899).
  */
 const ESCAPE_SCRIPT =
-  '<script>addEventListener("keydown",e=>{if(e.key==="Escape"&&!e.defaultPrevented&&!e.isComposing)parent.postMessage({conduitPageEscape:true},"*")})</script>'
+  '<script>addEventListener("keydown",e=>{if(e.key==="Escape"&&!e.isComposing)setTimeout(()=>{if(!e.defaultPrevented)parent.postMessage({conduitPageEscape:true},"*")},0)})</script>'
 
 const pages = new Map<string, string>()
 
