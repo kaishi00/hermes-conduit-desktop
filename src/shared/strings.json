@@ -50129,6 +50129,21 @@
     "zh-Hans": "此计算机上的 Hermes Webapp 未响应（{detail}）。请启动网关后重试。",
     "zh-Hant": "此電腦上的 Hermes Webapp 未回應（{detail}）。請啟動閘道後重試。"
   },
+  "This page didn’t finish loading. Reload it, then try Mark.": {
+    "de": "Diese Seite wurde nicht fertig geladen. Lade sie neu und versuche dann „Markieren“.",
+    "es": "Esta página no terminó de cargarse. Vuelve a cargarla y prueba Marcar.",
+    "fr": "Cette page n’a pas fini de se charger. Rechargez-la, puis réessayez Marquer.",
+    "id": "Halaman ini tidak selesai dimuat. Muat ulang, lalu coba Tandai.",
+    "it": "Questa pagina non ha finito di caricarsi. Ricaricala, poi riprova Segna.",
+    "ja": "このページの読み込みが完了しませんでした。再読み込みしてから、もう一度マークしてください。",
+    "ko": "이 페이지가 끝까지 로드되지 않았습니다. 새로고침한 뒤 표시를 다시 시도하세요.",
+    "pl": "Ta strona nie wczytała się do końca. Odśwież ją, a potem spróbuj Zaznacz.",
+    "pt-BR": "Esta página não terminou de carregar. Recarregue e tente Marcar de novo.",
+    "ru": "Эта страница не загрузилась до конца. Обновите её и попробуйте «Отметить» снова.",
+    "tr": "Bu sayfa yüklenmeyi bitirmedi. Yeniden yükleyip İşaretle’yi deneyin.",
+    "zh-Hans": "此页面没有加载完成。请重新加载，然后再试一次“标记”。",
+    "zh-Hant": "此頁面沒有載入完成。請重新載入，然後再試一次「標記」。"
+  },
   "This page is still loading. Try Mark again once it’s in.": {
     "de": "Diese Seite lädt noch. Versuche „Markieren“ erneut, sobald sie da ist.",
     "es": "Esta página aún se está cargando. Vuelve a probar Marcar cuando termine.",

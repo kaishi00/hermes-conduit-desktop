@@ -226,8 +226,10 @@ export class SharedBrowser {
     if (!space.tabs.includes(tab) || space.activeId !== tab.id) return
     // Still not in: the bar says so, rather than Mark doing nothing (#899). A page that stopped loading
     // without coming in (it failed, or its process went) isn't loading: its error line says what happened.
+    // One stopped with no error (Stop, or a navigation cut short) asks for a reload; that load clears it.
     if (!tab.ready) {
       if (tab.loading) this.deps.onNote?.(space.key, t('This page is still loading. Try Mark again once it’s in.'), 'loading')
+      else if (!tab.error) this.deps.onNote?.(space.key, t('This page didn’t finish loading. Reload it, then try Mark.'), 'loading')
       return
     }
     // The bot's action in flight stops first: its clicks would land on the marking and pin marks of its own.

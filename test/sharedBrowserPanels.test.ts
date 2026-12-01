@@ -45,7 +45,7 @@ describe('Mark on a page that never comes in (#899)', () => {
     const onNote = vi.fn()
     const onMarking = vi.fn()
     const browser = new SharedBrowser({ onState: vi.fn(), onHere: vi.fn(), onStill: vi.fn(), onNote, onMarking })
-    const tab = { id: 't1', view: null, url: 'https://cabins.example/', title: '', loading: true, byBot: false, ready: false }
+    const tab = { id: 't1', view: null, url: 'https://cabins.example/', title: '', loading: true, byBot: false, ready: false, error: undefined as string | undefined }
     ;(browser as unknown as { spaces: Map<string, unknown> }).spaces.set(key, {
       key, tabs: [tab], activeId: 't1', presenters: new Map(), windowContents: null, attached: null, working: false, paused: false, still: null, holder: null
     })
@@ -71,11 +71,26 @@ describe('Mark on a page that never comes in (#899)', () => {
     vi.useFakeTimers()
     try {
       const { browser, tab, onNote, onMarking } = loading()
-      // The load failed, or the page's process went: not loading, and never ready.
+      // The load failed, or the page's process went: not loading, never ready, and its error says so.
       tab.loading = false
+      tab.error = 'This page couldn’t be opened.'
       browser.command(key, { kind: 'mark', tabId: 't1', on: true })
       await vi.advanceTimersByTimeAsync(3_100)
       expect(onNote).not.toHaveBeenCalled()
+      expect(onMarking).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('asks for a reload when a page stopped loading with no error (Stop, a navigation cut short)', async () => {
+    vi.useFakeTimers()
+    try {
+      const { browser, tab, onNote, onMarking } = loading()
+      tab.loading = false
+      browser.command(key, { kind: 'mark', tabId: 't1', on: true })
+      await vi.advanceTimersByTimeAsync(3_100)
+      expect(onNote).toHaveBeenCalledWith(key, 'This page didn’t finish loading. Reload it, then try Mark.', 'loading')
       expect(onMarking).not.toHaveBeenCalled()
     } finally {
       vi.useRealTimers()
