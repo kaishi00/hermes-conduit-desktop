@@ -351,13 +351,13 @@ export interface BotGuard {
   always: Allowance[]
 }
 
-/** The user allowed a held press after the bot stopped waiting: the chat tells the bot to go ahead. */
 /** Words the app has for the line under a browser's bar. */
 export interface BrowserNote {
   key: string
   text: string
 }
 
+/** The user allowed a held press after the bot stopped waiting: the chat tells the bot to go ahead. */
 export interface BrowserGoAhead {
   key: string
   sessionId: string

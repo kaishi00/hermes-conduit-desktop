@@ -147,7 +147,9 @@ export function botCloses(tabs: readonly { id: string; url: string; byBot: boole
   const url = botAddress(asked)
   const on = url ? tabs.filter(tab => sameAddress(tab.url, url)) : []
   if (on.length) return all(on)
-  for (const part of [asked, url ? bareAddress(url) : '']) {
+  // The words as given, as an address, and as an address without its scheme and www: a bot that names a
+  // page on reddit.com whose tab is on www.reddit.com named that tab (desktop#978's review).
+  for (const part of [asked, url ? bareAddress(url) : '', url ? bareAddress(url).replace(/^https?:\/\/(?:www\.)?/i, '') : '']) {
     const words = part.toLowerCase()
     if (words.length < CLOSE_PART_MIN) continue
     const having = tabs.filter(tab => hasPart(tab.url.toLowerCase(), words))

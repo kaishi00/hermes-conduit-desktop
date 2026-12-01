@@ -573,6 +573,9 @@ describe("the tabs a bot's close takes", () => {
     // Without the www the address is no tab's, and its words are one tab's.
     expect(botCloses(tabs, 'reddit.com/r/hermes/comments/1y9e1nr').ids).toEqual(['post'])
     expect(botCloses(tabs, 'A_LONG_TITLE').ids).toEqual(['post'])
+    // The whole address but for its www, or with http for https: still that tab's.
+    expect(botCloses(tabs, 'https://reddit.com/r/hermes/comments/1y9e1nr').ids).toEqual(['post'])
+    expect(botCloses(tabs, 'http://www.reddit.com/r/hermes/comments/1y9f2aa/').ids).toEqual(['other'])
   })
 
   it('closes none when the words are more than one tab’s, or no tab’s', () => {
