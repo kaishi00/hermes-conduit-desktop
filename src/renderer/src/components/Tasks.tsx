@@ -18,6 +18,8 @@ interface Props {
   /** Every combined dashboard's profiles, in the Chats column's order, for Scheduled's column. */
   tiles?: readonly MixedTile[]
   badgeFor?: (tile: MixedTile) => HostBadge | null
+  /** A face moved in Scheduled's column, as in the Chats column (ProfileColumn's onMove). */
+  onMoveProfile?: (dragged: string, target: string | null, shown: string[]) => void
   /** A dashboard's badge by its URL (null: this one), for Board's picker. */
   hostBadge?: (host: string | null) => HostBadge | null
   onOpenRun: (run: CronRun, job: CronJob) => void
@@ -27,7 +29,7 @@ interface Props {
 }
 
 /** The phone's Tasks tab: the task board, and the scheduled jobs. */
-export function Tasks({ bots, connected, profile, onProfile, tiles, badgeFor, hostBadge, onOpenRun, focus, onFocused }: Props) {
+export function Tasks({ bots, connected, profile, onProfile, tiles, badgeFor, onMoveProfile, hostBadge, onOpenRun, focus, onFocused }: Props) {
   const [segment, setSegment] = useState<Segment>(() => {
     // A chat's task waiting to open: straight to Board, without drawing Scheduled first.
     if (focus) return 'board'
@@ -64,6 +66,6 @@ export function Tasks({ bots, connected, profile, onProfile, tiles, badgeFor, ho
   return segment === 'board' ? (
     <KanbanBoard connected={connected} bots={bots} tiles={tiles} hostBadge={hostBadge} segment={switcher} focus={focus} onFocused={onFocused} />
   ) : (
-    <ScheduledJobs bots={bots} connected={connected} profile={profile} onProfile={onProfile} tiles={tiles} badgeFor={badgeFor} onOpenRun={onOpenRun} segment={switcher} />
+    <ScheduledJobs bots={bots} connected={connected} profile={profile} onProfile={onProfile} tiles={tiles} badgeFor={badgeFor} onMoveProfile={onMoveProfile} onOpenRun={onOpenRun} segment={switcher} />
   )
 }

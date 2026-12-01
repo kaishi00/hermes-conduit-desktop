@@ -2328,6 +2328,13 @@ function Shell({
           : orderedRoster.map(bot => ({ key: bot.name, host: status.url ?? '', bot, own: true })),
     [otherBots, status.url, orderedRoster, savedHostUrls, mixedBotOrder.order]
   )
+  // A face moved in the column (issue 3524): Bots Home's own order, or in a combined group the group's, as the faces follow.
+  const mixedProfileTiles = !!otherBots.length && !!status.url
+  const moveProfileTile = useCallback(
+    (dragged: string, target: string | null, shown: string[]) =>
+      mixedProfileTiles ? mixedBotOrder.drop(dragged, target, shown) : botOrder.drop(dragged, target, shown),
+    [mixedProfileTiles, mixedBotOrder.drop, botOrder.drop]
+  )
   const tileBadge = useCallback((tile: MixedTile) => badgeFor(tile.own ? (status.url ?? '') : tile.host), [badgeFor, status.url])
   // The profile Settings edits, resolved once so its card, Edit profile and every page below name the same one:
   // the open chat's, matched case-insensitively, else the main profile when it's gone or hidden.
@@ -3342,6 +3349,7 @@ function Shell({
                   onProfile={pickProfile}
                   otherProfile={otherProfile}
                   onEditProfile={connected ? editProfile : undefined}
+                  onMoveProfile={moveProfileTile}
                   profileTiles={profileTiles}
                   tileBadge={tileBadge}
                   otherWaits={otherWaits}
@@ -3775,6 +3783,7 @@ function Shell({
             onProfile={setChatProfile}
             tiles={profileTiles}
             badgeFor={tileBadge}
+            onMoveProfile={moveProfileTile}
             focus={taskFocus}
             onFocused={clearTaskFocus}
             hostBadge={host => badgeFor(host ?? status.url ?? '')}

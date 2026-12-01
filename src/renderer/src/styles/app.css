@@ -13390,6 +13390,34 @@ button.ghost:disabled {
   place-items: center;
 }
 
+/* A face carried to another place in the column (issue 3524). */
+.profile-column-face.dragging {
+  cursor: grabbing;
+  filter: drop-shadow(0 6px 12px rgba(0, 0, 0, 0.35));
+}
+
+/* A face's right-click names it and its model above the items. */
+.profile-column-menu-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 220px;
+}
+
+.profile-column-menu-head strong {
+  color: var(--text);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.profile-column-menu-head span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .profile-column-face:hover .bot-avatar {
   filter: brightness(1.12);
 }
