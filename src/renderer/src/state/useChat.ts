@@ -14,7 +14,7 @@ import { connectionFrom, connectionOwner, type ConnectionCard } from './connecti
 import { isRuntimeGone } from './runtimeGone'
 import { gateway, GatewayError } from '../gateway'
 import { forgetTranscripts, keepTranscript, keptOlderAt, keptTranscript, keyOf } from './transcriptCache'
-import { addChatNote, chatNotes, rememberChatNotes, withChatNotes, withoutResetReceipts } from './chatNotes'
+import { addChatNote, chatNotes, forgetChatNote, rememberChatNotes, withChatNotes, withoutResetReceipts } from './chatNotes'
 import { TranscriptStore } from './transcriptStore'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { contextBaselinePath, contextFromUsage, parseBreakdown, type ContextWindow } from './context'
@@ -1938,8 +1938,20 @@ export function useChat(storedId: string | null, profile: string | undefined, se
   /** The chat's live session as it stands: a new chat's is set as its first send makes it, before `chat.liveId` draws. */
   const liveSession = useCallback(() => liveId.current, [])
 
+  /** Removes one of the chat's own notes from the chat and this computer, so no re-read draws it again (issue 3696). */
+  const removeNote = useCallback(
+    (key: string) => {
+      forgetChatNote(key)
+      const state = transcriptStore.get()
+      const items = state.items.filter(item => item.kind !== 'output' || item.key !== key)
+      if (items.length !== state.items.length) transcriptStore.set({ ...state, items })
+    },
+    [transcriptStore]
+  )
+
   return {
     liveSession,
+    removeNote,
     /**
      * Whether the chat has stored rows before the ones it holds. While it opens, that isn't
      * read yet: a chat long enough to open on its newest page, or one whose length isn't

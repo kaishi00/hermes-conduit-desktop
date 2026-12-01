@@ -212,7 +212,8 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
     seekRow,
     react,
     liveSession,
-    noteCorrection
+    noteCorrection,
+    removeNote
   } = useChat(request.fresh ? null : request.id, profile, status.sessionAuthority === true, connected, botChat, undefined, host)
   // A turn of the chat running in the gateway, on hermes dashboard, and the gateway's queue (liveWork.ts).
   const liveWork = useLiveWork(chat.storedId ?? null, profile, connected && status.sessionAuthority !== true, useTranscriptValue(transcriptStore, state => state.running), queue.some(row => row.readOnly), applyLiveWork)
@@ -792,6 +793,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
                 display={display}
                 sessionId={chat.liveId ?? undefined}
                 onReact={chat.liveId ? react : undefined}
+                onRemoveNote={removeNote}
                 replySpeeds={replySpeeds.rows}
                 onLoadOlder={loadOlder}
                 onSeekRow={seekRow}

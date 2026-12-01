@@ -82,9 +82,9 @@ function load(): Kept {
   return kept
 }
 
-/** Saves `kept` with `chat` as the newest to gain a note. */
-function save(kept: Kept, chat: string): void {
-  const order = [...kept.order.filter(key => key !== chat), chat]
+/** Saves `kept`, with `chat` as the newest to gain a note when one is named. */
+function save(kept: Kept, chat?: string): void {
+  const order = chat === undefined ? kept.order : [...kept.order.filter(key => key !== chat), chat]
   // Past either limit the oldest notes go, the chats that gained one longest ago first; the newest always stays.
   const all = order.flatMap(key => (kept.notes.get(key) ?? []).map(note => ({ key, note })))
   let chars = all.reduce((sum, entry) => sum + entry.note.text.length, 0)
@@ -175,6 +175,24 @@ export function addChatNote(chat: string, note: Omit<ChatNote, 'key' | 'after'>)
   const store = load()
   store.notes.set(chat, [...(store.notes.get(chat) ?? []), { key: newNoteKey(), ...note }])
   save(store, chat)
+}
+
+/**
+ * Forgets one kept note, whichever chat keeps it (note keys are unique across
+ * launches), so no re-read or open draws it again: the reader removed it
+ * (hermes-conduit issue 3696; the phone's removeLocalNote).
+ */
+export function forgetChatNote(key: string): void {
+  const store = load()
+  let found = false
+  for (const [chat, list] of store.notes) {
+    const rest = list.filter(note => note.key !== key)
+    if (rest.length === list.length) continue
+    found = true
+    if (rest.length) store.notes.set(chat, rest)
+    else store.notes.delete(chat)
+  }
+  if (found) save(store)
 }
 
 /** The notes kept for a chat. */

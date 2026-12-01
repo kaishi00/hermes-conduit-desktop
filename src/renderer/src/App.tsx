@@ -593,6 +593,7 @@ function Shell({
     olderRows,
     seekRow,
     liveSession,
+    removeNote,
     react: reactTo
   } = useChat(selected.id, selected.profile, status.sessionAuthority === true, connected, selected.botChat === true, selected.id ? undefined : selected.folder, status.url ?? '', selected.draft, selected.id ? undefined : selected.title, draftTabOpen)
   // A turn of the chat running in the gateway, on hermes dashboard, and the gateway's queue (liveWork.ts).
@@ -3504,6 +3505,7 @@ function Shell({
                       pins={pinControls}
                       onReact={chat.liveId ? reactTo : undefined}
                       onBranch={chat.liveId && !running ? branchFrom : undefined}
+                      onRemoveNote={removeNote}
                       onLoadOlder={loadOlder}
                       onSeekRow={seekRow}
                       loadingOlder={loadingOlder}

@@ -6,7 +6,7 @@ import { useChat } from '../src/renderer/src/state/useChat'
 import { forgetTranscripts } from '../src/renderer/src/state/transcriptCache'
 import { forgetChatLengths } from '../src/renderer/src/state/chatLength'
 import { useTranscript } from '../src/renderer/src/state/transcriptStore'
-import { addChatNote, chatNotes, forgetChatNotes, MAX_CHAT_NOTES, rememberChatNotes, withChatNotes, type ChatNote } from '../src/renderer/src/state/chatNotes'
+import { addChatNote, chatNotes, forgetChatNote, forgetChatNotes, MAX_CHAT_NOTES, rememberChatNotes, withChatNotes, type ChatNote } from '../src/renderer/src/state/chatNotes'
 import type { TranscriptItem, TranscriptState } from '../src/renderer/src/state/transcript'
 
 type Event = { type: string; session_id?: string; payload?: unknown }
@@ -186,6 +186,37 @@ describe("a chat's own notes (issue 3394)", () => {
     // A second answer under that session is drawn too.
     emit({ type: 'background.complete', session_id: 'live-a', payload: { task_id: 'bg_3', text: 'Also never.' } })
     expect(words(hook.result().transcript).at(-1)).toContain('Also never.')
+  })
+})
+
+describe("removing a chat's own note (issue 3696)", () => {
+  it('takes it off the chat and this computer, so an open doesn\'t draw it again', async () => {
+    resumes.a = rows(1, 'one')
+    const hook = mount({ storedId: 'a' })
+    await settle()
+    await act(async () => {
+      await hook.result().command('/help', [])
+    })
+    emit({ type: 'background.complete', session_id: 'live-a', payload: { task_id: 'bg_1', text: 'Logs are clean.' } })
+    const notes = () => hook.result().transcript.items.filter(item => item.kind === 'output')
+    const help = notes()[0]!.key
+    act(() => hook.result().removeNote(help))
+    expect(notes().map(note => note.text)).toEqual(['[bg bg_1]\nLogs are clean.'])
+    expect(chatNotes('h1\ndefault\na').map(note => note.key)).not.toContain(help)
+
+    hook.rerender({ storedId: 'b' })
+    await settle()
+    hook.rerender({ storedId: 'a' })
+    await settle()
+    expect(notes().map(note => note.text)).toEqual(['[bg bg_1]\nLogs are clean.'])
+  })
+
+  it('leaves the other chats\' notes and a chat with none left is dropped', () => {
+    addChatNote('x', { text: 'one', format: 'plain' })
+    addChatNote('y', { text: 'two', format: 'plain' })
+    forgetChatNote(chatNotes('x')[0]!.key)
+    expect(chatNotes('x')).toEqual([])
+    expect(chatNotes('y').map(note => note.text)).toEqual(['two'])
   })
 })
 
