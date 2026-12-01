@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { language, t } from '@shared/i18n'
 import { gateway } from '../gateway'
 import { ask } from '../state/dialogs'
@@ -33,12 +33,17 @@ export function BotHolds({ bot, botName }: { bot: string; botName: string }) {
   const [busy, setBusy] = useState<string | null>(null)
   const [picking, setPicking] = useState<string | null>(null)
   const [picked, setPicked] = useState<string[]>([])
+  // Another bot opened in the editor: the previous bot's answer is dropped.
+  const generation = useRef(0)
 
   const load = async () => {
+    const mine = ++generation.current
     setError(null)
     try {
-      setHolds(await readHolds(http, bot))
+      const read = await readHolds(http, bot)
+      if (generation.current === mine) setHolds(read)
     } catch (e) {
+      if (generation.current !== mine) return
       if ((e as { code?: unknown }).code === 404) setMissing(true)
       else setError(t('Couldn’t read the bot directory.'))
     }
@@ -47,6 +52,7 @@ export function BotHolds({ bot, botName }: { bot: string; botName: string }) {
   useEffect(() => {
     setHolds(null)
     setMissing(false)
+    setPicking(null)
     void load()
   }, [bot])
 
@@ -145,7 +151,7 @@ export function BotHolds({ bot, botName }: { bot: string; botName: string }) {
                     onChange={value => {
                       if (value === 'selected') {
                         setPicking(hold.id)
-                        setPicked(hold.level === 'selected' ? hold.levelBots : [])
+                        setPicked(hold.level === 'selected' ? hold.levelBots.filter(p => p !== bot) : [])
                       } else void setVisibility(hold, value as OwnLevel)
                     }}
                   >

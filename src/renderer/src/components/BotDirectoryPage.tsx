@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
 import { gateway } from '../gateway'
 import { useMouseBack } from '../state/mouseBack'
@@ -20,17 +20,23 @@ export function BotDirectoryPage({ profile, onBack }: { profile?: string; onBack
   const [saving, setSaving] = useState<string | null>(null)
   const [picking, setPicking] = useState<string | null>(null)
   const [picked, setPicked] = useState<string[]>([])
+  // A profile switch while the page is open: the old profile's answer is dropped.
+  const generation = useRef(0)
 
   const load = async () => {
+    const mine = ++generation.current
     setError(null)
     try {
-      setPolicy(await readPolicy(http, profile))
+      const read = await readPolicy(http, profile)
+      if (generation.current === mine) setPolicy(read)
     } catch {
-      setError(t('Couldn’t read the bot directory.'))
+      if (generation.current === mine) setError(t('Couldn’t read the bot directory.'))
     }
   }
 
   useEffect(() => {
+    setPolicy(null)
+    setPicking(null)
     void load()
   }, [profile])
 
