@@ -959,6 +959,11 @@ export class SharedBrowser {
     return !!space && this.presenter(space)?.contentsId === contentsId
   }
 
+  /** Whether this window has the browser's panel open, whether or not its panel holds the page. */
+  hasPanel(contentsId: number, key: string): boolean {
+    return this.spaces.get(key)?.presenters.has(contentsId) === true
+  }
+
   private detach(space: Workspace): void {
     const attached = space.attached
     space.attached = null

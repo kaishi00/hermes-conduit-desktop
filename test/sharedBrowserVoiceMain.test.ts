@@ -1,0 +1,125 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { IPC } from '../src/shared/ipc'
+import { browserKey } from '../src/shared/sharedBrowser'
+import { VOICE_READS_OFF } from '../src/main/sharedBrowserVoice'
+
+const fake = vi.hoisted(() => ({ browser: null as null | Record<string, ReturnType<typeof vi.fn>> }))
+const handlers = new Map<string, (...args: never[]) => unknown>()
+const sent: { channel: string; payload: unknown }[] = []
+
+vi.mock('electron', () => ({
+  BrowserWindow: { getAllWindows: () => [], fromWebContents: () => null },
+  Menu: { buildFromTemplate: () => ({ popup: () => undefined }) },
+  WebContentsView: class {},
+  app: { getPath: () => '/tmp/conduit-982', getName: () => 'Conduit', on: vi.fn() },
+  clipboard: {},
+  ipcMain: {
+    handle: (channel: string, handler: (...args: never[]) => unknown) => handlers.set(channel, handler),
+    on: (channel: string, handler: (...args: never[]) => unknown) => handlers.set(channel, handler)
+  },
+  session: { fromPartition: () => ({}) },
+  shell: {},
+  webContents: {
+    fromId: (id: number) =>
+      id === 1 ? { isDestroyed: () => false, send: (channel: string, payload: unknown) => sent.push({ channel, payload }) } : null
+  }
+}))
+
+vi.mock('../src/main/sharedBrowserWindows', () => ({ createBrowserWindow: vi.fn() }))
+
+vi.mock('../src/main/sharedBrowser', () => ({
+  SharedBrowser: class {
+    state = vi.fn()
+    hasPanel = vi.fn()
+    presents = vi.fn()
+    openForBot = vi.fn()
+    active = vi.fn()
+    hands = vi.fn()
+    paused = vi.fn(() => false)
+    marking = vi.fn(() => false)
+    command = vi.fn()
+    handsDone = vi.fn()
+    setWorking = vi.fn()
+    setAsking = vi.fn()
+    closeAll = vi.fn()
+    focusRequests: unknown
+    constructor() {
+      fake.browser = this as unknown as Record<string, ReturnType<typeof vi.fn>>
+    }
+  }
+}))
+
+vi.mock('../src/main/sharedBrowserHands', async importOriginal => {
+  const actual = await importOriginal<typeof import('../src/main/sharedBrowserHands')>()
+  return {
+    ...actual,
+    actOnPage: vi.fn(async () => ({
+      success: true,
+      acted: 'scrolled the page 720 px down',
+      view: { scrollY: 720, pageHeight: 4000, height: 800, atTop: false, atBottom: false },
+      title: 'Example',
+      url: 'https://example.com/scroll'
+    })),
+    landed: vi.fn(async () => ({ success: true, acted: 'went back', view: { scrollY: 0, pageHeight: 800, height: 800, atTop: true, atBottom: true }, title: 'Example', url: 'https://example.com/back' }))
+  }
+})
+
+import { installSharedBrowser } from '../src/main/sharedBrowserApp'
+
+const key = browserKey('https://hermes.example.com', 'default')
+const page = { sender: { id: 1, once: vi.fn() } }
+
+const chat = () => {
+  const handler = handlers.get(IPC.browserChat)!
+  handler(page as never, { sessionId: 's-1', key } as never)
+}
+
+const voice = (raw: Record<string, unknown>) => handlers.get(IPC.browserVoice)!(page as never, raw as never) as Promise<Record<string, unknown>>
+
+beforeEach(() => {
+  handlers.clear()
+  sent.length = 0
+  installSharedBrowser()
+  chat()
+  const browser = fake.browser!
+  browser.state.mockReturnValue({ key, tabs: [{ id: 't', url: 'https://example.com/', title: 'Example' }], activeId: 't', inWindow: false, working: false, paused: false })
+  browser.hasPanel.mockReturnValue(true)
+  browser.presents.mockReturnValue(false)
+  browser.active.mockReturnValue({ tabId: 't', url: 'https://example.com/', title: 'Example', contents: {} })
+  browser.hands.mockReturnValue({ tabId: 't', contents: {}, page: { who: {} } })
+})
+
+describe("the shared browser's voice handler", () => {
+  it('counts this window’s open panel as showing, even when the other window holds the page', async () => {
+    const reply = await voice({ action: 'look' })
+    expect(reply).toMatchObject({ success: true, showing: true, page: { title: 'Example', address: 'https://example.com/' } })
+    expect(fake.browser!.hasPanel).toHaveBeenCalledWith(1, key)
+    expect(fake.browser!.presents).not.toHaveBeenCalled()
+  })
+
+  it('refuses a read when the call was not allowed to read', async () => {
+    expect(await voice({ action: 'read', reads: false })).toEqual({ success: false, error: VOICE_READS_OFF })
+  })
+
+  it('opens through the bot’s open and reveals the panel', async () => {
+    fake.browser!.openForBot.mockReturnValue({ tabId: 't', url: 'https://example.com/' })
+    const reply = await voice({ action: 'open', url: 'example.com' })
+    expect(fake.browser!.openForBot).toHaveBeenCalledWith(key, 'https://example.com/')
+    expect(reply).toMatchObject({ success: true, did: 'opened the page', address: 'https://example.com/' })
+    expect(sent).toContainEqual({ channel: IPC.browserReveal, payload: key })
+  })
+
+  it('scrolls through the bot’s act, keeping the page’s controls out', async () => {
+    const reply = await voice({ action: 'scroll', to: 'down' })
+    expect(reply).toMatchObject({ success: true, did: 'scrolled the page 720 px down', now: 'about 23% of the way down', title: 'Example', address: 'https://example.com/scroll' })
+    expect(reply).not.toHaveProperty('elements')
+    expect(fake.browser!.handsDone).toHaveBeenCalledWith(key, 't')
+  })
+
+  it('goes back through the bot’s act too', async () => {
+    fake.browser!.state.mockReturnValue({ key, tabs: [{ id: 't', url: 'https://example.com/', title: 'Example', canGoBack: true }], activeId: 't', inWindow: false, working: false, paused: false })
+    const reply = await voice({ action: 'back' })
+    expect(fake.browser!.command).toHaveBeenCalledWith(key, { kind: 'back', tabId: 't' })
+    expect(reply).toMatchObject({ success: true, did: 'went back', address: 'https://example.com/back' })
+  })
+})

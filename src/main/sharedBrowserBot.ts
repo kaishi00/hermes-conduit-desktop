@@ -136,12 +136,13 @@ export const CLOSE_PART_MIN = 3
 
 /**
  * The tabs a bot's close takes, by what it named. With nothing named, the tabs the bot opened. With an
- * address, the tabs on it; and when no tab is on it, the one tab whose address has those words in it: a
- * bot names a page by the part it remembers (`/comments/1y9e1nr/`, an address without its last words),
- * and a close that wanted the whole address closed nothing and was answered as done (Eric's bot,
- * 2026-12-01: "exact-match only, and it reports success when it matched nothing"). Words more than one
- * tab has close none of them, and `matched` says how many. Words that are no address and name no tab
- * close nothing: they used to close every tab the bot had opened, as if nothing had been named.
+ * address, the tabs on it; failing that, the tabs whose address is the same but for its scheme and www;
+ * failing that, the one tab whose address has those words in it: a bot names a page by the part it
+ * remembers (`/comments/1y9e1nr/`, an address without its last words), and a close that wanted the whole
+ * address closed nothing and was answered as done (Eric's bot, 2026-12-01: "exact-match only, and it
+ * reports success when it matched nothing"). Words more than one tab has close none of them, and
+ * `matched` says how many. Words that are no address and name no tab close nothing: they used to close
+ * every tab the bot had opened, as if nothing had been named.
  */
 export function botCloses(tabs: readonly { id: string; url: string; byBot: boolean }[], raw: unknown): { asked: string; ids: string[]; matched: number } {
   const asked = typeof raw === 'string' ? raw.trim() : ''

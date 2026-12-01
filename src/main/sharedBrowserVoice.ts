@@ -72,14 +72,17 @@ interface VoiceTab {
   url: string
 }
 
-/** A tab by title and address; a page Hermes drew by its file's name, since the address the app made for it is no place to send anyone. */
-const named = (tab: { title: string; url: string }) => {
-  const drawn = drawnPageName(tab.url)
-  return drawn === null ? { title: tab.title.slice(0, TITLE_CHARS), address: tab.url.slice(0, ADDRESS_CHARS) } : { title: tab.title.slice(0, TITLE_CHARS), drawn_by_hermes: drawn.slice(0, TITLE_CHARS) }
+/** A page by address, or by the file a page Hermes drew came from: the address the app made for it is no place to send anyone. */
+const addressed = (url: string): { address: string } | { drawn_by_hermes: string } => {
+  const drawn = drawnPageName(url)
+  return drawn === null ? { address: url.slice(0, ADDRESS_CHARS) } : { drawn_by_hermes: drawn.slice(0, TITLE_CHARS) }
 }
 
+/** A tab by title and address; a page Hermes drew by its file's name, since the address the app made for it is no place to send anyone. */
+const named = (tab: { title: string; url: string }) => ({ title: tab.title.slice(0, TITLE_CHARS), ...addressed(tab.url) })
+
 /** What's up in the browser: the page on screen and the other tabs, by title and address. No page text. */
-export function voiceLook(state: { tabs: readonly VoiceTab[]; activeId: string | null; paused?: boolean }, shown = true): Record<string, unknown> {
+export function voiceLook(state: { tabs: readonly VoiceTab[]; activeId: string | null; paused?: boolean }, shown: boolean): Record<string, unknown> {
   const tabs = state.tabs.filter(tab => tab.url)
   const page = tabs.find(tab => tab.id === state.activeId)
   const others = tabs.filter(tab => tab !== page)
@@ -126,7 +129,7 @@ export function voiceDid(result: Record<string, unknown>): Record<string, unknow
     // A feed that loaded more as its end came into view: what was the bottom isn't any more.
     ...(result.grew ? { note: 'The page loaded more as it got to the bottom, so there is more below.' } : {}),
     ...(typeof result.title === 'string' && result.title ? { title: result.title.slice(0, TITLE_CHARS) } : {}),
-    ...(typeof result.url === 'string' && result.url ? { address: result.url.slice(0, ADDRESS_CHARS) } : {})
+    ...(typeof result.url === 'string' && result.url ? addressed(result.url) : {})
   }
 }
 
@@ -141,7 +144,7 @@ export function voiceRead(read: Record<string, unknown> | PageRead): Record<stri
   return {
     success: true,
     title: typeof got.title === 'string' ? got.title.slice(0, TITLE_CHARS) : '',
-    address: typeof got.url === 'string' ? got.url.slice(0, ADDRESS_CHARS) : '',
+    ...(typeof got.url === 'string' ? addressed(got.url) : { address: '' }),
     text: typeof got.text === 'string' ? got.text : '',
     ...(end < total ? { more_from: end, total_characters: total } : {}),
     note: end < total ? `${VOICE_READ_NOTE} There is more: read again with start ${end} when the user wants the rest.` : VOICE_READ_NOTE

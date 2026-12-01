@@ -56,7 +56,7 @@ describe("what a call's voice hears back", () => {
   ]
 
   it('names the page on screen and the other tabs by title and address, never a blank tab', () => {
-    expect(voiceLook({ tabs, activeId: 'a' })).toEqual({
+    expect(voiceLook({ tabs, activeId: 'a' }, true)).toEqual({
       success: true,
       page: { title: 'The Verge', address: 'https://www.theverge.com/' },
       other_tabs: [{ title: 'Example', address: 'https://example.com/' }],
@@ -72,17 +72,27 @@ describe("what a call's voice hears back", () => {
       showing: false,
       paused: true
     })
-    expect(voiceLook({ tabs: [], activeId: null })).toEqual({ success: true, note: VOICE_NO_PAGE, showing: true })
+    expect(voiceLook({ tabs: [], activeId: null }, true)).toEqual({ success: true, note: VOICE_NO_PAGE, showing: true })
   })
 
   it('names a page Hermes drew by its file, never by the address the app made for it', () => {
     const drawn = [{ id: 'd', title: 'Trip plan', url: 'conduit-page://abc123/trip%20plan.html' }]
-    expect(voiceLook({ tabs: drawn, activeId: 'd' })).toEqual({ success: true, page: { title: 'Trip plan', drawn_by_hermes: 'trip plan.html' }, showing: true })
+    expect(voiceLook({ tabs: drawn, activeId: 'd' }, true)).toEqual({ success: true, page: { title: 'Trip plan', drawn_by_hermes: 'trip plan.html' }, showing: true })
+  })
+
+  it('names a page Hermes drew by its file after a scroll or a read too', () => {
+    const drawn = 'conduit-page://abc123/trip%20plan.html'
+    const moved = voiceDid({ success: true, acted: 'scrolled the page', title: 'Trip plan', url: drawn })
+    expect(moved).toEqual({ success: true, did: 'scrolled the page', title: 'Trip plan', drawn_by_hermes: 'trip plan.html' })
+    expect(moved).not.toHaveProperty('address')
+    const read = voiceRead({ url: drawn, title: 'Trip plan', text: 'x', start: 0, end: 1, total_chars: 1 })
+    expect(read).toMatchObject({ title: 'Trip plan', drawn_by_hermes: 'trip plan.html' })
+    expect(read).not.toHaveProperty('address')
   })
 
   it('names the first few of many tabs and says how many more there are', () => {
     const many = Array.from({ length: VOICE_TABS_MAX + 4 }, (_, n) => ({ id: `t${n}`, title: `Tab ${n}`, url: `https://example.com/${n}` }))
-    const look = voiceLook({ tabs: many, activeId: 't0' }) as { other_tabs: unknown[]; more_tabs: number }
+    const look = voiceLook({ tabs: many, activeId: 't0' }, true) as { other_tabs: unknown[]; more_tabs: number }
     expect(look.other_tabs).toHaveLength(VOICE_TABS_MAX)
     expect(look.more_tabs).toBe(3)
   })

@@ -665,9 +665,9 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
     const asked = voiceAsk(raw)
     if ('error' in asked) return { success: false, error: asked.error }
     if (asked.kind === 'look') {
-      // Showing as a message's Viewing chip has it: in this window's panel, or in the browser's own window beside the chat.
+      // Showing as a message's Viewing chip has it: this window's panel is open, or the browser is in its own window.
       const state = browser.state(key)
-      return voiceLook(state, browser.presents(contentsId, key) || state.inWindow)
+      return voiceLook(state, browser.hasPanel(contentsId, key) || state.inWindow)
     }
     const found = { key, contentsId, host: bot.host, sessionId: '' }
     const answered = (reply: Record<string, unknown>): Record<string, unknown> => {
