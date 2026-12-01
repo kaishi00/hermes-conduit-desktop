@@ -160,3 +160,17 @@ describe("Google's sign-in page reads Firefox's browser, not Chromium's", () => 
     }
   })
 })
+
+describe('a page on the sign-in, by its last navigation or redirect', () => {
+  it('is on it until it goes elsewhere or is gone', () => {
+    const pages = new GoogleSignInPages()
+    expect(pages.onSignIn(4)).toBe(false)
+    pages.went(4, 'https://accounts.google.com/v3/signin/identifier')
+    expect(pages.onSignIn(4)).toBe(true)
+    pages.went(4, 'https://myaccount.google.com/')
+    expect(pages.onSignIn(4)).toBe(false)
+    pages.went(4, 'https://accounts.google.com/')
+    pages.gone(4)
+    expect(pages.onSignIn(4)).toBe(false)
+  })
+})

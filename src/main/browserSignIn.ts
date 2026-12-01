@@ -166,10 +166,15 @@ export function openSignInWindow(options: SignInWindowOptions): Promise<CookieJa
     contents.setUserAgent(named)
     if (onGoogle) setImmediate(() => !contents.isDestroyed() && void contents.loadURL(url, { userAgent: named }).catch(() => {}))
   }
+  // A redirect left the name alone: it changes once the page has loaded. Arriving at the sign-in
+  // loads it again under Firefox's; leaving it gets the plain name back without a reload.
   contents.on('did-stop-loading', () => {
-    if (contents.isDestroyed() || !google.sendsAsFirefox(contents.id, '') || contents.getUserAgent() === firefox) return
-    contents.setUserAgent(firefox)
-    contents.reload()
+    if (contents.isDestroyed()) return
+    const onSignIn = google.onSignIn(contents.id)
+    const named = onSignIn ? firefox : store.getUserAgent()
+    if (contents.getUserAgent() === named) return
+    contents.setUserAgent(named)
+    if (onSignIn) contents.reload()
   })
   contents.on('did-start-navigation', details => {
     if (details.isMainFrame && !details.isSameDocument) nameFor(details.url)

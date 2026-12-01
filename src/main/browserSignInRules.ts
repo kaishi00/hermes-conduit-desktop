@@ -95,6 +95,11 @@ export class GoogleSignInPages {
     return isGoogleSignIn(url) || (id !== undefined && this.on.has(id))
   }
 
+  /** Whether page `id` is on Google's sign-in now, going by its last navigation or redirect. */
+  onSignIn(id: number): boolean {
+    return this.on.has(id)
+  }
+
   gone(id: number): void {
     this.on.delete(id)
   }
