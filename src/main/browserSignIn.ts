@@ -12,6 +12,7 @@
  * the dashboard are tried against it (the caller's `signedIn`). Once they
  * pass, the window closes and they are the sign-in.
  */
+import { join } from 'node:path'
 import { app, BrowserWindow, nativeTheme, session } from 'electron'
 import { AuthError, cookieHeader, type CookieJar } from './auth'
 import { checkWait, cookieJarOf, firefoxHeaders, GoogleSignInPages, googleSignInUserAgent, isWebPage, lookRequest, pastSignIn, plainUserAgent, signInPartition } from './browserSignInRules'
@@ -67,7 +68,7 @@ export function openSignInWindow(options: SignInWindowOptions): Promise<CookieJa
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#0b0d12' : '#ffffff',
     autoHideMenuBar: true,
     ...(options.parent && !options.parent.isDestroyed() ? { parent: options.parent } : {}),
-    webPreferences: { session: store, contextIsolation: true, sandbox: true, nodeIntegration: false }
+    webPreferences: { session: store, contextIsolation: true, sandbox: true, nodeIntegration: false, preload: join(__dirname, '../preload/googleSignIn.js') }
   })
   const contents = window.webContents
   let finished = false

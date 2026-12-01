@@ -1,7 +1,8 @@
 /**
  * The shared browser's pages (shared/sharedBrowser.ts has what it is). Each
  * tab is a WebContentsView owned here, in a session of its bot's own, with no
- * preload and no way into the app. A tab isn't part of any window's page: a
+ * way into the app (its only preload, src/preload/googleSignIn.ts, gives the page
+ * nothing and acts only on Google's sign-in). A tab isn't part of any window's page: a
  * window that shows a bot's browser says where its page area is, and the tab
  * on screen is laid over it. So a page stays as it is when the chat changes,
  * when the panel closes, and when the browser moves to a window of its own.
@@ -690,7 +691,15 @@ export class SharedBrowser {
   private ensureView(space: Workspace, tab: Tab): WebContentsView {
     if (tab.view && !tab.view.webContents.isDestroyed()) return tab.view
     const view = new WebContentsView({
-      webPreferences: { session: this.session(space.key), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: true }
+      webPreferences: {
+        session: this.session(space.key),
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false,
+        spellcheck: true,
+        // Gives the page nothing: on Google's sign-in alone it hides what says Chromium (src/preload/googleSignIn.ts).
+        preload: join(__dirname, '../preload/googleSignIn.js')
+      }
     })
     view.setBackgroundColor('#ffffff')
     tab.view = view

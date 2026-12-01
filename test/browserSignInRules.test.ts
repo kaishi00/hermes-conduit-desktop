@@ -130,3 +130,33 @@ describe("a redirect never renames the page (Electron's main process died after 
     }
   })
 })
+
+describe("Google's sign-in page reads Firefox's browser, not Chromium's", () => {
+  it('acts on accounts.google.com over https only', async () => {
+    const { isGoogleSignInPage } = await import('../src/preload/googleSignInPage')
+    expect(isGoogleSignInPage({ protocol: 'https:', hostname: 'accounts.google.com' })).toBe(true)
+    expect(isGoogleSignInPage({ protocol: 'http:', hostname: 'accounts.google.com' })).toBe(false)
+    expect(isGoogleSignInPage({ protocol: 'https:', hostname: 'mail.google.com' })).toBe(false)
+  })
+
+  it('hides userAgentData and the passkey autofill offer', async () => {
+    const { asFirefox } = await import('../src/preload/googleSignInPage')
+    class FakeNavigator {}
+    Object.defineProperty(FakeNavigator.prototype, 'userAgentData', { get: () => ({ brands: [{ brand: 'Chromium', version: '152' }] }), configurable: true })
+    const fake = new FakeNavigator()
+    const credential = { isConditionalMediationAvailable: () => Promise.resolve(true) }
+    const g = globalThis as Record<string, unknown>
+    const before = { navigator: Object.getOwnPropertyDescriptor(g, 'navigator'), credential: g.PublicKeyCredential }
+    Object.defineProperty(g, 'navigator', { value: fake, configurable: true })
+    g.PublicKeyCredential = credential
+    try {
+      asFirefox()
+      expect('userAgentData' in fake).toBe(false)
+      await expect(credential.isConditionalMediationAvailable()).resolves.toBe(false)
+    } finally {
+      if (before.navigator) Object.defineProperty(g, 'navigator', before.navigator)
+      else delete g.navigator
+      g.PublicKeyCredential = before.credential
+    }
+  })
+})

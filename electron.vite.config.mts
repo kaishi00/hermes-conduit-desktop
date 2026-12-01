@@ -12,9 +12,14 @@ export default defineConfig({
   preload: {
     build: {
       externalizeDeps: true,
-      // The wake listener's window gets a preload of its own (src/main/wake.ts).
+      // The wake listener's window gets a preload of its own (src/main/wake.ts), and so do the pages
+      // that may sign in to Google (src/main/sharedBrowser.ts, src/main/browserSignIn.ts).
       rollupOptions: {
-        input: { index: resolve(__dirname, 'src/preload/index.ts'), wake: resolve(__dirname, 'src/preload/wake.ts') }
+        input: {
+          index: resolve(__dirname, 'src/preload/index.ts'),
+          wake: resolve(__dirname, 'src/preload/wake.ts'),
+          googleSignIn: resolve(__dirname, 'src/preload/googleSignIn.ts')
+        }
       }
     }
   },
