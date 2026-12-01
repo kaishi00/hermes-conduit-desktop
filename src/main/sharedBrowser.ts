@@ -156,11 +156,27 @@ export class SharedBrowser {
   /** Tabs on Google's sign-in, whose every request goes as Firefox's (browserSignInRules.ts). */
   private readonly googlePages = new GoogleSignInPages()
 
-  /** The name a tab's page reads, as its requests send it: Firefox's while it is on Google's sign-in. */
+  /**
+   * The name a tab's page reads, as its requests send it: Firefox's while it is on Google's sign-in.
+   * A new name reaches only the next load, so a page that just arrived at the sign-in under the
+   * old one is loaded again: Google turns away a page whose own script reads Chromium's name.
+   */
   private nameFor(contents: WebContents, url: string): void {
     const plain = contents.session.getUserAgent()
-    const named = this.googlePages.went(contents.id, url) ? googleSignInUserAgent(plain, process.platform) : plain
-    if (contents.getUserAgent() !== named) contents.setUserAgent(named)
+    const firefox = this.googlePages.went(contents.id, url)
+    const named = firefox ? googleSignInUserAgent(plain, process.platform) : plain
+    if (contents.getUserAgent() === named) return
+    contents.setUserAgent(named)
+    if (firefox) setImmediate(() => !contents.isDestroyed() && void contents.loadURL(url, { userAgent: named }).catch(() => undefined))
+  }
+
+  /** A redirect that arrived at the sign-in left the name alone (see did-redirect-navigation): it changes now, and the page loads again. */
+  private nameAfterRedirect(contents: WebContents): void {
+    if (contents.isDestroyed() || !this.googlePages.sendsAsFirefox(contents.id, '')) return
+    const named = googleSignInUserAgent(contents.session.getUserAgent(), process.platform)
+    if (contents.getUserAgent() === named) return
+    contents.setUserAgent(named)
+    contents.reload()
   }
   private kept: Record<string, KeptBrowser> | null = null
   private saveTimer: ReturnType<typeof setTimeout> | null = null
@@ -743,6 +759,7 @@ export class SharedBrowser {
     contents.on('did-redirect-navigation', details => {
       if (details.isMainFrame) this.googlePages.went(contents.id, details.url)
     })
+    contents.on('did-stop-loading', () => this.nameAfterRedirect(contents))
     contents.on('did-start-navigation', details => {
       if (!details.isMainFrame || details.isSameDocument) return
       this.nameFor(contents, details.url)
