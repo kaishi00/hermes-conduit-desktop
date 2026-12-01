@@ -37,6 +37,23 @@ describe("Mark's still-loading note (#899)", () => {
     hook.unmount()
   })
 
+  it("gives way to an error line that comes after it, as Mark's reload note on a stopped page does (#1026)", () => {
+    const hook = renderHook(({ active }: { active: BrowserTab | null }) => useBrowserNote(active), { active: tab({ loading: false }) })
+    act(() => hook.result()[1]('This page didn’t finish loading. Reload it, then try Mark.', 'loading'))
+    expect(hook.result()[0]).toBe('This page didn’t finish loading. Reload it, then try Mark.')
+    hook.rerender({ active: tab({ loading: false, error: 'This page stopped working.' }) })
+    expect(hook.result()[0]).toBeNull()
+    hook.unmount()
+  })
+
+  it("keeps a password manager's note when an error line comes", () => {
+    const hook = renderHook(({ active }: { active: BrowserTab | null }) => useBrowserNote(active), { active: tab({ loading: false }) })
+    act(() => hook.result()[1]('Filled in. Look it over, then sign in.'))
+    hook.rerender({ active: tab({ loading: false, error: 'This page stopped working.' }) })
+    expect(hook.result()[0]).toBe('Filled in. Look it over, then sign in.')
+    hook.unmount()
+  })
+
   it('goes with another tab', () => {
     const hook = noted()
     hook.rerender({ active: tab({ id: 't2' }) })
