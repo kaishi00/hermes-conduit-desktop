@@ -1856,15 +1856,19 @@ body.resizing-columns {
   border: 1px solid var(--line);
 }
 
+/* In a narrow chat the buttons go under the name, at the right, as the Artifacts viewer's head does: the name was
+   squeezed to one letter beside them (#899). */
 .file-card-row {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
-  gap: 12px;
+  gap: 8px 12px;
   min-width: 0;
 }
 
 .file-card-row .file-body {
-  flex: 1;
+  flex: 1 1 120px;
 }
 
 .file-actions {
