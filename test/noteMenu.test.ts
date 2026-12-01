@@ -64,3 +64,34 @@ it('offers nothing where notes can\'t be removed', async () => {
   expect(event.defaultPrevented).toBe(false)
   expect(menuLabels()).toEqual([])
 })
+
+function copyWith(selection: Partial<Selection> | null) {
+  const writeText = vi.fn(async () => {})
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+  const getSelection = vi.spyOn(window, 'getSelection').mockReturnValue(selection as Selection | null)
+  rightClick(host.querySelector('.command-output .command-name')!)
+  const copy = [...document.querySelectorAll<HTMLButtonElement>('.selection-menu [role="menuitem"]')].find(b => b.textContent === 'Copy')!
+  act(() => copy.click())
+  getSelection.mockRestore()
+  return writeText
+}
+
+it('copies the whole note when nothing in it is selected', async () => {
+  await draw(vi.fn())
+  expect(copyWith(null)).toHaveBeenCalledWith('See [docs](https://example.com) for more.')
+})
+
+it('copies a passage selected inside the note, as selected', async () => {
+  await draw(vi.fn())
+  const inside = host.querySelector('.command-output .command-name')!
+  const writeText = copyWith({ isCollapsed: false, rangeCount: 0, anchorNode: inside, focusNode: inside, toString: () => ' /help ' })
+  expect(writeText).toHaveBeenCalledWith(' /help ')
+})
+
+it('copies the whole note when the selection runs out of it', async () => {
+  await draw(vi.fn())
+  const inside = host.querySelector('.command-output .command-name')!
+  const outside = [...host.querySelectorAll('*')].find(el => el.textContent === 'Hi' && !el.closest('.command-output'))!
+  const writeText = copyWith({ isCollapsed: false, rangeCount: 0, anchorNode: inside, focusNode: outside, toString: () => '/help Hi' })
+  expect(writeText).toHaveBeenCalledWith('See [docs](https://example.com) for more.')
+})

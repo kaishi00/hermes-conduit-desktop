@@ -1715,8 +1715,10 @@ export function Transcript({
     e.preventDefault()
     // Copy takes the passage selected inside the note, as a reply's does, else the whole note.
     const selection = window.getSelection()
-    const picked = selection && !selection.isCollapsed && selection.anchorNode && box.contains(selection.anchorNode) ? selection.toString().trim() : ''
-    setSelectionMenu({ x: e.clientX, y: e.clientY, key: note.key, text: picked || note.text, note: true })
+    const inside = !!selection && !selection.isCollapsed && !!selection.anchorNode && !!selection.focusNode
+      && box.contains(selection.anchorNode) && box.contains(selection.focusNode)
+    const picked = inside ? selection.toString() : ''
+    setSelectionMenu({ x: e.clientX, y: e.clientY, key: note.key, text: picked.trim() ? picked : note.text, note: true })
   }
   const selectionItems = (menu: { key: string; text: string; note?: true }): MessageMenuItem[] => {
     if (menu.note) {
