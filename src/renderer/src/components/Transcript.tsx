@@ -1706,11 +1706,17 @@ export function Transcript({
       setSelectionMenu({ x: e.clientX, y: e.clientY, key: selected.key, text: selected.text })
       return
     }
-    const noteKey = onRemoveNote && e.target instanceof Element ? e.target.closest<HTMLElement>('.command-output[data-key]')?.dataset.key : undefined
-    const note = noteKey ? state.items.find(i => i.key === noteKey && i.kind === 'output') : undefined
-    if (!note || note.kind !== 'output') return
+    // A link or control inside a note keeps its own menu (Copy Link and the like).
+    const target = e.target instanceof Element ? e.target : null
+    if (!onRemoveNote || !target || target.closest('a[href], button, input, textarea')) return
+    const box = target.closest<HTMLElement>('.command-output[data-key]')
+    const note = box ? state.items.find(i => i.key === box.dataset.key && i.kind === 'output') : undefined
+    if (!box || !note || note.kind !== 'output') return
     e.preventDefault()
-    setSelectionMenu({ x: e.clientX, y: e.clientY, key: note.key, text: note.text, note: true })
+    // Copy takes the passage selected inside the note, as a reply's does, else the whole note.
+    const selection = window.getSelection()
+    const picked = selection && !selection.isCollapsed && selection.anchorNode && box.contains(selection.anchorNode) ? selection.toString().trim() : ''
+    setSelectionMenu({ x: e.clientX, y: e.clientY, key: note.key, text: picked || note.text, note: true })
   }
   const selectionItems = (menu: { key: string; text: string; note?: true }): MessageMenuItem[] => {
     if (menu.note) {
