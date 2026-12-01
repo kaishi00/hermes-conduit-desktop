@@ -1,5 +1,5 @@
 /**
- * A short train of thought for a finished run of steps, after the phone's
+ * A short account of what a finished run of steps did and what each was for, after the phone's
  * ChatStepSummaries: automatic when Settings > Chat > Step summaries is on,
  * or asked from a run (Explain these steps). Conduit asks Hermes a side
  * question through the plugin's `POST /side-question` (plugin 0.137.4+), which
@@ -93,6 +93,26 @@ const EXPLAIN_SCOPE = 'Tell only this run, nothing that came before or after.'
 
 function body(language: string, count: number): string {
   return (
+    `In ${language}, tell the user, looking back, what those steps did and what each one was for: ` +
+    'what you were looking for, why each step followed the one before, and where a result led you to try something else. ' +
+    'Your reply already gives the results, so mention one only where it changed what you did next. ' +
+    'Name the real things you were after (the question, file, page or command), never the tool names: ' +
+    'not "I ran the terminal and used search", but "First I checked whether the sandbox was fresh, so…". ' +
+    `One natural, flowing paragraph of at most ${count} words, first person, past tense: ` +
+    'no list, headings or preamble, and nothing about how many calls there were. ' +
+    "It labels those steps, folded, in the user's chat app. " +
+    'Reply with the paragraph only.'
+  )
+}
+
+/**
+ * The body until the phone's 2.5 asked for "the train of thought", which
+ * Anthropic's models can read as a request for their hidden reasoning and
+ * refuse with a usage-policy warning (araidai, 2026-11-30). Still recognized,
+ * so an older device's question stays hidden.
+ */
+function bodyBefore25(language: string, count: number): string {
+  return (
     `In ${language}, tell the user, looking back, the train of thought that led you through them: ` +
     'what you set out to find, why each step came next, and how what you learned changed your course. ' +
     'Tell it as one coherent story of intentions, not a report of outcomes: your reply already gives the results, ' +
@@ -120,10 +140,13 @@ export function isQuestion(text: string | null | undefined): boolean {
     const lead = text.lastIndexOf('In ', tell)
     const count = text.slice(tell).match(/at most (\d+) words/)
     if (lead < 0 || !count) return false
-    const told = body(text.slice(lead + 3, tell), Number(count[1]))
-    if (text.startsWith(QUESTION_HEAD)) return text === `${QUESTION_HEAD}. ${QUESTION_SCOPE} ${told}`
-    if (text.startsWith(`${EXPLAIN_HEAD}:\n`)) return text.endsWith(`\n${EXPLAIN_SCOPE} ${told}`)
-    return false
+    const language = text.slice(lead + 3, tell)
+    return [body, bodyBefore25].some(make => {
+      const told = make(language, Number(count[1]))
+      if (text.startsWith(QUESTION_HEAD)) return text === `${QUESTION_HEAD}. ${QUESTION_SCOPE} ${told}`
+      if (text.startsWith(`${EXPLAIN_HEAD}:\n`)) return text.endsWith(`\n${EXPLAIN_SCOPE} ${told}`)
+      return false
+    })
   }
   // The question until 2.2.1.
   const old = text.match(/^Describe in one short sentence[\s\S]*?Write it in ([\s\S]*?), in the past tense/)

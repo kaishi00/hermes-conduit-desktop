@@ -106,7 +106,7 @@ import type { Room } from './state/groups'
 import { useRooms } from './state/useGroups'
 import { useChat } from './state/useChat'
 import { useChatList } from './state/useChatList'
-import { askedInChat, chatIdsOf, unmatchedWaiting, type WaitingRow } from './state/needsYou'
+import { askedInChat, chatIdsOf, rowCards, unmatchedWaiting, type WaitingRow } from './state/needsYou'
 import { useRequests, useWaiting } from './state/useNeedsYou'
 import { clearExpired, useExpiredQuestions } from './state/expiredQuestions'
 import {
@@ -215,6 +215,7 @@ import {
 import { categoryFiler, categoryPatch, refilingRooms, useCategoryOrder, useRoomCategories } from './state/botCategories'
 import { StepSummarySettings } from './components/StepSummarySettings'
 import { ReplySpeedSetting } from './components/ReplySpeedSetting'
+import { CronReportSetting } from './components/CronReportSetting'
 import { PromptCacheSetting } from './components/PromptCacheSetting'
 import { PredictiveSettings } from './components/PredictiveSettings'
 import { advancedSections, chatSections, workspaceSections } from './state/profileConfig'
@@ -254,11 +255,13 @@ import { BADGE_MODE_EVENT, badgeCount, badgeImage, badgeWaitingIds, loadBadgeMod
 import { AppBadgeSetting } from './components/AppBadgeSetting'
 import { readRowFor, useOpenChatRead } from './state/openChatRead'
 import { isDone, useChatDone } from './state/chatDone'
+import { useHiddenRowReads } from './state/hiddenRows'
 import { muteOf, muteOfTarget, muteProfilesToAsk, turnNotifies, useChatMute, type MuteTarget } from './state/chatMute'
 import { SCALES, applyScale, nextScale, readScale, scaleFromStorage, shortcutFor, wheelSteps } from './state/shortcuts'
 import { ShortcutsSheet } from './components/ShortcutsSheet'
 import { HotkeySetting } from './components/HotkeySetting'
 import { LoginItemSetting } from './components/LoginItemSetting'
+import { ReopenChatWindowsSetting } from './components/ReopenChatWindowsSetting'
 import { PcControlSetting } from './components/PcControlSetting'
 import { SharedBrowserSetting } from './components/SharedBrowserSetting'
 import { usePcControl, usePcControlState } from './state/pcControl'
@@ -992,14 +995,14 @@ function Shell({
     botChat: selected.botChat === true || !!openBotChat,
     ...(selected.id ? {} : { draft: selected.draft })
   })
-  /** Starts a call in the chat on screen, keeping that chat as the call's own. */
-  const startCallHere = () => {
+  /** Starts a call in the chat on screen, keeping that chat as the call's own; `ringId` when it answers Hermes' call. */
+  const startCallHere = (ringId?: string) => {
     if (!connected || chatCall.calling) return
     setCallTurnsDone(0)
     callWasRunning.current = false
     setBridgeCall(null)
     setCallTarget(callTargetForSelection())
-    chatCall.start()
+    chatCall.start(ringId)
   }
   /** Brings the call's chat back on screen, from wherever the reader went. */
   const openCallChat = () => {
@@ -1137,11 +1140,12 @@ function Shell({
   // CallChatBridge while that chat is off screen; only End call, another bot's
   // dashboard or quitting the app ends it.
   // A call from Hermes answered here: its chat opens, then the call starts in it.
-  const answeredCall = useRef<string | null>(null)
+  const answeredCall = useRef<{ id: string; ring: string } | null>(null)
   useEffect(() => {
-    if (!answeredCall.current || answeredCall.current !== selected.id || section !== 'chats') return
+    const answered = answeredCall.current
+    if (!answered || answered.id !== selected.id || section !== 'chats') return
     answeredCall.current = null
-    startCallHere()
+    startCallHere(answered.ring)
   }, [selected.id, selected.profile, section])
   // Edit Bot closes when another section opens.
   /** Edit profile from Settings or the profile strip: the section to go back to, and a switch to Bots that keeps the editor. */
@@ -1475,6 +1479,17 @@ function Shell({
     void window.conduit.chatWindows().then(setChatWindowIds)
     return off
   }, [])
+  // Chat windows reopened at launch whose chat didn't open (issue 931): said once, together.
+  useEffect(
+    () =>
+      window.conduit.onChatWindowsNotReopened(failed => {
+        const first = failed[0]
+        if (!first) return
+        if (failed.length === 1) void tell(t('“{title}” didn’t reopen in its own window: {reason}', { title: first.title || t('Chat'), reason: first.reason }))
+        else void tell(t('{count} chat windows didn’t reopen: {titles}', { count: failed.length, titles: failed.map(f => `“${f.title || t('Chat')}”`).join(', ') }))
+      }),
+    []
+  )
   // A call started in place (a wake phrase or a ring on the chat on screen) brings back the chat that has its controls.
   useEffect(() => {
     if (calling) setDocked(null)
@@ -1911,6 +1926,9 @@ function Shell({
       ),
     []
   )
+  // A bot's background work (hidden rows) doesn't make its chat unread (state/hiddenRows).
+  const hiddenRowsHttp = useCallback((method: 'POST', path: string, body?: unknown) => gateway.http(method, path, body), [])
+  useHiddenRowReads(hiddenRowsHttp, connected, list.rows, marks, updateMarks, markHost)
   const openId = chat.storedId ?? selected.id
   const openRow = openId ? list.rows?.find(row => row.id === openId) : undefined
   // The open chat reads as read, unless it was marked unread while open (state/openChatRead).
@@ -2310,6 +2328,13 @@ function Shell({
           : orderedRoster.map(bot => ({ key: bot.name, host: status.url ?? '', bot, own: true })),
     [otherBots, status.url, orderedRoster, savedHostUrls, mixedBotOrder.order]
   )
+  // A face moved in the column (issue 3524): Bots Home's own order, or in a combined group the group's, as the faces follow.
+  const mixedProfileTiles = !!otherBots.length && !!status.url
+  const moveProfileTile = useCallback(
+    (dragged: string, target: string | null, shown: string[]) =>
+      mixedProfileTiles ? mixedBotOrder.drop(dragged, target, shown) : botOrder.drop(dragged, target, shown),
+    [mixedProfileTiles, mixedBotOrder.drop, botOrder.drop]
+  )
   const tileBadge = useCallback((tile: MixedTile) => badgeFor(tile.own ? (status.url ?? '') : tile.host), [badgeFor, status.url])
   // The profile Settings edits, resolved once so its card, Edit profile and every page below name the same one:
   // the open chat's, matched case-insensitively, else the main profile when it's gone or hidden.
@@ -2403,7 +2428,14 @@ function Shell({
     return pulseChips(savedHosts ?? [], status.url ?? '', pulseUnseen, counts, hostName).map(chip => ({ ...chip, current: chip.url === shown }))
   }, [savedHosts, status.url, pulseUnseen, keptPulse, shownPulseHost])
   const needsCount = requests.length + waitingRows.length + otherWaiting.length
-  const openRequests = useMemo(() => requests.filter(r => r.sessionId && r.sessionId === chat.liveId), [requests, chat.liveId])
+  // The chat's requests, and the questions the plugin relays from another Hermes process drawn from their rows.
+  const openRequests = useMemo(
+    () => [
+      ...requests.filter(r => r.sessionId && r.sessionId === chat.liveId),
+      ...rowCards(waiting.rows, requests, selected.profile, [chat.liveId, chat.storedId, selected.id])
+    ],
+    [requests, chat.liveId, waiting.rows, selected.profile, chat.storedId, selected.id]
+  )
   const expiredQuestions = useExpiredQuestions(chat.liveId)
   // Running and Needs approval on the list's rows: the gateway's live registry while the list shows, the
   // plugin's waiting list, and the open chat's own turn and requests.
@@ -2949,11 +2981,11 @@ function Shell({
     const profile = known?.profile ?? call.profile
     if (selected.id === id && section === 'chats' && (selected.profile ?? '') === (profile ?? '')) {
       if (!calling) {
-        startCallHere()
+        startCallHere(call.id)
       }
       return
     }
-    answeredCall.current = id
+    answeredCall.current = { id, ring: call.id }
     setSelected({ id, profile, title: known?.title ?? call.title })
     setSection('chats')
   }
@@ -3317,6 +3349,7 @@ function Shell({
                   onProfile={pickProfile}
                   otherProfile={otherProfile}
                   onEditProfile={connected ? editProfile : undefined}
+                  onMoveProfile={moveProfileTile}
                   profileTiles={profileTiles}
                   tileBadge={tileBadge}
                   otherWaits={otherWaits}
@@ -3750,6 +3783,7 @@ function Shell({
             onProfile={setChatProfile}
             tiles={profileTiles}
             badgeFor={tileBadge}
+            onMoveProfile={moveProfileTile}
             focus={taskFocus}
             onFocused={clearTaskFocus}
             hostBadge={host => badgeFor(host ?? status.url ?? '')}
@@ -4399,6 +4433,7 @@ function Settings({
           <TakeoverSettings />
           <StepSummarySettings />
           <ReplySpeedSetting />
+          <CronReportSetting />
           <PromptCacheSetting />
           <PredictiveSettings />
         </ConfigPage>
@@ -4645,6 +4680,7 @@ function Settings({
             <AskDashboardSetting hosts={status.hosts?.length ?? 0} />
             <CombineDashboardsSetting hosts={status.hosts ?? []} />
             <LoginItemSetting />
+            <ReopenChatWindowsSetting />
             <HideDockSetting />
             <GraphicsSetting />
             <UpdatesSetting />

@@ -3,6 +3,7 @@ import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { settle } from './hookHarness'
+import { setPictureHost } from '../src/renderer/src/state/gatewayPictures'
 
 const http = vi.fn()
 vi.mock('../src/renderer/src/gateway', () => ({
@@ -640,6 +641,78 @@ describe('the Artifacts page: Saved follows the dashboard and the profile (deskt
     releaseDelete({ ok: true })
     await settle()
     expect(savedChip(host).textContent).toBe('Saved 1')
+    act(() => root.unmount())
+  })
+
+  it('tries a page the viewer refused again on Refresh, and draws the repaired file', async () => {
+    setPictureHost('https://refresh-artifacts')
+    let fileReads = 0
+    http.mockImplementation(async (_method: string, path: string) => {
+      if (path.includes('report.html')) {
+        fileReads++
+        return fileReads === 1 ? { binary: true } : { text: '<p>repaired</p>' }
+      }
+      return { ok: true, items: [{ ...row('/r/report.html', 5_000), kind: 'page' }], next_before: null }
+    })
+    ;(window as unknown as { conduit: unknown }).conduit = {
+      pageUrl: async () => 'conduit-page://repaired/',
+      pageServed: async () => true
+    }
+    const path = '../src/renderer/src/components/ArtifactsPanel.tsx'
+    const { ArtifactsPanel } = (await import(/* @vite-ignore */ path)) as { ArtifactsPanel: unknown }
+    const host = document.createElement('div')
+    const root = createRoot(host)
+    act(() => root.render(createElement(ArtifactsPanel as never, { page: true, sessionIds: [] } as never)))
+    await settle()
+    const report = [...host.querySelectorAll('.artifact-row')].find(r => r.querySelector('.artifact-name')?.textContent === 'report.html')!
+    act(() => report.querySelector<HTMLButtonElement>('.artifact-main')!.click())
+    await settle()
+    expect(fileReads).toBe(1)
+    expect(host.textContent).toContain("Couldn't open this file.")
+    act(() => host.querySelector<HTMLButtonElement>('button[aria-label="Refresh"]')!.click())
+    await settle()
+    expect(fileReads).toBe(2)
+    expect(host.querySelector('.ws-viewer iframe')).toBeTruthy()
+    act(() => root.unmount())
+  })
+
+  it('does not let a page read started before Refresh overwrite the refreshed frame', async () => {
+    setPictureHost('https://refresh-race')
+    const reads: ((value: unknown) => void)[] = []
+    http.mockImplementation((_method: string, path: string) => {
+      if (path.includes('report.html')) return new Promise(resolve => reads.push(resolve))
+      return Promise.resolve({ ok: true, items: [{ ...row('/r/report.html', 5_000), kind: 'page' }], next_before: null })
+    })
+    let made = 0
+    ;(window as unknown as { conduit: unknown }).conduit = {
+      pageUrl: async () => `conduit-page://page-${++made}/`,
+      pageServed: async () => true
+    }
+    const path = '../src/renderer/src/components/ArtifactsPanel.tsx'
+    const { ArtifactsPanel } = (await import(/* @vite-ignore */ path)) as { ArtifactsPanel: unknown }
+    const host = document.createElement('div')
+    const root = createRoot(host)
+    act(() => root.render(createElement(ArtifactsPanel as never, { page: true, sessionIds: [] } as never)))
+    await settle()
+    const report = [...host.querySelectorAll('.artifact-row')].find(r => r.querySelector('.artifact-name')?.textContent === 'report.html')!
+    act(() => report.querySelector<HTMLButtonElement>('.artifact-main')!.click())
+    await settle()
+    expect(reads).toHaveLength(1)
+    act(() => host.querySelector<HTMLButtonElement>('button[aria-label="Refresh"]')!.click())
+    await settle()
+    expect(reads).toHaveLength(2)
+    await act(async () => {
+      reads[1]!({ text: '<p>new</p>' })
+      await Promise.resolve()
+    })
+    await settle()
+    await new Promise(resolve => setTimeout(resolve, 10))
+    await settle()
+    expect(host.querySelector('.ws-viewer iframe')?.getAttribute('src')).toBe('conduit-page://page-1/')
+    // The first read lands later and mints a newer address; the refreshed frame must stay.
+    reads[0]!({ text: '<p>old</p>' })
+    await settle()
+    expect(host.querySelector('.ws-viewer iframe')?.getAttribute('src')).toBe('conduit-page://page-1/')
     act(() => root.unmount())
   })
 })

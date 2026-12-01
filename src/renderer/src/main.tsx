@@ -21,7 +21,10 @@ import { applyStoredAppearance } from './state/appearance'
 import { installMouseBack } from './state/mouseBack'
 import { watchScrolling } from './state/scrollbars'
 import { followChatWidth } from './state/chatWidth'
+import { keepStorageBackedUp } from './state/storageBackup'
 
+// Local storage goes to the main process's copy as it changes, so a launch that finds it empty gets it back.
+keepStorageBackedUp()
 setLanguage(window.conduit.language.resolved)
 document.documentElement.lang = window.conduit.language.resolved
 document.documentElement.dataset.platform = window.conduit.platform

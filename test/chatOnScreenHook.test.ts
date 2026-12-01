@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderHook, settle } from './hookHarness'
-import { ASK_AGAIN_MS, CHAT_ON_SCREEN_CAPABILITY, CHAT_ON_SCREEN_PATH, useChatOnScreen } from '../src/renderer/src/state/chatOnScreen'
+import { ASK_AGAIN_MS, ASK_GIVE_UP_MS, CHAT_ON_SCREEN_CAPABILITY, CHAT_ON_SCREEN_PATH, useChatOnScreen } from '../src/renderer/src/state/chatOnScreen'
 
 type Props = { running: boolean; watched?: () => Promise<boolean>; shown?: boolean }
 let puts: { path: string; body: Record<string, unknown> }[] = []
@@ -171,5 +171,40 @@ describe('chat on screen in a window', () => {
     await flush()
     expect(calls).toBe(2)
     h!.unmount()
+  })
+
+  it('asks once when a docked chat mounts during a running turn', async () => {
+    let calls = 0
+    const ask = () => {
+      calls++
+      return Promise.resolve(true)
+    }
+    const h = hook({ running: true, watched: ask })
+    window.dispatchEvent(new KeyboardEvent('keydown'))
+    await flush()
+    expect(calls).toBe(1)
+    expect(puts.map(p => p.body.hold_s)).toEqual([90])
+    h.unmount()
+  })
+
+  it('lets the next poll ask after an urgent ask never answers', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] })
+    let calls = 0
+    const ask = () => {
+      calls++
+      return new Promise<boolean>(() => undefined)
+    }
+    const h = hook({ running: false, watched: ask })
+    window.dispatchEvent(new KeyboardEvent('keydown'))
+    await flush()
+    expect(calls).toBe(1)
+    // A turn starts; its ask is the newest and never settles.
+    h.rerender({ running: true, watched: ask })
+    await flush()
+    expect(calls).toBe(2)
+    await vi.advanceTimersByTimeAsync(ASK_GIVE_UP_MS + 5_000)
+    await flush()
+    expect(calls).toBe(3)
+    h.unmount()
   })
 })

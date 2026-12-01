@@ -135,6 +135,7 @@ function drawnSettings(): IndexedSetting[] {
     { id: 'main.askDashboard', label: t('Saved Dashboards'), page: 'main', section: app, terms: [t('Ask Which Dashboard at Launch')] },
     { id: 'main.combine', label: t('Combine Dashboards'), page: 'main', section: app },
     { id: 'main.openAtSignIn', label: t('Open at Sign-In'), page: 'main', section: app, terms: [t('Open Conduit when I sign in to this computer')] },
+    { id: 'main.reopenChatWindows', label: t('Chat Windows'), page: 'main', section: app, terms: [t('Reopen Chat Windows')] },
     { id: 'main.menuBar', label: t('Menu Bar'), page: 'main', section: app, terms: [t('Hide from the Dock when the window is closed')] },
     { id: 'main.graphics', label: t('Graphics'), page: 'main', section: app, terms: [t('Use graphics acceleration')] },
     { id: 'main.updates', label: t('Updates'), page: 'main', section: app, terms: [t('Install updates automatically')] },
@@ -155,6 +156,17 @@ function drawnSettings(): IndexedSetting[] {
       page: 'main',
       section: t('Browser'),
       terms: [t('Default browser'), t('Conduit’s browser'), t('Where a link in a chat opens when you click it. A right-click on a link offers both.')],
+      needs: 'connected'
+    },
+    {
+      id: 'main.browserCalls',
+      label: t('Voice calls'),
+      page: 'main',
+      section: t('Browser'),
+      terms: [
+        t('Read pages aloud'),
+        t('In a call, the voice is told which page is showing here, and can open a page, scroll it and go back on its own. With this on, it can also read the page to you: the page’s text then goes to the company that runs the call’s voice. Applies to the next call.')
+      ],
       needs: 'connected'
     },
     { id: 'main.browserBot', label: t('Bot'), page: 'main', section: t('Browser'), terms: [t('Each bot has a browser of its own: its tabs, its sign-ins, and what it may do there without asking.')], needs: 'connected' },
@@ -213,6 +225,7 @@ function drawnSettings(): IndexedSetting[] {
     { id: 'chat.takeover', label: t('Take over automatically'), page: 'chat', section: t('Chats open on your computer') },
     { id: 'chat.stepSummaries', label: t('Describe finished steps'), page: 'chat', section: t('Step summaries') },
     { id: 'chat.replySpeed', label: t('Show reply speed'), page: 'chat', section: t('Reply speed'), terms: [t('Show reply speed in the composer')] },
+    { id: 'chat.cronReportsOpen', label: t('Open reports in full'), page: 'chat', section: t('Scheduled job reports') },
     { id: 'chat.promptCache', label: t('Show prompt cache in the composer'), page: 'chat', section: t('Prompt cache'), terms: [t('Cache live'), t('Cache cold')] },
     { id: 'chat.suggest', label: t('Suggest replies'), page: 'chat', section: t('Predictive') },
     { id: 'chat.suggestCount', label: t('How many'), page: 'chat', section: t('Predictive'), fallback: 'chat.suggest' },

@@ -119,6 +119,8 @@ interface Props {
   onProfile?: (profile: string | null) => void
   /** Edit profile from a face's right-click in the column. */
   onEditProfile?: (bot: Bot) => void
+  /** A face dragged, or moved from its menu, to another place in the column (ProfileColumn's onMove). */
+  onMoveProfile?: (dragged: string, target: string | null, shown: string[]) => void
   /**
    * The column's faces: in a combined group every dashboard's profiles in the
    * group's order (state/botOrder mixedTiles); else this dashboard's bots.
@@ -230,6 +232,7 @@ export function ChatList({
   profile = null,
   onProfile,
   onEditProfile,
+  onMoveProfile,
   profileTiles,
   tileBadge,
   otherWaits,
@@ -751,6 +754,7 @@ export function ChatList({
             waits={tile => (tile.own ? (profileMarks.waits.get(tile.bot.name.toLowerCase()) ?? 0) : (otherWaits?.(tile) ?? 0))}
             onShowInAll={canGroup ? () => setShowInAll(true) : undefined}
             onEditProfile={onEditProfile}
+            onMove={onMoveProfile}
           />
           {showInAll && bots ? (
             <ShowInAll

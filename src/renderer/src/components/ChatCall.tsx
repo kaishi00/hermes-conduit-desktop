@@ -59,8 +59,8 @@ export interface ChatCallState {
   nextMode: VoiceMode
   /** Starts a call in the mode Settings > Voice has, or ends the one running. */
   toggle: () => void
-  /** Starts a call in the mode Settings > Voice has (a wake phrase, a ring answered). */
-  start: () => void
+  /** Starts a call in the mode Settings > Voice has (a wake phrase, a ring answered: its id goes with the call's save). */
+  start: (ringId?: string) => void
   end: () => void
   /** A saved call's Resume: a live call in its chat that continues it, on the mode picked now. */
   resume: (callId: string, call: CallTranscript) => void
@@ -93,17 +93,23 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
   const asksConsent = calling && isLive(callMode) && !consented(callMode)
   // Resume call, from a saved call's card: a live call in its chat that continues it, on the mode picked now.
   const [resume, setResume] = useState<CallResume | null>(null)
+  // The ring of a call from Hermes this call answers: its save hands the chat what was said (notifier#1205).
+  const [ringId, setRingId] = useState<string | null>(null)
   useEffect(() => {
-    if (!calling) setResume(null)
+    if (calling) return
+    setResume(null)
+    setRingId(null)
   }, [calling])
   // The mode is set with the call, never a render later: a Classic call drawn first would open the microphone.
-  const start = () => {
+  const start = (ring?: string) => {
     setCallMode(voiceMode())
+    setRingId(ring || null)
     setCalling(true)
   }
   const toggle = () => {
     if (!calling) setCallMode(voiceMode())
     setResume(null)
+    setRingId(null)
     setCalling(!calling)
   }
   const resumeCall = (callId: string, call: CallTranscript) => {
@@ -330,7 +336,8 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
       onLeft: callLeft,
       onClassic: () => setCallMode('classic'),
       requests,
-      resume: resume ?? undefined
+      resume: resume ?? undefined,
+      ringId
     }
     return asksConsent && isLive(callMode) ? (
       <ProviderConsentSheet mode={callMode} onAllow={() => setConsentGiven(n => n + 1)} onCancel={end} />

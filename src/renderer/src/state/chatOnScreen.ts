@@ -221,27 +221,39 @@ const withProfile = (path: string, profile?: string) => (profile ? `${path}?prof
  * starting asks at once too, so the main window just brought to front counts from its first hold.
  */
 const DOCKED_CHECK_MS = 5_000
+/** How long one ask may stay unanswered before the next poll may try again. */
+export const ASK_GIVE_UP_MS = 15_000
 
 /** Whether the page is watched, by `watched` (a docked chat: the main window in front), asked while `asking`. */
 function useWatched(watched: (() => Promise<boolean>) | undefined, asking: boolean, running: boolean): boolean {
   const [on, setOn] = useState(false)
   const askNow = useRef<(() => void) | null>(null)
+  const wasRunning = useRef(running)
   useEffect(() => {
     if (!watched || !asking) return
     let live = true
     let inFlight = false
     let generation = 0
+    let stalled: ReturnType<typeof setTimeout> | null = null
     // One ask at a time: a stalled one doesn't pile others up behind it. A turn start is urgent: it replaces a
     // pending answer instead of using it, and only the newest answer may set the hold.
     const ask = (urgent = false) => {
       if (inFlight && !urgent) return
       const mine = ++generation
       inFlight = true
+      if (stalled) clearTimeout(stalled)
+      // An answer that never comes must not keep every later poll from asking.
+      stalled = setTimeout(() => {
+        if (live && mine === generation) inFlight = false
+        stalled = null
+      }, ASK_GIVE_UP_MS)
       let answer: Promise<boolean>
       try {
         answer = Promise.resolve(watched())
       } catch {
         inFlight = false
+        if (stalled) clearTimeout(stalled)
+        stalled = null
         if (live && mine === generation) setOn(false)
         return
       }
@@ -249,7 +261,11 @@ function useWatched(watched: (() => Promise<boolean>) | undefined, asking: boole
         .then(v => { if (live && mine === generation) setOn(v === true) },
           () => { if (live && mine === generation) setOn(false) })
         .finally(() => {
-          if (mine === generation) inFlight = false
+          if (mine === generation) {
+            inFlight = false
+            if (stalled) clearTimeout(stalled)
+            stalled = null
+          }
         })
     }
     ask()
@@ -259,13 +275,16 @@ function useWatched(watched: (() => Promise<boolean>) | undefined, asking: boole
       live = false
       askNow.current = null
       clearInterval(timer)
+      if (stalled) clearTimeout(stalled)
       // Shown again, it starts from a fresh answer, never the last one: a stale yes would hold, then release.
       setOn(false)
     }
   }, [watched, asking])
   // A turn starting asks at once, so the main window just brought to front counts without waiting for the next ask.
+  // A chat that mounts during a turn already asked above; asking again would throw that first answer away.
   useEffect(() => {
-    if (running) askNow.current?.()
+    if (running && !wasRunning.current) askNow.current?.()
+    wasRunning.current = running
   }, [running])
   return on
 }

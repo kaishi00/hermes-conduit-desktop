@@ -241,6 +241,30 @@ describe('withChatNotes', () => {
     ])
   })
 
+  it('finds the row a note followed under the new id a compaction stored it under (desktop#934)', () => {
+    const said = (id: number, kind: 'user' | 'assistant', text: string) => ({ kind, key: `row-${id}`, text }) as TranscriptItem
+    const output = (key: string, text: string) => ({ kind: 'output', key, command: '/compress', text, format: 'plain' }) as TranscriptItem
+    rememberChatNotes('chat', {
+      items: [said(1, 'user', 'Q1'), said(2, 'assistant', 'A1'), said(3, 'user', 'Q2'), said(4, 'assistant', 'A2'), output('note-1', 'Compressed #1')]
+    } as TranscriptState)
+    // The summary and the kept tail under new ids, then two more turns: the note stays after A2.
+    const after = withChatNotes(
+      { items: [said(10, 'user', '[summary #1]'), said(11, 'user', 'Q2'), said(12, 'assistant', 'A2'), said(13, 'user', 'Q3'), said(14, 'assistant', 'A3')] } as TranscriptState,
+      chatNotes('chat')
+    )
+    expect(after.items.map(item => item.key)).toEqual(['row-10', 'row-11', 'row-12', 'note-1', 'row-13', 'row-14'])
+  })
+
+  it('finds a row by its id order when its words are gone', () => {
+    const text = (key: string, value: string): TranscriptItem => ({ kind: 'user', key, text: value }) as TranscriptItem
+    const followed = { key: 'note-7', after: 'row-4', afterSays: 'user\tgone', text: 'n7', format: 'plain' } as ChatNote
+    expect(withChatNotes(state(text('row-10', 'new'), text('row-12', 'new')), [followed]).items.map(i => i.key)).toEqual([
+      'note-7',
+      'row-10',
+      'row-12'
+    ])
+  })
+
   it("doesn't draw a note twice", () => {
     const drawn = withChatNotes(state(row('row-1')), [note('n1', 'row-1')])
     expect(withChatNotes(drawn, [note('n1', 'row-1')])).toBe(drawn)
@@ -252,7 +276,7 @@ describe('withChatNotes', () => {
     expect(kept).toHaveLength(MAX_CHAT_NOTES)
     expect(kept.at(-1)?.text).toBe(`n${MAX_CHAT_NOTES + 2}`)
     rememberChatNotes('d', state(row('row-1'), { kind: 'output', key: 'note-x', text: 'x', format: 'plain' }))
-    expect(chatNotes('d')).toEqual([{ key: 'note-x', after: 'row-1', text: 'x', format: 'plain' }])
+    expect(chatNotes('d')).toEqual([{ key: 'note-x', after: 'row-1', afterSays: 'user\trow-1', text: 'x', format: 'plain' }])
     expect(chatNotes('c')).toHaveLength(MAX_CHAT_NOTES - 1)
   })
 

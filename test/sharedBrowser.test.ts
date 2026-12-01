@@ -22,9 +22,9 @@ import {
   typedAddress,
   type BrowserState
 } from '../src/shared/sharedBrowser'
-import { LATER_OPEN_CHATS, LATER_OPEN_MS, LATER_OPENS_PER_CHAT, LaterOpens, NO_PAGE, PAGE_TEXT_NOTE, PREVIEW_READ_MAX_CHARS, WORKING_BETWEEN_STEPS_MS, WORKING_LINGERS_MS, WorkingLine, answer, failure, windowText, withTabs } from '../src/main/sharedBrowserBot'
+import { CLOSED_ADDRESSES_MAX, LATER_OPEN_CHATS, LATER_OPEN_MS, LATER_OPENS_PER_CHAT, LaterOpens, NO_PAGE, PAGE_TEXT_NOTE, PREVIEW_READ_MAX_CHARS, WORKING_BETWEEN_STEPS_MS, WORKING_LINGERS_MS, WorkingLine, answer, botCloses, closedAddresses, failure, sameAddress, windowText, withTabs } from '../src/main/sharedBrowserBot'
 import { BROWSER_COLUMN, CHAT_BESIDE_BROWSER, askedDraft, botAtWork, chatNote, clippedBox, coverPoints, drawnBox, reachesOver, shownBrowserWidth, viewedPage } from '../src/renderer/src/state/sharedBrowser'
-import { reportBody, surfaceFor } from '../src/renderer/src/state/turnSurface'
+import { closedBody, reportBody, surfaceFor } from '../src/renderer/src/state/turnSurface'
 
 const HOST = 'https://hermes.example.com'
 
@@ -533,11 +533,86 @@ describe('a page the bot opened while its chat was off screen (Eric, 2026-11-30)
     // A close with no address is every page the bot opened.
     later.drop(HOST, 'chat-1')
     expect(later.take(HOST, 'chat-1', 1)).toEqual([])
+    // A part of an address takes the one waiting page that has it, as it takes a tab; words no page has take none.
+    later.hold(HOST, 'chat-1', 'https://example.com/r/comments/1y9e1nr/a_title/', undefined, 0)
+    later.hold(HOST, 'chat-1', 'https://example.com/b', undefined, 0)
+    later.drop(HOST, 'chat-1', '/comments/1y9e1nr/')
+    later.drop(HOST, 'chat-1', 'the page about llamas')
+    expect(later.take(HOST, 'chat-1', 1).map(page => page.url)).toEqual(['https://example.com/b'])
     later.hold(HOST, 'chat-1', 'https://example.com/old', undefined, 0)
     later.hold(HOST, 'chat-1', 'https://example.com/new', undefined, LATER_OPEN_MS - 10)
     expect(later.take(HOST, 'chat-1', LATER_OPEN_MS).map(page => page.url)).toEqual(['https://example.com/new'])
     for (let chat = 0; chat <= LATER_OPEN_CHATS; chat++) later.hold(HOST, `chat-${chat}`, 'https://example.com/', undefined, 0)
     expect(later.take(HOST, 'chat-0', 1)).toEqual([])
     expect(later.take(HOST, `chat-${LATER_OPEN_CHATS}`, 1)).toHaveLength(1)
+  })
+})
+
+describe("the tabs a bot's close takes", () => {
+  const tabs = [
+    { id: 'sub', url: 'https://www.reddit.com/r/hermes/', byBot: false },
+    { id: 'post', url: 'https://www.reddit.com/r/hermes/comments/1y9e1nr/a_long_title/', byBot: false },
+    { id: 'other', url: 'https://www.reddit.com/r/hermes/comments/1y9f2aa/another_one/', byBot: true },
+    { id: 'blank', url: '', byBot: false }
+  ]
+
+  it('closes the tab on the address, whatever its last slash and fragment', () => {
+    expect(botCloses(tabs, 'https://www.reddit.com/r/hermes')).toEqual({ asked: 'https://www.reddit.com/r/hermes', ids: ['sub'], matched: 1 })
+    expect(botCloses(tabs, ' https://www.reddit.com/r/hermes/#top ').ids).toEqual(['sub'])
+    expect(sameAddress('https://a.example/x/', 'https://a.example/x#part')).toBe(true)
+    expect(sameAddress('', '')).toBe(false)
+    // Two tabs on the very address named both close: what closed is the ids, however many the words fit.
+    const twice = [...tabs, { id: 'again', url: 'https://www.reddit.com/r/hermes/#new', byBot: true }]
+    expect(botCloses(twice, 'https://www.reddit.com/r/hermes/')).toEqual({ asked: 'https://www.reddit.com/r/hermes/', ids: ['sub', 'again'], matched: 2 })
+  })
+
+  it('closes the one tab whose address has the words a bot named', () => {
+    // Eric's bot, 2026-12-01: four closes of a part of an address closed nothing, and each was answered as done.
+    expect(botCloses(tabs, '/comments/1y9e1nr/')).toEqual({ asked: '/comments/1y9e1nr/', ids: ['post'], matched: 1 })
+    expect(botCloses(tabs, 'https://www.reddit.com/r/hermes/comments/1y9f2aa').ids).toEqual(['other'])
+    // Without the www the address is no tab's, and its words are one tab's.
+    expect(botCloses(tabs, 'reddit.com/r/hermes/comments/1y9e1nr').ids).toEqual(['post'])
+    expect(botCloses(tabs, 'A_LONG_TITLE').ids).toEqual(['post'])
+    // The whole address but for its www, or with http for https: still that tab's.
+    expect(botCloses(tabs, 'https://reddit.com/r/hermes/comments/1y9e1nr').ids).toEqual(['post'])
+    expect(botCloses(tabs, 'http://www.reddit.com/r/hermes/comments/1y9f2aa/').ids).toEqual(['other'])
+  })
+
+  it('closes none when the words are more than one tab’s, or no tab’s', () => {
+    expect(botCloses(tabs, '/comments/')).toEqual({ asked: '/comments/', ids: [], matched: 2 })
+    expect(botCloses(tabs, 'reddit.com')).toEqual({ asked: 'reddit.com', ids: [], matched: 3 })
+    expect(botCloses(tabs, '/comments/zzz/')).toEqual({ asked: '/comments/zzz/', ids: [], matched: 0 })
+    // Too few letters to name a tab by.
+    expect(botCloses([tabs[1]], 'it').ids).toEqual([])
+  })
+
+  it('takes words from the start of one of the address’s own, so another site is never closed for a name inside its name', () => {
+    const sites = [{ id: 'not', url: 'https://notexample.com/shop', byBot: true }]
+    expect(botCloses(sites, 'example.com')).toEqual({ asked: 'example.com', ids: [], matched: 0 })
+    expect(botCloses(sites, 'hop').ids).toEqual([])
+    expect(botCloses(sites, 'shop').ids).toEqual(['not'])
+    expect(botCloses(sites, 'notexample.co').ids).toEqual(['not'])
+    expect(botCloses([...sites, { id: 'sub', url: 'https://docs.example.com/', byBot: true }], 'example.com').ids).toEqual(['sub'])
+  })
+
+  it('closes what the bot opened when nothing is named, and nothing for words that are no address', () => {
+    expect(botCloses(tabs, '')).toEqual({ asked: '', ids: ['other'], matched: 1 })
+    expect(botCloses(tabs, undefined).ids).toEqual(['other'])
+    expect(botCloses(tabs, '   ').ids).toEqual(['other'])
+    // Words that are no address used to count as nothing named, and closed every tab the bot had opened.
+    expect(botCloses(tabs, 'the reddit thread about llamas').ids).toEqual([])
+    expect(botCloses(tabs, '/nowhere/at/all').ids).toEqual([])
+  })
+
+  it('names web addresses in what it tells the plugin, the first few', () => {
+    expect(closedAddresses(['https://a.example/', '', 'about:blank', 'https://b.example/x y', `https://c.example/${'x'.repeat(3000)}`, 'http://d.example/'])).toEqual(['https://a.example/', 'http://d.example/'])
+    expect(closedAddresses(Array.from({ length: 40 }, (_, n) => `https://a.example/${n}`))).toHaveLength(CLOSED_ADDRESSES_MAX)
+    expect(closedBody({ key: 'k', sessionId: 's1', asked: '/comments/1/', closed: [], open: ['https://a.example/'], matched: 0 })).toEqual({
+      session_id: 's1',
+      url: '/comments/1/',
+      closed: [],
+      open: ['https://a.example/'],
+      matched: 0
+    })
   })
 })

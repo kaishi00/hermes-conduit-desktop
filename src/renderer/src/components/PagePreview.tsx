@@ -20,11 +20,26 @@ const kept: PageCache = new Map()
 const reading = new Map<string, Promise<string | null>>()
 let keptHost: string | null = null
 
-/** Artifacts Refresh forgets every page on this host so an edited HTML file is read again. */
+/** Artifacts Refresh forgets every page in this window so an edited HTML file is read again. */
 export function forgetPageCache(): void {
   kept.clear()
   reading.clear()
   keptHost = null
+  window.dispatchEvent(new Event(PAGE_CACHE_REFRESHED))
+}
+
+/** Fired by Artifacts Refresh: every drawn page asks its address again, so an edited file isn't the old frame. */
+export const PAGE_CACHE_REFRESHED = 'conduit:page-cache-refreshed'
+
+/** Counts Artifacts Refresh while this component is mounted. */
+function usePageCacheRefresh(): number {
+  const [refreshed, setRefreshed] = useState(0)
+  useEffect(() => {
+    const again = () => setRefreshed(current => current + 1)
+    window.addEventListener(PAGE_CACHE_REFRESHED, again)
+    return () => window.removeEventListener(PAGE_CACHE_REFRESHED, again)
+  }, [])
+  return refreshed
 }
 
 /** A page's address on the page scheme, read from this host once; null when it can't be shown. */
@@ -119,6 +134,7 @@ export function PageFrame({
 /** Hermes' `::preview{file="…"}` in a reply, after the phone's HTMLPreviewBlock; `fallback` when it can't be drawn. */
 export function PagePreview({ path, name, fallback }: { path: string; name: string; fallback: ReactNode }) {
   const profile = useContext(PictureProfile)
+  const refreshed = usePageCacheRefresh()
   const [url, setUrl] = useState<string | null | undefined>(undefined)
   useEffect(() => {
     let live = true
@@ -127,7 +143,7 @@ export function PagePreview({ path, name, fallback }: { path: string; name: stri
     return () => {
       live = false
     }
-  }, [path, profile])
+  }, [path, profile, refreshed])
   if (url === null) return <>{fallback}</>
   return (
     <PageCard
@@ -145,6 +161,7 @@ export function PagePreview({ path, name, fallback }: { path: string; name: stri
  */
 export function ReplyPage({ html, ready }: { html: string; ready: boolean }) {
   const [url, setUrl] = useState<string | null | undefined>(undefined)
+  const refreshed = usePageCacheRefresh()
   useEffect(() => {
     if (!ready) return
     let live = true
@@ -158,7 +175,7 @@ export function ReplyPage({ html, ready }: { html: string; ready: boolean }) {
     return () => {
       live = false
     }
-  }, [html, ready])
+  }, [html, ready, refreshed])
   if (!ready) {
     return (
       <div className="page-preview">

@@ -14,7 +14,8 @@ beforeAll(async () => {
   Markdown = ((await import(/* @vite-ignore */ path)) as { Markdown: typeof Markdown }).Markdown
 })
 
-const draw = (text: string) => renderToStaticMarkup(createElement(Markdown as never, { text }))
+// Each block's dir="auto" (textDirection, desktop #943) has its own test; these read the rest.
+const draw = (text: string) => renderToStaticMarkup(createElement(Markdown as never, { text })).replaceAll(' dir="auto"', '')
 
 describe('pages written in a reply', () => {
   it('starts at a page tag at a line’s start, never at a text tag or prose', () => {

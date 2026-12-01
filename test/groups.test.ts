@@ -3,6 +3,7 @@ import {
   addToDraft,
   addressing,
   pickableMembers,
+  roomMentionChoices,
   approveParams,
   approveResolved,
   roomApproval,
@@ -322,6 +323,19 @@ describe('the To row', () => {
   it('puts the picks the text doesn’t tag in front, in the order picked', () => {
     expect(addressing('what now?', ['Zhongli', 'furina'], members)).toBe('@Zhongli @furina what now?')
     expect(addressing('@furina what now?', ['zhongli', 'furina'], members)).toBe('@zhongli @furina what now?')
+  })
+
+  it('leaves out a member out of a room over Links', () => {
+    expect(pickableMembers([...members, { memberId: 'gone', handle: 'gone', out: 'left' }]).map(m => m.memberId)).toEqual(['furina', 'zhongli'])
+  })
+
+  it('lists the same members as @ is typed, then everyone (issue 3657)', () => {
+    expect(roomMentionChoices(members)).toEqual([
+      { tag: 'furina', title: 'Furina' },
+      { tag: 'Zhongli', title: 'Zhongli' },
+      { tag: 'all', title: 'Everyone' }
+    ])
+    expect(roomMentionChoices([])).toEqual([{ tag: 'all', title: 'Everyone' }])
   })
 
   it('tags files sent alone and leaves out a pick that left', () => {

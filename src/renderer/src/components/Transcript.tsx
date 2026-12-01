@@ -1,7 +1,7 @@
-import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties } from 'react'
 import { chatScaleNow, keepPlaceOnScale, rescaledTop } from '../state/chatScale'
 import { flushSync } from 'react-dom'
-import { mediaKind, splitReply, withoutBoardLines } from '../state/media'
+import { cronReportMediaTags, cronReportPreview, mediaKind, splitReply, withoutBoardLines } from '../state/media'
 import { PagePreview, ReplyPage } from './PagePreview'
 import { baseName, type Attachment } from '../state/text'
 import { displayName } from '../state/attachments'
@@ -19,6 +19,7 @@ import { heldStart, nearTop, olderStart, registerRowOpener, rowElement, rowIndex
 import { WorkLinkCard, WorkLinks } from './WorkLinkCard'
 import { linkNamedRefs, linkSessionRefs, splitWorkLinks } from '../state/workLinks'
 import { Markdown, StreamingMarkdown } from './Markdown'
+import { useCronReportsOpenInFull } from '../state/cronReports'
 import { GatewayPicture, PictureImage, PictureProfile } from './Picture'
 import { gateway } from '../gateway'
 import { readDataUrlPath } from '../state/gatewayPictures'
@@ -231,6 +232,29 @@ export function ReactionChips({ reactions, author, onPick }: { reactions: Reacti
       })}
     </div>
   )
+}
+
+/**
+ * Your message's words: a voice message's transcript as it was said, anything else as Markdown,
+ * as the phone's bubble draws it (UserMessageContent's MarkdownText; araidai, 2026-11-30).
+ */
+export function UserWords({ words }: { words: string }) {
+  const voice = parseVoiceMessage(words)
+  if (voice)
+    return (
+      <div className="bubble voice-bubble">
+        <span className="voice-head">
+          <Icon name="mic" />
+          {t('Voice message')} · {voice.duration}
+        </span>
+        {voice.transcript ? <span>{voice.transcript}</span> : null}
+      </div>
+    )
+  return words.trim() ? (
+    <div className="bubble md-bubble">
+      <Markdown text={words} />
+    </div>
+  ) : null
 }
 
 /** The "Replying to" card on a sent message: the quoted message in a line, a click away. */
@@ -660,7 +684,6 @@ function DelegationCard({ title, entries, at }: { title: string; entries: Delega
   )
 }
 
-/** A scheduled job's report the bot was only shown, after the phone's CronReportCard: folded to a preview, Show all opens it. */
 /** A voice call saved with this chat, where it started, after the phone's VoiceCallMarkerCard. */
 function CallCard({ startedAt, endedAt, onOpen }: { startedAt: number; endedAt: number; onOpen?: () => void }) {
   const length = callLength(endedAt - startedAt)
@@ -684,8 +707,39 @@ function CallCard({ startedAt, endedAt, onOpen }: { startedAt: number; endedAt: 
   )
 }
 
-function CronReportCard({ job, report, at }: { job: string; report: string; at?: number }) {
-  const [open, setOpen] = useState(false)
+/**
+ * A card's folded text drawn as its markdown, after the phone's BotWorkLook.rendered (issue desktop#785):
+ * a heading at the text's size, marks and links drawn, never the raw `###` or `**`. It stops at `lines`
+ * lines, fading out its last when there is more.
+ */
+function FoldedMarkdown({ text, lines }: { text: string; lines: number }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [cut, setCut] = useState(false)
+  useLayoutEffect(() => {
+    const box = ref.current
+    if (!box) return
+    const measure = () => setCut(box.scrollHeight > box.clientHeight + 1)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(box)
+    return () => observer.disconnect()
+  }, [text])
+  return (
+    // Inert: Show all is the card's one control, so a link clipped out of sight never takes focus.
+    <div ref={ref} className={cut ? 'folded-markdown cut' : 'folded-markdown'} style={{ '--folded-lines': lines } as CSSProperties} inert>
+      <Markdown text={text} />
+    </div>
+  )
+}
+
+/** A scheduled job's report the bot was only shown, after the phone's CronReportCard: folded to a preview, Show all opens it. */
+export function CronReportCard({ job, report, at }: { job: string; report: string; at?: number }) {
+  // Settings > Chat > Open reports in full sets where it starts; Show all and Show less still fold one.
+  const opensInFull = useCronReportsOpenInFull()
+  const [tapped, setTapped] = useState<boolean | null>(null)
+  const open = tapped ?? opensInFull
+  const shown = useMemo(() => cronReportMediaTags(report), [report])
+  const folded = useMemo(() => cronReportPreview(report), [report])
   return (
     <div className="cron-report">
       <div className="cron-report-head">
@@ -693,12 +747,12 @@ function CronReportCard({ job, report, at }: { job: string; report: string; at?:
         <strong>{job}</strong>
         <span className="spacer" />
         {report ? (
-          <button className="link" aria-expanded={open} onClick={() => setOpen(o => !o)}>
+          <button className="link" aria-expanded={open} onClick={() => setTapped(!open)}>
             {open ? t('Show less') : t('Show all')}
           </button>
         ) : null}
       </div>
-      {report ? <div className={open ? 'cron-report-body' : 'cron-report-body folded'}>{open ? <Markdown text={report} /> : report}</div> : null}
+      {report ? <div className="cron-report-body">{open ? <Reply text={shown} /> : <FoldedMarkdown text={folded} lines={6} />}</div> : null}
       <span className="meta">
         {t('Scheduled job report')}
         {at ? ` · ${clock(at)}` : ''}
@@ -708,7 +762,7 @@ function CronReportCard({ job, report, at }: { job: string; report: string; at?:
 }
 
 /** A workstream's brief from the bot coordinating it, after the phone's WorkstreamBriefCard: the task folded to a few lines, Show all opens it. */
-function BriefCard({ bot, task, words, at }: { bot: string; task: string; words?: string; at?: number }) {
+export function BriefCard({ bot, task, words, at }: { bot: string; task: string; words?: string; at?: number }) {
   const [open, setOpen] = useState(false)
   return (
     <div className="cron-report brief-card">
@@ -719,7 +773,7 @@ function BriefCard({ bot, task, words, at }: { bot: string; task: string; words?
           {open ? t('Show less') : t('Show all')}
         </button>
       </div>
-      <div className={open ? 'cron-report-body' : 'cron-report-body brief-folded'}>{open ? <Markdown text={task} /> : task}</div>
+      <div className="cron-report-body">{open ? <Markdown text={task} /> : <FoldedMarkdown text={task} lines={3} />}</div>
       {words ? <span className={open ? 'meta' : 'meta brief-words'}>{t('For: “{words}”', { words })}</span> : null}
       {at ? <span className="meta">{clock(at)}</span> : null}
     </div>
@@ -832,17 +886,7 @@ const Item = memo(function Item({
         <div className={`user${item.pending ? ' pending' : ''}`} data-key={item.key}>
           {envelope ? <QuotedCard name={author} quote={envelope.quote} onJump={jump(envelope.quote)} /> : null}
           {files?.length ? <AttachmentChips attachments={files} /> : null}
-          {voice ? (
-            <div className="bubble voice-bubble">
-              <span className="voice-head">
-                <Icon name="mic" />
-                {t('Voice message')} · {voice.duration}
-              </span>
-              {voice.transcript ? <span>{voice.transcript}</span> : null}
-            </div>
-          ) : words.trim() ? (
-            <div className="bubble">{words}</div>
-          ) : null}
+          <UserWords words={words} />
           <span className="time">{item.pending ? t('Sending…') : clock(item.at)}</span>
           {!item.pending && words.trim() ? (
             <MessageActions

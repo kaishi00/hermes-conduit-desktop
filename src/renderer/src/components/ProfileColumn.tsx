@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
+import { verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { t } from '@shared/i18n'
 import type { Bot } from '../state/bots'
 import type { MixedTile } from '../state/botOrder'
 import type { HostBadge } from '../state/keptHosts'
 import { BotAvatar } from './BotsHome'
 import { HostBadgeMark } from './CombinedDashboards'
+import { SortableButton, SortableList, onlyVertical } from './Sortable'
 
 /** The column's width, beside the list's own (styles: .profile-column-wrap). */
 export const PROFILE_COLUMN_WIDTH = 52
@@ -18,7 +20,10 @@ export const PROFILE_COLUMN_WIDTH = 52
  * same. A face carries its profile's unread dot and the count waiting on
  * you; a moving picture plays here, never with Reduce Motion (Eric,
  * 2026-11-21). Another dashboard's face shows that profile's chats, read
- * through its kept connection, with no switch.
+ * through its kept connection, with no switch. A face drags to another place
+ * in the column, the order Bots Home keeps (the group's in a combined group),
+ * and its right-click names it and its model, with Edit profile, Move Earlier
+ * and Move Later (issue 3524, as the phone's strip's touch and hold).
  */
 export function ProfileColumn({
   tiles,
@@ -26,12 +31,12 @@ export function ProfileColumn({
   otherProfile = null,
   onProfile,
   onOther,
-  onLeaveOther,
   badgeFor,
   unread,
   waits,
   onShowInAll,
-  onEditProfile
+  onEditProfile,
+  onMove
 }: {
   tiles: readonly MixedTile[]
   profile: string | null
@@ -40,8 +45,6 @@ export function ProfileColumn({
   onProfile: (profile: string | null) => void
   /** Another dashboard's profile: the list shows its chats, with no switch. */
   onOther?: (tile: MixedTile) => void
-  /** Tapping the chosen far face again; without it, that goes to All. */
-  onLeaveOther?: () => void
   badgeFor?: (tile: MixedTile) => HostBadge | null
   /** Whether a profile has unread chats. */
   unread: (tile: MixedTile) => boolean
@@ -51,17 +54,31 @@ export function ProfileColumn({
   onShowInAll?: () => void
   /** Edit profile from a face's right-click, this dashboard's profiles only. */
   onEditProfile?: (bot: Bot) => void
+  /** A face dropped on another's key (null: past the last one), among every face's key in the column's order. */
+  onMove?: (dragged: string, target: string | null, shown: string[]) => void
 }) {
-  const [menu, setMenu] = useState<{ bot: Bot; x: number; y: number } | null>(null)
+  const [menu, setMenu] = useState<{ tile: MixedTile; x: number; y: number } | null>(null)
+  const keys = tiles.map(tile => tile.key)
+  const canMove = !!onMove && keys.length > 1
+  /** Move Earlier (-1) or Move Later (1) from a face's menu, or null at that end. */
+  const step = (key: string, by: -1 | 1): (() => void) | null => {
+    const at = keys.indexOf(key)
+    const next = keys[at + by]
+    return canMove && at >= 0 && next !== undefined ? () => onMove!(key, next, keys) : null
+  }
   useEffect(() => {
     if (!menu) return
     const close = () => setMenu(null)
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close()
     window.addEventListener('click', close)
+    // Another right-click (a chat's, a job's) opens its own menu: this one goes. In the capture phase,
+    // ahead of an opener that stops the event (WorkPanel's cards); a face's own right-click reopens it after.
+    window.addEventListener('contextmenu', close, true)
     window.addEventListener('keydown', onKey)
     window.addEventListener('blur', close)
     return () => {
       window.removeEventListener('click', close)
+      window.removeEventListener('contextmenu', close, true)
       window.removeEventListener('keydown', onKey)
       window.removeEventListener('blur', close)
     }
@@ -83,79 +100,119 @@ export function ProfileColumn({
   const allLabel = t('All')
   return (
     <>
-      <div className="profile-column" role="tablist" aria-orientation="vertical" aria-label={t('Profiles')} ref={column} onScroll={() => setNamed(null)}>
-        <button
-          role="tab"
-          className={allLabel.length > 6 ? 'profile-column-all long longer' : allLabel.length > 3 ? 'profile-column-all long' : 'profile-column-all'}
-          aria-selected={profile === null && !otherProfile}
-          title={onShowInAll ? t('Right-click to choose which profiles All shows') : t('All')}
-          onClick={() => (profile === null && onShowInAll ? onShowInAll() : onProfile(null))}
-          onContextMenu={
-            onShowInAll
-              ? e => {
-                  e.preventDefault()
-                  onShowInAll()
+      {/* dnd kit's live region sits beside the tablist, which holds only its tabs. */}
+      <SortableList
+        ids={keys}
+        strategy={verticalListSortingStrategy}
+        modifiers={[onlyVertical]}
+        onStart={() => {
+          setMenu(null)
+          setNamed(null)
+        }}
+        onMove={({ active, over }) => over && onMove?.(String(active.id), String(over.id), keys)}
+      >
+        <div className="profile-column" role="tablist" aria-orientation="vertical" aria-label={t('Profiles')} ref={column} onScroll={() => setNamed(null)}>
+          <button
+            role="tab"
+            className={allLabel.length > 6 ? 'profile-column-all long longer' : allLabel.length > 3 ? 'profile-column-all long' : 'profile-column-all'}
+            aria-selected={profile === null && !otherProfile}
+            title={onShowInAll ? t('Right-click to choose which profiles All shows') : t('All')}
+            onClick={() => (profile === null && onShowInAll ? onShowInAll() : onProfile(null))}
+            onContextMenu={
+              onShowInAll
+                ? e => {
+                    e.preventDefault()
+                    onShowInAll()
+                  }
+                : undefined
+            }
+          >
+            {allLabel}
+          </button>
+          <span className="profile-column-rule" aria-hidden="true" />
+          {tiles.map(tile => {
+            const { bot } = tile
+            const chosen = tile.own ? same(profile, bot.name) : !!otherProfile && otherProfile.host === tile.host && same(otherProfile.name, bot.name)
+            const badge = badgeFor?.(tile) ?? null
+            const waiting = waits(tile)
+            const fresh = !waiting && unread(tile)
+            return (
+              <SortableButton
+                key={tile.key}
+                id={tile.key}
+                disabled={!canMove}
+                role="tab"
+                className="profile-column-face"
+                aria-selected={chosen}
+                aria-label={badge ? `${bot.title}, ${badge.name}` : bot.title}
+                onMouseEnter={name(tile.key, badge ? `${bot.title} · ${badge.name}` : bot.title)}
+                onMouseLeave={unname(tile.key)}
+                onFocus={name(tile.key, badge ? `${bot.title} · ${badge.name}` : bot.title)}
+                onBlur={unname(tile.key)}
+                // The chosen face stays chosen: only All picks All (desktop #948, as the
+                // phone's strip, where a tap on the chosen profile never leaves it).
+                onClick={() => (chosen ? undefined : tile.own ? onProfile(bot.name) : onOther?.(tile))}
+                onContextMenu={
+                  (tile.own && onEditProfile) || canMove
+                    ? e => {
+                        e.preventDefault()
+                        setNamed(null)
+                        // A keyboard-made contextmenu event comes at (0, 0): beside the face instead.
+                        const box = e.currentTarget.getBoundingClientRect()
+                        const fromPointer = e.clientX !== 0 || e.clientY !== 0
+                        setMenu({ tile, x: fromPointer ? e.clientX : Math.round(box.right + 6), y: fromPointer ? e.clientY : Math.round(box.top) })
+                      }
+                    : undefined
                 }
-              : undefined
-          }
-        >
-          {allLabel}
-        </button>
-        <span className="profile-column-rule" aria-hidden="true" />
-        {tiles.map(tile => {
-          const { bot } = tile
-          const chosen = tile.own ? same(profile, bot.name) : !!otherProfile && otherProfile.host === tile.host && same(otherProfile.name, bot.name)
-          const badge = badgeFor?.(tile) ?? null
-          const waiting = waits(tile)
-          const fresh = !waiting && unread(tile)
-          return (
-            <button
-              key={tile.key}
-              role="tab"
-              className="profile-column-face"
-              aria-selected={chosen}
-              aria-label={badge ? `${bot.title}, ${badge.name}` : bot.title}
-              onMouseEnter={name(tile.key, badge ? `${bot.title} · ${badge.name}` : bot.title)}
-              onMouseLeave={unname(tile.key)}
-              onFocus={name(tile.key, badge ? `${bot.title} · ${badge.name}` : bot.title)}
-              onBlur={unname(tile.key)}
-              onClick={() => (tile.own ? onProfile(chosen ? null : bot.name) : chosen ? (onLeaveOther ? onLeaveOther() : onProfile(null)) : onOther?.(tile))}
-              onContextMenu={
-                tile.own && onEditProfile
-                  ? e => {
-                      e.preventDefault()
-                      setMenu({ bot, x: e.clientX, y: e.clientY })
-                    }
-                  : undefined
-              }
-            >
-              <BotAvatar bot={bot} size={34} moving host={tile.own ? undefined : tile.host} />
-              {badge ? (
-                <span className="profile-column-badge">
-                  <HostBadgeMark badge={badge} />
-                </span>
-              ) : null}
-              {waiting ? (
-                <span className="profile-column-waits" role="img" aria-label={t('{count} needs you', { count: waiting })}>
-                  {waiting}
-                </span>
-              ) : fresh ? (
-                <span className="profile-column-unread" role="img" aria-label={t('Unread')} />
-              ) : null}
-            </button>
-          )
-        })}
-      </div>
+              >
+                <BotAvatar bot={bot} size={34} moving host={tile.own ? undefined : tile.host} />
+                {badge ? (
+                  <span className="profile-column-badge">
+                    <HostBadgeMark badge={badge} />
+                  </span>
+                ) : null}
+                {waiting ? (
+                  <span className="profile-column-waits" role="img" aria-label={t('{count} needs you', { count: waiting })}>
+                    {waiting}
+                  </span>
+                ) : fresh ? (
+                  <span className="profile-column-unread" role="img" aria-label={t('Unread')} />
+                ) : null}
+              </SortableButton>
+            )
+          })}
+        </div>
+      </SortableList>
       {named && !menu ? (
         <span className="profile-column-name" role="tooltip" style={{ top: named.top, left: named.left }}>
           {named.text}
         </span>
       ) : null}
-      {menu && onEditProfile ? (
-        <div className="host-menu row-menu" role="menu" style={{ left: Math.min(menu.x, window.innerWidth - 220), top: Math.min(menu.y, window.innerHeight - 60) }}>
-          <button role="menuitem" onClick={() => onEditProfile(menu.bot)}>
-            {t('Edit profile')}
-          </button>
+      {menu ? (
+        <div
+          className="host-menu row-menu"
+          role="menu"
+          style={{ left: Math.min(menu.x, window.innerWidth - 200), top: Math.max(8, Math.min(menu.y, window.innerHeight - 170)) }}
+        >
+          <div className="menu-note profile-column-menu-head" role="presentation">
+            <strong>{menu.tile.bot.title}</strong>
+            {menu.tile.bot.model ? <span>{menu.tile.bot.model}</span> : null}
+          </div>
+          {menu.tile.own && onEditProfile ? (
+            <button role="menuitem" onClick={() => onEditProfile(menu.tile.bot)}>
+              {t('Edit profile')}
+            </button>
+          ) : null}
+          {canMove ? (
+            <>
+              <button role="menuitem" disabled={!step(menu.tile.key, -1)} onClick={() => step(menu.tile.key, -1)?.()}>
+                {t('Move Earlier')}
+              </button>
+              <button role="menuitem" disabled={!step(menu.tile.key, 1)} onClick={() => step(menu.tile.key, 1)?.()}>
+                {t('Move Later')}
+              </button>
+            </>
+          ) : null}
         </div>
       ) : null}
     </>

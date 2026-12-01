@@ -160,6 +160,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
   const [reload, setReload] = useState(0)
   const ids = sessionIds.join('\n')
   const load = useRef(0)
+  const openRun = useRef(0)
 
   // The search, a moment after typing stops.
   useEffect(() => {
@@ -502,6 +503,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
   }
 
   const open = async (item: ArtifactItem) => {
+    const run = ++openRun.current
     if (item.kind === 'link' && item.url) return void window.open(item.url, '_blank')
     // A picture on the web (one image generation hosted, or one a reply drew from its address) shows from there.
     if (item.kind === 'image' && !item.path && item.url) return setViewer({ item, image: item.url })
@@ -516,32 +518,36 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
         if (!outcome.ok) throw new Error(outcome.error)
         const preview = parsePreview(outcome.result)
         setViewer(current =>
-          current?.item.id !== item.id ? current : preview.binary ? { item, error: t("This file isn't text, so it can't be shown here.") } : { item, text: preview.text }
+          run !== openRun.current || current?.item.id !== item.id ? current : preview.binary ? { item, error: t("This file isn't text, so it can't be shown here.") } : { item, text: preview.text }
         )
         return
       }
       if (item.kind === 'image') {
         const raw = (await fileData(item, path)) as { data_url?: unknown; dataUrl?: unknown } | null
         const url = typeof raw?.data_url === 'string' ? raw.data_url : typeof raw?.dataUrl === 'string' ? raw.dataUrl : null
-        setViewer(current => (current?.item.id === item.id ? (url ? { item, image: url } : { item, error: t("Couldn't open this file.") }) : current))
+        setViewer(current =>
+          run !== openRun.current || current?.item.id !== item.id ? current : url ? { item, image: url } : { item, error: t("Couldn't open this file.") }
+        )
         return
       }
       const itsProfile = item.storeProfile ?? profile
       if (item.kind === 'page') {
         const url = await pageAddress(path, itsProfile)
-        setViewer(current => (current?.item.id === item.id ? (url ? { item, page: url } : { item, error: t("Couldn't open this file.") }) : current))
+        setViewer(current =>
+          run !== openRun.current || current?.item.id !== item.id ? current : url ? { item, page: url } : { item, error: t("Couldn't open this file.") }
+        )
         return
       }
       const preview = parsePreview(await gateway.http('GET', readTextPath(path, itsProfile), undefined, 30_000))
       setViewer(current =>
-        current?.item.id !== item.id
+        run !== openRun.current || current?.item.id !== item.id
           ? current
           : preview.binary
             ? { item, error: t("This file isn't text, so it can't be shown here.") }
             : { item, text: preview.text }
       )
     } catch (e) {
-      setViewer(current => (current?.item.id === item.id ? { item, error: e instanceof Error ? e.message : String(e) } : current))
+      setViewer(current => (run !== openRun.current || current?.item.id !== item.id ? current : { item, error: e instanceof Error ? e.message : String(e) }))
     }
   }
 
@@ -816,8 +822,8 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
             title={t('Refresh')}
             onClick={() => {
               forgetPageCache()
-              // A page open in the viewer keeps its old URL otherwise: read it again now.
-              if (viewer?.page) void open(viewer.item)
+              // A page open in the viewer keeps its old URL otherwise: read it again now, even if it refused before.
+              if (viewer?.item.kind === 'page') void open(viewer.item)
               setFeed({ stores: [], pending: 1, error: null })
               setReload(n => n + 1)
               readSaved()

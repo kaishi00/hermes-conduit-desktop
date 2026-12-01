@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import type { BrowserAsk, BrowserGoAhead, BrowserNote, BrowserState } from '../shared/sharedBrowser'
+import type { BrowserAsk, BrowserClosed, BrowserGoAhead, BrowserNote, BrowserState } from '../shared/sharedBrowser'
 import {
   IPC,
   type AppIconChoice,
@@ -16,6 +16,16 @@ import {
   type Platform,
   type RpcOutcome
 } from '../shared/ipc'
+import { BACKUP_UNREADABLE, cleanBackup, restoreStorage } from '../shared/storageBackup'
+
+// Before the page's scripts read it: local storage that came up empty gets the copy back (shared/storageBackup.ts).
+// A copy that's there but couldn't be read leaves the store unmarked, so nothing overwrites the copy this launch.
+try {
+  const backup: unknown = ipcRenderer.sendSync(IPC.storageBackup)
+  if (backup !== BACKUP_UNREADABLE) restoreStorage(window.localStorage, cleanBackup(backup), () => crypto.randomUUID())
+} catch {
+  // No storage in this frame: nothing to restore.
+}
 
 /**
  * One ipcRenderer listener per channel, fanned out to every subscriber: many
@@ -65,6 +75,7 @@ const api: ConduitApi = {
   setLanguage: choice => ipcRenderer.send(IPC.setLanguage, choice),
   theme: ipcRenderer.sendSync(IPC.theme) as ConduitApi['theme'],
   setTheme: choice => ipcRenderer.send(IPC.setTheme, choice),
+  saveStorage: backup => ipcRenderer.send(IPC.saveStorage, backup),
   appIcon: ipcRenderer.sendSync(IPC.appIcon) as ConduitApi['appIcon'],
   setAppIcon: choice => ipcRenderer.send(IPC.setAppIcon, choice),
   onAppIcon: listener => listen<AppIconChoice>(IPC.setAppIcon, listener),
@@ -202,6 +213,10 @@ const api: ConduitApi = {
   setChatWindowOnTop: on => ipcRenderer.invoke(IPC.setChatWindowOnTop, on),
   chatWindowOf: (sessionId, show, storedIds) => ipcRenderer.invoke(IPC.chatWindowOf, sessionId, show === true, storedIds ? [...storedIds] : []),
   onChatWindows: listener => listen<string[]>(IPC.chatWindowsChanged, listener),
+  chatWindowNotReopened: (title, reason) => ipcRenderer.send(IPC.chatWindowNotReopened, title, reason),
+  onChatWindowsNotReopened: listener => listen<{ title: string; reason: string }[]>(IPC.chatWindowsNotReopened, listener),
+  reopenChatWindows: () => ipcRenderer.invoke(IPC.reopenChatWindows),
+  setReopenChatWindows: on => ipcRenderer.invoke(IPC.setReopenChatWindows, on),
   browser: {
     state: key => ipcRenderer.invoke(IPC.browserState, key),
     onState: listener => listen<BrowserState>(IPC.browserStateChanged, listener),
@@ -215,8 +230,10 @@ const api: ConduitApi = {
     closeWindow: key => ipcRenderer.send(IPC.browserCloseWindow, key),
     onAsk: listener => listen<BrowserAsk>(IPC.browserAsk, listener),
     onReveal: listener => listen<string>(IPC.browserReveal, listener),
+    onClosed: listener => listen<BrowserClosed>(IPC.browserClosed, listener),
     noteChat: chat => ipcRenderer.send(IPC.browserChat, chat),
     viewing: key => ipcRenderer.invoke(IPC.browserViewing, key),
+    voice: ask => ipcRenderer.invoke(IPC.browserVoice, ask),
     clear: key => ipcRenderer.invoke(IPC.browserClear, key),
     guard: key => ipcRenderer.invoke(IPC.browserGuard, key),
     setGuardLevel: (key, level) => ipcRenderer.invoke(IPC.browserGuardLevel, key, level),

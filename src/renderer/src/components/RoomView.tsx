@@ -10,6 +10,7 @@ import {
   memberStatusLabel,
   memberStatuses,
   pickableMembers,
+  roomMentionChoices,
   roomItems,
   routingChoices,
   startsNewDay,
@@ -28,6 +29,7 @@ import { BotAvatar, LookFace, RoomFaces } from "./BotsHome";
 import { memberLook, personLook, type RoomLooks } from "../state/roomLooks";
 import { askLine, roomChatAgents, wrapUpLine, type RoomChatAgent } from "../state/roomChats";
 import { Composer } from "./Composer";
+import { Markdown } from "./Markdown";
 import { MessageActions, QuotedCard, Reply, clock, quoteRequest, revealMessage } from "./Transcript";
 import { blockquote, copyableReply, parseRoomReply, roomReplyText, sameQuotedText, type QuoteRequest } from "../state/quote";
 import { Icon } from "./icons";
@@ -317,6 +319,8 @@ export function RoomView({ room: givenRoom, storesFiles = false, readsStoredFile
   const settled = useMemo(() => !status.working && latestDiscussionSettled(events, pending.length > 0), [events, pending.length, status.working]);
   // The composer's To row, as the phone's: the next message goes to the bots picked here, or to every bot.
   const pickable = useMemo(() => pickableMembers(room.members), [room.members]);
+  // Typing `@` lists them too, then everyone, as the phone's room composer does (issue 3657).
+  const mentions = useMemo(() => roomMentionChoices(room.members), [room.members]);
   const [recipients, setRecipients] = useState<string[]>([]);
   // A picked bot that leaves drops off, so the row shows who the next message goes to.
   const picked = recipients.filter((h) => pickable.some((m) => m.handle!.trim().toLowerCase() === h.toLowerCase()));
@@ -558,7 +562,11 @@ export function RoomView({ room: givenRoom, storesFiles = false, readsStoredFile
                       />
                     ) : null}
                     {item.files ? <FileChips files={shownFiles(item.files)} roomId={room.roomId} eventId={item.key} readsStored={readsStoredFiles} /> : null}
-                    {ownWords(item).trim() ? <div className="bubble">{ownWords(item)}</div> : null}
+                    {ownWords(item).trim() ? (
+                      <div className="bubble md-bubble">
+                        <Markdown text={ownWords(item)} />
+                      </div>
+                    ) : null}
                     <span className="time">{clock(item.at)}</span>
                     {ownWords(item).trim() ? (
                       <MessageActions
@@ -584,7 +592,9 @@ export function RoomView({ room: givenRoom, storesFiles = false, readsStoredFile
                       {item.files ? <FileChips files={shownFiles(item.files)} roomId={room.roomId} eventId={item.key} readsStored={readsStoredFiles} /> : null}
                       {ownWords(item).trim() ? (
                         <div className="assistant">
-                          <div className="bubble person-bubble">{ownWords(item)}</div>
+                          <div className="bubble person-bubble md-bubble">
+                            <Markdown text={ownWords(item)} />
+                          </div>
                           <MessageActions
                             copy={ownWords(item)}
                             menu={[{ label: t('Quote'), onSelect: () => setQuote(quoteRequest({ reply: { author: item.name, text: ownWords(item) } })) }]}
@@ -662,7 +672,11 @@ export function RoomView({ room: givenRoom, storesFiles = false, readsStoredFile
               </Fragment>
             );
           })}
-          {pending.map((p) => (
+          {pending.map((p) => {
+            // Parsed once: the quote above the bubble and the words in it (a reply envelope while it sends).
+            const reply = parseRoomReply(p.text);
+            const words = reply?.message ?? p.text;
+            return (
             <div
               key={p.eventId}
               className={`user pending${p.failed ? " failed" : ""}`}
@@ -677,11 +691,11 @@ export function RoomView({ room: givenRoom, storesFiles = false, readsStoredFile
                   }))}
                 />
               ) : null}
-              {parseRoomReply(p.text) ? (
-                <QuotedCard name={parseRoomReply(p.text)!.author} quote={parseRoomReply(p.text)!.quote} />
-              ) : null}
-              {(parseRoomReply(p.text)?.message ?? p.text).trim() ? (
-                <div className="bubble">{parseRoomReply(p.text)?.message ?? p.text}</div>
+              {reply ? <QuotedCard name={reply.author} quote={reply.quote} /> : null}
+              {words.trim() ? (
+                <div className="bubble md-bubble">
+                  <Markdown text={words} />
+                </div>
               ) : null}
               {p.failed ? (
                 <span className="time">
@@ -697,13 +711,16 @@ export function RoomView({ room: givenRoom, storesFiles = false, readsStoredFile
                 <span className="time">{t('Sending…')}</span>
               )}
             </div>
-          ))}
+            );
+          })}
           {copy
             ? copied.outbox.map((o) => {
                 const row = postRow(copied.posts[o.eventId], copied.inFlight.has(o.eventId), copy, canPostInCopy);
                 return (
                   <div key={o.eventId} className={`user pending${row.state === "sending" ? "" : " failed"}`}>
-                    <div className="bubble">{o.text}</div>
+                    <div className="bubble md-bubble">
+                      <Markdown text={o.text} />
+                    </div>
                     {row.state === "sending" ? (
                       <span className="time">{t("Sending…")}</span>
                     ) : row.state === "notDelivered" ? (
@@ -881,6 +898,8 @@ export function RoomView({ room: givenRoom, storesFiles = false, readsStoredFile
         quote={quote}
         wrapReply={(reply, draft) => roomReplyText(reply.text, reply.author, draft)}
         address={(draft) => addressing(draft, picked, room.members)}
+        mentions={mentions}
+        slashNote={t("Rooms don’t run slash commands, so this goes to the bots as written.")}
       />
       )}
     </main>

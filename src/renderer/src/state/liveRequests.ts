@@ -6,7 +6,7 @@
  * they said. The cards in the chat answer the same requests, whichever comes first.
  */
 import type { PendingRequest } from '../../../shared/ipc'
-import { gateway } from '../gateway'
+import { lockAnswer } from './lockAnswer'
 import { approvalView, clarifyQuestions, lockedAnswers, type ClarifyQuestion } from './needsYou'
 
 export const ANSWER_APPROVAL = 'answer_approval'
@@ -126,7 +126,12 @@ export async function answerApproval(requests: PendingRequest[], choice: string)
   const request = requests.find(r => r.method === 'approval')
   if (!request) return { status: 'error', error: "Hermes isn't waiting on an approval in this chat." }
   if (choice !== 'once' && choice !== 'deny') return { status: 'error', error: 'choice must be once or deny.' }
-  const ok = await window.conduit.answerRequest(request.id, { choice })
+  let ok: boolean
+  try {
+    ok = await window.conduit.answerRequest(request.id, { choice })
+  } catch (e) {
+    return { status: 'error', error: e instanceof Error ? e.message : String(e) }
+  }
   if (!ok) return { status: 'error', error: 'It was already answered somewhere else.' }
   return { status: 'sent', message: choice === 'once' ? 'Allowed once. Hermes goes on.' : "Denied. Hermes won't do it." }
 }
@@ -150,11 +155,7 @@ export async function answerQuestion(requests: PendingRequest[], answer: string)
   const picked = pickedChoices(words, question)
   const value: string | string[] | null = /^skip$/i.test(words) ? null : picked ? (question.multiSelect ? picked : picked[0]!) : words
   try {
-    const result = await gateway.rpc<{ status?: string; remaining?: unknown }>('clarify.lock', {
-      request_id: request.id,
-      question_id: question.qid,
-      answer: value
-    })
+    const result = await lockAnswer(request, question.qid, value)
     if (result?.status === 'expired') {
       void window.conduit.dismissRequest(request.id)
       return { status: 'error', error: 'Hermes stopped waiting for this question.' }

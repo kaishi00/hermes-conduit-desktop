@@ -8,6 +8,7 @@ import type { DeviceReport } from './deviceReports'
 import type { GraphicsState } from './graphics'
 import type { UpdateState } from './updates'
 import type { SharedBrowserApi } from './sharedBrowser'
+import type { StorageBackup } from './storageBackup'
 
 /** How a dashboard lets us in, from its public sign-in discovery and status. */
 /** `browser`: signed in on the dashboard's own page, or its login proxy's, in Conduit's sign-in window; its cookies are the sign-in. */
@@ -198,6 +199,16 @@ export interface PendingRequest {
   sessionId: string
   params: Record<string, unknown>
   receivedAt: number
+  /**
+   * The session authority's prompt (an `approval.request` or `clarify.request` event), not a server
+   * request: a question is one per prompt and is answered whole through `answerRequest`, never `clarify.lock`.
+   */
+  authority?: boolean
+  /**
+   * A question the plugin relays (asked in another Hermes process), drawn from its Needs you row's `decision`
+   * as the phone draws it: answered one question at a time through the plugin's `/waiting/answer`.
+   */
+  relay?: { requestId: string; profile?: string }
 }
 
 /** A failure carries Hermes' code and, for a gateway refusal, its machine-readable `data.reason` (SESSION_NOT_OWNED, say). */
@@ -234,6 +245,8 @@ export interface ConduitApi {
   language: { choice: LanguageChoice; resolved: Language }
   /** Saves a new choice; every window reloads in it. */
   setLanguage(choice: LanguageChoice): void
+  /** Sends the whole local storage to the copy the main process keeps (shared/storageBackup.ts). */
+  saveStorage(backup: StorageBackup): void
   /** Light or dark, as picked in Settings > Appearance when the window opened. */
   theme: ThemeChoice
   /** Saves a new choice; the window follows it at once. */
@@ -492,6 +505,13 @@ export interface ConduitApi {
   /** The chats that have a window of their own, now and whenever that changes. */
   chatWindows(): Promise<string[]>
   onChatWindows(listener: (ids: string[]) => void): () => void
+  /** A window reopened at launch whose chat didn't open tells the main window, then closes (issue 931). */
+  chatWindowNotReopened(title: string, reason: string): void
+  /** The main window hears which reopened windows closed that way, a launch's at once. */
+  onChatWindowsNotReopened(listener: (failed: { title: string; reason: string }[]) => void): () => void
+  /** Settings' Reopen Chat Windows (issue 931): whether a launch reopens the chat windows open at the last quit. */
+  reopenChatWindows(): Promise<boolean>
+  setReopenChatWindows(on: boolean): Promise<boolean>
   /** A docked chat's page hears whether its pane is on screen (the main window's Chats), from the main window's frame. */
   onDockedShown(listener: (shown: boolean) => void): () => void
   /** Opens a bot's screen in a window of its own, or focuses the one it has; `host` is its dashboard, the one on screen when left out. */
@@ -638,6 +658,8 @@ export interface ChatWindowRequest {
   fresh?: boolean
   /** A small window that starts a Live call as it opens: the Live call shortcut's (Eric, 2026-11-27). */
   call?: boolean
+  /** Opened again at launch because it was open at the last quit (issue 931): it closes if its chat doesn't open. */
+  reopened?: boolean
 }
 
 export const IPC = {
@@ -664,6 +686,10 @@ export const IPC = {
   dockedShown: 'conduit:docked-shown',
   dockedToPane: 'conduit:docked-to-pane',
   chatWindowsChanged: 'conduit:chat-windows-changed',
+  chatWindowNotReopened: 'conduit:chat-window-not-reopened',
+  chatWindowsNotReopened: 'conduit:chat-windows-not-reopened',
+  reopenChatWindows: 'conduit:reopen-chat-windows',
+  setReopenChatWindows: 'conduit:set-reopen-chat-windows',
   openScreenWindow: 'conduit:open-screen-window',
   browserState: 'conduit:browser-state',
   browserStateChanged: 'conduit:browser-state-changed',
@@ -677,8 +703,10 @@ export const IPC = {
   browserCloseWindow: 'conduit:browser-close-window',
   browserAsk: 'conduit:browser-ask',
   browserReveal: 'conduit:browser-reveal',
+  browserClosed: 'conduit:browser-closed',
   browserChat: 'conduit:browser-chat',
   browserViewing: 'conduit:browser-viewing',
+  browserVoice: 'conduit:browser-voice',
   browserClear: 'conduit:browser-clear',
   browserGuard: 'conduit:browser-guard',
   browserGuardLevel: 'conduit:browser-guard-level',
@@ -748,6 +776,8 @@ export const IPC = {
   language: 'conduit:language',
   setLanguage: 'conduit:set-language',
   theme: 'conduit:theme',
+  storageBackup: 'conduit:storage-backup',
+  saveStorage: 'conduit:save-storage',
   setTheme: 'conduit:set-theme',
   appIcon: 'conduit:app-icon',
   setAppIcon: 'conduit:set-app-icon',

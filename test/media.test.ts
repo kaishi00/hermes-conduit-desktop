@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { mediaKind, splitReply } from '../src/renderer/src/state/media'
+import { cronReportMediaTags, mediaKind, namingFiles, splitReply } from '../src/renderer/src/state/media'
 
 describe('splitReply', () => {
   it('leaves a reply without tags as one block', () => {
@@ -81,5 +81,23 @@ describe('::preview directives', () => {
     expect(splitReply('Use `::preview{file="/x.html"}` to draw one.')).toEqual([{ kind: 'markdown', text: 'Use `::preview{file="/x.html"}` to draw one.' }])
     expect(splitReply('std::preview{file="/x.html"}')).toEqual([{ kind: 'markdown', text: 'std::preview{file="/x.html"}' }])
     expect(splitReply('::preview{}')).toEqual([{ kind: 'markdown', text: '::preview{}' }])
+  })
+})
+
+describe('a cron report’s media references (desktop#895)', () => {
+  it('turns @image: and @file: lines into MEDIA: tags and names them in the folded preview', () => {
+    const report = 'Done.\n@image:/Users/me/charts/example.png\n@file:`/Users/me/out/report.pdf`\nAll good.'
+    const shown = cronReportMediaTags(report)
+    expect(shown).toContain('MEDIA:/Users/me/charts/example.png')
+    expect(shown).toContain('MEDIA:/Users/me/out/report.pdf')
+    expect(splitReply(shown).filter(b => b.kind === 'media')).toHaveLength(2)
+    const folded = namingFiles(shown)
+    expect(folded).not.toContain('/Users/me/')
+    expect(folded).toContain('example.png')
+    expect(folded).toContain('report.pdf')
+  })
+
+  it('leaves words with an inline @image: mention alone', () => {
+    expect(cronReportMediaTags('see @image:/tmp/a.png here')).toBe('see @image:/tmp/a.png here')
   })
 })

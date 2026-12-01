@@ -326,10 +326,13 @@ export function engineSource(): string {
       var far = [];
       var shown = 0;
       for (var i = 0; i < all.length; i++) {
-        if (!visibility.visible(all[i])) { continue; }
-        shown++;
-        var r = all[i].getBoundingClientRect();
-        (r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < view.innerHeight && r.right > 0 && r.left < view.innerWidth ? near : far).push(all[i]);
+        var el = all[i];
+        if (!visibility.visible(el)) { continue; }
+        // A control with neither a label nor a value is not addressable in prose; the look leaves it out of its count,
+        // but the overlay still outlines it.
+        if (naming.labelOf(el) || naming.valueOf(el)) { shown++; }
+        var r = el.getBoundingClientRect();
+        (r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < view.innerHeight && r.right > 0 && r.left < view.innerWidth ? near : far).push(el);
       }
       // Only what a look could list counts: hidden and unlabelled candidates never scroll into it.
       if (shown > ${INVENTORY_MAX}) { holder.wide = true; }
@@ -359,6 +362,8 @@ function endOf(action: HandsAction): 'top' | 'bottom' | null {
 export const bottomGrew = (from: number, to: number): string =>
   `More loaded as the page reached its bottom (its height went from ${from} to ${to}), so this is not its end: view.atBottom says where it is now. What shows is the newest it has loaded. Send it to the bottom again for more; a page like this may have no end.`
 export const TOP_MOVED = 'The page moved after it was sent to the top: it is at view.scrollY now, not at the top. It loads as it scrolls; send it again.'
+/** Said by the chase before the look that follows it; the look can show the page did reach the bottom after all. */
+export const BOTTOM_MOVED = 'The page kept moving as it was sent to the bottom'
 /** How often a scroll is looked at to see whether it has come to rest, and for how many looks at most. */
 const SCROLL_REST_MS = 60
 const SCROLL_REST_TURNS = 15
@@ -672,7 +677,7 @@ function scriptedScript(who: string, action: HandsAction, settleMs: number, prob
         if (!there) {
           result.note = end === 'top'
             ? ${JSON.stringify(TOP_MOVED)}
-            : 'The page kept moving as it was sent to the bottom (' + jumps + ' jumps): it is at view.scrollY now. Send it again.';
+            : ${JSON.stringify(BOTTOM_MOVED)} + ' (' + jumps + ' jumps): it is at view.scrollY now. Send it again.';
         } else if (jumps > 1 && end === 'top') {
           // Said of the top alone: a bottom that moved is a page that grew, which the look after says.
           result.note = 'The page moved as it loaded, so it took ' + jumps + ' jumps to stay at the top.';
@@ -1395,8 +1400,9 @@ async function jumped(page: HandsPage, end: 'top' | 'bottom', jump: HandsResult 
   const { elements, delta, url, title, view } = look.result
   const grew = end === 'bottom' && view && typeof heightWas === 'number' && view.pageHeight > heightWas + GREW_PX ? { from: heightWas, to: view.pageHeight } : null
   const moved = end === 'top' && view && !view.atTop && said !== TOP_MOVED ? TOP_MOVED : null
-  // A chase that gave up said the top moved; a look that now holds there makes that note stale.
-  const stale = end === 'top' && view?.atTop && said === TOP_MOVED ? null : said
+  // A chase that gave up said the top or bottom moved; a look that now holds there makes that note stale.
+  const gaveUpBottom = end === 'bottom' && said?.startsWith(BOTTOM_MOVED)
+  const stale = (end === 'top' && view?.atTop && said === TOP_MOVED) || (gaveUpBottom && view?.atBottom) ? null : said
   // The words for a page that grew stand in for how many jumps it took: the jumps were the page growing.
   const note = [grew ? bottomGrew(grew.from, grew.to) : (moved ?? stale), look.result.note].filter(Boolean).join(' ')
   return { ...result, ...(elements ? { elements } : {}), ...(delta ? { delta } : {}), url, title, ...(view ? { view } : {}), ...(grew ? { grew } : {}), ...(note ? { note } : {}) }

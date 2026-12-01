@@ -11,7 +11,8 @@ beforeAll(async () => {
   Markdown = ((await import(/* @vite-ignore */ path)) as { Markdown: typeof Markdown }).Markdown
 })
 
-const draw = (text: string) => renderToStaticMarkup(createElement(Markdown as never, { text }))
+// Each block's dir="auto" (textDirection, desktop #943) has its own test; these read the rest.
+const draw = (text: string) => renderToStaticMarkup(createElement(Markdown as never, { text })).replaceAll(' dir="auto"', '')
 const formulas = (html: string) => (html.match(/<span class="katex">/g) ?? []).length
 const displays = (html: string) => (html.match(/<span class="katex-display">/g) ?? []).length
 const latex = (text: string) => inlineMath(text).map(s => s.latex)

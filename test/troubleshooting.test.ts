@@ -11,14 +11,19 @@ describe('Troubleshoot Connection', () => {
     for (const topic of ['tls', 'cloudflare'] as const) {
       for (const check of troubleshootingChecks(topic, 'win32')) expect(check).not.toMatch(/disable|skip|ignore|public port|http:/i)
     }
-    for (const method of reachMethods()) for (const need of method.needs) expect(need).not.toMatch(/disable|skip|ignore|public port|http:/i)
+    for (const method of reachMethods('darwin')) for (const need of method.needs) expect(need).not.toMatch(/disable|skip|ignore|public port|http:/i)
   })
 
   it('lists the phone’s three ways to reach Hermes, written for this computer', () => {
-    const methods = reachMethods()
+    const methods = reachMethods('win32')
     expect(methods.map(method => method.title)).toEqual(['Same network as Hermes', 'Reach Hermes with Tailscale', 'Use your existing HTTPS domain'])
     expect(methods[1].numbered).toBe(true)
     expect(methods[1].needs).toContain('Tailscale is installed on this computer.')
     expect(methods.flatMap(method => method.needs).join(' ')).not.toMatch(/iPhone|iPad/)
+  })
+
+  it('tells a Mac about Local Network access on the same network (issue 902)', () => {
+    expect(reachMethods('darwin')[0].note).toMatch(/Privacy & Security > Local Network/)
+    expect(reachMethods('win32')[0].note).toBeUndefined()
   })
 })

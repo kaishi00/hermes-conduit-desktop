@@ -57,6 +57,8 @@ interface Props {
    */
   tiles?: readonly MixedTile[]
   badgeFor?: (tile: MixedTile) => HostBadge | null
+  /** A face moved in the column, as in the Chats column (ProfileColumn's onMove). */
+  onMoveProfile?: (dragged: string, target: string | null, shown: string[]) => void
   /** Opens a run's conversation. */
   onOpenRun: (run: CronRun, job: CronJob) => void
   /** The Board | Scheduled switch, for the header. */
@@ -83,7 +85,7 @@ type Pane = { kind: 'job'; key: string } | { kind: 'edit'; job: CronJob | null }
  * details hold Run now, its settings and its run history, each run a
  * conversation. Jobs are made and changed here or by asking Hermes.
  */
-export function ScheduledJobs({ bots, connected, profile, onProfile, tiles = [], badgeFor, onOpenRun, segment }: Props) {
+export function ScheduledJobs({ bots, connected, profile, onProfile, tiles = [], badgeFor, onMoveProfile, onOpenRun, segment }: Props) {
   /** Another dashboard's profile the list shows, picked by its face. */
   const [far, setFar] = useState<{ host: string; name: string } | null>(null)
   const farHosts = useMemo(() => [...new Set(tiles.filter(tile => !tile.own).map(tile => tile.host))], [tiles])
@@ -107,10 +109,9 @@ export function ScheduledJobs({ bots, connected, profile, onProfile, tiles = [],
     setFar(null)
     onProfile(next)
   }
-  // Chats' profile, shared with this list, stays as it was: a far face shows over it, and tapping
-  // that face again goes back to it.
+  // Chats' profile, shared with this list, stays as it was: a far face shows over it, a second tap
+  // on it keeps it (desktop #948), and the own face or All goes back.
   const pickFar = (tile: MixedTile) => setFar({ host: tile.host, name: tile.bot.name })
-  const leaveFar = () => setFar(null)
   const [pins, setPins] = useState(readPins)
   const [pane, setPane] = useState<Pane>(null)
   const [menu, setMenu] = useState<{ job: CronJob; x: number; y: number } | null>(null)
@@ -245,10 +246,10 @@ export function ScheduledJobs({ bots, connected, profile, onProfile, tiles = [],
               otherProfile={shownFar}
               onProfile={pickProfile}
               onOther={pickFar}
-              onLeaveOther={leaveFar}
               badgeFor={badgeFor}
               unread={() => false}
               waits={() => 0}
+              onMove={onMoveProfile}
             />
           </div>
         ) : null}

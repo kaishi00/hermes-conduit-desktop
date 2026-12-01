@@ -564,6 +564,148 @@ describe('the connection', () => {
     expect(h.saved()?.cookies).toEqual({ hermes_session: 's2' })
   })
 
+  it('signs in once for the requests a restart refused together, and sends each again with the new session', async () => {
+    let session = 0
+    let live = ''
+    let signedIn = () => {}
+    let renewed = new Promise<void>(resolve => (signedIn = resolve))
+    const log: string[] = []
+    const fetchImpl: Fetch = async (input, init = {}) => {
+      const path = new URL(String(input)).pathname
+      log.push(path)
+      if (path === '/auth/password-login') {
+        await tick()
+        live = `s${++session}`
+        signedIn()
+        return json({ ok: true }, 200, { 'Set-Cookie': `hermes_session=${live}; Path=/` })
+      }
+      const cookie = new Headers(init.headers).get('Cookie') ?? ''
+      // A slow answer: refused with the old cookies, but only once the others' sign-in has finished.
+      if (path === '/api/slow' && cookie !== `hermes_session=${live}`) {
+        await renewed
+        await tick()
+        return json({ detail: 'invalid_or_expired_session' }, 401)
+      }
+      if (cookie !== `hermes_session=${live}`) return json({ detail: 'invalid_or_expired_session' }, 401)
+      if (path === '/api/auth/ws-ticket') return json({ ticket: 'T' })
+      if (path === '/api/profiles/sessions') return json({ sessions: [] })
+      return json({ ok: path })
+    }
+    let saved: SavedConnection | null = null
+    const connection = new Connection({
+      fetch: fetchImpl,
+      store: { load: () => saved, save: s => (saved = { ...s }), clear: () => (saved = null) },
+      createSocket: (url, headers) => new FakeSocket(url, headers) as unknown as WebSocketLike,
+      onStatus: () => undefined,
+      onEvent: () => undefined,
+      onRequests: () => undefined,
+      setTimeout: () => undefined,
+      clearTimeout: () => undefined
+    })
+    await connection.signIn({ url: 'https://h', method: 'password', username: 'eric', password: 'pw' })
+    await until(() => connection.current().phase === 'open')
+    // The gateway restarted with a new sign-in key: every cookie it gave out is dead.
+    live = 'restarted'
+    renewed = new Promise<void>(resolve => (signedIn = resolve))
+    log.length = 0
+    // `/api/slow` is refused with the old cookies after the others' sign-in finished: it goes again without another.
+    const answers = await Promise.all(['/api/a', '/api/b', '/api/c', '/api/d', '/api/slow'].map(path => connection.http('GET', path)))
+    expect(answers).toEqual([{ ok: '/api/a' }, { ok: '/api/b' }, { ok: '/api/c' }, { ok: '/api/d' }, { ok: '/api/slow' }])
+    expect(log.filter(path => path === '/auth/password-login')).toHaveLength(1)
+    expect(log.filter(path => path === '/api/slow')).toHaveLength(2)
+    expect(saved!.cookies).toEqual({ hermes_session: 's2' })
+  })
+
+  it('shares one sign-in between a redial and a request refused together', async () => {
+    let session = 0
+    let live = ''
+    const log: string[] = []
+    const fetchImpl: Fetch = async (input, init = {}) => {
+      const path = new URL(String(input)).pathname
+      log.push(path)
+      if (path === '/auth/password-login') {
+        await tick()
+        live = `s${++session}`
+        return json({ ok: true }, 200, { 'Set-Cookie': `hermes_session=${live}; Path=/` })
+      }
+      const cookie = new Headers(init.headers).get('Cookie') ?? ''
+      if (cookie !== `hermes_session=${live}`) return json({ detail: 'invalid_or_expired_session' }, 401)
+      if (path === '/api/auth/ws-ticket') return json({ ticket: `T${session}` })
+      if (path === '/api/profiles/sessions') return json({ sessions: [] })
+      return json({ ok: path })
+    }
+    const sockets: FakeSocket[] = []
+    const timers: (() => void)[] = []
+    let saved: SavedConnection | null = null
+    const connection = new Connection({
+      fetch: fetchImpl,
+      store: { load: () => saved, save: s => (saved = { ...s }), clear: () => (saved = null) },
+      createSocket: (url, headers) => {
+        const socket = new FakeSocket(url, headers)
+        sockets.push(socket)
+        return socket as unknown as WebSocketLike
+      },
+      onStatus: () => undefined,
+      onEvent: () => undefined,
+      onRequests: () => undefined,
+      setTimeout: fn => timers.push(fn),
+      clearTimeout: () => undefined
+    })
+    await connection.signIn({ url: 'https://h', method: 'password', username: 'eric', password: 'pw' })
+    await until(() => connection.current().phase === 'open')
+    // The gateway restarted with a new sign-in key: the socket drops and every cookie is dead.
+    live = 'restarted'
+    sockets[0]!.serverDrops()
+    log.length = 0
+    timers.at(-1)!()
+    expect(await connection.http('GET', '/api/a')).toEqual({ ok: '/api/a' })
+    await until(() => connection.current().phase === 'open')
+    expect(log.filter(path => path === '/auth/password-login')).toHaveLength(1)
+    expect(sockets.at(-1)!.headers.Cookie).toBe('hermes_session=s2')
+  })
+
+  it('doesn’t sign in again with the password of a host signed out of while its request was out', async () => {
+    let session = 0
+    let live = ''
+    let answer = () => {}
+    const log: string[] = []
+    const fetchImpl: Fetch = async input => {
+      const path = new URL(String(input)).pathname
+      log.push(path)
+      if (path === '/auth/password-login') {
+        live = `s${++session}`
+        return json({ ok: true }, 200, { 'Set-Cookie': `hermes_session=${live}; Path=/` })
+      }
+      if (path === '/api/slow') {
+        await new Promise<void>(resolve => (answer = resolve))
+        return json({ detail: 'invalid_or_expired_session' }, 401)
+      }
+      if (path === '/api/auth/ws-ticket') return json({ ticket: 'T' })
+      if (path === '/api/profiles/sessions') return json({ sessions: [] })
+      return json({ ok: path })
+    }
+    let saved: SavedConnection | null = null
+    const connection = new Connection({
+      fetch: fetchImpl,
+      store: { load: () => saved, save: s => (saved = { ...s }), clear: () => (saved = null) },
+      createSocket: (url, headers) => new FakeSocket(url, headers) as unknown as WebSocketLike,
+      onStatus: () => undefined,
+      onEvent: () => undefined,
+      onRequests: () => undefined,
+      setTimeout: () => undefined,
+      clearTimeout: () => undefined
+    })
+    await connection.signIn({ url: 'https://h', method: 'password', username: 'eric', password: 'pw' })
+    await until(() => connection.current().phase === 'open')
+    const slow = connection.http('GET', '/api/slow')
+    await until(() => log.includes('/api/slow'))
+    connection.signOut()
+    log.length = 0
+    answer()
+    await expect(slow).rejects.toThrow()
+    expect(log).not.toContain('/auth/password-login')
+  })
+
   it('refuses a wrong password without saving anything', async () => {
     const h = harness()
     const result = await h.connection.signIn({ url: 'https://h', method: 'password', username: 'eric', password: '' })
@@ -608,10 +750,10 @@ describe('Needs you requests', () => {
       expect.objectContaining({ id: 'srq-1', method: 'approval', sessionId: 'live-1', params: { command: 'rm -rf build', description: 'Delete the build folder', choices: ['once', 'deny'] } })
     ])
     expect(h.requests.at(-1)).toHaveLength(1)
-    expect(h.connection.answerRequest('srq-1', { choice: 'once' })).toBe(true)
+    await expect(h.connection.answerRequest('srq-1', { choice: 'once' })).resolves.toBe(true)
     expect(sentFrames(socket)).toContainEqual({ jsonrpc: '2.0', id: 'srq-1', result: { choice: 'once' } })
     expect(h.connection.requests()).toEqual([])
-    expect(h.connection.answerRequest('srq-1', { choice: 'deny' })).toBe(false)
+    await expect(h.connection.answerRequest('srq-1', { choice: 'deny' })).resolves.toBe(false)
   })
 
   it('drops a request the gateway withdraws', async () => {
@@ -629,6 +771,113 @@ describe('Needs you requests', () => {
     expect(h.connection.requests()).toEqual([])
     // Not answered as unhandled, which would tell Hermes no client can answer it.
     expect(sentFrames(h.sockets[0]!).some(f => f.id === 'srq-3' && (f.error as { code?: number } | undefined)?.code === -32601)).toBe(false)
+  })
+
+  /** Answers the call `method` the connection sent last, with `reply` (a result, or `{ error }`). */
+  async function replyTo(socket: FakeSocket, method: string, reply: unknown) {
+    await until(() => sentFrames(socket).some(f => f.method === method))
+    const frame = sentFrames(socket).filter(f => f.method === method).at(-1)!
+    const error = (reply as { error?: unknown } | null)?.error
+    socket.serverSends(error ? { jsonrpc: '2.0', id: frame.id, error } : { jsonrpc: '2.0', id: frame.id, result: reply })
+    return frame.params as Record<string, unknown>
+  }
+  const event = (type: string, payload: unknown, sessionId = 'live-1') => ({ jsonrpc: '2.0', method: 'event', params: { type, session_id: sessionId, payload } })
+
+  it("draws the session authority's question and answers it with clarify.respond, in the chat's profile (issue 3626)", async () => {
+    const h = await open()
+    const socket = h.sockets[0]!
+    // The chat was opened on another profile: its answer is routed there.
+    const opened = h.connection.rpc('session.resume', { session_id: 'live-1', profile: 'furina' })
+    await replyTo(socket, 'session.resume', { session_id: 'live-1', running: true, execution_generation: 3, prompts: [] })
+    await opened
+    socket.serverSends(event('clarify.request', { kind: 'clarify', prompt_id: 'clr-1', execution_generation: 3, question: 'Which ones?', choices: ['A', 'B', 'C'], multi_select: true }))
+    expect(h.connection.requests()).toEqual([
+      expect.objectContaining({
+        id: 'clr-1',
+        method: 'clarify',
+        sessionId: 'live-1',
+        authority: true,
+        params: { questions: [{ qid: 'clr-1', question: 'Which ones?', choices: ['A', 'B', 'C'], multi_select: true }] }
+      })
+    ])
+    const answered = h.connection.answerRequest('clr-1', { answer: ['A', 'C'] })
+    expect(await replyTo(socket, 'clarify.respond', { status: 'resolved', prompt_id: 'clr-1' })).toEqual({
+      session_id: 'live-1',
+      execution_generation: 3,
+      prompt_id: 'clr-1',
+      answer: 'A, C',
+      profile: 'furina'
+    })
+    await expect(answered).resolves.toBe(true)
+    expect(h.connection.requests()).toEqual([])
+  })
+
+  it("never routes another host's chat to a profile learned on the last host, however the switch came", async () => {
+    const h = await open()
+    const first = h.sockets[0]!
+    const opened = h.connection.rpc('session.resume', { session_id: 'live-1', profile: 'furina' })
+    await replyTo(first, 'session.resume', { session_id: 'live-1', running: true, execution_generation: 3, prompts: [] })
+    await opened
+    // Signed out, then into another Hermes whose chat shares the session id.
+    h.connection.signOut()
+    expect(await h.connection.signIn({ url: 'https://other', method: 'token', token: 'tok' })).toEqual({ ok: true })
+    await tick()
+    const second = h.sockets.at(-1)!
+    expect(second).not.toBe(first)
+    second.serverSends(event('clarify.request', { kind: 'clarify', prompt_id: 'clr-9', execution_generation: 1, question: 'Which?', choices: ['A'] }))
+    const answered = h.connection.answerRequest('clr-9', { answer: 'A' })
+    expect(await replyTo(second, 'clarify.respond', { status: 'resolved', prompt_id: 'clr-9' })).toEqual({ session_id: 'live-1', execution_generation: 1, prompt_id: 'clr-9', answer: 'A' })
+    await expect(answered).resolves.toBe(true)
+  })
+
+  it("answers the authority's approval with approval.respond; one answered elsewhere reads as gone", async () => {
+    const h = await open()
+    const socket = h.sockets[0]!
+    socket.serverSends(event('approval.request', { kind: 'approval', prompt_id: 'apr-1', execution_generation: 5, command: 'rm -rf build', description: 'Delete the build folder', choices: ['once', 'deny'] }))
+    expect(h.connection.requests()).toEqual([
+      expect.objectContaining({ id: 'apr-1', method: 'approval', authority: true, params: { command: 'rm -rf build', description: 'Delete the build folder', choices: ['once', 'deny'] } })
+    ])
+    const answered = h.connection.answerRequest('apr-1', { choice: 'once' })
+    expect(await replyTo(socket, 'approval.respond', { status: 'already_resolved', prompt_id: 'apr-1' })).toEqual({
+      session_id: 'live-1',
+      execution_generation: 5,
+      prompt_id: 'apr-1',
+      choice: 'once'
+    })
+    await expect(answered).resolves.toBe(false)
+    expect(h.connection.requests()).toEqual([])
+  })
+
+  it("lets go of the authority's prompt once it's settled, or its turn has ended", async () => {
+    const h = await open()
+    const socket = h.sockets[0]!
+    socket.serverSends(event('clarify.request', { kind: 'clarify', prompt_id: 'clr-2', execution_generation: 1, question: 'Go on?', choices: [] }))
+    socket.serverSends(event('clarify.request', { kind: 'clarify', prompt_id: 'clr-3', execution_generation: 1, question: 'Which?', choices: ['A'] }))
+    expect(h.connection.requests()).toHaveLength(2)
+    socket.serverSends(event('clarify.settled', { prompt_id: 'clr-2', execution_generation: 1 }))
+    expect(h.connection.requests().map(r => r.id)).toEqual(['clr-3'])
+    const answered = h.connection.answerRequest('clr-3', {})
+    expect((await replyTo(socket, 'clarify.respond', { error: { code: 4001, message: 'stale_generation', data: { reason: 'stale_generation' } } })).answer).toBe('')
+    await expect(answered).resolves.toBe(false)
+    expect(h.connection.requests()).toEqual([])
+  })
+
+  it("takes the authority's open prompts from a chat's snapshot, and lets go of the ones it no longer lists", async () => {
+    const h = await open()
+    const socket = h.sockets[0]!
+    const first = h.connection.rpc('session.resume', { session_id: 'live-1' })
+    await replyTo(socket, 'session.resume', {
+      session_id: 'live-1',
+      running: true,
+      execution_generation: 7,
+      prompts: [{ kind: 'clarify', prompt_id: 'clr-4', execution_generation: 7, question: 'Which?', choices: ['A', 'B'] }]
+    })
+    await first
+    expect(h.connection.requests()).toEqual([expect.objectContaining({ id: 'clr-4', method: 'clarify', sessionId: 'live-1', authority: true })])
+    const second = h.connection.rpc('session.resume', { session_id: 'live-1' })
+    await replyTo(socket, 'session.resume', { session_id: 'live-1', running: false, execution_generation: 7, prompts: [] })
+    await second
+    expect(h.connection.requests()).toEqual([])
   })
 
   it('forgets requests when the socket goes', async () => {

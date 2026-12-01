@@ -51,7 +51,8 @@ import { pictureNoteText, type PictureNote } from '../state/callPicture'
 import { CANCEL_JOB, INTERRUPT_JOB, LIST_JOBS, START_JOB, VoiceJobs, type VoiceJob } from '../state/voiceJobs'
 import { dashboardProfileQuery } from '../state/dashboardProfile'
 import { RECONNECT_ATTEMPTS, isRefusalClose, reconnectDelayMs } from '@shared/liveReconnect'
-import { NO_PHONE_READS, loadPhoneReads, phoneTool, readPhone, type PhoneReads } from '../state/phoneReads'
+import { NO_PHONE_READS, loadPhoneReads, phoneTool, type PhoneReads } from '../state/phoneReads'
+import { NO_CALL_BROWSER, callBrowserBlock, callTool, loadCallBrowser, withCallBrowser, type CallBrowser } from '../state/callBrowser'
 import { ECHO_TAIL_MS, SpeakerGate, echoDelay, micLatency, talksOver } from '../state/speakerGate'
 
 interface Props {
@@ -83,6 +84,8 @@ interface Props {
   requests?: PendingRequest[]
   /** Resume call: the saved call this one continues, its id and turns. */
   resume?: CallResume
+  /** The ring of a call from Hermes this call answers, sent with its save. */
+  ringId?: string | null
 }
 
 type Phase = 'starting' | 'reconnecting' | 'listening' | 'speaking' | 'ending' | 'failed'
@@ -126,7 +129,8 @@ export function GrokLiveCall({
   onClassic,
   onLeft,
   requests = [],
-  resume
+  resume,
+  ringId
 }: Props) {
   const [phase, setPhase] = useState<Phase>('starting')
   const [problem, setProblem] = useState<string | null>(null)
@@ -134,6 +138,8 @@ export function GrokLiveCall({
   // Asking first: the call's held request and its switch, starting as Settings say.
   // What the user's phone lets Grok Live read (phoneReads), asked as the call starts.
   const phoneRef = useRef<PhoneReads>(NO_PHONE_READS)
+  // The browser beside the chat, as the call started: its tool is declared and answered with the phone's reads.
+  const browserRef = useRef<CallBrowser>(NO_CALL_BROWSER)
   const askFirst = useRef(new AskFirst(liveAsksFirst()))
   const [asking, setAsking] = useState(askFirst.current.on)
   // The microphone, for the orb's level.
@@ -219,7 +225,7 @@ export function GrokLiveCall({
   const save = () => {
     if (saved.current) return
     saved.current = true
-    void saveCall(profile, callId.current, 'grok-live', record.current, live.current.chatId, resumed.current?.from ?? 0)
+    void saveCall(profile, callId.current, 'grok-live', record.current, live.current.chatId, resumed.current?.from ?? 0, ringId)
   }
 
   const send = (message: Record<string, unknown>) => {
@@ -461,7 +467,7 @@ export function GrokLiveCall({
         // One of the phone's reads the user lets Grok Live make.
         const tool = phoneTool(phoneRef.current, event.name)
         if (!tool) return answer(event.id, UNKNOWN_TOOL)
-        void readPhone(profile, 'grok-live', tool, event.args).then(result => !ended.current && answer(event.id, result))
+        void callTool(profile, 'grok-live', tool, event.args, browserRef.current).then(result => !ended.current && answer(event.id, result))
         return
       }
     }
@@ -656,7 +662,7 @@ export function GrokLiveCall({
           item.kind === 'user' || item.kind === 'assistant' ? [{ role: item.kind, text: item.text }] : []
         )
         // The persona and memory only when switched on; a host without them starts the call without.
-        const [persona, memory, phoneReads] = await Promise.all([
+        const [persona, memory, phoneReads, browser] = await Promise.all([
           grokSendsPersona() ? gateway.http('GET', withProfile(PERSONALITY_PATH, profile)).then(personaText, () => '') : '',
           grokSendsMemory()
             ? gateway.http('GET', withProfile(MEMORY_PATH, profile)).then(
@@ -664,12 +670,14 @@ export function GrokLiveCall({
                 () => ({ text: '', recall: false })
               )
             : { text: '', recall: false },
-          loadPhoneReads(profile, 'grok-live')
+          loadPhoneReads(profile, 'grok-live'),
+          loadCallBrowser()
         ])
         const asked = await askedQuestionsForCall(profile)
         if (over()) return
         recall = memory.recall
-        phoneRef.current = phoneReads
+        browserRef.current = browser
+        phoneRef.current = withCallBrowser(phoneReads, browser)
         toldWith = {
           language: language(),
           persona,
@@ -678,7 +686,8 @@ export function GrokLiveCall({
           asked,
           chat: chatContext(resumed.current?.turns ?? turns, !!resumed.current),
           phoneNow: phoneReads.context,
-          phoneTools: phoneReads.tools
+          phoneTools: phoneReads.tools,
+          browser: callBrowserBlock(browser)
         }
         if (!(await openSocket())) return
         // The microphone, as 24 kHz PCM, while the call listens.

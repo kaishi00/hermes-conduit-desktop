@@ -136,6 +136,29 @@ export function mentionCandidates(roster: Bot[] | null | undefined, query: strin
   )
 }
 
+/** A row of the @ list: the tag it puts in after the `@`, and the name shown beside it. */
+export interface MentionChoice {
+  tag: string
+  title: string
+}
+
+/** A chat's @ list rows for its bots: each bot's tag and name. */
+export const botMentionChoices = (bots: Bot[]): MentionChoice[] => bots.map(bot => ({ tag: mentionTag(bot), title: bot.title }))
+
+/** The rows whose tag, or a word of whose name, starts with `query` (what follows the `@`), in their order. */
+export function filterMentionChoices(choices: readonly MentionChoice[], query: string): MentionChoice[] {
+  const q = query.toLowerCase()
+  if (!q) return [...choices]
+  return choices.filter(
+    choice =>
+      choice.tag.toLowerCase().startsWith(q) ||
+      choice.title
+        .toLowerCase()
+        .split(/\s+/)
+        .some(word => word.startsWith(q))
+  )
+}
+
 /** The `@word` being typed just before the caret, or null. */
 export function mentionQueryAt(text: string, caret: number): { start: number; query: string } | null {
   const before = text.slice(0, caret)

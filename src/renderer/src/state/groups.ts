@@ -8,6 +8,7 @@ import type { Bot } from './bots'
 import { referencedFile } from './roomFiles'
 import { splitLeadingReferences } from './text'
 import { formatDate, locale, t } from '../../../shared/i18n'
+import type { MentionChoice } from './botMentions'
 
 export const ROOM_MIN_MEMBERS = 2
 export const ROOM_MAX_MEMBERS = 6
@@ -774,15 +775,25 @@ export function roomMembers(bots: readonly Pick<Bot, 'name' | 'title'>[]): Recor
   return bots.map((bot, i) => ({ member_id: bot.name, profile: bot.name, handle: handles[i]!, display_name: bot.title }))
 }
 
-/** The members the composer's To row offers, as the phone's: those with a handle the host can route, each once. */
+/** The members the composer's To row offers, as the phone's: those with a handle the host can route, each once, none out of a room over Links. */
 export function pickableMembers(members: readonly RoomMember[]): RoomMember[] {
   const seen = new Set(['all', 'everyone', 'user'])
   return members.filter(member => {
     const handle = member.handle?.trim().toLowerCase()
-    if (!handle || seen.has(handle)) return false
+    if (member.out || !handle || seen.has(handle)) return false
     seen.add(handle)
     return true
   })
+}
+
+/**
+ * A room's @ list, as the phone's (MentionAutocomplete.roomCandidates): the
+ * To row's members (a handle the host can route, each once, none out of a
+ * room over Links), then `@all`.
+ */
+export function roomMentionChoices(members: readonly RoomMember[]): MentionChoice[] {
+  const choices = pickableMembers(members).map(member => ({ tag: member.handle!.trim(), title: member.displayName ?? member.profile ?? member.memberId }))
+  return [...choices, { tag: 'all', title: t('Everyone') }]
 }
 
 const MENTION = /@([A-Za-z0-9][A-Za-z0-9._:-]*)/g

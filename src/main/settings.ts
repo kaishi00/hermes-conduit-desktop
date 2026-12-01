@@ -27,6 +27,7 @@ interface StoredSettings {
   graphics?: unknown
   pcControl?: unknown
   linksOpenIn?: unknown
+  reopenChats?: unknown
 }
 
 function read(): StoredSettings {
@@ -114,6 +115,18 @@ export const askHostAtLaunch = (): boolean => read().askHost === true
 export function chooseAskHost(on: boolean): boolean {
   try {
     writeFileAtomic(path(), JSON.stringify({ ...read(), askHost: on }, null, 2))
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** Reopen Chat Windows (issue 931, Eric 2026-11-30): on unless turned off, a launch reopens the chat windows open at the last quit. */
+export const reopenChatWindowsOn = (): boolean => read().reopenChats !== false
+
+export function chooseReopenChatWindows(on: boolean): boolean {
+  try {
+    writeFileAtomic(path(), JSON.stringify({ ...read(), reopenChats: on }, null, 2))
     return true
   } catch {
     return false

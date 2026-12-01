@@ -272,6 +272,14 @@ function decodePcm(base64: string): Int16Array {
  */
 export function speakWithSpeechServer(text: string, profile?: string): { done: Promise<void>; stop: () => void } {
   const ctx = new AudioContext({ sampleRate: SPEAK_SAMPLE_RATE })
+  // A context can start suspended (a Live call holding the audio device is
+  // one way), and then everything scheduled into it waits for the next click
+  // anywhere: Read Aloud stayed silent until the call was hung up (desktop
+  // #940). Resume it now and again on each chunk while it isn't running.
+  const wake = (): void => {
+    if (ctx.state === 'suspended') void ctx.resume().catch(() => undefined)
+  }
+  wake()
   let playUntil = 0
   let lastEnds: Promise<void> = Promise.resolve()
   let id: string | null = null
@@ -286,6 +294,7 @@ export function speakWithSpeechServer(text: string, profile?: string): { done: P
       }
     },
     samples => {
+      wake()
       const floats = new Float32Array(samples.length)
       for (let i = 0; i < samples.length; i++) floats[i] = samples[i]! / 32768
       const buffer = ctx.createBuffer(1, floats.length, SPEAK_SAMPLE_RATE)

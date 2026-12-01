@@ -84,7 +84,8 @@ import { pictureNoteText, type PictureNote } from '../state/callPicture'
 import { CANCEL_JOB, INTERRUPT_JOB, LIST_JOBS, START_JOB, VoiceJobs, type VoiceJob } from '../state/voiceJobs'
 import { dashboardProfilePath, dashboardProfileQuery } from '../state/dashboardProfile'
 import { RECONNECT_ATTEMPTS, isRefusalClose, reconnectDelayMs } from '@shared/liveReconnect'
-import { NO_PHONE_READS, loadPhoneReads, phoneTool, readPhone, type PhoneReads } from '../state/phoneReads'
+import { NO_PHONE_READS, loadPhoneReads, phoneTool, type PhoneReads } from '../state/phoneReads'
+import { NO_CALL_BROWSER, callBrowserBlock, callTool, loadCallBrowser, withCallBrowser, type CallBrowser } from '../state/callBrowser'
 import { ECHO_TAIL_MS, SpeakerGate, echoDelay, micLatency, talksOver } from '../state/speakerGate'
 import { ReplyRecord } from '../state/replyRecord'
 
@@ -121,6 +122,8 @@ interface Props {
   requests?: PendingRequest[]
   /** Resume call: the saved call this one continues, its id and turns. */
   resume?: CallResume
+  /** The ring of a call from Hermes this call answers, sent with its save. */
+  ringId?: string | null
 }
 
 type Phase = 'starting' | 'reconnecting' | 'listening' | 'speaking' | 'failed'
@@ -177,7 +180,8 @@ export function LocalLiveCall({
   onClassic,
   onLeft,
   requests = [],
-  resume
+  resume,
+  ringId
 }: Props) {
   const [phase, setPhase] = useState<Phase>('starting')
   const [problem, setProblem] = useState<string | null>(null)
@@ -185,6 +189,8 @@ export function LocalLiveCall({
   // Local Live's agent instructions' parts, built again for each connection.
   // What the user's phone lets Local Live read (phoneReads), asked as an agent call starts.
   const phoneRef = useRef<PhoneReads>(NO_PHONE_READS)
+  // The browser beside the chat, as the call started: its tool is declared and answered with the phone's reads.
+  const browserRef = useRef<CallBrowser>(NO_CALL_BROWSER)
   const agentWith = useRef<Parameters<typeof liveInstructions>[0] | null>(null)
   // Agent mode's asking first: the call's held request and its switch, starting as Settings say.
   const askFirst = useRef(new AskFirst(liveAsksFirst()))
@@ -291,7 +297,7 @@ export function LocalLiveCall({
     saved.current = true
     // A reply still arriving when the call ends is saved as what was heard of it.
     keep('assistant', reply.current.ended())
-    void saveCall(profile, callId.current, 'local-live', record.current, live.current.chatId, resumed.current?.from ?? 0)
+    void saveCall(profile, callId.current, 'local-live', record.current, live.current.chatId, resumed.current?.from ?? 0, ringId)
   }
 
   const send = (message: Record<string, unknown>) => {
@@ -521,7 +527,7 @@ export function LocalLiveCall({
         // One of the phone's reads the user lets Local Live make; the fast model speaks from its answer.
         const tool = phoneTool(phoneRef.current, event.name)
         if (!tool) return answer(event.id, event.name, UNKNOWN_TOOL)
-        void readPhone(profile, 'local-live', tool, event.args).then(result => !ended.current && answer(event.id, event.name, result, true))
+        void callTool(profile, 'local-live', tool, event.args, browserRef.current).then(result => !ended.current && answer(event.id, event.name, result, true))
         return
       }
     }
@@ -915,8 +921,9 @@ export function LocalLiveCall({
               item.kind === 'user' || item.kind === 'assistant' ? [{ role: item.kind, text: item.text }] : []
             )
             const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
-            const [asked, phoneReads] = await Promise.all([askedQuestionsForCall(profile), loadPhoneReads(profile, 'local-live')])
-            phoneRef.current = phoneReads
+            const [asked, phoneReads, browser] = await Promise.all([askedQuestionsForCall(profile), loadPhoneReads(profile, 'local-live'), loadCallBrowser()])
+            browserRef.current = browser
+            phoneRef.current = withCallBrowser(phoneReads, browser)
             setAgentMode(true)
             agentWith.current = {
               lookups: AGENT_LOOKUPS,
@@ -927,7 +934,8 @@ export function LocalLiveCall({
               asked,
               chat: chatContext(resumed.current?.turns ?? turns, !!resumed.current),
               phoneNow: phoneReads.context,
-              phoneTools: phoneReads.tools
+              phoneTools: phoneReads.tools,
+              browser: callBrowserBlock(browser)
             }
             agent.current = liveInstructions(agentWith.current)
           }

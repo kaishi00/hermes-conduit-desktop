@@ -343,6 +343,73 @@ export function withoutBoardLines(text: string): string {
   return kept.join('\n').replace(/\n{3,}/g, '\n\n').trim()
 }
 
+/** A cron report's `@image:` / `@file:` line as a `MEDIA:` tag the reply renderer already draws (desktop#895). */
+export function cronReportMediaTags(report: string): string {
+  return reportLines(report)
+    .map(({ line, literal }) => {
+      if (literal) return line
+      const reference = cronReportReference(line)
+      return reference ? `${reference.indent}MEDIA:${reference.path}` : line
+    })
+    .join('\n')
+}
+
+/**
+ * A cron report folded to what the phone shows: a reference line (or a line that is only
+ * an older plugin's `MEDIA:` tag) is just the file's name; every other line stays as written.
+ * Fenced code and math blocks are left alone, as the open report draws them.
+ */
+export function cronReportPreview(report: string): string {
+  return reportLines(report)
+    .map(({ line, literal }) => {
+      if (literal) return line
+      const reference = cronReportReference(line)
+      if (reference) return fileName(reference.path)
+      const blocks = splitReply(line)
+      if (blocks.length === 1 && (blocks[0]!.kind === 'media' || blocks[0]!.kind === 'preview')) return fileName(blocks[0]!.path)
+      return line
+    })
+    .join('\n')
+}
+
+/** A report line, and whether it sits inside a fence or a math block the phone leaves as written. */
+function reportLines(report: string): { line: string; literal: boolean }[] {
+  let fence: string | null = null
+  let math: '$$' | '\\[' | null = null
+  return report.split('\n').map(raw => {
+    const line = raw.endsWith('\r') ? raw.slice(0, -1) : raw
+    const literal = fence !== null || math !== null
+    const fenceMatch = /^\s*(```+|~~~+)/.exec(line)
+    if (fence) {
+      if (fenceMatch && fenceMatch[1]!.startsWith(fence)) fence = null
+    } else if (math === '$$') {
+      if (line.includes('$$')) math = null
+    } else if (math === '\\[') {
+      if (line.includes('\\]')) math = null
+    } else if (fenceMatch) {
+      fence = fenceMatch[1]!
+    } else if ((line.match(/\$\$/g) ?? []).length % 2 === 1) {
+      math = '$$'
+    } else if (line.includes('\\[') && !line.includes('\\]')) {
+      math = '\\['
+    }
+    return { line, literal }
+  })
+}
+
+/** The path of a whole-line reference, with its indentation; null when the phone would not draw it. */
+function cronReportReference(line: string): { indent: string; path: string } | null {
+  const match = /^([ \t]*)(?:(?:[-*+]|\d+[.)])[ \t]+)?@(?:image|file):(.+?)[ \t]*$/i.exec(line)
+  if (!match) return null
+  const value = match[2]!
+  const quoted = /^`([^`\r\n]+)`$/.exec(value) ?? /^"([^"\r\n]+)"$/.exec(value) ?? /^'([^'\r\n]+)'$/.exec(value)
+  const path = quoted ? quoted[1]! : /^\S+$/.test(value) ? value : null
+  if (!path) return null
+  // Two references run together, a backtick, a bare value that starts like a quote, or only quotes: not a reference.
+  if (/@(?:image|file):/i.test(path) || path.includes('`') || /^["']/.test(path) || /^["']+$/.test(path)) return null
+  return { indent: match[1]!, path }
+}
+
 /**
  * A reply as a voice model gets it, after the phone's GatewayMediaTags.namingFiles:
  * each delivered file or preview named, never given by its path (live models

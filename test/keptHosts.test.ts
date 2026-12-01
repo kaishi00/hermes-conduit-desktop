@@ -49,7 +49,10 @@ class FakeSocket extends EventTarget {
       this.dispatchEvent(new Event('open'))
     }, 0)
   }
-  send() {}
+  sent: string[] = []
+  send(text: string) {
+    this.sent.push(text)
+  }
   close() {
     if (this.readyState === 3) return
     this.readyState = 3
@@ -344,6 +347,40 @@ describe('switching to a kept combined host', () => {
     // B dropping is the window's to redial.
     bSocket.drop()
     expect(h.connection.current()).toMatchObject({ phase: 'reconnecting', url: 'https://b.example' })
+  })
+
+  it("answers the session authority's question asked on a kept host in its chat's profile after the switch (issue 3626)", async () => {
+    const h = windowHarness([host('https://a.example'), host('https://b.example')])
+    await h.connection.restore()
+    await until(() => h.connection.current().phase === 'open' && h.state('https://b.example') === 'live')
+    const bSocket = h.sockets.find(s => new URL(s.url).host === 'b.example')!
+    const frames = () => bSocket.sent.map(f => JSON.parse(f) as { id?: string; method?: string; params?: Record<string, unknown> })
+    // A call on B named the chat's profile while B was kept.
+    const read = h.kept.rpc('https://b.example', 'model.options', { session_id: 's1', profile: 'furina' })
+    await until(() => frames().some(f => f.method === 'model.options'))
+    bSocket.serverSends({ jsonrpc: '2.0', id: frames().find(f => f.method === 'model.options')!.id, result: { providers: [] } })
+    await read
+    bSocket.serverSends({ jsonrpc: '2.0', method: 'event', params: { type: 'clarify.request', session_id: 's1', payload: { kind: 'clarify', prompt_id: 'clr-b', execution_generation: 2, question: 'Which?', choices: ['A'] } } })
+    expect(h.connection.switchHost('https://b.example', url => h.kept.take(url))).toBe(true)
+    expect(h.requests.at(-1)).toEqual(['clr-b'])
+    const answered = h.connection.answerRequest('clr-b', { answer: 'A' })
+    await until(() => frames().some(f => f.method === 'clarify.respond'))
+    const respond = frames().find(f => f.method === 'clarify.respond')!
+    expect(respond.params).toEqual({ session_id: 's1', execution_generation: 2, prompt_id: 'clr-b', answer: 'A', profile: 'furina' })
+    bSocket.serverSends({ jsonrpc: '2.0', id: respond.id, result: { status: 'resolved', prompt_id: 'clr-b' } })
+    await expect(answered).resolves.toBe(true)
+    // Back on A, a chat that happens to share B's session id isn't routed to B's profile.
+    await until(() => h.state('https://a.example') === 'live')
+    expect(h.connection.switchHost('https://a.example', url => h.kept.take(url))).toBe(true)
+    const aSocket = h.sockets.filter(s => new URL(s.url).host === 'a.example').at(-1)!
+    const aFrames = () => aSocket.sent.map(f => JSON.parse(f) as { id?: string; method?: string; params?: Record<string, unknown> })
+    aSocket.serverSends({ jsonrpc: '2.0', method: 'event', params: { type: 'clarify.request', session_id: 's1', payload: { kind: 'clarify', prompt_id: 'clr-a', execution_generation: 1, question: 'Which?', choices: ['A'] } } })
+    const onA = h.connection.answerRequest('clr-a', { answer: 'A' })
+    await until(() => aFrames().some(f => f.method === 'clarify.respond'))
+    const aRespond = aFrames().find(f => f.method === 'clarify.respond')!
+    expect(aRespond.params).toEqual({ session_id: 's1', execution_generation: 1, prompt_id: 'clr-a', answer: 'A' })
+    aSocket.serverSends({ jsonrpc: '2.0', id: aRespond.id, result: { status: 'resolved', prompt_id: 'clr-a' } })
+    await expect(onA).resolves.toBe(true)
   })
 
   it('dials as usual when the kept host isn’t connected', async () => {

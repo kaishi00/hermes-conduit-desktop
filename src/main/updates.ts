@@ -5,7 +5,7 @@
  * off still checks, and the download waits for Settings' Download button.
  * A downloaded update is still checked past: a newer release replaces it.
  */
-import { app } from 'electron'
+import { app, autoUpdater as nativeUpdater } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -27,6 +27,30 @@ let listener: ((state: UpdateState) => void) | null = null
 let timer: NodeJS.Timeout | null = null
 /** A check past a waiting download runs with autoDownload off, whatever the setting; the setting applies when it ends. */
 let checkingPastWaiting = false
+/**
+ * On the Mac the download is only half of it: electron-updater says it has the
+ * file, then hands it to the Mac's own updater (Squirrel), which fetches it
+ * again before it can install. Restart to Update before that quit Conduit
+ * and left it waiting with no window, and the update only went in on a
+ * second try (desktop#930). So there the update is ready once Squirrel has
+ * it: `staged` says Squirrel has this download, `waitingFor` is the version
+ * electron-updater finished while Squirrel was still fetching.
+ */
+const squirrel = process.platform === 'darwin'
+let staged = false
+let waitingFor: string | null = null
+/** Squirrel that never says it has the update (a stall, a silent failure) offers the restart anyway after this, as before #930, so a second try can still install. */
+const STAGING_WAIT_MS = 3 * 60_000
+let stagingTimer: NodeJS.Timeout | null = null
+
+function offerWaiting(): void {
+  if (stagingTimer) clearTimeout(stagingTimer)
+  stagingTimer = null
+  if (waitingFor === null) return
+  const version = waitingFor
+  waitingFor = null
+  apply({ kind: 'downloaded', version })
+}
 
 function apply(event: UpdateEvent): void {
   state = nextUpdateState(state, event, Date.now())
@@ -55,15 +79,37 @@ export function startUpdates(changed: (state: UpdateState) => void): void {
   autoUpdater.on('checking-for-update', () => apply({ kind: 'checking' }))
   autoUpdater.on('update-not-available', () => apply({ kind: 'none' }))
   autoUpdater.on('update-available', info => {
+    // A newer release is a new download: Squirrel hasn't got it yet.
+    staged = false
+    waitingFor = null
+    if (stagingTimer) clearTimeout(stagingTimer)
+    stagingTimer = null
     const before = state
     apply({ kind: 'found', version: info.version })
     // A check past a waiting download doesn't fetch by itself (checkForUpdates), so the same version isn't handed to the installer again; a newer one is fetched here, Install updates automatically or not.
     if (replacesWaiting(before, state)) void fetchUpdate()
   })
   autoUpdater.on('download-progress', progress => apply({ kind: 'progress', percent: progress.percent }))
-  autoUpdater.on('update-downloaded', info => apply({ kind: 'downloaded', version: info.version }))
+  autoUpdater.on('update-downloaded', info => {
+    if (!squirrel || staged) return apply({ kind: 'downloaded', version: info.version })
+    waitingFor = info.version
+    if (stagingTimer) clearTimeout(stagingTimer)
+    stagingTimer = setTimeout(offerWaiting, STAGING_WAIT_MS)
+  })
+  if (squirrel) {
+    nativeUpdater.on('update-downloaded', () => {
+      staged = true
+      offerWaiting()
+    })
+  }
   // A failed check or download (offline, GitHub down) shows in Settings and is tried again at the next check or with Try Again.
-  autoUpdater.on('error', () => apply({ kind: 'failed' }))
+  autoUpdater.on('error', () => {
+    // A failure while waiting for Squirrel isn't a download to offer later.
+    if (stagingTimer) clearTimeout(stagingTimer)
+    stagingTimer = null
+    waitingFor = null
+    apply({ kind: 'failed' })
+  })
   setTimeout(() => void checkForUpdates(), FIRST_CHECK_MS)
   timer = setInterval(() => void checkForUpdates(), CHECK_EVERY_MS)
 }

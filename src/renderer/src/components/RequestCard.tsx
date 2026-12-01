@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { gateway } from '../gateway'
 import type { PendingRequest } from '@shared/ipc'
 import { approvalView, clarifyQuestions, lockedAnswers, type ClarifyQuestion } from '../state/needsYou'
 import { inputAnswer, inputPromptView, type InputPromptView } from '../state/inputPrompts'
+import { lockAnswer } from '../state/lockAnswer'
 import { answering, markExpired, noteLocked, type ExpiredQuestion } from '../state/expiredQuestions'
 import { Icon } from './icons'
 import { t } from '@shared/i18n'
@@ -22,8 +22,12 @@ function ApprovalCard({ request, chatTitle }: { request: PendingRequest; chatTit
   const answer = async (choice: string) => {
     setBusy(choice)
     setError(null)
-    const ok = await window.conduit.answerRequest(request.id, { choice })
-    if (!ok) setError(t('This was already answered somewhere else.'))
+    try {
+      const ok = await window.conduit.answerRequest(request.id, { choice })
+      if (!ok) setError(t('This was already answered somewhere else.'))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    }
     setBusy(null)
   }
 
@@ -57,32 +61,41 @@ function ClarifyCard({ request, chatTitle }: { request: PendingRequest; chatTitl
   const [locked, setLocked] = useState<Record<string, string | null>>(() => lockedAnswers(request.params))
   const [error, setError] = useState<string | null>(null)
 
-  const lock = async (question: ClarifyQuestion, answer: string | string[] | null) => {
+  /** False once Hermes no longer waits on the request (or the answer failed), so a Skip all stops there. */
+  const lock = async (question: ClarifyQuestion, answer: string | string[] | null): Promise<boolean> => {
     setError(null)
     try {
-      const result = await gateway.rpc<{ status?: string; remaining?: unknown }>('clarify.lock', {
-        request_id: request.id,
-        question_id: question.qid,
-        answer
-      })
+      const result = await lockAnswer(request, question.qid, answer)
       if (result?.status === 'expired') {
         // Kept in the chat with its choices, to answer in a message (expiredQuestions.ts).
         markExpired(request, locked)
         void window.conduit.dismissRequest(request.id)
-        return
+        return false
       }
       const shown = answer === null ? null : Array.isArray(answer) ? answer.join(', ') : answer
       noteLocked(request.id, question.qid, shown)
       setLocked(current => ({ ...current, [question.qid]: shown }))
       // The last answer settles the request on the gateway.
       if (Array.isArray(result?.remaining) && result.remaining.length === 0) void window.conduit.dismissRequest(request.id)
+      return true
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
+      return false
     }
   }
 
   const skipAll = async () => {
-    await window.conduit.answerRequest(request.id, {})
+    setError(null)
+    // A relayed question's batch is left blank one question at a time, as the plugin takes it.
+    if (request.relay) {
+      for (const q of questions) if (!(q.qid in locked) && !(await lock(q, null))) break
+      return
+    }
+    try {
+      await window.conduit.answerRequest(request.id, {})
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    }
   }
 
   return (
@@ -99,11 +112,14 @@ function ClarifyCard({ request, chatTitle }: { request: PendingRequest; chatTitl
       {questions.map(q => (
         <Question key={q.qid} question={q} locked={q.qid in locked ? locked[q.qid] : undefined} onAnswer={a => void lock(q, a)} />
       ))}
-      <div className="ask-actions end">
-        <button className="ask-btn plain" onClick={() => void skipAll()}>
-          {questions.length > 1 ? t('Skip all') : t('Skip')}
-        </button>
-      </div>
+      {/* As on the phone (ClarifyActivity.offersSkipAll): while two or more wait. A lone one has its own Skip. */}
+      {questions.filter(q => !(q.qid in locked)).length > 1 ? (
+        <div className="ask-actions end">
+          <button className="ask-btn plain" onClick={() => void skipAll()}>
+            {t('Skip all')}
+          </button>
+        </div>
+      ) : null}
       {error ? <p className="ask-error">{error}</p> : null}
     </section>
   )

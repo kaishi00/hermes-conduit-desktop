@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type ClipboardEvent, type DragEvent, type KeyboardEvent, type RefObject } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ClipboardEvent, type DragEvent, type KeyboardEvent, type RefObject } from 'react'
 import type { ContextWindow } from '../state/context'
 import { Icon } from './icons'
 import { Orb } from './Orb'
@@ -12,7 +12,7 @@ import { INSTRUCTIONS_EVENT, TAP_GUARD_MS, askable, instructionsKey, pauseDelay,
 import { composerDrafts, draftStoreKey, isEmptyDraft, type ComposerDraft } from '../state/composerDrafts'
 import { SummaryHost } from '../state/useStepSummaries'
 import { ClipInbox, indexedClipStore, keepsAfter, memoryClipStore, withRetries, type DictationClip } from '../state/dictationClips'
-import { insertingMention, mentionCandidates, mentionQueryAt, mentionTag } from '../state/botMentions'
+import { botMentionChoices, filterMentionChoices, insertingMention, mentionQueryAt, mentionTag, type MentionChoice } from '../state/botMentions'
 import type { Bot } from '../state/bots'
 import { carriesReply, excerpt, insertQuote, replyEnvelope, type QuoteRequest, type ReplyReference } from '../state/quote'
 import { ask } from '../state/dialogs'
@@ -96,6 +96,10 @@ interface Props {
   voice?: { profile?: string }
   /** The bots a chat can tag: the @ list as `@` is typed, and Mention a Bot beside Attach. The chat's own bot is left out. */
   mentionBots?: Bot[]
+  /** A room's @ list (its members, then everyone), in place of a chat's bots; a room has no Mention a Bot. */
+  mentions?: MentionChoice[]
+  /** Shown while the draft starts with `/` where nothing runs slash commands (a room): it goes as written. */
+  slashNote?: string
 }
 
 const chatReply = (reply: ReplyReference, draft: string) => replyEnvelope(reply.text, draft)
@@ -138,7 +142,9 @@ export function Composer({
   promptCache,
   speed,
   voice,
-  mentionBots
+  mentionBots,
+  mentions,
+  slashNote
 }: Props) {
   const [text, setText] = useState('')
   const [attachments, setAttachments] = useState<StagedAttachment[]>([])
@@ -161,6 +167,7 @@ export function Composer({
   const [dismissed, setDismissed] = useState<string | null>(null)
   const area = useRef<HTMLTextAreaElement>(null)
   const picker = useRef<HTMLInputElement>(null)
+  const focusTimer = useRef<number | null>(null)
   const recorder = useRecorder()
   const [transcribing, setTranscribing] = useState(false)
   // The recording's meter moves on the page each frame, not through a draw of the composer (desktop#545).
@@ -197,7 +204,11 @@ export function Composer({
     setAttachments(kept?.attachments ?? [])
     setNotice(null)
     setReplyTo(kept?.replyTo ?? null)
-    return () => composerDrafts.save(storeKey, shownDraft.current)
+    return () => {
+      // A staged file that finishes after the chat changed must not take the new chat's focus.
+      if (focusTimer.current) clearTimeout(focusTimer.current)
+      composerDrafts.save(storeKey, shownDraft.current)
+    }
   }, [storeKey])
 
   // A quote lands once per request.
@@ -242,6 +253,10 @@ export function Composer({
     const tooLarge = files.filter(f => f.size > limit)
     const fitting = files.filter(f => f.size <= limit)
     const unread: string[] = []
+    // A drop takes focus from the field; keep the place or selection it had, or the end of an unfocused draft.
+    const focused = document.activeElement === area.current
+    const from = focused ? (area.current?.selectionStart ?? caret) : text.length
+    const to = focused ? (area.current?.selectionEnd ?? from) : from
     setNotice(tooLarge.length ? tooLargeMessage(tooLarge.map(f => f.name)) : null)
     setStaging(n => n + 1)
     try {
@@ -257,13 +272,24 @@ export function Composer({
       if (unread.length) setNotice(t("Couldn't read {names}.", { names: unread.join(', ') }))
     } finally {
       setStaging(n => n - 1)
-      area.current?.focus()
+      // After the drop has finished: the browser's own focus change would otherwise take it back.
+      if (focusTimer.current) clearTimeout(focusTimer.current)
+      focusTimer.current = window.setTimeout(() => {
+        focusTimer.current = null
+        const field = area.current
+        if (!field || shownKey.current !== storeKey) return
+        const start = Math.min(from, field.value.length)
+        const end = Math.min(to, field.value.length)
+        field.focus()
+        field.setSelectionRange(start, end)
+      }, 0)
     }
   }
 
   // Files dropped on the chat around the composer attach too.
   const stageRef = useRef(stage)
   stageRef.current = stage
+  // A drop puts the cursor in the message box, so typing goes with the files: stage focuses it once the drop is done (desktop#932).
   useEffect(() => {
     if (stageFiles?.files.length) void stageRef.current(stageFiles.files)
   }, [stageFiles])
@@ -346,11 +372,12 @@ export function Composer({
   // `/` and the start of a name: Hermes' commands that fit, until a space or Esc.
   const suggestions = commands?.length && /^\/[^\s/]*$/.test(text) && text !== dismissed ? suggestCommands(commands, text) : []
   const picked = suggestions[Math.min(highlight, suggestions.length - 1)]
-  // `@` and the start of a bot's name, where the caret is: the bots that fit, until a space or Esc.
+  // `@` and the start of a name, where the caret is: the bots (or a room's members) that fit, until a space or Esc.
   const [caret, setCaret] = useState(0)
-  const tagging = mentionBots?.length && !picked && text !== dismissed ? mentionQueryAt(text, Math.min(caret, text.length)) : null
-  const tagged = tagging ? mentionCandidates(mentionBots, tagging.query).slice(0, 8) : []
-  const pickedBot = tagged[Math.min(highlight, tagged.length - 1)]
+  const choices = useMemo(() => mentions ?? (mentionBots ? botMentionChoices(mentionBots) : []), [mentions, mentionBots])
+  const tagging = choices.length && !picked && text !== dismissed ? mentionQueryAt(text, Math.min(caret, text.length)) : null
+  const tagged = tagging ? filterMentionChoices(choices, tagging.query).slice(0, 8) : []
+  const pickedTag = tagged[Math.min(highlight, tagged.length - 1)]
   const [mentionMenu, setMentionMenu] = useState(false)
   useEffect(() => {
     if (!mentionMenu) return
@@ -364,10 +391,12 @@ export function Composer({
     }
   }, [mentionMenu])
   useEffect(() => setHighlight(0), [text])
+  // Leading spaces aside, as a chat reads a command; only while the message can go (issue 3657).
+  const showsSlashNote = !!slashNote && !disabled && text.trimStart().startsWith('/')
 
   // Staged files, a note, a reply chip or the suggestions: a small window makes room for them. The Viewing chip sits in
   // the files' row and isn't counted: the page goes along without being something the user staged.
-  const staged = attachments.length > 0 || staging > 0 || !!notice || !!replyTo || !!picked || !!pickedBot
+  const staged = attachments.length > 0 || staging > 0 || !!notice || !!replyTo || !!picked || !!pickedTag || !!showsSlashNote
 
   // While I pause: the draft, asked about once after the chosen pause; its guesses count only while it stays the same.
   const [draftGuess, setDraftGuess] = useState<(DraftGuesses & { draft: string }) | null>(null)
@@ -410,11 +439,11 @@ export function Composer({
     onStagedChange?.(staged)
   }, [staged, onStagedChange])
 
-  /** A bot picked from the @ list: its tag in place of the `@` being typed, the caret after it. */
-  function pickBot(bot: Bot) {
+  /** A row picked from the @ list: its tag in place of the `@` being typed, the caret after it. */
+  function pickMention(choice: MentionChoice) {
     if (!tagging) return
     const end = Math.min(caret, text.length)
-    const tag = `@${mentionTag(bot)} `
+    const tag = `@${choice.tag} `
     const next = text.slice(0, tagging.start) + tag + text.slice(end).replace(/^\s/, '')
     const at = tagging.start + tag.length
     setText(next)
@@ -620,7 +649,7 @@ export function Composer({
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (pickedBot && !event.nativeEvent.isComposing) {
+    if (pickedTag && !event.nativeEvent.isComposing) {
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault()
         const step = event.key === 'ArrowDown' ? 1 : -1
@@ -629,7 +658,7 @@ export function Composer({
       }
       if (event.key === 'Tab' || (event.key === 'Enter' && !event.shiftKey)) {
         event.preventDefault()
-        pickBot(pickedBot)
+        pickMention(pickedTag)
         return
       }
       if (event.key === 'Escape') {
@@ -782,24 +811,25 @@ export function Composer({
             ))}
           </div>
         ) : null}
-        {pickedBot ? (
-          <div className="slash-suggestions mention-suggestions" role="listbox" aria-label={t('Mention a Bot')}>
-            {tagged.map((bot, i) => (
+        {pickedTag ? (
+          <div className="slash-suggestions mention-suggestions" role="listbox" aria-label={mentions ? t('Members') : t('Mention a Bot')}>
+            {tagged.map((choice, i) => (
               <button
-                key={bot.name}
+                key={`${choice.tag}-${i}`}
                 role="option"
-                aria-selected={bot === pickedBot}
-                className={bot === pickedBot ? 'active' : undefined}
+                aria-selected={choice === pickedTag}
+                className={choice === pickedTag ? 'active' : undefined}
                 onMouseDown={e => e.preventDefault()}
                 onMouseEnter={() => setHighlight(i)}
-                onClick={() => pickBot(bot)}
+                onClick={() => pickMention(choice)}
               >
-                <span className="slash-name">@{mentionTag(bot)}</span>
-                <span className="slash-description">{bot.title}</span>
+                <span className="slash-name">@{choice.tag}</span>
+                <span className="slash-description">{choice.title}</span>
               </button>
             ))}
           </div>
         ) : null}
+        {showsSlashNote ? <div className="composer-notice" role="note">{slashNote}</div> : null}
         {replyTo ? (
           <div className="reply-chip" title={replyTo.text}>
             <span className="reply-chip-body">
@@ -879,6 +909,7 @@ export function Composer({
         <textarea
           id="composer-input"
           ref={area}
+          dir="auto"
           rows={1}
           value={text}
           placeholder={placeholder}
@@ -901,6 +932,7 @@ export function Composer({
                 type="file"
                 multiple
                 hidden
+                aria-label={t('Attach')}
                 onChange={e => {
                   void stage(Array.from(e.target.files ?? []))
                   e.target.value = ''

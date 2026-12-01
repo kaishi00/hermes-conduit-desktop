@@ -41,7 +41,7 @@ export function Troubleshooting({
             : t('Checks for Cloudflare Access service-token problems when connecting to your dashboard.')}
       </p>
       {topic === 'network' ? (
-        reachMethods().map(method => {
+        reachMethods(window.conduit.platform).map(method => {
           const List = method.numbered ? 'ol' : 'ul'
           return (
             <section key={method.title} className="reach-method">

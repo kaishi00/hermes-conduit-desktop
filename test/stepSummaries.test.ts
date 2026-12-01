@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cleaned, explainQuestion, isDistinct, lastRun, question, runKey, sideQuestionAnswer, words } from '../src/renderer/src/state/stepSummaries'
+import { cleaned, explainQuestion, isDistinct, isQuestion, lastRun, question, runKey, sideQuestionAnswer, words } from '../src/renderer/src/state/stepSummaries'
 import type { TranscriptItem, ToolItem } from '../src/renderer/src/state/transcript'
 
 const tool = (toolId: string, extra: Partial<ToolItem> = {}): ToolItem => ({ kind: 'tool', key: toolId, toolId, name: 'terminal', status: 'done', ...extra })
@@ -25,6 +25,28 @@ describe('step summaries', () => {
     expect(q).toContain('In German, tell the user, looking back')
     expect(q).toContain('at most 18 words')
     expect(q.endsWith('Reply with the paragraph only.')).toBe(true)
+    expect(q).toContain('what those steps did and what each one was for')
+    // Anthropic's models read "train of thought" as a request for their hidden reasoning.
+    expect(q.toLowerCase()).not.toContain('train of thought')
+    expect(q.toLowerCase()).not.toContain('reasoning')
+    expect(isQuestion(q)).toBe(true)
+    expect(isQuestion(q.replace('first person', 'third person'))).toBe(false)
+  })
+  it('still hides the question a device before 2.5 asks', () => {
+    const before =
+      "Look back at the tool calls you made just before your last reply. Only the calls since the user's last message: earlier turns are context, not part of this story. " +
+      'In German, tell the user, looking back, the train of thought that led you through them: ' +
+      'what you set out to find, why each step came next, and how what you learned changed your course. ' +
+      'Tell it as one coherent story of intentions, not a report of outcomes: your reply already gives the results, ' +
+      'so mention a result only where it changed what you did next. ' +
+      'Name the real things you were after (the question, file, page or command), never the tool names: ' +
+      'not "I ran the terminal and used search", but "I first wanted to know whether the sandbox was fresh, so…". ' +
+      'One natural, flowing paragraph of at most 18 words, first person, past tense: ' +
+      'no list, headings or preamble, and nothing about how many calls there were. ' +
+      "It labels those steps, folded, in the user's chat app. " +
+      'Reply with the paragraph only.'
+    expect(isQuestion(before)).toBe(true)
+    expect(isQuestion(before.replace('first person', 'third person'))).toBe(false)
   })
   it('lists the calls it explains', () => {
     const q = explainQuestion('English', 36, [tool('call_aaaaaaaaaaaa', { args: '{"command": "ls"}', result: 'a  b' })])

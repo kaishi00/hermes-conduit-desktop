@@ -13,7 +13,7 @@ export type ReachMethod = { title: string; detail: string; heading?: string; nee
  * each with its checklist. Never a public port, a firewall rule or a skipped
  * certificate check.
  */
-export function reachMethods(): ReachMethod[] {
+export function reachMethods(platform: string): ReachMethod[] {
   return [
     {
       title: t('Same network as Hermes'),
@@ -24,7 +24,14 @@ export function reachMethods(): ReachMethod[] {
         t('You know the Hermes machine’s local IP address.'),
         t('You know the dashboard port.'),
         t('This device is on the same reachable network.')
-      ]
+      ],
+      ...(platform === 'darwin'
+        ? {
+            note: t(
+              'On a Mac, Conduit needs Local Network access: turn it on in System Settings > Privacy & Security > Local Network. If Conduit isn’t listed and macOS never asks, macOS saved a refusal earlier that only a reset can clear; Tailscale or an HTTPS domain still works.'
+            )
+          }
+        : {})
     },
     {
       title: t('Reach Hermes with Tailscale'),

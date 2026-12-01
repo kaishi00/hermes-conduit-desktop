@@ -262,6 +262,13 @@ export function workspaceSections(): Section[] {
           requiresSchema: true
         },
         {
+          key: 'agent.clarify_timeout',
+          label: t('Question timeout'),
+          help: t('Seconds a question from Hermes waits for your answer before Hermes goes on without one. 0 means no limit.'),
+          control: { kind: 'number', defaultValue: 90 },
+          requiresSchema: true
+        },
+        {
           key: 'approvals.mcp_reload_confirm',
           label: t('Confirm connector reloads'),
           help: t('Ask before Hermes reloads its MCP connectors.'),

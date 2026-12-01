@@ -84,6 +84,21 @@ export function openingPlace(
 }
 
 /**
+ * The bounds a window reopened at launch opens at: the place it had at the
+ * last quit (issue 931), kept on a screen that's still there, maximized
+ * again when it was.
+ */
+export function reopeningPlace(place: WindowPlace, min: { width: number; height: number }): { bounds: Partial<Rect>; maximized: boolean } {
+  return { bounds: placeOnScreen(place, workAreas(), min), maximized: place.maximized === true }
+}
+
+/** Where a window is now, to open it there again: its normal bounds and whether it's maximized. */
+export function placeNow(window: BrowserWindow): WindowPlace | null {
+  if (window.isDestroyed()) return null
+  return { ...window.getNormalBounds(), maximized: window.isMaximized() }
+}
+
+/**
  * Follows a window's normal bounds and maximized state, saving them as its
  * kind's place, and puts its normal bounds back if unmaximizing lost them.
  * Call before it shows. `maximized` says it will open maximized (its caller

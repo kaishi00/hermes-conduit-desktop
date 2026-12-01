@@ -35,4 +35,11 @@ describe('saving a live call', () => {
     expect((body.turns as { index: number }[]).map(t => t.index)).toEqual([4])
     expect(body.call_id).toBe('desktop-1')
   })
+
+  it('names the ring of a call from Hermes with its chat, so the host hands the chat what was said', () => {
+    const turns = [{ role: 'user' as const, text: 'book it for six', at: 1 }]
+    expect(saveBody('c', 'gpt-live', turns, 'chat', 0, 'ring-1')).toHaveProperty('ring_id', 'ring-1')
+    expect(saveBody('c', 'gpt-live', turns, null, 0, 'ring-1')).not.toHaveProperty('ring_id')
+    expect(saveBody('c', 'gpt-live', turns, 'chat')).not.toHaveProperty('ring_id')
+  })
 })

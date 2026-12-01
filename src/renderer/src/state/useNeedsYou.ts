@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { gateway } from '../gateway'
 import { isNeedsYouRequest, type PendingRequest } from '../../../shared/ipc'
 import { noteRequests, takeCancel } from './expiredQuestions'
+import { WAITING_CHANGED } from './lockAnswer'
 import { WAITING_POLL_MS, waitingFromResponse, waitingPath, type WaitingRow } from './needsYou'
 
 /** The approvals and questions waiting on this window, as the main process holds them; `all` adds the screen install's sudo asks. */
@@ -69,6 +70,8 @@ export function useWaiting(connected: boolean, profiles: readonly string[]) {
       if (!document.hidden) void read()
     }
     document.addEventListener('visibilitychange', onVisible)
+    const onChanged = () => void read()
+    window.addEventListener(WAITING_CHANGED, onChanged)
     let soon: ReturnType<typeof setTimeout> | null = null
     const off = window.conduit.onEvent(event => {
       if (event.type === 'message.complete' || event.type === 'request.cancel') {
@@ -79,6 +82,7 @@ export function useWaiting(connected: boolean, profiles: readonly string[]) {
     return () => {
       clearInterval(timer)
       document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener(WAITING_CHANGED, onChanged)
       off()
       if (soon) clearTimeout(soon)
     }
