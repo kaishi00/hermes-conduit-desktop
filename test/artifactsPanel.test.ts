@@ -715,4 +715,55 @@ describe('the Artifacts page: Saved follows the dashboard and the profile (deskt
     expect(host.querySelector('.ws-viewer iframe')?.getAttribute('src')).toBe('conduit-page://page-1/')
     act(() => root.unmount())
   })
+
+  it('keeps a page in one frame while it is full screen, and draws the viewer’s again after Done or Escape (#899)', async () => {
+    setPictureHost('https://full-screen')
+    http.mockImplementation(async (_method: string, path: string) =>
+      path.includes('report.html') ? { text: '<p>report</p>' } : { ok: true, items: [{ ...row('/r/report.html', 5_000), kind: 'page' }], next_before: null }
+    )
+    ;(window as unknown as { conduit: unknown }).conduit = {
+      pageUrl: async () => 'conduit-page://report/',
+      pageServed: async () => true
+    }
+    const path = '../src/renderer/src/components/ArtifactsPanel.tsx'
+    const { ArtifactsPanel } = (await import(/* @vite-ignore */ path)) as { ArtifactsPanel: unknown }
+    // In the page, as the full-screen view is drawn over it.
+    const host = document.createElement('div')
+    document.body.append(host)
+    const root = createRoot(host)
+    act(() => root.render(createElement(ArtifactsPanel as never, { page: true, sessionIds: [] } as never)))
+    await settle()
+    const report = [...host.querySelectorAll('.artifact-row')].find(r => r.querySelector('.artifact-name')?.textContent === 'report.html')!
+    act(() => report.querySelector<HTMLButtonElement>('.artifact-main')!.click())
+    await settle()
+    const frames = () => [...document.querySelectorAll('iframe.page-frame')]
+    const viewerFrame = () => host.querySelector('.ws-viewer iframe.page-frame')
+    expect(frames()).toHaveLength(1)
+    expect(viewerFrame()?.getAttribute('src')).toBe('conduit-page://report/')
+    const fullScreen = () => act(() => [...host.querySelectorAll<HTMLButtonElement>('.ws-viewer-head button')].find(b => b.textContent === 'Full Screen')!.click())
+
+    fullScreen()
+    await settle()
+    expect(document.querySelector('.page-full')).not.toBeNull()
+    expect(frames()).toHaveLength(1)
+    expect(viewerFrame()).toBeNull()
+    expect(document.querySelector('.page-full iframe.page-frame')?.getAttribute('src')).toBe('conduit-page://report/')
+    act(() => ([...document.querySelectorAll('.page-full button')].find(b => b.textContent === 'Done') as HTMLButtonElement).click())
+    await settle()
+    expect(document.querySelector('.page-full')).toBeNull()
+    expect(frames()).toHaveLength(1)
+    expect(viewerFrame()?.getAttribute('src')).toBe('conduit-page://report/')
+
+    fullScreen()
+    await settle()
+    expect(frames()).toHaveLength(1)
+    expect(viewerFrame()).toBeNull()
+    act(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+    await settle()
+    expect(document.querySelector('.page-full')).toBeNull()
+    expect(frames()).toHaveLength(1)
+    expect(viewerFrame()?.getAttribute('src')).toBe('conduit-page://report/')
+    act(() => root.unmount())
+    host.remove()
+  })
 })
