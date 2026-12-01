@@ -213,7 +213,7 @@ export function SharedBrowserPanel({
           </button>
         ) : null}
       </form>
-      {state?.working || state?.paused ? (
+      {barLine(state, active) === 'working' ? (
         <div className="sb-working" role="status">
           {botAtWork(state) ? <Orb state="searching" /> : <span className={state.paused ? 'sb-working-dot paused' : 'sb-working-dot'} />}
           <span className="sb-working-text">{state.paused ? t('{bot} is paused here', { bot: botName }) : state.asking ? t('{bot} is waiting for your OK in the chat', { bot: botName }) : t('{bot} is working here', { bot: botName })}</span>
@@ -222,7 +222,7 @@ export function SharedBrowserPanel({
           </button>
         </div>
       ) : null}
-      {active?.marking ? (
+      {barLine(state, active) === 'marking' ? (
         <div className="sb-working" role="status">
           <span className="sb-working-dot marking" />
           <span className="sb-working-text marking">
@@ -334,4 +334,13 @@ export function BrowserWindowPage({ bot }: { bot: BrowserBot }) {
       <SharedBrowserPanel bot={bot} ownWindow />
     </div>
   )
+}
+
+/**
+ * The one line under the browser's bar: Mark's while the user marks (the bot presses nothing on a page being
+ * marked, and its own line comes back with Done), otherwise the bot's while it works or is paused (#899).
+ */
+export function barLine(state: Pick<BrowserState, 'working' | 'paused'> | null | undefined, active: Pick<BrowserTab, 'marking'> | null | undefined): 'marking' | 'working' | null {
+  if (active?.marking) return 'marking'
+  return state?.working || state?.paused ? 'working' : null
 }

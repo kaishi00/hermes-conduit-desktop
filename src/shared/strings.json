@@ -50129,6 +50129,21 @@
     "zh-Hans": "此计算机上的 Hermes Webapp 未响应（{detail}）。请启动网关后重试。",
     "zh-Hant": "此電腦上的 Hermes Webapp 未回應（{detail}）。請啟動閘道後重試。"
   },
+  "This page is still loading. Try Mark again once it’s in.": {
+    "de": "Diese Seite lädt noch. Versuche „Markieren“ erneut, sobald sie da ist.",
+    "es": "Esta página aún se está cargando. Vuelve a probar Marcar cuando termine.",
+    "fr": "Cette page est encore en cours de chargement. Réessayez Marquer une fois qu’elle est chargée.",
+    "id": "Halaman ini masih dimuat. Coba Tandai lagi setelah halaman terbuka.",
+    "it": "Questa pagina si sta ancora caricando. Riprova Segna quando è pronta.",
+    "ja": "このページはまだ読み込み中です。読み込みが終わってから、もう一度マークしてください。",
+    "ko": "이 페이지는 아직 로드 중입니다. 다 열리면 표시를 다시 시도하세요.",
+    "pl": "Ta strona wciąż się wczytuje. Spróbuj Zaznacz ponownie, gdy się wczyta.",
+    "pt-BR": "Esta página ainda está carregando. Tente Marcar de novo quando ela abrir.",
+    "ru": "Эта страница ещё загружается. Попробуйте «Отметить» снова, когда она откроется.",
+    "tr": "Bu sayfa hâlâ yükleniyor. Sayfa açılınca İşaretle’yi yeniden deneyin.",
+    "zh-Hans": "此页面仍在加载。加载完成后再试一次“标记”。",
+    "zh-Hant": "此頁面仍在載入。載入完成後再試一次「標記」。"
+  },
   "Show in Chats": {
     "de": "In Chats anzeigen",
     "es": "Mostrar en Chats",

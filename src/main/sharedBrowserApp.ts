@@ -294,6 +294,7 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
     },
     // The user took the page to mark it: what the bot was doing in it stops there, before the page's clicks become marks.
     onMarking: key => stopActing(key, 'user'),
+    onNote: (key, text) => note(key, text),
     onHere: (contentsId, key, here) => sendTo(contentsId, IPC.browserHere, { key, here }),
     onStill: (contentsId, key, picture) => sendTo(contentsId, IPC.browserStill, { key, picture }),
     onAsk: (key, ask) => {
