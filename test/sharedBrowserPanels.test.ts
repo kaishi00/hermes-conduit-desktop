@@ -80,3 +80,44 @@ describe('Mark on a page that never comes in (#899)', () => {
     }
   })
 })
+
+describe("a reloaded tab's title (#899)", () => {
+  /** A tab wired to a stand-in page: its events by name, and what its document.title answers. */
+  function wired(title: string, url: string) {
+    const handlers = new Map<string, (...args: unknown[]) => void>()
+    const contents = {
+      id: 7,
+      isDestroyed: () => false,
+      on: (name: string, handler: (...args: unknown[]) => void) => handlers.set(name, handler),
+      getURL: () => url,
+      getTitle: () => title || url,
+      executeJavaScript: vi.fn(async () => title),
+      setWindowOpenHandler: vi.fn(),
+      navigationHistory: { canGoBack: () => false, canGoForward: () => false }
+    }
+    const onState = vi.fn()
+    const browser = new SharedBrowser({ onState, onHere: vi.fn(), onStill: vi.fn() })
+    const tab = { id: 't1', view: { webContents: contents }, url, title: '', loading: true, byBot: false, ready: true, document: 1 }
+    const space = { key, tabs: [tab], activeId: 't1', presenters: new Map(), windowContents: null, attached: null, working: false, paused: false, still: null, holder: null }
+    ;(browser as unknown as { spaces: Map<string, unknown> }).spaces.set(key, space)
+    ;(browser as unknown as { wire: (...args: unknown[]) => void }).wire(space, tab, contents)
+    return { handlers, tab }
+  }
+  const settle = async () => {
+    for (let i = 0; i < 5; i++) await Promise.resolve()
+  }
+
+  it("reads the page's own title, even when its address holds it", async () => {
+    const { handlers, tab } = wired('about', 'https://cabins.example/about')
+    handlers.get('did-stop-loading')!()
+    await settle()
+    expect(tab.title).toBe('about')
+  })
+
+  it('takes no title from a page with none', async () => {
+    const { handlers, tab } = wired('', 'https://cabins.example/about')
+    handlers.get('did-stop-loading')!()
+    await settle()
+    expect(tab.title).toBe('')
+  })
+})

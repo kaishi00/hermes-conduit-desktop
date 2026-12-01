@@ -761,11 +761,20 @@ export class SharedBrowser {
     contents.on('did-stop-loading', () => {
       if (!alive()) return
       tab.loading = false
-      // A page loaded again with the title it had sends no page-title-updated: the one it has is read here.
-      // A page with none answers with its address, which is no title.
-      const title = contents.getTitle()
-      if (!tab.title && title && !contents.getURL().includes(title)) tab.title = title
       this.changed(space)
+      // A page loaded again with the title it had sends no page-title-updated: the one it has is read here,
+      // from the page itself. getTitle answers a page with none with its address, so a page titled "about"
+      // at /about couldn't be told from one with no title (#899).
+      if (tab.title) return
+      const document = tab.document
+      void contents.executeJavaScript('document.title', false).then(
+        (title: unknown) => {
+          if (!alive() || tab.title || tab.document !== document || typeof title !== 'string' || !title.trim()) return
+          tab.title = title
+          this.changed(space)
+        },
+        () => undefined
+      )
     })
     contents.on('did-fail-load', (_event, code, description, _url, isMainFrame) => {
       // -3 is a load another one cut short (a redirect, a new address).
