@@ -193,12 +193,14 @@ export interface ReviewItem {
   at?: number
 }
 
-/** A scheduled job's report a Bot Chat was only shown (the plugin's cron_bot_chat note), not a message of yours. */
+/** A scheduled job's report in a Bot Chat (the plugin's cron_bot_chat note, or the turn Hermes hands the bot), not a message of yours. */
 export interface CronReportItem {
   kind: 'cron'
   key: string
   job: string
   report: string
+  /** Hermes handed the report to the bot as a turn (Let the bot act on it): its reply follows, so the card folds to one line. */
+  acted?: boolean
   at?: number
 }
 
@@ -250,8 +252,20 @@ export type TranscriptItem =
 const CRON_PREFIX = '[Cron job "'
 const CRON_SUFFIX = '" report: shown in the chat, no reply asked for]'
 
-/** The note's job and report, as the phone reads it (CronBotChatReport.parse). */
-export function cronReport(raw: string): { job: string; report: string } | null {
+/** Hermes' wrapper on a report it hands the bot as a turn (Let the bot act on it): `[Cronjob "<job>" output — …]`. */
+const CRON_TURN = /^\[Cronjob "(?<job>[^\n]*?)" output\b[^\]]*\]/
+
+/**
+ * The note's job and report, as the phone reads it (CronBotChatReport.parse). A report the bot acts on
+ * reads the same, so the turn's trigger draws as the folded card above the reply, not a raw notice
+ * (notifier issue 1225).
+ */
+export function cronReport(raw: string): { job: string; report: string; acted?: boolean } | null {
+  const turn = CRON_TURN.exec(raw.replace(/\r\n/g, '\n'))
+  if (turn) {
+    const job = turn.groups!.job!.trim()
+    return job ? { job, report: raw.replace(/\r\n/g, '\n').slice(turn[0].length).trim(), acted: true } : null
+  }
   if (!raw.startsWith(CRON_PREFIX)) return null
   const text = raw.replace(/\r\n/g, '\n')
   const first = text.split('\n', 1)[0]!
@@ -493,8 +507,8 @@ export function fromHistory(rows: HistoryRow[]): TranscriptItem[] {
       const key = row.row_id != null ? `row-${row.row_id}` : nextKey('h')
       const raw = rowText(row)
       const projected = typeof row.display_content === 'string' ? row.display_content : null
-      // A scheduled job's report the plugin just shows is a note typed `internal_notification`:
-      // it draws as the report card, as on the phone (issue 785).
+      // A scheduled job's report, the note the plugin just shows or the turn Hermes hands the bot, is typed
+      // `internal_notification`: it draws as the report card, as on the phone (issue 785, notifier issue 1225).
       const cron = row.display_kind === 'internal_notification' ? cronReport((projected ?? raw).trim()) : null
       if (cron) {
         items.push({ kind: 'cron', key, ...cron, at })

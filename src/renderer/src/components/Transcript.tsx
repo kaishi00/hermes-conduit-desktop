@@ -733,18 +733,22 @@ function FoldedMarkdown({ text, lines }: { text: string; lines: number }) {
 }
 
 /** A scheduled job's report the bot was only shown, after the phone's CronReportCard: folded to a preview, Show all opens it. */
-export function CronReportCard({ job, report, at }: { job: string; report: string; at?: number }) {
+export function CronReportCard({ job, report, acted, at }: { job: string; report: string; acted?: boolean; at?: number }) {
   // Settings > Chat > Open reports in full sets where it starts; Show all and Show less still fold one.
   const opensInFull = useCronReportsOpenInFull()
   const [tapped, setTapped] = useState<boolean | null>(null)
   const open = tapped ?? opensInFull
   const shown = useMemo(() => cronReportMediaTags(report), [report])
   const folded = useMemo(() => cronReportPreview(report), [report])
+  // A report the bot acts on has its reply right below: folded, it is one line naming the turn's trigger (notifier issue 1225).
+  const oneLine = acted && !open
+  const meta = `${t('Scheduled job report')}${at ? ` · ${clock(at)}` : ''}`
   return (
-    <div className="cron-report">
+    <div className={oneLine ? 'cron-report one-line' : 'cron-report'}>
       <div className="cron-report-head">
         <Icon name="clock" />
         <strong>{job}</strong>
+        {oneLine ? <span className="meta">{meta}</span> : null}
         <span className="spacer" />
         {report ? (
           <button className="link" aria-expanded={open} onClick={() => setTapped(!open)}>
@@ -752,11 +756,12 @@ export function CronReportCard({ job, report, at }: { job: string; report: strin
           </button>
         ) : null}
       </div>
-      {report ? <div className="cron-report-body">{open ? <Reply text={shown} /> : <FoldedMarkdown text={folded} lines={6} />}</div> : null}
-      <span className="meta">
-        {t('Scheduled job report')}
-        {at ? ` · ${clock(at)}` : ''}
-      </span>
+      {oneLine ? null : (
+        <>
+          {report ? <div className="cron-report-body">{open ? <Reply text={shown} /> : <FoldedMarkdown text={folded} lines={6} />}</div> : null}
+          <span className="meta">{meta}</span>
+        </>
+      )}
     </div>
   )
 }
@@ -1015,7 +1020,7 @@ const Item = memo(function Item({
     case 'call':
       return <CallCard startedAt={item.startedAt} endedAt={item.endedAt} onOpen={onOpenCall ? () => onOpenCall(item.callId) : undefined} />
     case 'cron':
-      return <CronReportCard job={item.job} report={item.report} at={item.at} />
+      return <CronReportCard job={item.job} report={item.report} acted={item.acted} at={item.at} />
     case 'brief':
       return <BriefCard bot={item.bot} task={item.task} words={item.words} at={item.at} />
     case 'review':

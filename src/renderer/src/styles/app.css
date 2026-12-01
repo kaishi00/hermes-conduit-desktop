@@ -8679,6 +8679,23 @@ button.cap-row-text {
 .cron-report-head .spacer {
   flex: 1;
 }
+/* A report the bot acted on, folded: one line naming the turn's trigger, its reply below. */
+.cron-report.one-line {
+  padding: 8px 14px;
+}
+.cron-report.one-line .cron-report-head {
+  min-width: 0;
+}
+.cron-report.one-line .cron-report-head strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.cron-report-head .meta {
+  font-size: 11px;
+  white-space: nowrap;
+}
 .brief-card {
   background: color-mix(in srgb, var(--accent) 7%, transparent);
   border-color: color-mix(in srgb, var(--accent) 18%, transparent);

@@ -394,8 +394,27 @@ describe('cron reports in a Bot Chat', () => {
     const { cronReport, fromHistory } = await import('../src/renderer/src/state/transcript')
     const note = '[Cron job "Morning news" report: shown in the chat, no reply asked for]\r\n\r\nThree stories today.'
     expect(cronReport(note)).toEqual({ job: 'Morning news', report: 'Three stories today.' })
+    expect(cronReport(note)?.acted).toBeUndefined()
     expect(cronReport('[Cron job "" report: shown in the chat, no reply asked for]')).toBeNull()
     expect(cronReport('hello')).toBeNull()
     expect(fromHistory([{ role: 'user', content: note }])).toMatchObject([{ kind: 'cron', job: 'Morning news' }])
+   })
+
+  it('folds the report Hermes hands the bot as the same card (notifier issue 1225)', async () => {
+    const { cronReport, fromHistory } = await import('../src/renderer/src/state/transcript')
+    const turn =
+      '[Cronjob "Proposals" output — scheduled job, not the user. Review it, act on anything that needs action, ' +
+      'and summarize for the chat.]\r\n\r\nid: p-0412\nchoices: 1) draft 2) list'
+    expect(cronReport(turn)).toEqual({ job: 'Proposals', report: 'id: p-0412\nchoices: 1) draft 2) list', acted: true })
+    expect(cronReport('[Cronjob "Feed "Rex" at noon" output — scheduled job, not the user.]\n\nRex ate')).toEqual({
+      job: 'Feed "Rex" at noon',
+      report: 'Rex ate',
+      acted: true
+    })
+    expect(cronReport('[Cronjob "" output — scheduled job, not the user.]\n\nx')).toBeNull()
+    expect(cronReport('See [Cronjob "x" output — y]')).toBeNull()
+    expect(
+      fromHistory([{ role: 'user', content: turn, display_kind: 'internal_notification' }, { role: 'assistant', content: 'Want me to draft them?' }])
+    ).toMatchObject([{ kind: 'cron', job: 'Proposals', acted: true }, { kind: 'assistant' }])
   })
 })
