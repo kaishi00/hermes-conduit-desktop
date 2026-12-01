@@ -145,7 +145,7 @@ export function BotHolds({ bot, botName }: { bot: string; botName: string }) {
                     onChange={value => {
                       if (value === 'selected') {
                         setPicking(hold.id)
-                        setPicked(hold.own === 'selected' ? hold.levelBots : [])
+                        setPicked(hold.level === 'selected' ? hold.levelBots : [])
                       } else void setVisibility(hold, value as OwnLevel)
                     }}
                   >
