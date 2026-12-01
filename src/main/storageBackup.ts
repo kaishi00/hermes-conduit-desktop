@@ -85,13 +85,3 @@ export function flushStorageBackup(final = false): void {
     pending = backup
   }
 }
-
-/** For tests: forgets what this launch read and wrote. */
-export function resetStorageBackupForTests(): void {
-  if (timer) clearTimeout(timer)
-  kept = undefined
-  unreadable = false
-  pending = null
-  timer = null
-  quitting = false
-}

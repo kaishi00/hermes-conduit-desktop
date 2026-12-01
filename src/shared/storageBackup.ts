@@ -65,6 +65,25 @@ export function snapshot(storage: Storage, mark: string): StorageBackup {
 }
 
 /**
+ * Marks a non-empty store whose copy couldn't be read this launch, so a value
+ * removed then isn't put back from the older copy next launch. An empty store
+ * stays unmarked: it has nothing to say about the copy. Returns the mark it
+ * found or made, or null for an empty or blocked store.
+ */
+export function markNonEmptyStorage(storage: Storage, newMark: () => string): string | null {
+  try {
+    const current = storage.getItem(STORAGE_MARK_KEY)
+    if (current) return current
+    if (!storage.length) return null
+    const mark = newMark()
+    storage.setItem(STORAGE_MARK_KEY, mark)
+    return mark
+  } catch {
+    return null
+  }
+}
+
+/**
  * Puts the copy back into a store that came up empty, and gives the store its
  * mark. Returns the mark the store now has and how many values came back;
  * `newMark` names a store that never had a copy.
@@ -78,8 +97,15 @@ export function restoreStorage(storage: Storage, backup: StorageBackup | null, n
   }
   if (current) return { mark: current, restored: 0 }
   const mark = backup?.mark ?? newMark()
+  // The mark first: if the values fill the quota, the store is still marked and can send a copy.
+  try {
+    storage.setItem(STORAGE_MARK_KEY, mark)
+  } catch {
+    // Storage blocked: nothing is copied this launch.
+    return { mark, restored: 0 }
+  }
   let restored = 0
-  // One value that won't go in (storage full) never keeps the rest out, nor the mark: an unmarked store sends no copy.
+  // One value that won't go in (storage full) never keeps the rest out, nor the mark.
   for (const [key, value] of Object.entries(backup?.items ?? {})) {
     try {
       if (key === STORAGE_MARK_KEY || storage.getItem(key) !== null) continue
@@ -88,11 +114,6 @@ export function restoreStorage(storage: Storage, backup: StorageBackup | null, n
     } catch {
       // Left out.
     }
-  }
-  try {
-    storage.setItem(STORAGE_MARK_KEY, mark)
-  } catch {
-    // Storage blocked: nothing is copied this launch.
   }
   return { mark, restored }
 }

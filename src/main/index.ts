@@ -733,8 +733,12 @@ function createWindow(): void {
     // The chat windows open at the last quit come back once the main window shows (issue 931).
     reopenWaitingChatWindows()
   })
-  // Windows shutting down closes every window with no Quit first: the chat windows are kept before they close.
-  window.on('session-end', () => keepChatWindowsAtSessionEnd())
+  // Windows shutting down closes every window with no Quit first: the chat windows are kept before they close,
+  // and the storage copy is flushed while the process can still write it.
+  window.on('session-end', () => {
+    flushStorageBackup(true)
+    keepChatWindowsAtSessionEnd()
+  })
   window.on('ready-to-show', () => {
     if (!startInTray) reveal(window)
     startInTray = false

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { BACKUP_MAX, STORAGE_MARK_KEY, VALUE_MAX, cleanBackup, restoreStorage, snapshot } from '../src/shared/storageBackup'
+import { BACKUP_MAX, STORAGE_MARK_KEY, VALUE_MAX, cleanBackup, markNonEmptyStorage, restoreStorage, snapshot } from '../src/shared/storageBackup'
 
 class MemoryStorage {
   map = new Map<string, string>()
@@ -53,6 +53,16 @@ describe('local storage copy', () => {
     expect(restoreStorage(store, null, () => 'fresh')).toEqual({ mark: 'fresh', restored: 0 })
     expect(store.getItem(STORAGE_MARK_KEY)).toBe('fresh')
     expect(store.getItem('conduit.voiceMode')).toBe('gpt')
+  })
+
+  it('marks a non-empty store whose copy could not be read, but not an empty one', () => {
+    const empty = new MemoryStorage()
+    expect(markNonEmptyStorage(empty, () => 'm')).toBeNull()
+    expect(empty.getItem(STORAGE_MARK_KEY)).toBeNull()
+    const store = new MemoryStorage()
+    store.setItem('conduit.voiceMode', 'gpt')
+    expect(markNonEmptyStorage(store, () => 'm')).toBe('m')
+    expect(store.getItem(STORAGE_MARK_KEY)).toBe('m')
   })
 
   it('fills only what an unmarked store lacks', () => {
