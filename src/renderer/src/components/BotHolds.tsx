@@ -167,6 +167,19 @@ export function BotHolds({ bot, botName }: { bot: string; botName: string }) {
                 <span className="meta">
                   {hold.level === 'selected' && hold.levelBots.length ? botNames(hold.levelBots, holds.bots) : levelTitle(hold.level)}
                 </span>
+                {hold.own === 'selected' && picking !== hold.id ? (
+                  // The menu doesn't answer a pick of what it already shows, so the list opens from here.
+                  <button
+                    className="secondary"
+                    disabled={busy === hold.id}
+                    onClick={() => {
+                      setPicking(hold.id)
+                      setPicked(hold.levelBots.filter(p => p !== bot))
+                    }}
+                  >
+                    {t('Change')}
+                  </button>
+                ) : null}
                 {picking === hold.id ? (
                   <div className="bot-hold-pick">
                     {others.map(other => (

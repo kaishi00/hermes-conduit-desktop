@@ -108,6 +108,19 @@ export function BotDirectoryPage({ profile, onBack }: { profile?: string; onBack
                   </Select>
                 </div>
                 <span className="meta">{rule.level === 'selected' && rule.bots.length ? botNames(rule.bots, policy.bots) : levelCaption(rule.level)}</span>
+                {rule.level === 'selected' && picking !== rule.category ? (
+                  // The menu doesn't answer a pick of what it already shows, so the list opens from here.
+                  <button
+                    className="secondary"
+                    disabled={saving !== null}
+                    onClick={() => {
+                      setPicking(rule.category)
+                      setPicked(rule.bots)
+                    }}
+                  >
+                    {t('Change')}
+                  </button>
+                ) : null}
                 {picking === rule.category ? (
                   <>
                     {policy.bots.map(bot => (
