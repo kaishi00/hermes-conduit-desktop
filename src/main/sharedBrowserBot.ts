@@ -11,6 +11,8 @@
  * chat's bot. Kept free of Electron so the rules are tested on their own.
  */
 
+import { botAddress } from '../shared/sharedBrowser'
+
 /** The most page text one read returns, as Hermes' own app caps it. */
 export const PREVIEW_READ_MAX_CHARS = 24_000
 
@@ -118,6 +120,51 @@ export const LATER_OPEN_MS = 24 * 60 * 60 * 1000
 /** The most pages kept for one chat (the newest are), and the most chats pages are kept for. */
 export const LATER_OPENS_PER_CHAT = 3
 export const LATER_OPEN_CHATS = 50
+
+/** Two addresses of one page: the same but for a trailing slash and a fragment. */
+export function sameAddress(a: string, b: string): boolean {
+  return !!a && bareAddress(a) === bareAddress(b)
+}
+
+const bareAddress = (url: string): string => url.replace(/#.*$/, '').replace(/\/$/, '')
+
+/** The fewest letters of an address that name a tab by a part of it. */
+export const CLOSE_PART_MIN = 3
+
+/**
+ * The tabs a bot's close takes, by what it named. With nothing named, the tabs the bot opened. With an
+ * address, the tabs on it; and when no tab is on it, the one tab whose address has those words in it: a
+ * bot names a page by the part it remembers (`/comments/1y9e1nr/`, an address without its last words),
+ * and a close that wanted the whole address closed nothing and was answered as done (Eric's bot,
+ * 2026-12-01: "exact-match only, and it reports success when it matched nothing"). Words more than one
+ * tab has close none of them, and `matched` says how many. Words that are no address and name no tab
+ * close nothing: they used to close every tab the bot had opened, as if nothing had been named.
+ */
+export function botCloses(tabs: readonly { id: string; url: string; byBot: boolean }[], raw: unknown): { asked: string; ids: string[]; matched: number } {
+  const asked = typeof raw === 'string' ? raw.trim() : ''
+  const all = (found: readonly { id: string }[]) => ({ asked, ids: found.map(tab => tab.id), matched: found.length })
+  if (!asked) return all(tabs.filter(tab => tab.byBot))
+  const url = botAddress(asked)
+  const on = url ? tabs.filter(tab => sameAddress(tab.url, url)) : []
+  if (on.length) return all(on)
+  for (const part of [asked, url ? bareAddress(url) : '']) {
+    const words = part.toLowerCase()
+    if (words.length < CLOSE_PART_MIN) continue
+    const having = tabs.filter(tab => tab.url.toLowerCase().includes(words))
+    if (having.length === 1) return all(having)
+    if (having.length > 1) return { asked, ids: [], matched: having.length }
+  }
+  return { asked, ids: [], matched: 0 }
+}
+
+/** The most addresses a close's outcome names, and the longest one it names. */
+export const CLOSED_ADDRESSES_MAX = 20
+export const CLOSED_ADDRESS_CHARS = 2048
+
+/** The addresses an outcome names: web pages, the first few. */
+export function closedAddresses(urls: readonly string[]): string[] {
+  return urls.filter(url => /^https?:\/\/\S+$/i.test(url) && url.length <= CLOSED_ADDRESS_CHARS).slice(0, CLOSED_ADDRESSES_MAX)
+}
 
 /**
  * Pages a bot opened while no window showed its chat, kept for when one does: a bot that researches for a

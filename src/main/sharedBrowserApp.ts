@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { t } from '../shared/i18n'
 import { IPC, type GatewayEventMessage } from '../shared/ipc'
-import { askWindow, botAddress, browserKey, isWebAddress, parseBrowserKey, siteOf, type BrowserAsk, type BrowserBot, type BrowserChat, type BrowserCommand, type BrowserGoAhead, type BrowserNote, type BrowserPlace, type BrowserViewing } from '../shared/sharedBrowser'
+import { askWindow, botAddress, browserKey, isWebAddress, parseBrowserKey, siteOf, type BrowserAsk, type BrowserBot, type BrowserChat, type BrowserClosed, type BrowserCommand, type BrowserGoAhead, type BrowserNote, type BrowserPlace, type BrowserViewing } from '../shared/sharedBrowser'
 import { writeFileAtomic } from './atomicWrite'
 import { SharedBrowser, type HumanInput } from './sharedBrowser'
 import { LaterOpens, MAX_SELECTION_CHARS, NOT_ON_SCREEN, NOT_READY, NO_PAGE, PAUSED, READ_PAGE_TEXT, READ_SELECTION, READ_WAIT_MS, STILL_LOADING_NOTE, USER_BUSY, WorkingLine, answer, failure, userDid, windowText, withTabs } from './sharedBrowserBot'
@@ -674,8 +674,11 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
         const sessionId = typeof event.session_id === 'string' ? event.session_id : ''
         const url = typeof payload.url === 'string' ? botAddress(payload.url) : null
         if (!sessionId) return
-        if (event.type === 'preview.close') later.drop(host, sessionId, url ?? undefined)
-        else if (url && !event.replayed) later.hold(host, sessionId, url, typeof payload.label === 'string' ? payload.label.slice(0, 120) : undefined)
+        // A close that names no page drops them all; one whose words are no address drops none (it named something).
+        const named = typeof payload.url === 'string' && payload.url.trim() !== ''
+        if (event.type === 'preview.close') {
+          if (!named || url) later.drop(host, sessionId, url ?? undefined)
+        } else if (url && !event.replayed) later.hold(host, sessionId, url, typeof payload.label === 'string' ? payload.label.slice(0, 120) : undefined)
         return
       }
       // A page the bot opens or closes is the bot using the browser, as a read or a press is. Said once the
@@ -685,8 +688,10 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
         if (!event.replayed) line.stepped(found.key, { host, sessionId: String(event.session_id) })
       }
       if (event.type === 'preview.close') {
-        browser.closeForBot(found.key, payload.url)
+        const done = browser.closeForBot(found.key, payload.url)
         stepped()
+        // Told to the window whose chat asked, which tells the plugin: Hermes has already answered the bot "closed".
+        if (!event.replayed) sendTo(found.contentsId, IPC.browserClosed, { key: found.key, sessionId: String(event.session_id), ...done } satisfies BrowserClosed)
         return
       }
       const opened = browser.openForBot(found.key, payload.url, typeof payload.label === 'string' ? payload.label.slice(0, 120) : undefined)

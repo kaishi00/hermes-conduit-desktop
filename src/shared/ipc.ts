@@ -703,6 +703,7 @@ export const IPC = {
   browserCloseWindow: 'conduit:browser-close-window',
   browserAsk: 'conduit:browser-ask',
   browserReveal: 'conduit:browser-reveal',
+  browserClosed: 'conduit:browser-closed',
   browserChat: 'conduit:browser-chat',
   browserViewing: 'conduit:browser-viewing',
   browserClear: 'conduit:browser-clear',

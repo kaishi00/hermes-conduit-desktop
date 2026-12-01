@@ -276,6 +276,20 @@ export function keptBrowser(raw: unknown): KeptBrowser | null {
 }
 
 /** What the user picked on a page to ask the bot about (the page menu's Ask). */
+/**
+ * What a bot's close did in the browser of `key`, for the chat `sessionId`: `asked` is what the close named
+ * (nothing: the tabs the bot opened), `closed` the addresses of the tabs that went, `open` those still
+ * there, and `matched` how many tabs what it named fits (more than one closes none).
+ */
+export interface BrowserClosed {
+  key: string
+  sessionId: string
+  asked: string
+  closed: string[]
+  open: string[]
+  matched: number
+}
+
 export interface BrowserAsk {
   key: string
   url: string
@@ -379,6 +393,8 @@ export interface SharedBrowserApi {
   onAsk(listener: (ask: BrowserAsk) => void): () => void
   /** The bot opened a page: the panel shows. */
   onReveal(listener: (key: string) => void): () => void
+  /** The bot closed tabs, or named some and none closed: what happened, for the plugin to tell it. */
+  onClosed(listener: (closed: BrowserClosed) => void): () => void
   noteChat(chat: BrowserChat): void
   /** The page on screen, with what's selected on it, for a message sent with it. */
   viewing(key: string): Promise<BrowserViewing | null>

@@ -34,6 +34,7 @@ import {
   type KeptBrowser
 } from '../shared/sharedBrowser'
 import { writeFileAtomic } from './atomicWrite'
+import { botCloses, closedAddresses, sameAddress } from './sharedBrowserBot'
 import { hasOwnMenu, pageMenuTemplate } from './editMenu'
 import { plainUserAgent } from './browserSignInRules'
 import { browserGoes, errorPage, namesThisComputer } from './hostPageRules'
@@ -513,14 +514,17 @@ export class SharedBrowser {
     return true
   }
 
-  /** The bot's close: the tab on an address, or with none, every tab the bot opened. */
-  closeForBot(key: string, raw: unknown): number {
-    const space = this.spaces.get(key)
-    if (!space) return 0
-    const url = typeof raw === 'string' && raw.trim() ? botAddress(raw) : null
-    const gone = space.tabs.filter(tab => (url ? sameAddress(tab.url, url) : tab.byBot))
-    for (const tab of gone) this.close(key, tab.id)
-    return gone.length
+  /**
+   * The bot's close: the tab an address names (`botCloses`), or with none, every tab the bot opened. Answers
+   * with what it did, the addresses it closed and the ones still open: Hermes sends a close with no answer
+   * to wait for and tells the bot it is done, so what happened is told to the plugin, which tells the bot.
+   */
+  closeForBot(key: string, raw: unknown): { asked: string; closed: string[]; open: string[]; matched: number } {
+    const tabs = this.spaces.get(key)?.tabs ?? []
+    const { asked, ids, matched } = botCloses(tabs, raw)
+    const closed = tabs.filter(tab => ids.includes(tab.id)).map(tab => tab.url)
+    for (const id of ids) this.close(key, id)
+    return { asked, closed: closedAddresses(closed), open: closedAddresses((this.spaces.get(key)?.tabs ?? []).map(tab => tab.url)), matched }
   }
 
   command(key: string, command: BrowserCommand): void {
@@ -1087,8 +1091,3 @@ function windowOf(contentsId: number): BrowserWindow | null {
   return null
 }
 
-/** Two addresses of one page: the same but for a trailing slash and a fragment. */
-function sameAddress(a: string, b: string): boolean {
-  const bare = (url: string) => url.replace(/#.*$/, '').replace(/\/$/, '')
-  return !!a && bare(a) === bare(b)
-}
