@@ -55,7 +55,7 @@ describe('pcExecutor', () => {
 
   it('captures a window, then clicks its element by that snapshot’s token', async () => {
     const fake = new FakeDriver()
-    const run = new Executor(fake)
+    const run = new Executor(fake, 'win32')
     const capture = await run.run('chat-1', { action: 'capture', args: { app: 'notepad' } })
     expect(capture).toMatchObject({ ok: true, image: 'aGk=', app: 'Notepad.exe', width: 800 })
     expect(capture.elements?.[1]).toEqual({ index: 1, role: 'Button', label: 'Close' })
@@ -74,10 +74,81 @@ describe('pcExecutor', () => {
     const fake = new FakeDriver()
     const real = fake.callTool.bind(fake)
     fake.callTool = async (name, args) => (name === 'bring_to_front' ? (fake.calls.push({ name, args }), { isError: true }) : real(name, args))
-    const run = new Executor(fake)
+    const run = new Executor(fake, 'win32')
     await run.run('chat-1', { action: 'capture', args: { app: 'notepad' } })
     expect(await run.run('chat-1', { action: 'type', args: { text: 'hello' } })).toMatchObject({ ok: false, code: 'not_in_front' })
     expect(fake.calls.some(c => c.name === 'type_text')).toBe(false)
+  })
+
+  // Desktop issue 1092: on a Mac the bot types without taking the user's window.
+  it('types in the background on a Mac, and briefly in front only when asked', async () => {
+    const fake = new FakeDriver()
+    const run = new Executor(fake, 'darwin')
+    await run.run('chat-1', { action: 'capture', args: { app: 'notepad' } })
+    await run.run('chat-1', { action: 'type', args: { text: 'hello' } })
+    expect(fake.calls.at(-1)).toEqual({ name: 'type_text', args: { pid: 3, window_id: 30, text: 'hello', delivery_mode: 'background' } })
+    await run.run('chat-1', { action: 'key', args: { keys: 'enter', delivery_mode: 'foreground' } })
+    expect(fake.calls.at(-1)).toEqual({ name: 'press_key', args: { pid: 3, window_id: 30, key: 'return', delivery_mode: 'foreground' } })
+    expect(fake.calls.some(c => c.name === 'bring_to_front')).toBe(false)
+  })
+
+  it('aims focus_app without raising on a Mac unless asked, and raises on Windows', async () => {
+    const mac = new FakeDriver()
+    const run = new Executor(mac, 'darwin')
+    expect(await run.run('chat-1', { action: 'focus_app', args: { app: 'notepad' } })).toMatchObject({ ok: true })
+    expect(mac.calls.some(c => c.name === 'bring_to_front')).toBe(false)
+    await run.run('chat-1', { action: 'type', args: { text: 'x' } })
+    expect(mac.calls.at(-1)?.args).toMatchObject({ pid: 3, window_id: 30 })
+    await run.run('chat-1', { action: 'focus_app', args: { app: 'notepad', raise_window: true } })
+    expect(mac.calls.at(-1)).toEqual({ name: 'bring_to_front', args: { pid: 3, window_id: 30 } })
+    const win = new FakeDriver()
+    await new Executor(win, 'win32').run('chat-1', { action: 'focus_app', args: { app: 'notepad' } })
+    expect(win.calls.at(-1)?.name).toBe('bring_to_front')
+  })
+
+  it('lets the bot type in the background on Windows when it asks', async () => {
+    const fake = new FakeDriver()
+    const run = new Executor(fake, 'win32')
+    await run.run('chat-1', { action: 'capture', args: { app: 'notepad' } })
+    await run.run('chat-1', { action: 'type', args: { text: 'hi', delivery_mode: 'background' } })
+    expect(fake.calls.at(-1)).toEqual({ name: 'type_text', args: { pid: 3, window_id: 30, text: 'hi', delivery_mode: 'background' } })
+    expect(fake.calls.some(c => c.name === 'bring_to_front')).toBe(false)
+  })
+
+  it('passes the driver’s verdict on to the bot', async () => {
+    const fake = new FakeDriver()
+    const real = fake.callTool.bind(fake)
+    fake.callTool = async (name, args) => {
+      if (name === 'type_text')
+        return {
+          content: [{ type: 'text', text: 'Sent, effect not verified: typed 2 characters' }],
+          structuredContent: { effect: 'unverifiable', route: 'synthetic_events', delivery: { mode: 'background' }, escalation: { target: 'foreground', reason: 'effect_unconfirmed' }, hint: 'Capture to check.' }
+        }
+      if (name === 'press_key')
+        return {
+          isError: true,
+          content: [{ type: 'text', text: 'Background delivery is not available.' }],
+          structuredContent: { code: 'background_unavailable', suggestion: 'Retry this action with delivery_mode:"foreground".', escalation: { recommended: 'foreground', reason: 'route_unavailable' } }
+        }
+      return real(name, args)
+    }
+    const run = new Executor(fake, 'darwin')
+    await run.run('chat-1', { action: 'capture', args: { app: 'notepad' } })
+    expect(await run.run('chat-1', { action: 'type', args: { text: 'hi' } })).toEqual({
+      ok: true,
+      message: 'Sent, effect not verified: typed 2 characters',
+      effect: 'unverifiable',
+      route: 'synthetic_events',
+      delivery: 'background',
+      escalation: { target: 'foreground', reason: 'effect_unconfirmed' },
+      hint: 'Capture to check.'
+    })
+    expect(await run.run('chat-1', { action: 'key', args: { keys: 'enter' } })).toMatchObject({
+      ok: false,
+      code: 'background_unavailable',
+      escalation: { target: 'foreground', reason: 'route_unavailable' },
+      hint: 'Retry this action with delivery_mode:"foreground".'
+    })
   })
 
   it('keeps each chat’s window apart, and asks for a capture first', async () => {
