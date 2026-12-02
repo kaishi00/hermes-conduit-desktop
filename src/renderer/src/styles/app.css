@@ -3332,6 +3332,11 @@ html[data-window='quick'] body {
   margin-top: 6px;
 }
 
+/* Under your own message, the bubble's column gap already spaces them. */
+.user .reaction-chips {
+  margin-top: 0;
+}
+
 .reaction-chip {
   display: inline-flex;
   align-items: center;

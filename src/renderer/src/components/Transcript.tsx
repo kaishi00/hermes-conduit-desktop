@@ -892,6 +892,8 @@ const Item = memo(function Item({
           {envelope ? <QuotedCard name={author} quote={envelope.quote} onJump={jump(envelope.quote)} /> : null}
           {files?.length ? <AttachmentChips attachments={files} /> : null}
           <UserWords words={words} />
+          {/* The agent's reactions to your message; you react only to replies, as on the phone. */}
+          <ReactionChips reactions={item.reactions ?? []} author={author} />
           <span className="time">{item.pending ? t('Sending…') : clock(item.at)}</span>
           {!item.pending && words.trim() ? (
             <MessageActions

@@ -307,6 +307,21 @@ describe('reactions', () => {
     expect(live.items[live.items.length - 1]).toMatchObject({ rowId: 9, reactions: [{ emoji: '😂', author: 'agent' }] })
     expect(setReactions(live, 'nope', [])).toBe(live)
   })
+
+  it("draws the agent's reaction on your own message, stored or live (issue 1020)", () => {
+    const history = fromHistory([
+      { role: 'user', content: 'Ship it', row_id: 4, display_metadata: JSON.stringify({ reactions: [{ emoji: '👍', author: 'agent' }] }) }
+    ] as never)
+    expect(history[0]).toMatchObject({ kind: 'user', rowId: 4, reactions: [{ emoji: '👍', author: 'agent' }] })
+    const stored: TranscriptState = { ...emptyTranscript, items: history }
+    const changed = play([{ type: 'message.reaction', payload: { row_id: 4, role: 'user', reactions: [{ emoji: '❤️', author: 'agent' }] } }], stored)
+    expect(changed.items[0]).toMatchObject({ reactions: [{ emoji: '❤️', author: 'agent' }] })
+    const fresh: TranscriptState = { ...emptyTranscript, items: [{ kind: 'user', key: 'u1', text: 'Thanks' }] }
+    const live = play([{ type: 'message.reaction', payload: { row_id: 7, role: 'user', reactions: [{ emoji: '😂', author: 'agent' }] } }], fresh)
+    expect(live.items[0]).toMatchObject({ rowId: 7, reactions: [{ emoji: '😂', author: 'agent' }] })
+    const pending: TranscriptState = { ...emptyTranscript, items: [{ kind: 'user', key: 'u2', text: 'Wait', pending: true }] }
+    expect(play([{ type: 'message.reaction', payload: { row_id: 8, role: 'user', reactions: [] } }], pending)).toBe(pending)
+  })
 })
 
 describe('a frame of streaming deltas', () => {

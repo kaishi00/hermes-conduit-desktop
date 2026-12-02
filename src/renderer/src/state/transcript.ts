@@ -27,6 +27,10 @@ export interface UserItem {
   pending?: boolean
   /** Hermes took it into a running turn (Steer): part of that turn, not the start of a new one. */
   steer?: true
+  /** Its stored row, which the agent's reaction names. */
+  rowId?: number
+  /** The agent's tapbacks on it (Hermes' display_metadata.reactions), drawn as the phone does (issue 1020). */
+  reactions?: Reaction[]
 }
 
 export interface AssistantItem {
@@ -97,11 +101,11 @@ export function reactionTarget(state: TranscriptState, key: string): { row_id: n
   return !state.running && !state.newestUndrawn && newest?.key === key ? { newest_role: 'assistant' } : null
 }
 
-/** A reply's reactions (and its row, once known) replaced. */
+/** A reply's or your message's reactions (and its row, once known) replaced. */
 export function setReactions(state: TranscriptState, key: string, reactions: Reaction[], rowId?: number): TranscriptState {
   let changed = false
   const items = state.items.map(item => {
-    if (item.key !== key || item.kind !== 'assistant') return item
+    if (item.key !== key || (item.kind !== 'assistant' && item.kind !== 'user')) return item
     changed = true
     return { ...item, reactions, ...(rowId ? { rowId } : {}) }
   })
@@ -530,7 +534,16 @@ export function fromHistory(rows: HistoryRow[]): TranscriptItem[] {
       case 'user': {
         const own = withoutCompaction(rowText(row), flaggedSummary(row))
         const item = own === null ? null : userRow(key, own, at)
-        if (item) items.push(item.kind === 'user' && row.display_kind === 'steer' ? { ...item, steer: true } : item)
+        if (item?.kind === 'user') {
+          // The agent can react to your messages too (issue 1020).
+          const reactions = reactionsFrom(metadataOf(row.display_metadata)?.reactions)
+          items.push({
+            ...item,
+            ...(row.display_kind === 'steer' ? { steer: true as const } : {}),
+            ...(row.row_id != null ? { rowId: row.row_id } : {}),
+            ...(reactions.length ? { reactions } : {})
+          })
+        } else if (item) items.push(item)
         break
       }
       case 'assistant': {
@@ -787,11 +800,13 @@ export function applyEvent(state: TranscriptState, event: { type: string; payloa
       // with no row yet is the newest of that role, the agent tool's default, and learns its row.
       const rowId = typeof payload.row_id === 'number' && Number.isInteger(payload.row_id) && payload.row_id > 0 ? payload.row_id : null
       if (!rowId) return state
+      // Your own message can carry the agent's reaction too (issue 1020), as on the phone.
       const reactions = reactionsFrom(payload.reactions)
-      const known = state.items.find(i => i.kind === 'assistant' && i.rowId === rowId)
+      const known = state.items.find(i => (i.kind === 'assistant' || i.kind === 'user') && i.rowId === rowId)
       if (known) return setReactions(state, known.key, reactions)
-      if (str(payload.role) !== 'assistant') return state
-      const live = [...state.items].reverse().find(i => i.kind === 'assistant' && !i.rowId)
+      const role = str(payload.role)
+      if (role !== 'assistant' && role !== 'user') return state
+      const live = [...state.items].reverse().find(i => i.kind === role && !i.rowId && !(i.kind === 'user' && i.pending))
       return live ? setReactions(state, live.key, reactions, rowId) : state
     }
     case 'user.message': {
