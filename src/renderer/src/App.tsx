@@ -1,4 +1,5 @@
 import { ROOM_RULES_CAPABILITY } from './state/roomChoices'
+import { profileFollowingOpenChat } from './state/openChatProfile'
 import { ROOM_LEAVE_CAPABILITY } from './state/roomCopies'
 import { isPanePick, notificationTitleFor } from './state/notifications'
 import { ROOM_FILES_CAPABILITY, ROOM_FILES_LINKED_CAPABILITY, ROOM_FILE_PICTURES_CAPABILITY } from './state/roomFiles'
@@ -2868,6 +2869,15 @@ function Shell({
   useEffect(() => {
     if (chatProfile) setOtherProfile(null)
   }, [chatProfile])
+  // The strip follows a chat of another profile opened some other way (a pin, search, a notification, Back),
+  // so it never lights one bot over another's chat (issue 1023). The chat kept beside goes, as on a pick.
+  useEffect(() => {
+    const next = profileFollowingOpenChat(chatProfileRef.current, selected)
+    if (!next) return
+    setChatProfile(next)
+    setBeside(current => (current && !sameProfileAs(current.profile, next) ? null : current))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected.id, selected.profile])
   // So does a chat of this dashboard's opening (New Chat, a Needs you row, a send making one), which the far
   // filter would hide from the list.
   useEffect(() => {
