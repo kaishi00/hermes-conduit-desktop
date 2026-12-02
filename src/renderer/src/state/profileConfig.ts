@@ -8,7 +8,7 @@
  * would ignore.
  */
 import { t } from '../../../shared/i18n'
-import { THINKING_KEY, thinkingMode, withThinking, type ThinkingMode } from './display'
+import { THINKING_KEY, TOOL_CARDS_OPEN_KEY, thinkingMode, toolCardsOpen, withThinking, withToolCardsOpen, type ThinkingMode, type ToolCardsOpen } from './display'
 
 type Row = Record<string, unknown>
 const object = (v: unknown): Row | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Row) : null)
@@ -135,10 +135,20 @@ export function chatSections(config: Row): Section[] {
           control: { kind: 'textToggle', on: 'all', off: 'off', defaultValue: true }
         },
         {
-          key: 'display.expand_tools',
-          label: t('Keep tool cards expanded'),
-          help: t('Keep completed tool details open by default.'),
-          control: { kind: 'toggle', defaultValue: false }
+          key: TOOL_CARDS_OPEN_KEY,
+          label: t('Open tool cards'),
+          help: t(
+            'Always keeps steps and tool details open. While running opens the steps Hermes is working on, then folds them when the reply is done. When I open them keeps steps folded until you open them.'
+          ),
+          control: {
+            kind: 'options',
+            options: opts([
+              ['always', t('Always')],
+              ['running', t('While running')],
+              ['never', t('When I open them')]
+            ]),
+            defaultValue: 'running'
+          }
         },
         {
           key: 'display.memory_notifications',
@@ -642,6 +652,7 @@ export function valueAt(config: unknown, key: string): unknown {
 export function fieldValue(config: unknown, field: Field): boolean | number | string {
   const raw = valueAt(config, field.key)
   if (field.key === THINKING_KEY) return thinkingMode(config)
+  if (field.key === TOOL_CARDS_OPEN_KEY) return toolCardsOpen(config)
   switch (field.control.kind) {
     case 'toggle':
       return typeof raw === 'boolean' ? raw : field.control.defaultValue
@@ -665,9 +676,10 @@ export function fieldValue(config: unknown, field: Field): boolean | number | st
   }
 }
 
-/** The config with `key` set, its parents made where missing; the original isn't changed. Thinking writes its two `display` keys. */
+/** The config with `key` set, its parents made where missing; the original isn't changed. Thinking and Tool cards open write their two `display` keys. */
 export function withValue(config: Row, key: string, value: unknown): Row {
   if (key === THINKING_KEY) return withThinking(config, value as ThinkingMode)
+  if (key === TOOL_CARDS_OPEN_KEY) return withToolCardsOpen(config, value as ToolCardsOpen)
   const parts = key.split('.')
   const out: Row = { ...config }
   let node = out
