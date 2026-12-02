@@ -726,12 +726,15 @@ export function applyEvent(state: TranscriptState, event: { type: string; payloa
     }
     case 'tool.start': {
       const toolId = str(payload.tool_id) ?? nextKey('tool')
+      // Some providers number their calls per turn (`functions.web_search:0`), so a later turn's call can carry an
+      // earlier one's id: its row takes a key of its own, as two rows under one key leave one on the page after it goes.
+      const key = state.items.some(item => item.key === `tool-${toolId}`) ? nextKey('tool') : `tool-${toolId}`
       const name = str(payload.name)
       // Keep the current name verbatim for tool routing and classification.
       const legacyTitleName = !name?.trim() ? str(payload.tool_name)?.trim() : undefined
       const item: ToolItem = {
         kind: 'tool',
-        key: `tool-${toolId}`,
+        key,
         toolId,
         name: name ?? 'tool',
         ...(legacyTitleName ? { legacyTitleName } : {}),
@@ -743,10 +746,12 @@ export function applyEvent(state: TranscriptState, event: { type: string; payloa
     }
     case 'tool.complete': {
       const toolId = str(payload.tool_id)
-      const started = state.items.find((item): item is ToolItem => item.kind === 'tool' && item.toolId === toolId)
+      // The newest call under the id: an earlier turn's call numbered the same keeps its own result.
+      const at = state.items.findLastIndex(item => item.kind === 'tool' && item.toolId === toolId)
+      const started = at < 0 ? undefined : (state.items[at] as ToolItem)
       const plan = isPlanTool(str(payload.name) ?? started?.name) ? parsePlan(payload.result) : null
-      const items = state.items.map(item =>
-        item.kind === 'tool' && item.toolId === toolId
+      const items = state.items.map((item, index) =>
+        index === at && item.kind === 'tool'
           ? {
               ...item,
               status: 'done' as const,

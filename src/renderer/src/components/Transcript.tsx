@@ -1,5 +1,6 @@
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties } from 'react'
 import { useEnterSends } from '../state/returnKey'
+import { drawKeys } from '../state/drawKeys'
 import { chatScaleNow, keepPlaceOnScale, rescaledTop } from '../state/chatScale'
 import { flushSync } from 'react-dom'
 import { cronReportMediaTags, cronReportPreview, mediaKind, splitReply, withoutBoardLines } from '../state/media'
@@ -1666,11 +1667,14 @@ export function Transcript({
   const newestReply = useMemo(() => state.items.findLast(i => i.kind === 'assistant')?.key, [state.items])
   const reactable = (item: TranscriptItem) =>
     item.kind === 'assistant' && !!item.text.trim() && (!!item.rowId || (!state.running && item.key === newestReply))
+  // Each row's key once in this draw, though two items share one (a tool's start Hermes sends again):
+  // a key twice leaves a row on the page after it's gone, over the next chat's empty page.
+  const drawKey = drawKeys()
   // An item's key tells chats apart as well as rows, so a card opened in one chat never opens a
   // same-key card in the chat that opens next (issue 1013).
   const renderItem = (item: TranscriptItem) => (
     <Item
-      key={chatItemKey(item.key)}
+      key={drawKey(chatItemKey(item.key))}
       item={item}
       author={author}
       face={face}
@@ -1771,15 +1775,15 @@ export function Transcript({
           ) : null}
           {drawn.map(row =>
             row.type === 'steps' ? (
-              <StepRun key={chatItemKey(row.id)} row={row} live={row.trailing && state.running} expandTools={display.expandTools} summaries={summaries}>
+              <StepRun key={drawKey(chatItemKey(row.id))} row={row} live={row.trailing && state.running} expandTools={display.expandTools} summaries={summaries}>
                 {row.items.map(renderItem)}
               </StepRun>
             ) : row.type === 'reviews' ? (
-              <ReviewRun key={chatItemKey(row.id)} count={row.items.length}>
+              <ReviewRun key={drawKey(chatItemKey(row.id))} count={row.items.length}>
                 {row.items.map(renderItem)}
               </ReviewRun>
             ) : row.item.kind === 'tool' && isStep(row.item) ? (
-              <LoneStep key={row.item.key} step={row.item} live={state.running && row === rows[rows.length - 1]} summaries={summaries}>
+              <LoneStep key={drawKey(chatItemKey(row.item.key))} step={row.item} live={state.running && row === rows[rows.length - 1]} summaries={summaries}>
                 {renderItem(row.item)}
               </LoneStep>
             ) : (
@@ -1789,10 +1793,10 @@ export function Transcript({
           {expired
             .filter(e => !requests.some(r => r.id === e.request.id))
             .map(e => (
-              <ExpiredClarifyCard key={`expired-${e.request.id}`} expired={e} onAnswer={onQuote ? text => onQuote(quoteRequest({ text })) : undefined} />
+              <ExpiredClarifyCard key={drawKey(`expired-${e.request.id}`)} expired={e} onAnswer={onQuote ? text => onQuote(quoteRequest({ text })) : undefined} />
             ))}
           {requests.map(request => (
-            <RequestCard key={request.id} request={request} />
+            <RequestCard key={drawKey(`request-${request.id}`)} request={request} />
           ))}
           {state.running && (state.status || state.items[state.items.length - 1]?.kind === 'user') ? (
             // Hermes' own status, else Thinking… until the reply's first step or word arrives, so a sent
