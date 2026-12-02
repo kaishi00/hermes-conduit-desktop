@@ -19,6 +19,64 @@ const flush = async () => {
 }
 
 describe("the bots' workstreams read", () => {
+  it('bounds the initial roster burst and coalesces events during a slow refresh', async () => {
+    vi.useFakeTimers()
+    let event: (event: { type: string }) => void = () => undefined
+    ;(window as unknown as { conduit: unknown }).conduit = { onEvent: (fn: typeof event) => { event = fn; return () => undefined } }
+    const replies: Array<() => void> = []
+    http.mockImplementation(() => new Promise<void>(resolve => replies.push(resolve)).then(() => ({ work: [] })))
+    const { useWorkSessions } = await import('../src/renderer/src/state/useWork')
+    function Probe() {
+      useWorkSessions(['atlas', 'beacon', 'cirrus', 'delta'], true)
+      return null
+    }
+    const root = createRoot(document.createElement('div'))
+    try {
+      await act(async () => root.render(createElement(Probe)))
+      expect(http).toHaveBeenCalledTimes(2)
+      for (let i = 0; i < 2; i++) {
+        await act(async () => {
+          event({ type: 'message.complete' })
+          await vi.advanceTimersByTimeAsync(3000)
+        })
+        expect(http).toHaveBeenCalledTimes(2)
+      }
+      for (const total of [4, 6, 8, 8]) {
+        await act(async () => replies.splice(0).forEach(resolve => resolve()))
+        expect(http).toHaveBeenCalledTimes(total)
+      }
+    } finally {
+      act(() => root.unmount())
+    }
+  })
+
+  it('polls only working bots on the fast interval and rediscovers idle bots on a roster event', async () => {
+    vi.useFakeTimers()
+    let event: (event: { type: string }) => void = () => undefined
+    ;(window as unknown as { conduit: unknown }).conduit = { onEvent: (fn: typeof event) => { event = fn; return () => undefined } }
+    http.mockImplementation(async (_method, path: string) => ({ counts: { working: path.includes('atlas') ? 1 : 0 }, work: [] }))
+    const { useWorkSessions, DOING_POLL_MS } = await import('../src/renderer/src/state/useWork')
+    function Probe() {
+      useWorkSessions(['atlas', 'beacon'], true)
+      return null
+    }
+    const root = createRoot(document.createElement('div'))
+    try {
+      await act(async () => root.render(createElement(Probe)))
+      expect(http).toHaveBeenCalledTimes(2)
+      await act(async () => { await vi.advanceTimersByTimeAsync(DOING_POLL_MS) })
+      expect(http).toHaveBeenCalledTimes(3)
+      expect(http.mock.calls[2]?.[1]).toContain('atlas')
+      await act(async () => {
+        event({ type: 'sessions.changed' })
+        await vi.advanceTimersByTimeAsync(3000)
+      })
+      expect(http.mock.calls.slice(3).map(call => call[1]).join()).toContain('beacon')
+    } finally {
+      act(() => root.unmount())
+    }
+  })
+
   it("keeps a bot's last answer through a failed read, keeps polling while it works, and drops a bot whose reads keep failing", async () => {
     vi.useFakeTimers()
     ;(window as unknown as { conduit: unknown }).conduit = { onEvent: () => () => undefined }
