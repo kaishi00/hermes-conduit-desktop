@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { actionMessage, backText, canAct, inProgressText, isInProgress, canBeDone, canPutAwayForGood, clearedTitle, heading, layout, lookedText, parseFeed } from '../src/renderer/src/state/pulse'
+import { actionMessage, backText, canAct, inProgressText, isInProgress, withTapHere, canBeDone, canPutAwayForGood, clearedTitle, heading, layout, lookedText, parseFeed } from '../src/renderer/src/state/pulse'
 
 const raw = {
   cards: [
@@ -94,5 +94,16 @@ describe('a card tapped Do it (notifier issue 1234)', () => {
     expect(isInProgress(card({ back: 'not_done' }))).toBe(false)
     expect(isInProgress(card({ acted_at: null }))).toBe(false)
     expect(inProgressText(card({ acted_at: null }))).toBeNull()
+  })
+
+  it('shows a Do it tapped here at once, the later tap winning, but not on a card back as new since', () => {
+    const fresh = card({ acted_at: null, created_at: 1795012000 })
+    expect(withTapHere(fresh, undefined)).toBe(fresh)
+    expect(withTapHere(fresh, 1795013000_000).actedAt).toBe(1795013000_000)
+    // Back from a rest after the tap: the feed's created_at is later, so the old tap doesn't mark it.
+    expect(withTapHere(card({ acted_at: null, created_at: 1795014000 }), 1795013000_000).actedAt).toBeUndefined()
+    // Tapped again here after the feed's tap: the newer one shows; an older local tap doesn't replace the feed's.
+    expect(withTapHere(card({ created_at: 1795012000 }), 1795013500_000).actedAt).toBe(1795013500_000)
+    expect(withTapHere(card({ created_at: 1795012000 }), 1795012500_000).actedAt).toBe(1795013000_000)
   })
 })

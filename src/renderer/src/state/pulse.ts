@@ -379,7 +379,6 @@ export function clearedTitle(card: PulseCard, now = Date.now(), language?: strin
   return card.restUntil ? `${away} · ${backText(card.restUntil, now, language)}` : away
 }
 
-/** Why a card came back after a Do it that stalled, in the app's words. */
 /** Do it was tapped and it isn't done, put away or back yet: dimmed and marked In progress, as on the phone (notifier issue 1234). */
 export const isInProgress = (card: PulseCard) => card.actedAt !== undefined && !isCleared(card) && !card.back
 
@@ -389,6 +388,18 @@ export function inProgressText(card: PulseCard, now = Date.now(), language?: str
   return t('In progress · Do it {when}', { when: relativeTime(card.actedAt!, now, language) })
 }
 
+/**
+ * A card as shown, with a Do it tapped here (`tapped`) before the feed was
+ * read again: the later of the two taps, but never one from before the card
+ * came back as new (plugin 0.222.7: a rest that ended resets `createdAt`).
+ */
+export function withTapHere(card: PulseCard, tapped: number | undefined): PulseCard {
+  if (tapped === undefined || tapped < (card.createdAt ?? 0)) return card
+  if (card.actedAt !== undefined && card.actedAt >= tapped) return card
+  return { ...card, actedAt: tapped }
+}
+
+/** Why a card came back after a Do it that stalled, in the app's words. */
 export function backReason(card: PulseCard, now = Date.now(), language?: string): string | null {
   if (!card.backActedAt) return null
   const when = relativeTime(card.backActedAt, now, language)
