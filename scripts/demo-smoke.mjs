@@ -21,9 +21,10 @@ const shots = shotsAt > 0 ? resolve(process.argv[shotsAt + 1]) : null
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.json': 'application/json', '.wasm': 'application/wasm' }
 
 const server = createServer(async (req, res) => {
-  const path = decodeURIComponent(new URL(req.url, 'http://x').pathname).replace(/^([/\\])+/, '')
-  const file = resolve(root, path || 'index.html')
   try {
+    // A malformed escape (/%zz) throws here, and answers 404 like any other bad path.
+    const path = decodeURIComponent(new URL(req.url, 'http://x').pathname).replace(/^([/\\])+/, '')
+    const file = resolve(root, path || 'index.html')
     if (!file.startsWith(root + sep)) throw new Error('outside the build')
     const body = await readFile(file)
     res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' })
