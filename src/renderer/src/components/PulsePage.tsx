@@ -3,6 +3,7 @@ import { ScrollPane, useBackScroll } from '../state/keptScroll'
 import { locale, t } from '@shared/i18n'
 import {
   DOWN_REASONS,
+  PULSE_WIDE_MIN,
   RESTS,
   actionMessage,
   backReason,
@@ -17,7 +18,11 @@ import {
   isHeld,
   isRatable,
   isResting,
+  groupOf,
+  groups,
   layout,
+  packColumns,
+  sideBrief,
   lookedText,
   reasonTitle,
   refusalText,
@@ -79,6 +84,19 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
   // Back from Pulse's pages lands where the briefs were.
   const pane = useRef<HTMLElement>(null)
   useBackScroll(view, pane)
+  // A wide page lays the cards across it: the brief in a column, the rest in columns beside it (desktop issue 1060).
+  const [wide, setWide] = useState(false)
+  useEffect(() => {
+    const el = pane.current
+    if (!el) return
+    const check = () => setWide(el.clientWidth >= PULSE_WIDE_MIN)
+    check()
+    const observer = new ResizeObserver(check)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+  // The filter picked, by its key; All each time the page opens, so a filter never hides a new card.
+  const [filter, setFilter] = useState<string | null>(null)
 
   useEffect(() => {
     if (!feed || fresh) return
@@ -104,6 +122,12 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
   const sections = useMemo(() => (feed ? layout(feed.cards, fresh ?? new Set()) : null), [feed, fresh])
   // Done and cleared draws its cards as cleared, an older morning brief a newer one replaced among them.
   const clearedIds = useMemo(() => new Set(sections?.cleared.map(card => card.id)), [sections])
+  const filters = useMemo(() => (sections ? groups([...sections.fresh, ...sections.earlier]) : []), [sections])
+  // A filter whose last card went falls back to All, and stays there: a card under it coming back later doesn't pick it again.
+  const picked = filter && filters.some(group => group.key === filter) ? filter : null
+  useEffect(() => {
+    if (filter && !picked && feed) setFilter(null)
+  }, [filter, picked, feed])
 
   /** Runs a tap on a card; a refusal says why. */
   const act = async (card: PulseCard, action: () => Promise<unknown>) => {
@@ -403,35 +427,77 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
       </div>
     )
   } else if (sections) {
-    const newCount = sections.fresh.length
+    const shown = (card: PulseCard) => !picked || groupOf(card).key === picked
+    // Under a filter, only the new cards it shows.
+    const newCount = sections.fresh.filter(shown).length
+    // On a wide page the open brief takes a column of its own, and the cards fill two columns beside it, or three without it.
+    const side = wide ? sideBrief(sections) : undefined
+    const sideShown = side && shown(side) ? side : undefined
+    const fresh = sections.fresh.filter(card => card !== side && shown(card))
+    const earlier = sections.earlier.filter(card => card !== side && shown(card))
+    const cleared = picked ? [] : sections.cleared
+    const count = sideShown ? 2 : 3
+    const list = (cards: PulseCard[]) => (wide ? <PulseColumns key={count} cards={cards} count={count} render={cardView} /> : cards.map(cardView))
+    const cards = (
+      <>
+        {fresh.length ? (
+          <>
+            <h2 className="pulse-section">{t('New')}</h2>
+            {list(fresh)}
+          </>
+        ) : null}
+        {earlier.length ? (
+          <>
+            {fresh.length ? <h2 className="pulse-section">{t('Earlier')}</h2> : null}
+            {list(earlier)}
+          </>
+        ) : null}
+        {cleared.length ? (
+          <>
+            <button className="pulse-cleared-toggle" aria-expanded={showCleared} onClick={() => setShowCleared(open => !open)}>
+              {t('Done and cleared')} · {cleared.length}
+            </button>
+            {showCleared ? list(cleared) : null}
+          </>
+        ) : null}
+      </>
+    )
     body = (
       <>
         <p className="needs-sub">
           {newCount ? t('{count} new since you last looked', { count: newCount }) : !sections.earlier.length ? t("You're all caught up") : null}
         </p>
-        {sections.fresh.length ? (
-          <>
-            <h2 className="pulse-section">{t('New')}</h2>
-            {sections.fresh.map(cardView)}
-          </>
-        ) : null}
-        {sections.earlier.length ? (
-          <>
-            {sections.fresh.length ? <h2 className="pulse-section">{t('Earlier')}</h2> : null}
-            {sections.earlier.map(cardView)}
-          </>
-        ) : null}
-        {sections.cleared.length ? (
-          <>
-            <button className="pulse-cleared-toggle" aria-expanded={showCleared} onClick={() => setShowCleared(open => !open)}>
-              {t('Done and cleared')} · {sections.cleared.length}
-            </button>
-            {showCleared ? sections.cleared.map(cardView) : null}
-          </>
-        ) : null}
+        {wide ? (
+          <div className={`pulse-board${sideShown ? ' with-side' : ''}`}>
+            {sideShown ? <div className="pulse-board-side">{cardView(sideShown)}</div> : null}
+            <div className="pulse-board-cards">{cards}</div>
+          </div>
+        ) : (
+          cards
+        )}
       </>
     )
   }
+
+  const filterRow = filters.length ? (
+    <div className="pulse-filters" role="group" aria-label={t('Pulse')}>
+      <button aria-pressed={!picked} className={!picked ? 'on' : undefined} onClick={() => setFilter(null)}>
+        {t('All')}
+        <span className="pulse-filter-count">{filters.reduce((sum, group) => sum + group.count, 0)}</span>
+      </button>
+      {filters.map(group => (
+        <button
+          key={group.key}
+          aria-pressed={picked === group.key}
+          className={`${picked === group.key ? 'on' : ''}${group.tone ? ` tone-${group.tone}` : ''}` || undefined}
+          onClick={() => setFilter(group.key)}
+        >
+          {group.title}
+          <span className="pulse-filter-count">{group.count}</span>
+        </button>
+      ))}
+    </div>
+  ) : null
 
   return (
     <ScrollPane.Provider value={pane}>
@@ -447,10 +513,11 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
             )}
           </div>
         ) : (
-          <div className="needs-inner">
+          <div className={`needs-inner${wide ? ' pulse-wide' : ''}`}>
             <PulseHostChips chips={chips} onPick={onPickHost} />
             <div className="pulse-head">
               <h1>{t('Pulse')}</h1>
+              {wide ? filterRow : null}
               <span className="spacer" />
               {availability === 'on' ? (
                 <>
@@ -478,6 +545,7 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
                 </button>
               ) : null}
             </div>
+            {!wide ? filterRow : null}
             {feed?.quietNow ? (
               <div className="pulse-quiet">
                 <div>
@@ -590,6 +658,72 @@ export function PulseHostChips({ chips, onPick }: { chips: readonly PulseChip[];
           {chip.badge.name}
           {chip.count ? <span className="pulse-host-count">{chip.count > 99 ? '99+' : chip.count}</span> : null}
         </button>
+      ))}
+    </div>
+  )
+}
+
+/**
+ * Cards in columns on a wide Pulse page, each into the shortest column so far
+ * in their order. Where each goes is settled when the cards change or one is
+ * first measured, so opening a card's Why? never moves the cards after it.
+ * The parent keys it by its column count, so a new width measures afresh.
+ */
+function PulseColumns({ cards, count, render }: { cards: PulseCard[]; count: number; render: (card: PulseCard) => React.ReactNode }) {
+  const heights = useRef(new Map<number, number>())
+  const [measured, setMeasured] = useState(0)
+  const observer = useRef<ResizeObserver | null>(null)
+  const nodes = useRef(new Map<Element, number>())
+  useEffect(() => {
+    observer.current = new ResizeObserver(entries => {
+      let first = false
+      for (const entry of entries) {
+        const id = nodes.current.get(entry.target)
+        if (id === undefined) continue
+        if (!heights.current.has(id)) first = true
+        heights.current.set(id, (entry.target as HTMLElement).offsetHeight)
+      }
+      if (first) setMeasured(n => n + 1)
+    })
+    for (const node of nodes.current.keys()) observer.current.observe(node)
+    return () => observer.current?.disconnect()
+  }, [])
+  const key = cards.map(card => card.id).join(',')
+  // Holds the cards as they were when packed: render them through byId, by id, so each shows as it is now.
+  const columns = useMemo(() => packColumns(cards, heights.current, count), [key, count, measured])
+  // One ref per card, kept across renders, so a cell is observed once while it's up.
+  const refs = useRef(new Map<number, (node: HTMLDivElement | null) => void>())
+  const hold = (id: number) => {
+    let ref = refs.current.get(id)
+    if (!ref) {
+      let held: HTMLDivElement | null = null
+      ref = node => {
+        if (held === node) return
+        if (held) {
+          observer.current?.unobserve(held)
+          nodes.current.delete(held)
+        }
+        held = node
+        if (node) {
+          nodes.current.set(node, id)
+          observer.current?.observe(node)
+        }
+      }
+      refs.current.set(id, ref)
+    }
+    return ref
+  }
+  const byId = new Map(cards.map(card => [card.id, card]))
+  return (
+    <div className="pulse-columns" style={{ '--pulse-columns': count } as React.CSSProperties}>
+      {columns.map((column, i) => (
+        <div key={i} className="pulse-column">
+          {column.map(card => (
+            <div key={card.id} ref={hold(card.id)} className="pulse-column-cell">
+              {render(byId.get(card.id) ?? card)}
+            </div>
+          ))}
+        </div>
       ))}
     </div>
   )

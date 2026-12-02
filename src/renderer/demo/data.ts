@@ -257,9 +257,11 @@ export const JOBS = [
 
 /** What Pulse noticed across the chats. */
 export const PULSE_CARDS = [
+  { kind: 'brief', level: 'screen', title: 'Morning brief', quote: '', news: 'Two things wait on you today, and the afternoon is free.', why: '', profile: 'default', chat_id: '', chat_title: '', topic: '', looked: ['calendar'], look: { shape: 'brief', facts: { summary: 'Two things wait on you today, and the afternoon is free.', today: ['11:00 Weekly sync (30 min)', '15:30 Call with the landlord'], open: ['Book the Friday dinner in Alfama', 'Compare the car insurance quotes', 'Merge the login fix'] } } },
   { kind: 'followup', item_id: 41, level: 'screen', title: 'Book the Friday dinner in Alfama?', quote: 'Want me to book the Friday dinner?', news: 'Tables for two at 20:30 are still open at two tascas.', why: 'You asked for a Lisbon weekend and didn’t answer about dinner.', profile: 'default', chat_id: 'demo-lisbon', chat_title: 'Weekend in Lisbon', topic: 'plan', looked: ['web'] },
   { kind: 'noticed', level: 'push', title: 'Car insurance renews in 5 days', quote: '', news: 'Atlas found three quotes; the best saves $41 a month.', why: 'The renewal date is on your task board.', profile: 'atlas', chat_id: '', chat_title: '', topic: 'deadline', looked: ['calendar'] },
-  { kind: 'followup', item_id: 42, level: 'screen', title: 'Open a pull request for the login fix?', quote: 'The change is on the branch fix/login-wait.', news: 'The branch is still unmerged.', why: 'Forge fixed the test yesterday and the branch is waiting.', profile: 'forge', chat_id: 'demo-flaky-test', chat_title: 'Fix the flaky login test', topic: 'promise', looked: [] }
+  { kind: 'followup', item_id: 42, level: 'screen', title: 'Open a pull request for the login fix?', quote: 'The change is on the branch fix/login-wait.', news: 'The branch is still unmerged.', why: 'Forge fixed the test yesterday and the branch is waiting.', profile: 'forge', chat_id: 'demo-flaky-test', chat_title: 'Fix the flaky login test', topic: 'promise', looked: [] },
+  { kind: 'noticed', level: 'screen', title: 'Nightly backup failed', quote: '', news: 'The nightly backup failed twice: the disk is full.', why: 'Forge watches the backup job.', profile: 'forge', chat_id: '', chat_title: '', topic: 'watch', looked: [], look: { shape: 'status', facts: { label: 'Nightly backup', state: 'fail' } } }
 ]
 
 /** Links the bots shared, for Artifacts. */

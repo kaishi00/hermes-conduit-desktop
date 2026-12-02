@@ -5,7 +5,7 @@
  * thumbs up or down (with why), Done, Not now, Do it. Pulse is one per
  * host, so nothing here names a profile.
  */
-import { parseLook, type PulseLook } from './pulseLook'
+import { parseLook, statusTitle, type PulseLook } from './pulseLook'
 import { t } from '../../../shared/i18n'
 
 export const PULSE = '/api/plugins/conduit_push/pulse'
@@ -454,6 +454,60 @@ export function layout(cards: PulseCard[], fresh: ReadonlySet<number>, keep: Rea
     earlier: open.filter(card => !fresh.has(card.id)),
     cleared: cards.filter(away)
   }
+}
+
+/** The Pulse page's width (px) from which it lays the cards across the window: the brief in a column, the rest in columns beside it (desktop issue 1060). */
+export const PULSE_WIDE_MIN = 1000
+
+/** On a wide window, the open morning brief (the newest, open or kept) goes in a column of its own; the cards it brought stay cards of their own. */
+export function sideBrief(sections: PulseLayout): PulseCard | undefined {
+  return [...sections.fresh, ...sections.earlier].find(card => card.kind === 'brief')
+}
+
+/** A filter on the Pulse page: the cards under one heading, a status card's Warning or Failing apart from its heading's (desktop issue 1060). */
+export interface PulseGroup {
+  key: string
+  title: string
+  count: number
+  /** A status card's state, drawn in its frame's colour. */
+  tone?: 'warn' | 'fail'
+}
+
+/** The filter a card falls under: Warning or Failing for a status card in trouble, else its heading. */
+export function groupOf(card: PulseCard): { key: string; title: string; tone?: 'warn' | 'fail' } {
+  const body = card.kind === 'proposal' ? null : card.look?.body
+  if (body?.shape === 'status' && body.state !== 'ok') return { key: `status:${body.state}`, title: statusTitle(body.state), tone: body.state }
+  // Keyed by kind and topic, not the words, which change with the language.
+  return { key: isNoticed(card) ? `topic:${card.topic}` : `kind:${card.kind}`, title: heading(card) }
+}
+
+/** The filters for the open cards, in the order their first card comes, each with its count; none while every card shares one. */
+export function groups(cards: readonly PulseCard[]): PulseGroup[] {
+  const found = new Map<string, PulseGroup>()
+  for (const card of cards) {
+    const group = groupOf(card)
+    const known = found.get(group.key)
+    if (known) known.count++
+    else found.set(group.key, { ...group, count: 1 })
+  }
+  return found.size > 1 ? [...found.values()] : []
+}
+
+/**
+ * Splits cards into `count` columns in their order, each into the column
+ * that's shortest so far (the left one on a tie), so the newest stay at the
+ * top and no column runs long. A card not yet measured counts `guess` px.
+ */
+export function packColumns<T extends { id: number }>(cards: readonly T[], heights: ReadonlyMap<number, number>, count: number, guess = 160): T[][] {
+  const columns: T[][] = Array.from({ length: Math.max(1, count) }, () => [])
+  const used = columns.map(() => 0)
+  for (const card of cards) {
+    let at = 0
+    for (let i = 1; i < used.length; i++) if (used[i] < used[at] - 0.5) at = i
+    columns[at].push(card)
+    used[at] += heights.get(card.id) ?? guess
+  }
+  return columns
 }
 
 /** The newest morning brief's id, by when it came (then id); undefined with none. */

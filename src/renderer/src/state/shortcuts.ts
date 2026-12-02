@@ -43,6 +43,10 @@ export function shortcutFor(event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'meta
   return null
 }
 
+/** Send's and Stop's keys, as the sheet lists them and the composer's buttons' tooltips show them. */
+export const sendKeys = (mac: boolean): string[] => [mac ? '↩' : 'Enter']
+export const stopKeys = (mac: boolean): string[] => [glyphs('stop', mac), 'Esc']
+
 /** "⌘N" on a Mac, "Ctrl+N" elsewhere. */
 export function glyphs(action: MenuAction, mac: boolean): string {
   const key = KEYS[action]?.[0] ?? ''
@@ -94,8 +98,8 @@ export function shortcutGroups(
       rows: [
         row(t('New Chat'), 'new-chat'),
         row(t('Search'), 'search'),
-        { title: t('Send'), keys: [mac ? '↩' : 'Enter'] },
-        { title: t('Stop'), keys: [glyphs('stop', mac), 'Esc'] },
+        { title: t('Send'), keys: sendKeys(mac) },
+        { title: t('Stop'), keys: stopKeys(mac) },
         row(t('Show or Hide Sidebar'), 'toggle-sidebar'),
         // The workbench beside a chat with a folder, and its terminals, as an editor's keys.
         row(t('Show or Hide Workbench'), 'toggle-workbench'),
