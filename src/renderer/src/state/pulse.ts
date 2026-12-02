@@ -379,9 +379,9 @@ export function clearedTitle(card: PulseCard, now = Date.now(), language?: strin
   return card.restUntil ? `${away} · ${backText(card.restUntil, now, language)}` : away
 }
 
-/** Do it was tapped and it isn't done, put away or back yet: dimmed and marked In progress, as on the phone (notifier issue 1234). */
 /**
- * Do it was tapped and the card isn't done or put away. A card back after a
+ * Do it was tapped and the card isn't done or put away: dimmed and marked In
+ * progress, as on the phone (notifier issue 1234). A card back after a
  * Do it that stalled is new from when it came back (`createdAt`), so only a
  * tap since then counts: Do it again starts over.
  */
