@@ -1,4 +1,5 @@
 import { drawChatScale } from '../state/chatScale'
+import { yoloMark } from '../state/approvalMode'
 import { applyScale, nextScale, readScale, scaleFromStorage, scaleStep, shortcutFor, wheelSteps } from '../state/shortcuts'
 import { forgetChatCategory } from '../state/chatCategories'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
@@ -875,7 +876,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
                 }
               : undefined
           }
-          yolo={chat.yolo ? { onTurnOff: canPickModel ? () => void setYolo(false).catch(e => void tell(t('YOLO didn’t turn off: {reason}', { reason: e instanceof Error ? e.message : String(e) }))) : undefined } : undefined}
+          yolo={yoloMark(chat, canPickModel ? () => void setYolo(false).catch(e => void tell(t('YOLO didn’t turn off: {reason}', { reason: e instanceof Error ? e.message : String(e) }))) : undefined)}
           context={chat.context}
           speed={replySpeeds.composer}
           promptCache={chat.cacheWarmUntil}

@@ -3,6 +3,7 @@ import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderHook, settle } from './hookHarness'
 import { useChat } from '../src/renderer/src/state/useChat'
+import { noteApprovalModeSaved, yoloMark, yoloOn } from '../src/renderer/src/state/approvalMode'
 import { forgetTranscripts } from '../src/renderer/src/state/transcriptCache'
 import { forgetChatLengths, noteChatLength } from '../src/renderer/src/state/chatLength'
 import { settleRunning } from '../src/renderer/src/state/longChat'
@@ -1175,5 +1176,44 @@ describe("a refused send's turn-surface report when its takeover fails (#899)", 
     expect(submits).toBe(1)
     // The discard goes once the plugin's capabilities are read and the words hashed.
     await vi.waitFor(() => expect(discarded).toEqual([expect.objectContaining({ session_id: 'live-a' })]))
+  })
+})
+
+describe("the profile's approval mode (issue 1061)", () => {
+  const withConfig = (mode: () => unknown) => {
+    const conduit = (window as unknown as { conduit: Record<string, unknown> }).conduit
+    conduit.httpOutcome = async (_method: string, path: string) =>
+      path.startsWith('/api/config') ? { ok: true, result: { approvals: { mode: mode() } } } : { ok: false, error: 'none', code: 404 }
+  }
+
+  it("shows YOLO held on in a new chat when the profile's mode is off, and the chat's switch writes nothing", async () => {
+    withConfig(() => 'off')
+    const hook = mount(chatInApp, { storedId: null, connected: true, url: 'h1' })
+    await settle()
+    expect(hook.result().chat.approvalMode).toBe('off')
+    expect(yoloOn(hook.result().chat)).toBe(true)
+    await act(async () => {
+      await hook.result().setYolo(false)
+    })
+    expect(calls).toEqual([])
+    expect(yoloMark(hook.result().chat, () => undefined)).toEqual({ held: true, onTurnOff: undefined })
+  })
+
+  it("takes the session's approval_mode when it opens, and reads the config again when Settings saves it", async () => {
+    let mode = 'manual'
+    withConfig(() => mode)
+    resumes.a = { messages: history('one'), info: { approval_mode: 'manual', yolo: false } }
+    const hook = mount(chatInApp, { storedId: 'a', connected: true, url: 'h1' })
+    await settle()
+    expect(yoloOn(hook.result().chat)).toBe(false)
+    mode = 'off'
+    act(() => noteApprovalModeSaved('furina'))
+    await settle()
+    // Another profile's save doesn't touch this chat.
+    expect(hook.result().chat.approvalMode).toBe('manual')
+    act(() => noteApprovalModeSaved(''))
+    await settle()
+    expect(hook.result().chat.approvalMode).toBe('off')
+    expect(yoloOn(hook.result().chat)).toBe(true)
   })
 })

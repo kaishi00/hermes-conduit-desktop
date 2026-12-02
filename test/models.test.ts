@@ -34,6 +34,7 @@ describe('the Model panel', () => {
     })
     expect(chatSettings({ fast: true, service_tier: 'priority' }).speed).toBe('fast')
     expect(chatSettings(undefined)).toEqual({})
+    expect(chatSettings({ approval_mode: 'off' }).approvalMode).toBe('off')
   })
 })
 

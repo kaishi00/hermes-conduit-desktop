@@ -11,6 +11,7 @@ import { useModelCatalog } from '../state/modelCatalog'
 import { ModelCatalogNote, RefreshModelsButton } from './ModelCatalogNote'
 import { ask } from '../state/dialogs'
 import { ModelCard, PickRow, ProviderHeader, ReasoningBars, SwitchRow, TypedIdRow } from './ModelSheet'
+import { approvalsOff } from '../state/approvalMode'
 
 interface Props {
   chat: OpenChat
@@ -314,13 +315,24 @@ export function ModelPicker({ chat, profile, defaultModel, onClose, setModel, se
             ) : (
               <SwitchRow label={t('Fast mode')} checked={chat.speed === 'fast'} disabled={!!busy} onChange={on => void apply('speed', () => setSpeed(on ? 'fast' : 'normal'))} />
             )}
-            <SwitchRow
-              label={t('YOLO mode')}
-              title={t('YOLO automatically approves tool actions for this conversation only. Set the profile default in Approvals & safety.')}
-              checked={chat.yolo === true}
-              disabled={!!busy}
-              onChange={on => void apply('yolo', () => setYolo(on))}
-            />
+            {approvalsOff(chat.approvalMode) ? (
+              // The profile's approval mode is off: Hermes runs every chat without asking, so the switch is held on (issue 1061).
+              <SwitchRow
+                label={t('YOLO mode')}
+                title={t('Profile approval mode is off, so Hermes auto-approves this conversation regardless. This toggle is locked on until you change the profile mode in Approvals & safety.')}
+                checked
+                disabled
+                onChange={() => undefined}
+              />
+            ) : (
+              <SwitchRow
+                label={t('YOLO mode')}
+                title={t('YOLO automatically approves tool actions for this conversation only. Set the profile default in Approvals & safety.')}
+                checked={chat.yolo === true}
+                disabled={!!busy}
+                onChange={on => void apply('yolo', () => setYolo(on))}
+              />
+            )}
           </div>
         </>
       )}

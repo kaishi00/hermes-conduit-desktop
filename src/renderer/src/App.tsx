@@ -1,4 +1,5 @@
 import { ROOM_RULES_CAPABILITY } from './state/roomChoices'
+import { yoloMark } from './state/approvalMode'
 import { profileFollowingOpenChat } from './state/openChatProfile'
 import { ROOM_LEAVE_CAPABILITY } from './state/roomCopies'
 import { isPanePick, notificationTitleFor } from './state/notifications'
@@ -3689,7 +3690,7 @@ function Shell({
                       }
                     : undefined
                 }
-                yolo={chat.yolo ? { onTurnOff: canPickModel ? () => void setYolo(false).catch(e => void tell(t('YOLO didn’t turn off: {reason}', { reason: e instanceof Error ? e.message : String(e) }))) : undefined } : undefined}
+                yolo={yoloMark(chat, canPickModel ? () => void setYolo(false).catch(e => void tell(t('YOLO didn’t turn off: {reason}', { reason: e instanceof Error ? e.message : String(e) }))) : undefined)}
                 context={chat.context}
                 speed={replySpeeds.composer}
                 promptCache={chat.cacheWarmUntil}
