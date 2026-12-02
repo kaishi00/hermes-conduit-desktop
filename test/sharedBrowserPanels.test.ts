@@ -126,15 +126,24 @@ describe('Mark on a page that never comes in (#899)', () => {
 
 describe("a reloaded tab's title (#899)", () => {
   /** A tab wired to a stand-in page: its events by name, and what its document.title answers. */
-  function wired(title: string, url: string) {
-    const handlers = new Map<string, (...args: unknown[]) => void>()
+  function wired(title: string, url: string, reads = 'Chromium') {
+    const listeners = new Map<string, Array<(...args: unknown[]) => void>>()
+    // Every listener an event has runs, as Electron's would.
+    const handlers = { get: (name: string) => (...args: unknown[]) => (listeners.get(name) ?? []).forEach(handler => handler(...args)) }
+    let agent = 'Chromium'
     const contents = {
       id: 7,
       isDestroyed: () => false,
-      on: (name: string, handler: (...args: unknown[]) => void) => handlers.set(name, handler),
+      on: (name: string, handler: (...args: unknown[]) => void) => listeners.set(name, [...(listeners.get(name) ?? []), handler]),
       getURL: () => url,
       getTitle: () => title || url,
-      executeJavaScript: vi.fn(async () => title),
+      session: { getUserAgent: () => 'Chromium' },
+      getUserAgent: () => agent,
+      setUserAgent: vi.fn((ua: string) => {
+        agent = ua
+      }),
+      reload: vi.fn(),
+      executeJavaScript: vi.fn(async (code: string) => (code === 'navigator.userAgent' ? reads : title)),
       setWindowOpenHandler: vi.fn(),
       navigationHistory: { canGoBack: () => false, canGoForward: () => false }
     }
@@ -144,7 +153,7 @@ describe("a reloaded tab's title (#899)", () => {
     const space = { key, tabs: [tab], activeId: 't1', presenters: new Map(), windowContents: null, attached: null, working: false, paused: false, still: null, holder: null }
     ;(browser as unknown as { spaces: Map<string, unknown> }).spaces.set(key, space)
     ;(browser as unknown as { wire: (...args: unknown[]) => void }).wire(space, tab, contents)
-    return { handlers, tab }
+    return { handlers, tab, contents, browser }
   }
   const settle = async () => {
     for (let i = 0; i < 5; i++) await Promise.resolve()
@@ -155,6 +164,17 @@ describe("a reloaded tab's title (#899)", () => {
     handlers.get('did-stop-loading')!()
     await settle()
     expect(tab.title).toBe('about')
+  })
+
+  it('names a page a redirect brought to Google\'s sign-in once it has loaded, and loads it again', async () => {
+    const { handlers, contents } = wired('Sign in', 'https://accounts.google.com/v3/signin/identifier')
+    handlers.get('did-start-navigation')!({ isMainFrame: true, isSameDocument: false, url: 'https://example.com/sign-in' })
+    handlers.get('did-redirect-navigation')!({ isMainFrame: true, url: 'https://accounts.google.com/v3/signin/identifier' })
+    expect(contents.setUserAgent).not.toHaveBeenCalled()
+    handlers.get('did-stop-loading')!()
+    await settle()
+    expect(contents.getUserAgent()).toMatch(/Firefox/)
+    expect(contents.reload).toHaveBeenCalledTimes(1)
   })
 
   it('takes no title from a page with none', async () => {

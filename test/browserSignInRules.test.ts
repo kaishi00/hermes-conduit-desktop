@@ -255,3 +255,15 @@ describe('the page and its requests go by one rule for the sign-in', () => {
     }
   })
 })
+
+describe('a page that leaves the sign-in and comes back', () => {
+  it('gets its one reload for the name again', () => {
+    const pages = new GoogleSignInPages()
+    pages.went(3, 'https://accounts.google.com/')
+    expect(pages.mayReload(3, 1000)).toBe(true)
+    expect(pages.mayReload(3, 2000)).toBe(false)
+    pages.went(3, 'https://example.com/')
+    pages.went(3, 'https://accounts.google.com/')
+    expect(pages.mayReload(3, 2500)).toBe(true)
+  })
+})

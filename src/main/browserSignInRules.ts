@@ -87,7 +87,11 @@ export class GoogleSignInPages {
   /** A main-frame navigation or redirect to `url` in page `id`: whether that page now goes as Firefox. */
   went(id: number, url: string): boolean {
     if (isGoogleSignIn(url)) this.on.add(id)
-    else this.on.delete(id)
+    else {
+      this.on.delete(id)
+      // A page that comes back later gets its one reload for the name again.
+      this.reloads.delete(id)
+    }
     return this.on.has(id)
   }
 
