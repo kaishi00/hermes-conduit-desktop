@@ -422,4 +422,25 @@ describe('a turn boundary while rows move', () => {
     state = play([{ type: 'message.start' }, { type: 'message.delta', payload: { text: 'Next.' } }, { type: 'message.complete', payload: {} }], state)
     expect(reactionTarget(state, state.items.at(-1)!.key)).toEqual({ newest_role: 'assistant' })
   })
+
+  it('names no newest reply after a hidden turn stopped before it drew one', () => {
+    let state = play([{ type: 'message.start' }, { type: 'message.delta', payload: { text: 'Done.' } }, { type: 'message.complete', payload: {} }])
+    const key = state.items[0]!.key
+    expect(reactionTarget(state, key)).toEqual({ newest_role: 'assistant' })
+    // The hidden turn is stopped before it draws anything: the earlier reply isn't this turn's newest reply.
+    state = play([{ type: 'message.start' }, { type: 'message.interrupted' }], state)
+    expect(state.turnFrom).toBe(1)
+    expect(reactionTarget(state, key)).toBeNull()
+    // The complete that follows the stop still knows where the turn began, so it names none either.
+    state = play([{ type: 'message.complete', payload: {} }], state)
+    expect(state.turnFrom).toBeUndefined()
+    expect(reactionTarget(state, key)).toBeNull()
+  })
+
+  it('names the reply a stopped turn drew before it was stopped', () => {
+    let state = play([{ type: 'message.start' }, { type: 'message.delta', payload: { text: 'Earlier.' } }, { type: 'message.complete', payload: {} }])
+    state = play([{ type: 'message.start' }, { type: 'message.delta', payload: { text: 'Half an answer.' } }, { type: 'session.interrupted' }], state)
+    expect(reactionTarget(state, state.items.at(-1)!.key)).toEqual({ newest_role: 'assistant' })
+    expect(reactionTarget(state, state.items[0]!.key)).toBeNull()
+  })
 })

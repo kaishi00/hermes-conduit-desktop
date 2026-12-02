@@ -849,15 +849,23 @@ export function applyEvent(state: TranscriptState, event: { type: string; payloa
       return note ? addOutput(state, { text: note, format: 'markdown' }) : state
     }
     case 'message.interrupted':
-    case 'session.interrupted':
+    case 'session.interrupted': {
       // As at a turn's end: a stopped turn's tools aren't running any more, so the next turn's call under the same
       // id draws its own card.
+      const items = seal(state.items)
+      // A turn stopped before it drew a reply leaves none of its own to name, as at `message.complete`: naming the
+      // earlier turn's reply as "the newest" lands a reaction on the stopped turn's stored row (issue 1097).
+      // `turnFrom` stays, since a `message.complete` for this same stop can still follow and needs where the turn began.
+      const lastUser = items.map(i => i.kind).lastIndexOf('user')
+      const drew = items.slice(Math.max(lastUser + 1, state.turnFrom ?? 0)).some(i => i.kind === 'assistant')
       return {
         ...state,
         running: false,
         status: undefined,
-        items: seal(state.items).map(item => (item.kind === 'tool' && item.status === 'running' ? { ...item, status: 'done' as const } : item))
+        newestUndrawn: drew ? undefined : true,
+        items: items.map(item => (item.kind === 'tool' && item.status === 'running' ? { ...item, status: 'done' as const } : item))
       }
+    }
     case 'error': {
       const text = str(payload.message)
       if (!text) return state
