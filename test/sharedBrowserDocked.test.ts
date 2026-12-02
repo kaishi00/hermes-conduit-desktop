@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { IPC } from '../src/shared/ipc'
 import { browserKey } from '../src/shared/sharedBrowser'
 
-// desktop#1059: a chat from another dashboard, docked in the main window, lays its bot's browser beside it.
+// desktop#1088: a chat from another dashboard, docked in the main window, lays its bot's browser beside it.
 const fake = vi.hoisted(() => ({ browser: null as null | Record<string, ReturnType<typeof vi.fn>> }))
 const handlers = new Map<string, (...args: never[]) => unknown>()
 const mainPage = { id: 10, isDestroyed: () => false }

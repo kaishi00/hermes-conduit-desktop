@@ -1090,7 +1090,7 @@ export class SharedBrowser {
   private readonly frames = new Map<number, DockedFrameAt>()
 
   /**
-   * A docked chat's frame (another dashboard's chat in the main window, desktop#1059) sits at `at` in the
+   * A docked chat's frame (another dashboard's chat in the main window, desktop#1088) sits at `at` in the
    * page of the window holding it, or (null) is gone or hidden: a panel in it lays its page there.
    */
   frameAt(frameId: number, at: DockedFrameAt | null): void {

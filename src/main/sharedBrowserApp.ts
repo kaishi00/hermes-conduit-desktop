@@ -350,7 +350,7 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
     if (!pageOf(event.sender.id) && !dockedIn(event.sender)) return
     browser.present(event.sender, key, place(at), typeof botName === 'string' && botName ? botName : undefined, windows.get(key)?.webContents.id === event.sender.id)
   })
-  // Where a chat docked in a window sits in that window's page, from the window itself (desktop#1059).
+  // Where a chat docked in a window sits in that window's page, from the window itself (desktop#1088).
   ipcMain.on(IPC.browserFrameAt, (event, frameId: unknown, at: unknown) => {
     if (typeof frameId !== 'number' || !Number.isInteger(frameId)) return
     const frame = webContents.fromId(frameId)

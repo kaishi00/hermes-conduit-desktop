@@ -392,7 +392,7 @@ export function BotsHome({
   const foundTiles = tiles.filter((tile) => matchesBot(tile.bot.name, tile.bot.title, botQuery));
   const foundHidden = (hidden ?? []).filter((bot) => matchesBot(bot.name, bot.title, botQuery));
   // Pinned bots as a band of larger tiles over the rest, as the phone's Bots Home draws them (hermes-conduit#3728,
-  // desktop#1059); none while searching, as the phone's search shows one grid. The rest keep their rows and headings.
+  // desktop#1088); none while searching, as the phone's search shows one grid. The rest keep their rows and headings.
   const band = searching ? null : pinnedBand(tiles);
   const pinnedKeys = new Set(band?.pinned.map((tile) => tile.key) ?? []);
   const listTiles = band ? band.rest : foundTiles;

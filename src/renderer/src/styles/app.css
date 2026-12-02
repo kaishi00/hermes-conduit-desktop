@@ -16063,7 +16063,7 @@ button.rail-brand-button:hover {
 
 /*
  * Pinned bots as a band of larger tiles over the rest of the bots sidebar, as the phone's Bots Home
- * draws them (hermes-conduit#3728, desktop#1059): a soft card, as many tiles across as the sidebar
+ * draws them (hermes-conduit#3728, desktop#1088): a soft card, as many tiles across as the sidebar
  * fits (three at its narrowest, four at its widest), each with its face, name and state; All bots follow as rows.
  */
 .bot-side-pins {

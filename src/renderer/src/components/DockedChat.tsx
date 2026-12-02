@@ -101,7 +101,7 @@ function frameId(el: HTMLElement): number | null {
 
 /**
  * Tells the main process where the frame sits in this window and whether anything of the window is drawn over it,
- * as it moves: the docked chat's browser lays its page beside the chat there, as a chat window's does (desktop#1059).
+ * as it moves: the docked chat's browser lays its page beside the chat there, as a chat window's does (desktop#1088).
  */
 function useFrameAt(frame: MutableRefObject<DockedFrame | null>): void {
   useEffect(() => {

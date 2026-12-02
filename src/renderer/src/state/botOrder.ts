@@ -64,7 +64,7 @@ export function orderedBots(bots: readonly Bot[], order: readonly string[]): Bot
 
 /**
  * The bots sidebar's pinned bots as a band of larger tiles over the rest, as
- * the phone's Bots Home draws them (hermes-conduit#3728, desktop#1059): the
+ * the phone's Bots Home draws them (hermes-conduit#3728, desktop#1088): the
  * pinned ones and the rest, each in the list's order, or null when there's no
  * band (none pinned, or every one).
  */

@@ -117,7 +117,7 @@ it('uses one trimmed searching flag for the bot list', () => {
   expect(source).not.toMatch(/!botQuery &&|\{botQuery &&|aria-expanded=\{showHidden \|\| !!botQuery\}/)
 })
 
-describe('Pinned bots band (hermes-conduit#3728, desktop#1059)', () => {
+describe('Pinned bots band (hermes-conduit#3728, desktop#1088)', () => {
   const render = async (bots: { name: string; title: string; pinned: boolean; hasAvatar: boolean }[]) => {
     const path = '../src/renderer/src/components/BotsHome.tsx'
     const { BotsHome } = (await import(/* @vite-ignore */ path)) as { BotsHome: unknown }

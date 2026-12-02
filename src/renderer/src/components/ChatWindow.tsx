@@ -316,7 +316,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
     ...(browserBot ? (['browser'] as const) : [])
   ]
   const shownTab = panelOpen && panelTabs.includes(panelOpen) ? panelOpen : null
-  // A docked chat's browser opens beside it too: the main window says where the frame sits (desktop#1059).
+  // A docked chat's browser opens beside it too: the main window says where the frame sits (desktop#1088).
   const openTab = useCallback((tab: PanelTab | null) => {
     if (tab) lastTab.current = tab
     setPanelOpen(tab)

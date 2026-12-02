@@ -185,7 +185,7 @@ describe("a reloaded tab's title (#899)", () => {
   })
 })
 
-describe("a page laid beside another dashboard's chat docked in the main window (desktop#1059)", () => {
+describe("a page laid beside another dashboard's chat docked in the main window (desktop#1088)", () => {
   it("is moved to where the frame sits and scaled by each page's zoom", async () => {
     const { pageBounds } = await import('../src/main/sharedBrowser')
     const frame = { x: 300, y: 40, width: 900, height: 700, covered: false }
