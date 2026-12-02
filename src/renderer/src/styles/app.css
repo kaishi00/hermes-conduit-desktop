@@ -9144,6 +9144,13 @@ button.cap-row-text {
 .pulse-card-row > .pulse-card.cleared {
   opacity: 1;
 }
+/* A date card in progress dims with its day column, as a cleared one does. */
+.pulse-card-row:has(> .pulse-card.in-progress) {
+  opacity: 0.7;
+}
+.pulse-card-row > .pulse-card.in-progress {
+  opacity: 1;
+}
 .look-date-column {
   display: flex;
   flex-direction: column;
