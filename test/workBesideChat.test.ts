@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, createElement } from 'react'
+import { act, createElement, type ComponentType } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -18,7 +18,9 @@ afterEach(() => {
 })
 
 async function draw(props: Record<string, unknown>) {
-  const { BesideChatPane } = await import('../src/renderer/src/components/BesideChat')
+  // The node test tsconfig has no JSX; resolve the component as the other render tests do.
+  const component = '../src/renderer/src/components/BesideChat.tsx'
+  const { BesideChatPane } = (await import(/* @vite-ignore */ component)) as { BesideChatPane: ComponentType<Record<string, unknown>> }
   const host = document.createElement('div')
   document.body.append(host)
   const root = createRoot(host)
