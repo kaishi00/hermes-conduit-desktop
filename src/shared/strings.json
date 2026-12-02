@@ -54178,5 +54178,35 @@
     "tr": "Devam ediyor · Yap {when}",
     "zh-Hans": "进行中 · 去做 {when}",
     "zh-Hant": "進行中 · 去做 {when}"
+  },
+  "Open Chat": {
+    "de": "Chat öffnen",
+    "es": "Abrir chat",
+    "fr": "Ouvrir le chat",
+    "id": "Buka Chat",
+    "it": "Apri chat",
+    "ja": "チャットを開く",
+    "ko": "채팅 열기",
+    "pl": "Otwórz czat",
+    "pt-BR": "Abrir chat",
+    "ru": "Открыть чат",
+    "tr": "Sohbeti Aç",
+    "zh-Hans": "打开聊天",
+    "zh-Hant": "打開聊天"
+  },
+  "Goes back to the work list.": {
+    "de": "Zurück zur Arbeitsliste.",
+    "es": "Vuelve a la lista de trabajo.",
+    "fr": "Revient à la liste du travail.",
+    "id": "Kembali ke daftar pekerjaan.",
+    "it": "Torna all’elenco del lavoro.",
+    "ja": "作業リストに戻ります。",
+    "ko": "작업 목록으로 돌아갑니다.",
+    "pl": "Wraca do listy pracy.",
+    "pt-BR": "Volta para a lista de trabalho.",
+    "ru": "Возвращает к списку работы.",
+    "tr": "İş listesine geri döner.",
+    "zh-Hans": "返回工作列表。",
+    "zh-Hant": "返回工作列表。"
   }
 }
