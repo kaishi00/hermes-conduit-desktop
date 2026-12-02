@@ -80,6 +80,15 @@ describe('a call numbered as an earlier turn’s', () => {
     expect(tools().map(tool => tool.status)).toEqual(['done'])
   })
 
+  it('draws its own card after a stopped turn left a call under the id', () => {
+    let state = applyEvent({ ...emptyTranscript, running: true }, { type: 'tool.start', payload: { tool_id: 'functions.web_search:0', name: 'web_search', context: 'first' } })
+    state = applyEvent(state, { type: 'message.interrupted' })
+    state = applyEvent({ ...state, running: true }, { type: 'tool.start', payload: { tool_id: 'functions.web_search:0', name: 'web_search' } })
+    const tools = state.items.filter((item): item is Extract<TranscriptItem, { kind: 'tool' }> => item.kind === 'tool')
+    expect(tools.map(tool => tool.status)).toEqual(['done', 'running'])
+    expect(tools[1].context).toBeUndefined()
+  })
+
   it('never takes two running calls with an empty id for one', () => {
     let state = applyEvent({ ...emptyTranscript, running: true }, { type: 'tool.start', payload: { tool_id: '', name: 'terminal' } })
     state = applyEvent(state, { type: 'tool.start', payload: { tool_id: '', name: 'read_file' } })

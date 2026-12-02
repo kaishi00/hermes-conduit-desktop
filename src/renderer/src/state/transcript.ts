@@ -850,7 +850,14 @@ export function applyEvent(state: TranscriptState, event: { type: string; payloa
     }
     case 'message.interrupted':
     case 'session.interrupted':
-      return { ...state, running: false, status: undefined, items: seal(state.items) }
+      // As at a turn's end: a stopped turn's tools aren't running any more, so the next turn's call under the same
+      // id draws its own card.
+      return {
+        ...state,
+        running: false,
+        status: undefined,
+        items: seal(state.items).map(item => (item.kind === 'tool' && item.status === 'running' ? { ...item, status: 'done' as const } : item))
+      }
     case 'error': {
       const text = str(payload.message)
       if (!text) return state
