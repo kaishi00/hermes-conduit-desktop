@@ -154,6 +154,13 @@ describe("the app's own tooltip for every title (desktop issue 1066)", () => {
     expect(attach.getAttribute('title')).toBe('')
   })
 
+  it('shows nothing for a control gone during the delay', () => {
+    over(attach)
+    attach.remove()
+    vi.advanceTimersByTime(TIP_DELAY_MS)
+    expect(tip().hidden).toBe(true)
+  })
+
   it('goes when its control goes', () => {
     over(attach)
     vi.advanceTimersByTime(TIP_DELAY_MS)

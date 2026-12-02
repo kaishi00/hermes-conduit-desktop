@@ -155,6 +155,8 @@ export function installTooltips(doc: Document = document, delay = TIP_DELAY_MS, 
 
   const show = (el: HTMLElement, via: Via) => {
     clearTimeout(timer)
+    // A control gone during the delay gets no card, not even for a frame at the corner.
+    if (!el.isConnected) return
     if (target?.el !== el) unlink()
     target = { el, via }
     observe()
