@@ -1,8 +1,8 @@
 /**
  * Quick ask: Ctrl+Alt+Space (Option+Space on the Mac) from anywhere opens a small
  * window over everything to ask Hermes one thing. It hides again on Esc or
- * when it loses focus; the chat it started opens in the main window on
- * request. Settings > Keys & Quick Ask picks other keys, or none (main/hotkey.ts).
+ * when it loses focus; the chat it started opens in the main window, or a
+ * window of its own, on request. Settings > Keys & Quick Ask picks other keys, or none (main/hotkey.ts).
  */
 import { BrowserWindow, screen } from 'electron'
 import { join } from 'node:path'

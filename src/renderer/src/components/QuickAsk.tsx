@@ -15,11 +15,19 @@ import { looksLikeSlashCommand } from '../state/slash'
 import { useCommands } from '../state/useCommands'
 import { dataUrlBlob } from '../state/callPicture'
 import { tell } from '../state/dialogs'
+import { gateway } from '../gateway'
+import { useBots } from '../state/useBots'
+import { parseProjects, type Project } from '../state/projects'
+import { newChatProjects, projectFor } from '../state/projectFolders'
+import { keepQuickAskPlace, keptQuickAskPlace, placeStillThere, type QuickAskPlace } from '../state/quickAskPlace'
+import { HeaderMenu, useHeaderMenu, type HeaderMenuItem } from './HeaderMenu'
 
 /**
  * The quick ask window: one field to ask Hermes something from anywhere,
  * the reply streaming under it, and the chat it made a click away in the
- * main window. Esc hides it (or stops a running turn first).
+ * main window or a window of its own. Before the first message its chip picks
+ * the bot and the project (desktop#999), kept for the next Quick Ask. Esc
+ * hides it (or stops a running turn first).
  */
 /** The quick window's padding above and below the field (.quick). */
 const QUICK_PADDING = 16
@@ -59,7 +67,16 @@ function QuickChat({ status, onNew }: { status: ConnectionStatus; onNew: () => v
   // Pictures are kept per dashboard here too: this window outlives a switch (desktop#222).
   setPictureHost(status.url ?? '')
   useDashboardProfiles(status.phase, status.url)
-  const { transcriptStore, chat, loading, error, send, stop, command } = useChat(null, undefined, status.sessionAuthority === true, connected)
+  const host = status.url ?? ''
+  // The bot and project the question starts in, as last picked here.
+  const [place, setPlace] = useState<QuickAskPlace>(() => keptQuickAskPlace(host))
+  const pick = (next: QuickAskPlace) => {
+    setPlace(next)
+    keepQuickAskPlace(host, next)
+  }
+  const { bots } = useBots(connected, host, { withSessions: false })
+  const [projects, setProjects] = useState<{ profile?: string; list: Project[] } | null>(null)
+  const { transcriptStore, chat, loading, error, send, stop, command } = useChat(null, place.profile, status.sessionAuthority === true, connected, false, place.folder, host)
   const transcript = useTranscript(transcriptStore)
   const requests = useRequests()
   const openRequests = requests.filter(r => r.sessionId && r.sessionId === chat.liveId)
@@ -85,6 +102,92 @@ function QuickChat({ status, onNew }: { status: ConnectionStatus; onNew: () => v
   }, [onNew])
 
   const started = transcript.items.length > 0
+  // The profile's projects, read before the first message.
+  useEffect(() => {
+    if (started || !connected) return
+    let live = true
+    gateway
+      .rpc('projects.tree', place.profile ? { preview_limit: 0, profile: place.profile } : { preview_limit: 0 })
+      .then(response => live && setProjects({ profile: place.profile, list: newChatProjects(parseProjects(response, place.profile)) }))
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [started, connected, place.profile])
+  const projectList = projects && projects.profile === place.profile ? projects.list : null
+  // A bot or project gone since it was picked: back to the main bot, or no project.
+  useEffect(() => {
+    if (started) return
+    const still = placeStillThere(place, bots, projectList?.map(p => p.path ?? '') ?? null)
+    if (still !== place) pick(still)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- pick keeps what it sets
+  }, [started, bots, projectList])
+  const choices = (bots ?? []).filter(bot => !bot.hidden)
+  const shownBot = choices.find(bot => (place.profile ? bot.name === place.profile : bot.isDefault))
+  const shownProject = projectFor(place.folder, projectList)
+  const projectLabel = shownProject?.title ?? (place.folder ? place.folder.split(/[\\/]/).filter(Boolean).pop() ?? place.folder : t('No project'))
+  // The chip's menu opens in a window grown to hold it, then the window goes back to the field.
+  const menu = useHeaderMenu()
+  const [picking, setPicking] = useState(false)
+  const wasOpen = useRef(false)
+  useEffect(() => {
+    if (menu.open) wasOpen.current = true
+    else if (wasOpen.current) {
+      wasOpen.current = false
+      setPicking(false)
+    }
+  }, [menu.open])
+  const openPicker = () => {
+    if (menu.open) return menu.setOpen(null)
+    const at = () => {
+      const chip = pane.current?.querySelector('.project-chip')?.getBoundingClientRect()
+      if (chip) menu.setOpen({ x: chip.left, y: chip.top - 6, above: true })
+    }
+    setPicking(true)
+    if (window.innerHeight >= 300) return at()
+    // Once the window has grown, where the chip now is.
+    let done = false
+    const once = () => {
+      if (done) return
+      done = true
+      window.removeEventListener('resize', once)
+      at()
+    }
+    window.addEventListener('resize', once)
+    setTimeout(once, 200)
+  }
+  const pickItems: HeaderMenuItem[] = [
+    ...(choices.length > 1
+      ? [
+          {
+            key: 'bot',
+            label: `${t('Bot')}: ${shownBot?.title ?? t('Hermes')}`,
+            items: () =>
+              choices.map(bot => ({
+                key: bot.name,
+                label: `${bot === shownBot ? '✓ ' : ''}${bot.title}`,
+                onClick: () => pick(bot.isDefault ? {} : { profile: bot.name })
+              }))
+          }
+        ]
+      : []),
+    { key: 'none', label: `${place.folder ? '' : '✓ '}${t('No project')}`, onClick: () => pick({ ...place, folder: undefined }) },
+    ...(projectList ?? []).map(project => ({
+      key: project.id,
+      label: `${shownProject?.id === project.id ? '✓ ' : ''}${project.title}`,
+      title: project.path,
+      onClick: () => pick({ ...place, folder: project.path })
+    }))
+  ]
+  const chipLabel = choices.length > 1 ? `${shownBot?.title ?? t('Hermes')} · ${projectLabel}` : projectLabel
+  /** The chat continues in a window of its own; Quick Ask starts fresh for the next question. */
+  const popOut = async () => {
+    if (!chat.storedId) return
+    const opened = await window.conduit.openChatWindow({ id: chat.storedId, profile: place.profile, title: chat.title, author: shownBot?.title })
+    if (!opened) return
+    onNew()
+    window.conduit.hideQuickAsk()
+  }
   // Staged files need the taller window too.
   const [staged, setStaged] = useState(false)
   const [quote, setQuote] = useState<QuoteRequest | null>(null)
@@ -101,7 +204,7 @@ function QuickChat({ status, onNew }: { status: ConnectionStatus; onNew: () => v
     observer.observe(field)
     return () => observer.disconnect()
   }, [started, staged])
-  useEffect(() => window.conduit.setQuickAskExpanded(started ? true : staged && fieldHeight ? fieldHeight : false), [started, staged, fieldHeight])
+  useEffect(() => window.conduit.setQuickAskExpanded(started || picking ? true : staged && fieldHeight ? fieldHeight : false), [started, picking, staged, fieldHeight])
   // Ask Hermes About Screen, as the phone's shortcut does: the screen under Quick ask, staged with the question.
   const [shot, setShot] = useState<{ id: number; files: File[] } | null>(null)
   const [capturing, setCapturing] = useState(false)
@@ -126,12 +229,14 @@ function QuickChat({ status, onNew }: { status: ConnectionStatus; onNew: () => v
               {t('New')}
             </button>
             {chat.storedId ? (
-              <button
-                className="link"
-                onClick={() => window.conduit.openChat({ storedId: chat.storedId!, title: chat.title })}
-              >
-                {t('Open in Conduit')}
-              </button>
+              <>
+                <button className="link" onClick={() => void popOut()}>
+                  {t('Open in Its Own Window')}
+                </button>
+                <button className="link" onClick={() => window.conduit.openChat({ storedId: chat.storedId!, profile: place.profile, title: chat.title })}>
+                  {t('Open in Conduit')}
+                </button>
+              </>
             ) : null}
           </>
         ) : null}
@@ -142,6 +247,7 @@ function QuickChat({ status, onNew }: { status: ConnectionStatus; onNew: () => v
         running={transcript.running}
         disabled={!connected}
         model={chat.model}
+        project={started ? undefined : { label: chipLabel, open: !!menu.open, onPick: openPicker }}
         onSend={(text, attachments) => {
           if (!looksLikeSlashCommand(text) || attachments.length) return send(text, attachments).then(went => went !== false)
           // A command that never ran gives its words back to the field.
@@ -163,6 +269,7 @@ function QuickChat({ status, onNew }: { status: ConnectionStatus; onNew: () => v
         stageFiles={shot}
         screenshot={{ take: () => void screenshot(), capturing }}
       />
+      {started ? null : <HeaderMenu menu={menu} items={pickItems} />}
     </div>
   )
 }
