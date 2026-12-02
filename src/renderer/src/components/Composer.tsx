@@ -85,9 +85,9 @@ interface Props {
   onModel?: () => void
   /**
    * Set while YOLO is on for this chat: the message box is marked, and Turn off does the Model panel's switch (issue 1061).
-   * `held`: the profile's approval mode is off, so every chat runs without asking and there's no Turn off.
+   * Without onTurnOff (the profile's approval mode holds it on, yoloMark) the pill only says so.
    */
-  yolo?: { onTurnOff?: () => void; held?: boolean }
+  yolo?: { onTurnOff?: () => void }
   /** How full the chat's context window is; the ring (shown from the start, at 0% until Hermes says, as the phone's) opens the Context panel. */
   context?: ContextWindow
   onContext?: () => void

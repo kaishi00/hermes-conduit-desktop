@@ -838,20 +838,22 @@ export function useChat(storedId: string | null, profile: string | undefined, se
 
   // The profile's approval mode (issue 1061): a chat's session says it in its info, a new chat before its
   // first send reads it from the profile's config, and every chat in the profile reads it again when
-  // Settings saves it, over what its session said when it opened. Off shows YOLO held on.
+  // Settings saves it. A config read is newer than the session's word, so it wins over a resume or
+  // `session.info` that lands after it; only the newest read applies. Off shows YOLO held on.
   const [profileApprovalMode, setProfileApprovalMode] = useState<string | undefined>()
   useEffect(() => {
     setProfileApprovalMode(undefined)
     if (!connected) return
     let live = true
-    const read = () =>
+    let ticket = 0
+    const read = () => {
+      const mine = ++ticket
       void readApprovalMode((method, path) => gateway.http(method, path), profile)
         .then(mode => {
-          if (!live || !mode) return
-          setProfileApprovalMode(mode)
-          setChat(c => (c.approvalMode === mode ? c : { ...c, approvalMode: mode }))
+          if (live && mine === ticket && mode) setProfileApprovalMode(mode)
         })
         .catch(() => undefined)
+    }
     if (!storedId) read()
     const stop = onApprovalModeSaved(saved => {
       if (saved === (profile || 'default')) read()
@@ -862,7 +864,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
     }
   }, [connected, profile, host, storedId, draft])
   const chatWithMode = useMemo(
-    () => (chat.approvalMode || !profileApprovalMode ? chat : { ...chat, approvalMode: profileApprovalMode }),
+    () => (!profileApprovalMode || chat.approvalMode === profileApprovalMode ? chat : { ...chat, approvalMode: profileApprovalMode }),
     [chat, profileApprovalMode]
   )
   const chatWithModeRef = useRef(chatWithMode)
@@ -876,6 +878,8 @@ export function useChat(storedId: string | null, profile: string | undefined, se
     else if (folder) params.cwd = folder
     if (!botChat && newChatTitle.current) params.title = newChatTitle.current
     const draft = { ...draftOverrides.current }
+    // The profile's mode holds YOLO on: a pick made before that was read isn't sent.
+    if (approvalsOff(chatWithModeRef.current.approvalMode)) delete draft.yolo
     if (draft.model) params.model = draft.model
     if (draft.provider) params.provider = draft.provider
     if (draft.reasoning !== undefined) params[sessionAuthority ? 'reasoning' : 'reasoning_effort'] = draft.reasoning

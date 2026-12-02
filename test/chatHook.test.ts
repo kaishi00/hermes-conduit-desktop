@@ -1199,6 +1199,33 @@ describe("the profile's approval mode (issue 1061)", () => {
     expect(yoloMark(hook.result().chat, () => undefined)).toEqual({ held: true, onTurnOff: undefined })
   })
 
+  it('sends no YOLO pick made before the profile\'s off mode was read', async () => {
+    let answer: () => void = () => undefined
+    const conduit = (window as unknown as { conduit: Record<string, unknown> }).conduit
+    conduit.httpOutcome = (_method: string, path: string) =>
+      path.startsWith('/api/config')
+        ? new Promise(resolve => (answer = () => resolve({ ok: true, result: { approvals: { mode: 'off' } } })))
+        : Promise.resolve({ ok: false, error: 'none', code: 404 })
+    const sent: { method: string; params: Record<string, unknown> }[] = []
+    const baseRpc = conduit.rpcOutcome as (m: string, p: Record<string, unknown>) => Promise<unknown>
+    conduit.rpcOutcome = (method: string, params: Record<string, unknown>) => {
+      sent.push({ method, params })
+      return baseRpc(method, params)
+    }
+    const hook = mount(chatInApp, { storedId: null, connected: true, url: 'h1' })
+    await act(async () => {
+      await hook.result().setYolo(false)
+    })
+    expect(hook.result().chat.yolo).toBe(false)
+    answer()
+    await settle()
+    await act(async () => {
+      await hook.result().send('hello')
+    })
+    expect(sent.find(c => c.method === 'session.create')?.params.yolo).toBeUndefined()
+    expect(sent.some(c => c.method === 'config.set' && c.params.key === 'yolo')).toBe(false)
+  })
+
   it("takes the session's approval_mode when it opens, and reads the config again when Settings saves it", async () => {
     let mode = 'manual'
     withConfig(() => mode)
@@ -1214,6 +1241,10 @@ describe("the profile's approval mode (issue 1061)", () => {
     act(() => noteApprovalModeSaved(''))
     await settle()
     expect(hook.result().chat.approvalMode).toBe('off')
+    expect(yoloOn(hook.result().chat)).toBe(true)
+    // A session.info carrying the mode from before the save doesn't undo it.
+    emit({ type: 'session.info', session_id: 'live-a', payload: { approval_mode: 'manual' } } as unknown as Event)
+    await settle()
     expect(yoloOn(hook.result().chat)).toBe(true)
   })
 })
