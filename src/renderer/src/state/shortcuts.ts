@@ -4,6 +4,7 @@
  * text size, ⌘\ the chat list, ⌘B the workbench and ⌘/ this list. The Mac's menu bar holds them there; Windows
  * has no menu bar, so the window reads Ctrl and the same key.
  */
+import { readEnterSends, sendKeyGlyphs } from './returnKey'
 import { t } from '../../../shared/i18n'
 import { drawChatScale } from './chatScale'
 import { DEFAULT_RAIL_SECTIONS, type MenuAction, type RailSection } from '../../../shared/ipc'
@@ -44,7 +45,8 @@ export function shortcutFor(event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'meta
 }
 
 /** Send's and Stop's keys, as the sheet lists them and the composer's buttons' tooltips show them. */
-export const sendKeys = (mac: boolean): string[] => [mac ? '↩' : 'Enter']
+/** Send's keys follow Settings › Keys & Quick Ask › Enter sends (state/returnKey.ts). */
+export const sendKeys = (mac: boolean, enterSends = readEnterSends()): string[] => sendKeyGlyphs(enterSends, mac)
 export const stopKeys = (mac: boolean): string[] => [glyphs('stop', mac), 'Esc']
 
 /** "⌘N" on a Mac, "Ctrl+N" elsewhere. */

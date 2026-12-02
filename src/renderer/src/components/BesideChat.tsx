@@ -6,6 +6,7 @@ import type { ChatDisplay } from '../state/display'
 import { Transcript } from './Transcript'
 import { useReplySpeeds } from '../state/useReplySpeeds'
 import { Icon } from './icons'
+import { enterSendsNow, useEnterSends } from '../state/returnKey'
 
 /** The chat kept beside the open one. */
 export interface BesideChat {
@@ -56,6 +57,7 @@ export function BesideChatPane({
   const transcript = useTranscript(transcriptStore)
   const replySpeeds = useReplySpeeds(open.storedId ?? open.liveId, chat.profile, connected, transcript.running, false)
   const [text, setText] = useState('')
+  const enterSends = useEnterSends()
   const [sending, setSending] = useState(false)
   const box = useRef<HTMLTextAreaElement>(null)
   useEffect(() => setText(''), [chat.id])
@@ -127,7 +129,7 @@ export function BesideChatPane({
           disabled={!connected}
           onChange={e => setText(e.target.value)}
           onKeyDown={e => {
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+            if (enterSendsNow(e.nativeEvent, enterSends, window.conduit.platform === 'darwin')) {
               e.preventDefault()
               void submit()
             }

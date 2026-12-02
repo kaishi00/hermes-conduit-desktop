@@ -286,6 +286,7 @@ import { ask, askText, tell } from './state/dialogs'
 import { isNewChatUrl, newChatLink, NEW_CHAT_PREVIEW_MAX, type NewChatLink } from '@shared/linkUrls'
 import { Select } from './components/Select'
 import { ChatWidthSetting } from './components/ChatWidthSetting'
+import { EnterSendsSetting } from './components/EnterSendsSetting'
 import { KeptPane } from './components/KeptPane'
 import { PanelPresence } from './components/PanelMotion'
 import { usePanelPresence } from './state/panelMotion'
@@ -4739,6 +4740,7 @@ function Settings({
             <HotkeySetting which="quickAsk" />
             <HotkeySetting which="liveCall" />
             <HotkeySetting which="liveCallHere" />
+            <EnterSendsSetting />
             <SettingsLink setting="keys.keyboard" label={t('Keyboard')} detail={t('Keyboard Shortcuts')} onOpen={onShortcuts} />
           </dl>
         </SettingsSubpage>

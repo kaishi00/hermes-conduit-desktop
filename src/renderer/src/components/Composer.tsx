@@ -21,6 +21,7 @@ import { replySpeedLabel, replySpeedSpoken } from '../state/replySpeeds'
 import type { ComposerReplySpeed } from '../state/useReplySpeeds'
 import { Spinner } from './Spinner'
 import { sendKeys, stopKeys } from '../state/shortcuts'
+import { enterSendsNow, useEnterSends } from '../state/returnKey'
 
 const onMac = () => window.conduit.platform === 'darwin'
 import { promptCacheChipLabel, promptCacheChipTitle } from '../state/promptCache'
@@ -111,7 +112,7 @@ const chatReply = (reply: ReplyReference, draft: string) => replyEnvelope(reply.
 export const dictationClips = new ClipInbox(typeof indexedDB === 'undefined' ? memoryClipStore() : indexedClipStore())
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
 
-/** Enter sends, Shift Enter adds a line; while a turn runs the send button stops it. */
+/** Enter sends, Shift Enter adds a line (or Enter adds one and ⌘/Ctrl Enter sends, Settings › Enter sends); while a turn runs the send button stops it. */
 export function Composer({
   placeholder,
   running,
@@ -150,6 +151,7 @@ export function Composer({
   slashNote
 }: Props) {
   const [text, setText] = useState('')
+  const enterSends = useEnterSends()
   const [attachments, setAttachments] = useState<StagedAttachment[]>([])
   /** The staged file its chip opened in the viewer, to check before it's sent (desktop#611); it closes once the file leaves the composer. */
   const [viewingId, setViewingId] = useState<string | null>(null)
@@ -689,7 +691,7 @@ export function Composer({
         return
       }
     }
-    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+    if (enterSendsNow(event.nativeEvent, enterSends, onMac())) {
       event.preventDefault()
       // Return ends a dictation running, and its words land in the draft rather than going.
       if (recorder.recording) void dictate()
@@ -1052,13 +1054,13 @@ export function Composer({
               {folderName(cwd)}
             </span>
           ) : null}
-          <span className="hint">{running ? t('Esc stops') : t('Enter sends · Shift Enter new line')}</span>
+          <span className="hint">{running ? t('Esc stops') : enterSends ? t('Enter sends · Shift Enter new line') : onMac() ? t('⌘ Enter sends · Enter new line') : t('Ctrl Enter sends · Enter new line')}</span>
           {running && !hasContent && !dictating ? (
             <button className="send stop" aria-label={t('Stop')} title={t('Stop')} data-tip-keys={stopKeys(onMac()).join(' ')} onClick={onStop}>
               <Icon name="stop" />
             </button>
           ) : (
-            <button className="send" aria-label={t('Send')} title={t('Send')} data-tip-keys={sendKeys(onMac()).join(' ')} disabled={!canSend} onClick={send}>
+            <button className="send" aria-label={t('Send')} title={t('Send')} data-tip-keys={sendKeys(onMac(), enterSends).join(' ')} disabled={!canSend} onClick={send}>
               <Icon name="send" style={{ strokeWidth: 2.2 }} />
             </button>
           )}
