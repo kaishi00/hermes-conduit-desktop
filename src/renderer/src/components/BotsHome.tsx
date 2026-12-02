@@ -27,13 +27,13 @@ import { StarterFaceArt } from "./StarterFaceArt";
 import { t } from "@shared/i18n";
 import { keptHiddenBots, type HostBadge, type OtherBot, type OtherRoom } from "../state/keptHosts";
 import { keptWorkKey } from "../state/keptHosts";
-import { canAddFar, mixedBotKey, mixedTiles, neighbour, type MixedTile } from "../state/botOrder";
+import { canAddFar, mixedBotKey, mixedTiles, neighbour, pinnedBand, type MixedTile } from "../state/botOrder";
 import type { OwnHermesBot } from "../state/roomDrafts";
 import { HostBadgeMark } from "./CombinedDashboards";
 import { botSideScroll } from "../state/keptScroll";
 import { useListMotion } from "../state/listMotion";
-import { MeasuringStrategy, closestCenter, pointerWithin, useDroppable, type CollisionDetection, type DragEndEvent, type DragOverEvent, type UniqueIdentifier } from "@dnd-kit/core";
-import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { MeasuringStrategy, closestCenter, pointerWithin, useDroppable, type CollisionDetection, type DragEndEvent, type DragOverEvent, type Modifier, type UniqueIdentifier } from "@dnd-kit/core";
+import { SortableContext, rectSortingStrategy, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { DragArea, SortableButton, onlyVertical } from "./Sortable";
 import { categorySections, movingCategory, renamingCategory, refileTiles, sameCategory, cleanName, useFoldedCategories, type CategorySection } from "../state/botCategories";
 import { ask, askText } from "../state/dialogs";
@@ -391,6 +391,11 @@ export function BotsHome({
   const searching = !!botQuery.trim();
   const foundTiles = tiles.filter((tile) => matchesBot(tile.bot.name, tile.bot.title, botQuery));
   const foundHidden = (hidden ?? []).filter((bot) => matchesBot(bot.name, bot.title, botQuery));
+  // Pinned bots as a band of larger tiles over the rest, as the phone's Bots Home draws them (hermes-conduit#3728,
+  // desktop#1059); none while searching, as the phone's search shows one grid. The rest keep their rows and headings.
+  const band = searching ? null : pinnedBand(tiles);
+  const pinnedKeys = new Set(band?.pinned.map((tile) => tile.key) ?? []);
+  const listTiles = band ? band.rest : foundTiles;
   // Dragging a filtered subset would rewrite the whole order with only its rows, so keep it still while searching.
   const shownKeys = (searching ? foundTiles : tiles).map((tile) => tile.key);
   const canMove = !searching && tiles.length > 1 && !!(mixed ? onMoveMixed : onMoveBot);
@@ -550,7 +555,11 @@ export function BotsHome({
     // Let go on a face, heading or draft that can't take it (a full room, its own category): nothing happens,
     // rather than the row under the pointer taking its place.
     if (zones.length) return [];
-    const sortable = args.droppableContainers.filter((c) => (c.data.current as { kind?: string } | undefined)?.kind === kind && (kind === "bot" ? canMove : canMoveRooms));
+    const sortable = args.droppableContainers.filter(
+      (c) =>
+        (c.data.current as { kind?: string } | undefined)?.kind === kind &&
+        (kind === "bot" ? canMove && pinnedKeys.has(String(c.id)) === pinnedKeys.has(String(args.active.id)) : canMoveRooms),
+    );
     return closestCenter({ ...args, droppableContainers: sortable });
   };
   const dragOver = ({ over }: DragOverEvent) => {
@@ -596,7 +605,7 @@ export function BotsHome({
   const roomCategory = (roomId: string): string | null => filedRooms[roomId] ?? null;
   const roomsIn = (name: string | null) => (name && categories?.rooms ? (rooms ?? []).filter((room) => sameCategory(roomCategory(room.roomId), name)) : []);
   const sections = categories
-    ? categorySections(tiles, categories.order, (tile) => tile.bot.category?.name, categories.rooms ? (rooms ?? []).flatMap((room) => (roomCategory(room.roomId) ? [roomCategory(room.roomId)!] : [])) : [])
+    ? categorySections(band ? band.rest : tiles, categories.order, (tile) => tile.bot.category?.name, categories.rooms ? (rooms ?? []).flatMap((room) => (roomCategory(room.roomId) ? [roomCategory(room.roomId)!] : [])) : [])
     : null;
   const categoryNames = (sections ?? []).flatMap((section) => (section.name ? [section.name] : []));
   const [headingTarget, setHeadingTarget] = useState<string | null>(null);
@@ -945,7 +954,8 @@ export function BotsHome({
       { className: other.kind === "copy" && isOver(other.copy) ? "over" : undefined, current: side.openHost === other.host && side.openRoomId === room.roomId },
     );
   };
-  const botRow = (tile: MixedTile) => {
+  /** A bot's row; `pinned`: its larger tile in the Pinned band, its face, name and state under it. */
+  const botRow = (tile: MixedTile, pinned = false) => {
     const { bot } = tile;
 
     const open =
@@ -971,7 +981,7 @@ export function BotsHome({
         data={{ kind: "bot" }}
         disabled={!liftable(tile)}
         data-motion-key={tile.key}
-        className={`row bot-side-bot${open ? " open" : ""}${picked ? " picked" : ""}${dropTarget === tile.key ? " drop-target" : ""}`}
+        className={`row bot-side-bot${pinned ? " bot-side-pin" : ""}${open ? " open" : ""}${picked ? " picked" : ""}${dropTarget === tile.key ? " drop-target" : ""}`}
         aria-current={open ? "true" : undefined}
         aria-pressed={picked || undefined}
         title={status ? `${bot.title} · ${status}` : undefined}
@@ -985,7 +995,7 @@ export function BotsHome({
         onContextMenu={tile.own || categories ? openMenu?.(bot, tile) : undefined}
       >
         <FaceDrop tileKey={tile.key}>
-          <BotAvatar bot={bot} size={30} moving host={tile.own ? undefined : tile.host} />
+          <BotAvatar bot={bot} size={pinned ? 52 : 30} moving host={tile.own ? undefined : tile.host} />
           {needs || busy ? <WorkRing needs={needs} /> : null}
           {dropTarget === tile.key ? (
             <span className="drop-plus" aria-hidden="true">
@@ -994,6 +1004,12 @@ export function BotsHome({
           ) : null}
           {badge ? <span className="bot-tile-badge">{<HostBadgeMark badge={badge} />}</span> : null}
         </FaceDrop>
+        {pinned ? (
+          <span className="bot-side-text">
+            <span className="row-title">{bot.title}</span>
+            {status ? <span className={`meta bot-side-pill${needs ? " needs" : ""}`}>{status}</span> : null}
+          </span>
+        ) : (
         <span className="bot-side-text">
           <span className="row-title">
             {bot.pinned ? (
@@ -1018,13 +1034,16 @@ export function BotsHome({
             <span className="meta">{bot.lastLine}</span>
           ) : null}
         </span>
+        )}
       </SortableButton>
     );
   };
 
   const otherRooms = [...otherRoomsBefore, ...otherRoomsAfter];
   // The bots in the order they're drawn, so the others slide the way they're laid out.
-  const sortedKeys = sections ? sections.flatMap((section) => (sectionOpen(folded, section.key, searching ? botQuery : "") ? section.items.map((tile) => tile.key) : [])) : foundTiles.map((tile) => tile.key);
+  const sortedKeys = sections ? sections.flatMap((section) => (sectionOpen(folded, section.key, searching ? botQuery : "") ? section.items.map((tile) => tile.key) : [])) : listTiles.map((tile) => tile.key);
+  // A pinned tile moves across its band's rows and columns; a row only up and down.
+  const keepAxis: Modifier = (args) => (args.active && pinnedKeys.has(String(args.active.id)) ? args.transform : onlyVertical(args));
   // A tap on another dashboard's group chat draws the window afresh: the list opens where it was.
   const scroller = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => botSideScroll.opened(), []);
@@ -1072,7 +1091,7 @@ export function BotsHome({
       ) : null}
       <DragArea
         collisionDetection={collide}
-        modifiers={[onlyVertical]}
+        modifiers={[keepAxis]}
         measuring={{ droppable: { strategy: MeasuringStrategy.Always } }}
         onDragStart={() => setMenu(null)}
         onDragOver={dragOver}
@@ -1091,6 +1110,21 @@ export function BotsHome({
         {bots === null && !error ? <div className="empty">{t("Loading your bots…")}</div> : null}
         {error ? <div className="empty">{t("Couldn’t load your bots: {error}", { error })}</div> : null}
         {searching && !foundTiles.length && !foundHidden.length ? <div className="empty">{t("No bots match")}</div> : null}
+        {band ? (
+          <div className="bot-side-pins" role="group" aria-label={t("Pinned")}>
+            <div className="bot-side-section-head">
+              <h2>{t("Pinned")}</h2>
+            </div>
+            <SortableContext items={band.pinned.map((tile) => tile.key)} strategy={rectSortingStrategy}>
+              <div className="bot-side-pin-grid">{band.pinned.map((tile) => botRow(tile, true))}</div>
+            </SortableContext>
+          </div>
+        ) : null}
+        {band && !sections ? (
+          <div className="bot-side-section-head bot-side-all">
+            <h2>{t("All bots")}</h2>
+          </div>
+        ) : null}
         {sections
           ? sections
               .map((section) => ({ ...section, items: section.items.filter((tile) => matchesBot(tile.bot.name, tile.bot.title, botQuery)) }))
@@ -1098,11 +1132,11 @@ export function BotsHome({
               .map((section) => (
               <Fragment key={section.key}>
                 {heading(section)}
-                {sectionOpen(folded, section.key, searching ? botQuery : "") ? section.items.map(botRow) : null}
+                {sectionOpen(folded, section.key, searching ? botQuery : "") ? section.items.map((tile) => botRow(tile)) : null}
                 {sectionOpen(folded, section.key, searching ? botQuery : "") ? roomsIn(section.name).map(ownRoomRow) : null}
               </Fragment>
             ))
-          : foundTiles.map(botRow)}
+          : listTiles.map((tile) => botRow(tile))}
         {showRooms ? (
           <div className="bot-side-section" role="group" aria-label={t("Group chats")}>
             <div className="bot-side-section-head">

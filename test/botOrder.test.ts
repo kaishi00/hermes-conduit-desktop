@@ -10,6 +10,7 @@ import {
   hostOrder,
   mixedBotKey,
   mixedTiles,
+  pinnedBand,
   neighbour,
   orderedBots
 } from '../src/renderer/src/state/botOrder'
@@ -128,5 +129,19 @@ describe('rooms across the group dashboards', () => {
     expect(canAddFar(0, [], [a, b])).toBe(false)
     expect(canAddFar(1, [a], [a])).toBe(false)
     expect(canAddFar(5, [a], [b])).toBe(false)
+  })
+})
+
+describe('pinnedBand', () => {
+  const tile = (name: string, pinned: boolean) => ({ key: name, bot: { pinned } })
+  it('splits the pinned bots from the rest, each in the list order', () => {
+    const band = pinnedBand([tile('a', true), tile('b', false), tile('c', true), tile('d', false)])
+    expect(band?.pinned.map(t => t.key)).toEqual(['a', 'c'])
+    expect(band?.rest.map(t => t.key)).toEqual(['b', 'd'])
+  })
+  it('draws no band with none pinned or every one', () => {
+    expect(pinnedBand([tile('a', false), tile('b', false)])).toBeNull()
+    expect(pinnedBand([tile('a', true), tile('b', true)])).toBeNull()
+    expect(pinnedBand([])).toBeNull()
   })
 })

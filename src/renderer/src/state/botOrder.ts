@@ -62,6 +62,18 @@ export function orderedBots(bots: readonly Bot[], order: readonly string[]): Bot
   return [...arranged.filter(b => b.pinned), ...arranged.filter(b => !b.pinned)]
 }
 
+/**
+ * The bots sidebar's pinned bots as a band of larger tiles over the rest, as
+ * the phone's Bots Home draws them (hermes-conduit#3728, desktop#1059): the
+ * pinned ones and the rest, each in the list's order, or null when there's no
+ * band (none pinned, or every one).
+ */
+export function pinnedBand<T extends { bot: { pinned: boolean } }>(tiles: readonly T[]): { pinned: T[]; rest: T[] } | null {
+  const pinned = tiles.filter(t => t.bot.pinned)
+  if (!pinned.length || pinned.length === tiles.length) return null
+  return { pinned, rest: tiles.filter(t => !t.bot.pinned) }
+}
+
 /** The order with every shown name in it, the ones it doesn't name yet where `arrange` shows them. */
 function filled(order: readonly string[], shown: readonly string[], kind: OrderKind): string[] {
   const same = sameIn(kind)

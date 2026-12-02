@@ -15998,3 +15998,51 @@ button.rail-brand-button:hover {
 .voice-choice-title {
   font-weight: 500;
 }
+
+/*
+ * Pinned bots as a band of larger tiles over the rest of the bots sidebar, as the phone's Bots Home
+ * draws them (hermes-conduit#3728, desktop#1059): a soft card, as many tiles across as the sidebar
+ * fits (three at its narrowest, four at its widest), each with its face, name and state; All bots follow as rows.
+ */
+.bot-side-pins {
+  margin: 4px 8px 6px;
+  padding-bottom: 6px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 7%, transparent);
+}
+.bot-side-pins .bot-side-section-head {
+  padding: 8px 12px 2px;
+}
+.bot-side-pin-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+  gap: 2px;
+  padding: 0 4px;
+}
+.bot-side-bot.bot-side-pin {
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px 2px;
+  text-align: center;
+}
+.bot-side-pin .bot-side-text {
+  align-items: center;
+  width: 100%;
+}
+.bot-side-pin .row-title {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bot-side-pin .bot-side-face .drop-plus,
+.bot-side-pin .bot-side-face .bot-tile-badge {
+  right: 0;
+  bottom: 0;
+}
+.bot-side-all {
+  margin-top: 6px;
+}

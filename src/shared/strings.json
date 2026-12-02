@@ -1349,6 +1349,21 @@
     "zh-Hans": "所有来源",
     "zh-Hant": "所有來源"
   },
+  "All bots": {
+    "de": "Alle Bots",
+    "es": "Todos los bots",
+    "fr": "Tous les bots",
+    "id": "Semua bot",
+    "it": "Tutti i bot",
+    "ja": "すべてのボット",
+    "ko": "모든 봇",
+    "pl": "Wszystkie boty",
+    "pt-BR": "Todos os bots",
+    "ru": "Все боты",
+    "tr": "Tüm botlar",
+    "zh-Hans": "所有机器人",
+    "zh-Hant": "所有機器人"
+  },
   "All chats": {
     "de": "Alle Chats",
     "es": "Todos los chats",

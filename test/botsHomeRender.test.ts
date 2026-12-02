@@ -116,3 +116,41 @@ it('uses one trimmed searching flag for the bot list', () => {
   expect(source).toContain('const searching = !!botQuery.trim();')
   expect(source).not.toMatch(/!botQuery &&|\{botQuery &&|aria-expanded=\{showHidden \|\| !!botQuery\}/)
 })
+
+describe('Pinned bots band (hermes-conduit#3728, desktop#1059)', () => {
+  const render = async (bots: { name: string; title: string; pinned: boolean; hasAvatar: boolean }[]) => {
+    const path = '../src/renderer/src/components/BotsHome.tsx'
+    const { BotsHome } = (await import(/* @vite-ignore */ path)) as { BotsHome: unknown }
+    return renderToStaticMarkup(
+      createElement(BotsHome as never, {
+        bots,
+        error: null,
+        runningProfiles: new Set(),
+        rooms: null,
+        canStartRooms: true,
+        onOpen: () => {},
+        onOpenRoom: () => {},
+        onCreateRoom: async () => ({}),
+        side: {}
+      } as never)
+    )
+  }
+  const pinnedBot = (name: string, pinned: boolean) => ({ name, title: name, pinned, hasAvatar: false })
+
+  it('draws the pinned bots as tiles in their own band, then All bots as rows', async () => {
+    const html = await render([pinnedBot('atlas', true), pinnedBot('ledger', false), pinnedBot('quill', false)])
+    const band = html.slice(html.indexOf('bot-side-pins'), html.indexOf('All bots'))
+    expect(band).toContain('bot-side-bot bot-side-pin')
+    expect(band).toContain('atlas')
+    expect(band).not.toContain('ledger')
+    expect(html.slice(html.indexOf('All bots'))).toContain('ledger')
+  })
+
+  it('draws no band with none pinned or every one', async () => {
+    for (const pinned of [false, true]) {
+      const html = await render([pinnedBot('atlas', pinned), pinnedBot('ledger', pinned)])
+      expect(html).not.toContain('bot-side-pins')
+      expect(html).not.toContain('All bots')
+    }
+  })
+})
