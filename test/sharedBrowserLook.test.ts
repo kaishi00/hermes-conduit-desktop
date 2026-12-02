@@ -71,13 +71,13 @@ describe('what a look keeps out of the picture', () => {
   })
 
   it('takes the usual names a code field goes by, and not a field the code is sent to', async () => {
-    document.body.innerHTML = ['passcode', 'sms_code', 'email-code', 'login_code', 'authentication_code', 'email_verification_code', 'email_otp', 'otp-email', 'mfa-phone']
+    document.body.innerHTML = ['passcode', 'sms_code', 'email-code', 'login_code', 'authentication_code', 'email_verification_code', 'email_otp', 'verify_code', 'confirmation-code', 'recovery_codes', 'backup_code', 'otp-email', 'mfa-phone']
       .map(name => `<input id="${name}" name="${name}" value="x1">`).join('')
-    expect(await run(HIDE_SECRETS)).toBe(14)
+    expect(await run(HIDE_SECRETS)).toBe(22)
     const hidden = (id: string) => (document.getElementById(id) as HTMLElement).style.getPropertyValue('color') === 'transparent'
-    expect(['passcode', 'sms_code', 'email-code', 'login_code', 'authentication_code', 'email_verification_code', 'email_otp'].every(hidden)).toBe(true)
+    expect(['passcode', 'sms_code', 'email-code', 'login_code', 'authentication_code', 'email_verification_code', 'email_otp', 'verify_code', 'confirmation-code', 'recovery_codes', 'backup_code'].every(hidden)).toBe(true)
     expect(hidden('otp-email') || hidden('mfa-phone')).toBe(false)
-    expect(await run(SHOW_SECRETS)).toBe(14)
+    expect(await run(SHOW_SECRETS)).toBe(22)
   })
 
   it('shows nothing back when nothing was hidden', async () => {
