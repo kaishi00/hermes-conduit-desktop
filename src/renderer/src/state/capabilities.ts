@@ -26,6 +26,11 @@ export interface Skill {
   /** hub, bundled, external or agent (learned). */
   provenance: string
   usage: number
+  /**
+   * Hermes' skill lock (`hermes curator lock`): the agent can't change the
+   * skill, which stays usable. Null from a Hermes without locks.
+   */
+  locked: boolean | null
 }
 
 export function parseSkills(raw: unknown): Skill[] {
@@ -38,7 +43,8 @@ export function parseSkills(raw: unknown): Skill[] {
       category: str(r.category),
       enabled: r.enabled !== false,
       provenance: str(r.provenance),
-      usage: typeof r.usage === 'number' && Number.isFinite(r.usage) ? r.usage : 0
+      usage: typeof r.usage === 'number' && Number.isFinite(r.usage) ? r.usage : 0,
+      locked: typeof r.locked === 'boolean' ? r.locked : null
     }))
     .filter(s => s.name && !seen.has(s.name) && seen.add(s.name))
 }
@@ -156,4 +162,9 @@ export function provenanceLabel(provenance: string): string | null {
 /** A switch flipped on a list: the list with that row's new state. */
 export function flipped<T extends { name: string; enabled: boolean }>(list: T[], name: string, enabled: boolean): T[] {
   return list.map(item => (item.name === name ? { ...item, enabled } : item))
+}
+
+/** The list with one skill's lock set, as shown before Hermes answers. */
+export function withLock(list: Skill[], name: string, locked: boolean): Skill[] {
+  return list.map(skill => (skill.name === name ? { ...skill, locked } : skill))
 }

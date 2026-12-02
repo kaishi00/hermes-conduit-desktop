@@ -53503,5 +53503,20 @@
     "tr": "Hermes’in resim yaptığı arka uç ve model, Beceriler ve araçlar > Araçlar’daki gibi.",
     "zh-Hans": "Hermes 生成图片所用的后端和模型，与“技能与工具 > 工具”中相同。",
     "zh-Hant": "Hermes 產生圖片所用的後端和模型，與「技能與工具 > 工具」中相同。"
+  },
+  "While it’s locked, Hermes can’t change this skill. It can still use it.": {
+    "de": "Solange er gesperrt ist, kann Hermes diesen Skill nicht ändern. Er bleibt nutzbar.",
+    "es": "Mientras esté bloqueada, Hermes no puede cambiar esta habilidad. Puede seguir usándola.",
+    "fr": "Tant qu’elle est verrouillée, Hermes ne peut pas modifier cette compétence. Il peut toujours l’utiliser.",
+    "id": "Selama terkunci, Hermes tidak bisa mengubah skill ini. Hermes tetap bisa memakainya.",
+    "it": "Finché è bloccata, Hermes non può modificare questa skill. Può comunque usarla.",
+    "ja": "ロック中は Hermes がこのスキルを変更できません。使うことはできます。",
+    "ko": "잠겨 있는 동안 Hermes는 이 스킬을 바꿀 수 없습니다. 사용은 계속할 수 있습니다.",
+    "pl": "Dopóki jest zablokowana, Hermes nie może zmienić tej umiejętności. Nadal może jej używać.",
+    "pt-BR": "Enquanto estiver bloqueada, o Hermes não pode alterar esta habilidade. Ele ainda pode usá-la.",
+    "ru": "Пока навык заблокирован, Hermes не может его менять, но может использовать.",
+    "tr": "Kilitliyken Hermes bu beceriyi değiştiremez. Kullanmaya devam edebilir.",
+    "zh-Hans": "锁定期间，Hermes 无法修改此技能，但仍可使用。",
+    "zh-Hant": "鎖定期間，Hermes 無法修改此技能，但仍可使用。"
   }
 }
