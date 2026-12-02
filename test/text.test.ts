@@ -90,7 +90,7 @@ describe('previewText', () => {
 describe('user messages in the transcript', () => {
   it('cleans stored rows', () => {
     const items = fromHistory([{ role: 'user', text: `${VOICE_BRIEF}\n\n@file:/tmp/x.pdf\nRead it`, row_id: 1 }])
-    expect(items).toEqual([{ kind: 'user', key: 'row-1', text: 'Read it', at: undefined, attachments: [{ kind: 'file', value: '/tmp/x.pdf' }] }])
+    expect(items).toEqual([{ kind: 'user', key: 'row-1', rowId: 1, text: 'Read it', at: undefined, attachments: [{ kind: 'file', value: '/tmp/x.pdf' }] }])
   })
 
   it('cleans a message sent from the phone', () => {
