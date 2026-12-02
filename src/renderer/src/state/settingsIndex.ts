@@ -73,7 +73,7 @@ export const SETTINGS_PAGES: Record<Exclude<SettingsPage, 'main'>, PageInfo> = {
   // Talk to Hermes.
   chat: { title: () => t('Chat'), detail: () => t('Text size, width, attachments and how replies behave') },
   voice: { title: () => t('Voice'), detail: () => t('Voice mode, who listens and speaks, Read Aloud, calls') },
-  calls: { title: () => t('Calls from Hermes'), detail: () => t('When Hermes may phone you') },
+  calls: { title: () => t('Calls from Hermes'), detail: () => t('When Hermes may phone you'), needs: 'connected' },
   keys: { title: () => t('Keys & Quick Ask'), detail: () => t('Quick Ask, call keys and keyboard shortcuts') },
   // How Hermes works.
   models: { title: () => t('Models'), detail: () => t('Chat model and helper models'), needs: 'connected' },
@@ -150,8 +150,7 @@ function drawnSettings(): IndexedSetting[] {
       label: t('Open links in'),
       page: 'browser',
       section: t('Browser'),
-      terms: [t('Default browser'), t('Conduit’s browser'), t('Where a link in a chat opens when you click it. A right-click on a link offers both.')],
-      needs: 'connected'
+      terms: [t('Default browser'), t('Conduit’s browser'), t('Where a link in a chat opens when you click it. A right-click on a link offers both.')]
     },
     {
       id: 'browser.calls',
@@ -161,8 +160,7 @@ function drawnSettings(): IndexedSetting[] {
       terms: [
         t('Read pages aloud'),
         t('In a call, the voice is told which page is showing here, and can open a page, scroll it and go back on its own. With this on, it can also read the page to you: the page’s text then goes to the company that runs the call’s voice. Applies to the next call.')
-      ],
-      needs: 'connected'
+      ]
     },
     { id: 'browser.bot', label: t('Bot'), page: 'browser', section: t('Browser'), terms: [t('Each bot has a browser of its own: its tabs, its sign-ins, and what it may do there without asking.')], needs: 'connected' },
     {

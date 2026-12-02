@@ -4238,7 +4238,7 @@ function Settings({
   const resultList = useRef<HTMLUListElement>(null)
   const [found, setFound] = useState<{ ids: string[]; n: number } | null>(null)
   const opened = useRef<string | null>(null)
-  // Settings home's own rows that are drawn here (a Mac's Menu Bar, Saved Dashboards with two of them): the rest aren't offered.
+  // Settings home's own rows that are drawn here (the profile card, once there's a profile to show): the rest aren't offered.
   const [homeRows, setHomeRows] = useState<ReadonlySet<string>>(new Set())
   useLayoutEffect(() => {
     if (!searching || !pane.current) return

@@ -13,7 +13,7 @@ const isMac = process.platform === 'darwin'
 
 /**
  * Where a web link clicked in one of the app's pages opens: Conduit's
- * browser when the user chose that (Settings > Browser) and the page shows a
+ * browser when the user chose that (Settings > Browser & this computer) and the page shows a
  * chat whose bot has one, else the computer's. `inConduit` answers whether
  * it took the link.
  */

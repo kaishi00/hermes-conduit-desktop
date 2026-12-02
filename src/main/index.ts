@@ -589,7 +589,7 @@ const sharedBrowser = installSharedBrowser({
   }
 })
 
-// A web link clicked beside a chat opens in that chat's browser where Settings > Browser says so, and its right-click offers it either way.
+// A web link clicked beside a chat opens in that chat's browser where Settings > Browser & this computer says so, and its right-click offers it either way.
 openLinksInConduit((contents, url) => linksOpenIn() === 'conduit' && sharedBrowser.openLink(contents.id, url))
 editMenuOpensLinks(contents => (sharedBrowser.chatBrowser(contents.id) ? url => void (sharedBrowser.openLink(contents.id, url) || shell.openExternal(url)) : null))
 

@@ -388,7 +388,7 @@ export interface ConduitApi {
    * for it opens in the computer's, and the answer says why (#899).
    */
   openHostPageInBrowser(path: string, profile?: string, where?: LinksOpenIn): Promise<string | null>
-  /** Settings > Browser: where a web link in a chat opens when clicked. */
+  /** Settings > Browser & this computer > Browser: where a web link in a chat opens when clicked. */
   linksOpenIn(): Promise<LinksOpenIn>
   setLinksOpenIn(where: LinksOpenIn): Promise<LinksOpenIn>
   /** Saves bytes already on hand (a picture's data) where the person picks; false when they didn't. */
