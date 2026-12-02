@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   CONFIG_UNSET_PATH,
   compatiblePreset,
+  rateForAddress,
   isOwnVoiceServer,
   leaveCompatibleService,
   pickOpenAI,
@@ -124,6 +125,17 @@ describe("Speaks with's OpenAI-compatible service (hermes-conduit#3724)", () => 
     expect(compatiblePreset('https://fish.audio.example.com/v1')).toBeUndefined()
     expect(sampleRateTitle('44100')).toBe('44.1 kHz')
     expect(sampleRateTitle('24000')).toBe('24 kHz')
+  })
+
+  it("brings a preset's rate with its address, and keeps a rate picked by hand", () => {
+    const fish = 'https://api.fish.audio/compat/v1'
+    expect(rateForAddress('', '', fish)).toBe('44100')
+    expect(rateForAddress('http://box.local:8880/v1', '', fish)).toBe('44100')
+    expect(rateForAddress(fish, '44100', 'http://box.local:8880/v1')).toBe('')
+    expect(rateForAddress(fish, '44100', 'https://api.fish.audio/compat/v1/')).toBeUndefined()
+    expect(rateForAddress(fish, '22050', 'http://box.local:8880/v1')).toBeUndefined()
+    expect(rateForAddress('http://box.local:8880/v1', '16000', fish)).toBeUndefined()
+    expect(rateForAddress('http://box.local:8880/v1', '', 'http://other.local/v1')).toBeUndefined()
   })
 
   it("is OpenAI's speech pointed at another address", () => {

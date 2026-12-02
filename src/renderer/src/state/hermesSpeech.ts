@@ -373,6 +373,16 @@ export const compatiblePreset = (address: string): CompatiblePreset | undefined 
   return COMPATIBLE_PRESETS.find(p => p.host === host)
 }
 
+/** The rate to save with a new address, or undefined to leave it: a preset brings its rate and another address takes a preset's rate out, unless the rate was picked by hand. */
+export function rateForAddress(oldAddress: string, savedRate: string, next: string): string | undefined {
+  const oldPreset = compatiblePreset(oldAddress)
+  const newPreset = compatiblePreset(next)
+  const handPicked = savedRate !== '' && savedRate !== oldPreset?.sampleRate
+  if (newPreset?.id === oldPreset?.id || handPicked) return undefined
+  const rate = newPreset?.sampleRate ?? ''
+  return rate === savedRate ? undefined : rate
+}
+
 /** Whether Hermes speaks through an OpenAI-compatible service now. */
 export const usesCompatibleService = (config: unknown): boolean =>
   selectedProvider('tts', config) === 'openai' && isOwnVoiceServer(fieldText(config, COMPATIBLE_KEYS.address))

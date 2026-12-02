@@ -13,6 +13,7 @@ import {
   isOwnVoiceServer,
   sampleRateTitle,
   leaveCompatibleService,
+  rateForAddress,
   pickOpenAI,
   saveFields,
   usesCompatibleService,
@@ -104,7 +105,7 @@ export function SpeaksWithSettings({ profile }: { profile?: string }) {
       return
     }
     if (next === 'hermes' && config && usesCompatibleService(config)) {
-      // Back to Hermes' own providers: what the service set comes out, so OpenAI is OpenAI's own API with the profile's key and voice.
+      // Back to Hermes' own providers: what the service set comes out, so OpenAI is OpenAI's own API with the profile's OpenAI key and Hermes' default voice.
       setBusy(true)
       try {
         await leaveCompatibleService(http, name)
@@ -220,10 +221,7 @@ function CompatibleServiceSettings({
   const keyField: SpeechField = { key: COMPATIBLE_KEYS.key, label: t('API key'), help: '' }
   const saveAddress = (next: string) =>
     run(async () => {
-      // A preset brings its rate; another service's address takes a preset's rate out.
-      const presetRate = compatiblePreset(next)?.sampleRate
-      const oldRate = compatiblePreset(saved(COMPATIBLE_KEYS.address))?.sampleRate
-      const rate = presetRate ?? (oldRate && saved(COMPATIBLE_KEYS.rate) === oldRate ? '' : undefined)
+      const rate = rateForAddress(saved(COMPATIBLE_KEYS.address), saved(COMPATIBLE_KEYS.rate), next)
       await saveFields(http, name, rate !== undefined ? [addressField, rateField] : [addressField], rate !== undefined ? { [addressField.key]: next.trim(), [rateField.key]: rate } : { [addressField.key]: next.trim() })
       if (!inUse) await pickOpenAI(http, profile, name)
     })
@@ -315,24 +313,18 @@ function CompatibleServiceSettings({
             </span>
             <span className="hermes-speech-key">
               <input type="password" value={key} placeholder={keySet ? t('Replace key') : t("Paste the service's key")} spellCheck={false} onChange={e => setKey(e.target.value)} />
-              {keySet && !key ? (
-                <button className="secondary" disabled={busy} onClick={() => void run(() => saveFields(http, name, [keyField], { [keyField.key]: '' }))}>
-                  {t('Remove key')}
-                </button>
-              ) : (
-                <button
-                  className="secondary"
-                  disabled={busy || !key.trim()}
-                  onClick={() =>
-                    void run(async () => {
-                      await saveFields(http, name, [keyField], { [keyField.key]: key.trim() })
-                      setKey('')
-                    })
-                  }
-                >
-                  {t('Save Key')}
-                </button>
-              )}
+              <button
+                className="secondary"
+                disabled={busy || !key.trim()}
+                onClick={() =>
+                  void run(async () => {
+                    await saveFields(http, name, [keyField], { [keyField.key]: key.trim() })
+                    setKey('')
+                  })
+                }
+              >
+                {t('Save Key')}
+              </button>
             </span>
             <span className="meta settings-caption">{t('Used only for this service. Going back to OpenAI takes it out.')}</span>
           </label>
