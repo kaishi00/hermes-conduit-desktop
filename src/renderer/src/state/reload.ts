@@ -13,8 +13,8 @@ type Rpc = <T = unknown>(method: string, params?: Record<string, unknown>) => Pr
 /** The words after `/reload-mcp` that go ahead without asking first, as in Hermes' own clients. */
 const CONFIRM_WORDS = new Set(['now', 'yes', 'once', 'approve', 'always'])
 
-export const isReloadMcp = (name: string) => name === 'reload-mcp' || name === 'reload_mcp'
-export const isReloadSkills = (name: string) => name === 'reload-skills' || name === 'reload_skills'
+const isReloadMcp = (name: string) => name === 'reload-mcp' || name === 'reload_mcp'
+const isReloadSkills = (name: string) => name === 'reload-skills' || name === 'reload_skills'
 
 /**
  * Which reload a typed command asks for, and the words after it: `/reload-mcp now`

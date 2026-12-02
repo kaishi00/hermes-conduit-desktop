@@ -1534,7 +1534,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
         case 'output':
           if (rewrites) await reloadHistory()
           // A gateway without skills.reload rescanned through slash.exec: new skill commands show too.
-          if (reloadAsked(name, arg)?.verb === 'skills') catalogChanged()
+          if (reload?.verb === 'skills') catalogChanged()
           showCompactNote()
           if (result.output) output(result.output)
           return done
