@@ -4529,6 +4529,21 @@
     "zh-Hans": "已重新加载技能。",
     "zh-Hant": "已重新載入技能。"
   },
+  "You: {text}": {
+    "de": "Du: {text}",
+    "es": "Tú: {text}",
+    "fr": "Vous : {text}",
+    "id": "Anda: {text}",
+    "it": "Tu: {text}",
+    "ja": "あなた：{text}",
+    "ko": "나: {text}",
+    "pl": "Ty: {text}",
+    "pt-BR": "Você: {text}",
+    "ru": "Вы: {text}",
+    "tr": "Siz: {text}",
+    "zh-Hans": "你：{text}",
+    "zh-Hant": "你：{text}"
+  },
   "Zoom the chat text with the wheel": {
     "de": "Chat-Text mit dem Mausrad zoomen",
     "es": "Ampliar el texto del chat con la rueda del ratón",

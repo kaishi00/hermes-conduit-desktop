@@ -259,6 +259,7 @@ import { AppBadgeSetting } from './components/AppBadgeSetting'
 import { readRowFor, useOpenChatRead } from './state/openChatRead'
 import { isDone, useChatDone } from './state/chatDone'
 import { useHiddenRowReads } from './state/hiddenRows'
+import { botsWithLatestPreviews, previewAsks, useLatestPreviews, withLatestPreviews } from './state/latestPreviews'
 import { muteOf, muteOfTarget, muteProfilesToAsk, turnNotifies, useChatMute, type MuteTarget } from './state/chatMute'
 import { SCALES, applyScale, nextScale, readScale, scaleFromStorage, shortcutFor, wheelSteps } from './state/shortcuts'
 import { ShortcutsSheet } from './components/ShortcutsSheet'
@@ -1215,10 +1216,16 @@ function Shell({
   // Voice's rows: calls, Classic's chats and voice jobs under Voice, the plugin's archived ones listed again.
   const voiceProfiles = useMemo(() => [...new Set((list.rows ?? []).map(r => r.profile ?? ''))].sort(), [list.rows])
   const voice = useVoiceList(connected, voiceProfiles, `${list.rows?.length ?? 0}\t${list.archived.length}\t${list.rows?.[0]?.activeAt ?? 0}`)
+  // Each chat's newest message as its line, and each bot's Bot Chat's (state/latestPreviews, issue 3717).
+  const previewHttp = useCallback((method: 'POST', path: string, body?: unknown) => gateway.http(method, path, body), [])
+  const latestAsks = useMemo(() => previewAsks(list.rows, roster.bots), [list.rows, roster.bots])
+  const latestPreviews = useLatestPreviews(previewHttp, connected, latestAsks, status.url ?? '')
   const listedRows = useMemo(() => {
-    const rows = list.rows ? withVoice(list.rows, list.archived, voice) : list.rows
+    const listed = list.rows ? withVoice(list.rows, list.archived, voice) : list.rows
+    const rows = listed && withLatestPreviews(listed, latestPreviews)
     return rows && (pulseChat || workSessions.size) ? rows.filter(row => row.id !== pulseChat && !workSessions.has(row.id)) : rows
-  }, [list.rows, list.archived, voice, pulseChat, workSessions])
+  }, [list.rows, list.archived, voice, pulseChat, workSessions, latestPreviews])
+  const shownRoster = useMemo(() => orderedRoster && botsWithLatestPreviews(orderedRoster, latestPreviews), [orderedRoster, latestPreviews])
   const archiveVisibleIds = useMemo(() => new Set((listedRows ?? []).map(row => row.id)), [listedRows])
   // The open chat's bot's work: its Bot Chat shows a line under its title, and a workstream's chat goes back to it.
   const [workOpen, setWorkOpen] = useState(false)
@@ -3146,7 +3153,7 @@ function Shell({
     // The group chat being started outlives the Bots list, which goes with its section (desktop#336).
     draft: botsDraft,
     onDraft: setBotsDraft,
-    bots: orderedRoster,
+    bots: shownRoster,
     error: roster.error,
     runningProfiles: runningProfiles,
     liveDoing: liveDoingNow ? { bot: selected.profile ?? 'default', text: liveDoingNow } : null,
