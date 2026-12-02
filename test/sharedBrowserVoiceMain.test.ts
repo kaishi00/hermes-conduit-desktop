@@ -123,3 +123,43 @@ describe("the shared browser's voice handler", () => {
     expect(reply).toMatchObject({ success: true, did: 'went back', address: 'https://example.com/back' })
   })
 })
+
+describe("the bot's look at the page (drive_preview action look)", () => {
+  const app = () => {
+    handlers.clear()
+    const installed = installSharedBrowser()
+    chat()
+    return installed
+  }
+  const look = (installed: ReturnType<typeof installSharedBrowser>) =>
+    installed.request('https://hermes.example.com', 'preview.act', { action: 'look', session_id: 's-1' }, 'r-1') as Promise<{ value: string }>
+
+  it('answers a picture of the page on screen, with secrets hidden while it is taken', async () => {
+    const installed = app()
+    const browser = fake.browser!
+    browser.state.mockReturnValue({ key, tabs: [{ id: 't', url: 'https://example.com/', title: 'Example' }], activeId: 't', inWindow: false, working: false, paused: false })
+    browser.active.mockReturnValue({ tabId: 't', url: 'https://example.com/', title: 'Example', contents: {} })
+    const scripts: string[] = []
+    const picture = { isEmpty: () => false, getSize: () => ({ width: 800, height: 600 }), resize: () => picture, toJPEG: () => Buffer.from('jpeg') }
+    const contents = { executeJavaScript: vi.fn(async (code: string) => (scripts.push(code), 0)), capturePage: vi.fn(async () => picture) }
+    browser.hands.mockReturnValue({ tabId: 't', contents, page: { who: {} } })
+    const reply = JSON.parse((await look(installed)).value) as Record<string, unknown>
+    expect(reply).toMatchObject({ success: true, url: 'https://example.com/', title: 'Example', screenshot: `data:image/jpeg;base64,${Buffer.from('jpeg').toString('base64')}` })
+    expect(scripts).toHaveLength(2)
+    expect(scripts[0]).toContain('__conduitLookHeld')
+    expect(contents.capturePage).toHaveBeenCalledTimes(1)
+  })
+
+  it('says so when the browser is not on screen', async () => {
+    const installed = app()
+    fake.browser!.active.mockReturnValue({ tabId: 't', url: 'https://example.com/', title: 'Example', contents: {} })
+    fake.browser!.hands.mockReturnValue(null)
+    vi.useFakeTimers()
+    const pending = look(installed)
+    await vi.runAllTimersAsync()
+    vi.useRealTimers()
+    const reply = JSON.parse((await pending).value) as Record<string, unknown>
+    expect(reply.success).toBe(false)
+    expect(String(reply.error)).toContain('nothing to look at')
+  })
+})

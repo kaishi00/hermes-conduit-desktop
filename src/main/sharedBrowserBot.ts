@@ -264,6 +264,44 @@ export interface PageRead {
   tabs?: { id: string; kind: 'url'; label: string; url: string }[]
 }
 
+/** How wide a picture of the page the bot gets is at most, in pixels: enough to read its words. */
+export const PICTURE_WIDTH = 1280
+/** The JPEG quality of that picture. */
+export const PICTURE_QUALITY = 70
+/** A picture larger than this, as JPEG, isn't sent. */
+export const PICTURE_MAX_BYTES = 1_500_000
+
+/** The bits of an Electron NativeImage the picture needs. */
+export interface PagePicture {
+  isEmpty(): boolean
+  getSize(): { width: number; height: number }
+  resize(options: { width: number; quality?: 'good' | 'better' | 'best' }): PagePicture
+  toJPEG(quality: number): Buffer
+}
+
+/**
+ * A picture of what the page shows: the bot reads a page's words, and a picture shows it what the user
+ * sees there (its images, its layout, a chart). A data URL, or null when there's nothing drawn or it
+ * would be too large.
+ */
+export function pictureOf(image: PagePicture): string | null {
+  if (image.isEmpty()) return null
+  const { width } = image.getSize()
+  const sized = width > PICTURE_WIDTH ? image.resize({ width: PICTURE_WIDTH, quality: 'good' }) : image
+  const jpeg = sized.toJPEG(PICTURE_QUALITY)
+  if (!jpeg.length || jpeg.length > PICTURE_MAX_BYTES) return null
+  return `data:image/jpeg;base64,${jpeg.toString('base64')}`
+}
+
+/**
+ * drive_preview's `look` (the Conduit plugin adds it to Hermes' tool): a picture of the page as the user
+ * sees it, taken only when the bot asks for one, since a picture costs it time and words don't.
+ */
+export const LOOK_ACTION = 'look'
+export const LOOK_NOT_ON_SCREEN =
+  'The shared browser isn’t on screen in Conduit right now (its panel is closed, or something is open over it), so there’s nothing to look at: ask the user to open the Browser panel beside this chat, then try again.'
+export const NO_PICTURE = 'Conduit couldn’t take a picture of the page just now. Its words are still there: desktop_preview action=read.'
+
 const int = (value: unknown): number | undefined => (typeof value === 'number' && Number.isFinite(value) ? Math.trunc(value) : undefined)
 
 /** One read's window on a page's text: `count` characters from `start`, capped. */

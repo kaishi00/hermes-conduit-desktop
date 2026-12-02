@@ -29,7 +29,7 @@ import { namingKit } from '../vendor/hermes-preview-act/naming'
 import type { PreviewActDelta, PreviewActResult, PreviewElementChange } from '../vendor/hermes-preview-act/types'
 import { visibilityKit } from '../vendor/hermes-preview-act/visibility'
 import { PAUSED } from './sharedBrowserBot'
-import { GUARD_PAGE_CHANGED, PRESS_PROBE, pressProbe, severalWords } from './sharedBrowserGuard'
+import { GUARD_PAGE_CHANGED, PAYMENT_FRAME, PRESS_PROBE, pressProbe, severalWords } from './sharedBrowserGuard'
 import { watchInPage } from './sharedBrowserWatch'
 
 /** Where the page is scrolled to and how much of it shows, so the bot can tell a move from none. In the page's own pixels. */
@@ -264,6 +264,48 @@ export const SECRET_KIND = `function (el) {
     if (/card.?(number|num|no)\\b|cardnumber|\\bcc.?(number|num)\\b|\\bcvc\\b|\\bcvv\\b|\\bcsc\\b|security.?code/.test(hint)) { return 'card'; }
     return '';
   }`
+
+/** Where the page keeps what a look hid, to show it again: a name no page uses. */
+const LOOK_HELD = '__conduitLookHeld'
+
+/**
+ * Before a look's picture: a filled secret field's characters made see-through and a payment form's frame
+ * hidden, so the picture shows the bot no more than the page's words do (the same fields: SECRET_KIND).
+ * Waits for the page to draw that, then answers how many it hid. SHOW_SECRETS puts them back.
+ */
+export const HIDE_SECRETS = `(function () {
+  var secretKind = ${SECRET_KIND};
+  var PAYMENT_FRAME = ${PAYMENT_FRAME};
+  var held = [];
+  var hide = function (el, prop, value) {
+    held.push([el, prop, el.style.getPropertyValue(prop), el.style.getPropertyPriority(prop)]);
+    el.style.setProperty(prop, value, 'important');
+  };
+  var inputs = document.querySelectorAll('input');
+  for (var i = 0; i < inputs.length && i < 400; i++) { if (inputs[i].value && secretKind(inputs[i])) { hide(inputs[i], 'color', 'transparent'); } }
+  var frames = document.querySelectorAll('iframe[src]');
+  for (var j = 0; j < frames.length && j < 60; j++) {
+    var host = '';
+    try { host = new URL(frames[j].src, location.href).hostname; } catch (err) { continue; }
+    if (PAYMENT_FRAME.test(host)) { hide(frames[j], 'visibility', 'hidden'); }
+  }
+  Object.defineProperty(window, '${LOOK_HELD}', { value: held, configurable: true });
+  return new Promise(function (done) {
+    var answered = function () { done(held.length); };
+    requestAnimationFrame(function () { requestAnimationFrame(answered); });
+    setTimeout(answered, 300);
+  });
+})()`
+
+/** After a look's picture: what HIDE_SECRETS hid, as it was. */
+export const SHOW_SECRETS = `(function () {
+  var held = window['${LOOK_HELD}'] || [];
+  for (var i = 0; i < held.length; i++) {
+    if (held[i][2]) { held[i][0].style.setProperty(held[i][1], held[i][2], held[i][3]); } else { held[i][0].style.removeProperty(held[i][1]); }
+  }
+  delete window['${LOOK_HELD}'];
+  return held.length;
+})()`
 
 let engine: string | null = null
 

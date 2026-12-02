@@ -67,6 +67,14 @@ const UNSPACED_LETTERS = new RegExp(UNSPACED, 'g')
 /** This many of those letters read as words written to be read, not a name or a place. */
 const UNSPACED_WORDS = 4
 
+/**
+ * The hosts whose frame on a page is a payment form's (a card's number typed in someone else's frame), as
+ * a regular expression literal for page script. The guard holds a press on such a page; a look at the page
+ * hides those frames.
+ */
+export const PAYMENT_FRAME =
+  '/(^|\\.)(stripe\\.com|paypal\\.com|braintreegateway\\.com|adyen\\.com|checkout\\.com|squareup\\.com|squarecdn\\.com|klarna\\.com|pay\\.google\\.com|shopifycs\\.com|affirm\\.com|afterpay\\.com|mollie\\.com|razorpay\\.com)$/i'
+
 /** Whether text is several words: two with a space between, or enough letters of a script that writes none. The page's probe reads one-line boxes by the same rule. */
 export function severalWords(text: string): boolean {
   if (/\S\s+\S/.test(text)) return true
@@ -82,6 +90,7 @@ export function severalWords(text: string): boolean {
  * nothing (Space in a text field). Needs `secretKind` in scope.
  */
 export const PRESS_PROBE = `function (el, key, typing) {
+    var PAYMENT_FRAME = ${PAYMENT_FRAME};
     if (!el || !el.tagName) { return null; }
     var doc = el.ownerDocument || document;
     var view = doc.defaultView || window;
@@ -158,7 +167,7 @@ export const PRESS_PROBE = `function (el, key, typing) {
       for (var j = 0; j < frames.length && j < 60; j++) {
         var host = '';
         try { host = new URL(frames[j].src, view.location.href).hostname; } catch (err) { continue; }
-        if (!/(^|\\.)(stripe\\.com|paypal\\.com|braintreegateway\\.com|adyen\\.com|checkout\\.com|squareup\\.com|squarecdn\\.com|klarna\\.com|pay\\.google\\.com|shopifycs\\.com|affirm\\.com|afterpay\\.com|mollie\\.com|razorpay\\.com)$/i.test(host)) { continue; }
+        if (!PAYMENT_FRAME.test(host)) { continue; }
         // A payment form's frame has a size; the ones a site loads on every page to watch for fraud have none.
         var rect = frames[j].getBoundingClientRect();
         if (rect.width >= 60 && rect.height >= 20) { return true; }
