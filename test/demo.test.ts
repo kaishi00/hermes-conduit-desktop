@@ -12,7 +12,7 @@ import { rosterFromProfiles } from '../src/renderer/src/state/bots'
 import { CHAT_LIST_PATH, rowsFromResponse } from '../src/renderer/src/state/chats'
 import { parseBoard, parseBoards, parseTaskDetail } from '../src/renderer/src/state/kanban'
 import { parseJobs } from '../src/renderer/src/state/cron'
-import { PULSE, parseFeed } from '../src/renderer/src/state/pulse'
+import { PULSE, canBeDone, parseFeed } from '../src/renderer/src/state/pulse'
 import { parseSettings } from '../src/renderer/src/state/pulseSettings'
 import { listPath, parsePage } from '../src/renderer/src/state/artifacts'
 import { applyEvent, emptyTranscript, fromHistory, type TranscriptState } from '../src/renderer/src/state/transcript'
@@ -76,6 +76,15 @@ describe('the demo’s world, read by the app', () => {
     const jobs = parseJobs(await hermes.http('GET', '/api/cron/jobs?profile=all'))
     expect(jobs.length).toBe(JOBS.length)
     expect(jobs.every(j => j.schedule?.display)).toBe(true)
+  })
+
+  it('Pulse’s follow-ups can be done, and opening Pulse clears its new-card count', async () => {
+    const { hermes } = demo()
+    const feed = parseFeed(await hermes.http('GET', `${PULSE}/feed?looks=1&proposals=1`))
+    for (const card of feed.cards.filter(c => c.kind === 'followup')) expect(canBeDone(card), card.title).toBe(true)
+    expect(feed.unseen).toBeGreaterThan(0)
+    await hermes.http('POST', `${PULSE}/feed/seen`, {})
+    expect(parseFeed(await hermes.http('GET', `${PULSE}/feed?looks=1&proposals=1`)).unseen).toBe(0)
   })
 
   it('shows Pulse on, with its cards, and a card done leaves them', async () => {
@@ -167,8 +176,15 @@ describe('a typed message', () => {
     await vi.runAllTimersAsync()
   })
 
-  it('each suggestion has a script of its own, not the fallback', () => {
-    const fallback = scriptFor('zzz', 'default')
-    for (const text of SUGGESTIONS) expect(scriptFor(text, 'default')).not.toEqual(fallback)
+  it('each suggestion has its own script, not the fallback or another one’s', () => {
+    const firstTool = (text: string) => scriptFor(text, 'default').find(step => step.kind === 'tool')
+    const expected: Record<string, string | undefined> = {
+      'Plan a day trip for Saturday': 'day trip ideas near you',
+      'Compare three laptops for travel': 'best travel laptop 2026',
+      'Why is my build slow?': 'npm run build -- --profile',
+      'What should I cook tonight?': 'Pantry list'
+    }
+    expect(Object.keys(expected).sort()).toEqual([...SUGGESTIONS].sort())
+    for (const text of SUGGESTIONS) expect(firstTool(text)?.kind === 'tool' && firstTool(text)?.context, text).toBe(expected[text])
   })
 })

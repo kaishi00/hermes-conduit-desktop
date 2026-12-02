@@ -47,6 +47,32 @@ const SCRIPTS: Script[] = [
     match: /\b(thanks|thank you|that's all|bye)\b/i,
     steps: () => [{ kind: 'say', text: "You're welcome. Talk soon!" }]
   },
+  // Before the trip: "Compare three laptops for travel" is a comparison.
+  {
+    match: /\b(compare|laptop|which|best|buy|vs|versus|review)\b/i,
+    steps: () => [
+      { kind: 'tool', name: 'web_search', context: 'best travel laptop 2026', args: { query: 'best travel laptop 2026' }, result: '14 results', ms: 1200 },
+      { kind: 'tool', name: 'web_extract', context: '4 review pages', args: { urls: 4 }, result: 'Read 4 pages', ms: 1000 },
+      show([
+        {
+          type: 'table',
+          title: 'Travel laptops',
+          table: {
+            columns: ['Laptop', 'Weight', 'Battery', 'Price'],
+            rows: [
+              ['Aero 13', '1.1 kg', '18 h', '$1,299'],
+              ['Nimbus Fold', '0.98 kg', '14 h', '$1,549'],
+              ['Pathfinder 14', '1.4 kg', '20 h', '$1,099']
+            ]
+          }
+        }
+      ]),
+      {
+        kind: 'say',
+        text: 'If you fly a lot, the **Aero 13** is the sweet spot: light enough to forget it is in your bag and a full day of battery. The **Pathfinder 14** costs less and lasts longer, but you will feel the extra 300 g.'
+      }
+    ]
+  },
   {
     match: /\b(trip|travel|weekend|day out|visit|itinerary|saturday|sintra|dinner|book)\b/i,
     steps: () => [
@@ -76,31 +102,6 @@ const SCRIPTS: Script[] = [
       {
         kind: 'say',
         text: "Saturday looks perfect: sunny and 21°C. Here's an easy day by the coast with a walk you can do in trainers and lunch by the water. Want me to put it in your calendar and set a reminder for the 09:15 train?"
-      }
-    ]
-  },
-  {
-    match: /\b(compare|laptop|which|best|buy|vs|versus|review)\b/i,
-    steps: () => [
-      { kind: 'tool', name: 'web_search', context: 'best travel laptop 2026', args: { query: 'best travel laptop 2026' }, result: '14 results', ms: 1200 },
-      { kind: 'tool', name: 'web_extract', context: '4 review pages', args: { urls: 4 }, result: 'Read 4 pages', ms: 1000 },
-      show([
-        {
-          type: 'table',
-          title: 'Travel laptops',
-          table: {
-            columns: ['Laptop', 'Weight', 'Battery', 'Price'],
-            rows: [
-              ['Aero 13', '1.1 kg', '18 h', '$1,299'],
-              ['Nimbus Fold', '0.98 kg', '14 h', '$1,549'],
-              ['Pathfinder 14', '1.4 kg', '20 h', '$1,099']
-            ]
-          }
-        }
-      ]),
-      {
-        kind: 'say',
-        text: 'If you fly a lot, the **Aero 13** is the sweet spot: light enough to forget it is in your bag and a full day of battery. The **Pathfinder 14** costs less and lasts longer, but you will feel the extra 300 g.'
       }
     ]
   },

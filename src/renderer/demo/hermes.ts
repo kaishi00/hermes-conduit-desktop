@@ -142,7 +142,7 @@ export class DemoHermes {
       return job
     }
     // Pulse.
-    if (route === '/api/plugins/conduit_push/pulse/feed') return { cards: this.pulse, unseen: this.pulse.filter(c => !c.done_at && !c.dismissed_at).length, home_chat_id: 'demo-hermes-botchat', profile: 'default' }
+    if (route === '/api/plugins/conduit_push/pulse/feed') return { cards: this.pulse, unseen: this.pulse.filter(c => !c.seen_at && !c.done_at && !c.dismissed_at).length, home_chat_id: 'demo-hermes-botchat', profile: 'default' }
     if (route === '/api/plugins/conduit_push/pulse' && method === 'GET') return { enabled: true, running: true, home_chat: { id: 'demo-hermes-botchat', title: 'Hermes' }, profile: 'default', brief_time: '07:00' }
     m = /^\/api\/plugins\/conduit_push\/pulse\/(rate|done|dismiss|acted|feed\/seen)$/.exec(route)
     if (m && method === 'POST') {
