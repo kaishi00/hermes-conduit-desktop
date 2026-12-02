@@ -50,6 +50,14 @@ describe('chat list previews (hermes-conduit#3717)', () => {
     expect(shown.map(b => b.lastLine)).toEqual(['The seedlings are labeled.', 'the first prompt'])
   })
 
+  it("keeps a voice call's or job's own line and doesn't ask about it", () => {
+    const call = row('call', { sourceKind: 'voice', preview: 'Gemini Live' })
+    const job = row('job', { sourceKind: 'voice_job', preview: 'From Morning call' })
+    const latest = { [previewKey(undefined, 'call')]: { fromUser: false, text: 'Bye!' }, [previewKey(undefined, 'job')]: { fromUser: false, text: 'Done.' } }
+    expect(withLatestPreviews([call, job], latest).map(r => r.preview)).toEqual(['Gemini Live', 'From Morning call'])
+    expect(previewAsks([call, job, row('chat')], [])).toEqual([{ id: 'chat', profile: undefined, stamp: '\t' }])
+  })
+
   it('asks about every listed chat and each Bot Chat once', () => {
     const asks = previewAsks([row('a', { messageCount: 3, activeAt: 10 }), row('chat-tip', { profile: 'furina' })], [bot('furina', 'chat-tip'), bot('nahida', 'n1')])
     expect(asks.map(a => [a.profile ?? 'default', a.id])).toEqual([['default', 'a'], ['furina', 'chat-tip'], ['nahida', 'n1']])
@@ -75,6 +83,21 @@ describe('useLatestPreviews', () => {
     rendered.rerender({ http, asks: [{ id: 'a', stamp: '2' }, asks[1]!], host: 'h' })
     await settle()
     expect(http).toHaveBeenCalledTimes(3)
+  })
+
+  it("lets an older ask's late answer give way to the newer one's", async () => {
+    const answers: Array<(body: unknown) => void> = []
+    const http = vi.fn(() => new Promise<unknown>(resolve => answers.push(resolve)))
+    const rendered = renderHook(hook, { http, asks: [{ id: 'a', stamp: '1' }], host: 'h' })
+    await settle()
+    rendered.rerender({ http, asks: [{ id: 'a', stamp: '2' }], host: 'h' })
+    await settle()
+    expect(http).toHaveBeenCalledTimes(2)
+    answers[1]!({ ok: true, sessions: { a: { role: 'assistant', text: 'Newer.' } } })
+    await settle()
+    answers[0]!({ ok: true, sessions: { a: { role: 'assistant', text: 'Older.' } } })
+    await settle()
+    expect(rendered.result()[previewKey(undefined, 'a')]).toEqual({ fromUser: false, text: 'Newer.' })
   })
 
   it('stops asking a host without the route, and drops an answer from a dashboard left behind', async () => {

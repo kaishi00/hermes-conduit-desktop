@@ -1218,13 +1218,14 @@ function Shell({
   const voice = useVoiceList(connected, voiceProfiles, `${list.rows?.length ?? 0}\t${list.archived.length}\t${list.rows?.[0]?.activeAt ?? 0}`)
   // Each chat's newest message as its line, and each bot's Bot Chat's (state/latestPreviews, issue 3717).
   const previewHttp = useCallback((method: 'POST', path: string, body?: unknown) => gateway.http(method, path, body), [])
-  const latestAsks = useMemo(() => previewAsks(list.rows, roster.bots), [list.rows, roster.bots])
-  const latestPreviews = useLatestPreviews(previewHttp, connected, latestAsks, status.url ?? '')
-  const listedRows = useMemo(() => {
-    const listed = list.rows ? withVoice(list.rows, list.archived, voice) : list.rows
-    const rows = listed && withLatestPreviews(listed, latestPreviews)
+  const voicedRows = useMemo(() => {
+    const rows = list.rows ? withVoice(list.rows, list.archived, voice) : list.rows
     return rows && (pulseChat || workSessions.size) ? rows.filter(row => row.id !== pulseChat && !workSessions.has(row.id)) : rows
-  }, [list.rows, list.archived, voice, pulseChat, workSessions, latestPreviews])
+  }, [list.rows, list.archived, voice, pulseChat, workSessions])
+  // The rows the list shows, voice's archived ones included, so every line shown is asked about.
+  const latestAsks = useMemo(() => previewAsks(voicedRows, roster.bots), [voicedRows, roster.bots])
+  const latestPreviews = useLatestPreviews(previewHttp, connected, latestAsks, status.url ?? '')
+  const listedRows = useMemo(() => voicedRows && withLatestPreviews(voicedRows, latestPreviews), [voicedRows, latestPreviews])
   const shownRoster = useMemo(() => orderedRoster && botsWithLatestPreviews(orderedRoster, latestPreviews), [orderedRoster, latestPreviews])
   const archiveVisibleIds = useMemo(() => new Set((listedRows ?? []).map(row => row.id)), [listedRows])
   // The open chat's bot's work: its Bot Chat shows a line under its title, and a workstream's chat goes back to it.

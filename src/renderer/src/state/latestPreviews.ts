@@ -58,10 +58,14 @@ export function latestLine(preview: LatestPreview | null | undefined): string | 
   return preview.fromUser ? t('You: {text}', { text }) : text
 }
 
+/** A voice call's or job's row keeps the line voice gives it (its engine, the call it came from): voiceList's withVoice. */
+const keepsVoiceLine = (row: ChatRow) => row.sourceKind === 'voice' || row.sourceKind === 'voice_job'
+
 /** `rows` with each one's newest message as its preview, where the host gave one; the same rows when none changes. */
 export function withLatestPreviews(rows: ChatRow[], latest: Record<string, LatestPreview | null>): ChatRow[] {
   let changed = false
   const next = rows.map(row => {
+    if (keepsVoiceLine(row)) return row
     const line = latestLine(latest[previewKey(row.profile, row.id)])
     if (!line || line === row.preview) return row
     changed = true
@@ -82,11 +86,13 @@ export function botsWithLatestPreviews(bots: Bot[], latest: Record<string, Lates
   return changed ? next : bots
 }
 
-/** What to ask about: the listed chats, then each bot's Bot Chat, once each. */
+/** What to ask about: the listed chats (not a voice call's or job's), then each bot's Bot Chat, once each. */
 export function previewAsks(rows: ChatRow[] | null | undefined, bots: Bot[] | null | undefined): PreviewAsk[] {
   const asks = new Map<string, PreviewAsk>()
-  for (const row of rows ?? [])
+  for (const row of rows ?? []) {
+    if (keepsVoiceLine(row)) continue
     asks.set(previewKey(row.profile, row.id), { id: row.id, profile: row.profile, stamp: `${row.messageCount ?? ''}\t${row.activeAt ?? ''}` })
+  }
   for (const bot of bots ?? []) {
     if (!bot.botChatId) continue
     const key = previewKey(bot.name, bot.botChatId)
@@ -139,8 +145,12 @@ export function useLatestPreviews(http: Http, connected: boolean, asks: PreviewA
             if (!found) return
             setLatest(current => {
               const next = { ...current }
-              // A chat the host left out (it couldn't tell) keeps the line it had.
-              for (const ask of batch) if (ask.id in found) next[previewKey(ask.profile, ask.id)] = found[ask.id]!
+              for (const ask of batch) {
+                const key = previewKey(ask.profile, ask.id)
+                // A chat the host left out (it couldn't tell) keeps the line it had, and an
+                // answer for a chat that moved since it was asked gives way to the newer ask's.
+                if (ask.id in found && asked.current.get(key) === ask.stamp) next[key] = found[ask.id]!
+              }
               return next
             })
           })
