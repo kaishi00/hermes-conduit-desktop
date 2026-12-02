@@ -130,6 +130,30 @@ describe("the app's own tooltip for every title (desktop issue 1066)", () => {
     expect(attach.hasAttribute('title')).toBe(false)
   })
 
+  it('goes on the wheel and when the window loses focus', () => {
+    over(attach)
+    vi.advanceTimersByTime(TIP_DELAY_MS)
+    document.dispatchEvent(new WheelEvent('wheel', { bubbles: true }))
+    expect(tip().hidden).toBe(true)
+    over(empty)
+    over(send)
+    vi.advanceTimersByTime(TIP_DELAY_MS)
+    window.dispatchEvent(new Event('blur'))
+    expect(tip().hidden).toBe(true)
+  })
+
+  it('treats a title the page empties like one it removes', async () => {
+    over(attach)
+    vi.advanceTimersByTime(TIP_DELAY_MS)
+    attach.setAttribute('title', 'Attach a file')
+    await flush()
+    attach.setAttribute('title', '')
+    await flush()
+    expect(tip().hidden).toBe(true)
+    over(empty)
+    expect(attach.getAttribute('title')).toBe('')
+  })
+
   it('goes when its control goes', () => {
     over(attach)
     vi.advanceTimersByTime(TIP_DELAY_MS)
