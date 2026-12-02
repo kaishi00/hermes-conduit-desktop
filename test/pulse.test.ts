@@ -85,13 +85,14 @@ describe('a card tapped Do it (notifier issue 1234)', () => {
   const card = (extra: Record<string, unknown> = {}) =>
     parseFeed({ cards: [{ id: 7, kind: 'followup', item_id: 1, news: 'x', acted_at: 1795013000, ...extra }] }).cards[0]
 
-  it('stays up, in progress, until it is done, put away or back', () => {
+  it('stays up, in progress, until it is done or put away; Do it again on a card back starts over', () => {
     expect(card().actedAt).toBe(1795013000_000)
     expect(isInProgress(card())).toBe(true)
     expect(inProgressText(card(), 1795013000_000 + 5 * 60_000, 'en')).toBe('In progress · Do it 5 minutes ago')
     expect(isInProgress(card({ done_at: 1795013100 }))).toBe(false)
     expect(isInProgress(card({ dismissed_at: 1795013100 }))).toBe(false)
-    expect(isInProgress(card({ back: 'not_done' }))).toBe(false)
+    expect(isInProgress(card({ back: 'not_done', created_at: 1795013100 }))).toBe(false)
+    expect(isInProgress(card({ back: 'not_done', created_at: 1795012900 }))).toBe(true)
     expect(isInProgress(card({ acted_at: null }))).toBe(false)
     expect(inProgressText(card({ acted_at: null }))).toBeNull()
   })

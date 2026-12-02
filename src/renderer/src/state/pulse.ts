@@ -380,7 +380,13 @@ export function clearedTitle(card: PulseCard, now = Date.now(), language?: strin
 }
 
 /** Do it was tapped and it isn't done, put away or back yet: dimmed and marked In progress, as on the phone (notifier issue 1234). */
-export const isInProgress = (card: PulseCard) => card.actedAt !== undefined && !isCleared(card) && !card.back
+/**
+ * Do it was tapped and the card isn't done or put away. A card back after a
+ * Do it that stalled is new from when it came back (`createdAt`), so only a
+ * tap since then counts: Do it again starts over.
+ */
+export const isInProgress = (card: PulseCard) =>
+  card.actedAt !== undefined && !isCleared(card) && card.actedAt >= (card.createdAt ?? 0)
 
 /** "In progress · Do it 5 minutes ago", for a card in progress. */
 export function inProgressText(card: PulseCard, now = Date.now(), language?: string): string | null {
