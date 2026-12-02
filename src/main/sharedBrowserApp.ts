@@ -153,6 +153,8 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
   }
   /** The docked frames whose going is watched. */
   const framesWatched = new Set<number>()
+  /** The pages whose chat entry goes with them; watched once, however often a page reloads. */
+  const chatsWatched = new Set<number>()
   const broadcast = (channel: string, payload: unknown) => {
     for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed()) window.webContents.send(channel, payload)
   }
@@ -416,8 +418,15 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
     const key = chat && typeof chat.key === 'string' && parseBrowserKey(chat.key) ? chat.key : null
     const id = event.sender.id
     if (!sessionId && !key) return void chats.delete(id)
-    // A docked chat's frame goes without its window closing: its chat goes with it.
-    if (!chats.has(id)) event.sender.once('destroyed', () => chats.delete(id))
+    // A docked chat's frame goes without its window closing: its chat goes with it. One listener per page,
+    // however often the reloaded chat says again where it is (desktop#1091).
+    if (!chatsWatched.has(id)) {
+      chatsWatched.add(id)
+      event.sender.once('destroyed', () => {
+        chatsWatched.delete(id)
+        chats.delete(id)
+      })
+    }
     chats.set(id, { sessionId, key })
     // What the bot opened for this chat while it was off screen opens now, in front of the user.
     const host = key ? parseBrowserKey(key)?.host : undefined
