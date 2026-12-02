@@ -60,9 +60,39 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
 
+  # One draft for the version before the packages upload: each package job
+  # makes the draft itself when it finds none, so four starting together made
+  # four (1.1.7 came out as six drafts, its packages spread across them).
+  draft:
+    name: Draft release
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make the version's draft release if there's none
+        if: ${{ (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')) || (inputs.publish && github.ref == 'refs/heads/main') }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          tag="v$version"
+          found=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq "[.[] | select(.tag_name == \"$tag\")] | length")
+          if [ "$found" -gt 1 ]; then
+            echo "::error::$found releases already name $tag. Leave one draft (or none) and run again."
+            exit 1
+          elif [ "$found" -eq 1 ]; then
+            echo "The release for $tag is there."
+          else
+            gh api "repos/$GITHUB_REPOSITORY/releases" -f tag_name="$tag" -f target_commitish="$GITHUB_SHA" -f name="$version" -F draft=true >/dev/null
+            echo "Made the draft release for $tag."
+          fi
+
   package:
     name: Package (${{ matrix.name }})
-    needs: check
+    needs: [check, draft]
     permissions:
       contents: write
     strategy:
