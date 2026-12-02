@@ -3,6 +3,7 @@ import {
   CONFIG_UNSET_PATH,
   compatiblePreset,
   isOwnVoiceServer,
+  leaveCompatibleService,
   sampleRateTitle,
   usesCompatibleService,
   fieldProblem,
@@ -128,6 +129,22 @@ describe("Speaks with's OpenAI-compatible service (hermes-conduit#3724)", () => 
     expect(usesCompatibleService({ tts: { provider: 'openai', openai: { base_url: 'https://api.fish.audio/compat/v1' } } })).toBe(true)
     expect(usesCompatibleService({ tts: { provider: 'openai' } })).toBe(false)
     expect(usesCompatibleService({ tts: { provider: 'elevenlabs', openai: { base_url: 'https://api.fish.audio/compat/v1' } } })).toBe(false)
+  })
+})
+
+describe('leaving the OpenAI-compatible service', () => {
+  it("takes its address, rate and key out and keeps OpenAI's own settings", async () => {
+    const host = hermes({ tts: { provider: 'openai', openai: { base_url: 'https://api.fish.audio/compat/v1', pcm_sample_rate: 44100, api_key: 'fish', voice: 'v1' } } })
+    await leaveCompatibleService(host.http, 'furina')
+    expect(host.file).toEqual({ tts: { provider: 'openai', openai: { voice: 'v1' } } })
+    expect(host.calls).toEqual(['GET /api/config?profile=furina', `POST ${CONFIG_UNSET_PATH}?profile=furina`])
+  })
+
+  it('says to update a plugin without the route, and leaves the service as it was', async () => {
+    const service = { tts: { provider: 'openai', openai: { base_url: 'https://api.fish.audio/compat/v1', api_key: 'fish' } } }
+    const host = hermes(structuredClone(service), false)
+    await expect(leaveCompatibleService(host.http, 'default')).rejects.toThrow(/Update the Conduit plugin/)
+    expect(host.file).toEqual(service)
   })
 })
 

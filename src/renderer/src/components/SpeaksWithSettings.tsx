@@ -15,6 +15,7 @@ import {
   providerPath,
   rowProviderId,
   sampleRateTitle,
+  leaveCompatibleService,
   saveFields,
   saveProvider,
   toolsetPath,
@@ -84,6 +85,8 @@ export function SpeaksWithSettings({ profile }: { profile?: string }) {
   }, [profile, read])
 
   const choice: SpeaksWith = drafting ? 'compatible' : speaksWith(output, config)
+  // Hermes' speech may be aimed at a service: until its config answers, the choice isn't known yet.
+  const checking = output === 'hermes' && !config && !error
   const use = (next: SpeechOutput) => {
     stopReading()
     setSpeechOutput(profile, next)
@@ -103,13 +106,7 @@ export function SpeaksWithSettings({ profile }: { profile?: string }) {
       // Back to Hermes' own providers: the service's address, rate and key come out, so OpenAI is OpenAI's own API with the profile's key.
       setBusy(true)
       try {
-        const own = [COMPATIBLE_KEYS.address, COMPATIBLE_KEYS.rate, COMPATIBLE_KEYS.key]
-        await saveFields(
-          http,
-          name,
-          own.map(key => ({ key, label: '', help: '' })),
-          Object.fromEntries(own.map(key => [key, '']))
-        )
+        await leaveCompatibleService(http, name)
       } catch (e) {
         if (live.current) setError(message(e))
         setBusy(false)
@@ -141,7 +138,7 @@ export function SpeaksWithSettings({ profile }: { profile?: string }) {
             <span className="meta voice-choice-heading">{group.title}</span>
             {group.choices.map(c => (
               <label key={c.id} className="voice-choice">
-                <input type="radio" name="speaks-with" checked={choice === c.id} disabled={busy} onChange={() => void choose(c.id)} />
+                <input type="radio" name="speaks-with" checked={!checking && choice === c.id} disabled={busy || checking} onChange={() => void choose(c.id)} />
                 <span>
                   <span className="voice-choice-title">{c.title}</span>
                   <span className="meta">{c.detail}</span>
@@ -152,7 +149,9 @@ export function SpeaksWithSettings({ profile }: { profile?: string }) {
         ))}
       </div>
       {error ? <p className="meta settings-caption voice-call-problem">{error}</p> : null}
-      {choice === 'computer' ? (
+      {checking ? (
+        <p className="meta settings-caption">{t('Checking…')}</p>
+      ) : choice === 'computer' ? (
         <ComputerVoicePick />
       ) : choice === 'hermes' ? (
         <HermesSpeechSettings key={profile ?? ''} kind="tts" profile={profile} />
@@ -448,16 +447,21 @@ function ComputerVoicePick() {
 /** What Speaks with is set to now, for the rows that open it; asks Hermes again when `version` changes. */
 export function useSpeaksWithTitle(profile: string | undefined, version: unknown): string {
   const [config, setConfig] = useState<Record<string, unknown> | null>(null)
+  const [failed, setFailed] = useState(false)
   useEffect(() => {
     let live = true
     setConfig(null)
+    setFailed(false)
     readConfig(http, profile || 'default').then(
       loaded => live && setConfig(loaded),
-      () => undefined
+      () => live && setFailed(true)
     )
     return () => {
       live = false
     }
   }, [profile, version])
-  return speaksWithTitle(speaksWith(speechOutput(profile), config))
+  const output = speechOutput(profile)
+  // Hermes' speech may be aimed at a service: until its config answers, the row doesn't guess.
+  if (output === 'hermes' && !config && !failed) return t('Checking…')
+  return speaksWithTitle(speaksWith(output, config))
 }

@@ -383,6 +383,18 @@ export function sampleRateTitle(rate: string): string {
   return `${hertz / 1000} kHz`
 }
 
+/** The keys only the service uses: its address, its rate and its key. */
+export const COMPATIBLE_ONLY_KEYS = [COMPATIBLE_KEYS.address, COMPATIBLE_KEYS.rate, COMPATIBLE_KEYS.key]
+
+/** Takes the service's address, rate and key out, so OpenAI speech is OpenAI's own again: its API, its 24 kHz and the profile's OpenAI key. */
+export const leaveCompatibleService = (http: Http, profile: string): Promise<void> =>
+  saveFields(
+    http,
+    profile,
+    COMPATIBLE_ONLY_KEYS.map(key => ({ key, label: '', help: '' })),
+    Object.fromEntries(COMPATIBLE_ONLY_KEYS.map(key => [key, '']))
+  )
+
 /** The service's fields a person types, after the address. */
 export const compatibleFields = (): SpeechField[] => [
   { key: COMPATIBLE_KEYS.voice, label: t('Voice ID'), help: t("The service's ID for the voice to speak with. Without one, Hermes asks for OpenAI's alloy.") },
