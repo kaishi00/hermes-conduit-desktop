@@ -144,6 +144,9 @@ describe('Pinned bots band (hermes-conduit#3728, desktop#1059)', () => {
     expect(band).toContain('atlas')
     expect(band).not.toContain('ledger')
     expect(html.slice(html.indexOf('All bots'))).toContain('ledger')
+    // Only a pinned face's middle starts a room, so a tile let go on the rest of it moves there.
+    expect(band).toContain('bot-side-face-core')
+    expect(html.slice(html.indexOf('All bots'))).not.toContain('bot-side-face-core')
   })
 
   it('draws no band with none pinned or every one', async () => {

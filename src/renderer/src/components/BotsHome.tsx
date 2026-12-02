@@ -994,7 +994,7 @@ export function BotsHome({
         }}
         onContextMenu={tile.own || categories ? openMenu?.(bot, tile) : undefined}
       >
-        <FaceDrop tileKey={tile.key}>
+        <FaceDrop tileKey={tile.key} center={pinned}>
           <BotAvatar bot={bot} size={pinned ? 52 : 30} moving host={tile.own ? undefined : tile.host} />
           {needs || busy ? <WorkRing needs={needs} /> : null}
           {dropTarget === tile.key ? (
@@ -1221,8 +1221,17 @@ export function BotsHome({
 }
 
 /** A bot's face: dropping another bot here starts a room with both (BotsHome's collide). */
-function FaceDrop({ tileKey, children }: { tileKey: string; children: ReactNode }) {
+function FaceDrop({ tileKey, center = false, children }: { tileKey: string; center?: boolean; children: ReactNode }) {
   const { setNodeRef } = useDroppable({ id: `face:${tileKey}`, data: { zone: "face", key: tileKey } });
+  // A pinned tile's face is most of the tile: only its middle starts a room, so a tile let go on
+  // the rest of it takes that place, as a row does beside a row's small face.
+  if (center)
+    return (
+      <span className="bot-side-face bot-tile-face">
+        {children}
+        <span ref={setNodeRef} className="bot-side-face-core" aria-hidden="true" />
+      </span>
+    );
   return (
     <span ref={setNodeRef} className="bot-side-face bot-tile-face">
       {children}

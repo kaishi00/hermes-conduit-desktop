@@ -16016,7 +16016,8 @@ button.rail-brand-button:hover {
 }
 .bot-side-pin-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+  /* Three across at the narrowest sidebar, never more than four however wide it's dragged. */
+  grid-template-columns: repeat(auto-fill, minmax(max(64px, calc(25% - 2px)), 1fr));
   gap: 2px;
   padding: 0 4px;
 }
@@ -16045,4 +16046,10 @@ button.rail-brand-button:hover {
 }
 .bot-side-all {
   margin-top: 6px;
+}
+.bot-side-face-core {
+  position: absolute;
+  inset: 25%;
+  border-radius: 50%;
+  pointer-events: none;
 }
