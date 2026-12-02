@@ -15,6 +15,7 @@ import { looksLikeSlashCommand } from '../state/slash'
 import { useCommands } from '../state/useCommands'
 import { dataUrlBlob } from '../state/callPicture'
 import { tell } from '../state/dialogs'
+import { CHAT_WINDOW_LIMIT } from '@shared/chatWindows'
 import { gateway } from '../gateway'
 import { useBots } from '../state/useBots'
 import { parseProjects, type Project } from '../state/projects'
@@ -82,6 +83,8 @@ function QuickChat({ status, onNew }: { status: ConnectionStatus; onNew: () => v
   const openRequests = requests.filter(r => r.sessionId && r.sessionId === chat.liveId)
   const [shown, setShown] = useState(0)
   const running = useRef(false)
+  /** The bot and project menu is open: Esc closes it alone, not the window. */
+  const pickerOpen = useRef(false)
   const pane = useRef<HTMLDivElement>(null)
   running.current = transcript.running
 
@@ -89,7 +92,7 @@ function QuickChat({ status, onNew }: { status: ConnectionStatus; onNew: () => v
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !running.current) {
+      if (event.key === 'Escape' && !running.current && !pickerOpen.current) {
         event.preventDefault()
         window.conduit.hideQuickAsk()
       } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'n') {
@@ -128,7 +131,10 @@ function QuickChat({ status, onNew }: { status: ConnectionStatus; onNew: () => v
   const projectLabel = shownProject?.title ?? (place.folder ? place.folder.split(/[\\/]/).filter(Boolean).pop() ?? place.folder : t('No project'))
   // The chip's menu opens in a window grown to hold it, then the window goes back to the field.
   const menu = useHeaderMenu()
+  pickerOpen.current = !!menu.open
   const [picking, setPicking] = useState(false)
+  const pendingPick = useRef<(() => void) | null>(null)
+  useEffect(() => () => pendingPick.current?.(), [])
   const wasOpen = useRef(false)
   useEffect(() => {
     if (menu.open) wasOpen.current = true
@@ -145,16 +151,22 @@ function QuickChat({ status, onNew }: { status: ConnectionStatus; onNew: () => v
     }
     setPicking(true)
     if (window.innerHeight >= 300) return at()
-    // Once the window has grown, where the chip now is.
-    let done = false
-    const once = () => {
-      if (done) return
-      done = true
+    // Once the window has grown, where the chip now is; a hide or a new question first drops it.
+    pendingPick.current?.()
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const cancel = () => {
       window.removeEventListener('resize', once)
-      at()
+      clearTimeout(timer)
+      pendingPick.current = null
     }
+    const once = () => {
+      cancel()
+      if (document.visibilityState === 'visible' && document.hasFocus()) at()
+      else setPicking(false)
+    }
+    pendingPick.current = cancel
     window.addEventListener('resize', once)
-    setTimeout(once, 200)
+    timer = setTimeout(once, 200)
   }
   const pickItems: HeaderMenuItem[] = [
     ...(choices.length > 1
@@ -184,7 +196,11 @@ function QuickChat({ status, onNew }: { status: ConnectionStatus; onNew: () => v
   const popOut = async () => {
     if (!chat.storedId) return
     const opened = await window.conduit.openChatWindow({ id: chat.storedId, profile: place.profile, title: chat.title, author: shownBot?.title })
-    if (!opened) return
+    if (!opened) {
+      // Most likely every chat window is taken; the chat stays here meanwhile.
+      void tell(t('Up to {count} chats can have windows of their own. Close one to open another.', { count: CHAT_WINDOW_LIMIT }))
+      return
+    }
     onNew()
     window.conduit.hideQuickAsk()
   }
