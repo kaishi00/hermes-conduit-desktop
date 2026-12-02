@@ -112,6 +112,8 @@ function useFrameAt(frame: MutableRefObject<DockedFrame | null>): void {
     let told: number | null = null
     const step = (now: number) => {
       tick = requestAnimationFrame(step)
+      // Hidden with the rest of the app and already said so: nothing to measure until it shows.
+      if (last === 'hidden' && document.visibilityState === 'hidden') return
       const el = frame.current
       const id = el ? frameId(el) : null
       if (told !== null && id !== told) {
@@ -131,11 +133,12 @@ function useFrameAt(frame: MutableRefObject<DockedFrame | null>): void {
           }) ||
           [...document.querySelectorAll(OVER_PAGE)].some(over => !over.contains(el) && over.checkVisibility({ visibilityProperty: true }) && reachesOver(rect, drawnBox(over)))
       }
-      const said = hidden ? 'hidden' : `${Math.round(rect.left)},${Math.round(rect.top)},${Math.round(rect.width)},${Math.round(rect.height)},${covered}`
+      const at = { x: Math.round(rect.left), y: Math.round(rect.top), width: Math.round(rect.width), height: Math.round(rect.height), covered }
+      const said = hidden ? 'hidden' : `${at.x},${at.y},${at.width},${at.height},${covered}`
       if (said === last) return
       last = said
       told = id
-      window.conduit.browser.frameAt(id, hidden ? null : { x: rect.left, y: rect.top, width: rect.width, height: rect.height, covered })
+      window.conduit.browser.frameAt(id, hidden ? null : at)
     }
     tick = requestAnimationFrame(step)
     return () => {

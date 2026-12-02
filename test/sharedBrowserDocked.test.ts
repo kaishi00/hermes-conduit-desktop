@@ -6,7 +6,7 @@ import { browserKey } from '../src/shared/sharedBrowser'
 const fake = vi.hoisted(() => ({ browser: null as null | Record<string, ReturnType<typeof vi.fn>> }))
 const handlers = new Map<string, (...args: never[]) => unknown>()
 const mainPage = { id: 10, isDestroyed: () => false }
-const docked = { id: 20, isDestroyed: () => false, hostWebContents: mainPage, once: vi.fn() }
+const docked = { id: 20, isDestroyed: () => false, hostWebContents: mainPage, on: vi.fn(), once: vi.fn() }
 const stray = { id: 30, isDestroyed: () => false, hostWebContents: null, once: vi.fn() }
 
 vi.mock('electron', () => ({
@@ -57,6 +57,12 @@ describe("a docked chat's browser beside it", () => {
     const frameAt = handlers.get(IPC.browserFrameAt) as (...args: unknown[]) => void
     frameAt({ sender: mainPage }, 20, at)
     expect(fake.browser!.frameAt).toHaveBeenCalledWith(20, at)
+    // A reloaded chat shows nothing until it says so again; a move within its page keeps it.
+    const navigated = docked.on.mock.calls.find(([event]) => event === 'did-start-navigation')?.[1] as (navigation: unknown) => void
+    navigated({ isMainFrame: true, isSameDocument: true })
+    expect(fake.browser!.forget).not.toHaveBeenCalled()
+    navigated({ isMainFrame: true, isSameDocument: false })
+    expect(fake.browser!.forget).toHaveBeenCalledWith(20)
     // Gone with its frame.
     const gone = docked.once.mock.calls.find(([event]) => event === 'destroyed')?.[1] as () => void
     gone()

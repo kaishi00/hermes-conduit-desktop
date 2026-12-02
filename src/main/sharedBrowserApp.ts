@@ -360,6 +360,13 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
     browser.frameAt(frameId, placed)
     if (!framesWatched.has(frameId)) {
       framesWatched.add(frameId)
+      // A reloaded chat shows nothing until it says so again, as a window's page (above).
+      frame.on('did-start-navigation', navigation => {
+        if (navigation.isMainFrame && !navigation.isSameDocument) {
+          browser.forget(frameId)
+          chats.delete(frameId)
+        }
+      })
       frame.once('destroyed', () => {
         framesWatched.delete(frameId)
         browser.frameAt(frameId, null)
