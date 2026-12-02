@@ -422,6 +422,11 @@ describe('cron reports in a Bot Chat', () => {
     expect(cronReport('[Cronjob "Plain" output]\nok')).toEqual({ job: 'Plain', report: 'ok', acted: true })
     expect(cronReport('[Cronjob "" output — scheduled job, not the user.]\n\nx')).toBeNull()
     expect(cronReport('See [Cronjob "x" output — y]')).toBeNull()
+    // Only the whole first line is the wrapper (hermes-conduit issue 3716): one that runs past it, or has text after
+    // its `]`, reads as a notice.
+    expect(cronReport('[Cronjob "Proposals" output — scheduled job,\nnot the user.]\n\nx')).toBeNull()
+    expect(cronReport('[Cronjob "Proposals" output — scheduled job, not the user.] Review it.\n\nx')).toBeNull()
+    expect(cronReport('[Cronjob "Plain" output] ok')).toBeNull()
     expect(
       fromHistory([{ role: 'user', content: turn, display_kind: 'internal_notification' }, { role: 'assistant', content: 'Want me to draft them?' }])
     ).toMatchObject([{ kind: 'cron', job: 'Proposals', acted: true }, { kind: 'assistant' }])
