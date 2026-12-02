@@ -53204,20 +53204,20 @@
     "zh-Hans": "经典模式说话和朗读使用的声音。实时模式使用自己的声音。",
     "zh-Hant": "經典模式說話和朗讀使用的聲音。即時模式使用自己的聲音。"
   },
-  "Used only for this service. A key your OpenAI speech uses stays as it is.": {
-    "de": "Nur für diesen Dienst. Ein Schlüssel, den deine OpenAI-Sprachausgabe nutzt, bleibt, wie er ist.",
-    "es": "Se usa solo para este servicio. La clave que usa tu voz de OpenAI no cambia.",
-    "fr": "Utilisée uniquement pour ce service. Une clé utilisée par votre voix OpenAI reste inchangée.",
-    "id": "Hanya dipakai untuk layanan ini. Kunci yang dipakai suara OpenAI Anda tetap seperti semula.",
-    "it": "Usata solo per questo servizio. La chiave usata dalla voce OpenAI resta com'è.",
-    "ja": "このサービスにだけ使います。OpenAI の音声で使うキーはそのままです。",
-    "ko": "이 서비스에만 사용됩니다. OpenAI 음성에 쓰는 키는 그대로 유지됩니다.",
-    "pl": "Używany tylko dla tej usługi. Klucz używany przez głos OpenAI pozostaje bez zmian.",
-    "pt-BR": "Usada só para este serviço. A chave que sua voz da OpenAI usa continua como está.",
-    "ru": "Используется только для этого сервиса. Ключ, который использует голос OpenAI, не меняется.",
-    "tr": "Yalnızca bu hizmet için kullanılır. OpenAI sesinizin kullandığı anahtar olduğu gibi kalır.",
-    "zh-Hans": "仅用于此服务。OpenAI 语音使用的密钥保持不变。",
-    "zh-Hant": "僅用於此服務。OpenAI 語音使用的金鑰保持不變。"
+  "Used only for this service. Going back to OpenAI takes it out.": {
+    "de": "Nur für diesen Dienst. Wenn du wieder zu OpenAI wechselst, wird er entfernt.",
+    "es": "Se usa solo para este servicio. Se quita al volver a OpenAI.",
+    "fr": "Utilisée uniquement pour ce service. Elle est retirée si vous revenez à OpenAI.",
+    "id": "Hanya dipakai untuk layanan ini. Kunci ini dihapus saat Anda kembali ke OpenAI.",
+    "it": "Usata solo per questo servizio. Viene tolta quando torni a OpenAI.",
+    "ja": "このサービスにだけ使います。OpenAI に戻すと削除されます。",
+    "ko": "이 서비스에만 사용됩니다. OpenAI로 돌아가면 삭제됩니다.",
+    "pl": "Używany tylko dla tej usługi. Zostaje usunięty po powrocie do OpenAI.",
+    "pt-BR": "Usada só para este serviço. É removida quando você volta para a OpenAI.",
+    "ru": "Используется только для этого сервиса. Удаляется при возврате к OpenAI.",
+    "tr": "Yalnızca bu hizmet için kullanılır. OpenAI'ye döndüğünüzde kaldırılır.",
+    "zh-Hans": "仅用于此服务。切换回 OpenAI 时会将其移除。",
+    "zh-Hant": "僅用於此服務。切換回 OpenAI 時會將其移除。"
   },
   "Where the service answers, usually ending in /v1.": {
     "de": "Wo der Dienst antwortet, meist mit /v1 am Ende.",

@@ -342,7 +342,7 @@ function CompatibleServiceSettings({
                 </button>
               )}
             </span>
-            <span className="meta settings-caption">{t('Used only for this service. A key your OpenAI speech uses stays as it is.')}</span>
+            <span className="meta settings-caption">{t('Used only for this service. Going back to OpenAI takes it out.')}</span>
           </label>
           <label className="local-live-field">
             <span className="meta">{t('Sample rate')}</span>
