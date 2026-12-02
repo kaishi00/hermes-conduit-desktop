@@ -64,6 +64,15 @@ export function isDashboardPage(contentType: string | null, filename: string): b
   return /text\/html/i.test(contentType ?? '') && !/\.x?html?$/i.test(filename.trim())
 }
 
+/**
+ * Whether a refused download was the dashboard's page saying it has no such
+ * route (an older Hermes): HTML with 404 or 405. A proxy's HTML error page
+ * (502, 503, 403) is a failure to try again, not a missing route.
+ */
+export function isMissingRoutePage(status: number, contentType: string | null): boolean {
+  return (status === 404 || status === 405) && /text\/html/i.test(contentType ?? '')
+}
+
 /** `/api/fs/download`, `/api/fs/read-data-url` or `/api/fs/read-text` for `path`, in a profile's scope when it isn't the default. */
 export function hostFilePath(route: 'download' | 'read-data-url' | 'read-text', path: string, profile?: string): string {
   const query = `path=${encodeURIComponent(path)}`

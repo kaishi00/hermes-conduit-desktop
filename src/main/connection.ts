@@ -39,7 +39,7 @@ import {
 } from './auth'
 import { cleanHeaders, httpsIssue, proxyFetch, withProxyHeaders, type ProxyHeaders } from './proxyHeaders'
 import { t } from '../shared/i18n'
-import { isDownloadPath } from './hostFiles'
+import { isDownloadPath, isMissingRoutePage } from './hostFiles'
 import { addressNamesNothing } from '../shared/hostNames'
 import { describeConnectionFailure } from './connectionFailure'
 import { OidcError, oidcLogin, refreshOidc, revokeOidc, type OidcGrant } from './oidc'
@@ -744,8 +744,8 @@ export class Connection {
       } catch {
         detail = undefined
       }
-      // `page`: the dashboard's own HTML answered (a route this Hermes doesn't have), not Hermes' refusal.
-      const page = /text\/html/i.test(response.headers.get('content-type') ?? '')
+      // `page`: the dashboard's own page said it has no such route (an older Hermes), not Hermes' refusal.
+      const page = isMissingRoutePage(response.status, response.headers.get('content-type'))
       throw Object.assign(new Error(httpErrorText(detail, response.status)), { code: response.status, page })
     }
     return response
