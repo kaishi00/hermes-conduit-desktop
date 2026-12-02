@@ -1,0 +1,4 @@
+/* A page has no window to minimize, maximize or close. */
+.caption-buttons {
+  display: none !important;
+}

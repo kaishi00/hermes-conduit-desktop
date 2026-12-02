@@ -15,6 +15,8 @@
   "scripts": {
     "dev": "electron-vite dev",
     "build": "electron-vite build",
+    "build:demo": "vite build -c vite.demo.config.mts",
+    "test:demo": "node scripts/demo-smoke.mjs",
     "preview": "electron-vite preview",
     "install:linux-desktop": "pnpm build && node scripts/install-linux-desktop.mjs",
     "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit",
@@ -49,6 +51,7 @@
     "electron-vite": "6.0.0",
     "happy-dom": "21.0.4",
     "katex": "0.16.47",
+    "playwright": "1.63.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",

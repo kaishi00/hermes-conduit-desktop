@@ -1,0 +1,303 @@
+/**
+ * The demo's pretend Hermes: the gateway calls and dashboard routes the app
+ * makes, answered from the canned world in data.ts, and a typed message
+ * answered by a scripted turn (scripts.ts) streamed as the gateway's own
+ * events. No model runs and nothing leaves the page.
+ *
+ * A call the demo doesn't know answers as a dashboard without that route
+ * (404), which the app already handles: the feature just doesn't show.
+ */
+import type { GatewayEventMessage } from '../../shared/ipc'
+import { BOTS_META_KEY } from '../../shared/botsMeta'
+import { BOTS, CHATS, JOBS, LINKS, PULSE_CARDS, TASKS, type DemoChat, type DemoRow, now } from './data'
+import { CALL_LINES, scriptFor, type TurnStep } from './scripts'
+
+export class DemoError extends Error {
+  constructor(
+    message: string,
+    readonly code?: number
+  ) {
+    super(message)
+  }
+}
+
+const missing = (what: string) => {
+  ;((globalThis as { __demoMissing?: string[] }).__demoMissing ??= []).push(what)
+  return new DemoError('Not in the demo', 404)
+}
+
+type Params = Record<string, unknown>
+type DemoTask = Record<string, unknown> & { id: string; status: string; comments?: Record<string, unknown>[] }
+const str = (v: unknown) => (typeof v === 'string' ? v : undefined)
+const secs = (ms: number) => ms / 1000
+
+export class DemoHermes {
+  private chats = new Map<string, DemoChat>(CHATS.map(chat => [chat.id, structuredClone(chat)]))
+  private rowId = 10_000
+  private running = new Set<string>()
+  private tasks: DemoTask[] = structuredClone(TASKS).map(t => ({ ...t, created_at: secs(now()) - 86_400 }))
+  private jobs = structuredClone(JOBS).map(j => ({ ...j, next_run_at: new Date(now() + 3 * 3_600_000).toISOString() }))
+  private pulse: Record<string, unknown>[] = PULSE_CARDS.map((c, i) => ({ ...c, id: i + 1, created_at: secs(now()) - (i + 1) * 1800 }))
+
+  private callLine = 0
+  private callLineAt = 0
+
+  /** Whether the made-up caller has another line to say; a call started a while after the last one starts the lines again. */
+  hasCallLine(): boolean {
+    if (this.callLine >= CALL_LINES.length && now() - this.callLineAt > 15_000) this.callLine = 0
+    return this.callLine < CALL_LINES.length
+  }
+
+  constructor(private emit: (event: GatewayEventMessage) => void) {}
+
+  async rpc(method: string, params: Params): Promise<unknown> {
+    switch (method) {
+      case 'profiles.list':
+        return this.profiles()
+      case 'session.list':
+        return { sessions: this.sessionRows() }
+      case 'session.resume':
+        return this.resume(str(params.session_id) ?? str(params.stored_session_id) ?? '')
+      case 'session.create':
+        return this.create(str(params.profile) ?? 'default')
+      case 'prompt.submit':
+        return this.submit(str(params.session_id) ?? '', str(params.text) ?? '')
+      case 'session.interrupt':
+      case 'session.control':
+        return { ok: true }
+      case 'session.title':
+        return { title: this.chats.get(str(params.session_id) ?? '')?.title ?? '' }
+      case 'session.usage':
+        return {}
+      case 'commands.catalog':
+        return { commands: [] }
+      default:
+        throw missing(`rpc ${method}`)
+    }
+  }
+
+  async http(method: string, path: string, body?: unknown): Promise<unknown> {
+    const [route = '', query = ''] = path.split('?')
+    const q = new URLSearchParams(query)
+    const given = (body && typeof body === 'object' ? body : {}) as Params
+    if (method === 'GET' && route === '/api/profiles/sessions') {
+      const archived = q.get('archived') === 'only'
+      return { sessions: archived ? [] : this.sessionRows(), total: archived ? 0 : this.chats.size }
+    }
+    let m = /^\/api\/sessions\/([^/]+)\/messages$/.exec(route)
+    if (method === 'GET' && m) {
+      const chat = this.chats.get(decodeURIComponent(m[1]!))
+      return { messages: chat?.rows ?? [], total: chat?.rows.length ?? 0 }
+    }
+    if (route === '/api/hermes/update/check') return { install_method: 'git', current_version: '0.23.0', behind: 0, update_available: false, can_apply: true }
+    // A demo call: what the made-up caller said (microphone.ts). Replies are read aloud by the browser.
+    if (route === '/api/audio/transcribe') {
+      this.callLineAt = now()
+      return { transcript: CALL_LINES[this.callLine++] ?? '' }
+    }
+    // The task board (Hermes' Kanban plugin).
+    if (route === '/api/plugins/kanban/boards') return { boards: [{ slug: 'default', name: 'Tasks', total: this.tasks.length, is_current: true }], current: 'default' }
+    if (route === '/api/plugins/kanban/board') return this.board()
+    if (route === '/api/plugins/kanban/orchestration') return { default_assignee: 'default' }
+    if (route === '/api/plugins/kanban/tasks' && method === 'POST') {
+      const task = { id: `t-${++this.rowId}`, title: str(given.title) ?? 'New task', body: str(given.body), assignee: str(given.assignee), status: str(given.status) ?? 'todo', priority: typeof given.priority === 'number' ? given.priority : 1, created_at: secs(now()) }
+      this.tasks.push(task)
+      return { task }
+    }
+    m = /^\/api\/plugins\/kanban\/tasks\/([^/]+)(\/comments)?$/.exec(route)
+    if (m) {
+      const task = this.tasks.find(t => t.id === decodeURIComponent(m![1]!))
+      if (!task) throw new DemoError('No such task', 404)
+      if (m[2]) {
+        task.comments = [...(task.comments ?? []), { id: `c-${++this.rowId}`, author: 'you', body: str(given.body) ?? '', created_at: secs(now()) }]
+        return { ok: true }
+      }
+      if (method === 'PATCH') Object.assign(task, given)
+      if (method === 'DELETE') {
+        this.tasks = this.tasks.filter(t => t !== task)
+        return { ok: true }
+      }
+      return { task: { ...task, comment_count: task.comments?.length ?? 0 }, comments: task.comments ?? [], events: [], runs: [], attachments: [] }
+    }
+    // Scheduled jobs.
+    if (route === '/api/cron/jobs' && method === 'GET') {
+      const profile = q.get('profile')
+      return { jobs: this.jobs.filter(job => !profile || profile === 'all' || job.profile === profile) }
+    }
+    m = /^\/api\/cron\/jobs\/([^/]+)(?:\/(pause|resume|run|runs))?$/.exec(route)
+    if (m) {
+      const job = this.jobs.find(j => j.id === decodeURIComponent(m![1]!))
+      if (!job) throw new DemoError('No such job', 404)
+      if (m[2] === 'runs') return { runs: [] }
+      if (m[2] === 'pause') job.enabled = false
+      if (m[2] === 'resume') job.enabled = true
+      return job
+    }
+    // Pulse.
+    if (route === '/api/plugins/conduit_push/pulse/feed') return { cards: this.pulse, unseen: this.pulse.filter(c => !c.done_at && !c.dismissed_at).length, home_chat_id: 'demo-hermes-botchat', profile: 'default' }
+    if (route === '/api/plugins/conduit_push/pulse' && method === 'GET') return { enabled: true, running: true, home_chat: { id: 'demo-hermes-botchat', title: 'Hermes' }, profile: 'default', brief_time: '07:00' }
+    m = /^\/api\/plugins\/conduit_push\/pulse\/(rate|done|dismiss|acted|feed\/seen)$/.exec(route)
+    if (m && method === 'POST') {
+      const card = this.pulse.find(c => c.id === given.card)
+      if (card && m[1] === 'done') card.done_at = given.done === false ? null : secs(now())
+      if (card && m[1] === 'dismiss') card.dismissed_at = given.dismissed === false ? null : secs(now())
+      if (card && m[1] === 'rate') Object.assign(card, { rating: str(given.rating) ?? '', reason: str(given.reason) ?? '', rated_at: secs(now()) })
+      if (m[1] === 'feed/seen') for (const c of this.pulse) c.seen_at ??= secs(now())
+      return { ok: true }
+    }
+    // Artifacts: the links the bots shared.
+    if (route === '/api/plugins/conduit_push/artifacts') {
+      const ids = q.getAll('session_id')
+      const profile = q.get('profile') ?? 'default'
+      const items = LINKS.filter(l => (ids.length ? ids.includes(l.session_id) : this.chats.get(l.session_id)?.profile === profile)).filter(() => !q.get('kind') || q.get('kind') === 'link')
+      return { ok: true, items: items.map((l, i) => ({ ...l, kind: 'link', source: 'link', message_id: i + 1, timestamp: secs(now()) - i * 3600 })), next_before: null }
+    }
+    if (route === '/api/plugins/conduit_push/artifacts/pins') return { ok: true, pins: [] }
+    throw missing(`http ${method} ${route}`)
+  }
+
+  private board() {
+    const lanes = ['triage', 'todo', 'ready', 'running', 'blocked', 'review', 'done']
+    return {
+      columns: lanes.map(name => ({ name, tasks: this.tasks.filter(t => t.status === name).map(t => ({ ...t, comment_count: t.comments?.length ?? 0 })) })),
+      assignees: BOTS.map(b => b.name)
+    }
+  }
+
+  private profiles() {
+    return {
+      bot_mode_protocol: true,
+      profiles: BOTS.map((bot, index) => {
+        const botChat = [...this.chats.values()].find(chat => chat.profile === bot.name && chat.botChat)
+        const last = this.latest(bot.name)
+        return {
+          name: bot.name,
+          is_default: index === 0,
+          display_name: bot.title,
+          description: bot.description,
+          model: bot.model,
+          has_avatar: false,
+          ui_meta: { [BOTS_META_KEY]: { title: bot.title, pinned: bot.pinned === true } },
+          canonical_session: botChat ? { id: botChat.id, preview: lastText(botChat), last_active: secs(botChat.activeAt) } : null,
+          last_session: last ? { id: last.id, last_active: secs(last.activeAt) } : null
+        }
+      })
+    }
+  }
+
+  private latest(profile: string): DemoChat | undefined {
+    return [...this.chats.values()].filter(c => c.profile === profile).sort((a, b) => b.activeAt - a.activeAt)[0]
+  }
+
+  private sessionRows() {
+    return [...this.chats.values()]
+      .sort((a, b) => b.activeAt - a.activeAt)
+      .map(chat => ({
+        id: chat.id,
+        title: chat.title,
+        preview: lastText(chat),
+        last_active: secs(chat.activeAt),
+        started_at: secs(chat.rows[0]?.timestamp ? chat.rows[0].timestamp * 1000 : chat.activeAt),
+        profile: chat.profile,
+        source: 'desktop',
+        message_count: chat.rows.length,
+        pinned: chat.pinned === true
+      }))
+  }
+
+  private resume(id: string) {
+    const chat = this.chats.get(id)
+    if (!chat) throw new DemoError('No such chat', 404)
+    const bot = BOTS.find(b => b.name === chat.profile)
+    return {
+      session_id: chat.id,
+      stored_session_id: chat.id,
+      messages: chat.rows,
+      running: this.running.has(chat.id),
+      info: { title: chat.title, model: bot?.model }
+    }
+  }
+
+  private create(profile: string) {
+    const id = `demo-${Date.now().toString(36)}`
+    const chat: DemoChat = { id, profile, title: '', activeAt: now(), rows: [] }
+    this.chats.set(id, chat)
+    return { session_id: id, stored_session_id: id, info: { model: BOTS.find(b => b.name === profile)?.model } }
+  }
+
+  private submit(id: string, text: string) {
+    const chat = this.chats.get(id)
+    if (!chat) throw new DemoError('No such chat', 404)
+    chat.rows.push({ role: 'user', text, timestamp: secs(now()), row_id: ++this.rowId })
+    chat.activeAt = now()
+    if (!chat.title) chat.title = titleOf(text)
+    this.emit({ type: 'sessions.changed', session_id: id })
+    void this.play(chat, scriptFor(text, chat.profile))
+    return { ok: true }
+  }
+
+  /** A scripted turn, streamed as the gateway streams one, then kept in the chat's rows. */
+  private async play(chat: DemoChat, steps: TurnStep[]) {
+    const id = chat.id
+    this.running.add(id)
+    const emit = (type: string, payload: Record<string, unknown> = {}) => this.emit({ type, session_id: id, payload })
+    await wait(450)
+    emit('message.start')
+    let reply = ''
+    for (const step of steps) {
+      if (step.kind === 'tool') {
+        const toolId = `call-${++this.rowId}`
+        emit('tool.start', { tool_id: toolId, name: step.name, context: step.context })
+        await wait(step.ms ?? 900)
+        emit('tool.complete', { tool_id: toolId, name: step.name, args: step.args, result: step.result, summary: step.summary, duration_s: (step.ms ?? 900) / 1000 })
+        chat.rows.push({
+          role: 'tool',
+          name: step.name,
+          context: step.context ?? null,
+          args: step.args,
+          text: typeof step.result === 'string' ? step.result : JSON.stringify(step.result),
+          tool_call_id: toolId,
+          timestamp: secs(now()),
+          row_id: ++this.rowId
+        })
+      } else if (step.kind === 'think') {
+        for (const piece of chunks(step.text)) {
+          emit('reasoning.delta', { text: piece })
+          await wait(30)
+        }
+      } else {
+        for (const piece of chunks(step.text)) {
+          emit('message.delta', { text: piece })
+          reply += piece
+          await wait(28 + Math.random() * 30)
+        }
+      }
+    }
+    const rowId = ++this.rowId
+    chat.rows.push({ role: 'assistant', text: reply, timestamp: secs(now()), row_id: rowId })
+    chat.activeAt = now()
+    this.running.delete(id)
+    emit('message.complete', { text: reply, status: 'complete', persisted_turn: { final_assistant_row_id: rowId } })
+    this.emit({ type: 'sessions.changed', session_id: id })
+  }
+}
+
+function lastText(chat: DemoChat): string {
+  for (let i = chat.rows.length - 1; i >= 0; i--) {
+    const row: DemoRow = chat.rows[i]!
+    if ((row.role === 'assistant' || row.role === 'user') && row.text) return row.text.replace(/[#*_`>|-]/g, '').slice(0, 140)
+  }
+  return ''
+}
+
+const titleOf = (text: string) => {
+  const words = text.trim().split(/\s+/).slice(0, 6).join(' ')
+  return words.length < text.trim().length ? `${words}…` : words
+}
+
+const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
+
+/** A reply's text in the small pieces a model streams. */
+function chunks(text: string): string[] {
+  return text.match(/\S+\s*|\s+/g) ?? []
+}

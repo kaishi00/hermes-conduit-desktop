@@ -36,6 +36,31 @@ jobs:
       - run: pnpm test
       - run: pnpm build
 
+  demo:
+    # The website demo (src/renderer/demo, hermesconduit.app/demo/): the app
+    # over a pretend Hermes, built as a web page and clicked through in
+    # Chromium, so a change that breaks it fails here.
+    name: Website demo
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build:demo
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm test:demo --shots demo-shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: demo-shots
+          path: demo-shots
+          retention-days: 7
+
   package:
     name: Package (${{ matrix.os }})
     needs: check

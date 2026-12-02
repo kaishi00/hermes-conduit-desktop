@@ -1,0 +1,108 @@
+#!/usr/bin/env node
+/**
+ * Clicks through the website demo (`pnpm build:demo`, out/demo) in Chromium:
+ * the bots draw, a typed message gets its streamed reply and card, and the
+ * task board, Pulse, Artifacts, Settings and a call each open, with no error
+ * on the page. CI runs it on every PR, so a change that breaks the demo
+ * fails there and not on hermesconduit.app.
+ *
+ *   pnpm build:demo && node scripts/demo-smoke.mjs [--shots dir]
+ *
+ * CHROMIUM_PATH points at another Chromium than Playwright's own.
+ */
+import { createServer } from 'node:http'
+import { readFile } from 'node:fs/promises'
+import { extname, join, normalize, resolve } from 'node:path'
+import { chromium } from 'playwright'
+
+const root = resolve(import.meta.dirname, '../out/demo')
+const shotsAt = process.argv.indexOf('--shots')
+const shots = shotsAt > 0 ? resolve(process.argv[shotsAt + 1]) : null
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.json': 'application/json', '.wasm': 'application/wasm' }
+
+const server = createServer(async (req, res) => {
+  const path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/^([/\\])+/, '')
+  try {
+    const body = await readFile(join(root, path || 'index.html'))
+    res.writeHead(200, { 'content-type': TYPES[extname(path || 'index.html')] ?? 'application/octet-stream' })
+    res.end(body)
+  } catch {
+    res.writeHead(404)
+    res.end()
+  }
+})
+await new Promise(done => server.listen(0, '127.0.0.1', done))
+const url = `http://127.0.0.1:${server.address().port}/`
+
+const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {})
+const page = await browser.newPage({ viewport: { width: 1280, height: 820 } })
+const problems = []
+page.on('pageerror', e => problems.push(`page error: ${e.message}`))
+page.on('console', m => m.type() === 'error' && !/Failed to load resource/.test(m.text()) && problems.push(`console error: ${m.text()}`))
+page.on('response', r => r.status() >= 400 && problems.push(`${r.status()} for ${r.url()}`))
+
+let step = 0
+async function check(name, run) {
+  step++
+  try {
+    await run()
+    console.log(`ok ${step} ${name}`)
+  } catch (e) {
+    problems.push(`${name}: ${e.message.split('\n')[0]}`)
+    console.log(`not ok ${step} ${name}`)
+  }
+  if (shots) await page.screenshot({ path: join(shots, `${String(step).padStart(2, '0')}.png`) })
+}
+const see = (text, timeout = 8000) => page.getByText(text, { exact: false }).first().waitFor({ timeout })
+const rail = name => page.locator(`nav button[aria-label^="${name}"]`).first().click()
+
+if (shots) await import('node:fs/promises').then(fs => fs.mkdir(shots, { recursive: true }))
+await page.goto(url)
+
+await check('the bots and the Bot Chat draw', async () => {
+  for (const bot of ['Hermes', 'Atlas', 'Forge', 'Juniper']) await see(bot)
+  await see('Good morning! Three things')
+})
+await check('a typed message streams its reply and card', async () => {
+  await page.locator('textarea').first().click()
+  await page.keyboard.type('Plan a day trip for Saturday')
+  await page.keyboard.press('Enter')
+  await see('Saturday by the coast', 15000)
+  await see('Want me to put it in your calendar', 15000)
+})
+await check('the chat list opens a chat with its card', async () => {
+  await rail('Chats')
+  await page.getByText('Compare e-bikes', { exact: false }).first().click()
+  await see('Three commuters for a hilly 12 km')
+})
+await check('the task board draws its lanes', async () => {
+  await rail('Tasks')
+  await see('Draft the Q3 newsletter')
+  await see('Renew car insurance')
+})
+await check('Pulse shows its cards', async () => {
+  await rail('Pulse')
+  await see('Tables for two at 20:30')
+})
+await check('Artifacts lists the shared links', async () => {
+  await rail('Artifacts')
+  await see('Lisbon tram 28 guide')
+})
+await check('Settings opens', async () => {
+  await rail('Settings')
+  await see('Connection')
+})
+await check('a call hears the made-up caller and answers', async () => {
+  await rail('Bots')
+  await page.locator('button[aria-label^="Voice call"]').first().click()
+  await see("What's on my calendar this afternoon?", 15000)
+  await see('Two things this afternoon', 15000)
+})
+
+await browser.close()
+server.close()
+if (problems.length) {
+  console.error(`\nThe demo has ${problems.length} problem(s):\n${problems.map(p => `- ${p}`).join('\n')}`)
+  process.exit(1)
+}
+console.log('\nThe demo works.')

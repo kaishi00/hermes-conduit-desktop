@@ -194,6 +194,35 @@ point it at one:
 (add `CONDUIT_LIVE_USER` and `CONDUIT_LIVE_PASSWORD`, or `CONDUIT_LIVE_TOKEN`,
 for a dashboard that asks for a sign-in).
 
+## Website demo
+
+`src/renderer/demo` is the app as a web page, for
+[hermesconduit.app/demo](https://hermesconduit.app/demo/): the same screens,
+over a pretend Hermes that lives in the page instead of a dashboard.
+
+    pnpm build:demo     # out/demo
+    pnpm test:demo      # clicks through it in Chromium (scripts/demo-smoke.mjs)
+
+- `bridge.ts` is the demo's `window.conduit`. The members it answers are typed
+  against the preload's API; the rest (updates, hotkeys, windows, sign-in)
+  answer as an app with nothing set.
+- `hermes.ts` answers the gateway calls and dashboard routes from `data.ts`
+  (four bots, their chats, the task board, scheduled jobs, Pulse cards and
+  shared links). A route it doesn't know answers 404, as a dashboard without
+  it does, so that feature just doesn't show.
+- `scripts.ts` holds the replies: a typed message picks one by its words, and
+  it streams as the gateway's own events. No model runs and nothing leaves the
+  page.
+- A call hears a made-up caller (`microphone.ts`) instead of the visitor's
+  microphone, and the browser reads the replies aloud.
+
+`test/demo.test.ts` reads the demo's answers through the app's own parsers,
+and CI's Website demo job builds and clicks through it, so a change to what
+the app expects that the demo misses fails here, not on the website. To show
+a screen the demo leaves empty, add its route to `hermes.ts` and its data to
+`data.ts`. The website takes the demo from each published release
+(hermes-conduit-website's `scripts/update-demo.sh`).
+
 ## Packages
 
     pnpm package
