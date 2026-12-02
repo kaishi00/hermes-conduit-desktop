@@ -4,6 +4,7 @@ import {
   compatiblePreset,
   isOwnVoiceServer,
   leaveCompatibleService,
+  pickOpenAI,
   sampleRateTitle,
   usesCompatibleService,
   fieldProblem,
@@ -145,6 +146,46 @@ describe('leaving the OpenAI-compatible service', () => {
     const host = hermes(structuredClone(service), false)
     await expect(leaveCompatibleService(host.http, 'default')).rejects.toThrow(/Update the Conduit plugin/)
     expect(host.file).toEqual(service)
+  })
+})
+
+describe("picking Hermes' OpenAI speech for the service", () => {
+  const host = (providers: unknown, answer: unknown = { ok: true }) => {
+    const calls: string[] = []
+    const file: Record<string, any> = { tts: { provider: 'edge' } }
+    const http: Http = async (method, path, body) => {
+      calls.push(`${method} ${path}`)
+      if (method === 'GET' && path.startsWith('/api/tools/')) {
+        if (providers instanceof Error) throw providers
+        return { providers }
+      }
+      if (method === 'GET') return structuredClone(file)
+      if (path.startsWith('/api/tools/')) return answer
+      Object.assign(file.tts, (body as { config: { tts: object } }).config.tts)
+      return undefined
+    }
+    return { http, calls, file }
+  }
+
+  it("picks through Hermes' provider route when it lists OpenAI's row, writing no config", async () => {
+    const h = host([{ name: 'OpenAI TTS', tts_provider: 'openai' }])
+    await pickOpenAI(h.http, 'furina', 'furina')
+    expect(h.calls).toEqual(['GET /api/tools/toolsets/tts/config?profile=furina', 'PUT /api/tools/toolsets/tts/provider?profile=furina'])
+    expect(h.file).toEqual({ tts: { provider: 'edge' } })
+  })
+
+  it('writes the provider in the config when no row lists it, or the toolset answers nothing', async () => {
+    for (const providers of [[{ name: 'Microsoft Edge TTS', tts_provider: 'edge' }], new Error('down')]) {
+      const h = host(providers)
+      await pickOpenAI(h.http, undefined, 'default')
+      expect(h.file.tts.provider).toBe('openai')
+      expect(h.calls).not.toContain('PUT /api/tools/toolsets/tts/provider')
+    }
+  })
+
+  it("says Hermes' error when its route refuses", async () => {
+    const h = host([{ name: 'OpenAI TTS', tts_provider: 'openai' }], { error: 'OpenAI needs a key' })
+    await expect(pickOpenAI(h.http, undefined, 'default')).rejects.toThrow('OpenAI needs a key')
   })
 })
 

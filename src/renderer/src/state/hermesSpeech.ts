@@ -400,3 +400,16 @@ export const compatibleFields = (): SpeechField[] => [
   { key: COMPATIBLE_KEYS.voice, label: t('Voice ID'), help: t("The service's ID for the voice to speak with. Without one, Hermes asks for OpenAI's alloy.") },
   { key: COMPATIBLE_KEYS.model, label: t('Model'), help: t("Leave blank for the service's default.") }
 ]
+
+/** Picks Hermes' OpenAI speech: through Hermes' own provider route when it lists the row, else in the config. */
+export async function pickOpenAI(http: Http, profile: string | undefined, name: string): Promise<void> {
+  const toolset = (await http('GET', withProfile(toolsetPath('tts'), profile)).catch(() => null)) as { providers?: unknown } | null
+  const rows = Array.isArray(toolset?.providers) ? (toolset!.providers as Record<string, unknown>[]) : []
+  const row = rows.find(r => r && typeof r === 'object' && rowProviderId(r, 'tts') === 'openai')
+  if (row && typeof row.name === 'string') {
+    const answer = (await inTurn(() => http('PUT', withProfile(providerPath('tts'), profile), { provider: row.name }))) as { error?: unknown } | null
+    if (typeof answer?.error === 'string' && answer.error) throw new Error(answer.error)
+    return
+  }
+  await saveProvider(http, name, 'tts', 'openai')
+}

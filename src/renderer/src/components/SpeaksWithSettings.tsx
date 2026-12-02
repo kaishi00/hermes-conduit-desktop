@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { language, t } from '@shared/i18n'
 import { gateway } from '../gateway'
-import { withProfile } from '../state/callSettings'
-import { inTurn, readConfig, type Http } from '../state/profileConfig'
+import { readConfig, type Http } from '../state/profileConfig'
 import {
   COMPATIBLE_KEYS,
   COMPATIBLE_PRESETS,
@@ -12,13 +11,10 @@ import {
   compatiblePreset,
   fieldText,
   isOwnVoiceServer,
-  providerPath,
-  rowProviderId,
   sampleRateTitle,
   leaveCompatibleService,
+  pickOpenAI,
   saveFields,
-  saveProvider,
-  toolsetPath,
   usesCompatibleService,
   type SpeechField
 } from '../state/hermesSpeech'
@@ -100,6 +96,8 @@ export function SpeaksWithSettings({ profile }: { profile?: string }) {
     setError(null)
     setDrafting(false)
     if (next === 'compatible') {
+      // Until Hermes' config answers, whether a service is set up isn't known.
+      if (!config && !error) return
       // OpenAI speech is picked only once a service's address is saved, so no reply goes to OpenAI on the way.
       if (config && usesCompatibleService(config)) use('hermes')
       else setDrafting(true)
@@ -180,18 +178,6 @@ export function SpeaksWithSettings({ profile }: { profile?: string }) {
   )
 }
 
-/** Picks Hermes' OpenAI speech: through Hermes' own provider route when it lists the row, else in the config. */
-async function pickOpenAI(profile: string | undefined, name: string): Promise<void> {
-  const toolset = await gateway.http<{ providers?: unknown }>('GET', withProfile(toolsetPath('tts'), profile)).catch(() => null)
-  const rows = Array.isArray(toolset?.providers) ? (toolset!.providers as Record<string, unknown>[]) : []
-  const row = rows.find(r => r && typeof r === 'object' && rowProviderId(r, 'tts') === 'openai')
-  if (row && typeof row.name === 'string') {
-    const answer = await inTurn(() => gateway.http<{ error?: unknown }>('PUT', withProfile(providerPath('tts'), profile), { provider: row.name }))
-    if (typeof answer?.error === 'string' && answer.error) throw new Error(answer.error)
-    return
-  }
-  await saveProvider(http, name, 'tts', 'openai')
-}
 
 /** The service: which one, its address, voice, model, key and sample rate. */
 function CompatibleServiceSettings({
@@ -239,7 +225,7 @@ function CompatibleServiceSettings({
       const oldRate = compatiblePreset(saved(COMPATIBLE_KEYS.address))?.sampleRate
       const rate = presetRate ?? (oldRate && saved(COMPATIBLE_KEYS.rate) === oldRate ? '' : undefined)
       await saveFields(http, name, rate !== undefined ? [addressField, rateField] : [addressField], rate !== undefined ? { [addressField.key]: next.trim(), [rateField.key]: rate } : { [addressField.key]: next.trim() })
-      if (!inUse) await pickOpenAI(profile, name)
+      if (!inUse) await pickOpenAI(http, profile, name)
     })
   const fields = compatibleFields()
   const shown = (k: string) => values[k] ?? saved(k)
