@@ -14,11 +14,11 @@ describe('words on their way back go by their chat, not their composer (desktop#
     expect(store.peek('a')?.text).toBe('hello')
   })
 
-  it('leaves something newer kept for that chat', () => {
+  it('keeps something newer kept for that chat, with the words after it', () => {
     const store = new DraftStore()
     store.save('a', words('newer'))
     store.giveBack('a', words('hello'))
-    expect(store.peek('a')?.text).toBe('newer')
+    expect(store.peek('a')?.text).toBe('newer\n\nhello')
   })
 
   it('hands them to the newest composer showing that chat, and to none once it closes', () => {
@@ -148,7 +148,18 @@ describe('a send that fails after its composer closed or was replaced (desktop#1
     act(() => root.unmount())
   })
 
-  it('leaves newer words typed in the replacing composer', async () => {
+  it('comes back into the composer that sent it when it is still there', async () => {
+    const { host, root, sends } = setUp()
+    await mount(root, 'inplace-1', sends)
+    await type(host, 'same place')
+    await send(host)
+    expect(field(host)).toBe('')
+    await fail(sends[0])
+    expect(field(host)).toBe('same place')
+    act(() => root.unmount())
+  })
+
+  it('keeps newer words typed in the replacing composer, with the failed ones after them', async () => {
     const { host, root, sends } = setUp()
     await mount(root, 'newer-1', sends)
     await type(host, 'old words')
@@ -158,7 +169,7 @@ describe('a send that fails after its composer closed or was replaced (desktop#1
     await mount(again.root, 'newer-1', again.sends)
     await type(again.host, 'newer words')
     await fail(sends[0])
-    expect(field(again.host)).toBe('newer words')
+    expect(field(again.host)).toBe('newer words\n\nold words')
     act(() => again.root.unmount())
   })
 })

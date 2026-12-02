@@ -9,7 +9,7 @@ import { useRecorder } from '../state/useRecorder'
 import { blobToBase64, durationLabel, transcribe, voiceFileName, voicePromptText } from '../state/voice'
 import { sendDidNotGo, suggestCommands, type SlashCommand } from '../state/slash'
 import { INSTRUCTIONS_EVENT, TAP_GUARD_MS, askable, instructionsKey, pauseDelay, type DraftGuesses } from '../state/predictive'
-import { composerDrafts, draftStoreKey, isEmptyDraft, type ComposerDraft } from '../state/composerDrafts'
+import { composerDrafts, draftStoreKey, joinDrafts, type ComposerDraft } from '../state/composerDrafts'
 import { SummaryHost } from '../state/useStepSummaries'
 import { ClipInbox, indexedClipStore, keepsAfter, memoryClipStore, withRetries, type DictationClip } from '../state/dictationClips'
 import { botMentionChoices, filterMentionChoices, insertingMention, mentionQueryAt, mentionTag, type MentionChoice } from '../state/botMentions'
@@ -217,8 +217,8 @@ export function Composer({
     setReplyTo(kept?.replyTo ?? null)
     // Words coming back to this chat land here while it's on screen, from whichever composer they left (desktop#1112).
     const unshow = composerDrafts.show(storeKey, {
-      putBack: draft => {
-        if (!isEmptyDraft(shownDraft.current)) return
+      putBack: returning => {
+        const draft = joinDrafts(shownDraft.current, returning)
         shownDraft.current = draft
         setText(draft.text)
         setAttachments(draft.attachments)
