@@ -407,7 +407,10 @@ export function BotsHome({
   const step = (bot: Bot, by: -1 | 1): (() => void) | null => {
     if (!canMove) return null;
     const key = mixed ? mixedBotKey(hostUrl!, bot.name) : bot.name;
-    const next = neighbour(shownKeys, key, by);
+    // With the band, a bot steps only within its own part (pinned or the rest), as dragging keeps it; a step
+    // across would reorder nothing on screen, since the band re-splits by pin.
+    const among = band ? (pinnedKeys.has(key) ? band.pinned : band.rest).map((tile) => tile.key) : shownKeys;
+    const next = neighbour(among, key, by);
     return next ? () => move(key, next) : null;
   };
   const ownBadge = hostUrl && badgeFor ? badgeFor(hostUrl) : null;

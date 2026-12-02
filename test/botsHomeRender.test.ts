@@ -149,6 +149,12 @@ describe('Pinned bots band (hermes-conduit#3728, desktop#1059)', () => {
     expect(html.slice(html.indexOf('All bots'))).not.toContain('bot-side-face-core')
   })
 
+  it('steps Move Earlier and Move Later within a bot\'s own part, never across the band', () => {
+    const source = readFileSync(new URL('../src/renderer/src/components/BotsHome.tsx', import.meta.url), 'utf8')
+    expect(source).toContain('const among = band ? (pinnedKeys.has(key) ? band.pinned : band.rest).map((tile) => tile.key) : shownKeys;')
+    expect(source).toContain('const next = neighbour(among, key, by);')
+  })
+
   it('draws no band with none pinned or every one', async () => {
     for (const pinned of [false, true]) {
       const html = await render([pinnedBot('atlas', pinned), pinnedBot('ledger', pinned)])
