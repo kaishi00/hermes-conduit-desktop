@@ -1,6 +1,7 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ClipboardEvent, type DragEvent, type KeyboardEvent, type RefObject } from 'react'
 import type { ContextWindow } from '../state/context'
 import { Icon } from './icons'
+import { reasoningTitle } from '../state/models'
 import { Orb } from './Orb'
 import { t } from '@shared/i18n'
 import { LONG_PASTE_CHARACTERS, attachmentLimitBytes, displayName, stagePaste, tooLargeMessage, voiceTooLargeMessage, type StagedAttachment } from '../state/attachments'
@@ -83,11 +84,13 @@ interface Props {
   onDrafting?: (drafting: boolean) => void
   /** The model chip's click: the Model panel. Without it the chip only shows the model. */
   onModel?: () => void
+  /** The chat's reasoning effort, shown on the model chip after the model (Hermes' word; empty is the model's own default). */
+  reasoning?: string
   /**
-   * Set while YOLO is on for this chat: the message box is marked, and Turn off does the Model panel's switch (issue 1061).
-   * Without onTurnOff (the profile's approval mode holds it on, yoloMark) the pill only says so.
+   * Set while YOLO is on for this chat: the model chip gets a warm outline and a shield (issue 1061, Eric's pick F).
+   * `held`: the profile's approval mode holds it on, which the chip's tooltip says.
    */
-  yolo?: { onTurnOff?: () => void }
+  yolo?: { held: boolean }
   /** How full the chat's context window is; the ring (shown from the start, at 0% until Hermes says, as the phone's) opens the Context panel. */
   context?: ContextWindow
   onContext?: () => void
@@ -147,6 +150,7 @@ export function Composer({
   commands,
   onModel,
   yolo,
+  reasoning,
   context,
   onContext,
   promptCache,
@@ -157,6 +161,26 @@ export function Composer({
   slashNote
 }: Props) {
   const [text, setText] = useState('')
+  // The model chip: the model and its effort, and YOLO's shield and warm outline while it's on (issue 1061).
+  const effort = reasoning ? reasoningTitle(reasoning) : ''
+  const modelChipBody = (
+    <>
+      {yolo ? <Icon name="shield" /> : null}
+      <span className="model-chip-name">{model || t('Model')}</span>
+      {model && effort ? <span className="model-chip-effort">{effort}</span> : null}
+    </>
+  )
+  const modelTitle = [
+    t('Model'),
+    yolo ? t('YOLO mode') : null,
+    yolo
+      ? yolo.held
+        ? t('Profile approval mode is off, so Hermes auto-approves this conversation regardless. This toggle is locked on until you change the profile mode in Approvals & safety.')
+        : t('Tool actions in this chat run without asking.')
+      : null
+  ]
+    .filter(Boolean)
+    .join('\n')
   const enterSends = useEnterSends()
   const [attachments, setAttachments] = useState<StagedAttachment[]>([])
   /** The staged file its chip opened in the viewer, to check before it's sent (desktop#611); it closes once the file leaves the composer. */
@@ -749,7 +773,7 @@ export function Composer({
           ))}
         </div>
       ) : null}
-      <div className={`composer${dragging ? ' dropping' : ''}${yolo ? ' yolo' : ''}`}>
+      <div className={`composer${dragging ? ' dropping' : ''}`}>
         {dragging ? (
           <div className="drop-hint">
             <Icon name="paperclip" />
@@ -933,18 +957,6 @@ export function Composer({
           onPaste={onPaste}
         />
         <div className="composer-row">
-          {yolo ? (
-            <span className="yolo-band">
-              <span className="yolo-pill" title={t('Tool actions in this chat run without asking.')}>
-                {t('YOLO')}
-              </span>
-              {yolo.onTurnOff ? (
-                <button className="link" disabled={disabled} onClick={yolo.onTurnOff}>
-                  {t('Turn off')}
-                </button>
-              ) : null}
-            </span>
-          ) : null}
           {canAttach ? (
             <>
               <button className="attach" aria-label={t('Attach')} title={t('Attach')} disabled={disabled} onClick={() => picker.current?.click()}>
@@ -1018,12 +1030,12 @@ export function Composer({
             </button>
           ) : null}
           {onModel ? (
-            <button className="chip chip-button" title={t('Model')} aria-haspopup="dialog" disabled={disabled} onClick={onModel}>
-              {model || t('Model')}
+            <button className={`chip chip-button model-chip${yolo ? ' yolo' : ''}`} title={modelTitle} aria-haspopup="dialog" disabled={disabled} onClick={onModel}>
+              {modelChipBody}
             </button>
           ) : model ? (
-            <span className="chip" title={t('Model')}>
-              {model}
+            <span className={`chip model-chip${yolo ? ' yolo' : ''}`} title={modelTitle}>
+              {modelChipBody}
             </span>
           ) : null}
           {onContext ? (

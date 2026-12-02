@@ -16,6 +16,8 @@
   --accent-time: rgba(224, 171, 71, 0.75);
   --aura: #6194fa;
   --warning: #ffa83d;
+  /* YOLO on the composer's model chip (issue 1061). */
+  --yolo: #d9822b;
   --success: #30d158;
   --danger: #ff6b6b;
   /* Status colors (Eric, 2026-11-20: each status its own; gold is for buttons): working, and Pulse. */
@@ -72,6 +74,7 @@
     --accent-time: rgba(150, 105, 25, 0.85);
     --aura: #3b6fe0;
     --warning: #c76a00;
+    --yolo: #c66f1c;
     --success: #1f9d48;
     --danger: #d43c3c;
     --working: #2f62d0;

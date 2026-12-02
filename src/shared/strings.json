@@ -53759,36 +53759,6 @@
     "zh-Hans": "请向制作者索取新版本。",
     "zh-Hant": "請向製作者索取新版本。"
   },
-  "YOLO": {
-    "de": "YOLO",
-    "es": "YOLO",
-    "fr": "YOLO",
-    "id": "YOLO",
-    "it": "YOLO",
-    "ja": "YOLO",
-    "ko": "YOLO",
-    "pl": "YOLO",
-    "pt-BR": "YOLO",
-    "ru": "YOLO",
-    "tr": "YOLO",
-    "zh-Hans": "YOLO",
-    "zh-Hant": "YOLO"
-  },
-  "Turn off": {
-    "de": "Ausschalten",
-    "es": "Desactivar",
-    "fr": "Désactiver",
-    "id": "Matikan",
-    "it": "Disattiva",
-    "ja": "オフにする",
-    "ko": "끄기",
-    "pl": "Wyłącz",
-    "pt-BR": "Desativar",
-    "ru": "Выключить",
-    "tr": "Kapat",
-    "zh-Hans": "关闭",
-    "zh-Hant": "關閉"
-  },
   "Tool actions in this chat run without asking.": {
     "de": "Werkzeugaktionen in diesem Chat laufen ohne Nachfrage.",
     "es": "Las acciones de herramientas de este chat se ejecutan sin preguntar.",
@@ -53803,21 +53773,6 @@
     "tr": "Bu sohbetteki araç işlemleri sormadan çalışır.",
     "zh-Hans": "此聊天中的工具操作无需询问即可运行。",
     "zh-Hant": "此聊天中的工具操作無需詢問即可執行。"
-  },
-  "YOLO didn’t turn off: {reason}": {
-    "de": "YOLO wurde nicht ausgeschaltet: {reason}",
-    "es": "YOLO no se desactivó: {reason}",
-    "fr": "YOLO ne s’est pas désactivé : {reason}",
-    "id": "YOLO tidak mati: {reason}",
-    "it": "YOLO non si è disattivato: {reason}",
-    "ja": "YOLOをオフにできませんでした: {reason}",
-    "ko": "YOLO가 꺼지지 않았습니다: {reason}",
-    "pl": "YOLO się nie wyłączył: {reason}",
-    "pt-BR": "O YOLO não foi desativado: {reason}",
-    "ru": "YOLO не выключился: {reason}",
-    "tr": "YOLO kapanmadı: {reason}",
-    "zh-Hans": "YOLO 未能关闭：{reason}",
-    "zh-Hant": "YOLO 未能關閉：{reason}"
   },
   "Ask anything. ⌘ Enter sends, Enter adds a line.": {
     "de": "Frag alles. ⌘ Enter sendet, Enter fügt eine Zeile hinzu.",

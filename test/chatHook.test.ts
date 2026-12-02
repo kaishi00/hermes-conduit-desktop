@@ -1196,7 +1196,7 @@ describe("the profile's approval mode (issue 1061)", () => {
       await hook.result().setYolo(false)
     })
     expect(calls).toEqual([])
-    expect(yoloMark(hook.result().chat, () => undefined)).toEqual({ held: true, onTurnOff: undefined })
+    expect(yoloMark(hook.result().chat)).toEqual({ held: true })
   })
 
   it('sends no YOLO pick made before the profile\'s off mode was read', async () => {
