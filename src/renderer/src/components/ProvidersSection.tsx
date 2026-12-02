@@ -64,7 +64,7 @@ interface Props {
 }
 
 /**
- * Settings > Models' Providers, after the phone's Models & providers: the
+ * Settings > Models & providers' Providers, after the phone's Models & providers: the
  * connected providers, Add a provider and a provider's page, with a shared
  * key or one only this profile uses, a sign-in, or a custom endpoint.
  */

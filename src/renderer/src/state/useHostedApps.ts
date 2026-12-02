@@ -1,5 +1,5 @@
 /**
- * What Capabilities > Connectors' Apps and its pages share, after the phone's
+ * What Skills & tools > Connectors' Apps and its pages share, after the phone's
  * HostedAppsModel: the apps as Hermes last gave them, and an app's sign-in
  * while it runs. A sign-in opens the app's own page in the browser, then asks
  * Hermes how far it got every two seconds until the account is connected.

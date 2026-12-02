@@ -1,5 +1,5 @@
 /**
- * A chat's apps directory card opens Capabilities > Connectors' Browse Apps
+ * A chat's apps directory card opens Skills & tools > Connectors' Browse Apps
  * with Hermes' picks first, after the phone's. The card asks here; the app
  * opens Settings on it.
  */

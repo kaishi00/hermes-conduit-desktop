@@ -1,5 +1,5 @@
 /**
- * Settings > Capabilities > Plugins, after the phone's (CapabilitiesStore's
+ * Settings > Skills & tools > Plugins, after the phone's (CapabilitiesStore's
  * plugins, AgentPluginRow, PluginCatalogEntry): the agent plugins Hermes has,
  * from `/api/dashboard/plugins/hub`, and its curated catalog, from
  * `/api/dashboard/plugins/catalog`. Hermes' plugin routes act on the

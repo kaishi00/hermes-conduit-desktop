@@ -217,11 +217,11 @@ describe('revealSetting', () => {
   })
 
   it("reads a heading itself, and a page's title when no setting is asked for", () => {
-    const pane = page('<h1>Models</h1><h2 data-setting="models.helpers">Helper models</h2><select></select>')
+    const pane = page('<h1>Models &amp; providers</h1><h2 data-setting="models.helpers">Helper models</h2><select></select>')
     revealSetting(pane, ['models.helpers'])
     expect(document.activeElement?.textContent).toBe('Helper models')
     revealSetting(pane, [])
-    expect(document.activeElement?.textContent).toBe('Models')
+    expect(document.activeElement?.textContent).toBe('Models & providers')
   })
 
   it('waits for a row its page draws later', async () => {

@@ -1,5 +1,5 @@
 /**
- * Capabilities > Connectors' Apps, after the phone's (HostedApps.swift): the
+ * Skills & tools > Connectors' Apps, after the phone's (HostedApps.swift): the
  * apps Hermes reaches through Nous Portal's hosted connectors (Gmail, Slack,
  * Notion...), for the profile's own account. The catalog, the statuses, the
  * accounts and the rules are joined here into one row per app; the calls are

@@ -316,7 +316,7 @@ export function ModelPicker({ chat, profile, defaultModel, onClose, setModel, se
             )}
             <SwitchRow
               label={t('YOLO mode')}
-              title={t('YOLO automatically approves tool actions for this conversation only. Set the profile default in Workspace & safety.')}
+              title={t('YOLO automatically approves tool actions for this conversation only. Set the profile default in Approvals & safety.')}
               checked={chat.yolo === true}
               disabled={!!busy}
               onChange={on => void apply('yolo', () => setYolo(on))}

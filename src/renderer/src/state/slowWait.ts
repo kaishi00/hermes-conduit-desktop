@@ -1,7 +1,7 @@
 /**
  * A read that is taking longer than a host usually does, for a pane that has
  * nothing to draw until it answers: Settings > Usage waits on
- * `/api/analytics/usage`, Capabilities > Plugins on `/api/dashboard/plugins/hub`,
+ * `/api/analytics/usage`, Skills & tools > Plugins on `/api/dashboard/plugins/hub`,
  * and either route can take ten seconds or more on a host carrying a large
  * library (desktop#444). A bare "Loading…" for that long reads as a frozen
  * screen, so the pane says it is still working instead.

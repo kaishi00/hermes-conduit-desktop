@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /**
- * Settings > Usage and Capabilities > Plugins both wait on a dashboard route that
+ * Settings > Usage and Skills & tools > Plugins both wait on a dashboard route that
  * takes ten seconds or more on a host with a large library (desktop#444): the usage
  * route alone measured 14.7 s, the plugins hub 11.9 s. The pane must not wait for
  * them one after another, and it must say it is still working rather than sit on a
@@ -237,7 +237,7 @@ describe('Settings > Usage', () => {
   })
 })
 
-describe('Capabilities > Plugins', () => {
+describe('Skills & tools > Plugins', () => {
   it('says it is still working when the plugins hub takes longer than usual', async () => {
     vi.useFakeTimers()
     const view = await mount(PLUGINS_TAB, 'PluginsTab', { profile: 'default', query: '', host: undefined })
@@ -254,7 +254,7 @@ describe('Capabilities > Plugins', () => {
   })
 })
 
-describe('Capabilities > Plugins, one answer at a time', () => {
+describe('Skills & tools > Plugins, one answer at a time', () => {
   it('says the catalog is still working when it alone takes longer than usual (desktop#477)', async () => {
     vi.useFakeTimers()
     const view = await mount(PLUGINS_TAB, 'PluginsTab', { profile: 'default', query: '', host: undefined })
@@ -307,7 +307,7 @@ const KEPT_ROUTE = '/api/plugins/conduit_push/plugin-catalog'
 const HERMES_ROUTE = '/api/dashboard/plugins/catalog'
 const catalogRows = (host: HTMLElement) => [...host.querySelectorAll('.cap-row')].map(row => row.textContent ?? '')
 
-describe('Capabilities > Plugins, the catalog kept and the plugin\'s copy (notifier#1166)', () => {
+describe('Skills & tools > Plugins, the catalog kept and the plugin\'s copy (notifier#1166)', () => {
   afterEach(() => setLargeStore(null))
 
   it('draws the catalog kept from last time until the fresh one lands, which replaces it', async () => {

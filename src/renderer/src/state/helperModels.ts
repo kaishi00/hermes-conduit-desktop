@@ -1,5 +1,5 @@
 /**
- * Settings > Models, after the phone's Models & providers: the model new
+ * Settings > Models & providers, after the phone's Models & providers: the model new
  * chats start on, and the helper models, the smaller jobs Hermes runs beside
  * a profile's chats (titles, compaction, image reading and the rest of
  * /api/model/auxiliary), each on the chat model unless it has one of its own.

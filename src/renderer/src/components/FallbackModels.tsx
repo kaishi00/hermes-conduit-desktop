@@ -17,7 +17,7 @@ interface Props {
   delegate?: boolean
 }
 
-/** Settings > Models' Fallback models, and Memory & delegation's Delegate fallback models, after the phone's. */
+/** Settings > Models & providers' Fallback models, and Memory & delegation's Delegate fallback models, after the phone's. */
 export function FallbackModels({ profile, delegate = false }: Props) {
   const key = delegate ? 'delegation.fallback_providers' : 'fallback_providers'
   const [entries, setEntries] = useState<Fallback[] | null>(null)

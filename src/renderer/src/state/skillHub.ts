@@ -1,5 +1,5 @@
 /**
- * Settings > Capabilities > Skills > Skill Hub, after the phone's: the Hermes
+ * Settings > Skills & tools > Skills > Skill Hub, after the phone's: the Hermes
  * Index's featured skills (/api/skills/hub/sources), a search across the
  * profile's sources (/search), and a skill's page with Hermes' install-time
  * security scan (/scan), its SKILL.md (/preview) and Install (/install). A hub

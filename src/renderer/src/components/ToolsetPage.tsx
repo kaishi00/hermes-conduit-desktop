@@ -42,10 +42,10 @@ function statusBadge(status: string) {
 }
 
 /**
- * A toolset's page in Capabilities > Tools, after the phone's: its backends,
+ * A toolset's page in Skills & tools > Tools, after the phone's: its backends,
  * each with its readiness and keys, Use This Backend, and for image and
  * video generation the active backend's models, the one in use checked.
- * Settings > Models' Image generation row opens it too. Each opens on what
+ * Settings > Models & providers' Image generation row opens it too. Each opens on what
  * it showed last time for the profile, while Hermes is asked again.
  */
 export function ToolsetPage({ name, label, profile, onBack }: Props) {

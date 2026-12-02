@@ -11,7 +11,7 @@ const AUXILIARY = '/api/model/auxiliary'
 
 /**
  * Pick who answers automatically: the model that picks, the default profile's Group router helper, which Hermes
- * uses for every auto-routed room on this Hermes (hermes-conduit#2909). Change opens Settings > Models for the
+ * uses for every auto-routed room on this Hermes (hermes-conduit#2909). Change opens Settings > Models & providers for the
  * default profile. Shown once Hermes lists the slot (the plugin adds it from 0.187.0).
  */
 function RouterModelRow({ mainBot, onOpen }: { mainBot: string; onOpen: () => void }) {

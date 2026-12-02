@@ -1,5 +1,5 @@
 /**
- * A link into Settings > Models for one profile, after the phone's: Group
+ * A link into Settings > Models & providers for one profile, after the phone's: Group
  * Settings' router model opens the default profile's helper models there
  * (hermes-conduit#2909). The link asks here; the app opens Settings on it.
  */

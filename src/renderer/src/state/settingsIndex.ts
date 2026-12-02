@@ -76,10 +76,10 @@ export const SETTINGS_PAGES: Record<Exclude<SettingsPage, 'main'>, PageInfo> = {
   calls: { title: () => t('Calls from Hermes'), detail: () => t('When Hermes may phone you'), needs: 'connected' },
   keys: { title: () => t('Keys & Quick Ask'), detail: () => t('Quick Ask, call keys and keyboard shortcuts') },
   // How Hermes works.
-  models: { title: () => t('Models'), detail: () => t('Chat model and helper models'), needs: 'connected' },
+  models: { title: () => t('Models & providers'), detail: () => t('Chat model and helper models'), needs: 'connected' },
   memory: { title: () => t('Memory & delegation'), detail: () => t('Memory, compression, and child agents'), needs: 'connected' },
-  capabilities: { title: () => t('Capabilities'), detail: () => t('Skills, tools, connectors, and plugins'), needs: 'connected' },
-  workspace: { title: () => t('Workspace & safety'), detail: () => t('Working directory, approvals, and privacy'), needs: 'connected' },
+  capabilities: { title: () => t('Skills & tools'), detail: () => t('Skills, tools, connectors, and plugins'), needs: 'connected' },
+  workspace: { title: () => t('Approvals & safety'), detail: () => t('Working directory, approvals, and privacy'), needs: 'connected' },
   vault: { title: () => t('Passwords & logins'), detail: () => t('Logins, cards and password managers Hermes signs in with'), needs: 'connected' },
   advanced: { title: () => t('Advanced'), detail: () => t('Turn limits, terminal, and tool output'), needs: 'connected' },
   // What Hermes can see & do.
@@ -261,7 +261,7 @@ function drawnSettings(): IndexedSetting[] {
     { id: 'chat.startAfter', label: t('Start asking after'), page: 'chat', section: t('Predictive'), fallback: 'chat.suggest' },
     { id: 'chat.predictionModel', label: t('Predictions use'), page: 'chat', section: t('Predictive'), fallback: 'chat.suggest' },
 
-    // Workspace & safety, below the profile's rows.
+    // Approvals & safety, below the profile's rows.
     { id: 'workspace.terminals', label: t('Allow terminals'), page: 'workspace', section: t('Terminals') },
 
     // Models.

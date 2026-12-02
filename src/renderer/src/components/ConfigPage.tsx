@@ -41,7 +41,7 @@ interface Props {
 
 /**
  * A page of a profile's config rows, after the phone's ProfileConfigSettingsPage
- * (Workspace & safety, Advanced): each row saves as it changes, in turn with
+ * (Approvals & safety, Advanced): each row saves as it changes, in turn with
  * every other config save, and a row Hermes' schema doesn't list isn't shown.
  */
 export function ConfigPage({ title, subtitle, sections, bots, profile: initialProfile, onBack, children }: Props) {

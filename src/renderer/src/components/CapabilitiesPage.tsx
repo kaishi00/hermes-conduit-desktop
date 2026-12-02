@@ -86,7 +86,7 @@ function Switch({ label, checked, disabled, onChange }: { label: string; checked
 }
 
 /**
- * Settings > Capabilities, after the phone's: Skills, Tools and Connectors
+ * Settings > Skills & tools, after the phone's: Skills, Tools and Connectors
  * for a bot's profile, each with its switch. A skill opens its SKILL.md; a
  * connector that's on is tested as the tab opens, and on Test Connection.
  * Switches reach Hermes one after another, in the order flipped. Connectors
@@ -501,7 +501,7 @@ export function CapabilitiesPage({ bots, profile: initialProfile, host, apps, on
         <button className="staged-remove" aria-label={t('Back')} title={t('Back')} onClick={onBack}>
           <Icon name="back" />
         </button>
-        <h1>{t('Capabilities')}</h1>
+        <h1>{t('Skills & tools')}</h1>
         <span className="spacer" />
         {bots.length > 1 ? (
           <Select className="language-select" value={profile} aria-label={t('Bot')} onChange={picked => setProfile(picked)}>
@@ -514,7 +514,7 @@ export function CapabilitiesPage({ bots, profile: initialProfile, host, apps, on
         ) : null}
       </div>
       <div className="cap-bar">
-        <div className="segmented" role="tablist" aria-label={t('Capabilities')}>
+        <div className="segmented" role="tablist" aria-label={t('Skills & tools')}>
           {(['skills', 'tools', 'connectors', 'plugins'] as CapabilityTab[]).map(id => (
             <button key={id} role="tab" data-setting={TAB_SETTINGS[id]} aria-selected={tab === id} aria-pressed={tab === id} onClick={() => setTab(id)}>
               {id === 'skills' ? t('Skills') : id === 'tools' ? t('Tools') : id === 'connectors' ? t('Connectors') : t('Plugins')}

@@ -648,7 +648,7 @@ function Shell({
     window.addEventListener('storage', follow)
     return () => window.removeEventListener('storage', follow)
   }, [])
-  // A chat's apps card opens Settings > Capabilities > Browse Apps.
+  // A chat's apps card opens Settings > Skills & tools > Browse Apps.
   const [appsRequest, setAppsRequest] = useState<AppsRequest | null>(null)
   // The rail brand's Your Picture: Settings opens on Appearance, where it's chosen.
   const [appearanceRequest, setAppearanceRequest] = useState<number | null>(null)
@@ -660,7 +660,7 @@ function Shell({
       }),
     []
   )
-  // Group Settings' router model opens Settings > Models for the default profile.
+  // Group Settings' router model opens Settings > Models & providers for the default profile.
   const [modelsRequest, setModelsRequest] = useState<ModelsRequest | null>(null)
   useEffect(
     () =>
@@ -4198,7 +4198,7 @@ function Settings({
   onShortcuts: () => void
   appsRequest: AppsRequest | null
   onAppsRequestTaken: () => void
-  /** Settings > Models for this profile, asked from Group Settings. */
+  /** Settings > Models & providers for this profile, asked from Group Settings. */
   modelsRequest: ModelsRequest | null
   onModelsRequestTaken: () => void
   /** A Link invite opened from another app: Multiplayer opens it. */
@@ -4587,7 +4587,7 @@ function Settings({
       <SettingsPane pane={pane}>
         <ConfigPage
           key={page}
-          title={page === 'workspace' ? t('Workspace & safety') : t('Advanced')}
+          title={page === 'workspace' ? t('Approvals & safety') : t('Advanced')}
           subtitle={
             page === 'workspace'
               ? t('Working defaults and safeguards for this profile.')

@@ -75,7 +75,7 @@ function AppRow({ app, onOpen }: { app: HostedApp; onOpen: () => void }) {
 }
 
 /**
- * Capabilities > Connectors' Apps, above the MCP servers: your apps, and the
+ * Skills & tools > Connectors' Apps, above the MCP servers: your apps, and the
  * others a search finds, then Connect an App or Browse Apps. Nothing shows
  * on a Hermes without Nous Portal's connectors.
  */

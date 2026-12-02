@@ -7497,7 +7497,7 @@ code.file-link:hover {
   align-items: flex-start;
 }
 
-/* Settings > Models */
+/* Settings > Models & providers */
 .models-select {
   max-width: 300px;
 }
@@ -7597,7 +7597,7 @@ canvas.orb {
   padding-left: 18px;
 }
 
-/* Settings > Capabilities: a row per skill, toolset or connector with its switch. */
+/* Settings > Skills & tools: a row per skill, toolset or connector with its switch. */
 .cap-bar {
   display: flex;
   flex-wrap: wrap;
@@ -8180,7 +8180,7 @@ button.cap-row-text {
   text-overflow: ellipsis;
 }
 
-/* Settings > Models' Providers. */
+/* Settings > Models & providers' Providers. */
 .provider-list {
   list-style: none;
   margin: 0;
@@ -10519,7 +10519,7 @@ a.ask-btn[aria-disabled='true'] {
   font-size: 13px;
 }
 
-/* Capabilities > Connectors' Apps, through Nous Portal. */
+/* Skills & tools > Connectors' Apps, through Nous Portal. */
 .app-row {
   display: flex;
   align-items: center;

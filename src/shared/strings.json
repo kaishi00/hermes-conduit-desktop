@@ -4004,21 +4004,6 @@
     "zh-Hans": "已取消。",
     "zh-Hant": "已取消。"
   },
-  "Capabilities": {
-    "de": "Fähigkeiten",
-    "es": "Capacidades",
-    "fr": "Capacités",
-    "id": "Kemampuan",
-    "it": "Funzionalità",
-    "ja": "機能",
-    "ko": "기능",
-    "pl": "Możliwości",
-    "pt-BR": "Recursos",
-    "ru": "Возможности",
-    "tr": "Yetenekler",
-    "zh-Hans": "技能与工具",
-    "zh-Hant": "能力"
-  },
   "Capacity": {
     "de": "Kapazität",
     "es": "Capacidad",
@@ -18808,21 +18793,6 @@
     "tr": "Model adı",
     "zh-Hans": "模型名称",
     "zh-Hant": "模型名稱"
-  },
-  "Models": {
-    "de": "Modelle",
-    "es": "Modelos",
-    "fr": "Modèles",
-    "id": "Model",
-    "it": "Modelli",
-    "ja": "モデル",
-    "ko": "모델",
-    "pl": "Modele",
-    "pt-BR": "Modelos",
-    "ru": "Модели",
-    "tr": "Modeller",
-    "zh-Hans": "模型",
-    "zh-Hant": "模型"
   },
   "Moderate effect": {
     "de": "Mittlere Wirkung",
@@ -38474,21 +38444,6 @@
     "zh-Hans": "工作区",
     "zh-Hant": "工作區"
   },
-  "Workspace & safety": {
-    "de": "Umgebung & Schutz",
-    "es": "Entorno y seguridad",
-    "fr": "Dossier et sécurité",
-    "id": "Folder & keamanan",
-    "it": "Cartella e sicurezza",
-    "ja": "ワークスペースと安全性",
-    "ko": "작업 공간 및 안전",
-    "pl": "Folder i ochrona",
-    "pt-BR": "Ambiente e proteção",
-    "ru": "Среда и защита",
-    "tr": "Ortam ve güvenlik",
-    "zh-Hans": "工作区与安全",
-    "zh-Hant": "工作區與安全性"
-  },
   "Workstream Model": {
     "de": "Modell für Workstreams",
     "es": "Modelo de los flujos de trabajo",
@@ -38698,21 +38653,6 @@
     "tr": "Bir dosya yazıldı",
     "zh-Hans": "写入了文件",
     "zh-Hant": "寫入了檔案"
-  },
-  "YOLO automatically approves tool actions for this conversation only. Set the profile default in Workspace & safety.": {
-    "de": "YOLO gibt Tool-Aktionen nur für diese Unterhaltung automatisch frei. Den Standard des Profils legst du unter „Arbeitsbereich & Sicherheit“ fest.",
-    "es": "YOLO aprueba automáticamente las acciones de herramientas solo en esta conversación. Define el valor predeterminado del perfil en Espacio de trabajo y seguridad.",
-    "fr": "YOLO approuve automatiquement les actions d'outils pour cette conversation uniquement. Définissez la valeur par défaut du profil dans Espace de travail et sécurité.",
-    "id": "YOLO menyetujui tindakan alat secara otomatis hanya untuk percakapan ini. Atur default profil di Ruang kerja & keamanan.",
-    "it": "YOLO approva automaticamente le azioni degli strumenti solo per questa conversazione. Imposta il valore predefinito del profilo in Spazio di lavoro e sicurezza.",
-    "ja": "YOLOは、このチャットに限りツールの操作を自動承認します。プロファイルのデフォルトは「ワークスペースと安全性」で設定してください。",
-    "ko": "YOLO는 이 대화에서만 도구 작업을 자동 승인해요. 프로필 기본값은 ‘작업 공간 및 안전’에서 설정하세요.",
-    "pl": "YOLO automatycznie zatwierdza działania narzędzi tylko w tej rozmowie. Domyślne ustawienie profilu zmienisz w sekcji Obszar roboczy i bezpieczeństwo.",
-    "pt-BR": "O YOLO aprova automaticamente as ações de ferramentas somente nesta conversa. Defina o padrão do perfil em Espaço de trabalho e segurança.",
-    "ru": "YOLO автоматически разрешает действия инструментов только в этом чате. Значение по умолчанию для профиля задаётся в разделе «Рабочее пространство и безопасность».",
-    "tr": "YOLO, araç eylemlerini yalnızca bu konuşma için otomatik olarak onaylar. Profil varsayılanını Çalışma alanı ve güvenlik bölümünde ayarlayın.",
-    "zh-Hans": "YOLO 仅为此对话自动批准工具操作。请在“工作区与安全”中设置档案默认值。",
-    "zh-Hant": "YOLO 只會為此對話自動核准工具動作。請在「工作區與安全性」中設定設定檔的預設值。"
   },
   "YOLO mode": {
     "de": "YOLO-Modus",
@@ -46874,21 +46814,6 @@
     "zh-Hans": "图像生成",
     "zh-Hant": "圖像生成"
   },
-  "The backend and model Hermes makes pictures with, as in Capabilities > Tools.": {
-    "de": "Das Backend und Modell, mit dem Hermes Bilder erstellt, wie unter Fähigkeiten > Tools.",
-    "es": "El backend y el modelo con los que Hermes crea imágenes, como en Capacidades > Herramientas.",
-    "fr": "Le backend et le modèle avec lesquels Hermes crée des images, comme dans Capacités > Outils.",
-    "id": "Backend dan model yang dipakai Hermes untuk membuat gambar, seperti di Kemampuan > Alat.",
-    "it": "Il backend e il modello con cui Hermes crea immagini, come in Funzionalità > Strumenti.",
-    "ja": "Hermes が画像を作るバックエンドとモデル（機能 > ツールと同じ）。",
-    "ko": "Hermes가 그림을 만드는 백엔드와 모델입니다. 기능 > 도구와 같습니다.",
-    "pl": "Backend i model, którymi Hermes tworzy obrazy, jak w Możliwości > Narzędzia.",
-    "pt-BR": "O backend e o modelo com que o Hermes cria imagens, como em Recursos > Ferramentas.",
-    "ru": "Бэкенд и модель, которыми Hermes создаёт изображения, как в «Возможности > Инструменты».",
-    "tr": "Hermes’in resim yaptığı arka uç ve model, Yetenekler > Araçlar’daki gibi.",
-    "zh-Hans": "Hermes 生成图片所用的后端和模型，与“能力 > 工具”中相同。",
-    "zh-Hant": "Hermes 產生圖片所用的後端和模型，與「功能 > 工具」中相同。"
-  },
   "Couldn’t read this backend’s models.": {
     "de": "Die Modelle dieses Backends konnten nicht gelesen werden.",
     "es": "No se pudieron leer los modelos de este backend.",
@@ -53503,5 +53428,80 @@
     "tr": "Bir sorun bildirimi için arama izleri ve cihaz raporları",
     "zh-Hans": "用于问题反馈的通话记录和设备报告",
     "zh-Hant": "用於問題回報的通話記錄和裝置報告"
+  },
+  "Skills & tools": {
+    "de": "Skills & Tools",
+    "es": "Habilidades y herramientas",
+    "fr": "Compétences et outils",
+    "id": "Skill & alat",
+    "it": "Skill e strumenti",
+    "ja": "スキルとツール",
+    "ko": "스킬 및 도구",
+    "pl": "Umiejętności i narzędzia",
+    "pt-BR": "Habilidades e ferramentas",
+    "ru": "Навыки и инструменты",
+    "tr": "Beceriler ve araçlar",
+    "zh-Hans": "技能与工具",
+    "zh-Hant": "技能與工具"
+  },
+  "Approvals & safety": {
+    "de": "Freigaben & Schutz",
+    "es": "Aprobaciones y seguridad",
+    "fr": "Approbations et sécurité",
+    "id": "Persetujuan & keamanan",
+    "it": "Approvazioni e sicurezza",
+    "ja": "承認と安全性",
+    "ko": "승인 및 안전",
+    "pl": "Zatwierdzenia i ochrona",
+    "pt-BR": "Aprovações e proteção",
+    "ru": "Подтверждения и защита",
+    "tr": "Onaylar ve güvenlik",
+    "zh-Hans": "审批与安全",
+    "zh-Hant": "核准與安全性"
+  },
+  "Models & providers": {
+    "de": "Modelle & Anbieter",
+    "es": "Modelos y proveedores",
+    "fr": "Modèles et fournisseurs",
+    "id": "Model & penyedia",
+    "it": "Modelli e provider",
+    "ja": "モデルとプロバイダ",
+    "ko": "모델 및 제공자",
+    "pl": "Modele i dostawcy",
+    "pt-BR": "Modelos e provedores",
+    "ru": "Модели и провайдеры",
+    "tr": "Modeller ve sağlayıcılar",
+    "zh-Hans": "模型与提供方",
+    "zh-Hant": "模型與供應商"
+  },
+  "YOLO automatically approves tool actions for this conversation only. Set the profile default in Approvals & safety.": {
+    "de": "YOLO gibt Tool-Aktionen nur für diese Unterhaltung automatisch frei. Den Standard des Profils legst du unter „Freigaben & Schutz“ fest.",
+    "es": "YOLO aprueba automáticamente las acciones de herramientas solo en esta conversación. Define el valor predeterminado del perfil en Aprobaciones y seguridad.",
+    "fr": "YOLO approuve automatiquement les actions d'outils pour cette conversation uniquement. Définissez la valeur par défaut du profil dans Approbations et sécurité.",
+    "id": "YOLO menyetujui tindakan alat secara otomatis hanya untuk percakapan ini. Atur default profil di Persetujuan & keamanan.",
+    "it": "YOLO approva automaticamente le azioni degli strumenti solo per questa conversazione. Imposta il valore predefinito del profilo in Approvazioni e sicurezza.",
+    "ja": "YOLOは、このチャットに限りツールの操作を自動承認します。プロファイルのデフォルトは「承認と安全性」で設定してください。",
+    "ko": "YOLO는 이 대화에서만 도구 작업을 자동 승인해요. 프로필 기본값은 ‘승인 및 안전’에서 설정하세요.",
+    "pl": "YOLO automatycznie zatwierdza działania narzędzi tylko w tej rozmowie. Domyślne ustawienie profilu zmienisz w sekcji Zatwierdzenia i ochrona.",
+    "pt-BR": "O YOLO aprova automaticamente as ações de ferramentas somente nesta conversa. Defina o padrão do perfil em Aprovações e proteção.",
+    "ru": "YOLO автоматически разрешает действия инструментов только в этом чате. Значение по умолчанию для профиля задаётся в разделе «Подтверждения и защита».",
+    "tr": "YOLO, araç eylemlerini yalnızca bu konuşma için otomatik olarak onaylar. Profil varsayılanını Onaylar ve güvenlik bölümünde ayarlayın.",
+    "zh-Hans": "YOLO 仅为此对话自动批准工具操作。请在“审批与安全”中设置档案默认值。",
+    "zh-Hant": "YOLO 只會為此對話自動核准工具動作。請在「核准與安全性」中設定設定檔的預設值。"
+  },
+  "The backend and model Hermes makes pictures with, as in Skills & tools > Tools.": {
+    "de": "Das Backend und Modell, mit dem Hermes Bilder erstellt, wie unter Skills & Tools > Tools.",
+    "es": "El backend y el modelo con los que Hermes crea imágenes, como en Habilidades y herramientas > Herramientas.",
+    "fr": "Le backend et le modèle avec lesquels Hermes crée des images, comme dans Compétences et outils > Outils.",
+    "id": "Backend dan model yang dipakai Hermes untuk membuat gambar, seperti di Skill & alat > Alat.",
+    "it": "Il backend e il modello con cui Hermes crea immagini, come in Skill e strumenti > Strumenti.",
+    "ja": "Hermes が画像を作るバックエンドとモデル（スキルとツール > ツールと同じ）。",
+    "ko": "Hermes가 그림을 만드는 백엔드와 모델입니다. 스킬 및 도구 > 도구와 같습니다.",
+    "pl": "Backend i model, którymi Hermes tworzy obrazy, jak w Umiejętności i narzędzia > Narzędzia.",
+    "pt-BR": "O backend e o modelo com que o Hermes cria imagens, como em Habilidades e ferramentas > Ferramentas.",
+    "ru": "Бэкенд и модель, которыми Hermes создаёт изображения, как в «Навыки и инструменты > Инструменты».",
+    "tr": "Hermes’in resim yaptığı arka uç ve model, Beceriler ve araçlar > Araçlar’daki gibi.",
+    "zh-Hans": "Hermes 生成图片所用的后端和模型，与“技能与工具 > 工具”中相同。",
+    "zh-Hant": "Hermes 產生圖片所用的後端和模型，與「技能與工具 > 工具」中相同。"
   }
 }

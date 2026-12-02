@@ -1,5 +1,5 @@
 /**
- * Settings > Capabilities, after the phone's: the profile's installed skills
+ * Settings > Skills & tools, after the phone's: the profile's installed skills
  * (/api/skills), its toolsets (/api/tools/toolsets) and its MCP servers
  * (/api/mcp/servers), each with its switch, and a server's test. Changes
  * apply to new sessions.

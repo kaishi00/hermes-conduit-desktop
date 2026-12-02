@@ -1,5 +1,5 @@
 /**
- * A toolset's page in Capabilities > Tools, after the phone's
+ * A toolset's page in Skills & tools > Tools, after the phone's
  * CapabilityToolsetDetailPage: its backends from Hermes'
  * `/api/tools/toolsets/<name>/config` (each with its readiness and the keys
  * it needs) and, for image and video generation, the active backend's

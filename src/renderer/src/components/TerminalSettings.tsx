@@ -4,7 +4,7 @@ import { gateway } from '../gateway'
 import { settingsPath } from '../state/terminals'
 
 /**
- * Settings > Workspace & safety > Terminals (Eric, 2026-11-26, the coding
+ * Settings > Approvals & safety > Terminals (Eric, 2026-11-26, the coding
  * workspace's B): whether the workbench may open shells on this Hermes host.
  * It's the host's setting, for every profile and app; turning it off ends
  * every terminal running there. Hidden where the host can't run them (an

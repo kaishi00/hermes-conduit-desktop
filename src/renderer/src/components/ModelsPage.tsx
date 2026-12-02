@@ -36,7 +36,7 @@ interface Props {
 const withProfile = (path: string, profile: string) => (profile && profile !== 'default' ? `${path}?profile=${encodeURIComponent(profile)}` : path)
 
 /**
- * Settings > Models, after the phone's Models & providers: the model new
+ * Settings > Models & providers, after the phone's Models & providers: the model new
  * chats start on and each helper model. A pick saves at once (a guarded
  * model asks first), for new chats; a running chat keeps its own.
  */
@@ -54,7 +54,7 @@ export function ModelsPage({ bots, profile: initialProfile, onBack }: Props) {
   const [saveError, setSaveError] = useState<string | null>(null)
   const [saving, setSaving] = useState<string | null>(null)
   const generation = useRef(0)
-  /** Image generation's page: its backend and model, as in Capabilities > Tools. */
+  /** Image generation's page: its backend and model, as in Skills & tools > Tools. */
   const [imageOpen, setImageOpen] = useState(false)
 
   const load = useCallback(async () => {
@@ -133,7 +133,7 @@ export function ModelsPage({ bots, profile: initialProfile, onBack }: Props) {
         <button className="staged-remove" aria-label={t('Back')} title={t('Back')} onClick={onBack}>
           <Icon name="back" />
         </button>
-        <h1>{t('Models')}</h1>
+        <h1>{t('Models & providers')}</h1>
         <span className="spacer" />
         {bots.length > 1 ? (
           <Select className="language-select" value={profile} aria-label={t('Bot')} onChange={picked => setProfile(picked)}>
@@ -206,7 +206,7 @@ export function ModelsPage({ bots, profile: initialProfile, onBack }: Props) {
           <FallbackModels key={`fallbacks:${profile}`} profile={profile} />
           <section className="pset-section">
             <h2 data-setting="models.image">{t('Image generation')}</h2>
-            <p className="meta">{t('The backend and model Hermes makes pictures with, as in Capabilities > Tools.')}</p>
+            <p className="meta">{t('The backend and model Hermes makes pictures with, as in Skills & tools > Tools.')}</p>
             <button className="pset-link" onClick={() => setImageOpen(true)}>
               <span>{t('Image generation')}</span>
               <Icon name="chevron" />

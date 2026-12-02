@@ -187,7 +187,7 @@ export function chatSections(config: Row): Section[] {
   ]
 }
 
-/** Settings > Workspace & safety's rows, after the phone's. */
+/** Settings > Approvals & safety's rows, after the phone's. */
 export function workspaceSections(): Section[] {
   return [
     {
