@@ -7635,6 +7635,21 @@ canvas.orb {
   background: var(--surface);
   color: inherit;
 }
+.cap-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.cap-section-head h2 {
+  margin: 0;
+}
+/* Add MCP Server's JSON and arguments. */
+.mcp-json {
+  font-family: var(--mono);
+  font-size: 12px;
+  resize: vertical;
+}
 .cap-row {
   display: flex;
   align-items: center;

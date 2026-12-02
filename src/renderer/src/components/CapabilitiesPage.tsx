@@ -33,6 +33,7 @@ import { useMouseBack } from '../state/mouseBack'
 import { Select } from './Select'
 import { ToolsetPage } from './ToolsetPage'
 import { PageLoading } from './PageLoading'
+import { AddMcpServer } from './AddMcpServer'
 
 interface Props {
   bots: { name: string; title: string }[]
@@ -107,6 +108,8 @@ export function CapabilitiesPage({ bots, profile: initialProfile, host, apps, on
   const [open, setOpen] = useState<{ skill: Skill; text: string | null; error?: string } | null>(null)
   useMouseBack(open ? () => setOpen(null) : null)
   const [openServer, setOpenServer] = useState<string | null>(null)
+  /** Add MCP Server, over the Connectors tab. */
+  const [addingServer, setAddingServer] = useState(false)
   const [hubOpen, setHubOpen] = useState(false)
   /** A toolset's page (its backends, and an image or video backend's model), over the tab. */
   const [openToolset, setOpenToolset] = useState<Toolset | null>(null)
@@ -147,7 +150,8 @@ export function CapabilitiesPage({ bots, profile: initialProfile, host, apps, on
   )
 
   const load = useCallback(
-    async (which: CapabilityTab) => {
+    /** `tested`: only that server is tested (one just added), not every one that's on. */
+    async (which: CapabilityTab, tested?: string) => {
       const mine = generation.current
       setErrors(all => ({ ...all, [which]: undefined }))
       try {
@@ -171,7 +175,7 @@ export function CapabilitiesPage({ bots, profile: initialProfile, host, apps, on
           setServers(list)
           keep(raw)
           // Each server that's on is tested as the tab opens, a few at a time.
-          const on = list.filter(server => server.enabled)
+          const on = list.filter(server => server.enabled && (tested === undefined || server.name === tested))
           for (let i = 0; i < on.length; i += 3) {
             if (generation.current !== mine) return
             await Promise.all(on.slice(i, i + 3).map(server => test(server.name, mine)))
@@ -199,6 +203,7 @@ export function CapabilitiesPage({ bots, profile: initialProfile, host, apps, on
     setTests({})
     setOpen(null)
     setOpenServer(null)
+    setAddingServer(false)
     setHubOpen(false)
     setOpenToolset(null)
     const ask = appsAsk.current
@@ -395,14 +400,27 @@ export function CapabilitiesPage({ bots, profile: initialProfile, host, apps, on
   const connectorsTab = () => [appsSection, <div key="servers">{serversList()}</div>]
 
   const serversList = () => {
-    if (!servers) return loadingOrError('connectors')
-    if (!servers.length) return <p className="meta">{t('No connectors yet')}</p>
-    const shown = filterServers(servers, query)
-    if (!shown.length) return <p className="meta">{t('No matching connectors')}</p>
+    const head = (
+      <div className="cap-section-head">
+        <h2>{t('Connectors')}</h2>
+        <button className="secondary" onClick={() => setAddingServer(true)}>
+          {t('Add MCP Server')}
+        </button>
+      </div>
+    )
+    const shown = servers ? filterServers(servers, query) : []
     return (
       <section className="pset-section">
-        <h2>{t('Connectors')}</h2>
-        <p className="meta">{t('Each server is tested when this page opens. Changes apply to new sessions.')}</p>
+        {head}
+        {!servers ? (
+          loadingOrError('connectors')
+        ) : !servers.length ? (
+          <p className="meta">{t('No connectors yet')}</p>
+        ) : !shown.length ? (
+          <p className="meta">{t('No matching connectors')}</p>
+        ) : (
+          <p className="meta">{t('Each server is tested when this page opens. Changes apply to new sessions.')}</p>
+        )}
         {shown.map(server => {
           const result = tests[server.name]
           const expanded = openServer === server.name
@@ -455,6 +473,20 @@ export function CapabilitiesPage({ bots, profile: initialProfile, host, apps, on
     )
   }
 
+  if (addingServer)
+    return (
+      <AddMcpServer
+        key={profile}
+        profile={profile}
+        botTitle={bots.find(bot => bot.name === profile)?.title ?? profile}
+        onBack={() => setAddingServer(false)}
+        onAdded={name => {
+          setAddingServer(false)
+          setOpenServer(name)
+          void load('connectors', name)
+        }}
+      />
+    )
   if (appsPage?.slug)
     return (
       <HostedAppPage
