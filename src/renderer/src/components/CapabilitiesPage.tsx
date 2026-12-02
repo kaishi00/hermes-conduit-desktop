@@ -525,6 +525,8 @@ export function CapabilitiesPage({ bots, profile: initialProfile, host, apps, on
             />
           </div>
         ) : null}
+        {/* A refused switch here says so here, not only back on the list. */}
+        {problem ? <p className="error-text">{problem}</p> : null}
         <section className="pset-section cap-skill-body">
           <h2>{t('Instructions')}</h2>
           {open.error ? (
