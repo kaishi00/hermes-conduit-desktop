@@ -32,6 +32,11 @@ describe('voice in the chats list', () => {
     expect(by.job1!.sourceKind).toBe('voice_job')
     expect(by.job1!.preview).toBe('From Call')
     expect(by.classic1!.sourceKind).toBe('voice')
+    // Only a line voice gave keeps it over the newest message (latestPreviews' keepsVoiceLine).
+    expect(by.call1!.voiceLine).toBe(true)
+    expect(by.job1!.voiceLine).toBe(true)
+    expect(by.classic1!.voiceLine).toBeUndefined()
+    expect(by.plain!.voiceLine).toBeUndefined()
     expect(by.kept!.sourceKind).toBe('telegram')
     expect(underSource(by.kept!, 'voice')).toBe(true)
     expect(underSource(by.kept!, 'telegram')).toBe(true)
