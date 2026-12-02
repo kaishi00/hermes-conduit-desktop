@@ -110,11 +110,11 @@ const COULD_NOT_ASK = 'Conduit could not ask the user to allow this, so nothing 
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
 /** How long each step of a look waits on the page (hide, picture, put back) before it gives up. */
 const LOOK_CAPTURE_MS = 5000
-/** `work`, or a rejection once `ms` have gone by; the timer goes when either settles. */
-const within = <T>(work: Promise<T>, ms: number): Promise<T> => {
+/** `work`, or a rejection naming `step` once `ms` have gone by; the timer goes when either settles. */
+const within = <T>(work: Promise<T>, ms: number, step: string): Promise<T> => {
   let timer: ReturnType<typeof setTimeout> | undefined
   const late = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => reject(new Error('timed out')), ms)
+    timer = setTimeout(() => reject(new Error(`${step} timed out`)), ms)
   })
   return Promise.race([work, late]).finally(() => clearTimeout(timer))
 }
@@ -587,18 +587,24 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
     try {
       const loading = () => browser.state(key).tabs.find(tab => tab.id === hands.tabId)?.loading === true
       for (let waited = 0; waited < READ_WAIT_MS && loading(); waited += 100) await sleep(100)
+      // Hermes gave up while the page loaded: nothing hidden, no picture.
+      if (cancelled()) return failure(LOOK_CANCELLED)
       // A secret field's characters and a payment form's frame are out of the picture, as they are out of the page's words.
       // Whatever happens to the picture, they are put back: a hide that half ran included. Every step has a limit, so
       // a page that stops answering can't hold up the browser's next action.
       let screenshot: string | null = null
       try {
-        await within(hands.contents.executeJavaScript(HIDE_SECRETS, true), LOOK_CAPTURE_MS)
-        screenshot = await within(hands.contents.capturePage().then(image => pictureOf(image)), LOOK_CAPTURE_MS)
-      } catch {
+        await within(hands.contents.executeJavaScript(HIDE_SECRETS, true), LOOK_CAPTURE_MS, 'hiding secret fields')
+        screenshot = await within(hands.contents.capturePage().then(image => pictureOf(image)), LOOK_CAPTURE_MS, 'the picture')
+      } catch (err) {
+        console.warn('[shared browser] a look took no picture:', err instanceof Error ? err.message : err)
         screenshot = null
       } finally {
-        await within(hands.contents.executeJavaScript(SHOW_SECRETS, true), LOOK_CAPTURE_MS).catch(() => undefined)
+        await within(hands.contents.executeJavaScript(SHOW_SECRETS, true), LOOK_CAPTURE_MS, 'showing secret fields again')
+          .catch(err => console.warn('[shared browser] a look could not put secret fields back:', err instanceof Error ? err.message : err))
       }
+      // Hermes gave up while the picture was taken: it isn't handed over.
+      if (cancelled()) return failure(LOOK_CANCELLED)
       if (!screenshot) return failure(NO_PICTURE)
       // Named by the tab it was taken of, not whichever is in front now.
       const tab = browser.state(key).tabs.find(open => open.id === hands.tabId)
@@ -624,7 +630,10 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
     const ticket = { cancelled: false }
     const waits = id ? `${found.host}\u001f${id}` : null
     if (waits) waiting.set(waits, ticket)
-    const mine = before.then(() => look(found, () => ticket.cancelled)).catch(() => failure(NO_PICTURE))
+    const mine = before.then(() => look(found, () => ticket.cancelled)).catch(err => {
+      console.warn('[shared browser] a look failed:', err)
+      return failure(NO_PICTURE)
+    })
     queue.set(found.key, mine)
     void mine.finally(() => {
       if (queue.get(found.key) === mine) queue.delete(found.key)

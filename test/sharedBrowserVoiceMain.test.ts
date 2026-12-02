@@ -198,6 +198,49 @@ describe("the bot's look at the page (drive_preview action look)", () => {
     expect(contents.capturePage).toHaveBeenCalledTimes(2)
   })
 
+  it('gives up on a page that stops answering, puts the fields back and lets the next look run', async () => {
+    const installed = app()
+    const browser = fake.browser!
+    browser.state.mockReturnValue({ key, tabs: [{ id: 't', url: 'https://example.com/', title: 'Example' }], activeId: 't', inWindow: false, working: false, paused: false })
+    browser.active.mockReturnValue({ tabId: 't', url: 'https://example.com/', title: 'Example', contents: {} })
+    const picture = { isEmpty: () => false, getSize: () => ({ width: 800, height: 600 }), resize: () => picture, toJPEG: () => Buffer.from('jpeg') }
+    const order: string[] = []
+    const contents = {
+      executeJavaScript: vi.fn(async (code: string) => (order.push(code.includes('defineProperty') ? 'hide' : 'show'), 0)),
+      capturePage: vi.fn(async () => picture)
+    }
+    contents.capturePage.mockImplementationOnce(() => new Promise(() => undefined))
+    browser.hands.mockReturnValue({ tabId: 't', contents, page: { who: {} } })
+    vi.useFakeTimers()
+    const hung = look(installed)
+    const next = installed.request('https://hermes.example.com', 'preview.act', { action: 'look', session_id: 's-1' }, 'r-9') as Promise<{ value: string }>
+    await vi.advanceTimersByTimeAsync(6000)
+    vi.useRealTimers()
+    const reply = JSON.parse((await hung).value) as Record<string, unknown>
+    expect(reply.success).toBe(false)
+    expect(reply).not.toHaveProperty('screenshot')
+    expect(JSON.parse((await next).value)).toMatchObject({ success: true })
+    expect(order).toEqual(['hide', 'show', 'hide', 'show'])
+  })
+
+  it('hands over no picture when Hermes gave up while it was taken', async () => {
+    const installed = app()
+    const browser = fake.browser!
+    browser.state.mockReturnValue({ key, tabs: [{ id: 't', url: 'https://example.com/', title: 'Example' }], activeId: 't', inWindow: false, working: false, paused: false })
+    browser.active.mockReturnValue({ tabId: 't', url: 'https://example.com/', title: 'Example', contents: {} })
+    const picture = { isEmpty: () => false, getSize: () => ({ width: 800, height: 600 }), resize: () => picture, toJPEG: () => Buffer.from('jpeg') }
+    let release!: () => void
+    const contents = { executeJavaScript: vi.fn(async () => 0), capturePage: vi.fn(() => new Promise(resolve => (release = () => resolve(picture)))) }
+    browser.hands.mockReturnValue({ tabId: 't', contents, page: { who: {} } })
+    const pending = installed.request('https://hermes.example.com', 'preview.act', { action: 'look', session_id: 's-1' }, 'r-8') as Promise<{ value: string }>
+    await vi.waitFor(() => expect(contents.capturePage).toHaveBeenCalledTimes(1))
+    installed.event('https://hermes.example.com', { type: 'request.cancel', payload: { id: 'r-8' } } as never)
+    release()
+    const reply = JSON.parse((await pending).value) as Record<string, unknown>
+    expect(reply.success).toBe(false)
+    expect(reply).not.toHaveProperty('screenshot')
+  })
+
   it('says so when the browser is not on screen', async () => {
     const installed = app()
     fake.browser!.active.mockReturnValue({ tabId: 't', url: 'https://example.com/', title: 'Example', contents: {} })
