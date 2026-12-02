@@ -17,7 +17,7 @@ export function CombineDashboardsSetting({ hosts }: { hosts: HostSummary[] }) {
   if (hosts.length < 2) return null
   return (
     <>
-      <dt data-setting="main.combine">{t('Combine Dashboards')}</dt>
+      <dt data-setting="connection.combine">{t('Combine Dashboards')}</dt>
       <dd className="combine-dashboards">
         {hosts.map(host => (
           <label key={host.url} className="toggle">

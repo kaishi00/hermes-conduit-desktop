@@ -75,7 +75,7 @@ export interface SignInRequest {
   headers?: Record<string, string>
 }
 
-/** `locked`: the saved hosts wait for Touch ID or Windows Hello (Settings > Lock). */
+/** `locked`: the saved hosts wait for Touch ID or Windows Hello (Settings > Windows & startup > Lock). */
 export type ConnectionPhase = 'signed-out' | 'locked' | 'connecting' | 'open' | 'reconnecting' | 'failed'
 
 /** The computer's own lock Conduit can ask for. */
@@ -257,7 +257,7 @@ export interface ConduitApi {
   setAppIcon(choice: AppIconChoice): void
   /** Another window changed the app icon. */
   onAppIcon(listener: (choice: AppIconChoice) => void): () => void
-  /** Settings > Lock: whether this computer can lock the saved sign-ins, and whether it does. */
+  /** Settings > Windows & startup > Lock: whether this computer can lock the saved sign-ins, and whether it does. */
   appLock(): Promise<AppLockState>
   /** Turns the lock on or off, after Touch ID or Windows Hello; false when that was cancelled. */
   setAppLock(on: boolean): Promise<boolean>

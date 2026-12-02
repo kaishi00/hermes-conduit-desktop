@@ -78,7 +78,7 @@ describe('the prompt', () => {
   })
 
   it('names the limit that refused a file, and where to raise it', () => {
-    const hint = ' You can raise the limit in Settings › Attachments.'
+    const hint = ' You can raise the limit in Settings › Chat › Attachments.'
     expect(tooLargeMessage(['big.mov'], 16)).toBe(`big.mov is larger than the 16 MB attachment limit.${hint}`)
     expect(tooLargeMessage(['a', 'b'], 32)).toBe(`These files are larger than the 32 MB attachment limit: a, b.${hint}`)
     expect(voiceTooLargeMessage(8)).toBe(`This voice message is larger than the 8 MB attachment limit.${hint}`)

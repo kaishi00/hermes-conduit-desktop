@@ -21,7 +21,7 @@ export function AskDashboardSetting({ hosts }: { hosts: number }) {
   if (hosts < 2 || on === null) return null
   return (
     <>
-      <dt data-setting="main.askDashboard">{t('Saved Dashboards')}</dt>
+      <dt data-setting="connection.askDashboard">{t('Saved Dashboards')}</dt>
       <dd>
         <label className="toggle">
           <input

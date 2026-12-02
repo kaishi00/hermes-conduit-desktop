@@ -4,7 +4,7 @@ import { Select } from './Select'
 import { ATTACHMENT_LIMIT_CHOICES, attachmentLimitMB, isRiskyAttachmentLimit, setAttachmentLimitMB } from '../state/attachments'
 
 /**
- * Settings › Attachments, after the phone's Settings › Chat › Attachments:
+ * Settings › Chat › Attachments, as the phone's Settings › Chat › Attachments:
  * the largest file the composer stages, kept on this computer. A group
  * room's own limits still apply under it.
  */
@@ -12,7 +12,7 @@ export function AttachmentLimitSetting() {
   const [megabytes, setMegabytes] = useState(() => attachmentLimitMB())
   return (
     <>
-      <dt data-setting="main.attachments">{t('Attachments')}</dt>
+      <dt data-setting="chat.attachments">{t('Attachments')}</dt>
       <dd>
         <Select value={megabytes} onChange={picked => setMegabytes(setAttachmentLimitMB(Number(picked)))} aria-label={t('Maximum file size')}>
           {ATTACHMENT_LIMIT_CHOICES.map(choice => (

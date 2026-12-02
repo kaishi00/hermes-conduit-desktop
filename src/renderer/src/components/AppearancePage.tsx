@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { t } from '@shared/i18n'
 import type { ThemeChoice } from '@shared/ipc'
 import {
@@ -70,9 +70,12 @@ export function AppearancePage({
   onBack,
   onOpensOn,
   opensHere,
-  personPicture
+  personPicture,
+  children
 }: {
   host: string
+  /** Rows Settings draws here itself: Language, which reloads the window. */
+  children?: ReactNode
   /** Your picture on this Hermes, drawn at the top of the rail (and in rooms); none where Hermes doesn't keep one. */
   personPicture?: PersonPicture
   onBack: () => void
@@ -239,6 +242,8 @@ export function AppearancePage({
           </>
         ) : null}
       </section>
+
+      {children}
 
       <section className="pset-section">
         <h2 data-setting="appearance.textStyle">{t('Chat text style')}</h2>

@@ -4,7 +4,7 @@ import { Select } from './Select'
 import { BADGE_MODES, badgeModeCaption, badgeModeTitle, loadBadgeMode, saveBadgeMode, type BadgeMode } from '../state/appBadge'
 
 /**
- * Settings › App icon badge (hermes-conduit issue 3458, as the phone's
+ * Settings › Notifications › App icon badge (hermes-conduit issue 3458, as the phone's
  * Settings › Notifications › Badge): what the number on Conduit's icon
  * counts. Kept on this computer.
  */
@@ -12,7 +12,7 @@ export function AppBadgeSetting() {
   const [mode, setMode] = useState<BadgeMode>(loadBadgeMode)
   return (
     <>
-      <dt data-setting="main.badge">{t('App icon badge')}</dt>
+      <dt data-setting="notifications.badge">{t('App icon badge')}</dt>
       <dd>
         <Select
           value={mode}

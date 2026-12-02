@@ -130,7 +130,7 @@ export function titlePreview(attachments: StagedAttachment[], limit = 1000): str
 
 /** Where the limit can be raised, while it can be. */
 function raiseHint(megabytes: number): string {
-  return clampAttachmentLimit(megabytes) < HOST_MAX_ATTACHMENT_MB ? ` ${t('You can raise the limit in Settings › Attachments.')}` : ''
+  return clampAttachmentLimit(megabytes) < HOST_MAX_ATTACHMENT_MB ? ` ${t('You can raise the limit in Settings › Chat › Attachments.')}` : ''
 }
 
 /** The refusal for files over the limit, naming them. */

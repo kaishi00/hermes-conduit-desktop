@@ -23,7 +23,7 @@ export function AppLockSetting() {
   const kind = state.kind
   return (
     <>
-      <dt data-setting="main.lock">{t('Lock')}</dt>
+      <dt data-setting="windows.lock">{t('Lock')}</dt>
       <dd>
         <label className="toggle">
           <input

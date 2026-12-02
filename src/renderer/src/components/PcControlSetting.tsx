@@ -3,7 +3,7 @@ import type { PcControlState } from '@shared/ipc'
 import { pcAllowed } from '@shared/pcControl'
 
 /**
- * Settings › Control from Hermes: bots drive this computer from wherever
+ * Settings › Browser & this computer › Control from Hermes: bots drive this computer from wherever
  * their Hermes runs (main/pcControl.ts). Off until turned on here, which
  * downloads the driver (Eric 2026-11-27: not everyone wants it); only the
  * bots ticked here can ask; each chat asks first; Stop is on the bar and
@@ -20,7 +20,7 @@ export function PcControlSetting({ state, bots, host }: { state: PcControlState 
     <section className="settings-group">
       <h2>{t('Control from Hermes')}</h2>
       <dl className="settings-card pc-control-setting">
-        <dt data-setting="main.pcControl">{t('Let bots control this computer')}</dt>
+        <dt data-setting="browser.pcControl">{t('Let bots control this computer')}</dt>
         <dd>
           <label className="toggle">
             <input type="checkbox" role="switch" checked={state.on} onChange={e => set({ on: e.target.checked })} />
@@ -47,7 +47,7 @@ export function PcControlSetting({ state, bots, host }: { state: PcControlState 
         </dd>
         {state.on && (
           <>
-            <dt data-setting="main.pcName">{t('This computer’s name')}</dt>
+            <dt data-setting="browser.pcName">{t('This computer’s name')}</dt>
             <dd>
               <input
                 type="text"
@@ -59,7 +59,7 @@ export function PcControlSetting({ state, bots, host }: { state: PcControlState 
               />
               <p className="meta">{t('Bots use it to tell your computers apart.')}</p>
             </dd>
-            <dt data-setting="main.pcBots">{t('Bots allowed')}</dt>
+            <dt data-setting="browser.pcBots">{t('Bots allowed')}</dt>
             <dd>
               {bots.map(bot => (
                 <label key={bot.name} className="toggle">

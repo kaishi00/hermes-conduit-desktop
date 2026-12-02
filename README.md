@@ -25,11 +25,11 @@ side by side. Close the window and Conduit stays in the tray (the menu bar
 on the Mac), so approvals and finished replies still reach you as
 notifications, and its icon (the taskbar button on Windows, the Dock on the
 Mac, the launcher on Linux) counts the chats waiting on you, or only what Needs you holds, as
-Settings > App > App icon badge picks. Settings > App > Open at Sign-In starts it there with your
+Settings > Notifications > App icon badge picks. Settings > Windows & startup > Open at Sign-In starts it there with your
 computer, with no window (the Microsoft Store's copy is turned on in Windows'
 Startup apps). It speaks the iPhone app's thirteen languages.
 
-Settings > Control from Hermes lets bots you pick drive this computer
+Settings > Browser & this computer > Control from Hermes lets bots you pick drive this computer
 (see the screen, click and type) from wherever their Hermes runs, through
 the plugin's `conduit_user_computer` tool. It's off until you turn it on,
 which downloads trycua's cua-driver (the driver Hermes' own computer use runs)
@@ -55,7 +55,7 @@ until you let it go on. It never reads or types into a password or card
 field. Before it presses anything that buys, sends or deletes, Conduit holds
 the press and asks you in the chat: allow once, for this chat, always on that
 site, or deny. That check is the app's, not an instruction to the bot.
-**Settings > Browser** sets how much is asked for each bot (buying, sending
+**Settings > Browser & this computer** sets how much is asked for each bot (buying, sending
 and deleting; everything it presses; or nothing), lists the sites you
 always allowed, and clears a bot's browsing data. Saved sign-ins come from
 Hermes' vault (Settings > Passwords & logins): the bot fills one in without
@@ -145,7 +145,7 @@ covers Tailscale, Docker and setting up a dashboard by hand.
 Conduit updates itself. It checks for a new version when it opens and every
 few hours, downloads it in the background and installs it the next time you
 quit. To install it right away, choose **Restart to Update** in Settings >
-App > Updates or in the tray menu. Settings > App > Updates also shows your
+Windows & startup > Updates or in the tray menu. That row also shows your
 version and has **Check for Updates**; turn off **Install updates
 automatically** to download each update yourself.
 

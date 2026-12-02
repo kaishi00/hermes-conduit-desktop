@@ -3,7 +3,7 @@ import { t } from '@shared/i18n'
 import type { GraphicsState } from '@shared/graphics'
 
 /**
- * Settings › Graphics (desktop#816): Conduit draws its window with the
+ * Settings › Windows & startup › Graphics (desktop#816): Conduit draws its window with the
  * graphics card unless this is off. Conduit turns it off itself when the GPU
  * process keeps stopping (on Linux it then restarts into software drawing),
  * and says so here; either way the change applies from the next launch,
@@ -24,7 +24,7 @@ export function GraphicsSetting() {
   if (!state) return null
   return (
     <>
-      <dt data-setting="main.graphics">{t('Graphics')}</dt>
+      <dt data-setting="windows.graphics">{t('Graphics')}</dt>
       <dd>
         <label className="toggle">
           <input type="checkbox" role="switch" checked={state.on} onChange={e => void window.conduit.setGraphics(e.target.checked).then(setState, () => undefined)} />

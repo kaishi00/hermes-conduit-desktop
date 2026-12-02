@@ -4,7 +4,7 @@ import { Select } from './Select'
 import { applyChatWidth, chatWidthFromStorage, readChatWidth, type ChatWidth } from '../state/chatWidth'
 
 /**
- * Settings › Chat width: how much of a wide window the chat takes, its cards,
+ * Settings › Chat › Chat width: how much of a wide window the chat takes, its cards,
  * docks and composer with it (state/chatWidth.ts). Kept on this computer.
  */
 export function ChatWidthSetting() {
@@ -20,7 +20,7 @@ export function ChatWidthSetting() {
   }, [])
   return (
     <>
-      <dt data-setting="main.chatWidth">{t('Chat width')}</dt>
+      <dt data-setting="chat.width">{t('Chat width')}</dt>
       <dd>
         <Select
           segments

@@ -17,7 +17,7 @@ function useDeviceReports() {
 /**
  * After a crash or a freeze, a card over the main screen asks once whether
  * to send the report to Conduit's developer, after the phone's. Not now
- * keeps it in Settings > Device reports; nothing goes without Send.
+ * keeps it in Settings > Help & privacy > Device reports; nothing goes without Send.
  */
 export function CrashReportBanner() {
   const { offered } = useDeviceReports()
@@ -82,7 +82,7 @@ export function CrashReportBanner() {
   )
 }
 
-/** Settings > Device reports: the crash and freeze reports kept here, with Send for those not sent. */
+/** Settings > Help & privacy > Device reports: the crash and freeze reports kept here, with Send for those not sent. */
 export function DeviceReportsSetting() {
   const { reports } = useDeviceReports()
   const [sending, setSending] = useState<'idle' | 'sending' | 'sent' | 'failed'>('idle')

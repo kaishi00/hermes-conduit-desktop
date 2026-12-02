@@ -5,7 +5,7 @@ import type { HotkeyState } from '@shared/ipc'
 import { shortcutGroups, type GoTo } from '../state/shortcuts'
 import { inSelectMenu } from './Select'
 
-/** ⌘/ (Ctrl+/) and Settings > Keyboard: every shortcut, grouped as the phone's sheet is. Esc, Done or ⌘/ again closes it. */
+/** ⌘/ (Ctrl+/) and Settings > Keys & Quick Ask > Keyboard: every shortcut, grouped as the phone's sheet is. Esc, Done or ⌘/ again closes it. */
 export function ShortcutsSheet({ sections, onClose }: { sections?: readonly GoTo[]; onClose: () => void }) {
   const done = useRef<HTMLButtonElement>(null)
   // Focus once on open: a rerender with a new close callback must not pull focus back.

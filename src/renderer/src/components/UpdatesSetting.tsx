@@ -3,7 +3,7 @@ import { t } from '@shared/i18n'
 import { releaseUrl, type UpdateState } from '@shared/updates'
 
 /**
- * Settings > App > Updates: this copy's version, where the update stands,
+ * Settings > Windows & startup > Updates: this copy's version, where the update stands,
  * Check for Updates, Restart to Update once one is downloaded, and Install
  * updates automatically. The Store's copy and a Linux package only say who
  * updates them.
@@ -34,7 +34,7 @@ export function UpdatesSetting() {
                   : null
   return (
     <>
-      <dt data-setting="main.updates">{t('Updates')}</dt>
+      <dt data-setting="windows.updates">{t('Updates')}</dt>
       <dd className="updates-setting">
         <p>
           {t('Version {version}', { version: state.current })}

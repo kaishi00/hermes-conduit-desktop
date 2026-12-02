@@ -179,7 +179,7 @@ export function HostActions({ host, connected }: { host: string; connected: bool
 
   return (
     <>
-      <dt data-setting="main.version">{t('Version')}</dt>
+      <dt data-setting="connection.version">{t('Version')}</dt>
       <dd className="host-actions">
         {(check?.currentVersion ?? version) ? <div>{check?.currentVersion ?? version}</div> : null}
         {row ? <Status row={row} onDismiss={update.kind === 'checked' || update.kind === 'checking' ? undefined : () => dismissUpdate(host)} /> : null}
@@ -209,7 +209,7 @@ export function HostActions({ host, connected }: { host: string; connected: bool
           {t("Update Hermes runs hermes update on your host. Hermes restarts on the new version, and Conduit reconnects when it's back.")}
         </p>
       </dd>
-      <dt data-setting="main.gateway">{t('Gateway')}</dt>
+      <dt data-setting="connection.gateway">{t('Gateway')}</dt>
       <dd className="host-actions">
         {restartShown ? <Status row={restartShown} onDismiss={() => dismissRestart(host)} /> : null}
         {restart.kind === 'restarting' && restart.stage === 'draining' ? <GatewayWait /> : null}

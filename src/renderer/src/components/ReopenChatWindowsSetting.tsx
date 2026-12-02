@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { t } from '@shared/i18n'
 
 /**
- * Settings › Reopen Chat Windows (issue 931, Eric 2026-11-30): on unless
+ * Settings › Windows & startup › Reopen Chat Windows (issue 931, Eric 2026-11-30): on unless
  * turned off, the chats that had windows of their own when Conduit quit open
  * in them again at the next launch, where they were. As on the phone's iPad
  * and Mac.
@@ -19,7 +19,7 @@ export function ReopenChatWindowsSetting() {
   if (on === null) return null
   return (
     <>
-      <dt data-setting="main.reopenChatWindows">{t('Chat Windows')}</dt>
+      <dt data-setting="windows.chatWindows">{t('Chat Windows')}</dt>
       <dd>
         <label className="toggle">
           <input

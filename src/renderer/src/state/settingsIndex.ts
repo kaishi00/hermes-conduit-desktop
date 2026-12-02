@@ -31,9 +31,19 @@ export type SettingsPage =
   | 'pulse'
   | 'directory'
   | 'iphone'
+  | 'keys'
+  | 'browser'
+  | 'notifications'
+  | 'windows'
+  | 'connection'
+  | 'help'
 
-/** What a page or a setting needs before Settings offers it. */
-export type SettingNeed = 'connected' | 'links' | 'directory' | 'host'
+/**
+ * What a page or a setting needs before Settings offers it: a live Hermes,
+ * its plugin's Links or bot directory, a Hermes signed in to, a Mac, or two
+ * dashboards signed in to.
+ */
+export type SettingNeed = 'connected' | 'links' | 'directory' | 'host' | 'mac' | 'dashboards'
 
 export interface IndexedSetting {
   /** The `data-setting` anchor on its row; a page's own entry is `page.<page>`. */
@@ -55,23 +65,38 @@ interface PageInfo {
   needs?: SettingNeed
 }
 
-/** Settings home's links, in its order: a page's title and the line beside it. */
+/**
+ * Settings home's links, group by group in its order (the same groups and
+ * order as the phone's Settings home): a page's title and the line beside it.
+ */
 export const SETTINGS_PAGES: Record<Exclude<SettingsPage, 'main'>, PageInfo> = {
-  models: { title: () => t('Models'), detail: () => t('Chat model and helper models'), needs: 'connected' },
-  usage: { title: () => t('Usage'), detail: () => t('Tokens, cost and provider quota'), needs: 'connected' },
-  chat: { title: () => t('Chat'), detail: () => t('Response behavior, visibility, and timezone'), needs: 'connected' },
-  workspace: { title: () => t('Workspace & safety'), detail: () => t('Working directory, approvals, and privacy'), needs: 'connected' },
-  memory: { title: () => t('Memory & delegation'), detail: () => t('Memory, compression, and child agents'), needs: 'connected' },
-  advanced: { title: () => t('Advanced'), detail: () => t('Turn limits, terminal, and tool output'), needs: 'connected' },
-  capabilities: { title: () => t('Capabilities'), detail: () => t('Skills, tools, connectors, and plugins'), needs: 'connected' },
-  vault: { title: () => t('Passwords & logins'), detail: () => t('Logins, cards and password managers Hermes signs in with'), needs: 'connected' },
-  multiplayer: { title: () => t('Multiplayer'), detail: () => t("Rooms with other people's agents"), needs: 'links' },
-  pulse: { title: () => t('Pulse'), detail: () => t('When Pulse speaks up'), needs: 'connected' },
-  directory: { title: () => t('Bot directory'), detail: () => t('Who can find what your bots have'), needs: 'directory' },
-  plugin: { title: () => t('Conduit plugin'), detail: () => t('Version, updates and what it does here'), needs: 'connected' },
-  voice: { title: () => t('Voice'), detail: () => t('Speech providers, credentials, and device opt-in') },
+  // Talk to Hermes.
+  chat: { title: () => t('Chat'), detail: () => t('Text size, width, attachments and how replies behave') },
+  voice: { title: () => t('Voice'), detail: () => t('Voice mode, who listens and speaks, Read Aloud, calls') },
   calls: { title: () => t('Calls from Hermes'), detail: () => t('When Hermes may phone you') },
+  keys: { title: () => t('Keys & Quick Ask'), detail: () => t('Quick Ask, call keys and keyboard shortcuts') },
+  // How Hermes works.
+  models: { title: () => t('Models'), detail: () => t('Chat model and helper models'), needs: 'connected' },
+  memory: { title: () => t('Memory & delegation'), detail: () => t('Memory, compression, and child agents'), needs: 'connected' },
+  capabilities: { title: () => t('Capabilities'), detail: () => t('Skills, tools, connectors, and plugins'), needs: 'connected' },
+  workspace: { title: () => t('Workspace & safety'), detail: () => t('Working directory, approvals, and privacy'), needs: 'connected' },
+  vault: { title: () => t('Passwords & logins'), detail: () => t('Logins, cards and password managers Hermes signs in with'), needs: 'connected' },
+  advanced: { title: () => t('Advanced'), detail: () => t('Turn limits, terminal, and tool output'), needs: 'connected' },
+  // What Hermes can see & do.
+  pulse: { title: () => t('Pulse'), detail: () => t('When Pulse speaks up'), needs: 'connected' },
+  browser: { title: () => t('Browser & this computer'), detail: () => t('The browser bots share with you, and control of this computer') },
+  // People.
+  multiplayer: { title: () => t('Multiplayer'), detail: () => t("Rooms with other people's agents"), needs: 'links' },
+  directory: { title: () => t('Bot directory'), detail: () => t('Who can find what your bots have'), needs: 'directory' },
+  // This app.
   appearance: { title: () => t('Appearance'), detail: () => t('Choose how Conduit appears across the app.') },
+  notifications: { title: () => t('Notifications'), detail: () => t('When a reply finishes or something needs you, and the icon badge') },
+  windows: { title: () => t('Windows & startup'), detail: () => t('Open at sign-in, chat windows, lock, graphics, updates') },
+  // Server & help.
+  connection: { title: () => t('Connection'), detail: () => t('Dashboards, sign-in and the gateway') },
+  plugin: { title: () => t('Conduit plugin'), detail: () => t('Version, updates and what it does here'), needs: 'connected' },
+  usage: { title: () => t('Usage'), detail: () => t('Tokens, cost and provider quota'), needs: 'connected' },
+  help: { title: () => t('Help & privacy'), detail: () => t('Call traces and device reports for an issue') },
   iphone: { title: () => t('Conduit on iPhone'), detail: () => t('iPhone, iPad, Apple Watch and CarPlay') }
 }
 
@@ -92,9 +117,6 @@ const fromSections = (page: SettingsPage, sections: Section[]): IndexedSetting[]
 
 /** The settings drawn by hand, page by page (the config pages' come from their sections). */
 function drawnSettings(): IndexedSetting[] {
-  const connection = t('Connection')
-  const app = t('App')
-  const support = t('Support')
   const voiceMode = t('Voice mode')
   const readAloud = t('Read Aloud')
   const liveStyle = t('Live call style')
@@ -102,68 +124,39 @@ function drawnSettings(): IndexedSetting[] {
   const behind = t('Behind the scenes')
   const modes = [t('Classic'), t('Gemini Live'), t('Qwen Live'), t('GPT-Live'), t('Grok Live'), t('Local Live')]
   return [
-    // Settings home: Connection.
-    { id: 'main.profile', label: t('Profile'), page: 'main', section: connection, terms: [t('Edit profile')] },
-    { id: 'main.connection', label: t('Connection'), page: 'main', section: connection, terms: [t('Connected'), t('Not connected')] },
+    // Settings home: the profile card.
+    { id: 'main.profile', label: t('Profile'), page: 'main', terms: [t('Edit profile')] },
+    // Chat: how chats look here, on this computer.
+    { id: 'chat.textSize', label: t('Chat text size'), page: 'chat' },
+    { id: 'chat.width', label: t('Chat width'), page: 'chat', terms: [t('Comfortable'), t('Wide'), t('Full width')] },
+    { id: 'chat.attachments', label: t('Attachments'), page: 'chat', terms: [t('Maximum file size')] },
+    // Keys & Quick Ask.
+    { id: 'keys.quickAsk', label: t('Quick Ask'), page: 'keys', terms: [t('Opens a small window to ask Hermes from anywhere.')] },
+    { id: 'keys.liveCall', label: t('Live Call'), page: 'keys' },
+    { id: 'keys.liveCallHere', label: t('Call in This Chat'), page: 'keys' },
+    { id: 'keys.keyboard', label: t('Keyboard'), page: 'keys', terms: [t('Keyboard Shortcuts')] },
+    // Browser & this computer: Control from Hermes, then each bot's guard in the browser it shares with the user.
     {
-      id: 'main.hosts',
-      label: 'Hermes',
-      page: 'main',
-      section: connection,
-      terms: [t('Add another Hermes…'), t('Rename Dashboard'), t('Switch'), t('Connection Setup'), t('Sign out')]
-    },
-    { id: 'main.dashboard', label: t('Dashboard'), page: 'main', section: connection },
-    { id: 'main.signedIn', label: t('Signed in with'), page: 'main', section: connection, terms: [t('Sign out')] },
-    { id: 'main.version', label: t('Version'), page: 'main', section: connection, terms: [t('Update Hermes')] },
-    { id: 'main.gateway', label: t('Gateway'), page: 'main', section: connection },
-    // Settings home: App.
-    { id: 'main.textSize', label: t('Chat text size'), page: 'main', section: app },
-    { id: 'main.chatWidth', label: t('Chat width'), page: 'main', section: app, terms: [t('Comfortable'), t('Wide'), t('Full width')] },
-    { id: 'main.attachments', label: t('Attachments'), page: 'main', section: app, terms: [t('Maximum file size')] },
-    {
-      id: 'main.notifications',
-      label: t('Notifications'),
-      page: 'main',
-      section: app,
-      terms: [t('When a reply finishes or something needs you in a chat you’re not looking at')]
-    },
-    { id: 'main.badge', label: t('App icon badge'), page: 'main', section: app },
-    { id: 'main.language', label: t('Language'), page: 'main', section: app },
-    { id: 'main.keyboard', label: t('Keyboard'), page: 'main', section: app, terms: [t('Keyboard Shortcuts')] },
-    { id: 'main.quickAsk', label: t('Quick Ask'), page: 'main', section: app, terms: [t('Opens a small window to ask Hermes from anywhere.')] },
-    { id: 'main.liveCallKey', label: t('Live Call'), page: 'main', section: app },
-    { id: 'main.liveCallHereKey', label: t('Call in This Chat'), page: 'main', section: app },
-    { id: 'main.lock', label: t('Lock'), page: 'main', section: app },
-    { id: 'main.askDashboard', label: t('Saved Dashboards'), page: 'main', section: app, terms: [t('Ask Which Dashboard at Launch')] },
-    { id: 'main.combine', label: t('Combine Dashboards'), page: 'main', section: app },
-    { id: 'main.openAtSignIn', label: t('Open at Sign-In'), page: 'main', section: app, terms: [t('Open Conduit when I sign in to this computer')] },
-    { id: 'main.reopenChatWindows', label: t('Chat Windows'), page: 'main', section: app, terms: [t('Reopen Chat Windows')] },
-    { id: 'main.menuBar', label: t('Menu Bar'), page: 'main', section: app, terms: [t('Hide from the Dock when the window is closed')] },
-    { id: 'main.graphics', label: t('Graphics'), page: 'main', section: app, terms: [t('Use graphics acceleration')] },
-    { id: 'main.updates', label: t('Updates'), page: 'main', section: app, terms: [t('Install updates automatically')] },
-    // Settings home: Control from Hermes.
-    {
-      id: 'main.pcControl',
+      id: 'browser.pcControl',
       label: t('Let bots control this computer'),
-      page: 'main',
+      page: 'browser',
       section: t('Control from Hermes'),
       terms: [t('Bots you pick can see this screen, click and type, wherever their Hermes runs')]
     },
-    { id: 'main.pcName', label: t('This computer’s name'), page: 'main', section: t('Control from Hermes') },
-    { id: 'main.pcBots', label: t('Bots allowed'), page: 'main', section: t('Control from Hermes') },
-    // Settings home: Browser (each bot's guard in the browser it shares with the user).
+    { id: 'browser.pcName', label: t('This computer’s name'), page: 'browser', section: t('Control from Hermes') },
+    { id: 'browser.pcBots', label: t('Bots allowed'), page: 'browser', section: t('Control from Hermes') },
     {
-      id: 'main.browserLinks',
+      id: 'browser.links',
       label: t('Open links in'),
-      page: 'main',
+      page: 'browser',
       section: t('Browser'),
       terms: [t('Default browser'), t('Conduit’s browser'), t('Where a link in a chat opens when you click it. A right-click on a link offers both.')],
       needs: 'connected'
     },
     {
-      id: 'main.browserCalls',
+      id: 'browser.calls',
       label: t('Voice calls'),
-      page: 'main',
+      page: 'browser',
       section: t('Browser'),
       terms: [
         t('Read pages aloud'),
@@ -171,21 +164,52 @@ function drawnSettings(): IndexedSetting[] {
       ],
       needs: 'connected'
     },
-    { id: 'main.browserBot', label: t('Bot'), page: 'main', section: t('Browser'), terms: [t('Each bot has a browser of its own: its tabs, its sign-ins, and what it may do there without asking.')], needs: 'connected' },
+    { id: 'browser.bot', label: t('Bot'), page: 'browser', section: t('Browser'), terms: [t('Each bot has a browser of its own: its tabs, its sign-ins, and what it may do there without asking.')], needs: 'connected' },
     {
-      id: 'main.browserGuard',
+      id: 'browser.guard',
       label: t('Ask before the bot presses'),
-      page: 'main',
+      page: 'browser',
       section: t('Browser'),
       terms: [t('What buys, sends or deletes'), t('Everything'), t('Nothing (never ask)'), t('A press that’s held waits for your OK on a card in the chat, and nothing is pressed until you answer. Your own clicks are never held.')],
       needs: 'connected'
     },
-    { id: 'main.browserAllowed', label: t('Always allowed'), page: 'main', section: t('Browser'), terms: [t('Nothing yet. “Always allow” on a card adds its site here.')], needs: 'connected' },
-    { id: 'main.browserData', label: t('Browsing data'), page: 'main', section: t('Browser'), terms: [t('Clear Browsing Data…')], needs: 'connected' },
-    // Settings home: Support.
-    { id: 'main.lastCall', label: t('Last live call'), page: 'main', section: support },
-    { id: 'main.lastReadAloud', label: t('Last Read Aloud'), page: 'main', section: support },
-    { id: 'main.deviceReports', label: t('Device reports'), page: 'main', section: support },
+    { id: 'browser.allowed', label: t('Always allowed'), page: 'browser', section: t('Browser'), terms: [t('Nothing yet. “Always allow” on a card adds its site here.')], needs: 'connected' },
+    { id: 'browser.data', label: t('Browsing data'), page: 'browser', section: t('Browser'), terms: [t('Clear Browsing Data…')], needs: 'connected' },
+    // Appearance's Language.
+    { id: 'appearance.language', label: t('Language'), page: 'appearance' },
+    // Notifications.
+    {
+      id: 'notifications.replies',
+      label: t('Notifications'),
+      page: 'notifications',
+      terms: [t('When a reply finishes or something needs you in a chat you’re not looking at')]
+    },
+    { id: 'notifications.badge', label: t('App icon badge'), page: 'notifications' },
+    // Windows & startup.
+    { id: 'windows.openAtSignIn', label: t('Open at Sign-In'), page: 'windows', terms: [t('Open Conduit when I sign in to this computer')] },
+    { id: 'windows.chatWindows', label: t('Chat Windows'), page: 'windows', terms: [t('Reopen Chat Windows')] },
+    { id: 'windows.menuBar', label: t('Menu Bar'), page: 'windows', terms: [t('Hide from the Dock when the window is closed')], needs: 'mac' },
+    { id: 'windows.lock', label: t('Lock'), page: 'windows' },
+    { id: 'windows.graphics', label: t('Graphics'), page: 'windows', terms: [t('Use graphics acceleration')] },
+    { id: 'windows.updates', label: t('Updates'), page: 'windows', terms: [t('Install updates automatically')] },
+    // Connection.
+    { id: 'connection.status', label: t('Connection'), page: 'connection', terms: [t('Connected'), t('Not connected')] },
+    {
+      id: 'connection.hosts',
+      label: 'Hermes',
+      page: 'connection',
+      terms: [t('Add another Hermes…'), t('Rename Dashboard'), t('Switch'), t('Connection Setup'), t('Sign out')]
+    },
+    { id: 'connection.dashboard', label: t('Dashboard'), page: 'connection' },
+    { id: 'connection.signedIn', label: t('Signed in with'), page: 'connection', terms: [t('Sign out')] },
+    { id: 'connection.version', label: t('Version'), page: 'connection', terms: [t('Update Hermes')], needs: 'host' },
+    { id: 'connection.gateway', label: t('Gateway'), page: 'connection', needs: 'host' },
+    { id: 'connection.askDashboard', label: t('Saved Dashboards'), page: 'connection', terms: [t('Ask Which Dashboard at Launch')], needs: 'dashboards' },
+    { id: 'connection.combine', label: t('Combine Dashboards'), page: 'connection', needs: 'dashboards' },
+    // Help & privacy.
+    { id: 'help.lastCall', label: t('Last live call'), page: 'help' },
+    { id: 'help.lastReadAloud', label: t('Last Read Aloud'), page: 'help' },
+    { id: 'help.deviceReports', label: t('Device reports'), page: 'help' },
 
     // Voice.
     { id: 'voice.readAloud', label: readAloud, page: 'voice', terms: [t('Read replies aloud')] },

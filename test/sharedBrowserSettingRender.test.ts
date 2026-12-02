@@ -22,15 +22,15 @@ describe('Settings > Browser', () => {
 
   it('shows Open links in above a bot’s rows', async () => {
     const html = await draw([{ name: 'furina', title: 'Furina' }], 'http://dashboard.test')
-    expect(html).toContain('data-setting="main.browserLinks"')
-    expect(html).toContain('data-setting="main.browserGuard"')
-    expect(html.indexOf('main.browserLinks')).toBeLessThan(html.indexOf('main.browserGuard'))
+    expect(html).toContain('data-setting="browser.links"')
+    expect(html).toContain('data-setting="browser.guard"')
+    expect(html.indexOf('browser.links')).toBeLessThan(html.indexOf('browser.guard'))
   })
 
   it('keeps Open links in before the bots are read, without a bot’s rows', async () => {
     const html = await draw([], 'http://dashboard.test')
-    expect(html).toContain('data-setting="main.browserLinks"')
-    expect(html).not.toContain('data-setting="main.browserGuard"')
-    expect(html).not.toContain('data-setting="main.browserData"')
+    expect(html).toContain('data-setting="browser.links"')
+    expect(html).not.toContain('data-setting="browser.guard"')
+    expect(html).not.toContain('data-setting="browser.data"')
   })
 })

@@ -21,7 +21,7 @@ import { useOfferIphone } from './state/useOfferIphone'
 import { PROFILE_COLUMN_WIDTH } from './components/ProfileColumn'
 import { SettingsProfileCard, settingsProfileTile } from './components/SettingsProfile'
 import { SettingsSearchField, SettingsSearchResults } from './components/SettingsSearch'
-import { searchSettings, settingsIndex, type IndexedSetting, type SettingsPage } from './state/settingsIndex'
+import { SETTINGS_PAGES, searchSettings, settingsIndex, type IndexedSetting, type SettingsPage } from './state/settingsIndex'
 import { revealSetting } from './state/revealSetting'
 import { Composer } from './components/Composer'
 import { ModelPicker } from './components/ModelPicker'
@@ -4248,10 +4248,22 @@ function Settings({
   const results = useMemo(() => {
     if (!searching) return []
     const offered = settingsIndex().filter(entry =>
-      entry.page === 'main' ? homeRows.has(entry.id) : entry.needs === 'links' ? linksServed && Boolean(status.url) : entry.needs === 'directory' ? directoryServed : entry.needs === 'host' ? Boolean(status.url) : true
+      entry.page === 'main'
+        ? homeRows.has(entry.id)
+        : entry.needs === 'links'
+          ? linksServed && Boolean(status.url)
+          : entry.needs === 'directory'
+            ? directoryServed
+            : entry.needs === 'host'
+              ? Boolean(status.url)
+              : entry.needs === 'mac'
+                ? window.conduit.platform === 'darwin'
+                : entry.needs === 'dashboards'
+                  ? (status.hosts?.length ?? 0) > 1
+                  : true
     )
     return searchSettings(offered, query)
-  }, [searching, query, homeRows, linksServed, directoryServed, status.url])
+  }, [searching, query, homeRows, linksServed, directoryServed, status.url, status.hosts])
   // Multiplayer's home link is off while disconnected, so its results are too.
   const unavailable = (entry: IndexedSetting) =>
     (entry.needs === 'connected' || entry.needs === 'links' || entry.needs === 'directory') && status.phase !== 'open' ? t('Not connected to Hermes.') : null
@@ -4452,7 +4464,32 @@ function Settings({
   if (page === 'appearance')
     return (
       <SettingsPane pane={pane}>
-        <AppearancePage host={status.url ?? ''} onBack={() => setPage('main')} onOpensOn={onOpensOn} opensHere={opensHere} personPicture={personPicture} />
+        <AppearancePage host={status.url ?? ''} onBack={() => setPage('main')} onOpensOn={onOpensOn} opensHere={opensHere} personPicture={personPicture}>
+          <section className="pset-section">
+            <h2 data-setting="appearance.language">{t('Language')}</h2>
+            <Select
+              className="language-select"
+              value={window.conduit.language.choice}
+              onChange={picked => {
+                // The window reloads in the new language; come back to Settings.
+                try {
+                  sessionStorage.setItem(REOPEN_SECTION, 'settings')
+                } catch {
+                  // Opens on Chats instead.
+                }
+                window.conduit.setLanguage(picked as LanguageChoice)
+              }}
+              aria-label={t('Language')}
+            >
+              <option value="system">{t('Same as this computer')}</option>
+              {LANGUAGES.map(language => (
+                <option key={language} value={language} lang={language}>
+                  {LANGUAGE_NAMES[language]}
+                </option>
+              ))}
+            </Select>
+          </section>
+        </AppearancePage>
       </SettingsPane>
     )
   if (page === 'multiplayer' && status.url)
@@ -4512,12 +4549,30 @@ function Settings({
       <SettingsPane pane={pane}>
         <ConfigPage
           title={t('Chat')}
-          subtitle={t('Response behavior, visibility, and timezone')}
+          subtitle={SETTINGS_PAGES.chat.detail()}
           sections={chatSections}
           bots={bots}
           profile={profile}
           onBack={() => setPage('main')}
         >
+          <dl className="settings-card">
+            <dt data-setting="chat.textSize">{t('Chat text size')}</dt>
+            <dd>
+              <input
+                className="text-size-slider"
+                type="range"
+                min={0}
+                max={SCALES.length - 1}
+                step={1}
+                value={Math.max(0, SCALES.indexOf(chatScale))}
+                onChange={e => setChatScale(SCALES[Number(e.target.value)] ?? 1)}
+                aria-label={t('Chat text size')}
+              />
+              <span className="meta">{Math.round(chatScale * 100)}%</span>
+            </dd>
+            <ChatWidthSetting />
+            <AttachmentLimitSetting />
+          </dl>
           <TakeoverSettings />
           <StepSummarySettings />
           <ReplySpeedSetting />
@@ -4570,32 +4625,25 @@ function Settings({
     )
   const methods = { password: t('User name and password'), token: t('Session token'), open: t('No sign-in'), oidc: t('Browser'), browser: t('Sign-in page') }
   const settingsBadge = (url: string) => hostBadge(status.hosts ?? [], url, hostName)
-  return (
-    <SettingsPane pane={pane}>
-      <h1>{t('Settings')}</h1>
-      <SettingsSearchField
-        query={query}
-        onQuery={setQuery}
-        field={searchField}
-        onFirst={open => {
-          const first = results.find(entry => !unavailable(entry))
-          if (open && first) openFound(first)
-          else if (!open) resultList.current?.querySelector<HTMLElement>('button:not(:disabled)')?.focus()
-        }}
-      />
-      {searching ? <SettingsSearchResults results={results} query={query} unavailable={unavailable} onOpen={openFound} onClear={() => setQuery('')} field={searchField} list={resultList} /> : null}
-      {/* Kept drawn while searching, so its rows keep their state and the search knows which are here. */}
-      <div className="settings-home" hidden={searching}>
-        <SettingsProfileCard tiles={profileTiles} profile={profile} badgeFor={tileBadge} onPick={onPickProfile} onEditProfile={onEditProfile} />
-        <section className="settings-group">
-          <h2>{t('Connection')}</h2>
+  // Settings home holds links only (hermes-conduit's feature map, Settings home): each opens its page.
+  const pageLink = (to: Exclude<SettingsPage, 'main'>, detail?: string) => {
+    const info = SETTINGS_PAGES[to]
+    return <SettingsLink label={info.title()} detail={detail ?? info.detail()} disabled={info.needs !== undefined && status.phase !== 'open'} onOpen={() => setPage(to)} />
+  }
+  const connectionDetail = [status.phase === 'open' ? t('Connected') : status.phase === 'connecting' ? t('Connecting…') : t('Not connected'), status.url ? hostName(status.url) : null]
+    .filter(Boolean)
+    .join(' · ')
+  if (page === 'connection')
+    return (
+      <SettingsPane pane={pane}>
+        <SettingsSubpage title={t('Connection')} onBack={() => setPage('main')}>
           <dl className="settings-card">
-            <dt data-setting="main.connection">{t('Connection')}</dt>
+            <dt data-setting="connection.status">{t('Connection')}</dt>
             <dd>
               {status.phase === 'open' ? t('Connected') : status.phase === 'connecting' ? t('Connecting…') : t('Not connected')}
               {status.phase === 'open' && status.sessionAuthority ? ` · ${t('session authority')}` : ''}
             </dd>
-            <dt data-setting="main.hosts">Hermes</dt>
+            <dt data-setting="connection.hosts">Hermes</dt>
             <dd>
               <ul className="hosts">
                 {(status.hosts?.length ? status.hosts : status.url ? [{ url: status.url, method: status.method ?? 'open', username: status.username }] : []).map(
@@ -4656,9 +4704,9 @@ function Settings({
                 {t('Add another Hermes…')}
               </button>
             </dd>
-            <dt data-setting="main.dashboard">{t('Dashboard')}</dt>
+            <dt data-setting="connection.dashboard">{t('Dashboard')}</dt>
             <dd>{status.url}</dd>
-            <dt data-setting="main.signedIn">{t('Signed in with')}</dt>
+            <dt data-setting="connection.signedIn">{t('Signed in with')}</dt>
             <dd>
               {status.method ? methods[status.method] : '—'}
               {status.username ? ` (${status.username})` : ''}{' '}
@@ -4674,57 +4722,40 @@ function Settings({
               </button>
             </dd>
             {status.url ? <HostActions host={status.url} connected={status.phase === 'open'} /> : null}
+            <AskDashboardSetting hosts={status.hosts?.length ?? 0} />
+            <CombineDashboardsSetting hosts={status.hosts ?? []} />
           </dl>
-        </section>
-        <section className="settings-group">
-          <h2>Hermes</h2>
+        </SettingsSubpage>
+      </SettingsPane>
+    )
+  if (page === 'keys')
+    return (
+      <SettingsPane pane={pane}>
+        <SettingsSubpage title={t('Keys & Quick Ask')} onBack={() => setPage('main')}>
           <dl className="settings-card">
-            <SettingsLink label={t('Models')} detail={t('Chat model and helper models')} disabled={status.phase !== 'open'} onOpen={() => setPage('models')} />
-            <SettingsLink label={t('Usage')} detail={t('Tokens, cost and provider quota')} disabled={status.phase !== 'open'} onOpen={() => setPage('usage')} />
-            <SettingsLink label={t('Chat')} detail={t('Response behavior, visibility, and timezone')} disabled={status.phase !== 'open'} onOpen={() => setPage('chat')} />
-            <SettingsLink label={t('Workspace & safety')} detail={t('Working directory, approvals, and privacy')} disabled={status.phase !== 'open'} onOpen={() => setPage('workspace')} />
-            <SettingsLink label={t('Memory & delegation')} detail={t('Memory, compression, and child agents')} disabled={status.phase !== 'open'} onOpen={() => setPage('memory')} />
-            <SettingsLink label={t('Advanced')} detail={t('Turn limits, terminal, and tool output')} disabled={status.phase !== 'open'} onOpen={() => setPage('advanced')} />
-            <SettingsLink label={t('Capabilities')} detail={t('Skills, tools, connectors, and plugins')} disabled={status.phase !== 'open'} onOpen={() => setPage('capabilities')} />
-            <SettingsLink label={t('Passwords & logins')} detail={t('Logins, cards and password managers Hermes signs in with')} disabled={status.phase !== 'open'} onOpen={() => setPage('vault')} />
-            {linksServed ? (
-              <SettingsLink label={t('Multiplayer')} detail={t("Rooms with other people's agents")} disabled={status.phase !== 'open'} onOpen={() => setPage('multiplayer')} />
-            ) : null}
-            <SettingsLink label={t('Pulse')} detail={t('When Pulse speaks up')} disabled={status.phase !== 'open'} onOpen={() => setPage('pulse')} />
-            {directoryServed ? (
-              <SettingsLink label={t('Bot directory')} detail={t('Who can find what your bots have')} disabled={status.phase !== 'open'} onOpen={() => setPage('directory')} />
-            ) : null}
-            <SettingsLink label={t('Conduit plugin')} detail={t('Version, updates and what it does here')} disabled={status.phase !== 'open'} onOpen={() => setPage('plugin')} />
+            <HotkeySetting which="quickAsk" />
+            <HotkeySetting which="liveCall" />
+            <HotkeySetting which="liveCallHere" />
+            <SettingsLink setting="keys.keyboard" label={t('Keyboard')} detail={t('Keyboard Shortcuts')} onOpen={onShortcuts} />
           </dl>
-        </section>
-        <section className="settings-group">
-          <h2>{t('Voice')}</h2>
+        </SettingsSubpage>
+      </SettingsPane>
+    )
+  if (page === 'browser')
+    return (
+      <SettingsPane pane={pane}>
+        <SettingsSubpage title={t('Browser & this computer')} onBack={() => setPage('main')}>
+          <PcControlSetting state={pcControlState} bots={bots} host={status.url ?? ''} />
+          <SharedBrowserSetting bots={bots} host={status.url ?? ''} />
+        </SettingsSubpage>
+      </SettingsPane>
+    )
+  if (page === 'notifications')
+    return (
+      <SettingsPane pane={pane}>
+        <SettingsSubpage title={t('Notifications')} onBack={() => setPage('main')}>
           <dl className="settings-card">
-            <SettingsLink label={t('Voice')} detail={t('Speech providers, credentials, and device opt-in')} onOpen={() => setPage('voice')} />
-            <SettingsLink label={t('Calls from Hermes')} detail={t('When Hermes may phone you')} onOpen={() => setPage('calls')} />
-          </dl>
-        </section>
-        <section className="settings-group">
-          <h2>{t('App')}</h2>
-          <dl className="settings-card">
-            <SettingsLink label={t('Appearance')} detail={t('Choose how Conduit appears across the app.')} onOpen={() => setPage('appearance')} />
-            <dt data-setting="main.textSize">{t('Chat text size')}</dt>
-            <dd>
-              <input
-                className="text-size-slider"
-                type="range"
-                min={0}
-                max={SCALES.length - 1}
-                step={1}
-                value={Math.max(0, SCALES.indexOf(chatScale))}
-                onChange={e => setChatScale(SCALES[Number(e.target.value)] ?? 1)}
-                aria-label={t('Chat text size')}
-              />
-              <span className="meta">{Math.round(chatScale * 100)}%</span>
-            </dd>
-            <ChatWidthSetting />
-            <AttachmentLimitSetting />
-            <dt data-setting="main.notifications">{t('Notifications')}</dt>
+            <dt data-setting="notifications.replies">{t('Notifications')}</dt>
             <dd>
               <label className="toggle">
                 <input
@@ -4739,61 +4770,41 @@ function Settings({
               </label>
             </dd>
             <AppBadgeSetting />
-            <dt data-setting="main.language">{t('Language')}</dt>
-            <dd>
-              <Select
-                className="language-select"
-                value={window.conduit.language.choice}
-                onChange={picked => {
-                  // The window reloads in the new language; come back to Settings.
-                  try {
-                    sessionStorage.setItem(REOPEN_SECTION, 'settings')
-                  } catch {
-                    // Opens on Chats instead.
-                  }
-                  window.conduit.setLanguage(picked as LanguageChoice)
-                }}
-                aria-label={t('Language')}
-              >
-                <option value="system">{t('Same as this computer')}</option>
-                {LANGUAGES.map(language => (
-                  <option key={language} value={language} lang={language}>
-                    {LANGUAGE_NAMES[language]}
-                  </option>
-                ))}
-              </Select>
-            </dd>
-            <SettingsLink setting="main.keyboard" label={t('Keyboard')} detail={t('Keyboard Shortcuts')} onOpen={onShortcuts} />
-            <HotkeySetting which="quickAsk" />
-            <HotkeySetting which="liveCall" />
-            <HotkeySetting which="liveCallHere" />
-            <AppLockSetting />
-            <AskDashboardSetting hosts={status.hosts?.length ?? 0} />
-            <CombineDashboardsSetting hosts={status.hosts ?? []} />
+          </dl>
+        </SettingsSubpage>
+      </SettingsPane>
+    )
+  if (page === 'windows')
+    return (
+      <SettingsPane pane={pane}>
+        <SettingsSubpage title={t('Windows & startup')} onBack={() => setPage('main')}>
+          <dl className="settings-card">
             <LoginItemSetting />
             <ReopenChatWindowsSetting />
             <HideDockSetting />
+            <AppLockSetting />
             <GraphicsSetting />
             <UpdatesSetting />
           </dl>
-        </section>
-        <PcControlSetting state={pcControlState} bots={bots} host={status.url ?? ''} />
-        <SharedBrowserSetting bots={bots} host={status.url ?? ''} />
-        <section className="settings-group">
-          <h2>{t('Support')}</h2>
+        </SettingsSubpage>
+      </SettingsPane>
+    )
+  if (page === 'help')
+    return (
+      <SettingsPane pane={pane}>
+        <SettingsSubpage title={t('Help & privacy')} onBack={() => setPage('main')}>
           <dl className="settings-card">
-            <SettingsLink label={t('Conduit on iPhone')} detail={t('iPhone, iPad, Apple Watch and CarPlay')} onOpen={() => setPage('iphone')} />
-            <dt data-setting="main.lastCall">{t('Last live call')}</dt>
+            <dt data-setting="help.lastCall">{t('Last live call')}</dt>
             <dd>
               <LastCallTrace />
               <p className="meta">{t('The steps of the last Grok Live, Qwen Live, Local Live or GPT-Live call, without what was said, to paste into an issue.')}</p>
             </dd>
-            <dt data-setting="main.lastReadAloud">{t('Last Read Aloud')}</dt>
+            <dt data-setting="help.lastReadAloud">{t('Last Read Aloud')}</dt>
             <dd>
               <LastCallTrace reading />
               <p className="meta">{t('How the last reply read aloud went: the voice and playback, without the reply’s words, to paste into an issue.')}</p>
             </dd>
-            <dt data-setting="main.deviceReports">{t('Device reports')}</dt>
+            <dt data-setting="help.deviceReports">{t('Device reports')}</dt>
             <dd>
               <DeviceReportsSetting />
               <p className="meta">
@@ -4802,6 +4813,79 @@ function Settings({
                 )}
               </p>
             </dd>
+          </dl>
+        </SettingsSubpage>
+      </SettingsPane>
+    )
+  return (
+    <SettingsPane pane={pane}>
+      <h1>{t('Settings')}</h1>
+      <SettingsSearchField
+        query={query}
+        onQuery={setQuery}
+        field={searchField}
+        onFirst={open => {
+          const first = results.find(entry => !unavailable(entry))
+          if (open && first) openFound(first)
+          else if (!open) resultList.current?.querySelector<HTMLElement>('button:not(:disabled)')?.focus()
+        }}
+      />
+      {searching ? <SettingsSearchResults results={results} query={query} unavailable={unavailable} onOpen={openFound} onClear={() => setQuery('')} field={searchField} list={resultList} /> : null}
+      {/* Kept drawn while searching, so its rows keep their state and the search knows which are here. */}
+      <div className="settings-home" hidden={searching}>
+        <SettingsProfileCard tiles={profileTiles} profile={profile} badgeFor={tileBadge} onPick={onPickProfile} onEditProfile={onEditProfile} />
+        <section className="settings-group">
+          <h2>{t('Talk to Hermes')}</h2>
+          <dl className="settings-card">
+            {pageLink('chat')}
+            {pageLink('voice')}
+            {pageLink('calls')}
+            {pageLink('keys')}
+          </dl>
+        </section>
+        <section className="settings-group">
+          <h2>{t('How Hermes works')}</h2>
+          <dl className="settings-card">
+            {pageLink('models')}
+            {pageLink('memory')}
+            {pageLink('capabilities')}
+            {pageLink('workspace')}
+            {pageLink('vault')}
+            {pageLink('advanced')}
+          </dl>
+        </section>
+        <section className="settings-group">
+          <h2>{t('What Hermes can see & do')}</h2>
+          <dl className="settings-card">
+            {pageLink('pulse')}
+            {pageLink('browser')}
+          </dl>
+        </section>
+        {linksServed || directoryServed ? (
+          <section className="settings-group">
+            <h2>{t('People')}</h2>
+            <dl className="settings-card">
+              {linksServed ? pageLink('multiplayer') : null}
+              {directoryServed ? pageLink('directory') : null}
+            </dl>
+          </section>
+        ) : null}
+        <section className="settings-group">
+          <h2>{t('This app')}</h2>
+          <dl className="settings-card">
+            {pageLink('appearance')}
+            {pageLink('notifications')}
+            {pageLink('windows')}
+          </dl>
+        </section>
+        <section className="settings-group">
+          <h2>{t('Server & help')}</h2>
+          <dl className="settings-card">
+            {pageLink('connection', connectionDetail)}
+            {pageLink('plugin')}
+            {pageLink('usage')}
+            {pageLink('help')}
+            {pageLink('iphone')}
           </dl>
         </section>
       </div>

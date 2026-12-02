@@ -12,7 +12,7 @@ export function guardKindName(kind: GuardKind): string {
 }
 
 /**
- * Settings › Browser: each bot's guard in the browser it shares with the
+ * Settings › Browser & this computer › Browser: each bot's guard in the browser it shares with the
  * user (main/sharedBrowserGuard.ts). A bot's press that buys, sends or
  * deletes waits for the user's OK on a card (Eric, 2026-11-29: enforced, with
  * the user able to override); here they pick what's asked about, take back an
@@ -54,7 +54,7 @@ export function SharedBrowserSetting({ bots, host }: { bots: readonly { name: st
   }, [key])
   const linksRow = (
     <>
-      <dt data-setting="main.browserLinks">{t('Open links in')}</dt>
+      <dt data-setting="browser.links">{t('Open links in')}</dt>
       <dd>
         <Select value={links} onChange={pickLinks} aria-label={t('Open links in')}>
           <option value="computer">{t('Default browser')}</option>
@@ -62,7 +62,7 @@ export function SharedBrowserSetting({ bots, host }: { bots: readonly { name: st
         </Select>
         <p className="meta">{t('Where a link in a chat opens when you click it. A right-click on a link offers both.')}</p>
       </dd>
-      <dt data-setting="main.browserCalls">{t('Voice calls')}</dt>
+      <dt data-setting="browser.calls">{t('Voice calls')}</dt>
       <dd>
         <label className="toggle">
           <input
@@ -104,7 +104,7 @@ export function SharedBrowserSetting({ bots, host }: { bots: readonly { name: st
         {linksRow}
         {bots.length > 1 && (
           <>
-            <dt data-setting="main.browserBot">{t('Bot')}</dt>
+            <dt data-setting="browser.bot">{t('Bot')}</dt>
             <dd>
               <Select value={bot.name} onChange={setPicked} aria-label={t('Bot')}>
                 {bots.map(each => (
@@ -117,7 +117,7 @@ export function SharedBrowserSetting({ bots, host }: { bots: readonly { name: st
             </dd>
           </>
         )}
-        <dt data-setting="main.browserGuard">{t('Ask before the bot presses')}</dt>
+        <dt data-setting="browser.guard">{t('Ask before the bot presses')}</dt>
         <dd>
           <Select value={guard?.level ?? 'ask'} onChange={setLevel} disabled={!guard} aria-label={t('Ask before the bot presses')}>
             <option value="ask">{t('What buys, sends or deletes')}</option>
@@ -130,7 +130,7 @@ export function SharedBrowserSetting({ bots, host }: { bots: readonly { name: st
               : t('A press that’s held waits for your OK on a card in the chat, and nothing is pressed until you answer. Your own clicks are never held.')}
           </p>
         </dd>
-        <dt data-setting="main.browserAllowed">{t('Always allowed')}</dt>
+        <dt data-setting="browser.allowed">{t('Always allowed')}</dt>
         <dd>
           {guard?.always.length ? (
             <ul className="browser-allowed">
@@ -149,7 +149,7 @@ export function SharedBrowserSetting({ bots, host }: { bots: readonly { name: st
           )}
           {guard?.level === 'every' && guard.always.length > 0 && <p className="meta">{t('Not used while the bot asks before everything.')}</p>}
         </dd>
-        <dt data-setting="main.browserData">{t('Browsing data')}</dt>
+        <dt data-setting="browser.data">{t('Browsing data')}</dt>
         <dd>
           <button className="secondary danger" onClick={() => void clear()}>{t('Clear Browsing Data…')}</button>
           <p className="meta">{cleared === key ? t('Cleared.') : t('Closes {bot}’s tabs and signs its browser out of every site.', { bot: name })}</p>

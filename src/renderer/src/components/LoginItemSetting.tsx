@@ -3,7 +3,7 @@ import { t } from '@shared/i18n'
 import type { LoginItemState } from '@shared/ipc'
 
 /**
- * Settings › Open at Sign-In (issue 442): Conduit tells of a question, a
+ * Settings › Windows & startup › Open at Sign-In (issue 442): Conduit tells of a question, a
  * finished turn or a call only while it runs, so this has the computer start
  * it at sign-in, with no window. The switch is the system's own startup
  * entry, read again whenever the window comes back, so turning it off in
@@ -26,7 +26,7 @@ export function LoginItemSetting() {
   if (!state || state.kind === 'none') return null
   return (
     <>
-      <dt data-setting="main.openAtSignIn">{t('Open at Sign-In')}</dt>
+      <dt data-setting="windows.openAtSignIn">{t('Open at Sign-In')}</dt>
       <dd className="login-item-setting">
         {state.kind === 'switch' ? (
           <>
