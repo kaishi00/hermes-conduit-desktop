@@ -300,6 +300,7 @@ export function pictureOf(image: PagePicture): string | null {
 export const LOOK_ACTION = 'look'
 export const LOOK_NOT_ON_SCREEN =
   'The shared browser isn’t on screen in Conduit right now (its panel is closed, or something is open over it), so there’s nothing to look at: ask the user to open the Browser panel beside this chat, then try again.'
+export const LOOK_CANCELLED = 'The look was called off before it was taken, so nothing was shown.'
 export const NO_PICTURE = 'Conduit couldn’t take a picture of the page just now. Its words are still there: desktop_preview action=read.'
 
 const int = (value: unknown): number | undefined => (typeof value === 'number' && Number.isFinite(value) ? Math.trunc(value) : undefined)

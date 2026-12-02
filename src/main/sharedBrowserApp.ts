@@ -13,7 +13,7 @@ import { IPC, type GatewayEventMessage } from '../shared/ipc'
 import { askWindow, botAddress, browserKey, isWebAddress, parseBrowserKey, siteOf, type BrowserAsk, type BrowserBot, type BrowserChat, type BrowserClosed, type BrowserCommand, type BrowserGoAhead, type BrowserNote, type BrowserPlace, type BrowserViewing } from '../shared/sharedBrowser'
 import { writeFileAtomic } from './atomicWrite'
 import { SharedBrowser, type HumanInput } from './sharedBrowser'
-import { LaterOpens, MAX_SELECTION_CHARS, NOT_ON_SCREEN, NOT_READY, NO_PAGE, PAUSED, READ_PAGE_TEXT, READ_SELECTION, READ_WAIT_MS, STILL_LOADING_NOTE, USER_BUSY, WorkingLine, answer, failure, LOOK_ACTION, LOOK_NOT_ON_SCREEN, NO_PICTURE, pictureOf, userDid, windowText, withTabs } from './sharedBrowserBot'
+import { LaterOpens, MAX_SELECTION_CHARS, NOT_ON_SCREEN, NOT_READY, NO_PAGE, PAUSED, READ_PAGE_TEXT, READ_SELECTION, READ_WAIT_MS, STILL_LOADING_NOTE, USER_BUSY, WorkingLine, answer, failure, LOOK_ACTION, LOOK_CANCELLED, LOOK_NOT_ON_SCREEN, NO_PICTURE, pictureOf, userDid, windowText, withTabs } from './sharedBrowserBot'
 import {
   GUARD_LEVELS,
   GuardBook,
@@ -108,8 +108,16 @@ const MOST_ANSWERED = 500
 const COULD_NOT_ASK = 'Conduit could not ask the user to allow this, so nothing was pressed. Tell the user what you were about to press and let them decide.'
 
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
-/** How long a look waits for its picture before it gives up (and puts the page's hidden fields back). */
+/** How long each step of a look waits on the page (hide, picture, put back) before it gives up. */
 const LOOK_CAPTURE_MS = 5000
+/** `work`, or a rejection once `ms` have gone by; the timer goes when either settles. */
+const within = <T>(work: Promise<T>, ms: number): Promise<T> => {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error('timed out')), ms)
+  })
+  return Promise.race([work, late]).finally(() => clearTimeout(timer))
+}
 
 /** An approval the app asks of the user for a chat (connection.ts `ask`). */
 export interface UserAsk {
@@ -566,36 +574,38 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
    * drawn. The plugin hands the picture to the model as an image, or has Hermes' vision model describe it
    * to one that can't see images.
    */
-  const look = async (found: { key: string; contentsId: number; host: string; sessionId: string }): Promise<Record<string, unknown>> => {
+  const look = async (found: { key: string; contentsId: number; host: string; sessionId: string }, cancelled: () => boolean = () => false): Promise<Record<string, unknown>> => {
     const { key } = found
+    // Hermes gave up on it while it waited its turn: no panel brought up, no picture.
+    if (cancelled()) return failure(LOOK_CANCELLED)
     const page = browser.active(key)
     if (!page?.url) return failure(NO_PAGE)
     const hands = await handsFor(found)
     if (!hands) return failure(LOOK_NOT_ON_SCREEN)
+    if (cancelled()) return failure(LOOK_CANCELLED)
     line.began(key, { host: found.host, sessionId: found.sessionId })
     try {
       const loading = () => browser.state(key).tabs.find(tab => tab.id === hands.tabId)?.loading === true
       for (let waited = 0; waited < READ_WAIT_MS && loading(); waited += 100) await sleep(100)
       // A secret field's characters and a payment form's frame are out of the picture, as they are out of the page's words.
-      // Whatever happens to the picture, they are put back: a hide that half ran included.
+      // Whatever happens to the picture, they are put back: a hide that half ran included. Every step has a limit, so
+      // a page that stops answering can't hold up the browser's next action.
       let screenshot: string | null = null
       try {
-        await hands.contents.executeJavaScript(HIDE_SECRETS, true)
-        screenshot = await Promise.race([
-          hands.contents.capturePage().then(image => pictureOf(image)),
-          sleep(LOOK_CAPTURE_MS).then(() => null)
-        ])
+        await within(hands.contents.executeJavaScript(HIDE_SECRETS, true), LOOK_CAPTURE_MS)
+        screenshot = await within(hands.contents.capturePage().then(image => pictureOf(image)), LOOK_CAPTURE_MS)
       } catch {
         screenshot = null
       } finally {
-        await hands.contents.executeJavaScript(SHOW_SECRETS, true).catch(() => undefined)
+        await within(hands.contents.executeJavaScript(SHOW_SECRETS, true), LOOK_CAPTURE_MS).catch(() => undefined)
       }
       if (!screenshot) return failure(NO_PICTURE)
-      const shown = browser.active(key)
+      // Named by the tab it was taken of, not whichever is in front now.
+      const tab = browser.state(key).tabs.find(open => open.id === hands.tabId)
       return answer({
         success: true,
-        url: shown?.url ?? page.url,
-        title: shown?.title ?? page.title,
+        url: tab?.url || page.url,
+        title: tab?.title || page.title,
         screenshot,
         ...(loading() ? { note: STILL_LOADING_NOTE } : {})
       })
@@ -606,14 +616,19 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
 
   /**
    * A look in its turn among the browser's actions, one at a time like the hands' (`act`): two chats of one
-   * bot share a browser, and two looks at once would put back each other's hidden fields wrong.
+   * bot share a browser, and two looks at once would put back each other's hidden fields wrong. Hermes'
+   * cancel reaches one still waiting, as it does a press.
    */
-  const lookInTurn = (found: { key: string; contentsId: number; host: string; sessionId: string }): Promise<Record<string, unknown>> => {
+  const lookInTurn = (found: { key: string; contentsId: number; host: string; sessionId: string }, id: string | undefined): Promise<Record<string, unknown>> => {
     const before = queue.get(found.key) ?? Promise.resolve()
-    const mine = before.then(() => look(found)).catch(() => failure(NO_PICTURE))
+    const ticket = { cancelled: false }
+    const waits = id ? `${found.host}\u001f${id}` : null
+    if (waits) waiting.set(waits, ticket)
+    const mine = before.then(() => look(found, () => ticket.cancelled)).catch(() => failure(NO_PICTURE))
     queue.set(found.key, mine)
     void mine.finally(() => {
       if (queue.get(found.key) === mine) queue.delete(found.key)
+      if (waits && waiting.get(waits) === ticket) waiting.delete(waits)
     })
     return mine
   }
@@ -835,7 +850,7 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
         line.began(found.key, { host, sessionId: String(params.session_id) })
         return read(found.key, params).finally(() => line.ended(found.key))
       }
-      if (method === 'preview.act' && String(params.action ?? '').trim().toLowerCase() === LOOK_ACTION) return lookInTurn({ ...found, host, sessionId: String(params.session_id) })
+      if (method === 'preview.act' && String(params.action ?? '').trim().toLowerCase() === LOOK_ACTION) return lookInTurn({ ...found, host, sessionId: String(params.session_id) }, id)
       return act({ ...found, host, sessionId: String(params.session_id) }, params, id)
     }
   }

@@ -35,7 +35,8 @@ describe('what a look keeps out of the picture', () => {
     document.body.innerHTML = ''
   })
   // eslint-disable-next-line no-eval
-  const run = (script: string): Promise<number> => Promise.resolve((0, eval)(script) as number)
+  const run = (script: string): Promise<number> => Promise.resolve().then(() => (0, eval)(script) as number)
+  const held = (): [HTMLElement, string][] => ((window as unknown as Record<string, unknown>).__conduitLookHeld ?? []) as [HTMLElement, string][]
 
   it('draws a filled card number or code clear and hides a payment frame, then puts them back', async () => {
     document.body.innerHTML = `
@@ -49,6 +50,7 @@ describe('what a look keeps out of the picture', () => {
     card.style.setProperty('color', 'red')
     expect(await run(HIDE_SECRETS)).toBe(5)
     expect(card.style.getPropertyValue('color')).toBe('transparent')
+    expect(held().some(([el, prop]) => el === card && prop === '-webkit-text-fill-color')).toBe(true)
     expect((document.getElementById('code') as HTMLElement).style.getPropertyValue('color')).toBe('transparent')
     expect((document.getElementById('empty') as HTMLElement).style.getPropertyValue('color')).toBe('')
     expect((document.getElementById('name') as HTMLElement).style.getPropertyValue('color')).toBe('')
@@ -60,9 +62,25 @@ describe('what a look keeps out of the picture', () => {
     expect((document.getElementById('pay') as HTMLElement).style.visibility).toBe('')
   })
 
+  it('takes a code field by its name', async () => {
+    document.body.innerHTML = '<input id="otp" name="otp" value="123456"><input id="q" name="search" value="mugs">'
+    expect(await run(HIDE_SECRETS)).toBe(2)
+    expect((document.getElementById('otp') as HTMLElement).style.getPropertyValue('color')).toBe('transparent')
+    expect((document.getElementById('q') as HTMLElement).style.getPropertyValue('color')).toBe('')
+    expect(await run(SHOW_SECRETS)).toBe(2)
+  })
+
   it('shows nothing back when nothing was hidden', async () => {
     document.body.innerHTML = '<p>Hello</p>'
     expect(await run(HIDE_SECRETS)).toBe(0)
     expect(await run(SHOW_SECRETS)).toBe(0)
+  })
+
+  // Last: the page's own property can't be taken away again.
+  it('hides nothing when it cannot keep its list to put things back', async () => {
+    document.body.innerHTML = '<input id="otp" name="otp" value="123456">'
+    Object.defineProperty(window, '__conduitLookHeld', { value: [], configurable: false })
+    await expect(run(HIDE_SECRETS)).rejects.toBeTruthy()
+    expect((document.getElementById('otp') as HTMLElement).style.getPropertyValue('color')).toBe('')
   })
 })

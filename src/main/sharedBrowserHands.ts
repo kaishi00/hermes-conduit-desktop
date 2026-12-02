@@ -259,6 +259,8 @@ export const SECRET_KIND = `function (el) {
     if (type === 'password') { return 'password'; }
     var auto = ' ' + (el.getAttribute('autocomplete') || '').toLowerCase() + ' ';
     if (/ (current-password|new-password|one-time-code) /.test(auto)) { return 'password'; }
+    var named = ((el.getAttribute('name') || '') + ' ' + (el.id || '')).toLowerCase();
+    if (/\\b(otp|totp|mfa|2fa|one.?time.?(code|password)|verification.?code|auth.?code|security.?pin)\\b/.test(named)) { return 'password'; }
     if (/ cc-(number|csc|exp|exp-month|exp-year) /.test(auto)) { return 'card'; }
     var hint = ((el.getAttribute('name') || '') + ' ' + (el.id || '')).toLowerCase();
     if (/card.?(number|num|no)\\b|cardnumber|\\bcc.?(number|num)\\b|\\bcvc\\b|\\bcvv\\b|\\bcsc\\b|security.?code/.test(hint)) { return 'card'; }
@@ -276,20 +278,30 @@ const LOOK_HELD = '__conduitLookHeld'
 export const HIDE_SECRETS = `(function () {
   var secretKind = ${SECRET_KIND};
   var PAYMENT_FRAME = ${PAYMENT_FRAME};
+  // Kept where SHOW_SECRETS finds it before anything is hidden, so a hide that stops halfway is still put back.
   var held = [];
+  try { Object.defineProperty(window, '${LOOK_HELD}', { value: held, configurable: true }); } catch (err) { return Promise.reject(err); }
   var hide = function (el, prop, value) {
     held.push([el, prop, el.style.getPropertyValue(prop), el.style.getPropertyPriority(prop)]);
     el.style.setProperty(prop, value, 'important');
   };
-  var inputs = document.querySelectorAll('input');
-  for (var i = 0; i < inputs.length && i < 400; i++) { if (inputs[i].value && secretKind(inputs[i])) { hide(inputs[i], 'color', 'transparent'); hide(inputs[i], '-webkit-text-fill-color', 'transparent'); } }
-  var frames = document.querySelectorAll('iframe[src]');
-  for (var j = 0; j < frames.length && j < 60; j++) {
-    var host = '';
-    try { host = new URL(frames[j].src, location.href).hostname; } catch (err) { continue; }
-    if (PAYMENT_FRAME.test(host)) { hide(frames[j], 'visibility', 'hidden'); }
-  }
-  Object.defineProperty(window, '${LOOK_HELD}', { value: held, configurable: true });
+  var hideIn = function (doc) {
+    var inputs = doc.querySelectorAll('input');
+    for (var i = 0; i < inputs.length && i < 400; i++) {
+      if (inputs[i].value && secretKind(inputs[i])) { hide(inputs[i], 'color', 'transparent'); hide(inputs[i], '-webkit-text-fill-color', 'transparent'); }
+    }
+    var frames = doc.querySelectorAll('iframe');
+    for (var j = 0; j < frames.length && j < 60; j++) {
+      var host = '';
+      try { host = new URL(frames[j].src || 'about:blank', location.href).hostname; } catch (err) { host = ''; }
+      if (host && PAYMENT_FRAME.test(host)) { hide(frames[j], 'visibility', 'hidden'); continue; }
+      // A frame of the page's own (same origin): its fields too. One the page can't reach is left as it is.
+      var inner = null;
+      try { inner = frames[j].contentDocument; } catch (err) { inner = null; }
+      if (inner && inner !== doc) { hideIn(inner); }
+    }
+  };
+  hideIn(document);
   return new Promise(function (done) {
     var answered = function () { done(held.length); };
     requestAnimationFrame(function () { requestAnimationFrame(answered); });

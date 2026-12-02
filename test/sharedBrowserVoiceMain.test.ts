@@ -175,6 +175,29 @@ describe("the bot's look at the page (drive_preview action look)", () => {
     expect(order).toEqual(['hide', 'show', 'hide', 'show'])
   })
 
+  it('names the tab the picture was taken of, and a cancelled look never starts', async () => {
+    const installed = app()
+    const browser = fake.browser!
+    browser.state.mockReturnValue({ key, tabs: [{ id: 't', url: 'https://example.com/a', title: 'A' }, { id: 'u', url: 'https://example.com/b', title: 'B' }], activeId: 'u', inWindow: false, working: false, paused: false })
+    browser.active.mockReturnValue({ tabId: 'u', url: 'https://example.com/b', title: 'B', contents: {} })
+    const picture = { isEmpty: () => false, getSize: () => ({ width: 800, height: 600 }), resize: () => picture, toJPEG: () => Buffer.from('jpeg') }
+    const contents = { executeJavaScript: vi.fn(async () => 0), capturePage: vi.fn(async () => picture) }
+    browser.hands.mockReturnValue({ tabId: 't', contents, page: { who: {} } })
+    const reply = JSON.parse(((await installed.request('https://hermes.example.com', 'preview.act', { action: 'look', session_id: 's-1' }, 'r-2')) as { value: string }).value)
+    expect(reply).toMatchObject({ success: true, url: 'https://example.com/a', title: 'A' })
+    // Behind a look still capturing, a second is cancelled before its turn.
+    let release!: () => void
+    contents.capturePage.mockImplementationOnce(() => new Promise(resolve => (release = () => resolve(picture))))
+    const first = installed.request('https://hermes.example.com', 'preview.act', { action: 'look', session_id: 's-1' }, 'r-3') as Promise<{ value: string }>
+    const second = installed.request('https://hermes.example.com', 'preview.act', { action: 'look', session_id: 's-1' }, 'r-4') as Promise<{ value: string }>
+    await vi.waitFor(() => expect(contents.capturePage).toHaveBeenCalledTimes(2))
+    installed.event('https://hermes.example.com', { type: 'request.cancel', payload: { id: 'r-4' } } as never)
+    release()
+    expect(JSON.parse((await first).value)).toMatchObject({ success: true })
+    expect(JSON.parse((await second).value)).toMatchObject({ success: false })
+    expect(contents.capturePage).toHaveBeenCalledTimes(2)
+  })
+
   it('says so when the browser is not on screen', async () => {
     const installed = app()
     fake.browser!.active.mockReturnValue({ tabId: 't', url: 'https://example.com/', title: 'Example', contents: {} })
