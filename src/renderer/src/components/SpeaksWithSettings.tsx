@@ -100,10 +100,16 @@ export function SpeaksWithSettings({ profile }: { profile?: string }) {
       return
     }
     if (next === 'hermes' && config && usesCompatibleService(config)) {
-      // Back to Hermes' own providers: the service's address and rate come out, so OpenAI is OpenAI's own API.
+      // Back to Hermes' own providers: the service's address, rate and key come out, so OpenAI is OpenAI's own API with the profile's key.
       setBusy(true)
       try {
-        await saveFields(http, name, [{ key: COMPATIBLE_KEYS.address, label: '', help: '' }, { key: COMPATIBLE_KEYS.rate, label: '', help: '' }], { [COMPATIBLE_KEYS.address]: '', [COMPATIBLE_KEYS.rate]: '' })
+        const own = [COMPATIBLE_KEYS.address, COMPATIBLE_KEYS.rate, COMPATIBLE_KEYS.key]
+        await saveFields(
+          http,
+          name,
+          own.map(key => ({ key, label: '', help: '' })),
+          Object.fromEntries(own.map(key => [key, '']))
+        )
       } catch (e) {
         if (live.current) setError(message(e))
         setBusy(false)
@@ -206,7 +212,9 @@ function CompatibleServiceSettings({
   const [key, setKey] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const preset = compatiblePreset(address)
+  const [other, setOther] = useState(false)
+  // The address decides, unless Other was picked to type one.
+  const preset = other ? undefined : compatiblePreset(address)
   const run = async (write: () => Promise<unknown>) => {
     setBusy(true)
     setError(null)
@@ -244,6 +252,7 @@ function CompatibleServiceSettings({
           aria-label={t('Service')}
           onChange={id => {
             const picked = COMPATIBLE_PRESETS.find(p => p.id === id)
+            setOther(!picked)
             if (!picked) return
             setAddress(picked.address)
             if (inUse) void saveAddress(picked.address)
@@ -339,12 +348,13 @@ function CompatibleServiceSettings({
           <label className="local-live-field">
             <span className="meta">{t('Sample rate')}</span>
             <Select
-              value={SAMPLE_RATES.includes(rate) ? rate : ''}
+              value={rate}
               disabled={busy}
               aria-label={t('Sample rate')}
               onChange={picked => void run(() => saveFields(http, name, [rateField], { [rateField.key]: picked }))}
             >
-              {SAMPLE_RATES.map(r => (
+              {/* A rate saved outside the list shows as itself. */}
+              {(SAMPLE_RATES.includes(rate) ? SAMPLE_RATES : [...SAMPLE_RATES, rate]).map(r => (
                 <option key={r} value={r}>
                   {sampleRateTitle(r)}
                 </option>
