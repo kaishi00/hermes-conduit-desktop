@@ -151,6 +151,23 @@ describe('pcExecutor', () => {
     })
   })
 
+  it('reads a refusal the driver sends without an error as a failure', async () => {
+    const fake = new FakeDriver()
+    const real = fake.callTool.bind(fake)
+    fake.callTool = async (name, args) =>
+      name === 'type_text' ? { structuredContent: { effect: 'refused', route: 'accessibility', error: { code: 'not_editable', hint: 'Pick a text field.' } } } : real(name, args)
+    const run = new Executor(fake, 'darwin')
+    await run.run('chat-1', { action: 'capture', args: { app: 'notepad' } })
+    expect(await run.run('chat-1', { action: 'type', args: { text: 'hi' } })).toEqual({
+      ok: false,
+      message: 'The driver refused the action.',
+      effect: 'refused',
+      route: 'accessibility',
+      hint: 'Pick a text field.',
+      code: 'not_editable'
+    })
+  })
+
   it('keeps each chat’s window apart, and asks for a capture first', async () => {
     const run = new Executor(new FakeDriver())
     await run.run('chat-1', { action: 'capture', args: {} })
