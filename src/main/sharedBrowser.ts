@@ -440,9 +440,14 @@ export class SharedBrowser {
       },
       focus: () => {
         if (window.isDestroyed() || contents.isFocused()) return
-        // Someone typing in the chat keeps the keys: what the bot types still goes in, without them.
-        if (Date.now() - (this.typedAt.get(window.webContents.id) ?? 0) < TYPING_HOLDS_KEYS_MS) return
-        tab.keysFrom = window.webContents.isFocused() ? window.webContents : null
+        // Someone typing in the chat keeps the keys: what the bot types still goes in, without them. A docked
+        // chat's own page (its frame, desktop#1088) is where its typing happens, so it counts with the window's.
+        const holder = this.presenter(space)
+        const chat = (holder && this.screenOf(holder.contentsId)?.page) || window.webContents
+        const pages = chat === window.webContents ? [chat] : [chat, window.webContents]
+        const now = Date.now()
+        if (pages.some(page => now - (this.typedAt.get(page.id) ?? 0) < TYPING_HOLDS_KEYS_MS)) return
+        tab.keysFrom = pages.find(page => !page.isDestroyed() && page.isFocused()) ?? null
         contents.focus()
       },
       loads: () => tab.loads ?? 0,
@@ -1129,7 +1134,9 @@ export class SharedBrowser {
     // Uncovered meanwhile (endStill took the mark down): the page stays as it is.
     if (space.still !== tab.id) return
     const now = this.presenter(space)
-    if (!now || now.contentsId !== contentsId || !now.place.covered || space.attached?.tabId !== tab.id || tab.view !== view) {
+    // Covered from either side: the panel's own page, or the window a docked chat's frame sits in (desktop#1088).
+    const covered = !!now && (now.place.covered || !!this.screenOf(now.contentsId)?.frame?.covered)
+    if (!now || now.contentsId !== contentsId || !covered || space.attached?.tabId !== tab.id || tab.view !== view) {
       // Another tab or window took over while the picture was taken: laid out again for what shows now.
       space.still = null
       this.place(space)
