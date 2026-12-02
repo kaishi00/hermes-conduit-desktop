@@ -282,7 +282,7 @@ export const HIDE_SECRETS = `(function () {
     el.style.setProperty(prop, value, 'important');
   };
   var inputs = document.querySelectorAll('input');
-  for (var i = 0; i < inputs.length && i < 400; i++) { if (inputs[i].value && secretKind(inputs[i])) { hide(inputs[i], 'color', 'transparent'); } }
+  for (var i = 0; i < inputs.length && i < 400; i++) { if (inputs[i].value && secretKind(inputs[i])) { hide(inputs[i], 'color', 'transparent'); hide(inputs[i], '-webkit-text-fill-color', 'transparent'); } }
   var frames = document.querySelectorAll('iframe[src]');
   for (var j = 0; j < frames.length && j < 60; j++) {
     var host = '';

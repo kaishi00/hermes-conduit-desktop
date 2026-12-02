@@ -47,14 +47,14 @@ describe('what a look keeps out of the picture', () => {
       <iframe id="video" src="https://www.youtube.com/embed/x"></iframe>`
     const card = document.getElementById('card') as HTMLInputElement
     card.style.setProperty('color', 'red')
-    expect(await run(HIDE_SECRETS)).toBe(3)
+    expect(await run(HIDE_SECRETS)).toBe(5)
     expect(card.style.getPropertyValue('color')).toBe('transparent')
     expect((document.getElementById('code') as HTMLElement).style.getPropertyValue('color')).toBe('transparent')
     expect((document.getElementById('empty') as HTMLElement).style.getPropertyValue('color')).toBe('')
     expect((document.getElementById('name') as HTMLElement).style.getPropertyValue('color')).toBe('')
     expect((document.getElementById('pay') as HTMLElement).style.visibility).toBe('hidden')
     expect((document.getElementById('video') as HTMLElement).style.visibility).toBe('')
-    expect(await run(SHOW_SECRETS)).toBe(3)
+    expect(await run(SHOW_SECRETS)).toBe(5)
     expect(card.style.getPropertyValue('color')).toBe('red')
     expect((document.getElementById('code') as HTMLElement).style.getPropertyValue('color')).toBe('')
     expect((document.getElementById('pay') as HTMLElement).style.visibility).toBe('')

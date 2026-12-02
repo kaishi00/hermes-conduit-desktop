@@ -150,6 +150,31 @@ describe("the bot's look at the page (drive_preview action look)", () => {
     expect(contents.capturePage).toHaveBeenCalledTimes(1)
   })
 
+  it('takes two looks one after the other, and puts the fields back even when the hide fails', async () => {
+    const installed = app()
+    const browser = fake.browser!
+    browser.active.mockReturnValue({ tabId: 't', url: 'https://example.com/', title: 'Example', contents: {} })
+    browser.state.mockReturnValue({ key, tabs: [{ id: 't', url: 'https://example.com/', title: 'Example' }], activeId: 't', inWindow: false, working: false, paused: false })
+    const order: string[] = []
+    const picture = { isEmpty: () => false, getSize: () => ({ width: 800, height: 600 }), resize: () => picture, toJPEG: () => Buffer.from('jpeg') }
+    let hides = 0
+    const contents = {
+      executeJavaScript: vi.fn(async (code: string) => {
+        const hide = code.includes('defineProperty')
+        order.push(hide ? 'hide' : 'show')
+        if (hide && ++hides === 1) throw new Error('page refused')
+        return 0
+      }),
+      capturePage: vi.fn(async () => picture)
+    }
+    browser.hands.mockReturnValue({ tabId: 't', contents, page: { who: {} } })
+    const ask = (action: string) => installed.request('https://hermes.example.com', 'preview.act', { action, session_id: 's-1' }, action) as Promise<{ value: string }>
+    const [first, second] = await Promise.all([ask(' Look '), ask('look')])
+    expect(JSON.parse(first.value)).toMatchObject({ success: false })
+    expect(JSON.parse(second.value)).toMatchObject({ success: true })
+    expect(order).toEqual(['hide', 'show', 'hide', 'show'])
+  })
+
   it('says so when the browser is not on screen', async () => {
     const installed = app()
     fake.browser!.active.mockReturnValue({ tabId: 't', url: 'https://example.com/', title: 'Example', contents: {} })
