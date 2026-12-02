@@ -400,6 +400,12 @@ export interface ConduitApi {
    * the board's /attachments/{id}. 'saved', 'cancelled', or what went wrong.
    */
   saveKanbanAttachment(id: string, board: string | null, filename: string): Promise<string>
+  /**
+   * Export Chat (desktop issue 1069): saves the chat's Hermes export (JSON)
+   * where the person picks, streamed from /api/sessions/{id}/export.
+   * 'saved', 'cancelled', or what went wrong.
+   */
+  saveChatExport(id: string, profile: string | undefined, title: string): Promise<string>
   signIn(request: SignInRequest): Promise<{ ok: true } | { ok: false; error: string }>
   cancelSignIn(): Promise<void>
   /** Edit Connection: the open host signs in again at a new address or with a new sign-in, in its place. */
@@ -768,6 +774,7 @@ export const IPC = {
   saveBytes: 'conduit:save-bytes',
   copyImage: 'conduit:copy-image',
   saveKanbanAttachment: 'conduit:save-kanban-attachment',
+  saveChatExport: 'conduit:save-chat-export',
   keptRpc: 'conduit:kept-rpc',
   reconnect: 'conduit:reconnect',
   rpc: 'conduit:rpc',

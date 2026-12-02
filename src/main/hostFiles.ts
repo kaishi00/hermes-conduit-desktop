@@ -27,6 +27,24 @@ export function kanbanAttachmentPath(id: string, board: string | null): string {
 }
 
 /**
+ * Export Chat (desktop issue 1069): Hermes' own export of a chat, its row and
+ * every message as JSON, the file Hermes Desktop's Export session saves and
+ * the dashboard's Import reads back. In a profile's scope when it isn't the
+ * default.
+ */
+export function chatExportPath(id: string, profile?: string): string {
+  const path = `/api/sessions/${encodeURIComponent(id)}/export`
+  return profile && profile !== 'default' ? `${path}?profile=${encodeURIComponent(profile)}` : path
+}
+
+/** The save dialog's name for a chat's export: its title, safe as a file name, or the start of its id. */
+export function chatExportName(title: string, id: string): string {
+  const clean = title.replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^\.+|\.+$/g, '').trim()
+  const name = clean.slice(0, 120).trim() || `Chat ${id.replace(/[^\w-]/g, '').slice(0, 8) || 'export'}`
+  return `${name}.json`
+}
+
+/**
  * Whether an attachment download answered with the dashboard's own page (a
  * route it doesn't know) rather than the file: HTML for a file that isn't a
  * page. An attachment named .html, .htm or .xhtml is the file.

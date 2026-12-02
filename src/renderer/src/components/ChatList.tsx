@@ -147,6 +147,8 @@ interface Props {
   onRename?: (row: ChatRow, title: string) => void
   onArchive?: (row: ChatRow) => Promise<boolean>
   onDelete?: (row: ChatRow) => void
+  /** Export Chat… (desktop issue 1069): Hermes' export of the chat, saved where the person picks. */
+  onExport?: (row: ChatRow) => void
   /** Stars and read state, kept on this computer; the filter chips use them. */
   marks?: ChatMarks
   onStar?: (row: ChatRow) => void
@@ -249,6 +251,7 @@ export function ChatList({
   onRename,
   onArchive,
   onDelete,
+  onExport,
   marks,
   onStar,
   onToggleRead,
@@ -280,7 +283,7 @@ export function ChatList({
   const searchRef = useRef<HTMLInputElement>(null)
   const [menu, setMenu] = useState<{ row: ChatRow; x: number; y: number } | null>(null)
   const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null)
-  const hasActions = !!(onPin || onRename || onArchive || onDelete || onStar)
+  const hasActions = !!(onPin || onRename || onArchive || onDelete || onStar || onExport)
   // Move to Project's targets: null while they're read.
   const [moving, setMoving] = useState<MoveTarget[] | null | false>(false)
   const canMove = !!onMove && !!moveTargets
@@ -1408,6 +1411,18 @@ export function ChatList({
                   }}
                 >
                   {t('Move to Project')} ›
+                </button>
+              ) : null}
+              {onExport ? (
+                <button
+                  role="menuitem"
+                  onClick={() => {
+                    const row = menu.row
+                    setMenu(null)
+                    onExport(row)
+                  }}
+                >
+                  {t('Export Chat…')}
                 </button>
               ) : null}
               {onDelete ? (

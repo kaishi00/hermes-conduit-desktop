@@ -53503,5 +53503,50 @@
     "tr": "Hermes’in resim yaptığı arka uç ve model, Beceriler ve araçlar > Araçlar’daki gibi.",
     "zh-Hans": "Hermes 生成图片所用的后端和模型，与“技能与工具 > 工具”中相同。",
     "zh-Hant": "Hermes 產生圖片所用的後端和模型，與「技能與工具 > 工具」中相同。"
+  },
+  "Export Chat…": {
+    "de": "Chat exportieren…",
+    "es": "Exportar chat…",
+    "fr": "Exporter la conversation…",
+    "id": "Ekspor Obrolan…",
+    "it": "Esporta chat…",
+    "ja": "チャットを書き出す…",
+    "ko": "채팅 내보내기…",
+    "pl": "Eksportuj czat…",
+    "pt-BR": "Exportar conversa…",
+    "ru": "Экспортировать чат…",
+    "tr": "Sohbeti Dışa Aktar…",
+    "zh-Hans": "导出聊天…",
+    "zh-Hant": "匯出聊天…"
+  },
+  "Couldn't export this chat. Try again.": {
+    "de": "Der Chat ließ sich nicht exportieren. Versuch es noch einmal.",
+    "es": "No se pudo exportar este chat. Inténtalo de nuevo.",
+    "fr": "Impossible d’exporter cette conversation. Réessayez.",
+    "id": "Tidak dapat mengekspor obrolan ini. Coba lagi.",
+    "it": "Impossibile esportare questa chat. Riprova.",
+    "ja": "このチャットを書き出せませんでした。もう一度お試しください。",
+    "ko": "이 채팅을 내보낼 수 없습니다. 다시 시도하세요.",
+    "pl": "Nie udało się wyeksportować tego czatu. Spróbuj ponownie.",
+    "pt-BR": "Não foi possível exportar esta conversa. Tente novamente.",
+    "ru": "Не удалось экспортировать этот чат. Попробуйте ещё раз.",
+    "tr": "Bu sohbet dışa aktarılamadı. Tekrar deneyin.",
+    "zh-Hans": "无法导出此聊天。请再试一次。",
+    "zh-Hant": "無法匯出此聊天。請再試一次。"
+  },
+  "This chat is no longer on your Hermes host.": {
+    "de": "Dieser Chat ist nicht mehr auf deinem Hermes-Host.",
+    "es": "Este chat ya no está en tu host de Hermes.",
+    "fr": "Cette conversation n’est plus sur votre hôte Hermes.",
+    "id": "Obrolan ini tidak lagi ada di host Hermes Anda.",
+    "it": "Questa chat non è più sul tuo host Hermes.",
+    "ja": "このチャットは Hermes ホストにもうありません。",
+    "ko": "이 채팅은 더 이상 Hermes 호스트에 없습니다.",
+    "pl": "Tego czatu nie ma już na twoim hoście Hermes.",
+    "pt-BR": "Esta conversa não está mais no seu host do Hermes.",
+    "ru": "Этого чата больше нет на вашем хосте Hermes.",
+    "tr": "Bu sohbet artık Hermes ana makinenizde değil.",
+    "zh-Hans": "此聊天已不在你的 Hermes 主机上。",
+    "zh-Hant": "此聊天已不在你的 Hermes 主機上。"
   }
 }
