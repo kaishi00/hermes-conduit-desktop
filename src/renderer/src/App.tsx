@@ -230,6 +230,7 @@ import { AskedQuestionBar, WorkPanel } from './components/WorkPanel'
 import { PanelTabs, workCount, type PanelTab } from './components/PanelTabs'
 import { ChatHeader } from './components/ChatHeader'
 import { chatMenuItems } from './state/chatMenu'
+import { exportChat } from './state/chatExport'
 import { useChatCall } from './components/ChatCall'
 import { CallChatBridge, type CallChatData, type CallChatTarget } from './components/CallChatBridge'
 import { screenKey } from '@shared/screenWindows'
@@ -2058,6 +2059,7 @@ function Shell({
             if (name && name !== openRow.title) void chatAction(openRow, { title: name })
           },
           move: { targets: () => moveTargets(openRow), to: target => void moveToProject(openRow, target) },
+          exportChat: connected ? () => void exportChat(openRow.id, openRow.profile, openRow.title, tell) : undefined,
           remove: async () => {
             if (await ask(`${t('Delete conversation?')}\n\n${t('This permanently deletes the conversation and cannot be undone.')}`, { confirm: t('Delete'), destructive: true }))
               void chatAction(openRow, null)
@@ -3412,6 +3414,7 @@ function Shell({
                   onDone={chatDone.available ? chatDone.toggle : undefined}
                   muteOf={chatMute.available ? rowMute : undefined}
                   onMute={chatMute.available ? chatMute.setMute : undefined}
+                  onExport={connected ? row => void exportChat(row.id, row.profile, row.title, tell) : undefined}
                   onDelete={async row => {
                     if (await ask(`${t('Delete conversation?')}\n\n${t('This permanently deletes the conversation and cannot be undone.')}`, { confirm: t('Delete'), destructive: true }))
                       void chatAction(row, null)

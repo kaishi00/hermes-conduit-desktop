@@ -56,16 +56,16 @@ describe('SectionRail context menu and customization', () => {
     render(latest)
     const nav = host.querySelector('nav.rail') as HTMLElement
     expect(nav).not.toBeNull()
-    expect([...nav.querySelectorAll('.rail-sections .railbtn')].map(b => b.getAttribute('title'))).toEqual([
-      'Bots (⌘1)',
-      'Chats (⌘2)',
-      'Tasks (⌘3)',
-      'Pulse (⌘4)',
-      'Artifacts (⌘5)',
-      'Needs you (⌘6)'
+    expect([...nav.querySelectorAll('.rail-sections .railbtn')].map(b => `${b.getAttribute('title')} ${b.getAttribute('data-tip-keys')}`)).toEqual([
+      'Bots ⌘1',
+      'Chats ⌘2',
+      'Tasks ⌘3',
+      'Pulse ⌘4',
+      'Artifacts ⌘5',
+      'Needs you ⌘6'
     ])
 
-    const trigger = nav.querySelector<HTMLButtonElement>('[title="Chats (⌘2)"]')!
+    const trigger = nav.querySelector<HTMLButtonElement>('[title="Chats"]')!
     trigger.focus()
     const key = (name: string, shiftKey = false) => act(() => {
       document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: name, shiftKey, bubbles: true, cancelable: true }))
@@ -111,12 +111,12 @@ describe('SectionRail context menu and customization', () => {
 
     // Re-render with updated layout -> Pulse icon hidden, Needs you becomes ⌘5.
     render(latest)
-    expect([...host.querySelectorAll('.rail-sections .railbtn')].map(b => b.getAttribute('title'))).toEqual([
-      'Bots (⌘1)',
-      'Chats (⌘2)',
-      'Tasks (⌘3)',
-      'Artifacts (⌘4)',
-      'Needs you (⌘5)'
+    expect([...host.querySelectorAll('.rail-sections .railbtn')].map(b => `${b.getAttribute('title')} ${b.getAttribute('data-tip-keys')}`)).toEqual([
+      'Bots ⌘1',
+      'Chats ⌘2',
+      'Tasks ⌘3',
+      'Artifacts ⌘4',
+      'Needs you ⌘5'
     ])
     // Each section and Settings draw their own sculpted glyph.
     expect([...host.querySelectorAll('.rail .railbtn svg')].map(svg => svg.getAttribute('data-glyph'))).toEqual([

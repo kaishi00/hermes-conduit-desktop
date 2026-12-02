@@ -15,6 +15,8 @@ export interface ChatMenuSteps {
   mute?: { now: ChatMute | null; set: (seconds: number | null) => void }
   rename?: () => void
   move?: { targets: () => Promise<MoveTarget[]>; to: (target: MoveTarget) => void }
+  /** Export Chat… (desktop issue 1069): Hermes' export of the chat, saved where the person picks. */
+  exportChat?: () => void
   remove?: () => void
 }
 
@@ -57,6 +59,7 @@ export function chatMenuItems(row: Pick<ChatRow, 'pinned'>, steps: ChatMenuSteps
       items: async () => (await targets()).map(target => ({ key: target.id, label: target.title, title: target.path, onClick: () => to(target) }))
     })
   }
+  if (steps.exportChat) items.push({ key: 'export', label: t('Export Chat…'), onClick: steps.exportChat })
   if (steps.remove) items.push({ key: 'delete', label: t('Delete'), danger: true, onClick: steps.remove })
   return items
 }

@@ -6,7 +6,7 @@ import { Icon } from './icons'
 export function HideListButton({ onHide }: { onHide: () => void }) {
   const keys = glyphs('toggle-sidebar', window.conduit.platform === 'darwin')
   return (
-    <button className="round hide-list" aria-label={t('Hide Sidebar')} title={`${t('Hide Sidebar')} (${keys})`} onClick={onHide}>
+    <button className="round hide-list" aria-label={t('Hide Sidebar')} title={t('Hide Sidebar')} data-tip-keys={keys} onClick={onHide}>
       <Icon name="chevronsLeft" />
     </button>
   )

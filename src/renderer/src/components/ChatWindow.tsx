@@ -50,6 +50,7 @@ import { useChatCall } from './ChatCall'
 import { ChatHeader } from './ChatHeader'
 import { Icon } from './icons'
 import { chatMenuItems } from '../state/chatMenu'
+import { exportChat } from '../state/chatExport'
 import { loadPins, savePins, withoutChat } from '../state/pinnedReplies'
 import { mutateSession } from '../state/chatActions'
 import { ask, askText, tell } from '../state/dialogs'
@@ -681,6 +682,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
                 void tell(t('Couldn’t change “{title}”: {reason}', { title, reason: e instanceof Error ? e.message : String(e) }))
               }
             },
+            exportChat: () => void exportChat(storedId, profile, title, tell),
             remove: async () => {
               if (!(await ask(`${t('Delete conversation?')}\n\n${t('This permanently deletes the conversation and cannot be undone.')}`, { confirm: t('Delete'), destructive: true }))) return
               try {

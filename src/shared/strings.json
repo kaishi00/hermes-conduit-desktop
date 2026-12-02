@@ -19604,21 +19604,6 @@
     "zh-Hans": "新聊天",
     "zh-Hant": "新聊天"
   },
-  "New chat (Ctrl+N)": {
-    "de": "Neuer Chat (Strg+N)",
-    "es": "Nuevo chat (Ctrl+N)",
-    "fr": "Nouvelle discussion (Ctrl+N)",
-    "id": "Obrolan baru (Ctrl+N)",
-    "it": "Nuova chat (Ctrl+N)",
-    "ja": "新規チャット（Ctrl+N）",
-    "ko": "새 채팅(Ctrl+N)",
-    "pl": "Nowy czat (Ctrl+N)",
-    "pt-BR": "Nova conversa (Ctrl+N)",
-    "ru": "Новый чат (Ctrl+N)",
-    "tr": "Yeni sohbet (Ctrl+N)",
-    "zh-Hans": "新聊天（Ctrl+N）",
-    "zh-Hant": "新聊天（Ctrl+N）"
-  },
   "New chat in": {
     "de": "Neuer Chat in",
     "es": "Nuevo chat en",
@@ -19633,21 +19618,6 @@
     "tr": "Yeni sohbet profili",
     "zh-Hans": "新聊天位于",
     "zh-Hant": "新聊天位於"
-  },
-  "New chat (⌘N)": {
-    "de": "Neuer Chat (⌘N)",
-    "es": "Nuevo chat (⌘N)",
-    "fr": "Nouvelle discussion (⌘N)",
-    "id": "Obrolan baru (⌘N)",
-    "it": "Nuova chat (⌘N)",
-    "ja": "新規チャット（⌘N）",
-    "ko": "새 채팅(⌘N)",
-    "pl": "Nowy czat (⌘N)",
-    "pt-BR": "Nova conversa (⌘N)",
-    "ru": "Новый чат (⌘N)",
-    "tr": "Yeni sohbet (⌘N)",
-    "zh-Hans": "新聊天（⌘N）",
-    "zh-Hant": "新聊天（⌘N）"
   },
   "New chat in this project": {
     "de": "Neuer Chat in diesem Projekt",
@@ -19739,20 +19709,20 @@
     "zh-Hans": "新建任务",
     "zh-Hant": "新增任務"
   },
-  "New question (Ctrl+N)": {
-    "de": "Neue Frage (Strg+N)",
-    "es": "Nueva pregunta (Ctrl+N)",
-    "fr": "Nouvelle question (Ctrl+N)",
-    "id": "Pertanyaan baru (Ctrl+N)",
-    "it": "Nuova domanda (Ctrl+N)",
-    "ja": "新しい質問（Ctrl+N）",
-    "ko": "새 질문(Ctrl+N)",
-    "pl": "Nowe pytanie (Ctrl+N)",
-    "pt-BR": "Nova pergunta (Ctrl+N)",
-    "ru": "Новый вопрос (Ctrl+N)",
-    "tr": "Yeni soru (Ctrl+N)",
-    "zh-Hans": "新问题（Ctrl+N）",
-    "zh-Hant": "新問題（Ctrl+N）"
+  "New question": {
+    "de": "Neue Frage",
+    "es": "Nueva pregunta",
+    "fr": "Nouvelle question",
+    "id": "Pertanyaan baru",
+    "it": "Nuova domanda",
+    "ja": "新しい質問",
+    "ko": "새 질문",
+    "pl": "Nowe pytanie",
+    "pt-BR": "Nova pergunta",
+    "ru": "Новый вопрос",
+    "tr": "Yeni soru",
+    "zh-Hans": "新问题",
+    "zh-Hant": "新問題"
   },
   "New room": {
     "de": "Neuer Raum",
@@ -30583,21 +30553,6 @@
     "tr": "Durdur",
     "zh-Hans": "停止",
     "zh-Hant": "停止"
-  },
-  "Stop (Esc)": {
-    "de": "Stoppen (Esc)",
-    "es": "Detener (Esc)",
-    "fr": "Arrêter (Échap)",
-    "id": "Hentikan (Esc)",
-    "it": "Interrompi (Esc)",
-    "ja": "停止（Esc）",
-    "ko": "중지(Esc)",
-    "pl": "Zatrzymaj (Esc)",
-    "pt-BR": "Parar (Esc)",
-    "ru": "Остановить (Esc)",
-    "tr": "Durdur (Esc)",
-    "zh-Hans": "停止（Esc）",
-    "zh-Hant": "停止（Esc）"
   },
   "Stop Loop": {
     "de": "Schleife stoppen",
@@ -53518,5 +53473,65 @@
     "tr": "Hermes’in resim yaptığı arka uç ve model, Beceriler ve araçlar > Araçlar’daki gibi.",
     "zh-Hans": "Hermes 生成图片所用的后端和模型，与“技能与工具 > 工具”中相同。",
     "zh-Hant": "Hermes 產生圖片所用的後端和模型，與「技能與工具 > 工具」中相同。"
+  },
+  "While it’s locked, Hermes can’t change this skill. It can still use it.": {
+    "de": "Solange er gesperrt ist, kann Hermes diesen Skill nicht ändern. Er bleibt nutzbar.",
+    "es": "Mientras esté bloqueada, Hermes no puede cambiar esta habilidad. Puede seguir usándola.",
+    "fr": "Tant qu’elle est verrouillée, Hermes ne peut pas modifier cette compétence. Il peut toujours l’utiliser.",
+    "id": "Selama terkunci, Hermes tidak bisa mengubah skill ini. Hermes tetap bisa memakainya.",
+    "it": "Finché è bloccata, Hermes non può modificare questa skill. Può comunque usarla.",
+    "ja": "ロック中は Hermes がこのスキルを変更できません。使うことはできます。",
+    "ko": "잠겨 있는 동안 Hermes는 이 스킬을 바꿀 수 없습니다. 사용은 계속할 수 있습니다.",
+    "pl": "Dopóki jest zablokowana, Hermes nie może zmienić tej umiejętności. Nadal może jej używać.",
+    "pt-BR": "Enquanto estiver bloqueada, o Hermes não pode alterar esta habilidade. Ele ainda pode usá-la.",
+    "ru": "Пока навык заблокирован, Hermes не может его менять, но может использовать.",
+    "tr": "Kilitliyken Hermes bu beceriyi değiştiremez. Kullanmaya devam edebilir.",
+    "zh-Hans": "锁定期间，Hermes 无法修改此技能，但仍可使用。",
+    "zh-Hant": "鎖定期間，Hermes 無法修改此技能，但仍可使用。"
+  },
+  "Export Chat…": {
+    "de": "Chat exportieren…",
+    "es": "Exportar chat…",
+    "fr": "Exporter la conversation…",
+    "id": "Ekspor Obrolan…",
+    "it": "Esporta chat…",
+    "ja": "チャットを書き出す…",
+    "ko": "채팅 내보내기…",
+    "pl": "Eksportuj czat…",
+    "pt-BR": "Exportar conversa…",
+    "ru": "Экспортировать чат…",
+    "tr": "Sohbeti Dışa Aktar…",
+    "zh-Hans": "导出聊天…",
+    "zh-Hant": "匯出聊天…"
+  },
+  "Couldn't export this chat. Try again.": {
+    "de": "Der Chat ließ sich nicht exportieren. Versuch es noch einmal.",
+    "es": "No se pudo exportar este chat. Inténtalo de nuevo.",
+    "fr": "Impossible d’exporter cette conversation. Réessayez.",
+    "id": "Tidak dapat mengekspor obrolan ini. Coba lagi.",
+    "it": "Impossibile esportare questa chat. Riprova.",
+    "ja": "このチャットを書き出せませんでした。もう一度お試しください。",
+    "ko": "이 채팅을 내보낼 수 없습니다. 다시 시도하세요.",
+    "pl": "Nie udało się wyeksportować tego czatu. Spróbuj ponownie.",
+    "pt-BR": "Não foi possível exportar esta conversa. Tente novamente.",
+    "ru": "Не удалось экспортировать этот чат. Попробуйте ещё раз.",
+    "tr": "Bu sohbet dışa aktarılamadı. Tekrar deneyin.",
+    "zh-Hans": "无法导出此聊天。请再试一次。",
+    "zh-Hant": "無法匯出此聊天。請再試一次。"
+  },
+  "This chat is no longer on your Hermes host.": {
+    "de": "Dieser Chat ist nicht mehr auf deinem Hermes-Host.",
+    "es": "Este chat ya no está en tu host de Hermes.",
+    "fr": "Cette conversation n’est plus sur votre hôte Hermes.",
+    "id": "Obrolan ini tidak lagi ada di host Hermes Anda.",
+    "it": "Questa chat non è più sul tuo host Hermes.",
+    "ja": "このチャットは Hermes ホストにもうありません。",
+    "ko": "이 채팅은 더 이상 Hermes 호스트에 없습니다.",
+    "pl": "Tego czatu nie ma już na twoim hoście Hermes.",
+    "pt-BR": "Esta conversa não está mais no seu host do Hermes.",
+    "ru": "Этого чата больше нет на вашем хосте Hermes.",
+    "tr": "Bu sohbet artık Hermes ana makinenizde değil.",
+    "zh-Hans": "此聊天已不在你的 Hermes 主机上。",
+    "zh-Hant": "此聊天已不在你的 Hermes 主機上。"
   }
 }

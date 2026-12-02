@@ -8,7 +8,8 @@ import {
   parseToolsets,
   prettyCategory,
   scoped,
-  skillGroups
+  skillGroups,
+  withLock
 } from '../src/renderer/src/state/capabilities'
 
 describe('capabilities', () => {
@@ -33,6 +34,20 @@ describe('capabilities', () => {
     ])
     expect(filterSkills(skills, 'train').map(s => s.name)).toEqual(['b', 'a'])
     expect(prettyCategory('')).toBe('Other')
+  })
+
+  it('reads a skill’s lock, which a Hermes without locks leaves out', () => {
+    const skills = parseSkills([
+      { name: 'a', locked: true },
+      { name: 'b', locked: false },
+      { name: 'c' }
+    ])
+    expect(skills.map(s => s.locked)).toEqual([true, false, null])
+    expect(withLock(skills, 'b', true).map(s => [s.locked, s.enabled])).toEqual([
+      [true, true],
+      [true, true],
+      [null, true]
+    ])
   })
 
   it('reads toolsets and servers', () => {

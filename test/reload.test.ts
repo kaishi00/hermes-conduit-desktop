@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { mcpReloadFailure, reloadMcp, reloadSkills } from '../src/renderer/src/state/reload'
+import { mcpReloadFailure, reloadAsked, reloadMcp, reloadSkills } from '../src/renderer/src/state/reload'
 import { GatewayError } from '../src/renderer/src/gateway'
 
 const recorder = (answer: unknown) => {
@@ -21,6 +21,12 @@ describe('/reload-mcp (issue 987)', () => {
 
   it("keeps the dashboard's own words when they already say what to send", async () => {
     const message = '⚠️  /reload-mcp invalidates the prompt cache. Reply `/reload-mcp now` to proceed.'
+    const { rpc } = recorder({ status: 'confirm_required', message })
+    expect(await reloadMcp(rpc, 's1', undefined, false, '')).toBe(message)
+  })
+
+  it("keeps Hermes 0.23.6's words, which name /reload mcp now", async () => {
+    const message = '⚠️  /reload mcp invalidates the prompt cache. Reply `/reload mcp now` to proceed.'
     const { rpc } = recorder({ status: 'confirm_required', message })
     expect(await reloadMcp(rpc, 's1', undefined, false, '')).toBe(message)
   })
@@ -70,5 +76,21 @@ describe('/reload-skills', () => {
   it('says so when Hermes printed nothing', async () => {
     const { rpc } = recorder({})
     expect(await reloadSkills(rpc, 's1', undefined)).toBe('Skills reloaded.')
+  })
+})
+
+describe("Hermes 0.23.6's /reload mcp and /reload skills", () => {
+  it('runs both spellings through the reload calls', () => {
+    expect(reloadAsked('reload-mcp', 'now')).toEqual({ verb: 'mcp', arg: 'now' })
+    expect(reloadAsked('reload_skills', '')).toEqual({ verb: 'skills', arg: '' })
+    expect(reloadAsked('reload', 'mcp')).toEqual({ verb: 'mcp', arg: '' })
+    expect(reloadAsked('reload', ' MCP  now ')).toEqual({ verb: 'mcp', arg: 'now' })
+    expect(reloadAsked('reload', 'skills')).toEqual({ verb: 'skills', arg: '' })
+  })
+
+  it("leaves bare /reload and anything else to Hermes", () => {
+    expect(reloadAsked('reload', '')).toBeNull()
+    expect(reloadAsked('reload', 'env')).toBeNull()
+    expect(reloadAsked('model', 'mcp')).toBeNull()
   })
 })

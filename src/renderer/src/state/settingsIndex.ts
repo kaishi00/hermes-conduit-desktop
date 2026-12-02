@@ -274,7 +274,7 @@ function drawnSettings(): IndexedSetting[] {
     { id: 'memory.pauseDelegation', label: t('Pause delegation'), page: 'memory' },
 
     // Capabilities' tabs.
-    { id: 'capabilities.skills', label: t('Skills'), page: 'capabilities', terms: [t('Skill Hub')] },
+    { id: 'capabilities.skills', label: t('Skills'), page: 'capabilities', terms: [t('Skill Hub'), t('Locked')] },
     { id: 'capabilities.tools', label: t('Tools'), page: 'capabilities', terms: [t('Toolsets')] },
     { id: 'capabilities.connectors', label: t('Connectors'), page: 'capabilities' },
     { id: 'capabilities.plugins', label: t('Plugins'), page: 'capabilities' },

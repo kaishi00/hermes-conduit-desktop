@@ -3,7 +3,7 @@ import { mkdtemp, readFile, readdir, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ReadableStream } from 'node:stream/web'
-import { dataUrlBytes as hostBytes, hostFileName, hostFilePath, isDashboardPage, isPartOf, kanbanAttachmentPath, streamToFile, STALE_PART_MS } from '../src/main/hostFiles'
+import { dataUrlBytes as hostBytes, hostFileName, hostFilePath, isDashboardPage, isPartOf, kanbanAttachmentPath, chatExportPath, chatExportName, streamToFile, STALE_PART_MS } from '../src/main/hostFiles'
 import { copyPicture, dataUrlBytes, pictureFileName } from '../src/renderer/src/state/saveMedia'
 
 describe('saving pictures, files and audio to this computer', () => {
@@ -23,6 +23,16 @@ describe('saving pictures, files and audio to this computer', () => {
     expect(isDashboardPage('text/html', hostFileName(long))).toBe(true)
     expect(isDashboardPage('text/markdown', 'ROOT-HANDOFF.md')).toBe(false)
     expect(isDashboardPage(null, 'x.bin')).toBe(false)
+  })
+
+  it("exports a chat from Hermes' own export route, named after its title (desktop issue 1069)", () => {
+    expect(chatExportPath('20261202_abc')).toBe('/api/sessions/20261202_abc/export')
+    expect(chatExportPath('a/b', 'default')).toBe('/api/sessions/a%2Fb/export')
+    expect(chatExportPath('x', 'nahida')).toBe('/api/sessions/x/export?profile=nahida')
+    expect(chatExportName('Fix the login bug', 'abc')).toBe('Fix the login bug.json')
+    expect(chatExportName('a/b: "c"?', 'abc')).toBe('a b c.json')
+    expect(chatExportName('  ...  ', '20261202_abcdef12')).toBe('Chat 20261202.json')
+    expect(chatExportName('', '')).toBe('Chat export.json')
   })
 
   it('names the file from the host path, safely', () => {

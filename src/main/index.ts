@@ -57,7 +57,7 @@ import { readServerCertificate } from './serverCertificate'
 import { hostSpellings, isThisComputer, localSpelling, showOnComputerLabel } from './localFolders'
 import { stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { hostFileName, hostFilePath, dataUrlBytes, streamToFile, isDashboardPage, kanbanAttachmentPath, copyDown } from './hostFiles'
+import { hostFileName, hostFilePath, dataUrlBytes, streamToFile, isDashboardPage, kanbanAttachmentPath, chatExportPath, chatExportName, copyDown } from './hostFiles'
 import { Connection, DISPLAY_SOCKET_PATH } from './connection'
 import { Pairing } from './pairing'
 import { PhoneSignIn } from './phoneSignIn'
@@ -1410,6 +1410,31 @@ function registerIpc(): void {
       return 'saved'
     } catch (error) {
       return saveFailure(error)
+    }
+  })
+  // Export Chat (desktop issue 1069): Hermes' export of the chat, saved where the person picks.
+  ipcMain.handle(IPC.saveChatExport, async (event, id: unknown, profile: unknown, title: unknown): Promise<string> => {
+    if (typeof id !== 'string' || !id) return t("Couldn't export this chat. Try again.")
+    const owner = BrowserWindow.fromWebContents(event.sender)
+    const options: Electron.SaveDialogOptions = {
+      defaultPath: chatExportName(typeof title === 'string' ? title : '', id),
+      filters: [{ name: 'JSON', extensions: ['json'] }]
+    }
+    const picked = owner ? await dialog.showSaveDialog(owner, options) : await dialog.showSaveDialog(options)
+    if (picked.canceled || !picked.filePath) return 'cancelled'
+    try {
+      const stop = new AbortController()
+      const through = connectionOf(event.sender.id)
+      if (!through) throw new Error(t('Not connected to Hermes.'))
+      const response = await through.download(chatExportPath(id, typeof profile === 'string' ? profile : undefined), stop.signal)
+      // A dashboard that answers a route it doesn't know with its own page has no export: never save that page.
+      if (isDashboardPage(response.headers.get('content-type'), 'export.json')) throw Object.assign(new Error('no export route'), { code: 404 })
+      if (!response.body) throw new Error('no body')
+      await streamToFile(response.body as import('node:stream/web').ReadableStream, picked.filePath, () => stop.abort())
+      return 'saved'
+    } catch (error) {
+      const code = (error as { code?: unknown } | null)?.code
+      return code === 404 || code === 410 ? t('This chat is no longer on your Hermes host.') : t("Couldn't export this chat. Try again.")
     }
   })
   ipcMain.handle(IPC.keptHosts, () => keptHosts.list())

@@ -19,7 +19,8 @@ import {
   type Server,
   type ServerTest,
   type Skill,
-  type Toolset
+  type Toolset,
+  withLock
 } from '../state/capabilities'
 import { Markdown } from './Markdown'
 import { SkillHub } from './SkillHub'
@@ -254,8 +255,33 @@ export function CapabilitiesPage({ bots, profile: initialProfile, host, apps, on
     })
   }
 
+  /**
+   * A skill's lock, Hermes' `hermes curator lock` (`PUT /api/skills/lock`),
+   * apart from its switch: a locked skill stays usable. Shown at once and
+   * sent in turn with the switches; a refusal reads the list again.
+   */
+  const lock = (name: string, locked: boolean) => {
+    const mine = generation.current
+    setProblem(null)
+    setSkills(list => list && withLock(list, name, locked))
+    const body: Record<string, unknown> = { name, locked }
+    if (profile !== 'default') body.profile = profile
+    writes.current = writes.current.then(async () => {
+      if (generation.current !== mine) return
+      try {
+        await gateway.http('PUT', scoped('/api/skills/lock', profile), body)
+      } catch (e) {
+        if (generation.current !== mine) return
+        setProblem(t('Couldn’t save that change: {error}', { error: message(e) }))
+        void load('skills')
+      }
+    })
+  }
+
   const openSkill = async (skill: Skill) => {
     const mine = generation.current
+    // The page shows only a refusal of its own switches.
+    setProblem(null)
     setOpen({ skill, text: null })
     try {
       const answer = (await gateway.http('GET', scoped(`/api/skills/content?name=${encodeURIComponent(skill.name)}`, profile))) as { content?: unknown }
@@ -311,6 +337,7 @@ export function CapabilitiesPage({ bots, profile: initialProfile, host, apps, on
                 <button className="cap-row-text" onClick={() => void openSkill(skill)}>
                   <strong>{skill.name}</strong>
                   {badge ? <span className="cap-badge">{badge}</span> : null}
+                  {skill.locked ? <span className="cap-badge">{t('Locked')}</span> : null}
                   {skill.description ? <span className="meta">{skill.description}</span> : null}
                 </button>
                 <Switch label={skill.name} checked={skill.enabled} onChange={on => flip('skills', skill.name, on)} />
@@ -461,27 +488,47 @@ export function CapabilitiesPage({ bots, profile: initialProfile, host, apps, on
       />
     )
 
-  if (open)
+  if (open) {
+    // The list's row once it has one, so what Hermes confirmed shows here too.
+    const skill = skills?.find(s => s.name === open.skill.name) ?? open.skill
     return (
       <div className="pset">
         <div className="pulse-head">
           <button className="staged-remove" aria-label={t('Back')} title={t('Back')} onClick={() => setOpen(null)}>
             <Icon name="back" />
           </button>
-          <h1>{open.skill.name}</h1>
+          <h1>{skill.name}</h1>
         </div>
-        {open.skill.description ? <p className="meta">{open.skill.description}</p> : null}
+        {skill.description ? <p className="meta">{skill.description}</p> : null}
         <div className="pset-row cap-skill-switch">
-          <span>{open.skill.enabled ? t('On') : t('Off')}</span>
+          <span>{skill.enabled ? t('On') : t('Off')}</span>
           <Switch
-            label={open.skill.name}
-            checked={open.skill.enabled}
+            label={skill.name}
+            checked={skill.enabled}
             onChange={on => {
-              flip('skills', open.skill.name, on)
+              flip('skills', skill.name, on)
               setOpen(now => now && { ...now, skill: { ...now.skill, enabled: on } })
             }}
           />
         </div>
+        {skill.locked !== null ? (
+          <div className="pset-row cap-skill-switch">
+            <span>
+              {t('Locked')}
+              <span className="meta cap-skill-caption">{t('While it’s locked, Hermes can’t change this skill. It can still use it.')}</span>
+            </span>
+            <Switch
+              label={t('Locked')}
+              checked={skill.locked}
+              onChange={on => {
+                lock(skill.name, on)
+                setOpen(now => now && { ...now, skill: { ...now.skill, locked: on } })
+              }}
+            />
+          </div>
+        ) : null}
+        {/* A refused switch here says so here, not only back on the list. */}
+        {problem ? <p className="error-text">{problem}</p> : null}
         <section className="pset-section cap-skill-body">
           <h2>{t('Instructions')}</h2>
           {open.error ? (
@@ -494,6 +541,7 @@ export function CapabilitiesPage({ bots, profile: initialProfile, host, apps, on
         </section>
       </div>
     )
+  }
 
   return (
     <div className="pset">

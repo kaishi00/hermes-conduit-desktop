@@ -61,7 +61,7 @@ import {
 import type { GatewayEventMessage } from '../../../shared/ipc'
 import { promptText, releaseHeldImages, titlePreview, uploadAttachments, type StagedAttachment } from './attachments'
 import type { Attachment } from './text'
-import { isReloadMcp, isReloadSkills, mcpReloadFailure, reloadMcp, reloadSkills } from './reload'
+import { mcpReloadFailure, reloadAsked, reloadMcp, reloadSkills } from './reload'
 import { catalogChanged } from './useCommands'
 import { helpText, parseSlashCommand, parseSlashResult, wantsDispatch, type SlashCommand, type SlashResult } from './slash'
 import { t } from '../../../shared/i18n'
@@ -1479,9 +1479,10 @@ export function useChat(storedId: string | null, profile: string | undefined, se
       }
 
       // Never through slash.exec, which Hermes refuses both for an app's chat (issue 987): its own reload calls, as the phone sends them.
-      if (isReloadMcp(name) || isReloadSkills(name)) {
+      const reload = reloadAsked(name, arg)
+      if (reload) {
         try {
-          if (isReloadMcp(name)) output(await reloadMcp(gateway.rpc, sid, profile, sessionAuthority, arg))
+          if (reload.verb === 'mcp') output(await reloadMcp(gateway.rpc, sid, profile, sessionAuthority, reload.arg))
           else {
             output(await reloadSkills(gateway.rpc, sid, profile))
             // New skill commands show in the suggestions.
@@ -1491,7 +1492,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
         } catch (e) {
           // Only a gateway without the call takes it through slash.exec.
           if (!isMissingMethod(e)) {
-            const unavailable = isReloadMcp(name) ? mcpReloadFailure(e) : null
+            const unavailable = reload.verb === 'mcp' ? mcpReloadFailure(e) : null
             if (unavailable) output(unavailable)
             else failed(e)
             return done
@@ -1533,7 +1534,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
         case 'output':
           if (rewrites) await reloadHistory()
           // A gateway without skills.reload rescanned through slash.exec: new skill commands show too.
-          if (isReloadSkills(name)) catalogChanged()
+          if (reload?.verb === 'skills') catalogChanged()
           showCompactNote()
           if (result.output) output(result.output)
           return done

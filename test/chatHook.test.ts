@@ -1080,6 +1080,24 @@ describe('/reload-skills (hermes-conduit issue 3695)', () => {
     expect(catalogChanged).toHaveBeenCalledTimes(1)
   })
 
+  it("runs Hermes 0.23.6's /reload skills and /reload mcp through the reload calls", async () => {
+    vi.mocked(catalogChanged).mockClear()
+    answering({
+      'skills.reload': { ok: true, result: { output: 'Added: deploy-notes' } },
+      'reload.mcp': { ok: true, result: { status: 'reloaded' } }
+    })
+    const hook = mount(chatInApp, { storedId: 'a', connected: true, url: 'h1' })
+    await settle()
+    await act(async () => {
+      await hook.result().command('/reload skills', [])
+      await hook.result().command('/reload mcp now', [])
+    })
+    expect(calls).toEqual(expect.arrayContaining(['skills.reload', 'reload.mcp']))
+    expect(calls).not.toContain('slash.exec')
+    expect(catalogChanged).toHaveBeenCalledTimes(1)
+    expect(words(hook.result().transcript)).toContain('MCP servers reloaded.')
+  })
+
   it('leaves the catalog alone when the reload is refused', async () => {
     vi.mocked(catalogChanged).mockClear()
     answering({ 'skills.reload': { ok: false, error: 'boom', code: 5000 } })

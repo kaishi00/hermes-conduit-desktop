@@ -20,6 +20,7 @@ import { setLanguage } from '@shared/i18n'
 import { applyStoredAppearance } from './state/appearance'
 import { installMouseBack } from './state/mouseBack'
 import { watchScrolling } from './state/scrollbars'
+import { installTooltips } from './state/tooltips'
 import { followChatWidth } from './state/chatWidth'
 import { keepStorageBackedUp } from './state/storageBackup'
 
@@ -31,6 +32,8 @@ document.documentElement.dataset.platform = window.conduit.platform
 applyStoredAppearance()
 // Scrollbars show while a pane scrolls (app.css).
 watchScrolling()
+// Every control's title shows as the app's own tooltip, not the system's (state/tooltips.ts).
+installTooltips()
 // The mouse's back button goes back from any page or sheet with a Back.
 installMouseBack()
 // The quick ask window follows an accent or text style picked in the main one.

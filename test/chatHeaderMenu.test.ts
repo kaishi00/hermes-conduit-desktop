@@ -61,10 +61,11 @@ describe('the open chat’s menu items', () => {
         mute: { now: null, set: () => {} },
         rename: () => {},
         move: { targets: async () => [], to: () => {} },
+        exportChat: () => {},
         remove: () => {}
       }
     )
-    expect(all.map(i => i.label)).toEqual(['Archive', 'Unpin', 'Star', 'Mark as Not Done', 'Mute Notifications', 'Rename', 'Move to Project', 'Delete'])
+    expect(all.map(i => i.label)).toEqual(['Archive', 'Unpin', 'Star', 'Mark as Not Done', 'Mute Notifications', 'Rename', 'Move to Project', 'Export Chat…', 'Delete'])
     expect(all.at(-1)?.danger).toBe(true)
     expect(chatMenuItems({ pinned: false }, { rename: () => {}, remove: () => {} }).map(i => i.label)).toEqual(['Rename', 'Delete'])
   })

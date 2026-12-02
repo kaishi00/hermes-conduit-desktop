@@ -148,6 +148,7 @@ const api: ConduitApi = {
   saveBytes: (name, bytes) => ipcRenderer.invoke(IPC.saveBytes, name, bytes),
   copyImage: bytes => ipcRenderer.invoke(IPC.copyImage, bytes),
   saveKanbanAttachment: (id, board, filename) => ipcRenderer.invoke(IPC.saveKanbanAttachment, id, board, filename),
+  saveChatExport: (id, profile, title) => ipcRenderer.invoke(IPC.saveChatExport, id, profile, title),
   signIn: request => ipcRenderer.invoke(IPC.signIn, request),
   cancelSignIn: () => ipcRenderer.invoke(IPC.cancelSignIn),
   editHost: (from, request) => ipcRenderer.invoke(IPC.editHost, from, request),
