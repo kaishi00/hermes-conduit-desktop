@@ -7550,6 +7550,21 @@ code.file-link:hover {
 .host-status.tone-bad .host-status-mark {
   color: var(--danger);
 }
+/* Updated outside the dashboard (a container, a commit build): a note, not a warning. */
+.host-status.tone-calm .host-status-mark {
+  color: var(--text-2);
+  font-style: italic;
+  font-family: Georgia, serif;
+}
+.host-command-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-top: 4px;
+}
+.host-command-row .host-command {
+  margin-top: 0;
+}
 .host-status-text {
   flex: 1;
   min-width: 0;

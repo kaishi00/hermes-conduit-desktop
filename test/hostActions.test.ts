@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { GatewayError } from '../src/renderer/src/gateway'
 import {
+  COMPOSE_UPDATE_EXAMPLE,
   RestartMonitor,
   latestLine,
   parseGatewayStatus,
@@ -9,6 +10,7 @@ import {
   runUpdate,
   sharedProfiles,
   updateVerdict,
+  updatedElsewhere,
   type Runner
 } from '../src/renderer/src/state/hostActions'
 
@@ -229,5 +231,29 @@ describe('a dashboard switch while an action runs (#391)', () => {
     first({ current_version: '0.23.4', update_available: false, behind: 0 })
     await again
     expect(hostActionsNow()).toMatchObject({ host: B, update: { kind: 'checked' }, version: '0.24.0' })
+  })
+})
+
+describe('an install updated outside the dashboard (issues 3731, 1064)', () => {
+  const check = (raw: Record<string, unknown>) =>
+    parseUpdateCheck({ current_version: '0.23.6', update_available: false, behind: null, can_apply: false, ...raw })!
+
+  it('is a container with its own command, or the Compose example when Hermes names none', () => {
+    expect(updatedElsewhere(check({ install_method: 'docker', update_command: 'docker pull nousresearch/hermes-agent:latest' }))).toEqual({
+      kind: 'container',
+      command: 'docker pull nousresearch/hermes-agent:latest',
+      example: false
+    })
+    expect(updatedElsewhere(check({ install_method: 'managed-runtime', update_command: '' }))).toEqual({
+      kind: 'container',
+      command: COMPOSE_UPDATE_EXAMPLE,
+      example: true
+    })
+    expect(updatedElsewhere(check({ install_method: 'desktop-app' }))).toEqual({ kind: 'build' })
+  })
+
+  it('leaves every other install, and an update Hermes offers, to the usual rows', () => {
+    for (const method of ['git', 'nix', 'apt', 'unknown']) expect(updatedElsewhere(check({ install_method: method }))).toBeNull()
+    expect(updatedElsewhere(check({ install_method: 'docker', update_available: true }))).toBeNull()
   })
 })

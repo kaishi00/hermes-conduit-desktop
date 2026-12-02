@@ -59,6 +59,26 @@ export function parseUpdateCheck(raw: unknown): UpdateCheck | null {
 
 export const canUpdateHere = (check: UpdateCheck) => check.updateAvailable && check.canApply
 
+/** The example the note offers when Hermes names no command for its container (issues 3731, 1064). */
+export const COMPOSE_UPDATE_EXAMPLE = 'docker compose pull && docker compose up -d'
+
+/**
+ * An install that something outside the dashboard updates, which Hermes says without checking: a
+ * container (Hermes' `docker` image, or `managed-runtime`, a dashboard in a container it doesn't
+ * update) or a build made from a commit (`desktop-app`). Nothing is wrong, and Check for Updates
+ * can't help, so Settings shows a calm note instead of a warning (issues 3731, 1064).
+ */
+export type UpdatedElsewhere = { kind: 'container'; command: string; example: boolean } | { kind: 'build' }
+
+export function updatedElsewhere(check: UpdateCheck): UpdatedElsewhere | null {
+  if (check.updateAvailable) return null
+  if (check.installMethod === 'docker' || check.installMethod === 'managed-runtime') {
+    const command = check.updateCommand.trim()
+    return { kind: 'container', command: command || COMPOSE_UPDATE_EXAMPLE, example: !command }
+  }
+  return check.installMethod === 'desktop-app' ? { kind: 'build' } : null
+}
+
 export type UpdateStep = 'starting' | 'updating' | 'restarting'
 
 export type UpdateState =

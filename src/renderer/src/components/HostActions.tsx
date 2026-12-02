@@ -16,7 +16,8 @@ import {
   type RestartState,
   type UpdateCheck,
   type UpdateState,
-  type UpdateStep
+  type UpdateStep,
+  updatedElsewhere
 } from '../state/hostActions'
 import { ask } from '../state/dialogs'
 import { GatewayWait } from './GatewayWait'
@@ -32,19 +33,26 @@ interface Row {
   /** The detail is Hermes' own log line, shown verbatim. */
   log?: boolean
   command?: string
-  tone: 'busy' | 'good' | 'news' | 'warn' | 'bad'
+  tone: 'busy' | 'good' | 'news' | 'warn' | 'bad' | 'calm'
 }
 
 function Status({ row, onDismiss }: { row: Row; onDismiss?: () => void }) {
   return (
     <div className={`host-status tone-${row.tone}`} role="status">
       <span className="host-status-mark" aria-hidden="true">
-        {row.tone === 'busy' ? <Spinner /> : row.tone === 'good' ? '✓' : row.tone === 'news' ? '↑' : '!'}
+        {row.tone === 'busy' ? <Spinner /> : row.tone === 'good' ? '✓' : row.tone === 'news' ? '↑' : row.tone === 'calm' ? 'i' : '!'}
       </span>
       <div className="host-status-text">
         <strong>{row.title}</strong>
         {row.detail ? <div className={row.log ? 'meta host-log' : 'meta'}>{row.detail}</div> : null}
-        {row.command ? <code className="host-command">{row.command}</code> : null}
+        {row.command ? (
+          <div className="host-command-row">
+            <code className="host-command">{row.command}</code>
+            <button className="link" onClick={() => void navigator.clipboard.writeText(row.command!)}>
+              {t('Copy')}
+            </button>
+          </div>
+        ) : null}
       </div>
       {onDismiss && row.tone !== 'busy' ? (
         <button className="link" aria-label={t('Dismiss')} onClick={onDismiss}>
@@ -72,6 +80,17 @@ function updateRow(state: UpdateState): Row | null {
       return { title: t('Checking for updates…'), tone: 'busy' }
     case 'checked': {
       const check = state.check
+      const elsewhere = updatedElsewhere(check)
+      if (elsewhere?.kind === 'container')
+        return {
+          title: t('Updates are managed by the container'),
+          detail: elsewhere.example
+            ? t('Update the container where it runs, for example with Docker Compose:')
+            : t('Pull the new image, then restart the container where it runs:'),
+          command: elsewhere.command,
+          tone: 'calm'
+        }
+      if (elsewhere?.kind === 'build') return { title: t("This build doesn't get updates"), detail: t('Ask whoever made it for a new build.'), tone: 'calm' }
       if (canUpdateHere(check)) return { title: available(check), tone: 'news' }
       // An install this dashboard can't update in place.
       if (check.updateAvailable) return { title: available(check), detail: check.message, command: check.updateCommand, tone: 'warn' }
@@ -159,6 +178,7 @@ export function HostActions({ host, connected }: { host: string; connected: bool
   }, [update.kind, host, connected])
 
   const check = update.kind === 'checked' ? update.check : null
+  const elsewhere = check ? updatedElsewhere(check) : null
   const row = updateRow(update)
   const restartShown = restartRow(restart)
 
@@ -201,13 +221,18 @@ export function HostActions({ host, connected }: { host: string; connected: bool
               {t('Update Hermes')}
             </button>
           ) : null}
-          <button className="secondary" disabled={busy} onClick={() => void startCheck(host, request, true)}>
-            {t('Check for Updates')}
-          </button>
+          {/* Updated outside the dashboard: there's nothing to check or run from here. */}
+          {elsewhere ? null : (
+            <button className="secondary" disabled={busy} onClick={() => void startCheck(host, request, true)}>
+              {t('Check for Updates')}
+            </button>
+          )}
         </div>
-        <p className="meta settings-caption">
-          {t("Update Hermes runs hermes update on your host. Hermes restarts on the new version, and Conduit reconnects when it's back.")}
-        </p>
+        {elsewhere ? null : (
+          <p className="meta settings-caption">
+            {t("Update Hermes runs hermes update on your host. Hermes restarts on the new version, and Conduit reconnects when it's back.")}
+          </p>
+        )}
       </dd>
       <dt data-setting="connection.gateway">{t('Gateway')}</dt>
       <dd className="host-actions">
