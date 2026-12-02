@@ -126,52 +126,76 @@ export function useWorkSessions(profiles: string[], connected: boolean): { sessi
     let live = true
     const last = new Map<string, WorkSnapshot>()
     const failures = new Map<string, number>()
-    const read = async () => {
-      const answers = await Promise.all(
-        profiles.map(profile =>
-          gateway
-            .http('GET', workPath(WORK, profile))
-            .then(answer => parseWork(answer))
-            .catch(() => null)
-        )
-      )
+    let reading = false
+    let refreshRosterAgain = false
+    let poll: (() => void) | null = null
+    let ticks = 0
+    const read = async (all: boolean) => {
       if (!live) return
-      // A failed read keeps what that bot last said, so one plugin hiccup neither drops its row's step nor stops the poll;
-      // after a few failures in a row the bot is dropped, as a plugin that's gone for good says nothing.
-      answers.forEach((answer, index) => {
-        const profile = profiles[index]!
-        if (answer) {
-          last.set(profile, answer)
-          failures.delete(profile)
-          return
+      if (reading) {
+        // Timer ticks can wait. A session change must still be observed after this read.
+        refreshRosterAgain ||= all
+        return
+      }
+      const targets = all ? profiles : profiles.filter(profile => (last.get(profile)?.working ?? 0) > 0)
+      if (!targets.length) return
+      reading = true
+      try {
+        let next = 0
+        const readNext = async () => {
+          while (live && next < targets.length) {
+            const profile = targets[next++]!
+            const answer = await gateway
+              .http('GET', workPath(WORK, profile))
+              .then(answer => parseWork(answer))
+              .catch(() => null)
+            if (!live) return
+            if (answer) {
+              last.set(profile, answer)
+              failures.delete(profile)
+            } else {
+              // Keep the last answer through transient failures, without aging a bot we didn't poll.
+              const failed = (failures.get(profile) ?? 0) + 1
+              failures.set(profile, failed)
+              if (failed >= STAND_IN_READS) last.delete(profile)
+            }
+          }
         }
-        const failed = (failures.get(profile) ?? 0) + 1
-        failures.set(profile, failed)
-        if (failed >= STAND_IN_READS) last.delete(profile)
-        answers[index] = last.get(profile) ?? null
-      })
-      const byBot = new Map<string, BotWork>()
-      answers.forEach((answer, index) => {
-        if (answer) byBot.set(profiles[index]!, { working: answer.working, needsYou: answer.needsYou, doing: botDoing(answer) })
-      })
-      const sessions = new Set(answers.flatMap(answer => answer?.sessionIds ?? []))
-      // The same answer keeps the same state, so the Chats list and Bots home don't redraw for nothing (desktop#199).
-      setState(current => (sameWork(current, sessions, byBot) ? current : { sessions, byBot }))
-      // While any bot works, read again every few seconds, so its row follows the step it's on.
-      const busy = [...byBot.values()].some(work => work.working > 0)
-      if (busy && !poll) poll = everyWhileVisible(() => void read(), DOING_POLL_MS)
-      else if (!busy && poll) {
-        poll()
-        poll = null
+        // Don't compete with a chat open by starting a full fleet's work reads at once.
+        await Promise.all(targets.length === 1 ? [readNext()] : [readNext(), readNext()])
+        if (!live) return
+        const byBot = new Map<string, BotWork>()
+        const sessions = new Set<string>()
+        for (const profile of profiles) {
+          const answer = last.get(profile)
+          if (!answer) continue
+          byBot.set(profile, { working: answer.working, needsYou: answer.needsYou, doing: botDoing(answer) })
+          for (const id of answer.sessionIds) sessions.add(id)
+        }
+        setState(current => (sameWork(current, sessions, byBot) ? current : { sessions, byBot }))
+        const busy = [...byBot.values()].some(work => work.working > 0)
+        if (busy && !poll) {
+          ticks = 0
+          // Refresh active steps at full speed; periodically discover changes without an event.
+          poll = everyWhileVisible(() => void read(++ticks % 4 === 0), DOING_POLL_MS)
+        } else if (!busy && poll) {
+          poll()
+          poll = null
+        }
+      } finally {
+        reading = false
+        if (live && refreshRosterAgain) {
+          refreshRosterAgain = false
+          void read(true)
+        }
       }
     }
-    let poll: (() => void) | null = null
-    void read()
+    void read(true)
     let timer: ReturnType<typeof setTimeout> | null = null
     const off = window.conduit.onEvent(event => {
       if (event.type !== 'sessions.changed' && event.type !== 'message.complete') return
       if (timer) clearTimeout(timer)
-      timer = setTimeout(() => void read(), 3000)
+      timer = setTimeout(() => void read(true), 3000)
     })
     return () => {
       live = false
