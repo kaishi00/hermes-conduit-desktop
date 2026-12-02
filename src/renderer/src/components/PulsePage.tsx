@@ -162,8 +162,10 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
   }
 
   const cardView = (fed: PulseCard) => {
-    // Do it tapped here shows at once, before the feed is read again.
-    const card = fed.actedAt === undefined && actedHere.has(fed.id) ? { ...fed, actedAt: actedHere.get(fed.id) } : fed
+    // Do it tapped here shows at once, before the feed is read again; not
+    // once the card came back as new since (a rest that ended).
+    const tapped = actedHere.get(fed.id)
+    const card = fed.actedAt === undefined && tapped !== undefined && tapped >= (fed.createdAt ?? 0) ? { ...fed, actedAt: tapped } : fed
     // An older morning brief a newer one replaced: under Done and cleared, though not done or swiped away.
     const replaced = !isCleared(card) && clearedIds.has(card.id)
     const cleared = isCleared(card) || replaced
