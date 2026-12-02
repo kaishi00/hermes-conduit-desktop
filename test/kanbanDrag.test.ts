@@ -44,8 +44,12 @@ async function drawBoard() {
   const root = createRoot(host)
   act(() => root.render(createElement(KanbanBoard as never, { connected: true, bots: [], tiles: [], segment: null } as never)))
   await settle()
+  // Ready is empty, so it's folded into the strip; a card can still be dropped on it there.
   const lanes = [...host.querySelectorAll<HTMLElement>('section.lane')]
-  lanes.forEach((lane, at) => place(lane, { left: at * 300, top: 100, width: 280, height: 600 }))
+  expect(lanes.map(lane => lane.getAttribute('aria-label'))).toEqual(['To Do', 'Running'])
+  place(lanes[0]!, { left: 0, top: 100, width: 280, height: 600 })
+  place(lanes[1]!, { left: 600, top: 100, width: 280, height: 600 })
+  place(host.querySelector<HTMLElement>('section.lane-folded[aria-label="Ready"]')!, { left: 400, top: 100, width: 100, height: 600 })
   const card = (id: string) => [...host.querySelectorAll<HTMLElement>('button.card')].find(b => b.textContent?.includes(`Task ${id}`))!
   place(card('a'), { left: 10, top: 140, width: 260, height: 80 })
   place(card('r'), { left: 610, top: 140, width: 260, height: 80 })

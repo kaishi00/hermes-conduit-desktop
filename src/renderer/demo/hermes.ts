@@ -36,7 +36,11 @@ export class DemoHermes {
   private rowId = 10_000
   private running = new Set<string>()
   private stopping = new Set<string>()
-  private tasks: DemoTask[] = structuredClone(TASKS).map(t => ({ ...t, created_at: secs(now()) - 86_400 }))
+  private tasks: DemoTask[] = structuredClone(TASKS).map(({ done_days_ago, ...t }: DemoTask) => ({
+    ...t,
+    created_at: secs(now()) - 86_400 * (typeof done_days_ago === 'number' ? done_days_ago + 1 : 1),
+    ...(typeof done_days_ago === 'number' ? { completed_at: secs(now()) - 86_400 * done_days_ago } : {})
+  }))
   private jobs = structuredClone(JOBS).map(j => ({ ...j, next_run_at: new Date(now() + 3 * 3_600_000).toISOString() }))
   private pulse: Record<string, unknown>[] = PULSE_CARDS.map((c, i) => ({ ...c, id: i + 1, created_at: secs(now()) - (i + 1) * 1800 }))
 
@@ -125,7 +129,9 @@ export class DemoHermes {
         this.tasks = this.tasks.filter(t => t !== task)
         return { ok: true }
       }
-      return { task: { ...task, comment_count: task.comments?.length ?? 0 }, comments: task.comments ?? [], events: [], runs: [], attachments: [] }
+      // A blocked task's question is its newest `blocked` event's reason, as Hermes records it.
+      const events = task.status === 'blocked' && str(task.block_reason) ? [{ id: 1, kind: 'blocked', created_at: secs(now()) - 3600, payload: { reason: task.block_reason, kind: task.block_kind } }] : []
+      return { task: { ...task, comment_count: task.comments?.length ?? 0 }, comments: task.comments ?? [], events, runs: [], attachments: [] }
     }
     // Scheduled jobs.
     if (route === '/api/cron/jobs' && method === 'GET') {

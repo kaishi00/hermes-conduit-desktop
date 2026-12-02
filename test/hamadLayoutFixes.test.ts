@@ -5,10 +5,10 @@ const css = readFileSync(new URL('../src/renderer/src/styles/app.css', import.me
 const rule = (selector: string) =>
   css.match(new RegExp(`(?:^|\\n)${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`))?.[1] ?? ''
 
-it('wraps a long unbroken Kanban card summary inside its three-line preview (desktop 810)', () => {
+it('wraps a long unbroken Kanban card summary inside its two-line preview (desktop 810; two lines since desktop 1055)', () => {
   const summary = rule('.card-summary')
   expect(summary).toMatch(/overflow-wrap:\s*anywhere/)
-  expect(summary).toMatch(/-webkit-line-clamp:\s*3/)
+  expect(summary).toMatch(/-webkit-line-clamp:\s*2/)
 })
 
 it("centers New Bot and Edit Bot in the page's 880 px column within their own pane (desktop 809)", () => {

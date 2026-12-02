@@ -24,6 +24,8 @@ export interface KanbanTask {
   commentCount: number
   progress?: { done: number; total: number }
   warnings?: number
+  /** Why a Blocked task waits (Hermes' `block_kind`): `needs_input`, `dependency`, `capability` or `transient`; none on older Hermes or a block by hand. */
+  blockKind?: string
 }
 
 export interface KanbanColumn {
@@ -124,7 +126,8 @@ export function parseTask(raw: unknown): KanbanTask | null {
     lastFailureError: str(row.last_failure_error),
     commentCount: num(row.comment_count) ?? 0,
     progress: done !== undefined && total ? { done, total } : undefined,
-    warnings: warnings || undefined
+    warnings: warnings || undefined,
+    blockKind: str(row.block_kind)
   }
 }
 
@@ -353,4 +356,102 @@ export function failedInTransit(error: unknown): boolean {
   const code = (error as { code?: unknown } | null)?.code
   if (typeof code !== 'number') return true
   return code === 408 || code === 429 || code >= 500
+}
+
+/**
+ * Blocked's groups, by Hermes' block kind, in the order the board shows
+ * them: what waits on you first. A block with no kind (a block by hand, or
+ * an older Hermes) goes last, as Other.
+ */
+export const BLOCK_GROUPS = ['needs_input', 'dependency', 'capability', 'transient', 'other'] as const
+export type BlockGroup = (typeof BLOCK_GROUPS)[number]
+
+export function blockGroupOf(task: KanbanTask): BlockGroup {
+  const kind = task.blockKind as BlockGroup | undefined
+  return kind && kind !== 'other' && BLOCK_GROUPS.includes(kind) ? kind : 'other'
+}
+
+export function blockGroupTitle(group: BlockGroup): string {
+  switch (group) {
+    case 'needs_input':
+      return t('Needs your answer')
+    case 'dependency':
+      return t('Waiting on another task')
+    case 'capability':
+      return t('No access')
+    case 'transient':
+      return t('Flaky failure')
+    default:
+      return t('Other')
+  }
+}
+
+/**
+ * Blocked's cards in their groups, each group in the board's order, empty
+ * groups left out. Null when no card has a kind (an older Hermes): one
+ * Other heading over the whole lane would say nothing.
+ */
+export function blockGroups(tasks: readonly KanbanTask[]): { group: BlockGroup; tasks: KanbanTask[] }[] | null {
+  if (!tasks.some(task => blockGroupOf(task) !== 'other')) return null
+  return BLOCK_GROUPS.map(group => ({ group, tasks: tasks.filter(task => blockGroupOf(task) === group) })).filter(row => row.tasks.length)
+}
+
+/** How far back Done shows by itself; the rest is behind Show all. */
+export const DONE_WINDOW_DAYS = 7
+
+/** Done's cards finished in the last week, newest first as Hermes sends them. A card with no finish time is left to Show all. */
+export function recentDone(tasks: readonly KanbanTask[], now = Date.now()): KanbanTask[] {
+  const since = now - DONE_WINDOW_DAYS * 86_400_000
+  return tasks.filter(task => task.completedAt !== undefined && task.completedAt >= since)
+}
+
+/**
+ * The board's lanes, split: the ones shown full width, and the empty ones
+ * folded into the strip at the leading edge. A lane comes back by itself
+ * when a card lands in it, or when it's opened from the strip or the Lanes
+ * menu (`opened`).
+ */
+export function foldLanes<C extends KanbanColumn>(columns: readonly C[], opened: ReadonlySet<string>): { shown: C[]; folded: C[] } {
+  const shown: C[] = []
+  const folded: C[] = []
+  for (const column of columns) (column.tasks.length || opened.has(column.name) ? shown : folded).push(column)
+  return { shown, folded }
+}
+
+/** What a Blocked task waits on, for its panel: the worker's question, a task created Blocked, or a block with no reason. */
+export type BlockedWait = { question: string } | 'createdBlocked' | 'noReason'
+
+const TRANSITIONS = new Set(['blocked', 'unblocked', 'status', 'claimed', 'completed', 'reclaimed', 'scheduled', 'promoted', 'archived'])
+
+/**
+ * The phone's KanbanBlockedQuestion: the newest `blocked` event's reason,
+ * or the newest run that ended blocked (its summary). A transition strictly
+ * newer than the block makes it stale (null), and `initial_status`, the one
+ * reason Hermes writes itself, reads as created Blocked.
+ */
+export function blockedWait(detail: KanbanTaskDetail): BlockedWait | null {
+  const rank = (at: number | undefined) => at ?? Number.MAX_SAFE_INTEGER
+  const transitions = detail.events.map((event, index) => ({ event, index })).filter(row => TRANSITIONS.has(row.event.kind))
+  let wait: BlockedWait
+  let at: number
+  const blocks = transitions.filter(row => row.event.kind === 'blocked')
+  if (blocks.length) {
+    // Events come newest first: among blocks at the same time, the earlier in the list is newer.
+    const block = blocks.reduce((best, row) => {
+      const a = rank(row.event.createdAt)
+      const b = rank(best.event.createdAt)
+      return a > b || (a === b && row.index < best.index) ? row : best
+    })
+    const reason = str(block.event.payload?.reason)?.trim()
+    wait = reason === 'initial_status' ? 'createdBlocked' : reason ? { question: reason } : 'noReason'
+    at = rank(block.event.createdAt)
+  } else {
+    const runs = detail.runs.filter(run => (run.outcome ?? run.status) === 'blocked')
+    if (!runs.length) return null
+    const run = runs.reduce((best, row) => ((row.endedAt ?? row.startedAt ?? 0) > (best.endedAt ?? best.startedAt ?? 0) ? row : best))
+    const summary = run.summary?.trim()
+    wait = summary ? { question: summary } : 'noReason'
+    at = rank(run.endedAt ?? run.startedAt)
+  }
+  return transitions.some(row => row.event.kind !== 'blocked' && rank(row.event.createdAt) > at) ? null : wait
 }

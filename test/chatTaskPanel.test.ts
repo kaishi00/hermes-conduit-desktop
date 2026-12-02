@@ -255,7 +255,9 @@ describe('A chat’s Kanban task in the chat', () => {
     click(box.querySelector('.plan-toggle'))
     click(box.querySelector('.chat-task-open'))
     await settle()
-    const remove = [...box.querySelectorAll('.task-panel .job-actions button')].find(button => button.textContent === 'Delete')
+    // Delete is in the panel's ⋯ menu.
+    click(box.querySelector('.task-panel .task-more [aria-label="More"]'))
+    const remove = [...box.querySelectorAll('.task-panel .task-more-menu button')].find(button => button.textContent === 'Delete…')
     expect(remove).not.toBeUndefined()
     click(remove)
     await settle()
@@ -301,7 +303,9 @@ describe('A chat’s Kanban task in the chat', () => {
     const rows = () => [...box.querySelectorAll('.chat-task-open')]
     click(rows()[0])
     await settle()
-    const remove = [...box.querySelectorAll('.task-panel .job-actions button')].find(button => button.textContent === 'Delete')
+    // Delete is in the panel's ⋯ menu.
+    click(box.querySelector('.task-panel .task-more [aria-label="More"]'))
+    const remove = [...box.querySelectorAll('.task-panel .task-more-menu button')].find(button => button.textContent === 'Delete…')
     click(remove)
     await settle()
     const confirm = [...box.querySelectorAll('button')].find(button => button.textContent === 'Delete' && button !== remove)

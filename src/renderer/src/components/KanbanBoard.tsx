@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { t } from '@shared/i18n'
 import type { Bot } from '../state/bots'
-import { CREATABLE, MOVABLE, PRIORITIES, ageText, columnTitle, eventPayloadText, kanbanWord, matchesTask, priorityTitle, sizeText, type KanbanAttachment, type KanbanRun, type KanbanTask, type KanbanTaskDetail } from '../state/kanban'
+import { CREATABLE, DONE_WINDOW_DAYS, MOVABLE, PRIORITIES, ageText, blockGroupOf, blockGroupTitle, blockGroups, blockedWait, foldLanes, recentDone, columnTitle, eventPayloadText, kanbanWord, matchesTask, priorityTitle, sizeText, type KanbanAttachment, type KanbanRun, type KanbanTask, type KanbanTaskDetail } from '../state/kanban'
 import { useKanban } from '../state/useKanban'
 import { timeLabel } from '../state/chats'
 import { Markdown } from './Markdown'
@@ -42,6 +42,10 @@ export interface TaskFocus {
 /** The picker's value for a board: its dashboard (none for this one), then its slug. */
 const boardValue = (host: string | null, slug: string) => `${host ?? ''}\n${slug}`
 
+/** Assigned to's choices that aren't a person: everyone's tasks, and the unassigned ones. */
+const ANYONE = '\u0000anyone'
+const NOBODY = '\u0000nobody'
+
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
 /**
@@ -76,13 +80,57 @@ export function KanbanBoard({ connected, bots: ownBots, tiles = [], hostBadge, s
   const menuFit = useFittedMenu(menu)
   const lanesRef = useRef<HTMLDivElement | null>(null)
 
+  // Assigned to: anyone, one person, or nobody.
+  const [who, setWho] = useState(ANYONE)
+  // Empty lanes opened from the strip or the Lanes menu; the rest stay folded until a card lands in them.
+  const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set())
+  // Done shows the last week until Show all.
+  const [allDone, setAllDone] = useState(false)
+  const [lanesOpen, setLanesOpen] = useState(false)
+  const lanesMenuRef = useRef<HTMLDivElement | null>(null)
+  // A lane to bring to the leading edge once it's on the board (one just opened from the strip is drawn first).
+  const [jump, setJump] = useState<{ name: string; n: number } | null>(null)
+
   const botTitle = (name?: string) => (name ? bots?.find(b => b.name === name)?.title ?? name : t('Unassigned'))
+  const searching = query.trim() !== ''
   const columns = useMemo(
-    () => (kanban.board?.columns ?? []).map(column => ({ ...column, tasks: column.tasks.filter(task => matchesTask(task, query)) })),
-    [kanban.board, query]
+    () =>
+      (kanban.board?.columns ?? []).map(column => ({
+        ...column,
+        tasks: column.tasks.filter(task => matchesTask(task, query) && (who === ANYONE || (who === NOBODY ? !task.assignee : task.assignee === who)))
+      })),
+    [kanban.board, query, who]
   )
+  const { shown, folded } = useMemo(() => foldLanes(columns, opened), [columns, opened])
   // The lanes container goes away while the board is unavailable, so its key changes then too.
-  const scroll = useBoardScroll(lanesRef, kanban.unavailable ? '' : columns.map(column => column.name).join(' '))
+  const laneKey = kanban.unavailable ? '' : shown.map(column => column.name).join(' ')
+  const scroll = useBoardScroll(lanesRef, laneKey)
+  const { jumpTo } = scroll
+  useEffect(() => {
+    if (!jump) return
+    const index = shown.findIndex(column => column.name === jump.name)
+    if (index >= 0) jumpTo(index)
+    setJump(null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jump, laneKey, jumpTo])
+  // The Lanes menu closes on a click outside it or Escape.
+  useEffect(() => {
+    if (!lanesOpen) return
+    const onDown = (e: MouseEvent) => {
+      if (!lanesMenuRef.current?.contains(e.target as Node)) setLanesOpen(false)
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.stopImmediatePropagation()
+      setLanesOpen(false)
+    }
+    window.addEventListener('mousedown', onDown)
+    window.addEventListener('keydown', onKey, true)
+    return () => {
+      window.removeEventListener('mousedown', onDown)
+      window.removeEventListener('keydown', onKey, true)
+    }
+  }, [lanesOpen])
   // A card that changes column glides there (docs/design/animation-libraries.md).
   useListMotion(lanesRef)
   const openTask = kanban.board?.columns.flatMap(c => c.tasks).find(task => task.id === openId) ?? null
@@ -138,6 +186,10 @@ export function KanbanBoard({ connected, bots: ownBots, tiles = [], hostBadge, s
     openedOn.current = key
     setOpenId(null)
     setComposing(false)
+    // Another board starts folded and filtered afresh: its people and its empty lanes are its own.
+    setOpened(new Set())
+    setAllDone(false)
+    setWho(ANYONE)
   }, [kanban.slug, kanban.host])
   // A chat's task: its board, then the task, after the effect above has closed whatever the last board had open.
   const focused = useRef(0)
@@ -191,28 +243,118 @@ export function KanbanBoard({ connected, bots: ownBots, tiles = [], hostBadge, s
     scroll.stopEdge()
   }
 
-  const cardBody = (task: KanbanTask, lane: string) => (
-    <>
-      <span className="card-title">{task.title}</span>
-      {task.latestSummary && lane !== 'todo' ? <span className="card-summary">{task.latestSummary}</span> : null}
-      <span className="card-meta">
-        <span>{botTitle(task.assignee)}</span>
-        {task.priority > 0 ? <span className={`card-priority p${Math.min(task.priority, 3)}`}>{priorityTitle(task.priority)}</span> : null}
-        {task.progress ? <span>{`${task.progress.done}/${task.progress.total}`}</span> : null}
-        {task.commentCount ? (
-          <span className="card-count">
-            <Icon name="chats" />
-            {task.commentCount}
+  /** Brings a lane to the board's leading edge, opening it first when it's folded into the strip. */
+  function showLane(name: string) {
+    setLanesOpen(false)
+    if (!shown.some(column => column.name === name)) setOpened(was => new Set(was).add(name))
+    setJump({ name, n: Date.now() })
+  }
+
+  const cardBody = (task: KanbanTask, lane: string) => {
+    const about = (lane !== 'todo' ? task.latestSummary : undefined) ?? task.body
+    const since = lane === 'running' ? task.startedAt : task.createdAt
+    return (
+      <>
+        <span className="card-title">{task.title}</span>
+        {about ? <span className="card-summary">{about}</span> : null}
+        <span className="card-meta">
+          <span className="card-who">
+            <span className="card-avatar" aria-hidden="true">
+              {botTitle(task.assignee).charAt(0).toUpperCase()}
+            </span>
+            {botTitle(task.assignee)}
           </span>
-        ) : null}
-        {task.warnings ? <span className="card-warning">⚠ {task.warnings}</span> : null}
-        {lane === 'running' && task.startedAt ? <span>{ageText(task.startedAt)}</span> : null}
-      </span>
-    </>
+          <span className="spacer" />
+          {task.priority > 0 ? <span className={`card-priority p${Math.min(task.priority, 3)}`}>{priorityTitle(task.priority)}</span> : null}
+          {task.progress ? (
+            <span className="card-count">
+              <Icon name="check" />
+              {`${task.progress.done}/${task.progress.total}`}
+            </span>
+          ) : null}
+          {task.commentCount ? (
+            <span className="card-count">
+              <Icon name="chats" />
+              {task.commentCount}
+            </span>
+          ) : null}
+          {task.warnings ? <span className="card-warning">⚠ {task.warnings}</span> : null}
+          {since ? <span className="card-age">{ageText(since)}</span> : null}
+        </span>
+      </>
+    )
+  }
+
+  // Done is history: one line a card, a tick and the title.
+  const doneBody = (task: KanbanTask) => (
+    <span className="card-done">
+      <Icon name="check" />
+      <span>{task.title}</span>
+    </span>
   )
+
+  const card = (task: KanbanTask, lane: string) => (
+    <BoardCard
+      key={task.id}
+      task={task}
+      lane={lane}
+      open={task.id === openId}
+      lifted={lifted?.id === task.id}
+      onMenu={(x, y) => setMenu({ task, x, y })}
+      onOpen={() => {
+        setComposing(false)
+        setOpenId(task.id)
+      }}
+    >
+      {lane === 'done' ? doneBody(task) : cardBody(task, lane)}
+    </BoardCard>
+  )
+
+  function laneCards(column: { name: string; tasks: KanbanTask[] }) {
+    if (!column.tasks.length) return <div className="lane-empty meta">{searching ? '—' : t('No tasks')}</div>
+    if (column.name === 'blocked') {
+      const groups = blockGroups(column.tasks)
+      if (!groups) return column.tasks.map(task => card(task, column.name))
+      return groups.map(row => (
+        <Fragment key={row.group}>
+          <div className="lane-group">
+            <span>{blockGroupTitle(row.group)}</span>
+            <span className="meta">{row.tasks.length}</span>
+          </div>
+          {row.tasks.map(task => card(task, column.name))}
+        </Fragment>
+      ))
+    }
+    if (column.name === 'done' && !searching) {
+      const recent = allDone ? column.tasks : recentDone(column.tasks)
+      const more = column.tasks.length - recent.length
+      return (
+        <>
+          <div className="lane-group">
+            <span>{allDone ? t('All done') : t('Last {count} days', { count: DONE_WINDOW_DAYS })}</span>
+          </div>
+          {recent.map(task => card(task, column.name))}
+          {!recent.length ? <div className="lane-empty meta">{t('Nothing finished in the last {count} days.', { count: DONE_WINDOW_DAYS })}</div> : null}
+          {more > 0 ? (
+            <button className="link lane-more" onClick={() => setAllDone(true)}>
+              {t('Show all {count}', { count: column.tasks.length })}
+            </button>
+          ) : allDone && recentDone(column.tasks).length < column.tasks.length ? (
+            <button className="link lane-more" onClick={() => setAllDone(false)}>
+              {t('Show the last {count} days', { count: DONE_WINDOW_DAYS })}
+            </button>
+          ) : null}
+        </>
+      )
+    }
+    return column.tasks.map(task => card(task, column.name))
+  }
+
+  const count = (name: string) => columns.find(column => column.name === name)?.tasks.length ?? 0
 
   return (
     <main className="board">
+      <div className="board-main">
       <div className="board-head">
         {segment}
         {kanban.lists.reduce((n, list) => n + list.boards.length, 0) > 1 ? (
@@ -266,7 +408,70 @@ export function KanbanBoard({ connected, bots: ownBots, tiles = [], hostBadge, s
           <span className="sr-only">{t('Search tasks')}</span>
           <input value={query} onChange={e => setQuery(e.target.value)} placeholder={t('Search tasks')} />
         </label>
+        {kanban.board ? (
+          <Select
+            className="board-picker board-who"
+            aria-label={t('Assigned to')}
+            value={who}
+            shownLabel={
+              <span className="board-picker-name">
+                <span className="meta">{t('Assigned to')}</span>
+                {who === ANYONE ? t('Anyone') : who === NOBODY ? t('Unassigned') : botTitle(who)}
+              </span>
+            }
+            onChange={setWho}
+          >
+            <option value={ANYONE}>{t('Anyone')}</option>
+            {assignees.map(name => (
+              <option key={name} value={name}>
+                {botTitle(name)}
+              </option>
+            ))}
+            <option value={NOBODY}>{t('Unassigned')}</option>
+          </Select>
+        ) : null}
+        {kanban.board ? (
+          <div className="board-lanes-menu" ref={lanesMenuRef}>
+            <button className="board-picker board-lanes-button" aria-haspopup="menu" aria-expanded={lanesOpen} onClick={() => setLanesOpen(open => !open)}>
+              <span className="meta">{t('Lanes')}</span>
+              {t('{shown} of {total}', { shown: shown.length, total: columns.length })}
+              <Icon name="chevronDown" />
+            </button>
+            {lanesOpen ? (
+              <div className="host-menu board-lanes-list" role="menu" aria-label={t('Lanes')}>
+                {columns.map(column => {
+                  const index = shown.findIndex(row => row.name === column.name)
+                  return (
+                    <button
+                      key={column.name}
+                      role="menuitem"
+                      aria-label={`${columnTitle(column.name)}, ${t('{count} tasks', { count: column.tasks.length })}`}
+                      aria-current={index >= 0 && scroll.inView[index] ? 'location' : undefined}
+                      onClick={() => showLane(column.name)}
+                    >
+                      <span className={`lane-dot ${column.name}`} />
+                      <span className="lane-title">{columnTitle(column.name)}</span>
+                      {!MOVABLE.includes(column.name) ? <Icon name="lock" /> : null}
+                      <span className="meta">{column.tasks.length}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
         <span className="spacer" />
+        {kanban.board ? (
+          <span className="board-totals">
+            {['blocked', 'running', 'done'].map(name => (
+              <button key={name} className="board-total" aria-label={`${columnTitle(name)}, ${t('{count} tasks', { count: count(name) })}`} onClick={() => showLane(name)}>
+                <span className={`lane-dot ${name}`} />
+                <span className="board-total-name">{columnTitle(name)}</span>
+                <span className="meta">{count(name).toLocaleString()}</span>
+              </button>
+            ))}
+          </span>
+        ) : null}
         <button className="primary board-new" disabled={!connected || kanban.unavailable} onClick={() => setComposing(true)}>
           <Icon name="plus" />
           {t('New task')}
@@ -291,31 +496,6 @@ export function KanbanBoard({ connected, bots: ownBots, tiles = [], hostBadge, s
           <span>{kanban.error ? t('Couldn’t load the board: {reason}', { reason: kanban.error }) : t('Loading…')}</span>
         </div>
       ) : (
-        <>
-        <div
-          className="board-jump"
-          role="toolbar"
-          aria-label={t('Lanes')}
-          onWheel={e => {
-            // A narrow window clips the chips: the wheel moves them along.
-            if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) e.currentTarget.scrollLeft += e.deltaY
-          }}
-        >
-          {columns.map((column, index) => (
-            <button
-              key={column.name}
-              className={`board-chip${scroll.inView[index] ? ' on' : ''}`}
-              aria-label={`${columnTitle(column.name)}, ${t('{count} tasks', { count: column.tasks.length })}`}
-              aria-current={scroll.inView[index] ? 'location' : undefined}
-              onClick={() => scroll.jumpTo(index)}
-            >
-              <span className={`lane-dot ${column.name}`} />
-              {columnTitle(column.name)}
-              <span className="meta">{column.tasks.length}</span>
-              {!MOVABLE.includes(column.name) ? <Icon name="lock" /> : null}
-            </button>
-          ))}
-        </div>
         <DragArea
           collisionDetection={pointerWithin}
           // The board rolls on at its edges by its own rule (useBoardScroll), not dnd kit's.
@@ -336,53 +516,59 @@ export function KanbanBoard({ connected, bots: ownBots, tiles = [], hostBadge, s
           }}
           onDragCancel={endDrag}
         >
-        <div className="board-lanes" ref={lanesRef}>
-          {columns.map(column => {
-            const droppable = MOVABLE.includes(column.name)
-            return (
-              <BoardLane
-                key={column.name}
-                name={column.name}
-                label={columnTitle(column.name)}
-                droppable={droppable}
-                target={!!lifted && droppable && lifted.status !== column.name}
-              >
-                <div className="lane-head">
-                  <span className={`lane-dot ${column.name}`} />
-                  <span className="lane-title">{columnTitle(column.name)}</span>
-                  <span className="meta">{column.tasks.length}</span>
-                  {!droppable ? (
-                    <span className="lane-lock" role="img" title={t('Locked')} aria-label={t('Locked')}>
-                      <Icon name="lock" />
-                    </span>
-                  ) : null}
-                </div>
-                <div className="lane-cards">
-                  {column.tasks.map(task => (
-                    <BoardCard
-                      key={task.id}
-                      task={task}
-                      open={task.id === openId}
-                      lifted={lifted?.id === task.id}
-                      onMenu={(x, y) => setMenu({ task, x, y })}
-                      onOpen={() => {
-                        setComposing(false)
-                        setOpenId(task.id)
-                      }}
-                    >
-                      {cardBody(task, column.name)}
-                    </BoardCard>
-                  ))}
-                  {!column.tasks.length ? <div className="lane-empty meta">{query.trim() ? '—' : t('No tasks')}</div> : null}
-                </div>
-              </BoardLane>
-            )
-          })}
+        <div className="board-body">
+          {folded.length ? (
+            <div className="board-rail" role="group" aria-label={t('Empty lanes')}>
+              <span className="board-rail-title">{t('Empty')}</span>
+              {folded.map(column => {
+                const droppable = MOVABLE.includes(column.name)
+                return (
+                  <FoldedLane
+                    key={column.name}
+                    name={column.name}
+                    label={columnTitle(column.name)}
+                    droppable={droppable}
+                    target={!!lifted && droppable && lifted.status !== column.name}
+                    onOpen={() => showLane(column.name)}
+                  />
+                )
+              })}
+            </div>
+          ) : null}
+          <div className="board-lanes" ref={lanesRef}>
+            {shown.map(column => {
+              const droppable = MOVABLE.includes(column.name)
+              return (
+                <BoardLane
+                  key={column.name}
+                  name={column.name}
+                  label={columnTitle(column.name)}
+                  droppable={droppable}
+                  target={!!lifted && droppable && lifted.status !== column.name}
+                >
+                  <div className="lane-head">
+                    <span className={`lane-dot ${column.name}`} />
+                    <span className="lane-title">{columnTitle(column.name)}</span>
+                    {!droppable ? (
+                      <span className="lane-lock" role="img" title={t('Locked')} aria-label={t('Locked')}>
+                        <Icon name="lock" />
+                      </span>
+                    ) : null}
+                    <span className="meta">{column.tasks.length.toLocaleString()}</span>
+                  </div>
+                  <div className="lane-cards">{laneCards(column)}</div>
+                </BoardLane>
+              )
+            })}
+            {!shown.length ? <div className="board-empty meta">{searching ? t('No tasks match.') : t('No tasks on this board yet.')}</div> : null}
+          </div>
         </div>
-        <DragOverlay dropAnimation={null}>{lifted ? <div className="card lifted">{cardBody(lifted, lifted.status)}</div> : null}</DragOverlay>
+        <DragOverlay dropAnimation={null}>
+          {lifted ? <div className={`card lifted edge-${lifted.status}`}>{lifted.status === 'done' ? doneBody(lifted) : cardBody(lifted, lifted.status)}</div> : null}
+        </DragOverlay>
         </DragArea>
-        </>
       )}
+      </div>
       {menu ? (
         <div ref={menuFit.ref} className="host-menu row-menu card-menu" role="menu" style={menuFit.style}>
           <button
@@ -498,6 +684,9 @@ export function TaskPanel({
   const [editing, setEditing] = useState<{ title: string; body: string } | null>(null)
   const [saving, setSaving] = useState<string | null>(null)
   const [attachmentError, setAttachmentError] = useState<string | null>(null)
+  // The panel's tabs: Details first; Comments, Runs and Activity each a tab of their own.
+  const [tab, setTab] = useState<'details' | 'comments' | 'runs' | 'activity'>('details')
+  const [moreOpen, setMoreOpen] = useState(false)
   const shown = task ?? detail?.task ?? null
   // The last live batch that touched this task or a child; an unrelated batch keeps it, so it reads nothing again.
   const lastTouched = useRef(0)
@@ -556,6 +745,16 @@ export function TaskPanel({
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose, editing])
 
+  // The ⋯ menu closes on a click anywhere else.
+  useEffect(() => {
+    if (!moreOpen) return
+    const close = (e: MouseEvent) => {
+      if (!(e.target as Element | null)?.closest?.('.task-more')) setMoreOpen(false)
+    }
+    window.addEventListener('mousedown', close)
+    return () => window.removeEventListener('mousedown', close)
+  }, [moreOpen])
+
   async function run(work: () => Promise<void>) {
     if (busy) return
     setBusy(true)
@@ -587,15 +786,59 @@ export function TaskPanel({
 
   const blocked = shown.status === 'blocked'
   const movable = MOVABLE.includes(shown.status) || ['running', 'review', 'scheduled'].includes(shown.status)
+  const group = blocked ? blockGroupOf(shown) : null
+  const wait = blocked && detail ? blockedWait(detail) : null
+  const question = wait && typeof wait === 'object' ? wait.question : null
+  // A dependency block waits on its unfinished parents.
+  const waitingOn = detail?.parents.filter(parent => parent.status !== 'done') ?? []
+  const summary = detail?.task.latestSummary ?? shown.latestSummary
+  const latestSummary = summary && summary !== question ? summary : undefined
+  const pill = blocked && group !== 'other' ? `${columnTitle(shown.status)} · ${blockGroupTitle(group!)}` : columnTitle(shown.status)
+  const tabs: { id: typeof tab; label: string; count?: number }[] = [
+    { id: 'details', label: t('Details') },
+    { id: 'comments', label: t('Comments'), count: detail?.comments.length ?? shown.commentCount },
+    { id: 'runs', label: t('Runs'), count: detail?.runs.length },
+    { id: 'activity', label: t('Activity'), count: detail?.events.length }
+  ]
   return (
     <aside className="task-panel" aria-label={shown.title}>
       <div className="task-panel-head">
-        <span className={`lane-dot ${shown.status}`} />
-        <span className="meta">
-          {columnTitle(shown.status)} · {shown.id}
+        <span className={`task-pill ${shown.status}`}>
+          <span className={`lane-dot ${shown.status}`} />
+          {pill}
         </span>
         <span className="spacer" />
         {extra}
+        <div className="task-more">
+          <button className="staged-remove" aria-label={t('More')} aria-haspopup="menu" aria-expanded={moreOpen} onClick={() => setMoreOpen(open => !open)}>
+            <Icon name="more" />
+          </button>
+          {moreOpen ? (
+            <div className="host-menu task-more-menu" role="menu" onClick={() => setMoreOpen(false)}>
+              <button role="menuitem" disabled={busy} onClick={() => setEditing({ title: shown.title, body: shown.body ?? '' })}>
+                {t('Edit')}
+              </button>
+              <button role="menuitem" onClick={() => void navigator.clipboard.writeText(shown.id).catch(() => {})}>
+                {t('Copy Task ID')}
+              </button>
+              {shown.status !== 'archived' ? (
+                <button role="menuitem" disabled={busy} onClick={() => void run(() => onPatch({ status: 'archived' }))}>
+                  {t('Archive')}
+                </button>
+              ) : null}
+              <button
+                role="menuitem"
+                className="danger"
+                disabled={busy}
+                onClick={async () => {
+                  if (await ask(`${t('Delete task?')}\n\n${t('This removes {title} from the board for good.', { title: shown.title })}`, { confirm: t('Delete'), destructive: true })) void run(onDelete)
+                }}
+              >
+                {t('Delete…')}
+              </button>
+            </div>
+          ) : null}
+        </div>
         <button className="staged-remove" aria-label={t('Close')} onClick={onClose}>
           <Icon name="close" />
         </button>
@@ -627,29 +870,22 @@ export function TaskPanel({
             </div>
           </form>
         ) : (
-          <>
-            <h2 className="task-title">{shown.title}</h2>
-            {shown.body ? (
-              <div className="task-body">
-                <Markdown text={shown.body} />
-              </div>
-            ) : null}
-          </>
+          <h2 className="task-title">{shown.title}</h2>
         )}
-        <div className="task-controls">
-          <label>
-            {t('Status')}
-            <Select value={shown.status} disabled={busy || !movable} onChange={picked => void run(() => onPatch({ status: picked }))}>
+        <dl className="task-facts">
+          <dt>{t('Status')}</dt>
+          <dd>
+            <Select aria-label={t('Status')} value={shown.status} disabled={busy || !movable} onChange={picked => void run(() => onPatch({ status: picked }))}>
               {[...new Set([shown.status, ...MOVABLE])].map(status => (
                 <option key={status} value={status} disabled={status !== shown.status && !MOVABLE.includes(status)}>
                   {columnTitle(status)}
                 </option>
               ))}
             </Select>
-          </label>
-          <label>
-            {t('Assigned to')}
-            <Select value={shown.assignee ?? ''} disabled={busy} onChange={picked => void run(() => onPatch({ assignee: picked }))}>
+          </dd>
+          <dt>{t('Assigned to')}</dt>
+          <dd>
+            <Select aria-label={t('Assigned to')} value={shown.assignee ?? ''} disabled={busy} onChange={picked => void run(() => onPatch({ assignee: picked }))}>
               <option value="">{t("Parked (won't run)")}</option>
               {[...new Set([...(shown.assignee ? [shown.assignee] : []), ...assignees])].map(name => (
                 <option key={name} value={name}>
@@ -657,231 +893,277 @@ export function TaskPanel({
                 </option>
               ))}
             </Select>
-          </label>
-          <label>
-            {t('Priority')}
-            <Select value={shown.priority} disabled={busy} onChange={picked => void run(() => onPatch({ priority: Number(picked) }))}>
+          </dd>
+          <dt>{t('Priority')}</dt>
+          <dd>
+            <Select aria-label={t('Priority')} value={shown.priority} disabled={busy} onChange={picked => void run(() => onPatch({ priority: Number(picked) }))}>
               {[...new Set([shown.priority, ...PRIORITIES])].sort().map(priority => (
                 <option key={priority} value={priority}>
                   {priorityTitle(priority)}
                 </option>
               ))}
             </Select>
-          </label>
+          </dd>
+          {detail?.parents.length ? (
+            <>
+              <dt>{t('Blocked by')}</dt>
+              <dd>
+                {detail.parents.map(parent => (
+                  <span key={parent.id} className="task-link">
+                    <span className={`lane-dot ${parent.status}`} />
+                    {parent.title}
+                  </span>
+                ))}
+              </dd>
+            </>
+          ) : null}
+          {detail?.children.length ? (
+            <>
+              <dt>{t('Blocks')}</dt>
+              <dd>
+                {detail.children.map(child => (
+                  <span key={child.id} className="task-link">
+                    <span className={`lane-dot ${child.status}`} />
+                    {child.title}
+                  </span>
+                ))}
+              </dd>
+            </>
+          ) : null}
+          {shown.createdAt ? (
+            <>
+              <dt>{t('Created')}</dt>
+              <dd>{timeLabel(shown.createdAt)}</dd>
+            </>
+          ) : null}
+          <dt>{t('Task ID')}</dt>
+          <dd className="meta">{shown.id}</dd>
+        </dl>
+        <div className="task-tabs" role="tablist" aria-label={t('Task')}>
+          {tabs.map(row => (
+            <button key={row.id} role="tab" aria-selected={tab === row.id} className={tab === row.id ? 'on' : undefined} onClick={() => setTab(row.id)}>
+              {row.label}
+              {row.count ? <span className="meta">{row.count}</span> : null}
+            </button>
+          ))}
         </div>
         {error ? <div className="error-text">{error}</div> : null}
         {/* A read again that failed keeps what was read last on screen, and says so. */}
         {failure ? <div className="error-text">{t('Couldn’t load this task: {reason}', { reason: failure })}</div> : null}
-        {shown.lastFailureError ? (
-          <section className="job-section">
-            <h3>{t('Last error')}</h3>
-            <p className="error-text">{shown.lastFailureError}</p>
-          </section>
-        ) : null}
-        {detail?.task.latestSummary ?? shown.latestSummary ? (
-          <section className="job-section">
-            <h3>{t('Latest summary')}</h3>
-            <div className="task-body">
-              <Markdown text={(detail?.task.latestSummary ?? shown.latestSummary)!} />
-            </div>
-          </section>
-        ) : null}
-        {shown.result ? (
-          <section className="job-section">
-            <h3>{t('Result')}</h3>
-            <div className="task-body">
-              <Markdown text={shown.result} />
-            </div>
-          </section>
-        ) : null}
-        {detail?.parents.length ? (
-          <section className="job-section">
-            <h3>{t('Blocked by')}</h3>
-            {detail.parents.map(parent => (
-              <span key={parent.id} className="task-link">
-                <span className={`lane-dot ${parent.status}`} />
-                {parent.title}
-              </span>
-            ))}
-          </section>
-        ) : null}
-        {detail?.children.length ? (
-          <section className="job-section">
-            <h3>{t('Blocks')}</h3>
-            {detail.children.map(child => (
-              <Fragment key={child.id}>
-                <span className="task-link">
-                  <span className={`lane-dot ${child.status}`} />
-                  {child.title}
-                </span>
-                {/* What the child handed back (child_results), whole, as the phone's Blocks row previews it. */}
-                {child.summary ? (
-                  <div className="task-body child-result">
-                    <Markdown text={child.summary} />
-                  </div>
-                ) : null}
-              </Fragment>
-            ))}
-          </section>
-        ) : null}
-        <section className="job-section">
-          <h3>{t('Comments')}</h3>
-          {detail?.comments.length ? (
-            detail.comments.map(comment => (
-              <div key={comment.id} className="task-comment">
-                <span className="meta">
-                  {comment.author || '—'} · {timeLabel(comment.createdAt)}
-                </span>
-                <Markdown text={comment.body} />
-              </div>
-            ))
-          ) : (
-            <p className="meta">{detail ? t('No comments yet.') : t('Loading…')}</p>
-          )}
-          <form
-            className="task-reply"
-            onSubmit={e => {
-              e.preventDefault()
-              const body = reply.trim()
-              if (!body) return
-              void run(async () => {
-                await onComment(body)
-                setReply('')
-              })
-            }}
-          >
-            <textarea
-              rows={2}
-              value={reply}
-              placeholder={blocked ? t('Answer the question, then unblock') : t('Add a comment, or a note on what was done')}
-              onChange={e => setReply(e.target.value)}
-              onKeyDown={e => {
-                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) e.currentTarget.form?.requestSubmit()
-              }}
-            />
-            <div className="job-actions">
-              <button type="submit" className="secondary" disabled={busy || !reply.trim()}>
-                {t('Add comment')}
-              </button>
-              {shown.status !== 'done' && shown.status !== 'archived' ? (
-                <button
-                  type="button"
-                  className="secondary"
-                  disabled={busy}
-                  title={t('Closes the task, with the note as its summary of what was done.')}
-                  onClick={() =>
-                    void run(async () => {
-                      const summary = reply.trim()
-                      await onPatch(summary ? { status: 'done', summary } : { status: 'done' })
-                      setReply('')
-                    })
-                  }
-                >
-                  {t('Mark done')}
-                </button>
-              ) : null}
-              {blocked ? (
-                <button
-                  type="button"
-                  className="primary"
-                  disabled={busy}
-                  onClick={() =>
-                    void run(async () => {
-                      const body = reply.trim()
-                      if (body) {
-                        await onComment(body)
-                        setReply('')
-                      }
-                      try {
-                        await onPatch({ status: 'ready' })
-                      } catch (e) {
-                        throw new Error(body ? t('The reply was posted, but the task could not be unblocked. ({detail})', { detail: message(e) }) : message(e))
-                      }
-                    })
-                  }
-                >
-                  {reply.trim() ? t('Reply and unblock') : t('Unblock')}
-                </button>
-              ) : null}
-            </div>
-          </form>
-        </section>
-        {detail?.attachments.length ? (
-          <section className="job-section">
-            <h3>{t('Attachments')}</h3>
-            {detail.attachments.map(attachment => (
-              <div key={attachment.id} className="task-attachment">
-                <span className="task-attachment-name">{attachment.filename}</span>
-                <span className="meta">
-                  {[attachment.size !== undefined ? sizeText(attachment.size) : null, attachment.uploadedBy, attachment.createdAt ? timeLabel(attachment.createdAt) : null]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </span>
-                {/* Like the panel's other actions, Save needs the task on the board read: with no board picked, another
-                    client can change Hermes' current board, and the old board's attachment would be asked of the new one. */}
-                <button
-                  type="button"
-                  className="secondary"
-                  disabled={saving !== null || (!task && !pinned)}
-                  title={task || pinned ? undefined : t('This task is no longer on the board shown.')}
-                  onClick={() => void saveAttachment(attachment)}
-                >
-                  {saving === attachment.id ? t('Saving…') : t('Save')}
-                </button>
-              </div>
-            ))}
-            {attachmentError ? <div className="error-text">{attachmentError}</div> : null}
-          </section>
-        ) : null}
-        {detail?.runs.length ? (
-          <section className="job-section">
-            <h3>{t('Runs')}</h3>
-            {detail.runs.map(entry => (
-              <TaskRun key={entry.id} run={entry} />
-            ))}
-          </section>
-        ) : null}
-        {detail?.events.length ? (
-          <details className="job-section task-activity">
-            <summary>
-              <h3>{t('Activity')}</h3>
-              <span className="meta">{detail.events.length}</span>
-            </summary>
-            {detail.events.map(event => {
-              const payload = eventPayloadText(event.payload)
-              return (
-                <div key={event.id} className="task-event">
-                  <span className="meta">
-                    <strong>{kanbanWord(event.kind)}</strong>
-                    {event.createdAt ? ` · ${timeLabel(event.createdAt)}` : ''}
-                  </span>
-                  {payload ? <pre className="task-payload">{payload}</pre> : null}
+        {tab === 'details' ? (
+          <>
+            {question ? (
+              <section className="task-asks">
+                <h3>{t('The worker asks')}</h3>
+                <div className="task-body">
+                  <Markdown text={question} />
                 </div>
-              )
-            })}
-          </details>
-        ) : null}
-        <div className="job-actions task-footer">
-          <button className="secondary" disabled={busy} onClick={() => setEditing({ title: shown.title, body: shown.body ?? '' })}>
-            {t('Edit')}
+              </section>
+            ) : blocked && group === 'dependency' && waitingOn.length ? (
+              <section className="task-asks quiet">
+                <h3>{t('Waiting on')}</h3>
+                {waitingOn.map(parent => (
+                  <span key={parent.id} className="task-link">
+                    <span className={`lane-dot ${parent.status}`} />
+                    {parent.title}
+                  </span>
+                ))}
+              </section>
+            ) : wait === 'createdBlocked' || wait === 'noReason' ? (
+              <section className="task-asks quiet">
+                <p>
+                  {wait === 'createdBlocked'
+                    ? t('This task was created Blocked. Nobody asked anything: Unblock moves it to Ready.')
+                    : t('Nobody asked anything. Unblock moves it to Ready.')}
+                </p>
+              </section>
+            ) : null}
+            {shown.lastFailureError ? (
+              <section className="job-section">
+                <h3>{t('Last error')}</h3>
+                <p className="error-text">{shown.lastFailureError}</p>
+              </section>
+            ) : null}
+            {shown.body && !editing ? (
+              <section className="job-section">
+                <h3>{t('Description')}</h3>
+                <div className="task-body">
+                  <Markdown text={shown.body} />
+                </div>
+              </section>
+            ) : null}
+            {latestSummary ? (
+              <section className="job-section">
+                <h3>{t('Latest summary')}</h3>
+                <div className="task-body">
+                  <Markdown text={latestSummary} />
+                </div>
+              </section>
+            ) : null}
+            {shown.result ? (
+              <section className="job-section">
+                <h3>{t('Result')}</h3>
+                <div className="task-body">
+                  <Markdown text={shown.result} />
+                </div>
+              </section>
+            ) : null}
+            {detail?.children.some(child => child.summary) ? (
+              <section className="job-section">
+                <h3>{t('Blocks')}</h3>
+                {detail.children
+                  .filter(child => child.summary)
+                  .map(child => (
+                    <Fragment key={child.id}>
+                      <span className="task-link">
+                        <span className={`lane-dot ${child.status}`} />
+                        {child.title}
+                      </span>
+                      {/* What the child handed back (child_results), whole, as the phone's Blocks row previews it. */}
+                      <div className="task-body child-result">
+                        <Markdown text={child.summary!} />
+                      </div>
+                    </Fragment>
+                  ))}
+              </section>
+            ) : null}
+            {detail?.attachments.length ? (
+              <section className="job-section">
+                <h3>{t('Attachments')}</h3>
+                {detail.attachments.map(attachment => (
+                  <div key={attachment.id} className="task-attachment">
+                    <span className="task-attachment-name">{attachment.filename}</span>
+                    <span className="meta">
+                      {[attachment.size !== undefined ? sizeText(attachment.size) : null, attachment.uploadedBy, attachment.createdAt ? timeLabel(attachment.createdAt) : null]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </span>
+                    {/* Like the panel's other actions, Save needs the task on the board read: with no board picked, another
+                        client can change Hermes' current board, and the old board's attachment would be asked of the new one. */}
+                    <button
+                      type="button"
+                      className="secondary"
+                      disabled={saving !== null || (!task && !pinned)}
+                      title={task || pinned ? undefined : t('This task is no longer on the board shown.')}
+                      onClick={() => void saveAttachment(attachment)}
+                    >
+                      {saving === attachment.id ? t('Saving…') : t('Save')}
+                    </button>
+                  </div>
+                ))}
+                {attachmentError ? <div className="error-text">{attachmentError}</div> : null}
+              </section>
+            ) : null}
+          </>
+        ) : tab === 'comments' ? (
+          <section className="job-section">
+            {detail?.comments.length ? (
+              detail.comments.map(comment => (
+                <div key={comment.id} className="task-comment">
+                  <span className="meta">
+                    {comment.author || '—'} · {timeLabel(comment.createdAt)}
+                  </span>
+                  <Markdown text={comment.body} />
+                </div>
+              ))
+            ) : (
+              <p className="meta">{detail ? t('No comments yet.') : t('Loading…')}</p>
+            )}
+          </section>
+        ) : tab === 'runs' ? (
+          <section className="job-section">
+            {detail?.runs.length ? detail.runs.map(entry => <TaskRun key={entry.id} run={entry} />) : <p className="meta">{detail ? t('No runs yet.') : t('Loading…')}</p>}
+          </section>
+        ) : (
+          <section className="job-section task-activity">
+            {detail?.events.length ? (
+              detail.events.map(event => {
+                const payload = eventPayloadText(event.payload)
+                return (
+                  <div key={event.id} className="task-event">
+                    <span className="meta">
+                      <strong>{kanbanWord(event.kind)}</strong>
+                      {event.createdAt ? ` · ${timeLabel(event.createdAt)}` : ''}
+                    </span>
+                    {payload ? <pre className="task-payload">{payload}</pre> : null}
+                  </div>
+                )
+              })
+            ) : (
+              <p className="meta">{detail ? t('No activity yet.') : t('Loading…')}</p>
+            )}
+          </section>
+        )}
+      </div>
+      <form
+        className="task-reply"
+        onSubmit={e => {
+          e.preventDefault()
+          const body = reply.trim()
+          if (!body) return
+          void run(async () => {
+            await onComment(body)
+            setReply('')
+          })
+        }}
+      >
+        <textarea
+          rows={2}
+          value={reply}
+          aria-label={t('Reply')}
+          placeholder={question ? t('Answer the question, then unblock') : t('Add a comment, or a note on what was done')}
+          onChange={e => setReply(e.target.value)}
+          onKeyDown={e => {
+            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) e.currentTarget.form?.requestSubmit()
+          }}
+        />
+        <div className="job-actions">
+          <button type="submit" className="secondary" disabled={busy || !reply.trim()}>
+            {t('Add comment')}
           </button>
-          {shown.status !== 'archived' ? (
-            <button className="secondary" disabled={busy} onClick={() => void run(() => onPatch({ status: 'archived' }))}>
-              {t('Archive')}
+          {shown.status !== 'done' && shown.status !== 'archived' ? (
+            <button
+              type="button"
+              className="secondary"
+              disabled={busy}
+              title={t('Closes the task, with the note as its summary of what was done.')}
+              onClick={() =>
+                void run(async () => {
+                  const summary = reply.trim()
+                  await onPatch(summary ? { status: 'done', summary } : { status: 'done' })
+                  setReply('')
+                })
+              }
+            >
+              {t('Mark done')}
             </button>
           ) : null}
-          <button
-            className="secondary danger"
-            disabled={busy}
-            onClick={async () => {
-              if (await ask(`${t('Delete task?')}\n\n${t('This removes {title} from the board for good.', { title: shown.title })}`, { confirm: t('Delete'), destructive: true })) void run(onDelete)
-            }}
-          >
-            {t('Delete')}
-          </button>
-          {shown.createdAt ? <span className="meta">{t('Created {time}', { time: timeLabel(shown.createdAt) })}</span> : null}
+          <span className="spacer" />
+          {blocked ? (
+            <button
+              type="button"
+              className="primary"
+              disabled={busy}
+              onClick={() =>
+                void run(async () => {
+                  const body = reply.trim()
+                  if (body) {
+                    await onComment(body)
+                    setReply('')
+                  }
+                  try {
+                    await onPatch({ status: 'ready' })
+                  } catch (e) {
+                    throw new Error(body ? t('The reply was posted, but the task could not be unblocked. ({detail})', { detail: message(e) }) : message(e))
+                  }
+                })
+              }
+            >
+              {reply.trim() ? t('Reply and unblock') : t('Unblock')}
+            </button>
+          ) : null}
         </div>
-      </div>
+      </form>
     </aside>
   )
 }
@@ -1030,9 +1312,25 @@ function BoardLane({ name, label, droppable, target, children }: { name: string;
   )
 }
 
+/** An empty lane folded into the strip: its color, name and 0. A press opens it on the board; a card can still be dropped on it. */
+function FoldedLane({ name, label, droppable, target, onOpen }: { name: string; label: string; droppable: boolean; target: boolean; onOpen: () => void }) {
+  const { setNodeRef, isOver } = useDroppable({ id: name, disabled: !droppable })
+  return (
+    <section ref={setNodeRef} className={`lane-folded${target && isOver ? ' drop' : ''}`} aria-label={label}>
+      <button onClick={onOpen} title={t('Show {lane}', { lane: label })}>
+        <span className={`lane-dot ${name}`} />
+        <span className="lane-folded-name">{label}</span>
+        <span className="meta">0</span>
+        {!droppable ? <Icon name="lock" /> : null}
+      </button>
+    </section>
+  )
+}
+
 /** A card on the board: a press opens it, a drag lifts a copy that follows the pointer (DragOverlay) and dims this one. */
 function BoardCard({
   task,
+  lane,
   open,
   lifted,
   onMenu,
@@ -1040,6 +1338,8 @@ function BoardCard({
   children
 }: {
   task: KanbanTask
+  /** The lane it's in, for its colored edge. */
+  lane: string
   open: boolean
   lifted: boolean
   onMenu: (x: number, y: number) => void
@@ -1051,7 +1351,7 @@ function BoardCard({
     <button
       ref={setNodeRef}
       data-motion-key={task.id}
-      className={lifted ? 'card picked' : 'card'}
+      className={`card edge-${lane}${lane === 'done' ? ' card-compact' : ''}${lifted ? ' picked' : ''}`}
       aria-current={open ? 'true' : undefined}
       {...listeners}
       onContextMenu={e => {

@@ -4709,9 +4709,188 @@ html[data-window='quick'] body {
   flex: 1;
   min-width: 0;
   display: flex;
-  flex-direction: column;
   position: relative;
   min-height: 0;
+  /* A wide board keeps an open task beside it (the board narrows); a narrow one lays the task over it. */
+  container-type: inline-size;
+  container-name: board;
+}
+
+.board-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  container-type: inline-size;
+  container-name: board-main;
+}
+
+/* A narrower board keeps its toolbar on one row: the totals drop their names, the search gives way first. */
+@container board-main (max-width: 1080px) {
+  .board-total .board-total-name {
+    display: none;
+  }
+}
+
+@container board-main (max-width: 940px) {
+  .board-totals {
+    display: none;
+  }
+}
+
+@container board-main (max-width: 750px) {
+  .board-head {
+    flex-wrap: wrap;
+  }
+}
+
+/* The lanes, after the strip that folds the empty ones. */
+.board-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.board-rail {
+  flex: none;
+  width: 76px;
+  margin: 4px 0 18px 18px;
+  padding: 8px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow-y: auto;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.board-rail + .board-lanes {
+  padding-left: 12px;
+}
+
+.board-rail-title {
+  text-align: center;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  padding: 2px 0 2px;
+}
+
+.lane-folded button {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 8px 4px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--composer);
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.lane-folded button:hover {
+  border-color: var(--accent-line);
+  color: var(--text);
+}
+
+.lane-folded.drop button {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.lane-folded-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lane-folded .meta {
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.lane-folded .ico {
+  width: 10px;
+  height: 10px;
+  color: var(--text-4);
+}
+
+.board-empty {
+  align-self: center;
+  margin: 0 auto;
+  font-size: 13px;
+}
+
+/* The toolbar's Lanes menu: every lane with its count and lock; a press brings it to the board (opening a folded one). */
+.board-lanes-menu {
+  position: relative;
+}
+
+.board-lanes-button,
+.board-who {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.board-lanes-button .meta,
+.board-who .meta {
+  font-weight: 400;
+}
+
+.board-lanes-button .ico {
+  width: 12px;
+  height: 12px;
+  color: var(--text-3);
+}
+
+.board-lanes-list .lane-title {
+  flex: 1;
+}
+
+.board-lanes-list button[aria-current='location'] {
+  background: var(--accent-soft);
+}
+
+.board-lanes-list .ico {
+  width: 11px;
+  height: 11px;
+  color: var(--text-4);
+}
+
+.board-totals {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.board-total {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+.board-total:hover {
+  background: var(--surface-hover);
+}
+
+.board-total .meta {
+  font-variant-numeric: tabular-nums;
 }
 
 .board-head {
@@ -4719,7 +4898,15 @@ html[data-window='quick'] body {
   align-items: center;
   gap: 10px;
   padding: 14px 18px 10px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+}
+
+.board-head > * {
+  flex-shrink: 0;
+}
+
+.board-head > .board-search {
+  flex-shrink: 1;
 }
 
 .board-head .spacer {
@@ -4728,7 +4915,8 @@ html[data-window='quick'] body {
 
 .board-search {
   margin: 0;
-  width: 220px;
+  flex: 0 1 220px;
+  min-width: 120px;
 }
 
 .board-picker-name {
@@ -4789,51 +4977,6 @@ html[data-window='quick'] body {
   user-select: none;
 }
 
-/* Every lane as a chip with its count, after the phone's jump bar; the lanes on screen are marked. */
-.board-jump {
-  display: flex;
-  gap: 6px;
-  padding: 0 18px 8px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  flex: none;
-}
-
-.board-jump::-webkit-scrollbar {
-  display: none;
-}
-
-.board-chip {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 11px;
-  border-radius: 14px;
-  border: 1px solid var(--line);
-  background: var(--surface);
-  color: var(--text-2);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.board-chip:hover {
-  background: var(--surface-hover);
-}
-
-.board-chip.on {
-  border-color: var(--accent-line);
-  background: var(--accent-soft);
-  color: var(--text);
-}
-
-.board-chip .meta {
-  font-weight: 400;
-  font-variant-numeric: tabular-nums;
-}
-
-.board-chip .ico,
 .lane-lock .ico {
   width: 11px;
   height: 11px;
@@ -4849,8 +4992,9 @@ html[data-window='quick'] body {
 }
 
 .lane {
-  flex: none;
-  width: 264px;
+  /* Lanes with work share the width; past a few they run on and the board scrolls. */
+  flex: 1 0 264px;
+  max-width: 460px;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -4924,6 +5068,34 @@ html[data-window='quick'] body {
   font-size: 12px;
 }
 
+/* A group's heading inside a lane: Blocked's reasons, Done's window. */
+.lane-group {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 4px 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
+  user-select: none;
+}
+
+.lane-group:first-child {
+  padding-top: 0;
+}
+
+.lane-group .meta {
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.lane-more {
+  align-self: flex-start;
+  padding: 4px;
+  font-size: 12px;
+}
+
 .card {
   display: flex;
   flex-direction: column;
@@ -4939,6 +5111,102 @@ html[data-window='quick'] body {
 
 .card:hover {
   border-color: var(--accent-line);
+}
+
+.board .card {
+  align-items: stretch;
+  text-align: left;
+}
+
+/* Each card's leading edge in its lane's color. */
+.card[class*='edge-'] {
+  border-left-width: 3px;
+}
+
+.card.edge-ready {
+  border-left-color: var(--aura);
+}
+
+.card.edge-running {
+  border-left-color: var(--success);
+}
+
+.card.edge-blocked {
+  border-left-color: var(--danger);
+}
+
+.card.edge-review {
+  border-left-color: var(--warning);
+}
+
+.card.edge-scheduled {
+  border-left-color: #a78bfa;
+}
+
+.card.edge-done {
+  border-left-color: var(--text-4);
+}
+
+/* Done's one-line card: a tick and the title. */
+.card.card-compact {
+  padding: 7px 10px;
+  border-color: transparent;
+  background: none;
+}
+
+.card.card-compact:hover,
+.card.card-compact[aria-current='true'] {
+  border-color: var(--line-strong);
+  background: var(--composer);
+}
+
+.card-done {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.card-done span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.card-done .ico {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  color: var(--success);
+}
+
+.card-who {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.card-avatar {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  display: inline-grid;
+  place-items: center;
+  font-size: 9px;
+  font-weight: 700;
+  color: #1a1206;
+  background: var(--accent);
+}
+
+.card-meta .spacer {
+  flex: 1;
+}
+
+.card-age {
+  font-variant-numeric: tabular-nums;
 }
 
 .card[aria-current='true'] {
@@ -4971,13 +5239,14 @@ html[data-window='quick'] body {
   color: var(--text-2);
   overflow-wrap: anywhere;
   display: -webkit-box;
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
 
 .card-meta {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
   gap: 4px 10px;
   font-size: 11px;
@@ -5045,6 +5314,180 @@ html[data-window='quick'] body {
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+
+/* Beside a wide board the task panel takes its own column and the board narrows, rather than being covered. */
+@container board (min-width: 980px) {
+  .board > .task-panel {
+    position: static;
+    flex: none;
+    width: 420px;
+    margin: 10px 12px 12px 0;
+    border: 1px solid var(--line-strong);
+    border-radius: 16px;
+    box-shadow: none;
+    overflow: hidden;
+  }
+}
+
+.task-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--surface);
+  color: var(--text-2);
+}
+
+.task-pill.blocked {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+}
+
+.task-pill.running {
+  color: var(--success);
+  background: color-mix(in srgb, var(--success) 14%, transparent);
+}
+
+.task-more {
+  position: relative;
+}
+
+.task-more-menu {
+  left: auto;
+  right: 0;
+  min-width: 180px;
+}
+
+.task-more-menu .danger {
+  color: var(--danger);
+}
+
+/* Who, how urgent, what it blocks and when: label and value side by side, the values editable where they can be. */
+.task-facts {
+  margin: 0;
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  align-items: center;
+  gap: 4px 16px;
+  font-size: 13px;
+}
+
+.task-facts dt {
+  color: var(--text-3);
+}
+
+.task-facts dd {
+  margin: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+
+.task-facts .conduit-select {
+  height: 26px;
+  border-color: transparent;
+  background: none;
+  padding: 0 4px;
+  margin-left: -4px;
+  font-size: 13px;
+  justify-content: flex-start;
+}
+
+.task-facts .conduit-select:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.task-tabs {
+  display: flex;
+  gap: 18px;
+  border-bottom: 1px solid var(--line);
+}
+
+.task-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 0 8px;
+  margin-bottom: -1px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.task-tabs button.on {
+  color: var(--text);
+  border-bottom-color: var(--accent);
+}
+
+/* The worker's question, first on a Blocked task's Details. */
+.task-asks {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.task-asks h3 {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.task-asks p {
+  margin: 0;
+  font-size: 13px;
+}
+
+.task-asks.quiet {
+  border-color: var(--line-strong);
+  background: var(--surface);
+}
+
+.task-asks.quiet h3 {
+  color: var(--text-3);
+}
+
+/* The reply stays at the panel's foot whichever tab shows. */
+.task-panel > .task-reply {
+  flex: none;
+  margin: 0 12px 12px;
+  padding: 10px;
+  border-radius: 12px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+}
+
+.task-panel > .task-reply textarea {
+  border: 0;
+  background: none;
+  padding: 2px 4px;
+  resize: none;
+}
+
+.task-panel > .task-reply .job-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.task-panel > .task-reply .spacer {
+  flex: 1;
 }
 
 .task-title {
@@ -5133,10 +5576,6 @@ html[data-window='quick'] body {
   border-color: var(--accent);
 }
 
-.task-footer {
-  border-top: 1px solid var(--line);
-  padding-top: 12px;
-}
 
 .job-pane .needs-empty .ico,
 .board .needs-empty .ico {

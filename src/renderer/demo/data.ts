@@ -235,16 +235,17 @@ export const CHATS: DemoChat[] = [
   ])
 ]
 
-/** The task board: a few tasks in each lane, some taken by a bot. */
+/** The task board: a few tasks in each lane, some taken by a bot; Blocked says why (`block_kind`), Done when (`done_days_ago`). */
 export const TASKS = [
   { id: 't-101', title: 'Draft the Q3 newsletter', body: 'Three sections: product news, a customer story, upcoming events.', assignee: 'default', status: 'running', priority: 2, progress: { done: 2, total: 3 }, latest_summary: 'Two sections written; picking the customer story.' },
   { id: 't-102', title: 'Renew car insurance', body: 'Compare at least three quotes before the 20th.', assignee: 'atlas', status: 'review', priority: 3, latest_summary: 'Found three quotes; the cheapest is $41 a month less.' },
-  { id: 't-103', title: 'Fix the flaky login test', assignee: 'forge', status: 'done', priority: 2, result: 'Waits for the sign-in response now; 50 runs passed.' },
+  { id: 't-103', title: 'Fix the flaky login test', assignee: 'forge', status: 'done', priority: 2, done_days_ago: 1, result: 'Waits for the sign-in response now; 50 runs passed.' },
   { id: 't-104', title: 'Book a table for Friday', assignee: 'default', status: 'todo', priority: 1 },
   { id: 't-105', title: 'Clean up old photos in the shared drive', assignee: 'juniper', status: 'todo', priority: 0 },
-  { id: 't-106', title: 'Upgrade the website to the new framework', body: 'Waiting on the design review on Thursday.', assignee: 'forge', status: 'blocked', priority: 1 },
+  { id: 't-106', title: 'Upgrade the website to the new framework', body: 'Move the site over once the design review signs off.', assignee: 'forge', status: 'blocked', priority: 1, block_kind: 'needs_input', latest_summary: 'Should the blog move now too, or after the review on Thursday?', block_reason: 'Should the blog move now too, or after the review on Thursday?' },
+  { id: 't-109', title: 'Export last month’s card spending', body: 'One CSV, by category.', assignee: 'atlas', status: 'blocked', priority: 0, block_kind: 'capability', latest_summary: 'Needs read access to the bank’s export page.', block_reason: 'Needs read access to the bank’s export page.' },
   { id: 't-107', title: 'Plan the team offsite', status: 'triage', priority: 1 },
-  { id: 't-108', title: 'Order a birthday present for Sam', assignee: 'juniper', status: 'done', priority: 2, result: 'Ordered the ceramics class voucher; arrives Wednesday.' }
+  { id: 't-108', title: 'Order a birthday present for Sam', assignee: 'juniper', status: 'done', priority: 2, done_days_ago: 3, result: 'Ordered the ceramics class voucher; arrives Wednesday.' }
 ]
 
 /** Scheduled jobs. */
