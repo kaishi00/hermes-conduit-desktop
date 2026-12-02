@@ -222,7 +222,15 @@ function CompatibleServiceSettings({
   const saveAddress = (next: string) =>
     run(async () => {
       const rate = rateForAddress(saved(COMPATIBLE_KEYS.address), saved(COMPATIBLE_KEYS.rate), next)
-      await saveFields(http, name, rate !== undefined ? [addressField, rateField] : [addressField], rate !== undefined ? { [addressField.key]: next.trim(), [rateField.key]: rate } : { [addressField.key]: next.trim() })
+      // Setting up takes the key in the same save, so the address never stands without one: Hermes would send the profile's OpenAI key to the service.
+      const withKey = !inUse
+      const fieldsToSave = [addressField, ...(rate !== undefined ? [rateField] : []), ...(withKey ? [keyField] : [])]
+      await saveFields(http, name, fieldsToSave, {
+        [addressField.key]: next.trim(),
+        ...(rate !== undefined ? { [rateField.key]: rate } : {}),
+        ...(withKey ? { [keyField.key]: key.trim() } : {})
+      })
+      if (withKey) setKey('')
       if (!inUse) await pickOpenAI(http, profile, name)
     })
   const fields = compatibleFields()
@@ -263,9 +271,16 @@ function CompatibleServiceSettings({
             ? t('For OpenAI itself, pick OpenAI under On Hermes.')
             : inUse
               ? t('Where the service answers, usually ending in /v1.')
-              : t('Where the service answers, usually ending in /v1. Then add its key and the voice to use.')}
+              : t('Where the service answers, usually ending in /v1.')}
         </span>
       </label>
+      {inUse ? null : (
+        <label className="local-live-field">
+          <span className="meta">{t('API key')}</span>
+          <input type="password" value={key} placeholder={t("Paste the service's key")} spellCheck={false} onChange={e => setKey(e.target.value)} />
+          <span className="meta settings-caption">{t('Used only for this service. Going back to OpenAI takes it out.')}</span>
+        </label>
+      )}
       <div className="local-live-buttons">
         {inUse ? (
           <button className="secondary" disabled={busy || !addressOk || address.trim() === saved(COMPATIBLE_KEYS.address).trim()} onClick={() => void saveAddress(address)}>
@@ -273,7 +288,7 @@ function CompatibleServiceSettings({
           </button>
         ) : (
           <>
-            <button className="primary" disabled={busy || !addressOk} onClick={() => void saveAddress(address)}>
+            <button className="primary" disabled={busy || !addressOk || !key.trim()} onClick={() => void saveAddress(address)}>
               {t('Save and use')}
             </button>
             <button className="secondary" disabled={busy} onClick={onCancel}>
