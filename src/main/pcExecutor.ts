@@ -152,6 +152,7 @@ export function verdictOf(result: ToolResult): Partial<PcResult> {
   const delivery = sc.delivery as Record<string, unknown> | undefined
   if (delivery && str(delivery.mode)) out.delivery = str(delivery.mode)
   const escalation = sc.escalation as Record<string, unknown> | undefined
+  // An action result names it `target`; a background_unavailable refusal names it `recommended`.
   const target = escalation ? str(escalation.target) || str(escalation.recommended) : ''
   if (target) out.escalation = { target, reason: str(escalation!.reason) }
   const error = (sc.error ?? {}) as Record<string, unknown>
@@ -167,7 +168,9 @@ function done(result: ToolResult, fallback: string): PcResult {
   const verdict = verdictOf(result)
   return result.isError
     ? { ...fail(text || 'The action failed.'), ...verdict }
-    : { ok: verdict.effect !== 'refused', message: text || fallback, ...verdict }
+    : verdict.effect === 'refused'
+      ? { ok: false, message: text || 'The driver refused the action.', ...verdict }
+      : { ok: true, message: text || fallback, ...verdict }
 }
 
 export class Executor {
