@@ -47,14 +47,12 @@ export interface PcResult {
 export type Delivery = 'background' | 'foreground'
 
 /**
- * Where keys go when the bot doesn't say. On a Mac the driver types into the window
- * behind the user's without raising it and says whether it landed (issue 1092). On
- * Windows its background route posts to a window handle, which put typing into a
- * Notepad tab the user wasn't on (Asuka, 2026-11-27), so the window comes forward.
+ * Where keys go when the bot doesn't say: into the captured window without raising it,
+ * so the user keeps working in theirs, on the Mac and Windows alike (issue 1092, Eric
+ * 2026-12-02). The driver's verdict says whether they landed; when it doesn't confirm
+ * (a Notepad tab the user isn't on, Excel's grid) the bot asks for foreground.
  */
-export function defaultDelivery(platform: NodeJS.Platform): Delivery {
-  return platform === 'darwin' ? 'background' : 'foreground'
-}
+export const DEFAULT_DELIVERY: Delivery = 'background'
 
 /** The window a chat's last capture picked, and that capture's snapshot. */
 export interface Target {
@@ -224,9 +222,9 @@ export class Executor {
         const window = pickWindow(windows, str(a.app))
         if (!window) return fail(`No window of ${str(a.app)} is open. Use launch_app to open it.`, 'no_window')
         this.targets.set(session, { pid: window.pid, windowId: window.windowId, app: window.app, snapshot: null })
-        // Where background typing is the default, focus_app only aims the next actions at
-        // the window, as computer_use's does, unless the bot asks to raise it.
-        if (defaultDelivery(this.platform) === 'background' && a.raise_window !== true)
+        // focus_app only aims the next actions at the window, as computer_use's does,
+        // unless the bot asks to raise it.
+        if (a.raise_window !== true)
           return this.after(session, { ok: true, message: `The next actions go to ${window.app}, without bringing it to the front.` }, a, window.app)
         const result = await this.client.callTool('bring_to_front', { pid: window.pid, window_id: window.windowId })
         return this.after(session, done(result, `${window.app} is in front.`), a, window.app)
@@ -239,7 +237,7 @@ export class Executor {
     }
 
     if (!target) return needTarget()
-    const delivery: Delivery = a.delivery_mode === 'background' || a.delivery_mode === 'foreground' ? a.delivery_mode : defaultDelivery(this.platform)
+    const delivery: Delivery = a.delivery_mode === 'background' || a.delivery_mode === 'foreground' ? a.delivery_mode : DEFAULT_DELIVERY
     const modifiers = Array.isArray(a.modifiers) ? a.modifiers.filter((m): m is string => typeof m === 'string') : []
     let result: ToolResult
     switch (request.action) {
@@ -310,10 +308,10 @@ export class Executor {
 
   /**
    * Foreground keys on Windows go to the window in front, the way the user's own typing
-   * would. The driver's background delivery posts them to a window handle instead, and in
-   * an app with tabs (Notepad) that can be a tab the user isn't looking at, unseen by the
-   * next capture (Asuka, 2026-11-27). So there the target comes to the front first, and if
-   * it can't, nothing is typed: keys would land in whatever window is in front instead.
+   * would: background keys post to a window handle, and in an app with tabs (Notepad) that
+   * can be a tab the user isn't looking at (Asuka, 2026-11-27), which is why the bot asks
+   * for foreground there. So the target comes to the front first, and if it can't, nothing
+   * is typed: keys would land in whatever window is in front instead.
    * On a Mac the driver's own foreground delivery raises the window for the keys and then
    * gives the user's window back, so it isn't raised here and stays behind afterwards.
    */

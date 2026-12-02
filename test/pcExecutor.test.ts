@@ -61,13 +61,13 @@ describe('pcExecutor', () => {
     expect(capture.elements?.[1]).toEqual({ index: 1, role: 'Button', label: 'Close' })
     await run.run('chat-1', { action: 'click', args: { element: 1 } })
     expect(fake.calls.at(-1)).toEqual({ name: 'click', args: { element_token: 's00000007:1', button: 'left' } })
-    await run.run('chat-1', { action: 'type', args: { text: 'hello' } })
+    await run.run('chat-1', { action: 'type', args: { text: 'hello', delivery_mode: 'foreground' } })
     expect(fake.calls.slice(-2)).toEqual([
       { name: 'bring_to_front', args: { pid: 3, window_id: 30 } },
       { name: 'type_text', args: { pid: 3, window_id: 30, text: 'hello', delivery_mode: 'foreground' } }
     ])
     await run.run('chat-1', { action: 'key', args: { keys: 'ctrl+s' } })
-    expect(fake.calls.at(-1)).toEqual({ name: 'press_key', args: { pid: 3, window_id: 30, key: 's', modifiers: ['ctrl'], delivery_mode: 'foreground' } })
+    expect(fake.calls.at(-1)).toEqual({ name: 'press_key', args: { pid: 3, window_id: 30, key: 's', modifiers: ['ctrl'], delivery_mode: 'background' } })
   })
 
   it('types nothing when the window can’t come to the front', async () => {
@@ -76,7 +76,7 @@ describe('pcExecutor', () => {
     fake.callTool = async (name, args) => (name === 'bring_to_front' ? (fake.calls.push({ name, args }), { isError: true }) : real(name, args))
     const run = new Executor(fake, 'win32')
     await run.run('chat-1', { action: 'capture', args: { app: 'notepad' } })
-    expect(await run.run('chat-1', { action: 'type', args: { text: 'hello' } })).toMatchObject({ ok: false, code: 'not_in_front' })
+    expect(await run.run('chat-1', { action: 'type', args: { text: 'hello', delivery_mode: 'foreground' } })).toMatchObject({ ok: false, code: 'not_in_front' })
     expect(fake.calls.some(c => c.name === 'type_text')).toBe(false)
   })
 
@@ -92,7 +92,7 @@ describe('pcExecutor', () => {
     expect(fake.calls.some(c => c.name === 'bring_to_front')).toBe(false)
   })
 
-  it('aims focus_app without raising on a Mac unless asked, and raises on Windows', async () => {
+  it('aims focus_app without raising unless asked', async () => {
     const mac = new FakeDriver()
     const run = new Executor(mac, 'darwin')
     expect(await run.run('chat-1', { action: 'focus_app', args: { app: 'notepad' } })).toMatchObject({ ok: true })
@@ -103,14 +103,14 @@ describe('pcExecutor', () => {
     expect(mac.calls.at(-1)).toEqual({ name: 'bring_to_front', args: { pid: 3, window_id: 30 } })
     const win = new FakeDriver()
     await new Executor(win, 'win32').run('chat-1', { action: 'focus_app', args: { app: 'notepad' } })
-    expect(win.calls.at(-1)?.name).toBe('bring_to_front')
+    expect(win.calls.some(c => c.name === 'bring_to_front')).toBe(false)
   })
 
-  it('lets the bot type in the background on Windows when it asks', async () => {
+  it('types in the background on Windows too', async () => {
     const fake = new FakeDriver()
     const run = new Executor(fake, 'win32')
     await run.run('chat-1', { action: 'capture', args: { app: 'notepad' } })
-    await run.run('chat-1', { action: 'type', args: { text: 'hi', delivery_mode: 'background' } })
+    await run.run('chat-1', { action: 'type', args: { text: 'hi' } })
     expect(fake.calls.at(-1)).toEqual({ name: 'type_text', args: { pid: 3, window_id: 30, text: 'hi', delivery_mode: 'background' } })
     expect(fake.calls.some(c => c.name === 'bring_to_front')).toBe(false)
   })
