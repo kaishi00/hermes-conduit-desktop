@@ -280,6 +280,8 @@ export function CapabilitiesPage({ bots, profile: initialProfile, host, apps, on
 
   const openSkill = async (skill: Skill) => {
     const mine = generation.current
+    // The page shows only a refusal of its own switches.
+    setProblem(null)
     setOpen({ skill, text: null })
     try {
       const answer = (await gateway.http('GET', scoped(`/api/skills/content?name=${encodeURIComponent(skill.name)}`, profile))) as { content?: unknown }
