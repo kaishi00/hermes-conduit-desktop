@@ -16218,3 +16218,45 @@ button.rail-brand-button:hover {
   font-weight: 500;
   color: var(--text-3);
 }
+
+/*
+ * YOLO on for this chat (issue 1061): an amber edge on the message box, and amber stripes behind
+ * the start of its tool row, solid at the leading edge and gone by the middle so the row's buttons
+ * and chips keep their contrast. Last in the file so it wins over the glass composer's border.
+ */
+.composer.yolo {
+  border-color: #d9822b;
+}
+.composer.yolo .composer-row {
+  position: relative;
+  isolation: isolate;
+}
+.composer.yolo .composer-row::before {
+  content: '';
+  position: absolute;
+  inset: -4px -10px -8px -16px;
+  z-index: -1;
+  border-bottom-left-radius: var(--radius-composer);
+  background: repeating-linear-gradient(-45deg, rgba(217, 130, 43, 0.26) 0 6px, transparent 6px 12px);
+  -webkit-mask-image: linear-gradient(to right, #000 0%, transparent 50%);
+  mask-image: linear-gradient(to right, #000 0%, transparent 50%);
+  pointer-events: none;
+}
+.yolo-band {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 4px;
+}
+.yolo-pill {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #d9822b;
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.yolo-band .link {
+  font-size: 12px;
+}

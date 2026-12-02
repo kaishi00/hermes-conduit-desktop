@@ -83,6 +83,8 @@ interface Props {
   onDrafting?: (drafting: boolean) => void
   /** The model chip's click: the Model panel. Without it the chip only shows the model. */
   onModel?: () => void
+  /** Set while YOLO is on for this chat: the message box is marked, and Turn off does the Model panel's switch (issue 1061). */
+  yolo?: { onTurnOff?: () => void }
   /** How full the chat's context window is; the ring (shown from the start, at 0% until Hermes says, as the phone's) opens the Context panel. */
   context?: ContextWindow
   onContext?: () => void
@@ -141,6 +143,7 @@ export function Composer({
   address,
   commands,
   onModel,
+  yolo,
   context,
   onContext,
   promptCache,
@@ -743,7 +746,7 @@ export function Composer({
           ))}
         </div>
       ) : null}
-      <div className={`composer${dragging ? ' dropping' : ''}`}>
+      <div className={`composer${dragging ? ' dropping' : ''}${yolo ? ' yolo' : ''}`}>
         {dragging ? (
           <div className="drop-hint">
             <Icon name="paperclip" />
@@ -927,6 +930,18 @@ export function Composer({
           onPaste={onPaste}
         />
         <div className="composer-row">
+          {yolo ? (
+            <span className="yolo-band">
+              <span className="yolo-pill" title={t('Tool actions in this chat run without asking.')}>
+                {t('YOLO')}
+              </span>
+              {yolo.onTurnOff ? (
+                <button className="link" disabled={disabled} onClick={yolo.onTurnOff}>
+                  {t('Turn off')}
+                </button>
+              ) : null}
+            </span>
+          ) : null}
           {canAttach ? (
             <>
               <button className="attach" aria-label={t('Attach')} title={t('Attach')} disabled={disabled} onClick={() => picker.current?.click()}>

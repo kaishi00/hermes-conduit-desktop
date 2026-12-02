@@ -882,6 +882,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
                 }
               : undefined
           }
+          yolo={chat.yolo ? { onTurnOff: canPickModel ? () => void setYolo(false) : undefined } : undefined}
           context={chat.context}
           speed={replySpeeds.composer}
           promptCache={chat.cacheWarmUntil}

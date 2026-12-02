@@ -3679,6 +3679,7 @@ function Shell({
                       }
                     : undefined
                 }
+                yolo={chat.yolo ? { onTurnOff: canPickModel ? () => void setYolo(false) : undefined } : undefined}
                 context={chat.context}
                 speed={replySpeeds.composer}
                 promptCache={chat.cacheWarmUntil}
