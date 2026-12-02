@@ -733,6 +733,20 @@ export function applyEvent(state: TranscriptState, event: { type: string; payloa
       const name = str(payload.name)
       // Keep the current name verbatim for tool routing and classification.
       const legacyTitleName = !name?.trim() ? str(payload.tool_name)?.trim() : undefined
+      // A start sent again for a call still running (a resync) is the same call: its card stays one card. Calls
+      // with no id all share `""`, so those are never taken for each other.
+      const running = toolId ? state.items.findLastIndex(item => item.kind === 'tool' && item.toolId === toolId) : -1
+      if (running >= 0 && (state.items[running] as ToolItem).status === 'running') {
+        const prior = state.items[running] as ToolItem
+        const items = [...state.items]
+        items[running] = {
+          ...prior,
+          ...(name ? { name } : {}),
+          ...(legacyTitleName ? { legacyTitleName } : {}),
+          context: str(payload.context) ?? str(payload.preview) ?? prior.context
+        }
+        return { ...state, items }
+      }
       const item: ToolItem = {
         kind: 'tool',
         key,

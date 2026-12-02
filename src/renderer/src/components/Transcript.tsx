@@ -1783,7 +1783,7 @@ export function Transcript({
                 {row.items.map(renderItem)}
               </ReviewRun>
             ) : row.item.kind === 'tool' && isStep(row.item) ? (
-              <LoneStep key={drawKey(chatItemKey(row.item.key))} step={row.item} live={state.running && row === rows[rows.length - 1]} summaries={summaries}>
+              <LoneStep key={drawKey(`lone-${chatItemKey(row.item.key)}`)} step={row.item} live={state.running && row === rows[rows.length - 1]} summaries={summaries}>
                 {renderItem(row.item)}
               </LoneStep>
             ) : (

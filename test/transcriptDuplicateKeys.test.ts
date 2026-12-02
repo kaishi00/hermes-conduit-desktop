@@ -71,6 +71,21 @@ describe('a call numbered as an earlier turn’s', () => {
     expect(tools().map(tool => tool.result)).toEqual(['first turn', 'second turn'])
   })
 
+  it('keeps one card for a start sent again while the call runs', () => {
+    let state = applyEvent({ ...emptyTranscript, running: true }, { type: 'tool.start', payload: { tool_id: 'call_1', name: 'web_search' } })
+    state = applyEvent(state, { type: 'tool.start', payload: { tool_id: 'call_1', name: 'web_search', context: 'prices' } })
+    const tools = () => state.items.filter((item): item is Extract<TranscriptItem, { kind: 'tool' }> => item.kind === 'tool')
+    expect(tools().map(tool => tool.context)).toEqual(['prices'])
+    state = applyEvent(state, { type: 'tool.complete', payload: { tool_id: 'call_1', result: 'done' } })
+    expect(tools().map(tool => tool.status)).toEqual(['done'])
+  })
+
+  it('never takes two running calls with an empty id for one', () => {
+    let state = applyEvent({ ...emptyTranscript, running: true }, { type: 'tool.start', payload: { tool_id: '', name: 'terminal' } })
+    state = applyEvent(state, { type: 'tool.start', payload: { tool_id: '', name: 'read_file' } })
+    expect(state.items.filter(item => item.kind === 'tool')).toHaveLength(2)
+  })
+
   it('keys apart the calls Hermes sends with an empty id', () => {
     // Hermes sends `tool_id: ""` for a call the provider gave no id (gateway/run_turn_progress.py).
     let state = applyEvent({ ...emptyTranscript, running: true }, { type: 'tool.start', payload: { tool_id: '', name: 'terminal' } })
