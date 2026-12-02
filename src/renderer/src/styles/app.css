@@ -16271,12 +16271,9 @@ button.rail-brand-button:hover {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.model-chip-dot,
 .model-chip-effort {
   flex: none;
-}
-.model-chip-effort::before {
-  content: '·';
-  margin-right: 5px;
 }
 .model-chip .ico {
   width: 12px;

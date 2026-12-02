@@ -162,12 +162,19 @@ export function Composer({
 }: Props) {
   const [text, setText] = useState('')
   // The model chip: the model and its effort, and YOLO's shield and warm outline while it's on (issue 1061).
-  const effort = reasoning ? reasoningTitle(reasoning) : ''
+  const effort = reasoning ? reasoningTitle(reasoning.toLowerCase()) : ''
   const modelChipBody = (
     <>
       {yolo ? <Icon name="shield" /> : null}
       <span className="model-chip-name">{model || t('Model')}</span>
-      {model && effort ? <span className="model-chip-effort">{effort}</span> : null}
+      {model && effort ? (
+        <>
+          <span className="model-chip-dot" aria-hidden="true">
+            ·
+          </span>
+          <span className="model-chip-effort">{effort}</span>
+        </>
+      ) : null}
     </>
   )
   const modelTitle = [
@@ -175,7 +182,7 @@ export function Composer({
     yolo ? t('YOLO mode') : null,
     yolo
       ? yolo.held
-        ? t('Profile approval mode is off, so Hermes auto-approves this conversation regardless. This toggle is locked on until you change the profile mode in Approvals & safety.')
+        ? t('The profile’s approval mode is off, so every chat runs without asking. Change it in Approvals & safety.')
         : t('Tool actions in this chat run without asking.')
       : null
   ]

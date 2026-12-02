@@ -4409,6 +4409,21 @@
     "zh-Hans": "未重新加载任何内容：以下 MCP 服务器未能连接：{names}",
     "zh-Hant": "未重新載入任何內容：以下 MCP 伺服器未能連線：{names}"
   },
+  "The profile’s approval mode is off, so every chat runs without asking. Change it in Approvals & safety.": {
+    "de": "Der Freigabemodus des Profils ist aus, daher laufen alle Chats ohne Nachfrage. Ändere ihn unter „Freigaben & Schutz“.",
+    "es": "El modo de aprobación del perfil está desactivado, así que todos los chats se ejecutan sin preguntar. Cámbialo en Aprobaciones y seguridad.",
+    "fr": "Le mode d'approbation du profil est désactivé : toutes les conversations s'exécutent sans demander. Modifiez-le dans Approbations et sécurité.",
+    "id": "Mode persetujuan profil nonaktif, jadi setiap chat berjalan tanpa bertanya. Ubah di Persetujuan & keamanan.",
+    "it": "La modalità di approvazione del profilo è disattivata, quindi ogni chat procede senza chiedere. Cambiala in Approvazioni e sicurezza.",
+    "ja": "プロファイルの承認モードがオフのため、すべてのチャットで確認なしに実行されます。「承認と安全性」で変更できます。",
+    "ko": "프로필 승인 모드가 꺼져 있어서 모든 대화가 묻지 않고 실행돼요. ‘승인 및 안전’에서 바꿀 수 있어요.",
+    "pl": "Tryb zatwierdzania w profilu jest wyłączony, więc każda rozmowa działa bez pytania. Zmień go w sekcji Zatwierdzenia i ochrona.",
+    "pt-BR": "O modo de aprovação do perfil está desativado, então todas as conversas rodam sem perguntar. Altere em Aprovações e proteção.",
+    "ru": "Режим разрешений профиля выключен, поэтому все чаты работают без подтверждений. Измените его в разделе «Подтверждения и защита».",
+    "tr": "Profil onay modu kapalı, bu yüzden tüm sohbetler sormadan çalışır. Onaylar ve güvenlik bölümünden değiştirin.",
+    "zh-Hans": "档案的审批模式已关闭，因此所有对话都会直接执行，不再询问。可在“审批与安全”中更改。",
+    "zh-Hant": "設定檔的核准模式已關閉，因此所有對話都會直接執行，不再詢問。可在「核准與安全性」中變更。"
+  },
   "These MCP servers didn't connect: {names}": {
     "de": "Diese MCP-Server haben sich nicht verbunden: {names}",
     "es": "Estos servidores MCP no se conectaron: {names}",
