@@ -1428,7 +1428,10 @@ function registerIpc(): void {
       if (!through) throw new Error(t('Not connected to Hermes.'))
       const response = await through.download(chatExportPath(id, typeof profile === 'string' ? profile : undefined), stop.signal)
       // A dashboard that answers a route it doesn't know with its own page has no export: never save that page.
-      if (isDashboardPage(response.headers.get('content-type'), 'export.json')) throw Object.assign(new Error('no export route'), { code: 404 })
+      if (isDashboardPage(response.headers.get('content-type'), 'export.json')) {
+        void response.body?.cancel().catch(() => undefined)
+        return t('This Hermes can’t export chats. Update Hermes and try again.')
+      }
       if (!response.body) throw new Error('no body')
       await streamToFile(response.body as import('node:stream/web').ReadableStream, picked.filePath, () => stop.abort())
       return 'saved'

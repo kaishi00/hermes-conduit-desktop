@@ -37,11 +37,22 @@ export function chatExportPath(id: string, profile?: string): string {
   return profile && profile !== 'default' ? `${path}?profile=${encodeURIComponent(profile)}` : path
 }
 
+/** Windows' device names, which can't be a file's name with any suffix. */
+const RESERVED_NAME = /^(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])$/i
+
 /** The save dialog's name for a chat's export: its title, safe as a file name, or the start of its id. */
 export function chatExportName(title: string, id: string): string {
   const clean = title.replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^\.+|\.+$/g, '').trim()
   const name = clean.slice(0, 120).trim() || `Chat ${id.replace(/[^\w-]/g, '').slice(0, 8) || 'export'}`
-  return `${name}.json`
+  return `${RESERVED_NAME.test(name) ? `${name} chat` : name}.json`
+}
+
+/**
+ * What `Connection.download` streams: files on the host, a Kanban task's
+ * attachments (the board's own download link), and a chat's export.
+ */
+export function isDownloadPath(path: string): boolean {
+  return path.startsWith('/api/fs/') || path.startsWith('/api/plugins/kanban/attachments/') || /^\/api\/sessions\/[^/?]+\/export(?:\?|$)/.test(path)
 }
 
 /**

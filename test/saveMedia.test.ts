@@ -3,7 +3,7 @@ import { mkdtemp, readFile, readdir, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ReadableStream } from 'node:stream/web'
-import { dataUrlBytes as hostBytes, hostFileName, hostFilePath, isDashboardPage, isPartOf, kanbanAttachmentPath, chatExportPath, chatExportName, streamToFile, STALE_PART_MS } from '../src/main/hostFiles'
+import { dataUrlBytes as hostBytes, hostFileName, hostFilePath, isDashboardPage, isPartOf, kanbanAttachmentPath, chatExportPath, chatExportName, isDownloadPath, streamToFile, STALE_PART_MS } from '../src/main/hostFiles'
 import { copyPicture, dataUrlBytes, pictureFileName } from '../src/renderer/src/state/saveMedia'
 
 describe('saving pictures, files and audio to this computer', () => {
@@ -33,6 +33,14 @@ describe('saving pictures, files and audio to this computer', () => {
     expect(chatExportName('a/b: "c"?', 'abc')).toBe('a b c.json')
     expect(chatExportName('  ...  ', '20261202_abcdef12')).toBe('Chat 20261202.json')
     expect(chatExportName('', '')).toBe('Chat export.json')
+    expect(chatExportName('con', 'abc')).toBe('con chat.json')
+    expect(chatExportName('COM1', 'abc')).toBe('COM1 chat.json')
+    expect(isDownloadPath('/api/sessions/x/export')).toBe(true)
+    expect(isDownloadPath('/api/sessions/x/export?profile=p')).toBe(true)
+    expect(isDownloadPath('/api/fs/download?path=%2Fx')).toBe(true)
+    expect(isDownloadPath('/api/sessions/x/export/other')).toBe(false)
+    expect(isDownloadPath('/api/sessions/x/messages')).toBe(false)
+    expect(isDownloadPath('/api/sessions/x/y/export')).toBe(false)
   })
 
   it('names the file from the host path, safely', () => {

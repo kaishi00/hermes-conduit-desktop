@@ -53518,5 +53518,20 @@
     "tr": "Bu sohbet artık Hermes ana makinenizde değil.",
     "zh-Hans": "此聊天已不在你的 Hermes 主机上。",
     "zh-Hant": "此聊天已不在你的 Hermes 主機上。"
+  },
+  "This Hermes can’t export chats. Update Hermes and try again.": {
+    "de": "Dieses Hermes kann keine Chats exportieren. Aktualisiere Hermes und versuch es noch einmal.",
+    "es": "Este Hermes no puede exportar chats. Actualiza Hermes e inténtalo de nuevo.",
+    "fr": "Ce Hermes ne peut pas exporter de conversations. Mettez Hermes à jour et réessayez.",
+    "id": "Hermes ini tidak dapat mengekspor obrolan. Perbarui Hermes lalu coba lagi.",
+    "it": "Questo Hermes non può esportare le chat. Aggiorna Hermes e riprova.",
+    "ja": "この Hermes はチャットを書き出せません。Hermes を更新してもう一度お試しください。",
+    "ko": "이 Hermes는 채팅을 내보낼 수 없습니다. Hermes를 업데이트한 후 다시 시도하세요.",
+    "pl": "Ten Hermes nie może eksportować czatów. Zaktualizuj Hermes i spróbuj ponownie.",
+    "pt-BR": "Este Hermes não pode exportar conversas. Atualize o Hermes e tente novamente.",
+    "ru": "Этот Hermes не умеет экспортировать чаты. Обновите Hermes и попробуйте ещё раз.",
+    "tr": "Bu Hermes sohbetleri dışa aktaramıyor. Hermes’i güncelleyip tekrar deneyin.",
+    "zh-Hans": "此 Hermes 无法导出聊天。请更新 Hermes 后再试。",
+    "zh-Hant": "此 Hermes 無法匯出聊天。請更新 Hermes 後再試。"
   }
 }
