@@ -154,7 +154,9 @@ export function useWorkSessions(profiles: string[], connected: boolean): { sessi
               last.set(profile, answer)
               failures.delete(profile)
             } else {
-              // Keep the last answer through transient failures, without aging a bot we didn't poll.
+              // A failed read keeps what that bot last said, so one plugin hiccup neither drops its row's step nor stops the poll;
+              // after a few failures in a row the bot is dropped, as a plugin that's gone for good says nothing.
+              // A bot this read skipped isn't aged.
               const failed = (failures.get(profile) ?? 0) + 1
               failures.set(profile, failed)
               if (failed >= STAND_IN_READS) last.delete(profile)
@@ -172,7 +174,9 @@ export function useWorkSessions(profiles: string[], connected: boolean): { sessi
           byBot.set(profile, { working: answer.working, needsYou: answer.needsYou, doing: botDoing(answer) })
           for (const id of answer.sessionIds) sessions.add(id)
         }
+        // The same answer keeps the same state, so the Chats list and Bots home don't redraw for nothing (desktop#199).
         setState(current => (sameWork(current, sessions, byBot) ? current : { sessions, byBot }))
+        // While any bot works, read the working ones every few seconds, so each row follows the step it's on.
         const busy = [...byBot.values()].some(work => work.working > 0)
         if (busy && !poll) {
           ticks = 0
