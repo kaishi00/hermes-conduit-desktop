@@ -75,6 +75,7 @@ export function createDemoBridge(): ConduitApi {
     chatWindows: async () => [],
     screenWindows: async () => [],
     naturalScroll: async () => false,
+    hotkey: async () => ({ accelerator: null, registered: false }),
     hostIsThisComputer: async () => false,
     rpcOutcome: (method, params) => outcome(() => hermes.rpc(method, params ?? {})),
     httpOutcome: (method, path, body) => outcome(() => hermes.http(method, path, body)),

@@ -140,6 +140,33 @@ describe('a typed message', () => {
     expect(resumed.messages.some(m => m.role === 'user' && m.text === text)).toBe(true)
   })
 
+  it('Stop ends the turn where it is, as an interrupted one, and the chat is idle again', async () => {
+    const { hermes, events } = demo()
+    await hermes.rpc('prompt.submit', { session_id: 'demo-lisbon', text: 'Plan a day trip for Saturday' })
+    await vi.advanceTimersByTimeAsync(800)
+    await hermes.rpc('session.interrupt', { session_id: 'demo-lisbon' })
+    await vi.runAllTimersAsync()
+    const mine = events.filter(e => e.session_id === 'demo-lisbon')
+    expect(mine.filter(e => e.type === 'message.complete').map(e => (e.payload as { status?: string }).status)).toEqual(['interrupted'])
+    expect(mine.some(e => e.type === 'message.delta')).toBe(false)
+    let state: TranscriptState = emptyTranscript
+    for (const event of mine) state = applyEvent(state, event)
+    expect(state.running).toBe(false)
+    const resumed = (await hermes.rpc('session.resume', { session_id: 'demo-lisbon' })) as { running: boolean }
+    expect(resumed.running).toBe(false)
+  })
+
+  it('a new chat nobody wrote in stays off the chat list, as with min_messages=1', async () => {
+    const { hermes } = demo()
+    const { session_id } = (await hermes.rpc('session.create', { profile: 'default' })) as { session_id: string }
+    const listed = (await hermes.http('GET', CHAT_LIST_PATH)) as { total: number }
+    expect(rowsFromResponse(listed).map(r => r.id)).not.toContain(session_id)
+    expect(listed.total).toBe(CHATS.length)
+    await hermes.rpc('prompt.submit', { session_id, text: 'hello there' })
+    expect(rowsFromResponse(await hermes.http('GET', CHAT_LIST_PATH)).map(r => r.id)).toContain(session_id)
+    await vi.runAllTimersAsync()
+  })
+
   it('each suggestion has a script of its own, not the fallback', () => {
     const fallback = scriptFor('zzz', 'default')
     for (const text of SUGGESTIONS) expect(scriptFor(text, 'default')).not.toEqual(fallback)

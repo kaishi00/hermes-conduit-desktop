@@ -35,16 +35,23 @@ export class DemoHermes {
   private chats = new Map<string, DemoChat>(CHATS.map(chat => [chat.id, structuredClone(chat)]))
   private rowId = 10_000
   private running = new Set<string>()
+  private stopping = new Set<string>()
   private tasks: DemoTask[] = structuredClone(TASKS).map(t => ({ ...t, created_at: secs(now()) - 86_400 }))
   private jobs = structuredClone(JOBS).map(j => ({ ...j, next_run_at: new Date(now() + 3 * 3_600_000).toISOString() }))
   private pulse: Record<string, unknown>[] = PULSE_CARDS.map((c, i) => ({ ...c, id: i + 1, created_at: secs(now()) - (i + 1) * 1800 }))
 
   private callLine = 0
-  private callLineAt = 0
+  private listenedAt = 0
 
-  /** Whether the made-up caller has another line to say; a call started a while after the last one starts the lines again. */
+  /**
+   * Whether the made-up caller has another line to say, asked each time a call
+   * opens the microphone. A call keeps opening it turn after turn; once the
+   * lines run out it listens on one quiet microphone, so the next ask after a
+   * while is a new call, which starts the lines again.
+   */
   hasCallLine(): boolean {
-    if (this.callLine >= CALL_LINES.length && now() - this.callLineAt > 15_000) this.callLine = 0
+    if (this.callLine >= CALL_LINES.length && now() - this.listenedAt > 15_000) this.callLine = 0
+    this.listenedAt = now()
     return this.callLine < CALL_LINES.length
   }
 
@@ -63,6 +70,7 @@ export class DemoHermes {
       case 'prompt.submit':
         return this.submit(str(params.session_id) ?? '', str(params.text) ?? '')
       case 'session.interrupt':
+        return this.interrupt(str(params.session_id) ?? '')
       case 'session.control':
         return { ok: true }
       case 'session.title':
@@ -82,7 +90,8 @@ export class DemoHermes {
     const given = (body && typeof body === 'object' ? body : {}) as Params
     if (method === 'GET' && route === '/api/profiles/sessions') {
       const archived = q.get('archived') === 'only'
-      return { sessions: archived ? [] : this.sessionRows(), total: archived ? 0 : this.chats.size }
+      const rows = archived ? [] : this.sessionRows()
+      return { sessions: rows, total: rows.length }
     }
     let m = /^\/api\/sessions\/([^/]+)\/messages$/.exec(route)
     if (method === 'GET' && m) {
@@ -92,7 +101,6 @@ export class DemoHermes {
     if (route === '/api/hermes/update/check') return { install_method: 'git', current_version: '0.23.0', behind: 0, update_available: false, can_apply: true }
     // A demo call: what the made-up caller said (microphone.ts). Replies are read aloud by the browser.
     if (route === '/api/audio/transcribe') {
-      this.callLineAt = now()
       return { transcript: CALL_LINES[this.callLine++] ?? '' }
     }
     // The task board (Hermes' Kanban plugin).
@@ -190,7 +198,9 @@ export class DemoHermes {
   }
 
   private sessionRows() {
+    // As a dashboard asked for min_messages=1: a new chat nobody wrote in isn't listed.
     return [...this.chats.values()]
+      .filter(chat => chat.rows.length > 0)
       .sort((a, b) => b.activeAt - a.activeAt)
       .map(chat => ({
         id: chat.id,
@@ -236,6 +246,12 @@ export class DemoHermes {
     return { ok: true }
   }
 
+  /** Stop: the turn ends where it is, kept as far as it got, as an interrupted one. */
+  private interrupt(id: string) {
+    if (this.running.has(id)) this.stopping.add(id)
+    return { ok: true }
+  }
+
   /** A scripted turn, streamed as the gateway streams one, then kept in the chat's rows. */
   private async play(chat: DemoChat, steps: TurnStep[]) {
     const id = chat.id
@@ -244,11 +260,14 @@ export class DemoHermes {
     await wait(450)
     emit('message.start')
     let reply = ''
+    const stopped = () => this.stopping.has(id)
     for (const step of steps) {
+      if (stopped()) break
       if (step.kind === 'tool') {
         const toolId = `call-${++this.rowId}`
         emit('tool.start', { tool_id: toolId, name: step.name, context: step.context })
         await wait(step.ms ?? 900)
+        if (stopped()) break
         emit('tool.complete', { tool_id: toolId, name: step.name, args: step.args, result: step.result, summary: step.summary, duration_s: (step.ms ?? 900) / 1000 })
         chat.rows.push({
           role: 'tool',
@@ -262,11 +281,13 @@ export class DemoHermes {
         })
       } else if (step.kind === 'think') {
         for (const piece of chunks(step.text)) {
+          if (stopped()) break
           emit('reasoning.delta', { text: piece })
           await wait(30)
         }
       } else {
         for (const piece of chunks(step.text)) {
+          if (stopped()) break
           emit('message.delta', { text: piece })
           reply += piece
           await wait(28 + Math.random() * 30)
@@ -276,8 +297,10 @@ export class DemoHermes {
     const rowId = ++this.rowId
     chat.rows.push({ role: 'assistant', text: reply, timestamp: secs(now()), row_id: rowId })
     chat.activeAt = now()
+    const status = stopped() ? 'interrupted' : 'complete'
     this.running.delete(id)
-    emit('message.complete', { text: reply, status: 'complete', persisted_turn: { final_assistant_row_id: rowId } })
+    this.stopping.delete(id)
+    emit('message.complete', { text: reply, status, persisted_turn: { final_assistant_row_id: rowId } })
     this.emit({ type: 'sessions.changed', session_id: id })
   }
 }

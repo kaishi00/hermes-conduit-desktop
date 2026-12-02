@@ -12,7 +12,7 @@
  */
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
-import { extname, join, normalize, resolve } from 'node:path'
+import { extname, join, resolve, sep } from 'node:path'
 import { chromium } from 'playwright'
 
 const root = resolve(import.meta.dirname, '../out/demo')
@@ -21,10 +21,12 @@ const shots = shotsAt > 0 ? resolve(process.argv[shotsAt + 1]) : null
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.json': 'application/json', '.wasm': 'application/wasm' }
 
 const server = createServer(async (req, res) => {
-  const path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/^([/\\])+/, '')
+  const path = decodeURIComponent(new URL(req.url, 'http://x').pathname).replace(/^([/\\])+/, '')
+  const file = resolve(root, path || 'index.html')
   try {
-    const body = await readFile(join(root, path || 'index.html'))
-    res.writeHead(200, { 'content-type': TYPES[extname(path || 'index.html')] ?? 'application/octet-stream' })
+    if (!file.startsWith(root + sep)) throw new Error('outside the build')
+    const body = await readFile(file)
+    res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' })
     res.end(body)
   } catch {
     res.writeHead(404)
