@@ -1,5 +1,6 @@
 /**
- * `/reload-mcp` and `/reload-skills`, as the phone runs them: never through
+ * `/reload-mcp` and `/reload-skills` (`/reload mcp` and `/reload skills` since
+ * Hermes 0.23.6), as the phone runs them: never through
  * `slash.exec`, which Hermes refuses both for an app's chat
  * (`unsupported_command`), but through Hermes' own `reload.mcp` and
  * `skills.reload` (issue 987). Only a gateway without the method (`-32601`)
@@ -14,6 +15,20 @@ const CONFIRM_WORDS = new Set(['now', 'yes', 'once', 'approve', 'always'])
 
 export const isReloadMcp = (name: string) => name === 'reload-mcp' || name === 'reload_mcp'
 export const isReloadSkills = (name: string) => name === 'reload-skills' || name === 'reload_skills'
+
+/**
+ * Which reload a typed command asks for, and the words after it: `/reload-mcp now`
+ * and `/reload-skills`, or Hermes 0.23.6's spelling of the same two, `/reload mcp now`
+ * and `/reload skills`. Bare `/reload` (the terminal's .env) is Hermes' own: null.
+ */
+export function reloadAsked(name: string, arg: string): { verb: 'mcp' | 'skills'; arg: string } | null {
+  if (isReloadMcp(name)) return { verb: 'mcp', arg }
+  if (isReloadSkills(name)) return { verb: 'skills', arg }
+  if (name !== 'reload') return null
+  const [word = '', ...rest] = arg.trim().split(/\s+/)
+  const verb = word.toLowerCase()
+  return verb === 'mcp' || verb === 'skills' ? { verb, arg: rest.join(' ') } : null
+}
 
 /**
  * Reloads the chat's MCP servers, and says what happened. Bare, Hermes may
@@ -50,7 +65,8 @@ export async function reloadMcp(
   const goAhead = t('Send /reload-mcp now to reload.')
   if (!message) return goAhead
   // Hermes' dashboard already says which words go ahead.
-  return message.includes('/reload-mcp now') ? message : `${message}\n${goAhead}`
+  // Hermes 0.23.6's dashboard says `/reload mcp now`, which Conduit runs too.
+  return message.includes('/reload-mcp now') || message.includes('/reload mcp now') ? message : `${message}\n${goAhead}`
 }
 
 /** A reload in which nothing took effect because servers didn't connect names them, as the phone does. */
