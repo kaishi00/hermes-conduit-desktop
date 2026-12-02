@@ -73,7 +73,10 @@ export function SpeaksWithSettings({ profile }: { profile?: string }) {
   const read = useCallback(async () => {
     try {
       const loaded = await readConfig(http, name)
-      if (live.current) setConfig(loaded)
+      if (live.current) {
+        setConfig(loaded)
+        setError(null)
+      }
     } catch (e) {
       if (live.current) setError(t("Hermes didn't answer: {error}", { error: message(e) }))
     }
@@ -103,7 +106,7 @@ export function SpeaksWithSettings({ profile }: { profile?: string }) {
       return
     }
     if (next === 'hermes' && config && usesCompatibleService(config)) {
-      // Back to Hermes' own providers: the service's address, rate and key come out, so OpenAI is OpenAI's own API with the profile's key.
+      // Back to Hermes' own providers: what the service set comes out, so OpenAI is OpenAI's own API with the profile's key and voice.
       setBusy(true)
       try {
         await leaveCompatibleService(http, name)
@@ -231,8 +234,11 @@ function CompatibleServiceSettings({
   const keyField: SpeechField = { key: COMPATIBLE_KEYS.key, label: t('API key'), help: '' }
   const saveAddress = (next: string) =>
     run(async () => {
-      const rate = compatiblePreset(next)?.sampleRate
-      await saveFields(http, name, rate ? [addressField, rateField] : [addressField], rate ? { [addressField.key]: next.trim(), [rateField.key]: rate } : { [addressField.key]: next.trim() })
+      // A preset brings its rate; another service's address takes a preset's rate out.
+      const presetRate = compatiblePreset(next)?.sampleRate
+      const oldRate = compatiblePreset(saved(COMPATIBLE_KEYS.address))?.sampleRate
+      const rate = presetRate ?? (oldRate && saved(COMPATIBLE_KEYS.rate) === oldRate ? '' : undefined)
+      await saveFields(http, name, rate !== undefined ? [addressField, rateField] : [addressField], rate !== undefined ? { [addressField.key]: next.trim(), [rateField.key]: rate } : { [addressField.key]: next.trim() })
       if (!inUse) await pickOpenAI(profile, name)
     })
   const fields = compatibleFields()

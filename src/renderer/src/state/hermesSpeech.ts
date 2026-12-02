@@ -383,16 +383,16 @@ export function sampleRateTitle(rate: string): string {
   return `${hertz / 1000} kHz`
 }
 
-/** The keys only the service uses: its address, its rate and its key. */
-export const COMPATIBLE_ONLY_KEYS = [COMPATIBLE_KEYS.address, COMPATIBLE_KEYS.rate, COMPATIBLE_KEYS.key]
+/** What the service set: its address, rate, key, voice ID and model. */
+export const COMPATIBLE_SERVICE_KEYS = [COMPATIBLE_KEYS.address, COMPATIBLE_KEYS.rate, COMPATIBLE_KEYS.key, COMPATIBLE_KEYS.voice, COMPATIBLE_KEYS.model]
 
-/** Takes the service's address, rate and key out, so OpenAI speech is OpenAI's own again: its API, its 24 kHz and the profile's OpenAI key. */
+/** Takes the service's settings out, so OpenAI speech is OpenAI's own again: its API, its 24 kHz, the profile's OpenAI key and Hermes' default voice. */
 export const leaveCompatibleService = (http: Http, profile: string): Promise<void> =>
   saveFields(
     http,
     profile,
-    COMPATIBLE_ONLY_KEYS.map(key => ({ key, label: '', help: '' })),
-    Object.fromEntries(COMPATIBLE_ONLY_KEYS.map(key => [key, '']))
+    COMPATIBLE_SERVICE_KEYS.map(key => ({ key, label: '', help: '' })),
+    Object.fromEntries(COMPATIBLE_SERVICE_KEYS.map(key => [key, '']))
   )
 
 /** The service's fields a person types, after the address. */

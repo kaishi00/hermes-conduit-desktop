@@ -133,10 +133,10 @@ describe("Speaks with's OpenAI-compatible service (hermes-conduit#3724)", () => 
 })
 
 describe('leaving the OpenAI-compatible service', () => {
-  it("takes its address, rate and key out and keeps OpenAI's own settings", async () => {
-    const host = hermes({ tts: { provider: 'openai', openai: { base_url: 'https://api.fish.audio/compat/v1', pcm_sample_rate: 44100, api_key: 'fish', voice: 'v1' } } })
+  it("takes out what it set, so OpenAI gets neither the service's key nor its voice", async () => {
+    const host = hermes({ tts: { provider: 'openai', openai: { base_url: 'https://api.fish.audio/compat/v1', pcm_sample_rate: 44100, api_key: 'fish', voice: 'v1', model: 's1', speed: 1.2 } } })
     await leaveCompatibleService(host.http, 'furina')
-    expect(host.file).toEqual({ tts: { provider: 'openai', openai: { voice: 'v1' } } })
+    expect(host.file).toEqual({ tts: { provider: 'openai', openai: { speed: 1.2 } } })
     expect(host.calls).toEqual(['GET /api/config?profile=furina', `POST ${CONFIG_UNSET_PATH}?profile=furina`])
   })
 
