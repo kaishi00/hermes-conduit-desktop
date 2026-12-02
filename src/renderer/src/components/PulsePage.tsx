@@ -123,8 +123,11 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
   // Done and cleared draws its cards as cleared, an older morning brief a newer one replaced among them.
   const clearedIds = useMemo(() => new Set(sections?.cleared.map(card => card.id)), [sections])
   const filters = useMemo(() => (sections ? groups([...sections.fresh, ...sections.earlier]) : []), [sections])
-  // A filter whose last card went falls back to All.
+  // A filter whose last card went falls back to All, and stays there: a card under it coming back later doesn't pick it again.
   const picked = filter && filters.some(group => group.key === filter) ? filter : null
+  useEffect(() => {
+    if (filter && !picked && feed) setFilter(null)
+  }, [filter, picked, feed])
 
   /** Runs a tap on a card; a refusal says why. */
   const act = async (card: PulseCard, action: () => Promise<unknown>) => {
@@ -424,8 +427,9 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
       </div>
     )
   } else if (sections) {
-    const newCount = sections.fresh.length
     const shown = (card: PulseCard) => !picked || groupOf(card).key === picked
+    // Under a filter, only the new cards it shows.
+    const newCount = sections.fresh.filter(shown).length
     // On a wide page the open brief takes a column of its own, and the cards fill two columns beside it, or three without it.
     const side = wide ? sideBrief(sections) : undefined
     const sideShown = side && shown(side) ? side : undefined
@@ -433,7 +437,7 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
     const earlier = sections.earlier.filter(card => card !== side && shown(card))
     const cleared = picked ? [] : sections.cleared
     const count = sideShown ? 2 : 3
-    const list = (cards: PulseCard[]) => (wide ? <PulseColumns cards={cards} count={count} render={cardView} /> : cards.map(cardView))
+    const list = (cards: PulseCard[]) => (wide ? <PulseColumns key={count} cards={cards} count={count} render={cardView} /> : cards.map(cardView))
     const cards = (
       <>
         {fresh.length ? (
@@ -476,16 +480,15 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
   }
 
   const filterRow = filters.length ? (
-    <div className="pulse-filters" role="tablist" aria-label={t('Pulse')}>
-      <button role="tab" aria-selected={!picked} className={!picked ? 'on' : undefined} onClick={() => setFilter(null)}>
+    <div className="pulse-filters" role="group" aria-label={t('Pulse')}>
+      <button aria-pressed={!picked} className={!picked ? 'on' : undefined} onClick={() => setFilter(null)}>
         {t('All')}
         <span className="pulse-filter-count">{filters.reduce((sum, group) => sum + group.count, 0)}</span>
       </button>
       {filters.map(group => (
         <button
           key={group.key}
-          role="tab"
-          aria-selected={picked === group.key}
+          aria-pressed={picked === group.key}
           className={`${picked === group.key ? 'on' : ''}${group.tone ? ` tone-${group.tone}` : ''}` || undefined}
           onClick={() => setFilter(group.key)}
         >
@@ -664,6 +667,7 @@ export function PulseHostChips({ chips, onPick }: { chips: readonly PulseChip[];
  * Cards in columns on a wide Pulse page, each into the shortest column so far
  * in their order. Where each goes is settled when the cards change or one is
  * first measured, so opening a card's Why? never moves the cards after it.
+ * The parent keys it by its column count, so a new width measures afresh.
  */
 function PulseColumns({ cards, count, render }: { cards: PulseCard[]; count: number; render: (card: PulseCard) => React.ReactNode }) {
   const heights = useRef(new Map<number, number>())
@@ -685,6 +689,7 @@ function PulseColumns({ cards, count, render }: { cards: PulseCard[]; count: num
     return () => observer.current?.disconnect()
   }, [])
   const key = cards.map(card => card.id).join(',')
+  // Holds the cards as they were when packed: render them through byId, by id, so each shows as it is now.
   const columns = useMemo(() => packColumns(cards, heights.current, count), [key, count, measured])
   // One ref per card, kept across renders, so a cell is observed once while it's up.
   const refs = useRef(new Map<number, (node: HTMLDivElement | null) => void>())

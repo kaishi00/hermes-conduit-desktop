@@ -477,8 +477,8 @@ export interface PulseGroup {
 export function groupOf(card: PulseCard): { key: string; title: string; tone?: 'warn' | 'fail' } {
   const body = card.kind === 'proposal' ? null : card.look?.body
   if (body?.shape === 'status' && body.state !== 'ok') return { key: `status:${body.state}`, title: statusTitle(body.state), tone: body.state }
-  const title = heading(card)
-  return { key: title, title }
+  // Keyed by kind and topic, not the words, which change with the language.
+  return { key: isNoticed(card) ? `topic:${card.topic}` : `kind:${card.kind}`, title: heading(card) }
 }
 
 /** The filters for the open cards, in the order their first card comes, each with its count; none while every card shares one. */

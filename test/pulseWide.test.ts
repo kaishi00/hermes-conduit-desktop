@@ -62,3 +62,10 @@ describe("Pulse's filters", () => {
     expect(groups(feed.cards.filter(c => c.kind === 'followup'))).toEqual([])
   })
 })
+
+describe("Pulse's filter keys", () => {
+  it('go by kind and topic, not the words', () => {
+    const open = [...sections.fresh, ...sections.earlier]
+    expect(groups(open).map(g => g.key)).toEqual(['kind:followup', 'kind:brief', 'status:warn', 'topic:promise', 'status:fail', 'topic:commitment'])
+  })
+})
