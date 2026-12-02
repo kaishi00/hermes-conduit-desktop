@@ -121,6 +121,16 @@ export function neighbour(shown: readonly string[], name: string, step: -1 | 1):
   return shown[at + step] ?? null
 }
 
+/**
+ * The bots a Move Earlier or Later steps among: the first of `grids` (each grid's keys in order: the pinned band,
+ * a category heading's bots) that draws `key`, else `all`. A step across grids would change the order and nothing
+ * on screen (hermes-conduit#3743).
+ */
+export function stepLine(key: string, grids: readonly (readonly string[])[], all: readonly string[]): readonly string[] {
+  const lower = key.toLowerCase()
+  return grids.find(grid => grid.some(k => k.toLowerCase() === lower)) ?? all
+}
+
 /** The host's synced order under `key`, or null when it keeps none. */
 export function hostOrder(response: unknown, key: string = BOTS_SYNC_KEY, kind: OrderKind = 'bots'): string[] | null {
   const values = (response as { values?: Record<string, { value?: unknown }> } | null)?.values

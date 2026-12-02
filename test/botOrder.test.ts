@@ -12,6 +12,7 @@ import {
   mixedTiles,
   pinnedBand,
   neighbour,
+  stepLine,
   orderedBots
 } from '../src/renderer/src/state/botOrder'
 import type { Bot } from '../src/renderer/src/state/bots'
@@ -48,6 +49,16 @@ describe('the bots order', () => {
     expect(hostBotOrder({ values: { 'bots.order': { value: ['a', '', 'A', 'b', 3] } } })).toEqual(['a', 'b'])
     expect(hostBotOrder({ values: {} })).toBeNull()
     expect(cleanOrder('x')).toEqual([])
+  })
+
+  it('steps among the grid that draws the bot, never into another heading (hermes-conduit#3743)', () => {
+    // Shared order [A, B, C], A and C under one heading, B under another: Move Earlier on C lands on A.
+    const grids = [['A', 'C'], ['B']]
+    expect(neighbour(stepLine('C', grids, ['A', 'B', 'C']), 'C', -1)).toBe('A')
+    expect(neighbour(stepLine('c', grids, ['A', 'B', 'C']), 'c', 1)).toBeNull()
+    expect(neighbour(stepLine('B', grids, ['A', 'B', 'C']), 'B', -1)).toBeNull()
+    // A bot no heading draws (the pinned band) steps in its own part.
+    expect(stepLine('P', grids, ['P', 'Q'])).toEqual(['P', 'Q'])
   })
 
   it('steps a bot past its neighbour, nothing past either end', () => {

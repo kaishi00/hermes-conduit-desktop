@@ -151,7 +151,8 @@ describe('Pinned bots band (hermes-conduit#3728, desktop#1059)', () => {
 
   it('steps Move Earlier and Move Later within a bot\'s own part, never across the band', () => {
     const source = readFileSync(new URL('../src/renderer/src/components/BotsHome.tsx', import.meta.url), 'utf8')
-    expect(source).toContain('const among = band ? (pinnedKeys.has(key) ? band.pinned : band.rest).map((tile) => tile.key) : shownKeys;')
+    expect(source).toContain('const part = band ? (pinnedKeys.has(key) ? band.pinned : band.rest).map((tile) => tile.key) : shownKeys;')
+    expect(source).toContain('const among = stepLine(key, (sections ?? []).map((section) => section.items.map((tile) => tile.key)), part);')
     expect(source).toContain('const next = neighbour(among, key, by);')
   })
 

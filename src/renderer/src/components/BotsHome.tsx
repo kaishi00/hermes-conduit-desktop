@@ -27,7 +27,7 @@ import { StarterFaceArt } from "./StarterFaceArt";
 import { t } from "@shared/i18n";
 import { keptHiddenBots, type HostBadge, type OtherBot, type OtherRoom } from "../state/keptHosts";
 import { keptWorkKey } from "../state/keptHosts";
-import { canAddFar, mixedBotKey, mixedTiles, neighbour, pinnedBand, type MixedTile } from "../state/botOrder";
+import { canAddFar, mixedBotKey, mixedTiles, neighbour, pinnedBand, stepLine, type MixedTile } from "../state/botOrder";
 import type { OwnHermesBot } from "../state/roomDrafts";
 import { HostBadgeMark } from "./CombinedDashboards";
 import { botSideScroll } from "../state/keptScroll";
@@ -407,9 +407,11 @@ export function BotsHome({
   const step = (bot: Bot, by: -1 | 1): (() => void) | null => {
     if (!canMove) return null;
     const key = mixed ? mixedBotKey(hostUrl!, bot.name) : bot.name;
-    // With the band, a bot steps only within its own part (pinned or the rest), as dragging keeps it; a step
-    // across would reorder nothing on screen, since the band re-splits by pin.
-    const among = band ? (pinnedKeys.has(key) ? band.pinned : band.rest).map((tile) => tile.key) : shownKeys;
+    // A bot steps only within the grid that draws it: the pinned band, its category heading, or the rest, as
+    // dragging keeps it; a step across would reorder nothing on screen, since the band re-splits by pin and the
+    // headings by category (hermes-conduit#3743).
+    const part = band ? (pinnedKeys.has(key) ? band.pinned : band.rest).map((tile) => tile.key) : shownKeys;
+    const among = stepLine(key, (sections ?? []).map((section) => section.items.map((tile) => tile.key)), part);
     const next = neighbour(among, key, by);
     return next ? () => move(key, next) : null;
   };
