@@ -12,7 +12,7 @@
  * says so), the page gives way to a still picture of itself, which the panel
  * draws in its place, until it's clear again.
  */
-import { BrowserWindow, Menu, WebContentsView, app, clipboard, session, shell, type Session, type WebContents } from 'electron'
+import { BrowserWindow, Menu, WebContentsView, app, clipboard, session, shell, webContents, type Session, type WebContents } from 'electron'
 import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -903,9 +903,10 @@ export class SharedBrowser {
   /** The address bar takes the keys, in the window showing the browser. */
   private focusAddress(space: Workspace): void {
     const presenter = this.presenter(space)
-    const window = presenter && windowOf(presenter.contentsId)
-    if (!presenter || !window) return
-    window.webContents.focus()
+    const screen = presenter && this.screenOf(presenter.contentsId)
+    if (!presenter || !screen) return
+    // A docked chat's page, not the window's own, has the panel and its address bar.
+    screen.page.focus()
     this.focusRequests?.(presenter.contentsId, space.key)
   }
 
@@ -1059,9 +1060,11 @@ export class SharedBrowser {
       space.holder = holder
       for (const id of space.presenters.keys()) this.deps.onHere(id, space.key, id === holder)
     }
-    const window = presenter ? windowOf(presenter.contentsId) : null
+    const screen = presenter ? this.screenOf(presenter.contentsId) : null
+    const window = screen?.window ?? null
     const tab = this.tab(space, space.activeId)
-    if (!presenter || !window || !tab || !tab.url || presenter.place.width < 1 || presenter.place.height < 1) {
+    const bounds = presenter && screen ? pageBounds(presenter.place, screen) : null
+    if (!presenter || !window || !tab || !tab.url || !bounds) {
       this.detach(space)
       this.endStill(space)
       return
@@ -1072,18 +1075,45 @@ export class SharedBrowser {
       window.contentView.addChildView(view)
       space.attached = { window, tabId: tab.id }
     }
-    // The panel measures in its page's own pixels: a zoomed app (its text size) scales them.
-    const zoom = window.webContents.getZoomFactor() || 1
-    const { x, y, width, height } = presenter.place
-    view.setBounds({ x: Math.round(x * zoom), y: Math.round(y * zoom), width: Math.round(width * zoom), height: Math.round(height * zoom) })
+    view.setBounds(bounds)
     // The page sits in the panel with the corners its room has (.sb-page in app.css).
-    view.setBorderRadius(Math.round(PAGE_CORNER * zoom))
-    if (presenter.place.covered) {
+    view.setBorderRadius(Math.round(PAGE_CORNER * screen!.pageZoom))
+    if (presenter.place.covered || screen!.frame?.covered) {
       if (space.still !== tab.id) void this.giveWay(space, presenter.contentsId, tab, view)
     } else {
       view.setVisible(true)
       this.endStill(space)
     }
+  }
+
+  /** Where each docked chat's frame sits in its window's page (the main window says so as it moves), by the frame page's id. */
+  private readonly frames = new Map<number, DockedFrameAt>()
+
+  /**
+   * A docked chat's frame (another dashboard's chat in the main window, desktop#1059) sits at `at` in the
+   * page of the window holding it, or (null) is gone or hidden: a panel in it lays its page there.
+   */
+  frameAt(frameId: number, at: DockedFrameAt | null): void {
+    const said = this.frames.get(frameId)
+    if (at && said && sameFrame(said, at)) return
+    if (at) this.frames.set(frameId, at)
+    else if (!this.frames.delete(frameId)) return
+    for (const space of this.spaces.values()) if (this.presenter(space)?.contentsId === frameId) this.place(space)
+  }
+
+  /** The window a page of the app is drawn in, with what places a page over its panel: its own window, or the one its frame is docked in. */
+  private screenOf(contentsId: number): PageScreen | null {
+    const own = windowOf(contentsId)
+    if (own) {
+      const zoom = own.webContents.getZoomFactor() || 1
+      return { window: own, page: own.webContents, pageZoom: zoom, windowZoom: zoom, frame: null }
+    }
+    const frame = this.frames.get(contentsId)
+    const page = frame ? webContents.fromId(contentsId) : undefined
+    const host = page && !page.isDestroyed() ? page.hostWebContents : null
+    const window = host && !host.isDestroyed() ? BrowserWindow.fromWebContents(host) : null
+    if (!page || !host || !window || window.isDestroyed()) return null
+    return { window, page, pageZoom: page.getZoomFactor() || 1, windowZoom: host.getZoomFactor() || 1, frame: frame! }
   }
 
   /** Something of the app's is over the page area: a picture of the page stands in, and the page itself hides. */
@@ -1162,6 +1192,57 @@ export class SharedBrowser {
     this.saveSoon()
     await session.fromPartition(browserPartition(key)).clearStorageData()
   }
+}
+
+/** Where a docked chat's frame sits in its window's page, in that page's pixels, and whether anything of the window is over it. */
+export interface DockedFrameAt {
+  x: number
+  y: number
+  width: number
+  height: number
+  covered: boolean
+}
+
+const sameFrame = (a: DockedFrameAt, b: DockedFrameAt): boolean =>
+  a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height && a.covered === b.covered
+
+/** A page of the app that shows a browser's panel, and the window its browser's page is laid in. */
+interface PageScreen {
+  window: BrowserWindow
+  page: WebContents
+  /** The panel's page's zoom (the app's text size): its measures scale by it. */
+  pageZoom: number
+  /** The window's own page's zoom: a docked frame's place in it scales by this. */
+  windowZoom: number
+  /** Where the panel's page sits in the window's, when it is a docked chat's frame. */
+  frame: DockedFrameAt | null
+}
+
+/**
+ * The page's bounds in its window, from the panel's place in its page: scaled by that page's zoom and, for a docked
+ * chat's frame, moved to where the frame sits and kept inside it. Null when nothing of it would show.
+ */
+export function pageBounds(
+  place: BrowserPlace,
+  screen: Pick<PageScreen, 'pageZoom' | 'windowZoom' | 'frame'>
+): { x: number; y: number; width: number; height: number } | null {
+  let left = place.x * screen.pageZoom
+  let top = place.y * screen.pageZoom
+  let right = left + place.width * screen.pageZoom
+  let bottom = top + place.height * screen.pageZoom
+  const frame = screen.frame
+  if (frame) {
+    const fx = frame.x * screen.windowZoom
+    const fy = frame.y * screen.windowZoom
+    left = Math.max(fx, fx + left)
+    top = Math.max(fy, fy + top)
+    right = Math.min(fx + frame.width * screen.windowZoom, fx + right)
+    bottom = Math.min(fy + frame.height * screen.windowZoom, fy + bottom)
+  }
+  const width = Math.round(right) - Math.round(left)
+  const height = Math.round(bottom) - Math.round(top)
+  if (width < 1 || height < 1) return null
+  return { x: Math.round(left), y: Math.round(top), width, height }
 }
 
 function windowOf(contentsId: number): BrowserWindow | null {

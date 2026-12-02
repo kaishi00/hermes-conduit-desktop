@@ -225,6 +225,7 @@ const api: ConduitApi = {
     command: (key, command) => ipcRenderer.send(IPC.browserCommand, key, command),
     present: (key, place, botName) => ipcRenderer.send(IPC.browserPresent, key, place, botName),
     claim: key => ipcRenderer.send(IPC.browserClaim, key),
+    frameAt: (frameId, at) => ipcRenderer.send(IPC.browserFrameAt, frameId, at),
     onHere: listener => listen<{ key: string; here: boolean }>(IPC.browserHere, listener),
     onStill: listener => listen<{ key: string; picture: string | null }>(IPC.browserStill, listener),
     onFocusAddress: listener => listen<string>(IPC.browserFocusAddress, listener),

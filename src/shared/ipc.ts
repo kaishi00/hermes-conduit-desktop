@@ -706,6 +706,7 @@ export const IPC = {
   browserCommand: 'conduit:browser-command',
   browserPresent: 'conduit:browser-present',
   browserClaim: 'conduit:browser-claim',
+  browserFrameAt: 'conduit:browser-frame-at',
   browserHere: 'conduit:browser-here',
   browserStill: 'conduit:browser-still',
   browserFocusAddress: 'conduit:browser-focus-address',

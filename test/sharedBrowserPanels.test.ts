@@ -184,3 +184,23 @@ describe("a reloaded tab's title (#899)", () => {
     expect(tab.title).toBe('')
   })
 })
+
+describe("a page laid beside another dashboard's chat docked in the main window (desktop#1059)", () => {
+  it("is moved to where the frame sits and scaled by each page's zoom", async () => {
+    const { pageBounds } = await import('../src/main/sharedBrowser')
+    const frame = { x: 300, y: 40, width: 900, height: 700, covered: false }
+    // The panel's place in the docked chat's page, moved by the frame's place in the window's.
+    expect(pageBounds({ x: 500, y: 50, width: 400, height: 600, covered: false }, { pageZoom: 1, windowZoom: 1, frame })).toEqual({ x: 800, y: 90, width: 400, height: 600 })
+    expect(pageBounds({ x: 500, y: 50, width: 400, height: 600, covered: false }, { pageZoom: 1.25, windowZoom: 1.25, frame })).toEqual({ x: 1000, y: 113, width: 500, height: 750 })
+    // A window's own page: only its zoom.
+    expect(pageBounds({ x: 10, y: 20, width: 300, height: 200, covered: false }, { pageZoom: 1.5, windowZoom: 1.5, frame: null })).toEqual({ x: 15, y: 30, width: 450, height: 300 })
+  })
+
+  it('stays inside the frame, and shows nothing when none of it would', async () => {
+    const { pageBounds } = await import('../src/main/sharedBrowser')
+    const frame = { x: 300, y: 40, width: 900, height: 700, covered: false }
+    expect(pageBounds({ x: 600, y: 0, width: 600, height: 800, covered: false }, { pageZoom: 1, windowZoom: 1, frame })).toEqual({ x: 900, y: 40, width: 300, height: 700 })
+    expect(pageBounds({ x: 950, y: 0, width: 300, height: 300, covered: false }, { pageZoom: 1, windowZoom: 1, frame })).toBeNull()
+    expect(pageBounds({ x: 0, y: 0, width: 0, height: 300, covered: false }, { pageZoom: 1, windowZoom: 1, frame: null })).toBeNull()
+  })
+})

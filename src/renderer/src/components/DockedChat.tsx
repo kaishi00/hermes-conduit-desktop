@@ -1,6 +1,7 @@
 import { useEffect, type MutableRefObject } from 'react'
 import { dockedChatUrl } from '@shared/chatWindows'
 import { IPC, type ChatWindowRequest } from '@shared/ipc'
+import { coverPoints, drawnBox, OVER_PAGE, reachesOver } from '../state/sharedBrowser'
 
 /** Another combined dashboard's chat, opened in the main window's chat pane. */
 export type DockedChat = ChatWindowRequest & { host: string }
@@ -79,9 +80,67 @@ export function DockedChatPane({
   }, [frame, shown, onMoved, onCall])
   // The frame goes with its call: the main window hears it ended.
   useEffect(() => () => onCall(false), [onCall])
+  useFrameAt(frame)
   return (
     <main className="docked-chat" aria-label={chat.title}>
       <webview ref={frame as React.Ref<HTMLElement>} className="docked-chat-frame" src={dockedChatUrl(window.location.href, chat)} />
     </main>
   )
+}
+
+/** The frame's page, once it has one: Electron's id for it. */
+function frameId(el: HTMLElement): number | null {
+  try {
+    const id = (el as HTMLElement & { getWebContentsId(): number }).getWebContentsId()
+    return Number.isInteger(id) ? id : null
+  } catch {
+    // Not attached yet.
+    return null
+  }
+}
+
+/**
+ * Tells the main process where the frame sits in this window and whether anything of the window is drawn over it,
+ * as it moves: the docked chat's browser lays its page beside the chat there, as a chat window's does (desktop#1059).
+ */
+function useFrameAt(frame: MutableRefObject<DockedFrame | null>): void {
+  useEffect(() => {
+    let tick = 0
+    let last = ''
+    let checked = 0
+    let covered = false
+    let told: number | null = null
+    const step = (now: number) => {
+      tick = requestAnimationFrame(step)
+      const el = frame.current
+      const id = el ? frameId(el) : null
+      if (told !== null && id !== told) {
+        window.conduit.browser.frameAt(told, null)
+        told = null
+        last = ''
+      }
+      if (!el || id === null) return
+      const rect = el.getBoundingClientRect()
+      const hidden = document.visibilityState === 'hidden' || rect.width < 1 || rect.height < 1
+      if (!hidden && now - checked > 120) {
+        checked = now
+        covered =
+          coverPoints(rect).some(([x, y]) => {
+            const top = document.elementFromPoint(x, y)
+            return !!top && top !== el && !el.contains(top)
+          }) ||
+          [...document.querySelectorAll(OVER_PAGE)].some(over => !over.contains(el) && over.checkVisibility({ visibilityProperty: true }) && reachesOver(rect, drawnBox(over)))
+      }
+      const said = hidden ? 'hidden' : `${Math.round(rect.left)},${Math.round(rect.top)},${Math.round(rect.width)},${Math.round(rect.height)},${covered}`
+      if (said === last) return
+      last = said
+      told = id
+      window.conduit.browser.frameAt(id, hidden ? null : { x: rect.left, y: rect.top, width: rect.width, height: rect.height, covered })
+    }
+    tick = requestAnimationFrame(step)
+    return () => {
+      cancelAnimationFrame(tick)
+      if (told !== null) window.conduit.browser.frameAt(told, null)
+    }
+  }, [frame])
 }

@@ -385,6 +385,8 @@ export interface SharedBrowserApi {
   command(key: string, command: BrowserCommand): void
   /** This window shows the browser with its page area at `place`; null when it stops. */
   present(key: string, place: BrowserPlace | null, botName?: string): void
+  /** From the main window: where the docked chat in frame `frameId` sits in its page (null: gone or hidden), so a browser beside that chat lays its page there. */
+  frameAt(frameId: number, at: BrowserPlace | null): void
   /** Another window has this browser's page: take it here. */
   claim(key: string): void
   /** Whether this window has the page, now and as it changes (another window showing the same browser may take it). */

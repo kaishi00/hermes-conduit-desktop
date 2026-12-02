@@ -316,18 +316,11 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
     ...(browserBot ? (['browser'] as const) : [])
   ]
   const shownTab = panelOpen && panelTabs.includes(panelOpen) ? panelOpen : null
-  const openTab = useCallback(
-    (tab: PanelTab | null) => {
-      // A docked chat is a frame in the main window, where a page can't be laid: its bot's browser opens in its own window.
-      if (tab === 'browser' && docked) {
-        if (browserBot) window.conduit.browser.openWindow(browserBot)
-        return
-      }
-      if (tab) lastTab.current = tab
-      setPanelOpen(tab)
-    },
-    [docked, browserBot]
-  )
+  // A docked chat's browser opens beside it too: the main window says where the frame sits (desktop#1059).
+  const openTab = useCallback((tab: PanelTab | null) => {
+    if (tab) lastTab.current = tab
+    setPanelOpen(tab)
+  }, [])
   const sendRef = useRef<((text: string) => Promise<unknown>) | null>(null)
   const chatBrowser = useChatBrowser({
     bot: browserBot,

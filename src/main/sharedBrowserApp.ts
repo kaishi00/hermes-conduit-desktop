@@ -146,6 +146,13 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
     const page = pageOf(contentsId) ?? webContents.fromId(contentsId)
     if (page && !page.isDestroyed()) page.send(channel, payload)
   }
+  /** Whether a page is a chat docked in one of the app's windows (a frame of its page). */
+  const dockedIn = (page: WebContents): boolean => {
+    const host = page.hostWebContents
+    return !!host && !host.isDestroyed() && pageOf(host.id) !== null
+  }
+  /** The docked frames whose going is watched. */
+  const framesWatched = new Set<number>()
   const broadcast = (channel: string, payload: unknown) => {
     for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed()) window.webContents.send(channel, payload)
   }
@@ -339,9 +346,26 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
   })
   ipcMain.on(IPC.browserPresent, (event, key: unknown, at: unknown, botName: unknown) => {
     if (typeof key !== 'string' || !parseBrowserKey(key)) return
-    // Only a window's own page says where its page area is: a frame inside one has no window to lay the page over.
-    if (!pageOf(event.sender.id)) return
+    // A window's own page says where its page area is, and so does a chat docked in one: its window says where the frame sits (frameAt).
+    if (!pageOf(event.sender.id) && !dockedIn(event.sender)) return
     browser.present(event.sender, key, place(at), typeof botName === 'string' && botName ? botName : undefined, windows.get(key)?.webContents.id === event.sender.id)
+  })
+  // Where a chat docked in a window sits in that window's page, from the window itself (desktop#1059).
+  ipcMain.on(IPC.browserFrameAt, (event, frameId: unknown, at: unknown) => {
+    if (typeof frameId !== 'number' || !Number.isInteger(frameId)) return
+    const frame = webContents.fromId(frameId)
+    // Only the page holding the frame says where it is.
+    if (!frame || frame.isDestroyed() || frame.hostWebContents?.id !== event.sender.id || !pageOf(event.sender.id)) return
+    const placed = place(at)
+    browser.frameAt(frameId, placed)
+    if (!framesWatched.has(frameId)) {
+      framesWatched.add(frameId)
+      frame.once('destroyed', () => {
+        framesWatched.delete(frameId)
+        browser.frameAt(frameId, null)
+        browser.forget(frameId)
+      })
+    }
   })
   ipcMain.on(IPC.browserClaim, (event, key: unknown) => {
     if (typeof key === 'string') browser.claim(event.sender, key)
@@ -364,8 +388,8 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
   /**
    * Puts a browser in front of the user after they opened something in it
    * from the page `from`: its own window when it has one, the panel beside
-   * the chat `from` shows when that chat is with this bot (a docked chat
-   * opens the window instead), else a window of its own.
+   * the chat `from` shows when that chat is with this bot (a docked chat's
+   * too), else a window of its own.
    */
   const bringUp = (from: number, key: string): void => {
     const own = windows.get(key)
