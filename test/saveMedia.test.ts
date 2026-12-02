@@ -35,6 +35,8 @@ describe('saving pictures, files and audio to this computer', () => {
     expect(chatExportName('', '')).toBe('Chat export.json')
     expect(chatExportName('con', 'abc')).toBe('con chat.json')
     expect(chatExportName('COM1', 'abc')).toBe('COM1 chat.json')
+    expect(chatExportName('con.txt', 'abc')).toBe('con chat.txt.json')
+    expect(chatExportName('Console notes', 'abc')).toBe('Console notes.json')
     expect(isDownloadPath('/api/sessions/x/export')).toBe(true)
     expect(isDownloadPath('/api/sessions/x/export?profile=p')).toBe(true)
     expect(isDownloadPath('/api/fs/download?path=%2Fx')).toBe(true)

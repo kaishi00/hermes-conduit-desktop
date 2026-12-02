@@ -1436,7 +1436,9 @@ function registerIpc(): void {
       await streamToFile(response.body as import('node:stream/web').ReadableStream, picked.filePath, () => stop.abort())
       return 'saved'
     } catch (error) {
-      const code = (error as { code?: unknown } | null)?.code
+      const { code, page } = (error ?? {}) as { code?: unknown; page?: unknown }
+      // A Hermes without the route may answer with its page and a 404: that's no export, not a gone chat.
+      if (page === true) return t('This Hermes can’t export chats. Update Hermes and try again.')
       return code === 404 || code === 410 ? t('This chat is no longer on your Hermes host.') : t("Couldn't export this chat. Try again.")
     }
   })

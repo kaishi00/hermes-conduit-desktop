@@ -744,7 +744,9 @@ export class Connection {
       } catch {
         detail = undefined
       }
-      throw Object.assign(new Error(httpErrorText(detail, response.status)), { code: response.status })
+      // `page`: the dashboard's own HTML answered (a route this Hermes doesn't have), not Hermes' refusal.
+      const page = /text\/html/i.test(response.headers.get('content-type') ?? '')
+      throw Object.assign(new Error(httpErrorText(detail, response.status)), { code: response.status, page })
     }
     return response
   }
