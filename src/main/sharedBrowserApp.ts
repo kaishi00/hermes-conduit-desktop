@@ -598,7 +598,6 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
         screenshot = await within(hands.contents.capturePage().then(image => pictureOf(image)), LOOK_CAPTURE_MS, 'the picture')
       } catch (err) {
         console.warn('[shared browser] a look took no picture:', err instanceof Error ? err.message : err)
-        screenshot = null
       } finally {
         await within(hands.contents.executeJavaScript(SHOW_SECRETS, true), LOOK_CAPTURE_MS, 'showing secret fields again')
           .catch(err => console.warn('[shared browser] a look could not put secret fields back:', err instanceof Error ? err.message : err))
