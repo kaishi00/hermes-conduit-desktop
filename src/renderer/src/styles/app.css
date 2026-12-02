@@ -15942,3 +15942,59 @@ button.rail-brand-button:hover {
 .panel-motion {
   display: contents;
 }
+
+/* Settings > Voice: a row that opens Listens with or Speaks with (hermes-conduit#3724). */
+.voice-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--field);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.voice-link:hover {
+  background: var(--surface-hover);
+}
+.voice-link-detail {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Speaks with's choices, grouped by where they run. */
+.voice-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+}
+.voice-choice-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.voice-choice-heading {
+  font-weight: 600;
+}
+.voice-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+}
+.voice-choice > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.voice-choice-title {
+  font-weight: 500;
+}

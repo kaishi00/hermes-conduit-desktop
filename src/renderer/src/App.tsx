@@ -157,7 +157,9 @@ import { ConfigPage } from './components/ConfigPage'
 import { ConduitPluginPage } from './components/ConduitPluginPage'
 import { VaultPage } from './components/VaultPage'
 import { AppearancePage } from './components/AppearancePage'
-import { ReadAloudVoiceSetting } from './components/ReadAloudVoiceSetting'
+import { SpeaksWithSettings, useSpeaksWithTitle } from './components/SpeaksWithSettings'
+import { VoiceCallsSettings } from './components/VoiceCallsSettings'
+import { HermesSpeechSettings } from './components/HermesSpeechSettings'
 import { MultiplayerPage } from './components/MultiplayerPage'
 import { BotDirectoryPage } from './components/BotDirectoryPage'
 import { RoomInviteCard } from './components/RoomInviteCard'
@@ -237,7 +239,7 @@ import { HermesCallSettings } from './components/HermesCallSettings'
 import { WakePhraseSettings } from './components/WakePhraseSettings'
 import { IncomingCall } from './components/IncomingCall'
 import { declineOnHost, useRings, type Ring } from './state/rings'
-import { VoiceModeSettings } from './components/VoiceModeSettings'
+import { VoiceLink, VoiceModeSettings } from './components/VoiceModeSettings'
 import { readAloud, readsRepliesAloud, setReadsRepliesAloud } from './state/readAloud'
 import { READ_ALOUD_SPEEDS, readAloudSpeed, setReadAloudSpeed, speedLabel } from './state/classicVoice'
 import { useCommands } from './state/useCommands'
@@ -4192,6 +4194,10 @@ function Settings({
   const [readAloudOn, setReadAloudOn] = useState(readsRepliesAloud)
   const [speed, setSpeed] = useState(readAloudSpeed)
   const [page, setPage] = useState<SettingsPage>('main')
+  // Voice's own pages, Listens with and Speaks with (hermes-conduit#3724).
+  const [voicePage, setVoicePage] = useState<'listens' | 'speaks' | null>(null)
+  useEffect(() => setVoicePage(null), [page])
+  const speaksWithTitle = useSpeaksWithTitle(profile, page === 'voice' ? voicePage : 'closed')
   // Back from a page lands where Settings was, on the row it was opened from.
   const pane = useRef<HTMLElement>(null)
   useBackScroll(page, pane)
@@ -4307,47 +4313,74 @@ function Settings({
     setPage('multiplayer')
     onLinkRequestTaken()
   }, [linkRequest, onLinkRequestTaken])
+  if (page === 'voice' && voicePage)
+    return (
+      <SettingsPane pane={pane}>
+        <SettingsSubpage title={voicePage === 'listens' ? t('Listens with') : t('Speaks with')} onBack={() => setVoicePage(null)}>
+          <div className="settings-card settings-card-single">
+            <div className="voice-mode-settings">
+              <p className="meta settings-caption">
+                {voicePage === 'listens'
+                  ? t('How Classic voice hears what you say. This is a Hermes setting, so your phone and Hermes’ own apps use it too.')
+                  : t('The voice Classic speaks with and Read Aloud reads with. Live modes use their own.')}
+              </p>
+              {voicePage === 'listens' ? <HermesSpeechSettings key={profile ?? ''} kind="stt" profile={profile} /> : <SpeaksWithSettings profile={profile} />}
+            </div>
+          </div>
+        </SettingsSubpage>
+      </SettingsPane>
+    )
   if (page === 'voice')
     return (
       <SettingsPane pane={pane}>
         <SettingsSubpage title={t('Voice')} onBack={() => setPage('main')}>
           <dl className="settings-card">
+            <dt data-setting="voice.mode">{t('Voice mode')}</dt>
+            <dd>
+              <VoiceModeSettings profile={profile} speaksWith={speaksWithTitle} onOpen={setVoicePage} />
+            </dd>
             <dt data-setting="voice.readAloud">{t('Read Aloud')}</dt>
             <dd>
-              <label className="toggle">
-                <input
-                  type="checkbox" role="switch"
-                  checked={readAloudOn}
-                  onChange={e => {
-                    setReadsRepliesAloud(e.target.checked)
-                    setReadAloudOn(e.target.checked)
-                  }}
-                />
-                {t('Read replies aloud')}
-              </label>
-              <p className="meta settings-caption">
-                {t('Each reply in the open chat is read aloud as it finishes, in the voice below. Calls speak their own replies.')}
-              </p>
-              <span className="meta">{t('Speed')}</span>
-              <div className="segmented" role="group" aria-label={t('Speed')} data-setting="voice.speed">
-                {READ_ALOUD_SPEEDS.map(s => (
-                  <button
-                    key={s}
-                    aria-pressed={speed === s}
-                    onClick={() => {
-                      setSpeed(s)
-                      setReadAloudSpeed(s)
+              <div className="voice-mode-settings">
+                <label className="toggle">
+                  <input
+                    type="checkbox" role="switch"
+                    checked={readAloudOn}
+                    onChange={e => {
+                      setReadsRepliesAloud(e.target.checked)
+                      setReadAloudOn(e.target.checked)
                     }}
-                  >
-                    {speedLabel(s)}
-                  </button>
-                ))}
+                  />
+                  {t('Read replies aloud')}
+                </label>
+                <p className="meta settings-caption">
+                  {t('Each reply in the open chat is read aloud as it finishes, in the voice below. Calls speak their own replies.')}
+                </p>
+                <span className="meta">{t('Speed')}</span>
+                <div className="segmented" role="group" aria-label={t('Speed')} data-setting="voice.speed">
+                  {READ_ALOUD_SPEEDS.map(s => (
+                    <button
+                      key={s}
+                      aria-pressed={speed === s}
+                      onClick={() => {
+                        setSpeed(s)
+                        setReadAloudSpeed(s)
+                      }}
+                    >
+                      {speedLabel(s)}
+                    </button>
+                  ))}
+                </div>
+                <p className="meta settings-caption">
+                  {t('How fast a reply is read aloud, without changing the voice’s pitch. Applies from the next reply read, on this computer. Your speech server and voice calls always play at normal speed.')}
+                </p>
+                <VoiceLink label={t('Speaking voice')} detail={speaksWithTitle} setting="voice.readAloudVoice" onOpen={() => setVoicePage('speaks')} />
+                <p className="meta settings-caption">{t('Classic voice speaks with this voice too.')}</p>
               </div>
-              <p className="meta settings-caption">
-                {t('How fast a reply is read aloud, without changing the voice’s pitch. Applies from the next reply read, on this computer. Your speech server and voice calls always play at normal speed.')}
-              </p>
-              <ReadAloudVoiceSetting profile={profile} />
-              <VoiceModeSettings profile={profile} />
+            </dd>
+            <dt data-setting="voice.calls">{t('Calls')}</dt>
+            <dd>
+              <VoiceCallsSettings />
             </dd>
             {status.url ? (
               <>

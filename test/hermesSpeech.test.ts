@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
   CONFIG_UNSET_PATH,
+  compatiblePreset,
+  isOwnVoiceServer,
+  sampleRateTitle,
+  usesCompatibleService,
   fieldProblem,
   rowProviderId,
   saveFields,
@@ -49,7 +53,7 @@ describe("Hermes' speech providers", () => {
   })
 
   it('edits the keys Hermes reads: Nous through OpenAI, ElevenLabs by id', () => {
-    expect(speechFields('nous', 'tts').map(f => f.key)).toEqual(['tts.openai.model', 'tts.openai.language', 'tts.openai.voice', 'tts.openai.base_url', 'tts.openai.speed'])
+    expect(speechFields('nous', 'tts').map(f => f.key)).toEqual(['tts.openai.model', 'tts.openai.language', 'tts.openai.voice', 'tts.openai.speed'])
     expect(speechFields('elevenlabs', 'tts').map(f => f.key)).toEqual(['tts.elevenlabs.voice_id', 'tts.elevenlabs.model_id', 'tts.elevenlabs.base_url'])
     expect(speechFields('elevenlabs', 'stt').map(f => f.key)).toEqual(['stt.elevenlabs.model_id', 'stt.elevenlabs.language'])
     expect(speechFields('xiaomi_mimo', 'tts').map(f => f.key)).toContain('tts.xiaomi_mimo.delivery_instructions')
@@ -103,6 +107,29 @@ function hermes(file: Record<string, any>, plugin = true) {
   }
   return { http, calls, file }
 }
+
+describe("Speaks with's OpenAI-compatible service (hermes-conduit#3724)", () => {
+  it("counts an address that isn't OpenAI's own", () => {
+    expect(isOwnVoiceServer('')).toBe(false)
+    expect(isOwnVoiceServer('https://api.openai.com/v1')).toBe(false)
+    expect(isOwnVoiceServer('api.openai.com/v1')).toBe(false)
+    expect(isOwnVoiceServer('https://api.fish.audio/compat/v1')).toBe(true)
+    expect(isOwnVoiceServer('chatterbox.local:4123')).toBe(true)
+  })
+
+  it('fills in fish.audio by its host, with its 44.1 kHz stream', () => {
+    expect(compatiblePreset(' api.fish.audio/compat/v1 ')?.sampleRate).toBe('44100')
+    expect(compatiblePreset('https://fish.audio.example.com/v1')).toBeUndefined()
+    expect(sampleRateTitle('44100')).toBe('44.1 kHz')
+    expect(sampleRateTitle('24000')).toBe('24 kHz')
+  })
+
+  it("is OpenAI's speech pointed at another address", () => {
+    expect(usesCompatibleService({ tts: { provider: 'openai', openai: { base_url: 'https://api.fish.audio/compat/v1' } } })).toBe(true)
+    expect(usesCompatibleService({ tts: { provider: 'openai' } })).toBe(false)
+    expect(usesCompatibleService({ tts: { provider: 'elevenlabs', openai: { base_url: 'https://api.fish.audio/compat/v1' } } })).toBe(false)
+  })
+})
 
 describe('clearing a Hermes speech setting', () => {
   const fields = speechFields('openai', 'tts')

@@ -222,11 +222,9 @@ export function speechFields(id: string, kind: SpeechKind): SpeechField[] {
   ]
   if (kind === 'tts') {
     fields.push({ key: `${root}.voice`, label: t('Voice ID'), help: t('Built-in voices are suggestions; custom voice IDs remain supported.'), suggestions: TTS_VOICES[id] })
-    if (id === 'openai' || id === 'nous')
-      fields.push(
-        { key: `${root}.base_url`, label: t('Base URL'), help: endpointHelp('OpenAI') },
-        { key: `${root}.speed`, label: t('Speed'), help: t('Speech rate, from 0.25 to 4. Leave blank for normal speed.'), range: [0.25, 4] }
-      )
+    // OpenAI's own speech leaves its address to the OpenAI-compatible
+    // service, the one place another server is set (hermes-conduit#3724).
+    if (id === 'openai' || id === 'nous') fields.push({ key: `${root}.speed`, label: t('Speed'), help: t('Speech rate, from 0.25 to 4. Leave blank for normal speed.'), range: [0.25, 4] })
     else
       fields.push({
         key: `${root}.${id === 'xiaomi_mimo' ? 'delivery_instructions' : 'instruction'}`,
@@ -325,3 +323,68 @@ export function saveProvider(http: Http, profile: string, kind: SpeechKind, id: 
       })
   })
 }
+
+/**
+ * Speaks with's OpenAI-compatible service, after the phone's
+ * (hermes-conduit#3724): Hermes' OpenAI speech pointed at another server
+ * (`tts.openai.base_url`), with the service's own key in
+ * `tts.openai.api_key` (read before the OpenAI env keys, so chat's key
+ * stays) and the PCM rate it streams at, since Hermes assumes 24 kHz.
+ */
+export interface CompatiblePreset {
+  id: string
+  name: string
+  host: string
+  address: string
+  sampleRate?: string
+}
+
+/** fish.audio streams `pcm` at 44.1 kHz and doesn't say so. */
+export const COMPATIBLE_PRESETS: CompatiblePreset[] = [{ id: 'fish', name: 'fish.audio', host: 'api.fish.audio', address: 'https://api.fish.audio/compat/v1', sampleRate: '44100' }]
+export const OTHER_PRESET = 'other'
+export const COMPATIBLE_KEYS = {
+  address: 'tts.openai.base_url',
+  voice: 'tts.openai.voice',
+  model: 'tts.openai.model',
+  key: 'tts.openai.api_key',
+  rate: 'tts.openai.pcm_sample_rate'
+} as const
+/** Blank leaves it to Hermes: 24 kHz, or what the service says. */
+export const SAMPLE_RATES = ['', '16000', '22050', '24000', '44100', '48000']
+
+const hostOf = (address: string, scheme: string): string => {
+  const trimmed = address.trim()
+  try {
+    return new URL(trimmed.includes('://') ? trimmed : `${scheme}://${trimmed}`).hostname.toLowerCase().replace(/^\.+|\.+$/g, '')
+  } catch {
+    return ''
+  }
+}
+
+/** An address that isn't empty and isn't OpenAI's own API. */
+export const isOwnVoiceServer = (address: string): boolean => {
+  const host = hostOf(address, 'http')
+  return !!host && host !== 'api.openai.com'
+}
+
+/** The preset whose host the address names. */
+export const compatiblePreset = (address: string): CompatiblePreset | undefined => {
+  const host = hostOf(address, 'https')
+  return COMPATIBLE_PRESETS.find(p => p.host === host)
+}
+
+/** Whether Hermes speaks through an OpenAI-compatible service now. */
+export const usesCompatibleService = (config: unknown): boolean =>
+  selectedProvider('tts', config) === 'openai' && isOwnVoiceServer(fieldText(config, COMPATIBLE_KEYS.address))
+
+export function sampleRateTitle(rate: string): string {
+  const hertz = Number(rate)
+  if (!rate || !Number.isFinite(hertz)) return t('Automatic')
+  return `${hertz / 1000} kHz`
+}
+
+/** The service's fields a person types, after the address. */
+export const compatibleFields = (): SpeechField[] => [
+  { key: COMPATIBLE_KEYS.voice, label: t('Voice ID'), help: t("The service's ID for the voice to speak with. Without one, Hermes asks for OpenAI's alloy.") },
+  { key: COMPATIBLE_KEYS.model, label: t('Model'), help: t("Leave blank for the service's default.") }
+]

@@ -74,13 +74,37 @@ import {
 import { ask } from '../state/dialogs'
 import { Select } from './Select'
 import { LiveCallStyleSettings } from './LiveCallStyleSettings'
-import { HermesSpeechSettings } from './HermesSpeechSettings'
+import { Icon } from './icons'
 import { continuousConversation, pushToTalk, setContinuousConversation, setPushToTalk } from '../state/classicVoice'
-import { ANIMATE_CALL_EVENT, animatesCall, setAnimatesCall } from '../state/callLevel'
-import { setTalksOver, talksOver } from '../state/speakerGate'
 
-/** Settings > Voice's mode, after the phone's Voice mode: Classic, or GPT-Live with how it's paid for. */
-export function VoiceModeSettings({ profile }: { profile?: string }) {
+/** A row that opens a page under Voice (Listens with, Speaks with), naming what it's set to. */
+export function VoiceLink({ label, detail, setting, onOpen }: { label: string; detail: string; setting: string; onOpen: () => void }) {
+  return (
+    <button className="voice-link" data-setting={setting} onClick={onOpen}>
+      <span>{label}</span>
+      <span className="voice-link-detail">
+        <span className="meta">{detail}</span>
+        <Icon name="chevron" />
+      </span>
+    </button>
+  )
+}
+
+/**
+ * Settings > Voice's mode and its own settings, after the phone's (layout A,
+ * hermes-conduit#3724): in Classic, Listens with and Speaks with each open a
+ * page of their own.
+ */
+export function VoiceModeSettings({
+  profile,
+  speaksWith,
+  onOpen
+}: {
+  profile?: string
+  /** What Speaks with is set to, in a word or two. */
+  speaksWith: string
+  onOpen: (page: 'listens' | 'speaks') => void
+}) {
   const [mode, setMode] = useState<VoiceMode>(voiceMode)
   const [geminiSearch, setGeminiSearch] = useState<SearchMode>(() => searchMode('gemini'))
   const [qwenSearch, setQwenSearch] = useState<SearchMode>(() => searchMode('qwen'))
@@ -91,20 +115,8 @@ export function VoiceModeSettings({ profile }: { profile?: string }) {
   const [memory, setMemory] = useState(sendsMemory)
   const [persona, setPersona] = useState(sendsPersona)
   const [saveCalls, setSaveCalls] = useState(savesCalls)
-  const [talkOver, setTalkOver] = useState(talksOver)
   const [holdToTalk, setHoldToTalk] = useState(pushToTalk)
   const [continuous, setContinuous] = useState(continuousConversation)
-  const [animateOrb, setAnimateOrb] = useState(() => animatesCall())
-  // Follows the switch flipped in another window, or by a call's own window.
-  useEffect(() => {
-    const follow = () => setAnimateOrb(animatesCall())
-    window.addEventListener('storage', follow)
-    window.addEventListener(ANIMATE_CALL_EVENT, follow)
-    return () => {
-      window.removeEventListener('storage', follow)
-      window.removeEventListener(ANIMATE_CALL_EVENT, follow)
-    }
-  }, [])
   const [geminiMemory, setGeminiMemory] = useState(geminiSendsMemory)
   const [geminiPersona, setGeminiPersona] = useState(geminiSendsPersona)
   const [geminiPick, setGeminiPick] = useState(geminiVoice)
@@ -526,9 +538,8 @@ export function VoiceModeSettings({ profile }: { profile?: string }) {
       ) : null}
       {mode === 'classic' ? (
         <>
-          <p className="meta settings-caption">
-            {t('Classic voice listens until you stop talking, sends what Hermes heard as your message, and speaks the reply with the Read Aloud voice above.')}
-          </p>
+          <VoiceLink label={t('Listens with')} detail={t('Hermes’ speech providers')} setting="voice.listensWith" onOpen={() => onOpen('listens')} />
+          <VoiceLink label={t('Speaks with')} detail={speaksWith} setting="voice.speaksWith" onOpen={() => onOpen('speaks')} />
           <label className="toggle" data-setting="voice.pushToTalk">
             <input
               type="checkbox" role="switch"
@@ -560,33 +571,10 @@ export function VoiceModeSettings({ profile }: { profile?: string }) {
               ? t('Not used while push to talk is on: each turn starts when you hold the button.')
               : t('Conduit listens again after each reply. When off, the call stays open and you press Listen to start your next turn. Applies to the next call, on this computer.')}
           </p>
-          <span className="meta" data-setting="voice.speechToText">{t('Speech to text')}</span>
-          <p className="meta settings-caption">{t('How Hermes turns what you say into text. This is a Hermes setting, so your phone and Hermes’ own apps use it too.')}</p>
-          <HermesSpeechSettings key={profile ?? ''} kind="stt" profile={profile} />
         </>
       ) : null}
       {mode === 'local' ? <LocalLiveSettings profile={profile} /> : null}
       {isLive(mode) ? <ProviderConsentRow mode={mode} /> : null}
-      {mode !== 'classic' && mode !== 'gpt' ? (
-        <>
-          <label className="toggle" data-setting="voice.talkOver">
-            <input
-              type="checkbox" role="switch"
-              checked={talkOver}
-              onChange={e => {
-                setTalkOver(e.target.checked)
-                setTalksOver(e.target.checked)
-              }}
-            />
-            {t('Talk over it on the speaker')}
-          </label>
-          <p className="meta settings-caption">
-            {t(
-              "Experimental. Keeps the microphone open while the call talks on your computer's speakers, with the app's echo cancellation, so you can cut in by speaking. On headphones it's safe to turn on. Turn it off if replies keep cutting themselves off. With it off, the microphone is closed while a reply speaks, and Interrupt on the call stops it. Shared by Gemini Live, Qwen Live, Grok Live and Local Live. Applies to the next conversation."
-            )}
-          </p>
-        </>
-      ) : null}
       {mode !== 'classic' ? (
         <>
           <label className="toggle" data-setting="voice.saveCalls">
@@ -608,20 +596,6 @@ export function VoiceModeSettings({ profile }: { profile?: string }) {
           <LiveCallStyleSettings mode={mode} profile={profile} />
         </>
       ) : null}
-      <label className="toggle" data-setting="voice.animateCallOrb">
-        <input
-          type="checkbox" role="switch"
-          checked={animateOrb}
-          onChange={e => {
-            setAnimateOrb(e.target.checked)
-            setAnimatesCall(e.target.checked)
-          }}
-        />
-        {t('Animate the call orb')}
-      </label>
-      <p className="meta settings-caption">
-        {t('The level bars on a call move with the call and rise with your voice. Turn this off for still bars. They also hold still when your system asks for reduced motion. Applies to every voice mode, on this computer.')}
-      </p>
     </div>
   )
 }

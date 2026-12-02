@@ -110,9 +110,9 @@ describe("a call's level bars, the phone's V2 call screen", () => {
       expect(/<CallLevelBars |<MicLevelBars /.test(source), file).toBe(true)
     }
     expect(read('styles/app.css')).not.toContain('.voice-call-orb')
-    expect(read('components/VoiceModeSettings.tsx')).toContain('data-setting="voice.animateCallOrb"')
+    expect(read('components/VoiceCallsSettings.tsx')).toContain('data-setting="voice.animateCallOrb"')
     // The switch flipped in another window reaches a call there, and the switch itself.
     expect(read('components/CallLevelBars.tsx')).toMatch(/addEventListener\('storage'/)
-    expect(read('components/VoiceModeSettings.tsx')).toMatch(/addEventListener\('storage', follow\)/)
+    expect(read('components/VoiceCallsSettings.tsx')).toMatch(/addEventListener\('storage', follow\)/)
   })
 })
