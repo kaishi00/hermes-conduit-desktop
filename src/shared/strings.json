@@ -54118,5 +54118,35 @@
     "tr": "Erişim yolu",
     "zh-Hans": "访问方式",
     "zh-Hant": "存取方式"
+  },
+  "Show Source": {
+    "de": "Quelltext anzeigen",
+    "es": "Mostrar código fuente",
+    "fr": "Afficher la source",
+    "id": "Tampilkan Sumber",
+    "it": "Mostra sorgente",
+    "ja": "ソースを表示",
+    "ko": "원본 보기",
+    "pl": "Pokaż źródło",
+    "pt-BR": "Mostrar código-fonte",
+    "ru": "Показать исходный текст",
+    "tr": "Kaynağı Göster",
+    "zh-Hans": "显示源代码",
+    "zh-Hant": "顯示原始碼"
+  },
+  "Show Formatted": {
+    "de": "Formatiert anzeigen",
+    "es": "Mostrar con formato",
+    "fr": "Afficher la mise en forme",
+    "id": "Tampilkan Berformat",
+    "it": "Mostra formattato",
+    "ja": "整形して表示",
+    "ko": "서식 적용하여 보기",
+    "pl": "Pokaż sformatowane",
+    "pt-BR": "Mostrar formatado",
+    "ru": "Показать с форматированием",
+    "tr": "Biçimli Göster",
+    "zh-Hans": "显示格式化内容",
+    "zh-Hant": "顯示格式化內容"
   }
 }

@@ -26,6 +26,8 @@ import {
   type WorkspaceSearch
 } from '../state/workspace'
 import { Icon } from './icons'
+import { Markdown } from './Markdown'
+import { viewerKind } from './FileViewer'
 import { useMouseBack } from '../state/mouseBack'
 import { saveHostFile, sayIfFailed } from '../state/saveMedia'
 import { ask, askText } from '../state/dialogs'
@@ -60,6 +62,8 @@ type OpenFile = {
   error?: string
   /** The text being edited; undefined while reading. */
   draft?: string
+  /** A Markdown file shown as its source rather than formatted, as the phone's Show Source (issue 1043). */
+  source?: boolean
   saving?: boolean
   /** A folder's entries, for a folder a reply named (or one opened from it). */
   folder?: WorkspaceListing
@@ -74,6 +78,10 @@ type OpenFile = {
 type Menu = { entry: WorkspaceEntry; x: number; y: number }
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
+
+/** A Markdown file read as text: formatted by default, with Show Source beside Download, as on the phone (issue 1043). */
+const formattable = (file: Pick<OpenFile, 'entry' | 'preview'>) =>
+  !file.entry.isDirectory && viewerKind(file.entry.name) === 'markdown' && !!file.preview && !file.preview.binary
 
 /** The least time between two refreshes from the window coming back into focus. */
 const FOCUS_REFRESH_GAP = 5000
@@ -526,6 +534,11 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
           </>
         ) : open.entry.isDirectory ? null : (
           <>
+            {formattable(open) ? (
+              <button className="secondary" onClick={() => setTab(open.entry.path, current => ({ ...current, source: !current.source }))}>
+                {open.source ? t('Show Formatted') : t('Show Source')}
+              </button>
+            ) : null}
             <button className="secondary" onClick={() => void saveHostFile(open.entry.path, profile).then(sayIfFailed)}>
               {t('Download')}
             </button>
@@ -596,6 +609,11 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
       ) : open.preview ? (
         open.preview.binary ? (
           <p className="meta">{t("This file isn't text, so it can't be shown here.")}</p>
+        ) : formattable(open) && !open.source ? (
+          <div className="ws-markdown">
+            <Markdown text={open.preview.text} />
+            {open.preview.truncated ? <div className="meta">{t('Only the start of this file is shown.')}</div> : null}
+          </div>
         ) : (
           <pre className="ws-code">
             {open.preview.text.split('\n').map((line, index) => (

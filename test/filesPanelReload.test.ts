@@ -57,7 +57,7 @@ describe('a file open in the Folder shows what the host has now', () => {
     const row = [...host.querySelectorAll('.ws-tree .ws-row')].find(b => b.textContent?.includes('notes.md')) as HTMLButtonElement
     act(() => row.click())
     await settle()
-    const shown = () => host.querySelector('.ws-code')?.textContent ?? ''
+    const shown = () => host.querySelector('.ws-code, .ws-markdown')?.textContent ?? ''
     expect(shown()).toContain('version 1')
 
     // Refresh reads it again in place.
@@ -152,13 +152,13 @@ describe('a file open in the Folder shows what the host has now', () => {
     await settle()
     act(() => ([...host.querySelectorAll('.ws-viewer-head button')].find(b => b.textContent === 'Save') as HTMLButtonElement).click())
     await settle()
-    expect(host.querySelector('.ws-code')?.textContent).toContain('mine')
+    expect(host.querySelector('.ws-code, .ws-markdown')?.textContent).toContain('mine')
 
     // The old read lands: the saved text stays.
     holdReads = false
     act(() => held!())
     await settle()
-    expect(host.querySelector('.ws-code')?.textContent).toContain('mine')
+    expect(host.querySelector('.ws-code, .ws-markdown')?.textContent).toContain('mine')
     expect(host.querySelector('.ws-viewer [role="status"]')).toBeNull()
     act(() => root.unmount())
   })
@@ -187,7 +187,29 @@ describe('a file open in the Folder shows what the host has now', () => {
     act(() => root.render(createElement(FilesPanel as never, { ...props, shown: true } as never)))
     await settle()
     expect(reads.length).toBe(2)
-    expect(host.querySelector('.ws-code')?.textContent).toContain('version 2')
+    expect(host.querySelector('.ws-code, .ws-markdown')?.textContent).toContain('version 2')
+    act(() => root.unmount())
+  })
+
+  it('a Markdown file shows formatted, with Show Source beside Download (issue 1043)', async () => {
+    const path = '../src/renderer/src/components/FilesPanel.tsx'
+    const { FilesPanel } = (await import(/* @vite-ignore */ path)) as { FilesPanel: unknown }
+    const host = document.createElement('div')
+    document.body.append(host)
+    const root = createRoot(host)
+    act(() => root.render(createElement(FilesPanel as never, { root: '/r', refreshKey: 0, onInsertPath: () => {}, onClose: () => {} } as never)))
+    await settle()
+    const row = [...host.querySelectorAll('.ws-tree .ws-row')].find(b => b.textContent?.includes('notes.md')) as HTMLButtonElement
+    act(() => row.click())
+    await settle()
+    expect(host.querySelector('.ws-markdown')?.textContent).toContain('version 1')
+    expect(host.querySelector('.ws-code')).toBeNull()
+    const toggle = () => [...host.querySelectorAll('.ws-viewer-head button')].find(b => /Show (Source|Formatted)/.test(b.textContent ?? '')) as HTMLButtonElement
+    expect(toggle().textContent).toBe('Show Source')
+    act(() => toggle().click())
+    await settle()
+    expect(host.querySelector('.ws-code')?.textContent).toContain('version 1')
+    expect(toggle().textContent).toBe('Show Formatted')
     act(() => root.unmount())
   })
 })

@@ -5857,6 +5857,15 @@ html[data-window='quick'] body {
   white-space: nowrap;
 }
 
+/* A Markdown file in the Folder, formatted (issue 1043). */
+.ws-markdown {
+  flex: 1;
+  overflow: auto;
+  padding: 8px 14px 16px;
+  border-top: 1px solid var(--line);
+  user-select: text;
+}
+
 .ws-code {
   flex: 1;
   margin: 0;
