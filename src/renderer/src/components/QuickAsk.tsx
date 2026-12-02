@@ -1,4 +1,5 @@
 import { useDashboardProfiles } from '../state/useDashboardProfiles'
+import { glyphs } from '../state/shortcuts'
 import { useEffect, useRef, useState } from 'react'
 import type { ConnectionStatus } from '@shared/ipc'
 import { useChat } from '../state/useChat'
@@ -121,7 +122,7 @@ function QuickChat({ status, onNew }: { status: ConnectionStatus; onNew: () => v
         <span className="quick-title">{chat.title || t('Ask Hermes')}</span>
         {started ? (
           <>
-            <button className="link" onClick={onNew} title={t('New question (Ctrl+N)')}>
+            <button className="link" onClick={onNew} title={t('New question')} data-tip-keys={glyphs('new-chat', window.conduit.platform === 'darwin')}>
               {t('New')}
             </button>
             {chat.storedId ? (

@@ -127,11 +127,6 @@ export function SectionRail({
     return sectionTitle(section)
   }
 
-  const titleFor = (section: RailSection): string => {
-    const label = sectionTitle(section)
-    const key = shortcutForSection(section, pinned, mac)
-    return key ? `${label} (${key})` : label
-  }
 
   const settingsKey = glyphs('settings', mac)
   const customized = !isDefaultRailLayout(layout)
@@ -161,7 +156,8 @@ export function SectionRail({
           <button
             className="railbtn rail-show-list"
             aria-label={t('Show Sidebar')}
-            title={`${t('Show Sidebar')} (${glyphs('toggle-sidebar', mac)})`}
+            title={t('Show Sidebar')}
+            data-tip-keys={glyphs('toggle-sidebar', mac)}
             onClick={onShowSidebar}
           >
             <Icon name="chevronsRight" />
@@ -179,7 +175,8 @@ export function SectionRail({
                 key={section}
                 section={section}
                 label={ariaLabelFor(section)}
-                title={titleFor(section)}
+                title={sectionTitle(section)}
+                keys={shortcutForSection(section, pinned, mac)}
                 current={activeSection === section}
                 onSelect={() => onSelect(section)}
               >
@@ -199,7 +196,8 @@ export function SectionRail({
         <button
           className="railbtn"
           aria-label={t('Settings')}
-          title={`${t('Settings')} (${settingsKey})`}
+          title={t('Settings')}
+          data-tip-keys={settingsKey}
           aria-current={settingsSelected ? 'page' : undefined}
           onClick={onSettings}
         >
@@ -328,6 +326,7 @@ function RailSectionButton({
   section,
   label,
   title,
+  keys,
   current,
   onSelect,
   children
@@ -335,6 +334,8 @@ function RailSectionButton({
   section: RailSection
   label: string
   title: string
+  /** Its ⌘1 to ⌘6 (Ctrl+1 to Ctrl+6), shown in its tooltip; none for a section past the sixth. */
+  keys: string | null
   current: boolean
   onSelect: () => void
   children: ReactNode
@@ -348,6 +349,7 @@ function RailSectionButton({
       className={isDragging ? 'railbtn dragging' : 'railbtn'}
       aria-label={label}
       title={title}
+      data-tip-keys={keys ?? undefined}
       aria-current={current ? 'page' : undefined}
       onClick={onSelect}
       {...listeners}

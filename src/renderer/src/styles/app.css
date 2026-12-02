@@ -8135,6 +8135,59 @@ button.cap-row-text {
   padding: 2px 6px;
 }
 
+/* The app's own tooltip for every control's title (state/tooltips.ts, desktop issue 1066): a card in the theme's
+   colours, over everything, with a key chip drawn like the sheet's above. */
+.tooltip {
+  position: fixed;
+  z-index: 2147483000;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(320px, calc(100vw - 16px));
+  padding: 5px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--line-strong);
+  background: var(--menu);
+  color: var(--text);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+  font: 12px/1.35 var(--font);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  animation: tooltip-in 120ms ease-out;
+}
+
+.tooltip[hidden] {
+  display: none;
+}
+
+.tooltip kbd {
+  flex: none;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  color: var(--text-2);
+  background: var(--field);
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  padding: 1px 5px;
+}
+
+.tooltip kbd + kbd {
+  margin-left: -4px;
+}
+
+@keyframes tooltip-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tooltip {
+    animation: none;
+  }
+}
+
 .hotkey-setting > kbd,
 .hotkey-setting > span {
   margin-right: 10px;

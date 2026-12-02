@@ -1,4 +1,5 @@
 import { searchFold } from '../state/searchFold'
+import { glyphs } from '../state/shortcuts'
 import { opensInTab } from '../state/workspaceTabs'
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { closestCenter } from '@dnd-kit/core'
@@ -846,7 +847,8 @@ export function ChatList({
         <button
           className="round"
           aria-label={t('New chat')}
-          title={window.conduit.platform === 'darwin' ? t('New chat (⌘N)') : t('New chat (Ctrl+N)')}
+          title={t('New chat')}
+          data-tip-keys={glyphs('new-chat', window.conduit.platform === 'darwin')}
           aria-haspopup={newChatIn.length > 1 ? 'menu' : undefined}
           aria-expanded={newChatIn.length > 1 ? !!newChatMenu.open : undefined}
           onClick={e => {

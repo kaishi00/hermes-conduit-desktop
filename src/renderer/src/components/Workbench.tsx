@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { glyphs } from '../state/shortcuts'
 import { t } from '@shared/i18n'
 import { hostPageParts, hostPageUrl, localLink, shownAddress } from '@shared/browserAddress'
 import { gateway } from '../gateway'
@@ -272,7 +273,7 @@ export function Workbench({
           </span>
         ) : null}
         <span className="spacer" />
-        <button className="staged-remove" aria-label={t('Close Workbench')} title={`${t('Close Workbench')} (${navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl+'}B)`} onClick={onClose}>
+        <button className="staged-remove" aria-label={t('Close Workbench')} title={t('Close Workbench')} data-tip-keys={glyphs('toggle-workbench', window.conduit.platform === 'darwin')} onClick={onClose}>
           <Icon name="close" />
         </button>
       </div>
