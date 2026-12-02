@@ -1,4 +1,5 @@
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties } from 'react'
+import { useEnterSends } from '../state/returnKey'
 import { chatScaleNow, keepPlaceOnScale, rescaledTop } from '../state/chatScale'
 import { flushSync } from 'react-dom'
 import { cronReportMediaTags, cronReportPreview, mediaKind, splitReply, withoutBoardLines } from '../state/media'
@@ -1765,7 +1766,7 @@ export function Transcript({
           {!loading && !error && shown.length === 0 ? (
             <div className="welcome">
               <h2>{t('What can Hermes do for you?')}</h2>
-              <span>{t('Ask anything. Enter sends, Shift Enter adds a line.')}</span>
+              <WelcomeKeys />
             </div>
           ) : null}
           {drawn.map(row =>
@@ -1813,5 +1814,18 @@ export function Transcript({
       </div>
       {selectionMenu ? <SelectionMenu at={selectionMenu} items={selectionItems(selectionMenu)} onClose={closeSelectionMenu} /> : null}
     </PictureProfile.Provider>
+  )
+}
+
+/** The empty chat's hint, following Settings › Keys & Quick Ask › Enter sends (issue 1065). */
+function WelcomeKeys() {
+  const enterSends = useEnterSends()
+  if (enterSends) return <span>{t('Ask anything. Enter sends, Shift Enter adds a line.')}</span>
+  return (
+    <span>
+      {window.conduit.platform === 'darwin'
+        ? t('Ask anything. ⌘ Enter sends, Enter adds a line.')
+        : t('Ask anything. Ctrl Enter sends, Enter adds a line.')}
+    </span>
   )
 }

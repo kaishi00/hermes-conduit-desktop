@@ -1,10 +1,9 @@
-import { useState } from 'react'
 import { t } from '@shared/i18n'
-import { readEnterSends, saveEnterSends } from '../state/returnKey'
+import { saveEnterSends, useEnterSends } from '../state/returnKey'
 
 /** Settings › Keys & Quick Ask › Enter sends: the phone's Return key switch, kept on this computer (state/returnKey.ts). */
 export function EnterSendsSetting() {
-  const [on, setOn] = useState(readEnterSends)
+  const on = useEnterSends()
   const mac = window.conduit.platform === 'darwin'
   return (
     <>
@@ -15,10 +14,7 @@ export function EnterSendsSetting() {
             type="checkbox"
             role="switch"
             checked={on}
-            onChange={e => {
-              saveEnterSends(e.target.checked)
-              setOn(e.target.checked)
-            }}
+            onChange={e => saveEnterSends(e.target.checked)}
           />
           {t('Enter sends')}
         </label>

@@ -53788,5 +53788,50 @@
     "tr": "Bu sohbetteki araç işlemleri sormadan çalışır.",
     "zh-Hans": "此聊天中的工具操作无需询问即可运行。",
     "zh-Hant": "此聊天中的工具操作無需詢問即可執行。"
+  },
+  "YOLO didn’t turn off: {reason}": {
+    "de": "YOLO wurde nicht ausgeschaltet: {reason}",
+    "es": "YOLO no se desactivó: {reason}",
+    "fr": "YOLO ne s’est pas désactivé : {reason}",
+    "id": "YOLO tidak mati: {reason}",
+    "it": "YOLO non si è disattivato: {reason}",
+    "ja": "YOLOをオフにできませんでした: {reason}",
+    "ko": "YOLO가 꺼지지 않았습니다: {reason}",
+    "pl": "YOLO się nie wyłączył: {reason}",
+    "pt-BR": "O YOLO não foi desativado: {reason}",
+    "ru": "YOLO не выключился: {reason}",
+    "tr": "YOLO kapanmadı: {reason}",
+    "zh-Hans": "YOLO 未能关闭：{reason}",
+    "zh-Hant": "YOLO 未能關閉：{reason}"
+  },
+  "Ask anything. ⌘ Enter sends, Enter adds a line.": {
+    "de": "Frag alles. ⌘ Enter sendet, Enter fügt eine Zeile hinzu.",
+    "es": "Pregunta lo que quieras. ⌘ Enter envía, Enter añade una línea.",
+    "fr": "Demandez ce que vous voulez. ⌘ Entrée envoie, Entrée ajoute une ligne.",
+    "id": "Tanyakan apa saja. ⌘ Enter mengirim, Enter menambah baris.",
+    "it": "Chiedi qualsiasi cosa. ⌘ Invio invia, Invio aggiunge una riga.",
+    "ja": "何でも聞いてください。⌘ Enterで送信、Enterで改行。",
+    "ko": "무엇이든 물어보세요. ⌘ Enter로 보내고 Enter로 줄을 바꿉니다.",
+    "pl": "Pytaj o cokolwiek. ⌘ Enter wysyła, Enter dodaje wiersz.",
+    "pt-BR": "Pergunte qualquer coisa. ⌘ Enter envia, Enter adiciona uma linha.",
+    "ru": "Спрашивайте что угодно. ⌘ Enter отправляет, Enter добавляет строку.",
+    "tr": "Her şeyi sorun. ⌘ Enter gönderir, Enter satır ekler.",
+    "zh-Hans": "随便问。⌘ Enter 发送，Enter 换行。",
+    "zh-Hant": "隨便問。⌘ Enter 傳送，Enter 換行。"
+  },
+  "Ask anything. Ctrl Enter sends, Enter adds a line.": {
+    "de": "Frag alles. Strg Enter sendet, Enter fügt eine Zeile hinzu.",
+    "es": "Pregunta lo que quieras. Ctrl Enter envía, Enter añade una línea.",
+    "fr": "Demandez ce que vous voulez. Ctrl Entrée envoie, Entrée ajoute une ligne.",
+    "id": "Tanyakan apa saja. Ctrl Enter mengirim, Enter menambah baris.",
+    "it": "Chiedi qualsiasi cosa. Ctrl Invio invia, Invio aggiunge una riga.",
+    "ja": "何でも聞いてください。Ctrl Enterで送信、Enterで改行。",
+    "ko": "무엇이든 물어보세요. Ctrl Enter로 보내고 Enter로 줄을 바꿉니다.",
+    "pl": "Pytaj o cokolwiek. Ctrl Enter wysyła, Enter dodaje wiersz.",
+    "pt-BR": "Pergunte qualquer coisa. Ctrl Enter envia, Enter adiciona uma linha.",
+    "ru": "Спрашивайте что угодно. Ctrl Enter отправляет, Enter добавляет строку.",
+    "tr": "Her şeyi sorun. Ctrl Enter gönderir, Enter satır ekler.",
+    "zh-Hans": "随便问。Ctrl Enter 发送，Enter 换行。",
+    "zh-Hant": "隨便問。Ctrl Enter 傳送，Enter 換行。"
   }
 }

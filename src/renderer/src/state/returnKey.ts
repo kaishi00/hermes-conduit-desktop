@@ -20,6 +20,9 @@ export function readEnterSends(): boolean {
   }
 }
 
+/** Fired in this window when the switch changes here: a storage event reaches only the other windows. */
+export const ENTER_SENDS_EVENT = 'conduit:enter-sends'
+
 export function saveEnterSends(on: boolean): void {
   try {
     if (on) localStorage.removeItem(KEY)
@@ -27,17 +30,23 @@ export function saveEnterSends(on: boolean): void {
   } catch {
     // On next time.
   }
+  window.dispatchEvent(new Event(ENTER_SENDS_EVENT))
 }
 
-/** The switch, following a change another window makes. */
+/** The switch, following a change made here or in another window. */
 export function useEnterSends(): boolean {
   const [on, setOn] = useState(readEnterSends)
   useEffect(() => {
-    const follow = (event: StorageEvent) => {
-      if (event.key === KEY || event.key === null) setOn(readEnterSends())
+    const follow = (event: Event) => {
+      const key = event instanceof StorageEvent ? event.key : KEY
+      if (key === KEY || key === null) setOn(readEnterSends())
     }
     window.addEventListener('storage', follow)
-    return () => window.removeEventListener('storage', follow)
+    window.addEventListener(ENTER_SENDS_EVENT, follow)
+    return () => {
+      window.removeEventListener('storage', follow)
+      window.removeEventListener(ENTER_SENDS_EVENT, follow)
+    }
   }, [])
   return on
 }
