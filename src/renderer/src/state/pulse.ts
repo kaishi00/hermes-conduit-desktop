@@ -42,6 +42,8 @@ export interface PulseCard {
   /** Why it came back after a Do it that stalled: "unsent", "not_done" or "". */
   back: string
   backActedAt?: number
+  /** When Do it was last tapped on it (plugin 0.222.6): it stays up, in progress, until it's done, put away or back (notifier issue 1234). */
+  actedAt?: number
   /** What its turn looked at first: "calendar", "phone", "contacts", "maps", "web", "location". */
   looked: string[]
   /** The pick it was made from (plugin 0.150.0, asked with looks=1). */
@@ -160,6 +162,7 @@ export function parseCard(raw: unknown): PulseCard | null {
     ratedAt: when(row.rated_at),
     back: str(row.back),
     backActedAt: when(row.back_acted_at),
+    actedAt: when(row.acted_at),
     looked: Array.isArray(row.looked) ? row.looked.filter((s): s is string => typeof s === 'string') : [],
     look: parseLook(row.look),
     updatedAt: when(row.updated_at),
@@ -377,6 +380,15 @@ export function clearedTitle(card: PulseCard, now = Date.now(), language?: strin
 }
 
 /** Why a card came back after a Do it that stalled, in the app's words. */
+/** Do it was tapped and it isn't done, put away or back yet: dimmed and marked In progress, as on the phone (notifier issue 1234). */
+export const isInProgress = (card: PulseCard) => card.actedAt !== undefined && !isCleared(card) && !card.back
+
+/** "In progress · Do it 5 minutes ago", for a card in progress. */
+export function inProgressText(card: PulseCard, now = Date.now(), language?: string): string | null {
+  if (!isInProgress(card)) return null
+  return t('In progress · Do it {when}', { when: relativeTime(card.actedAt!, now, language) })
+}
+
 export function backReason(card: PulseCard, now = Date.now(), language?: string): string | null {
   if (!card.backActedAt) return null
   const when = relativeTime(card.backActedAt, now, language)

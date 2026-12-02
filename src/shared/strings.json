@@ -54148,5 +54148,20 @@
     "tr": "Biçimli Göster",
     "zh-Hans": "显示格式化内容",
     "zh-Hant": "顯示格式化內容"
+  },
+  "In progress · Do it {when}": {
+    "de": "In Arbeit · Erledigen {when}",
+    "es": "En curso · Hacerlo {when}",
+    "fr": "En cours · S'en occuper {when}",
+    "id": "Sedang berjalan · Kerjakan {when}",
+    "it": "In corso · Fallo {when}",
+    "ja": "進行中 · 実行 {when}",
+    "ko": "진행 중 · 실행 {when}",
+    "pl": "W toku · Zrób to {when}",
+    "pt-BR": "Em andamento · Fazer {when}",
+    "ru": "В работе · Сделать {when}",
+    "tr": "Devam ediyor · Yap {when}",
+    "zh-Hans": "进行中 · 去做 {when}",
+    "zh-Hant": "進行中 · 去做 {when}"
   }
 }

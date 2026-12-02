@@ -8,6 +8,7 @@ import {
   actionMessage,
   backReason,
   backText,
+  inProgressText,
   canAct,
   canBeDone,
   canPutAwayForGood,
@@ -76,6 +77,8 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
   const [why, setWhy] = useState<Set<number>>(new Set())
   const [showCleared, setShowCleared] = useState(false)
   const [busy, setBusy] = useState<Set<number>>(new Set())
+  /** Cards Do it was tapped on here, and when: in progress until the feed says so itself (notifier issue 1234). */
+  const [actedHere, setActedHere] = useState<Map<number, number>>(new Map())
   const [note, setNote] = useState<string | null>(null)
   const [menu, setMenu] = useState<Menu | null>(null)
   const menuFit = useFittedMenu(menu)
@@ -152,14 +155,20 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
     const words = ask?.value ?? actionMessage(card)
     if (hasChat(card)) onOpenChat({ id: card.chatId, profile, title: card.chatTitle || undefined }, words)
     else onOpenChat({ id: null, profile: feed?.profile ?? profile }, words)
-    void pulse.acted(card.id).catch(() => undefined)
+    void pulse
+      .acted(card.id)
+      .then(() => setActedHere(current => new Map(current).set(card.id, Date.now())))
+      .catch(() => undefined)
   }
 
-  const cardView = (card: PulseCard) => {
+  const cardView = (fed: PulseCard) => {
+    // Do it tapped here shows at once, before the feed is read again.
+    const card = fed.actedAt === undefined && actedHere.has(fed.id) ? { ...fed, actedAt: actedHere.get(fed.id) } : fed
     // An older morning brief a newer one replaced: under Done and cleared, though not done or swiped away.
     const replaced = !isCleared(card) && clearedIds.has(card.id)
     const cleared = isCleared(card) || replaced
     const isBusy = busy.has(card.id)
+    const progress = cleared ? null : inProgressText(card, Date.now(), language)
     const reason = backReason(card, Date.now(), language) ?? card.why
     const looked = lookedText(card, language)
     const explains = !!(reason || looked)
@@ -176,7 +185,7 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
     const article = (
       <article
         key={card.id}
-        className={`pulse-card${cleared ? ' cleared' : ''}${look ? ' framed' : ''}${look?.body.shape === 'status' ? ' washed' : ''}`}
+        className={`pulse-card${cleared ? ' cleared' : ''}${progress ? ' in-progress' : ''}${look ? ' framed' : ''}${look?.body.shape === 'status' ? ' washed' : ''}`}
         style={style ? ({ '--look': style.tint } as React.CSSProperties) : undefined}
       >
         {place === 'band' ? <div className="look-band">{shape}</div> : null}
@@ -227,6 +236,7 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
         {look?.detail ? <div className="pulse-detail">{card.kind === 'followup' ? <p>{look.detail}</p> : <Markdown text={look.detail} />}</div> : null}
         {place === 'under' || place === 'side' ? shape : null}
         {card.quote && !cleared && look?.body.shape !== 'promise' ? <p className="pulse-quote">“{card.quote}”</p> : null}
+        {progress ? <p className="pulse-progress">{progress}</p> : null}
         {hasChat(card) ? (
           <button
             className="pulse-source"

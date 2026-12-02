@@ -5319,8 +5319,17 @@ html[data-window='quick'] body {
   background: var(--surface);
 }
 
-.pulse-card.cleared {
+.pulse-card.cleared,
+.pulse-card.in-progress {
   opacity: 0.7;
+}
+
+/* Do it was tapped and it isn't done yet (notifier issue 1234). */
+.pulse-progress {
+  margin: 6px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-3);
 }
 
 .pulse-topic {
@@ -8899,7 +8908,7 @@ button.cap-row-text {
   margin-left: 6px;
   border-radius: 999px;
   background: var(--chip, rgba(127, 127, 127, 0.15));
-  color: var(--muted);
+  color: var(--text-3);
 }
 .vault-source {
   padding: 8px 0;
@@ -12494,13 +12503,13 @@ button.secondary.danger {
 
 /* A question Hermes stopped waiting for (issue 2850): its choices answer in a message. */
 .ask.expired .ask-choice {
-  color: var(--muted);
+  color: var(--text-3);
   background: transparent;
 }
 .ask-choices-list {
   margin: 0;
   padding-left: 18px;
-  color: var(--muted);
+  color: var(--text-3);
   font-size: 14px;
 }
 

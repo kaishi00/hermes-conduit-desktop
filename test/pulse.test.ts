@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { actionMessage, backText, canAct, canBeDone, canPutAwayForGood, clearedTitle, heading, layout, lookedText, parseFeed } from '../src/renderer/src/state/pulse'
+import { actionMessage, backText, canAct, inProgressText, isInProgress, canBeDone, canPutAwayForGood, clearedTitle, heading, layout, lookedText, parseFeed } from '../src/renderer/src/state/pulse'
 
 const raw = {
   cards: [
@@ -78,5 +78,21 @@ describe('the Pulse feed', () => {
     const report = parseFeed(raw).cards[3]!
     expect(clearedTitle({ ...report, restUntil: new Date(2026, 10, 19, 9).getTime() }, now)).toBe('Not now · Back tomorrow')
     expect(lookedText(parseFeed(raw).cards[0]!, 'en')).toBe('Before writing this, Pulse looked at your calendar and the web.')
+  })
+})
+
+describe('a card tapped Do it (notifier issue 1234)', () => {
+  const card = (extra: Record<string, unknown> = {}) =>
+    parseFeed({ cards: [{ id: 7, kind: 'followup', item_id: 1, news: 'x', acted_at: 1795013000, ...extra }] }).cards[0]
+
+  it('stays up, in progress, until it is done, put away or back', () => {
+    expect(card().actedAt).toBe(1795013000_000)
+    expect(isInProgress(card())).toBe(true)
+    expect(inProgressText(card(), 1795013000_000 + 5 * 60_000, 'en')).toBe('In progress · Do it 5 minutes ago')
+    expect(isInProgress(card({ done_at: 1795013100 }))).toBe(false)
+    expect(isInProgress(card({ dismissed_at: 1795013100 }))).toBe(false)
+    expect(isInProgress(card({ back: 'not_done' }))).toBe(false)
+    expect(isInProgress(card({ acted_at: null }))).toBe(false)
+    expect(inProgressText(card({ acted_at: null }))).toBeNull()
   })
 })
