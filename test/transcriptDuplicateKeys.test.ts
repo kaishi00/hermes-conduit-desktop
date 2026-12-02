@@ -70,4 +70,13 @@ describe('a call numbered as an earlier turn’s', () => {
     state = applyEvent(state, { type: 'tool.complete', payload: { tool_id: 'functions.web_search:0', result: 'second turn' } })
     expect(tools().map(tool => tool.result)).toEqual(['first turn', 'second turn'])
   })
+
+  it('keys apart the calls Hermes sends with an empty id', () => {
+    // Hermes sends `tool_id: ""` for a call the provider gave no id (gateway/run_turn_progress.py).
+    let state = applyEvent({ ...emptyTranscript, running: true }, { type: 'tool.start', payload: { tool_id: '', name: 'terminal' } })
+    state = applyEvent(state, { type: 'tool.complete', payload: { tool_id: '', result: 'one' } })
+    state = applyEvent(state, { type: 'tool.start', payload: { tool_id: '', name: 'terminal' } })
+    const tools = state.items.filter(item => item.kind === 'tool')
+    expect(new Set(tools.map(tool => tool.key)).size).toBe(2)
+  })
 })

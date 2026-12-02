@@ -726,8 +726,9 @@ export function applyEvent(state: TranscriptState, event: { type: string; payloa
     }
     case 'tool.start': {
       const toolId = str(payload.tool_id) ?? nextKey('tool')
-      // Some providers number their calls per turn (`functions.web_search:0`), so a later turn's call can carry an
-      // earlier one's id: its row takes a key of its own, as two rows under one key leave one on the page after it goes.
+      // Some providers number their calls per turn (`functions.web_search:0`), and Hermes sends `""` for a call with
+      // no id, so a call can carry an earlier one's id: its row takes a key of its own, as two rows under one key
+      // leave one on the page after it goes.
       const key = state.items.some(item => item.key === `tool-${toolId}`) ? nextKey('tool') : `tool-${toolId}`
       const name = str(payload.name)
       // Keep the current name verbatim for tool routing and classification.
