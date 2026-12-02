@@ -59,7 +59,7 @@ export function latestLine(preview: LatestPreview | null | undefined): string | 
 }
 
 /** A voice call's or job's row keeps the line voice gives it (its engine, the call it came from): voiceList's withVoice. */
-const keepsVoiceLine = (row: ChatRow) => row.sourceKind === 'voice' || row.sourceKind === 'voice_job'
+const keepsVoiceLine = (row: ChatRow) => row.voiceLine === true
 
 /** `rows` with each one's newest message as its preview, where the host gave one; the same rows when none changes. */
 export function withLatestPreviews(rows: ChatRow[], latest: Record<string, LatestPreview | null>): ChatRow[] {
@@ -159,7 +159,12 @@ export function useLatestPreviews(http: Http, connected: boolean, asks: PreviewA
             // An older plugin without the route: asked again only after a reconnect.
             // Any other failure (a timeout, the host away) tries again on the next change.
             if ((error as { code?: unknown })?.code === 404) unserved.current = true
-            else for (const ask of batch) asked.current.delete(previewKey(ask.profile, ask.id))
+            else
+              for (const ask of batch) {
+                // Only this ask's own record: a newer ask for a chat that moved since keeps its own.
+                const key = previewKey(ask.profile, ask.id)
+                if (asked.current.get(key) === ask.stamp) asked.current.delete(key)
+              }
           })
       }
     }

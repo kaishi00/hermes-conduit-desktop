@@ -105,11 +105,17 @@ export function withVoice(rows: ChatRow[], archived: ChatRow[], voice: VoiceList
     const next: ChatRow = { ...row, hasVoiceCalls: calls || undefined }
     if (!tag) return next
     next.sourceKind = tag.kind === 'job' ? 'voice_job' : 'voice'
-    if (tag.kind === 'call') next.preview = engineName(tag.engine)
+    if (tag.kind === 'call') {
+      next.preview = engineName(tag.engine)
+      next.voiceLine = true
+    }
     if (tag.kind === 'job') {
       const parent = tag.parentId ? all.find(r => r.id === tag.parentId || r.lineageRoot === tag.parentId) : undefined
       const title = parent?.title ?? tag.parentTitle
-      if (title) next.preview = t('From {name}', { name: title })
+      if (title) {
+        next.preview = t('From {name}', { name: title })
+        next.voiceLine = true
+      }
       // A job nests under the call or chat that started it, as on the phone.
       if (tag.parentId) next.nestUnder = tag.parentId
     }

@@ -34,6 +34,8 @@ export interface ChatRow {
   autoArchived?: boolean
   /** Hermes' end_reason for an ended row. */
   endReason?: string
+  /** Voice gave the row its line (a call's engine, the call a job came from), which the newest message doesn't replace. */
+  voiceLine?: boolean
   /** A voice call was kept with this chat, so it's under Voice too. */
   hasVoiceCalls?: boolean
   /** The call or chat a voice job started from: it nests under that row. */

@@ -51,11 +51,12 @@ describe('chat list previews (hermes-conduit#3717)', () => {
   })
 
   it("keeps a voice call's or job's own line and doesn't ask about it", () => {
-    const call = row('call', { sourceKind: 'voice', preview: 'Gemini Live' })
-    const job = row('job', { sourceKind: 'voice_job', preview: 'From Morning call' })
+    const call = row('call', { sourceKind: 'voice', preview: 'Gemini Live', voiceLine: true })
+    const job = row('job', { sourceKind: 'voice_job', preview: 'From Morning call', voiceLine: true })
     const latest = { [previewKey(undefined, 'call')]: { fromUser: false, text: 'Bye!' }, [previewKey(undefined, 'job')]: { fromUser: false, text: 'Done.' } }
     expect(withLatestPreviews([call, job], latest).map(r => r.preview)).toEqual(['Gemini Live', 'From Morning call'])
-    expect(previewAsks([call, job, row('chat')], [])).toEqual([{ id: 'chat', profile: undefined, stamp: '\t' }])
+    // A Classic voice chat has no line of voice's: it shows its newest message too.
+    expect(previewAsks([call, job, row('chat'), row('classic', { sourceKind: 'voice' })], []).map(a => a.id)).toEqual(['chat', 'classic'])
   })
 
   it('asks about every listed chat and each Bot Chat once', () => {
@@ -96,6 +97,20 @@ describe('useLatestPreviews', () => {
     answers[1]!({ ok: true, sessions: { a: { role: 'assistant', text: 'Newer.' } } })
     await settle()
     answers[0]!({ ok: true, sessions: { a: { role: 'assistant', text: 'Older.' } } })
+    await settle()
+    expect(rendered.result()[previewKey(undefined, 'a')]).toEqual({ fromUser: false, text: 'Newer.' })
+  })
+
+  it("keeps a newer ask's answer when an older one fails", async () => {
+    const calls: Array<{ resolve: (body: unknown) => void; reject: (error: unknown) => void }> = []
+    const http = vi.fn(() => new Promise<unknown>((resolve, reject) => calls.push({ resolve, reject })))
+    const rendered = renderHook(hook, { http, asks: [{ id: 'a', stamp: '1' }], host: 'h' })
+    await settle()
+    rendered.rerender({ http, asks: [{ id: 'a', stamp: '2' }], host: 'h' })
+    await settle()
+    calls[0]!.reject(Object.assign(new Error('timeout'), { code: 504 }))
+    await settle()
+    calls[1]!.resolve({ ok: true, sessions: { a: { role: 'assistant', text: 'Newer.' } } })
     await settle()
     expect(rendered.result()[previewKey(undefined, 'a')]).toEqual({ fromUser: false, text: 'Newer.' })
   })
