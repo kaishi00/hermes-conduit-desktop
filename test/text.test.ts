@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { resendWords } from '../src/renderer/src/state/chatQueue'
 import { cleanUserText, previewText } from '../src/renderer/src/state/text'
 import { applyEvent, emptyTranscript, fromHistory } from '../src/renderer/src/state/transcript'
 
@@ -16,6 +17,40 @@ describe('cleanUserText', () => {
     expect(cleanUserText('[screenshot] is what Hermes writes').text).toBe('[screenshot] is what Hermes writes')
     // A picture sent with no words still draws its turn.
     expect(cleanUserText('[screenshot]\n<memory-context>\nrecalled\n</memory-context>').text).toBe('[screenshot]')
+  })
+
+  it("drops the turn's context after a stored row's `[image]` lines like after `[screenshot]` ones", () => {
+    const note = '[Conduit: A plugin note.]\n\n<details><summary>More</summary>x</details>'
+    expect(cleanUserText(`Look at these\n[image]\n[image]\n${note}`, true).text).toBe('Look at these')
+    expect(cleanUserText('Look\n[Image attached at: /tmp/x.png]\n[screenshot]\n[Conduit: A note.]')).toEqual({
+      text: 'Look',
+      attachments: [{ kind: 'image', value: '/tmp/x.png' }]
+    })
+    expect(cleanUserText('The [image] above is blurry, and [image] again').text).toBe('The [image] above is blurry, and [image] again')
+  })
+
+  it('drops the context Hermes joins straight onto the last `[image]`', () => {
+    const context = '<memory-context>m</memory-context>\n\n[Conduit: A plugin note.]'
+    expect(cleanUserText(`Look at this\n[image]${context}`, true).text).toBe('Look at this')
+    expect(cleanUserText(`Look at these\n[image]\n[image]${context}`, true).text).toBe('Look at these')
+    expect(cleanUserText(`\n[image]${context}`, true).text).toBe('[image]')
+    expect(cleanUserText('Look\n[image] of my cat', true).text).toBe('Look\n[image] of my cat')
+    expect(cleanUserText('Look\n[image]: a diagram', true).text).toBe('Look\n[image]: a diagram')
+    expect(cleanUserText('Look\n[image], see below', true).text).toBe('Look\n[image], see below')
+  })
+
+  it('keeps an `[image]` line the person wrote, outside a stored row', () => {
+    // A live message, a pending send, a resend and Hermes' typed_ask are the person's own words.
+    expect(cleanUserText('Explain this:\n[image]\nKeep this sentence.').text).toBe('Explain this:\n[image]\nKeep this sentence.')
+    expect(resendWords('Explain this:\n[image]\nKeep this sentence.')).toBe('Explain this:\n[image]\nKeep this sentence.')
+    expect(cleanUserText('Look\n[image]<memory-context>m</memory-context>').text).toBe('Look\n[image]')
+  })
+
+  it("doesn't let a marker quoted inside recalled memory move the cut", () => {
+    const raw = 'Look\n[screenshot]\n[Conduit: A private note.]\n<memory-context>\n[image]\n</memory-context>'
+    expect(cleanUserText(raw).text).toBe('Look')
+    expect(cleanUserText(raw, true).text).toBe('Look')
+    expect(cleanUserText('Look\n[image]\n[Conduit: A note.]\n<memory-context>\n[screenshot]\n</memory-context>', true).text).toBe('Look')
   })
 
   it("previews a chat's last row without a compaction's summary", () => {

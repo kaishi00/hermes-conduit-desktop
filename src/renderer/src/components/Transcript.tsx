@@ -619,7 +619,7 @@ interface ItemProps {
   followUps?: string[]
   /** ⋯'s Show thinking or Hide thinking, on a reply while Thinking is On request. */
   thinkingToggle?: { label: string; onSelect: () => void }
-  /** Settings > Chat > Keep tool cards expanded. */
+  /** Settings > Chat > Open tool cards is Always. */
   expandTools?: boolean
   /** A saved call's card opens its transcript. */
   onOpenCall?: (callId: string) => void
@@ -1065,19 +1065,23 @@ const Item = memo(function Item({
 
 /**
  * A turn's run of steps as one card, after the phone's ChatStepGroupHeader:
- * "4 steps · 12s", folded once the turn is done unless Keep tool cards
- * expanded is on, open while it runs; the reader's choice holds after.
+ * "4 steps · 12s", folded once the turn is done unless Open tool cards is
+ * Always, open while it runs unless it is When I open them; the reader's
+ * choice holds after.
  */
 export function StepRun({
   row,
   live,
   expandTools,
+  openWhileRunning = true,
   summaries,
   children
 }: {
   row: Extract<Row, { type: 'steps' }>
   live: boolean
   expandTools: boolean
+  /** Open while it runs (Open tool cards isn't When I open them). */
+  openWhileRunning?: boolean
   summaries: StepSummaries
   children: React.ReactNode
 }) {
@@ -1085,7 +1089,7 @@ export function StepRun({
   const lookingBack = summaries.lookingBack(row.items)
   const explain = live ? undefined : summaries.explain(row.items)
   const [choice, setChoice] = useState<boolean | null>(null)
-  const open = choice ?? (live || expandTools)
+  const open = choice ?? ((live && openWhileRunning) || expandTools)
   const count = t('{count} steps', { count: String(row.items.length) })
   const time = live ? null : spanText(span(row.items), locale())
   const thoughts = row.items.some(i => i.kind === 'thinking')
@@ -1775,7 +1779,7 @@ export function Transcript({
           ) : null}
           {drawn.map(row =>
             row.type === 'steps' ? (
-              <StepRun key={drawKey(chatItemKey(row.id))} row={row} live={row.trailing && state.running} expandTools={display.expandTools} summaries={summaries}>
+              <StepRun key={drawKey(chatItemKey(row.id))} row={row} live={row.trailing && state.running} expandTools={display.expandTools} openWhileRunning={display.openRunningSteps} summaries={summaries}>
                 {row.items.map(renderItem)}
               </StepRun>
             ) : row.type === 'reviews' ? (

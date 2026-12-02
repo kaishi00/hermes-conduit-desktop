@@ -52,8 +52,7 @@ export async function lockAnswer(request: PendingRequest, questionId: string, an
  * answers every question still open on it at once.
  */
 export function answeredOnHermesCard(request: PendingRequest, questionIds: readonly string[]): void {
-  for (const question of clarifyQuestions(request.params)) {
-    if (questionIds.includes(question.qid)) noteQuestionAnswered(request.sessionId, question.question)
-  }
-  window.dispatchEvent(new Event(WAITING_CHANGED))
+  const noted = clarifyQuestions(request.params).filter(question => questionIds.includes(question.qid))
+  for (const question of noted) noteQuestionAnswered(request.sessionId, question.question)
+  if (noted.length) window.dispatchEvent(new Event(WAITING_CHANGED))
 }

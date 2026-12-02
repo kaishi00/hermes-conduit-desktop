@@ -97,8 +97,9 @@ describe("the Mac launcher's own UUID (issue 902)", () => {
     for (const end of [104 + 8, 104 + 8 + 15]) {
       const cut = thin(ARM64).subarray(0, end)
       const before = Buffer.from(cut)
-      expect(() => readUuids(cut)).toThrow('no LC_UUID')
-      expect(() => setUuids(cut, 'dev.conduit.desktop')).toThrow('no LC_UUID')
+      // Its own message: a present but broken LC_UUID isn't reported as a missing one.
+      expect(() => readUuids(cut)).toThrow('LC_UUID load command is cut off')
+      expect(() => setUuids(cut, 'dev.conduit.desktop')).toThrow('LC_UUID load command is cut off')
       expect(cut.equals(before)).toBe(true)
     }
   })
@@ -106,7 +107,7 @@ describe("the Mac launcher's own UUID (issue 902)", () => {
   it('refuses an LC_UUID whose cmdsize is not a uuid_command', () => {
     const odd = thin(ARM64)
     odd.writeUInt32LE(16, 108)
-    expect(() => setUuids(odd, 'dev.conduit.desktop')).toThrow('no LC_UUID')
+    expect(() => setUuids(odd, 'dev.conduit.desktop')).toThrow('LC_UUID load command is 16 bytes, not 24')
   })
 
   it('refuses a load command whose cmdsize runs past the end of the file', () => {
@@ -130,6 +131,17 @@ describe("the Mac launcher's own UUID (issue 902)", () => {
     wide.writeUInt32BE(0xcafebabf, 0)
     wide.writeUInt32BE(2, 4)
     expect(() => readUuids(wide)).toThrow('universal header')
+  })
+
+  it('refuses a universal header that lists no architectures', () => {
+    for (const magic of [0xcafebabe, 0xcafebabf]) {
+      const empty = Buffer.alloc(64)
+      empty.writeUInt32BE(magic, 0)
+      const before = Buffer.from(empty)
+      expect(() => readUuids(empty)).toThrow('universal header lists no architectures')
+      expect(() => setUuids(empty, 'dev.conduit.desktop')).toThrow('universal header lists no architectures')
+      expect(empty.equals(before)).toBe(true)
+    }
   })
 
   it('refuses a universal slice that starts past the end of the file', () => {

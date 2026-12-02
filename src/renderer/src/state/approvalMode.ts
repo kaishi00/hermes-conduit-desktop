@@ -61,12 +61,7 @@ export function onApprovalModeSaved(saved: (profile: string) => void): () => voi
   }
 }
 
-/**
- * The composer's YOLO mark for a chat, or undefined while YOLO is off. Turn off is the chat's own
- * switch, so it's left out while the profile's mode holds YOLO on (`held`).
- */
-export function yoloMark(chat: { yolo?: boolean; approvalMode?: string }, turnOff?: () => void): { onTurnOff?: () => void; held: boolean } | undefined {
-  if (!yoloOn(chat)) return undefined
-  const held = approvalsOff(chat.approvalMode)
-  return { held, onTurnOff: held ? undefined : turnOff }
+/** The composer's YOLO mark for a chat, or undefined while YOLO is off; `held` while the profile's mode holds it on. */
+export function yoloMark(chat: { yolo?: boolean; approvalMode?: string }): { held: boolean } | undefined {
+  return yoloOn(chat) ? { held: approvalsOff(chat.approvalMode) } : undefined
 }

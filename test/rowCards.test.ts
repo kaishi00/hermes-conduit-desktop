@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { PendingRequest } from '../src/shared/ipc'
-import { rowCards, waitingFromResponse } from '../src/renderer/src/state/needsYou'
+import { ANSWER_CLOCK_SLACK_MS, rowCards, waitingFromResponse } from '../src/renderer/src/state/needsYou'
 import { answeredOnHermesCard, lockAnswer } from '../src/renderer/src/state/lockAnswer'
 
 const card = {
@@ -146,9 +146,106 @@ describe("a relayed question answered on Hermes' own card (issue 1011)", () => {
     await lockAnswer(asked('clr-f', 'live-6', 'Ship it?'), 'clr-f', 'Leave it')
     const before = waitingFromResponse({ waiting: [relayed('conduit-push-f', 'Ship it?', ['live-6'])], card_answers: true }, 'furina')
     expect(rowCards(before, [], 'furina', ['live-6'])).toEqual([])
-    const later = { ...relayed('conduit-push-g', 'Ship it?', ['live-6']), at: answeredAt + 60_000 }
+    const later = { ...relayed('conduit-push-g', 'Ship it?', ['live-6']), at: answeredAt + ANSWER_CLOCK_SLACK_MS + 60_000 }
     const again = waitingFromResponse({ waiting: [later], card_answers: true }, 'furina')
     expect(rowCards(again, [], 'furina', ['live-6']).map(c => c.id)).toEqual(['relay-conduit-push-g'])
+  })
+
+  it("takes a row stamped by a host clock running a minute fast for the question answered", async () => {
+    stub(true)
+    const answeredAt = Date.now()
+    await lockAnswer(asked('clr-k', 'live-9', 'Merge now?'), 'clr-k', 'Leave it')
+    // The host stamped its wait a minute after this computer's answer time, though it began before the click.
+    const fast = { ...relayed('conduit-push-k', 'Merge now?', ['live-9']), at: answeredAt + 60_000 }
+    expect(rowCards(waitingFromResponse({ waiting: [fast], card_answers: true }, 'furina'), [], 'furina', ['live-9'])).toEqual([])
+  })
+
+  it('draws the card for a row with no time (an older plugin), even after the same words were answered', async () => {
+    stub(true)
+    await lockAnswer(asked('clr-l', 'live-10', 'Restart it?'), 'clr-l', 'Leave it')
+    const { at: _at, ...untimed } = relayed('conduit-push-l', 'Restart it?', ['live-10'])
+    const rows = waitingFromResponse({ waiting: [untimed], card_answers: true }, 'furina')
+    expect(rows[0].at).toBe(0)
+    expect(rowCards(rows, [], 'furina', ['live-10']).map(c => c.id)).toEqual(['relay-conduit-push-l'])
+  })
+
+  // The row's question as the plugin's sanitize_decision leaves it: whitespace collapsed, first 500 code points.
+  const asPlugin = (question: string) => Array.from(question.split(/\s+/).filter(Boolean).join(' ')).slice(0, 500).join('')
+
+  it('matches a long question the way the plugin keeps it: 500 characters after collapsing whitespace', async () => {
+    stub(true)
+    const question = `  Pick one.\n\n${'x'.repeat(700)}`
+    await lockAnswer(asked('clr-m', 'live-11', question), 'clr-m', 'Leave it')
+    const row = relayed('conduit-push-m', asPlugin(question), ['live-11'])
+    expect(asPlugin(question)).toHaveLength(500)
+    expect(rowCards(waitingFromResponse({ waiting: [row], card_answers: true }, 'furina'), [], 'furina', ['live-11'])).toEqual([])
+  })
+
+  it('matches a question whose line breaks and tabs the plugin collapsed, and counts an emoji as one character', async () => {
+    stub(true)
+    const question = `Which\tbranch?\n\n  ${'🚀'.repeat(3)}${'y'.repeat(600)}`
+    await lockAnswer(asked('clr-o', 'live-13', question), 'clr-o', 'Leave it')
+    const row = relayed('conduit-push-o', asPlugin(question), ['live-13'])
+    expect(rowCards(waitingFromResponse({ waiting: [row], card_answers: true }, 'furina'), [], 'furina', ['live-13'])).toEqual([])
+  })
+
+  it('hides only the row it took: the same words asked again within the clock slack draw their card', async () => {
+    stub(true)
+    const answeredAt = Date.now()
+    await lockAnswer(asked('clr-p', 'live-14', 'Continue?'), 'clr-p', 'Leave it')
+    const first = relayed('conduit-push-p', 'Continue?', ['live-14'])
+    expect(rowCards(waitingFromResponse({ waiting: [first], card_answers: true }, 'furina'), [], 'furina', ['live-14'])).toEqual([])
+    // A minute later the loop asks again: another wait, another row, inside the two minutes.
+    const again = { ...relayed('conduit-push-q', 'Continue?', ['live-14']), at: answeredAt + 60_000 }
+    const rows = waitingFromResponse({ waiting: [first, again], card_answers: true }, 'furina')
+    expect(rowCards(rows, [], 'furina', ['live-14']).map(c => c.id)).toEqual(['relay-conduit-push-q'])
+  })
+
+  it('gives the answer to the older row when a re-ask arrives in the same read, newest first as the lists sort', async () => {
+    stub(true)
+    const answeredAt = Date.now()
+    await lockAnswer(asked('clr-s', 'live-16', 'Continue?'), 'clr-s', 'Leave it')
+    const stale = { ...relayed('conduit-push-s', 'Continue?', ['live-16']), at: answeredAt - 10_000 }
+    const reask = { ...relayed('conduit-push-t', 'Continue?', ['live-16']), at: answeredAt + 60_000 }
+    // useWaiting sorts newest first: the re-ask comes before the row that was open when it was answered.
+    const rows = waitingFromResponse({ waiting: [reask, stale], card_answers: true }, 'furina')
+    expect(rows[0].at).toBeGreaterThan(rows[1].at)
+    expect(rowCards(rows, [], 'furina', ['live-16']).map(c => c.id)).toEqual(['relay-conduit-push-t'])
+    // And on the next read, in either order.
+    expect(rowCards([...rows].reverse(), [], 'furina', ['live-16']).map(c => c.id)).toEqual(['relay-conduit-push-t'])
+  })
+
+  it("keeps each row its own answer when the re-ask is answered on Hermes' card too, while both rows are still listed", async () => {
+    stub(true)
+    const answeredAt = Date.now()
+    await lockAnswer(asked('clr-v', 'live-18', 'Continue?'), 'clr-v', 'Leave it')
+    const stale = { ...relayed('conduit-push-v', 'Continue?', ['live-18']), at: answeredAt - 10_000 }
+    const reask = { ...relayed('conduit-push-w', 'Continue?', ['live-18']), at: answeredAt + 60_000 }
+    const rows = waitingFromResponse({ waiting: [reask, stale], card_answers: true }, 'furina')
+    expect(rowCards(rows, [], 'furina', ['live-18']).map(c => c.id)).toEqual(['relay-conduit-push-w'])
+    // The re-ask is answered on Hermes' card; the next read still lists both rows.
+    await lockAnswer(asked('clr-w', 'live-18', 'Continue?'), 'clr-w', 'Leave it')
+    expect(rowCards(rows, [], 'furina', ['live-18'])).toEqual([])
+    expect(rowCards([...rows].reverse(), [], 'furina', ['live-18'])).toEqual([])
+    // A third ask of the same words, with both answers taken, draws its card.
+    const third = { ...relayed('conduit-push-x', 'Continue?', ['live-18']), at: answeredAt + 90_000 }
+    const all = waitingFromResponse({ waiting: [third, reask, stale], card_answers: true }, 'furina')
+    expect(rowCards(all, [], 'furina', ['live-18']).map(c => c.id)).toEqual(['relay-conduit-push-x'])
+  })
+
+  it("collapses whitespace as Python's str.split() does: U+001F splits, U+FEFF doesn't", async () => {
+    stub(true)
+    const question = 'Do it\ufeffnow?\x1fOr later?'
+    await lockAnswer(asked('clr-u', 'live-17', question), 'clr-u', 'Leave it')
+    // " ".join(question.split()) in Python gives "Do it\ufeffnow? Or later?".
+    const row = relayed('conduit-push-u', 'Do it\ufeffnow? Or later?', ['live-17'])
+    expect(rowCards(waitingFromResponse({ waiting: [row], card_answers: true }, 'furina'), [], 'furina', ['live-17'])).toEqual([])
+  })
+
+  it('reads the lists again only when a question was noted', () => {
+    const events = stubLock('answered')
+    answeredOnHermesCard(served('clr-n', 'live-12', 'Which zone?'), ['not-a-question'])
+    expect(events).toEqual([])
   })
 
   it("remembers every question Skip all left blank on Hermes' card", () => {

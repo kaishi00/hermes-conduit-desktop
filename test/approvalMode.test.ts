@@ -9,13 +9,12 @@ describe("the profile's approval mode holding YOLO on (issue 1061)", () => {
     expect(approvalModeIn({})).toBeUndefined()
   })
 
-  it("is YOLO for the chat whatever its own switch says, and leaves out Turn off", () => {
+  it("is YOLO for the chat whatever its own switch says, and says when the profile holds it", () => {
     expect(approvalsOff(' OFF ')).toBe(true)
     expect(yoloOn({ yolo: false, approvalMode: 'off' })).toBe(true)
     expect(yoloOn({ yolo: false, approvalMode: 'manual' })).toBe(false)
-    const turnOff = () => undefined
-    expect(yoloMark({ yolo: true, approvalMode: 'manual' }, turnOff)).toEqual({ held: false, onTurnOff: turnOff })
-    expect(yoloMark({ yolo: true, approvalMode: 'off' }, turnOff)).toEqual({ held: true, onTurnOff: undefined })
-    expect(yoloMark({ yolo: false }, turnOff)).toBeUndefined()
+    expect(yoloMark({ yolo: true, approvalMode: 'manual' })).toEqual({ held: false })
+    expect(yoloMark({ yolo: false, approvalMode: 'off' })).toEqual({ held: true })
+    expect(yoloMark({ yolo: false })).toBeUndefined()
   })
 })

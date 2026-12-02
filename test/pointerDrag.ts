@@ -34,7 +34,13 @@ export async function hold(source: Element, x: number, y: number): Promise<void>
   }
 }
 
-/** Lets go of a drag `hold` started, at (x, y). */
+/**
+ * Lets go of a drag `hold` started, at (x, y). dnd kit keeps swallowing clicks
+ * on the document for 50 ms after a drag (PointerSensor's detach), and every
+ * test in a file shares that document, so this waits that out: a click the
+ * next test makes is its own, not the end of this drag.
+ */
 export async function letGo(source: Element, x: number, y: number): Promise<void> {
   await act(async () => pointer('pointerup', source.ownerDocument, x, y))
+  await act(() => new Promise(done => setTimeout(done, 60)))
 }
