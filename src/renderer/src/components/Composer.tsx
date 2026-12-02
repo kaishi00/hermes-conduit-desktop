@@ -215,7 +215,19 @@ export function Composer({
     setAttachments(kept?.attachments ?? [])
     setNotice(null)
     setReplyTo(kept?.replyTo ?? null)
+    // Words coming back to this chat land here while it's on screen, from whichever composer they left (desktop#1112).
+    const unshow = composerDrafts.show(storeKey, {
+      putBack: draft => {
+        if (!isEmptyDraft(shownDraft.current)) return
+        shownDraft.current = draft
+        setText(draft.text)
+        setAttachments(draft.attachments)
+        setReplyTo(draft.replyTo)
+      },
+      typeIn: words => typeInRef.current(words)
+    })
     return () => {
+      unshow()
       // A staged file that finishes after the chat changed must not take the new chat's focus.
       if (focusTimer.current) clearTimeout(focusTimer.current)
       composerDrafts.save(storeKey, shownDraft.current)
@@ -500,24 +512,13 @@ export function Composer({
     const words = address ? address(text) : text
     const outcome = onSend(replying ? wrapReply(replyTo, words.trim()) : words, attachments)
     // A refused send (a bot chat's reset with attachments) gives the draft back too, attachments included.
-    if (outcome) void outcome.then(went => sendDidNotGo(went) && returnDraft(sentKey, sent))
+    // It goes back by its chat, not to this composer, which may have closed or been replaced by then (desktop#1112).
+    if (outcome) void outcome.then(went => sendDidNotGo(went) && composerDrafts.giveBack(sentKey, sent))
     setText('')
     setAttachments([])
     setNotice(null)
     // A slash command leaves the reply attached for the next message.
     if (replying) setReplyTo(null)
-  }
-
-  /** A send that didn't go comes back to its draft, unless something new was typed there meanwhile. */
-  function returnDraft(key: string, draft: ComposerDraft) {
-    if (key !== shownKey.current) {
-      if (!composerDrafts.peek(key)) composerDrafts.save(key, draft)
-      return
-    }
-    if (!isEmptyDraft(shownDraft.current)) return
-    setText(draft.text)
-    setAttachments(draft.attachments)
-    setReplyTo(draft.replyTo)
   }
 
   const sentNow = useRef(sendNow)
@@ -534,6 +535,8 @@ export function Composer({
   }, [recorder.error])
 
   /** Words typed in where the caret is. */
+  const typeInRef = useRef(typeIn)
+  typeInRef.current = typeIn
   function typeIn(words: string) {
     const el = area.current
     setText(current => {
@@ -587,11 +590,8 @@ export function Composer({
         return
       }
       await dictationClips.release(clip.id)
-      if (forKey === shownKey.current) typeIn(words)
-      else {
-        const kept = composerDrafts.peek(forKey) ?? { text: '', attachments: [], replyTo: null }
-        composerDrafts.save(forKey, { ...kept, text: kept.text ? `${kept.text} ${words}` : words })
-      }
+      // By its chat, like a failed send: this composer may have closed or been replaced since (desktop#1112).
+      composerDrafts.addWords(forKey, words)
       setNotice(null)
     } catch (e) {
       setNotice(t("Hermes couldn't transcribe that: {error}", { error: e instanceof Error ? e.message : String(e) }))
