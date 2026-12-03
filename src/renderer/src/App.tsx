@@ -1259,6 +1259,9 @@ function Shell({
   const archiveVisibleIds = useMemo(() => new Set((listedRows ?? []).map(row => row.id)), [listedRows])
   // The open chat's bot's work: its Bot Chat shows a line under its title, and a workstream's chat goes back to it.
   const [workOpen, setWorkOpen] = useState(false)
+  // A workstream opened from its Bot Chat's Work panel shows live in the panel's place, the Bot Chat
+  // staying open beside it (issue 3771, the phone's mockup A); Back goes back to the list.
+  const [workBeside, setWorkBeside] = useState<BesideChat | null>(null)
   const openBotChat = selected.id ? roster.bots?.find(bot => bot.botChatId === selected.id) : undefined
   // The bots sidebar shows while the chat on screen is a bot's: its Bot Chat (or a new one) or one of its workstreams.
   // The workstream check rests on the cross-bot work read (useWorkSessions), which can lag a just-started
@@ -1321,6 +1324,9 @@ function Shell({
   const outputs = useTranscriptValue(transcriptStore, state => state.items.filter(item => item.kind === 'output').length)
   const controlPulse = turnsDone + outputs
   const workBot = roster.bots?.find(bot => bot.name === (selected.profile ?? 'default'))
+  const workBesideFace = useReplyFace(workBot)
+  // Another chat, another bot or the panel closed: the panel opens on its list next time.
+  useEffect(() => setWorkBeside(null), [selected.id, selected.profile, workOpen])
   // The bot's browser: its own tabs and sign-ins, per dashboard and profile, the same in every chat with it.
   const browserBot = useMemo(
     () => (section === 'chats' && status.url ? { host: status.url, profile: selected.profile ?? 'default', botName: workBot?.title ?? 'Hermes' } : null),
@@ -3756,6 +3762,23 @@ function Shell({
                 onClose={() => setArtifactsOpen(false)}
                 tabs={panelTabBar}
               />
+            ) : showWork && workBeside ? (
+              <BesideChatPane
+                key={`work:${workBeside.id}`}
+                chat={workBeside}
+                host={status.url ?? ''}
+                sessionAuthority={status.sessionAuthority === true}
+                connected={connected}
+                author={workBot?.title ?? 'Hermes'}
+                face={workBesideFace}
+                display={chatDisplay}
+                onBack={() => setWorkBeside(null)}
+                onOpenChat={() => {
+                  setWorkBeside(null)
+                  setBotsSide(true)
+                  setSelected({ id: workBeside.id, profile: workBeside.profile, title: workBeside.title })
+                }}
+              />
             ) : showWork ? (
               <WorkPanel
                 key={selected.profile ?? 'default'}
@@ -3768,6 +3791,11 @@ function Shell({
                 openChat={{ storedId: selected.id, liveId: chat.liveId, botChat: selected.botChat === true || !!openBotChat }}
                 onReadAhead={item => readChatAhead(item.sessionId, selected.profile, statusHost)}
                 onOpenChat={item => {
+                  // Beside its Bot Chat, a workstream opens in the panel's place (issue 3771).
+                  if (inBotChat) {
+                    setWorkBeside({ id: item.sessionId, profile: selected.profile, title: shownTitle(item) })
+                    return
+                  }
                   // The panel is the bot tab's list of its work: its rows keep the bots beside the chat they open.
                   setBotsSide(true)
                   setSelected({ id: item.sessionId, profile: selected.profile, title: shownTitle(item) })

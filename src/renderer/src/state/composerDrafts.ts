@@ -10,16 +10,74 @@ export interface ComposerDraft {
 
 export const isEmptyDraft = (draft: ComposerDraft) => !draft.text && draft.attachments.length === 0 && !draft.replyTo
 
+/**
+ * Words coming back joined with newer ones already there: the newer words, files and reply stay as they are, and the
+ * returning ones follow them, so neither is lost (desktop#1116's review).
+ */
+export function joinDrafts(newer: ComposerDraft, returning: ComposerDraft): ComposerDraft {
+  if (isEmptyDraft(newer)) return returning
+  const text = !returning.text ? newer.text : !newer.text ? returning.text : `${newer.text}\n\n${returning.text}`
+  const ids = new Set(newer.attachments.map(a => a.id))
+  return { text, attachments: [...newer.attachments, ...returning.attachments.filter(a => !ids.has(a.id))], replyTo: newer.replyTo ?? returning.replyTo }
+}
+
 /** A draft's key: its host as well as the chat, since two hosts can share profile names and ids. */
 export const draftStoreKey = (host: string, chat: string) => `${host}\u0000${chat}`
 
 /** A chat's own draft: its profile and id ('new' before Hermes makes one). */
 export const chatDraft = (profile: string | undefined, id: string | null | undefined) => `chat\u0000${profile ?? ''}\u0000${id ?? 'new'}`
 
+/** A composer on screen, as the store reaches it. */
+export interface ShownComposer {
+  /** A failed send's words, put in after anything newer in its field (joinDrafts). */
+  putBack: (draft: ComposerDraft) => void
+  /** Words added where the caret is, or at the end. */
+  typeIn: (words: string) => void
+}
+
 /** The phone's ComposerDraftStore: the 12 most recently left drafts, in memory, newest last. */
 export class DraftStore {
   private drafts = new Map<string, ComposerDraft>()
+  /** The composers showing each draft now, newest last: words on their way back go to the one on screen, not the one they left. */
+  private shown = new Map<string, ShownComposer[]>()
   constructor(private capacity = 12) {}
+
+  /**
+   * A composer shows this draft until the returned call. Words coming back to it (a failed send, a dictation's
+   * transcript) reach it here, whichever composer they left: that one may have closed or been replaced since (desktop#1112).
+   */
+  show(key: string, composer: ShownComposer): () => void {
+    const list = this.shown.get(key) ?? []
+    list.push(composer)
+    this.shown.set(key, list)
+    return () => {
+      const now = this.shown.get(key)
+      if (!now) return
+      const at = now.lastIndexOf(composer)
+      if (at >= 0) now.splice(at, 1)
+      if (!now.length) this.shown.delete(key)
+    }
+  }
+
+  /**
+   * A send that didn't go comes back to its chat's draft, never resent: into the composer showing that chat now, or kept
+   * for it when none is. Something newer typed or kept there stays as it is, and the words follow it.
+   */
+  giveBack(key: string, draft: ComposerDraft): void {
+    if (isEmptyDraft(draft)) return
+    const composer = this.shown.get(key)?.at(-1)
+    if (composer) composer.putBack(draft)
+    else this.save(key, joinDrafts(this.drafts.get(key) ?? { text: '', attachments: [], replyTo: null }, draft))
+  }
+
+  /** A dictation's words join its chat's draft: typed into the composer showing it, or added to the kept draft. */
+  addWords(key: string, words: string): void {
+    if (!words) return
+    const composer = this.shown.get(key)?.at(-1)
+    if (composer) return composer.typeIn(words)
+    const kept = this.drafts.get(key) ?? { text: '', attachments: [], replyTo: null }
+    this.save(key, { ...kept, text: kept.text ? `${kept.text} ${words}` : words })
+  }
 
   /** Keeps a draft (an empty one drops what was kept). */
   save(key: string, draft: ComposerDraft): void {
@@ -27,13 +85,6 @@ export class DraftStore {
     if (isEmptyDraft(draft) || this.capacity <= 0) return
     this.drafts.set(key, { text: draft.text, attachments: [...draft.attachments], replyTo: draft.replyTo })
     while (this.drafts.size > this.capacity) this.drafts.delete(this.drafts.keys().next().value as string)
-  }
-
-  /** The draft kept for a chat, taken out of the store: the composer holds it now. */
-  take(key: string): ComposerDraft | null {
-    const draft = this.drafts.get(key) ?? null
-    this.drafts.delete(key)
-    return draft
   }
 
   peek(key: string): ComposerDraft | null {
