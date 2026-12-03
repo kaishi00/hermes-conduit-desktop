@@ -4,7 +4,7 @@ import type { LinksOpenIn } from '@shared/ipc'
 import { browserKey, type BotGuard, type GuardKind, type GuardLevel, type SigninsCopied, type SigninSource } from '@shared/sharedBrowser'
 import { callsReadPages, setCallsReadPages } from '../state/callBrowser'
 import { ask } from '../state/dialogs'
-import { signinsCopiedNote, finishCopying, noteCopied, startCopying, type CopiedNotes } from '../state/browserSignins'
+import { finishCopying, noSigninSourceNote, noteCopied, signinsCopiedNote, startCopying, type CopiedNotes } from '../state/browserSignins'
 import { Select } from './Select'
 
 /** What a kind of held press is called in the list of what's always allowed. */
@@ -107,7 +107,9 @@ export function SharedBrowserSetting({ bots, host }: { bots: readonly { name: st
   const name = bot.title || bot.name
   const setLevel = (level: string) => void window.conduit.browser.setGuardLevel(key, level as GuardLevel).then(setGuard).catch(() => undefined)
   const forget = (site: string, kind: GuardKind) => void window.conduit.browser.forgetAllowance(key, site, kind).then(setGuard).catch(() => undefined)
-  const from = sources?.find(each => each.id === source) ?? sources?.[0]
+  // A browser that locks its sign-ins to itself is named in the caption, never offered (desktop#1143).
+  const offered = sources?.filter(each => !each.locked) ?? null
+  const from = offered?.find(each => each.id === source) ?? offered?.[0]
   const copySignins = async () => {
     if (!from || copying.has(key)) return
     setCopying(current => startCopying(current, key))
@@ -174,11 +176,11 @@ export function SharedBrowserSetting({ bots, host }: { bots: readonly { name: st
         </dd>
         <dt data-setting="browser.signins">{t('Sign-ins from your browser')}</dt>
         <dd>
-          {sources?.length ? (
+          {offered?.length ? (
             <div className="browser-signins">
-              {sources.length > 1 && (
+              {offered.length > 1 && (
                 <Select value={from?.id ?? ''} onChange={setSource} aria-label={t('Sign-ins from your browser')}>
-                  {sources.map(each => (
+                  {offered.map(each => (
                     <option key={each.id} value={each.id}>
                       {each.name}
                     </option>
@@ -186,14 +188,14 @@ export function SharedBrowserSetting({ bots, host }: { bots: readonly { name: st
                 </Select>
               )}
               <button className="secondary" disabled={copying.has(key)} onClick={() => void copySignins()}>
-                {copying.has(key) ? t('Copying…') : from && sources.length === 1 ? t('Copy Sign-Ins from {browser}', { browser: from.name }) : t('Copy Sign-Ins')}
+                {copying.has(key) ? t('Copying…') : from && offered.length === 1 ? t('Copy Sign-Ins from {browser}', { browser: from.name }) : t('Copy Sign-Ins')}
               </button>
             </div>
           ) : null}
           <p className="meta">
             {copied[key] ??
-              (sources && !sources.length
-                ? t('Chrome, Edge, Brave or Chromium on this computer can share its sign-ins here. None was found.')
+              (sources && offered && !offered.length
+                ? noSigninSourceNote(sources.filter(each => each.locked), name)
                 : t('Signs {bot}’s browser in where you’re signed in in your own browser, passkey and Google sign-ins included. Your passwords stay there. Copy again for newer sign-ins.', { bot: name }))}
           </p>
         </dd>

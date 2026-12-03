@@ -194,7 +194,7 @@ function drawnSettings(): IndexedSetting[] {
       label: t('Sign-ins from your browser'),
       page: 'browser',
       section: t('Browser'),
-      terms: [t('Copy Sign-Ins'), t('Chrome, Edge, Brave or Chromium on this computer can share its sign-ins here. None was found.')],
+      terms: [t('Copy Sign-Ins'), t('Firefox, Chrome, Edge, Brave or Chromium on this computer can share its sign-ins here. None was found.')],
       needs: 'connected'
     },
     { id: 'browser.data', label: t('Browsing data'), page: 'browser', section: t('Browser'), terms: [t('Clear Browsing Data…')], needs: 'connected' },

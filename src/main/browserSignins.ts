@@ -1,7 +1,7 @@
 /**
  * A bot's browser signed in where the user is signed in in their own browser on this computer (desktop#1143,
  * Eric 2026-12-03). The shared browser can't show a passkey prompt on a Mac, and Google turns away a browser
- * inside an app; the user's own Chrome, Edge or Brave has neither problem. So, when the user asks, the sites
+ * inside an app; the user's own Firefox, Chrome, Edge or Brave has neither problem. So, when the user asks, the sites
  * they're signed in to there are copied into the bot's browser.
  *
  * Read on this computer, not the Hermes host's: Conduit for desktop runs where the user browses, and Hermes may
@@ -9,7 +9,10 @@
  * hermes_cli/browser_preview_signins.py, MIT): nothing here decrypts a cookie. The user's own browser, launched
  * hidden on a copy of its profile, decrypts its own store with the system's keychain, and its cookies are read
  * from it over the DevTools protocol (Storage.getCookies), on a pipe to Conduit alone, never a port. The copy holds the cookie store alone and is deleted
- * as soon as they're read; the values go from that browser straight into the bot's session.
+ * as soon as they're read; the values go from that browser straight into the bot's session. Firefox keeps its
+ * cookies unencrypted, so its store is copied and read as it is, with no browser started (Eric chose to add it,
+ * 2026-12-03). Chrome and Edge on Windows lock theirs to their own install (appBoundSignins): they're named, not
+ * offered.
  */
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync, copyFileSync, statSync } from 'node:fs'
@@ -63,14 +66,20 @@ export interface Computer {
   env: Record<string, string | undefined>
   isFile(path: string): boolean
   isDir(path: string): boolean
+  /** A small file's text, or null: Local State, to see whether the browser locks its sign-ins to itself. */
+  read?(path: string): string | null
 }
 
 /** A browser found on this computer: its profile folder and its program. */
 export interface FoundBrowser {
-  id: SigninBrowser['id']
+  id: SigninBrowser['id'] | 'firefox'
   name: string
+  /** A Chromium browser's profiles folder; Firefox's own profile folder, the one holding cookies.sqlite. */
   dataDir: string
+  /** The Chromium browser's program, started hidden on the copy; '' for Firefox, whose store is read as it is. */
   exe: string
+  /** Its sign-ins are locked to the browser itself (appBoundSignins), so no copy of them can be read. */
+  locked: boolean
 }
 
 /** Where `browser` keeps its profiles on this computer, or null when it has none. */
@@ -111,9 +120,105 @@ export function foundBrowsers(computer: Computer): FoundBrowser[] {
   for (const browser of SIGNIN_BROWSERS) {
     const dataDir = browserDataDir(browser, computer)
     const exe = dataDir && browserExe(browser, computer)
-    if (dataDir && exe) found.push({ id: browser.id, name: browser.name, dataDir, exe })
+    if (dataDir && exe) found.push({ id: browser.id, name: browser.name, dataDir, exe, locked: appBoundSignins(computer.read?.(pathsOf(computer.platform).join(dataDir, 'Local State')) ?? null) })
   }
+  const firefox = firefoxProfile(computer)
+  if (firefox) found.push({ id: 'firefox', name: 'Firefox', dataDir: firefox, exe: '', locked: false })
   return found
+}
+
+/** Where Firefox keeps its profiles on each system: the folder with profiles.ini (Snap, Flatpak and XDG on Linux too). */
+function firefoxRoots(computer: Computer): string[] {
+  const { platform, home, env } = computer
+  const join = pathsOf(platform).join
+  if (platform === 'darwin') return [join(home, 'Library', 'Application Support', 'Firefox')]
+  if (platform === 'win32') return [join(env.APPDATA || join(home, 'AppData', 'Roaming'), 'Mozilla', 'Firefox')]
+  return [
+    join(home, '.mozilla', 'firefox'),
+    join(env.XDG_CONFIG_HOME || join(home, '.config'), 'mozilla', 'firefox'),
+    join(home, 'snap', 'firefox', 'common', '.mozilla', 'firefox'),
+    join(home, '.var', 'app', 'org.mozilla.firefox', '.mozilla', 'firefox')
+  ]
+}
+
+/**
+ * The profile Firefox opens, from profiles.ini: an install's Default (Firefox 67 and later), else the profile marked
+ * Default=1, else the only one. Relative paths are under the folder profiles.ini is in. Null for none.
+ */
+export function firefoxDefaultProfile(ini: string, root: string, platform: NodeJS.Platform): string | null {
+  const sections: { name: string; keys: Record<string, string> }[] = []
+  for (const raw of ini.split(/\r?\n/)) {
+    const line = raw.trim()
+    const header = /^\[(.+)\]$/.exec(line)
+    if (header) sections.push({ name: header[1], keys: {} })
+    else if (sections.length && line.includes('=') && !line.startsWith(';') && !line.startsWith('#')) {
+      const at = line.indexOf('=')
+      sections[sections.length - 1].keys[line.slice(0, at).trim()] = line.slice(at + 1).trim()
+    }
+  }
+  const { join, isAbsolute } = pathsOf(platform)
+  const profiles = sections.filter(each => /^Profile\d+$/.test(each.name) && each.keys.Path)
+  const at = (path: string, relative: boolean) => (relative || !isAbsolute(path) ? join(root, ...path.split('/')) : path)
+  const install = sections.find(each => each.name.startsWith('Install') && each.keys.Default)
+  if (install) {
+    const named = profiles.find(each => each.keys.Path === install.keys.Default)
+    return at(install.keys.Default, named ? named.keys.IsRelative !== '0' : true)
+  }
+  const chosen = profiles.find(each => each.keys.Default === '1') ?? (profiles.length === 1 ? profiles[0] : undefined)
+  return chosen ? at(chosen.keys.Path, chosen.keys.IsRelative !== '0') : null
+}
+
+/** Firefox's profile on this computer that holds its sign-ins (cookies.sqlite), or null. */
+export function firefoxProfile(computer: Computer): string | null {
+  const join = pathsOf(computer.platform).join
+  for (const root of firefoxRoots(computer)) {
+    const ini = computer.read?.(join(root, 'profiles.ini'))
+    const profile = ini ? firefoxDefaultProfile(ini, root, computer.platform) : null
+    if (profile && computer.isFile(join(profile, 'cookies.sqlite'))) return profile
+  }
+  return null
+}
+
+/** A row of Firefox's moz_cookies. */
+export interface FirefoxCookieRow {
+  name: string
+  value: string
+  host: string
+  path: string
+  expiry: number
+  isSecure: number
+  isHttpOnly: number
+  sameSite: number
+  originAttributes: string
+}
+
+/**
+ * A Firefox cookie as the DevTools protocol would give it, for cookieToSet; null for one that ran out or belongs
+ * to a container, a private window or a partition (originAttributes), which a bot's browser has no place for.
+ */
+export function firefoxCookie(row: FirefoxCookieRow, now = Date.now()): DevToolsCookie | null {
+  if (!row?.name || !row.host || typeof row.value !== 'string' || row.originAttributes) return null
+  // Firefox counts seconds, and milliseconds since its cookie store's version 16.
+  const expiry = Number(row.expiry)
+  const expires = expiry > 1e11 ? expiry / 1000 : expiry
+  if (!(expires > now / 1000)) return null
+  const sameSite = ({ 0: 'None', 1: 'Lax', 2: 'Strict' } as const)[row.sameSite as 0 | 1 | 2]
+  return { name: row.name, value: row.value, domain: row.host, path: row.path || '/', expires, secure: Boolean(row.isSecure), httpOnly: Boolean(row.isHttpOnly), ...(sameSite ? { sameSite } : {}) }
+}
+
+/**
+ * Whether the browser locks its sign-ins to itself: Chrome and Edge on Windows (app-bound encryption, Chrome 127
+ * and later) keep their cookie key where only the browser's own install can unwrap it, and a copy of the profile
+ * comes up signed out. Its Local State then holds os_crypt.app_bound_encrypted_key. Google meant it to stop cookie
+ * theft, and it also refuses DevTools on the browser's own profile, so there's no way to read them (desktop#1143).
+ */
+export function appBoundSignins(localState: string | null): boolean {
+  try {
+    const key = (JSON.parse(localState ?? '') as { os_crypt?: { app_bound_encrypted_key?: unknown } }).os_crypt?.app_bound_encrypted_key
+    return typeof key === 'string' && key.length > 0
+  } catch {
+    return false
+  }
 }
 
 /** The profile folder the browser last used (Local State's profile.last_used), else Default: where the user is signed in. */
@@ -376,6 +481,9 @@ export interface CookieJar {
  * user asked for it (Settings › Browser & this computer, or the passkey note), naming the browser.
  */
 export async function copySignins(found: FoundBrowser, jar: CookieJar, tempRoot: string, extraArgs: readonly string[] = []): Promise<SigninsResult> {
+  // A browser that locks its sign-ins to itself: no copy of them can be read, so none is made.
+  if (found.locked) return { ok: false, failure: 'locked' }
+  if (found.id === 'firefox') return copyFirefoxSignins(found, jar, tempRoot)
   let dir: string | null = null
   let child: ChildProcess | null = null
   try {
@@ -398,26 +506,63 @@ export async function copySignins(found: FoundBrowser, jar: CookieJar, tempRoot:
       return { ok: false, failure: why.includes('no-start') ? 'no-start' : why.includes('timeout') ? 'timeout' : 'failed', detail: why }
     }
     if (copyLostSignins(rows, cookies.length)) return { ok: false, failure: 'locked' }
-    let copied = 0
-    let skipped = 0
-    for (const cookie of cookies) {
-      const details = cookieToSet(cookie)
-      if (!details) {
-        skipped++
-        continue
-      }
-      try {
-        await jar.set(details)
-        copied++
-      } catch {
-        skipped++
-      }
-    }
-    return { ok: true, copied, skipped }
+    return { ok: true, ...(await setAll(cookies, jar)) }
   } catch (error) {
     return { ok: false, failure: 'failed', detail: String(error) }
   } finally {
     if (child) await stopped(child)
+    if (dir) await removeCopy(dir)
+  }
+}
+
+/** Every cookie set in `jar` that it takes: how many it took, and how many it couldn't or that had no place. */
+async function setAll(cookies: readonly DevToolsCookie[], jar: CookieJar): Promise<{ copied: number; skipped: number }> {
+  let copied = 0
+  let skipped = 0
+  for (const cookie of cookies) {
+    const details = cookieToSet(cookie)
+    if (!details) {
+      skipped++
+      continue
+    }
+    try {
+      await jar.set(details)
+      copied++
+    } catch {
+      skipped++
+    }
+  }
+  return { copied, skipped }
+}
+
+/**
+ * Firefox keeps its cookies in cookies.sqlite unencrypted, on every system, so nothing is started or decrypted:
+ * the store is copied as it stands (Firefox may have it open), read, and the copy deleted at once.
+ */
+async function copyFirefoxSignins(found: FoundBrowser, jar: CookieJar, tempRoot: string): Promise<SigninsResult> {
+  let dir: string | null = null
+  try {
+    dir = mkdtempSync(join(tempRoot, 'conduit-signins-'))
+    const copy = join(dir, 'cookies.sqlite')
+    try {
+      await backupStore(join(found.dataDir, 'cookies.sqlite'), copy)
+    } catch (error) {
+      return { ok: false, failure: heldShut(error) ? 'in-use' : 'failed', detail: String(error) }
+    }
+    const sqlite = (await import('node:sqlite')) as unknown as { DatabaseSync: new (path: string, options?: { readOnly?: boolean }) => { prepare(sql: string): { all(): unknown[] }; close(): void } }
+    const db = new sqlite.DatabaseSync(copy, { readOnly: true })
+    let rows: FirefoxCookieRow[]
+    try {
+      rows = db.prepare('SELECT name, value, host, path, expiry, isSecure, isHttpOnly, sameSite, originAttributes FROM moz_cookies').all() as FirefoxCookieRow[]
+    } finally {
+      db.close()
+    }
+    const now = Date.now()
+    const cookies = rows.map(row => firefoxCookie(row, now)).filter((cookie): cookie is DevToolsCookie => cookie !== null)
+    return { ok: true, ...(await setAll(cookies, jar)) }
+  } catch (error) {
+    return { ok: false, failure: 'failed', detail: String(error) }
+  } finally {
     if (dir) await removeCopy(dir)
   }
 }
@@ -445,5 +590,12 @@ export function thisComputer(home: string): Computer {
       return false
     }
   }
-  return { platform: process.platform, home, env: process.env, isFile: path => is(path, false), isDir: path => is(path, true) }
+  const read = (path: string) => {
+    try {
+      return statSync(path).size < 4_000_000 ? readFileSync(path, 'utf8') : null
+    } catch {
+      return null
+    }
+  }
+  return { platform: process.platform, home, env: process.env, isFile: path => is(path, false), isDir: path => is(path, true), read }
 }
