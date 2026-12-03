@@ -126,6 +126,9 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
   // as the call starts, and its requests wait for the answer. A call from Hermes, a resumed call, Classic and a
   // new chat stay in the chat.
   const [side, setSide] = useState<object | null>(null)
+  // What a live call left unsent at hang-up goes once the chat is free (hermes-conduit issue 3185):
+  // its side chat's, for a long chat's call.
+  const [left, setLeft] = useState<AfterCall | null>(null)
   // Whether a side chat is still being decided: the call's requests have no chat to watch until it is.
   const [deciding, setDeciding] = useState(false)
   const [sideId, setSideId] = useState<string | null>(null)
@@ -138,30 +141,41 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
   // The home's latest turns, for the side chat's first request; emptied once sent.
   const sideContext = useRef('')
   const sideTitle = useRef('')
+  // The side chat's id and whether it is on, for a callback a call was first drawn with (onLeft).
+  const sideNow = useRef<{ side: object | null; id: string | null }>({ side: null, id: null })
+  sideNow.current = { side, id: sideId }
+  // Asked as the call starts, and answered once the call's own chat is drawn: a call started in another
+  // chat sets its target in the same click, so this render's options may still be the last call's.
+  const [sideAsk, setSideAsk] = useState<{ token: object; mode: VoiceMode; ring?: string | null; resumed: boolean; answer: (on: boolean) => void } | null>(null)
   const decideSideChat = (mode: VoiceMode, ring?: string | null, resumed = false) => {
-    sideDecision.current = null
     setSide(null)
-    setDeciding(false)
     setSideId(null)
     setSideData(null)
     setSideTurnsDone(0)
     sideWasRunning.current = false
     sideContext.current = ''
-    if (!isLive(mode) || ring || resumed || !chatId) return
     const token = {}
-    const home = chatId
-    const homeTitle = title
-    sideContext.current = homeLines(turnsOf(store.get().items))
-    sideTitle.current = homeTitle ?? ''
-    const decided = callWantsSideChat(profile, home, context).then(on => {
+    let answer: (on: boolean) => void = () => undefined
+    const decided = new Promise<boolean>(resolve => (answer = resolve)).then(on => {
       if (sideDecision.current?.token !== token) return false
       if (on) setSide(token)
       setDeciding(false)
       return on
     })
+    // A request waits for the answer, so none goes to the chat before it.
     sideDecision.current = { token, decided }
     setDeciding(true)
+    setSideAsk({ token, mode, ring, resumed, answer })
   }
+  useEffect(() => {
+    if (!sideAsk) return
+    const { token, mode, ring, resumed, answer } = sideAsk
+    if (sideDecision.current?.token !== token) return answer(false)
+    if (!isLive(mode) || ring || resumed || !chatId) return answer(false)
+    sideContext.current = homeLines(turnsOf(store.get().items))
+    sideTitle.current = title ?? ''
+    void callWantsSideChat(profile, chatId, context).then(answer, () => answer(false))
+  }, [sideAsk])
   const start = (ring?: string) => {
     const mode = voiceMode()
     setCallMode(mode)
@@ -185,14 +199,19 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
     decideSideChat('classic', null, true)
     setCalling(true)
   }
+  // What the ended call left, as soon as it hands it over (before the next draw shows it).
+  const leftNow = useRef<AfterCall | null>(null)
+  // Sends of what the ended call left still on their way to its side chat.
+  const [sideFlushing, setSideFlushing] = useState(0)
+  // The side chat stays while what its call left is still being sent there.
   useEffect(() => {
-    if (calling) return
+    if (calling || leftNow.current || sideFlushing) return
     sideDecision.current = null
     setSide(null)
     setDeciding(false)
     setSideId(null)
     setSideData(null)
-  }, [calling])
+  }, [calling, left, sideFlushing])
   // The side chat's finished turns: the next one after a send is its reply.
   const sideRunning = sideData?.running ?? false
   useEffect(() => {
@@ -402,8 +421,7 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
   const sideReply = useTranscriptValue(sideStore, state => (calling && side ? lastReplyOf(state.items) : null))
   const lastReply = side ? sideReply : homeReply
 
-  // What a live call left unsent at hang-up goes once the chat is free (hermes-conduit issue 3185).
-  const [left, setLeft] = useState<AfterCall | null>(null)
+  leftNow.current = left
   // A call hands them over as it unmounts, with the callback it was first drawn with, so its chat is
   // kept here: the one it started in (with the id a new chat got from it), not the chat whose opening
   // ended the call.
@@ -414,11 +432,17 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
     if (createdByCall !== null) setCreatedByCall(null)
   }
   callChat.current = { chatId: callChatId(callChat.current.chatId, callChat.current.calling, calling, chatId, sentCreated.current), calling }
-  const callLeft = (requests: string[]) => setLeft(kept => leftByCall(kept, callChat.current.chatId, requests))
+  const callLeft = (requests: string[]) => {
+    const chat = sideNow.current.side ? sideNow.current.id : callChat.current.chatId
+    leftNow.current = leftByCall(leftNow.current, chat, requests)
+    setLeft(kept => leftByCall(kept, chat, requests))
+  }
   // Drawn again once a send no reply followed has been waited on long enough.
   const [stallTick, setStallTick] = useState(0)
   useEffect(() => {
-    const step = afterCallStep(left, { chatId, calling, running, turnsDone, at: Date.now() })
+    const step = side
+      ? afterCallStep(left, { chatId: sideId, calling, running: sideRunning, turnsDone: sideTurnsDone, at: Date.now() })
+      : afterCallStep(left, { chatId, calling, running, turnsDone, at: Date.now() })
     if (step.left !== left) setLeft(step.left)
     if (step.send === undefined) {
       if (!step.left || step.left.sentWhen === null || calling || running) return
@@ -427,10 +451,16 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
     }
     // One the chat didn't take: the rest would wait on a reply that never comes, so they go with it.
     const sentFrom = step.left
-    void sayToChat(step.send, callSent.current).then(sent => {
-      if (!sent) setLeft(now => afterFailedSend(now, sentFrom))
-    })
-  }, [left, chatId, calling, running, turnsDone, stallTick])
+    const toSide = !!side
+    if (toSide) setSideFlushing(n => n + 1)
+    void sayToChat(step.send, callSent.current)
+      .then(sent => {
+        if (!sent) setLeft(now => afterFailedSend(now, sentFrom))
+      })
+      .finally(() => {
+        if (toSide) setSideFlushing(n => n - 1)
+      })
+  }, [left, chatId, calling, running, turnsDone, stallTick, side, sideId, sideRunning, sideTurnsDone])
 
   const end = () => setCalling(false)
   const view = (drawn: ChatCallView): ReactNode => {
@@ -464,7 +494,7 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
     }
     // The side chat, kept live while the call runs: its session, transcript and send (CallChatBridge).
     const sideBridge =
-      calling && side ? (
+      side && (calling || left || sideFlushing) ? (
         <CallChatBridge
           target={{ id: sideId, profile }}
           host={host}
