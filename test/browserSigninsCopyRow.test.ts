@@ -99,7 +99,7 @@ describe('what the sign-ins row says for the bot in view (desktop#1162)', () => 
     // Furina's note was kept for her own row.
     await pickBot('Furina')
     await settle()
-    expect(rowNote()).toContain('locked to itself')
+    expect(rowNote()).toContain('won’t share its sign-ins')
     expect(rowNote()).toContain('Furina')
   })
 })

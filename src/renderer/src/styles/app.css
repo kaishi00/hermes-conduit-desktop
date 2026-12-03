@@ -1095,8 +1095,13 @@ a:hover {
 /* Composer ----------------------------------------------------------- */
 
 /* The chat's column (Settings › Chat width, state/chatWidth.ts): the transcript, the docks above the
-   composer and the composer share it. Comfortable 780 px, Wide up to 1040 px, Full width the whole pane. */
+   composer, the composer and the header's edges share it. Auto (the default) 780 px until the chat pane
+   passes about 975 px, then 80% of the pane up to 1320 px (desktop#1156; `cqw` is the `chat` container's,
+   resolved where the column is used); Comfortable 780 px, Wide up to 1040 px, Full width the whole pane. */
 :root {
+  --chat-column: clamp(780px, 80cqw, 1320px);
+}
+:root[data-chat-width='comfortable'] {
   --chat-column: 780px;
 }
 :root[data-chat-width='wide'] {
@@ -1180,6 +1185,106 @@ a:hover {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/*
+ * The message box's row gives up room in a fixed order as the box narrows, never wrapping and never cutting a
+ * word without a mark (desktop#1156, state/composerFold.ts; Composer.tsx measures the row and sets data-fold):
+ * 1 the Enter hint goes; 2 Cache, reply speed and the project or folder keep their icons; 3 the model's name may
+ * end in "…"; 4 the model's name, the context %, Cache, speed and the project fold into one "…" chip. The model
+ * chip keeps the approval mode's mark, and Send stays.
+ */
+.composer-row > * {
+  flex: none;
+}
+
+.chip-words {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The "…" menu opens over the row's left edge, so it stays inside a narrow message box. */
+.composer-row {
+  position: relative;
+}
+
+.composer-more-chip {
+  display: none;
+  padding: 0 9px;
+}
+
+.composer-row:not([data-fold='0']) > .hint {
+  display: none;
+}
+
+.composer-row:not([data-fold='0']) > .send {
+  margin-left: auto;
+}
+
+.composer-row:is([data-fold='2'], [data-fold='3']) > :is(.prompt-cache-chip, .reply-speed-chip, .project-chip, .folder-chip) {
+  width: 26px;
+  padding: 0;
+  justify-content: center;
+}
+
+.composer-row:is([data-fold='2'], [data-fold='3']) > :is(.prompt-cache-chip, .reply-speed-chip, .project-chip, .folder-chip) > .chip-words {
+  display: none;
+}
+
+.composer-row[data-fold='3'] > .model-chip {
+  flex: 0 1 auto;
+  min-width: 7em;
+}
+
+.composer-row[data-fold='4'] > :is(.context-chip, .prompt-cache-chip, .reply-speed-chip, .project-chip, .folder-chip),
+.composer-row[data-fold='4'] > .model-chip:not(:has(> .ico)),
+.composer-row[data-fold='4'] > .model-chip > :not(.ico) {
+  display: none;
+}
+
+.composer-row[data-fold='4'] > .model-chip {
+  width: 26px;
+  padding: 0;
+  justify-content: center;
+}
+
+.composer-row[data-fold='4'] .composer-more-chip {
+  display: inline-flex;
+}
+
+/* The "…" chip's menu: what folded, one row each, its name then what its chip said; a row opens what its chip opens. */
+.composer-row .composer-more-menu {
+  top: auto;
+  bottom: calc(100% + 4px);
+  left: 0;
+  width: min(260px, 100%);
+}
+
+.composer-more-menu button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+.composer-more-menu button:disabled {
+  cursor: default;
+  opacity: 1;
+}
+
+.composer-more-label {
+  flex: none;
+  color: var(--text-3);
+}
+
+.composer-more-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
 }
 
 .send {
@@ -1940,26 +2045,7 @@ body.resizing-columns {
   width: var(--list-width, clamp(240px, 28vw, 320px));
 }
 
-.composer-row .chip {
-  flex: 0 1 auto;
-  min-width: 0;
-}
-
-.composer-row .hint {
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-@media (max-width: 1000px) {
-  .composer-row .hint {
-    display: none;
-  }
-  .composer-row .send {
-    margin-left: auto;
-  }
-}
+/* The message box's chips give up room by measure, not by the window's width: see .composer-row's folds. */
 
 /*
  * Scrollbars like the platform's overlay ones (Eric, 2026-11-26: they stood
@@ -12164,10 +12250,25 @@ button.secondary.danger {
   overflow-y: auto;
 }
 
+/* One line per bot at a fixed width, a long name ending in "…"; the @handle is in the row's tooltip (desktop#1156, option B). */
+.mention-menu {
+  width: 250px;
+  min-width: 0;
+  max-width: calc(100vw - 32px);
+}
+
 .mention-menu button {
   display: flex;
-  align-items: baseline;
-  gap: 8px;
+  align-items: center;
+  min-width: 0;
+  height: 32px;
+}
+
+.mention-menu-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* A teammate's message in the chat: a note with its name, what it said one click away. */
@@ -15266,15 +15367,24 @@ main.docked-pulse.pulse-page {
   padding-bottom: 14px;
 }
 
+/* Beside the Chats list the message box ends level with the list's island, the shell's gap under both (desktop#1156). */
+.chats-section .chat .composer-wrap {
+  padding-bottom: 0;
+}
+
 .composer {
   border-color: var(--glass-line);
   background: var(--glass-strong);
   box-shadow: var(--glass-shadow);
 }
 
-/* The chat's header floats as glass pills: its title on the left, its buttons together on the right. */
+/*
+ * The chat's header floats as glass pills: its title on the left, its buttons together on the right, on the
+ * column's edges (desktop#1156), so the title, the text and the message box share two edges: the composer's
+ * inset where the pane is narrower than the column, else half the room the column leaves.
+ */
 .chat-head.soft {
-  padding: 0 4px 0 6px;
+  padding: 0 max(var(--composer-inline-padding), calc((100% - var(--chat-column)) / 2));
 }
 
 .chat-head.soft > .chat-titles {

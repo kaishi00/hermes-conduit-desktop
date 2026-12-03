@@ -31,11 +31,12 @@ export function ChatWidthSetting() {
           }}
           aria-label={t('Chat width')}
         >
+          <option value="auto">{t('Auto')}</option>
           <option value="comfortable">{t('Comfortable')}</option>
           <option value="wide">{t('Wide')}</option>
           <option value="full">{t('Full width')}</option>
         </Select>
-        <p className="meta">{t('How much of a wide window the chat uses. Comfortable keeps lines easiest to read.')}</p>
+        <p className="meta">{t('How much of a wide window the chat uses. Auto widens the chat as the window grows; Comfortable keeps lines easiest to read.')}</p>
       </dd>
     </>
   )

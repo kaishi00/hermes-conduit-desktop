@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 const picture = '../src/renderer/src/components/Picture.tsx'
 const media = '../src/renderer/src/state/media.ts'
 const markdown = '../src/renderer/src/components/Markdown.tsx'
+const chatPicturesPath = '../src/renderer/src/state/chatPictures.ts'
 
 type Source = { key: string; name: string; kept: () => string | null | undefined }
 type PictureModule = {
@@ -189,7 +190,7 @@ describe("the chat's pictures, oldest first", () => {
   })
 
   it('lists attached pictures, MEDIA: pictures and Markdown pictures in the order the chat draws them', async () => {
-    const { chatPictures } = (await import(/* @vite-ignore */ '../src/renderer/src/state/chatPictures.ts')) as {
+    const { chatPictures } = (await import(/* @vite-ignore */ chatPicturesPath)) as {
       chatPictures: (items: unknown[]) => unknown[]
     }
     expect(
