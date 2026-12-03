@@ -232,9 +232,9 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
     const decision = sideDecision.current
     if (!decision) return null
     const on = await decision.decided
-    // A newer call took over while this waited: it didn't go, rather than going to the chat.
-    if (sideDecision.current !== decision) return false
     if (!on) return null
+    // A side chat call's request that a newer call overtook didn't go, rather than going to the chat.
+    if (sideDecision.current !== decision) return false
     let data = sideDataRef.current
     for (let waited = 0; !data && waited < SIDE_BRIDGE_WAIT_MS && sideDecision.current === decision; waited += 50) {
       await new Promise(resolve => setTimeout(resolve, 50))
