@@ -16266,6 +16266,8 @@ button.rail-brand-button:hover {
  */
 .model-chip {
   gap: 5px;
+  /* The outline eases in and out, as the phone's does (hermes-conduit#3790): a color fade, so Reduce Motion keeps it. */
+  transition: border-color 0.15s ease;
 }
 .model-chip-name {
   min-width: 0;
