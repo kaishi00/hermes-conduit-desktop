@@ -13,7 +13,7 @@
  */
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync, copyFileSync, statSync } from 'node:fs'
-import { delimiter, join } from 'node:path'
+import { join, posix, win32 } from 'node:path'
 
 /** A Chromium browser whose sign-ins can be copied, where it keeps them and where its program is. */
 export interface SigninBrowser {
@@ -75,6 +75,7 @@ export interface FoundBrowser {
 /** Where `browser` keeps its profiles on this computer, or null when it has none. */
 export function browserDataDir(browser: SigninBrowser, computer: Computer): string | null {
   const { platform, home, env } = computer
+  const join = pathsOf(platform).join
   let dir: string
   if (platform === 'darwin') dir = join(home, 'Library', 'Application Support', ...browser.mac.support)
   else if (platform === 'win32') dir = join(env.LOCALAPPDATA || join(home, 'AppData', 'Local'), ...browser.windows.data)
@@ -85,6 +86,7 @@ export function browserDataDir(browser: SigninBrowser, computer: Computer): stri
 /** Where `browser`'s program is on this computer, or null. */
 export function browserExe(browser: SigninBrowser, computer: Computer): string | null {
   const { platform, home, env } = computer
+  const { join, delimiter } = pathsOf(platform)
   let candidates: string[]
   if (platform === 'darwin') candidates = ['/Applications', join(home, 'Applications')].map(root => join(root, browser.mac.app))
   else if (platform === 'win32') {
@@ -95,6 +97,11 @@ export function browserExe(browser: SigninBrowser, computer: Computer): string |
     candidates = browser.linux.bins.flatMap(bin => [...path.map(dir => join(dir, bin)), join('/opt', bin, bin), join('/snap/bin', bin)])
   }
   return candidates.find(path => computer.isFile(path)) ?? null
+}
+
+/** The path rules of the computer's own system, whatever system reads them (the tests run each on any). */
+function pathsOf(platform: NodeJS.Platform): typeof posix {
+  return platform === 'win32' ? win32 : posix
 }
 
 /** The browsers on this computer with both a profile and a program: the ones whose sign-ins can be copied. */
@@ -247,8 +254,9 @@ async function backupStore(from: string, to: string): Promise<void> {
       }
     }
   } catch (error) {
-    // A store the running browser holds shut (Windows) can't be read any way: say so rather than copy half of it.
-    if (/locked|busy|EBUSY|EPERM/i.test(String(error))) throw error
+    // A store the running browser holds shut (Chrome and Edge on Windows: SQLite can't even open it) can't be read
+    // any way: say so rather than copy half of it.
+    if (/locked|busy|EBUSY|EPERM|unable to open/i.test(String(error))) throw error
   }
   copyFileSync(from, to)
   if (existsSync(`${from}-wal`)) copyFileSync(`${from}-wal`, `${to}-wal`)

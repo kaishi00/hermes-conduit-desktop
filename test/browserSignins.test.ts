@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { join } from 'node:path'
+import { posix, win32 } from 'node:path'
 import { SIGNIN_BROWSERS, browserDataDir, browserExe, cookieToSet, copyLocalState, copyLostSignins, devToolsAddress, foundBrowsers, hiddenBrowserArgs, lastUsedProfile, type Computer } from '../src/main/browserSignins'
 
 const chrome = SIGNIN_BROWSERS.find(each => each.id === 'chrome')!
@@ -10,8 +10,8 @@ function computer(platform: NodeJS.Platform, files: string[], dirs: string[], en
 
 describe("the user's own browsers on this computer (desktop#1143)", () => {
   it("finds Chrome on a Mac by its profile and its program", () => {
-    const data = join('/Users/kev', 'Library', 'Application Support', 'Google', 'Chrome')
-    const exe = join('/Applications', 'Google Chrome.app/Contents/MacOS/Google Chrome')
+    const data = posix.join('/Users/kev', 'Library', 'Application Support', 'Google', 'Chrome')
+    const exe = posix.join('/Applications', 'Google Chrome.app/Contents/MacOS/Google Chrome')
     const mac = computer('darwin', [exe], [data])
     expect(browserDataDir(chrome, mac)).toBe(data)
     expect(browserExe(chrome, mac)).toBe(exe)
@@ -21,8 +21,8 @@ describe("the user's own browsers on this computer (desktop#1143)", () => {
   it('finds Edge on Windows under its own folders', () => {
     const edge = SIGNIN_BROWSERS.find(each => each.id === 'edge')!
     const env = { LOCALAPPDATA: 'C:\\Users\\kev\\AppData\\Local', 'PROGRAMFILES(X86)': 'C:\\Program Files (x86)' }
-    const data = join(env.LOCALAPPDATA, 'Microsoft', 'Edge', 'User Data')
-    const exe = join(env['PROGRAMFILES(X86)'], 'Microsoft', 'Edge', 'Application', 'msedge.exe')
+    const data = win32.join(env.LOCALAPPDATA, 'Microsoft', 'Edge', 'User Data')
+    const exe = win32.join(env['PROGRAMFILES(X86)'], 'Microsoft', 'Edge', 'Application', 'msedge.exe')
     const win = computer('win32', [exe], [data], env)
     expect(browserDataDir(edge, win)).toBe(data)
     expect(browserExe(edge, win)).toBe(exe)
@@ -36,9 +36,9 @@ describe("the user's own browsers on this computer (desktop#1143)", () => {
   })
 
   it('leaves out a browser with a profile and no program, or a program and no profile', () => {
-    const data = join('/Users/kev', 'Library', 'Application Support', 'Google', 'Chrome')
+    const data = posix.join('/Users/kev', 'Library', 'Application Support', 'Google', 'Chrome')
     expect(foundBrowsers(computer('darwin', [], [data]))).toEqual([])
-    expect(foundBrowsers(computer('darwin', [join('/Applications', 'Google Chrome.app/Contents/MacOS/Google Chrome')], []))).toEqual([])
+    expect(foundBrowsers(computer('darwin', [posix.join('/Applications', 'Google Chrome.app/Contents/MacOS/Google Chrome')], []))).toEqual([])
   })
 })
 
