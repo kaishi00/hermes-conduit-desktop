@@ -142,10 +142,10 @@ function firefoxRoots(computer: Computer): string[] {
 }
 
 /**
- * The profile Firefox opens, from profiles.ini: an install's Default (Firefox 67 and later), else the profile marked
- * Default=1, else the only one. Relative paths are under the folder profiles.ini is in. Null for none.
+ * The profiles Firefox opens, from profiles.ini, first choice first: each install's Default (Firefox 67 and later),
+ * then the profile marked Default=1, else the only one. Relative paths are under the folder profiles.ini is in.
  */
-export function firefoxDefaultProfile(ini: string, root: string, platform: NodeJS.Platform): string | null {
+export function firefoxDefaultProfiles(ini: string, root: string, platform: NodeJS.Platform): string[] {
   const sections: { name: string; keys: Record<string, string> }[] = []
   for (const raw of ini.split(/\r?\n/)) {
     const line = raw.trim()
@@ -159,13 +159,21 @@ export function firefoxDefaultProfile(ini: string, root: string, platform: NodeJ
   const { join, isAbsolute } = pathsOf(platform)
   const profiles = sections.filter(each => /^Profile\d+$/.test(each.name) && each.keys.Path)
   const at = (path: string, relative: boolean) => (relative || !isAbsolute(path) ? join(root, ...path.split('/')) : path)
-  const install = sections.find(each => each.name.startsWith('Install') && each.keys.Default)
-  if (install) {
-    const named = profiles.find(each => each.keys.Path === install.keys.Default)
-    return at(install.keys.Default, named ? named.keys.IsRelative !== '0' : true)
-  }
+  // One [Install…] section per Firefox installed (release, ESR, Developer Edition), each naming its default profile.
+  const installs = sections
+    .filter(each => each.name.startsWith('Install') && each.keys.Default)
+    .map(install => {
+      const named = profiles.find(each => each.keys.Path === install.keys.Default)
+      return at(install.keys.Default, named ? named.keys.IsRelative !== '0' : true)
+    })
   const chosen = profiles.find(each => each.keys.Default === '1') ?? (profiles.length === 1 ? profiles[0] : undefined)
-  return chosen ? at(chosen.keys.Path, chosen.keys.IsRelative !== '0') : null
+  const fallback = chosen ? [at(chosen.keys.Path, chosen.keys.IsRelative !== '0')] : []
+  return [...new Set([...installs, ...fallback])]
+}
+
+/** The profile Firefox opens by default, from its profiles.ini, or null. */
+export function firefoxDefaultProfile(ini: string, root: string, platform: NodeJS.Platform): string | null {
+  return firefoxDefaultProfiles(ini, root, platform)[0] ?? null
 }
 
 /** Firefox's profile on this computer that holds its sign-ins (cookies.sqlite), or null. */
@@ -173,8 +181,8 @@ export function firefoxProfile(computer: Computer): string | null {
   const join = pathsOf(computer.platform).join
   for (const root of firefoxRoots(computer)) {
     const ini = computer.read?.(join(root, 'profiles.ini'))
-    const profile = ini ? firefoxDefaultProfile(ini, root, computer.platform) : null
-    if (profile && computer.isFile(join(profile, 'cookies.sqlite'))) return profile
+    const profile = ini ? firefoxDefaultProfiles(ini, root, computer.platform).find(each => computer.isFile(join(each, 'cookies.sqlite'))) : undefined
+    if (profile) return profile
   }
   return null
 }
@@ -198,10 +206,11 @@ export interface FirefoxCookieRow {
  */
 export function firefoxCookie(row: FirefoxCookieRow, now = Date.now()): DevToolsCookie | null {
   if (!row?.name || !row.host || typeof row.value !== 'string' || row.originAttributes) return null
-  // Firefox counts seconds, and milliseconds since its cookie store's version 16.
+  // Firefox counted seconds, and milliseconds since its cookie store's version 16 (CookiePersistentStorage.cpp).
   const expiry = Number(row.expiry)
   const expires = expiry > 1e11 ? expiry / 1000 : expiry
   if (!(expires > now / 1000)) return null
+  // nsICookie: SAMESITE_NONE 0, SAMESITE_LAX 1, SAMESITE_STRICT 2, SAMESITE_UNSET 256 (left to the browser's default).
   const sameSite = ({ 0: 'None', 1: 'Lax', 2: 'Strict' } as const)[row.sameSite as 0 | 1 | 2]
   return { name: row.name, value: row.value, domain: row.host, path: row.path || '/', expires, secure: Boolean(row.isSecure), httpOnly: Boolean(row.isHttpOnly), ...(sameSite ? { sameSite } : {}) }
 }
@@ -550,7 +559,8 @@ async function copyFirefoxSignins(found: FoundBrowser, jar: CookieJar, tempRoot:
       return { ok: false, failure: heldShut(error) ? 'in-use' : 'failed', detail: String(error) }
     }
     const sqlite = (await import('node:sqlite')) as unknown as { DatabaseSync: new (path: string, options?: { readOnly?: boolean }) => { prepare(sql: string): { all(): unknown[] }; close(): void } }
-    const db = new sqlite.DatabaseSync(copy, { readOnly: true })
+    // Not read-only: a copy made without SQLite's backup carries a -wal and no -shm, which only a writer can open.
+    const db = new sqlite.DatabaseSync(copy)
     let rows: FirefoxCookieRow[]
     try {
       rows = db.prepare('SELECT name, value, host, path, expiry, isSecure, isHttpOnly, sameSite, originAttributes FROM moz_cookies').all() as FirefoxCookieRow[]

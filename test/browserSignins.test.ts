@@ -139,6 +139,14 @@ describe('Firefox, whose sign-ins every system can share (desktop#1143)', () => 
     expect(firefoxProfile(pc)).toBe(profile)
     expect(foundBrowsers(pc)).toEqual([{ id: 'firefox', name: 'Firefox', dataDir: profile, exe: '', locked: false }])
     expect(firefoxProfile(computer('win32', [], [], {}, { [win32.join(root, 'profiles.ini')]: '[Install1]\nDefault=Profiles/x.default-release\n' }))).toBeNull()
+
+  })
+
+  it('takes the Firefox install whose profile holds a cookie store when several are installed', () => {
+    const root = win32.join('C:\\Users\\kev', 'AppData', 'Roaming', 'Mozilla', 'Firefox')
+    const esr = win32.join(root, 'Profiles', 'y.default-esr')
+    const ini = '[Install1]\nDefault=Profiles/x.default-release\n[Install2]\nDefault=Profiles/y.default-esr\n'
+    expect(firefoxProfile(computer('win32', [win32.join(esr, 'cookies.sqlite')], [], {}, { [win32.join(root, 'profiles.ini')]: ini }))).toBe(esr)
   })
 
   it('takes a live cookie as the bot’s browser does, and leaves out spent, container and partitioned ones', () => {
