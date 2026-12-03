@@ -194,7 +194,7 @@ export function SharedBrowserSetting({ bots, host }: { bots: readonly { name: st
           ) : null}
           <p className="meta">
             {copied[key] ??
-              (sources && offered && !offered.length
+              (sources && !offered?.length
                 ? noSigninSourceNote(sources.filter(each => each.locked), name)
                 : t('Signs {bot}’s browser in where you’re signed in in your own browser, passkey and Google sign-ins included. Your passwords stay there. Copy again for newer sign-ins.', { bot: name }))}
           </p>

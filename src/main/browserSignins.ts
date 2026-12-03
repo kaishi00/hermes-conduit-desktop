@@ -209,6 +209,8 @@ export function firefoxCookie(row: FirefoxCookieRow, now = Date.now()): DevTools
   // Firefox counted seconds, and milliseconds since its cookie store's version 16 (CookiePersistentStorage.cpp).
   const expiry = Number(row.expiry)
   const expires = expiry > 1e11 ? expiry / 1000 : expiry
+  // Firefox never writes a session cookie to cookies.sqlite (CookiePersistentStorage skips IsSession()), so every
+  // row has an expiry; 0 or past is gone.
   if (!(expires > now / 1000)) return null
   // nsICookie: SAMESITE_NONE 0, SAMESITE_LAX 1, SAMESITE_STRICT 2, SAMESITE_UNSET 256 (left to the browser's default).
   const sameSite = ({ 0: 'None', 1: 'Lax', 2: 'Strict' } as const)[row.sameSite as 0 | 1 | 2]
