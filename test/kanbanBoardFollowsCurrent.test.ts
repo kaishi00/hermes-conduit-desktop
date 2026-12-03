@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderHook, settle } from './hookHarness'
 import { BOARD_POLL_MS } from '../src/renderer/src/state/kanban'
-import { COALESCE_MS } from '../src/renderer/src/state/kanbanEvents'
+import { COALESCE_MS, LIVE_BOARD_POLL_MS } from '../src/renderer/src/state/kanbanEvents'
 import { setKanbanHost, useKanban } from '../src/renderer/src/state/useKanban'
 import type { LiveSocketEvent } from '../src/shared/ipc'
 
@@ -22,6 +22,8 @@ let boardsFails = 0
 let liveBoard = false
 /** Boards answers held back, so a test can deliver an older one after a newer switch. */
 let heldBoards: (() => void)[] | null = null
+/** A board answer held back, so a test can act while the poll's board read is out. */
+let heldBoard: (() => void)[] | null = null
 /** The window's live socket listener, as the main process would call it. */
 let heard: ((event: LiveSocketEvent) => void) | null = null
 
@@ -65,7 +67,13 @@ function answer(_host: string | null, path: string): Outcome | Promise<Outcome> 
     }
     return { ok: true, result: boards() }
   }
-  if (path.startsWith('/api/plugins/kanban/board')) return { ok: true, result: board() }
+  if (path.startsWith('/api/plugins/kanban/board')) {
+    if (heldBoard) {
+      const snapshot = board()
+      return new Promise<Outcome>(resolve => heldBoard!.push(() => resolve({ ok: true, result: snapshot })))
+    }
+    return { ok: true, result: board() }
+  }
   return { ok: true, result: {} }
 }
 
@@ -80,6 +88,7 @@ beforeEach(() => {
   boardsFails = 0
   liveBoard = false
   heldBoards = null
+  heldBoard = null
   heard = null
   ;(window as unknown as { conduit: unknown }).conduit = {
     httpOutcome: async (_method: string, path: string) => answer(null, path),
@@ -96,7 +105,7 @@ beforeEach(() => {
 
 afterEach(() => vi.useRealTimers())
 
-const currentSlug = (hook: ReturnType<typeof renderHook<undefined, ReturnType<typeof useKanban>>>) =>
+const currentSlug = (hook: { result: () => ReturnType<typeof useKanban> }) =>
   hook.result().lists[0]?.boards.find(row => row.current)?.slug ?? null
 
 describe('the board another client makes current (desktop#1135)', () => {
@@ -227,6 +236,8 @@ describe('the board another client makes current (desktop#1135)', () => {
     setKanbanHost('follow-race')
     const hook = renderHook(() => useKanban(true, true), undefined)
     await settle()
+    // The socket opens, as it does in the app: from here the board's poll is the backstop, every 60 s.
+    act(() => heard?.({ id: 'live-1', type: 'open' }))
     expect(currentSlug(hook)).toBe('seabag')
     // Past the throttle: the first switch's boards read goes out, and is held.
     await vi.advanceTimersByTimeAsync(6_000)
@@ -250,13 +261,56 @@ describe('the board another client makes current (desktop#1135)', () => {
     heldBoards = null
     await act(async () => releases.forEach(release => release()))
     await settle()
-    // The read that went out before the second switch still throttles the next ask; the tick after it asks again.
+    // The read that went out before the second switch still throttles the tick at the poll's pace; with the stream up,
+    // the tick after it comes at the 60 s backstop and asks again.
     await vi.advanceTimersByTimeAsync(BOARD_POLL_MS)
     await settle()
-    await vi.advanceTimersByTimeAsync(BOARD_POLL_MS)
+    expect(boardsReads).toBe(2)
+    await vi.advanceTimersByTimeAsync(LIVE_BOARD_POLL_MS)
     await settle()
     expect(currentSlug(hook)).toBe('third')
     expect(boardsReads).toBe(3)
+    hook.unmount()
+  })
+
+  it('keeps the boards owed when a direct read overtakes the follow and fails', async () => {
+    vi.useFakeTimers()
+    liveBoard = true
+    setKanbanHost('follow-overtaken')
+    const hook = renderHook((p: { connected: boolean }) => useKanban(p.connected, true), { connected: true })
+    await settle()
+    expect(currentSlug(hook)).toBe('seabag')
+    // Past the throttle: a switch's boards read goes out, and is held.
+    await vi.advanceTimersByTimeAsync(6_000)
+    heldBoards = []
+    current = 'other'
+    act(() => deliver(['b'], 1))
+    await vi.advanceTimersByTimeAsync(COALESCE_MS)
+    await settle()
+    expect(boardsReads).toBe(2)
+    expect(currentSlug(hook)).toBe('seabag')
+    // Reconnecting starts a boards read of its own, and that one is a blip.
+    boardsFails = 1
+    heldBoard = []
+    hook.rerender({ connected: false })
+    hook.rerender({ connected: true })
+    expect(boardsReads).toBe(3)
+    // The held answer lands after that read started: it applied no list, so the follow stays owed, and the newer
+    // read's failure must not count as its answer either.
+    const [releaseBoards] = heldBoards!
+    heldBoards = null
+    await act(async () => releaseBoards!())
+    await settle()
+    const releases = heldBoard!
+    heldBoard = null
+    await act(async () => releases.forEach(release => release()))
+    await settle()
+    expect(currentSlug(hook)).toBe('seabag')
+    // The next tick asks the boards again, so the old board's filter does not stay for the session.
+    await vi.advanceTimersByTimeAsync(BOARD_POLL_MS)
+    await settle()
+    expect(currentSlug(hook)).toBe('other')
+    expect(boardsReads).toBe(4)
     hook.unmount()
   })
 })
