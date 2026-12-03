@@ -3762,47 +3762,55 @@ function Shell({
                 onClose={() => setArtifactsOpen(false)}
                 tabs={panelTabBar}
               />
-            ) : showWork && workBeside ? (
-              <BesideChatPane
-                key={`work:${workBeside.id}`}
-                chat={workBeside}
-                host={status.url ?? ''}
-                sessionAuthority={status.sessionAuthority === true}
-                connected={connected}
-                author={workBot?.title ?? 'Hermes'}
-                face={workBesideFace}
-                display={chatDisplay}
-                onBack={() => setWorkBeside(null)}
-                onOpenChat={() => {
-                  setWorkBeside(null)
-                  setBotsSide(true)
-                  setSelected({ id: workBeside.id, profile: workBeside.profile, title: workBeside.title })
-                }}
-              />
-            ) : showWork ? (
-              <WorkPanel
-                key={selected.profile ?? 'default'}
-                profile={selected.profile}
-                botName={workBot?.title ?? 'Hermes'}
-                snapshot={work.snapshot}
-                error={work.error}
-                onReload={() => void work.reload()}
-                onAnswered={() => void waiting.refresh()}
-                openChat={{ storedId: selected.id, liveId: chat.liveId, botChat: selected.botChat === true || !!openBotChat }}
-                onReadAhead={item => readChatAhead(item.sessionId, selected.profile, statusHost)}
-                onOpenChat={item => {
-                  // Beside its Bot Chat, a workstream opens in the panel's place (issue 3771).
-                  if (inBotChat) {
-                    setWorkBeside({ id: item.sessionId, profile: selected.profile, title: shownTitle(item) })
-                    return
-                  }
-                  // The panel is the bot tab's list of its work: its rows keep the bots beside the chat they open.
-                  setBotsSide(true)
-                  setSelected({ id: item.sessionId, profile: selected.profile, title: shownTitle(item) })
-                }}
-                onClose={() => setWorkOpen(false)}
-                tabs={panelTabBar}
-              />
+            ) : (workOpen && workHere && workBeside) || showWork ? (
+              // Keyed: the list keeps its place while a workstream is open in front of it, and the
+              // workstream stays while a connection blip empties the list (issue 3771).
+              [
+                workBeside ? (
+                  <BesideChatPane
+                    key={`work:${workBeside.id}`}
+                    chat={workBeside}
+                    host={status.url ?? ''}
+                    sessionAuthority={status.sessionAuthority === true}
+                    connected={connected}
+                    author={workBot?.title ?? 'Hermes'}
+                    face={workBesideFace}
+                    display={chatDisplay}
+                    onBack={() => setWorkBeside(null)}
+                    onOpenChat={() => {
+                      setWorkBeside(null)
+                      setBotsSide(true)
+                      setSelected({ id: workBeside.id, profile: workBeside.profile, title: workBeside.title })
+                    }}
+                  />
+                ) : null,
+                showWork ? (
+                  <WorkPanel
+                    key={`list:${selected.profile ?? 'default'}`}
+                    hidden={!!workBeside}
+                    profile={selected.profile}
+                    botName={workBot?.title ?? 'Hermes'}
+                    snapshot={work.snapshot}
+                    error={work.error}
+                    onReload={() => void work.reload()}
+                    onAnswered={() => void waiting.refresh()}
+                    openChat={{ storedId: selected.id, liveId: chat.liveId, botChat: selected.botChat === true || !!openBotChat }}
+                    onReadAhead={item => readChatAhead(item.sessionId, selected.profile, statusHost)}
+                    onOpenChat={item => {
+                      // Beside its Bot Chat, a workstream opens in the panel's place (issue 3771).
+                      if (inBotChat) {
+                        setWorkBeside({ id: item.sessionId, profile: selected.profile, title: shownTitle(item) })
+                        return
+                      }
+                      // The panel is the bot tab's list of its work: its rows keep the bots beside the chat they open.
+                      setBotsSide(true)
+                      setSelected({ id: item.sessionId, profile: selected.profile, title: shownTitle(item) })
+                    }}
+                    onClose={() => setWorkOpen(false)}
+                    tabs={panelTabBar}
+                  />
+                ) : null,
+              ]
             ) : filesOpen && chat.cwd ? (
               <FilesPanel
                 root={chat.cwd}

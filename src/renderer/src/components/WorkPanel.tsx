@@ -39,6 +39,8 @@ import { Orb } from './Orb'
 
 interface Props {
   profile?: string
+  /** A workstream is open in the panel's place: the list stays, out of sight, as it was left (expanded cards, a typed reply, Resolved, its scroll). */
+  hidden?: boolean
   botName: string
   snapshot: WorkSnapshot | null
   error: string | null
@@ -437,7 +439,7 @@ export function AskedQuestionBar({
  * Resolved list. Each card shows where its workstream is, and takes the
  * user's own actions, which skip the Bot Chat's model.
  */
-export function WorkPanel({ profile, botName, snapshot, error, onReload, onAnswered, onOpenChat, onReadAhead, onClose, tabs, openChat }: Props) {
+export function WorkPanel({ profile, hidden, botName, snapshot, error, onReload, onAnswered, onOpenChat, onReadAhead, onClose, tabs, openChat }: Props) {
   const [allRecent, setAllRecent] = useState(false)
   const [resolved, setResolved] = useState<WorkItem[] | null>(null)
   const [resolvedError, setResolvedError] = useState<string | null>(null)
@@ -617,7 +619,7 @@ export function WorkPanel({ profile, botName, snapshot, error, onReload, onAnswe
   )
 
   return (
-    <aside ref={panelRef} className="ws-panel work-panel" aria-label={t('{bot}’s work', { bot: botName })}>
+    <aside ref={panelRef} className="ws-panel work-panel" style={hidden ? { display: 'none' } : undefined} aria-hidden={hidden || undefined} aria-label={t('{bot}’s work', { bot: botName })}>
       {tabs}
       <div className="ws-head">
         {resolved ? (

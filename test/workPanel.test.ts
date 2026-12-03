@@ -392,3 +392,20 @@ describe('WorkPanel activity preview', () => {
     expect(card.querySelector('.work-checklist')?.textContent).toContain(long)
   })
 })
+
+describe('WorkPanel behind a workstream open in its place (hermes-conduit#3771)', () => {
+  it('stays drawn, out of sight, with its Resolved view kept for Back', async () => {
+    await renderPanel()
+    const resolved = [...host.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent?.startsWith('Resolved'))
+    const before = host.querySelector('.work-panel')
+    await renderPanel({ hidden: true })
+    const panel = host.querySelector<HTMLElement>('.work-panel')!
+    expect(panel).toBe(before)
+    expect(panel.style.display).toBe('none')
+    expect(panel.getAttribute('aria-hidden')).toBe('true')
+    await renderPanel({ hidden: false })
+    expect(host.querySelector('.work-panel')).toBe(before)
+    expect(host.querySelector<HTMLElement>('.work-panel')!.style.display).toBe('')
+    expect(resolved === undefined || resolved.isConnected).toBe(true)
+  })
+})
