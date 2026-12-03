@@ -313,6 +313,49 @@ describe('the board another client makes current (desktop#1135)', () => {
     expect(boardsReads).toBe(4)
     hook.unmount()
   })
+
+  it('counts an overtaken follow as answered when the newer read applied a fresh list', async () => {
+    vi.useFakeTimers()
+    liveBoard = true
+    setKanbanHost('follow-overtaken-ok')
+    const hook = renderHook((p: { connected: boolean }) => useKanban(p.connected, true), { connected: true })
+    await settle()
+    expect(currentSlug(hook)).toBe('seabag')
+    // Past the throttle: a switch's boards read goes out, and is held.
+    await vi.advanceTimersByTimeAsync(6_000)
+    heldBoards = []
+    current = 'other'
+    act(() => deliver(['b'], 1))
+    await vi.advanceTimersByTimeAsync(COALESCE_MS)
+    await settle()
+    expect(boardsReads).toBe(2)
+    expect(currentSlug(hook)).toBe('seabag')
+    // Reconnecting starts a boards read of its own, and this one brings the new list in place. Its board read is held
+    // too, so the poll's tick cannot ask anything of its own until both answers are in.
+    const [releaseFollow] = heldBoards!
+    heldBoards = null
+    heldBoard = []
+    hook.rerender({ connected: false })
+    hook.rerender({ connected: true })
+    await settle()
+    expect(boardsReads).toBe(3)
+    expect(currentSlug(hook)).toBe('other')
+    // The held answer lands after that read applied its list: the read that overtook it did answer the question, so
+    // the follow is settled instead of owed.
+    await act(async () => releaseFollow!())
+    await settle()
+    expect(currentSlug(hook)).toBe('other')
+    const releases = heldBoard!
+    heldBoard = null
+    await act(async () => releases.forEach(release => release()))
+    await settle()
+    // Nothing is owed, so the next tick does not ask the boards again.
+    await vi.advanceTimersByTimeAsync(LIVE_BOARD_POLL_MS)
+    await settle()
+    expect(currentSlug(hook)).toBe('other')
+    expect(boardsReads).toBe(3)
+    hook.unmount()
+  })
 })
 
 describe('the board another client makes current, drawn (desktop#1135)', () => {
