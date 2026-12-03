@@ -669,6 +669,8 @@ export function fieldValue(config: unknown, field: Field): boolean | number | st
       if (field.control.kind === 'timezone') return typeof raw === 'string' ? raw : ''
       return typeof raw === 'string' ? raw : typeof raw === 'number' ? String(raw) : field.control.defaultValue
     default: {
+      // YAML reads a bare `off` as false (approvalModeIn): Settings shows Off, as the model panel does.
+      if (field.key === 'approvals.mode' && raw === false) return 'off'
       const value = typeof raw === 'string' && raw ? raw : field.control.defaultValue
       // No engine goes by "default" or "custom" (an older Conduit saved them): Hermes runs its compressor.
       return field.key === 'context.engine' && (value === 'default' || value === 'custom') ? 'compressor' : value

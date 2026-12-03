@@ -7,7 +7,9 @@ const rule = (selector: string) => css.match(new RegExp(`(?:^|\\n)${selector.rep
 
 describe('chat width column (Reddit, 2026-11-29)', () => {
   it('sets the column for each choice', () => {
-    expect(rule(':root')).toMatch(/--chat-column:\s*780px/)
+    // Auto, the default, grows with the chat pane from 780 px, 80% of it, up to 1320 px (desktop#1156).
+    expect(rule(':root')).toMatch(/--chat-column:\s*clamp\(780px, 80cqw, 1320px\)/)
+    expect(rule(":root[data-chat-width='comfortable']")).toMatch(/--chat-column:\s*780px/)
     expect(rule(":root[data-chat-width='wide']")).toMatch(/--chat-column:\s*1040px/)
     expect(rule(":root[data-chat-width='full']")).toMatch(/--chat-column:\s*100%/)
     expect(rule(":root[data-chat-width='full'] .transcript-inner")).toMatch(/max-width:\s*none/)
@@ -25,7 +27,12 @@ describe('chat width column (Reddit, 2026-11-29)', () => {
   })
 
   it('leaves no fixed chat column width behind', () => {
-    expect(css.match(/\b(?:780|760|736|828)px/g)).toEqual(['780px'])
+    expect(css.match(/\b(?:780|760|736|828)px/g)).toEqual(['780px', '780px'])
+  })
+
+  it('lines the header up with the column and the composer with the Chats list (desktop#1156)', () => {
+    expect(css).toMatch(/\.chat-head\.soft\s*\{\s*padding:\s*0 max\(var\(--composer-inline-padding\), calc\(\(100% - var\(--chat-column\)\) \/ 2\)\)/)
+    expect(rule('.chats-section .chat .composer-wrap')).toMatch(/padding-bottom:\s*0/)
   })
 })
 
@@ -51,16 +58,19 @@ describe('chat width state', () => {
   it('draws, keeps and follows the choice', async () => {
     const { applyChatWidth, chatWidthFromStorage, followChatWidth, readChatWidth } = await import('../src/renderer/src/state/chatWidth')
     const dataset = document.documentElement.dataset
-    expect(readChatWidth()).toBe('comfortable')
+    expect(readChatWidth()).toBe('auto')
     applyChatWidth('wide')
     expect(dataset.chatWidth).toBe('wide')
     expect(store.get('conduit.chatWidth')).toBe('wide')
     applyChatWidth('comfortable')
+    expect(dataset.chatWidth).toBe('comfortable')
+    expect(store.get('conduit.chatWidth')).toBe('comfortable')
+    applyChatWidth('auto')
     expect(dataset.chatWidth).toBeUndefined()
     expect(store.has('conduit.chatWidth')).toBe(false)
 
     expect(chatWidthFromStorage({ key: 'other', newValue: 'full' })).toBeNull()
-    expect(chatWidthFromStorage({ key: 'conduit.chatWidth', newValue: 'nonsense' })).toBe('comfortable')
+    expect(chatWidthFromStorage({ key: 'conduit.chatWidth', newValue: 'nonsense' })).toBe('auto')
 
     store.set('conduit.chatWidth', 'full')
     followChatWidth()

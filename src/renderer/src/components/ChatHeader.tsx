@@ -84,15 +84,15 @@ export function ChatHeader({
   const more = useHeaderMenu()
   const [headRef, width] = useElementWidth<HTMLDivElement>()
   const fold = headerFold(width)
-  // Folded, the buttons that don't fit come first in the menu, each as its own line.
+  // Folded, the buttons that don't fit come first in the menu, each as its own line;
+  // a disabled one is left out, as a menu line can't be greyed.
+  const foldLine = (key: string, button: HeaderButton | undefined): HeaderMenuItem | null =>
+    button && !button.disabled ? { key, label: button.label, title: button.title ?? button.label, onClick: button.onClick } : null
   const folded: HeaderMenuItem[] =
     fold === 'folded'
-      ? ([
-          newWindow && !newWindow.disabled ? { key: 'fold-window', label: newWindow.label, title: newWindow.title, onClick: newWindow.onClick } : null,
-          browser && !browser.disabled ? { key: 'fold-browser', label: browser.label, title: browser.title, onClick: browser.onClick } : null,
-          screen ? { key: 'fold-screen', label: screen.label, title: screen.title, onClick: screen.onClick } : null,
-          bench ? { key: 'fold-bench', label: bench.label, title: bench.title, onClick: bench.onClick } : null
-        ] as (HeaderMenuItem | null)[]).filter((item): item is HeaderMenuItem => item !== null)
+      ? [foldLine('fold-window', newWindow), foldLine('fold-browser', browser), foldLine('fold-screen', screen), foldLine('fold-bench', bench)].filter(
+          (item): item is HeaderMenuItem => item !== null
+        )
       : []
   const all = [...folded, ...(menu ?? [])]
   const items = all.length ? all : null

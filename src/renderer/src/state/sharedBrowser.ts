@@ -68,6 +68,12 @@ export function shownBrowserWidth(stored: number | null, room: number): number {
   return Math.min(stored ?? most, most, BROWSER_COLUMN.max)
 }
 
+/** The browser divider's bounds in that room: dragging and its End key stop at the most it shows. */
+export function browserBounds(room: number): ColumnBounds {
+  const max = shownBrowserWidth(null, room)
+  return { ...BROWSER_COLUMN, min: Math.min(BROWSER_COLUMN.min, max), max }
+}
+
 const OPEN_KEY = 'conduit.browserOpen'
 
 /** Whether the browser was left open beside the chat, on this computer. */

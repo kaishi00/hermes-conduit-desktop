@@ -24,7 +24,7 @@ import {
 } from '../src/shared/sharedBrowser'
 import { CLOSED_ADDRESSES_MAX, LATER_OPEN_CHATS, LATER_OPEN_MS, LATER_OPENS_PER_CHAT, LaterOpens, NO_PAGE, PAGE_TEXT_NOTE, PREVIEW_READ_MAX_CHARS, WORKING_BETWEEN_STEPS_MS, WORKING_LINGERS_MS, WorkingLine, answer, botCloses, closedAddresses, failure, openTabs, sameAddress, windowText, withTabs } from '../src/main/sharedBrowserBot'
 import { CHAT_LEAST, PANEL_COLUMN } from '../src/renderer/src/state/columnWidths'
-import { BROWSER_COLUMN, askedDraft, botAtWork, chatNote, clippedBox, coverPoints, drawnBox, reachesOver, shownBrowserWidth, viewedPage } from '../src/renderer/src/state/sharedBrowser'
+import { BROWSER_COLUMN, askedDraft, botAtWork, browserBounds, chatNote, clippedBox, coverPoints, drawnBox, reachesOver, shownBrowserWidth, viewedPage } from '../src/renderer/src/state/sharedBrowser'
 import { closedBody, reportBody, surfaceFor } from '../src/renderer/src/state/turnSurface'
 
 const HOST = 'https://hermes.example.com'
@@ -174,6 +174,12 @@ describe("the browser's panel beside the chat", () => {
     // A room too small for both keeps a panel's least width, and the chat narrows as beside any panel.
     expect(shownBrowserWidth(700, 600)).toBe(PANEL_COLUMN.min)
     expect(shownBrowserWidth(BROWSER_COLUMN.max, 5000)).toBe(BROWSER_COLUMN.max)
+  })
+
+  it('stops its divider at the most it shows', () => {
+    expect(browserBounds(1400)).toEqual({ ...BROWSER_COLUMN, max: 700 })
+    // A small room's most is under the browser's least: the least comes down with it.
+    expect(browserBounds(600)).toEqual({ ...BROWSER_COLUMN, min: PANEL_COLUMN.min, max: PANEL_COLUMN.min })
   })
 
   it('checks the page area in its middle and near its corners', () => {

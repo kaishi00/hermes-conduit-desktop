@@ -61,7 +61,7 @@ import { FilesPanel } from './FilesPanel'
 import { ColumnDivider } from './ColumnDivider'
 import { SharedBrowserPanel } from './SharedBrowser'
 import { browserHeaderButton, useBrowserOpens } from '../state/browserButton'
-import { BROWSER_COLUMN, askedDraft, shownBrowserWidth, useChatBrowser } from '../state/sharedBrowser'
+import { BROWSER_COLUMN, askedDraft, browserBounds, shownBrowserWidth, useChatBrowser } from '../state/sharedBrowser'
 import { FileLinks } from './Markdown'
 import { WorkLinks, type WorkLinkActions } from './WorkLinkCard'
 import { revealMessage } from './Transcript'
@@ -921,7 +921,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
       {shownTab === 'browser' ? (
         <ColumnDivider
           label={t('Browser width')}
-          bounds={BROWSER_COLUMN}
+          bounds={browserBounds(windowWidth)}
           sign={-1}
           width={browserWidth}
           onLive={setBrowserLive}

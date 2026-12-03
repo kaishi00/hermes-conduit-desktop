@@ -22,7 +22,7 @@ describe.skipIf(!existsSync(EXE) || process.platform !== 'linux')('copying a rea
       await exited
       const got: { name: string; value: string; domain?: string }[] = []
       const temp = mkdtempSync(join(tmpdir(), 'conduit-signins-temp-'))
-      const result = await copySignins({ id: 'chromium', name: 'Chromium', dataDir: data, exe: EXE }, { set: async details => void got.push(details) }, temp, root)
+      const result = await copySignins({ id: 'chromium', name: 'Chromium', dataDir: data, exe: EXE, locked: false }, { set: async details => void got.push(details) }, temp, root)
       expect(result).toEqual({ ok: true, copied: 1, skipped: 0 })
       expect(got).toMatchObject([{ name: 'sid', value: 'signed-in', domain: '.example.com' }])
       expect(readdirSync(temp)).toEqual([])
