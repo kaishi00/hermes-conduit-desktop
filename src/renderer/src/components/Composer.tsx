@@ -94,7 +94,7 @@ interface Props {
   reasoning?: string
   /**
    * The approval mode the chat runs under (approvalMark): its mark before the model name, Off with a warm
-   * outline (issue 1061, Eric's pick F; a mark per mode, hermes-conduit PHONE_PR). `held` while the profile's Off holds it.
+   * outline (issue 1061, Eric's pick F; a mark per mode, hermes-conduit#3831). `held` while the profile's Off holds it.
    */
   approval?: { mode: ApprovalMode; held: boolean }
   /** How full the chat's context window is; the ring (shown from the start, at 0% until Hermes says, as the phone's) opens the Context panel. */

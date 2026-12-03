@@ -321,7 +321,7 @@ export function ModelPicker({ chat, profile, defaultModel, onClose, setModel, se
               <SwitchRow label={t('Fast mode')} checked={chat.speed === 'fast'} disabled={!!busy} onChange={on => void apply('speed', () => setSpeed(on ? 'fast' : 'normal'))} />
             )}
             {profileMode ? (
-              // Hermes' approval modes, as Hermes Desktop offers them: one pick for the profile (hermes-conduit PHONE_PR).
+              // Hermes' approval modes, as Hermes Desktop offers them: one pick for the profile (hermes-conduit#3831).
               <div className="model-switch" title={approvalModeHelp(profileMode)}>
                 <span>{t('Approval mode')}</span>
                 <div className="segmented" role="radiogroup" aria-label={t('Approval mode')}>

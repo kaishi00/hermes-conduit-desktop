@@ -20,7 +20,7 @@ describe("the profile's approval mode holding YOLO on (issue 1061)", () => {
   })
 })
 
-describe("Hermes' approval modes on the model chip (hermes-conduit PHONE_PR)", () => {
+describe("Hermes' approval modes on the model chip (hermes-conduit#3831)", () => {
   it('reads the modes Hermes has, and none from an older Hermes', () => {
     expect(approvalModeOf(' Smart ')).toBe('smart')
     expect(approvalModeOf('manual')).toBe('manual')
