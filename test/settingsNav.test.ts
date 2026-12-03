@@ -75,7 +75,9 @@ describe('SettingsNav', () => {
     const models = rows().find(row => row.textContent === 'Models & providers')!
     expect(models.disabled).toBe(true)
     expect(models.title).toBe('Not connected to Hermes.')
-    expect(rows().find(row => row.textContent === 'Edit profile')!.disabled).toBe(true)
+    const edit = rows().find(row => row.textContent === 'Edit profile')!
+    expect(edit.disabled).toBe(true)
+    expect(edit.title).toBe('Not connected to Hermes.')
     expect(rows().find(row => row.textContent === 'Chat')!.disabled).toBe(false)
     expect(host.querySelector('.settings-nav-status')?.getAttribute('aria-label')).toBe('Not connected')
   })

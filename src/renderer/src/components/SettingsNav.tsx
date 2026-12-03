@@ -110,7 +110,12 @@ export function SettingsNav({
               return [
                 row,
                 <li key="edit-profile">
-                  <button className="settings-nav-item" disabled={!onEditProfile} title={t('Edit profile')} onClick={onEditProfile}>
+                  <button
+                    className="settings-nav-item"
+                    disabled={!onEditProfile}
+                    title={onEditProfile || connection === 'open' ? t('Edit profile') : t('Not connected to Hermes.')}
+                    onClick={onEditProfile}
+                  >
                     <Icon name="smile" />
                     <span className="settings-nav-label">{t('Edit profile')}</span>
                   </button>

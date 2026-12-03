@@ -4144,6 +4144,8 @@ function SettingsSubpage({ title, onBack, children }: { title: string; onBack: (
 
 /** The page Settings showed last, opened again when Settings comes back in this window. */
 let lastSettingsPage: Exclude<SettingsPage, 'main'> = 'chat'
+/** The plugin's capabilities as Settings last read them, so a remembered People page opens again without waiting for the read. */
+let lastPluginCapabilities: string[] = []
 
 /** Settings' scrolling pane, the same element for every page, so Back can put it where it was. */
 function SettingsPane({ pane, children }: { pane: RefObject<HTMLElement | null>; children: ReactNode }) {
@@ -4254,13 +4256,15 @@ function Settings({
   // The sidebar and the pane: a search's profile result lands on the sidebar's picker.
   const root = useRef<HTMLDivElement>(null)
   // Multiplayer shows while the host's plugin keeps Links.
-  const [pluginCapabilities, setPluginCapabilities] = useState<string[]>([])
+  const [pluginCapabilities, setPluginCapabilities] = useState<string[]>(lastPluginCapabilities)
   const linksServed = pluginCapabilities.includes(ROOM_LINKS_CAPABILITY)
   // The bot directory's page shows while the host's plugin keeps it.
   const directoryServed = pluginCapabilities.includes(BOT_DIRECTORY_CAPABILITY)
   // Search: the query stays while a found page is open, so Back comes back to the results.
   const [query, setQuery] = useState('')
-  const searching = page === 'main' && query.trim() !== ''
+  // The words stay while a found page is open: the sidebar keeps its narrowing, and Back comes back to the results.
+  const hasQuery = query.trim() !== ''
+  const searching = page === 'main' && hasQuery
   const searchField = useRef<HTMLInputElement>(null)
   const resultList = useRef<HTMLUListElement>(null)
   const [found, setFound] = useState<{ ids: string[]; n: number } | null>(null)
@@ -4273,7 +4277,7 @@ function Settings({
     setHomeRows(previous => (previous.size === drawn.size && [...drawn].every(id => previous.has(id)) ? previous : drawn))
   }, [searching, query])
   const results = useMemo(() => {
-    if (!searching) return []
+    if (!hasQuery) return []
     const offered = settingsIndex().filter(entry =>
       entry.page === 'main'
         ? homeRows.has(entry.id)
@@ -4290,7 +4294,7 @@ function Settings({
                   : true
     )
     return searchSettings(offered, query)
-  }, [searching, query, homeRows, linksServed, directoryServed, status.url, status.hosts])
+  }, [hasQuery, query, homeRows, linksServed, directoryServed, status.url, status.hosts])
   // Multiplayer's home link is off while disconnected, so its results are too.
   const unavailable = (entry: IndexedSetting) =>
     (entry.needs === 'connected' || entry.needs === 'links' || entry.needs === 'directory') && status.phase !== 'open' ? t('Not connected to Hermes.') : null
@@ -4341,7 +4345,9 @@ function Settings({
       .http('GET', PLUGIN_STATUS_PATH, undefined, 8_000)
       .then(body => {
         const plugin = pluginStatus(body)
-        if (live) setPluginCapabilities(plugin.state === 'reported' ? plugin.capabilities : [])
+        if (!live) return
+        lastPluginCapabilities = plugin.state === 'reported' ? plugin.capabilities : []
+        setPluginCapabilities(lastPluginCapabilities)
       })
       .catch(() => undefined)
     return () => {
@@ -4386,7 +4392,7 @@ function Settings({
   // Back from a page lands where Settings was: the results on the one it was opened from.
   useBackScroll(view, pane)
   const speaksWithTitle = useSpeaksWithTitle(profile, view === 'voice' ? voicePage : 'closed')
-  const matches = searching ? results.reduce((counts, entry) => (entry.page === 'main' ? counts : counts.set(entry.page, (counts.get(entry.page) ?? 0) + 1)), new Map<Exclude<SettingsPage, 'main'>, number>()) : null
+  const matches = hasQuery ? results.reduce((counts, entry) => (entry.page === 'main' ? counts : counts.set(entry.page, (counts.get(entry.page) ?? 0) + 1)), new Map<Exclude<SettingsPage, 'main'>, number>()) : null
   const connection = status.phase === 'open' ? 'open' : status.phase === 'connecting' ? 'connecting' : 'closed'
   // Every page is drawn in the same frame, so the sidebar and the scrolling pane stay the same elements from page to page.
   const frame = (children: ReactNode) => (
@@ -4401,12 +4407,13 @@ function Settings({
             setPage('main')
           }}
           onFocus={() => {
-            if (query.trim() && page !== 'main') {
+            if (hasQuery && page !== 'main') {
               opened.current = null
               setPage('main')
             }
           }}
           field={searchField}
+          resultsShown={searching}
           onFirst={open => {
             const first = results.find(entry => !unavailable(entry))
             if (open && first) openFound(first)
@@ -4427,7 +4434,7 @@ function Settings({
         />
       </aside>
       {/* A page's own Back only while a search's results wait behind it: the sidebar shows where you are. */}
-      <SettingsBackShown.Provider value={query.trim() !== ''}>
+      <SettingsBackShown.Provider value={hasQuery}>
         <SettingsPane pane={pane}>{children}</SettingsPane>
       </SettingsBackShown.Provider>
     </div>
@@ -4435,6 +4442,8 @@ function Settings({
   if (view === 'voice' && voicePage)
     return (
       frame(<>
+        {/* A drill-in inside Voice: its Back goes up to Voice, which the sidebar doesn't show, so it's always there. */}
+        <SettingsBackShown.Provider value={true}>
         <SettingsSubpage title={voicePage === 'listens' ? t('Listens with') : t('Speaks with')} onBack={() => setVoicePage(null)}>
           <div className="settings-card settings-card-single">
             <div className="voice-mode-settings">
@@ -4447,6 +4456,7 @@ function Settings({
             </div>
           </div>
         </SettingsSubpage>
+        </SettingsBackShown.Provider>
       </>)
     )
   if (view === 'voice')
