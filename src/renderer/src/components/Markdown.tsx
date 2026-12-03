@@ -17,6 +17,7 @@ import { DesktopCard } from './DesktopCard'
 import { PictureImage, PictureMosaic, pictureFrom } from './Picture'
 import { Icon } from './icons'
 import { SESSION_LINK, sessionInLink } from '../state/workLinks'
+import { pagedPictureAddress } from '../state/chatPictures'
 import { WorkLinks } from './WorkLinkCard'
 import { t } from '@shared/i18n'
 
@@ -225,7 +226,7 @@ export function paragraphPictures(node?: HastNode): { src: string; name: string 
   for (const child of node?.children ?? []) {
     if (child.type === 'element' && child.tagName === 'img') {
       const src = child.properties?.src
-      if (typeof src !== 'string' || !src || !urlTransform(src)) return null
+      if (typeof src !== 'string' || !src || !urlTransform(src) || !pagedPictureAddress(src)) return null
       const alt = child.properties?.alt
       pictures.push({ src, name: typeof alt === 'string' && alt ? alt : t('Image') })
     } else if (child.type === 'element' && child.tagName === 'br') continue

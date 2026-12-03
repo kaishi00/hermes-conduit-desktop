@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { keptPicture, pictureHost, readGatewayPicture } from '../state/gatewayPictures'
 import { t } from '@shared/i18n'
 import { copyPicture, pictureFileName, saveFromUrl } from '../state/saveMedia'
@@ -39,7 +39,7 @@ export function gatewaySource(path: string, name: string, profile?: string, dash
 }
 
 /** The picture's address once read, null when it won't load, undefined while it loads. */
-export function usePicture(source: PictureSource): string | null | undefined {
+export function usePicture(source: PictureSource, wanted = true): string | null | undefined {
   const [src, setSrc] = useState<string | null | undefined>(() => source.kept())
   const { key, from } = source
   useEffect(() => {
@@ -49,6 +49,8 @@ export function usePicture(source: PictureSource): string | null | undefined {
       setSrc(known ?? null)
       return
     }
+    // Not on screen yet: a strip or grid of a long chat's pictures reads only those in view.
+    if (!wanted) return
     setSrc(undefined)
     void source.read().then(url => {
       if (live) setSrc(url)
@@ -58,8 +60,35 @@ export function usePicture(source: PictureSource): string | null | undefined {
     }
     // A new source object for the same picture reads nothing again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, from])
+  }, [key, from, wanted])
   return src
+}
+
+/**
+ * Whether an element has come near the screen inside its scrolling strip or
+ * grid; once seen it stays seen. Without IntersectionObserver every element counts as seen.
+ */
+function useSeen<T extends Element>(): [React.RefCallback<T>, boolean] {
+  const [seen, setSeen] = useState(() => typeof IntersectionObserver === 'undefined')
+  const observer = useRef<IntersectionObserver | null>(null)
+  useEffect(() => () => observer.current?.disconnect(), [])
+  const ref = useCallback(
+    (element: T | null) => {
+      observer.current?.disconnect()
+      if (!element || seen) return
+      observer.current = new IntersectionObserver(
+        entries => {
+          if (!entries.some(entry => entry.isIntersecting)) return
+          setSeen(true)
+          observer.current?.disconnect()
+        },
+        { rootMargin: '200px' }
+      )
+      observer.current.observe(element)
+    },
+    [seen]
+  )
+  return [ref, seen]
 }
 
 interface Viewer {
@@ -212,7 +241,7 @@ function PictureViewer({ shown, onPick, onGrid, onClose }: { shown: Shown; onPic
     act()
   }
   return (
-    <div className="picture-viewer" role="dialog" aria-label={picture.name} onClick={onClose}>
+    <div className="picture-viewer" role="dialog" aria-modal="true" aria-label={picture.name} onClick={onClose}>
       <div className="picture-viewer-stage">
         {src ? (
           <img src={src} alt={picture.name} />
@@ -275,9 +304,10 @@ function ViewerStrip({ pictures, index, onPick }: { pictures: readonly PictureSo
 }
 
 function ViewerThumb({ picture, current, onClick }: { picture: PictureSource; current: boolean; onClick: () => void }) {
-  const src = usePicture(picture)
+  const [seenRef, seen] = useSeen<HTMLButtonElement>()
+  const src = usePicture(picture, seen || current)
   return (
-    <button className={current ? 'picture-thumb current' : 'picture-thumb'} title={picture.name} aria-label={picture.name} aria-current={current || undefined} onClick={onClick}>
+    <button ref={seenRef} className={current ? 'picture-thumb current' : 'picture-thumb'} title={picture.name} aria-label={picture.name} aria-current={current || undefined} onClick={onClick}>
       {src ? <img src={src} alt="" /> : <Icon name="image" />}
     </button>
   )
@@ -293,7 +323,7 @@ function PictureGrid({ pictures, current, onPick, onClose }: { pictures: readonl
   }, [])
   return (
     <div className="picture-grid-backdrop" onClick={onClose}>
-      <div className="picture-grid" role="dialog" aria-label={title} onClick={event => event.stopPropagation()}>
+      <div className="picture-grid" role="dialog" aria-modal="true" aria-label={title} onClick={event => event.stopPropagation()}>
         <div className="picture-grid-head">
           <Icon name="grid" />
           <span className="picture-grid-title">{title}</span>
@@ -313,9 +343,18 @@ function PictureGrid({ pictures, current, onPick, onClose }: { pictures: readonl
 }
 
 function GridTile({ picture, current, onClick, buttonRef }: { picture: PictureSource; current: boolean; onClick: () => void; buttonRef?: React.Ref<HTMLButtonElement> }) {
-  const src = usePicture(picture)
+  const [seenRef, seen] = useSeen<HTMLButtonElement>()
+  const src = usePicture(picture, seen || current)
+  const ref = useCallback(
+    (element: HTMLButtonElement | null) => {
+      seenRef(element)
+      if (typeof buttonRef === 'function') buttonRef(element)
+      else if (buttonRef) (buttonRef as React.MutableRefObject<HTMLButtonElement | null>).current = element
+    },
+    [seenRef, buttonRef]
+  )
   return (
-    <button ref={buttonRef} className={current ? 'picture-grid-tile current' : 'picture-grid-tile'} title={picture.name} aria-label={picture.name} onClick={onClick}>
+    <button ref={ref} className={current ? 'picture-grid-tile current' : 'picture-grid-tile'} title={picture.name} aria-label={picture.name} onClick={onClick}>
       {src ? <img src={src} alt="" /> : <PictureMissing name={picture.name} loading={src === undefined} />}
     </button>
   )

@@ -208,6 +208,66 @@ describe("the chat's pictures, oldest first", () => {
     ])
   })
 
+  it("leaves out code, a link's own picture, and reads a report's @image: lines", async () => {
+    const { chatPictures } = (await import(/* @vite-ignore */ chatPicturesPath)) as { chatPictures: (items: unknown[]) => unknown[] }
+    const reply = [
+      'Write `![x](https://x.test/inline.png)` for a picture:',
+      '```md',
+      '![fenced](https://x.test/fenced.png)',
+      '```',
+      '[![T3](https://x.test/icon.png) Open in T3](https://x.test/t3)',
+      '[![badge](https://x.test/badge.png)](https://x.test/ci)',
+      '![kept](https://x.test/kept.png)'
+    ].join('\n')
+    expect(
+      chatPictures([
+        { kind: 'assistant', key: 'a1', streaming: false, text: reply },
+        { kind: 'cron', key: 'c1', report: 'Done.\n@image:/tmp/chart.png' }
+      ])
+    ).toEqual([
+      { kind: 'here', src: 'https://x.test/kept.png', name: 'kept' },
+      { kind: 'host', path: '/tmp/chart.png', name: 'chart.png' }
+    ])
+  })
+
+  it('reads a strip thumbnail only once it comes into view', async () => {
+    const watched: { element: Element; fire: () => void }[] = []
+    class Observer {
+      constructor(private callback: IntersectionObserverCallback) {}
+      observe(element: Element) {
+        watched.push({ element, fire: () => this.callback([{ isIntersecting: true } as IntersectionObserverEntry], this as never) })
+      }
+      disconnect() {}
+    }
+    const was = (globalThis as { IntersectionObserver?: unknown }).IntersectionObserver
+    Object.assign(globalThis, { IntersectionObserver: Observer })
+    try {
+      const module = (await import(/* @vite-ignore */ picture)) as PictureModule
+      let reads = 0
+      const lazy = Array.from({ length: 5 }, (_, i) => ({
+        key: `host:${i}`,
+        name: `p${i}.png`,
+        kept: () => undefined,
+        read: () => {
+          reads++
+          return Promise.resolve(`data:image/png;base64,${i}`)
+        }
+      }))
+      const host = document.createElement('div')
+      document.body.append(host)
+      const root = createRoot(host)
+      act(() => root.render(createElement(module.PictureViewerHost, null, createElement(module.PictureMosaic, { pictures: lazy }))))
+      await act(async () => host.querySelectorAll<HTMLButtonElement>('.picture-tile')[0]!.click())
+      const before = reads
+      const thumb = watched.find(w => w.element.getAttribute('aria-label') === 'p4.png')!
+      await act(async () => thumb.fire())
+      expect(reads).toBe(before + 1)
+      act(() => root.unmount())
+    } finally {
+      Object.assign(globalThis, { IntersectionObserver: was })
+    }
+  })
+
   it('opens a picture its gallery lacks (a reply still streaming) with its own message', async () => {
     const { placePicture, pictureFrom } = (await import(/* @vite-ignore */ picture)) as PictureModule & {
       placePicture: (g: Source[], i: number, all?: Source[]) => { pictures: Source[]; index: number }

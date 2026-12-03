@@ -7,7 +7,7 @@
  * chronologically"). Read when a picture is clicked, never while drawing.
  */
 import type { TranscriptItem } from './transcript'
-import { mediaKind, splitReply } from './media'
+import { cronReportMediaTags, mediaKind, splitReply } from './media'
 import { baseName } from './text'
 import { t } from '../../../shared/i18n'
 
@@ -16,13 +16,44 @@ export type ChatPicture = { kind: 'here'; src: string; name: string } | { kind: 
 // `![alt](address "title")`, the address in <> or bare.
 const MARKDOWN_PICTURE = /!\[([^\]\n]*)\]\(\s*(?:<([^>\n]+)>|([^)\s]+))(?:\s+(?:"[^"\n]*"|'[^'\n]*'))?\s*\)/g
 
-/** The Markdown pictures a reply draws: web addresses only, as the reply's Markdown allows. */
+/** Whether a Markdown picture's address opens in the viewer: a web address. A mosaic of a reply's pictures takes the same (Markdown.tsx). */
+export function pagedPictureAddress(src: string): boolean {
+  return /^https?:\/\//i.test(src)
+}
+
+/** The text with its code (fenced blocks and inline spans) blanked, so a Markdown example quoted there isn't taken for a picture. */
+function withoutCode(text: string): string {
+  let fence: string | null = null
+  return text
+    .split('\n')
+    .map(line => {
+      const marker = /^\s{0,3}(`{3,}|~{3,})/.exec(line)?.[1]
+      if (fence) {
+        if (marker && marker[0] === fence[0] && marker.length >= fence.length) fence = null
+        return ''
+      }
+      if (marker) {
+        fence = marker
+        return ''
+      }
+      return line.replace(/(`+)[\s\S]*?\1/g, span => ' '.repeat(span.length))
+    })
+    .join('\n')
+}
+
+/**
+ * The Markdown pictures a reply draws as pictures that open larger: web
+ * addresses, outside code, and not inside a link, where a picture is the
+ * link's own (or its icon beside its words) and opens the link instead.
+ */
 export function markdownPictures(text: string): ChatPicture[] {
   if (!text.includes('![')) return []
+  const plain = withoutCode(text)
   const pictures: ChatPicture[] = []
-  for (const match of text.matchAll(MARKDOWN_PICTURE)) {
+  for (const match of plain.matchAll(MARKDOWN_PICTURE)) {
     const src = (match[2] ?? match[3] ?? '').trim()
-    if (/^https?:\/\//i.test(src)) pictures.push({ kind: 'here', src, name: match[1]?.trim() || t('Image') })
+    const inLink = /\[\s*$/.test(plain.slice(0, match.index ?? 0))
+    if (!inLink && pagedPictureAddress(src)) pictures.push({ kind: 'here', src, name: match[1]?.trim() || t('Image') })
   }
   return pictures
 }
@@ -47,7 +78,7 @@ export function chatPictures(items: readonly TranscriptItem[]): ChatPicture[] {
         pictures.push(a.preview ? { kind: 'here', src: a.preview, name: baseName(a.value) } : { kind: 'host', path: a.value, name: baseName(a.value) })
       }
     } else if (item.kind === 'assistant') pictures.push(...replyPictures(item.text))
-    else if (item.kind === 'cron') pictures.push(...replyPictures(item.report))
+    else if (item.kind === 'cron') pictures.push(...replyPictures(cronReportMediaTags(item.report)))
   }
   return pictures
 }
