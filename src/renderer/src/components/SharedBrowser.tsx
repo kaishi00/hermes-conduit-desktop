@@ -132,6 +132,7 @@ export function SharedBrowserPanel({
     else command(key, { kind: 'new', url: text })
   }
   const blank = !active || !active.url
+  const chip = zoomChip(state)
 
   return (
     <aside className={ownWindow ? 'ws-panel sb-panel sb-window' : 'ws-panel sb-panel'} aria-label={t('Browser')}>
@@ -179,10 +180,11 @@ export function SharedBrowserPanel({
             e.currentTarget.blur()
           }}
         />
-        {zoomChip(state) && !blank ? (
+        {chip && (!blank || state?.zoom?.fit === false) ? (
           // The page's size (desktop issue 1154): shown while it isn't drawn at its own size, its menu Fit Width, 100% and a size up or down.
+          // A size the user picked shows on a blank tab too, so the way back to Fit Width stays in the bar.
           <button type="button" className="staged-remove sb-zoom" aria-label={t('Page Size')} title={t('Page Size')} aria-haspopup="menu" onClick={() => window.conduit.browser.zoomMenu(key)}>
-            {zoomChip(state)}
+            {chip}
             <Icon name="chevronDown" />
           </button>
         ) : null}

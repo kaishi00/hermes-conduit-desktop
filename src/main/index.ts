@@ -1777,6 +1777,8 @@ function macMenu(): Menu {
   // The chat's text size goes to the window in front when that is a chat's own window, which sets it for
   // every window; raising the main window over it would take the reader away from the chat (desktop#449).
   const textSize = (action: MenuAction) => () => {
+    // A browser page with the keys takes them for its own size, as Cmd + = - 0 do in a browser (desktop issue 1154).
+    if (sharedBrowser.browser.zoomFocusedPage(action === 'text-bigger' ? 'in' : action === 'text-smaller' ? 'out' : 'fit')) return
     const front = BrowserWindow.getFocusedWindow()
     // Only a chat's window listens for it: Quick Ask and a Bot's Screen leave it to the main window.
     if (front && chatBrowserWindows.has(front) && !front.isDestroyed()) front.webContents.send(IPC.menu, action)

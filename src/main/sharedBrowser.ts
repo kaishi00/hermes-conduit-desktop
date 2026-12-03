@@ -696,6 +696,21 @@ export class SharedBrowser {
     this.changed(space)
   }
 
+  /**
+   * The Mac's View menu takes Cmd + = - 0 before a page sees them (for the chat's text size): while a browser's
+   * page has the keys they size that browser's pages instead, as they do on Windows and Linux. True when one did.
+   */
+  zoomFocusedPage(to: 'fit' | 'in' | 'out'): boolean {
+    for (const space of this.spaces.values()) {
+      const tab = space.attached ? this.tab(space, space.attached.tabId) : null
+      const contents = tab?.view?.webContents
+      if (!tab || !contents || contents.isDestroyed() || !contents.isFocused()) continue
+      this.setZoom(space, to)
+      return true
+    }
+    return false
+  }
+
   /** The page size chip's menu, where the user clicked it (desktop issue 1154). */
   zoomMenu(key: string): MenuItemConstructorOptions[] {
     const space = this.space(key)
@@ -706,7 +721,7 @@ export class SharedBrowser {
       { label: t('Fit Width'), type: 'checkbox', checked: now.fit, sublabel: now.fit ? percent(now.factor) : undefined, ...accelerator('0'), click: () => this.setZoom(space, 'fit') },
       { label: percent(1), type: 'checkbox', checked: !now.fit && now.factor === 1, click: () => this.setZoom(space, 'actual') },
       { type: 'separator' },
-      { label: t('Zoom In'), enabled: now.factor < ZOOM_STEPS[ZOOM_STEPS.length - 1]!, ...accelerator('Plus'), click: () => this.setZoom(space, 'in') },
+      { label: t('Zoom In'), enabled: now.factor < ZOOM_STEPS[ZOOM_STEPS.length - 1]!, ...accelerator('='), click: () => this.setZoom(space, 'in') },
       { label: t('Zoom Out'), enabled: now.factor > ZOOM_STEPS[0]!, ...accelerator('-'), click: () => this.setZoom(space, 'out') },
       { type: 'separator' },
       { label: t('Fit Width scales a page wider than the panel down until it fits, to half its size at most.'), enabled: false }

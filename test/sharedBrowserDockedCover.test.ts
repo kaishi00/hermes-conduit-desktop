@@ -19,7 +19,10 @@ vi.mock('electron', () => {
     visible = true
     webContents = {
       id: 900,
-      on: () => undefined,
+      listeners: new Map<string, (...args: unknown[]) => void>(),
+      on(name: string, listener: (...args: unknown[]) => void) {
+        this.listeners.set(name, listener)
+      },
       once: () => undefined,
       isDestroyed: () => false,
       isFocused: () => false,
@@ -138,5 +141,28 @@ describe("a docked chat's browser under something of the main window's (desktop#
     browser.command(key, { kind: 'zoom', to: 'fit' })
     expect(contents.zoom).toBe(0.5)
     expect(browser.state(key).zoom).toEqual({ fit: true, factor: 0.5 })
+  })
+
+  it('takes a browser’s zoom keys in its page, and the Mac menu’s while the page has the keys (desktop issue 1154)', () => {
+    const { browser } = docked()
+    type Contents = { zoom: number; isFocused: () => boolean; listeners: Map<string, (...args: unknown[]) => void> }
+    const contents = (browser as unknown as { spaces: Map<string, { tabs: { view: { webContents: Contents } }[] }> }).spaces.get(key)!.tabs[0].view.webContents
+    const press = (input: string) => {
+      const event = { preventDefault: vi.fn() }
+      contents.listeners.get('before-input-event')!(event, { type: 'keyDown', key: input, meta: process.platform === 'darwin', control: process.platform !== 'darwin', alt: false, shift: false })
+      return event.preventDefault
+    }
+    expect(press('=')).toHaveBeenCalled()
+    expect(contents.zoom).toBe(0.67)
+    press('-')
+    press('-')
+    expect(contents.zoom).toBe(0.33)
+    press('0')
+    expect(contents.zoom).toBe(0.5)
+    // The Mac's View menu has Cmd + = - 0 for the chat's text: they go to the page only while it has the keys.
+    expect(browser.zoomFocusedPage('in')).toBe(false)
+    contents.isFocused = () => true
+    expect(browser.zoomFocusedPage('in')).toBe(true)
+    expect(contents.zoom).toBe(0.67)
   })
 })
