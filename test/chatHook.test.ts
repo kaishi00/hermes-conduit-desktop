@@ -1141,7 +1141,8 @@ describe("a refused send's turn-surface report (#899)", () => {
     await settle()
     expect(submits).toBe(2)
     expect(hook.result().chat.liveId).toBe('live-a2')
-    expect(discarded).toEqual([expect.objectContaining({ session_id: 'live-a' })])
+    // The discard hashes the words off the main thread first: wait for it, not a fixed number of ticks.
+    await vi.waitFor(() => expect(discarded).toEqual([expect.objectContaining({ session_id: 'live-a' })]))
   })
 })
 
