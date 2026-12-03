@@ -289,11 +289,20 @@ describe("a long chat's call runs its requests in a side chat (notifier issue 12
     await settle()
     // The same side chat is kept: its id arrived in the bridge's answer, behind the held send.
     expect(bridgeMounts).toBe(1)
-    // The turn ends: the leftovers were never sent, and they are still this side chat's, not the chat's.
+    // The turn ends: the first goes, and the second waits for its reply (the flush counts this turn).
     sideRuns = false
     act(() => bridgeEmit?.())
     await settle()
     expect(sideSends.filter(text => text.includes('Then this'))).toHaveLength(1)
+    expect(sideSends.filter(text => text.includes('And that'))).toHaveLength(0)
+    // Its reply runs and ends: the second goes only then.
+    sideRuns = true
+    act(() => bridgeEmit?.())
+    await settle()
+    expect(sideSends.filter(text => text.includes('And that'))).toHaveLength(0)
+    sideRuns = false
+    act(() => bridgeEmit?.())
+    await settle()
     expect(sideSends.filter(text => text.includes('And that'))).toHaveLength(1)
     expect(homeSends).toEqual([])
     expect(notices).toEqual([])

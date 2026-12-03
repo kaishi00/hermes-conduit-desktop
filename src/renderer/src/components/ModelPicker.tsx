@@ -333,7 +333,9 @@ export function ModelPicker({ chat, profile, defaultModel, onClose, setModel, se
                       className={profileMode === mode ? 'on' : undefined}
                       title={approvalModeHelp(mode)}
                       disabled={!!busy}
-                      onClick={() => void (profileMode === mode ? undefined : apply('approvals', () => setApprovalMode(mode)))}
+                      onClick={() => {
+                        if (profileMode !== mode) void apply('approvals', () => setApprovalMode(mode))
+                      }}
                     >
                       {approvalModeTitle(mode)}
                     </button>

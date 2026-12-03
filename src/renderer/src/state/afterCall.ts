@@ -56,9 +56,16 @@ export function chatOfCall(kept: string | null, wasCalling: boolean, calling: bo
   return unmade(kept) && sent ? chatId : kept
 }
 
-/** A send the chat didn't take: the rest go with it, unless a later call added to them meanwhile, which try again. */
+/**
+ * A send the chat didn't take: the rest go with it, unless a later call added
+ * to them meanwhile, which try again. The same leftover is told from a later
+ * call's addition by its requests: re-stamping it for another chat id (a side
+ * chat's id arriving) makes a new object with the same requests, so identity
+ * alone would read that as an addition and retry a side send that failed.
+ */
 export function afterFailedSend(left: AfterCall | null, sentFrom: AfterCall | null): AfterCall | null {
   if (!left || left === sentFrom) return null
+  if (sentFrom && left.requests === sentFrom.requests) return null
   return { ...left, sentAt: null, sentWhen: null }
 }
 

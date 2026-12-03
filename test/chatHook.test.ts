@@ -472,6 +472,45 @@ describe('a send while the chat is still opening (desktop#298)', () => {
     expect(words(hook.result().transcript)).toEqual(['one', 're: one', 'hello'])
   })
 
+  it('sends a message that starts while the new chat is being made into that chat, not a second one', async () => {
+    const conduit = (window as unknown as { conduit: { rpcOutcome: (m: string, p: Record<string, unknown>) => Promise<unknown> } }).conduit
+    const rpc = conduit.rpcOutcome
+    let releaseCreate: () => void = () => undefined
+    let creates = 0
+    conduit.rpcOutcome = (method, params) => {
+      if (method !== 'session.create') return rpc(method, params)
+      creates += 1
+      return new Promise(resolve => {
+        releaseCreate = () => resolve({ ok: true, result: { session_id: 'live-new', stored_session_id: 'new' } })
+      })
+    }
+    const hook = mount(chatInApp, { storedId: null, connected: true, url: 'h1' })
+    const pending: { first?: Promise<unknown>; second?: Promise<unknown> } = {}
+    await act(async () => {
+      pending.first = hook.result().send('one')
+    })
+    await settle()
+    expect(creates).toBe(1)
+    // The chat's first message is still being made when a second one starts (what a call left at
+    // hang-up sent): it goes into the session the create makes, rather than making one of its own.
+    await act(async () => {
+      pending.second = hook.result().send('two')
+    })
+    await settle()
+    expect(creates).toBe(1)
+    releaseCreate()
+    let first: unknown
+    let second: unknown
+    await act(async () => {
+      first = await pending.first
+      second = await pending.second
+    })
+    expect(creates).toBe(1)
+    expect(second).toBe('new')
+    expect(first).toBe('new')
+    expect(submitted).toEqual(['live-new', 'live-new'])
+  })
+
   it('sends nothing when the user moves to another chat meanwhile', async () => {
     holdResumes = true
     const hook = mount(chatInApp, { storedId: 'a', connected: true, url: 'h1' })
@@ -1210,6 +1249,26 @@ describe("the profile's approval mode (issue 1061)", () => {
     expect(mode).toBe('smart')
     expect(hook.result().chat.approvalMode).toBe('smart')
     expect(approvalMark(hook.result().chat)).toEqual({ mode: 'smart', held: false })
+  })
+
+  it('reads the mode again after a typed /approvals sets it', async () => {
+    let mode = 'smart'
+    withConfig(() => mode)
+    const conduit = (window as unknown as { conduit: Record<string, unknown> }).conduit
+    const base = conduit.rpcOutcome as (method: string, params: Record<string, unknown>) => Promise<unknown>
+    conduit.rpcOutcome = (method: string, params: Record<string, unknown>) =>
+      method === 'slash.exec'
+        ? (calls.push(method), Promise.resolve({ ok: true, result: { type: 'output', output: 'Approval mode: manual' } }))
+        : base(method, params)
+    const hook = mount(chatInApp, { storedId: 'a', connected: true, url: 'h1' })
+    await settle()
+    mode = 'manual'
+    await act(async () => {
+      await hook.result().command('/approvals manual', [])
+    })
+    await settle()
+    expect(calls).toContain('slash.exec')
+    expect(approvalMark(hook.result().chat)).toEqual({ mode: 'manual', held: false })
   })
 
   it("shows YOLO held on in a new chat when the profile's mode is off, and the chat's switch writes nothing", async () => {

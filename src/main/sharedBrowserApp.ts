@@ -458,7 +458,7 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
     if (typeof key === 'string' && parseBrowserKey(key)) await browser.clear(key)
   })
   // The user's own browsers on this computer, and copying one's sign-ins into a bot's browser when they ask (desktop#1143).
-  ipcMain.handle(IPC.browserSigninSources, () => foundBrowsers(thisComputer(app.getPath('home'))).map(({ id, name }) => ({ id, name })))
+  ipcMain.handle(IPC.browserSigninSources, () => foundBrowsers(thisComputer(app.getPath('home'))).map(({ id, name, locked }) => ({ id, name, ...(locked ? { locked } : {}) })))
   ipcMain.handle(IPC.browserCopySignins, async (_event, key: unknown, from: unknown): Promise<SigninsCopied> => {
     if (typeof key !== 'string' || !parseBrowserKey(key)) return { ok: false, failure: 'failed' }
     const found = foundBrowsers(thisComputer(app.getPath('home'))).find(each => each.id === from)

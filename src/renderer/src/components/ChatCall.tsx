@@ -136,6 +136,9 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
   const sideDataRef = useRef<CallChatData | null>(null)
   sideDataRef.current = sideData
   const [sideTurnsDone, setSideTurnsDone] = useState(0)
+  // The same count as of this commit: a flush that runs in the commit a turn ends already counts that
+  // turn, though the state above only holds it from the next render on.
+  const sideTurnsNow = useRef(0)
   const sideWasRunning = useRef(false)
   const sideDecision = useRef<{ token: object; decided: Promise<boolean> } | null>(null)
   // The home's latest turns, for the side chat's first request; emptied once sent.
@@ -152,6 +155,7 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
     setSideId(null)
     setSideData(null)
     setSideTurnsDone(0)
+    sideTurnsNow.current = 0
     sideWasRunning.current = false
     sideContext.current = ''
     sideTitle.current = ''
@@ -224,7 +228,12 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
   // The side chat's finished turns: the next one after a send is its reply.
   const sideRunning = sideData?.running ?? false
   useEffect(() => {
-    if (sideWasRunning.current && !sideRunning) setSideTurnsDone(n => n + 1)
+    if (sideWasRunning.current && !sideRunning) {
+      // Counted here, before the flush effect in this same commit reads it: that flush may send the
+      // next leftover, and the state alone would still hold the count from before this turn ended.
+      sideTurnsNow.current += 1
+      setSideTurnsDone(sideTurnsNow.current)
+    }
     sideWasRunning.current = sideRunning
   }, [sideRunning])
   /** Sends a call's request into its side chat, the home's latest turns with the first; null when the call has none. */
@@ -467,7 +476,7 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
     const leftSide = side !== null && left !== null && (left.chatId === sideId || left.chatId === null)
     const named = leftSide && left !== null && left.chatId !== sideId ? { ...left, chatId: sideId } : left
     const step = leftSide
-      ? afterCallStep(named, { chatId: sideId, calling, running: sideRunning, turnsDone: sideTurnsDone, at: Date.now() })
+      ? afterCallStep(named, { chatId: sideId, calling, running: sideRunning, turnsDone: sideTurnsNow.current, at: Date.now() })
       : afterCallStep(left, { chatId, calling, running, turnsDone, at: Date.now() })
     if (step.left !== left) setLeft(step.left)
     if (step.send === undefined) {
