@@ -20,7 +20,8 @@ export interface PickerActions {
  * Where the chip is, once the window can show the menu at its full height (main/quickAsk.ts):
  * opening the menu grows the window upward from the field, so a chip measured before the growth
  * puts the menu a growth too low (issue 1099). At the full height nothing grows, so it measures at
- * once; otherwise the window's own resize is waited for, with a timeout in case none comes.
+ * once; otherwise the window's own resize is waited for, and only the one that leaves it at the
+ * full height counts as the growth. The timeout measures anyway, for a growth that never comes.
  * Answers the cancel, which drops a measure still waiting.
  */
 export function measurePickerChip(win: GrowingWindow, actions: PickerActions, waitMs = 200): () => void {
@@ -29,16 +30,24 @@ export function measurePickerChip(win: GrowingWindow, actions: PickerActions, wa
     return () => {}
   }
   let timer: ReturnType<typeof setTimeout> | undefined
-  const cancel = () => {
-    win.removeEventListener('resize', once)
+  const still = () => {
+    win.removeEventListener('resize', grown)
     clearTimeout(timer)
   }
-  const once = () => {
-    cancel()
+  /** A resize below the full height is some other change: the growth is still to come. */
+  const grown = () => {
+    if (win.innerHeight < QUICK_ASK_HEIGHT) return
+    still()
     if (actions.ready()) actions.measure()
     else actions.drop()
   }
-  win.addEventListener('resize', once)
-  timer = setTimeout(once, waitMs)
-  return cancel
+  /** No growth came: where the chip is now, with the window's height as it is. */
+  const later = () => {
+    still()
+    if (actions.ready()) actions.measure()
+    else actions.drop()
+  }
+  win.addEventListener('resize', grown)
+  timer = setTimeout(later, waitMs)
+  return still
 }

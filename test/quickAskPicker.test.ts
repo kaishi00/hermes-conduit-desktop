@@ -4,13 +4,18 @@ import { measurePickerChip } from '../src/renderer/src/state/quickAskPicker'
 /** A window whose only part in the picker is its height and its resize event. */
 const fakeWindow = (innerHeight: number) => {
   const listeners = new Set<() => void>()
-  return {
+  const win = {
     innerHeight,
     addEventListener: (_type: 'resize', listener: () => void) => listeners.add(listener),
     removeEventListener: (_type: 'resize', listener: () => void) => listeners.delete(listener),
-    resize: () => [...listeners].forEach(listener => listener()),
+    /** The window resized, to `height` when one is given. */
+    resize: (height?: number) => {
+      if (height !== undefined) win.innerHeight = height
+      ;[...listeners].forEach(listener => listener())
+    },
     listening: () => listeners.size
   }
+  return win
 }
 
 const actions = () => ({ ready: () => true, measure: vi.fn(), drop: vi.fn() })
@@ -29,8 +34,11 @@ describe("Quick Ask's project picker measures the chip once the window can hold 
     const second = actions()
     measurePickerChip(grown, second)
     expect(second.measure).not.toHaveBeenCalled()
+    // A resize that leaves it below the reply's height is some other change: the growth is to come.
+    grown.resize(360)
+    expect(second.measure).not.toHaveBeenCalled()
     expect(grown.listening()).toBe(1)
-    grown.resize()
+    grown.resize(460)
     expect(second.measure).toHaveBeenCalledTimes(1)
     expect(grown.listening()).toBe(0)
   })
@@ -39,7 +47,7 @@ describe("Quick Ask's project picker measures the chip once the window can hold 
     const win = fakeWindow(300)
     const gone = { ready: () => false, measure: vi.fn(), drop: vi.fn() }
     measurePickerChip(win, gone)
-    win.resize()
+    win.resize(460)
     expect(gone.measure).not.toHaveBeenCalled()
     expect(gone.drop).toHaveBeenCalledTimes(1)
 
@@ -47,12 +55,12 @@ describe("Quick Ask's project picker measures the chip once the window can hold 
     const cancelled = actions()
     const cancel = measurePickerChip(other, cancelled)
     cancel()
-    other.resize()
+    other.resize(460)
     expect(cancelled.measure).not.toHaveBeenCalled()
     expect(other.listening()).toBe(0)
   })
 
-  it('measures anyway after the wait, for a resize that never comes', () => {
+  it('measures anyway after the wait, for a growth that never comes', () => {
     vi.useFakeTimers()
     try {
       const win = fakeWindow(300)

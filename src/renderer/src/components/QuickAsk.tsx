@@ -188,21 +188,28 @@ function QuickChat({ status, onNew }: { status: ConnectionStatus; onNew: () => v
     }))
   ]
   const chipLabel = choices.length > 1 ? `${shownBot?.title ?? t('Hermes')} · ${projectLabel}` : projectLabel
+  /** Its window is being opened, the chat list read first: the button waits for it. */
+  const [popping, setPopping] = useState(false)
   /** The chat continues in a window of its own; Quick Ask starts fresh for the next question. */
   const popOut = async () => {
-    if (!chat.storedId) return
-    // A chat compacted while it lived here is filed under its lineage root: its window needs that
-    // id, so a delete there unfiles the chat's category (issue 3658).
-    const opened = await window.conduit.openChatWindow(
-      await popOutRequest(gateway.http, { id: chat.storedId, profile: place.profile, title: chat.title, author: shownBot?.title })
-    )
-    if (!opened) {
-      // Most likely every chat window is taken; the chat stays here meanwhile.
-      void tell(t('Up to {count} chats can have windows of their own. Close one to open another.', { count: CHAT_WINDOW_LIMIT }))
-      return
+    if (!chat.storedId || popping) return
+    setPopping(true)
+    try {
+      // A chat compacted while it lived here is filed under its lineage root: its window needs that
+      // id, so a delete there unfiles the chat's category (issue 3658).
+      const opened = await window.conduit.openChatWindow(
+        await popOutRequest(gateway.http, { id: chat.storedId, profile: place.profile, title: chat.title, author: shownBot?.title })
+      )
+      if (!opened) {
+        // Most likely every chat window is taken; the chat stays here meanwhile.
+        void tell(t('Up to {count} chats can have windows of their own. Close one to open another.', { count: CHAT_WINDOW_LIMIT }))
+        return
+      }
+      onNew()
+      window.conduit.hideQuickAsk()
+    } finally {
+      setPopping(false)
     }
-    onNew()
-    window.conduit.hideQuickAsk()
   }
   // Staged files need the taller window too.
   const [staged, setStaged] = useState(false)
@@ -246,7 +253,7 @@ function QuickChat({ status, onNew }: { status: ConnectionStatus; onNew: () => v
             </button>
             {chat.storedId ? (
               <>
-                <button className="link" onClick={() => void popOut()}>
+                <button className="link" onClick={() => void popOut()} disabled={popping}>
                   {t('Open in Its Own Window')}
                 </button>
                 <button className="link" onClick={() => window.conduit.openChat({ storedId: chat.storedId!, profile: place.profile, title: chat.title })}>

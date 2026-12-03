@@ -2562,6 +2562,11 @@ html[data-window='quick'] body {
   -webkit-app-region: no-drag;
 }
 
+/* Its window is opening, the chat list read first: the control shows it is busy. */
+.quick-head .link:disabled {
+  opacity: 0.5;
+}
+
 .quick-title {
   flex: 1;
   min-width: 0;
