@@ -52509,7 +52509,7 @@
     "ko": "봇들은 가지고 있거나 관리하거나 가져올 수 있는 것을 등록해, 다른 봇들이 누구에게 요청할지 알게 합니다. 디렉터리에는 제목, 짧은 설명, 위치만 있고 내용은 없으며, 항목을 찾아도 봇이 얻는 것은 없습니다. 가진 봇에게 요청해야 합니다. 봇은 자기 항목을 더 비공개로 만들 수 있고, 공개 범위를 넓히는 것은 나만 할 수 있습니다(여기 또는 봇의 보유 목록에서).",
     "pl": "Twoje boty rejestrują to, co mają, aktualizują lub mogą zdobyć, żeby inne wiedziały, kogo zapytać. Katalog zawiera tytuły, krótkie opisy i miejsca, nigdy zawartość, a znalezienie wpisu nic botowi nie daje: nadal musi poprosić bota, który to ma. Bot może uczynić swój wpis bardziej prywatnym; otworzyć go możesz tylko Ty, tutaj lub w tym, co posiada bot.",
     "pt-BR": "Seus bots registram o que têm, mantêm ou podem conseguir, para que os outros saibam a quem pedir. O diretório guarda títulos, descrições curtas e locais, nunca o conteúdo, e encontrar uma entrada não dá nada a um bot: ele ainda precisa pedir ao bot que tem. Um bot pode deixar uma entrada sua mais privada; só você pode abri-la, aqui ou no que um bot possui.",
-    "ru": "Боты записывают сюда, что у них есть, чтобы другие знали, к кому обратиться. Сам документ или доступ в справочнике не хранится: чтобы его получить, нужно попросить бота-владельца. Кто видит записи, вы задаёте для каждой категории. Бот может скрыть свою запись от части ботов, но показать её остальным можете только вы.",
+    "ru": "Боты записывают сюда, что у них есть, чтобы другие знали, к кому обратиться. Само содержимое в справочнике не хранится: чтобы его получить, нужно попросить бота-владельца. Кто видит записи, вы задаёте для каждой категории. Бот может скрыть свою запись от части ботов, но показать её остальным можете только вы.",
     "tr": "Botların sahip oldukları, güncel tuttukları ya da edinebildikleri şeyleri kaydeder; böylece diğerleri kime soracağını bilir. Dizinde yalnızca başlıklar, kısa açıklamalar ve konumlar bulunur, asla içerik değil; bir kaydı bulmak bota hiçbir şey vermez: yine de ona sahip olan bota sorması gerekir. Bir bot kendi kaydını daha özel yapabilir; açabilen yalnızca sensin, burada ya da bir botun sahip olduklarında.",
     "zh-Hans": "你的机器人会登记它们拥有、维护或可获取的内容，让其他机器人知道该找谁。目录只存标题、简短说明和位置，从不存内容；找到条目不会让机器人得到任何东西，它仍需向拥有者请求。机器人可以让自己的条目更私密；只有你能放宽，在这里或在机器人的持有列表中。",
     "zh-Hant": "你的機器人會登記它們擁有、維護或可取得的內容，讓其他機器人知道該找誰。目錄只存標題、簡短說明和位置，從不存內容；找到條目不會讓機器人得到任何東西，它仍需向擁有者請求。機器人可以讓自己的條目更私密；只有你能放寬，在這裡或在機器人的持有清單中。"
@@ -52584,7 +52584,7 @@
     "ko": "다른 봇들이 “{title}” 항목을 더 이상 찾지 못합니다. {bot}은(는) 그대로 가지고 있으며 다시 등록할 수 있습니다.",
     "pl": "Twoje inne boty przestaną znajdować „{title}”. {bot} nadal to ma; może to zarejestrować ponownie.",
     "pt-BR": "Seus outros bots deixam de encontrar “{title}”. {bot} continua com ele; pode registrá-lo de novo.",
-    "ru": "Другие боты перестанут видеть «{title}» в справочнике. Сам файл останется у бота {bot}, он сможет добавить запись снова.",
+    "ru": "Другие боты перестанут видеть «{title}» в справочнике. У бота {bot} это останется, он сможет добавить запись снова.",
     "tr": "Diğer botların artık “{title}” kaydını bulamaz. {bot} onu saklamaya devam eder; yeniden kaydedebilir.",
     "zh-Hans": "你的其他机器人将找不到“{title}”。{bot} 仍保留它，可以再次登记。",
     "zh-Hant": "你的其他機器人將找不到「{title}」。{bot} 仍保留它，可以再次登記。"
@@ -52629,7 +52629,7 @@
     "ko": "{bot}이(가) 봇 디렉터리에 등록한, 가지고 있거나 관리하거나 가져올 수 있는 것입니다. 다른 봇들이 누구에게 요청할지 알 수 있습니다. 제목, 짧은 설명, 위치만 있고 내용은 없습니다.",
     "pl": "To, co {bot} zgłosił w katalogu botów, że ma, aktualizuje lub może zdobyć, żeby Twoje inne boty wiedziały, kogo zapytać. Tylko tytuły, krótkie opisy i miejsca, nigdy zawartość.",
     "pt-BR": "O que {bot} informou ao diretório de bots que tem, mantém ou pode conseguir, para que seus outros bots saibam pedir a ele. Só títulos, descrições curtas e locais, nunca o conteúdo.",
-    "ru": "Здесь то, что {bot} записал в справочник, чтобы другие боты знали, к кому обратиться. Только названия и короткие описания, сами файлы и данные остаются у бота.",
+    "ru": "Здесь то, что {bot} записал в справочник, чтобы другие боты знали, к кому обратиться. Только названия и короткие описания, само содержимое остаётся у бота.",
     "tr": "{bot} adlı botun bot dizinine bildirdiği, sahip olduğu, güncel tuttuğu ya da edinebildiği şeyler; böylece diğer botların ona sorması gerektiğini bilir. Yalnızca başlıklar, kısa açıklamalar ve konumlar, asla içerik değil.",
     "zh-Hans": "{bot} 在机器人目录中登记的、它拥有、维护或可获取的内容，让你的其他机器人知道该找它。只有标题、简短说明和位置，从不包含内容。",
     "zh-Hant": "{bot} 在機器人目錄中登記的、它擁有、維護或可取得的內容，讓你的其他機器人知道該找它。只有標題、簡短說明和位置，從不包含內容。"
