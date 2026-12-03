@@ -63,7 +63,8 @@ export function SettingsProfilePicker({
           ))}
         </Select>
       ) : current ? (
-        <span className="settings-profile-one" aria-label={t('Profile')}>
+        // Focusable, so a search's Profile result lands here rather than past it.
+        <span className="settings-profile-one" role="group" aria-label={t('Profile')} tabIndex={0}>
           {label(current)}
         </span>
       ) : (

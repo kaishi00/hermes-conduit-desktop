@@ -4172,8 +4172,8 @@ function SettingsSubpage({ title, onBack, children }: { title: string; onBack: (
 
 /** The page Settings showed last, opened again when Settings comes back in this window. */
 let lastSettingsPage: Exclude<SettingsPage, 'main'> = 'chat'
-/** The plugin's capabilities as Settings last read them, so a remembered People page opens again without waiting for the read. */
-let lastPluginCapabilities: string[] = []
+/** The plugin's capabilities as Settings last read them, with the dashboard they're from, so a remembered People page opens again without waiting for the read. */
+let lastPluginCapabilities: { url: string | undefined; capabilities: string[] } = { url: undefined, capabilities: [] }
 
 /** Settings' scrolling pane, the same element for every page, so Back can put it where it was. */
 function SettingsPane({ pane, children }: { pane: RefObject<HTMLElement | null>; children: ReactNode }) {
@@ -4284,7 +4284,7 @@ function Settings({
   // The sidebar and the pane: a search's profile result lands on the sidebar's picker.
   const root = useRef<HTMLDivElement>(null)
   // Multiplayer shows while the host's plugin keeps Links.
-  const [pluginCapabilities, setPluginCapabilities] = useState<string[]>(lastPluginCapabilities)
+  const [pluginCapabilities, setPluginCapabilities] = useState<string[]>(() => (lastPluginCapabilities.url === status.url ? lastPluginCapabilities.capabilities : []))
   const linksServed = pluginCapabilities.includes(ROOM_LINKS_CAPABILITY)
   // The bot directory's page shows while the host's plugin keeps it.
   const directoryServed = pluginCapabilities.includes(BOT_DIRECTORY_CAPABILITY)
@@ -4339,8 +4339,10 @@ function Settings({
     setFound({ ids: entry.id.startsWith('page.') ? [] : [entry.id, ...(entry.fallback ? [entry.fallback] : [])], n: Date.now() })
   }
   useEffect(() => {
-    if (!found || !root.current) return
-    return revealSetting(root.current, found.ids)
+    // A page found by its name lands on the page's own title, in the pane, not the sidebar's.
+    const within = found?.ids.length ? root.current : pane.current
+    if (!found || !within) return
+    return revealSetting(within, found.ids)
   }, [found])
   // ⌘F (Ctrl+F) here: the sidebar's search field, with its results if it holds words.
   const [searchAsked, setSearchAsked] = useState(0)
@@ -4366,6 +4368,10 @@ function Settings({
     opened.current = null
     resultList.current?.querySelector<HTMLElement>(`[data-result="${CSS.escape(id)}"]`)?.focus({ preventScroll: true })
   }, [page, searching])
+  // Another dashboard's plugin may keep other things: what this one keeps is read afresh.
+  useEffect(() => {
+    if (lastPluginCapabilities.url !== status.url) setPluginCapabilities([])
+  }, [status.url])
   useEffect(() => {
     if (status.phase !== 'open') return
     let live = true
@@ -4374,8 +4380,8 @@ function Settings({
       .then(body => {
         const plugin = pluginStatus(body)
         if (!live) return
-        lastPluginCapabilities = plugin.state === 'reported' ? plugin.capabilities : []
-        setPluginCapabilities(lastPluginCapabilities)
+        lastPluginCapabilities = { url: status.url, capabilities: plugin.state === 'reported' ? plugin.capabilities : [] }
+        setPluginCapabilities(lastPluginCapabilities.capabilities)
       })
       .catch(() => undefined)
     return () => {
