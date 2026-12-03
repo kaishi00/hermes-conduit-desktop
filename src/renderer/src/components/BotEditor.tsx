@@ -52,7 +52,7 @@ interface Props {
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
-function CapabilityList({
+function CapabilitySection({
   title,
   list,
   rows,
@@ -499,7 +499,7 @@ export function BotEditor({ bot, among = [], onClose, onSaved }: Props) {
           <section className="pset-section">
             <h2>{t('Skills and tools')}</h2>
             {(['skills', 'toolsets', 'mcpServers'] as const).map(list => (
-              <CapabilityList
+              <CapabilitySection
                 key={list}
                 title={list === 'skills' ? t('Skills') : list === 'toolsets' ? t('Tools') : t('MCP Servers')}
                 list={list}
