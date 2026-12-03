@@ -70,6 +70,10 @@ interface Props {
   chatId?: string | null
   /** The chat's turns so far, which the call starts knowing. */
   items: TranscriptItem[]
+  /** The home chat's turns, which a side chat call starts knowing instead of its own (callSideChat.ts). */
+  seed?: TranscriptItem[]
+  /** The side chat a long chat's call runs its requests in, once it has one: the host recaps the call to its chat. */
+  sideChatId?: string | null
   /** Sends a request as the chat's next message. */
   onSay: (text: string) => void
   /** A reply is running in the chat. */
@@ -125,6 +129,8 @@ export function GptLiveCall({
   profile,
   chatId,
   items,
+  seed,
+  sideChatId,
   onSay,
   running,
   turnsDone,
@@ -200,8 +206,8 @@ export function GptLiveCall({
   const queue = useRef<{ id: string; request: string }[]>([])
   const active = useRef<{ id: string; from: number; at: number; started: boolean } | null>(null)
   // The latest props, for the data channel's handlers.
-  const live = useRef({ running, turnsDone, lastReply, onSay, chatId, requests })
-  live.current = { running, turnsDone, lastReply, onSay, chatId, requests }
+  const live = useRef({ running, turnsDone, lastReply, onSay, chatId, sideChatId, requests })
+  live.current = { running, turnsDone, lastReply, onSay, chatId, sideChatId, requests }
   // Requests the model was told about, so each is told once.
   const told = useRef(new Set<string>())
   // The call's finished turns, kept with the chat when it ends.
@@ -220,7 +226,7 @@ export function GptLiveCall({
   const save = () => {
     if (saved.current) return
     saved.current = true
-    void saveCall(profile, callId.current, 'gpt-live', record.current, live.current.chatId, resumed.current?.from ?? 0, ringId)
+    void saveCall(profile, callId.current, 'gpt-live', record.current, live.current.chatId, resumed.current?.from ?? 0, ringId, live.current.sideChatId)
   }
 
   const append = (text: string, channelName: Channel, delegationId: string | null) => {
@@ -592,9 +598,9 @@ export function GptLiveCall({
         })
         if (over()) return
         // A resumed call is seeded with the saved call's turns, a fresh one with the chat's.
-        const seed = history(
+        const seeded = history(
           resumed.current?.turns ??
-            items.flatMap((item): { role: 'user' | 'assistant'; text: string }[] =>
+            (seed ?? items).flatMap((item): { role: 'user' | 'assistant'; text: string }[] =>
               item.kind === 'user' || item.kind === 'assistant' ? [{ role: item.kind, text: item.text }] : []
             )
         )
@@ -619,9 +625,9 @@ export function GptLiveCall({
           briefing(language(), persona, memory, asked, undefined, undefined, phone.context, rules ? gptLivePhoneRules(phone.tools) + gptLiveBrowserBlock(browser) : '')
         const briefedText = briefed(teachesPhoneReads(billing))
         const body: Record<string, unknown> = { sdp: peer.localDescription?.sdp ?? '', billing, briefing: briefedText }
-        if (seed.length) body.history = seed
+        if (seeded.length) body.history = seeded
         if (voice) body.voice = voice
-        trace.current.step(`Session requested (${String(billing)}, ${peer.iceGatheringState} ICE, ${seed.length} history items)`)
+        trace.current.step(`Session requested (${String(billing)}, ${peer.iceGatheringState} ICE, ${seeded.length} history items)`)
         const answer = sessionAnswer(await gateway.http('POST', withProfile(SESSION_PATH, profile), body, SESSION_TIMEOUT_MS), billing)
         trace.current.step(`Session answered (${answer.dialect} events, briefing ${answer.briefingApplied ? 'applied' : 'sent after start'})`)
         if (over()) return

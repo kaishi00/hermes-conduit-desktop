@@ -383,7 +383,10 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
     turnsDone,
     onStop: () => void stop(),
     onCorrected: noteCorrection,
-    tell: message => notice(message, 'error')
+    tell: message => notice(message, 'error'),
+    context: chat.context,
+    host,
+    sessionAuthority: status.sessionAuthority === true
   })
   // Calls run docked, and in the Live call shortcut's small window (Eric, 2026-11-27); any other chat window leaves
   // them to the main window.

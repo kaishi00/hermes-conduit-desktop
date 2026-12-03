@@ -43,7 +43,8 @@ export function saveBody(
   turns: CallTurn[],
   chatId?: string | null,
   from = 0,
-  ringId?: string | null
+  ringId?: string | null,
+  sideChatId?: string | null
 ): Record<string, unknown> | null {
   const kept = turns.map(turn => ({ ...turn, text: turn.text.trim() })).filter(turn => turn.text)
   if (!kept.length) return null
@@ -59,6 +60,8 @@ export function saveBody(
   }
   if (chatId) body.chat_id = chatId
   if (chatId && ringId) body.ring_id = ringId
+  // A long chat's call ran its requests here: the host recaps the call to its chat (notifier issue 1247).
+  if (chatId && sideChatId) body.side_chat_id = sideChatId
   return body
 }
 
@@ -70,10 +73,11 @@ export async function saveCall(
   turns: CallTurn[],
   chatId?: string | null,
   from = 0,
-  ringId?: string | null
+  ringId?: string | null,
+  sideChatId?: string | null
 ): Promise<boolean> {
   if (!savesCalls()) return false
-  const body = saveBody(callId, engine, turns, chatId, from, ringId)
+  const body = saveBody(callId, engine, turns, chatId, from, ringId, sideChatId)
   if (!body) return false
   try {
     await gateway.http('POST', withProfile(SESSIONS_PATH, profile), body)

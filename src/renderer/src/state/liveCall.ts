@@ -135,7 +135,7 @@ export const canRecall = (response: unknown) => ((response ?? {}) as Record<stri
 // MARK: Instructions
 
 /** The most of the chat the call starts knowing: the phone's history budget. */
-const HISTORY_TURNS = 10
+const HISTORY_TURNS = 24
 const HISTORY_CHARACTERS = 6000
 const TURN_CHARACTERS = 1200
 

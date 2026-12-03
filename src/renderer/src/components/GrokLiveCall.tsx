@@ -61,6 +61,10 @@ interface Props {
   chatId?: string | null
   /** The chat's turns so far, which the call starts knowing. */
   items: TranscriptItem[]
+  /** The home chat's turns, which a side chat call starts knowing instead of its own (callSideChat.ts). */
+  seed?: TranscriptItem[]
+  /** The side chat a long chat's call runs its requests in, once it has one: the host recaps the call to its chat. */
+  sideChatId?: string | null
   /** Sends a request as the chat's next message. */
   onSay: (text: string) => void
   /** A reply is running in the chat. */
@@ -118,6 +122,8 @@ export function GrokLiveCall({
   profile,
   chatId,
   items,
+  seed,
+  sideChatId,
   onSay,
   running,
   turnsDone,
@@ -212,8 +218,8 @@ export function GrokLiveCall({
   const queue = useRef<string[]>([])
   const active = useRef<{ from: number; at: number; started: boolean } | null>(null)
   // The latest props, for the socket's handlers.
-  const live = useRef({ running, turnsDone, lastReply, onSay, chatId, requests })
-  live.current = { running, turnsDone, lastReply, onSay, chatId, requests }
+  const live = useRef({ running, turnsDone, lastReply, onSay, chatId, sideChatId, requests })
+  live.current = { running, turnsDone, lastReply, onSay, chatId, sideChatId, requests }
   // Requests the model was told about, so each is told once.
   const told = useRef(new Set<string>())
   // The call's finished turns, kept with the chat when it ends.
@@ -225,7 +231,7 @@ export function GrokLiveCall({
   const save = () => {
     if (saved.current) return
     saved.current = true
-    void saveCall(profile, callId.current, 'grok-live', record.current, live.current.chatId, resumed.current?.from ?? 0, ringId)
+    void saveCall(profile, callId.current, 'grok-live', record.current, live.current.chatId, resumed.current?.from ?? 0, ringId, live.current.sideChatId)
   }
 
   const send = (message: Record<string, unknown>) => {
@@ -658,7 +664,7 @@ export function GrokLiveCall({
         setMicStream(stream)
         const ctx = new AudioContext({ sampleRate: SAMPLE_RATE })
         context.current = ctx
-        const turns = items.flatMap((item): { role: 'user' | 'assistant'; text: string }[] =>
+        const turns = (seed ?? items).flatMap((item): { role: 'user' | 'assistant'; text: string }[] =>
           item.kind === 'user' || item.kind === 'assistant' ? [{ role: item.kind, text: item.text }] : []
         )
         // The persona and memory only when switched on; a host without them starts the call without.

@@ -1001,7 +1001,10 @@ function Shell({
     turnsDone: callTarget ? callTurnsDone : turnsDone,
     onStop: callData.stop,
     onCorrected: callData.noteCorrection,
-    tell: message => void tell(message)
+    tell: message => void tell(message),
+    context: !callTarget || callTargetSelected ? chat.context : undefined,
+    host: callTarget?.host ?? status.url ?? '',
+    sessionAuthority: status.sessionAuthority === true
   })
   const calling = chatCall.calling
   const endCall = chatCall.end

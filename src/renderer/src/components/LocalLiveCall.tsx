@@ -97,6 +97,10 @@ interface Props {
   liveId?: string | null
   /** The chat's turns, whose newest reply is spoken as it is written. */
   items: TranscriptItem[]
+  /** The home chat's turns, which a side chat call starts knowing instead of its own (callSideChat.ts). */
+  seed?: TranscriptItem[]
+  /** The side chat a long chat's call runs its requests in, once it has one: the host recaps the call to its chat. */
+  sideChatId?: string | null
   /** Sends a turn as the chat's next message. */
   onSay: (text: string) => void
   /** Shows words the call put into the running reply in the chat. */
@@ -168,6 +172,8 @@ export function LocalLiveCall({
   chatId,
   liveId,
   items,
+  seed,
+  sideChatId,
   onSay,
   onCorrected,
   running,
@@ -284,8 +290,8 @@ export function LocalLiveCall({
   const callConnection = useRef(new Map<string, number>())
   // Answers the fast model may have stopped waiting for, by call: said as an update when the plugin says so.
   const answers = useRef(new Map<string, { name: string; result: Record<string, string> }>())
-  const live = useRef({ items, running, turnsDone, lastReply, onSay, onCorrected, chatId, requests, liveId })
-  live.current = { items, running, turnsDone, lastReply, onSay, onCorrected, chatId, requests, liveId }
+  const live = useRef({ items, running, turnsDone, lastReply, onSay, onCorrected, chatId, sideChatId, requests, liveId })
+  live.current = { items, running, turnsDone, lastReply, onSay, onCorrected, chatId, sideChatId, requests, liveId }
   // The call's finished turns, kept with the chat when it ends.
   const record = useRef<CallTurn[]>([])
   const callId = useRef(resume?.callId ?? newCallId())
@@ -297,7 +303,7 @@ export function LocalLiveCall({
     saved.current = true
     // A reply still arriving when the call ends is saved as what was heard of it.
     keep('assistant', reply.current.ended())
-    void saveCall(profile, callId.current, 'local-live', record.current, live.current.chatId, resumed.current?.from ?? 0, ringId)
+    void saveCall(profile, callId.current, 'local-live', record.current, live.current.chatId, resumed.current?.from ?? 0, ringId, live.current.sideChatId)
   }
 
   const send = (message: Record<string, unknown>) => {
@@ -920,7 +926,7 @@ export function LocalLiveCall({
           const status = await gateway.http('GET', dashboardProfilePath(STATUS_PATH, profile), undefined, 30_000).catch(() => null)
           if (frontModel(status)?.available) {
             const persona = localLivePersona() ? await gateway.http('GET', withProfile(PERSONALITY_PATH, profile)).then(personaText, () => '') : ''
-            const turns = live.current.items.flatMap((item): { role: 'user' | 'assistant'; text: string }[] =>
+            const turns = (seed ?? live.current.items).flatMap((item): { role: 'user' | 'assistant'; text: string }[] =>
               item.kind === 'user' || item.kind === 'assistant' ? [{ role: item.kind, text: item.text }] : []
             )
             const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
