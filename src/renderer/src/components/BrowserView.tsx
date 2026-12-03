@@ -5,13 +5,7 @@ import { addressFor, addressHere } from '../state/browserTabs'
 import type { BenchPage } from '../state/workbench'
 import { Icon } from './icons'
 import { PASSKEY_WAITING_MESSAGE } from '@shared/sharedBrowser'
-
-/** Why a page's passkey sign-in stopped: a web page can go to the user's browser (the bar's button), a host page can't. */
-export function benchPasskeyNote(kind: 'host' | 'web' | null): string {
-  return kind === 'web'
-    ? t('Passkeys can’t open in Conduit’s browser on this computer. Choose another way to sign in, or open the page in your browser.')
-    : t('Passkeys can’t open in Conduit’s browser on this computer. Choose another way to sign in.')
-}
+import { benchPasskeyNote } from '../state/benchPasskey'
 
 /** What the bench uses of Electron's <webview>. */
 type PageFrame = HTMLElement & {
