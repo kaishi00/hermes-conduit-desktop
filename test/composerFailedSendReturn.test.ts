@@ -36,6 +36,21 @@ describe('words on their way back go by their chat, not their composer (desktop#
     expect(store.peek('a')?.text).toBe('four')
   })
 
+  it("keeps newer files and reply, adding only the returning files it doesn't have", () => {
+    const file = (id: string) => ({ id }) as never
+    const reply = (id: string) => ({ id, text: id }) as never
+    const store = new DraftStore()
+    store.save('a', { text: '', attachments: [file('f1')], replyTo: reply('newer') })
+    store.giveBack('a', { text: 'hello', attachments: [file('f1'), file('f2')], replyTo: reply('old') })
+    const kept = store.peek('a')!
+    expect(kept.text).toBe('hello')
+    expect(kept.attachments.map(a => (a as { id: string }).id)).toEqual(['f1', 'f2'])
+    expect((kept.replyTo as { id: string } | null)?.id).toBe('newer')
+    store.save('b', words('newer'))
+    store.giveBack('b', { text: 'old', attachments: [], replyTo: reply('old') })
+    expect((store.peek('b')!.replyTo as { id: string } | null)?.id).toBe('old')
+  })
+
   it("adds a dictation's words to the kept draft when no composer shows it", () => {
     const store = new DraftStore()
     store.addWords('a', 'first')

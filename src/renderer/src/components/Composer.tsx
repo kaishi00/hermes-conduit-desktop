@@ -255,7 +255,12 @@ export function Composer({
         setAttachments(draft.attachments)
         setReplyTo(draft.replyTo)
       },
-      typeIn: words => typeInRef.current(words)
+      typeIn: words => {
+        // Kept now too, so a chat change before the next render saves the words rather than the field before them.
+        const kept = shownDraft.current
+        shownDraft.current = { ...kept, text: kept.text ? `${kept.text} ${words}` : words }
+        typeInRef.current(words)
+      }
     })
     return () => {
       unshow()
