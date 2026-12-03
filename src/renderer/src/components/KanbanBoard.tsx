@@ -564,7 +564,7 @@ export function KanbanBoard({ connected, bots: ownBots, tiles = [], hostBadge, s
           </div>
         </div>
         <DragOverlay dropAnimation={null}>
-          {lifted ? <div className={`card lifted edge-${lifted.status}`}>{lifted.status === 'done' ? doneBody(lifted) : cardBody(lifted, lifted.status)}</div> : null}
+          {lifted ? <div className={`card lifted edge-${lifted.status}${lifted.status === 'done' ? ' card-compact' : ''}`}>{lifted.status === 'done' ? doneBody(lifted) : cardBody(lifted, lifted.status)}</div> : null}
         </DragOverlay>
         </DragArea>
       )}

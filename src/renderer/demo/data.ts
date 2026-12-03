@@ -245,6 +245,7 @@ export const TASKS = [
   { id: 't-106', title: 'Upgrade the website to the new framework', body: 'Move the site over once the design review signs off.', assignee: 'forge', status: 'blocked', priority: 1, block_kind: 'needs_input', latest_summary: 'Should the blog move now too, or after the review on Thursday?', block_reason: 'Should the blog move now too, or after the review on Thursday?' },
   { id: 't-109', title: 'Export last month’s card spending', body: 'One CSV, by category.', assignee: 'atlas', status: 'blocked', priority: 0, block_kind: 'capability', latest_summary: 'Needs read access to the bank’s export page.', block_reason: 'Needs read access to the bank’s export page.' },
   { id: 't-107', title: 'Plan the team offsite', status: 'triage', priority: 1 },
+  { id: 't-110', title: 'Back up the family photos', assignee: 'juniper', status: 'done', priority: 0, done_days_ago: 12, result: 'Copied 4,212 photos to the external drive.' },
   { id: 't-108', title: 'Order a birthday present for Sam', assignee: 'juniper', status: 'done', priority: 2, done_days_ago: 3, result: 'Ordered the ceramics class voucher; arrives Wednesday.' }
 ]
 

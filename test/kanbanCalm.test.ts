@@ -122,4 +122,21 @@ describe('the calmer board, drawn', () => {
     act(() => root.unmount())
     host.remove()
   })
+
+  it('folds the lanes an Assigned to pick empties', async () => {
+    const { host, root } = await drawBoard()
+    const laneNames = () => [...host.querySelectorAll('section.lane')].map(lane => lane.getAttribute('aria-label'))
+    const who = host.querySelector('.board-who') as HTMLElement
+    act(() => who.click())
+    await settle()
+    const option = [...document.querySelectorAll('[role="option"]')].find(row => row.textContent === 'work') as HTMLElement | undefined
+    expect(option).toBeDefined()
+    act(() => option!.click())
+    await settle()
+    // Only To Do holds work's task: the other lanes fold into the strip.
+    expect(laneNames()).toEqual(['To Do'])
+    expect([...host.querySelectorAll('section.lane-folded')].map(lane => lane.getAttribute('aria-label'))).toEqual(['Triage', 'Blocked', 'Done'])
+    act(() => root.unmount())
+    host.remove()
+  })
 })
