@@ -1,7 +1,7 @@
 import { micStep, startCallTrace, type CallTrace } from '../state/callTrace'
 import { CallLines } from './CallLines'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { CALL_ME_WHEN_DONE, CallBacks, callbackScope, chatWork, jobWork, type CallWork } from '../state/callbacks'
+import { CALL_ME_WHEN_DONE, CallBacks, callbackScope, chatWork, jobWork, withSession, type CallWork } from '../state/callbacks'
 import { language, t } from '@shared/i18n'
 import type { PendingRequest } from '@shared/ipc'
 import { stopReading } from '../state/readAloud'
@@ -101,6 +101,8 @@ interface Props {
   seed?: TranscriptItem[]
   /** The side chat a long chat's call runs its requests in, once it has one: the host recaps the call to its chat. */
   sideChatId?: string | null
+  /** The chat the call's requests run in: its side chat once that is made (null before), else the chat. */
+  requestChatId?: string | null
   /** Sends a turn as the chat's next message. */
   onSay: (text: string) => void
   /** Shows words the call put into the running reply in the chat. */
@@ -174,6 +176,7 @@ export function LocalLiveCall({
   items,
   seed,
   sideChatId,
+  requestChatId = chatId,
   onSay,
   onCorrected,
   running,
@@ -213,7 +216,10 @@ export function LocalLiveCall({
   // "Call me when it's done": the call's jobs and its request in the chat, as they run.
   const callbacks = useRef<CallBacks | null>(null)
   const chatRequest = useRef<CallWork | null>(null)
-  const syncWork = () => callbacks.current?.sync([...(jobs.current?.jobs ?? []).map(jobWork), ...(chatRequest.current ? [chatRequest.current] : [])])
+  const syncWork = () => {
+    chatRequest.current = withSession(chatRequest.current, live.current.requestChatId)
+    callbacks.current?.sync([...(jobs.current?.jobs ?? []).map(jobWork), ...(chatRequest.current ? [chatRequest.current] : [])])
+  }
   // The call's background jobs: a settled one is told at the next quiet moment.
   useEffect(() => {
     const asked = new CallBacks(profile, note => {
@@ -290,8 +296,10 @@ export function LocalLiveCall({
   const callConnection = useRef(new Map<string, number>())
   // Answers the fast model may have stopped waiting for, by call: said as an update when the plugin says so.
   const answers = useRef(new Map<string, { name: string; result: Record<string, string> }>())
-  const live = useRef({ items, running, turnsDone, lastReply, onSay, onCorrected, chatId, sideChatId, requests, liveId })
-  live.current = { items, running, turnsDone, lastReply, onSay, onCorrected, chatId, sideChatId, requests, liveId }
+  const live = useRef({ items, running, turnsDone, lastReply, onSay, onCorrected, chatId, sideChatId, requestChatId, requests, liveId })
+  live.current = { items, running, turnsDone, lastReply, onSay, onCorrected, chatId, sideChatId, requestChatId, requests, liveId }
+  // A side chat's first request makes its session: its watch, if the call asked for one, starts then.
+  useEffect(() => void syncWork(), [requestChatId])
   // The call's finished turns, kept with the chat when it ends.
   const record = useRef<CallTurn[]>([])
   const callId = useRef(resume?.callId ?? newCallId())
@@ -431,7 +439,7 @@ export function LocalLiveCall({
     if (!next) return
     active.current = { from: live.current.turnsDone, at: Date.now(), started: false }
     live.current.onSay(next)
-    chatRequest.current = chatWork(live.current.chatId, next, active.current.at)
+    chatRequest.current = chatWork(live.current.requestChatId, next, active.current.at)
     syncWork()
   }
 

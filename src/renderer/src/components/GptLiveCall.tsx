@@ -1,7 +1,7 @@
 import { micStep, startCallTrace, type CallTrace } from '../state/callTrace'
 import { CallLines } from './CallLines'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { CallBacks, callMeMarker, chatWork, jobWork, type CallWork } from '../state/callbacks'
+import { CallBacks, callMeMarker, chatWork, jobWork, withSession, type CallWork } from '../state/callbacks'
 import { language, t } from '@shared/i18n'
 import { gateway } from '../gateway'
 import { askedQuestionsForCall } from '../state/askedForCalls'
@@ -74,6 +74,8 @@ interface Props {
   seed?: TranscriptItem[]
   /** The side chat a long chat's call runs its requests in, once it has one: the host recaps the call to its chat. */
   sideChatId?: string | null
+  /** The chat the call's requests run in: its side chat once that is made (null before), else the chat. */
+  requestChatId?: string | null
   /** Sends a request as the chat's next message. */
   onSay: (text: string) => void
   /** A reply is running in the chat. */
@@ -131,6 +133,7 @@ export function GptLiveCall({
   items,
   seed,
   sideChatId,
+  requestChatId = chatId,
   onSay,
   running,
   turnsDone,
@@ -175,7 +178,10 @@ export function GptLiveCall({
   // "Call me when it's done": the call's jobs and its request in the chat, as they run.
   const callbacks = useRef<CallBacks | null>(null)
   const chatRequest = useRef<CallWork | null>(null)
-  const syncWork = () => callbacks.current?.sync([...(jobs.current?.jobs ?? []).map(jobWork), ...(chatRequest.current ? [chatRequest.current] : [])])
+  const syncWork = () => {
+    chatRequest.current = withSession(chatRequest.current, live.current.requestChatId)
+    callbacks.current?.sync([...(jobs.current?.jobs ?? []).map(jobWork), ...(chatRequest.current ? [chatRequest.current] : [])])
+  }
   const jobDelegations = useRef(new Map<string, string>())
   // The call's background jobs: each result goes on the delegation that started it.
   useEffect(() => {
@@ -206,8 +212,10 @@ export function GptLiveCall({
   const queue = useRef<{ id: string; request: string }[]>([])
   const active = useRef<{ id: string; from: number; at: number; started: boolean } | null>(null)
   // The latest props, for the data channel's handlers.
-  const live = useRef({ running, turnsDone, lastReply, onSay, chatId, sideChatId, requests })
-  live.current = { running, turnsDone, lastReply, onSay, chatId, sideChatId, requests }
+  const live = useRef({ running, turnsDone, lastReply, onSay, chatId, sideChatId, requestChatId, requests })
+  live.current = { running, turnsDone, lastReply, onSay, chatId, sideChatId, requestChatId, requests }
+  // A side chat's first request makes its session: its watch, if the call asked for one, starts then.
+  useEffect(() => void syncWork(), [requestChatId])
   // Requests the model was told about, so each is told once.
   const told = useRef(new Set<string>())
   // The call's finished turns, kept with the chat when it ends.
@@ -299,7 +307,7 @@ export function GptLiveCall({
     if (!next) return
     active.current = { id: next.id, from: live.current.turnsDone, at: Date.now(), started: false }
     live.current.onSay(next.request)
-    chatRequest.current = chatWork(live.current.chatId, next.request, active.current.at)
+    chatRequest.current = chatWork(live.current.requestChatId, next.request, active.current.at)
     syncWork()
     append(SENT_TO_CHAT, 'speakable', next.id)
   }

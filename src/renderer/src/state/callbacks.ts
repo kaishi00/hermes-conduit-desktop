@@ -318,6 +318,10 @@ export const chatWork = (sessionId: string | null | undefined, request: string, 
   sentAt
 })
 
+/** A chat request whose chat had no session yet (a side chat's first request makes it): it takes the session once there is one. */
+export const withSession = (work: CallWork | null, sessionId: string | null | undefined): CallWork | null =>
+  work && !work.sessionId && sessionId ? { ...work, sessionId } : work
+
 /** A background job, once Hermes has its session. */
 export const jobWork = (job: VoiceJob): CallWork => ({
   key: job.id,

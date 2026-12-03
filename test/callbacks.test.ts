@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { CallBacks, callMeMarker, callbackScope, markedMessage, type Availability, type CallWork } from '../src/renderer/src/state/callbacks'
+import { CallBacks, callMeMarker, callbackScope, chatWork, markedMessage, withSession, type Availability, type CallWork } from '../src/renderer/src/state/callbacks'
 import { GatewayError } from '../src/renderer/src/gateway'
 
 type Req = [string, string, unknown]
@@ -143,5 +143,17 @@ describe('call me when it is done', () => {
     expect(callbackScope({ scope: 'all' })).toEqual({ kind: 'all' })
     expect(callbackScope({})).toEqual({ kind: 'newest' })
     expect(markedMessage([], 'all')).toContain('each request this call sends to Hermes from now on')
+  })
+})
+
+describe('withSession', () => {
+  it("gives a side chat's first request its session once the side chat has one, and keeps a session it has", () => {
+    const first = chatWork(null, 'Check the build', 1000)
+    expect(first.sessionId).toBeUndefined()
+    expect(withSession(first, null)).toBe(first)
+    const watched = withSession(first, 'side-1')
+    expect(watched).toMatchObject({ key: first.key, sessionId: 'side-1', running: true })
+    expect(withSession(watched, 'home')?.sessionId).toBe('side-1')
+    expect(withSession(null, 'side-1')).toBeNull()
   })
 })

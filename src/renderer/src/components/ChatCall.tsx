@@ -126,6 +126,8 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
   // as the call starts, and its requests wait for the answer. A call from Hermes, a resumed call, Classic and a
   // new chat stay in the chat.
   const [side, setSide] = useState<object | null>(null)
+  // Whether a side chat is still being decided: the call's requests have no chat to watch until it is.
+  const [deciding, setDeciding] = useState(false)
   const [sideId, setSideId] = useState<string | null>(null)
   const [sideData, setSideData] = useState<CallChatData | null>(null)
   const sideDataRef = useRef<CallChatData | null>(null)
@@ -139,6 +141,7 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
   const decideSideChat = (mode: VoiceMode, ring?: string | null, resumed = false) => {
     sideDecision.current = null
     setSide(null)
+    setDeciding(false)
     setSideId(null)
     setSideData(null)
     setSideTurnsDone(0)
@@ -153,9 +156,11 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
     const decided = callWantsSideChat(profile, home, context).then(on => {
       if (sideDecision.current?.token !== token) return false
       if (on) setSide(token)
+      setDeciding(false)
       return on
     })
     sideDecision.current = { token, decided }
+    setDeciding(true)
   }
   const start = (ring?: string) => {
     const mode = voiceMode()
@@ -184,6 +189,7 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
     if (calling) return
     sideDecision.current = null
     setSide(null)
+    setDeciding(false)
     setSideId(null)
     setSideData(null)
   }, [calling])
@@ -441,6 +447,7 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
       items: side ? sideItems : items,
       seed: side ? items : undefined,
       sideChatId: side ? sideId : null,
+      requestChatId: side ? sideId : deciding ? null : chatId,
       onSay: callSay,
       running: side ? sideRunning : running,
       turnsDone: side ? sideTurnsDone : turnsDone,
