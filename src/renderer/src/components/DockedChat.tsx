@@ -30,6 +30,17 @@ export async function tellDockedLiveCall(frame: DockedFrame | null): Promise<boo
   }
 }
 
+/** Passes ⌘⇧R to the docked chat's page, whose composer records (state/recordKey.ts). False when the page isn't there. */
+export async function tellDockedRecord(frame: DockedFrame | null): Promise<boolean> {
+  if (!frame) return false
+  try {
+    await frame.send(IPC.menu, 'record')
+    return true
+  } catch {
+    return false
+  }
+}
+
 /**
  * Another combined dashboard's chat opened in place (the phone's no-switch
  * open, stage 2): a far Chats row, a far bot's Bot Chat or a far wait opens

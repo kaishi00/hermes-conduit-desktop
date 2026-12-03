@@ -21,7 +21,8 @@ import { FileViewer } from './FileViewer'
 import { replySpeedLabel, replySpeedSpoken } from '../state/replySpeeds'
 import type { ComposerReplySpeed } from '../state/useReplySpeeds'
 import { Spinner } from './Spinner'
-import { sendKeys, stopKeys } from '../state/shortcuts'
+import { sendKeys, stopKeys, voiceSendKey } from '../state/shortcuts'
+import { RECORD_EVENT, sendsVoice } from '../state/recordKey'
 import { enterSendsNow, useEnterSends } from '../state/returnKey'
 
 const onMac = () => window.conduit.platform === 'darwin'
@@ -771,6 +772,8 @@ export function Composer({
     }
     if (enterSendsNow(event.nativeEvent, enterSends, onMac())) {
       event.preventDefault()
+      // ⌘Enter while it records is the voice message's, answered by the recording's own listener (state/recordKey.ts).
+      if (recorder.recording && canAttach && sendsVoice(event.nativeEvent, onMac())) return
       // Return ends a dictation running, and its words land in the draft rather than going.
       if (recorder.recording) void dictate()
       else send()
@@ -779,6 +782,43 @@ export function Composer({
       onStop()
     }
   }
+
+  // ⌘⇧R (state/recordKey.ts): a recording here as the microphone button starts one, or the running one ended as Enter
+  // ends it, Dictate. The focus goes to the field, so Enter and ⌘Enter reach it.
+  const wrap = useRef<HTMLDivElement>(null)
+  const recordKey = useRef(() => {})
+  recordKey.current = () => {
+    if (transcribing) return
+    if (recorder.recording) {
+      void dictate()
+      return
+    }
+    if (!voice || disabled) return
+    setNotice(null)
+    recorder.clearError()
+    void recorder.start()
+    area.current?.focus()
+  }
+  useEffect(() => {
+    const el = wrap.current
+    if (!el) return
+    const press = () => recordKey.current()
+    el.addEventListener(RECORD_EVENT, press)
+    return () => el.removeEventListener(RECORD_EVENT, press)
+  }, [])
+  // ⌘Enter while it records sends it as a voice message, wherever the focus is in the page (the strip's buttons, too).
+  const voiceKey = useRef(() => {})
+  voiceKey.current = () => void sendVoice()
+  useEffect(() => {
+    if (!recorder.recording || !canAttach) return
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (!sendsVoice(event, onMac())) return
+      event.preventDefault()
+      voiceKey.current()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [recorder.recording, canAttach])
 
   const chips = guessed?.length && onSuggestion && !text.trim() && !staged && !running && !disabled ? guessed : null
   const fill = (value: string) => {
@@ -793,7 +833,7 @@ export function Composer({
   }
   const paused = draftGuess && draftGuess.draft === text && onSuggestion && !chips && !staged && !running && !disabled ? draftGuess : null
   return (
-    <div className="composer-wrap">
+    <div className="composer-wrap" ref={wrap}>
       {chips ? <SuggestedReplies replies={chips} onSend={onSuggestion!} onEdit={fill} /> : null}
       {paused ? (
         <div className="suggested-replies" role="group" aria-label={t('Suggestions')}>
@@ -981,7 +1021,7 @@ export function Composer({
                   {t('Dictate')}
                 </button>
                 {canAttach ? (
-                  <button className="primary" onClick={() => void sendVoice()}>
+                  <button className="primary" onClick={() => void sendVoice()} title={voiceSendKey(onMac())}>
                     {t('Send voice message')}
                   </button>
                 ) : null}

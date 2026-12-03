@@ -1,0 +1,44 @@
+/**
+ * The recording's keys (issue 1173). ⌘⇧R on a Mac, Ctrl+Shift+R elsewhere
+ * (shortcuts.ts, the `record` action), starts a recording in the composer on
+ * screen, as its microphone button does, and pressed again ends it as Enter
+ * does: Dictate, its words in the draft to read over (Send while dictating,
+ * desktop#65). ⌘Enter, Ctrl+Enter elsewhere, while it records sends it as a
+ * voice message, the strip's Send voice message; Enter stays Dictate.
+ */
+
+/** Sent to a composer's `.composer-wrap`: start a recording there, or end the one running as Dictate. */
+export const RECORD_EVENT = 'conduit:record'
+
+type CommandEnter = Pick<KeyboardEvent, 'key' | 'shiftKey' | 'altKey' | 'metaKey' | 'ctrlKey' | 'isComposing'>
+
+/** Whether this press is ⌘Enter (Ctrl+Enter off a Mac): while a recording runs, it sends it as a voice message. */
+export function sendsVoice(event: CommandEnter, mac: boolean): boolean {
+  if (event.key !== 'Enter' || event.isComposing || event.altKey || event.shiftKey) return false
+  return mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey
+}
+
+/** What `recordTarget` reads of a composer. */
+export interface RecordCandidate {
+  /** The focus is inside it. */
+  focused: boolean
+  /** It is drawn: a hidden tab's or a closed pane's composer isn't. */
+  shown: boolean
+}
+
+/** The composer the key is for: the one with the focus, else the first on screen; -1 when none is. */
+export function recordTarget(candidates: readonly RecordCandidate[]): number {
+  const focused = candidates.findIndex(c => c.focused && c.shown)
+  if (focused >= 0) return focused
+  return candidates.findIndex(c => c.shown)
+}
+
+/** Passes the key to the composer it is for in this page. False when the page has none on screen. */
+export function pressRecord(doc: Document = document): boolean {
+  const wraps = [...doc.querySelectorAll<HTMLElement>('.composer-wrap')]
+  const active = doc.activeElement
+  const at = recordTarget(wraps.map(wrap => ({ focused: !!active && wrap.contains(active), shown: wrap.getClientRects().length > 0 })))
+  if (at < 0) return false
+  wraps[at]!.dispatchEvent(new CustomEvent(RECORD_EVENT))
+  return true
+}

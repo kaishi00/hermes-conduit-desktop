@@ -272,6 +272,7 @@ import { useHiddenRowReads } from './state/hiddenRows'
 import { botsWithLatestPreviews, previewAsks, useLatestPreviews, withLatestPreviews } from './state/latestPreviews'
 import { muteOf, muteOfTarget, muteProfilesToAsk, turnNotifies, useChatMute, type MuteTarget } from './state/chatMute'
 import { SCALES, applyScale, nextScale, readScale, scaleFromStorage, shortcutFor, wheelSteps } from './state/shortcuts'
+import { pressRecord } from './state/recordKey'
 import { ShortcutsSheet } from './components/ShortcutsSheet'
 import { HotkeySetting } from './components/HotkeySetting'
 import { LoginItemSetting } from './components/LoginItemSetting'
@@ -296,7 +297,7 @@ import { EnterSendsSetting } from './components/EnterSendsSetting'
 import { KeptPane } from './components/KeptPane'
 import { PanelPresence } from './components/PanelMotion'
 import { usePanelPresence } from './state/panelMotion'
-import { DockedChatPane, tellDockedLiveCall, tellDockedShown, type DockedChat, type DockedFrame } from './components/DockedChat'
+import { DockedChatPane, tellDockedLiveCall, tellDockedRecord, tellDockedShown, type DockedChat, type DockedFrame } from './components/DockedChat'
 import { DockedPulseFrame } from './components/DockedPulse'
 import { keepsBotChatPlace } from './state/chatPlaces'
 import { botSideScroll, ScrollPane, useBackScroll, useShownAgain } from './state/keptScroll'
@@ -752,6 +753,11 @@ function Shell({
     else if (action === 'needs-you') setSection('needs')
     else if (action === 'settings') setSection('settings')
     else if (action === 'shortcuts') setShortcutsOpen(open => !open)
+    else if (action === 'record') {
+      // The chat on screen records: a docked chat's in its own page, else this page's composer (issue 1173).
+      if (section === 'chats' && dockedRef.current) void tellDockedRecord(dockedFrame.current)
+      else pressRecord()
+    }
     else if (action === 'text-bigger') setChatScale(s => nextScale(s, 1))
     else if (action === 'text-smaller') setChatScale(s => nextScale(s, -1))
     else if (action === 'text-normal') setChatScale(1)
@@ -816,8 +822,8 @@ function Shell({
     const onKey = (event: KeyboardEvent) => {
       const action = shortcutFor(event, false)
       if (!action) return
-      // A terminal keeps Ctrl+B (readline, tmux's prefix): the workbench's key goes to the shell there.
-      if (action === 'toggle-workbench' && event.target instanceof Element && event.target.closest('.bench-terminal')) return
+      // A terminal keeps Ctrl+B (readline, tmux's prefix) and Ctrl+K (readline's kill to the end): the key goes to the shell there.
+      if ((action === 'toggle-workbench' || (action === 'shortcuts' && event.key.toLowerCase() === 'k')) && event.target instanceof Element && event.target.closest('.bench-terminal')) return
       event.preventDefault()
       runShortcut.current(action)
     }
