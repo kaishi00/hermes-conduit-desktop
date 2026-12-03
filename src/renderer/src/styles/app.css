@@ -5898,6 +5898,40 @@ html[data-window='quick'] body {
   background: var(--surface);
 }
 
+/* Add to Pulse: what and when, then Add. */
+.pulse-ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.pulse-ask > input {
+  flex: 1 1 280px;
+  min-width: 0;
+}
+
+.pulse-ask-when {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pulse-ask-actions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.pulse-ask .meta {
+  flex-basis: 100%;
+  margin: 0;
+}
+
 .pulse-trouble {
   margin: 0;
   padding: 12px 14px;
