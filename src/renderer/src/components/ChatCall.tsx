@@ -462,10 +462,12 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
     // otherwise the chat itself. Leftovers a call left for the chat before its side chat was decided
     // (or in a short chat) are the chat's, and a newer call's side chat must not make them go in silence.
     // The side chat has no id yet while its first send is on its way; a leftover stamped then names it
-    // as `null`, which must still be its side chat's rather than a chat to drop it for.
-    const leftSide = side !== null && left !== null && left.chatId === sideId
+    // as `null`, which must still be its side chat's rather than a chat to drop it for. Once the id
+    // arrives it is put on the leftover, so the rest cannot drift to the chat mid-flush.
+    const leftSide = side !== null && left !== null && (left.chatId === sideId || left.chatId === null)
+    const named = leftSide && left !== null && left.chatId !== sideId ? { ...left, chatId: sideId } : left
     const step = leftSide
-      ? afterCallStep(left, { chatId: sideId, calling, running: sideRunning, turnsDone: sideTurnsDone, at: Date.now() })
+      ? afterCallStep(named, { chatId: sideId, calling, running: sideRunning, turnsDone: sideTurnsDone, at: Date.now() })
       : afterCallStep(left, { chatId, calling, running, turnsDone, at: Date.now() })
     if (step.left !== left) setLeft(step.left)
     if (step.send === undefined) {

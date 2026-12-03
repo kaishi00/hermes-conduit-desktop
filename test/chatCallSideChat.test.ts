@@ -43,6 +43,9 @@ vi.mock('../src/renderer/src/components/GptLiveCall', async () => {
 const sideSends: string[] = []
 let bridgeOn = false
 let bridgeMounts = 0
+// Whether the side chat has a reply running, and a way to draw the bridge again with it (`sideRuns`).
+let sideRuns = false
+let bridgeEmit: (() => void) | null = null
 // A send whose created-chat answer is held, as while the gateway still makes the side chat (`holdSend`).
 let holdSend: Promise<void> | null = null
 vi.mock('../src/renderer/src/components/CallChatBridge', async () => {
@@ -54,17 +57,20 @@ vi.mock('../src/renderer/src/components/CallChatBridge', async () => {
       useEffect(() => {
         bridgeOn = true
         bridgeMounts++
-        onData({
-          store, liveId: 'side-live', storedId: null, running: false, stop: () => undefined, noteCorrection: () => undefined,
-          send: async (text: string) => {
-            sideSends.push(text)
-            if (holdSend) await holdSend
-            onCreated?.('side-1')
-            return 'side-1'
-          }
-        })
+        bridgeEmit = () =>
+          onData({
+            store, liveId: 'side-live', storedId: null, running: sideRuns, stop: () => undefined, noteCorrection: () => undefined,
+            send: async (text: string) => {
+              sideSends.push(text)
+              if (holdSend) await holdSend
+              onCreated?.('side-1')
+              return 'side-1'
+            }
+          })
+        bridgeEmit()
         return () => {
           bridgeOn = false
+          bridgeEmit = null
           onData(null)
         }
       }, [])
@@ -141,6 +147,8 @@ afterEach(() => {
   notices.length = 0
   bridgeMounts = 0
   holdSend = null
+  sideRuns = false
+  bridgeEmit = null
 })
 
 describe("a long chat's call runs its requests in a side chat (notifier issue 1247)", () => {
@@ -219,6 +227,76 @@ describe("a long chat's call runs its requests in a side chat (notifier issue 12
     await settle()
     expect(sideSends.at(-1)).toContain('Then this')
     expect(homeSends).toEqual([])
+    view.unmount()
+  })
+
+  it('keeps the side chat’s remaining leftovers there when its id arrives after the first went', async () => {
+    localStorage.setItem('conduit.voiceMode', 'gpt')
+    localStorage.setItem(consentKey('gpt'), 'true')
+    const view = mount()
+    act(() => view.call().start())
+    await settle()
+    // The side chat's first send is still on its way: its id, and so the chat's, is not known yet.
+    let release: () => void = () => undefined
+    holdSend = new Promise<void>(resolve => (release = resolve))
+    act(() => drawn?.onSay('First'))
+    await settle()
+    expect(drawn?.sideChatId).toBeNull()
+    // Two requests wait behind it; the call ends before the id arrives.
+    pending.push('Then this', 'And that')
+    act(() => view.call().end())
+    await settle()
+    // The first goes at hang-up; its answer, and the side chat's id with it, is still held.
+    expect(sideSends.at(-1)).toContain('Then this')
+    release()
+    await settle()
+    // The same side chat is kept: its id arrived in the bridge's answer, behind the held send.
+    expect(bridgeMounts).toBe(1)
+    // The id arriving names the side chat for the rest too: its reply ends, and the next one goes there.
+    sideRuns = true
+    act(() => bridgeEmit?.())
+    await settle()
+    sideRuns = false
+    act(() => bridgeEmit?.())
+    await settle()
+    expect(sideSends.at(-1)).toContain('And that')
+    expect(homeSends).toEqual([])
+    expect(notices).toEqual([])
+    view.unmount()
+  })
+
+  it('keeps the leftovers its side chat’s when its id arrives while a reply runs', async () => {
+    localStorage.setItem('conduit.voiceMode', 'gpt')
+    localStorage.setItem(consentKey('gpt'), 'true')
+    const view = mount()
+    act(() => view.call().start())
+    await settle()
+    // The side chat's first send is still on its way, and its turn starts behind it.
+    let release: () => void = () => undefined
+    holdSend = new Promise<void>(resolve => (release = resolve))
+    act(() => drawn?.onSay('First'))
+    await settle()
+    expect(drawn?.sideChatId).toBeNull()
+    sideRuns = true
+    act(() => bridgeEmit?.())
+    await settle()
+    // Nothing goes at hang-up: the side chat's turn runs. The call ends before the id arrives.
+    pending.push('Then this', 'And that')
+    act(() => view.call().end())
+    await settle()
+    expect(sideSends.filter(text => text.includes('Then this'))).toEqual([])
+    release()
+    await settle()
+    // The same side chat is kept: its id arrived in the bridge's answer, behind the held send.
+    expect(bridgeMounts).toBe(1)
+    // The turn ends: the leftovers were never sent, and they are still this side chat's, not the chat's.
+    sideRuns = false
+    act(() => bridgeEmit?.())
+    await settle()
+    expect(sideSends.filter(text => text.includes('Then this'))).toHaveLength(1)
+    expect(sideSends.filter(text => text.includes('And that'))).toHaveLength(1)
+    expect(homeSends).toEqual([])
+    expect(notices).toEqual([])
     view.unmount()
   })
 
