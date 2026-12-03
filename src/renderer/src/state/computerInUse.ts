@@ -16,7 +16,7 @@
  * before.
  */
 import { useEffect, useRef } from 'react'
-import { gateway } from '../gateway'
+import { shownHostHttp } from '../gateway'
 import { deviceFor, withProfile, type Device } from './chatOnScreen'
 import { notificationsEnabled } from './notifications'
 import { STATUS_PATH, askPluginStatus, serves } from './plugin'
@@ -113,9 +113,9 @@ export class ComputerInUseReporter {
   }
 }
 
-/** Whether this computer can notify: Conduit's switch on and the system's permission not refused. */
+/** Whether this computer can notify: Conduit's switch on and notifications granted to this window. */
 export function computerNotifies(): boolean {
-  return notificationsEnabled() && typeof Notification !== 'undefined' && Notification.permission !== 'denied'
+  return notificationsEnabled() && typeof Notification !== 'undefined' && Notification.permission === 'granted'
 }
 
 /** The main window's report for its host, while `connected`, to each of `profiles`. */
@@ -128,14 +128,17 @@ export function useComputerInUse(connected: boolean, host: string, profiles: rea
     if (!connected || !device || !host) return
     // The plugin's answer per profile: a yes is kept while connected, a no for ASK_AGAIN_MS.
     const takes = new Map<string, { answer: boolean; at: number }>()
+    // Pinned to this host: after a switch, main refuses a late report or release instead of sending it to the next
+    // dashboard (issue 1024's hazard). The old host's last hold then runs out on its own, within HOLD_S.
+    const http = shownHostHttp(host)
     const reporter = new ComputerInUseReporter({
       device,
-      send: (p, b) => gateway.http('PUT', withProfile(COMPUTER_IN_USE_PATH, p), b, 5_000),
+      send: (p, b) => http('PUT', withProfile(COMPUTER_IN_USE_PATH, p), b),
       takes: async p => {
         const k = p ?? ''
         const known = takes.get(k)
         if (known && (known.answer || Date.now() - known.at < ASK_AGAIN_MS)) return known.answer
-        const status = await askPluginStatus(() => gateway.http('GET', withProfile(STATUS_PATH, p), undefined, 10_000))
+        const status = await askPluginStatus(() => http('GET', withProfile(STATUS_PATH, p)))
         if (!status) return false
         const answer = serves(status, [COMPUTER_IN_USE_CAPABILITY])
         takes.set(k, { answer, at: Date.now() })

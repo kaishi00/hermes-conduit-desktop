@@ -3089,7 +3089,12 @@ function Shell({
   const presentProfiles = useMemo(() => (roster.bots?.length ? roster.bots.map(b => b.name) : ['default']), [roster.bots])
   const presented = usePresented(connected, status.url ?? '', roomInvites.capabilities, presentProfiles)
   // While Conduit is in use here, the phone gets no reply pushes: this computer notifies (state/computerInUse).
-  useComputerInUse(connected, status.url ?? '', presentProfiles)
+  // Every profile, hidden bots' too: they keep working, and this computer notifies their replies.
+  const inUseProfiles = useMemo(
+    () => [...new Set([...presentProfiles, ...(roster.hidden ?? []).map(b => b.name)])],
+    [presentProfiles, roster.hidden]
+  )
+  useComputerInUse(connected, status.url ?? '', inUseProfiles)
   const shownConfirm = presented.waiting[0]
   // A new room invite, and an ask Hermes waits on while the window isn't in front, as the phone's pushes.
   const inviteIds = roomInvites.loaded ? roomInvites.invites.filter(i => i.status === 'waiting' && !i.removed).map(i => i.id).join('\n') : null
