@@ -102,7 +102,7 @@ import { keepTabs, launchPage, syncedTabs, type LaunchPage } from './state/launc
 import { dropFromSavedOrder, PREFS_PATH } from './state/pinnedOrder'
 import { useFollowUps, usePredictions } from './state/usePredictions'
 import { SummaryHost } from './state/useStepSummaries'
-import { chatDraft, composerDrafts } from './state/composerDrafts'
+import { chatDraft, claimedDraftKey, composerDrafts } from './state/composerDrafts'
 import { openElsewhereMessage, owner } from './state/chatTakeover'
 import type { Bot } from './state/bots'
 import type { ChatRow } from './state/chats'
@@ -543,6 +543,17 @@ function Shell({
   const draftCount = useRef(0)
   const [selected, setSelected] = useState<{ id: string | null; profile?: string; title?: string; botChat?: boolean; folder?: string; draft?: number }>(() => ({ id: null, draft: ++draftCount.current }))
   /**
+   * The chat a send from a New Chat just made: its draft and its sends still out move to the chat's own key, and the
+   * tab's New Chat draft stays empty for the next one (desktop#1130). It is passed to the composer for the one render
+   * the id lands in, then dropped.
+   */
+  const [draftClaim, setDraftClaim] = useState<{ id: string; profile?: string } | null>(null)
+  const draftClaimedKey = claimedDraftKey(draftClaim, selected.id)
+  const draftClaimKey = draftClaimedKey ? { key: draftClaimedKey } : null
+  useEffect(() => {
+    if (draftClaim) setDraftClaim(null)
+  }, [draftClaim])
+  /**
    * Another combined dashboard's chat opened in place, in the chat pane (the
    * phone's no-switch open, stage 2). It shows over the chat it was opened
    * over: anything that opens a chat here (a row, a bot, New Chat, a call)
@@ -710,6 +721,8 @@ function Shell({
         if (!now.id && now.draft === linkSend.draft) setQuote(quoteRequest({ draft: linkSend.text }))
       } else if (created) {
         setSelected(s => claimSentSelection(s, linkSend.draft, created))
+        // The New Chat's draft and its sends still out belong to the chat Hermes just named (desktop#1130).
+        setDraftClaim({ id: created, profile: now.profile })
         void list.refresh()
       }
     })
@@ -2030,6 +2043,8 @@ function Shell({
       if (created) {
         setCallTarget(current => (current && !current.id && current.draft === startedDraft ? { ...current, id: created } : current))
         setSelected(s => claimSentSelection(s, startedDraft, created))
+        // The New Chat's draft, and the sends still out from it, belong to the chat Hermes just named (desktop#1130).
+        setDraftClaim({ id: created, profile: selected.profile })
         void list.refresh()
       }
       // Hand the created id back to a call: it must not claim a chat that opened meanwhile.
@@ -3730,6 +3745,7 @@ function Shell({
                 onStop={() => void stop()}
                 focusKey={selected.id ?? 'new'}
                 draftKey={chatDraft(selected.profile, selected.id ?? newChatTabDraft)}
+                draftClaim={draftClaimKey}
                 canAttach
                 dropZone={chatPane}
                 voice={calling ? undefined : { profile: selected.profile }}

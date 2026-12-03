@@ -27,6 +27,13 @@ export const draftStoreKey = (host: string, chat: string) => `${host}\u0000${cha
 /** A chat's own draft: its profile and id ('new' before Hermes makes one). */
 export const chatDraft = (profile: string | undefined, id: string | null | undefined) => `chat\u0000${profile ?? ''}\u0000${id ?? 'new'}`
 
+/**
+ * The draft a send from a New Chat just made, for the composer to take over: only while that chat is the one open, so a
+ * later chat switch never carries another chat's draft into it (desktop#1130).
+ */
+export const claimedDraftKey = (claim: { id: string; profile?: string } | null, openId: string | null): string | null =>
+  claim && openId === claim.id ? chatDraft(claim.profile, claim.id) : null
+
 /** A composer on screen, as the store reaches it. */
 export interface ShownComposer {
   /** A failed send's words, put in after anything newer in its field (joinDrafts). */
@@ -68,6 +75,18 @@ export class DraftStore {
     const composer = this.shown.get(key)?.at(-1)
     if (composer) composer.putBack(draft)
     else this.save(key, joinDrafts(this.drafts.get(key) ?? { text: '', attachments: [], replyTo: null }, draft))
+  }
+
+  /**
+   * A New Chat got its id: its draft belongs to the chat now, and the New Chat's own key stays empty, so the tab's next
+   * one starts blank (desktop#1130). Anything already kept for the chat follows the newer words here.
+   */
+  carry(from: string, to: string): ComposerDraft | null {
+    if (from === to) return this.peek(to)
+    const moved = this.drafts.get(from)
+    this.drafts.delete(from)
+    if (moved) this.save(to, joinDrafts(moved, this.drafts.get(to) ?? { text: '', attachments: [], replyTo: null }))
+    return this.peek(to)
   }
 
   /** A dictation's words join its chat's draft: typed into the composer showing it, or added to the kept draft. */

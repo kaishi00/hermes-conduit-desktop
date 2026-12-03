@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DraftStore, chatDraft, draftStoreKey, isEmptyDraft } from '../src/renderer/src/state/composerDrafts'
+import { DraftStore, chatDraft, claimedDraftKey, draftStoreKey, isEmptyDraft } from '../src/renderer/src/state/composerDrafts'
 
 const words = (text: string) => ({ text, attachments: [], replyTo: null })
 
@@ -50,5 +50,57 @@ describe('composer drafts', () => {
   it('counts a quoted reply or a file as a draft', () => {
     expect(isEmptyDraft(words(''))).toBe(true)
     expect(isEmptyDraft({ text: '', attachments: [], replyTo: { text: 'quoted' } as never })).toBe(false)
+  })
+})
+
+describe("a New Chat's draft, once the chat has its id (desktop#1130)", () => {
+  it('moves to the chat and leaves the New Chat key blank for the tab to reuse', () => {
+    const store = new DraftStore()
+    const fresh = draftStoreKey('https://one', chatDraft('default', 'new\u0000tab1'))
+    const chat = draftStoreKey('https://one', chatDraft('default', 's1'))
+    store.save(fresh, words('typed after the send'))
+    expect(store.carry(fresh, chat)?.text).toBe('typed after the send')
+    expect(store.peek(fresh)).toBeNull()
+    expect(store.peek(chat)?.text).toBe('typed after the send')
+  })
+
+  it('keeps the words newer than a draft already kept for the chat', () => {
+    const store = new DraftStore()
+    store.save('fresh', words('newer'))
+    store.save('chat', words('older'))
+    store.carry('fresh', 'chat')
+    expect(store.peek('chat')?.text).toBe('newer\n\nolder')
+    expect(store.peek('fresh')).toBeNull()
+  })
+
+  it('carries files and a reply along with the words', () => {
+    const store = new DraftStore()
+    const file = { id: 'f1' } as never
+    const reply = { id: 'r1', text: 'quoted' } as never
+    store.save('fresh', { text: '', attachments: [file], replyTo: reply })
+    store.carry('fresh', 'chat')
+    const kept = store.peek('chat')!
+    expect(kept.attachments.map(a => (a as { id: string }).id)).toEqual(['f1'])
+    expect((kept.replyTo as { id: string } | null)?.id).toBe('r1')
+  })
+
+  it('leaves what the chat already keeps alone when nothing waits in the New Chat key', () => {
+    const store = new DraftStore()
+    store.save('chat', words('kept for the chat'))
+    expect(store.carry('fresh', 'chat')?.text).toBe('kept for the chat')
+    expect(store.peek('fresh')).toBeNull()
+  })
+})
+
+describe('the draft a New Chat’s send made (desktop#1130)', () => {
+  it('names the chat’s key only while that chat is the one open', () => {
+    const claim = { id: 's1', profile: 'work' }
+    expect(claimedDraftKey(claim, 's1')).toBe(chatDraft('work', 's1'))
+    expect(claimedDraftKey(claim, 's2')).toBeNull()
+    expect(claimedDraftKey(claim, null)).toBeNull()
+  })
+
+  it('claims nothing without a send', () => {
+    expect(claimedDraftKey(null, 's1')).toBeNull()
   })
 })
