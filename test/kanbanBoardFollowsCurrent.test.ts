@@ -4,7 +4,9 @@ import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderHook, settle } from './hookHarness'
 import { BOARD_POLL_MS } from '../src/renderer/src/state/kanban'
+import { COALESCE_MS } from '../src/renderer/src/state/kanbanEvents'
 import { setKanbanHost, useKanban } from '../src/renderer/src/state/useKanban'
+import type { LiveSocketEvent } from '../src/shared/ipc'
 
 /**
  * Another client can make another board current while this one shows no board of its own (desktop#1135): the poll then
@@ -16,32 +18,50 @@ let current = 'seabag'
 let boardsReads = 0
 /** The next boards reads fail this many times, as a blip would. */
 let boardsFails = 0
+/** The board read carries `latest_event_id`, so the live stream opens. */
+let liveBoard = false
+/** Boards answers held back, so a test can deliver an older one after a newer switch. */
+let heldBoards: (() => void)[] | null = null
+/** The window's live socket listener, as the main process would call it. */
+let heard: ((event: LiveSocketEvent) => void) | null = null
 
 const board = () => ({
   columns: [
     {
       name: 'todo',
-      tasks: current === 'seabag' ? [{ id: 'a', title: 'Task a', assignee: 'work' }] : [{ id: 'b', title: 'Task b', assignee: 'atlas' }]
+      tasks:
+        current === 'seabag'
+          ? [{ id: 'a', title: 'Task a', assignee: 'work' }]
+          : current === 'other'
+            ? [{ id: 'b', title: 'Task b', assignee: 'atlas' }]
+            : [{ id: 'c', title: 'Task c', assignee: 'work' }]
     },
     { name: 'done', tasks: [] }
   ],
-  assignees: current === 'seabag' ? ['work'] : ['atlas']
+  assignees: current === 'seabag' ? ['work'] : current === 'other' ? ['atlas'] : ['work'],
+  ...(liveBoard ? { latest_event_id: 0 } : {})
 })
 
 const boards = () => ({
   current,
   boards: [
     { slug: 'seabag', name: 'SeaBag', total: 1, is_current: current === 'seabag' },
-    { slug: 'other', name: 'Other', total: 1, is_current: current === 'other' }
+    { slug: 'other', name: 'Other', total: 1, is_current: current === 'other' },
+    { slug: 'third', name: 'Third', total: 1, is_current: current === 'third' }
   ]
 })
 
-function answer(_host: string | null, path: string): Outcome {
+function answer(_host: string | null, path: string): Outcome | Promise<Outcome> {
   if (path.startsWith('/api/plugins/kanban/boards')) {
     boardsReads++
     if (boardsFails > 0) {
       boardsFails--
       return { ok: false, error: 'blip' }
+    }
+    if (heldBoards) {
+      // The answer as it stood when the read went out, kept back until the test lets it land.
+      const snapshot = boards()
+      return new Promise<Outcome>(resolve => heldBoards!.push(() => resolve({ ok: true, result: snapshot })))
     }
     return { ok: true, result: boards() }
   }
@@ -49,14 +69,28 @@ function answer(_host: string | null, path: string): Outcome {
   return { ok: true, result: {} }
 }
 
+/** A batch of task events on the live socket, as Hermes sends it. */
+const deliver = (taskIds: string[], cursor: number) =>
+  heard?.({ id: 'live-1', type: 'message', data: JSON.stringify({ events: taskIds.map(task_id => ({ task_id })), cursor }) })
+
 beforeEach(() => {
   localStorage.clear()
   current = 'seabag'
   boardsReads = 0
   boardsFails = 0
+  liveBoard = false
+  heldBoards = null
+  heard = null
   ;(window as unknown as { conduit: unknown }).conduit = {
     httpOutcome: async (_method: string, path: string) => answer(null, path),
-    keptHttp: async (url: string, path: string, _method?: string) => answer(url, path)
+    liveOpen: async () => ({ ok: true, id: 'live-1' }),
+    liveClose: () => {},
+    onLive: (listener: (event: LiveSocketEvent) => void) => {
+      heard = listener
+      return () => {
+        heard = null
+      }
+    }
   }
 })
 
@@ -117,6 +151,112 @@ describe('the board another client makes current (desktop#1135)', () => {
     await vi.advanceTimersByTimeAsync(BOARD_POLL_MS)
     await settle()
     expect(boardsReads).toBe(1)
+    hook.unmount()
+  })
+
+  it('follows a switch the read after a change of one’s own is the first to see', async () => {
+    vi.useFakeTimers()
+    setKanbanHost('follow-patch')
+    const hook = renderHook(() => useKanban(true, true), undefined)
+    await settle()
+    expect(currentSlug(hook)).toBe('seabag')
+    // Past the throttle, so the follow this read owes asks at once.
+    await vi.advanceTimersByTimeAsync(6_000)
+    current = 'other'
+    await act(async () => {
+      await hook.result().patch({ id: 'a' } as never, { status: 'todo' })
+    })
+    await settle()
+    expect(currentSlug(hook)).toBe('other')
+    expect(boardsReads).toBe(2)
+    hook.unmount()
+  })
+
+  it('follows a switch the live stream’s batch brings, not only the poll’s read', async () => {
+    vi.useFakeTimers()
+    liveBoard = true
+    setKanbanHost('follow-live')
+    const hook = renderHook(() => useKanban(true, true), undefined)
+    await settle()
+    expect(currentSlug(hook)).toBe('seabag')
+    expect(boardsReads).toBe(1)
+    // Past the follow throttle, so the batch's follow asks at once.
+    await vi.advanceTimersByTimeAsync(6_000)
+    current = 'other'
+    act(() => deliver(['b'], 1))
+    await vi.advanceTimersByTimeAsync(COALESCE_MS)
+    await settle()
+    expect(hook.result().board?.columns[0]?.tasks.map(t => t.id)).toEqual(['b'])
+    expect(currentSlug(hook)).toBe('other')
+    expect(boardsReads).toBe(2)
+    hook.unmount()
+  })
+
+  it('does not let an older boards answer replace the list a newer read brought', async () => {
+    vi.useFakeTimers()
+    setKanbanHost('follow-late')
+    const hook = renderHook(() => useKanban(true, true), undefined)
+    await settle()
+    expect(boardsReads).toBe(1)
+    // The first switch's boards read goes out, and is held.
+    await vi.advanceTimersByTimeAsync(6_000)
+    heldBoards = []
+    current = 'other'
+    await vi.advanceTimersByTimeAsync(BOARD_POLL_MS)
+    await settle()
+    expect(boardsReads).toBe(2)
+    // The second switch, past the throttle, sends a second read.
+    current = 'third'
+    await vi.advanceTimersByTimeAsync(BOARD_POLL_MS)
+    await settle()
+    expect(boardsReads).toBe(3)
+    const [older, newer] = heldBoards!
+    // The newer answer lands first, then the older: the older must not put Other back.
+    await act(async () => newer!())
+    await settle()
+    expect(currentSlug(hook)).toBe('third')
+    await act(async () => older!())
+    await settle()
+    expect(currentSlug(hook)).toBe('third')
+    hook.unmount()
+  })
+
+  it('keeps the boards owed when an in-flight answer is overtaken by a newer switch', async () => {
+    vi.useFakeTimers()
+    liveBoard = true
+    setKanbanHost('follow-race')
+    const hook = renderHook(() => useKanban(true, true), undefined)
+    await settle()
+    expect(currentSlug(hook)).toBe('seabag')
+    // Past the throttle: the first switch's boards read goes out, and is held.
+    await vi.advanceTimersByTimeAsync(6_000)
+    heldBoards = []
+    current = 'other'
+    act(() => deliver(['b'], 1))
+    await vi.advanceTimersByTimeAsync(COALESCE_MS)
+    await settle()
+    expect(boardsReads).toBe(2)
+    expect(currentSlug(hook)).toBe('seabag')
+    // A second switch lands while that answer is still out: within the throttle, its follow is owed, not sent.
+    current = 'third'
+    act(() => deliver(['c'], 2))
+    await vi.advanceTimersByTimeAsync(COALESCE_MS)
+    await settle()
+    expect(hook.result().board?.columns[0]?.tasks.map(t => t.id)).toEqual(['c'])
+    expect(boardsReads).toBe(2)
+    // The older answer names Other though the board is now Third. It must not call the question answered, or the
+    // stale list would stay for the session.
+    const releases = heldBoards!
+    heldBoards = null
+    await act(async () => releases.forEach(release => release()))
+    await settle()
+    // The read that went out before the second switch still throttles the next ask; the tick after it asks again.
+    await vi.advanceTimersByTimeAsync(BOARD_POLL_MS)
+    await settle()
+    await vi.advanceTimersByTimeAsync(BOARD_POLL_MS)
+    await settle()
+    expect(currentSlug(hook)).toBe('third')
+    expect(boardsReads).toBe(3)
     hook.unmount()
   })
 })
