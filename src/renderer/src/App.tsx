@@ -3690,7 +3690,7 @@ function Shell({
                       }
                     : undefined
                 }
-                yolo={yoloMark(chat, canPickModel ? () => void setYolo(false).catch(e => void tell(t('YOLO didn’t turn off: {reason}', { reason: e instanceof Error ? e.message : String(e) }))) : undefined)}
+                yolo={yoloMark(chat)}
                 context={chat.context}
                 speed={replySpeeds.composer}
                 promptCache={chat.cacheWarmUntil}
@@ -3701,6 +3701,7 @@ function Shell({
                 running={running}
                 disabled={!connected}
                 model={chat.model ?? defaultModel}
+                reasoning={chat.reasoning}
                 cwd={chat.cwd}
                 project={projectChip}
                 onSend={onSend}

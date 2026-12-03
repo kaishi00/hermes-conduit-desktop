@@ -325,13 +325,13 @@ function flaggedSummary(row: HistoryRow): boolean {
 }
 
 /** A user row: a cron report's note, a workstream's brief, or a message of yours. */
-function userRow(key: string, raw: string, at?: number): UserItem | CronReportItem | BriefItem | null {
+function userRow(key: string, raw: string, at?: number, typed?: string, stored = false): UserItem | CronReportItem | BriefItem | null {
   if (isContextEngineSummary(raw)) return null
   const cron = cronReport(raw)
   if (cron) return { kind: 'cron', key, ...cron, at }
   const brief = workstreamBrief(raw)
   if (brief) return { kind: 'brief', key, ...brief, at }
-  return userItem(key, raw, at)
+  return userItem(key, raw, at, typed, stored)
 }
 
 const REVIEW_PREFIX = '💾 self-improvement review:'
@@ -407,7 +407,9 @@ export interface TranscriptState {
   /**
    * The last turn ended without drawing a reply (a hidden one): Hermes' newest
    * reply row may be that turn's, so the newest drawn reply without a row id
-   * can't be named as "the newest reply" (desktop#701).
+   * can't be named as "the newest reply" (desktop#701). Set when a turn ends
+   * (`message.complete`) and when one is stopped (`message.interrupted` /
+   * `session.interrupted`).
    */
   newestUndrawn?: boolean
 }
@@ -451,8 +453,16 @@ function toMillis(timestamp: number | null | undefined): number | undefined {
 }
 
 /** A person's message without what Hermes stored around it; null when nothing is left to show. */
-function userItem(key: string, raw: string, at?: number): UserItem | null {
-  const { text, attachments } = cleanUserText(raw)
+function userItem(key: string, raw: string, at?: number, typed?: string, stored = false): UserItem | null {
+  const cleaned = cleanUserText(raw, stored)
+  let { text, attachments } = cleaned
+  // Hermes keeps what was typed apart from the turn's context; its `@image:` lines are the pictures.
+  if (typed) {
+    const own = cleanUserText(typed)
+    text = own.text
+    const seen = new Set(own.attachments.map(a => `${a.kind}:${a.value}`))
+    attachments = [...own.attachments, ...cleaned.attachments.filter(a => !seen.has(`${a.kind}:${a.value}`))]
+  }
   if (!text && !attachments.length) return null
   return { kind: 'user', key, text, at, ...(attachments.length ? { attachments } : {}) }
 }
@@ -533,10 +543,13 @@ export function fromHistory(rows: HistoryRow[]): TranscriptItem[] {
     switch (row.role) {
       case 'user': {
         const own = withoutCompaction(rowText(row), flaggedSummary(row))
-        const item = own === null ? null : userRow(key, own, at)
+        const meta = metadataOf(row.display_metadata)
+        const asked = meta?.typed_ask
+        const typed = typeof asked === 'string' && asked.trim() ? asked : undefined
+        const item = own === null ? null : userRow(key, own, at, typed, true)
         if (item?.kind === 'user') {
           // The agent can react to your messages too (issue 1020).
-          const reactions = reactionsFrom(metadataOf(row.display_metadata)?.reactions)
+          const reactions = reactionsFrom(meta?.reactions)
           items.push({
             ...item,
             ...(row.display_kind === 'steer' ? { steer: true as const } : {}),
@@ -676,6 +689,16 @@ function payloadOf(event: { payload?: unknown }): Record<string, unknown> {
 
 const str = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined)
 
+/**
+ * Whether the turn beginning at `turnFrom` drew a reply of its own — any reply at or after the turn's start.
+ * With no start, the turn after the user's last message. A steer or a send queued during the turn joins it as a
+ * user row placed after replies already drawn, so it never moves this turn's start (desktop#1097 review).
+ */
+function drewSinceTurn(items: TranscriptItem[], turnFrom: number | undefined): boolean {
+  const from = turnFrom ?? items.map(i => i.kind).lastIndexOf('user') + 1
+  return items.slice(from).some(i => i.kind === 'assistant')
+}
+
 export function applyEvent(state: TranscriptState, event: { type: string; payload?: unknown; session_id?: string; admission_id?: string }): TranscriptState {
   const payload = payloadOf(event)
   switch (event.type) {
@@ -790,7 +813,7 @@ export function applyEvent(state: TranscriptState, event: { type: string; payloa
       const lastUser = items.map(i => i.kind).lastIndexOf('user')
       // A hidden turn has no row of the user's: its replies are the ones since its start, not since
       // the last message, or a reply sent whole (no deltas) after an earlier one is dropped (desktop#432).
-      const repliedThisTurn = items.slice(Math.max(lastUser + 1, state.turnFrom ?? 0)).some(i => i.kind === 'assistant')
+      const repliedThisTurn = drewSinceTurn(items, state.turnFrom)
       const drew = repliedThisTurn || !!finalText?.trim()
       if (finalText?.trim() && !repliedThisTurn) {
         items = [...items, { kind: 'assistant', key: nextKey('a'), text: finalText.trim(), at: Date.now(), streaming: false }]
@@ -849,15 +872,25 @@ export function applyEvent(state: TranscriptState, event: { type: string; payloa
       return note ? addOutput(state, { text: note, format: 'markdown' }) : state
     }
     case 'message.interrupted':
-    case 'session.interrupted':
+    case 'session.interrupted': {
       // As at a turn's end: a stopped turn's tools aren't running any more, so the next turn's call under the same
       // id draws its own card.
+      const items = seal(state.items)
+      // A turn stopped before it drew a reply leaves none of its own to name, as at `message.complete`: naming the
+      // earlier turn's reply as "the newest" lands a reaction on the stopped turn's stored row (issue 1097).
+      // Only a turn still open here has anything to recompute: a duplicate or late interrupt, after
+      // `message.complete` cleared `turnFrom` and set the flag, must leave it as the turn's end set it.
+      // `turnFrom` stays, since a `message.complete` for this same stop can still follow and needs where the turn began.
+      const stopped = state.running || state.turnFrom !== undefined
+      const drew = stopped && drewSinceTurn(items, state.turnFrom)
       return {
         ...state,
         running: false,
         status: undefined,
-        items: seal(state.items).map(item => (item.kind === 'tool' && item.status === 'running' ? { ...item, status: 'done' as const } : item))
+        newestUndrawn: stopped ? (drew ? undefined : true) : state.newestUndrawn,
+        items: items.map(item => (item.kind === 'tool' && item.status === 'running' ? { ...item, status: 'done' as const } : item))
       }
+    }
     case 'error': {
       const text = str(payload.message)
       if (!text) return state

@@ -102,32 +102,47 @@ export function withoutCompaction(raw: string, flagged = false): string | null {
 /** Hermes' fence around recalled memory (agent/memory_context.py), to the end when its closing tag was cut off. */
 const MEMORY_CONTEXT = /<\s*memory-context\s*>[\s\S]*?(?:<\s*\/\s*memory-context\s*>|$)/gi
 
-/** One line Hermes stores for each picture a prompt held (agent/session_persistence.py `_image_marker`). */
-const PICTURE_LINE = /^[ \t]*\[screenshot(?: detail=(?:low|high|auto))?\][ \t]*$/
+/**
+ * One line Hermes stores for each picture a prompt held (session_rules/turns.py `_image_marker`).
+ * A history row without inline images has `[image]` for it instead (tui_gateway/session_history.py).
+ */
+const SCREENSHOT_LINE = /^[ \t]*\[screenshot(?: detail=(?:low|high|auto))?\][ \t]*$/
+const STORED_PICTURE_LINE = /^[ \t]*\[(?:screenshot(?: detail=(?:low|high|auto))?|image)\][ \t]*$/
+
+/**
+ * That history row joins the part after a picture straight onto its `[image]`, with no line break.
+ * Punctuation right after it reads as the person's own words (`[image]: a diagram`), so it stays.
+ */
+const GLUED_PICTURE = /^([ \t]*\[image\])(?=[^\s:;,.!?)])/gm
 
 /**
  * A prompt without the context Hermes added for the model on that turn:
  * recalled memory (`<memory-context>`) and plugins' `pre_llm_call` notes.
  * On a turn with a picture Hermes adds them as one more text part after the
  * pictures, and the stored row keeps it (Hermes #71998), flattened to the
- * text after the pictures' `[screenshot]` lines. Those lines and everything
- * after the last one go, and so does any memory fence; the pictures
- * themselves come from the row's parts (the phone's
- * MessageNormalizer.removingTurnContext).
+ * text after the pictures' `[screenshot]` lines, or their `[image]` lines in a
+ * history row read without inline pictures (`stored`). Those lines and
+ * everything after the last one go, and so does any memory fence, which is
+ * taken out first so a marker quoted inside it can't move the cut; the
+ * pictures themselves come from the row's parts (the phone's
+ * MessageNormalizer.removingTurnContext). Text the person wrote (a live
+ * message, a pending send, a resend, Hermes' typed_ask) is not `stored`, so
+ * an `[image]` line in it stays as written.
  */
-export function removeTurnContext(text: string): string {
-  if (!text.includes('[screenshot') && !/memory-context/i.test(text)) return text
-  let lines = text.split('\n')
+export function removeTurnContext(text: string, stored = false): string {
+  if (!text.includes('[screenshot') && !(stored && text.includes('[image]')) && !/memory-context/i.test(text)) return text
+  const picture = stored ? STORED_PICTURE_LINE : SCREENSHOT_LINE
+  const unglued = stored ? text.replace(GLUED_PICTURE, '$1\n') : text
+  let lines = unglued.replace(MEMORY_CONTEXT, '').split('\n')
   let last = -1
   lines.forEach((line, index) => {
-    if (PICTURE_LINE.test(line.trim())) last = index
+    if (picture.test(line.trim())) last = index
   })
   if (last >= 0) lines = lines.slice(0, last + 1)
-  const pictures = lines.filter(line => PICTURE_LINE.test(line.trim()))
+  const pictures = lines.filter(line => picture.test(line.trim()))
   const visible = lines
-    .filter(line => !PICTURE_LINE.test(line.trim()))
+    .filter(line => !picture.test(line.trim()))
     .join('\n')
-    .replace(MEMORY_CONTEXT, '')
     .trim()
   // A picture sent with no words keeps its stand-in, so the turn still draws.
   if (!visible && pictures.length) return pictures.map(line => line.trim()).join('\n')
@@ -200,8 +215,8 @@ export function splitImageReferences(text: string): { images: Attachment[]; text
 }
 
 /** A person's message as the transcript shows it: their words, with its attachments apart. */
-export function cleanUserText(raw: string): { text: string; attachments: Attachment[] } {
-  const { attachments, text } = stripStored(raw)
+export function cleanUserText(raw: string, stored = false): { text: string; attachments: Attachment[] } {
+  const { attachments, text } = stripStored(raw, stored)
   const pictures = splitImageReferences(text)
   return { text: plainReferences(pictures.text).trim(), attachments: [...attachments, ...pictures.images, ...footerPictures(raw)] }
 }
@@ -233,8 +248,8 @@ function footerPictures(raw: string): Attachment[] {
 }
 
 /** What Hermes stored around the words, taken off; references inside the words are left as written. */
-function stripStored(raw: string): { text: string; attachments: Attachment[] } {
-  const withoutFooter = removeContextFooter(removeTurnContext(removeVoiceJobPrefix(raw)))
+function stripStored(raw: string, stored: boolean): { text: string; attachments: Attachment[] } {
+  const withoutFooter = removeContextFooter(removeTurnContext(removeVoiceJobPrefix(raw), stored))
   const { attachments, text } = splitLeadingReferences(withoutFooter.trim())
   return { text: text.trim(), attachments }
 }
@@ -261,9 +276,10 @@ export function previewText(raw: string): string {
     const bracket = own.lastIndexOf('[')
     if (bracket >= 0 && SUMMARY_DELIMITER.startsWith(own.slice(bracket))) own = own.slice(0, bracket)
   }
-  const cleaned = stripStored(own)
+  // The list's preview is a stored row, so Hermes' `[image]` stand-ins count as pictures.
+  const cleaned = stripStored(own, true)
   // A picture sent with no words has only its stand-in: the list shows the chat's name instead.
-  if (cleaned.text.split('\n').every(line => !line.trim() || PICTURE_LINE.test(line.trim())))
+  if (cleaned.text.split('\n').every(line => !line.trim() || STORED_PICTURE_LINE.test(line.trim())))
     cleaned.text = ''
   const pictures = splitImageReferences(cleaned.text)
   const attachments = [...cleaned.attachments, ...pictures.images]

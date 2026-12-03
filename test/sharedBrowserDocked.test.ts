@@ -45,9 +45,13 @@ const key = browserKey('https://far.example.com', 'default')
 const at = { x: 300, y: 40, width: 900, height: 700, covered: false }
 
 describe("a docked chat's browser beside it", () => {
+  let app: ReturnType<typeof installSharedBrowser>
+
   beforeEach(() => {
     handlers.clear()
-    installSharedBrowser()
+    docked.on.mockClear()
+    docked.once.mockClear()
+    app = installSharedBrowser()
   })
 
   it("takes a docked chat's panel, and its frame's place from the window holding it", () => {
@@ -79,5 +83,41 @@ describe("a docked chat's browser beside it", () => {
     const present = handlers.get(IPC.browserPresent) as (...args: unknown[]) => void
     present({ sender: stray }, key, at, 'Furina')
     expect(fake.browser!.present).not.toHaveBeenCalled()
+  })
+
+  // desktop#1091: a reload drops the chat's entry, and the reloaded chat says where it is again; that
+  // must not add another destroyed listener to the same page every time.
+  it("watches a docked chat's page once, however often the chat reloads", () => {
+    const frameAt = handlers.get(IPC.browserFrameAt) as (...args: unknown[]) => void
+    const chat = handlers.get(IPC.browserChat) as (...args: unknown[]) => void
+    frameAt({ sender: mainPage }, 20, at)
+    const navigated = docked.on.mock.calls.find(([event]) => event === 'did-start-navigation')?.[1] as (navigation: unknown) => void
+    const destroyed = () => docked.once.mock.calls.filter(([event]) => event === 'destroyed')
+    expect(destroyed()).toHaveLength(1) // the frame's own going
+    for (let reload = 0; reload < 12; reload++) {
+      navigated({ isMainFrame: true, isSameDocument: false })
+      chat({ sender: docked }, { sessionId: 's-1', key })
+      // The frame's going, and the chat entry's: no third listener, and no thirteenth after twelve reloads.
+      expect(destroyed()).toHaveLength(2)
+    }
+    // The reloaded chat is still the one this page shows, so its links and panels keep finding it.
+    expect(app.chatBrowser(20)).toBe(key)
+  })
+
+  it("drops the chat entry with its page, and watches a page that comes back", () => {
+    const chat = handlers.get(IPC.browserChat) as (...args: unknown[]) => void
+    const destroyed = () => docked.once.mock.calls.filter(([event]) => event === 'destroyed')
+    chat({ sender: docked }, { sessionId: 's-1', key })
+    expect(app.chatBrowser(20)).toBe(key)
+    const gone = destroyed()[0][1] as () => void
+    gone()
+    expect(app.chatBrowser(20)).toBeNull()
+    // A page that comes back under the same id is watched again, so its entry still goes with it.
+    chat({ sender: docked }, { sessionId: 's-2', key })
+    expect(destroyed()).toHaveLength(2)
+    expect(app.chatBrowser(20)).toBe(key)
+    const goneAgain = destroyed()[1][1] as () => void
+    goneAgain()
+    expect(app.chatBrowser(20)).toBeNull()
   })
 })

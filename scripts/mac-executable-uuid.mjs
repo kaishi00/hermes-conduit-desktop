@@ -44,6 +44,8 @@ function slices(binary) {
     const wide = binary.readUInt32BE(0) === FAT_MAGIC_64
     const count = binary.readUInt32BE(4)
     const entry = wide ? 32 : 20
+    // No arch at all would leave nothing to give a UUID, and the stock file would ship unpatched.
+    if (count === 0) throw new Error('universal header lists no architectures')
     if (8 + count * entry > binary.length) throw new Error('universal header runs past the end of the file')
     return Array.from({ length: count }, (_, i) => {
       const at = 8 + i * entry
@@ -66,7 +68,8 @@ function uuidField(binary, start) {
     const size = binary.readUInt32LE(at + 4)
     // A uuid_command is 24 bytes; a shorter one, or one the file ends inside, has no whole UUID to read or write.
     if (binary.readUInt32LE(at) === LC_UUID) {
-      if (size !== UUID_COMMAND_SIZE || at + UUID_COMMAND_SIZE > binary.length) break
+      if (size !== UUID_COMMAND_SIZE) throw new Error(`LC_UUID load command is ${size} bytes, not ${UUID_COMMAND_SIZE}`)
+      if (at + UUID_COMMAND_SIZE > binary.length) throw new Error('LC_UUID load command is cut off by the end of the file')
       return { offset: at + 8, cpuType }
     }
     if (size < 8) break

@@ -18,6 +18,7 @@ import './styles/theme.css'
 import './styles/app.css'
 import { setLanguage } from '@shared/i18n'
 import { applyStoredAppearance } from './state/appearance'
+import { applyStoredBackground } from './state/background'
 import { installMouseBack } from './state/mouseBack'
 import { watchScrolling } from './state/scrollbars'
 import { installTooltips } from './state/tooltips'
@@ -30,6 +31,7 @@ setLanguage(window.conduit.language.resolved)
 document.documentElement.lang = window.conduit.language.resolved
 document.documentElement.dataset.platform = window.conduit.platform
 applyStoredAppearance()
+applyStoredBackground()
 // Scrollbars show while a pane scrolls (app.css).
 watchScrolling()
 // Every control's title shows as the app's own tooltip, not the system's (state/tooltips.ts).
@@ -37,7 +39,10 @@ installTooltips()
 // The mouse's back button goes back from any page or sheet with a Back.
 installMouseBack()
 // The quick ask window follows an accent or text style picked in the main one.
-window.addEventListener('storage', () => applyStoredAppearance())
+window.addEventListener('storage', () => {
+  applyStoredAppearance()
+  applyStoredBackground()
+})
 const quick = window.location.hash === '#quick'
 if (quick) document.documentElement.dataset.window = 'quick'
 const chatWindow = chatWindowRequest(window.location.hash)

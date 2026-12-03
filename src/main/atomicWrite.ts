@@ -7,7 +7,7 @@ import { closeSync, copyFileSync, existsSync, fsyncSync, openSync, readdirSync, 
 import { basename, dirname, join } from 'node:path'
 import { randomBytes } from 'node:crypto'
 
-export function writeFileAtomic(path: string, data: string, mode = 0o666): void {
+export function writeFileAtomic(path: string, data: string | Uint8Array, mode = 0o666): void {
   sweepTemporary(path)
   const temp = `${path}.${randomBytes(4).toString('hex')}.tmp`
   try {

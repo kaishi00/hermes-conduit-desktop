@@ -124,24 +124,62 @@ export function noteRowSettled(requestId: string): void {
 /**
  * Questions answered on Hermes' own card here, by chat and words, with when (issue 1011): the plugin's row for one
  * keeps its card until its loop ends, and the rows read before the click would draw it again the moment Hermes'
- * card goes. Only a wait that began by then is that question: the same words asked again later draw their card.
- * The plugin keeps the first 600 characters of a question, trimmed.
+ * card goes. Only a wait that began by then is that question, and once a row is taken for it, only that row: the
+ * same words asked again draw their card. Each answer is kept apart, so answering that re-ask too leaves the first
+ * row its own answer and the new one goes to the re-ask.
  */
-const answeredHere = new Map<string, number>()
-const answeredKey = (sessionId: string, question: string) => `${sessionId}\n${question.trim().slice(0, 600)}`
+interface Answered {
+  at: number
+  /** The row taken for this answer, once one was: the plugin's wait for it. */
+  row?: string
+}
+const answeredHere = new Map<string, Answered[]>()
+/** The answers kept for one question in one chat, newest last. */
+const MOST_ANSWERS = 10
+/**
+ * A question as the plugin's row carries it: `sanitize_decision` collapses its whitespace to single spaces
+ * (`" ".join(value.split())`) and keeps the first 500 characters (code points, as Python counts them). Both sides are
+ * keyed this way. Python's `str.split()` whitespace isn't JavaScript's `\s` (it adds U+001C to U+001F and U+0085, and
+ * leaves out U+FEFF), so the set is spelled out. A question with a MEDIA tag still differs: the plugin rewrites the
+ * tag, and its row draws again.
+ */
+const PYTHON_WHITESPACE = /[\t\n\v\f\r\x1c-\x1f \x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+/
+const answeredKey = (sessionId: string, question: string) =>
+  `${sessionId}\n${Array.from(question.split(PYTHON_WHITESPACE).filter(Boolean).join(' ')).slice(0, 500).join('')}`
+/**
+ * A row's `at` is the plugin host's clock and the answer's time this computer's: a host running up to this far
+ * ahead still has its row taken for the question answered.
+ */
+export const ANSWER_CLOCK_SLACK_MS = 2 * 60_000
 
 export function noteQuestionAnswered(sessionId: string, question: string, at = Date.now()): void {
   const key = answeredKey(sessionId, question)
+  const answers = answeredHere.get(key) ?? []
   answeredHere.delete(key)
-  answeredHere.set(key, at)
+  answeredHere.set(key, [...answers, { at }].slice(-MOST_ANSWERS))
   if (answeredHere.size > MOST_SETTLED) answeredHere.delete(answeredHere.keys().next().value!)
 }
 
-function answeredBefore(ids: readonly string[], question: string, began: number): boolean {
-  return ids.some(id => {
-    const at = answeredHere.get(answeredKey(id, question))
-    return at !== undefined && began <= at
-  })
+/**
+ * Whether row `rowId`, a wait that began at `began`, takes the answers given here to all of `questions`, claiming any
+ * not yet taken. A row with no time (an older plugin) takes none: its card draws. Each answer is taken by one row only,
+ * the first offered it, so the same words asked again (another wait, another row) within the clock slack still draw
+ * their card. A row keeps an answer it took; otherwise it takes the earliest free answer given after its wait began.
+ * Nothing is claimed unless every question can be.
+ */
+function takesAnswers(ids: readonly string[], questions: readonly { question: string }[], rowId: string, began: number): boolean {
+  if (!(began > 0) || !questions.length) return false
+  const taken: Answered[] = []
+  for (const { question } of questions) {
+    const answers = ids.flatMap(id => answeredHere.get(answeredKey(id, question)) ?? [])
+    const answered =
+      answers.find(a => a.row === rowId) ??
+      answers.filter(a => a.row === undefined && began <= a.at + ANSWER_CLOCK_SLACK_MS).sort((a, b) => a.at - b.at)[0]
+    if (!answered) return false
+    taken.push(answered)
+  }
+  for (const answered of taken) answered.row = rowId
+  return true
 }
 
 /**
@@ -163,11 +201,19 @@ export function rowCards(
   const name = profile && profile !== 'default' ? profile : ''
   const live = requests.filter(r => r.method === 'clarify' && own.has(r.sessionId))
   const sessionId = ids.find((id): id is string => !!id)!
-  return rows.flatMap(row => {
+  const relayed = rows.filter(row => {
     const decision = row.decision
-    if (!decision || settledRows.has(decision.requestId) || (row.profile && row.profile !== 'default' ? row.profile : '') !== name) return []
-    if (!row.sessionIds.some(id => own.has(id)) || live.length) return []
-    if (decision.questions.every(q => answeredBefore(ownIds, q.question, row.at))) return []
+    if (!decision || settledRows.has(decision.requestId) || (row.profile && row.profile !== 'default' ? row.profile : '') !== name) return false
+    return row.sessionIds.some(id => own.has(id)) && !live.length
+  })
+  // The oldest row is offered an answer first, whatever order the rows come in (the lists sort newest first): the wait
+  // that was open when the question was answered is that one, and a later one asking the same words isn't.
+  const answered = new Set(
+    [...relayed].sort((a, b) => a.at - b.at).filter(row => takesAnswers(ownIds, row.decision!.questions, row.id, row.at))
+  )
+  return relayed.flatMap(row => {
+    const decision = row.decision!
+    if (answered.has(row)) return []
     return [
       {
         id: `relay-${decision.requestId}`,

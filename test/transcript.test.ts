@@ -257,6 +257,61 @@ describe('sending', () => {
   })
 })
 
+describe('a user row with pictures', () => {
+  // Hermes' inline_images=false read: a line break before each picture, the context part joined straight on.
+  const stored = 'This is what I see.\n[image]\n[image]<memory-context>m</memory-context>\n\n[Conduit: A plugin note.]\n\n<details>x</details>'
+  const userOf = (display_metadata: unknown, text = stored) => {
+    const item = fromHistory([{ role: 'user', text, row_id: 1, display_metadata } as never]).find(i => i.kind === 'user')
+    return item && item.kind === 'user' ? { text: item.text, attachments: item.attachments ?? [] } : null
+  }
+
+  it('shows the typed words from typed_ask, its pictures as attachments', () => {
+    const typed_ask = 'This is what I see.\n@image:/tmp/x.png\n@image:/tmp/y.png'
+    const want = {
+      text: 'This is what I see.',
+      attachments: [
+        { kind: 'image', value: '/tmp/x.png' },
+        { kind: 'image', value: '/tmp/y.png' }
+      ]
+    }
+    expect(userOf({ typed_ask })).toEqual(want)
+    expect(userOf(JSON.stringify({ typed_ask }))).toEqual(want)
+  })
+
+  it('cuts the context after `[image]` lines when there is no typed_ask', () => {
+    expect(userOf(null)).toEqual({ text: 'This is what I see.', attachments: [] })
+    expect(userOf({ typed_ask: '  ' })).toEqual({ text: 'This is what I see.', attachments: [] })
+    expect(userOf({}, 'One picture\n[image]<memory-context>m</memory-context>\n\n[Conduit: A plugin note.]')).toEqual({
+      text: 'One picture',
+      attachments: []
+    })
+  })
+
+  it("adds a stored row's own attachment that typed_ask doesn't name, and none from the context", () => {
+    const text = 'Hi\n[Image attached at: /tmp/b.png]\n[image]<memory-context>m</memory-context>\n\n[Conduit: see [Image attached at: /tmp/other.png]]'
+    expect(userOf({ typed_ask: 'Hi\n@image:/tmp/a.png' }, text)).toEqual({
+      text: 'Hi',
+      attachments: [
+        { kind: 'image', value: '/tmp/a.png' },
+        { kind: 'image', value: '/tmp/b.png' }
+      ]
+    })
+  })
+
+  it("keeps an `[image]` line in typed_ask, a live message and a pending send as written", () => {
+    const words = 'Explain this:\n[image]\nKeep this sentence.'
+    expect(userOf({ typed_ask: words })).toEqual({ text: words, attachments: [] })
+    expect(play([{ type: 'user.message', payload: { text: words } }]).items).toMatchObject([{ kind: 'user', text: words }])
+    expect(addPendingUser(emptyTranscript, words).items).toMatchObject([{ kind: 'user', text: words }])
+  })
+
+  it('keeps its `[screenshot]` pictures as before', () => {
+    const text = 'Look\n[Image attached at: /tmp/x.png]\n[screenshot]\n[Conduit: A plugin note.]'
+    expect(userOf(null, text)).toEqual({ text: 'Look', attachments: [{ kind: 'image', value: '/tmp/x.png' }] })
+    expect(userOf({ typed_ask: 'Look\n@image:/tmp/x.png' }, text)).toEqual({ text: 'Look', attachments: [{ kind: 'image', value: '/tmp/x.png' }] })
+  })
+})
+
 describe('reactions', () => {
   const reply = (rowId?: number) =>
     fromHistory([
@@ -421,5 +476,45 @@ describe('a turn boundary while rows move', () => {
     // A later turn that draws its reply names it again.
     state = play([{ type: 'message.start' }, { type: 'message.delta', payload: { text: 'Next.' } }, { type: 'message.complete', payload: {} }], state)
     expect(reactionTarget(state, state.items.at(-1)!.key)).toEqual({ newest_role: 'assistant' })
+  })
+
+  it('names no newest reply after a hidden turn stopped before it drew one', () => {
+    let state = play([{ type: 'message.start' }, { type: 'message.delta', payload: { text: 'Done.' } }, { type: 'message.complete', payload: {} }])
+    const key = state.items[0]!.key
+    expect(reactionTarget(state, key)).toEqual({ newest_role: 'assistant' })
+    // The hidden turn is stopped before it draws anything: the earlier reply isn't this turn's newest reply.
+    state = play([{ type: 'message.start' }, { type: 'message.interrupted' }], state)
+    expect(state.turnFrom).toBe(1)
+    expect(reactionTarget(state, key)).toBeNull()
+    // The complete that follows the stop still knows where the turn began, so it names none either.
+    state = play([{ type: 'message.complete', payload: {} }], state)
+    expect(state.turnFrom).toBeUndefined()
+    expect(reactionTarget(state, key)).toBeNull()
+    // A late, duplicate interrupt has no turn of ours to recount: it leaves the turn's end alone rather than
+    // taking the earlier reply as this turn's and naming it again.
+    state = play([{ type: 'message.interrupted' }], state)
+    expect(reactionTarget(state, key)).toBeNull()
+  })
+
+  it('names the reply a stopped turn drew before it was stopped', () => {
+    let state = play([{ type: 'message.start' }, { type: 'message.delta', payload: { text: 'Earlier.' } }, { type: 'message.complete', payload: {} }])
+    state = play([{ type: 'message.start' }, { type: 'message.delta', payload: { text: 'Half an answer.' } }, { type: 'session.interrupted' }], state)
+    expect(reactionTarget(state, state.items.at(-1)!.key)).toEqual({ newest_role: 'assistant' })
+    expect(reactionTarget(state, state.items[0]!.key)).toBeNull()
+  })
+
+  it('names the half answer a stopped turn drew before a steer', () => {
+    let state = play([{ type: 'message.start' }, { type: 'message.delta', payload: { text: 'Checking the export.' } }, { type: 'message.complete', payload: {} }])
+    // A turn of yours: its row is there before the turn begins.
+    state = play([{ type: 'user.message', payload: { text: 'Total Q3?' } }, { type: 'message.start' }], state)
+    state = play([{ type: 'message.delta', payload: { text: 'Half an answer.' } }], state)
+    // Typed while it runs: a steer joins the turn after the reply already drawn, and isn't a turn of its own.
+    state = play([{ type: 'user.message', payload: { text: 'And Q4?', display_kind: 'steer' } }], state)
+    const reply = state.items.findIndex(i => i.kind === 'assistant' && 'text' in i && i.text === 'Half an answer.')
+    state = play([{ type: 'session.interrupted' }], state)
+    expect(reactionTarget(state, state.items[reply]!.key)).toEqual({ newest_role: 'assistant' })
+    // The complete that follows the stop agrees instead of clearing the naming again.
+    state = play([{ type: 'message.complete', payload: {} }], state)
+    expect(reactionTarget(state, state.items[reply]!.key)).toEqual({ newest_role: 'assistant' })
   })
 })

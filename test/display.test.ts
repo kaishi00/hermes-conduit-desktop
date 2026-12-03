@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { chatDisplay, thinkingMode, withThinking } from '../src/renderer/src/state/display'
+import { chatDisplay, thinkingMode, toolCardsOpen, withThinking, withToolCardsOpen } from '../src/renderer/src/state/display'
 import { fieldValue, chatSections, withValue } from '../src/renderer/src/state/profileConfig'
 
 describe('chat display', () => {
@@ -28,9 +28,26 @@ describe('chat display', () => {
 })
 
 describe('tool card details', () => {
-  it('opens finished cards when Keep tool cards expanded is on', () => {
+  it('opens finished cards when Open tool cards is Always', () => {
     expect(chatDisplay({}).expandTools).toBe(false)
     expect(chatDisplay({ display: { expand_tools: true } }).expandTools).toBe(true)
+  })
+  it('reads Open tool cards as the phone does: unset opens the running steps, Conduit’s key off keeps them folded', () => {
+    expect(toolCardsOpen({})).toBe('running')
+    expect(toolCardsOpen({ display: { expand_tools: true, conduit_open_running_steps: false } })).toBe('always')
+    expect(toolCardsOpen({ display: { expand_tools: false, conduit_open_running_steps: false } })).toBe('never')
+    expect(chatDisplay({}).openRunningSteps).toBe(true)
+    expect(chatDisplay({ display: { conduit_open_running_steps: false } }).openRunningSteps).toBe(false)
+  })
+  it('writes Open tool cards into the display block, Always leaving Conduit’s key', () => {
+    expect(withToolCardsOpen({ display: { x: 1 } }, 'never').display).toEqual({ x: 1, expand_tools: false, conduit_open_running_steps: false })
+    expect(withToolCardsOpen({ display: { conduit_open_running_steps: false } }, 'always').display).toEqual({
+      expand_tools: true,
+      conduit_open_running_steps: false
+    })
+    const row = chatSections({})[0].fields.find(f => f.key === 'conduit.tool_cards_open')!
+    expect(fieldValue({ display: { conduit_open_running_steps: false } }, row)).toBe('never')
+    expect(withValue({}, 'conduit.tool_cards_open', 'running')).toEqual({ display: { expand_tools: false, conduit_open_running_steps: true } })
   })
   it('shows JSON indented and cuts long text', async () => {
     const { toolDetail } = await import('../src/renderer/src/state/transcript')
