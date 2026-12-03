@@ -28,6 +28,9 @@ export const RENEW_MS = 30_000
 export const HOLD_S = 90
 /** A plugin that didn't take reports is asked again after this, so one updated meanwhile is found. */
 export const ASK_AGAIN_MS = 5 * 60_000
+/** A stalled dashboard holds up the reports queued behind one for no longer than this. */
+export const SEND_TIMEOUT_MS = 5_000
+export const ASK_TIMEOUT_MS = 10_000
 
 export interface InUseDeps {
   device: Device
@@ -133,12 +136,12 @@ export function useComputerInUse(connected: boolean, host: string, profiles: rea
     const http = shownHostHttp(host)
     const reporter = new ComputerInUseReporter({
       device,
-      send: (p, b) => http('PUT', withProfile(COMPUTER_IN_USE_PATH, p), b),
+      send: (p, b) => http('PUT', withProfile(COMPUTER_IN_USE_PATH, p), b, SEND_TIMEOUT_MS),
       takes: async p => {
         const k = p ?? ''
         const known = takes.get(k)
         if (known && (known.answer || Date.now() - known.at < ASK_AGAIN_MS)) return known.answer
-        const status = await askPluginStatus(() => http('GET', withProfile(STATUS_PATH, p)))
+        const status = await askPluginStatus(() => http('GET', withProfile(STATUS_PATH, p), undefined, ASK_TIMEOUT_MS))
         if (!status) return false
         const answer = serves(status, [COMPUTER_IN_USE_CAPABILITY])
         takes.set(k, { answer, at: Date.now() })

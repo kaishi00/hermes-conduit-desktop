@@ -59,8 +59,8 @@ export function keptGateway(host: string) {
  */
 export const shownHostHttp =
   (host: string) =>
-  async <T = unknown>(method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<T> =>
-    settled(await window.conduit.httpOutcome<T>(method, path, body, undefined, host))
+  async <T = unknown>(method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', path: string, body?: unknown, timeoutMs?: number): Promise<T> =>
+    settled(await window.conduit.httpOutcome<T>(method, path, body, timeoutMs, host))
 
 /** This dashboard's http (null), or a kept one's. */
 export const dashboardHttp = (host: string | null): DashboardHttp => (host ? keptGateway(host).http : (method, path, body) => gateway.http(method, path, body))
