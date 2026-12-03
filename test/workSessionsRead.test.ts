@@ -112,10 +112,15 @@ describe("the bots' workstreams read", () => {
   it('reads idle bots too on the every-fourth tick, with no event', async () => {
     vi.useFakeTimers()
     ;(window as unknown as { conduit: unknown }).conduit = { onEvent: () => () => undefined }
-    http.mockImplementation(async (_method, path: string) => ({ counts: { working: path.includes('atlas') ? 1 : 0 }, work: [] }))
+    const beacon = { working: 0, needs_you: 0 }
+    http.mockImplementation(async (_method, path: string) => ({
+      counts: path.includes('atlas') ? { working: 1, needs_you: 0 } : { working: beacon.working, needs_you: beacon.needs_you },
+      work: []
+    }))
     const { useWorkSessions, DOING_POLL_MS } = await import('../src/renderer/src/state/useWork')
+    let seen: ReturnType<typeof useWorkSessions> = { sessions: new Set(), byBot: new Map() }
     function Probe() {
-      useWorkSessions(['atlas', 'beacon'], true)
+      seen = useWorkSessions(['atlas', 'beacon'], true)
       return null
     }
     const root = createRoot(document.createElement('div'))
@@ -124,23 +129,27 @@ describe("the bots' workstreams read", () => {
       await act(flush)
       // The roster read once: atlas works, beacon does not.
       expect(http).toHaveBeenCalledTimes(2)
+      expect(seen.byBot.get('beacon')?.needsYou).toBe(0)
       const tick = async () =>
         act(async () => {
           await vi.advanceTimersByTimeAsync(DOING_POLL_MS)
           await flush()
         })
-      // The first three ticks read only the bot that works.
+      // beacon needs you with no event; the fast ticks read only the bot that works, so it isn't seen yet.
+      beacon.needs_you = 1
       for (let i = 1; i <= 3; i++) {
         await tick()
         expect(http).toHaveBeenCalledTimes(2 + i)
         expect(http.mock.calls[http.mock.calls.length - 1]?.[1]).toContain('atlas')
       }
-      // The fourth reads the whole roster, so a bot that started without an event is still found.
+      expect(seen.byBot.get('beacon')?.needsYou).toBe(0)
+      // The fourth reads the whole roster, so the bot that changed without an event is found and lands in the state.
       await tick()
       const fourth = http.mock.calls.slice(5).map(call => String(call[1]))
       expect(fourth.join()).toContain('atlas')
       expect(fourth.join()).toContain('beacon')
       expect(http).toHaveBeenCalledTimes(7)
+      expect(seen.byBot.get('beacon')?.needsYou).toBe(1)
     } finally {
       act(() => root.unmount())
     }
@@ -180,7 +189,7 @@ describe("the bots' workstreams read", () => {
         await flush()
       })
       const after = http.mock.calls.slice(calls).map(call => String(call[1]))
-      expect(after.length).toBeGreaterThan(0)
+      expect(after.length).toBe(1)
       expect(after.join()).toContain('beacon')
     } finally {
       act(() => root.unmount())
