@@ -443,3 +443,6 @@ export interface SharedBrowserApi {
   /** Words for the line under a browser's bar (a fill's outcome). */
   onNote(listener: (note: BrowserNote) => void): () => void
 }
+
+/** What a page's preload sends when its passkey request starts where no passkey window can open (preload/passkeyPage.ts). */
+export const PASSKEY_WAITING_MESSAGE = 'conduit:passkey-waiting'

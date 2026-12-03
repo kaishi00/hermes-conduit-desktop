@@ -4,6 +4,14 @@ import { HOST_PAGES_PARTITION, WEB_PAGES_PARTITION, hostPageParts, shownAddress 
 import { addressFor, addressHere } from '../state/browserTabs'
 import type { BenchPage } from '../state/workbench'
 import { Icon } from './icons'
+import { PASSKEY_WAITING_MESSAGE } from '@shared/sharedBrowser'
+
+/** Why a page's passkey sign-in stopped: a web page can go to the user's browser (the bar's button), a host page can't. */
+export function benchPasskeyNote(kind: 'host' | 'web' | null): string {
+  return kind === 'web'
+    ? t('Passkeys can’t open in Conduit’s browser on this computer. Choose another way to sign in, or open the page in your browser.')
+    : t('Passkeys can’t open in Conduit’s browser on this computer. Choose another way to sign in.')
+}
 
 /** What the bench uses of Electron's <webview>. */
 type PageFrame = HTMLElement & {
@@ -107,8 +115,14 @@ export function BrowserView({
     el.addEventListener('page-title-updated', titled)
     el.addEventListener('did-start-loading', started)
     el.addEventListener('did-stop-loading', stopped)
+    // A passkey request the tab's preload ended (preload/benchPage.ts): no passkey window can open here.
+    const heard = (event: Event) => {
+      if ((event as Event & { channel?: string }).channel === PASSKEY_WAITING_MESSAGE) setNote(benchPasskeyNote(kind))
+    }
     el.addEventListener('did-fail-load', failed)
+    el.addEventListener('ipc-message', heard)
     return () => {
+      el.removeEventListener('ipc-message', heard)
       el.removeEventListener('did-navigate', navigated)
       el.removeEventListener('did-navigate-in-page', navigated)
       el.removeEventListener('page-title-updated', titled)

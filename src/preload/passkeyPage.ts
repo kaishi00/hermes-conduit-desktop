@@ -40,8 +40,8 @@ export function passkeysEnd(waitingEvent: string, waitMs: number): void {
 
 /** The event a page's passkey request raises, for the preload's own world to tell the browser. */
 export const PASSKEY_WAITING_EVENT = 'conduit-passkey-waiting'
-/** The message the preload sends the page's own contents (WebContents.ipc) when it does. */
-export const PASSKEY_WAITING_MESSAGE = 'conduit:passkey-waiting'
+/** The message the preload sends the page's own contents (WebContents.ipc) or its <webview> when it does. */
+export { PASSKEY_WAITING_MESSAGE } from '../shared/sharedBrowser'
 /** How long a passkey request may wait: long enough to touch a security key, short of a spinner for good. */
 export const PASSKEY_WAIT_MS = 10_000
 

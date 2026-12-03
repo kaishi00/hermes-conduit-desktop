@@ -12,13 +12,18 @@ export default defineConfig({
   preload: {
     build: {
       externalizeDeps: true,
+      // Each preload whole in its own file: a sandboxed page's preload can require nothing but electron, so a
+      // chunk two of them share (passkeyPage.ts) would fail to load.
+      isolatedEntries: true,
       // The wake listener's window gets a preload of its own (src/main/wake.ts), and so do the pages
-      // that may sign in to Google (src/main/sharedBrowser.ts, src/main/browserSignIn.ts).
+      // that may sign in to Google (src/main/sharedBrowser.ts, src/main/browserSignIn.ts), and the
+      // workbench's Browser tabs where a passkey can't open (src/main/index.ts, desktop#1143).
       rollupOptions: {
         input: {
           index: resolve(__dirname, 'src/preload/index.ts'),
           wake: resolve(__dirname, 'src/preload/wake.ts'),
-          googleSignIn: resolve(__dirname, 'src/preload/googleSignIn.ts')
+          googleSignIn: resolve(__dirname, 'src/preload/googleSignIn.ts'),
+          benchPage: resolve(__dirname, 'src/preload/benchPage.ts')
         }
       }
     }

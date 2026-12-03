@@ -46,6 +46,7 @@ import { forgetSignInSession, openSignInWindow } from './browserSignIn'
 import { openedPageUrl, pageServed, pageUrl, registerPageScheme, servePages } from './pages'
 import { browserKey } from '../shared/sharedBrowser'
 import type { LinksOpenIn } from '../shared/ipc'
+import { passkeysCantOpen } from '../preload/passkeyPage'
 import { HOST_PAGE_PRIVILEGES, attachedBrowserKind, browserFrameKind, confineBrowserPage, hostPageKey, serveHostPages } from './hostPages'
 import { chooseWallpaper, removeWallpaper } from './wallpaper'
 import { FILE_SCHEME_PRIVILEGES, openPageInBrowser, pageTextForTab, serveViewedFiles, viewHostFile, viewStagedFile } from './viewFiles'
@@ -287,14 +288,17 @@ function dockedPages(): Electron.WebContents[] {
  */
 function watchDockedChats(window: BrowserWindow): void {
   window.webContents.on('will-attach-webview', (event, preferences, params) => {
-    // A workbench Browser tab (hostPages.ts): its own session, no preload, nothing of the app's.
+    // A workbench Browser tab (hostPages.ts): its own session, nothing of the app's. Where no passkey window can
+    // open, a preload with no API ends a page's passkey request instead of letting it wait for good (desktop#1143).
     if (browserFrameKind(params.src, params.partition)) {
       delete (preferences as { preloadURL?: string }).preloadURL
-      delete preferences.preload
+      const passkeys = passkeysCantOpen(process.platform)
+      if (passkeys) preferences.preload = join(__dirname, '../preload/benchPage.js')
+      else delete preferences.preload
       preferences.contextIsolation = true
       preferences.sandbox = true
       preferences.nodeIntegration = false
-      preferences.nodeIntegrationInSubFrames = false
+      preferences.nodeIntegrationInSubFrames = passkeys
       preferences.webSecurity = true
       preferences.allowRunningInsecureContent = false
       return
