@@ -72,6 +72,7 @@ import { useRevealRow } from '../state/revealRow'
 import { PANEL_COLUMN, readWidth, shownWindowPanelWidth, writeWidth } from '../state/columnWidths'
 import { screenKey } from '@shared/screenWindows'
 import { useTurnSurfaceHost } from '../state/useTurnSurfaceHost'
+import { useChatFolder } from './ChatFolder'
 
 const pageWatched = () => window.conduit.pageWatched()
 const muteHttp = (method: 'GET' | 'PUT', path: string, body?: unknown) => gateway.http(method, path, body)
@@ -215,7 +216,8 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
     react,
     liveSession,
     noteCorrection,
-    removeNote
+    removeNote,
+    setFolder
   } = useChat(request.fresh ? null : request.id, profile, status.sessionAuthority === true, connected, botChat, undefined, host)
   // A turn of the chat running in the gateway, on hermes dashboard, and the gateway's queue (liveWork.ts).
   const liveWork = useLiveWork(chat.storedId ?? null, profile, connected && status.sessionAuthority !== true, useTranscriptValue(transcriptStore, state => state.running), queue.some(row => row.readOnly), applyLiveWork)
@@ -698,9 +700,12 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
           }
         )
       : undefined
+  // The composer's folder chip moves the chat to another folder (ChatFolder.tsx).
+  const folderChip = useChatFolder({ on: !!chat.storedId, connected, host, profile, cwd: chat.cwd, title: chat.title, setFolder })
 
   return (
     <div className="chat-window-page" style={{ ...(panelWidth !== null ? { '--panel-width': `${panelWidth}px` } : {}), '--browser-width': `${browserWidth}px` } as CSSProperties}>
+      {folderChip.menus}
       <main className="chat chat-window-chat" ref={pane} aria-label={title}>
         <ChatHeader
           title={title}
@@ -893,6 +898,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
           model={chat.model ?? defaultModel}
           reasoning={chat.reasoning}
           cwd={chat.cwd}
+          project={folderChip.chip}
           onSend={onSend}
           replies={predictions.replies}
           onDraftPause={predictions.askDraft}

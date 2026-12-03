@@ -6881,6 +6881,13 @@ code.file-link:hover {
   gap: 12px;
   font-size: 14px;
 }
+/* Edit Bot's Default working directory: a long host path keeps the button in view. */
+.bot-default-folder {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 /* Edit Bot > Holds: the bot's entries in the bot directory, one card each. */
 .bot-holds-list {

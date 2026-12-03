@@ -33,19 +33,8 @@ export function ProjectForm({
   const [folder, setFolder] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [browsing, setBrowsing] = useState(false)
-  const [local, setLocal] = useState(false)
-  const alive = useRef(true)
-  useEffect(() => {
-    alive.current = true
-    void window.conduit
-      .hostIsThisComputer()
-      .then(on => alive.current && setLocal(on))
-      .catch(() => {})
-    return () => {
-      alive.current = false
-    }
-  }, [])
+  const alive = useAlive()
+  const { browsing, setBrowsing, local, browse } = useBrowse(profile, setFolder, setError)
   const ready = !!name.trim() && !!folder.trim() && !busy
   async function create() {
     if (!ready) return
@@ -60,36 +49,6 @@ export function ProjectForm({
       setError(reason(e))
       setBusy(false)
     }
-  }
-  // One Browse at a time: the check can wait on a lookup, and a second click meanwhile would ask for a second dialog.
-  const browsingNow = useRef(false)
-  async function browse() {
-    if (browsingNow.current) return
-    browsingNow.current = true
-    try {
-      await browseOnce()
-    } finally {
-      browsingNow.current = false
-    }
-  }
-  async function browseOnce() {
-    setError(null)
-    // Asked at the click, not only as the form opened: a name that points back here takes a lookup (desktop issue 763).
-    const here = await window.conduit.hostIsThisComputer().catch(() => false)
-    if (!alive.current) return
-    setLocal(here)
-    if (!here) return setBrowsing(open => !open)
-    const spellings = await window.conduit.pickLocalFolder().catch(() => null)
-    if (!spellings || !alive.current) return
-    const seen = await firstListed(spellings, path => gateway.http('GET', fsListPath(path, profile)).then(parseListing))
-    if (!alive.current) return
-    if (seen) {
-      setFolder(seen)
-      setBrowsing(false)
-      return
-    }
-    setError(t('Hermes can’t see that folder. Choose it from the host’s folders instead.'))
-    setBrowsing(true)
   }
   return (
     <form
@@ -129,6 +88,164 @@ export function ProjectForm({
         </button>
         <button type="submit" className="primary" disabled={!ready}>
           {busy ? t('Creating…') : t('Create')}
+        </button>
+      </div>
+    </form>
+  )
+}
+
+function useAlive() {
+  const alive = useRef(true)
+  useEffect(() => {
+    alive.current = true
+    return () => {
+      alive.current = false
+    }
+  }, [])
+  return alive
+}
+
+/**
+ * Browse…: Finder or Explorer while the dashboard runs on this computer,
+ * keeping a folder only once Hermes lists it (trying each spelling, a WSL
+ * one too), and the host's own folders otherwise, or when Hermes can't see
+ * the folder picked (a Hermes in Docker).
+ */
+function useBrowse(profile: string | null | undefined, onFolder: (path: string) => void, onError: (error: string | null) => void) {
+  const [browsing, setBrowsing] = useState(false)
+  const [local, setLocal] = useState(false)
+  const alive = useAlive()
+  useEffect(() => {
+    void window.conduit
+      .hostIsThisComputer()
+      .then(on => alive.current && setLocal(on))
+      .catch(() => {})
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- asked once as the form opens, again at each click
+  }, [])
+  // One Browse at a time: the check can wait on a lookup, and a second click meanwhile would ask for a second dialog.
+  const browsingNow = useRef(false)
+  async function browseOnce() {
+    onError(null)
+    // Asked at the click, not only as the form opened: a name that points back here takes a lookup (desktop issue 763).
+    const here = await window.conduit.hostIsThisComputer().catch(() => false)
+    if (!alive.current) return
+    setLocal(here)
+    if (!here) return setBrowsing(open => !open)
+    const spellings = await window.conduit.pickLocalFolder().catch(() => null)
+    if (!spellings || !alive.current) return
+    const seen = await firstListed(spellings, path => gateway.http('GET', fsListPath(path, profile)).then(parseListing))
+    if (!alive.current) return
+    if (seen) {
+      onFolder(seen)
+      setBrowsing(false)
+      return
+    }
+    onError(t('Hermes can’t see that folder. Choose it from the host’s folders instead.'))
+    setBrowsing(true)
+  }
+  async function browse() {
+    if (browsingNow.current) return
+    browsingNow.current = true
+    try {
+      await browseOnce()
+    } finally {
+      browsingNow.current = false
+    }
+  }
+  return { browsing, setBrowsing, local, browse }
+}
+
+/**
+ * Change Folder: the open chat's folder on the Hermes host, typed or picked
+ * with Browse as New Project's is (the composer's folder chip). `onPick` does
+ * the move and throws Hermes' refusal, which shows here.
+ */
+export function ChooseFolder({
+  profile,
+  current,
+  start,
+  onPick,
+  onDone
+}: {
+  profile?: string | null
+  /** The chat's folder now. */
+  current?: string
+  /** Where the host's folders open. */
+  start: string
+  onPick: (path: string) => Promise<void>
+  /** Closes the sheet: true once the chat moved. */
+  onDone: (moved: boolean) => void
+}) {
+  const [folder, setFolder] = useState(current ?? '')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const alive = useAlive()
+  const { browsing, setBrowsing, local, browse } = useBrowse(profile, setFolder, setError)
+  const picked = folder.trim()
+  const ready = !!picked && picked !== current?.trim() && !busy
+  async function move() {
+    if (!ready) return
+    setBusy(true)
+    setError(null)
+    // A folder Hermes can't list isn't one it can work in: say so here, rather than move to it.
+    const seen = await gateway
+      .http('GET', fsListPath(picked, profile))
+      .then(parseListing)
+      .then(() => true)
+      .catch(() => false)
+    if (!alive.current) return
+    if (!seen) {
+      setError(t('Hermes can’t see that folder. Choose it from the host’s folders instead.'))
+      setBusy(false)
+      return
+    }
+    try {
+      await onPick(picked)
+      if (alive.current) onDone(true)
+    } catch (e) {
+      if (!alive.current) return
+      setError(reason(e))
+      setBusy(false)
+    }
+  }
+  return (
+    <form
+      className="project-form"
+      onSubmit={e => {
+        e.preventDefault()
+        void move()
+      }}
+    >
+      <div className="project-folder-row">
+        <input
+          autoFocus
+          aria-label={t('Folder on the Hermes host')}
+          placeholder={t('Folder on the Hermes host')}
+          value={folder}
+          onChange={e => setFolder(e.target.value)}
+        />
+        <button type="button" className="secondary" aria-expanded={local ? undefined : browsing} onClick={() => void browse()}>
+          {t('Browse…')}
+        </button>
+      </div>
+      {browsing ? (
+        <HostFolders
+          profile={profile}
+          start={picked || start}
+          onPick={path => {
+            setFolder(path)
+            setError(null)
+            setBrowsing(false)
+          }}
+        />
+      ) : null}
+      {error ? <div className="meta project-error">{error}</div> : null}
+      <div className="project-form-actions">
+        <button type="button" className="secondary" onClick={() => onDone(false)}>
+          {t('Cancel')}
+        </button>
+        <button type="submit" className="primary" disabled={!ready}>
+          {t('Use This Folder')}
         </button>
       </div>
     </form>

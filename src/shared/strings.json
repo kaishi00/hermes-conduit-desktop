@@ -55603,5 +55603,50 @@
     "tr": "{browser} oturumları kopyalanamadı. Birazdan tekrar deneyin.",
     "zh-Hans": "无法复制 {browser} 的登录信息。请稍后再试。",
     "zh-Hant": "無法複製 {browser} 的登入資訊。請稍後再試。"
+  },
+  "Change Folder…": {
+    "de": "Ordner ändern…",
+    "es": "Cambiar carpeta…",
+    "fr": "Changer de dossier…",
+    "id": "Ganti Folder…",
+    "it": "Cambia cartella…",
+    "ja": "フォルダを変更…",
+    "ko": "폴더 변경…",
+    "pl": "Zmień folder…",
+    "pt-BR": "Alterar pasta…",
+    "ru": "Сменить папку…",
+    "tr": "Klasörü Değiştir…",
+    "zh-Hans": "更改文件夹…",
+    "zh-Hant": "更改資料夾…"
+  },
+  "Where Hermes runs": {
+    "de": "Wo Hermes läuft",
+    "es": "Donde se ejecuta Hermes",
+    "fr": "Là où Hermes s’exécute",
+    "id": "Tempat Hermes berjalan",
+    "it": "Dove gira Hermes",
+    "ja": "Hermes の実行場所",
+    "ko": "Hermes가 실행되는 곳",
+    "pl": "Tam, gdzie działa Hermes",
+    "pt-BR": "Onde o Hermes é executado",
+    "ru": "Там, где запущен Hermes",
+    "tr": "Hermes’in çalıştığı yer",
+    "zh-Hans": "Hermes 运行的位置",
+    "zh-Hant": "Hermes 執行的位置"
+  },
+  "{bot}’s chats and workstreams work here unless you move a chat or a workstream is given a folder.": {
+    "de": "Die Chats und Arbeitsstränge von {bot} arbeiten hier, außer du verschiebst einen Chat oder ein Arbeitsstrang bekommt einen Ordner.",
+    "es": "Los chats y las tareas de {bot} trabajan aquí, salvo que muevas un chat o una tarea reciba una carpeta.",
+    "fr": "Les discussions et les tâches de {bot} travaillent ici, sauf si vous déplacez une discussion ou qu’une tâche reçoit un dossier.",
+    "id": "Chat dan alur kerja {bot} bekerja di sini, kecuali kamu memindahkan chat atau alur kerja diberi folder.",
+    "it": "Le chat e i flussi di lavoro di {bot} lavorano qui, a meno che tu non sposti una chat o a un flusso venga data una cartella.",
+    "ja": "{bot} のチャットとワークストリームは、チャットを移動するかワークストリームにフォルダが指定されない限り、ここで作業します。",
+    "ko": "채팅을 옮기거나 작업 흐름에 폴더가 지정되지 않으면 {bot}의 채팅과 작업 흐름은 여기서 작업합니다.",
+    "pl": "Czaty i wątki pracy {bot} działają tutaj, chyba że przeniesiesz czat albo wątek dostanie własny folder.",
+    "pt-BR": "Os chats e as frentes de trabalho de {bot} trabalham aqui, a menos que você mova um chat ou uma frente receba uma pasta.",
+    "ru": "Чаты и рабочие потоки {bot} работают здесь, если вы не переместите чат или потоку не дадут папку.",
+    "tr": "Bir sohbeti taşımadıkça ya da bir iş akışına klasör verilmedikçe {bot} sohbetleri ve iş akışları burada çalışır.",
+    "zh-Hans": "{bot} 的聊天和工作流在这里工作，除非你移动聊天或为工作流指定了文件夹。",
+    "zh-Hant": "{bot} 的聊天和工作流程在這裡工作，除非你移動聊天或為工作流程指定了資料夾。"
   }
 }

@@ -177,3 +177,69 @@ describe('New Project’s Browse (desktop#605)', () => {
     delete listed['~']
   })
 })
+
+async function renderChooser(onPick: (path: string) => Promise<void>, current = '/home/eric') {
+  const path = '../src/renderer/src/components/NewProjectForm.tsx'
+  const { ChooseFolder } = (await import(/* @vite-ignore */ path)) as { ChooseFolder: unknown }
+  const host = document.createElement('div')
+  document.body.append(host)
+  const root = createRoot(host)
+  const onDone = vi.fn()
+  act(() => root.render(createElement(ChooseFolder as never, { profile: 'atlas', current, start: current, onPick, onDone } as never)))
+  await settle()
+  const button = (label: string) => [...host.querySelectorAll('button')].find(b => b.textContent?.includes(label)) as HTMLButtonElement
+  const input = () => host.querySelector('input[aria-label="Folder on the Hermes host"]') as HTMLInputElement
+  const type = (value: string) =>
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+      setter.call(input(), value)
+      input().dispatchEvent(new Event('input', { bubbles: true }))
+    })
+  return { host, button, input, type, onDone }
+}
+
+describe('Change Folder (the composer’s folder chip, Edit Bot’s Default working directory)', () => {
+  it('opens on the chat’s folder and moves only once another folder is picked', async () => {
+    local = false
+    const onPick = vi.fn(async () => {})
+    const { button, input, onDone } = await renderChooser(onPick)
+    expect(input().value).toBe('/home/eric')
+    expect(button('Use This Folder').disabled).toBe(true)
+    act(() => button('Browse…').click())
+    await settle()
+    act(() => button('projects').click())
+    await settle()
+    // The host's folders' own Use This Folder comes first, inside the list.
+    act(() => button('Use This Folder').click())
+    await settle()
+    expect(input().value).toBe('/home/eric/projects')
+    act(() => button('Use This Folder').click())
+    await settle()
+    expect(onPick).toHaveBeenCalledWith('/home/eric/projects')
+    expect(onDone).toHaveBeenCalledWith(true)
+  })
+
+  it('says so when Hermes can’t see a typed folder, and doesn’t move', async () => {
+    const onPick = vi.fn(async () => {})
+    const { host, button, type, onDone } = await renderChooser(onPick)
+    type('/nowhere')
+    act(() => button('Use This Folder').click())
+    await settle()
+    expect(onPick).not.toHaveBeenCalled()
+    expect(onDone).not.toHaveBeenCalled()
+    expect(host.querySelector('.project-error')?.textContent).toContain('Hermes can’t see that folder')
+  })
+
+  it('shows Hermes’ refusal and stays open', async () => {
+    const onPick = vi.fn(async () => {
+      throw new Error('session busy')
+    })
+    const { host, button, type, onDone } = await renderChooser(onPick)
+    type('/home/eric/projects/site')
+    act(() => button('Use This Folder').click())
+    await settle()
+    expect(onPick).toHaveBeenCalledWith('/home/eric/projects/site')
+    expect(onDone).not.toHaveBeenCalled()
+    expect(host.querySelector('.project-error')?.textContent).toBe('session busy')
+  })
+})

@@ -32,6 +32,7 @@ import { readPicks, savePick, subscribePicks } from '../state/glowColors'
 import { GlowContext } from './GlowColors'
 import { BotPluginRow } from './BotPluginRow'
 import { BotWorkSettings } from './BotWorkSettings'
+import { BotDefaultFolder } from './BotDefaultFolder'
 import { BotHolds } from './BotHolds'
 import { StarterFaceArt } from './StarterFaceArt'
 import { Icon } from './icons'
@@ -512,6 +513,7 @@ export function BotEditor({ bot, among = [], onClose, onSaved }: Props) {
             ))}
           </section>
         ) : null}
+        <BotDefaultFolder bot={bot.name} botName={draft.title.trim() || bot.title} />
         <BotWorkSettings bot={bot.name} botName={draft.title.trim() || bot.title} providers={providers} />
         <BotHolds bot={bot.name} botName={draft.title.trim() || bot.title} />
         <BotPluginRow bot={bot.name} botName={draft.title.trim() || bot.title} />
