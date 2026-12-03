@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { posix, win32 } from 'node:path'
-import { SIGNIN_BROWSERS, browserDataDir, browserExe, cookieToSet, copyLocalState, copyLostSignins, devToolsAddress, foundBrowsers, hiddenBrowserArgs, lastUsedProfile, type Computer } from '../src/main/browserSignins'
+import { SIGNIN_BROWSERS, browserDataDir, browserExe, cookieToSet, copyLocalState, copyLostSignins, foundBrowsers, hiddenBrowserArgs, lastUsedProfile, type Computer } from '../src/main/browserSignins'
 
 const chrome = SIGNIN_BROWSERS.find(each => each.id === 'chrome')!
 
@@ -63,16 +63,10 @@ describe('the copy of the signed-in profile', () => {
     const args = hiddenBrowserArgs('/tmp/copy')
     expect(args).toContain('--headless=new')
     expect(args).toContain('--user-data-dir=/tmp/copy')
-    expect(args).toContain('--remote-debugging-port=0')
-    expect(args).toContain('--remote-debugging-address=127.0.0.1')
+    // A pipe to Conduit alone: a port would let any program on this computer read the copied cookies.
+    expect(args).toContain('--remote-debugging-pipe')
+    expect(args.some(arg => arg.startsWith('--remote-debugging-port'))).toBe(false)
     expect(args).toContain('--disable-features=KeychainKeyProviderUserDataDirProtection')
-  })
-
-  it('reads the DevTools address the browser writes, and nothing else', () => {
-    expect(devToolsAddress('53120\n/devtools/browser/0b1c\n')).toBe('ws://127.0.0.1:53120/devtools/browser/0b1c')
-    expect(devToolsAddress('')).toBeNull()
-    expect(devToolsAddress('53120\n/devtools/page/1')).toBeNull()
-    expect(devToolsAddress('evil.example:80\n/devtools/browser/1')).toBeNull()
   })
 
   it('counts a copy that came up without its sign-ins as locked (Windows app-bound encryption)', () => {

@@ -31,7 +31,8 @@ export function SharedBrowserSetting({ bots, host }: { bots: readonly { name: st
   // The user's own browsers on this computer, and what copying one's sign-ins into this bot's browser did (desktop#1143).
   const [sources, setSources] = useState<SigninSource[] | null>(null)
   const [source, setSource] = useState('')
-  const [copying, setCopying] = useState(false)
+  // The bot whose sign-ins are being copied: another bot picked meanwhile can still copy its own.
+  const [copying, setCopying] = useState<string | null>(null)
   const [copied, setCopied] = useState<{ key: string; text: string } | null>(null)
   useEffect(() => {
     let current = true
@@ -107,10 +108,10 @@ export function SharedBrowserSetting({ bots, host }: { bots: readonly { name: st
   const forget = (site: string, kind: GuardKind) => void window.conduit.browser.forgetAllowance(key, site, kind).then(setGuard).catch(() => undefined)
   const from = sources?.find(each => each.id === source) ?? sources?.[0]
   const copySignins = async () => {
-    if (!from || copying) return
-    setCopying(true)
+    if (!from || copying === key) return
+    setCopying(key)
     const result = await window.conduit.browser.copySignins(key, from.id).catch((): SigninsCopied => ({ ok: false, failure: 'failed' }))
-    setCopying(false)
+    setCopying(current => (current === key ? null : current))
     setCopied({ key, text: signinsCopiedNote(result, from.name, name) })
   }
   const clear = async () => {
@@ -183,8 +184,8 @@ export function SharedBrowserSetting({ bots, host }: { bots: readonly { name: st
                   ))}
                 </Select>
               )}
-              <button className="secondary" disabled={copying} onClick={() => void copySignins()}>
-                {copying ? t('Copying…') : from && sources.length === 1 ? t('Copy Sign-Ins from {browser}', { browser: from.name }) : t('Copy Sign-Ins')}
+              <button className="secondary" disabled={copying === key} onClick={() => void copySignins()}>
+                {copying === key ? t('Copying…') : from && sources.length === 1 ? t('Copy Sign-Ins from {browser}', { browser: from.name }) : t('Copy Sign-Ins')}
               </button>
             </div>
           ) : null}

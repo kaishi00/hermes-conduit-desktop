@@ -8,12 +8,13 @@
  * be elsewhere. The way it's read follows Hermes Desktop's (apps/desktop/electron/preview-signins.ts and
  * hermes_cli/browser_preview_signins.py, MIT): nothing here decrypts a cookie. The user's own browser, launched
  * hidden on a copy of its profile, decrypts its own store with the system's keychain, and its cookies are read
- * from it over the DevTools protocol (Storage.getCookies). The copy holds the cookie store alone and is deleted
+ * from it over the DevTools protocol (Storage.getCookies), on a pipe to Conduit alone, never a port. The copy holds the cookie store alone and is deleted
  * as soon as they're read; the values go from that browser straight into the bot's session.
  */
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync, copyFileSync, statSync } from 'node:fs'
 import { join, posix, win32 } from 'node:path'
+import type { Readable, Writable } from 'node:stream'
 
 /** A Chromium browser whose sign-ins can be copied, where it keeps them and where its program is. */
 export interface SigninBrowser {
@@ -144,13 +145,6 @@ export function copyLocalState(localState: string, sourceProfile: string): strin
   }
 }
 
-/** The DevTools address a browser writes to DevToolsActivePort: its port, then its browser target's path. */
-export function devToolsAddress(file: string): string | null {
-  const [port, path] = file.split(/\r?\n/)
-  if (!/^\d{1,5}$/.test(port?.trim() ?? '') || !path?.startsWith('/devtools/browser/')) return null
-  return `ws://127.0.0.1:${port.trim()}${path.trim()}`
-}
-
 /** A cookie as the DevTools protocol gives it. */
 export interface DevToolsCookie {
   name: string
@@ -221,13 +215,15 @@ export type SigninsResult = { ok: true; copied: number; skipped: number } | { ok
 const START_MS = 20_000
 const READ_MS = 15_000
 
-/** The flags the hidden browser starts with: nothing of its own runs, and its DevTools listen on a free port. */
+/**
+ * The flags the hidden browser starts with: nothing of its own runs, and its DevTools answer on the pipe Conduit
+ * started it with, never a port, so no other program on this computer can ask it for the copied cookies.
+ */
 export function hiddenBrowserArgs(dir: string): string[] {
   return [
     '--headless=new',
     `--user-data-dir=${dir}`,
-    '--remote-debugging-port=0',
-    '--remote-debugging-address=127.0.0.1',
+    '--remote-debugging-pipe',
     '--no-first-run',
     '--no-default-browser-check',
     '--disable-extensions',
@@ -238,6 +234,11 @@ export function hiddenBrowserArgs(dir: string): string[] {
     '--disable-features=KeychainKeyProviderUserDataDirProtection',
     'about:blank'
   ]
+}
+
+/** A store the browser has open and won't share: SQLite finds it locked or busy, or Windows won't let it be opened. */
+function heldShut(error: unknown): boolean {
+  return /locked|busy|EBUSY|unable to open/i.test(String(error))
 }
 
 /** Copies a SQLite store as it stands, a browser that has it open included, by SQLite's own backup. */
@@ -256,7 +257,7 @@ async function backupStore(from: string, to: string): Promise<void> {
   } catch (error) {
     // A store the running browser holds shut (Chrome and Edge on Windows: SQLite can't even open it) can't be read
     // any way: say so rather than copy half of it.
-    if (/locked|busy|EBUSY|EPERM|unable to open/i.test(String(error))) throw error
+    if (heldShut(error)) throw error
   }
   copyFileSync(from, to)
   if (existsSync(`${from}-wal`)) copyFileSync(`${from}-wal`, `${to}-wal`)
@@ -275,8 +276,9 @@ async function liveCookieRows(store: string): Promise<number> {
     } finally {
       db.close()
     }
-  } catch {
-    return 0
+  } catch (error) {
+    // A copy SQLite can't count is a torn one: copying it on would report "not signed in" for a profile that is.
+    throw new Error(`The copied cookie store can’t be read: ${String(error)}`)
   }
 }
 
@@ -297,49 +299,64 @@ async function copyProfile(found: FoundBrowser, dir: string): Promise<{ rows: nu
   return { rows: await liveCookieRows(copied) }
 }
 
-/** The DevToolsActivePort the hidden browser writes once it listens, waited for. */
-async function waitForDevTools(dir: string, child: ChildProcess): Promise<string | null> {
-  const file = join(dir, 'DevToolsActivePort')
-  const until = Date.now() + START_MS
-  while (Date.now() < until) {
-    if (child.exitCode !== null) return null
-    try {
-      const address = devToolsAddress(readFileSync(file, 'utf8'))
-      if (address) return address
-    } catch {
-      // Not written yet.
+let lastCall = 0
+
+/**
+ * One DevTools command to a browser started with --remote-debugging-pipe: written to its fd 3, answered on its
+ * fd 4, each message ending in a NUL. Rejects with "no-start" if the browser exits or can't run, "timeout" past `ms`.
+ */
+export function callDevTools(child: ChildProcess, method: string, params: object, ms: number): Promise<unknown> {
+  const input = child.stdio[3] as Writable | null | undefined
+  const output = child.stdio[4] as Readable | null | undefined
+  return new Promise((resolve, reject) => {
+    if (!input || !output || child.exitCode !== null) return reject(new Error('no-start'))
+    const id = ++lastCall
+    let buffered = Buffer.alloc(0)
+    const finish = (error: Error | null, result?: unknown) => {
+      clearTimeout(timer)
+      output.off('data', onData)
+      child.off('exit', onEnd)
+      child.off('error', onEnd)
+      if (error) reject(error)
+      else resolve(result)
     }
-    await new Promise(resolve => setTimeout(resolve, 100))
-  }
-  return null
+    const onData = (chunk: Buffer) => {
+      buffered = Buffer.concat([buffered, chunk])
+      for (let end = buffered.indexOf(0); end !== -1; end = buffered.indexOf(0)) {
+        const text = buffered.subarray(0, end).toString('utf8')
+        buffered = buffered.subarray(end + 1)
+        try {
+          const message = JSON.parse(text) as { id?: number; result?: unknown; error?: { message?: string } }
+          if (message.id !== id) continue
+          return message.error ? finish(new Error(message.error.message || `${method} failed`)) : finish(null, message.result)
+        } catch {
+          // Not a message of ours.
+        }
+      }
+    }
+    const onEnd = () => finish(new Error('no-start'))
+    const timer = setTimeout(() => finish(new Error('timeout')), ms)
+    output.on('data', onData)
+    child.once('exit', onEnd)
+    child.once('error', onEnd)
+    input.write(`${JSON.stringify({ id, method, params })}\0`)
+  })
 }
 
-/** Every cookie the hidden browser holds, read over its DevTools socket. */
-function readCookies(address: string): Promise<DevToolsCookie[]> {
-  return new Promise((resolve, reject) => {
-    const socket = new WebSocket(address)
-    const timer = setTimeout(() => {
-      socket.close()
-      reject(new Error('timeout'))
-    }, READ_MS)
-    socket.addEventListener('open', () => socket.send(JSON.stringify({ id: 1, method: 'Storage.getCookies', params: {} })))
-    socket.addEventListener('message', event => {
-      try {
-        const message = JSON.parse(String(event.data)) as { id?: number; result?: { cookies?: DevToolsCookie[] }; error?: { message?: string } }
-        if (message.id !== 1) return
-        clearTimeout(timer)
-        socket.close()
-        if (message.error) reject(new Error(message.error.message || 'Storage.getCookies failed'))
-        else resolve(message.result?.cookies ?? [])
-      } catch {
-        // Not the answer.
-      }
-    })
-    socket.addEventListener('error', () => {
-      clearTimeout(timer)
-      reject(new Error('socket'))
-    })
-  })
+/** Starts a browser with its DevTools on a pipe (hiddenBrowserArgs), its failures held for callDevTools to report. */
+export function spawnHidden(exe: string, args: readonly string[]): ChildProcess {
+  const child = spawn(exe, [...args], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], windowsHide: true })
+  child.on('error', () => undefined)
+  ;(child.stdio[3] as Writable | null)?.on('error', () => undefined)
+  return child
+}
+
+/** A browser told to stop, given a moment to let go of its files. */
+async function stopped(child: ChildProcess): Promise<void> {
+  if (child.exitCode !== null || child.signalCode !== null) return
+  const exited = new Promise(resolve => child.once('exit', resolve))
+  child.kill()
+  await Promise.race([exited, new Promise(resolve => setTimeout(resolve, 3_000))])
 }
 
 /** Where the cookies go: the bot's session, as Electron's cookies.set takes them. */
@@ -360,18 +377,18 @@ export async function copySignins(found: FoundBrowser, jar: CookieJar, tempRoot:
     try {
       ;({ rows } = await copyProfile(found, dir))
     } catch (error) {
-      return { ok: false, failure: 'in-use', detail: String(error) }
+      // Only a store the browser holds is one quitting it frees; a full disk or a refused folder isn't.
+      return { ok: false, failure: heldShut(error) ? 'in-use' : 'failed', detail: String(error) }
     }
     if (rows === 0) return { ok: true, copied: 0, skipped: 0 }
-    child = spawn(found.exe, [...hiddenBrowserArgs(dir), ...extraArgs], { stdio: 'ignore', windowsHide: true })
-    child.on('error', () => undefined)
-    const address = await waitForDevTools(dir, child)
-    if (!address) return { ok: false, failure: 'no-start' }
+    child = spawnHidden(found.exe, [...hiddenBrowserArgs(dir), ...extraArgs])
     let cookies: DevToolsCookie[]
     try {
-      cookies = await readCookies(address)
+      const result = (await callDevTools(child, 'Storage.getCookies', {}, START_MS + READ_MS)) as { cookies?: DevToolsCookie[] } | undefined
+      cookies = result?.cookies ?? []
     } catch (error) {
-      return { ok: false, failure: String(error).includes('timeout') ? 'timeout' : 'failed', detail: String(error) }
+      const why = String(error)
+      return { ok: false, failure: why.includes('no-start') ? 'no-start' : why.includes('timeout') ? 'timeout' : 'failed', detail: why }
     }
     if (copyLostSignins(rows, cookies.length)) return { ok: false, failure: 'locked' }
     let copied = 0
@@ -393,7 +410,7 @@ export async function copySignins(found: FoundBrowser, jar: CookieJar, tempRoot:
   } catch (error) {
     return { ok: false, failure: 'failed', detail: String(error) }
   } finally {
-    if (child && child.exitCode === null) child.kill()
+    if (child) await stopped(child)
     if (dir) await removeCopy(dir)
   }
 }
@@ -404,8 +421,9 @@ async function removeCopy(dir: string): Promise<void> {
     try {
       rmSync(dir, { recursive: true, force: true })
       return
-    } catch {
-      await new Promise(resolve => setTimeout(resolve, 300))
+    } catch (error) {
+      if (attempt === 9) console.warn(`Conduit couldn’t delete the copied cookie store at ${dir}: ${String(error)}`)
+      else await new Promise(resolve => setTimeout(resolve, 300))
     }
   }
 }

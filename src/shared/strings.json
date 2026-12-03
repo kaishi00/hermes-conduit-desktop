@@ -55573,5 +55573,20 @@
     "tr": "{browser} yanıt vermedi. Birazdan yeniden deneyin.",
     "zh-Hans": "{browser} 没有响应。请稍后再试。",
     "zh-Hant": "{browser} 沒有回應。請稍後再試。"
+  },
+  "{browser}’s sign-ins were found, but {bot}’s browser didn’t take them. Try again in a moment.": {
+    "de": "Die Anmeldungen von {browser} wurden gefunden, aber der Browser von {bot} hat sie nicht übernommen. Versuch es gleich noch einmal.",
+    "es": "Se encontraron las sesiones de {browser}, pero el navegador de {bot} no las aceptó. Vuelve a intentarlo en un momento.",
+    "fr": "Les connexions de {browser} ont été trouvées, mais le navigateur de {bot} ne les a pas acceptées. Réessayez dans un instant.",
+    "id": "Info masuk {browser} ditemukan, tetapi browser {bot} tidak menerimanya. Coba lagi sebentar lagi.",
+    "it": "Gli accessi di {browser} sono stati trovati, ma il browser di {bot} non li ha accettati. Riprova tra poco.",
+    "ja": "{browser} のサインイン情報は見つかりましたが、{bot} のブラウザに取り込めませんでした。少し待ってからもう一度お試しください。",
+    "ko": "{browser}의 로그인 정보를 찾았지만 {bot}의 브라우저가 받아들이지 않았습니다. 잠시 후 다시 시도하세요.",
+    "pl": "Znaleziono logowania z {browser}, ale przeglądarka {bot} ich nie przyjęła. Spróbuj ponownie za chwilę.",
+    "pt-BR": "Os logins do {browser} foram encontrados, mas o navegador de {bot} não os aceitou. Tente de novo em instantes.",
+    "ru": "Входы из {browser} найдены, но браузер {bot} их не принял. Попробуйте ещё раз через минуту.",
+    "tr": "{browser} oturumları bulundu ancak {bot} tarayıcısı bunları almadı. Birazdan tekrar deneyin.",
+    "zh-Hans": "找到了 {browser} 的登录信息，但 {bot} 的浏览器没有接收。请稍后再试。",
+    "zh-Hant": "找到了 {browser} 的登入資訊，但 {bot} 的瀏覽器沒有接收。請稍後再試。"
   }
 }
