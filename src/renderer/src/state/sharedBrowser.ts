@@ -38,7 +38,7 @@ export function useBrowserState(key: string | null): BrowserState | null {
  * (a refused address, a page that stopped working), which change neither, so the error shows instead; any other note
  * stays then, a password manager's said while the page was loading included (#899).
  */
-export function useBrowserNote(active: BrowserTab | null): [string | null, (note: string | null, kind?: BrowserNote['kind']) => void] {
+export function useBrowserNote(active: BrowserTab | null): [string | null, (note: string | null, kind?: BrowserNote['kind']) => void, BrowserNote['kind']] {
   const [note, setNote] = useState<{ text: string; kind?: BrowserNote['kind'] } | null>(null)
   useEffect(() => setNote(null), [active?.id, active?.url])
   const loaded = active !== null && !active.loading
@@ -48,7 +48,7 @@ export function useBrowserNote(active: BrowserTab | null): [string | null, (note
     if (loaded || marking || error) setNote(current => (current?.kind === 'loading' ? null : current))
   }, [loaded, marking, error])
   const set = useCallback((text: string | null, kind?: BrowserNote['kind']) => setNote(text === null ? null : { text, kind }), [])
-  return [note?.text ?? null, set]
+  return [note?.text ?? null, set, note?.kind]
 }
 
 export const BROWSER_COLUMN: ColumnBounds = { key: 'conduit.browserWidth', min: 380, max: 1800 }

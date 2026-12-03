@@ -42,6 +42,7 @@ import { firefoxHeaders, GoogleSignInPages, googleSignInUserAgent, nameAfterLoad
 import { browserGoes, errorPage, namesThisComputer } from './hostPageRules'
 import { openedPageServed, serveOpenedPages } from './pages'
 import { realInput, type HandsPage } from './sharedBrowserHands'
+import { PASSKEY_WAITING_MESSAGE } from '../preload/passkeyPage'
 import { Traffic } from './sharedBrowserTraffic'
 import { markLabel, marksFrom, marksScript, type MarkCommand, type PageMark } from './sharedBrowserMarks'
 
@@ -146,6 +147,11 @@ const TYPING_HOLDS_KEYS_MS = 5000
 const PAGE_CORNER = 12
 
 /** Why a typed address wasn't opened. */
+/** The bar's line when a page asks for a passkey where none can open: the request ends, and the site offers its other ways in. */
+export function passkeyNote(): string {
+  return t('Passkeys can’t open in Conduit’s browser on this computer. Choose another way to sign in, or open the page in your browser.')
+}
+
 function addressNote(note: 'this-computer' | 'unsupported' | 'empty'): string | undefined {
   return note === 'this-computer' ? t('A page here can’t open an address on this computer.') : note === 'unsupported' ? t('That address isn’t one a browser opens.') : undefined
 }
@@ -633,6 +639,11 @@ export class SharedBrowser {
       this.focusPage(space, tab)
       return
     }
+    if (command.kind === 'outside') {
+      // The passkey note's Open in Browser: the user's own browser has the passkey prompt this one lacks.
+      if (isWebAddress(tab.url)) void shell.openExternal(tab.url)
+      return
+    }
     const contents = tab.view?.webContents
     if (!contents || contents.isDestroyed()) {
       if (command.kind === 'reload' && tab.url) this.load(space, tab, tab.url)
@@ -711,8 +722,10 @@ export class SharedBrowser {
         contextIsolation: true,
         nodeIntegration: false,
         spellcheck: true,
-        // Gives the page nothing: on Google's sign-in alone it hides what says Chromium (src/preload/googleSignIn.ts).
-        preload: join(__dirname, '../preload/googleSignIn.js')
+        // Gives the page nothing: on Google's sign-in alone it hides what says Chromium, and where no passkey window
+        // opens it ends a passkey request (src/preload/googleSignIn.ts). In frames too, where sign-ins often run.
+        preload: join(__dirname, '../preload/googleSignIn.js'),
+        nodeIntegrationInSubFrames: true
       }
     })
     view.setBackgroundColor('#ffffff')
@@ -781,6 +794,10 @@ export class SharedBrowser {
     // a redirect takes Electron's main process down (seen on Windows after a passkey sign-in, 2026-12-01).
     contents.on('did-redirect-navigation', details => {
       if (details.isMainFrame) this.googlePages.went(contents.id, details.url)
+    })
+    // A passkey the page asked for, where no passkey window opens: the request ends soon, and the bar says why (desktop#1143).
+    contents.ipc.on(PASSKEY_WAITING_MESSAGE, () => {
+      if (alive() && space.activeId === tab.id) this.deps.onNote?.(space.key, passkeyNote(), 'passkey')
     })
     contents.on('did-stop-loading', () => {
       if (!contents.isDestroyed()) void nameAfterLoad(contents, this.googlePages, this.firefoxName(contents.session), contents.session.getUserAgent())

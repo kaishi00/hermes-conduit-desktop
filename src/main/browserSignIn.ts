@@ -68,7 +68,7 @@ export function openSignInWindow(options: SignInWindowOptions): Promise<CookieJa
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#0b0d12' : '#ffffff',
     autoHideMenuBar: true,
     ...(options.parent && !options.parent.isDestroyed() ? { parent: options.parent } : {}),
-    webPreferences: { session: store, contextIsolation: true, sandbox: true, nodeIntegration: false, preload: join(__dirname, '../preload/googleSignIn.js') }
+    webPreferences: { session: store, contextIsolation: true, sandbox: true, nodeIntegration: false, preload: join(__dirname, '../preload/googleSignIn.js'), nodeIntegrationInSubFrames: true }
   })
   const contents = window.webContents
   let finished = false

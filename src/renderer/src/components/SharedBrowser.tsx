@@ -36,7 +36,7 @@ export function SharedBrowserPanel({
   const address = useRef<HTMLInputElement>(null)
   const [typed, setTyped] = useState('')
   const [editing, setEditing] = useState(false)
-  const [note, setNote] = useBrowserNote(active)
+  const [note, setNote, noteKind] = useBrowserNote(active)
   const [still, setStill] = useState<string | null>(null)
   const [here, setHere] = useState(true)
   const elsewhere = !ownWindow && state?.inWindow === true
@@ -232,7 +232,16 @@ export function SharedBrowserPanel({
           </button>
         </div>
       ) : null}
-      {note || active?.error ? <div className="bench-note">{note ?? active?.error}</div> : null}
+      {note && noteKind === 'passkey' && active ? (
+        <div className="bench-note bench-note-action" role="status">
+          <span>{note}</span>
+          <button type="button" className="link" onClick={() => command(key, { kind: 'outside', tabId: active.id })}>
+            {t('Open in Browser')}
+          </button>
+        </div>
+      ) : note || active?.error ? (
+        <div className="bench-note">{note ?? active?.error}</div>
+      ) : null}
       <div ref={area} className="sb-page" style={still && here && !elsewhere ? { backgroundImage: `url(${still})` } : undefined}>
         {elsewhere ? (
           <div className="sb-empty">

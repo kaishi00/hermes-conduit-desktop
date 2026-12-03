@@ -25,6 +25,7 @@ vi.mock('electron', () => {
       isFocused: () => false,
       focus: vi.fn(),
       setWindowOpenHandler: () => undefined,
+      ipc: { on: () => undefined },
       loadURL: async () => undefined,
       getURL: () => 'https://example.com/',
       navigationHistory: { canGoBack: () => false, canGoForward: () => false },

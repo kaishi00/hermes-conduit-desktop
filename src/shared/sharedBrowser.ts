@@ -95,6 +95,8 @@ export type BrowserCommand =
   | { kind: 'unmark'; tabId: string; n?: number }
   /** A message went with the page of this tab and these marks on it (marksNamed): they come down and Mark ends there, unless the user has marked since. */
   | { kind: 'marks-sent'; tabId: string; marks: string }
+  /** The tab's page opens in the user's own browser (the passkey note's Open in Browser). */
+  | { kind: 'outside'; tabId: string }
 
 /** The most tabs one bot's browser keeps open; the bot's oldest unpinned tab gives way past it. */
 export const MAX_TABS = 40
@@ -357,8 +359,11 @@ export interface BotGuard {
 export interface BrowserNote {
   key: string
   text: string
-  /** Mark's "still loading": over once the page is in or marking starts, where other notes stay (#899). */
-  kind?: 'loading'
+  /**
+   * Mark's "still loading": over once the page is in or marking starts, where other notes stay (#899).
+   * A passkey the page asked for where none can open: the note offers Open in Browser (desktop#1143).
+   */
+  kind?: 'loading' | 'passkey'
 }
 
 /** The user allowed a held press after the bot stopped waiting: the chat tells the bot to go ahead. */

@@ -55378,5 +55378,20 @@
     "tr": "Conduit'i burada kullanırken, bu bilgisayar sana haber verdiği için telefonun yanıtlarda sessiz kalır. Onaylar ve sorular yine de telefona ulaşır.",
     "zh-Hans": "你在这里使用 Conduit 时，回复由这台电脑通知你，手机不会再提醒。审批和提问仍会发到手机。",
     "zh-Hant": "你在這裡使用 Conduit 時，回覆由這台電腦通知你，手機不會再提醒。核准和提問仍會傳到手機。"
+  },
+  "Passkeys can’t open in Conduit’s browser on this computer. Choose another way to sign in, or open the page in your browser.": {
+    "de": "Passkeys lassen sich in Conduits Browser auf diesem Computer nicht öffnen. Wähle eine andere Anmeldemethode oder öffne die Seite in deinem Browser.",
+    "es": "Las llaves de acceso no se pueden abrir en el navegador de Conduit en este ordenador. Elige otra forma de iniciar sesión o abre la página en tu navegador.",
+    "fr": "Les clés d’accès ne peuvent pas s’ouvrir dans le navigateur de Conduit sur cet ordinateur. Choisissez une autre façon de vous connecter, ou ouvrez la page dans votre navigateur.",
+    "id": "Kunci sandi tidak bisa dibuka di browser Conduit di komputer ini. Pilih cara masuk lain, atau buka halaman ini di browser Anda.",
+    "it": "Le passkey non si possono aprire nel browser di Conduit su questo computer. Scegli un altro modo per accedere, oppure apri la pagina nel tuo browser.",
+    "ja": "このコンピュータでは、Conduit のブラウザでパスキーを開けません。別の方法でサインインするか、ページをお使いのブラウザで開いてください。",
+    "ko": "이 컴퓨터에서는 Conduit 브라우저에서 패스키를 열 수 없습니다. 다른 로그인 방법을 선택하거나 사용 중인 브라우저에서 페이지를 여세요.",
+    "pl": "Klucze dostępu nie otwierają się w przeglądarce Conduit na tym komputerze. Wybierz inny sposób logowania albo otwórz stronę w swojej przeglądarce.",
+    "pt-BR": "As chaves de acesso não abrem no navegador do Conduit neste computador. Escolha outra forma de entrar ou abra a página no seu navegador.",
+    "ru": "Ключи доступа не открываются в браузере Conduit на этом компьютере. Выберите другой способ входа или откройте страницу в своём браузере.",
+    "tr": "Geçiş anahtarları bu bilgisayarda Conduit’in tarayıcısında açılamıyor. Başka bir giriş yolu seçin veya sayfayı kendi tarayıcınızda açın.",
+    "zh-Hans": "在这台电脑上，Conduit 的浏览器无法打开通行密钥。请选择其他登录方式，或在你的浏览器中打开此页面。",
+    "zh-Hant": "在這台電腦上，Conduit 的瀏覽器無法開啟密碼金鑰。請選擇其他登入方式，或在你的瀏覽器中開啟此頁面。"
   }
 }

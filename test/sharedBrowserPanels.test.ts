@@ -145,6 +145,7 @@ describe("a reloaded tab's title (#899)", () => {
       reload: vi.fn(),
       executeJavaScript: vi.fn(async (code: string) => (code === 'navigator.userAgent' ? reads : title)),
       setWindowOpenHandler: vi.fn(),
+      ipc: { on: vi.fn() },
       navigationHistory: { canGoBack: () => false, canGoForward: () => false }
     }
     const onState = vi.fn()
