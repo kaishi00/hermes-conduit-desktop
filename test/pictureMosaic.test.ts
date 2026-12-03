@@ -217,6 +217,7 @@ describe("the chat's pictures, oldest first", () => {
       '```',
       '[![T3](https://x.test/icon.png) Open in T3](https://x.test/t3)',
       '[![badge](https://x.test/badge.png)](https://x.test/ci)',
+      '[See ![chart](https://x.test/linked.png) here](https://x.test/report)',
       '![kept](https://x.test/kept.png)'
     ].join('\n')
     expect(

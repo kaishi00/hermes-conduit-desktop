@@ -241,7 +241,7 @@ function PictureViewer({ shown, onPick, onGrid, onClose }: { shown: Shown; onPic
     act()
   }
   return (
-    <div className="picture-viewer" role="dialog" aria-modal="true" aria-label={picture.name} onClick={onClose}>
+    <div className="picture-viewer" role="dialog" aria-label={picture.name} onClick={onClose}>
       <div className="picture-viewer-stage">
         {src ? (
           <img src={src} alt={picture.name} />
@@ -308,7 +308,7 @@ function ViewerThumb({ picture, current, onClick }: { picture: PictureSource; cu
   const src = usePicture(picture, seen || current)
   return (
     <button ref={seenRef} className={current ? 'picture-thumb current' : 'picture-thumb'} title={picture.name} aria-label={picture.name} aria-current={current || undefined} onClick={onClick}>
-      {src ? <img src={src} alt="" /> : <Icon name="image" />}
+      {src && (seen || current) ? <img src={src} alt="" /> : <Icon name="image" />}
     </button>
   )
 }
@@ -323,7 +323,7 @@ function PictureGrid({ pictures, current, onPick, onClose }: { pictures: readonl
   }, [])
   return (
     <div className="picture-grid-backdrop" onClick={onClose}>
-      <div className="picture-grid" role="dialog" aria-modal="true" aria-label={title} onClick={event => event.stopPropagation()}>
+      <div className="picture-grid" role="dialog" aria-label={title} onClick={event => event.stopPropagation()}>
         <div className="picture-grid-head">
           <Icon name="grid" />
           <span className="picture-grid-title">{title}</span>
@@ -355,7 +355,7 @@ function GridTile({ picture, current, onClick, buttonRef }: { picture: PictureSo
   )
   return (
     <button ref={ref} className={current ? 'picture-grid-tile current' : 'picture-grid-tile'} title={picture.name} aria-label={picture.name} onClick={onClick}>
-      {src ? <img src={src} alt="" /> : <PictureMissing name={picture.name} loading={src === undefined} />}
+      {src && (seen || current) ? <img src={src} alt="" /> : <PictureMissing name={picture.name} loading={src === undefined || !(seen || current)} />}
     </button>
   )
 }

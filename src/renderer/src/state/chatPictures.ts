@@ -52,7 +52,9 @@ export function markdownPictures(text: string): ChatPicture[] {
   const pictures: ChatPicture[] = []
   for (const match of plain.matchAll(MARKDOWN_PICTURE)) {
     const src = (match[2] ?? match[3] ?? '').trim()
-    const inLink = /\[\s*$/.test(plain.slice(0, match.index ?? 0))
+    // Inside a link's words when its paragraph has opened more [ than it closed before the picture.
+    const paragraph = plain.slice(0, match.index ?? 0).split(/\n[ \t]*\n/).pop() ?? ''
+    const inLink = (paragraph.match(/\[/g)?.length ?? 0) > (paragraph.match(/\]/g)?.length ?? 0)
     if (!inLink && pagedPictureAddress(src)) pictures.push({ kind: 'here', src, name: match[1]?.trim() || t('Image') })
   }
   return pictures
