@@ -39,6 +39,7 @@ export const now = () => Date.now()
 const MIN = 60_000
 const HOUR = 60 * MIN
 const DAY = 24 * HOUR
+
 export const BOTS: DemoBot[] = [
   {
     name: 'default',

@@ -61,15 +61,50 @@ jobs:
           path: demo-shots
           retention-days: 7
 
+  # Which systems a PR packages on. A PR that only touches the website demo
+  # or the tests can't change what the installers hold, so it packages on
+  # Linux alone and doesn't wait in the account's queue of five Mac runners
+  # (shared with the phone's Smoke builds). Every other PR, and every push to
+  # main, packages on all three.
+  package-targets:
+    name: Package targets
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      os: ${{ steps.pick.outputs.os }}
+    steps:
+      - id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          all='["windows-latest","macos-latest","ubuntu-latest"]'
+          if [ "$EVENT" != pull_request ]; then echo "os=$all" >> "$GITHUB_OUTPUT"; exit 0; fi
+          files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files?per_page=100" --paginate --jq '.[].filename')
+          echo "$files"
+          # Paths that never reach a packaged app: the demo's own code and
+          # build, its smoke test, the unit tests and Markdown.
+          other=$(printf '%s\n' "$files" | grep -Ev '^(src/renderer/demo/|test/|vite\.demo\.config\.mts$|scripts/demo-smoke\.mjs$)|\.md$' || true)
+          if [ -n "$files" ] && [ -z "$other" ]; then
+            echo "Only the demo or tests changed: packaging on Linux alone."
+            echo 'os=["ubuntu-latest"]' >> "$GITHUB_OUTPUT"
+          else
+            echo "os=$all" >> "$GITHUB_OUTPUT"
+          fi
+
   package:
     name: Package (${{ matrix.os }})
-    needs: check
+    needs: [check, package-targets]
     strategy:
       fail-fast: false
       matrix:
         # Linux too: its AppImage is otherwise only built by a release, so a change
         # that breaks Linux packaging would show up after the tag, not on the PR.
-        os: [windows-latest, macos-latest, ubuntu-latest]
+        os: ${{ fromJSON(needs.package-targets.outputs.os) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
