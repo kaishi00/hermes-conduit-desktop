@@ -29,6 +29,7 @@ import {
 import { Icon } from './icons'
 import { useMouseBack } from '../state/mouseBack'
 import { Select } from './Select'
+import { SettingsBack } from './SettingsBack'
 
 const NOTE_LIMIT = 1500
 
@@ -118,9 +119,7 @@ export function PulseSettings({
 
   const head = (
     <div className="pulse-head">
-      <button className="staged-remove" aria-label={t('Back')} title={t('Back')} onClick={onBack}>
-        <Icon name="back" />
-      </button>
+      <SettingsBack onBack={onBack} />
       <h1>{t('Pulse settings')}</h1>
     </div>
   )

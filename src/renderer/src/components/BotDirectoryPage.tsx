@@ -3,8 +3,8 @@ import { t } from '@shared/i18n'
 import { gateway } from '../gateway'
 import { useMouseBack } from '../state/mouseBack'
 import { botNames, categoryTitle, LEVELS, levelCaption, levelTitle, readPolicy, savePolicy, type CategoryRule, type Level, type Policy } from '../state/botDirectory'
-import { Icon } from './icons'
 import { Select } from './Select'
+import { SettingsBack } from './SettingsBack'
 
 const http = (method: string, path: string, body?: unknown) => gateway.http(method as 'GET' | 'POST', path, body)
 
@@ -61,9 +61,7 @@ export function BotDirectoryPage({ profile, onBack }: { profile?: string; onBack
   return (
     <div className="pset">
       <div className="pulse-head">
-        <button className="staged-remove" aria-label={t('Back')} title={t('Back')} onClick={onBack}>
-          <Icon name="back" />
-        </button>
+        <SettingsBack onBack={onBack} />
         <h1>{t('Bot directory')}</h1>
       </div>
       <p className="meta">

@@ -100,6 +100,22 @@ export const SETTINGS_PAGES: Record<Exclude<SettingsPage, 'main'>, PageInfo> = {
   iphone: { title: () => t('Conduit on iPhone'), detail: () => t('iPhone, iPad, Apple Watch and CarPlay') }
 }
 
+type SettingsPageId = Exclude<SettingsPage, 'main'>
+
+/**
+ * Settings' sidebar: the six groups of hermes-conduit's feature map (Settings
+ * home), in its order, each page under the group SETTINGS_PAGES lists it in.
+ * The sidebar draws How Hermes works' Edit profile after Models & providers.
+ */
+export const SETTINGS_GROUPS: readonly { title: () => string; pages: readonly SettingsPageId[] }[] = [
+  { title: () => t('Talk to Hermes'), pages: ['chat', 'voice', 'calls', 'keys'] },
+  { title: () => t('How Hermes works'), pages: ['models', 'memory', 'capabilities', 'workspace', 'vault', 'advanced'] },
+  { title: () => t('What Hermes can see & do'), pages: ['pulse', 'browser'] },
+  { title: () => t('People'), pages: ['multiplayer', 'directory'] },
+  { title: () => t('This app'), pages: ['appearance', 'notifications', 'windows'] },
+  { title: () => t('Server & help'), pages: ['connection', 'plugin', 'usage', 'help', 'iphone'] }
+]
+
 /** The anchor a config page's row carries (ConfigPage's FieldRow), from its config key. */
 export const configSettingId = (key: string) => `config.${key}`
 
@@ -368,8 +384,9 @@ export const folded = (text: string) =>
 
 /** Where an entry is, for its result: the page, then the heading or mode it's under. */
 export function settingPlace(entry: IndexedSetting): string[] {
-  // A page found by its name is a row on Settings home.
-  const place = entry.page === 'main' || entry.id.startsWith('page.') ? [t('Settings')] : [SETTINGS_PAGES[entry.page].title()]
+  // A page found by its name is a row in Settings' sidebar, under its group; the profile picker is atop it.
+  const group = entry.page === 'main' ? undefined : SETTINGS_GROUPS.find(each => each.pages.includes(entry.page as SettingsPageId))
+  const place = entry.page === 'main' ? [t('Settings')] : entry.id.startsWith('page.') ? [group ? group.title() : t('Settings')] : [SETTINGS_PAGES[entry.page].title()]
   if (entry.section && entry.section !== place[0] && entry.section !== entry.label) place.push(entry.section)
   return place
 }

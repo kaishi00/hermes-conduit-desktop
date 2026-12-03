@@ -34,6 +34,7 @@ import { Select } from './Select'
 import { ToolsetPage } from './ToolsetPage'
 import { PageLoading } from './PageLoading'
 import { AddMcpServer } from './AddMcpServer'
+import { SettingsBack } from './SettingsBack'
 
 interface Props {
   bots: { name: string; title: string }[]
@@ -578,9 +579,7 @@ export function CapabilitiesPage({ bots, profile: initialProfile, host, apps, on
   return (
     <div className="pset">
       <div className="pulse-head">
-        <button className="staged-remove" aria-label={t('Back')} title={t('Back')} onClick={onBack}>
-          <Icon name="back" />
-        </button>
+        <SettingsBack onBack={onBack} />
         <h1>{t('Skills & tools')}</h1>
         <span className="spacer" />
         {bots.length > 1 ? (

@@ -18,7 +18,6 @@ import {
   type UpdateState,
   type UpdateStep
 } from '../state/plugin'
-import { Icon } from './icons'
 import { GatewayWait } from './GatewayWait'
 import { useMouseBack } from '../state/mouseBack'
 import { currentUpdate, readStatus, runUpdate, setUpdate, settleUpdateRow, updateStartedAt, useUpdateRow } from '../state/pluginUpdate'
@@ -36,6 +35,7 @@ import {
   type HostPluginRow
 } from '../state/otherHostsPluginUpdate'
 import type { KeptHost } from '@shared/ipc'
+import { SettingsBack } from './SettingsBack'
 
 function featureTitle(id: string): string {
   switch (id) {
@@ -186,9 +186,7 @@ export function ConduitPluginPage({ onBack }: { onBack: () => void }) {
   return (
     <div className="pset">
       <div className="pulse-head">
-        <button className="staged-remove" aria-label={t('Back')} title={t('Back')} onClick={onBack}>
-          <Icon name="back" />
-        </button>
+        <SettingsBack onBack={onBack} />
         <h1>{t('Conduit plugin')}</h1>
       </div>
       <p className="meta">

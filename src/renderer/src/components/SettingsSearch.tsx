@@ -3,15 +3,21 @@ import { t } from '@shared/i18n'
 import { settingPlace, type IndexedSetting } from '../state/settingsIndex'
 import { Icon } from './icons'
 
-/** Settings home's search field: under the title, always there, as the phone's. */
+/** Settings' search field: in the sidebar under the title and the profile, always there. */
 export function SettingsSearchField({
   query,
   onQuery,
   onFirst,
-  field
+  onFocus,
+  field,
+  resultsShown = query.trim() !== ''
 }: {
   query: string
   onQuery: (query: string) => void
+  /** The field taken: a search that holds words shows its results again. */
+  onFocus?: () => void
+  /** Whether the results list is drawn (not while a found page is open). */
+  resultsShown?: boolean
   /** Enter, or Down to the list: the first result. */
   onFirst: (open: boolean) => void
   field: RefObject<HTMLInputElement | null>
@@ -39,8 +45,9 @@ export function SettingsSearchField({
         placeholder={t('Search settings')}
         aria-label={t('Search settings')}
         // The results while a search shows them: a list that isn't drawn can't be pointed at.
-        aria-controls={query.trim() ? 'settings-search-results' : undefined}
+        aria-controls={resultsShown ? 'settings-search-results' : undefined}
         onChange={e => onQuery(e.target.value)}
+        onFocus={onFocus}
         onKeyDown={keyDown}
       />
       {query ? (

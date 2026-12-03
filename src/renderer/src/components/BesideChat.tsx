@@ -7,6 +7,7 @@ import { Transcript } from './Transcript'
 import { useReplySpeeds } from '../state/useReplySpeeds'
 import { Icon } from './icons'
 import { enterSendsNow, useEnterSends } from '../state/returnKey'
+import { useMouseBack } from '../state/mouseBack'
 
 /** The chat kept beside the open one. */
 export interface BesideChat {
@@ -37,7 +38,9 @@ export function BesideChatPane({
   display,
   onSwap,
   onClose,
-  onOpenInWindow
+  onOpenInWindow,
+  onBack,
+  onOpenChat
 }: {
   chat: BesideChat
   /** The dashboard it's on, so it shares the main pane's kept transcripts. */
@@ -52,6 +55,12 @@ export function BesideChatPane({
   onClose?: () => void
   /** The pane's Open in New Window, where there's room for another window. */
   onOpenInWindow?: () => void
+  /**
+   * A workstream in its Bot Chat's Work panel (issue 3771, the phone's mockup A): Back to the work list
+   * and Open Chat (the workstream in the chat pane, in its Bot Chat's place) stand for Swap and Close.
+   */
+  onBack?: () => void
+  onOpenChat?: () => void
 }) {
   const { transcriptStore, chat: open, loading, error, send } = useChat(chat.id, chat.profile, sessionAuthority, connected, false, undefined, host)
   const transcript = useTranscript(transcriptStore)
@@ -76,14 +85,26 @@ export function BesideChatPane({
     setSending(false)
   }
 
+  // The mouse's back button goes back to the work list, as Back elsewhere.
+  useMouseBack(onBack)
   const shown = transcript.items.length > BESIDE_ROWS ? { ...transcript, items: transcript.items.slice(-BESIDE_ROWS) } : transcript
   return (
-    <aside className="ws-panel beside-chat" aria-label={t('Beside chat')}>
+    <aside className="ws-panel beside-chat" aria-label={onBack ? open.title || chat.title || t('Chat') : t('Beside chat')}>
       <div className="ws-head">
+        {onBack ? (
+          <button className="staged-remove" data-back aria-label={t('Back')} title={`${t('Back')}: ${t('Goes back to the work list.')}`} onClick={onBack}>
+            <Icon name="back" />
+          </button>
+        ) : null}
         <span className="ws-title">{open.title || chat.title || t('Chat')}</span>
         {transcript.running ? <span className="beside-working">{t('Working…')}</span> : null}
         <span className="spacer" />
-        {onOpenInWindow ? (
+        {onBack && onOpenChat ? (
+          <button className="link" onClick={onOpenChat} aria-label={t('Open Chat')} title={t('Open Chat')}>
+            {t('Open Chat')}
+          </button>
+        ) : null}
+        {!onBack && onOpenInWindow ? (
           <button
             className="staged-remove"
             onClick={onOpenInWindow}
@@ -93,12 +114,16 @@ export function BesideChatPane({
             <Icon name="window" />
           </button>
         ) : null}
-        <button className="link" onClick={onSwap} aria-label={t('Swap Chats')} title={t('Swap Chats')}>
-          {t('Swap')}
-        </button>
-        <button className="staged-remove" aria-label={t('Close Chat Beside')} title={t('Close Chat Beside')} onClick={onClose}>
-          <Icon name="close" />
-        </button>
+        {onBack ? null : (
+          <>
+            <button className="link" onClick={onSwap} aria-label={t('Swap Chats')} title={t('Swap Chats')}>
+              {t('Swap')}
+            </button>
+            <button className="staged-remove" aria-label={t('Close Chat Beside')} title={t('Close Chat Beside')} onClick={onClose}>
+              <Icon name="close" />
+            </button>
+          </>
+        )}
       </div>
       <div className="beside-rows">
         <Transcript

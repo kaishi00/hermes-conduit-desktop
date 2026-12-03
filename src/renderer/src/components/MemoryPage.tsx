@@ -19,13 +19,13 @@ import {
 } from '../state/profileConfig'
 import { FieldRow } from './ConfigPage'
 import { FallbackModels } from './FallbackModels'
-import { Icon } from './icons'
 import { ModelChooser } from './ModelChooser'
 import { useModelCatalog } from '../state/modelCatalog'
 import { ModelCatalogNote, RefreshModelsButton } from './ModelCatalogNote'
 import { useMouseBack } from '../state/mouseBack'
 import { Select } from './Select'
 import { PageLoading } from './PageLoading'
+import { SettingsBack } from './SettingsBack'
 
 const http: Http = (method, path, body) => gateway.http(method, path, body)
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
@@ -100,9 +100,7 @@ export function MemoryPage({ bots, profile: initialProfile, onBack }: Props) {
   return (
     <div className="pset">
       <div className="pulse-head">
-        <button className="staged-remove" aria-label={t('Back')} title={t('Back')} onClick={onBack}>
-          <Icon name="back" />
-        </button>
+        <SettingsBack onBack={onBack} />
         <h1>{t('Memory & delegation')}</h1>
         <span className="spacer" />
         {bots.length > 1 ? (
