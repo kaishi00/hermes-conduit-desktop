@@ -259,7 +259,7 @@ import type { DockedRoomRequest } from '@shared/chatWindows'
 import { parseProjects, type Project, type ProjectChat } from './state/projects'
 import { folderStart, newChatProjects, projectFor } from './state/projectFolders'
 import { ProjectForm } from './components/NewProjectForm'
-import { useChatFolder } from './components/ChatFolder'
+import { CHAT_MOVED_KEY, useChatFolder } from './components/ChatFolder'
 import { useAnsweringBots, useLiveStatus } from './state/liveStatus'
 import { loadPins, newPin, pinsOfChat, savePins, withoutChat, type PinnedReply } from './state/pinnedReplies'
 import { PinnedRepliesSheet, type PinControls } from './components/PinnedReplies'
@@ -1856,6 +1856,14 @@ function Shell({
   // Filter › Projects: the project tree of the profile the list shows (with one profile, All is that one), read again as
   // turns end, as Projects closes (a project made, renamed or deleted there) and after Move to Project.
   const [projectsChanged, setProjectsChanged] = useState(0)
+  // A chat moved from its own window: the main window's tree reads again too.
+  useEffect(() => {
+    const stored = (event: StorageEvent) => {
+      if (event.key === CHAT_MOVED_KEY) setProjectsChanged(n => n + 1)
+    }
+    window.addEventListener('storage', stored)
+    return () => window.removeEventListener('storage', stored)
+  }, [])
   const filterProfile = chatProfile ?? (roster.bots?.length === 1 ? roster.bots[0].name : null)
   const [filterTree, setFilterTree] = useState<{ key: string; list: Project[] } | null>(null)
   const filterTreeKey = filterProfile && connected && status.url ? `${status.url}\t${filterProfile}` : null

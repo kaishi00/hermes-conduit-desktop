@@ -23,6 +23,16 @@ export interface FolderChip {
  * Project and the phone's Change Folder do. A new chat's chip, which picks
  * where it starts, is the main window's own (desktop#605).
  */
+/** Written on each move: the other windows (the main one's Projects filter) hear `storage` and read their trees again. */
+export const CHAT_MOVED_KEY = 'conduit.chat-folder-moved'
+function tellChatMoved(): void {
+  try {
+    localStorage.setItem(CHAT_MOVED_KEY, String(Date.now()))
+  } catch {
+    // The main window reads its tree again when a turn ends.
+  }
+}
+
 export function useChatFolder({
   on,
   connected,
@@ -72,6 +82,7 @@ export function useChatFolder({
   const moved = useCallback(() => {
     setRead(n => n + 1)
     onMoved?.()
+    tellChatMoved()
   }, [onMoved])
   const moveTo = useCallback(
     async (path: string, place: string) => {

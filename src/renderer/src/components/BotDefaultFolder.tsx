@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
 import { gateway } from '../gateway'
 import { readConfig, updateConfig, valueAt, withValue, type Http } from '../state/profileConfig'
@@ -17,13 +17,16 @@ export function BotDefaultFolder({ bot, botName }: { bot: string; botName: strin
   const [folder, setFolder] = useState<string | null>(null)
   const [loadError, setLoadError] = useState(false)
   const [picking, setPicking] = useState(false)
+  // Each read's number: an answer from before the last read (another bot's, or a retry's) shows nothing.
+  const reads = useRef(0)
   const load = async () => {
+    const read = ++reads.current
     setLoadError(false)
     try {
       const value = valueAt(await readConfig(http, bot), 'terminal.cwd')
-      setFolder(typeof value === 'string' ? value.trim() : '')
+      if (read === reads.current) setFolder(typeof value === 'string' ? value.trim() : '')
     } catch {
-      setLoadError(true)
+      if (read === reads.current) setLoadError(true)
     }
   }
   useEffect(() => {
@@ -57,13 +60,14 @@ export function BotDefaultFolder({ bot, botName }: { bot: string; botName: strin
           current={set}
           start={folderStart(set || undefined, null)}
           onPick={async path => {
+            const read = reads.current
             await updateConfig(http, bot, config => withValue(config, 'terminal.cwd', path))
-            setFolder(path)
+            if (read === reads.current) setFolder(path)
           }}
           onDone={() => setPicking(false)}
         />
       ) : null}
-      <p className="meta">{t('{bot}’s chats and workstreams work here unless you move a chat or a workstream is given a folder.', { bot: botName })}</p>
+      <p className="meta">{t('{bot}’s new chats and workstreams work here unless you move a chat or a workstream is given a folder.', { bot: botName })}</p>
     </section>
   )
 }
