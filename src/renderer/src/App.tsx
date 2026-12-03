@@ -84,6 +84,7 @@ import { setRunningCall, switchEndingCall } from './state/callSwitch'
 import { LiveTranscript, prefillRequest, quoteRequest, revealLatest, revealMessage } from './components/Transcript'
 import { TranscriptStore, useTranscriptValue } from './state/transcriptStore'
 import { useChatOnScreen } from './state/chatOnScreen'
+import { useComputerInUse } from './state/computerInUse'
 import { emptyTranscript } from './state/transcript'
 import { liveDoing, stepTitle } from './state/liveDoing'
 import { lastReplyOf } from './state/transcriptReads'
@@ -3087,6 +3088,8 @@ function Shell({
   // What Hermes waits on in each bot's profile: its confirmations, and rooms' and linked people's asks.
   const presentProfiles = useMemo(() => (roster.bots?.length ? roster.bots.map(b => b.name) : ['default']), [roster.bots])
   const presented = usePresented(connected, status.url ?? '', roomInvites.capabilities, presentProfiles)
+  // While Conduit is in use here, the phone gets no reply pushes: this computer notifies (state/computerInUse).
+  useComputerInUse(connected, status.url ?? '', presentProfiles)
   const shownConfirm = presented.waiting[0]
   // A new room invite, and an ask Hermes waits on while the window isn't in front, as the phone's pushes.
   const inviteIds = roomInvites.loaded ? roomInvites.invites.filter(i => i.status === 'waiting' && !i.removed).map(i => i.id).join('\n') : null
@@ -4786,6 +4789,9 @@ function Settings({
                 />
                 {t('When a reply finishes or something needs you in a chat you’re not looking at')}
               </label>
+              <p className="meta settings-caption">
+                {t('While you’re using Conduit here, your phone stays quiet for replies, since this computer tells you. Approvals and questions still reach it.')}
+              </p>
             </dd>
             <AppBadgeSetting />
           </dl>

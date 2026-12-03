@@ -498,6 +498,8 @@ export interface ConduitApi {
   chatWindowOf(sessionId: string, show?: boolean, storedIds?: readonly string[]): Promise<'watching' | 'open' | 'opening' | null>
   /** Whether the window this page is drawn in is in front: a docked chat's main window, else its own. */
   pageWatched(): Promise<boolean>
+  /** One of Conduit's windows is in front and the computer had input in the last two minutes (state/computerInUse). */
+  computerInUse(): Promise<boolean>
   /**
    * A docked page tells the main window's pane, straight through its frame: 'moved' when its chat opened in
    * a window of its own, 'closed' when its room copy was deleted (either closes the pane), 'ask' for whether
@@ -693,6 +695,7 @@ export const IPC = {
   setChatWindowOnTop: 'conduit:set-chat-window-on-top',
   chatWindowOf: 'conduit:chat-window-of',
   pageWatched: 'conduit:page-watched',
+  computerInUse: 'conduit:computer-in-use',
   dockedShown: 'conduit:docked-shown',
   dockedToPane: 'conduit:docked-to-pane',
   chatWindowsChanged: 'conduit:chat-windows-changed',

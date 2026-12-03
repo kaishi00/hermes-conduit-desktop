@@ -12,6 +12,7 @@ import {
   ipcMain,
   nativeImage,
   nativeTheme,
+  powerMonitor,
   screen,
   shell,
   webContents,
@@ -140,6 +141,8 @@ import { checkForUpdates, downloadUpdate, installUpdate, setAutoUpdate, startUpd
 import { applyOverlay, cleanCount, cleanImage, setAppBadge } from './appBadge'
 
 const isMac = process.platform === 'darwin'
+/** No input for this long and Conduit isn't in use here (state/computerInUse). */
+const COMPUTER_IDLE_S = 120
 let mainWindow: BrowserWindow | null = null
 /** Set by Quit: until then, closing the window only hides it (Conduit stays in the tray). */
 let quitting = false
@@ -945,6 +948,16 @@ function registerIpc(): void {
   ipcMain.handle(IPC.pageWatched, event => {
     const owner = BrowserWindow.fromWebContents(event.sender.hostWebContents ?? event.sender)
     return !!owner && !owner.isDestroyed() && owner.isVisible() && !owner.isMinimized() && owner.isFocused()
+  })
+  // Someone is using Conduit here (state/computerInUse): one of its windows in front, input in the last two minutes.
+  ipcMain.handle(IPC.computerInUse, () => {
+    const focused = BrowserWindow.getFocusedWindow()
+    if (!focused || focused.isDestroyed() || !focused.isVisible() || focused.isMinimized()) return false
+    try {
+      return powerMonitor.getSystemIdleTime() < COMPUTER_IDLE_S
+    } catch {
+      return false
+    }
   })
   // A chat window's pin (issue 608): kept in front of every other window, other apps' too, and remembered for its chat.
   const ownChatWindow = (sender: Electron.WebContents) => {

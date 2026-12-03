@@ -54193,5 +54193,20 @@
     "tr": "Her zaman, adımları ve araç ayrıntılarını açık tutar. Çalışırken, Hermes'in üzerinde çalıştığı adımları açar ve yanıt bitince katlar. Ben açtığımda, siz açana kadar adımları katlı tutar.",
     "zh-Hans": "“始终”让步骤和工具详情保持展开。“运行时”展开 Hermes 正在处理的步骤，回复结束后收起。“仅在我展开时”让步骤保持收起，直到你展开。",
     "zh-Hant": "「一律」讓步驟和工具詳細資料保持展開。「執行時」展開 Hermes 正在處理的步驟，回覆結束後收合。「僅在我展開時」讓步驟保持收合，直到你展開。"
+  },
+  "While you’re using Conduit here, your phone stays quiet for replies, since this computer tells you. Approvals and questions still reach it.": {
+    "de": "Solange du Conduit hier benutzt, bleibt dein Telefon bei Antworten still, da dieser Computer dich benachrichtigt. Freigaben und Fragen erreichen es weiterhin.",
+    "es": "Mientras usas Conduit aquí, tu teléfono no avisa de las respuestas, porque te avisa este ordenador. Las aprobaciones y las preguntas siguen llegándole.",
+    "fr": "Tant que vous utilisez Conduit ici, votre téléphone reste silencieux pour les réponses, puisque cet ordinateur vous prévient. Les approbations et les questions lui parviennent toujours.",
+    "id": "Selama Anda memakai Conduit di sini, ponsel Anda tetap diam untuk balasan, karena komputer ini yang memberi tahu Anda. Persetujuan dan pertanyaan tetap sampai ke ponsel.",
+    "it": "Mentre usi Conduit qui, il telefono resta in silenzio per le risposte, perché ti avvisa questo computer. Approvazioni e domande gli arrivano comunque.",
+    "ja": "ここでConduitを使っている間は、このコンピュータが通知するため、返信でスマートフォンは鳴りません。承認と質問は引き続き届きます。",
+    "ko": "여기서 Conduit을 사용하는 동안에는 이 컴퓨터가 알려 주므로 답장 알림이 휴대폰에 울리지 않습니다. 승인과 질문은 계속 휴대폰으로 갑니다.",
+    "pl": "Gdy używasz tutaj Conduit, telefon nie powiadamia o odpowiedziach, bo robi to ten komputer. Zatwierdzenia i pytania nadal do niego trafiają.",
+    "pt-BR": "Enquanto você usa o Conduit aqui, seu telefone fica em silêncio para as respostas, já que este computador avisa você. Aprovações e perguntas continuam chegando nele.",
+    "ru": "Пока вы пользуетесь Conduit здесь, телефон не сообщает об ответах: об этом сообщает этот компьютер. Подтверждения и вопросы по-прежнему приходят на телефон.",
+    "tr": "Conduit'i burada kullanırken, bu bilgisayar sana haber verdiği için telefonun yanıtlarda sessiz kalır. Onaylar ve sorular yine de telefona ulaşır.",
+    "zh-Hans": "你在这里使用 Conduit 时，回复由这台电脑通知你，手机不会再提醒。审批和提问仍会发到手机。",
+    "zh-Hant": "你在這裡使用 Conduit 時，回覆由這台電腦通知你，手機不會再提醒。核准和提問仍會傳到手機。"
   }
 }

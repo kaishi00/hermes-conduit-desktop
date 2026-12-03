@@ -207,6 +207,7 @@ const api: ConduitApi = {
   onOpenChat: listener => listen<OpenChatRequest>(IPC.openChat, listener),
   openChatWindow: chat => ipcRenderer.invoke(IPC.openChatWindow, chat),
   pageWatched: () => ipcRenderer.invoke(IPC.pageWatched),
+  computerInUse: () => ipcRenderer.invoke(IPC.computerInUse),
   dockedToPane: message => ipcRenderer.sendToHost(IPC.dockedToPane, message),
   onDockedShown: listener => listen<boolean>(IPC.dockedShown, listener),
   closeChatWindows: ids => ipcRenderer.send(IPC.closeChatWindows, ids),
