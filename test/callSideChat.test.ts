@@ -38,6 +38,8 @@ describe('callWantsSideChat', () => {
     answer({ capabilities: [SIDE_CHAT_CAPABILITY] }, { compressions: 0 })
     expect(await callWantsSideChat('work', 's1', ring(30, 100))).toBe(true)
     expect(http.mock.calls.some(call => String(call[1]).includes('usage'))).toBe(false)
+    // The call's profile's plugin decides, not the dashboard's.
+    expect(http.mock.calls.every(call => String(call[1]).includes('work'))).toBe(true)
     expect(await callWantsSideChat('work', 's1', ring(10, 100))).toBe(false)
     answer({ capabilities: [SIDE_CHAT_CAPABILITY] }, { compressions: 2 })
     expect(await callWantsSideChat('work', 's1', ring(10, 100))).toBe(true)

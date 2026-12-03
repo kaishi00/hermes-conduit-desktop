@@ -10,6 +10,7 @@
 import { gateway } from '../gateway'
 import { parseSessionUsage, sessionUsagePath, type ContextWindow } from './context'
 import { STATUS_PATH, pluginStatus } from './plugin'
+import { dashboardProfilePath } from './dashboardProfile'
 
 /** The plugin recaps a side chat call to its chat (notifier#1275); without it the call stays in the chat. */
 export const SIDE_CHAT_CAPABILITY = 'voice-side-chat-recap'
@@ -40,7 +41,7 @@ export async function callWantsSideChat(
   const timeout = <T>(promise: Promise<T>): Promise<T | null> =>
     Promise.race([promise.catch(() => null), new Promise<null>(resolve => setTimeout(() => resolve(null), wait))])
   const [status, usage] = await Promise.all([
-    timeout(gateway.http('GET', STATUS_PATH, undefined, wait)),
+    timeout(gateway.http('GET', dashboardProfilePath(STATUS_PATH, profile), undefined, wait)),
     isLongChat(context, null) ? Promise.resolve(null) : timeout(gateway.http('GET', sessionUsagePath(chatId, profile), undefined, wait))
   ])
   const reported = pluginStatus(status)

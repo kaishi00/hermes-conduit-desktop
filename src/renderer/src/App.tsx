@@ -1004,7 +1004,8 @@ function Shell({
     tell: message => void tell(message),
     context: !callTarget || callTargetSelected ? chat.context : undefined,
     host: callTarget?.host ?? status.url ?? '',
-    sessionAuthority: status.sessionAuthority === true
+    sessionAuthority: status.sessionAuthority === true,
+    title: callTarget ? callTarget.title : cleanTitle(chat.title || selected.title || '')
   })
   const calling = chatCall.calling
   const endCall = chatCall.end
@@ -3625,6 +3626,7 @@ function Shell({
               </PanelPresence>
               {chatCall.view({
                 requests: callTarget ? requests.filter(request => request.sessionId && request.sessionId === callData.liveId) : openRequests,
+                everyRequest: requests,
                 onSend: callTarget ? (callTargetSelected ? onSend : offScreenCallSend) : onSend
               })}
               <div className="call-elsewhere" hidden={!(calling && !callTargetSelected && callTarget)}>
