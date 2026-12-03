@@ -36,7 +36,8 @@ export function DockedPulse() {
             title: target.title,
             host,
             ...(draft ? { draft } : {}),
-            ...(target.id ? {} : { fresh: true })
+            ...(target.id ? {} : { fresh: true }),
+            ...(target.botChat ? { botChat: true } : {})
           })
         }
         bots={[...(roster.bots ?? []), ...roster.hidden]}

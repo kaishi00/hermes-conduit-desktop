@@ -13,6 +13,7 @@ import {
   canBeDone,
   canPutAwayForGood,
   clearedTitle,
+  doItBots,
   doItMessage,
   doItOpensOwnChat,
   hasChat,
@@ -36,6 +37,7 @@ import {
   proposalCanUndo,
   proposalInFlight,
   proposalStateText,
+  type DoItTarget,
   type PulseCard
 } from '../state/pulse'
 import { askAction, drawsBody, extraActions, lookStyle, type LookAction } from '../state/pulseLook'
@@ -53,18 +55,18 @@ import { useFittedMenu } from '../state/menuFit'
 interface Props {
   pulse: PulseState
   /** Opens a card's chat; with `draft`, left in its composer. A card from no chat gets a new chat in Pulse's profile. */
-  onOpenChat: (target: { id: string | null; profile: string; title?: string }, draft?: string) => void
+  onOpenChat: (target: { id: string | null; profile: string; title?: string; botChat?: boolean }, draft?: string) => void
   /** Opens Tasks > Board, for a card from a Kanban task's worker; none for another dashboard's feed, whose board isn't drawn here. */
   onOpenBoard?: () => void
   /** Combined dashboards: a chip per host, the one shown picked; another shows that host's feed in place (a docked frame on its kept connection). */
   chips?: PulseChip[]
   onPickHost?: (url: string) => void
-  /** The host's bots, for Pulse's settings to name its profile. */
-  bots?: readonly { name: string; title: string }[] | null
+  /** The host's bots, for Pulse's settings to name its profile, and Do it's menu to offer their Bot Chats. */
+  bots?: readonly { name: string; title: string; botChatId?: string; hidden?: boolean }[] | null
   connected?: boolean
 }
 
-type Menu = { kind: 'down' | 'later'; card: PulseCard; x: number; y: number }
+type Menu = { kind: 'down' | 'later' | 'doit'; card: PulseCard; x: number; y: number; ask?: LookAction }
 
 /**
  * The Pulse screen, after the phone's: what's new since the last look, the
@@ -151,16 +153,28 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
     }
   }
 
-  const doIt = (card: PulseCard, ask?: LookAction) => {
+  // Do it's menu: the card's own chat (one from a chat), a new chat and the bots' Bot Chats (issue 3827).
+  const menuBots = useMemo(() => doItBots(bots), [bots])
+  const hasDoItMenu = (card: PulseCard) => hasChat(card) || menuBots.length > 0
+
+  const doIt = (card: PulseCard, ask?: LookAction, picked?: DoItTarget) => {
     const profile = card.profile || feed?.profile || 'default'
     // A pick's Ask leaves its own words in the composer (0.150.0).
-    const words = doItMessage(card, ask?.value)
-    // A card whose chat is a messaging platform's or gone quiet gets a new chat (issue 3827).
-    const ownChat = doItOpensOwnChat(card)
+    const words = doItMessage(card, ask?.value, picked)
+    // A card whose chat is a messaging platform's or gone quiet gets a new chat (issue 3827),
+    // unless its menu picks it; the menu can pick a bot's Bot Chat too.
+    const ownChat = doItOpensOwnChat(card, picked)
+    let where: { chat?: { profile: string; id: string }; newChat?: boolean } = {}
     if (ownChat) onOpenChat({ id: card.chatId, profile, title: card.chatTitle || undefined }, words)
-    else onOpenChat({ id: null, profile: feed?.profile ?? profile }, words)
+    else if (picked?.kind === 'bot') {
+      onOpenChat({ id: picked.chatId, profile: picked.name, title: picked.title, botChat: true }, words)
+      where = { chat: { profile: picked.name, id: picked.chatId } }
+    } else {
+      onOpenChat({ id: null, profile: feed?.profile ?? profile }, words)
+      where = { newChat: hasChat(card) }
+    }
     void pulse
-      .acted(card.id, !ownChat && hasChat(card))
+      .acted(card.id, where)
       .then(() => setActedHere(current => new Map(current).set(card.id, Date.now())))
       .catch(() => undefined)
   }
@@ -289,13 +303,19 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
           </div>
         ) : (
           <div className="pulse-actions">
-            {ask ? (
-              <button className="primary" disabled={isBusy} onClick={() => doIt(card, ask)}>
-                {ask.label}
-              </button>
-            ) : canAct(card) ? (
-              <button className="primary" disabled={isBusy} onClick={() => doIt(card)}>
-                {t('Do it')}
+            {ask || canAct(card) ? (
+              <button
+                className="primary"
+                disabled={isBusy}
+                title={hasDoItMenu(card) ? t('Right-click to pick where it goes') : undefined}
+                onClick={() => doIt(card, ask)}
+                onContextMenu={e => {
+                  if (!hasDoItMenu(card)) return
+                  e.preventDefault()
+                  setMenu({ kind: 'doit', card, ask, x: e.clientX, y: e.clientY })
+                }}
+              >
+                {ask ? ask.label : t('Do it')}
               </button>
             ) : null}
             {canBeDone(card) ? (
@@ -600,8 +620,48 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
             style={menuFit.style}
             onMouseDown={e => e.stopPropagation()}
           >
-            <div className="menu-title">{menu.kind === 'down' ? t('What was wrong with it?') : t('Not now, until when?')}</div>
-            {menu.kind === 'down' ? (
+            <div className="menu-title">
+              {menu.kind === 'down' ? t('What was wrong with it?') : menu.kind === 'doit' ? t('Do it in') : t('Not now, until when?')}
+            </div>
+            {menu.kind === 'doit' ? (
+              <>
+                {hasChat(menu.card) ? (
+                  <button
+                    role="menuitem"
+                    onClick={() => {
+                      const { card, ask } = menu
+                      setMenu(null)
+                      doIt(card, ask, { kind: 'own' })
+                    }}
+                  >
+                    {menu.card.chatTitle || t('Its chat')}
+                  </button>
+                ) : null}
+                <button
+                  role="menuitem"
+                  onClick={() => {
+                    const { card, ask } = menu
+                    setMenu(null)
+                    doIt(card, ask, { kind: 'new' })
+                  }}
+                >
+                  {t('New chat')}
+                </button>
+                {menuBots.map(bot => (
+                  <button
+                    key={bot.name}
+                    role="menuitem"
+                    onClick={() => {
+                      const { card, ask } = menu
+                      setMenu(null)
+                      doIt(card, ask, { kind: 'bot', name: bot.name, chatId: bot.botChatId ?? '', title: bot.title })
+                    }}
+                  >
+                    {bot.title}
+                  </button>
+                ))}
+              </>
+            ) : menu.kind === 'down' ? (
               <>
                 {DOWN_REASONS.map(reason => (
                   <button

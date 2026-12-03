@@ -4001,7 +4001,7 @@ function Shell({
           <PulsePage
             pulse={pulse}
             onOpenChat={(target, draft) => {
-              setSelected({ id: target.id, profile: target.profile, title: target.title })
+              setSelected({ id: target.id, profile: target.profile, title: target.title, ...(target.botChat ? { botChat: true } : {}) })
               setSection('chats')
               if (draft) setQuote(quoteRequest({ draft }))
             }}

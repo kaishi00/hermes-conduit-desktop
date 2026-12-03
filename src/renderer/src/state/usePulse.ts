@@ -72,8 +72,15 @@ export function usePulse(connected: boolean, shown: boolean) {
     rate: useCallback((card: number, rating: 'up' | 'down', reason?: DownReason) => post('/rate', { card, rating, ...(reason ? { reason } : {}) }), [post]),
     done: useCallback((card: number, done: boolean) => post('/done', { card, done }), [post]),
     dismiss: useCallback((card: number, dismissed: boolean, until?: Rest) => post('/dismiss', { card, dismissed, ...(until ? { until } : {}) }), [post]),
-    /** Do it; `newChat` when a new chat took the place of the card's own chat (issue 3827). */
-    acted: useCallback((card: number, newChat = false) => post('/acted', { card, ...(newChat ? { new_chat: true } : {}) }), [post]),
+    /**
+     * Do it; `chat`, the Bot Chat it opened, or `newChat` when a new chat took the place of the
+     * card's own chat (issue 3827), so Pulse's check reads where it went.
+     */
+    acted: useCallback(
+      (card: number, where: { chat?: { profile: string; id: string }; newChat?: boolean } = {}) =>
+        post('/acted', { card, ...(where.chat ? { chat: where.chat } : where.newChat ? { new_chat: true } : {}) }),
+      [post]
+    ),
     quiet: useCallback(
       async (on: boolean) => {
         try {

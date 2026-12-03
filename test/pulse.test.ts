@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { actionMessage, backText, doItMessage, doItOpensOwnChat, canAct, inProgressText, isInProgress, withTapHere, canBeDone, canPutAwayForGood, clearedTitle, heading, layout, lookedText, parseFeed } from '../src/renderer/src/state/pulse'
+import { actionMessage, backText, doItBots, doItMessage, doItOpensOwnChat, canAct, inProgressText, isInProgress, withTapHere, canBeDone, canPutAwayForGood, clearedTitle, heading, layout, lookedText, parseFeed } from '../src/renderer/src/state/pulse'
 
 const raw = {
   cards: [
@@ -104,6 +104,24 @@ describe('Do it past a poor chat (issue 3827)', () => {
     const [found] = parseFeed({ cards: [{ ...fromNoChat, do_it_elsewhere: 'idle' }] }).cards
     expect(doItMessage(found)).toBe(actionMessage(found))
     expect(parseFeed({ cards: [{ ...fromChat, do_it_elsewhere: '' }] }).cards[0].doItElsewhere).toBeUndefined()
+  })
+
+  it('goes where the card’s menu picks, its own chat included', () => {
+    const [, , followup] = parseFeed(raw).cards
+    const [gateway] = parseFeed({ cards: [{ ...(raw.cards[2] as Record<string, unknown>), do_it_elsewhere: 'gateway' }] }).cards
+    expect(doItOpensOwnChat(gateway, { kind: 'own' })).toBe(true)
+    expect(doItMessage(gateway, undefined, { kind: 'own' })).toBe(actionMessage(gateway))
+    expect(doItOpensOwnChat(followup, { kind: 'new' })).toBe(false)
+    const bot = { kind: 'bot', name: 'atlas', chatId: 'tip', title: 'Atlas' } as const
+    expect(doItMessage(followup, undefined, bot)).toMatch(/This came up in my chat “Chat”/)
+    // Only bots the Bots list shows with a Bot Chat, which acted can name.
+    const bots = [
+      { name: 'atlas', title: 'Atlas', botChatId: 'tip' },
+      { name: 'kai', title: 'Kai', botChatId: 'k', hidden: true },
+      { name: 'new', title: 'New' }
+    ]
+    expect(doItBots(bots).map(b => b.name)).toEqual(['atlas'])
+    expect(doItBots(null)).toEqual([])
   })
 })
 
