@@ -39,13 +39,6 @@ export const now = () => Date.now()
 const MIN = 60_000
 const HOUR = 60 * MIN
 const DAY = 24 * HOUR
-/** How long ago yesterday at this hour was, local time: the chat list files it under Yesterday whatever time the demo opens. */
-const yesterdayAt = (hour: number) => {
-  const today = new Date(opened)
-  today.setHours(0, 0, 0, 0)
-  return opened - today.getTime() + DAY - hour * HOUR
-}
-
 export const BOTS: DemoBot[] = [
   {
     name: 'default',
@@ -196,7 +189,7 @@ export const CHATS: DemoChat[] = [
         "Found it. The test waited a fixed 2 seconds for the welcome screen, and on a busy CI runner the sign-in request sometimes takes longer.\n\nI changed it to wait for the sign-in response instead of the clock:\n\n```ts\nawait Promise.all([\n  page.waitForResponse(r => r.url().endsWith('/api/session') && r.ok()),\n  page.click('#sign-in')\n])\nawait expect(page.locator('#welcome')).toBeVisible()\n```\n\nIt passed **50 runs in a row**. The change is on the branch `fix/login-wait`."
     }
   ]),
-  chat('demo-ebikes', 'atlas', 'Compare e-bikes under $2,000', yesterdayAt(14), [
+  chat('demo-ebikes', 'atlas', 'Compare e-bikes under $2,000', DAY + 2 * HOUR, [
     { role: 'user', text: 'Compare three good commuter e-bikes under $2,000. I ride 12 km each way with one big hill.' },
     { role: 'tool', name: 'web_search', context: 'commuter e-bike under 2000 review 2026', args: { query: 'commuter e-bike under 2000 review 2026' }, text: '12 results' },
     { role: 'tool', name: 'web_extract', context: '3 review pages', args: { urls: 3 }, text: 'Read 3 pages' },
