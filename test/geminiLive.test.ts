@@ -20,6 +20,7 @@ describe('Gemini Live on the host', () => {
   it('reads the status and the minted socket', () => {
     expect(availability({ ok: true, available: true, model: 'gemini-3.8-live' })).toEqual({ ok: true, model: 'gemini-3.8-live' })
     expect(availability({ ok: true, available: false, reason: 'no_api_key' })).toEqual({ ok: false, reason: 'no_api_key' })
+    expect(availability({ ok: true, available: true })).toEqual({ ok: true, model: 'models/gemini-4-live' })
     expect(mintedSocket({ ok: true, token: 'auth_tokens/abc', websocket_url: 'wss://g.example/ws/x', model: 'm', voice: 'Puck' })).toEqual({
       ok: true,
       url: 'wss://g.example/ws/x?access_token=auth_tokens%2Fabc',
