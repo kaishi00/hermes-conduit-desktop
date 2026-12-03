@@ -43,6 +43,8 @@ vi.mock('../src/renderer/src/components/GptLiveCall', async () => {
 const sideSends: string[] = []
 let bridgeOn = false
 let bridgeMounts = 0
+// A send whose created-chat answer is held, as while the gateway still makes the side chat (`holdSend`).
+let holdSend: Promise<void> | null = null
 vi.mock('../src/renderer/src/components/CallChatBridge', async () => {
   const { TranscriptStore } = await import('../src/renderer/src/state/transcriptStore')
   const { emptyTranscript } = await import('../src/renderer/src/state/transcript')
@@ -56,6 +58,7 @@ vi.mock('../src/renderer/src/components/CallChatBridge', async () => {
           store, liveId: 'side-live', storedId: null, running: false, stop: () => undefined, noteCorrection: () => undefined,
           send: async (text: string) => {
             sideSends.push(text)
+            if (holdSend) await holdSend
             onCreated?.('side-1')
             return 'side-1'
           }
@@ -137,6 +140,7 @@ afterEach(() => {
   homeSends.length = 0
   notices.length = 0
   bridgeMounts = 0
+  holdSend = null
 })
 
 describe("a long chat's call runs its requests in a side chat (notifier issue 1247)", () => {
@@ -191,6 +195,30 @@ describe("a long chat's call runs its requests in a side chat (notifier issue 12
     expect(bridgeMounts).toBe(1)
     await settle()
     expect(bridgeOn).toBe(false)
+    view.unmount()
+  })
+
+  it('sends a side chat’s leftover into that side chat while the side chat is still being made', async () => {
+    localStorage.setItem('conduit.voiceMode', 'gpt')
+    localStorage.setItem(consentKey('gpt'), 'true')
+    const view = mount()
+    act(() => view.call().start())
+    await settle()
+    // The side chat's first send is still on its way: its id, and so the chat's, is not known yet.
+    let release: () => void = () => undefined
+    holdSend = new Promise<void>(resolve => (release = resolve))
+    act(() => drawn?.onSay('First'))
+    await settle()
+    expect(drawn?.sideChatId).toBeNull()
+    // A second request waits behind the first; the call ends before the id arrives.
+    pending.push('Then this')
+    act(() => view.call().end())
+    await settle()
+    // Not dropped, and not put in the chat: it goes into the side chat once that one is made.
+    release()
+    await settle()
+    expect(sideSends.at(-1)).toContain('Then this')
+    expect(homeSends).toEqual([])
     view.unmount()
   })
 
