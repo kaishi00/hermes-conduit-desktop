@@ -9,6 +9,8 @@ describe('what copying said, in the Settings row (desktop#1143)', () => {
     expect(signinsCopiedNote({ ok: false, failure: 'in-use' }, 'Microsoft Edge', 'Furina')).toBe('Microsoft Edge is holding its sign-ins right now. Quit Microsoft Edge, then copy again.')
     expect(signinsCopiedNote({ ok: false, failure: 'locked' }, 'Google Chrome', 'Furina')).toContain('locked to itself')
     expect(signinsCopiedNote({ ok: false, failure: 'failed' }, 'Brave', 'Furina')).toBe('Brave’s sign-ins couldn’t be copied. Try again in a moment.')
+    // A browser that never started has nothing to answer: "couldn't be copied" fits it better than "didn't answer" (desktop#1162).
+    expect(signinsCopiedNote({ ok: false, failure: 'no-start' }, 'Brave', 'Furina')).toBe('Brave’s sign-ins couldn’t be copied. Try again in a moment.')
     expect(signinsCopiedNote({ ok: false, failure: 'timeout' }, 'Chromium', 'Furina')).toBe('Chromium didn’t answer. Try again in a moment.')
   })
 })
