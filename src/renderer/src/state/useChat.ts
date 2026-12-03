@@ -813,10 +813,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
             // The history it rewrote, and the window it left, once the chat is at rest: a send on its way or a
             // running reply waits, as a catch-up does, and is read again after.
             if (readOver(transcriptRef.current)) gapPending.current = true
-            else {
-              void reloadHistoryRef.current()
-              readContext(event.session_id)
-            }
+            else void reloadHistoryRef.current().then(() => readContext(liveId.current ?? event.session_id))
           }
         }
         // The agent writing again means its compression, if any, is over (a `compacting` with no `compacted` after it).
