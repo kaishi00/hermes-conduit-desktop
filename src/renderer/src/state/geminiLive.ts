@@ -12,7 +12,8 @@ import { WEB_SEARCH_SPEC } from './qwenLive'
 
 export const STATUS_PATH = '/api/plugins/conduit_push/gemini-live/status'
 export const TOKEN_PATH = '/api/plugins/conduit_push/gemini-live/token'
-export const DEFAULT_MODEL = 'models/gemini-3.8-live'
+/** Only when the host names no model; the plugin picks it (CONDUIT_GEMINI_LIVE_MODEL, else Gemini 4 Live). */
+export const DEFAULT_MODEL = 'models/gemini-4-live'
 export const INPUT_RATE = 16_000
 export const OUTPUT_RATE = 24_000
 export const START_TIMEOUT_MS = 15_000
@@ -30,7 +31,7 @@ export function availability(response: unknown): Availability {
   return { ok: true, model: str(r.model) ?? DEFAULT_MODEL }
 }
 
-/** `gemini-3.8-live` → `models/gemini-3.8-live`. */
+/** `gemini-4-live` → `models/gemini-4-live`. */
 export const qualifiedModel = (model: string) => (model.startsWith('models/') ? model : `models/${model}`)
 
 // MARK: Instructions
