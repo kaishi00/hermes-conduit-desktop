@@ -1569,7 +1569,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
         try {
           const outcome = await compressChat(gateway.rpc, gateway.http, sid, profile, sessionAuthority, arg)
           // Hermes goes on compressing after the call (its wait for the host ran out): the line stays until it says it's done.
-          if ((outcome as { status?: unknown } | null)?.status === 'pending') hermesCompressing(compressKey, liveId.current ?? sid)
+          if ((outcome as { status?: unknown } | null)?.status === 'pending') hermesCompressing(compressKey, sid)
           else {
             hermesCompressed(compressKey)
             await reloadHistory()
