@@ -14,6 +14,8 @@ import { setKanbanHost, useKanban } from '../src/renderer/src/state/useKanban'
 type Outcome = { ok: true; result: unknown } | { ok: false; error: string }
 let current = 'seabag'
 let boardsReads = 0
+/** The next boards reads fail this many times, as a blip would. */
+let boardsFails = 0
 
 const board = () => ({
   columns: [
@@ -37,6 +39,10 @@ const boards = () => ({
 function answer(_host: string | null, path: string): Outcome {
   if (path.startsWith('/api/plugins/kanban/boards')) {
     boardsReads++
+    if (boardsFails > 0) {
+      boardsFails--
+      return { ok: false, error: 'blip' }
+    }
     return { ok: true, result: boards() }
   }
   if (path.startsWith('/api/plugins/kanban/board')) return { ok: true, result: board() }
@@ -47,10 +53,10 @@ beforeEach(() => {
   localStorage.clear()
   current = 'seabag'
   boardsReads = 0
+  boardsFails = 0
   ;(window as unknown as { conduit: unknown }).conduit = {
     httpOutcome: async (_method: string, path: string) => answer(null, path),
-    keptHttp: async (url: string, path: string, _method?: string) => answer(url, path),
-    onEvent: () => () => undefined
+    keptHttp: async (url: string, path: string, _method?: string) => answer(url, path)
   }
 })
 
@@ -76,6 +82,26 @@ describe('the board another client makes current (desktop#1135)', () => {
     expect(hook.result().board?.columns[0]?.tasks.map(t => t.id)).toEqual(['b'])
     expect(currentSlug(hook)).toBe('other')
     expect(boardsReads).toBe(2)
+    hook.unmount()
+  })
+
+  it('asks the boards again on the next tick when the follow-up read failed', async () => {
+    vi.useFakeTimers()
+    setKanbanHost('follow-3')
+    const hook = renderHook(() => useKanban(true, true), undefined)
+    await settle()
+    expect(currentSlug(hook)).toBe('seabag')
+    current = 'other'
+    boardsFails = 1
+    await vi.advanceTimersByTimeAsync(BOARD_POLL_MS)
+    await settle()
+    // The board moved but the boards read was a blip: the list still names SeaBag.
+    expect(hook.result().board?.columns[0]?.tasks.map(t => t.id)).toEqual(['b'])
+    expect(currentSlug(hook)).toBe('seabag')
+    // The next tick asks again, so the view does not keep the old board's filter for the session.
+    await vi.advanceTimersByTimeAsync(BOARD_POLL_MS)
+    await settle()
+    expect(currentSlug(hook)).toBe('other')
     hook.unmount()
   })
 

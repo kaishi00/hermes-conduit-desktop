@@ -171,7 +171,7 @@ export function useKanban(connected: boolean, shown: boolean, farHosts: readonly
     }
   }, [slug, host, http])
 
-  const loadBoards = useCallback(async () => {
+  const loadBoards = useCallback(async (): Promise<boolean> => {
     try {
       boardsAt.current = Date.now()
       const list = parseBoards(await dashboardHttp(null)('GET', boardPath('/boards', null)))
@@ -179,21 +179,31 @@ export function useKanban(connected: boolean, shown: boolean, farHosts: readonly
       setBoards(list)
       // A saved board that's gone falls back to the server's current one.
       if (ownSlug && !list.some(row => row.slug === ownSlug)) setOwnSlug(null)
+      return true
     } catch {
       setBoards(list => list ?? [])
+      return false
     }
   }, [ownSlug])
+
+  /** A changed board read asked the boards which board is current, and that read has not answered yet. */
+  const followOwed = useRef(false)
 
   /**
    * With no board picked, the board shown is whatever Hermes calls current, and another client can make another one
    * current. A board read that changed then asks the boards which one that is now, so the view follows the board the
    * poll switched to instead of keeping a filter the new board's tasks do not match (desktop#1135). At most one read
-   * per few seconds, since a live batch can change the board more than once in a moment.
+   * per few seconds, since a live batch can change the board more than once in a moment; one asked for but unanswered
+   * (throttled out, or a failed read) is owed, and the next tick asks it instead of waiting for another change.
    */
   const followBoards = useCallback(async () => {
-    if (slug || host) return
+    if (slug || host) {
+      followOwed.current = false
+      return
+    }
+    followOwed.current = true
     if (Date.now() - boardsAt.current < BOARDS_FOLLOW_MS) return
-    await loadBoards()
+    followOwed.current = !(await loadBoards())
   }, [slug, host, loadBoards])
 
   // Who a new task goes to by default, on the board's own dashboard.
@@ -251,8 +261,9 @@ export function useKanban(connected: boolean, shown: boolean, farHosts: readonly
     unchanged.current = 0
     const tick = async (first: boolean) => {
       if (first || document.visibilityState === 'visible') {
-        // A read that changed may mean another client made another board current: the boards say which one it is.
-        if (await load()) void followBoards()
+        // A read that changed may mean another client made another board current: the boards say which one it is. A
+        // follow asked for but unanswered is asked again here, not only when the board changes once more.
+        if ((await load()) || followOwed.current) void followBoards()
       }
       if (!stopped) timer = setTimeout(() => void tick(false), liveRef.current ? LIVE_BOARD_POLL_MS : boardPollDelay(unchanged.current))
     }
