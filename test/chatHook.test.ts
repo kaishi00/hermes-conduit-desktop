@@ -1251,6 +1251,26 @@ describe("the profile's approval mode (issue 1061)", () => {
     expect(approvalMark(hook.result().chat)).toEqual({ mode: 'smart', held: false })
   })
 
+  it('reads the mode again after a typed /approvals sets it', async () => {
+    let mode = 'smart'
+    withConfig(() => mode)
+    const conduit = (window as unknown as { conduit: Record<string, unknown> }).conduit
+    const base = conduit.rpcOutcome as (method: string, params: Record<string, unknown>) => Promise<unknown>
+    conduit.rpcOutcome = (method: string, params: Record<string, unknown>) =>
+      method === 'slash.exec'
+        ? (calls.push(method), Promise.resolve({ ok: true, result: { type: 'output', output: 'Approval mode: manual' } }))
+        : base(method, params)
+    const hook = mount(chatInApp, { storedId: 'a', connected: true, url: 'h1' })
+    await settle()
+    mode = 'manual'
+    await act(async () => {
+      await hook.result().command('/approvals manual', [])
+    })
+    await settle()
+    expect(calls).toContain('slash.exec')
+    expect(approvalMark(hook.result().chat)).toEqual({ mode: 'manual', held: false })
+  })
+
   it("shows YOLO held on in a new chat when the profile's mode is off, and the chat's switch writes nothing", async () => {
     withConfig(() => 'off')
     const hook = mount(chatInApp, { storedId: null, connected: true, url: 'h1' })

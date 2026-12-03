@@ -366,10 +366,12 @@ export interface BrowserNote {
   kind?: 'loading' | 'passkey'
 }
 
-/** A browser on this computer whose sign-ins can be copied into a bot's: Chrome, Edge, Brave or Chromium. */
+/** A browser on this computer whose sign-ins can be copied into a bot's: Firefox, Chrome, Edge, Brave or Chromium. */
 export interface SigninSource {
   id: string
   name: string
+  /** It locks its sign-ins to itself (Chrome and Edge on Windows), so it's named but not offered. */
+  locked?: boolean
 }
 
 /** What copying a browser's sign-ins did: how many came in, or why none could. */
