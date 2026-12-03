@@ -75,7 +75,9 @@ await check('a typed message streams its reply and card', async () => {
 })
 await check('the chat list opens a chat with its card', async () => {
   await rail('Chats')
-  await page.getByText('Compare e-bikes', { exact: false }).first().click()
+  // Found by search: by the time of day, the chat may sit in a folded date section (Yesterday, then Previous 7 days).
+  await page.locator('.chatlist-search input').fill('e-bikes')
+  await page.locator('.chatlist').getByText('Compare e-bikes', { exact: false }).first().click()
   await see('Three commuters for a hilly 12 km')
 })
 await check('the task board draws its lanes', async () => {
