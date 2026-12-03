@@ -70,7 +70,7 @@ import { shownTitle, type WorkItem } from '../state/work'
 import { pathForDraft } from '../state/workspace'
 import { useLinkOpener } from '../state/linkOpener'
 import { useRevealRow } from '../state/revealRow'
-import { PANEL_COLUMN, readWidth, shownWindowPanelWidth, writeWidth } from '../state/columnWidths'
+import { PANEL_COLUMN, clampWidth, readWidth, shownWindowPanelWidth, writeWidth } from '../state/columnWidths'
 import { screenKey } from '@shared/screenWindows'
 import { useTurnSurfaceHost } from '../state/useTurnSurfaceHost'
 import { useChatFolder } from './ChatFolder'
@@ -927,7 +927,8 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
           onLive={setBrowserLive}
           onCommit={width => {
             setBrowserLive(null)
-            setBrowserStored(width)
+            // Kept as it's written, so a width from a small room's lowered least doesn't stay under the least.
+            setBrowserStored(width === null ? null : clampWidth(width, BROWSER_COLUMN))
             writeWidth(BROWSER_COLUMN, width)
           }}
         />

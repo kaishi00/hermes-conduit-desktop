@@ -14099,10 +14099,10 @@ button.ghost:disabled {
 }
 
 @container chat (max-width: 720px) {
-  /* The size and shape of the header's other buttons, in the link's color. */
+  /* The size and shape of the header's other buttons (32 px in the 40 px pill), in the link's color. */
   .open-main {
-    width: 38px;
-    height: 38px;
+    width: 32px;
+    height: 32px;
     flex: none;
     padding: 0;
     display: inline-flex;
@@ -15076,8 +15076,7 @@ main.docked-pulse.pulse-page {
   text-overflow: ellipsis;
 }
 
-.chat-head.soft .chat-head-toggle,
-.chat-head.soft .open-main {
+.chat-head.soft .chat-head-toggle {
   width: 32px;
   height: 32px;
 }

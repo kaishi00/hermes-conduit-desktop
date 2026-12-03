@@ -47,7 +47,7 @@ import { useDashboardProfiles } from './state/useDashboardProfiles'
 import { setDesktopCardsHost } from './state/desktopCards'
 import { setKanbanHost } from './state/useKanban'
 import { setPictureHost } from './state/gatewayPictures'
-import { LIST_COLUMN, PANEL_COLUMN, RAIL_WIDTH, besideChatFits, readListHidden, readWidth, shownListWidth, shownPanelWidth, writeListHidden, writeWidth } from './state/columnWidths'
+import { LIST_COLUMN, PANEL_COLUMN, RAIL_WIDTH, besideChatFits, clampWidth, readListHidden, readWidth, shownListWidth, shownPanelWidth, writeListHidden, writeWidth } from './state/columnWidths'
 import { BesideChatPane, type BesideChat } from './components/BesideChat'
 import { WorkspaceTabStrip, type TabLabel } from './components/WorkspaceTabStrip'
 import {
@@ -1531,7 +1531,8 @@ function Shell({
   const browserWidth = shownBrowserWidth(browserLive ?? browserStored, browserRoom)
   const commitBrowser = (width: number | null) => {
     setBrowserLive(null)
-    setBrowserStored(width)
+    // Kept as it's written, so a width from a small room's lowered least doesn't stay under the least.
+    setBrowserStored(width === null ? null : clampWidth(width, BROWSER_COLUMN))
     writeWidth(BROWSER_COLUMN, width)
   }
   const [benchStored, setBenchStored] = useState(() => readWidth(BENCH_COLUMN))
