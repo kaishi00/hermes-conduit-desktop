@@ -1,0 +1,160 @@
+// @vitest-environment happy-dom
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { settle } from './hookHarness'
+
+const HOST_A = 'https://a.example'
+const HOST_B = 'https://b.example'
+const skill = (name: string) => ({ name, category: 'tools', enabled: true })
+const plugin = (name: string) => ({ name, source: 'user', runtime_status: 'active', can_remove: true, path: `/p/${name}` })
+let shown = HOST_A
+/** Every call that reached a dashboard, as main routes it: a call pinned to a host that isn't shown is refused. */
+let reads: Array<{ host: string; path: string }> = []
+let rpcs: Array<{ host: string; method: string }> = []
+let writes: Array<{ host: string; path: string }> = []
+let refused: string[] = []
+let release: Array<() => void> = []
+
+beforeEach(() => {
+  localStorage.clear()
+  localStorage.setItem('conduit.capabilities.tab', 'skills')
+  shown = HOST_A
+  reads = []
+  rpcs = []
+  writes = []
+  refused = []
+  release = []
+  ;(window as unknown as { conduit: unknown }).conduit = {
+    httpOutcome: async (method: string, path: string, _body?: unknown, _timeout?: unknown, pinnedHost?: string) => {
+      if (pinnedHost !== undefined && pinnedHost !== shown) {
+        refused.push(`${method} ${path}`)
+        return { ok: false, error: 'That Hermes is no longer shown.' }
+      }
+      if (method === 'GET') {
+        reads.push({ host: shown, path })
+        if (path.startsWith('/api/skills')) return { ok: true, result: shown === HOST_A ? [skill('alpha'), skill('only-on-a')] : [skill('alpha'), skill('only-on-b')] }
+        if (path.startsWith('/api/dashboard/plugins/hub')) return { ok: true, result: { plugins: [plugin(shown === HOST_A ? 'plugin-on-a' : 'plugin-on-b')] } }
+        return { ok: true, result: {} }
+      }
+      if (method === 'PUT') {
+        writes.push({ host: shown, path })
+        if (path === '/api/skills/toggle' && release.length === 0 && writes.length === 1) await new Promise<void>(resolve => release.push(resolve))
+        return { ok: true, result: { ok: true } }
+      }
+      return { ok: true, result: {} }
+    },
+    // Main sends an unpinned call to the dashboard shown when it is sent.
+    rpcOutcome: async (method: string) => {
+      rpcs.push({ host: shown, method })
+      return { ok: false, error: 'unavailable', reason: 'CONNECTORS_UNAVAILABLE' }
+    }
+  }
+})
+
+async function open() {
+  const path = '../src/renderer/src/components/CapabilitiesPage.tsx'
+  const { CapabilitiesPage } = (await import(/* @vite-ignore */ path)) as { CapabilitiesPage: unknown }
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  const draw = (host: string) =>
+    act(() => root.render(createElement(CapabilitiesPage as never, { bots: [], profile: 'default', host, onBack: () => undefined })))
+  return { draw, root }
+}
+
+describe('Skills & tools across a shown-dashboard switch', () => {
+  it('reads the lists again for the dashboard now shown', async () => {
+    const { draw, root } = await open()
+    draw(HOST_A)
+    await settle()
+    expect(reads.filter(read => read.path === '/api/skills')).toHaveLength(1)
+    shown = HOST_B
+    draw(HOST_B)
+    await settle()
+    expect(reads.filter(read => read.path === '/api/skills')).toHaveLength(2)
+    act(() => root.unmount())
+  })
+
+  it('does not send a write queued on one dashboard to the one shown after it', async () => {
+    const { draw, root } = await open()
+    draw(HOST_A)
+    await settle()
+    const rows = [...document.querySelectorAll<HTMLInputElement>('input[role="switch"]')]
+    const alpha = rows.find(input => input.getAttribute('aria-label') === 'alpha')!
+    const other = rows.find(input => input.getAttribute('aria-label') === 'only-on-a')!
+    // The first flip is in flight (held), the second waits behind it in the page's write chain.
+    act(() => alpha.click())
+    act(() => other.click())
+    await settle()
+    expect(writes).toHaveLength(1)
+    shown = HOST_B
+    draw(HOST_B)
+    await settle()
+    release.forEach(resolve => resolve())
+    await settle()
+    expect(writes.filter(write => write.host === HOST_B)).toEqual([])
+    act(() => root.unmount())
+  })
+
+  it('refuses a write queued for one dashboard that main would send to the one shown first, and sent the held one to the first', async () => {
+    const { draw, root } = await open()
+    draw(HOST_A)
+    await settle()
+    const rows = [...document.querySelectorAll<HTMLInputElement>('input[role="switch"]')]
+    act(() => rows.find(input => input.getAttribute('aria-label') === 'alpha')!.click())
+    act(() => rows.find(input => input.getAttribute('aria-label') === 'only-on-a')!.click())
+    await settle()
+    // Main has switched; the window has not drawn the switch yet, so the page's generation has not moved.
+    shown = HOST_B
+    release.forEach(resolve => resolve())
+    await settle()
+    expect(writes).toEqual([{ host: HOST_A, path: '/api/skills/toggle' }])
+    expect(refused).toContain('PUT /api/skills/toggle')
+    // The re-read after the refusal is pinned too, so nothing of B is drawn under A.
+    expect(reads.filter(read => read.host === HOST_B)).toEqual([])
+    act(() => root.unmount())
+  })
+
+  it('reads the Plugins tab again and shows none of the first dashboard’s plugins', async () => {
+    localStorage.setItem('conduit.capabilities.tab', 'plugins')
+    const { draw, root } = await open()
+    draw(HOST_A)
+    await settle()
+    expect(document.body.textContent).toContain('plugin-on-a')
+    shown = HOST_B
+    draw(HOST_B)
+    await settle()
+    expect(reads.filter(read => read.host === HOST_B && read.path.startsWith('/api/dashboard/plugins/hub'))).not.toHaveLength(0)
+    expect(document.body.textContent).toContain('plugin-on-b')
+    expect(document.body.textContent).not.toContain('plugin-on-a')
+    act(() => root.unmount())
+  })
+
+  it('reads the connected apps again from the dashboard now shown', async () => {
+    localStorage.setItem('conduit.capabilities.tab', 'connectors')
+    const { draw, root } = await open()
+    draw(HOST_A)
+    await settle()
+    expect(rpcs.filter(rpc => rpc.method === 'connectors.list').map(rpc => rpc.host)).toEqual([HOST_A])
+    shown = HOST_B
+    draw(HOST_B)
+    await settle()
+    expect(rpcs.filter(rpc => rpc.method === 'connectors.list').map(rpc => rpc.host)).toEqual([HOST_A, HOST_B])
+    act(() => root.unmount())
+  })
+
+  it('marks the open tab with the selected look', async () => {
+    const { draw, root } = await open()
+    draw(HOST_A)
+    await settle()
+    const tab = (name: string) => document.querySelector<HTMLButtonElement>(`[role="tab"][data-setting]:nth-child(${name})`)!
+    expect(tab('1').getAttribute('aria-selected')).toBe('true')
+    expect(tab('1').classList.contains('on')).toBe(true)
+    expect(tab('2').classList.contains('on')).toBe(false)
+    act(() => tab('2').click())
+    expect(tab('2').classList.contains('on')).toBe(true)
+    expect(tab('1').classList.contains('on')).toBe(false)
+    act(() => root.unmount())
+  })
+})

@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ClipboardEvent, type DragEvent, type KeyboardEvent, type RefObject } from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ClipboardEvent, type DragEvent, type KeyboardEvent, type RefObject } from 'react'
 import type { ContextWindow } from '../state/context'
 import { Icon } from './icons'
 import { reasoningTitle } from '../state/models'
@@ -24,6 +24,7 @@ import type { ComposerReplySpeed } from '../state/useReplySpeeds'
 import { Spinner } from './Spinner'
 import { sendKeys, stopKeys } from '../state/shortcuts'
 import { enterSendsNow, useEnterSends } from '../state/returnKey'
+import { COMPOSER_FOLDS, foldComposerRow } from '../state/composerFold'
 
 const onMac = () => window.conduit.platform === 'darwin'
 import { promptCacheChipLabel, promptCacheChipTitle } from '../state/promptCache'
@@ -185,8 +186,9 @@ export function Composer({
       ) : null}
     </>
   )
+  // The full name and effort lead, since the chip's name can end in "…" in a narrow box (desktop#1156).
   const modelTitle = [
-    t('Model'),
+    model ? [model, effort].filter(Boolean).join(' · ') : t('Model'),
     approval ? t('Approval mode: {mode}', { mode: approvalModeTitle(approval.mode) }) : null,
     off
       ? approval?.held
@@ -480,6 +482,76 @@ export function Composer({
     }
   }, [mentionMenu])
   useEffect(() => setHighlight(0), [text])
+
+  // The row of chips gives up room in a fixed order as the box narrows (state/composerFold.ts, desktop#1156):
+  // measured on each width and each change to what the row holds, the last fold drawing the "…" chip.
+  const row = useRef<HTMLDivElement>(null)
+  const [allFolded, setAllFolded] = useState(false)
+  const [moreMenu, setMoreMenu] = useState(false)
+  const contextPercent = Math.round(context?.percent ?? 0)
+  // The cache chip's countdown changes its width without the composer drawing again, so the row is measured on it too.
+  const cacheShown = usePromptCacheState(promptCacheShown ? promptCache : undefined)
+  const fold = useCallback(() => {
+    if (row.current) setAllFolded(foldComposerRow(row.current) === COMPOSER_FOLDS)
+  }, [])
+  useEffect(() => {
+    const watched = row.current
+    if (!watched || typeof ResizeObserver === 'undefined') return
+    let frame = 0
+    // Next frame, so the folds' own redraw isn't reported back inside the observer's turn.
+    const watch = new ResizeObserver(() => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(fold)
+    })
+    watch.observe(watched)
+    // The chips' font may land after the first measure.
+    void document.fonts?.ready.then(fold)
+    return () => {
+      watch.disconnect()
+      cancelAnimationFrame(frame)
+    }
+  }, [fold])
+  useLayoutEffect(fold, [
+    fold,
+    model,
+    effort,
+    approval?.mode,
+    contextPercent,
+    !!onContext,
+    promptCache,
+    promptCacheShown,
+    cacheShown.live,
+    cacheShown.timeLeft,
+    speed?.rate,
+    project?.label,
+    cwd,
+    running,
+    enterSends,
+    canAttach,
+    !!voice,
+    !!screenshot,
+    !!mentionBots?.length
+  ])
+  // Another chat's draft in the box: menus opened for the last one close.
+  useEffect(() => {
+    setMoreMenu(false)
+    setMentionMenu(false)
+  }, [storeKey])
+  // Unfolded again (a wider box), the menu has nothing left to list.
+  useEffect(() => {
+    if (!allFolded) setMoreMenu(false)
+  }, [allFolded])
+  useEffect(() => {
+    if (!moreMenu) return
+    const close = () => setMoreMenu(false)
+    const onKey = (e: globalThis.KeyboardEvent) => e.key === 'Escape' && close()
+    window.addEventListener('click', close)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('click', close)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [moreMenu])
   // Leading spaces aside, as a chat reads a command; only while the message can go (issue 3657).
   const showsSlashNote = !!slashNote && !disabled && text.trimStart().startsWith('/')
 
@@ -1006,7 +1078,7 @@ export function Composer({
           onKeyDown={onKeyDown}
           onPaste={onPaste}
         />
-        <div className="composer-row">
+        <div className="composer-row" ref={row}>
           {canAttach ? (
             <>
               <button className="attach" aria-label={t('Attach')} title={t('Attach')} disabled={disabled} onClick={() => picker.current?.click()}>
@@ -1054,10 +1126,10 @@ export function Composer({
               </button>
               {mentionMenu ? (
                 <div className="host-menu message-menu mention-menu" role="menu" aria-label={t('Mention a Bot')}>
+                  {/* One line per bot, its name ending in "…" when long; the @handle in its tooltip, both read aloud (desktop#1156). */}
                   {mentionBots.map(bot => (
-                    <button key={bot.name} role="menuitem" onClick={() => mentionBot(bot)}>
-                      {bot.title}
-                      <span className="meta">@{mentionTag(bot)}</span>
+                    <button key={bot.name} role="menuitem" title={`@${mentionTag(bot)}`} aria-label={`${bot.title}, @${mentionTag(bot)}`} onClick={() => mentionBot(bot)}>
+                      <span className="mention-menu-name">{bot.title}</span>
                     </button>
                   ))}
                 </div>
@@ -1098,7 +1170,7 @@ export function Composer({
               onClick={onContext}
             >
               <ContextRing percent={context?.percent ?? 0} />
-              {Math.round(context?.percent ?? 0)}%
+              {contextPercent}%
             </button>
           ) : null}
           {promptCacheShown ? <PromptCacheChip warmUntil={promptCache} /> : null}
@@ -1109,13 +1181,13 @@ export function Composer({
               aria-label={replySpeedSpoken(speed.rate)}
             >
               <Icon name="bolt" />
-              {replySpeedLabel(speed.rate)}
+              <span className="chip-words">{replySpeedLabel(speed.rate)}</span>
             </span>
           ) : null}
           {project ? (
             <button
               className="chip chip-button project-chip"
-              title={cwd ? t('Working folder: {folder}', { folder: cwd }) : t('Project')}
+              title={[`${t('Project')}: ${project.label}`, cwd ? t('Working folder: {folder}', { folder: cwd }) : null].filter(Boolean).join('\n')}
               aria-label={`${t('Project')}: ${project.label}`}
               aria-haspopup="menu"
               aria-expanded={project.open}
@@ -1127,11 +1199,88 @@ export function Composer({
               }}
             >
               <Icon name="folder" />
-              {project.label} ▾
+              <span className="chip-words">{project.label} ▾</span>
             </button>
           ) : cwd ? (
-            <span className="chip" title={t('Working folder: {folder}', { folder: cwd })}>
-              {folderName(cwd)}
+            <span className="chip folder-chip" title={t('Working folder: {folder}', { folder: cwd })} aria-label={t('Working folder: {folder}', { folder: cwd })}>
+              <Icon name="folder" />
+              <span className="chip-words">{folderName(cwd)}</span>
+            </span>
+          ) : null}
+          {(model || onModel) || onContext || (promptCacheShown && promptCache !== undefined) || speed || project || cwd ? (
+            <span className="composer-more">
+              <button
+                className="chip chip-button composer-more-chip"
+                aria-label={t('More')}
+                title={t('More')}
+                aria-haspopup="menu"
+                aria-expanded={moreMenu}
+                onClick={e => {
+                  e.stopPropagation()
+                  setMoreMenu(open => !open)
+                }}
+              >
+                …
+              </button>
+              {moreMenu && allFolded ? (
+                <div className="host-menu message-menu composer-more-menu" role="menu" aria-label={t('More')}>
+                  {model || onModel ? (
+                    <button
+                      role="menuitem"
+                      disabled={disabled || !onModel}
+                      onClick={() => {
+                        setMoreMenu(false)
+                        onModel?.()
+                      }}
+                    >
+                      <span className="composer-more-label">{t('Model')}</span>
+                      <span className="composer-more-value">{[model || t('Model'), model ? effort : ''].filter(Boolean).join(' · ')}</span>
+                    </button>
+                  ) : null}
+                  {onContext ? (
+                    <button
+                      role="menuitem"
+                      disabled={disabled}
+                      onClick={() => {
+                        setMoreMenu(false)
+                        onContext()
+                      }}
+                    >
+                      <span className="composer-more-label">{t('Context')}</span>
+                      <span className="composer-more-value">{contextPercent}%</span>
+                    </button>
+                  ) : null}
+                  {promptCacheShown ? <PromptCacheMenuRow warmUntil={promptCache} /> : null}
+                  {speed ? (
+                    <button role="menuitem" disabled title={replySpeedSpoken(speed.rate)}>
+                      <span className="composer-more-label">{t('Reply speed')}</span>
+                      <span className="composer-more-value">{replySpeedLabel(speed.rate)}</span>
+                    </button>
+                  ) : null}
+                  {project ? (
+                    <button
+                      role="menuitem"
+                      aria-haspopup="menu"
+                      disabled={disabled}
+                      onClick={e => {
+                        // The window's click would close the project's menu as it opens, as on its chip.
+                        e.stopPropagation()
+                        setMoreMenu(false)
+                        const chip = row.current?.querySelector('.composer-more-chip')
+                        project.onPick((chip ?? e.currentTarget).getBoundingClientRect())
+                      }}
+                    >
+                      <span className="composer-more-label">{t('Project')}</span>
+                      <span className="composer-more-value">{project.label}</span>
+                    </button>
+                  ) : cwd ? (
+                    <button role="menuitem" disabled title={t('Working folder: {folder}', { folder: cwd })}>
+                      <span className="composer-more-label">{t('Project')}</span>
+                      <span className="composer-more-value">{folderName(cwd)}</span>
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
             </span>
           ) : null}
           <span className="hint">{running ? t('Esc stops') : enterSends ? t('Enter sends · Shift Enter new line') : onMac() ? t('⌘ Enter sends · Enter new line') : t('Ctrl Enter sends · Enter new line')}</span>
@@ -1161,8 +1310,20 @@ export function PromptCacheChip({ warmUntil }: { warmUntil?: number }) {
   return (
     <span className={`chip prompt-cache-chip ${live ? 'live' : 'cold'}`} title={title} aria-label={title}>
       <Icon name={live ? 'flame' : 'snowflake'} />
-      {promptCacheChipLabel(live, timeLeft ?? '')}
+      <span className="chip-words">{promptCacheChipLabel(live, timeLeft ?? '')}</span>
     </span>
+  )
+}
+
+/** Cache's row in the message box's "…" menu: what its chip says, nothing to open (desktop#1156). */
+function PromptCacheMenuRow({ warmUntil }: { warmUntil?: number }) {
+  const { live, timeLeft } = usePromptCacheState(warmUntil)
+  if (live === undefined || warmUntil === undefined) return null
+  return (
+    <button role="menuitem" disabled title={promptCacheChipTitle(live, warmUntil)}>
+      <span className="composer-more-label">{t('Prompt cache')}</span>
+      <span className="composer-more-value">{promptCacheChipLabel(live, timeLeft ?? '')}</span>
+    </button>
   )
 }
 

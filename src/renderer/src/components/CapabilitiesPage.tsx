@@ -2,7 +2,10 @@ import { answerKeeper, keptAnswer } from '../state/keptAnswers'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useBackScroll } from '../state/keptScroll'
 import { t } from '@shared/i18n'
-import { gateway } from '../gateway'
+import { gateway, shownHostHttp } from '../gateway'
+
+/** The page's calls, pinned to the dashboard it was drawn for: once another is shown, main refuses them (the fence of #1030). */
+const pinned = (host?: string) => (host ? shownHostHttp(host) : gateway.http)
 import {
   filterServers,
   filterSkills,
@@ -115,7 +118,7 @@ export function CapabilitiesPage({ bots, profile: initialProfile, host, apps, on
   /** A toolset's page (its backends, and an image or video backend's model), over the tab. */
   const [openToolset, setOpenToolset] = useState<Toolset | null>(null)
   // Connectors' Apps, through Nous Portal: the directory or an app's page over the tab.
-  const hostedApps = useHostedApps(profile)
+  const hostedApps = useHostedApps(profile, host)
   const [appsPage, setAppsPage] = useState<{ slug: string | null; fromDirectory: boolean; suggested?: string[] } | null>(null)
   /** The apps card's ask, waiting for its bot's profile to be the one shown. */
   const appsAsk = useRef<AppsRequest | null>(null)
@@ -141,13 +144,13 @@ export function CapabilitiesPage({ bots, profile: initialProfile, host, apps, on
       setTests(all => ({ ...all, [name]: { kind: 'testing' } }))
       let outcome: ServerTest
       try {
-        outcome = parseTest(await gateway.http('POST', scoped(`/api/mcp/servers/${encodeURIComponent(name)}/test`, profile), {}, 60_000))
+        outcome = parseTest(await pinned(host)('POST', scoped(`/api/mcp/servers/${encodeURIComponent(name)}/test`, profile), {}, 60_000))
       } catch (e) {
         outcome = { kind: 'failed', error: message(e) }
       }
       if (generation.current === mine) setTests(all => ({ ...all, [name]: outcome }))
     },
-    [profile]
+    [profile, host]
   )
 
   const load = useCallback(
@@ -158,7 +161,7 @@ export function CapabilitiesPage({ bots, profile: initialProfile, host, apps, on
       try {
         const path = scoped(LIST_ROUTES[which], profile)
         const keep = answerKeeper(path)
-        const raw = await gateway.http('GET', path)
+        const raw = await pinned(host)('GET', path)
         if (which === 'skills') {
           const list = parseSkills(raw)
           if (generation.current !== mine) return
@@ -186,10 +189,10 @@ export function CapabilitiesPage({ bots, profile: initialProfile, host, apps, on
         if (generation.current === mine) setErrors(all => ({ ...all, [which]: message(e) }))
       }
     },
-    [profile, test]
+    [profile, host, test]
   )
 
-  // Another profile drops everything read for the last one, opening on what its tabs showed last time.
+  // Another profile, or another dashboard, drops everything read for the last one, opening on what its tabs showed last time.
   const asked = useRef(new Set<CapabilityTab>())
   useEffect(() => {
     generation.current++
@@ -211,7 +214,7 @@ export function CapabilitiesPage({ bots, profile: initialProfile, host, apps, on
     appsAsk.current = null
     setAppsPage(ask && (ask.profile ?? profile) === profile ? { slug: null, fromDirectory: true, suggested: ask.suggested } : null)
     setProblem(null)
-  }, [profile])
+  }, [profile, host])
 
   // The apps card's Browse Apps: Connectors, on the card's bot, with its picks first.
   useEffect(() => {
@@ -242,12 +245,14 @@ export function CapabilitiesPage({ bots, profile: initialProfile, host, apps, on
     if (which === 'connectors') setServers(list => list && flipped(list, name, enabled))
     const body: Record<string, unknown> = { enabled }
     if (profile !== 'default') body.profile = profile
+    // The dashboard it is flipped on, however late it is sent.
+    const http = pinned(host)
     const send = () =>
       which === 'skills'
-        ? gateway.http('PUT', scoped('/api/skills/toggle', profile), { ...body, name })
+        ? http('PUT', scoped('/api/skills/toggle', profile), { ...body, name })
         : which === 'tools'
-          ? gateway.http('PUT', scoped(`/api/tools/toolsets/${encodeURIComponent(name)}`, profile), body)
-          : gateway.http('PUT', scoped(`/api/mcp/servers/${encodeURIComponent(name)}/enabled`, profile), body)
+          ? http('PUT', scoped(`/api/tools/toolsets/${encodeURIComponent(name)}`, profile), body)
+          : http('PUT', scoped(`/api/mcp/servers/${encodeURIComponent(name)}/enabled`, profile), body)
     writes.current = writes.current.then(async () => {
       if (generation.current !== mine) return
       try {
@@ -272,10 +277,11 @@ export function CapabilitiesPage({ bots, profile: initialProfile, host, apps, on
     setSkills(list => list && withLock(list, name, locked))
     const body: Record<string, unknown> = { name, locked }
     if (profile !== 'default') body.profile = profile
+    const http = pinned(host)
     writes.current = writes.current.then(async () => {
       if (generation.current !== mine) return
       try {
-        await gateway.http('PUT', scoped('/api/skills/lock', profile), body)
+        await http('PUT', scoped('/api/skills/lock', profile), body)
       } catch (e) {
         if (generation.current !== mine) return
         setProblem(t('Couldn’t save that change: {error}', { error: message(e) }))
@@ -595,7 +601,7 @@ export function CapabilitiesPage({ bots, profile: initialProfile, host, apps, on
       <div className="cap-bar">
         <div className="segmented" role="tablist" aria-label={t('Skills & tools')}>
           {(['skills', 'tools', 'connectors', 'plugins'] as CapabilityTab[]).map(id => (
-            <button key={id} role="tab" data-setting={TAB_SETTINGS[id]} aria-selected={tab === id} aria-pressed={tab === id} onClick={() => setTab(id)}>
+            <button key={id} role="tab" data-setting={TAB_SETTINGS[id]} aria-selected={tab === id} className={tab === id ? 'on' : undefined} onClick={() => setTab(id)}>
               {id === 'skills' ? t('Skills') : id === 'tools' ? t('Tools') : id === 'connectors' ? t('Connectors') : t('Plugins')}
             </button>
           ))}
@@ -622,7 +628,7 @@ export function CapabilitiesPage({ bots, profile: initialProfile, host, apps, on
       ) : tab === 'connectors' ? (
         connectorsTab()
       ) : (
-        <PluginsTab profile={profile} query={query} host={host} />
+        <PluginsTab key={host} profile={profile} query={query} host={host} />
       )}
     </div>
   )

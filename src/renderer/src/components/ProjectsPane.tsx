@@ -8,7 +8,8 @@ import { HideListButton } from './HideListButton'
 import { ProjectForm } from './NewProjectForm'
 import { folderStart } from '../state/projectFolders'
 import { Icon } from './icons'
-import { ask, tell } from '../state/dialogs'
+import { HeaderMenu, useHeaderMenu, type HeaderMenuItem } from './HeaderMenu'
+import { ask, askText, tell } from '../state/dialogs'
 import { includedInAll, readLeftOut } from '../state/profileGroups'
 
 interface Props {
@@ -28,17 +29,28 @@ interface Props {
   runningIds?: Set<string>
   /** Hides the list: the « at its top. */
   onHide?: () => void
+  /** A chat's menu lines, as its row in the chat list has them: right-click on a chat in a project. */
+  menuFor?: (chat: ProjectChat, projectId: string) => HeaderMenuItem[]
+  /** Changes when a chat is deleted, renamed, archived or moved elsewhere in the app: the lists read again. */
+  reloadKey?: number
 }
 
 const reason = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 /** The phone's Chats › Projects: Hermes' projects, then one project's chats by folder. */
-export function ProjectsPane({ profile, profiles, connected, selectedId, onSelect, onNewChat, onClose, isUnread, runningIds, onHide }: Props) {
+export function ProjectsPane({ profile, profiles, connected, selectedId, onSelect, onNewChat, onClose, isUnread, runningIds, onHide, menuFor, reloadKey = 0 }: Props) {
   const [projects, setProjects] = useState<Project[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [open, setOpen] = useState<Project | null>(null)
   const [creating, setCreating] = useState(false)
   const [reload, setReload] = useState(0)
+  // A project's right-click menu (issue 1172), where its row is.
+  const projectMenu = useHeaderMenu()
+  const [menuProject, setMenuProject] = useState<Project | null>(null)
+  // The remembered project goes with its menu, so a later re-read never leaves it pointing at a removed one.
+  useEffect(() => {
+    if (!projectMenu.open) setMenuProject(null)
+  }, [projectMenu.open])
   // The open project's own profile under All, the list's otherwise.
   const scope = open?.profile ?? profile
   const withProfile = useCallback((params: Record<string, unknown>) => (scope ? { ...params, profile: scope } : params), [scope])
@@ -98,10 +110,50 @@ export function ProjectsPane({ profile, profiles, connected, selectedId, onSelec
     return () => {
       live = false
     }
-  }, [connected, profile, gathered, reload])
+  }, [connected, profile, gathered, reload, reloadKey])
 
   // Another profile's projects are its own.
   useEffect(() => setOpen(null), [profile])
+
+  // Under All a project's calls name its own profile.
+  const paramsOf = (project: Project, params: Record<string, unknown>) => {
+    const own = project.profile ?? profile
+    return own ? { ...params, profile: own } : params
+  }
+  const projectMenuItems = (project: Project): HeaderMenuItem[] => {
+    // As on the phone: only a project made in Hermes has a menu, Rename and Delete.
+    if (project.isAuto || project.isHome) return []
+    const items: HeaderMenuItem[] = []
+    items.push({
+      key: 'rename',
+      label: t('Rename'),
+      onClick: async () => {
+        const title = (await askText(t('Rename'), project.title))?.trim()
+        if (!title || title === project.title) return
+        try {
+          await gateway.rpc('projects.update', paramsOf(project, { id: project.id, name: title }))
+          setReload(n => n + 1)
+        } catch (e) {
+          void tell(t('Couldn’t rename the project: {reason}', { reason: reason(e) }))
+        }
+      }
+    })
+    items.push({
+      key: 'delete',
+      label: t('Delete'),
+      danger: true,
+      onClick: async () => {
+        if (!(await ask(`${t('Delete project?')}\n\n${project.title}\n${t('Its folders, files and chats stay where they are.')}`, { confirm: t('Delete'), destructive: true }))) return
+        try {
+          await gateway.rpc('projects.delete', paramsOf(project, { id: project.id }))
+          setReload(n => n + 1)
+        } catch (e) {
+          void tell(t('Couldn’t delete the project: {reason}', { reason: reason(e) }))
+        }
+      }
+    })
+    return items
+  }
 
   if (open) {
     return (
@@ -112,6 +164,8 @@ export function ProjectsPane({ profile, profiles, connected, selectedId, onSelec
         withProfile={withProfile}
         isUnread={isUnread}
         runningIds={runningIds}
+        menuFor={menuFor}
+        reloadKey={reloadKey}
         onSelect={onSelect}
         onNewChat={() => onNewChat(open.path, open)}
         onBack={() => setOpen(null)}
@@ -165,7 +219,17 @@ export function ProjectsPane({ profile, profiles, connected, selectedId, onSelec
           const unread = !!isUnread && project.previews.some(chat => isUnread(chat))
           const running = !!runningIds && project.previews.some(chat => runningIds.has(chat.id))
           return (
-            <button key={project.profile ? `${project.profile}:${project.id}` : project.id} className="row project-row" onClick={() => setOpen(project)}>
+            <button
+              key={project.profile ? `${project.profile}:${project.id}` : project.id}
+              className="row project-row"
+              onClick={() => setOpen(project)}
+              onContextMenu={e => {
+                if (project.isAuto || project.isHome) return
+                e.preventDefault()
+                setMenuProject(project)
+                projectMenu.setOpen({ x: e.clientX, y: e.clientY })
+              }}
+            >
               <span className="row-top">
                 <span className="row-title">
                   <span className="project-icon">
@@ -173,16 +237,17 @@ export function ProjectsPane({ profile, profiles, connected, selectedId, onSelec
                     {unread ? <span className="unread-dot project-dot" role="img" aria-label={t('Unread')} /> : null}
                   </span>
                   {project.title}
-                  {project.profileTitle ? <span className="meta project-profile">{project.profileTitle}</span> : null}
                 </span>
                 <span className="meta row-time">{project.count}</span>
               </span>
+              {project.profileTitle ? <span className="meta project-row-profile">{project.profileTitle}</span> : null}
               {running ? <span className="running">{t('Running')}</span> : null}
               {project.path ? <span className="meta project-path">{project.path}</span> : null}
             </button>
           )
         })}
       </div>
+      <HeaderMenu menu={projectMenu} items={projectMenu.open && menuProject ? projectMenuItems(menuProject) : []} />
     </section>
   )
 }
@@ -194,6 +259,8 @@ function ProjectPage({
   withProfile,
   isUnread,
   runningIds,
+  menuFor,
+  reloadKey,
   onSelect,
   onNewChat,
   onBack,
@@ -206,6 +273,8 @@ function ProjectPage({
   withProfile: (p: Record<string, unknown>) => Record<string, unknown>
   isUnread?: (chat: ProjectChat) => boolean
   runningIds?: Set<string>
+  menuFor?: (chat: ProjectChat, projectId: string) => HeaderMenuItem[]
+  reloadKey: number
   onSelect: (chat: ProjectChat) => void
   onNewChat: () => void
   onBack: () => void
@@ -216,11 +285,21 @@ function ProjectPage({
   const [error, setError] = useState<string | null>(null)
   const [closed, setClosed] = useState<Set<string>>(new Set())
   const [renaming, setRenaming] = useState<string | null>(null)
+  // A chat's right-click menu (issue 1172): the lines its row has in the chat list.
+  const chatMenu = useHeaderMenu()
+  const [menuChat, setMenuChat] = useState<ProjectChat | null>(null)
+  useEffect(() => {
+    if (!chatMenu.open) setMenuChat(null)
+  }, [chatMenu.open])
 
+  // A reload (a chat changed elsewhere) keeps the page drawn until the new read lands; another project starts blank.
+  const shownFor = useRef('')
   useEffect(() => {
     if (!connected) return
     let live = true
-    setDetail(null)
+    const key = `${project.id}\u0000${project.profile ?? ''}`
+    if (shownFor.current !== key) setDetail(null)
+    shownFor.current = key
     gateway
       .rpc('projects.project_sessions', withProfile({ project_id: project.id }))
       .then(response => {
@@ -232,7 +311,7 @@ function ProjectPage({
     return () => {
       live = false
     }
-  }, [connected, project.id, project.previews, withProfile])
+  }, [connected, project.id, project.previews, withProfile, reloadKey])
 
   async function rename(name: string) {
     setRenaming(null)
@@ -327,7 +406,21 @@ function ProjectPage({
               {shut
                 ? null
                 : lane.chats.map(chat => (
-                    <button key={chat.id} className="row" aria-current={chat.id === selectedId ? 'true' : undefined} onClick={() => onSelect(chat)}>
+                    <button
+                      key={chat.id}
+                      className="row"
+                      aria-current={chat.id === selectedId ? 'true' : undefined}
+                      onClick={() => onSelect(chat)}
+                      onContextMenu={
+                        menuFor
+                          ? e => {
+                              e.preventDefault()
+                              setMenuChat(chat)
+                              chatMenu.setOpen({ x: e.clientX, y: e.clientY })
+                            }
+                          : undefined
+                      }
+                    >
                       <span className="row-top">
                         <span className="row-title">
                           {isUnread && isUnread(chat) ? <span className="unread-dot" role="img" aria-label={t('Unread')} /> : null}
@@ -346,6 +439,7 @@ function ProjectPage({
           )
         })}
       </div>
+      {menuFor ? <HeaderMenu menu={chatMenu} items={chatMenu.open && menuChat ? menuFor(menuChat, project.id) : []} /> : null}
     </section>
   )
 }

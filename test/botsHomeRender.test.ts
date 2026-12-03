@@ -164,3 +164,31 @@ describe('Pinned bots band (hermes-conduit#3728, desktop#1088)', () => {
     }
   })
 })
+
+describe("Bots list rows' end (issue 3845)", () => {
+  it('shows when a bot last talked and how many things wait on you', async () => {
+    const path = '../src/renderer/src/components/BotsHome.tsx'
+    const { BotsHome } = (await import(/* @vite-ignore */ path)) as { BotsHome: unknown }
+    const html = renderToStaticMarkup(
+      createElement(BotsHome as never, {
+        bots: [{ ...bot('nahida'), lastActive: Date.now() - 60_000 }, bot('furina')],
+        work: new Map([['nahida', { needsYou: 3, working: 0, items: [] }]]),
+        error: null,
+        runningProfiles: new Set(),
+        rooms: [],
+        canStartRooms: true,
+        onOpen: () => {},
+        onOpenRoom: () => {},
+        onCreateRoom: async () => ({}),
+        side: {}
+      } as never)
+    )
+    const nahida = html.slice(html.indexOf('nahida'), html.indexOf('furina'))
+    expect(nahida).toContain('bot-side-end')
+    expect(nahida).toContain('row-time')
+    expect(nahida).toMatch(/bot-side-count[^>]*>3</)
+    // Nothing to say: no end at all.
+    const furina = html.slice(html.indexOf('furina'))
+    expect(furina.slice(0, furina.indexOf('</button>'))).not.toContain('bot-side-end')
+  })
+})
