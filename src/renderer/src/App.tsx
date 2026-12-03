@@ -1337,6 +1337,8 @@ function Shell({
   // A bot's chat (its Bot Chat, one not resolved yet, or a workstream's) offers its work once the host answers with some.
   const workHere = !!openBotChat || !!workItem || selected.botChat === true
   const showWork = workOpen && workHere && (!!work.snapshot || !!work.error)
+  // A workstream open in the panel's place stays through a read that empties the list, and the list stays behind it (issue 3771).
+  const workPanelUp = showWork || (workOpen && workHere && !!workBeside)
   // A reply's links to its work and to other chats (workLinks): a card or a link opens the chat here, as on the phone.
   const workSnapshot = work.snapshot
   const listRows = list.rows
@@ -3728,7 +3730,7 @@ function Shell({
               <ColumnDivider label={t('Workbench width')} bounds={BENCH_COLUMN} sign={-1} width={benchWidth} onLive={setBenchLive} onCommit={commitBench} />
             ) : dockedChat ? null : browserShown ? (
               <ColumnDivider label={t('Browser width')} bounds={BROWSER_COLUMN} sign={-1} width={browserWidth} onLive={setBrowserLive} onCommit={commitBrowser} />
-            ) : (artifactsOpen && selected.id) || showWork || (filesOpen && chat.cwd) || (beside && besideFits) ? (
+            ) : (artifactsOpen && selected.id) || workPanelUp || (filesOpen && chat.cwd) || (beside && besideFits) ? (
               <ColumnDivider label={t('Side panel width')} bounds={PANEL_COLUMN} sign={-1} width={panelWidth} onLive={setPanelLive} onCommit={commitPanel} />
             ) : null}
             {/* The Workbench and the side panels slide in and out (PanelMotion.tsx). */}
@@ -3762,9 +3764,8 @@ function Shell({
                 onClose={() => setArtifactsOpen(false)}
                 tabs={panelTabBar}
               />
-            ) : (workOpen && workHere && workBeside) || showWork ? (
-              // Keyed: the list keeps its place while a workstream is open in front of it, and the
-              // workstream stays while a connection blip empties the list (issue 3771).
+            ) : workPanelUp ? (
+              // Keyed: the list keeps its place while a workstream is open in front of it.
               [
                 workBeside ? (
                   <BesideChatPane
@@ -3784,7 +3785,7 @@ function Shell({
                     }}
                   />
                 ) : null,
-                showWork ? (
+                workPanelUp ? (
                   <WorkPanel
                     key={`list:${selected.profile ?? 'default'}`}
                     hidden={!!workBeside}
