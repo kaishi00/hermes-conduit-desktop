@@ -252,14 +252,14 @@ export function workspaceSections(): Section[] {
           key: 'approvals.mode',
           label: t('Approval mode'),
           help: t(
-            "Profile-wide default: manual asks every time; smart asks when risk warrants it; off is YOLO mode. When set to off, Hermes auto-approves everything and per-session YOLO toggles have no effect — that's a Hermes limitation, not a Conduit bug. To use per-session YOLO, set this to manual or smart."
+            'Manual asks before every action that needs approval, Smart lets Hermes judge each action and ask when it’s risky, and Off runs without asking. It applies to every chat in this profile, and the model panel changes it too.'
           ),
           control: {
             kind: 'options',
             options: opts([
               ['manual', t('Manual')],
               ['smart', t('Smart')],
-              ['off', t('YOLO mode')]
+              ['off', t('Off')]
             ]),
             defaultValue: 'smart'
           }

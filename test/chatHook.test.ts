@@ -3,7 +3,7 @@ import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderHook, settle } from './hookHarness'
 import { useChat } from '../src/renderer/src/state/useChat'
-import { noteApprovalModeSaved, yoloMark, yoloOn } from '../src/renderer/src/state/approvalMode'
+import { approvalMark, noteApprovalModeSaved, yoloOn } from '../src/renderer/src/state/approvalMode'
 import { forgetTranscripts } from '../src/renderer/src/state/transcriptCache'
 import { forgetChatLengths, noteChatLength } from '../src/renderer/src/state/chatLength'
 import { settleRunning } from '../src/renderer/src/state/longChat'
@@ -1187,6 +1187,31 @@ describe("the profile's approval mode (issue 1061)", () => {
       path.startsWith('/api/config') ? { ok: true, result: { approvals: { mode: mode() } } } : { ok: false, error: 'none', code: 404 }
   }
 
+  it("writes the model panel's approval mode to the chat's profile, and the chat takes it", async () => {
+    let mode: unknown = 'manual'
+    const writes: { method: string; path: string; body: unknown }[] = []
+    const conduit = (window as unknown as { conduit: Record<string, unknown> }).conduit
+    conduit.httpOutcome = async (method: string, path: string, body: unknown) => {
+      if (!path.startsWith('/api/config')) return { ok: false, error: 'none', code: 404 }
+      if (method === 'PUT') {
+        writes.push({ method, path, body })
+        mode = (body as { config?: { approvals?: { mode?: unknown } } }).config?.approvals?.mode
+      }
+      return { ok: true, result: { approvals: { mode } } }
+    }
+    const hook = mount(chatInApp, { storedId: null, connected: true, url: 'h1', profile: 'furina' })
+    await settle()
+    expect(approvalMark(hook.result().chat)).toEqual({ mode: 'manual', held: false })
+    await act(async () => {
+      await hook.result().setApprovalMode('smart')
+    })
+    await settle()
+    expect(writes.map(w => w.path)).toEqual(['/api/config?profile=furina'])
+    expect(mode).toBe('smart')
+    expect(hook.result().chat.approvalMode).toBe('smart')
+    expect(approvalMark(hook.result().chat)).toEqual({ mode: 'smart', held: false })
+  })
+
   it("shows YOLO held on in a new chat when the profile's mode is off, and the chat's switch writes nothing", async () => {
     withConfig(() => 'off')
     const hook = mount(chatInApp, { storedId: null, connected: true, url: 'h1' })
@@ -1197,7 +1222,7 @@ describe("the profile's approval mode (issue 1061)", () => {
       await hook.result().setYolo(false)
     })
     expect(calls).toEqual([])
-    expect(yoloMark(hook.result().chat)).toEqual({ held: true })
+    expect(approvalMark(hook.result().chat)).toEqual({ mode: 'off', held: true })
   })
 
   it('sends no YOLO pick made before the profile\'s off mode was read', async () => {

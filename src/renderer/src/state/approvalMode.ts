@@ -1,11 +1,32 @@
 /**
  * Hermes' profile-wide approval mode (`approvals.mode`, Settings > Approvals &
- * safety). Off is YOLO for every chat in the profile: Hermes runs tool actions
- * without asking whatever a chat's own YOLO switch says, so the chat shows
- * YOLO on and the switch can't turn it off (issue 1061, the phone's
- * globalYoloFloor).
+ * safety, and the model panel): Manual asks before every action that needs
+ * approval, Smart lets Hermes judge each action and ask when it's risky, Off
+ * runs without asking. Off is YOLO for every chat in the profile: Hermes runs
+ * tool actions without asking whatever a chat's own YOLO (`/yolo`) says
+ * (issue 1061, the phone's globalYoloFloor).
  */
+import { t } from '../../../shared/i18n'
 import { configPath, valueAt } from './profileConfig'
+
+export type ApprovalMode = 'manual' | 'smart' | 'off'
+
+/** Hermes' modes, in the order Hermes Desktop offers them. */
+export const APPROVAL_MODES: readonly ApprovalMode[] = ['manual', 'smart', 'off']
+
+/** The mode Hermes reports, or undefined for none (an older Hermes) or one it doesn't have. */
+export function approvalModeOf(raw: string | undefined | null): ApprovalMode | undefined {
+  const mode = (raw ?? '').trim().toLowerCase()
+  return (APPROVAL_MODES as readonly string[]).includes(mode) ? (mode as ApprovalMode) : undefined
+}
+
+/** A mode's name, as the phone and Hermes Desktop show it. */
+export function approvalModeTitle(mode: ApprovalMode): string {
+  return mode === 'manual' ? t('Manual') : mode === 'smart' ? t('Smart') : t('Off')
+}
+
+/** The model chip's mark for each mode: a raised hand asks, sparkles judge, a struck shield runs without asking (the phone's ApprovalMode.symbol). */
+export const APPROVAL_ICONS = { manual: 'hand', smart: 'sparkles', off: 'shieldSlash' } as const
 
 /** True when the profile's approval mode holds YOLO on for every chat. */
 export const approvalsOff = (mode: string | undefined | null): boolean => (mode ?? '').trim().toLowerCase() === 'off'
@@ -61,7 +82,13 @@ export function onApprovalModeSaved(saved: (profile: string) => void): () => voi
   }
 }
 
-/** The composer's YOLO mark for a chat, or undefined while YOLO is off; `held` while the profile's mode holds it on. */
-export function yoloMark(chat: { yolo?: boolean; approvalMode?: string }): { held: boolean } | undefined {
-  return yoloOn(chat) ? { held: approvalsOff(chat.approvalMode) } : undefined
+/**
+ * The model chip's approval mark: the mode the chat runs under (Off while its own YOLO is on, else
+ * the profile's), and `held` while the profile's Off is what holds it. Undefined when neither is known.
+ */
+export function approvalMark(chat: { yolo?: boolean; approvalMode?: string }): { mode: ApprovalMode; held: boolean } | undefined {
+  if (approvalsOff(chat.approvalMode)) return { mode: 'off', held: true }
+  if (chat.yolo === true) return { mode: 'off', held: false }
+  const mode = approvalModeOf(chat.approvalMode)
+  return mode ? { mode, held: false } : undefined
 }

@@ -1,5 +1,5 @@
 import { ROOM_RULES_CAPABILITY } from './state/roomChoices'
-import { yoloMark } from './state/approvalMode'
+import { approvalMark } from './state/approvalMode'
 import { profileFollowingOpenChat } from './state/openChatProfile'
 import { ROOM_LEAVE_CAPABILITY } from './state/roomCopies'
 import { isPanePick, notificationTitleFor } from './state/notifications'
@@ -598,6 +598,7 @@ function Shell({
     setReasoning,
     setSpeed,
     setYolo,
+    setApprovalMode,
     setFolder,
     noteCorrection,
     takeover,
@@ -3669,6 +3670,7 @@ function Shell({
                     setReasoning={setReasoning}
                     setSpeed={setSpeed}
                     setYolo={setYolo}
+                    setApprovalMode={setApprovalMode}
                   />
                 ) : null}
               </PanelPresence>
@@ -3749,7 +3751,7 @@ function Shell({
                       }
                     : undefined
                 }
-                yolo={yoloMark(chat)}
+                approval={approvalMark(chat)}
                 context={chat.context}
                 speed={replySpeeds.composer}
                 promptCache={chat.cacheWarmUntil}

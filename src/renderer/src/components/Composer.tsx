@@ -2,6 +2,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncE
 import type { ContextWindow } from '../state/context'
 import { Icon } from './icons'
 import { reasoningTitle } from '../state/models'
+import { APPROVAL_ICONS, approvalModeTitle, type ApprovalMode } from '../state/approvalMode'
 import { Orb } from './Orb'
 import { t } from '@shared/i18n'
 import { LONG_PASTE_CHARACTERS, attachmentLimitBytes, displayName, stagePaste, tooLargeMessage, voiceTooLargeMessage, type StagedAttachment } from '../state/attachments'
@@ -92,10 +93,10 @@ interface Props {
   /** The chat's reasoning effort, shown on the model chip after the model (Hermes' word; empty is the model's own default). */
   reasoning?: string
   /**
-   * Set while YOLO is on for this chat: the model chip gets a warm outline and a shield (issue 1061, Eric's pick F).
-   * `held`: the profile's approval mode holds it on, which the chip's tooltip says.
+   * The approval mode the chat runs under (approvalMark): its mark before the model name, Off with a warm
+   * outline (issue 1061, Eric's pick F; a mark per mode, hermes-conduit PHONE_PR). `held` while the profile's Off holds it.
    */
-  yolo?: { held: boolean }
+  approval?: { mode: ApprovalMode; held: boolean }
   /** How full the chat's context window is; the ring (shown from the start, at 0% until Hermes says, as the phone's) opens the Context panel. */
   context?: ContextWindow
   onContext?: () => void
@@ -155,7 +156,7 @@ export function Composer({
   address,
   commands,
   onModel,
-  yolo,
+  approval,
   reasoning,
   context,
   onContext,
@@ -167,11 +168,12 @@ export function Composer({
   slashNote
 }: Props) {
   const [text, setText] = useState('')
-  // The model chip: the model and its effort, and YOLO's shield and warm outline while it's on (issue 1061).
+  // The model chip: the approval mode's mark, the model and its effort; Off gets a warm outline (issue 1061).
   const effort = reasoning ? reasoningTitle(reasoning.toLowerCase()) : ''
+  const off = approval?.mode === 'off'
   const modelChipBody = (
     <>
-      {yolo ? <Icon name="shield" /> : null}
+      {approval ? <Icon name={APPROVAL_ICONS[approval.mode]} /> : null}
       <span className="model-chip-name">{model || t('Model')}</span>
       {model && effort ? (
         <>
@@ -185,9 +187,9 @@ export function Composer({
   )
   const modelTitle = [
     t('Model'),
-    yolo ? t('YOLO mode') : null,
-    yolo
-      ? yolo.held
+    approval ? t('Approval mode: {mode}', { mode: approvalModeTitle(approval.mode) }) : null,
+    off
+      ? approval?.held
         ? t('The profile’s approval mode is off, so every chat runs without asking. Change it in Approvals & safety.')
         : t('Tool actions in this chat run without asking.')
       : null
@@ -1078,11 +1080,11 @@ export function Composer({
             </button>
           ) : null}
           {onModel ? (
-            <button className={`chip chip-button model-chip${yolo ? ' yolo' : ''}`} title={modelTitle} aria-haspopup="dialog" disabled={disabled} onClick={onModel}>
+            <button className={`chip chip-button model-chip${off ? ' yolo' : ''}`} title={modelTitle} aria-haspopup="dialog" disabled={disabled} onClick={onModel}>
               {modelChipBody}
             </button>
           ) : model ? (
-            <span className={`chip model-chip${yolo ? ' yolo' : ''}`} title={modelTitle}>
+            <span className={`chip model-chip${off ? ' yolo' : ''}`} title={modelTitle}>
               {modelChipBody}
             </span>
           ) : null}

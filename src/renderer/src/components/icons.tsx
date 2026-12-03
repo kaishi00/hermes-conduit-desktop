@@ -10,8 +10,11 @@ const paths = {
   ),
   tasks: <path d="M4 7l2 2 3-3M4 16l2 2 3-3M12 8h8M12 17h8" />,
   pulse: <path d="M3 12h4l2-5 4 10 2-5h6" />,
-  /** YOLO on the composer's model chip (issue 1061). */
+  /** Settings' Approvals & safety page. */
   shield: <path d="M12 3l7 3v5c0 4.4-3 8.3-7 10-4-1.7-7-5.6-7-10V6z" />,
+  /** The model chip's approval marks: Smart judges each action, Off runs without asking (Manual is `hand`). */
+  sparkles: <path d="M10 4l1.5 4.5L16 10l-4.5 1.5L10 16l-1.5-4.5L4 10l4.5-1.5zM17.5 14l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z" />,
+  shieldSlash: <path d="M12 3l7 3v5c0 4.4-3 8.3-7 10-4-1.7-7-5.6-7-10V6zM4 4l16 16" />,
   /** The composer's reply speed chip (desktop#718). */
   bolt: <path d="M13 3L5 14h6l-1 7 8-11h-6z" />,
   /** The composer's prompt cache chip, live and cold (hermes-agent#161103). */

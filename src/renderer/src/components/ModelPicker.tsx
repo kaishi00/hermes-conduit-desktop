@@ -11,7 +11,7 @@ import { useModelCatalog } from '../state/modelCatalog'
 import { ModelCatalogNote, RefreshModelsButton } from './ModelCatalogNote'
 import { ask } from '../state/dialogs'
 import { ModelCard, PickRow, ProviderHeader, ReasoningBars, SwitchRow, TypedIdRow } from './ModelSheet'
-import { approvalsOff } from '../state/approvalMode'
+import { APPROVAL_MODES, approvalModeOf, approvalModeTitle, type ApprovalMode } from '../state/approvalMode'
 
 interface Props {
   chat: OpenChat
@@ -23,12 +23,15 @@ interface Props {
   setReasoning: (effort: string) => Promise<void>
   setSpeed: (speed: 'normal' | 'fast' | 'ultrafast') => Promise<void>
   setYolo: (on: boolean) => Promise<void>
+  /** Writes the chat's profile's approval mode (`approvals.mode`). */
+  setApprovalMode: (mode: ApprovalMode) => Promise<void>
 }
 
 /**
  * The chat's model and run settings, as the phone's Model sheet (Eric
  * 2026-11-20, option A): the model in use with its reasoning bars, search,
- * Pinned and Recent, All providers opening in place, and Fast and YOLO.
+ * Pinned and Recent, All providers opening in place, Fast, and the approval
+ * mode as Manual, Smart and Off (the YOLO switch on a Hermes that says no mode).
  * Every control applies when it's clicked, with no Apply step, and the panel
  * stays open. Esc or a click outside closes it (Esc on All providers goes
  * back first, as it does from Edit).
@@ -37,7 +40,7 @@ interface Props {
  * they leave Quick picks, the matches and All providers, and the typed id
  * isn't offered on a hidden provider or as a hidden model.
  */
-export function ModelPicker({ chat, profile, defaultModel, onClose, setModel, setReasoning, setSpeed, setYolo }: Props) {
+export function ModelPicker({ chat, profile, defaultModel, onClose, setModel, setReasoning, setSpeed, setYolo, setApprovalMode }: Props) {
   const [query, setQuery] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
   const [note, setNote] = useState<{ text: string; tone: 'error' | 'info' } | null>(null)
@@ -56,6 +59,8 @@ export function ModelPicker({ chat, profile, defaultModel, onClose, setModel, se
     return params
   }, [chat.liveId, profile])
   const catalog = useModelCatalog(params)
+  // The profile's approval mode, when Hermes or the profile's config says one.
+  const profileMode = approvalModeOf(chat.approvalMode)
   const providers = catalog.providers
   const { visibility } = useModelVisibility()
   const shownProviders = useMemo(() => (providers ? visibleProviders(visibility, providers) : null), [providers, visibility])
@@ -315,15 +320,26 @@ export function ModelPicker({ chat, profile, defaultModel, onClose, setModel, se
             ) : (
               <SwitchRow label={t('Fast mode')} checked={chat.speed === 'fast'} disabled={!!busy} onChange={on => void apply('speed', () => setSpeed(on ? 'fast' : 'normal'))} />
             )}
-            {approvalsOff(chat.approvalMode) ? (
-              // The profile's approval mode is off: Hermes runs every chat without asking, so the switch is held on (issue 1061).
-              <SwitchRow
-                label={t('YOLO mode')}
-                title={t('Profile approval mode is off, so Hermes auto-approves this conversation regardless. This toggle is locked on until you change the profile mode in Approvals & safety.')}
-                checked
-                disabled
-                onChange={() => undefined}
-              />
+            {profileMode ? (
+              // Hermes' approval modes, as Hermes Desktop offers them: one pick for the profile (hermes-conduit PHONE_PR).
+              <div className="model-switch" title={approvalModeHelp(profileMode)}>
+                <span>{t('Approval mode')}</span>
+                <div className="segmented" role="radiogroup" aria-label={t('Approval mode')}>
+                  {APPROVAL_MODES.map(mode => (
+                    <button
+                      key={mode}
+                      role="radio"
+                      aria-checked={profileMode === mode}
+                      className={profileMode === mode ? 'on' : undefined}
+                      title={approvalModeHelp(mode)}
+                      disabled={!!busy}
+                      onClick={() => void (profileMode === mode ? undefined : apply('approvals', () => setApprovalMode(mode)))}
+                    >
+                      {approvalModeTitle(mode)}
+                    </button>
+                  ))}
+                </div>
+              </div>
             ) : (
               <SwitchRow
                 label={t('YOLO mode')}
@@ -333,9 +349,27 @@ export function ModelPicker({ chat, profile, defaultModel, onClose, setModel, se
                 onChange={on => void apply('yolo', () => setYolo(on))}
               />
             )}
+            {profileMode && profileMode !== 'off' && chat.yolo === true ? (
+              // The chat's own YOLO (typed /yolo) runs it as Off whatever the profile says.
+              <div className="model-switch model-switch-note">
+                <span>{t('YOLO is on for this chat, so it runs without asking.')}</span>
+                <button className="link-button" disabled={!!busy} onClick={() => void apply('yolo', () => setYolo(false))}>
+                  {t('Turn off')}
+                </button>
+              </div>
+            ) : null}
           </div>
         </>
       )}
     </div>
   )
+}
+
+/** What a mode does, the phone's captions. */
+function approvalModeHelp(mode: ApprovalMode): string {
+  return mode === 'manual'
+    ? t('Asks before every action that needs approval. Applies to every chat in this profile.')
+    : mode === 'smart'
+      ? t('Hermes judges each action and asks when it’s risky. Applies to every chat in this profile.')
+      : t('Runs without asking. Applies to every chat in this profile.')
 }

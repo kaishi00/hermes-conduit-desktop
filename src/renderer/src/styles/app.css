@@ -4311,11 +4311,18 @@ html[data-window='quick'] body {
   color: var(--success);
 }
 
-/* Fast and YOLO: switches, the whole row a target. */
+/* Fast and the approval mode (or YOLO on an older Hermes): switches, the whole row a target; a chat's own YOLO note takes a row of its own. */
 .model-switches {
   flex: none;
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
+}
+
+.model-switch-note {
+  flex-basis: 100%;
+  cursor: default;
+  color: var(--text-2);
 }
 
 .model-switch {
@@ -16890,7 +16897,8 @@ button.rail-brand-button:hover {
 
 /*
  * The composer's model chip: the model, then its effort after a dot; the name gives way first.
- * YOLO on for this chat (issue 1061, Eric's pick F): a warm outline and a shield, nothing else.
+ * The approval mode's mark before the model (a hand, sparkles, a struck shield); Off, or YOLO on for this
+ * chat, also takes a warm outline (issue 1061, Eric's pick F), nothing else.
  */
 .model-chip {
   gap: 5px;
@@ -16910,6 +16918,9 @@ button.rail-brand-button:hover {
   width: 12px;
   height: 12px;
   flex: none;
+}
+.model-chip:not(.yolo) .ico {
+  opacity: 0.7;
 }
 .model-chip.yolo {
   border-color: color-mix(in srgb, var(--yolo) 70%, transparent);

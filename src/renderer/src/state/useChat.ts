@@ -13,7 +13,8 @@ import { noteChatSession } from './expiredQuestions'
 import { connectionFrom, connectionOwner, type ConnectionCard } from './connections'
 import { isRuntimeGone } from './runtimeGone'
 import { gateway, GatewayError } from '../gateway'
-import { approvalsOff, onApprovalModeSaved, readApprovalMode } from './approvalMode'
+import { approvalsOff, noteApprovalModeSaved, onApprovalModeSaved, readApprovalMode, type ApprovalMode } from './approvalMode'
+import { updateConfig, withValue } from './profileConfig'
 import { forgetTranscripts, keepTranscript, keptOlderAt, keptTranscript, keyOf } from './transcriptCache'
 import { addChatNote, chatNotes, forgetChatNote, rememberChatNotes, withChatNotes, withoutResetReceipts } from './chatNotes'
 import { TranscriptStore } from './transcriptStore'
@@ -1722,6 +1723,20 @@ export function useChat(storedId: string | null, profile: string | undefined, se
   )
 
   /**
+   * Sets the chat's profile's approval mode (`approvals.mode`) from the model panel, as Settings saves it:
+   * through the profile's config, which every Hermes takes, so a Bot Chat writes its bot's profile and a
+   * new chat its own before its first send. Every chat in the profile reads it again (onApprovalModeSaved).
+   */
+  const setApprovalMode = useCallback(
+    async (mode: ApprovalMode) => {
+      await updateConfig((method, path, body) => gateway.http(method, path, body), profile ?? '', config => withValue(config, 'approvals.mode', mode))
+      setProfileApprovalMode(mode)
+      noteApprovalModeSaved(profile ?? '')
+    },
+    [profile]
+  )
+
+  /**
    * Moves the open chat to another folder on the Hermes host (the composer's
    * folder chip): Hermes keeps the folder with the chat and takes it mid-turn
    * too, as Move to Project and the phone's Change Folder do. Hermes' refusal
@@ -2045,6 +2060,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
     setReasoning,
     setSpeed,
     setYolo,
+    setApprovalMode,
     setFolder,
     noteCorrection,
     takeover,

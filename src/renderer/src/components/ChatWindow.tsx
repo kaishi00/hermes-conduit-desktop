@@ -1,5 +1,5 @@
 import { drawChatScale } from '../state/chatScale'
-import { yoloMark } from '../state/approvalMode'
+import { approvalMark } from '../state/approvalMode'
 import { applyScale, nextScale, readScale, scaleFromStorage, scaleStep, shortcutFor, wheelSteps } from '../state/shortcuts'
 import { forgetChatCategory } from '../state/chatCategories'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
@@ -197,6 +197,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
     setReasoning,
     setSpeed,
     setYolo,
+    setApprovalMode,
     takeover,
     takeOver,
     respondConnection,
@@ -827,6 +828,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
             setReasoning={setReasoning}
             setSpeed={setSpeed}
             setYolo={setYolo}
+            setApprovalMode={setApprovalMode}
           />
         ) : null}
         {calls ? chatCall.view({ requests: openRequests, everyRequest: requests, onSend }) : null}
@@ -885,7 +887,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
                 }
               : undefined
           }
-          yolo={yoloMark(chat)}
+          approval={approvalMark(chat)}
           context={chat.context}
           speed={replySpeeds.composer}
           promptCache={chat.cacheWarmUntil}
