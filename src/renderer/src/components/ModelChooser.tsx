@@ -48,6 +48,7 @@ export interface ChooserReasoning {
 export function ModelChooser({ value, onChange, providers, defaultLabel, emptyLabel, label, disabled, className, reasoning }: Props) {
   const [open, setOpen] = useState(false)
   const lines = chooserLines(value, providers, defaultLabel ?? emptyLabel ?? t('Not set'))
+  const detail = [lines.detail, reasoning?.value ? reasoningTitle(reasoning.value) : ''].filter(Boolean).join(' · ')
   return (
     <>
       <button
@@ -58,9 +59,13 @@ export function ModelChooser({ value, onChange, providers, defaultLabel, emptyLa
         disabled={disabled}
         onClick={() => setOpen(true)}
       >
-        <span className="model-chooser-title">{lines.title}</span>
-        {lines.detail || reasoning?.value ? (
-          <span className="meta model-chooser-detail">{[lines.detail, reasoning?.value ? reasoningTitle(reasoning.value) : ''].filter(Boolean).join(' · ')}</span>
+        <span className="model-chooser-title" title={lines.title}>
+          {lines.title}
+        </span>
+        {detail ? (
+          <span className="meta model-chooser-detail" title={detail}>
+            {detail}
+          </span>
         ) : null}
         <Icon name="chevron" />
       </button>

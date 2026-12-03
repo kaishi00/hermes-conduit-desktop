@@ -259,6 +259,7 @@ import type { DockedRoomRequest } from '@shared/chatWindows'
 import { parseProjects, type Project, type ProjectChat } from './state/projects'
 import { folderStart, newChatProjects, projectFor } from './state/projectFolders'
 import { ProjectForm } from './components/NewProjectForm'
+import { CHAT_MOVED_KEY, useChatFolder } from './components/ChatFolder'
 import { useAnsweringBots, useLiveStatus } from './state/liveStatus'
 import { loadPins, newPin, pinsOfChat, savePins, withoutChat, type PinnedReply } from './state/pinnedReplies'
 import { PinnedRepliesSheet, type PinControls } from './components/PinnedReplies'
@@ -597,6 +598,7 @@ function Shell({
     setReasoning,
     setSpeed,
     setYolo,
+    setFolder,
     noteCorrection,
     takeover,
     takeOver,
@@ -1854,6 +1856,14 @@ function Shell({
   // Filter › Projects: the project tree of the profile the list shows (with one profile, All is that one), read again as
   // turns end, as Projects closes (a project made, renamed or deleted there) and after Move to Project.
   const [projectsChanged, setProjectsChanged] = useState(0)
+  // A chat moved from its own window: the main window's tree reads again too.
+  useEffect(() => {
+    const stored = (event: StorageEvent) => {
+      if (event.key === CHAT_MOVED_KEY) setProjectsChanged(n => n + 1)
+    }
+    window.addEventListener('storage', stored)
+    return () => window.removeEventListener('storage', stored)
+  }, [])
   const filterProfile = chatProfile ?? (roster.bots?.length === 1 ? roster.bots[0].name : null)
   const [filterTree, setFilterTree] = useState<{ key: string; list: Project[] } | null>(null)
   const filterTreeKey = filterProfile && connected && status.url ? `${status.url}\t${filterProfile}` : null
@@ -1942,6 +1952,17 @@ function Shell({
     })),
     { key: 'new', label: t('New Project…'), onClick: () => setNewProjectOpen(true) }
   ]
+  // Once the chat is made (a Bot Chat too), the chip moves it to another folder (ChatFolder.tsx).
+  const folderChip = useChatFolder({
+    on: section === 'chats' && !pickingProject && !dockedChat && !!chat.storedId,
+    connected,
+    host: status.url ?? '',
+    profile: chat.profile ?? selected.profile ?? undefined,
+    cwd: chat.cwd,
+    title: chat.title,
+    setFolder,
+    onMoved: () => setProjectsChanged(n => n + 1)
+  })
   // Stars and read state: on this computer, per host. Hermes' own unread flag is cleared too.
   const markHost = status.url ?? ''
   // Done chats, kept by the plugin for every Conduit (state/chatDone): read again as the list changes.
@@ -3741,7 +3762,7 @@ function Shell({
                 model={chat.model ?? defaultModel}
                 reasoning={chat.reasoning}
                 cwd={chat.cwd}
-                project={projectChip}
+                project={projectChip ?? folderChip.chip}
                 onSend={onSend}
                 replies={predictions.replies}
                 onDraftPause={predictions.askDraft}
@@ -4140,6 +4161,7 @@ function Shell({
         />
       ) : null}
       {pickingProject ? <HeaderMenu menu={projectMenu} title={t('Project')} items={projectItems} /> : null}
+      {folderChip.menus}
       {newProjectOpen && pickingProject ? (
         <div className="shortcuts-backdrop" onClick={() => setNewProjectOpen(false)}>
           <div className="shortcuts-sheet link-sheet new-project-sheet" role="dialog" aria-modal="true" aria-label={t('New Project')} onClick={e => e.stopPropagation()}>

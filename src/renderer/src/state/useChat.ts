@@ -71,7 +71,7 @@ import { forwardedRow, type LiveWork } from './liveWork'
 import { discardTurnSurface, reportTurnSurface, turnSurfaceNotSent, turnSurfaceSent, type TurnSend } from './turnSurface'
 import { readsRepliesAloud } from './readAloud'
 import { dashboardProfilePath } from './dashboardProfile'
-import { authorityModelPick } from './chatActions'
+import { authorityModelPick, moveChat } from './chatActions'
 import { compressChat, compressionNote } from './compress'
 import { isMissingMethod } from './missingMethod'
 import { isResumeTooLong, LONG_CHAT_PAGE, LONG_CHAT_PAGES, mergedOlderAt, newestPageItems, newestPages, olderRows, rowsSince, rowsStandIn, settleRunning } from './longChat'
@@ -1721,6 +1721,22 @@ export function useChat(storedId: string | null, profile: string | undefined, se
     [configure, isDraft, pickDraft, createSettled]
   )
 
+  /**
+   * Moves the open chat to another folder on the Hermes host (the composer's
+   * folder chip): Hermes keeps the folder with the chat and takes it mid-turn
+   * too, as Move to Project and the phone's Change Folder do. Hermes' refusal
+   * is thrown for the window to say.
+   */
+  const setFolder = useCallback(
+    async (cwd: string) => {
+      const stored = chatRef.current.storedId
+      if (!stored) throw new Error(t('Not connected.'))
+      await moveChat(gateway.rpc, gateway.http, stored, profile, cwd, sessionAuthority)
+      if (chatRef.current.storedId === stored) setChat(c => ({ ...c, cwd }))
+    },
+    [profile, sessionAuthority]
+  )
+
   /** Runs one of the queue dock's verbs on the open chat; Hermes' refusal is thrown for the dock to say. */
   const queueVerb = useCallback(async <T = Record<string, unknown>>(method: string, row: QueuedPrompt, extra: Record<string, unknown> = {}): Promise<T> => {
     const sid = liveId.current
@@ -2029,6 +2045,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
     setReasoning,
     setSpeed,
     setYolo,
+    setFolder,
     noteCorrection,
     takeover,
     takeOver,

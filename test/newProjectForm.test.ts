@@ -16,10 +16,26 @@ const listed: Record<string, { name: string; path: string; isDirectory: boolean 
   '/Users/ruan/dev': []
 }
 const created: unknown[] = []
+/** Each profile's config, and the PUTs made to it. */
+const configs: Record<string, Record<string, unknown>> = {}
+const configPuts: { profile: string; config: Record<string, unknown> }[] = []
+let configGate: Promise<void> | null = null
 vi.mock('../src/renderer/src/gateway', () => ({
   gateway: {
-    http: async (_method: string, path: string) => {
+    http: async (method: string, path: string, body?: { config: Record<string, unknown>; profile: string }) => {
       const url = new URL(path, 'http://x')
+      if (url.pathname === '/api/config') {
+        const profile = url.searchParams.get('profile') ?? 'default'
+        if (method === 'PUT' && body) {
+          configPuts.push({ profile, config: body.config })
+          configs[profile] = body.config
+          return {}
+        }
+        const gate = configGate
+        const answer = configs[profile] ?? {}
+        if (gate) await gate
+        return answer
+      }
       if (url.pathname === '/api/fs/list') {
         const entries = listed[url.searchParams.get('path') ?? '']
         if (!entries) return { error: 'ENOENT' }
@@ -41,6 +57,11 @@ let picks = 0
 beforeEach(() => {
   created.length = 0
   picks = 0
+  local = false
+  picked = null
+  configPuts.length = 0
+  configGate = null
+  for (const key of Object.keys(configs)) delete configs[key]
   ;(window as unknown as { conduit: unknown }).conduit = {
     platform: 'darwin',
     hostIsThisComputer: async () => local,
@@ -175,5 +196,120 @@ describe('New Project’s Browse (desktop#605)', () => {
     expect(empty.host.textContent).toContain("Your Hermes host's home folder has no folders. Type a folder's path instead.")
     expect(empty.button('Use This Folder').getAttribute('aria-describedby')).toBe('host-folders-home-empty')
     delete listed['~']
+  })
+})
+
+async function renderChooser(onPick: (path: string) => Promise<void>, current = '/home/eric') {
+  const path = '../src/renderer/src/components/NewProjectForm.tsx'
+  const { ChooseFolder } = (await import(/* @vite-ignore */ path)) as { ChooseFolder: unknown }
+  const host = document.createElement('div')
+  document.body.append(host)
+  const root = createRoot(host)
+  const onDone = vi.fn()
+  act(() => root.render(createElement(ChooseFolder as never, { profile: 'atlas', current, start: current, onPick, onDone } as never)))
+  await settle()
+  const button = (label: string) => [...host.querySelectorAll('button')].find(b => b.textContent?.includes(label)) as HTMLButtonElement
+  const input = () => host.querySelector('input[aria-label="Folder on the Hermes host"]') as HTMLInputElement
+  const type = (value: string) =>
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+      setter.call(input(), value)
+      input().dispatchEvent(new Event('input', { bubbles: true }))
+    })
+  return { host, button, input, type, onDone }
+}
+
+describe('Change Folder (the composer’s folder chip, Edit Bot’s Default working directory)', () => {
+  it('opens on the chat’s folder and moves only once another folder is picked', async () => {
+    local = false
+    const onPick = vi.fn(async () => {})
+    const { button, input, onDone } = await renderChooser(onPick)
+    expect(input().value).toBe('/home/eric')
+    expect(button('Use This Folder').disabled).toBe(true)
+    act(() => button('Browse…').click())
+    await settle()
+    act(() => button('projects').click())
+    await settle()
+    // The host's folders' own Use This Folder comes first, inside the list.
+    act(() => button('Use This Folder').click())
+    await settle()
+    expect(input().value).toBe('/home/eric/projects')
+    act(() => button('Use This Folder').click())
+    await settle()
+    expect(onPick).toHaveBeenCalledWith('/home/eric/projects')
+    expect(onDone).toHaveBeenCalledWith(true)
+  })
+
+  it('says so when Hermes can’t see a typed folder, and doesn’t move', async () => {
+    const onPick = vi.fn(async () => {})
+    const { host, button, type, onDone } = await renderChooser(onPick)
+    type('/nowhere')
+    act(() => button('Use This Folder').click())
+    await settle()
+    expect(onPick).not.toHaveBeenCalled()
+    expect(onDone).not.toHaveBeenCalled()
+    expect(host.querySelector('.project-error')?.textContent).toContain('Hermes can’t see that folder')
+  })
+
+  it('shows Hermes’ refusal and stays open', async () => {
+    const onPick = vi.fn(async () => {
+      throw new Error('session busy')
+    })
+    const { host, button, type, onDone } = await renderChooser(onPick)
+    type('/home/eric/projects/site')
+    act(() => button('Use This Folder').click())
+    await settle()
+    expect(onPick).toHaveBeenCalledWith('/home/eric/projects/site')
+    expect(onDone).not.toHaveBeenCalled()
+    expect(host.querySelector('.project-error')?.textContent).toBe('session busy')
+  })
+})
+
+async function renderDefaultFolder(bot: string) {
+  const path = '../src/renderer/src/components/BotDefaultFolder.tsx'
+  const { BotDefaultFolder } = (await import(/* @vite-ignore */ path)) as { BotDefaultFolder: unknown }
+  const host = document.createElement('div')
+  document.body.append(host)
+  const root = createRoot(host)
+  const render = (name: string) => act(() => root.render(createElement(BotDefaultFolder as never, { bot: name, botName: name } as never)))
+  render(bot)
+  await settle()
+  const shown = () => host.querySelector('.bot-default-folder')?.textContent
+  const button = (label: string) => [...host.querySelectorAll('button')].filter(b => b.textContent?.includes(label)).at(-1) as HTMLButtonElement
+  return { host, shown, button, render }
+}
+
+describe('Edit Bot’s Default working directory', () => {
+  it('shows Where Hermes runs for `.`, and writes the picked folder to the bot’s terminal.cwd', async () => {
+    configs.atlas = { terminal: { cwd: '.', backend: 'local' } }
+    const { shown, button, host } = await renderDefaultFolder('atlas')
+    expect(shown()).toBe('Where Hermes runs')
+    expect(host.textContent).toContain('atlas’s new chats and workstreams work here')
+    act(() => button('Change Folder…').click())
+    await settle()
+    const input = host.querySelector('input[aria-label="Folder on the Hermes host"]') as HTMLInputElement
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '/home/eric/projects')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    act(() => button('Use This Folder').click())
+    await settle()
+    expect(configPuts).toEqual([{ profile: 'atlas', config: { terminal: { cwd: '/home/eric/projects', backend: 'local' } } }])
+    expect(shown()).toBe('/home/eric/projects')
+  })
+
+  it('shows the bot it’s on when an earlier bot’s read answers late', async () => {
+    configs.atlas = { terminal: { cwd: '/srv/atlas' } }
+    configs.nova = { terminal: { cwd: '/srv/nova' } }
+    let open = () => {}
+    configGate = new Promise(resolve => (open = resolve))
+    const { shown, render } = await renderDefaultFolder('atlas')
+    configGate = null
+    render('nova')
+    await settle()
+    expect(shown()).toBe('/srv/nova')
+    open()
+    await settle()
+    expect(shown()).toBe('/srv/nova')
   })
 })

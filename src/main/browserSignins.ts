@@ -316,6 +316,7 @@ export function callDevTools(child: ChildProcess, method: string, params: object
       clearTimeout(timer)
       output.off('data', onData)
       output.off('error', onEnd)
+      input.off('error', onEnd)
       child.off('exit', onEnd)
       child.off('error', onEnd)
       if (error) reject(error)
@@ -339,6 +340,8 @@ export function callDevTools(child: ChildProcess, method: string, params: object
     const timer = setTimeout(() => finish(new Error('timeout')), ms)
     output.on('data', onData)
     output.once('error', onEnd)
+    // A write that breaks (the browser's end of fd 3 gone) ends the call as no-start now, not when the timeout runs out (desktop#1162).
+    input.once('error', onEnd)
     child.once('exit', onEnd)
     child.once('error', onEnd)
     input.write(`${JSON.stringify({ id, method, params })}\0`)

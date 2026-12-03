@@ -4,7 +4,7 @@ import type { LinksOpenIn } from '@shared/ipc'
 import { browserKey, type BotGuard, type GuardKind, type GuardLevel, type SigninsCopied, type SigninSource } from '@shared/sharedBrowser'
 import { callsReadPages, setCallsReadPages } from '../state/callBrowser'
 import { ask } from '../state/dialogs'
-import { signinsCopiedNote } from '../state/browserSignins'
+import { signinsCopiedNote, finishCopying, noteCopied, startCopying, type CopiedNotes } from '../state/browserSignins'
 import { Select } from './Select'
 
 /** What a kind of held press is called in the list of what's always allowed. */
@@ -33,7 +33,8 @@ export function SharedBrowserSetting({ bots, host }: { bots: readonly { name: st
   const [source, setSource] = useState('')
   // The bots whose sign-ins are being copied: another bot picked meanwhile can still copy its own, and one only once.
   const [copying, setCopying] = useState<ReadonlySet<string>>(() => new Set())
-  const [copied, setCopied] = useState<{ key: string; text: string } | null>(null)
+  // What each bot's last copy said, by browser key: one that finishes late can't take another's note (desktop#1162).
+  const [copied, setCopied] = useState<CopiedNotes>({})
   useEffect(() => {
     let current = true
     void window.conduit.browser.signinSources().then(found => current && setSources(found), () => current && setSources([]))
@@ -109,14 +110,10 @@ export function SharedBrowserSetting({ bots, host }: { bots: readonly { name: st
   const from = sources?.find(each => each.id === source) ?? sources?.[0]
   const copySignins = async () => {
     if (!from || copying.has(key)) return
-    setCopying(current => new Set(current).add(key))
+    setCopying(current => startCopying(current, key))
     const result = await window.conduit.browser.copySignins(key, from.id).catch((): SigninsCopied => ({ ok: false, failure: 'failed' }))
-    setCopying(current => {
-      const next = new Set(current)
-      next.delete(key)
-      return next
-    })
-    setCopied({ key, text: signinsCopiedNote(result, from.name, name) })
+    setCopying(current => finishCopying(current, key))
+    setCopied(current => noteCopied(current, key, signinsCopiedNote(result, from.name, name)))
   }
   const clear = async () => {
     if (!(await ask(`${t('Clear {bot}’s browsing data?', { bot: name })}\n\n${t('This closes its tabs and signs its browser out of every site.')}`, { confirm: t('Clear'), destructive: true }))) return
@@ -194,11 +191,10 @@ export function SharedBrowserSetting({ bots, host }: { bots: readonly { name: st
             </div>
           ) : null}
           <p className="meta">
-            {copied?.key === key
-              ? copied.text
-              : sources && !sources.length
+            {copied[key] ??
+              (sources && !sources.length
                 ? t('Chrome, Edge, Brave or Chromium on this computer can share its sign-ins here. None was found.')
-                : t('Signs {bot}’s browser in where you’re signed in in your own browser, passkey and Google sign-ins included. Your passwords stay there. Copy again for newer sign-ins.', { bot: name })}
+                : t('Signs {bot}’s browser in where you’re signed in in your own browser, passkey and Google sign-ins included. Your passwords stay there. Copy again for newer sign-ins.', { bot: name }))}
           </p>
         </dd>
         <dt data-setting="browser.data">{t('Browsing data')}</dt>

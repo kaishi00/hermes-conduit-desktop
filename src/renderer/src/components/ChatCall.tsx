@@ -327,8 +327,12 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
     setCallPicture(null)
     setPictureNote({ id: ++pictureIds.current, kind: picture.kind, change: 'removed', frame: null })
   }
-  /** A call's request to Hermes: the waiting picture goes with it, once. */
-  const sayToChat = async (words: string, fromCall: object): Promise<boolean> => {
+  /**
+   * A call's request to Hermes: the waiting picture goes with it, once. `intoChat` sends it into the
+   * chat even while a side chat is on: what an earlier call left for the chat is the chat's, and a
+   * newer call's side chat must not take it.
+   */
+  const sayToChat = async (words: string, fromCall: object, intoChat = false): Promise<boolean> => {
     const picture = waitingPicture.current
     if (picture) {
       waitingPicture.current = null
@@ -342,8 +346,9 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
       setCallPicture(picture)
     }
     const attachments = picture ? [picture.attachment] : []
-    // A long chat's call sends into its side chat; any other into the chat.
-    const toSide = await sayToSideChat(words, attachments)
+    // A long chat's call sends into its side chat; any other into the chat, and what an earlier call
+    // left for the chat goes into the chat whatever this call decided.
+    const toSide = intoChat ? null : await sayToSideChat(words, attachments)
     const send = toSide === null ? late.current?.onSend : undefined
     if (toSide === null && !send) {
       restorePicture()
@@ -453,19 +458,27 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
   // Drawn again once a send no reply followed has been waited on long enough.
   const [stallTick, setStallTick] = useState(0)
   useEffect(() => {
-    const step = side
-      ? afterCallStep(left, { chatId: sideId, calling, running: sideRunning, turnsDone: sideTurnsDone, at: Date.now() })
+    // What the call left goes to the chat it names: its side chat while that is still this call's,
+    // otherwise the chat itself. Leftovers a call left for the chat before its side chat was decided
+    // (or in a short chat) are the chat's, and a newer call's side chat must not make them go in silence.
+    // The side chat has no id yet while its first send is on its way; a leftover stamped then names it
+    // as `null`, which must still be its side chat's rather than a chat to drop it for. Once the id
+    // arrives it is put on the leftover, so the rest cannot drift to the chat mid-flush.
+    const leftSide = side !== null && left !== null && (left.chatId === sideId || left.chatId === null)
+    const named = leftSide && left !== null && left.chatId !== sideId ? { ...left, chatId: sideId } : left
+    const step = leftSide
+      ? afterCallStep(named, { chatId: sideId, calling, running: sideRunning, turnsDone: sideTurnsDone, at: Date.now() })
       : afterCallStep(left, { chatId, calling, running, turnsDone, at: Date.now() })
     if (step.left !== left) setLeft(step.left)
     if (step.send === undefined) {
-      if (!step.left || step.left.sentWhen === null || calling || (side ? sideRunning : running)) return
+      if (!step.left || step.left.sentWhen === null || calling || (leftSide ? sideRunning : running)) return
       const timer = window.setTimeout(() => setStallTick(tick => tick + 1), Math.max(0, step.left.sentWhen + AFTER_CALL_STALL_MS - Date.now()) + 50)
       return () => window.clearTimeout(timer)
     }
     // One the chat didn't take: the rest would wait on a reply that never comes, so they go with it.
     const sentFrom = step.left
     setSideFlushing(n => n + 1)
-    void sayToChat(step.send, callSent.current)
+    void sayToChat(step.send, callSent.current, !leftSide)
       .then(sent => {
         if (!sent) setLeft(now => afterFailedSend(now, sentFrom))
       })

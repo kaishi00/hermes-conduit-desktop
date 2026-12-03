@@ -1,6 +1,32 @@
 import { t } from '../../../shared/i18n'
 import type { SigninsCopied } from '../../../shared/sharedBrowser'
 
+/** The bots whose sign-ins are being copied, by browser key: another bot picked meanwhile can copy its own, and one only once. */
+export type CopyingKeys = ReadonlySet<string>
+
+/** Marks `key` as copying, leaving every other bot's copy alone. */
+export function startCopying(copying: CopyingKeys, key: string): CopyingKeys {
+  const next = new Set(copying)
+  next.add(key)
+  return next
+}
+
+/** Clears `key`'s copy, leaving every other bot's copy alone. The same set back when it had none, so nothing redraws. */
+export function finishCopying(copying: CopyingKeys, key: string): CopyingKeys {
+  if (!copying.has(key)) return copying
+  const next = new Set(copying)
+  next.delete(key)
+  return next
+}
+
+/** What each bot's last copy said, by browser key: a bot that finishes last keeps its own note, not the row's one slot. */
+export type CopiedNotes = Readonly<Record<string, string | undefined>>
+
+/** The notes with `key`'s replaced by `text`; another bot's note stays. */
+export function noteCopied(notes: CopiedNotes, key: string, text: string): CopiedNotes {
+  return { ...notes, [key]: text }
+}
+
 /** What copying a browser's sign-ins did, in words: how many came in, or why none could (main/browserSignins.ts). */
 export function signinsCopiedNote(copied: SigninsCopied, browser: string, bot: string): string {
   if (copied.ok)
@@ -13,5 +39,7 @@ export function signinsCopiedNote(copied: SigninsCopied, browser: string, bot: s
   if (copied.failure === 'locked') return t('{browser} keeps its sign-ins locked to itself on this computer, so they can’t be copied. Sign in in {bot}’s browser instead.', { browser, bot })
   if (copied.failure === 'failed') return t('{browser}’s sign-ins couldn’t be copied. Try again in a moment.', { browser })
   if (copied.failure === 'not-found') return t('{browser} isn’t on this computer anymore.', { browser })
+  // A browser that never started didn't answer either, but nothing was there to answer: "couldn't be copied" fits it better (desktop#1162).
+  if (copied.failure === 'no-start') return t('{browser}’s sign-ins couldn’t be copied. Try again in a moment.', { browser })
   return t('{browser} didn’t answer. Try again in a moment.', { browser })
 }

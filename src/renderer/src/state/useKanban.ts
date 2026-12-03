@@ -7,6 +7,8 @@ import { boardPath, boardPollDelay, defaultAssignee, failedInTransit, FIRST_READ
 const BOARD_KEY = 'conduit.kanbanBoard'
 /** Another dashboard's list of boards is read again this often while Board shows. */
 export const FAR_BOARDS_POLL_MS = 60_000
+/** A changed board read asks which board is current at most this often (an unpinned board, another client's switch). */
+const BOARDS_FOLLOW_MS = 5_000
 /** A board on another combined dashboard, picked last: {"host", "slug"}. */
 const FAR_BOARD_KEY = 'conduit.kanbanFarBoard'
 
@@ -123,12 +125,16 @@ export function useKanban(connected: boolean, shown: boolean, farHosts: readonly
   /** Reads in a row that found the board as it was, which space the poll out. */
   const unchanged = useRef(0)
 
+  /** When the boards list was last read, so a burst of changed board reads asks it once (desktop#1135). */
+  const boardsAt = useRef(0)
+
   /**
    * Reads the board. While nothing of it shows yet, a read lost in transit
    * asks once more after a second before the failure shows, as the phone
-   * does; with a board on screen the poll's pace carries it.
+   * does; with a board on screen the poll's pace carries it. Answers whether
+   * the read changed the board.
    */
-  const load = useCallback(async () => {
+  const load = useCallback(async (): Promise<boolean> => {
     const mine = ++generation.current
     const key = keptKey(slug, host)
     for (let attempt = 0; ; attempt++) {
@@ -137,7 +143,7 @@ export function useKanban(connected: boolean, shown: boolean, farHosts: readonly
         // Only this dashboard's board is kept on this computer for the next launch.
         const keep = host ? null : answerKeeper(path)
         const raw = await http('GET', path)
-        if (mine !== generation.current) return
+        if (mine !== generation.current) return false
         const read = parseBoard(raw)
         const before = kept.get(key)
         const same = before !== undefined && JSON.stringify(before) === JSON.stringify(read)
@@ -149,33 +155,77 @@ export function useKanban(connected: boolean, shown: boolean, farHosts: readonly
         setBoard(current => (same && current === before ? current : read))
         setError(null)
         setUnavailable(false)
-        return
+        return !same
       } catch (e) {
-        if (mine !== generation.current) return
+        if (mine !== generation.current) return false
         if (attempt === 0 && !kept.has(key) && failedInTransit(e)) {
           await new Promise(resolve => setTimeout(resolve, FIRST_READ_RETRY_MS))
-          if (mine !== generation.current) return
+          if (mine !== generation.current) return false
           continue
         }
         unchanged.current = 0
         if (missing(e) && !slug) setUnavailable(true)
         else setError(e instanceof Error ? e.message : String(e))
-        return
+        return false
       }
     }
   }, [slug, host, http])
 
-  const loadBoards = useCallback(async () => {
+  /** The boards read in flight last, so a slower, older answer cannot put back a list a newer one replaced. */
+  const boardsRead = useRef(0)
+
+  const loadBoards = useCallback(async (): Promise<boolean> => {
+    const mine = ++boardsRead.current
     try {
+      boardsAt.current = Date.now()
       const list = parseBoards(await dashboardHttp(null)('GET', boardPath('/boards', null)))
+      if (mine !== boardsRead.current) return true
       keptBoards = list
       setBoards(list)
       // A saved board that's gone falls back to the server's current one.
       if (ownSlug && !list.some(row => row.slug === ownSlug)) setOwnSlug(null)
+      return true
     } catch {
-      setBoards(list => list ?? [])
+      if (mine === boardsRead.current) setBoards(list => list ?? [])
+      return false
     }
   }, [ownSlug])
+
+  /** A changed board read asked the boards which board is current, and that read has not answered yet. */
+  const followOwed = useRef(false)
+
+  /** The follow asked for last: only its answer may say whether a read is still owed. */
+  const followSeq = useRef(0)
+
+  /**
+   * With no board picked, the board shown is whatever Hermes calls current, and another client can make another one
+   * current. A board read that changed then asks the boards which one that is now, so the view follows the board the
+   * poll switched to instead of keeping a filter the new board's tasks do not match (desktop#1135). At most one read
+   * per few seconds, since a live batch can change the board more than once in a moment; one asked for but unanswered
+   * (throttled out, or a failed read) is owed, and the next tick asks it instead of waiting for another change.
+   */
+  const followBoards = useCallback(async () => {
+    if (slug || host) {
+      followOwed.current = false
+      return
+    }
+    const mine = ++followSeq.current
+    followOwed.current = true
+    if (Date.now() - boardsAt.current < BOARDS_FOLLOW_MS) return
+    const answered = await loadBoards()
+    // A newer follow was asked for meanwhile; its answer, not this older one, says whether a read is still owed.
+    if (mine === followSeq.current) followOwed.current = !answered
+  }, [slug, host, loadBoards])
+
+  /**
+   * A read after a change of this view's own. A board read that changed can be another client's switch, so it asks
+   * the boards which board is current too, as the poll's tick and the live stream's batch do (desktop#1135).
+   */
+  const loadAfterChange = useCallback(() => {
+    void load().then(changed => {
+      if (changed) void followBoards()
+    })
+  }, [load, followBoards])
 
   // Who a new task goes to by default, on the board's own dashboard.
   useEffect(() => {
@@ -231,7 +281,11 @@ export function useKanban(connected: boolean, shown: boolean, farHosts: readonly
     let timer: ReturnType<typeof setTimeout> | undefined
     unchanged.current = 0
     const tick = async (first: boolean) => {
-      if (first || document.visibilityState === 'visible') await load()
+      if (first || document.visibilityState === 'visible') {
+        // A read that changed may mean another client made another board current: the boards say which one it is. A
+        // follow asked for but unanswered is asked again here, not only when the board changes once more.
+        if ((await load()) || followOwed.current) void followBoards()
+      }
       if (!stopped) timer = setTimeout(() => void tick(false), liveRef.current ? LIVE_BOARD_POLL_MS : boardPollDelay(unchanged.current))
     }
     void tick(true)
@@ -246,7 +300,7 @@ export function useKanban(connected: boolean, shown: boolean, farHosts: readonly
       clearTimeout(timer)
       repace.current = null
     }
-  }, [connected, shown, load])
+  }, [connected, shown, load, followBoards])
 
   // The live stream, from the cursor the first read of this board gave, while the board shows and the window is visible.
   const cursor = board?.latestEventId
@@ -266,7 +320,8 @@ export function useKanban(connected: boolean, shown: boolean, farHosts: readonly
       since: startAt.current!,
       sockets: windowSockets,
       onBatch: ids => {
-        void load()
+        // The batch may be the board another client made current: the boards say which one, as on the poll's tick.
+        loadAfterChange()
         setTouched(current => ({ revision: current.revision + 1, ids }))
       },
       onConnected: up => {
@@ -282,7 +337,7 @@ export function useKanban(connected: boolean, shown: boolean, farHosts: readonly
     return () => {
       stream.stop()
     }
-  }, [connected, shown, visible, hasCursor, slug, host, load])
+  }, [connected, shown, visible, hasCursor, slug, host, loadAfterChange])
 
   useEffect(() => {
     if (connected && shown) void loadBoards()
@@ -322,27 +377,27 @@ export function useKanban(connected: boolean, shown: boolean, farHosts: readonly
         const raw = (await http('PATCH', boardPath(`/tasks/${encodeURIComponent(task.id)}`, slug), fields)) as { task?: unknown } | null
         return parseTask(raw?.task)
       } finally {
-        void load()
+        loadAfterChange()
       }
     },
-    [slug, http, load]
+    [slug, http, loadAfterChange]
   )
 
   const create = useCallback(
     async (body: Record<string, unknown>): Promise<{ task: KanbanTask | null; warning?: string }> => {
       const raw = (await http('POST', boardPath('/tasks', slug), body)) as { task?: unknown; warning?: unknown } | null
-      void load()
+      loadAfterChange()
       return { task: parseTask(raw?.task), warning: typeof raw?.warning === 'string' ? raw.warning : undefined }
     },
-    [slug, http, load]
+    [slug, http, loadAfterChange]
   )
 
   const remove = useCallback(
     async (task: KanbanTask): Promise<void> => {
       await http('DELETE', boardPath(`/tasks/${encodeURIComponent(task.id)}`, slug))
-      void load()
+      loadAfterChange()
     },
-    [slug, http, load]
+    [slug, http, loadAfterChange]
   )
 
   const comment = useCallback(
