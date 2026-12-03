@@ -14,7 +14,7 @@ import { markdownBlocks } from '../state/markdownBlocks'
 import { withMathMarked } from '../state/replyMath'
 import { rehypeTextDirection } from '../state/textDirection'
 import { DesktopCard } from './DesktopCard'
-import { PictureImage } from './Picture'
+import { PictureImage, PictureMosaic, pictureFrom } from './Picture'
 import { Icon } from './icons'
 import { SESSION_LINK, sessionInLink } from '../state/workLinks'
 import { WorkLinks } from './WorkLinkCard'
@@ -213,7 +213,27 @@ function ChatLink({ href, icons, children }: { href: string; icons: boolean; chi
 const InLink = createContext<false | 'picture' | 'icon'>(false)
 
 /** A hast node, as react-markdown hands it to a component. */
-type HastNode = { type: string; tagName?: string; value?: string; properties?: { src?: unknown }; children?: HastNode[] }
+type HastNode = { type: string; tagName?: string; value?: string; properties?: { src?: unknown; alt?: unknown }; children?: HastNode[] }
+
+/**
+ * The pictures of a paragraph that holds only pictures, two or more (line breaks
+ * and spaces between them allowed), to draw as one mosaic as a reply's `MEDIA:`
+ * pictures are (desktop#1161); null for any other paragraph.
+ */
+export function paragraphPictures(node?: HastNode): { src: string; name: string }[] | null {
+  const pictures: { src: string; name: string }[] = []
+  for (const child of node?.children ?? []) {
+    if (child.type === 'element' && child.tagName === 'img') {
+      const src = child.properties?.src
+      if (typeof src !== 'string' || !src || !urlTransform(src)) return null
+      const alt = child.properties?.alt
+      pictures.push({ src, name: typeof alt === 'string' && alt ? alt : t('Image') })
+    } else if (child.type === 'element' && child.tagName === 'br') continue
+    else if (child.type === 'text' && !(child.value ?? '').trim()) continue
+    else return null
+  }
+  return pictures.length > 1 ? pictures : null
+}
 
 /**
  * Whether a link holds a picture that draws and words beside it, `[![T3](…/favicon.png) Open in T3](…)`.
@@ -284,6 +304,15 @@ const components: Components = {
         {icons ? null : <Favicon href={href} />}
         <InLink.Provider value={icons ? 'icon' : 'picture'}>{children}</InLink.Provider>
       </a>
+    )
+  },
+  // A paragraph of pictures alone, two or more, is one mosaic (desktop#1161).
+  p: ({ node, children, ...props }) => {
+    const pictures = paragraphPictures(node as HastNode | undefined)
+    return pictures ? (
+      <PictureMosaic className="reply-mosaic" pictures={pictures.map(picture => pictureFrom(picture.src, picture.name))} />
+    ) : (
+      <p {...props}>{children}</p>
     )
   },
   pre: ({ children }) => <Pre>{children}</Pre>,

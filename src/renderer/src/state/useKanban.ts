@@ -174,12 +174,21 @@ export function useKanban(connected: boolean, shown: boolean, farHosts: readonly
   /** The boards read in flight last, so a slower, older answer cannot put back a list a newer one replaced. */
   const boardsRead = useRef(0)
 
+  /** The boards read that put a fresh list in place last, so an overtaken read is answered only once that is the newest. */
+  const boardsApplied = useRef(0)
+
+  /**
+   * Reads the boards list. Answers whether a fresh list is in place: an overtaken read applied nothing, so it counts
+   * as answered only when the read that overtook it already put its list in place. A newer read that failed must
+   * leave the follow owed, or the old board's filter stays until another change (the #1135 symptom, #1147 review).
+   */
   const loadBoards = useCallback(async (): Promise<boolean> => {
     const mine = ++boardsRead.current
     try {
       boardsAt.current = Date.now()
       const list = parseBoards(await dashboardHttp(null)('GET', boardPath('/boards', null)))
-      if (mine !== boardsRead.current) return true
+      if (mine !== boardsRead.current) return boardsApplied.current === boardsRead.current
+      boardsApplied.current = mine
       keptBoards = list
       setBoards(list)
       // A saved board that's gone falls back to the server's current one.

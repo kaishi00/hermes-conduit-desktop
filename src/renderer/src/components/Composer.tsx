@@ -489,6 +489,8 @@ export function Composer({
   const [allFolded, setAllFolded] = useState(false)
   const [moreMenu, setMoreMenu] = useState(false)
   const contextPercent = Math.round(context?.percent ?? 0)
+  // The cache chip's countdown changes its width without the composer drawing again, so the row is measured on it too.
+  const cacheShown = usePromptCacheState(promptCacheShown ? promptCache : undefined)
   const fold = useCallback(() => {
     if (row.current) setAllFolded(foldComposerRow(row.current) === COMPOSER_FOLDS)
   }, [])
@@ -518,6 +520,8 @@ export function Composer({
     !!onContext,
     promptCache,
     promptCacheShown,
+    cacheShown.live,
+    cacheShown.timeLeft,
     speed?.rate,
     project?.label,
     cwd,
@@ -528,6 +532,11 @@ export function Composer({
     !!screenshot,
     !!mentionBots?.length
   ])
+  // Another chat's draft in the box: menus opened for the last one close.
+  useEffect(() => {
+    setMoreMenu(false)
+    setMentionMenu(false)
+  }, [storeKey])
   // Unfolded again (a wider box), the menu has nothing left to list.
   useEffect(() => {
     if (!allFolded) setMoreMenu(false)
