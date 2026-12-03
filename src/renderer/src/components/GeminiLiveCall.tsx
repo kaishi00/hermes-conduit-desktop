@@ -40,6 +40,7 @@ import {
   geminiSendsMemory,
   geminiSendsPersona,
   geminiThinking,
+  modelThinks,
   geminiVoice,
   instructions,
   quotaExhausted,
@@ -687,7 +688,7 @@ export function GeminiLiveCall({
       model = opened.model ?? (qwen ? QWEN_MODEL : DEFAULT_MODEL)
       // The voice picked here, else the host's.
       voice = (qwen ? qwenVoice() : geminiVoice()) || opened.voice
-      thinking = qwen ? null : geminiThinking()
+      thinking = qwen || !modelThinks(model) ? null : geminiThinking()
       thinks.current = thinking !== null
       if (qwen) {
         const id = opened.id

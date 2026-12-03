@@ -9,6 +9,7 @@ import {
   functionDeclarations,
   instructions,
   qualifiedModel,
+  modelThinks,
   setupMessage,
   textTurn,
   toolResponse,
@@ -160,6 +161,15 @@ describe('Gemini Live session resumption', () => {
   it('reads the newest handle', () => {
     expect(decode(JSON.stringify({ sessionResumptionUpdate: { newHandle: 'h2', resumable: true } }))).toEqual([{ type: 'resumption', handle: 'h2', resumable: true }])
     expect(decode(JSON.stringify({ sessionResumptionUpdate: { resumable: false } }))).toEqual([{ type: 'resumption', handle: null, resumable: false }])
+  })
+})
+
+describe('Gemini Live thinking model check', () => {
+  it('sends thinking only to models that take it', () => {
+    expect(modelThinks('models/gemini-4-live')).toBe(true)
+    expect(modelThinks('gemini-5-live')).toBe(true)
+    expect(modelThinks('models/gemini-3.8-live')).toBe(false)
+    expect(modelThinks('gemini-2.5-flash-native-audio')).toBe(false)
   })
 })
 
