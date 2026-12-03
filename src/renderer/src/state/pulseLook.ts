@@ -42,6 +42,8 @@ export interface PulseLook {
   detail: string
   /** At most two, one each of what they do. */
   actions: LookAction[]
+  /** A calendar entry's card with no named step (plugin 0.226.0): a reminder, so no Do it. */
+  reminder: boolean
 }
 
 type Row = Record<string, unknown>
@@ -159,7 +161,7 @@ export function parseLook(raw: unknown): PulseLook | null {
     const a = action(item)
     if (a && !actions.some(b => b.does === a.does)) actions.push(a)
   }
-  return { body: body(o.shape, facts) ?? { shape: 'plain' }, line: text(o.line), detail: text(o.detail), actions }
+  return { body: body(o.shape, facts) ?? { shape: 'plain' }, line: text(o.line), detail: text(o.detail), actions, reminder: o.reminder === true }
 }
 
 export const drawsBody = (look: PulseLook) => look.body.shape !== 'plain' && look.body.shape !== 'brief'

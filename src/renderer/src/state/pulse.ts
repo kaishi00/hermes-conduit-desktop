@@ -210,7 +210,10 @@ export const canBeDone = (card: PulseCard) => (card.kind === 'followup' || isNot
 const hasReminder = (card: PulseCard) => !!(card.news || card.title)
 
 /** Do it: in the chat it came from, or a new chat for one from no chat. */
-export const canAct = (card: PulseCard) => (card.kind === 'followup' || isNoticed(card)) && hasReminder(card) && !isCleared(card)
+export const canAct = (card: PulseCard) =>
+  (card.kind === 'followup' || isNoticed(card)) && hasReminder(card) && !isCleared(card) &&
+  // A calendar entry's card with no named step is a reminder: nothing to do but go (Eric, 2026-12-03).
+  card.look?.reminder !== true
 
 /** Not now's "Don't bring it back": only a card without Done (a whole report). */
 export const canPutAwayForGood = (card: PulseCard) => !canBeDone(card)

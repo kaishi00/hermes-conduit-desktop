@@ -36,6 +36,10 @@ describe('the Pulse feed', () => {
     // Done already: under Done and cleared, no Do it.
     expect(canAct(followup)).toBe(false)
     expect([canAct(report), canBeDone(report), canPutAwayForGood(report)]).toEqual([false, false, true])
+    // A calendar entry's card with no named step is a reminder (plugin 0.226.0): no Do it, its Join kept.
+    const [meeting] = parseFeed({ cards: [{ id: 9, kind: 'noticed', topic: 'date', news: 'Meeting tomorrow', created_at: 1,
+      look: { shape: 'plain', reminder: true, actions: [{ does: 'open', label: 'Join', url: 'https://zoom.us/j/1' }] } }] }).cards as [any]
+    expect([canAct(meeting), canBeDone(meeting), meeting.look.actions[0].label]).toEqual([false, true, 'Join'])
     expect(heading(found)).toBe('Worth knowing')
     expect(heading(followup)).toBe('Follow-ups')
   })
