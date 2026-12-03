@@ -37,9 +37,21 @@ describe('step summaries', () => {
     const q = question('German', 18)
     expect(q.endsWith(`${pin}Reply with the paragraph only.`)).toBe(true)
     expect(explainQuestion('German', 36, [tool('call_aaaaaaaaaaaa')]).endsWith(`${pin}Reply with the paragraph only.`)).toBe(true)
-    const unpinned = q.replace(pin, '')
-    expect(unpinned).not.toBe(q)
+    // The question as 1.1.8 and the phone's 2.5 asked it, written out, so a change to the shared wording can't hide it.
+    const unpinned =
+      "Look back at the tool calls you made just before your last reply. Only the calls since the user's last message: earlier turns are context, not part of this story. " +
+      'In German, tell the user, looking back, what those steps did and what each one was for: ' +
+      'what you were looking for, why each step followed the one before, and where a result led you to try something else. ' +
+      'Your reply already gives the results, so mention one only where it changed what you did next. ' +
+      'Name the real things you were after (the question, file, page or command), never the tool names: ' +
+      'not "I ran the terminal and used search", but "First I checked whether the sandbox was fresh, so…". ' +
+      'One natural, flowing paragraph of at most 18 words, first person, past tense: ' +
+      'no list, headings or preamble, and nothing about how many calls there were. ' +
+      "It labels those steps, folded, in the user's chat app. " +
+      'Reply with the paragraph only.'
+    expect(q.replace(pin, '')).toBe(unpinned)
     expect(isQuestion(unpinned)).toBe(true)
+    expect(isQuestion(explainQuestion('German', 36, [tool('call_aaaaaaaaaaaa')]).replace(pin, ''))).toBe(true)
   })
   it('still hides the question a device before 2.5 asks', () => {
     const before =
