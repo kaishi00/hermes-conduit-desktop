@@ -91,13 +91,13 @@ vi.mock('../src/renderer/src/state/useKanban', () => ({
   })
 }))
 
-async function drawBoard() {
+async function drawBoard(bots: unknown[] = []) {
   const path = '../src/renderer/src/components/KanbanBoard.tsx'
   const { KanbanBoard } = (await import(/* @vite-ignore */ path)) as { KanbanBoard: unknown }
   const host = document.createElement('div')
   document.body.append(host)
   const root = createRoot(host)
-  act(() => root.render(createElement(KanbanBoard as never, { connected: true, bots: [], tiles: [], segment: null } as never)))
+  act(() => root.render(createElement(KanbanBoard as never, { connected: true, bots, tiles: [], segment: null } as never)))
   await settle()
   return { host, root }
 }
@@ -136,6 +136,20 @@ describe('the calmer board, drawn', () => {
     // Only To Do holds work's task: the other lanes fold into the strip.
     expect(laneNames()).toEqual(['To Do'])
     expect([...host.querySelectorAll('section.lane-folded')].map(lane => lane.getAttribute('aria-label'))).toEqual(['Triage', 'Blocked', 'Done'])
+    act(() => root.unmount())
+    host.remove()
+  })
+
+  it('says nothing matches, not that the board is empty, when Assigned to picks someone with no tasks', async () => {
+    const { host, root } = await drawBoard([{ name: 'idle', title: 'Idle' }])
+    act(() => (host.querySelector('.board-who') as HTMLElement).click())
+    await settle()
+    const option = [...document.querySelectorAll('[role="option"]')].find(row => row.textContent === 'Idle') as HTMLElement | undefined
+    expect(option).toBeDefined()
+    act(() => option!.click())
+    await settle()
+    expect(host.querySelectorAll('section.lane').length).toBe(0)
+    expect(host.querySelector('.board-empty')?.textContent).toBe('No tasks match.')
     act(() => root.unmount())
     host.remove()
   })

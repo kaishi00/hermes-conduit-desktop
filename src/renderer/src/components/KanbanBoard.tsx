@@ -93,6 +93,8 @@ export function KanbanBoard({ connected, bots: ownBots, tiles = [], hostBadge, s
 
   const botTitle = (name?: string) => (name ? bots?.find(b => b.name === name)?.title ?? name : t('Unassigned'))
   const searching = query.trim() !== ''
+  // Search or the Assigned to filter: a lane they empty says so, not that the board has nothing.
+  const filtering = searching || who !== ANYONE
   const columns = useMemo(
     () =>
       (kanban.board?.columns ?? []).map(column => ({
@@ -186,11 +188,18 @@ export function KanbanBoard({ connected, bots: ownBots, tiles = [], hostBadge, s
     openedOn.current = key
     setOpenId(null)
     setComposing(false)
-    // Another board starts folded and filtered afresh: its people and its empty lanes are its own.
+  }, [kanban.slug, kanban.host])
+  // Another board starts folded and filtered afresh: its people and its empty lanes are its own. With no board
+  // picked that includes another client changing which board Hermes calls current.
+  const viewOf = `${kanban.host ?? ''}\n${kanban.slug ?? shownBoard?.slug ?? ''}`
+  const viewOn = useRef(viewOf)
+  useEffect(() => {
+    if (viewOn.current === viewOf) return
+    viewOn.current = viewOf
     setOpened(new Set())
     setAllDone(false)
     setWho(ANYONE)
-  }, [kanban.slug, kanban.host])
+  }, [viewOf])
   // A chat's task: its board, then the task, after the effect above has closed whatever the last board had open.
   const focused = useRef(0)
   const { pickBoard } = kanban
@@ -311,7 +320,7 @@ export function KanbanBoard({ connected, bots: ownBots, tiles = [], hostBadge, s
   )
 
   function laneCards(column: { name: string; tasks: KanbanTask[] }) {
-    if (!column.tasks.length) return <div className="lane-empty meta">{searching ? '—' : t('No tasks')}</div>
+    if (!column.tasks.length) return <div className="lane-empty meta">{filtering ? '—' : t('No tasks')}</div>
     if (column.name === 'blocked') {
       const groups = blockGroups(column.tasks)
       if (!groups) return column.tasks.map(task => card(task, column.name))
@@ -560,7 +569,7 @@ export function KanbanBoard({ connected, bots: ownBots, tiles = [], hostBadge, s
                 </BoardLane>
               )
             })}
-            {!shown.length ? <div className="board-empty meta">{searching ? t('No tasks match.') : t('No tasks on this board yet.')}</div> : null}
+            {!shown.length ? <div className="board-empty meta">{filtering ? t('No tasks match.') : t('No tasks on this board yet.')}</div> : null}
           </div>
         </div>
         <DragOverlay dropAnimation={null}>
@@ -745,14 +754,23 @@ export function TaskPanel({
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose, editing])
 
-  // The ⋯ menu closes on a click anywhere else.
+  // The ⋯ menu closes on a click anywhere else, or on Escape, which then leaves the panel open.
   useEffect(() => {
     if (!moreOpen) return
     const close = (e: MouseEvent) => {
       if (!(e.target as Element | null)?.closest?.('.task-more')) setMoreOpen(false)
     }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.stopImmediatePropagation()
+      setMoreOpen(false)
+    }
     window.addEventListener('mousedown', close)
-    return () => window.removeEventListener('mousedown', close)
+    window.addEventListener('keydown', onKey, true)
+    return () => {
+      window.removeEventListener('mousedown', close)
+      window.removeEventListener('keydown', onKey, true)
+    }
   }, [moreOpen])
 
   async function run(work: () => Promise<void>) {
