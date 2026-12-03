@@ -155,6 +155,7 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
     setSideId(null)
     setSideData(null)
     setSideTurnsDone(0)
+    sideTurnsNow.current = 0
     sideWasRunning.current = false
     sideContext.current = ''
     sideTitle.current = ''
