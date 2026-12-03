@@ -17,7 +17,6 @@ import {
   type RoomLinkInvite,
   type RoomLinksList
 } from '../state/roomLinks'
-import { Icon } from './icons'
 import { RoomSetupSection } from './RoomSetupSection'
 import { LinkAsksSection } from './LinkAsksSection'
 import { LINK_ASKS_CAPABILITY } from '../state/linkAsks'
@@ -27,6 +26,7 @@ import { ROOM_DASHBOARD_PROFILES_CAPABILITY, ROOM_SETUP_CAPABILITY } from '../st
 import { useMouseBack } from '../state/mouseBack'
 import { ask } from '../state/dialogs'
 import { inSelectMenu, Select } from './Select'
+import { SettingsBack } from './SettingsBack'
 
 const client = roomLinksClient((method, path, body, timeoutMs) => gateway.http(method, path, body, timeoutMs))
 
@@ -195,9 +195,7 @@ export function MultiplayerPage({
   return (
     <div className="pset">
       <div className="pulse-head">
-        <button className="staged-remove" aria-label={t('Back')} title={t('Back')} onClick={onBack}>
-          <Icon name="back" />
-        </button>
+        <SettingsBack onBack={onBack} />
         <h1>{t('Multiplayer')}</h1>
         <span className="spacer" />
         {bots.length > 1 && capabilities.includes(ROOM_SETUP_CAPABILITY) ? (

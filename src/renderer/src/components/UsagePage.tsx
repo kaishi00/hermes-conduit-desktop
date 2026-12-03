@@ -30,10 +30,10 @@ import {
   type UsageReport
 } from '../state/usage'
 import { ProviderLogo } from './ProviderLogo'
-import { Icon } from './icons'
 import { useMouseBack } from '../state/mouseBack'
 import { Select } from './Select'
 import { PageLoading } from './PageLoading'
+import { SettingsBack } from './SettingsBack'
 
 interface Props {
   /** The profiles to choose from, when there's more than one. */
@@ -246,9 +246,7 @@ export function UsagePage({ bots, profile: initialProfile, onBack }: Props) {
   return (
     <div className="pset usage">
       <div className="pulse-head">
-        <button className="staged-remove" aria-label={t('Back')} title={t('Back')} onClick={onBack}>
-          <Icon name="back" />
-        </button>
+        <SettingsBack onBack={onBack} />
         <h1>{t('Usage')}</h1>
         <span className="spacer" />
         <button className="secondary" disabled={loading} onClick={() => void load()}>

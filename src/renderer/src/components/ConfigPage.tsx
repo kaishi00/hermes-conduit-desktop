@@ -16,11 +16,11 @@ import {
   type Http,
   type Section
 } from '../state/profileConfig'
-import { Icon } from './icons'
 import { configSettingId } from '../state/settingsIndex'
 import { useMouseBack } from '../state/mouseBack'
 import { Select } from './Select'
 import { PageLoading } from './PageLoading'
+import { SettingsBack } from './SettingsBack'
 
 const http: Http = (method, path, body) => gateway.http(method, path, body)
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
@@ -101,9 +101,7 @@ export function ConfigPage({ title, subtitle, sections, bots, profile: initialPr
   return (
     <div className="pset">
       <div className="pulse-head">
-        <button className="staged-remove" aria-label={t('Back')} title={t('Back')} onClick={onBack}>
-          <Icon name="back" />
-        </button>
+        <SettingsBack onBack={onBack} />
         <h1>{title}</h1>
         <span className="spacer" />
         {bots.length > 1 ? (

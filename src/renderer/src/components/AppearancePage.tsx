@@ -27,6 +27,7 @@ import { APP_ICONS, appIconUrl, chooseAppIcon, useAppIcon } from '../state/appIc
 import { useMouseBack } from '../state/mouseBack'
 import type { PersonPicture } from '../state/useRoomLooks'
 import { YourPicture } from './YourPicture'
+import { SettingsBack } from './SettingsBack'
 
 const pageTitle = (page: LaunchPage) =>
   page === 'bots' ? t('Bots') : page === 'chats' ? t('Chats') : page === 'tasks' ? t('Tasks') : page === 'pulse' ? t('Pulse') : t('Artifacts')
@@ -108,9 +109,7 @@ export function AppearancePage({
   return (
     <div className="pset">
       <div className="pulse-head">
-        <button className="staged-remove" aria-label={t('Back')} title={t('Back')} onClick={onBack}>
-          <Icon name="back" />
-        </button>
+        <SettingsBack onBack={onBack} />
         <h1>{t('Appearance')}</h1>
       </div>
 

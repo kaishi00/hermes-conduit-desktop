@@ -21,7 +21,9 @@ import { ChatList, type MoveTarget } from './components/ChatList'
 import { IPhoneAppCard, IPhoneAppPanel, SignInYourIphone } from './components/IPhoneApp'
 import { useOfferIphone } from './state/useOfferIphone'
 import { PROFILE_COLUMN_WIDTH } from './components/ProfileColumn'
-import { SettingsProfileCard, settingsProfileTile } from './components/SettingsProfile'
+import { SettingsProfilePicker, settingsProfileTile } from './components/SettingsProfile'
+import { SettingsBack, SettingsBackShown } from './components/SettingsBack'
+import { SettingsNav } from './components/SettingsNav'
 import { SettingsSearchField, SettingsSearchResults } from './components/SettingsSearch'
 import { SETTINGS_PAGES, searchSettings, settingsIndex, type IndexedSetting, type SettingsPage } from './state/settingsIndex'
 import { revealSetting } from './state/revealSetting'
@@ -4132,15 +4134,16 @@ function SettingsSubpage({ title, onBack, children }: { title: string; onBack: (
   return (
     <div className="pset">
       <div className="pulse-head">
-        <button className="staged-remove" aria-label={t('Back')} title={t('Back')} onClick={onBack}>
-          <Icon name="back" />
-        </button>
+        <SettingsBack onBack={onBack} />
         <h1>{title}</h1>
       </div>
       {children}
     </div>
   )
 }
+
+/** The page Settings showed last, opened again when Settings comes back in this window. */
+let lastSettingsPage: Exclude<SettingsPage, 'main'> = 'chat'
 
 /** Settings' scrolling pane, the same element for every page, so Back can put it where it was. */
 function SettingsPane({ pane, children }: { pane: RefObject<HTMLElement | null>; children: ReactNode }) {
@@ -4235,14 +4238,21 @@ function Settings({
   const [notifications, setNotifications] = useState(notificationsEnabled)
   const [readAloudOn, setReadAloudOn] = useState(readsRepliesAloud)
   const [speed, setSpeed] = useState(readAloudSpeed)
+  // 'main' is Settings with no page asked for: a search's results while it holds words, else the page shown last.
   const [page, setPage] = useState<SettingsPage>('main')
+  const [lastPage, setLastPage] = useState(lastSettingsPage)
+  useEffect(() => {
+    if (page === 'main') return
+    lastSettingsPage = page
+    setLastPage(page)
+  }, [page])
   // Voice's own pages, Listens with and Speaks with (hermes-conduit#3724).
   const [voicePage, setVoicePage] = useState<'listens' | 'speaks' | null>(null)
   useEffect(() => setVoicePage(null), [page])
-  const speaksWithTitle = useSpeaksWithTitle(profile, page === 'voice' ? voicePage : 'closed')
   // Back from a page lands where Settings was, on the row it was opened from.
   const pane = useRef<HTMLElement>(null)
-  useBackScroll(page, pane)
+  // The sidebar and the pane: a search's profile result lands on the sidebar's picker.
+  const root = useRef<HTMLDivElement>(null)
   // Multiplayer shows while the host's plugin keeps Links.
   const [pluginCapabilities, setPluginCapabilities] = useState<string[]>([])
   const linksServed = pluginCapabilities.includes(ROOM_LINKS_CAPABILITY)
@@ -4258,8 +4268,8 @@ function Settings({
   // Settings home's own rows that are drawn here (the profile card, once there's a profile to show): the rest aren't offered.
   const [homeRows, setHomeRows] = useState<ReadonlySet<string>>(new Set())
   useLayoutEffect(() => {
-    if (!searching || !pane.current) return
-    const drawn = new Set([...pane.current.querySelectorAll<HTMLElement>('[data-setting]')].map(el => el.dataset.setting!))
+    if (!searching || !root.current) return
+    const drawn = new Set([...root.current.querySelectorAll<HTMLElement>('[data-setting]')].map(el => el.dataset.setting!))
     setHomeRows(previous => (previous.size === drawn.size && [...drawn].every(id => previous.has(id)) ? previous : drawn))
   }, [searching, query])
   const results = useMemo(() => {
@@ -4297,10 +4307,10 @@ function Settings({
     setFound({ ids: entry.id.startsWith('page.') ? [] : [entry.id, ...(entry.fallback ? [entry.fallback] : [])], n: Date.now() })
   }
   useEffect(() => {
-    if (!found || !pane.current) return
-    return revealSetting(pane.current, found.ids)
+    if (!found || !root.current) return
+    return revealSetting(root.current, found.ids)
   }, [found])
-  // ⌘F (Ctrl+F) here: back to Settings home, in its search field.
+  // ⌘F (Ctrl+F) here: the sidebar's search field, with its results if it holds words.
   const [searchAsked, setSearchAsked] = useState(0)
   useEffect(() => {
     const ask = () => {
@@ -4367,9 +4377,64 @@ function Settings({
     setPage('multiplayer')
     onLinkRequestTaken()
   }, [linkRequest, onLinkRequestTaken])
-  if (page === 'voice' && voicePage)
+  // A page with no row in the sidebar now (People's, without the plugin's Links or directory) or one that needs
+  // Hermes while it's away isn't opened again by itself: Chat is, as the sidebar's first.
+  const pageShown = (to: Exclude<SettingsPage, 'main'>) =>
+    to === 'multiplayer' ? linksServed && Boolean(status.url) : to === 'directory' ? directoryServed : true
+  const pageOff = (to: Exclude<SettingsPage, 'main'>) => (SETTINGS_PAGES[to].needs !== undefined && status.phase !== 'open' ? t('Not connected to Hermes.') : null)
+  const view: SettingsPage = page !== 'main' ? page : searching ? 'main' : pageShown(lastPage) && !pageOff(lastPage) ? lastPage : 'chat'
+  // Back from a page lands where Settings was: the results on the one it was opened from.
+  useBackScroll(view, pane)
+  const speaksWithTitle = useSpeaksWithTitle(profile, view === 'voice' ? voicePage : 'closed')
+  const matches = searching ? results.reduce((counts, entry) => (entry.page === 'main' ? counts : counts.set(entry.page, (counts.get(entry.page) ?? 0) + 1)), new Map<Exclude<SettingsPage, 'main'>, number>()) : null
+  const connection = status.phase === 'open' ? 'open' : status.phase === 'connecting' ? 'connecting' : 'closed'
+  // Every page is drawn in the same frame, so the sidebar and the scrolling pane stay the same elements from page to page.
+  const frame = (children: ReactNode) => (
+    <div className="settings-split" ref={root}>
+      <aside className="settings-sidebar">
+        <h1>{t('Settings')}</h1>
+        <SettingsProfilePicker tiles={profileTiles} profile={profile} badgeFor={tileBadge} onPick={onPickProfile} />
+        <SettingsSearchField
+          query={query}
+          onQuery={typed => {
+            setQuery(typed)
+            setPage('main')
+          }}
+          onFocus={() => {
+            if (query.trim() && page !== 'main') {
+              opened.current = null
+              setPage('main')
+            }
+          }}
+          field={searchField}
+          onFirst={open => {
+            const first = results.find(entry => !unavailable(entry))
+            if (open && first) openFound(first)
+            else if (!open) resultList.current?.querySelector<HTMLElement>('button:not(:disabled)')?.focus()
+          }}
+        />
+        <SettingsNav
+          page={view === 'main' ? null : view}
+          shown={pageShown}
+          disabled={pageOff}
+          matches={matches}
+          connection={connection}
+          onOpen={to => {
+            opened.current = null
+            setPage(to)
+          }}
+          onEditProfile={onEditProfile}
+        />
+      </aside>
+      {/* A page's own Back only while a search's results wait behind it: the sidebar shows where you are. */}
+      <SettingsBackShown.Provider value={query.trim() !== ''}>
+        <SettingsPane pane={pane}>{children}</SettingsPane>
+      </SettingsBackShown.Provider>
+    </div>
+  )
+  if (view === 'voice' && voicePage)
     return (
-      <SettingsPane pane={pane}>
+      frame(<>
         <SettingsSubpage title={voicePage === 'listens' ? t('Listens with') : t('Speaks with')} onBack={() => setVoicePage(null)}>
           <div className="settings-card settings-card-single">
             <div className="voice-mode-settings">
@@ -4382,11 +4447,11 @@ function Settings({
             </div>
           </div>
         </SettingsSubpage>
-      </SettingsPane>
+      </>)
     )
-  if (page === 'voice')
+  if (view === 'voice')
     return (
-      <SettingsPane pane={pane}>
+      frame(<>
         <SettingsSubpage title={t('Voice')} onBack={() => setPage('main')}>
           <dl className="settings-card">
             <dt data-setting="voice.mode">{t('Voice mode')}</dt>
@@ -4446,27 +4511,27 @@ function Settings({
             ) : null}
           </dl>
         </SettingsSubpage>
-      </SettingsPane>
+      </>)
     )
-  if (page === 'calls')
+  if (view === 'calls')
     return (
-      <SettingsPane pane={pane}>
+      frame(<>
         <SettingsSubpage title={t('Calls from Hermes')} onBack={() => setPage('main')}>
           <div className="settings-card settings-card-single">
             <HermesCallSettings profile={profile} onNewChat={onNewChatWith} />
           </div>
         </SettingsSubpage>
-      </SettingsPane>
+      </>)
     )
-  if (page === 'usage')
+  if (view === 'usage')
     return (
-      <SettingsPane pane={pane}>
+      frame(<>
         <UsagePage bots={bots} profile={profile} onBack={() => setPage('main')} />
-      </SettingsPane>
+      </>)
     )
-  if (page === 'models')
+  if (view === 'models')
     return (
-      <SettingsPane pane={pane}>
+      frame(<>
         <ModelsPage
           key={modelsProfile ? `link:${modelsProfile.n}` : 'models'}
           bots={bots}
@@ -4476,11 +4541,11 @@ function Settings({
             setPage('main')
           }}
         />
-      </SettingsPane>
+      </>)
     )
-  if (page === 'appearance')
+  if (view === 'appearance')
     return (
-      <SettingsPane pane={pane}>
+      frame(<>
         <AppearancePage host={status.url ?? ''} onBack={() => setPage('main')} onOpensOn={onOpensOn} opensHere={opensHere} personPicture={personPicture}>
           <section className="pset-section">
             <h2 data-setting="appearance.language">{t('Language')}</h2>
@@ -4507,11 +4572,11 @@ function Settings({
             </Select>
           </section>
         </AppearancePage>
-      </SettingsPane>
+      </>)
     )
-  if (page === 'multiplayer' && status.url)
+  if (view === 'multiplayer' && status.url)
     return (
-      <SettingsPane pane={pane}>
+      frame(<>
         <MultiplayerPage
           host={status.url}
           capabilities={pluginCapabilities}
@@ -4521,24 +4586,24 @@ function Settings({
           personPicture={personPicture}
           onBack={() => setPage('main')}
         />
-      </SettingsPane>
+      </>)
     )
-  if (page === 'vault')
+  if (view === 'vault')
     return (
-      <SettingsPane pane={pane}>
+      frame(<>
         <VaultPage bots={bots} profile={profile} onBack={() => setPage('main')} />
-      </SettingsPane>
+      </>)
     )
-  if (page === 'plugin')
+  if (view === 'plugin')
     return (
-      <SettingsPane pane={pane}>
+      frame(<>
         <ConduitPluginPage onBack={() => setPage('main')} />
-      </SettingsPane>
+      </>)
     )
   // Pulse's settings, also behind the Pulse page's gear: Hermes and the plugin say "Settings > Pulse" (desktop#398).
-  if (page === 'iphone')
+  if (view === 'iphone')
     return (
-      <SettingsPane pane={pane}>
+      frame(<>
         <SettingsSubpage title={t('Conduit on iPhone')} onBack={() => setPage('main')}>
           <div className="settings-card settings-card-single">
             <IPhoneAppPanel />
@@ -4547,23 +4612,23 @@ function Settings({
             <SignInYourIphone />
           </div>
         </SettingsSubpage>
-      </SettingsPane>
+      </>)
     )
-  if (page === 'directory')
+  if (view === 'directory')
     return (
-      <SettingsPane pane={pane}>
+      frame(<>
         <BotDirectoryPage profile={profile} onBack={() => setPage('main')} />
-      </SettingsPane>
+      </>)
     )
-  if (page === 'pulse')
+  if (view === 'pulse')
     return (
-      <SettingsPane pane={pane}>
+      frame(<>
         <PulseSettings onBack={() => setPage('main')} onChanged={() => undefined} bots={pulseBots} connected={status?.phase === 'open'} />
-      </SettingsPane>
+      </>)
     )
-  if (page === 'chat')
+  if (view === 'chat')
     return (
-      <SettingsPane pane={pane}>
+      frame(<>
         <ConfigPage
           title={t('Chat')}
           subtitle={SETTINGS_PAGES.chat.detail()}
@@ -4597,37 +4662,37 @@ function Settings({
           <PromptCacheSetting />
           <PredictiveSettings />
         </ConfigPage>
-      </SettingsPane>
+      </>)
     )
-  if (page === 'workspace' || page === 'advanced')
+  if (view === 'workspace' || view === 'advanced')
     return (
-      <SettingsPane pane={pane}>
+      frame(<>
         <ConfigPage
-          key={page}
-          title={page === 'workspace' ? t('Approvals & safety') : t('Advanced')}
+          key={view}
+          title={view === 'workspace' ? t('Approvals & safety') : t('Advanced')}
           subtitle={
-            page === 'workspace'
+            view === 'workspace'
               ? t('Working defaults and safeguards for this profile.')
               : t('Limits and runtime defaults for this profile. Most profiles never need to change these.')
           }
-          sections={page === 'workspace' ? workspaceSections : advancedSections}
+          sections={view === 'workspace' ? workspaceSections : advancedSections}
           bots={bots}
           profile={profile}
           onBack={() => setPage('main')}
         >
-          {page === 'workspace' ? <TerminalSettings /> : null}
+          {view === 'workspace' ? <TerminalSettings /> : null}
         </ConfigPage>
-      </SettingsPane>
+      </>)
     )
-  if (page === 'memory')
+  if (view === 'memory')
     return (
-      <SettingsPane pane={pane}>
+      frame(<>
         <MemoryPage bots={bots} profile={profile} onBack={() => setPage('main')} />
-      </SettingsPane>
+      </>)
     )
-  if (page === 'capabilities')
+  if (view === 'capabilities')
     return (
-      <SettingsPane pane={pane}>
+      frame(<>
         <CapabilitiesPage
           bots={bots}
           profile={profile}
@@ -4638,21 +4703,13 @@ function Settings({
             setPage('main')
           }}
         />
-      </SettingsPane>
+      </>)
     )
   const methods = { password: t('User name and password'), token: t('Session token'), open: t('No sign-in'), oidc: t('Browser'), browser: t('Sign-in page') }
   const settingsBadge = (url: string) => hostBadge(status.hosts ?? [], url, hostName)
-  // Settings home holds links only (hermes-conduit's feature map, Settings home): each opens its page.
-  const pageLink = (to: Exclude<SettingsPage, 'main'>, detail?: string) => {
-    const info = SETTINGS_PAGES[to]
-    return <SettingsLink label={info.title()} detail={detail ?? info.detail()} disabled={info.needs !== undefined && status.phase !== 'open'} onOpen={() => setPage(to)} />
-  }
-  const connectionDetail = [status.phase === 'open' ? t('Connected') : status.phase === 'connecting' ? t('Connecting…') : t('Not connected'), status.url ? hostName(status.url) : null]
-    .filter(Boolean)
-    .join(' · ')
-  if (page === 'connection')
+  if (view === 'connection')
     return (
-      <SettingsPane pane={pane}>
+      frame(<>
         <SettingsSubpage title={t('Connection')} onBack={() => setPage('main')}>
           <dl className="settings-card">
             <dt data-setting="connection.status">{t('Connection')}</dt>
@@ -4743,11 +4800,11 @@ function Settings({
             <CombineDashboardsSetting hosts={status.hosts ?? []} />
           </dl>
         </SettingsSubpage>
-      </SettingsPane>
+      </>)
     )
-  if (page === 'keys')
+  if (view === 'keys')
     return (
-      <SettingsPane pane={pane}>
+      frame(<>
         <SettingsSubpage title={t('Keys & Quick Ask')} onBack={() => setPage('main')}>
           <dl className="settings-card">
             <HotkeySetting which="quickAsk" />
@@ -4757,20 +4814,20 @@ function Settings({
             <SettingsLink setting="keys.keyboard" label={t('Keyboard')} detail={t('Keyboard Shortcuts')} onOpen={onShortcuts} />
           </dl>
         </SettingsSubpage>
-      </SettingsPane>
+      </>)
     )
-  if (page === 'browser')
+  if (view === 'browser')
     return (
-      <SettingsPane pane={pane}>
+      frame(<>
         <SettingsSubpage title={t('Browser & this computer')} onBack={() => setPage('main')}>
           <PcControlSetting state={pcControlState} bots={bots} host={status.url ?? ''} />
           <SharedBrowserSetting bots={bots} host={status.url ?? ''} />
         </SettingsSubpage>
-      </SettingsPane>
+      </>)
     )
-  if (page === 'notifications')
+  if (view === 'notifications')
     return (
-      <SettingsPane pane={pane}>
+      frame(<>
         <SettingsSubpage title={t('Notifications')} onBack={() => setPage('main')}>
           <dl className="settings-card">
             <dt data-setting="notifications.replies">{t('Notifications')}</dt>
@@ -4790,11 +4847,11 @@ function Settings({
             <AppBadgeSetting />
           </dl>
         </SettingsSubpage>
-      </SettingsPane>
+      </>)
     )
-  if (page === 'windows')
+  if (view === 'windows')
     return (
-      <SettingsPane pane={pane}>
+      frame(<>
         <SettingsSubpage title={t('Windows & startup')} onBack={() => setPage('main')}>
           <dl className="settings-card">
             <LoginItemSetting />
@@ -4805,11 +4862,11 @@ function Settings({
             <UpdatesSetting />
           </dl>
         </SettingsSubpage>
-      </SettingsPane>
+      </>)
     )
-  if (page === 'help')
+  if (view === 'help')
     return (
-      <SettingsPane pane={pane}>
+      frame(<>
         <SettingsSubpage title={t('Help & privacy')} onBack={() => setPage('main')}>
           <dl className="settings-card">
             <dt data-setting="help.lastCall">{t('Last live call')}</dt>
@@ -4833,80 +4890,15 @@ function Settings({
             </dd>
           </dl>
         </SettingsSubpage>
-      </SettingsPane>
+      </>)
     )
-  return (
-    <SettingsPane pane={pane}>
-      <h1>{t('Settings')}</h1>
-      <SettingsSearchField
-        query={query}
-        onQuery={setQuery}
-        field={searchField}
-        onFirst={open => {
-          const first = results.find(entry => !unavailable(entry))
-          if (open && first) openFound(first)
-          else if (!open) resultList.current?.querySelector<HTMLElement>('button:not(:disabled)')?.focus()
-        }}
-      />
-      {searching ? <SettingsSearchResults results={results} query={query} unavailable={unavailable} onOpen={openFound} onClear={() => setQuery('')} field={searchField} list={resultList} /> : null}
-      {/* Kept drawn while searching, so its rows keep their state and the search knows which are here. */}
-      <div className="settings-home" hidden={searching}>
-        <SettingsProfileCard tiles={profileTiles} profile={profile} badgeFor={tileBadge} onPick={onPickProfile} onEditProfile={onEditProfile} />
-        <section className="settings-group">
-          <h2>{t('Talk to Hermes')}</h2>
-          <dl className="settings-card">
-            {pageLink('chat')}
-            {pageLink('voice')}
-            {pageLink('calls')}
-            {pageLink('keys')}
-          </dl>
-        </section>
-        <section className="settings-group">
-          <h2>{t('How Hermes works')}</h2>
-          <dl className="settings-card">
-            {pageLink('models')}
-            {pageLink('memory')}
-            {pageLink('capabilities')}
-            {pageLink('workspace')}
-            {pageLink('vault')}
-            {pageLink('advanced')}
-          </dl>
-        </section>
-        <section className="settings-group">
-          <h2>{t('What Hermes can see & do')}</h2>
-          <dl className="settings-card">
-            {pageLink('pulse')}
-            {pageLink('browser')}
-          </dl>
-        </section>
-        {linksServed || directoryServed ? (
-          <section className="settings-group">
-            <h2>{t('People')}</h2>
-            <dl className="settings-card">
-              {linksServed ? pageLink('multiplayer') : null}
-              {directoryServed ? pageLink('directory') : null}
-            </dl>
-          </section>
-        ) : null}
-        <section className="settings-group">
-          <h2>{t('This app')}</h2>
-          <dl className="settings-card">
-            {pageLink('appearance')}
-            {pageLink('notifications')}
-            {pageLink('windows')}
-          </dl>
-        </section>
-        <section className="settings-group">
-          <h2>{t('Server & help')}</h2>
-          <dl className="settings-card">
-            {pageLink('connection', connectionDetail)}
-            {pageLink('plugin')}
-            {pageLink('usage')}
-            {pageLink('help')}
-            {pageLink('iphone')}
-          </dl>
-        </section>
-      </div>
-    </SettingsPane>
+  // A search's results, in the pane beside the narrowed sidebar.
+  return frame(
+    searching ? (
+      <>
+        <h1>{t('Results')}</h1>
+        <SettingsSearchResults results={results} query={query} unavailable={unavailable} onOpen={openFound} onClear={() => setQuery('')} field={searchField} list={resultList} />
+      </>
+    ) : null
   )
 }

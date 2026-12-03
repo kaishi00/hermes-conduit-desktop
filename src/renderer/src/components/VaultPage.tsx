@@ -22,6 +22,7 @@ import { useMouseBack } from '../state/mouseBack'
 import { ask } from '../state/dialogs'
 import { Select } from './Select'
 import { isMissingMethod } from '../state/missingMethod'
+import { SettingsBack } from './SettingsBack'
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 const unsupported = isMissingMethod
@@ -124,9 +125,7 @@ export function VaultPage({ bots, profile: initialProfile, onBack }: Props) {
   return (
     <div className="pset">
       <div className="pulse-head">
-        <button className="staged-remove" aria-label={t('Back')} title={t('Back')} onClick={onBack}>
-          <Icon name="back" />
-        </button>
+        <SettingsBack onBack={onBack} />
         <h1>{t('Passwords & logins')}</h1>
         <span className="spacer" />
         {bots.length > 1 ? (

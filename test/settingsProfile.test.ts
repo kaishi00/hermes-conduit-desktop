@@ -22,7 +22,7 @@ const tile = (host: string, name: string, own: boolean, isDefault = false): Tile
 })
 const tiles = [tile('https://a', 'default', true, true), tile('https://a', 'nahida', true), tile('https://b', 'nahida', false)]
 
-describe("Settings' profile card", () => {
+describe("Settings' profile picker", () => {
   it("edits this dashboard's profile, never another dashboard's namesake, and falls back to the main profile", async () => {
     const { settingsProfileTile } = (await import(/* @vite-ignore */ path)) as { settingsProfileTile: (tiles: Tile[], profile: string) => Tile | null }
     expect(settingsProfileTile(tiles, 'Nahida')?.key).toBe('https://a\u001fnahida')
@@ -30,23 +30,26 @@ describe("Settings' profile card", () => {
     expect(settingsProfileTile([tiles[2]!], 'nahida')).toBeNull()
   })
 
-  it('names the profile and offers every profile in a dropdown with two or more', async () => {
-    const { SettingsProfileCard } = (await import(/* @vite-ignore */ path)) as { SettingsProfileCard: unknown }
-    const props = { profile: 'nahida', badgeFor: () => null, onPick: () => {}, onEditProfile: () => {} }
-    const many = renderToStaticMarkup(createElement(SettingsProfileCard as never, { ...props, tiles }))
-    expect(many).toContain('<h2>Nahida</h2>')
+  it('offers every profile in a dropdown with two or more, and names the one alone', async () => {
+    const { SettingsProfilePicker } = (await import(/* @vite-ignore */ path)) as { SettingsProfilePicker: unknown }
+    const props = { profile: 'nahida', badgeFor: () => null, onPick: () => {} }
+    const many = renderToStaticMarkup(createElement(SettingsProfilePicker as never, { ...props, tiles }))
     expect(many).toContain('conduit-select')
-    expect(many).toContain('Edit profile')
-    const one = renderToStaticMarkup(createElement(SettingsProfileCard as never, { ...props, tiles: [tiles[1]] }))
+    expect(many).toContain('Nahida')
+    // A search's Profile result lands on it.
+    expect(many).toContain('data-setting="main.profile"')
+    // Edit profile is How Hermes works' own row in the sidebar, as on the phone.
+    expect(many).not.toContain('Edit profile')
+    const one = renderToStaticMarkup(createElement(SettingsProfilePicker as never, { ...props, tiles: [tiles[1]] }))
     expect(one).not.toContain('conduit-select')
     expect(one).toContain('settings-profile-name')
   })
 
   it("names no profile by its id before the profiles are read", async () => {
-    const { SettingsProfileCard } = (await import(/* @vite-ignore */ path)) as { SettingsProfileCard: unknown }
-    const html = renderToStaticMarkup(createElement(SettingsProfileCard as never, { profile: 'default', tiles: [], badgeFor: () => null, onPick: () => {} }))
-    expect(html).toContain('<h2>Profile</h2>')
-    expect(html).not.toContain('default')
+    const { SettingsProfilePicker } = (await import(/* @vite-ignore */ path)) as { SettingsProfilePicker: unknown }
+    const html = renderToStaticMarkup(createElement(SettingsProfilePicker as never, { profile: 'default', tiles: [], badgeFor: () => null, onPick: () => {} }))
+    expect(html).toContain('>Profile</span>')
+    expect(html).not.toContain('>default<')
   })
 
   it("reads a face-and-name label's text, as typeahead matches it", async () => {
