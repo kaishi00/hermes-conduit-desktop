@@ -91,7 +91,13 @@ const QUESTION_SCOPE = "Only the calls since the user's last message: earlier tu
 const EXPLAIN_HEAD = 'Look back at these tool calls you made earlier in this chat'
 const EXPLAIN_SCOPE = 'Tell only this run, nothing that came before or after.'
 
-function body(language: string, count: number): string {
+/**
+ * `pinned` repeats the language at the end, so a model doesn't drift into
+ * another one (an English chat's summary came back in Chinese: Eric,
+ * 2026-12-03). The body without it is still recognized, so an older
+ * device's question stays hidden.
+ */
+function body(language: string, count: number, pinned = true): string {
   return (
     `In ${language}, tell the user, looking back, what those steps did and what each one was for: ` +
     'what you were looking for, why each step followed the one before, and where a result led you to try something else. ' +
@@ -101,6 +107,7 @@ function body(language: string, count: number): string {
     `One natural, flowing paragraph of at most ${count} words, first person, past tense: ` +
     'no list, headings or preamble, and nothing about how many calls there were. ' +
     "It labels those steps, folded, in the user's chat app. " +
+    (pinned ? `Write it in ${language} only, whatever language the chat, the steps or their results are in. ` : '') +
     'Reply with the paragraph only.'
   )
 }
@@ -141,7 +148,8 @@ export function isQuestion(text: string | null | undefined): boolean {
     const count = text.slice(tell).match(/at most (\d+) words/)
     if (lead < 0 || !count) return false
     const language = text.slice(lead + 3, tell)
-    return [body, bodyBefore25].some(make => {
+    const bodies = [body, (l: string, c: number) => body(l, c, false), bodyBefore25]
+    return bodies.some(make => {
       const told = make(language, Number(count[1]))
       if (text.startsWith(QUESTION_HEAD)) return text === `${QUESTION_HEAD}. ${QUESTION_SCOPE} ${told}`
       if (text.startsWith(`${EXPLAIN_HEAD}:\n`)) return text.endsWith(`\n${EXPLAIN_SCOPE} ${told}`)

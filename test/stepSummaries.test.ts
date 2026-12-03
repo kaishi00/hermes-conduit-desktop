@@ -32,6 +32,15 @@ describe('step summaries', () => {
     expect(isQuestion(q)).toBe(true)
     expect(isQuestion(q.replace('first person', 'third person'))).toBe(false)
   })
+  it('repeats the language at the end, and still hides the question without it', () => {
+    const pin = 'Write it in German only, whatever language the chat, the steps or their results are in. '
+    const q = question('German', 18)
+    expect(q.endsWith(`${pin}Reply with the paragraph only.`)).toBe(true)
+    expect(explainQuestion('German', 36, [tool('call_aaaaaaaaaaaa')]).endsWith(`${pin}Reply with the paragraph only.`)).toBe(true)
+    const unpinned = q.replace(pin, '')
+    expect(unpinned).not.toBe(q)
+    expect(isQuestion(unpinned)).toBe(true)
+  })
   it('still hides the question a device before 2.5 asks', () => {
     const before =
       "Look back at the tool calls you made just before your last reply. Only the calls since the user's last message: earlier turns are context, not part of this story. " +
