@@ -52209,7 +52209,7 @@
     "ko": "찾을 수 있는 대상을 변경하지 못했습니다. 다시 시도하세요.",
     "pl": "Nie udało się zmienić, kto może to znaleźć. Spróbuj ponownie.",
     "pt-BR": "Não foi possível mudar quem pode encontrar. Tente de novo.",
-    "ru": "Не удалось изменить, кто может это найти. Попробуйте ещё раз.",
+    "ru": "Не удалось изменить, кто видит запись. Попробуйте ещё раз.",
     "tr": "Kimin bulabileceği değiştirilemedi. Tekrar dene.",
     "zh-Hans": "无法更改谁能找到它。请重试。",
     "zh-Hant": "無法變更誰能找到它。請再試一次。"
@@ -52239,7 +52239,7 @@
     "ko": "다른 봇들이 “{title}” 항목을 더 이상 찾지 못합니다. {bot}은(는) 그대로 가지고 있으며 다시 등록할 수 있습니다.",
     "pl": "Twoje inne boty przestaną znajdować „{title}”. {bot} nadal to ma; może to zarejestrować ponownie.",
     "pt-BR": "Seus outros bots deixam de encontrar “{title}”. {bot} continua com ele; pode registrá-lo de novo.",
-    "ru": "Другие ваши боты перестанут находить «{title}». {bot} сохранит это и сможет зарегистрировать снова.",
+    "ru": "Другие боты перестанут видеть «{title}» в справочнике. Сам файл останется у бота {bot}, он сможет добавить запись снова.",
     "tr": "Diğer botların artık “{title}” kaydını bulamaz. {bot} onu saklamaya devam eder; yeniden kaydedebilir.",
     "zh-Hans": "你的其他机器人将找不到“{title}”。{bot} 仍保留它，可以再次登记。",
     "zh-Hant": "你的其他機器人將找不到「{title}」。{bot} 仍保留它，可以再次登記。"
@@ -52269,7 +52269,7 @@
     "ko": "보유",
     "pl": "Posiada",
     "pt-BR": "Possui",
-    "ru": "Хранит",
+    "ru": "Справочник",
     "tr": "Sahip oldukları",
     "zh-Hans": "持有",
     "zh-Hant": "持有"
@@ -52284,7 +52284,7 @@
     "ko": "{bot}이(가) 봇 디렉터리에 등록한, 가지고 있거나 관리하거나 가져올 수 있는 것입니다. 다른 봇들이 누구에게 요청할지 알 수 있습니다. 제목, 짧은 설명, 위치만 있고 내용은 없습니다.",
     "pl": "To, co {bot} zgłosił w katalogu botów, że ma, aktualizuje lub może zdobyć, żeby Twoje inne boty wiedziały, kogo zapytać. Tylko tytuły, krótkie opisy i miejsca, nigdy zawartość.",
     "pt-BR": "O que {bot} informou ao diretório de bots que tem, mantém ou pode conseguir, para que seus outros bots saibam pedir a ele. Só títulos, descrições curtas e locais, nunca o conteúdo.",
-    "ru": "То, что {bot} указал в справочнике ботов как имеющееся у него, поддерживаемое или доступное, чтобы другие ваши боты знали, к кому обращаться. Только названия, краткие описания и места, никогда не содержимое.",
+    "ru": "Здесь то, что {bot} записал в справочник, чтобы другие боты знали, к кому обратиться. Только названия и короткие описания, сами файлы и данные остаются у бота.",
     "tr": "{bot} adlı botun bot dizinine bildirdiği, sahip olduğu, güncel tuttuğu ya da edinebildiği şeyler; böylece diğer botların ona sorması gerektiğini bilir. Yalnızca başlıklar, kısa açıklamalar ve konumlar, asla içerik değil.",
     "zh-Hans": "{bot} 在机器人目录中登记的、它拥有、维护或可获取的内容，让你的其他机器人知道该找它。只有标题、简短说明和位置，从不包含内容。",
     "zh-Hant": "{bot} 在機器人目錄中登記的、它擁有、維護或可取得的內容，讓你的其他機器人知道該找它。只有標題、簡短說明和位置，從不包含內容。"
@@ -52299,7 +52299,7 @@
     "ko": "아직 등록된 항목이 없습니다. 다른 봇에게 필요할 수 있는 것을 가지고 있으면 {bot}이(가) 등록합니다.",
     "pl": "Nic jeszcze nie zarejestrowano. {bot} dodaje to, co ma, gdy innemu botowi może się to przydać.",
     "pt-BR": "Nada registrado ainda. {bot} adiciona o que tem quando outro bot pode precisar.",
-    "ru": "Пока ничего не зарегистрировано. {bot} добавляет то, что у него есть, когда это может понадобиться другому боту.",
+    "ru": "Записей пока нет. {bot} сам добавит сюда то, что может пригодиться другим ботам.",
     "tr": "Henüz kayıtlı bir şey yok. {bot}, başka bir botun ihtiyaç duyabileceği şeyleri ekler.",
     "zh-Hans": "还没有登记任何内容。当其他机器人可能需要时，{bot} 会登记它持有的内容。",
     "zh-Hant": "還沒有登記任何內容。當其他機器人可能需要時，{bot} 會登記它持有的內容。"
@@ -52389,7 +52389,7 @@
     "ko": "{when} 파일 있음",
     "pl": "Plik był {when}",
     "pt-BR": "Arquivo presente {when}",
-    "ru": "Файл был на месте {when}",
+    "ru": "Файл найден {when}",
     "tr": "{when} dosya vardı",
     "zh-Hans": "{when}文件存在",
     "zh-Hant": "{when}檔案存在"
@@ -52404,7 +52404,7 @@
     "ko": "{when} 파일 없음",
     "pl": "Brak pliku {when}",
     "pt-BR": "Arquivo ausente {when}",
-    "ru": "Файла не было {when}",
+    "ru": "Файл не найден {when}",
     "tr": "{when} dosya yoktu",
     "zh-Hans": "{when}文件缺失",
     "zh-Hant": "{when}檔案遺失"
@@ -52419,7 +52419,7 @@
     "ko": "찾을 수 있음",
     "pl": "Znajdą",
     "pt-BR": "Podem encontrar",
-    "ru": "Находят",
+    "ru": "Видят",
     "tr": "Bulabilenler",
     "zh-Hans": "可被找到",
     "zh-Hant": "可被找到"
@@ -52434,7 +52434,7 @@
     "ko": "카테고리 설정 따름",
     "pl": "Jak jego kategoria",
     "pt-BR": "Como a categoria",
-    "ru": "Как у категории",
+    "ru": "По правилу категории",
     "tr": "Kategorisi gibi",
     "zh-Hans": "跟随类别设置",
     "zh-Hant": "跟隨類別設定"
