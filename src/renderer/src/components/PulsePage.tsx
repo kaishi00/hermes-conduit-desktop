@@ -115,10 +115,11 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
   const [asking, setAsking] = useState(false)
   const [asked, setAsked] = useState<{ id: number; at: number } | null>(null)
   const takesAsks = availability === 'on' && !!capabilities?.includes(ASKS_CAPABILITY)
+  // The note stays until the forget goes through, so a failed Undo can be tried again.
   const undoAsked = async (id: number) => {
-    setAsked(null)
     try {
       await gateway.http('POST', `${PULSE}/memory/forget`, { id })
+      setAsked(current => (current?.id === id ? null : current))
     } catch (e) {
       setNote(refusalText(e))
     }

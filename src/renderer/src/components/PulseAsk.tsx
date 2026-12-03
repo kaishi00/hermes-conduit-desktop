@@ -57,7 +57,7 @@ export function PulseAsk({ onAdded, onCancel }: Props) {
       />
       <label className="pulse-ask-when">
         {t('Bring it up')}
-        <input type="datetime-local" className="pset-time" min={localInput(new Date())} value={when} onChange={e => setWhen(e.target.value)} />
+        <input type="datetime-local" step={60} className="pset-time" min={localInput(new Date())} value={when} onChange={e => setWhen(e.target.value)} />
       </label>
       <div className="pulse-ask-actions">
         <button type="button" className="secondary" onClick={onCancel}>
