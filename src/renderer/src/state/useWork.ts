@@ -185,6 +185,9 @@ export function useWorkSessions(profiles: string[], connected: boolean): { sessi
         } else if (!busy && poll) {
           poll()
           poll = null
+          // The last bot this tick read stopped: read them all once more, so one that started meanwhile
+          // without an event is still found before the poll goes quiet.
+          if (!all && targets.length < profiles.length) refreshRosterAgain = true
         }
       } finally {
         reading = false
