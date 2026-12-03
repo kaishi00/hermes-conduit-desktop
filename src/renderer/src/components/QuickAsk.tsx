@@ -21,6 +21,8 @@ import { useBots } from '../state/useBots'
 import { parseProjects, type Project } from '../state/projects'
 import { newChatProjects, projectFor } from '../state/projectFolders'
 import { keepQuickAskPlace, keptQuickAskPlace, placeStillThere, type QuickAskPlace } from '../state/quickAskPlace'
+import { measurePickerChip } from '../state/quickAskPicker'
+import { popOutRequest } from '../state/chatLineage'
 import { HeaderMenu, useHeaderMenu, type HeaderMenuItem } from './HeaderMenu'
 
 /**
@@ -150,23 +152,17 @@ function QuickChat({ status, onNew }: { status: ConnectionStatus; onNew: () => v
       if (chip) menu.setOpen({ x: chip.left, y: chip.top - 6, above: true })
     }
     setPicking(true)
-    if (window.innerHeight >= 300) return at()
-    // Once the window has grown, where the chip now is; a hide or a new question first drops it.
+    // Once the window has grown to the menu's height, where the chip now is; a hide or a new question first drops it.
     pendingPick.current?.()
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const cancel = () => {
-      window.removeEventListener('resize', once)
-      clearTimeout(timer)
+    const cancel = measurePickerChip(window, {
+      ready: () => document.visibilityState === 'visible' && document.hasFocus(),
+      measure: at,
+      drop: () => setPicking(false)
+    })
+    pendingPick.current = () => {
+      cancel()
       pendingPick.current = null
     }
-    const once = () => {
-      cancel()
-      if (document.visibilityState === 'visible' && document.hasFocus()) at()
-      else setPicking(false)
-    }
-    pendingPick.current = cancel
-    window.addEventListener('resize', once)
-    timer = setTimeout(once, 200)
   }
   const pickItems: HeaderMenuItem[] = [
     ...(choices.length > 1
@@ -195,7 +191,11 @@ function QuickChat({ status, onNew }: { status: ConnectionStatus; onNew: () => v
   /** The chat continues in a window of its own; Quick Ask starts fresh for the next question. */
   const popOut = async () => {
     if (!chat.storedId) return
-    const opened = await window.conduit.openChatWindow({ id: chat.storedId, profile: place.profile, title: chat.title, author: shownBot?.title })
+    // A chat compacted while it lived here is filed under its lineage root: its window needs that
+    // id, so a delete there unfiles the chat's category (issue 3658).
+    const opened = await window.conduit.openChatWindow(
+      await popOutRequest(gateway.http, { id: chat.storedId, profile: place.profile, title: chat.title, author: shownBot?.title })
+    )
     if (!opened) {
       // Most likely every chat window is taken; the chat stays here meanwhile.
       void tell(t('Up to {count} chats can have windows of their own. Close one to open another.', { count: CHAT_WINDOW_LIMIT }))

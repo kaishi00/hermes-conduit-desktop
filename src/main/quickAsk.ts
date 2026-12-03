@@ -8,23 +8,21 @@ import { BrowserWindow, screen } from 'electron'
 import { join } from 'node:path'
 import { IPC } from '../shared/ipc'
 import { t } from '../shared/i18n'
+import { QUICK_ASK_FIELD_HEIGHT, QUICK_ASK_HEIGHT } from '../shared/quickAsk'
 import { confineNavigation } from './navigation'
 
 const WIDTH = 680
-/** Just the field, so nothing invisible sits over other apps; a reply grows it. */
-const FIELD_HEIGHT = 128
-const HEIGHT = 460
 
 /** The window height for a reply (true), the field (false), or the field and its staged files (px). */
 export function quickAskHeight(expanded: boolean | number): number {
-  if (typeof expanded === 'boolean') return expanded ? HEIGHT : FIELD_HEIGHT
-  if (!Number.isFinite(expanded)) return FIELD_HEIGHT
-  return Math.min(HEIGHT, Math.max(FIELD_HEIGHT, Math.ceil(expanded)))
+  if (typeof expanded === 'boolean') return expanded ? QUICK_ASK_HEIGHT : QUICK_ASK_FIELD_HEIGHT
+  if (!Number.isFinite(expanded)) return QUICK_ASK_FIELD_HEIGHT
+  return Math.min(QUICK_ASK_HEIGHT, Math.max(QUICK_ASK_FIELD_HEIGHT, Math.ceil(expanded)))
 }
 
 export class QuickAsk {
   private window: BrowserWindow | null = null
-  private height = FIELD_HEIGHT
+  private height = QUICK_ASK_FIELD_HEIGHT
 
   toggle(): void {
     const window = this.ensure()
@@ -73,7 +71,7 @@ export class QuickAsk {
     const height = this.height
     window.setBounds({
       x: Math.round(area.x + (area.width - WIDTH) / 2),
-      y: Math.round(area.y + area.height / 4 + HEIGHT - height),
+      y: Math.round(area.y + area.height / 4 + QUICK_ASK_HEIGHT - height),
       width: WIDTH,
       height
     })
@@ -83,7 +81,7 @@ export class QuickAsk {
     if (this.window && !this.window.isDestroyed()) return this.window
     const window = new BrowserWindow({
       width: WIDTH,
-      height: FIELD_HEIGHT,
+      height: QUICK_ASK_FIELD_HEIGHT,
       show: false,
       frame: false,
       resizable: false,
