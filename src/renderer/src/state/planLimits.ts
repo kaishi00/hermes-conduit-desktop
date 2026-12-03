@@ -44,19 +44,21 @@ export function notePlanLimitsRead(): void {
  * at a time per dashboard and profile. A failed read keeps the last answer.
  */
 export function readPlanLimits(profile: string | undefined, freshMs: number): Promise<void> {
+  // No dashboard to keep it for (a window before it knows its host): nothing it read could be kept or drawn.
+  if (!keptAnswersHost()) return Promise.resolve()
   const key = quotasKey(profile)
   const at = keptAt(key)
   if (at !== null && Date.now() - at < freshMs) return Promise.resolve()
   const flight = `${keptAnswersHost()}\n${key}`
   const running = inFlight.get(flight)
   if (running) return running
-  const host = keptAnswersHost()
+  // The keeper is made now: what another dashboard answered isn't kept under this one's (answerKeeper drops it).
+  const keep = answerKeeper(key)
   const read = gateway
     .rpc('model.options', quotasParams(profile))
     .then(answer => {
-      // What another dashboard answered isn't kept under this one's.
-      if (!answer || typeof answer !== 'object' || keptAnswersHost() !== host) return
-      answerKeeper(key)(answer)
+      if (!answer || typeof answer !== 'object') return
+      keep(answer)
       notePlanLimitsRead()
     })
     .catch(() => undefined)
@@ -99,11 +101,12 @@ export function planAlert(inUse: ProviderQuota | null, now = Date.now()): PlanAl
  * than `freshMs`. Off while `enabled` is false.
  */
 export function usePlanLimits(profile: string | undefined, provider: string | undefined, turn: unknown, freshMs = RING_FRESH_MS, enabled = true) {
-  const [quotas, setQuotas] = useState<ProviderQuota[] | null>(() => keptQuotas(profile))
+  // Held with the profile it's for: the render after a profile switch draws that profile's kept quota, never the last one's.
+  const [held, setHeld] = useState<{ profile?: string; quotas: ProviderQuota[] | null }>(() => ({ profile, quotas: keptQuotas(profile) }))
   useEffect(() => {
     if (!enabled) return
-    setQuotas(keptQuotas(profile))
-    const listener = () => setQuotas(keptQuotas(profile))
+    setHeld({ profile, quotas: keptQuotas(profile) })
+    const listener = () => setHeld({ profile, quotas: keptQuotas(profile) })
     listeners.add(listener)
     return () => {
       listeners.delete(listener)
@@ -113,6 +116,7 @@ export function usePlanLimits(profile: string | undefined, provider: string | un
     if (!enabled) return
     void readPlanLimits(profile, freshMs)
   }, [profile, provider, turn, freshMs, enabled])
+  const quotas = held.profile === profile ? held.quotas : keptQuotas(profile)
   const { inUse, others } = planLimitsFor(enabled ? quotas : null, provider)
   return { inUse, others, alert: planAlert(inUse) }
 }

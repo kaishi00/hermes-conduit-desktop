@@ -24,7 +24,7 @@ import {
   type UsageReport
 } from '../state/usage'
 import { Quota } from './QuotaView'
-import { notePlanLimitsRead, quotasKey } from '../state/planLimits'
+import { notePlanLimitsRead, quotasKey, quotasParams } from '../state/planLimits'
 import { useMouseBack } from '../state/mouseBack'
 import { Select } from './Select'
 import { PageLoading } from './PageLoading'
@@ -109,8 +109,7 @@ export function UsagePage({ bots, profile: initialProfile, onBack }: Props) {
     setLoading(true)
     const path = withProfile(`/api/analytics/usage?days=${days}`, profile)
     const keep = answerKeeper(path)
-    const params: Record<string, unknown> = { explicit_only: true }
-    if (profile && profile !== 'default') params.profile = profile
+    const params = quotasParams(profile)
     const keepQuotas = answerKeeper(quotasKey(profile))
     // All three go out together: the usage route alone takes ten seconds or more on a
     // host with a large library (desktop#444), and the models and quota reads never

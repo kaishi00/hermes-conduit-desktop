@@ -80,6 +80,12 @@ describe('plan limits', () => {
     vi.useRealTimers()
   })
 
+  it('asks nothing with no dashboard to keep the answer for, as a window before it knows its host', async () => {
+    setKeptAnswersHost('')
+    await readPlanLimits(undefined, 0)
+    expect(rpc).not.toHaveBeenCalled()
+  })
+
   it('keeps the last answer when a read fails', async () => {
     await readPlanLimits(undefined, 0)
     rpc.mockImplementationOnce(() => Promise.reject(new Error('rate limited')))

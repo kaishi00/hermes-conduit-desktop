@@ -1211,6 +1211,7 @@ a:hover {
 
 .composer-more-chip {
   padding: 0 9px;
+  position: relative;
 }
 
 /* Hidden as a whole until the last fold, so it takes no gap in the row. */

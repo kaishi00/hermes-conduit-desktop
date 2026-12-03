@@ -1218,8 +1218,8 @@ export function Composer({
             <span className="composer-more">
               <button
                 className="chip chip-button composer-more-chip"
-                aria-label={t('More')}
-                title={t('More')}
+                aria-label={planAlert ? `${t('More')}. ${planAlert.text}` : t('More')}
+                title={planAlert ? `${t('More')}\n${planAlert.text}` : t('More')}
                 aria-haspopup="menu"
                 aria-expanded={moreMenu}
                 onClick={e => {
@@ -1228,6 +1228,8 @@ export function Composer({
                 }}
               >
                 …
+                {/* The ring folds into this chip at the last fold, so its dot does too (hermes-conduit issue 3847). */}
+                {planAlert && onContext ? <span className={`plan-dot ${planAlert.tone}`} /> : null}
               </button>
               {moreMenu && allFolded ? (
                 <div className="host-menu message-menu composer-more-menu" role="menu" aria-label={t('More')}>
@@ -1255,6 +1257,7 @@ export function Composer({
                     >
                       <span className="composer-more-label">{t('Context')}</span>
                       <span className="composer-more-value">{contextPercent}%</span>
+                      {planAlert ? <span className={`composer-more-value provider-header-quota ${planAlert.tone}`}>{planAlert.text}</span> : null}
                     </button>
                   ) : null}
                   {promptCacheShown ? <PromptCacheMenuRow warmUntil={promptCache} /> : null}
