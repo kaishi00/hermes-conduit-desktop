@@ -11,6 +11,7 @@ export function signinsCopiedNote(copied: SigninsCopied, browser: string, bot: s
         : t('Copied your sign-ins from {browser}. Reload a page in {bot}’s browser to see it signed in.', { browser, bot })
   if (copied.failure === 'in-use') return t('{browser} is holding its sign-ins right now. Quit {browser}, then copy again.', { browser })
   if (copied.failure === 'locked') return t('{browser} keeps its sign-ins locked to itself on this computer, so they can’t be copied. Sign in in {bot}’s browser instead.', { browser, bot })
+  if (copied.failure === 'failed') return t('{browser}’s sign-ins couldn’t be copied. Try again in a moment.', { browser })
   if (copied.failure === 'not-found') return t('{browser} isn’t on this computer anymore.', { browser })
   return t('{browser} didn’t answer. Try again in a moment.', { browser })
 }

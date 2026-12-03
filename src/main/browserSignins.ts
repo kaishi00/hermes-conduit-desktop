@@ -315,6 +315,7 @@ export function callDevTools(child: ChildProcess, method: string, params: object
     const finish = (error: Error | null, result?: unknown) => {
       clearTimeout(timer)
       output.off('data', onData)
+      output.off('error', onEnd)
       child.off('exit', onEnd)
       child.off('error', onEnd)
       if (error) reject(error)
@@ -337,6 +338,7 @@ export function callDevTools(child: ChildProcess, method: string, params: object
     const onEnd = () => finish(new Error('no-start'))
     const timer = setTimeout(() => finish(new Error('timeout')), ms)
     output.on('data', onData)
+    output.once('error', onEnd)
     child.once('exit', onEnd)
     child.once('error', onEnd)
     input.write(`${JSON.stringify({ id, method, params })}\0`)
@@ -347,7 +349,9 @@ export function callDevTools(child: ChildProcess, method: string, params: object
 export function spawnHidden(exe: string, args: readonly string[]): ChildProcess {
   const child = spawn(exe, [...args], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], windowsHide: true })
   child.on('error', () => undefined)
+  // A pipe that breaks (the browser gone mid-write or mid-read) ends the call as no-start, never the app.
   ;(child.stdio[3] as Writable | null)?.on('error', () => undefined)
+  ;(child.stdio[4] as Readable | null)?.on('error', () => undefined)
   return child
 }
 

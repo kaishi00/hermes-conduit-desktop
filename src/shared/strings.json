@@ -55588,5 +55588,20 @@
     "tr": "{browser} oturumları bulundu ancak {bot} tarayıcısı bunları almadı. Birazdan tekrar deneyin.",
     "zh-Hans": "找到了 {browser} 的登录信息，但 {bot} 的浏览器没有接收。请稍后再试。",
     "zh-Hant": "找到了 {browser} 的登入資訊，但 {bot} 的瀏覽器沒有接收。請稍後再試。"
+  },
+  "{browser}’s sign-ins couldn’t be copied. Try again in a moment.": {
+    "de": "Die Anmeldungen von {browser} konnten nicht kopiert werden. Versuch es gleich noch einmal.",
+    "es": "No se pudieron copiar las sesiones de {browser}. Vuelve a intentarlo en un momento.",
+    "fr": "Les connexions de {browser} n’ont pas pu être copiées. Réessayez dans un instant.",
+    "id": "Info masuk {browser} tidak dapat disalin. Coba lagi sebentar lagi.",
+    "it": "Non è stato possibile copiare gli accessi di {browser}. Riprova tra poco.",
+    "ja": "{browser} のサインイン情報をコピーできませんでした。少し待ってからもう一度お試しください。",
+    "ko": "{browser}의 로그인 정보를 복사할 수 없습니다. 잠시 후 다시 시도하세요.",
+    "pl": "Nie udało się skopiować logowań z {browser}. Spróbuj ponownie za chwilę.",
+    "pt-BR": "Não foi possível copiar os logins do {browser}. Tente de novo em instantes.",
+    "ru": "Не удалось скопировать входы из {browser}. Попробуйте ещё раз через минуту.",
+    "tr": "{browser} oturumları kopyalanamadı. Birazdan tekrar deneyin.",
+    "zh-Hans": "无法复制 {browser} 的登录信息。请稍后再试。",
+    "zh-Hant": "無法複製 {browser} 的登入資訊。請稍後再試。"
   }
 }
