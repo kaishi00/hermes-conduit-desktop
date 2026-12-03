@@ -814,6 +814,8 @@ export function GeminiLiveCall({
           ready.current = false
           // A GoAway's next connection would resume with Search: it closes, and this one serves instead.
           handoff.current.drop()
+          // A new socket: owed answers and the working state belong to the old one.
+          replaced()
           return void open()
         }
         // A GoAway's next connection is setting up: it takes over once ready.
