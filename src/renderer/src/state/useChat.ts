@@ -919,7 +919,15 @@ export function useChat(storedId: string | null, profile: string | undefined, se
     }
     return { sid, storedId }
   }, [profile, sessionAuthority, botChat, folder, dispatch])
+  /**
+   * A new chat's session, made on its first send or command. A create still out is the chat's own
+   * first message being made: a second send waits for the same session rather than making one of
+   * its own, which the first would then be moved off (a leftover a call sent while the chat was
+   * being made used to be dropped this way).
+   */
   const createSession = useCallback((): Promise<{ sid: string; storedId: string | null }> => {
+    const out = creating.current as Promise<{ sid: string; storedId: string | null }> | null
+    if (out) return out
     const run = makeSession()
     creating.current = run
     const clear = () => {

@@ -79,6 +79,9 @@ describe('requests a call left unsent (hermes-conduit issue 3185)', () => {
     expect(afterFailedSend(first.left, first.left)).toBeNull()
     const merged = leftByCall(first.left, 'chat', ['then lunch'])
     expect(afterFailedSend(merged, first.left)).toEqual({ chatId: 'chat', requests: ['and a car', 'then lunch'], sentAt: null, sentWhen: null })
+    // The same leftover re-stamped for the chat it turned out to be (a side chat's id arriving) is
+    // not a later call's addition: the rest go with the send that failed.
+    expect(afterFailedSend({ ...first.left!, chatId: 'side' }, first.left)).toBeNull()
     expect(afterFailedSend(null, null)).toBeNull()
   })
 
