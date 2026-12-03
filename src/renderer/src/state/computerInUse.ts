@@ -17,7 +17,7 @@
  */
 import { useEffect, useRef } from 'react'
 import { gateway } from '../gateway'
-import { deviceFor, type Device } from './chatOnScreen'
+import { deviceFor, withProfile, type Device } from './chatOnScreen'
 import { notificationsEnabled } from './notifications'
 import { STATUS_PATH, askPluginStatus, serves } from './plugin'
 
@@ -49,13 +49,26 @@ export class ComputerInUseReporter {
 
   constructor(private deps: InUseDeps) {}
 
-  async tick(profiles: readonly string[]): Promise<void> {
+  private disposed = false
+  /** Ticks run one at a time, in the order they came, so an earlier read of "in use" never lands after a later one. */
+  private ticks: Promise<void> = Promise.resolve()
+
+  tick(profiles: readonly string[]): Promise<void> {
+    const run = this.ticks.then(() => this.runTick(profiles))
+    this.ticks = run.catch(() => undefined)
+    return run
+  }
+
+  private async runTick(profiles: readonly string[]): Promise<void> {
+    if (this.disposed) return
     let using = false
     try {
       using = await this.deps.inUse()
     } catch {
       using = false
     }
+    // Let go while this read was on its way: it holds nothing again.
+    if (this.disposed) return
     const wanted = new Set(profiles.map(p => profileOf(p) ?? ''))
     for (const key of [...this.held]) {
       if (!using || !wanted.has(key)) this.release(key)
@@ -70,6 +83,7 @@ export class ComputerInUseReporter {
 
   /** The host is going: every report goes with it. */
   dispose(): void {
+    this.disposed = true
     for (const key of [...this.held]) this.release(key)
   }
 
@@ -98,8 +112,6 @@ export class ComputerInUseReporter {
     return this.last.then(() => undefined)
   }
 }
-
-const withProfile = (path: string, profile?: string) => (profile ? `${path}?profile=${encodeURIComponent(profile)}` : path)
 
 /** Whether this computer can notify: Conduit's switch on and the system's permission not refused. */
 export function computerNotifies(): boolean {

@@ -213,7 +213,7 @@ function useWindowInFront(): boolean {
   return on
 }
 
-const withProfile = (path: string, profile?: string) => (profile ? `${path}?profile=${encodeURIComponent(profile)}` : path)
+export const withProfile = (path: string, profile?: string) => (profile ? `${path}?profile=${encodeURIComponent(profile)}` : path)
 
 /**
  * How often a docked chat asks whether the main window is in front, while its pane is shown: between turns too, so

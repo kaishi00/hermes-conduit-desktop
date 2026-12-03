@@ -81,4 +81,32 @@ describe('computer in use', () => {
     const dropped = harness({ send: async () => { throw new Error('offline') } })
     await expect(dropped.reporter.tick(['default'])).resolves.toBeUndefined()
   })
+
+  it('holds nothing again for a read that was on its way when the host went', async () => {
+    let answer: (v: boolean) => void = () => {}
+    const { reporter, sent } = harness({ inUse: () => new Promise<boolean>(r => { answer = r }) })
+    const pending = reporter.tick(['atlas'])
+    await new Promise(r => setTimeout(r, 0))
+    reporter.dispose()
+    answer(true)
+    await pending
+    await reporter.settled()
+    expect(sent).toEqual([])
+  })
+
+  it('runs ticks in order, so a later "not in use" is the one that stands', async () => {
+    const answers: ((v: boolean) => void)[] = []
+    const { reporter, sent } = harness({ inUse: () => new Promise<boolean>(r => { answers.push(r) }) })
+    const first = reporter.tick(['atlas'])
+    const second = reporter.tick(['atlas'])
+    await new Promise(r => setTimeout(r, 0))
+    // The second read waits for the first tick to finish.
+    expect(answers).toHaveLength(1)
+    answers[0](true)
+    await first
+    await new Promise(r => setTimeout(r, 0))
+    answers[1](false)
+    await second
+    expect(sent.map(s => s.body.hold_s)).toEqual([HOLD_S, 0])
+  })
 })
