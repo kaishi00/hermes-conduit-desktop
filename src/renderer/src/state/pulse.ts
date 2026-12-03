@@ -251,9 +251,11 @@ export const doItBots = <B extends { name: string; title: string; botChatId?: st
 export function doItMessage(card: PulseCard, words?: string, picked?: DoItTarget): string {
   const message = words ?? actionMessage(card)
   if (!hasChat(card) || doItOpensOwnChat(card, picked)) return message
+  // Its session id too (`profile/id` for a named profile), which Hermes' session search takes.
+  const session = card.profile ? `${card.profile}/${card.chatId}` : card.chatId
   const cameFrom = card.chatTitle
-    ? t('This came up in my chat “{title}”. Look there if you need more of what was said.', { title: card.chatTitle })
-    : t('This came up in another chat of mine. Look there if you need more of what was said.')
+    ? t('This came up in my chat “{title}” (session {session}). Look there if you need more of what was said.', { title: card.chatTitle, session })
+    : t('This came up in another chat of mine (session {session}). Look there if you need more of what was said.', { session })
   return `${message}\n\n${cameFrom}`
 }
 

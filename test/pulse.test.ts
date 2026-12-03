@@ -98,8 +98,8 @@ describe('Do it past a poor chat (issue 3827)', () => {
     const [gateway] = parseFeed({ cards: [{ ...fromChat, do_it_elsewhere: 'gateway' }] }).cards
     expect(gateway.doItElsewhere).toBe('gateway')
     expect(doItOpensOwnChat(gateway)).toBe(false)
-    expect(doItMessage(gateway)).toBe(`${actionMessage(gateway)}\n\nThis came up in my chat “Chat”. Look there if you need more of what was said.`)
-    expect(doItMessage({ ...gateway, chatTitle: '' }, 'Book it')).toBe('Book it\n\nThis came up in another chat of mine. Look there if you need more of what was said.')
+    expect(doItMessage(gateway)).toBe(`${actionMessage(gateway)}\n\nThis came up in my chat “Chat” (session c1). Look there if you need more of what was said.`)
+    expect(doItMessage({ ...gateway, chatTitle: '' }, 'Book it')).toBe('Book it\n\nThis came up in another chat of mine (session c1). Look there if you need more of what was said.')
     // From no chat, a note about another chat makes no sense; "" from an older plugin is no reason.
     const [found] = parseFeed({ cards: [{ ...fromNoChat, do_it_elsewhere: 'idle' }] }).cards
     expect(doItMessage(found)).toBe(actionMessage(found))
@@ -114,6 +114,7 @@ describe('Do it past a poor chat (issue 3827)', () => {
     expect(doItOpensOwnChat(followup, { kind: 'new' })).toBe(false)
     const bot = { kind: 'bot', name: 'atlas', chatId: 'tip', title: 'Atlas' } as const
     expect(doItMessage(followup, undefined, bot)).toMatch(/This came up in my chat “Chat”/)
+    expect(doItMessage({ ...followup, profile: 'work' }, undefined, bot)).toMatch(/\(session work\/c1\)/)
     // Only bots the Bots list shows with a Bot Chat, which acted can name.
     const bots = [
       { name: 'atlas', title: 'Atlas', botChatId: 'tip' },
