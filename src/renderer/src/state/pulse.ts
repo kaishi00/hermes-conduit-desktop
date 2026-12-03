@@ -26,7 +26,7 @@ export interface PulseCard {
   /** The Kanban task whose worker's session the chat is; "" for one not named. */
   kanbanTask?: string
   /**
-   * Why Do it goes past the card's chat (notifier 0.227.0, issue 3827): "gateway" for a messaging
+   * Why Do it goes past the card's chat (notifier 0.228.0, issue 3827): "gateway" for a messaging
    * platform's chat, "idle" for one quiet for three days. Do it opens a new chat in its place.
    */
   doItElsewhere?: string

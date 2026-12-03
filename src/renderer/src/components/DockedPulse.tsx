@@ -26,7 +26,8 @@ export function DockedPulse() {
   setKeptAnswersHost(host)
   const pulse = usePulse(status?.phase === 'open', true)
   // That dashboard's bots, hidden ones too, so its Pulse settings name the profile Pulse runs in by its bot's title.
-  const roster = useBots(status?.phase === 'open', host, { withSessions: false })
+  // With sessions: Do it's menu and saved bot need each bot's Bot Chat id (issue 3827).
+  const roster = useBots(status?.phase === 'open', host)
   if (!host) return <div className="chat-window-page" />
   return (
     <div className="chat-window-page">
@@ -43,7 +44,7 @@ export function DockedPulse() {
             ...(target.botChat ? { botChat: true } : {})
           })
         }
-        bots={roster.bots === null ? null : [...roster.bots, ...roster.hidden]}
+        bots={roster.bots === null ? (roster.error ? [] : null) : [...roster.bots, ...roster.hidden]}
         connected={status?.phase === 'open'}
       />
     </div>
