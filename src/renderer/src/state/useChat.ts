@@ -1588,6 +1588,9 @@ export function useChat(storedId: string | null, profile: string | undefined, se
           if (rewrites) await reloadHistory()
           // A gateway without skills.reload rescanned through slash.exec: new skill commands show too.
           if (reload?.verb === 'skills') catalogChanged()
+          // A typed `/approvals <mode>` wrote the profile's mode: every chat in the profile reads it again,
+          // as a Settings save makes them (the gateway listener sends no session info for it).
+          if (name === 'approvals' && arg.trim()) noteApprovalModeSaved(profile ?? '')
           showCompactNote()
           if (result.output) output(result.output)
           return done
