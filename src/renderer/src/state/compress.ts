@@ -10,7 +10,7 @@ import { useSyncExternalStore } from 'react'
 import { authorityMutation } from './chatActions'
 import { t } from '../../../shared/i18n'
 import { isMissingMethod } from './missingMethod'
-import { GatewayError } from '../gateway'
+import { COMPRESS_TIMEOUT_MS } from '../../../shared/compressTimeout'
 
 /**
  * The chats compressing now, by transcriptCache key, as the phone keeps them
@@ -21,11 +21,12 @@ import { GatewayError } from '../gateway'
  * meanwhile, and another /compress there is answered rather than sent.
  */
 const running = new Map<string, number>()
-const hermes = new Map<string, ReturnType<typeof setTimeout>>()
+/** Hermes' own compressions, by chat key: the budget's timer and the live session it runs on. */
+const hermes = new Map<string, { timer: ReturnType<typeof setTimeout>; session?: string }>()
 const listeners = new Set<() => void>()
 const tell = () => listeners.forEach(listener => listener())
-/** As long as the compression call may take (connection.rpcTimeoutMs). */
-export const COMPRESS_BUDGET_MS = 660_000
+/** As long as the compression call may take (connection.rpcTimeoutMs, the same constant). */
+export const COMPRESS_BUDGET_MS = COMPRESS_TIMEOUT_MS
 
 function subscribe(listener: () => void) {
   listeners.add(listener)
@@ -57,18 +58,21 @@ export function beginCompressing(key: string | null | undefined): () => void {
   }
 }
 
-/** Hermes compresses the chat (a `pending` answer, a `compacting` status) until it says it's done, or one budget passes. */
-export function hermesCompressing(key: string | null | undefined, ms = COMPRESS_BUDGET_MS) {
+/**
+ * Hermes compresses the chat (a `pending` answer, a `compacting` status) until it says it's done, or one budget
+ * passes. `session` is the live session it runs on, so its end is heard while another chat is on screen.
+ */
+export function hermesCompressing(key: string | null | undefined, session?: string, ms = COMPRESS_BUDGET_MS) {
   if (!key) return
   const was = hermes.get(key)
-  if (was) clearTimeout(was)
-  hermes.set(
-    key,
-    setTimeout(() => {
+  if (was) clearTimeout(was.timer)
+  hermes.set(key, {
+    session,
+    timer: setTimeout(() => {
       hermes.delete(key)
       tell()
     }, ms)
-  )
+  })
   if (!was) tell()
 }
 
@@ -76,9 +80,15 @@ export function hermesCompressing(key: string | null | undefined, ms = COMPRESS_
 export function hermesCompressed(key: string | null | undefined) {
   const was = key ? hermes.get(key) : undefined
   if (!key || !was) return
-  clearTimeout(was)
+  clearTimeout(was.timer)
   hermes.delete(key)
   tell()
+}
+
+/** The same, for the chat whose live session this is: its edge came while another chat was on screen. */
+export function hermesCompressedSession(session: string | null | undefined) {
+  if (!session) return
+  for (const [key, claim] of hermes) if (claim.session === session) hermesCompressed(key)
 }
 
 /**
@@ -101,8 +111,7 @@ export function compactionEdge(payload: unknown): 'compacting' | 'compacted' | n
  */
 export function compressionAlreadyRunning(e: unknown): boolean {
   const words = e instanceof Error ? e.message : typeof e === 'string' ? e : ''
-  if (/\/compress is running|compression is already in progress|compression lock/i.test(words)) return true
-  return e instanceof GatewayError && e.code === 4009 && /compress/i.test(words) && !/interrupt/i.test(words)
+  return /\/compress is running|compression is already in progress|compression lock/i.test(words)
 }
 
 type Rpc = <T = unknown>(method: string, params?: Record<string, unknown>) => Promise<T>

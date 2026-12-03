@@ -73,7 +73,7 @@ import { discardTurnSurface, reportTurnSurface, turnSurfaceNotSent, turnSurfaceS
 import { readsRepliesAloud } from './readAloud'
 import { dashboardProfilePath } from './dashboardProfile'
 import { authorityModelPick, moveChat } from './chatActions'
-import { beginCompressing, compactionEdge, compressChat, compressionAlreadyRunning, compressionNote, hermesCompressed, hermesCompressing, isCompressing, useCompressing } from './compress'
+import { beginCompressing, compactionEdge, compressChat, compressionAlreadyRunning, compressionNote, hermesCompressed, hermesCompressedSession, hermesCompressing, isCompressing, useCompressing } from './compress'
 import { isMissingMethod } from './missingMethod'
 import { isResumeTooLong, LONG_CHAT_PAGE, LONG_CHAT_PAGES, mergedOlderAt, newestPageItems, newestPages, olderRows, rowsSince, rowsStandIn, settleRunning } from './longChat'
 import { knownChatLength, noteChatLength } from './chatLength'
@@ -772,6 +772,8 @@ export function useChat(storedId: string | null, profile: string | undefined, se
       window.conduit.onEvent(event => {
         if (!event.session_id) return
         if (event.session_id !== liveId.current) {
+          // A compression Hermes ran for a chat off screen ends here too, so it doesn't read as running when it's back.
+          if ((event.type === 'status.update' && compactionEdge(event.payload) === 'compacted') || event.type === 'message.start') hermesCompressedSession(event.session_id)
           // A /btw or /background answer under the live session its command ran on (issue 3394): drawn when
           // that chat is on screen again under another live session (dispatching keeps it for the chat too),
           // kept for it while another chat shows.
@@ -805,11 +807,13 @@ export function useChat(storedId: string | null, profile: string | undefined, se
         // Hermes compressing the chat itself (a /compress that went on past its call, from another app, an automatic one).
         if (event.type === 'status.update') {
           const edge = compactionEdge(event.payload)
-          if (edge === 'compacting') hermesCompressing(notesKey.current)
+          if (edge === 'compacting') hermesCompressing(notesKey.current, event.session_id)
           else if (edge === 'compacted') {
             hermesCompressed(notesKey.current)
-            // The history it rewrote, and the window it left, unless a reply is running (its end reads them).
-            if (!transcriptRef.current.running) {
+            // The history it rewrote, and the window it left, once the chat is at rest: a send on its way or a
+            // running reply waits, as a catch-up does, and is read again after.
+            if (readOver(transcriptRef.current)) gapPending.current = true
+            else {
               void reloadHistoryRef.current()
               readContext(event.session_id)
             }
@@ -1565,12 +1569,12 @@ export function useChat(storedId: string | null, profile: string | undefined, se
         try {
           const outcome = await compressChat(gateway.rpc, gateway.http, sid, profile, sessionAuthority, arg)
           // Hermes goes on compressing after the call (its wait for the host ran out): the line stays until it says it's done.
-          if ((outcome as { status?: unknown } | null)?.status === 'pending') hermesCompressing(compressKey)
+          if ((outcome as { status?: unknown } | null)?.status === 'pending') hermesCompressing(compressKey, liveId.current ?? sid)
           else {
             hermesCompressed(compressKey)
             await reloadHistory()
-            // The ring shows the window the compression left, not the one before it.
-            readContext(sid)
+            // The ring shows the window the compression left, not the one before it (on the session the read landed).
+            readContext(liveId.current ?? sid)
           }
           showCompactNote()
           output(compressionNote(outcome))

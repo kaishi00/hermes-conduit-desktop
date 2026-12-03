@@ -6,6 +6,7 @@ import {
   compressionAlreadyRunning,
   compressionNote,
   hermesCompressed,
+  hermesCompressedSession,
   hermesCompressing,
   isCompressing
 } from '../src/renderer/src/state/compress'
@@ -141,13 +142,19 @@ describe('a chat compressing', () => {
 
   it("stays while Hermes goes on, until it's done or one budget passes", () => {
     vi.useFakeTimers()
-    hermesCompressing('c', 1000)
+    hermesCompressing('c', 's9', 1000)
     expect(isCompressing('c')).toBe(true)
     hermesCompressed('c')
     expect(isCompressing('c')).toBe(false)
-    hermesCompressing('c', 1000)
+    hermesCompressing('c', 's9', 1000)
     vi.advanceTimersByTime(1001)
     expect(isCompressing('c')).toBe(false)
+    // Its end heard while another chat is on screen, by the live session it ran on.
+    hermesCompressing('d', 's10', 1000)
+    hermesCompressedSession('s11')
+    expect(isCompressing('d')).toBe(true)
+    hermesCompressedSession('s10')
+    expect(isCompressing('d')).toBe(false)
   })
 
   it("reads Hermes' compaction edges, not its one-shot warnings", () => {
@@ -164,5 +171,6 @@ describe('a chat compressing', () => {
     expect(compressionAlreadyRunning(new Error('Compression is already in progress.'))).toBe(true)
     expect(compressionAlreadyRunning(new GatewayError('session busy — /interrupt the current turn before /compress', 4009))).toBe(false)
     expect(compressionAlreadyRunning(new GatewayError('session busy', 4009))).toBe(false)
+    expect(compressionAlreadyRunning(new GatewayError('session busy — a turn is running; stop it before compressing', 4009))).toBe(false)
   })
 })

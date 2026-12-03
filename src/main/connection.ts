@@ -4,6 +4,7 @@
  * and passes events on to the window.
  */
 import { randomUUID } from 'node:crypto'
+import { COMPRESS_TIMEOUT_MS } from '../shared/compressTimeout'
 import {
   ANSWERED_REQUEST_METHODS,
   type AnsweredRequestMethod,
@@ -1322,7 +1323,7 @@ export function httpErrorText(detail: unknown, status: number): string {
 
 /** A compression's summary is an LLM call over the whole chat: it gets the wait Hermes' own clients give it (660 s). */
 export function rpcTimeoutMs(method: string, params: Record<string, unknown>): number {
-  if (method === 'session.compress' || (method === 'session.mutate' && params.operation === 'compress')) return 660_000
+  if (method === 'session.compress' || (method === 'session.mutate' && params.operation === 'compress')) return COMPRESS_TIMEOUT_MS
   return uploadTimeoutMs(params)
 }
 
