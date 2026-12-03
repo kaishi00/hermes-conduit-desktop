@@ -188,3 +188,43 @@ describe('a typed message', () => {
     for (const text of SUGGESTIONS) expect(firstTool(text)?.kind === 'tool' && firstTool(text)?.context, text).toBe(expected[text])
   })
 })
+
+describe('the demo’s chat list, whatever the time of day', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.resetModules()
+  })
+
+  async function openedAt(clock: string) {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(`2026-12-03T${clock}`))
+    vi.resetModules()
+    const { CHATS: chats } = await import('../src/renderer/demo/data')
+    const { sectionRows: sections } = await import('../src/renderer/src/state/chats')
+    const rows = chats.filter(c => !c.botChat).map(c => ({ id: c.id, title: c.title, activeAt: c.activeAt, pinned: false }))
+    const where = Object.fromEntries(sections(rows).flatMap(s => s.rows.map(r => [r.id, s.key])))
+    const newest = [...chats].sort((a, b) => b.activeAt - a.activeAt).map(c => c.id)
+    return { chats, where, newest }
+  }
+
+  // Each chat stays in the section it was written for, in the same order:
+  // opened just after midnight, this morning's chats used to slide under
+  // Yesterday and yesterday's into the folded Previous 7 days (the smoke
+  // test's step 3).
+  for (const clock of ['00:00:20', '00:16', '01:59', '09:30', '14:00', '23:59']) {
+    it(`keeps each chat in its section and order at ${clock}`, async () => {
+      const { newest: written } = await openedAt('14:00')
+      const { chats, where, newest } = await openedAt(clock)
+      expect(where['demo-lisbon']).toBe('date:today')
+      expect(where['demo-flaky-test']).toBe('date:today')
+      expect(where['demo-ebikes']).toBe('date:yesterday')
+      expect(where['demo-garden']).toBe('date:week')
+      expect(newest).toEqual(written)
+      for (const chat of chats) {
+        const times = chat.rows.map(r => r.timestamp * 1000)
+        expect([...times].sort((a, b) => a - b), chat.id).toEqual(times)
+        expect(Math.max(...times), chat.id).toBeLessThanOrEqual(Date.now())
+      }
+    })
+  }
+})

@@ -17,7 +17,7 @@ const ACCENT_KEY = 'conduit.accentChoice'
 const FONT_KEY = 'conduit.chatFontStyle'
 const STYLE_ID = 'conduit-accent'
 
-type RGB = [number, number, number]
+export type RGB = [number, number, number]
 /** The phone's sRGB presets: [dark, light] for the accent and for its soft companion. */
 const PRESETS: Record<AccentChoice, { color: [RGB, RGB]; soft: [RGB, RGB] }> = {
   amber: {
@@ -112,7 +112,7 @@ export function chatFontTitle(style: ChatFontStyle): string {
   }
 }
 
-export const hex = (rgb: RGB) =>
+export const hex = (rgb: readonly number[]) =>
   `#${rgb
     .map(c =>
       Math.round(Math.min(1, Math.max(0, c)) * 255)
@@ -176,7 +176,7 @@ export function contrast(a: RGB, b: RGB): number {
   return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)
 }
 
-function hsl([r, g, b]: RGB): [number, number, number] {
+export function hsl([r, g, b]: RGB): [number, number, number] {
   const high = Math.max(r, g, b)
   const low = Math.min(r, g, b)
   const lightness = (high + low) / 2
@@ -189,7 +189,7 @@ function hsl([r, g, b]: RGB): [number, number, number] {
   return [hue, Math.min(saturation, 1), lightness]
 }
 
-function fromHsl(hue: number, saturation: number, lightness: number): RGB {
+export function fromHsl(hue: number, saturation: number, lightness: number): RGB {
   const chroma = (1 - Math.abs(2 * lightness - 1)) * saturation
   const sector = hue / 60
   const second = chroma * (1 - Math.abs((sector % 2) - 1))
@@ -211,7 +211,7 @@ function fromHsl(hue: number, saturation: number, lightness: number): RGB {
 }
 
 /** `color` with its lightness stepped up or down until `reads` holds; white reads on dark and black on light, so it ends. */
-function adjusted(color: RGB, lighter: boolean, reads: (c: RGB) => boolean): RGB {
+export function adjusted(color: RGB, lighter: boolean, reads: (c: RGB) => boolean): RGB {
   if (reads(color)) return color
   const [hue, saturation, start] = hsl(color)
   let lightness = start

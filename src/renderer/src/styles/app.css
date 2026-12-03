@@ -2540,6 +2540,7 @@ html[data-window='quick'] body {
 .quick.started {
   justify-content: stretch;
   background: var(--backdrop);
+  /* A set gradient paints here; a set solid is the background-color the page's own style gives (state/background.ts), since a color isn't an image. */
   background-image: var(--canvas);
   border-radius: 18px;
   border: 1px solid var(--line-strong);
@@ -16423,12 +16424,9 @@ button.rail-brand-button:hover {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.model-chip-dot,
 .model-chip-effort {
   flex: none;
-}
-.model-chip-effort::before {
-  content: '·';
-  margin-right: 5px;
 }
 .model-chip .ico {
   width: 12px;
@@ -16440,4 +16438,338 @@ button.rail-brand-button:hover {
 }
 .model-chip.yolo .ico {
   color: var(--yolo);
+}
+
+/* Settings > Appearance > Background (desktop#1053): the pick, a preview of the window on it, and the readability check. */
+.bg-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+}
+.bg-head h2 {
+  margin-bottom: 0;
+}
+.bg-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  margin-top: 4px;
+}
+.bg-controls {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.bg-subhead {
+  font-size: 13px;
+}
+.bg-glow-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.bg-glow-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--glow, var(--accent));
+}
+.bg-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.bg-row-label {
+  font-size: 12px;
+  color: var(--text-2);
+}
+.bg-row-label.bg-stop {
+  min-width: 72px;
+  white-space: nowrap;
+}
+.bg-color {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.bg-swatch {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: 8px;
+  border: 1px solid var(--line-strong);
+}
+.bg-hex {
+  width: 92px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid var(--line-strong);
+  background: var(--field);
+  font-family: var(--mono);
+  font-size: 12px;
+  user-select: text;
+}
+.bg-pick {
+  position: relative;
+  padding: 4px 12px;
+  font-size: 12px;
+  color: var(--accent);
+}
+.bg-pick input[type='color'] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  border: none;
+  padding: 0;
+}
+.bg-pick:focus-within {
+  outline: 2px solid var(--accent);
+}
+.bg-text-button {
+  border: 0;
+  background: none;
+  padding: 4px 6px;
+  font-size: 12px;
+  color: var(--text-2);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.bg-text-button:hover {
+  color: var(--text);
+}
+.bg-remove {
+  color: var(--danger);
+  text-decoration: none;
+}
+.bg-shades {
+  display: flex;
+  gap: 8px;
+}
+.bg-shade {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--line-strong);
+}
+.bg-shade[aria-pressed='true'] {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.bg-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.bg-preset {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 11px;
+  color: var(--text-2);
+}
+.bg-preset-swatch {
+  width: 52px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid var(--line-strong);
+}
+.bg-preset[aria-pressed='true'] .bg-preset-swatch {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.bg-slider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+}
+.bg-slider-name {
+  width: 40px;
+  color: var(--text-2);
+}
+.bg-slider input[type='range'] {
+  flex: 1;
+  min-width: 80px;
+  max-width: 260px;
+  accent-color: var(--accent);
+}
+.bg-slider-value {
+  width: 48px;
+  text-align: right;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.bg-file-info {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.bg-file-name {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.bg-file-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.bg-preview {
+  position: relative;
+  flex: none;
+  width: 170px;
+  height: 108px;
+  overflow: hidden;
+  border-radius: 10px;
+  border: 1px solid var(--line-strong);
+  background: var(--canvas);
+}
+.bg-preview-picture,
+.bg-preview-dim {
+  position: absolute;
+  inset: -8px;
+}
+.bg-preview-picture {
+  background-size: cover;
+  background-position: center;
+}
+.bg-preview-dim {
+  background: var(--backdrop);
+}
+.bg-preview-body {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 10px;
+}
+.bg-preview-title {
+  font-size: 11px;
+  font-weight: 600;
+}
+.bg-preview-sub {
+  font-size: 9px;
+}
+.bg-preview-card {
+  height: 22px;
+  border-radius: 6px;
+  background: var(--menu);
+  border: 1px solid var(--line);
+}
+.bg-read {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--success) 40%, transparent);
+  background: color-mix(in srgb, var(--success) 9%, transparent);
+}
+.bg-read.amber {
+  border-color: color-mix(in srgb, var(--warning) 45%, transparent);
+  background: color-mix(in srgb, var(--warning) 9%, transparent);
+}
+.bg-read.red {
+  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+  background: color-mix(in srgb, var(--danger) 9%, transparent);
+}
+.bg-read p {
+  font-size: 12px;
+  line-height: 17px;
+  color: var(--text-2);
+}
+.bg-read-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.bg-read-mark {
+  width: 18px;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--backdrop);
+  background: var(--success);
+}
+.bg-read.amber .bg-read-mark {
+  background: var(--warning);
+}
+.bg-read.red .bg-read-mark {
+  background: var(--danger);
+}
+.bg-read .bg-read-caption {
+  color: var(--danger);
+  font-weight: 600;
+}
+.bg-read-samples {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+.bg-sample {
+  padding: 8px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  font-size: 13px;
+}
+.bg-ratio {
+  font-size: 12px;
+  color: var(--text-2);
+}
+.bg-ratio b.ok {
+  color: var(--success);
+}
+.bg-ratio b.low {
+  color: var(--danger);
+}
+.bg-read-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.bg-safer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.bg-safer-color {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--mono);
+}
+.bg-safer .bg-swatch {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+}
+.bg-safer-ratio {
+  color: var(--success);
+  font-weight: 600;
+}
+@media (max-width: 720px) {
+  .bg-body {
+    flex-direction: column;
+  }
 }

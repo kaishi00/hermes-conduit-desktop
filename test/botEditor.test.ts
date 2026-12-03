@@ -95,4 +95,14 @@ describe('edit bot', () => {
     edited = setCapability(original, 'mcpServers', 'gh', false)
     expect(capabilityParams(original, edited)).toEqual({ enabled_mcp_servers: [] })
   })
+
+  it('sends every toolset on by name for a profile with its own list, so a default-off one stays on', () => {
+    const original = parseDetails({
+      toolsets: [{ name: 'web' }, { name: 'kanban' }, { name: 'shell', enabled: false }],
+      toolsets_pinned: true
+    }).capabilities
+    expect(original.toolsetsPinned).toBe(true)
+    const edited = setCapability(original, 'toolsets', 'shell', true)
+    expect(capabilityParams(original, edited)).toEqual({ enabled_toolsets: ['web', 'kanban', 'shell'] })
+  })
 })

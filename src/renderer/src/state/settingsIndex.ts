@@ -337,6 +337,12 @@ function drawnSettings(): IndexedSetting[] {
     // Appearance.
     { id: 'appearance.openOn', label: t('Open on'), page: 'appearance' },
     { id: 'appearance.theme', label: t('Theme'), page: 'appearance' },
+    {
+      id: 'appearance.background',
+      label: t('Window background'),
+      page: 'appearance',
+      terms: [t('Wallpaper'), t('Glow'), t('Image'), t('Choose Picture…'), t('Solid'), t('Gradient'), t('Dim'), t('Blur'), t('Background glow')]
+    },
     { id: 'appearance.icon', label: t('App icon'), page: 'appearance' },
     { id: 'appearance.accent', label: t('Accent color'), page: 'appearance', terms: [t('Custom color')] },
     { id: 'appearance.textStyle', label: t('Chat text style'), page: 'appearance' }

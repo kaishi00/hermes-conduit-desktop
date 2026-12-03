@@ -10,7 +10,7 @@ import { useRecorder } from '../state/useRecorder'
 import { blobToBase64, durationLabel, transcribe, voiceFileName, voicePromptText } from '../state/voice'
 import { sendDidNotGo, suggestCommands, type SlashCommand } from '../state/slash'
 import { INSTRUCTIONS_EVENT, TAP_GUARD_MS, askable, instructionsKey, pauseDelay, type DraftGuesses } from '../state/predictive'
-import { composerDrafts, draftStoreKey, isEmptyDraft, type ComposerDraft } from '../state/composerDrafts'
+import { composerDrafts, draftStoreKey, joinDrafts, type ComposerDraft } from '../state/composerDrafts'
 import { SummaryHost } from '../state/useStepSummaries'
 import { ClipInbox, indexedClipStore, keepsAfter, memoryClipStore, withRetries, type DictationClip } from '../state/dictationClips'
 import { botMentionChoices, filterMentionChoices, insertingMention, mentionQueryAt, mentionTag, type MentionChoice } from '../state/botMentions'
@@ -162,12 +162,19 @@ export function Composer({
 }: Props) {
   const [text, setText] = useState('')
   // The model chip: the model and its effort, and YOLO's shield and warm outline while it's on (issue 1061).
-  const effort = reasoning ? reasoningTitle(reasoning) : ''
+  const effort = reasoning ? reasoningTitle(reasoning.toLowerCase()) : ''
   const modelChipBody = (
     <>
       {yolo ? <Icon name="shield" /> : null}
       <span className="model-chip-name">{model || t('Model')}</span>
-      {model && effort ? <span className="model-chip-effort">{effort}</span> : null}
+      {model && effort ? (
+        <>
+          <span className="model-chip-dot" aria-hidden="true">
+            ·
+          </span>
+          <span className="model-chip-effort">{effort}</span>
+        </>
+      ) : null}
     </>
   )
   const modelTitle = [
@@ -175,7 +182,7 @@ export function Composer({
     yolo ? t('YOLO mode') : null,
     yolo
       ? yolo.held
-        ? t('Profile approval mode is off, so Hermes auto-approves this conversation regardless. This toggle is locked on until you change the profile mode in Approvals & safety.')
+        ? t('The profile’s approval mode is off, so every chat runs without asking. Change it in Approvals & safety.')
         : t('Tool actions in this chat run without asking.')
       : null
   ]
@@ -239,7 +246,19 @@ export function Composer({
     setAttachments(kept?.attachments ?? [])
     setNotice(null)
     setReplyTo(kept?.replyTo ?? null)
+    // Words coming back to this chat land here while it's on screen, from whichever composer they left (desktop#1112).
+    const unshow = composerDrafts.show(storeKey, {
+      putBack: returning => {
+        const draft = joinDrafts(shownDraft.current, returning)
+        shownDraft.current = draft
+        setText(draft.text)
+        setAttachments(draft.attachments)
+        setReplyTo(draft.replyTo)
+      },
+      typeIn: words => typeInRef.current(words)
+    })
     return () => {
+      unshow()
       // A staged file that finishes after the chat changed must not take the new chat's focus.
       if (focusTimer.current) clearTimeout(focusTimer.current)
       composerDrafts.save(storeKey, shownDraft.current)
@@ -524,24 +543,13 @@ export function Composer({
     const words = address ? address(text) : text
     const outcome = onSend(replying ? wrapReply(replyTo, words.trim()) : words, attachments)
     // A refused send (a bot chat's reset with attachments) gives the draft back too, attachments included.
-    if (outcome) void outcome.then(went => sendDidNotGo(went) && returnDraft(sentKey, sent))
+    // It goes back by its chat, not to this composer, which may have closed or been replaced by then (desktop#1112).
+    if (outcome) void outcome.then(went => sendDidNotGo(went) && composerDrafts.giveBack(sentKey, sent))
     setText('')
     setAttachments([])
     setNotice(null)
     // A slash command leaves the reply attached for the next message.
     if (replying) setReplyTo(null)
-  }
-
-  /** A send that didn't go comes back to its draft, unless something new was typed there meanwhile. */
-  function returnDraft(key: string, draft: ComposerDraft) {
-    if (key !== shownKey.current) {
-      if (!composerDrafts.peek(key)) composerDrafts.save(key, draft)
-      return
-    }
-    if (!isEmptyDraft(shownDraft.current)) return
-    setText(draft.text)
-    setAttachments(draft.attachments)
-    setReplyTo(draft.replyTo)
   }
 
   const sentNow = useRef(sendNow)
@@ -558,6 +566,8 @@ export function Composer({
   }, [recorder.error])
 
   /** Words typed in where the caret is. */
+  const typeInRef = useRef(typeIn)
+  typeInRef.current = typeIn
   function typeIn(words: string) {
     const el = area.current
     setText(current => {
@@ -611,11 +621,8 @@ export function Composer({
         return
       }
       await dictationClips.release(clip.id)
-      if (forKey === shownKey.current) typeIn(words)
-      else {
-        const kept = composerDrafts.peek(forKey) ?? { text: '', attachments: [], replyTo: null }
-        composerDrafts.save(forKey, { ...kept, text: kept.text ? `${kept.text} ${words}` : words })
-      }
+      // By its chat, like a failed send: this composer may have closed or been replaced since (desktop#1112).
+      composerDrafts.addWords(forKey, words)
       setNotice(null)
     } catch (e) {
       setNotice(t("Hermes couldn't transcribe that: {error}", { error: e instanceof Error ? e.message : String(e) }))

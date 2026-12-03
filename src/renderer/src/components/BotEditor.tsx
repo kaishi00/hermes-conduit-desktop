@@ -20,7 +20,8 @@ import {
   setCapability,
   shownFace,
   type BotDetails,
-  type Capabilities,
+  type Capability,
+  type CapabilityList,
   type Draft
 } from '../state/botEditor'
 import { starterFace } from '../state/starterFaces'
@@ -59,9 +60,9 @@ function CapabilityList({
   disabled
 }: {
   title: string
-  list: keyof Capabilities
-  rows: Capabilities[keyof Capabilities]
-  onToggle: (list: keyof Capabilities, name: string, on: boolean) => void
+  list: CapabilityList
+  rows: Capability[]
+  onToggle: (list: CapabilityList, name: string, on: boolean) => void
   disabled?: boolean
 }) {
   const [open, setOpen] = useState(false)

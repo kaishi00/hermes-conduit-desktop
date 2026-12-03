@@ -75,9 +75,12 @@ await check('a typed message streams its reply and card', async () => {
 })
 await check('the chat list opens a chat with its card', async () => {
   await rail('Chats')
-  // Found by search: by the time of day, the chat may sit in a folded date section (Yesterday, then Previous 7 days).
-  await page.locator('.chatlist-search input').fill('e-bikes')
-  await page.locator('.chatlist').getByText('Compare e-bikes', { exact: false }).first().click()
+  // A day and two hours old: just after midnight that's two days back, in
+  // Previous 7 days, which starts folded.
+  await page.getByText(/^(Today|Yesterday|Previous 7 days)$/).first().waitFor()
+  const ebikes = page.getByText('Compare e-bikes', { exact: false }).first()
+  if (!(await ebikes.isVisible())) await page.getByText('Previous 7 days', { exact: true }).first().click()
+  await ebikes.click()
   await see('Three commuters for a hilly 12 km')
 })
 await check('the task board draws its lanes', async () => {

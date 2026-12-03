@@ -46,6 +46,7 @@ import { openedPageUrl, pageServed, pageUrl, registerPageScheme, servePages } fr
 import { browserKey } from '../shared/sharedBrowser'
 import type { LinksOpenIn } from '../shared/ipc'
 import { HOST_PAGE_PRIVILEGES, attachedBrowserKind, browserFrameKind, confineBrowserPage, hostPageKey, serveHostPages } from './hostPages'
+import { chooseWallpaper, removeWallpaper } from './wallpaper'
 import { FILE_SCHEME_PRIVILEGES, openPageInBrowser, pageTextForTab, serveViewedFiles, viewHostFile, viewStagedFile } from './viewFiles'
 import { isPagePath, pageDownloadDecision, type PageRead } from '../shared/viewFileRules'
 import { confineNavigation, openLinksInConduit } from './navigation'
@@ -1207,6 +1208,9 @@ function registerIpc(): void {
     const path = picked.canceled ? undefined : picked.filePaths[0]
     return path ? hostSpellings(path) : null
   })
+  // Settings > Appearance > Background (desktop#1053): a picture from the system's file dialog, kept as a copy of Conduit's own.
+  ipcMain.handle(IPC.pickBackground, event => chooseWallpaper(BrowserWindow.fromWebContents(event.sender)))
+  ipcMain.handle(IPC.removeBackground, () => removeWallpaper())
   // A path link's right-click (desktop issue 686): open it in the Folder, show it in Finder or Explorer while the
   // dashboard runs on this computer (Eric, 2026-11-27), or copy it. The choice goes back to the page, which looks the
   // path up; null when the menu closed without one.
