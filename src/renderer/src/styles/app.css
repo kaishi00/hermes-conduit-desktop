@@ -5447,6 +5447,14 @@ html[data-window='quick'] body {
   background: var(--surface);
 }
 
+.pulse-trouble {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--warning);
+  border-radius: 16px;
+  background: var(--surface);
+}
+
 .pulse-quiet > div {
   display: flex;
   flex-direction: column;

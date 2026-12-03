@@ -24,6 +24,9 @@ describe('the Pulse feed', () => {
     expect(feed).toMatchObject({ unseen: 1, homeChatId: 'pulse-chat', profile: 'work', quietNow: 'until', quietEndsAt: 1795099400000 })
     expect(feed.cards[0]).toMatchObject({ itemId: undefined, createdAt: 1795013846000 })
     expect(parseFeed({ quiet_now: 'never' }).quietNow).toBeNull()
+    // Its turns failing in a row (plugin 0.225.0); "" while they get through or from an older plugin.
+    expect(parseFeed({ trouble: " Pulse's last 3 turns didn't get through. " }).trouble).toBe("Pulse's last 3 turns didn't get through.")
+    expect([parseFeed(raw).trouble, parseFeed({ trouble: 7 }).trouble]).toEqual(['', ''])
   })
 
   it('gives each card the actions the phone does', () => {

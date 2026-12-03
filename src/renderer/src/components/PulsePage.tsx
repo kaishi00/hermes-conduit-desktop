@@ -558,6 +558,13 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
               ) : null}
             </div>
             {!wide ? filterRow : null}
+            {feed?.trouble ? (
+              // Its turns keep failing (plugin 0.225.0): said here, not only in
+              // Settings, since reports and briefs just stop arriving otherwise.
+              <p className="pset-warn pulse-trouble" role="status">
+                {feed.trouble}
+              </p>
+            ) : null}
             {feed?.quietNow ? (
               <div className="pulse-quiet">
                 <div>

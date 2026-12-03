@@ -124,6 +124,9 @@ export interface PulseFeed {
   profile: string
   quietNow: QuietReason | null
   quietEndsAt?: number
+  /** Pulse's turns failing in a row, in the plugin's words (plugin 0.225.0):
+   * how many and since when; "" while they get through or from an older plugin. */
+  trouble: string
 }
 
 const str = (value: unknown): string => (typeof value === 'string' ? value : '')
@@ -179,7 +182,8 @@ export function parseFeed(raw: unknown): PulseFeed {
     homeChatId: str(object.home_chat_id),
     profile: str(object.profile) || 'default',
     quietNow: quiet,
-    quietEndsAt: quiet ? when(object.quiet_ends_at) : undefined
+    quietEndsAt: quiet ? when(object.quiet_ends_at) : undefined,
+    trouble: str(object.trouble).trim()
   }
 }
 
