@@ -39,12 +39,13 @@ export const now = () => Date.now()
 const MIN = 60_000
 const HOUR = 60 * MIN
 const DAY = 24 * HOUR
-/** How long ago yesterday at this hour was, local time: the chat list files it under Yesterday whatever time the demo opens. */
-const yesterdayAt = (hour: number) => {
-  const today = new Date(opened)
-  today.setHours(0, 0, 0, 0)
-  return opened - today.getTime() + DAY - hour * HOUR
-}
+/**
+ * How long before 2 PM, the hour the demo is written for, yesterday at this
+ * hour was: `rows` puts it at that clock time yesterday whatever time the demo
+ * opens. Counting from the real opening instead made it less than 14 hours old
+ * just after midnight, and `rows` then squeezed it into today.
+ */
+const yesterdayAt = (hour: number) => DAY + 14 * HOUR - hour * HOUR
 
 export const BOTS: DemoBot[] = [
   {
