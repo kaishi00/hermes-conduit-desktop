@@ -9,6 +9,7 @@ import type { GraphicsState } from './graphics'
 import type { UpdateState } from './updates'
 import type { SharedBrowserApi } from './sharedBrowser'
 import type { StorageBackup } from './storageBackup'
+import type { BackgroundPick } from './backgroundRules'
 
 /** How a dashboard lets us in, from its public sign-in discovery and status. */
 /** `browser`: signed in on the dashboard's own page, or its login proxy's, in Conduit's sign-in window; its cookies are the sign-in. */
@@ -357,6 +358,14 @@ export interface ConduitApi {
    * or the dashboard is elsewhere (desktop#605).
    */
   pickLocalFolder(): Promise<string[] | null>
+  /**
+   * Settings > Appearance > Background: the system's file dialog for a picture (PNG or JPEG, up to 20 MB). Main
+   * checks and decodes it and keeps its own copy, which the page loads from `conduit-file://background/`; the answer
+   * is that copy's facts, or why there isn't one.
+   */
+  pickBackground(): Promise<BackgroundPick>
+  /** Deletes the background picture's copy. */
+  removeBackground(): Promise<void>
   /**
    * A path link's right-click menu (desktop issue 686): Show in Folder, Show in Finder or Explorer while this
    * window's dashboard runs on this computer, and Copy Path; `at` places it for the keyboard. The choice, or null when none was picked.
@@ -766,6 +775,8 @@ export const IPC = {
   saveHostFile: 'conduit:save-host-file',
   hostIsThisComputer: 'conduit:host-is-this-computer',
   pickLocalFolder: 'conduit:pick-local-folder',
+  pickBackground: 'conduit:pick-background',
+  removeBackground: 'conduit:remove-background',
   pathLinkMenu: 'conduit:path-link-menu',
   showOnComputer: 'conduit:show-on-computer',
   viewHostFile: 'conduit:view-host-file',

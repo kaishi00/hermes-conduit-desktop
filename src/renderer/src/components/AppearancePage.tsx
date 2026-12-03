@@ -27,6 +27,7 @@ import { APP_ICONS, appIconUrl, chooseAppIcon, useAppIcon } from '../state/appIc
 import { useMouseBack } from '../state/mouseBack'
 import type { PersonPicture } from '../state/useRoomLooks'
 import { YourPicture } from './YourPicture'
+import { BackgroundSetting } from './BackgroundSetting'
 
 const pageTitle = (page: LaunchPage) =>
   page === 'bots' ? t('Bots') : page === 'chats' ? t('Chats') : page === 'tasks' ? t('Tasks') : page === 'pulse' ? t('Pulse') : t('Artifacts')
@@ -155,6 +156,8 @@ export function AppearancePage({
           ))}
         </div>
       </section>
+
+      <BackgroundSetting dark={dark} />
 
       <section className="pset-section">
         <h2 data-setting="appearance.icon">{t('App icon')}</h2>

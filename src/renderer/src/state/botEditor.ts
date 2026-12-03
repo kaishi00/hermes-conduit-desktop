@@ -123,7 +123,13 @@ export interface Capabilities {
   skills: Capability[]
   toolsets: Capability[]
   mcpServers: Capability[]
+  /** The profile saves its own toolset list (`toolsets_pinned`), which may name toolsets Hermes' default leaves off. */
+  toolsetsPinned?: boolean
 }
+
+/** The three lists of switches. */
+export type CapabilityList = 'skills' | 'toolsets' | 'mcpServers'
+
 
 export interface BotDetails {
   description: string
@@ -164,7 +170,12 @@ export function parseDetails(raw: unknown): BotDetails {
     soul: text(o.soul),
     provider: text(model.provider),
     model: text(model.default),
-    capabilities: { skills: capabilities(o.skills), toolsets: capabilities(o.toolsets), mcpServers: capabilities(o.mcp_servers) }
+    capabilities: {
+      skills: capabilities(o.skills),
+      toolsets: capabilities(o.toolsets),
+      mcpServers: capabilities(o.mcp_servers),
+      toolsetsPinned: o.toolsets_pinned === true
+    }
   }
 }
 
@@ -175,13 +186,17 @@ const enabledNames = (list: Capability[]) =>
     .sort()
     .join('\n')
 
-/** The configure sections for what changed: skills by what's off, toolsets and MCP by what's on (every toolset on is Hermes' default, sent as none). */
+/**
+ * The configure sections for what changed: skills by what's off, toolsets and MCP by what's on. Every toolset on
+ * is Hermes' default, sent as none, only for a profile without a list of its own: a saved list can turn on a
+ * toolset the default leaves off (Kanban, video generation), which none would drop (desktop issue 1110).
+ */
 export function capabilityParams(original: Capabilities, edited: Capabilities): Record<string, string[]> {
   const params: Record<string, string[]> = {}
   if (enabledNames(edited.skills) !== enabledNames(original.skills)) params.disabled_skills = edited.skills.filter(c => !c.enabled).map(c => c.name)
   if (enabledNames(edited.toolsets) !== enabledNames(original.toolsets)) {
     const on = edited.toolsets.filter(c => c.enabled).map(c => c.name)
-    params.enabled_toolsets = on.length === edited.toolsets.length ? [] : on
+    params.enabled_toolsets = on.length === edited.toolsets.length && !original.toolsetsPinned ? [] : on
   }
   if (enabledNames(edited.mcpServers) !== enabledNames(original.mcpServers))
     params.enabled_mcp_servers = edited.mcpServers.filter(c => c.enabled).map(c => c.name)
@@ -189,7 +204,7 @@ export function capabilityParams(original: Capabilities, edited: Capabilities): 
 }
 
 /** Turns one capability on or off by name. The last toolset on stays on: no tools would save as Hermes' defaults. */
-export function setCapability(caps: Capabilities, list: keyof Capabilities, name: string, on: boolean): Capabilities {
+export function setCapability(caps: Capabilities, list: CapabilityList, name: string, on: boolean): Capabilities {
   const rows = caps[list]
   if (list === 'toolsets' && !on && rows.filter(c => c.enabled).length <= 1 && rows.find(c => c.name === name)?.enabled) return caps
   return { ...caps, [list]: rows.map(c => (c.name === name ? { ...c, enabled: on } : c)) }
