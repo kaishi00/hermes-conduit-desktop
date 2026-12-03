@@ -1348,7 +1348,7 @@ describe('a compression Hermes runs (hermes-conduit 3846)', () => {
 
   it("keeps a send on its way when the compacted edge lands", async () => {
     resumes.a = { messages: history('one') }
-    const hook = mount(chatInApp, { storedId: 'a', connected: true, url: 'h1' })
+    mount(chatInApp, { storedId: 'a', connected: true, url: 'h1' })
     await settle()
     const resumed = calls.filter(c => c === 'session.resume').length
     emit({ type: 'message.start', session_id: 'live-a' })
