@@ -134,4 +134,29 @@ describe('useLatestPreviews', () => {
     await settle()
     expect(other.result()).toEqual({})
   })
+
+  it("one profile's 404 stops only that profile's asks; the others keep asking", async () => {
+    const http = vi.fn(async (_method: 'POST', path: string) => {
+      if (path.includes('profile=sleepy')) throw Object.assign(new Error('Plugin not found'), { code: 404 })
+      return { ok: true, sessions: { a: { role: 'assistant', text: 'First answer.' } } }
+    })
+    const asks = (stamp: string, sleepyStamp: string): PreviewAsk[] => [
+      { id: 'a', stamp },
+      { id: 's', profile: 'sleepy', stamp: sleepyStamp }
+    ]
+    const rendered = renderHook(hook, { http, asks: asks('1', '1'), host: 'h' })
+    await settle()
+    expect(http).toHaveBeenCalledTimes(2)
+
+    rendered.rerender({ http, asks: asks('2', '2'), host: 'h' })
+    await settle()
+    expect(http).toHaveBeenCalledTimes(3)
+    expect(http.mock.calls[2]![1]).not.toContain('profile=sleepy')
+
+    http.mockImplementation(async () => ({ ok: true, sessions: { a: { role: 'assistant', text: 'Newer.' } } }))
+    rendered.rerender({ http, asks: asks('3', '3'), host: 'h' })
+    await settle()
+    expect(http).toHaveBeenCalledTimes(4)
+    expect(rendered.result()[previewKey(undefined, 'a')]).toEqual({ fromUser: false, text: 'Newer.' })
+  })
 })

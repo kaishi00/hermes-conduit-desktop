@@ -28,6 +28,8 @@ const paths = {
     </>
   ),
   plus: <path d="M12 5v14M5 12h14" />,
+  /** A message's pictures all at once: the picture viewer's All and its grid (desktop#1161). */
+  grid: <path d="M5 5h5v5H5zM14 5h5v5h-5zM5 14h5v5H5zM14 14h5v5h-5z" />,
   filter: <path d="M4 7h16M7 12h10M10 17h4" />,
   search: (
     <>

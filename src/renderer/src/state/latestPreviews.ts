@@ -105,13 +105,13 @@ type Http = (method: 'POST', path: string, body?: unknown) => Promise<unknown>
 
 /**
  * Asks the plugin for each chat's newest shown message, again whenever that chat
- * moves, and returns the answers by `previewKey`. A host without the route is
- * asked again only after it reconnects.
+ * moves, and returns the answers by `previewKey`. A profile without the route is
+ * asked again only after the host reconnects.
  */
 export function useLatestPreviews(http: Http, connected: boolean, asks: PreviewAsk[], host: string): Record<string, LatestPreview | null> {
   const [latest, setLatest] = useState<Record<string, LatestPreview | null>>({})
   const asked = useRef(new Map<string, string>())
-  const unserved = useRef(false)
+  const unserved = useRef(new Set<string>())
   // The host now, so an answer that lands after a switch to another dashboard is dropped.
   const hostNow = useRef(host)
   hostNow.current = host
@@ -120,12 +120,14 @@ export function useLatestPreviews(http: Http, connected: boolean, asks: PreviewA
   }, [host])
   useEffect(() => {
     asked.current.clear()
-    unserved.current = false
+    unserved.current.clear()
   }, [host, connected])
 
   useEffect(() => {
-    if (!connected || unserved.current || !asks.length) return
-    const due = asks.filter(ask => asked.current.get(previewKey(ask.profile, ask.id)) !== ask.stamp)
+    if (!connected || !asks.length) return
+    const due = asks.filter(
+      ask => !unserved.current.has(ask.profile || 'default') && asked.current.get(previewKey(ask.profile, ask.id)) !== ask.stamp
+    )
     if (!due.length) return
     const byProfile = new Map<string, PreviewAsk[]>()
     for (const ask of due) {
@@ -156,9 +158,9 @@ export function useLatestPreviews(http: Http, connected: boolean, asks: PreviewA
           })
           .catch((error: unknown) => {
             if (askedHost !== hostNow.current) return
-            // An older plugin without the route: asked again only after a reconnect.
+            // A profile whose plugin lacks the route: that profile is asked again only after a reconnect.
             // Any other failure (a timeout, the host away) tries again on the next change.
-            if ((error as { code?: unknown })?.code === 404) unserved.current = true
+            if ((error as { code?: unknown })?.code === 404) unserved.current.add(profile)
             else
               for (const ask of batch) {
                 // Only this ask's own record: a newer ask for a chat that moved since keeps its own.

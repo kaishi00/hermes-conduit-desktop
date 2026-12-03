@@ -1040,6 +1040,17 @@ export function BotsHome({
           ) : null}
         </span>
         )}
+        {/* When it last talked, and what waits on you, at the row's end (issue 3845, as the phone's list). */}
+        {!pinned && (bot.lastActive || needs) ? (
+          <span className="bot-side-end">
+            {bot.lastActive ? <span className="meta row-time">{timeLabel(bot.lastActive)}</span> : null}
+            {needs ? (
+              <span className="bot-side-count" aria-hidden="true">
+                {needs}
+              </span>
+            ) : null}
+          </span>
+        ) : null}
       </SortableButton>
     );
   };

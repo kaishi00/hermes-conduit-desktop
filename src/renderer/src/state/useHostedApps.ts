@@ -76,7 +76,8 @@ export interface HostedApps {
   remove: (account: AppAccount) => Promise<void>
 }
 
-export function useHostedApps(profile: string): HostedApps {
+/** `host`: the dashboard shown, so another one starts the apps over (and gives up a sign-in) as another profile does. */
+export function useHostedApps(profile: string, host?: string): HostedApps {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -281,7 +282,7 @@ export function useHostedApps(profile: string): HostedApps {
       setSigningIn(null)
       setSignInPage(null)
     }
-  }, [reload, profile])
+  }, [reload, profile, host])
 
   const tools = useCallback(async (slug: string, refresh = false) => parseTools(await rpc('connectors.tools', { slug, refresh })), [rpc])
 

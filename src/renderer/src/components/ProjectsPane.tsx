@@ -173,10 +173,10 @@ export function ProjectsPane({ profile, profiles, connected, selectedId, onSelec
                     {unread ? <span className="unread-dot project-dot" role="img" aria-label={t('Unread')} /> : null}
                   </span>
                   {project.title}
-                  {project.profileTitle ? <span className="meta project-profile">{project.profileTitle}</span> : null}
                 </span>
                 <span className="meta row-time">{project.count}</span>
               </span>
+              {project.profileTitle ? <span className="meta project-row-profile">{project.profileTitle}</span> : null}
               {running ? <span className="running">{t('Running')}</span> : null}
               {project.path ? <span className="meta project-path">{project.path}</span> : null}
             </button>
