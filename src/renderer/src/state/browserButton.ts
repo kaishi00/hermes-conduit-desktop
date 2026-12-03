@@ -7,7 +7,7 @@
  * doesn't offer a chat to send (Eric, 2026-12-03).
  */
 import { useEffect, useState } from 'react'
-import { t } from '@shared/i18n'
+import { t } from '../../../shared/i18n'
 import type { BrowserBot } from '../../../shared/sharedBrowser'
 
 export type BrowserOpens = 'beside' | 'window'
