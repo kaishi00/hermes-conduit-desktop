@@ -22,7 +22,8 @@ import { WorkLinkCard, WorkLinks } from './WorkLinkCard'
 import { linkNamedRefs, linkSessionRefs, splitWorkLinks } from '../state/workLinks'
 import { Markdown, StreamingMarkdown } from './Markdown'
 import { useCronReportsOpenInFull } from '../state/cronReports'
-import { GatewayPicture, PictureImage, PictureMosaic, PictureProfile, gatewaySource, pictureFrom, useGatewaySources } from './Picture'
+import { GatewayPicture, PictureGallery, PictureImage, PictureMosaic, PictureProfile, gatewaySource, pictureFrom, useGatewaySources } from './Picture'
+import { chatPictures } from '../state/chatPictures'
 import { gateway } from '../gateway'
 import { readDataUrlPath } from '../state/gatewayPictures'
 import { openPageInBrowser, saveHostFile, sayIfFailed } from '../state/saveMedia'
@@ -511,7 +512,7 @@ function AttachmentChips({ attachments }: { attachments: Attachment[] }) {
         <PictureMosaic
           className="sent-mosaic"
           pictures={pictures.map(a =>
-            a.preview ? { ...pictureFrom(a.preview, baseName(a.value)), key: a.value || a.preview } : gatewaySource(a.value, baseName(a.value), profile)
+            a.preview ? pictureFrom(a.preview, baseName(a.value)) : gatewaySource(a.value, baseName(a.value), profile)
           )}
         />
       ) : (
@@ -1295,6 +1296,13 @@ export function Transcript({
   const heldFrom = useMemo(() => (olderRows ? firstTime(state.items) : undefined), [olderRows, state.items])
   // A board its reply's line places is drawn there, and its own row draws nothing (phone issue 3215).
   const placement = useMemo(() => placeBoards(state.items), [state.items])
+  // Every picture in the chat, oldest first, read when one is clicked: the viewer pages them all (desktop#1161).
+  const pictureItems = useRef(state.items)
+  pictureItems.current = state.items
+  const pictureGallery = useCallback(
+    () => chatPictures(pictureItems.current).map(p => (p.kind === 'here' ? pictureFrom(p.src, p.name) : gatewaySource(p.path, p.name, profile))),
+    [profile]
+  )
   const shown = useMemo(
     () =>
       withCalls(
@@ -1793,6 +1801,7 @@ export function Transcript({
 
   return (
     <PictureProfile.Provider value={profile}>
+      <PictureGallery.Provider value={pictureGallery}>
       {pins && barPins.length ? <PinnedReplyBar pins={barPins} jump={jumpToPin} onUnpin={pins.unpin} onLabel={pins.label} onShowAll={pins.showAll} /> : null}
       <div className="transcript" ref={scroller} aria-live="polite" onContextMenu={onContextMenu}>
         <div className="transcript-inner">
@@ -1849,6 +1858,7 @@ export function Transcript({
         />
       </div>
       {selectionMenu ? <SelectionMenu at={selectionMenu} items={selectionItems(selectionMenu)} onClose={closeSelectionMenu} /> : null}
+      </PictureGallery.Provider>
     </PictureProfile.Provider>
   )
 }

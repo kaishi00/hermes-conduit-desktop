@@ -148,3 +148,74 @@ describe('pictures joined into one group', () => {
     expect(paragraphPictures({ children: [img('https://a/1.png'), img('javascript:alert(1)')] })).toBeNull()
   })
 })
+
+describe("the chat's pictures, oldest first", () => {
+  it('pages every picture of the chat from any of them, the opened one shown and ringed', async () => {
+    const module = (await import(/* @vite-ignore */ picture)) as PictureModule & {
+      PictureGallery: { Provider: unknown }
+      PictureImage: (p: { src: string; name: string }) => null
+    }
+    const all = pictures(7, module.pictureFrom)
+    const host = document.createElement('div')
+    document.body.append(host)
+    const root = createRoot(host)
+    // A lone picture, then a message of six: the gallery lists all seven.
+    act(() =>
+      root.render(
+        createElement(
+          module.PictureViewerHost,
+          null,
+          createElement(
+            module.PictureGallery.Provider as never,
+            { value: () => all },
+            createElement(module.PictureImage, { src: all[0]!.key, name: all[0]!.name }),
+            createElement(module.PictureMosaic, { pictures: all.slice(1) })
+          )
+        )
+      )
+    )
+    act(() => host.querySelectorAll<HTMLButtonElement>('.picture-tile')[1]!.click())
+    expect(host.querySelector('.picture-viewer-caption')?.textContent).toBe('screen-03.png · 3 of 7')
+    expect(host.querySelectorAll('.picture-thumb')).toHaveLength(7)
+    act(() => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true })))
+    act(() => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true })))
+    expect(host.querySelector('.picture-viewer-stage img')?.getAttribute('alt')).toBe('screen-01.png')
+    act(() => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+    // The "+N" opens the grid of all seven, its own picture ringed.
+    act(() => host.querySelectorAll<HTMLButtonElement>('.picture-tile')[3]!.click())
+    expect(host.querySelectorAll('.picture-grid-tile')).toHaveLength(7)
+    expect(host.querySelector('.picture-grid-tile.current')?.getAttribute('aria-label')).toBe('screen-05.png')
+    act(() => root.unmount())
+  })
+
+  it('lists attached pictures, MEDIA: pictures and Markdown pictures in the order the chat draws them', async () => {
+    const { chatPictures } = (await import(/* @vite-ignore */ '../src/renderer/src/state/chatPictures.ts')) as {
+      chatPictures: (items: unknown[]) => unknown[]
+    }
+    expect(
+      chatPictures([
+        { kind: 'user', key: 'u1', text: 'look', attachments: [{ kind: 'image', value: '/up/a.png' }, { kind: 'file', value: '/up/notes.txt' }] },
+        { kind: 'assistant', key: 'a1', streaming: false, text: 'Here:\n![chart](https://x.test/c.png)\nMEDIA:/tmp/b.png\nMEDIA:/tmp/run.log' },
+        { kind: 'tool', key: 't1' },
+        { kind: 'user', key: 'u2', text: '', attachments: [{ kind: 'image', value: 'd.png', preview: 'data:image/png;base64,AQ' }] }
+      ])
+    ).toEqual([
+      { kind: 'host', path: '/up/a.png', name: 'a.png' },
+      { kind: 'here', src: 'https://x.test/c.png', name: 'chart' },
+      { kind: 'host', path: '/tmp/b.png', name: 'b.png' },
+      { kind: 'here', src: 'data:image/png;base64,AQ', name: 'd.png' }
+    ])
+  })
+
+  it('opens a picture its gallery lacks (a reply still streaming) with its own message', async () => {
+    const { placePicture, pictureFrom } = (await import(/* @vite-ignore */ picture)) as PictureModule & {
+      placePicture: (g: Source[], i: number, all?: Source[]) => { pictures: Source[]; index: number }
+    }
+    const group = [pictureFrom('data:a', 'a'), pictureFrom('data:b', 'b')]
+    expect(placePicture(group, 1, [pictureFrom('data:z', 'z')])).toEqual({ pictures: group, index: 1 })
+    const placed = placePicture(group, 1, [pictureFrom('data:z', 'z'), ...group, pictureFrom('data:b', 'b again')])
+    expect(placed.index).toBe(2)
+    // Each picture once, where it first shows.
+    expect(placed.pictures.map(p => p.name)).toEqual(['z', 'a', 'b'])
+  })
+})

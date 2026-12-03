@@ -65,11 +65,50 @@ export function usePicture(source: PictureSource): string | null | undefined {
 interface Viewer {
   /** Opens the pictures over the window at one of them, paged with the arrows and the strip. */
   open: (pictures: readonly PictureSource[], index: number) => void
-  /** Opens the grid of all the pictures, a click opening one (a mosaic's "+N"). */
-  grid: (pictures: readonly PictureSource[]) => void
+  /** Opens the grid of all the pictures, the one at `index` ringed, a click opening one (a mosaic's "+N"). */
+  grid: (pictures: readonly PictureSource[], index: number) => void
 }
 
 const ViewerContext = createContext<Viewer>({ open: () => undefined, grid: () => undefined })
+
+/**
+ * Every picture of what the picture shows in (a chat's, oldest first), read
+ * when one is clicked: the viewer, its strip and its grid page through all of
+ * them, as on the phone (Eric 2026-12-03). Without one a picture pages its
+ * own message's.
+ */
+export const PictureGallery = createContext<(() => readonly PictureSource[]) | null>(null)
+
+/** Each picture once, where it first shows. */
+export function placePicture(
+  group: readonly PictureSource[],
+  index: number,
+  gallery: readonly PictureSource[] | undefined
+): { pictures: readonly PictureSource[]; index: number } {
+  const picked = group[index]
+  if (!picked || !gallery?.length) return { pictures: group, index }
+  const seen = new Set<string>()
+  const unique = gallery.filter(picture => !seen.has(picture.key) && !!seen.add(picture.key))
+  const at = unique.findIndex(picture => picture.key === picked.key)
+  // One the list doesn't hold yet (a reply still streaming) opens with its own message's.
+  return at < 0 ? { pictures: group, index } : { pictures: unique, index: at }
+}
+
+/** The viewer, opening a picture among its gallery's when there is one. */
+function useViewer(): Viewer {
+  const viewer = useContext(ViewerContext)
+  const gallery = useContext(PictureGallery)
+  return {
+    open: (pictures, index) => {
+      const placed = placePicture(pictures, index, gallery?.())
+      viewer.open(placed.pictures, placed.index)
+    },
+    grid: (pictures, index) => {
+      const placed = placePicture(pictures, index, gallery?.())
+      viewer.grid(placed.pictures, placed.index)
+    }
+  }
+}
 
 /** What the open viewer does with a key; null while none shows. True when it took the key. */
 let viewerKey: ((event: KeyboardEvent) => boolean) | null = null
@@ -111,7 +150,8 @@ export function PictureViewerHost({ children }: { children: ReactNode }) {
   const [shown, setShown] = useState<Shown | null>(null)
   const [viewer] = useState<Viewer>(() => ({
     open: (pictures, index) => pictures.length && setShown({ pictures, index: Math.max(0, Math.min(index, pictures.length - 1)), grid: false, gridAlone: false }),
-    grid: pictures => pictures.length && setShown({ pictures, index: 0, grid: true, gridAlone: true })
+    grid: (pictures, index) =>
+      pictures.length && setShown({ pictures, index: Math.max(0, Math.min(index, pictures.length - 1)), grid: true, gridAlone: true })
   }))
   useEffect(() => {
     if (!shown) return
@@ -147,7 +187,7 @@ export function PictureViewerHost({ children }: { children: ReactNode }) {
       {shown?.grid ? (
         <PictureGrid
           pictures={shown.pictures}
-          current={shown.gridAlone ? -1 : shown.index}
+          current={shown.index}
           onPick={index => setShown({ ...shown, index, grid: false, gridAlone: false })}
           onClose={() => setShown(shown.gridAlone ? null : { ...shown, grid: false })}
         />
@@ -247,7 +287,10 @@ function ViewerThumb({ picture, current, onClick }: { picture: PictureSource; cu
 function PictureGrid({ pictures, current, onPick, onClose }: { pictures: readonly PictureSource[]; current: number; onPick: (index: number) => void; onClose: () => void }) {
   const title = t('{count} pictures', { count: String(pictures.length) })
   const first = useRef<HTMLButtonElement>(null)
-  useEffect(() => first.current?.focus(), [])
+  useEffect(() => {
+    first.current?.focus()
+    first.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [])
   return (
     <div className="picture-grid-backdrop" onClick={onClose}>
       <div className="picture-grid" role="dialog" aria-label={title} onClick={event => event.stopPropagation()}>
@@ -260,7 +303,7 @@ function PictureGrid({ pictures, current, onPick, onClose }: { pictures: readonl
         </div>
         <div className="picture-grid-tiles">
           {pictures.map((picture, i) => (
-            <GridTile key={`${i}\0${picture.key}`} picture={picture} current={i === current} onClick={() => onPick(i)} buttonRef={i === Math.max(current, 0) ? first : undefined} />
+            <GridTile key={`${i}\0${picture.key}`} picture={picture} current={i === current} onClick={() => onPick(i)} buttonRef={i === current ? first : undefined} />
           ))}
         </div>
         <div className="picture-grid-foot">{t('Click a picture to open it · Esc closes')}</div>
@@ -324,15 +367,18 @@ export function PictureImage({
   name,
   title,
   className = 'sent-picture',
-  still
+  still,
+  source
 }: {
   src: string
   name: string
   title?: string
   className?: string
   still?: boolean
+  /** Where it was read from, so the viewer finds it in its gallery (a gateway picture's path). */
+  source?: PictureSource
 }) {
-  const viewer = useContext(ViewerContext)
+  const viewer = useViewer()
   if (still)
     return (
       <span className={className}>
@@ -340,7 +386,7 @@ export function PictureImage({
       </span>
     )
   return (
-    <button className={`picture-button ${className}`} title={title || name} onClick={() => viewer.open([pictureFrom(src, name)], 0)}>
+    <button className={`picture-button ${className}`} title={title || name} onClick={() => viewer.open([source ?? pictureFrom(src, name)], 0)}>
       <img src={src} alt={name} />
     </button>
   )
@@ -370,8 +416,9 @@ export function GatewayPicture({
 }) {
   const shownProfile = useContext(PictureProfile)
   const profile = ownProfile ?? shownProfile
-  const src = usePicture(gatewaySource(path, name, profile, dashboard))
-  return src ? <PictureImage src={src} name={name} className={className} still={still} /> : <>{fallback}</>
+  const source = gatewaySource(path, name, profile, dashboard)
+  const src = usePicture(source)
+  return src ? <PictureImage src={src} name={name} className={className} still={still} source={source} /> : <>{fallback}</>
 }
 
 /** A message's pictures where a mosaic's tiles read gateway paths from the surrounding profile. */
@@ -385,13 +432,14 @@ export function useGatewaySources(pictures: readonly { path: string; name: strin
  * Two or more pictures of one message as one mosaic of a fixed shape, whatever
  * the pictures' own (desktop#1161, Eric chose the gallery 2026-12-03): two side
  * by side, three as one wide over two, four as 2 × 2, and past four the fourth
- * tile says "+N" for itself and the rest and opens the grid of all of them. A
- * tile opens the viewer there, paging the group. Each tile keeps its box while
+ * tile says "+N" for itself and the rest and opens the grid, that picture
+ * ringed. A tile opens the viewer there. Both page the chat's pictures
+ * (PictureGallery), or the group's where there is none. Each tile keeps its box while
  * it loads, so the message never changes height as its pictures arrive. One
  * picture alone keeps its own shape: callers draw it as before.
  */
 export function PictureMosaic({ pictures, className }: { pictures: readonly PictureSource[]; className?: string }) {
-  const viewer = useContext(ViewerContext)
+  const viewer = useViewer()
   const shown = pictures.slice(0, 4)
   const more = pictures.length > 4 ? pictures.length - 3 : 0
   return (
@@ -408,7 +456,7 @@ export function PictureMosaic({ pictures, className }: { pictures: readonly Pict
             key={`${i}\0${picture.key}`}
             picture={picture}
             more={last ? more : 0}
-            onOpen={() => (last ? viewer.grid(pictures) : viewer.open(pictures, i))}
+            onOpen={() => (last ? viewer.grid(pictures, i) : viewer.open(pictures, i))}
           />
         )
       })}

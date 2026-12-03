@@ -33,7 +33,8 @@ import { Markdown } from "./Markdown";
 import { MessageActions, QuotedCard, Reply, clock, quoteRequest, revealMessage } from "./Transcript";
 import { blockquote, copyableReply, parseRoomReply, roomReplyText, sameQuotedText, type QuoteRequest } from "../state/quote";
 import { Icon } from "./icons";
-import { PictureImage, PictureMosaic, PictureProfile, usePicture, type PictureSource } from "./Picture";
+import { PictureGallery, PictureImage, PictureMosaic, PictureProfile, gatewaySource, pictureFrom, usePicture, type PictureSource } from "./Picture";
+import { markdownPictures, replyPictures } from "../state/chatPictures";
 import { displayName, roomUploadProblem } from "../state/attachments";
 import { keptPictures, keptStoredPicture, readRoomPicture, readStoredPicture } from "../state/roomPictures";
 import { isStoredRoomFile, linkedRoomFilesProblem } from "../state/roomFiles";
@@ -164,7 +165,8 @@ function roomPictureSource(roomId: string, eventId: string | undefined, file: Sh
 
 /** A picture in a room message; its name if it won't load. */
 function RoomPicture({ roomId, eventId, file, readsStored }: { roomId: string; eventId?: string; file: ShownFile; readsStored?: boolean }) {
-  const src = usePicture(roomPictureSource(roomId, eventId, file, readsStored));
+  const source = roomPictureSource(roomId, eventId, file, readsStored);
+  const src = usePicture(source);
   if (!src) {
     return (
       <span className="chip" title={file.path ?? file.name}>
@@ -173,7 +175,7 @@ function RoomPicture({ roomId, eventId, file, readsStored }: { roomId: string; e
       </span>
     );
   }
-  return <PictureImage src={src} name={file.name} className="room-picture" />;
+  return <PictureImage src={src} name={file.name} className="room-picture" source={source} />;
 }
 
 /** A room message's files: pictures as themselves (two or more as one mosaic, desktop#1161), the rest by name. */
@@ -341,7 +343,27 @@ export function RoomView({ room: givenRoom, storesFiles = false, readsStoredFile
   const canPick = connected && !status.disbanded && !copy;
   // A copy's pictures are the host's: not readable from this Hermes' gateway, so they show by name.
   const shownFiles = (files: ShownFile[]) => (copy ? files.map((f) => ({ ...f, attachmentId: undefined })) : files);
+  // Every picture in the room, oldest first, read when one is clicked: the viewer pages them all (desktop#1161).
+  const galleryRead = useRef<() => PictureSource[]>(() => []);
+  galleryRead.current = () => {
+    const pictures: PictureSource[] = [];
+    const here = (list: ReturnType<typeof replyPictures>, profile?: string) =>
+      list.map((p) => (p.kind === "here" ? pictureFrom(p.src, p.name) : gatewaySource(p.path, p.name, profile)));
+    for (const item of items) {
+      if (item.kind === "user" || item.kind === "person") {
+        for (const f of item.files ? shownFiles(item.files) : []) {
+          if (f.kind === "image") pictures.push(roomPictureSource(room.roomId, item.key, f, readsStoredFiles));
+        }
+        pictures.push(...here(markdownPictures(ownWords(item))));
+      } else if (item.kind === "member") {
+        pictures.push(...here(replyPictures(item.text), room.members.find((m) => m.memberId === item.memberId)?.profile));
+      }
+    }
+    return pictures;
+  };
+  const [roomGallery] = useState(() => () => galleryRead.current());
   return (
+    <PictureGallery.Provider value={roomGallery}>
     <main className="chat room" ref={pane}>
       <div className="chat-head">
         <div className="chat-title room-title" title={names.join(", ")}>
@@ -906,5 +928,6 @@ export function RoomView({ room: givenRoom, storesFiles = false, readsStoredFile
       />
       )}
     </main>
+    </PictureGallery.Provider>
   );
 }
