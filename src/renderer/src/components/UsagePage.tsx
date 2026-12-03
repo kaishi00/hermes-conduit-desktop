@@ -4,8 +4,6 @@ import { locale, t } from '@shared/i18n'
 import { gateway } from '../gateway'
 import {
   PERIODS,
-  accountStateText,
-  absoluteLabel,
   allTokens,
   countLabel,
   isEmptyReport,
@@ -13,9 +11,7 @@ import {
   parseQuotas,
   parseUsage,
   periodDays,
-  percentLabel,
   periodLabel,
-  relativeLabel,
   reportCost,
   reportCostIsEstimate,
   tokensCost,
@@ -23,13 +19,12 @@ import {
   totalTokens,
   usageFailure,
   usageFailureText,
-  windowFraction,
   type ProviderQuota,
-  type QuotaWindow,
   type UsageFailure,
   type UsageReport
 } from '../state/usage'
-import { ProviderLogo } from './ProviderLogo'
+import { Quota } from './QuotaView'
+import { notePlanLimitsRead, quotasKey } from '../state/planLimits'
 import { useMouseBack } from '../state/mouseBack'
 import { Select } from './Select'
 import { PageLoading } from './PageLoading'
@@ -49,70 +44,6 @@ function Metric({ label, value }: { label: string; value: string }) {
     <div className="pset-row usage-metric">
       <span>{label}</span>
       <span className="usage-value">{value}</span>
-    </div>
-  )
-}
-
-function WindowBar({ window: w, language }: { window: QuotaWindow; language?: string }) {
-  const fraction = windowFraction(w)
-  return (
-    <div className="usage-window">
-      <div className="pset-row">
-        <span>{w.label}</span>
-        <span className="meta usage-value">{t('{percent} used', { percent: percentLabel(w.usedPercent / 100, language) })}</span>
-      </div>
-      <div
-        className={`usage-meter${fraction >= 1 ? ' full' : fraction >= 0.8 ? ' high' : ''}`}
-        role="progressbar"
-        aria-label={w.label}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={Math.round(fraction * 100)}
-      >
-        <span style={{ width: `${fraction * 100}%` }} />
-      </div>
-      {w.resetsAt ? <div className="meta">{t('Resets {time}', { time: relativeLabel(w.resetsAt, Date.now(), language) })}</div> : null}
-    </div>
-  )
-}
-
-function Quota({ quota, language }: { quota: ProviderQuota; language?: string }) {
-  return (
-    <div className="usage-quota">
-      <strong className="usage-quota-title">
-        <ProviderLogo slug={quota.slug} title={quota.title} />
-        {quota.title}
-      </strong>
-      {quota.limit?.scope === 'account' ? (
-        <div className="usage-limit">
-          {quota.limit.resetsAt ? t('Rate limited until {time}', { time: absoluteLabel(quota.limit.resetsAt, language) }) : t('Rate limited')}
-        </div>
-      ) : quota.limit?.scope === 'models' ? (
-        quota.limit.models.map(entry => (
-          <div key={entry.model} className="usage-limit">
-            {entry.resetsAt
-              ? t('{model} limited until {time}', { model: entry.model, time: absoluteLabel(entry.resetsAt, language) })
-              : t('{model} limited', { model: entry.model })}
-          </div>
-        ))
-      ) : null}
-      {quota.windows.map(w => (
-        <WindowBar key={w.label} window={w} language={language} />
-      ))}
-      {quota.accounts.map((account, index) => {
-        const state = accountStateText(account, language)
-        return (
-          <div key={account.id} className="usage-account">
-            <div className="pset-row">
-              <span>{account.label || t('Account {number}', { number: index + 1 })}</span>
-              {state ? <span className={account.state === 'limited' ? 'usage-limit' : 'meta'}>{state}</span> : null}
-            </div>
-            {account.windows.map(w => (
-              <WindowBar key={w.label} window={w} language={language} />
-            ))}
-          </div>
-        )
-      })}
     </div>
   )
 }
@@ -153,8 +84,6 @@ function DailyBars({ report, language }: { report: UsageReport; language?: strin
  * Read only, from what Hermes already keeps; refreshed by hand, never
  * polled, since a provider's quota check can be rate-limited on the host.
  */
-/** Where the quotas' `model.options` answer is kept: an RPC, so a name of its own. */
-const quotasKey = (profile?: string) => `rpc:model.options:quotas:${profile || 'default'}`
 
 /**
  * How long a usage answer counts as current. The route takes ten seconds or more on a
@@ -216,7 +145,11 @@ export function UsagePage({ bots, profile: initialProfile, onBack }: Props) {
     if (generation.current !== mine) return
     // A quota that couldn't be read goes rather than stay up as current.
     setQuotas(answer ? parseQuotas(answer) : null)
-    if (answer) keepQuotas(answer)
+    if (answer) {
+      keepQuotas(answer)
+      // The ring and the Context panel read the same answer (planLimits.ts).
+      notePlanLimitsRead()
+    }
   }, [days, profile])
 
   useEffect(() => {

@@ -1,0 +1,132 @@
+/**
+ * Plan limits beside the chat (hermes-conduit issue 3847, desktop 456):
+ * the provider quota Settings > Usage shows, one click from the message
+ * box. The Context panel the ring opens draws the chat's provider first with
+ * each window, then every other provider that reports one on a line; the
+ * ring carries a dot when the chat's provider is under a fifth left (orange)
+ * or limited (red). The same `model.options` answer as Settings > Usage,
+ * kept under the same name, so a read on either serves both.
+ *
+ * Read on the chat's open, its provider's change and a reply's end, at most
+ * every five minutes (a provider's quota check can be rate-limited on the
+ * host); the panel's open reads one older than half a minute.
+ */
+import { useEffect, useState } from 'react'
+import { gateway } from '../gateway'
+import { answerKeeper, keptAnswer, keptAt, keptAnswersHost } from './keptAnswers'
+import { parseQuotas, quotaLine, quotaSummary, type ProviderQuota } from './usage'
+
+/** Where the quotas' `model.options` answer is kept: an RPC, so a name of its own. Settings > Usage keeps it here too. */
+export const quotasKey = (profile?: string) => `rpc:model.options:quotas:${profile || 'default'}`
+
+/** The ring's reads: no more often than this. */
+export const RING_FRESH_MS = 5 * 60_000
+/** The panel's: it's opened to look, so a read older than this goes again. */
+export const PANEL_FRESH_MS = 30_000
+
+/** The params Settings > Usage asks with: only the providers the profile set up. */
+export function quotasParams(profile?: string): Record<string, unknown> {
+  const params: Record<string, unknown> = { explicit_only: true }
+  if (profile && profile !== 'default') params.profile = profile
+  return params
+}
+
+const inFlight = new Map<string, Promise<void>>()
+const listeners = new Set<() => void>()
+
+/** Tell every ring and panel a new answer is kept. */
+export function notePlanLimitsRead(): void {
+  for (const listener of listeners) listener()
+}
+
+/**
+ * Reads the profile's quota unless one kept is fresher than `freshMs`; one read
+ * at a time per dashboard and profile. A failed read keeps the last answer.
+ */
+export function readPlanLimits(profile: string | undefined, freshMs: number): Promise<void> {
+  const key = quotasKey(profile)
+  const at = keptAt(key)
+  if (at !== null && Date.now() - at < freshMs) return Promise.resolve()
+  const flight = `${keptAnswersHost()}\n${key}`
+  const running = inFlight.get(flight)
+  if (running) return running
+  const host = keptAnswersHost()
+  const read = gateway
+    .rpc('model.options', quotasParams(profile))
+    .then(answer => {
+      // What another dashboard answered isn't kept under this one's.
+      if (!answer || typeof answer !== 'object' || keptAnswersHost() !== host) return
+      answerKeeper(key)(answer)
+      notePlanLimitsRead()
+    })
+    .catch(() => undefined)
+    .finally(() => inFlight.delete(flight))
+  inFlight.set(flight, read)
+  return read
+}
+
+/** The quota as last kept for the profile, or null when none is. */
+export function keptQuotas(profile?: string): ProviderQuota[] | null {
+  const kept = keptAnswer(quotasKey(profile))
+  return kept ? parseQuotas(kept) : null
+}
+
+/** The chat's provider's quota first (null when it reports none), then the others in the catalog's order. */
+export function planLimitsFor(quotas: ProviderQuota[] | null, provider?: string): { inUse: ProviderQuota | null; others: ProviderQuota[] } {
+  if (!quotas) return { inUse: null, others: [] }
+  const wanted = provider?.trim().toLowerCase()
+  const inUse = (wanted && quotas.find(q => q.slug.toLowerCase() === wanted)) || null
+  return { inUse, others: quotas.filter(q => q !== inUse) }
+}
+
+export interface PlanAlert {
+  tone: 'low' | 'out'
+  /** The quota line the dot's tooltip reads: "12% left · resets 6:40 PM", "Limited until Mon". */
+  text: string
+}
+
+/** The ring's dot: the chat's provider under a fifth left or limited, as its provider row's line colours it; else none. */
+export function planAlert(inUse: ProviderQuota | null, now = Date.now()): PlanAlert | null {
+  const summary = inUse ? quotaSummary(inUse) : null
+  if (!summary) return null
+  const line = quotaLine(summary, now)
+  return line.tone === 'plain' ? null : { tone: line.tone, text: `${inUse!.title}: ${line.text}` }
+}
+
+/**
+ * The profile's quota for a chat on `provider`: kept at once, read again when
+ * the chat, its provider or `turn` (a reply's end) changes, no more often
+ * than `freshMs`. Off while `enabled` is false.
+ */
+export function usePlanLimits(profile: string | undefined, provider: string | undefined, turn: unknown, freshMs = RING_FRESH_MS, enabled = true) {
+  const [quotas, setQuotas] = useState<ProviderQuota[] | null>(() => keptQuotas(profile))
+  useEffect(() => {
+    if (!enabled) return
+    setQuotas(keptQuotas(profile))
+    const listener = () => setQuotas(keptQuotas(profile))
+    listeners.add(listener)
+    return () => {
+      listeners.delete(listener)
+    }
+  }, [profile, enabled])
+  useEffect(() => {
+    if (!enabled) return
+    void readPlanLimits(profile, freshMs)
+  }, [profile, provider, turn, freshMs, enabled])
+  const { inUse, others } = planLimitsFor(enabled ? quotas : null, provider)
+  return { inUse, others, alert: planAlert(inUse) }
+}
+
+const usageListeners = new Set<() => void>()
+
+/** Plan limits' All usage: the app opens Settings > Usage. */
+export function openUsageSettings(): void {
+  for (const listener of usageListeners) listener()
+}
+
+export function onUsageSettings(listener: () => void): () => void {
+  usageListeners.add(listener)
+  return () => {
+    usageListeners.delete(listener)
+  }
+}

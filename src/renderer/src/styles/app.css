@@ -5962,6 +5962,54 @@ html[data-window='quick'] body {
   border-radius: 50%;
 }
 
+/* Plan limits in the Context panel (hermes-conduit issue 3847): the chat's provider whole, the others a line each. */
+.plan-limits-in-use {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.plan-limits-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+}
+
+.plan-limits-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.plan-limits-all {
+  align-self: flex-start;
+}
+
+/* The ring's dot: the chat's provider under a fifth left (orange) or limited (red). */
+.context-ring-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.plan-dot {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--warning);
+  box-shadow: 0 0 0 1.5px var(--surface);
+}
+
+.plan-dot.out {
+  background: var(--danger);
+}
+
 /* Pulse */
 .pulse-head {
   display: flex;

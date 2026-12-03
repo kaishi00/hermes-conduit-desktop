@@ -55798,5 +55798,50 @@
     "tr": "{browsers} bu bilgisayarda oturumlarını başka uygulamalarla paylaşmıyor. Bunun yerine sitelere {bot} tarayıcısında giriş yapın.",
     "zh-Hans": "这台电脑上的 {browsers} 不会把登录信息分享给其他应用。请改在 {bot} 的浏览器中登录网站。",
     "zh-Hant": "這台電腦上的 {browsers} 不會把登入資訊分享給其他應用程式。請改在 {bot} 的瀏覽器中登入網站。"
+  },
+  "Plan limits": {
+    "de": "Tarif-Limits",
+    "es": "Límites del plan",
+    "fr": "Limites du forfait",
+    "id": "Batas paket",
+    "it": "Limiti del piano",
+    "ja": "プランの上限",
+    "ko": "플랜 한도",
+    "pl": "Limity planu",
+    "pt-BR": "Limites do plano",
+    "ru": "Лимиты тарифа",
+    "tr": "Plan limitleri",
+    "zh-Hans": "套餐限额",
+    "zh-Hant": "方案限額"
+  },
+  "In this chat": {
+    "de": "In diesem Chat",
+    "es": "En este chat",
+    "fr": "Dans ce chat",
+    "id": "Di chat ini",
+    "it": "In questa chat",
+    "ja": "このチャットで使用中",
+    "ko": "이 채팅에서 사용 중",
+    "pl": "W tym czacie",
+    "pt-BR": "Neste chat",
+    "ru": "В этом чате",
+    "tr": "Bu sohbette",
+    "zh-Hans": "此聊天在用",
+    "zh-Hant": "此聊天在用"
+  },
+  "All usage": {
+    "de": "Gesamte Nutzung",
+    "es": "Todo el uso",
+    "fr": "Toute l’utilisation",
+    "id": "Semua penggunaan",
+    "it": "Tutto l’utilizzo",
+    "ja": "すべての使用状況",
+    "ko": "전체 사용량",
+    "pl": "Całe użycie",
+    "pt-BR": "Todo o uso",
+    "ru": "Всё использование",
+    "tr": "Tüm kullanım",
+    "zh-Hans": "全部用量",
+    "zh-Hant": "全部用量"
   }
 }

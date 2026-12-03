@@ -145,6 +145,7 @@ import { includedInAll, readLeftOut, soleBotInAll } from './state/profileGroups'
 import { CapabilitiesPage } from './components/CapabilitiesPage'
 import { onAppsDirectory, type AppsRequest } from './state/appsDirectory'
 import { onModelsSettings, type ModelsRequest } from './state/modelsLink'
+import { onUsageSettings, openUsageSettings, RING_FRESH_MS, usePlanLimits } from './state/planLimits'
 import { MemoryPage } from './components/MemoryPage'
 import { PlanDock } from './components/PlanDock'
 import { BackgroundWorkDock } from './components/BackgroundWorkDock'
@@ -626,6 +627,8 @@ function Shell({
   // What this window shows of the transcript; the transcript itself is drawn by LiveTranscript, so a streaming
   // reply runs that, not App, once a frame (desktop#212).
   const running = useTranscriptValue(transcriptStore, state => state.running)
+  // The ring's dot: the chat's provider's plan limits, read again as a reply starts and ends (hermes-conduit issue 3847).
+  const planLimits = usePlanLimits(selected.profile, chat.provider, running, RING_FRESH_MS, connected)
   const runningStatus = useTranscriptValue(transcriptStore, state => state.status)
   // The open reply's current step, for its bot's line in the Bots list.
   const liveDoingNow = useTranscriptValue(transcriptStore, state => (state.running ? liveDoing(state.items, state.status) : null))
@@ -673,6 +676,16 @@ function Shell({
   const [appsRequest, setAppsRequest] = useState<AppsRequest | null>(null)
   // The rail brand's Your Picture: Settings opens on Appearance, where it's chosen.
   const [appearanceRequest, setAppearanceRequest] = useState<number | null>(null)
+  // The Context panel's All usage: Settings opens on Usage.
+  const [usageRequest, setUsageRequest] = useState<number | null>(null)
+  useEffect(
+    () =>
+      onUsageSettings(() => {
+        setUsageRequest(n => (n ?? 0) + 1)
+        setSection('settings')
+      }),
+    []
+  )
   useEffect(
     () =>
       onAppsDirectory(request => {
@@ -3656,6 +3669,10 @@ function Shell({
                     running={running}
                     onClose={closeContext}
                     onCompress={() => void onSend('/compress')}
+                    onAllUsage={() => {
+                      closeContext()
+                      openUsageSettings()
+                    }}
                   />
                 ) : null}
               </PanelPresence>
@@ -3753,6 +3770,7 @@ function Shell({
                 }
                 approval={approvalMark(chat)}
                 context={chat.context}
+                planAlert={planLimits.alert}
                 speed={replySpeeds.composer}
                 promptCache={chat.cacheWarmUntil}
                 onContext={() => {
@@ -4126,6 +4144,8 @@ function Shell({
             personPicture={personPicture}
             appearanceRequest={appearanceRequest}
             onAppearanceRequestTaken={() => setAppearanceRequest(null)}
+            usageRequest={usageRequest}
+            onUsageRequestTaken={() => setUsageRequest(null)}
             onNewChatWith={
               connected
                 ? draft => {
@@ -4284,6 +4304,8 @@ function Settings({
   personPicture,
   appearanceRequest,
   onAppearanceRequestTaken,
+  usageRequest,
+  onUsageRequestTaken,
   onNewChatWith,
   onOpensOn,
   opensHere
@@ -4321,6 +4343,9 @@ function Settings({
   /** The rail brand's Your Picture asked for Appearance. */
   appearanceRequest: number | null
   onAppearanceRequestTaken: () => void
+  /** The Context panel's All usage asked for Usage (hermes-conduit issue 3847). */
+  usageRequest: number | null
+  onUsageRequestTaken: () => void
   /** A new chat with `draft` in its composer, for the user to send (Try a test call, Have Hermes watch for this). */
   onNewChatWith?: (draft: string) => void
 }) {
@@ -4463,6 +4488,11 @@ function Settings({
     setPage('appearance')
     onAppearanceRequestTaken()
   }, [appearanceRequest, onAppearanceRequestTaken])
+  useEffect(() => {
+    if (usageRequest === null) return
+    setPage('usage')
+    onUsageRequestTaken()
+  }, [usageRequest, onUsageRequestTaken])
   // A link into Models, taken once: it opens on that profile.
   const [modelsProfile, setModelsProfile] = useState<{ profile: string; n: number } | null>(null)
   useEffect(() => {
