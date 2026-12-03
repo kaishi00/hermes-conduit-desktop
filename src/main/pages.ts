@@ -9,6 +9,7 @@
 import { protocol, type Session } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { drawnPageAddress } from '../shared/sharedBrowser'
+import { pagePrelude, withPrelude } from '../shared/pageTheme'
 
 export const PAGE_SCHEME = 'conduit-page'
 const MAX_PAGES = 40
@@ -59,7 +60,10 @@ export function registerPageScheme(...others: Electron.CustomScheme[]): void {
 /** Once the app is ready. */
 export function servePages(): void {
   protocol.handle(PAGE_SCHEME, request => {
-    const html = pages.get(new URL(request.url).hostname)
+    const asked = new URL(request.url)
+    const kept = pages.get(asked.hostname)
+    // The look the chat asked for (light or dark, Conduit's colors) goes in before the page's own styles.
+    const html = kept === undefined ? undefined : withPrelude(kept, pagePrelude(asked.searchParams))
     return new Response(html ?? 'Not found', {
       status: html === undefined ? 404 : 200,
       headers: { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': PAGE_POLICY, 'Cache-Control': 'no-store' }

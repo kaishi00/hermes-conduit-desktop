@@ -708,11 +708,11 @@ describe('the Artifacts page: Saved follows the dashboard and the profile (deskt
     await settle()
     await new Promise(resolve => setTimeout(resolve, 10))
     await settle()
-    expect(host.querySelector('.ws-viewer iframe')?.getAttribute('src')).toBe('conduit-page://page-1/')
+    expect(host.querySelector('.ws-viewer iframe')?.getAttribute('src')?.split('?')[0]).toBe('conduit-page://page-1/')
     // The first read lands later and mints a newer address; the refreshed frame must stay.
     reads[0]!({ text: '<p>old</p>' })
     await settle()
-    expect(host.querySelector('.ws-viewer iframe')?.getAttribute('src')).toBe('conduit-page://page-1/')
+    expect(host.querySelector('.ws-viewer iframe')?.getAttribute('src')?.split('?')[0]).toBe('conduit-page://page-1/')
     act(() => root.unmount())
   })
 
@@ -739,7 +739,7 @@ describe('the Artifacts page: Saved follows the dashboard and the profile (deskt
     const frames = () => [...document.querySelectorAll('iframe.page-frame')]
     const viewerFrame = () => host.querySelector('.ws-viewer iframe.page-frame')
     expect(frames()).toHaveLength(1)
-    expect(viewerFrame()?.getAttribute('src')).toBe('conduit-page://report/')
+    expect(viewerFrame()?.getAttribute('src')?.split('?')[0]).toBe('conduit-page://report/')
     const fullScreen = () => act(() => [...host.querySelectorAll<HTMLButtonElement>('.ws-viewer-head button')].find(b => b.textContent === 'Full Screen')!.click())
 
     fullScreen()
@@ -747,12 +747,12 @@ describe('the Artifacts page: Saved follows the dashboard and the profile (deskt
     expect(document.querySelector('.page-full')).not.toBeNull()
     expect(frames()).toHaveLength(1)
     expect(viewerFrame()).toBeNull()
-    expect(document.querySelector('.page-full iframe.page-frame')?.getAttribute('src')).toBe('conduit-page://report/')
+    expect(document.querySelector('.page-full iframe.page-frame')?.getAttribute('src')?.split('?')[0]).toBe('conduit-page://report/')
     act(() => ([...document.querySelectorAll('.page-full button')].find(b => b.textContent === 'Done') as HTMLButtonElement).click())
     await settle()
     expect(document.querySelector('.page-full')).toBeNull()
     expect(frames()).toHaveLength(1)
-    expect(viewerFrame()?.getAttribute('src')).toBe('conduit-page://report/')
+    expect(viewerFrame()?.getAttribute('src')?.split('?')[0]).toBe('conduit-page://report/')
 
     fullScreen()
     await settle()
@@ -762,7 +762,7 @@ describe('the Artifacts page: Saved follows the dashboard and the profile (deskt
     await settle()
     expect(document.querySelector('.page-full')).toBeNull()
     expect(frames()).toHaveLength(1)
-    expect(viewerFrame()?.getAttribute('src')).toBe('conduit-page://report/')
+    expect(viewerFrame()?.getAttribute('src')?.split('?')[0]).toBe('conduit-page://report/')
     act(() => root.unmount())
     host.remove()
   })

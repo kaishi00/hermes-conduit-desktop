@@ -9,6 +9,8 @@ import { openPageInBrowser } from '../state/saveMedia'
 import { isPagePath } from '@shared/viewFileRules'
 import { pictureHost, refused } from '../state/gatewayPictures'
 import { notePage, pageCacheKey, prunePages, rememberedPage, type PageCache } from '../state/pagePreviewCache'
+import { usePageTheme } from '../state/pageTheme'
+import { themedPageUrl } from '@shared/pageTheme'
 
 const PLACEHOLDER = 280
 const MIN_HEIGHT = 60
@@ -92,21 +94,27 @@ async function readPage(path: string, profile?: string): Promise<{ url: string |
 /**
  * A page in a sandboxed frame: its own scripts run, it keeps nothing and reaches nothing but its height and,
  * for a view Escape closes, that Escape was pressed in it (the keys are the frame's once the page is clicked).
+ * It's told Conduit's look, light or dark and its colors, as the phone tells it; `inline` (a page in a message)
+ * draws on the message, with no background of its own unless the page sets one. A theme or accent change
+ * draws it again.
  */
 export function PageFrame({
   url,
   title,
   height,
+  inline = false,
   onHeight,
   onEscape
 }: {
   url: string
   title: string
   height?: number
+  inline?: boolean
   onHeight?: (height: number) => void
   onEscape?: () => void
 }) {
   const frame = useRef<HTMLIFrameElement>(null)
+  const theme = usePageTheme()
   useEffect(() => {
     if (!onHeight && !onEscape) return
     const listen = (event: MessageEvent) => {
@@ -124,7 +132,7 @@ export function PageFrame({
       ref={frame}
       className="page-frame"
       title={title}
-      src={url}
+      src={themedPageUrl(url, theme, inline)}
       sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
       style={height === undefined ? undefined : { height }}
     />
@@ -239,6 +247,7 @@ function PageCard({ url, name, title, browser }: { url: string | undefined; name
           url={url}
           title={name}
           height={height}
+          inline
           onHeight={reported => {
             setCut(reported > MAX_HEIGHT)
             setHeight(Math.min(MAX_HEIGHT, Math.max(MIN_HEIGHT, Math.ceil(reported))))

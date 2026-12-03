@@ -308,7 +308,11 @@ export function applyAccent(choice: Accent, save = true): void {
   }
   style.textContent = accentStyle(choice)
   if (save) store(ACCENT_KEY, choice, 'amber')
+  window.dispatchEvent(new Event(ACCENT_CHANGED))
 }
+
+/** Fired when the accent changes, so what copies Conduit's colors (a drawn page's look) reads them again. */
+export const ACCENT_CHANGED = 'conduit:accent-changed'
 
 export function applyChatFont(style: ChatFontStyle, save = true): void {
   const family = fontFamily(style)

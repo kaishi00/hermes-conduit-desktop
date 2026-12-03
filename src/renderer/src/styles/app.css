@@ -9856,12 +9856,13 @@ button.cap-row-text {
   min-width: 0;
 }
 
-/* A page Hermes drew, in its reply (::preview) or opened from Artifacts. */
+/* A page Hermes drew, in its reply (::preview) or opened from Artifacts. The page brings its own background:
+   none in a message, the window's own shown on its own (PageFrame tells it the look). */
 .page-frame {
   display: block;
   width: 100%;
   border: 0;
-  background: #fff;
+  background: transparent;
 }
 
 .ws-viewer .page-frame,

@@ -44,13 +44,15 @@ describe('HTML written in a reply (#628)', () => {
     const { host, root } = mount()
     await act(async () => root.render(createElement(await replyPage(), { html: '<p>one</p>', ready: true })))
     await settle()
-    expect(host.innerHTML).toContain('about:blank#first')
+    expect(host.innerHTML).toContain('#first')
     await act(async () => root.render(createElement(await replyPage(), { html: '<p>two</p>', ready: true })))
     await settle()
-    expect(host.innerHTML).not.toContain('about:blank#first')
+    expect(host.innerHTML).not.toContain('#first')
     await act(async () => answer('about:blank#second'))
     await settle()
-    expect(host.innerHTML).toContain('about:blank#second')
+    expect(host.innerHTML).toContain('#second')
+    // A page in a message draws on it, with Conduit's look.
+    expect(host.innerHTML).toContain('inline=1')
     act(() => root.unmount())
   })
 
