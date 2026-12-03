@@ -29,10 +29,11 @@ export const chatDraft = (profile: string | undefined, id: string | null | undef
 
 /**
  * The draft a send from a New Chat just made, for the composer to take over: only while that chat is the one open, so a
- * later chat switch never carries another chat's draft into it (desktop#1130).
+ * later chat switch never carries another chat's draft into it (desktop#1130). The profile comes from the open chat, the
+ * one the composer keys by, so a claim can never name a key the composer isn't showing.
  */
-export const claimedDraftKey = (claim: { id: string; profile?: string } | null, openId: string | null): string | null =>
-  claim && openId === claim.id ? chatDraft(claim.profile, claim.id) : null
+export const claimedDraftKey = (claim: { id: string } | null, open: { id: string | null; profile?: string }): string | null =>
+  claim && open.id === claim.id ? chatDraft(open.profile, claim.id) : null
 
 /** A composer on screen, as the store reaches it. */
 export interface ShownComposer {

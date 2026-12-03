@@ -249,8 +249,8 @@ export function Composer({
   const previousKey = useRef<string | null>(null)
   /** Sends still out, by the draft each went to: the chat's own key takes them along when it gets its id. */
   const outSends = useRef(new Set<{ key: string }>())
-  // The claim already taken: a later chat switch must never carry another chat's draft into this one.
-  const takenClaim = useRef<{ key: string } | null>(null)
+  // The claim already taken, by its key: a later return to this chat never carries another chat's draft into it.
+  const takenClaim = useRef<string | null>(null)
   useEffect(() => {
     recorder.cancel()
     // A send from a New Chat made the chat: what waits here, and the sends still out, belong to the chat now, and the
@@ -258,11 +258,11 @@ export function Composer({
     const from = previousKey.current
     previousKey.current = storeKey
     const to = draftClaim ? draftStoreKey(host, draftClaim.key) : null
-    const taking = !!draftClaim && draftClaim !== takenClaim.current && to === storeKey && from !== null && from !== storeKey
+    const taking = !!draftClaim && draftClaim.key !== takenClaim.current && to === storeKey && from !== null && from !== storeKey
     let carried: ComposerDraft | null = null
-    if (taking && from !== null) {
+    if (taking) {
       carried = composerDrafts.carry(from, storeKey)
-      takenClaim.current = draftClaim
+      takenClaim.current = draftClaim.key
       for (const out of outSends.current) if (out.key === from) out.key = storeKey
     }
     const kept = carried ?? composerDrafts.peek(storeKey)

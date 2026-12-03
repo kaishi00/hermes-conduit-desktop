@@ -94,13 +94,18 @@ describe("a New Chat's draft, once the chat has its id (desktop#1130)", () => {
 
 describe('the draft a New Chat’s send made (desktop#1130)', () => {
   it('names the chat’s key only while that chat is the one open', () => {
-    const claim = { id: 's1', profile: 'work' }
-    expect(claimedDraftKey(claim, 's1')).toBe(chatDraft('work', 's1'))
-    expect(claimedDraftKey(claim, 's2')).toBeNull()
-    expect(claimedDraftKey(claim, null)).toBeNull()
+    const claim = { id: 's1' }
+    expect(claimedDraftKey(claim, { id: 's1', profile: 'work' })).toBe(chatDraft('work', 's1'))
+    expect(claimedDraftKey(claim, { id: 's2', profile: 'work' })).toBeNull()
+    expect(claimedDraftKey(claim, { id: null, profile: 'work' })).toBeNull()
+  })
+
+  it('keys by the profile the open chat has now, not the one the send started in', () => {
+    // The roster lands while the send is out and names the bot: the composer keys by that profile, and so does the claim.
+    expect(claimedDraftKey({ id: 's1' }, { id: 's1', profile: 'beacon' })).toBe(chatDraft('beacon', 's1'))
   })
 
   it('claims nothing without a send', () => {
-    expect(claimedDraftKey(null, 's1')).toBeNull()
+    expect(claimedDraftKey(null, { id: 's1' })).toBeNull()
   })
 })

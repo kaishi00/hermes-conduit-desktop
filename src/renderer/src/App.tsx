@@ -547,8 +547,8 @@ function Shell({
    * tab's New Chat draft stays empty for the next one (desktop#1130). It is passed to the composer for the one render
    * the id lands in, then dropped.
    */
-  const [draftClaim, setDraftClaim] = useState<{ id: string; profile?: string } | null>(null)
-  const draftClaimedKey = claimedDraftKey(draftClaim, selected.id)
+  const [draftClaim, setDraftClaim] = useState<{ id: string } | null>(null)
+  const draftClaimedKey = claimedDraftKey(draftClaim, selected)
   const draftClaimKey = draftClaimedKey ? { key: draftClaimedKey } : null
   useEffect(() => {
     if (draftClaim) setDraftClaim(null)
@@ -722,7 +722,7 @@ function Shell({
       } else if (created) {
         setSelected(s => claimSentSelection(s, linkSend.draft, created))
         // The New Chat's draft and its sends still out belong to the chat Hermes just named (desktop#1130).
-        setDraftClaim({ id: created, profile: now.profile })
+        setDraftClaim({ id: created })
         void list.refresh()
       }
     })
@@ -2044,7 +2044,7 @@ function Shell({
         setCallTarget(current => (current && !current.id && current.draft === startedDraft ? { ...current, id: created } : current))
         setSelected(s => claimSentSelection(s, startedDraft, created))
         // The New Chat's draft, and the sends still out from it, belong to the chat Hermes just named (desktop#1130).
-        setDraftClaim({ id: created, profile: selected.profile })
+        setDraftClaim({ id: created })
         void list.refresh()
       }
       // Hand the created id back to a call: it must not claim a chat that opened meanwhile.
