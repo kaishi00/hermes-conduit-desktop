@@ -55798,5 +55798,35 @@
     "tr": "{browsers} bu bilgisayarda oturumlarını başka uygulamalarla paylaşmıyor. Bunun yerine sitelere {bot} tarayıcısında giriş yapın.",
     "zh-Hans": "这台电脑上的 {browsers} 不会把登录信息分享给其他应用。请改在 {bot} 的浏览器中登录网站。",
     "zh-Hant": "這台電腦上的 {browsers} 不會把登入資訊分享給其他應用程式。請改在 {bot} 的瀏覽器中登入網站。"
+  },
+  "This came up in another chat of mine. Look there if you need more of what was said.": {
+    "de": "Das kam in einem anderen Chat von mir auf. Schau dort nach, wenn du mehr davon brauchst, was gesagt wurde.",
+    "es": "Esto surgió en otro chat mío. Búscalo allí si necesitas más de lo que se dijo.",
+    "fr": "C'est venu dans une autre de mes discussions. Regarde là-bas si tu as besoin de plus de ce qui a été dit.",
+    "id": "Ini muncul di chat saya yang lain. Lihat di sana jika perlu lebih banyak dari yang dibicarakan.",
+    "it": "È venuto fuori in un'altra mia chat. Guarda lì se ti serve altro di quello che è stato detto.",
+    "ja": "これは私の別のチャットで出てきたものです。話の内容がもっと必要なら、そちらを見てください。",
+    "ko": "이건 제 다른 채팅에서 나온 거예요. 오간 이야기가 더 필요하면 그쪽을 찾아보세요.",
+    "pl": "To pojawiło się w innym moim czacie. Zajrzyj tam, jeśli potrzebujesz więcej z tego, co powiedziano.",
+    "pt-BR": "Isso surgiu em outra conversa minha. Procure lá se precisar de mais do que foi dito.",
+    "ru": "Это всплыло в другом моём чате. Загляни туда, если нужно больше из сказанного.",
+    "tr": "Bu benim başka bir sohbetimde geçti. Konuşulanlardan daha fazlası gerekirse oraya bak.",
+    "zh-Hans": "这是在我的另一个聊天里提到的。如需更多当时的内容，请去那里查看。",
+    "zh-Hant": "這是在我的另一個聊天裡提到的。如需更多當時的內容，請去那裡查看。"
+  },
+  "This came up in my chat “{title}”. Look there if you need more of what was said.": {
+    "de": "Das kam in meinem Chat „{title}“ auf. Schau dort nach, wenn du mehr davon brauchst, was gesagt wurde.",
+    "es": "Esto surgió en mi chat «{title}». Búscalo allí si necesitas más de lo que se dijo.",
+    "fr": "C'est venu dans ma discussion « {title} ». Regarde là-bas si tu as besoin de plus de ce qui a été dit.",
+    "id": "Ini muncul di chat saya “{title}”. Lihat di sana jika perlu lebih banyak dari yang dibicarakan.",
+    "it": "È venuto fuori nella mia chat “{title}”. Guarda lì se ti serve altro di quello che è stato detto.",
+    "ja": "これは私のチャット「{title}」で出てきたものです。話の内容がもっと必要なら、そちらを見てください。",
+    "ko": "이건 제 채팅 “{title}”에서 나온 거예요. 오간 이야기가 더 필요하면 그쪽을 찾아보세요.",
+    "pl": "To pojawiło się w moim czacie „{title}”. Zajrzyj tam, jeśli potrzebujesz więcej z tego, co powiedziano.",
+    "pt-BR": "Isso surgiu na minha conversa “{title}”. Procure lá se precisar de mais do que foi dito.",
+    "ru": "Это всплыло в моём чате «{title}». Загляни туда, если нужно больше из сказанного.",
+    "tr": "Bu benim “{title}” sohbetimde geçti. Konuşulanlardan daha fazlası gerekirse oraya bak.",
+    "zh-Hans": "这是在我的聊天“{title}”里提到的。如需更多当时的内容，请去那里查看。",
+    "zh-Hant": "這是在我的聊天「{title}」裡提到的。如需更多當時的內容，請去那裡查看。"
   }
 }

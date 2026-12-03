@@ -5,7 +5,6 @@ import {
   DOWN_REASONS,
   PULSE_WIDE_MIN,
   RESTS,
-  actionMessage,
   backReason,
   backText,
   inProgressText,
@@ -14,6 +13,8 @@ import {
   canBeDone,
   canPutAwayForGood,
   clearedTitle,
+  doItMessage,
+  doItOpensOwnChat,
   hasChat,
   heading,
   isCleared,
@@ -153,11 +154,13 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
   const doIt = (card: PulseCard, ask?: LookAction) => {
     const profile = card.profile || feed?.profile || 'default'
     // A pick's Ask leaves its own words in the composer (0.150.0).
-    const words = ask?.value ?? actionMessage(card)
-    if (hasChat(card)) onOpenChat({ id: card.chatId, profile, title: card.chatTitle || undefined }, words)
+    const words = doItMessage(card, ask?.value)
+    // A card whose chat is a messaging platform's or gone quiet gets a new chat (issue 3827).
+    const ownChat = doItOpensOwnChat(card)
+    if (ownChat) onOpenChat({ id: card.chatId, profile, title: card.chatTitle || undefined }, words)
     else onOpenChat({ id: null, profile: feed?.profile ?? profile }, words)
     void pulse
-      .acted(card.id)
+      .acted(card.id, !ownChat && hasChat(card))
       .then(() => setActedHere(current => new Map(current).set(card.id, Date.now())))
       .catch(() => undefined)
   }
