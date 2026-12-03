@@ -3,14 +3,15 @@ import { FIT_FLOOR, fitZoom, keptBrowser, keptZoom, zoomStep, zoomTo } from '../
 import { zoomChip } from '../src/renderer/src/state/sharedBrowser'
 
 describe('Fit Width (desktop issue 1154)', () => {
-  it('scales a page area narrower than 1024 down so a 1024-wide page fits, rounded down', () => {
+  it('scales a narrow page area down so a 1024-wide page and its scrollbar fit, rounded down', () => {
     expect(fitZoom(624)).toBe(0.6)
-    expect(fitZoom(800)).toBe(0.78)
-    expect(624 / fitZoom(624)).toBeGreaterThanOrEqual(1024)
+    expect(fitZoom(800)).toBe(0.76)
+    expect(fitZoom(1024)).toBe(0.98)
+    expect(800 / fitZoom(800)).toBeGreaterThanOrEqual(1024 + 16)
   })
 
   it('leaves a wide page area at its own size, and never goes below half', () => {
-    expect(fitZoom(1024)).toBe(1)
+    expect(fitZoom(1040)).toBe(1)
     expect(fitZoom(1600)).toBe(1)
     expect(fitZoom(300)).toBe(FIT_FLOOR)
     expect(fitZoom(0)).toBe(1)
@@ -39,6 +40,9 @@ describe('the page size menu and keys', () => {
     const tabs = [{ url: 'https://example.com/', title: 'Example' }]
     expect(keptBrowser({ tabs, active: 0, zoom: 1.25 })).toEqual({ tabs, active: 0, zoom: 1.25 })
     expect(keptBrowser({ tabs, active: 0 })).toEqual({ tabs, active: 0 })
+    // With no tab left to keep, the size still is.
+    expect(keptBrowser({ tabs: [], active: 0, zoom: 1.25 })).toEqual({ tabs: [], active: 0, zoom: 1.25 })
+    expect(keptBrowser({ tabs: [], active: 0 })).toBeNull()
     expect(keptZoom(1.234)).toBeUndefined()
     expect(keptZoom('1')).toBeUndefined()
   })

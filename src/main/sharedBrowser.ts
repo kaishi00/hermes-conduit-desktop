@@ -378,7 +378,7 @@ export class SharedBrowser {
     for (const space of this.spaces.values()) {
       // A page Hermes drew is opened again from Conduit, not kept: its address is gone with this run.
       const tabs = space.tabs.filter(tab => isWebAddress(tab.url))
-      if (!tabs.length) {
+      if (!tabs.length && space.zoom === undefined) {
         delete kept[space.key]
         continue
       }

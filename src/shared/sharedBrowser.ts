@@ -89,10 +89,13 @@ export const FIT_FLOOR = 0.5
 /** Zoom In and Zoom Out go through these sizes, as a browser's do. */
 export const ZOOM_STEPS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3]
 
-/** The zoom that fits a page FIT_PAGE_WIDTH wide into a page area `width` wide: never above 1 or below FIT_FLOOR, rounded down so it fits. */
+/** Room kept for a page's own vertical scrollbar, which Windows and Linux draw inside the page area. */
+export const FIT_SCROLLBAR = 16
+
+/** The zoom that fits a page FIT_PAGE_WIDTH wide, and its scrollbar, into a page area `width` wide: never above 1 or below FIT_FLOOR, rounded down so it fits. */
 export function fitZoom(width: number): number {
   if (!Number.isFinite(width) || width <= 0) return 1
-  return Math.min(1, Math.max(FIT_FLOOR, Math.floor((width / FIT_PAGE_WIDTH) * 100) / 100))
+  return Math.min(1, Math.max(FIT_FLOOR, Math.floor((width / (FIT_PAGE_WIDTH + FIT_SCROLLBAR)) * 100) / 100))
 }
 
 /** The next size up or down from `from`, held at the first and last of ZOOM_STEPS. */
@@ -320,9 +323,10 @@ export function keptBrowser(raw: unknown): KeptBrowser | null {
     .filter((tab): tab is { url: string; title: string; byBot?: boolean } => !!tab && typeof tab.url === 'string' && /^https?:\/\//i.test(tab.url))
     .slice(0, MAX_TABS)
     .map(tab => ({ url: tab.url, title: typeof tab.title === 'string' ? tab.title.slice(0, 300) : '', ...(tab.byBot === true ? { byBot: true } : {}) }))
-  if (!tabs.length) return null
-  const active = typeof value.active === 'number' && Number.isInteger(value.active) && value.active >= 0 && value.active < tabs.length ? value.active : 0
   const zoom = keptZoom(value.zoom)
+  // A browser with no tab to keep still keeps a size the user picked.
+  if (!tabs.length && zoom === undefined) return null
+  const active = typeof value.active === 'number' && Number.isInteger(value.active) && value.active >= 0 && value.active < tabs.length ? value.active : 0
   return { tabs, active, ...(zoom !== undefined ? { zoom } : {}) }
 }
 
