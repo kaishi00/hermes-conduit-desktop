@@ -51914,6 +51914,36 @@
     "zh-Hans": "已有压缩正在进行。",
     "zh-Hant": "壓縮已在進行中。"
   },
+  "Compressing…": {
+    "de": "Wird komprimiert …",
+    "es": "Comprimiendo…",
+    "fr": "Compression…",
+    "id": "Memadatkan…",
+    "it": "Compressione…",
+    "ja": "圧縮中…",
+    "ko": "압축 중…",
+    "pl": "Kompresowanie…",
+    "pt-BR": "Comprimindo…",
+    "ru": "Сжатие…",
+    "tr": "Sıkıştırılıyor…",
+    "zh-Hans": "正在压缩…",
+    "zh-Hant": "正在壓縮…"
+  },
+  "Compression is already in progress for this conversation.": {
+    "de": "Für diese Unterhaltung läuft bereits eine Komprimierung.",
+    "es": "La compresión ya está en curso para esta conversación.",
+    "fr": "Une compression est déjà en cours pour cette conversation.",
+    "id": "Pemadatan sedang berlangsung untuk percakapan ini.",
+    "it": "La compressione è già in corso per questa conversazione.",
+    "ja": "このチャットはすでに圧縮を実行中です。",
+    "ko": "이 대화는 이미 압축 중이에요.",
+    "pl": "Kompresja tej rozmowy już trwa.",
+    "pt-BR": "A compressão já está em andamento para esta conversa.",
+    "ru": "Сжатие этого чата уже выполняется.",
+    "tr": "Bu konuşma için sıkıştırma zaten devam ediyor.",
+    "zh-Hans": "此对话已在进行压缩。",
+    "zh-Hant": "此對話的壓縮已在進行中。"
+  },
   "Nothing to compress.": {
     "de": "Nichts zu komprimieren.",
     "es": "No hay nada que comprimir.",

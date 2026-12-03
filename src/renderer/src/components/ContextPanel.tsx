@@ -15,6 +15,8 @@ interface Props {
   onClose: () => void
   /** Runs /compress in the chat, as the typed command does. */
   onCompress: () => void
+  /** The chat compresses now: Compress Now waits for it, as on the phone. */
+  compressing?: boolean
 }
 
 type UsageReadout = { kind: 'loading' } | { kind: 'loaded'; usage: SessionUsage } | { kind: 'empty' } | { kind: 'update' } | { kind: 'failed' }
@@ -26,7 +28,7 @@ const count = (value: number) => value.toLocaleString(locale())
  * it, Compress Now, and the chat's tokens and cost. Esc or a click outside
  * closes it.
  */
-export function ContextPanel({ chat, profile, running, onClose, onCompress }: Props) {
+export function ContextPanel({ chat, profile, running, onClose, onCompress, compressing }: Props) {
   const [breakdown, setBreakdown] = useState<ContextBreakdown | null>(null)
   const [usage, setUsage] = useState<UsageReadout>({ kind: 'loading' })
   const panel = useRef<HTMLDivElement>(null)
@@ -120,7 +122,7 @@ export function ContextPanel({ chat, profile, running, onClose, onCompress }: Pr
         <div className="context-compress">
           <button
             className="secondary"
-            disabled={running || !chat.liveId}
+            disabled={running || compressing || !chat.liveId}
             onClick={() => {
               onClose()
               onCompress()

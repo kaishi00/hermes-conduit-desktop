@@ -73,7 +73,7 @@ import { discardTurnSurface, reportTurnSurface, turnSurfaceNotSent, turnSurfaceS
 import { readsRepliesAloud } from './readAloud'
 import { dashboardProfilePath } from './dashboardProfile'
 import { authorityModelPick, moveChat } from './chatActions'
-import { compressChat, compressionNote } from './compress'
+import { beginCompressing, compactionEdge, compressChat, compressionAlreadyRunning, compressionNote, hermesCompressed, hermesCompressing, isCompressing, useCompressing } from './compress'
 import { isMissingMethod } from './missingMethod'
 import { isResumeTooLong, LONG_CHAT_PAGE, LONG_CHAT_PAGES, mergedOlderAt, newestPageItems, newestPages, olderRows, rowsSince, rowsStandIn, settleRunning } from './longChat'
 import { knownChatLength, noteChatLength } from './chatLength'
@@ -785,8 +785,11 @@ export function useChat(storedId: string | null, profile: string | undefined, se
         }
         if (event.type === 'session.info') {
           const settings = chatSettings(event.payload as ChatInfo | undefined)
-          const cache = promptCacheReading({ usage: (event.payload as { usage?: unknown } | undefined)?.usage })
-          setChat(c => ({ ...c, ...settings, cacheWarmUntil: applyPromptCache(c.cacheWarmUntil, cache) }))
+          const usage = (event.payload as { usage?: unknown } | undefined)?.usage
+          const cache = promptCacheReading({ usage })
+          // The window Hermes sends with the chat's info (after a compression, a model switch) moves the ring, as on the phone.
+          const context = contextFromUsage(usage)
+          setChat(c => ({ ...c, ...settings, ...(context ? { context } : {}), cacheWarmUntil: applyPromptCache(c.cacheWarmUntil, cache) }))
           const rows = queueFrom((event.payload as { pending?: unknown } | undefined)?.pending)
           if (rows) setQueue(rows)
           return
@@ -799,6 +802,21 @@ export function useChat(storedId: string | null, profile: string | undefined, se
           if (cache.kind !== 'unchanged') setChat(c => (c.cacheWarmUntil === applyPromptCache(c.cacheWarmUntil, cache) ? c : { ...c, cacheWarmUntil: applyPromptCache(c.cacheWarmUntil, cache) }))
           if (event.type === 'session.usage') return
         }
+        // Hermes compressing the chat itself (a /compress that went on past its call, from another app, an automatic one).
+        if (event.type === 'status.update') {
+          const edge = compactionEdge(event.payload)
+          if (edge === 'compacting') hermesCompressing(notesKey.current)
+          else if (edge === 'compacted') {
+            hermesCompressed(notesKey.current)
+            // The history it rewrote, and the window it left, unless a reply is running (its end reads them).
+            if (!transcriptRef.current.running) {
+              void reloadHistoryRef.current()
+              readContext(event.session_id)
+            }
+          }
+        }
+        // The agent writing again means its compression, if any, is over (a `compacting` with no `compacted` after it).
+        if (event.type === 'message.start' || event.type === 'message.delta' || event.type === 'tool.start') hermesCompressed(notesKey.current)
         if (event.type === 'session.title') {
           const title = (event.payload as { title?: unknown } | undefined)?.title
           if (typeof title === 'string') setChat(c => ({ ...c, title }))
@@ -864,6 +882,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
       stop()
     }
   }, [connected, profile, host, storedId, draft])
+  const compressing = useCompressing(chat.storedId ? keyOf(chat.storedId, profile, host) : null)
   const chatWithMode = useMemo(
     () => (!profileApprovalMode || chat.approvalMode === profileApprovalMode ? chat : { ...chat, approvalMode: profileApprovalMode }),
     [chat, profileApprovalMode]
@@ -938,6 +957,23 @@ export function useChat(storedId: string | null, profile: string | undefined, se
     return run
   }, [makeSession])
 
+  /**
+   * How full the window is, read again: after a compression, whose new size no reply has
+   * ticked yet. The breakdown counts the history as it now stands; the usage call stands in
+   * on a gateway without it.
+   */
+  const readContext = useCallback((sid: string) => {
+    gateway
+      .rpc('session.context_breakdown', { session_id: sid })
+      .then(raw => parseBreakdown(raw).window)
+      .catch(() => null)
+      .then(async context => context ?? contextFromUsage(await gateway.rpc('session.usage', { session_id: sid })))
+      .then(context => {
+        if (context && liveId.current === sid) setChat(c => ({ ...c, context }))
+      })
+      .catch(() => undefined)
+  }, [])
+
   /** The chat's history read again, after a command changed it (/undo, /retry, /compress). */
   const reloadHistory = useCallback(async (keepOlder = false) => {
     const stored = chatRef.current.storedId
@@ -999,6 +1035,9 @@ export function useChat(storedId: string | null, profile: string | undefined, se
       if (reopens) setReopening(n => n - 1)
     }
   }, [profile, sessionAuthority])
+  /** For the live events, which outlive a render: the newest reloadHistory. */
+  const reloadHistoryRef = useRef(reloadHistory)
+  reloadHistoryRef.current = reloadHistory
 
   /**
    * Reads the chat again when its newest stored row is one it hasn't drawn: a turn another process
@@ -1515,9 +1554,24 @@ export function useChat(storedId: string | null, profile: string | undefined, se
 
       // Never through slash.exec, which the Webapp refuses for /compress: Hermes' own route, as the phone sends it.
       if (name === 'compress' || name === 'compact') {
+        // One compression at a time for a chat, as the phone keeps it: another is answered, not sent into Hermes' refusal.
+        const compressKey = owner ? keyOf(owner, profile, host) : null
+        if (isCompressing(compressKey)) {
+          showCompactNote()
+          output(t('Compression is already in progress for this conversation.'))
+          return done
+        }
+        const ended = beginCompressing(compressKey)
         try {
           const outcome = await compressChat(gateway.rpc, gateway.http, sid, profile, sessionAuthority, arg)
-          await reloadHistory()
+          // Hermes goes on compressing after the call (its wait for the host ran out): the line stays until it says it's done.
+          if ((outcome as { status?: unknown } | null)?.status === 'pending') hermesCompressing(compressKey)
+          else {
+            hermesCompressed(compressKey)
+            await reloadHistory()
+            // The ring shows the window the compression left, not the one before it.
+            readContext(sid)
+          }
           showCompactNote()
           output(compressionNote(outcome))
           return done
@@ -1525,9 +1579,13 @@ export function useChat(storedId: string | null, profile: string | undefined, se
           // Only a gateway with neither route takes it through slash.exec.
           if (!isMissingMethod(e)) {
             showCompactNote()
-            failed(e)
+            // One running elsewhere (another window, the phone, an automatic one) is said as the phone says it.
+            if (compressionAlreadyRunning(e)) output(t('Compression is already in progress for this conversation.'))
+            else failed(e)
             return done
           }
+        } finally {
+          ended()
         }
       }
 
@@ -1604,7 +1662,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
           return done
       }
     },
-    [profile, host, sessionAuthority, sessionFor, reloadHistory, send, stop, isDraft]
+    [profile, host, sessionAuthority, sessionFor, reloadHistory, readContext, send, stop, isDraft]
   )
 
   /** A line in the chat from Conduit itself (a refusal, say), as a command's notice shows. */
@@ -2047,6 +2105,8 @@ export function useChat(storedId: string | null, profile: string | undefined, se
   return {
     liveSession,
     removeNote,
+    /** The chat compresses now (compress.ts): the composer says so, and Compress Now waits. */
+    compressing,
     /**
      * Whether the chat has stored rows before the ones it holds. While it opens, that isn't
      * read yet: a chat long enough to open on its newest page, or one whose length isn't

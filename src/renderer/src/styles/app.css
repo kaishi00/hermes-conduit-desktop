@@ -3331,6 +3331,13 @@ html[data-window='quick'] body {
   color: var(--danger);
 }
 
+.composer-notice.composer-compressing {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-2);
+}
+
 .composer-notice.dictation-clip {
   display: flex;
   align-items: center;

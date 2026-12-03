@@ -81,6 +81,8 @@ interface Props {
   screenshot?: { take: () => void; capturing: boolean }
   /** Bumped to send what's in the draft now (a tapped takeover made the chat Conduit's). */
   sendNow?: number
+  /** The chat compresses now: "Compressing…" above the field, as on the phone, until Hermes is done. */
+  compressing?: boolean
   /** Suggested replies, best first: shown while the draft is empty and nothing is staged. */
   replies?: string[]
   /** A suggested reply clicked: sent as the next message. */
@@ -145,6 +147,7 @@ export function Composer({
   onStagedChange,
   checkAttachments,
   browserPage,
+  compressing,
   quote,
   stageFiles,
   screenshot,
@@ -548,7 +551,7 @@ export function Composer({
 
   // Staged files, a note, a reply chip or the suggestions: a small window makes room for them. The Viewing chip sits in
   // the files' row and isn't counted: the page goes along without being something the user staged.
-  const staged = attachments.length > 0 || staging > 0 || !!notice || !!replyTo || !!picked || !!pickedTag || !!showsSlashNote
+  const staged = attachments.length > 0 || staging > 0 || !!notice || !!compressing || !!replyTo || !!picked || !!pickedTag || !!showsSlashNote
 
   // While I pause: the draft, asked about once after the chosen pause; its guesses count only while it stays the same.
   const [draftGuess, setDraftGuess] = useState<(DraftGuesses & { draft: string }) | null>(null)
@@ -1007,6 +1010,12 @@ export function Composer({
             </button>
           </div>
         ))}
+        {compressing ? (
+          <div className="composer-notice composer-compressing" role="status">
+            <Spinner />
+            <span>{t('Compressing…')}</span>
+          </div>
+        ) : null}
         {notice ? <div className="composer-notice">{notice}</div> : null}
         <label className="sr-only" htmlFor="composer-input">
           {t('Message')}
