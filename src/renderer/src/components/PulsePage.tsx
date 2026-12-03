@@ -51,6 +51,7 @@ import { PulseLearnedView, PulseLeftOutView } from './PulseLearned'
 import { PulseSettings } from './PulseSettings'
 import { ask } from '../state/dialogs'
 import { useFittedMenu } from '../state/menuFit'
+import { savedDoItBot } from '../state/pulseDoItBot'
 
 interface Props {
   pulse: PulseState
@@ -157,8 +158,18 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
   const menuBots = useMemo(() => doItBots(bots), [bots])
   const hasDoItMenu = (card: PulseCard) => hasChat(card) || menuBots.length > 0
 
-  const doIt = (card: PulseCard, ask?: LookAction, picked?: DoItTarget) => {
+  const doIt = (card: PulseCard, ask?: LookAction, pick?: DoItTarget) => {
     const profile = card.profile || feed?.profile || 'default'
+    // Settings > Pulse > Do it's bot, for a card that doesn't open its own chat, unless the menu picked.
+    const savedName = pick || doItOpensOwnChat(card) ? null : savedDoItBot()
+    // Before the bot list is read, never a new chat in the saved bot's place.
+    if (savedName && !bots) {
+      setNote(t("{name}'s Bot Chat is still loading. Try again in a moment.", { name: savedName }))
+      return
+    }
+    const saved = savedName ? menuBots.find(bot => bot.name === savedName) : undefined
+    const picked: DoItTarget | undefined =
+      pick ?? (saved ? { kind: 'bot', name: saved.name, chatId: saved.botChatId ?? '', title: saved.title } : undefined)
     // A pick's Ask leaves its own words in the composer (0.150.0).
     const words = doItMessage(card, ask?.value, picked)
     // A card whose chat is a messaging platform's or gone quiet gets a new chat (issue 3827),
