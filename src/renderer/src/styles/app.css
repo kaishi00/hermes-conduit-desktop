@@ -15013,7 +15013,6 @@ main.docked-pulse.pulse-page {
 
 /* The caption buttons stay over everything that rises into the band, and take their clicks; the rest of the bar passes them on. */
 .titlebar.bare {
-  z-index: 2;
   pointer-events: none;
 }
 
@@ -15046,7 +15045,8 @@ main.docked-pulse.pulse-page {
  */
 .titlebar.bare {
   position: relative;
-  z-index: 0;
+  /* Over the body, so the caption buttons stay above what rises into the band (desktop issue 1155); it passes other clicks on. */
+  z-index: 2;
 }
 
 .titlebar.bare .caption-buttons {

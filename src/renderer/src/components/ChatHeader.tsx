@@ -88,10 +88,10 @@ export function ChatHeader({
   const folded: HeaderMenuItem[] =
     fold === 'folded'
       ? ([
-          newWindow && !newWindow.disabled ? { key: 'fold-window', label: newWindow.label, onClick: newWindow.onClick } : null,
-          browser && !browser.disabled ? { key: 'fold-browser', label: browser.label, onClick: browser.onClick } : null,
-          screen ? { key: 'fold-screen', label: screen.label, onClick: screen.onClick } : null,
-          bench ? { key: 'fold-bench', label: bench.label, onClick: bench.onClick } : null
+          newWindow && !newWindow.disabled ? { key: 'fold-window', label: newWindow.label, title: newWindow.title, onClick: newWindow.onClick } : null,
+          browser && !browser.disabled ? { key: 'fold-browser', label: browser.label, title: browser.title, onClick: browser.onClick } : null,
+          screen ? { key: 'fold-screen', label: screen.label, title: screen.title, onClick: screen.onClick } : null,
+          bench ? { key: 'fold-bench', label: bench.label, title: bench.title, onClick: bench.onClick } : null
         ] as (HeaderMenuItem | null)[]).filter((item): item is HeaderMenuItem => item !== null)
       : []
   const all = [...folded, ...(menu ?? [])]

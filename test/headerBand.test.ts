@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { headerFold, HEADER_COMPACT_UNDER, HEADER_FOLDED_UNDER } from '../src/renderer/src/state/headerFold'
 import { browserHeaderButton, readBrowserOpens, writeBrowserOpens } from '../src/renderer/src/state/browserButton'
 
@@ -15,6 +15,11 @@ describe('the chat header as the chat narrows (desktop issue 1155)', () => {
 })
 
 describe('where the Browser button opens', () => {
+  const ambient = (window as unknown as { conduit?: unknown }).conduit
+  afterEach(() => {
+    ;(window as unknown as { conduit?: unknown }).conduit = ambient
+  })
+
   it('opens beside the chat until Settings says its own window, and back', () => {
     localStorage.clear()
     expect(readBrowserOpens()).toBe('beside')
