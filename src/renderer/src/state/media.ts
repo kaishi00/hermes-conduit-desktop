@@ -7,6 +7,7 @@
  */
 
 import { pageAt, startsPageAt } from './htmlInReplies'
+import { baseName } from './text'
 
 export type ReplyBlock =
   | { kind: 'markdown'; text: string }
@@ -430,4 +431,22 @@ export function namingFiles(given: string): string {
             : `${block.kind === 'media' && block.alt ? `${block.alt} ` : ''}(a file in the chat: ${fileName(block.path)})`
     )
     .join('\n')
+}
+
+/** A reply's blocks, with each run of `MEDIA:` pictures one after another joined into one (desktop#1161). */
+export type ReplyPart = ReplyBlock | { kind: 'pictures'; paths: { path: string; name: string }[] }
+
+export function joinReplyPictures(blocks: ReplyBlock[]): ReplyPart[] {
+  const parts: ReplyPart[] = []
+  for (const block of blocks) {
+    if (block.kind === 'media' && mediaKind(block.path) === 'image') {
+      const picture = { path: block.path, name: block.alt || baseName(block.path) }
+      const last = parts[parts.length - 1]
+      if (last?.kind === 'pictures') last.paths.push(picture)
+      else if (last?.kind === 'media' && mediaKind(last.path) === 'image')
+        parts[parts.length - 1] = { kind: 'pictures', paths: [{ path: last.path, name: last.alt || baseName(last.path) }, picture] }
+      else parts.push(block)
+    } else parts.push(block)
+  }
+  return parts
 }

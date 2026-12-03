@@ -1,69 +1,290 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { keptPicture, pictureHost, readGatewayPicture } from '../state/gatewayPictures'
 import { t } from '@shared/i18n'
 import { copyPicture, pictureFileName, saveFromUrl } from '../state/saveMedia'
 import { inSelectMenu } from './Select'
+import { Icon } from './icons'
 
 /** The profile whose files a transcript's pictures are read from. */
 export const PictureProfile = createContext<string | undefined>(undefined)
 
-/** Opens a picture over the window; Esc or a click closes it. */
-const ViewerContext = createContext<(src: string, name: string) => void>(() => undefined)
+/**
+ * One picture of a message, wherever its bytes come from: here already (`kept`
+ * gives it), or read when first shown (`read`). `kept` answers null for one
+ * that won't load and undefined for one not read yet. The viewer and a
+ * message's mosaic (desktop#1161) read their pictures through it alike.
+ */
+export interface PictureSource {
+  /** Its identity in the group: a path, an address or the picture itself. */
+  key: string
+  name: string
+  kept: () => string | null | undefined
+  read?: () => Promise<string | null>
+  /** What it reads from, so a picture that reads elsewhere (a dashboard switch) reads again. */
+  from?: string
+}
 
-/** Closes the open viewer; null while none shows. */
-let closeViewer: (() => void) | null = null
+/** A picture already here (a data URL or an address). */
+export const pictureFrom = (src: string, name: string): PictureSource => ({ key: src, name, kept: () => src })
+
+/** A picture on the Hermes host, read through the dashboard (gatewayPictures). */
+export function gatewaySource(path: string, name: string, profile?: string, dashboard?: string): PictureSource {
+  return {
+    key: `${dashboard ?? ''}\0${profile ?? ''}\0${path}`,
+    name,
+    kept: () => keptPicture(path, profile, dashboard),
+    read: () => readGatewayPicture(path, profile, dashboard),
+    from: pictureHost()
+  }
+}
+
+/** The picture's address once read, null when it won't load, undefined while it loads. */
+export function usePicture(source: PictureSource): string | null | undefined {
+  const [src, setSrc] = useState<string | null | undefined>(() => source.kept())
+  const { key, from } = source
+  useEffect(() => {
+    let live = true
+    const known = source.kept()
+    if (known !== undefined || !source.read) {
+      setSrc(known ?? null)
+      return
+    }
+    setSrc(undefined)
+    void source.read().then(url => {
+      if (live) setSrc(url)
+    })
+    return () => {
+      live = false
+    }
+    // A new source object for the same picture reads nothing again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, from])
+  return src
+}
+
+interface Viewer {
+  /** Opens the pictures over the window at one of them, paged with the arrows and the strip. */
+  open: (pictures: readonly PictureSource[], index: number) => void
+  /** Opens the grid of all the pictures, a click opening one (a mosaic's "+N"). */
+  grid: (pictures: readonly PictureSource[]) => void
+}
+
+const ViewerContext = createContext<Viewer>({ open: () => undefined, grid: () => undefined })
+
+/** What the open viewer does with a key; null while none shows. True when it took the key. */
+let viewerKey: ((event: KeyboardEvent) => boolean) | null = null
 
 // Listened for as this module loads, before any sheet or file viewer listens: an
-// Escape with the viewer open closes the viewer alone, never the sheet under it.
+// Escape with the viewer open closes the viewer alone, never the sheet under it,
+// and the arrows page its pictures, never the transcript under it.
 if (typeof window !== 'undefined') {
   window.addEventListener(
     'keydown',
     event => {
-      if (event.key === 'Escape' && closeViewer && !inSelectMenu(event)) {
+      if (viewerKey && !inSelectMenu(event) && viewerKey(event)) {
         event.preventDefault()
         event.stopImmediatePropagation()
-        closeViewer()
       }
     },
     true
   )
 }
 
+/** A field the person types in, where the arrows move the caret. */
+function typing(event: KeyboardEvent): boolean {
+  const target = event.target
+  return target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))
+}
+
+const reducedMotion = () => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+
+interface Shown {
+  pictures: readonly PictureSource[]
+  index: number
+  /** The grid of all of them shows over the picture. */
+  grid: boolean
+  /** The grid was opened on its own (a "+N"), so closing it closes the viewer. */
+  gridAlone: boolean
+}
+
 export function PictureViewerHost({ children }: { children: ReactNode }) {
-  const [shown, setShown] = useState<{ src: string; name: string } | null>(null)
+  const [shown, setShown] = useState<Shown | null>(null)
+  const [viewer] = useState<Viewer>(() => ({
+    open: (pictures, index) => pictures.length && setShown({ pictures, index: Math.max(0, Math.min(index, pictures.length - 1)), grid: false, gridAlone: false }),
+    grid: pictures => pictures.length && setShown({ pictures, index: 0, grid: true, gridAlone: true })
+  }))
   useEffect(() => {
     if (!shown) return
-    const close = () => setShown(null)
-    closeViewer = close
+    const many = shown.pictures.length > 1
+    const handle = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setShown(now => (now && now.grid && !now.gridAlone ? { ...now, grid: false } : null))
+        return true
+      }
+      if (shown.grid || !many || typing(event) || event.altKey || event.metaKey || event.ctrlKey) return false
+      const step = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0
+      if (!step) return false
+      setShown(now => (now ? { ...now, index: Math.max(0, Math.min(now.index + step, now.pictures.length - 1)) } : now))
+      return true
+    }
+    viewerKey = handle
     return () => {
-      if (closeViewer === close) closeViewer = null
+      if (viewerKey === handle) viewerKey = null
     }
   }, [shown])
+  const close = () => setShown(null)
   return (
-    <ViewerContext.Provider value={(src, name) => setShown({ src, name })}>
+    <ViewerContext.Provider value={viewer}>
       {children}
-      {shown ? (
-        <div className="picture-viewer" role="dialog" aria-label={shown.name} onClick={() => setShown(null)}>
-          <img src={shown.src} alt={shown.name} />
-          <div className="picture-viewer-actions">
-            {/* Keyed by the picture: one opened from the keyboard while the viewer shows another starts at Copy. */}
-            <ViewerCopy key={shown.src} src={shown.src} />
-            <button
-              className="picture-viewer-save"
-              onClick={event => {
-                event.stopPropagation()
-                void saveFromUrl(shown.src, pictureFileName(shown.name, shown.src))
-              }}
-            >
-              {t('Download')}
-            </button>
-          </div>
-          <button className="picture-viewer-close" aria-label={t('Close')} onClick={() => setShown(null)}>
+      {shown && !shown.gridAlone ? (
+        <PictureViewer
+          shown={shown}
+          onPick={index => setShown({ ...shown, index })}
+          onGrid={() => setShown({ ...shown, grid: true })}
+          onClose={close}
+        />
+      ) : null}
+      {shown?.grid ? (
+        <PictureGrid
+          pictures={shown.pictures}
+          current={shown.gridAlone ? -1 : shown.index}
+          onPick={index => setShown({ ...shown, index, grid: false, gridAlone: false })}
+          onClose={() => setShown(shown.gridAlone ? null : { ...shown, grid: false })}
+        />
+      ) : null}
+    </ViewerContext.Provider>
+  )
+}
+
+/**
+ * The picture large over the window: its name and "2 of 6", the arrows and a
+ * strip of the group's pictures to move between them, Copy, Download and All
+ * (the grid), and close. A click outside the controls closes it, as before.
+ */
+function PictureViewer({ shown, onPick, onGrid, onClose }: { shown: Shown; onPick: (index: number) => void; onGrid: () => void; onClose: () => void }) {
+  const { pictures, index } = shown
+  const picture = pictures[index]!
+  const src = usePicture(picture)
+  const count = pictures.length
+  const many = count > 1
+  const keep = (act: () => void) => (event: React.MouseEvent) => {
+    event.stopPropagation()
+    act()
+  }
+  return (
+    <div className="picture-viewer" role="dialog" aria-label={picture.name} onClick={onClose}>
+      <div className="picture-viewer-stage">
+        {src ? (
+          <img src={src} alt={picture.name} />
+        ) : (
+          <span className="picture-viewer-note">{src === null ? t("Couldn't load this picture") : t('Loading…')}</span>
+        )}
+      </div>
+      {many ? (
+        <>
+          <span className="picture-viewer-caption">
+            {picture.name} · {t('{index} of {count}', { index: String(index + 1), count: String(count) })}
+          </span>
+          <button className="picture-viewer-all" onClick={keep(onGrid)} aria-haspopup="dialog">
+            <Icon name="grid" />
+            <span>{t('All {count}', { count: String(count) })}</span>
+          </button>
+          <button className="picture-viewer-step previous" aria-label={t('Previous picture')} disabled={index === 0} onClick={keep(() => onPick(index - 1))}>
+            ‹
+          </button>
+          <button className="picture-viewer-step next" aria-label={t('Next picture')} disabled={index === count - 1} onClick={keep(() => onPick(index + 1))}>
+            ›
+          </button>
+          <ViewerStrip pictures={pictures} index={index} onPick={onPick} />
+        </>
+      ) : null}
+      <div className="picture-viewer-actions">
+        {/* Keyed by the picture: one opened from the keyboard while the viewer shows another starts at Copy. */}
+        <ViewerCopy key={src ?? picture.key} src={src ?? undefined} />
+        <button
+          className="picture-viewer-save"
+          disabled={!src}
+          onClick={keep(() => {
+            if (src) void saveFromUrl(src, pictureFileName(picture.name, src))
+          })}
+        >
+          {t('Download')}
+        </button>
+      </div>
+      <button className="picture-viewer-close" aria-label={t('Close')} onClick={keep(onClose)}>
+        ×
+      </button>
+    </div>
+  )
+}
+
+/** The group's pictures small along the bottom, the one shown ringed; a click shows it. */
+function ViewerStrip({ pictures, index, onPick }: { pictures: readonly PictureSource[]; index: number; onPick: (index: number) => void }) {
+  const strip = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const thumb = strip.current?.children[index] as HTMLElement | undefined
+    thumb?.scrollIntoView?.({ block: 'nearest', inline: 'center', behavior: reducedMotion() ? 'auto' : 'smooth' })
+  }, [index])
+  return (
+    <div className="picture-viewer-strip" ref={strip} onClick={event => event.stopPropagation()}>
+      {pictures.map((picture, i) => (
+        <ViewerThumb key={`${i}\0${picture.key}`} picture={picture} current={i === index} onClick={() => onPick(i)} />
+      ))}
+    </div>
+  )
+}
+
+function ViewerThumb({ picture, current, onClick }: { picture: PictureSource; current: boolean; onClick: () => void }) {
+  const src = usePicture(picture)
+  return (
+    <button className={current ? 'picture-thumb current' : 'picture-thumb'} title={picture.name} aria-label={picture.name} aria-current={current || undefined} onClick={onClick}>
+      {src ? <img src={src} alt="" /> : <Icon name="image" />}
+    </button>
+  )
+}
+
+/** Every picture of the group as a grid, from a mosaic's "+N" or the viewer's All; a click opens one, Esc closes. */
+function PictureGrid({ pictures, current, onPick, onClose }: { pictures: readonly PictureSource[]; current: number; onPick: (index: number) => void; onClose: () => void }) {
+  const title = t('{count} pictures', { count: String(pictures.length) })
+  const first = useRef<HTMLButtonElement>(null)
+  useEffect(() => first.current?.focus(), [])
+  return (
+    <div className="picture-grid-backdrop" onClick={onClose}>
+      <div className="picture-grid" role="dialog" aria-label={title} onClick={event => event.stopPropagation()}>
+        <div className="picture-grid-head">
+          <Icon name="grid" />
+          <span className="picture-grid-title">{title}</span>
+          <button className="picture-grid-close" aria-label={t('Close')} onClick={onClose}>
             ×
           </button>
         </div>
-      ) : null}
-    </ViewerContext.Provider>
+        <div className="picture-grid-tiles">
+          {pictures.map((picture, i) => (
+            <GridTile key={`${i}\0${picture.key}`} picture={picture} current={i === current} onClick={() => onPick(i)} buttonRef={i === Math.max(current, 0) ? first : undefined} />
+          ))}
+        </div>
+        <div className="picture-grid-foot">{t('Click a picture to open it · Esc closes')}</div>
+      </div>
+    </div>
+  )
+}
+
+function GridTile({ picture, current, onClick, buttonRef }: { picture: PictureSource; current: boolean; onClick: () => void; buttonRef?: React.Ref<HTMLButtonElement> }) {
+  const src = usePicture(picture)
+  return (
+    <button ref={buttonRef} className={current ? 'picture-grid-tile current' : 'picture-grid-tile'} title={picture.name} aria-label={picture.name} onClick={onClick}>
+      {src ? <img src={src} alt="" /> : <PictureMissing name={picture.name} loading={src === undefined} />}
+    </button>
+  )
+}
+
+/** A tile's picture still loading, or one that won't: its icon, and its name once it's known not to load. */
+function PictureMissing({ name, loading }: { name: string; loading: boolean }) {
+  return (
+    <span className="picture-missing">
+      <Icon name="image" />
+      {loading ? null : <span>{name}</span>}
+    </span>
   )
 }
 
@@ -72,7 +293,7 @@ export function PictureViewerHost({ children }: { children: ReactNode }) {
  * clipboard, and the button says Copied (or Couldn't copy) for a moment. A
  * right-click on any picture has Copy Image too (src/main/editMenu.ts).
  */
-function ViewerCopy({ src }: { src: string }) {
+function ViewerCopy({ src }: { src?: string }) {
   const [note, setNote] = useState<{ copied: boolean } | null>(null)
   useEffect(() => {
     if (!note) return
@@ -83,9 +304,10 @@ function ViewerCopy({ src }: { src: string }) {
     <button
       className="picture-viewer-save"
       aria-live="polite"
+      disabled={!src}
       onClick={event => {
         event.stopPropagation()
-        void copyPicture(src).then(copied => setNote({ copied }))
+        if (src) void copyPicture(src).then(copied => setNote({ copied }))
       }}
     >
       {note ? (note.copied ? t('Copied') : t("Couldn't copy")) : t('Copy')}
@@ -110,7 +332,7 @@ export function PictureImage({
   className?: string
   still?: boolean
 }) {
-  const open = useContext(ViewerContext)
+  const viewer = useContext(ViewerContext)
   if (still)
     return (
       <span className={className}>
@@ -118,7 +340,7 @@ export function PictureImage({
       </span>
     )
   return (
-    <button className={`picture-button ${className}`} title={title || name} onClick={() => open(src, name)}>
+    <button className={`picture-button ${className}`} title={title || name} onClick={() => viewer.open([pictureFrom(src, name)], 0)}>
       <img src={src} alt={name} />
     </button>
   )
@@ -148,22 +370,59 @@ export function GatewayPicture({
 }) {
   const shownProfile = useContext(PictureProfile)
   const profile = ownProfile ?? shownProfile
-  const host = pictureHost()
-  const [src, setSrc] = useState<string | null | undefined>(() => keptPicture(path, profile, dashboard))
-  useEffect(() => {
-    let live = true
-    const known = keptPicture(path, profile, dashboard)
-    if (known !== undefined) {
-      setSrc(known)
-      return
-    }
-    setSrc(undefined)
-    void readGatewayPicture(path, profile, dashboard).then(url => {
-      if (live) setSrc(url)
-    })
-    return () => {
-      live = false
-    }
-  }, [path, profile, dashboard, host])
+  const src = usePicture(gatewaySource(path, name, profile, dashboard))
   return src ? <PictureImage src={src} name={name} className={className} still={still} /> : <>{fallback}</>
+}
+
+/** A message's pictures where a mosaic's tiles read gateway paths from the surrounding profile. */
+export function useGatewaySources(pictures: readonly { path: string; name: string }[], ownProfile?: string): PictureSource[] {
+  const shownProfile = useContext(PictureProfile)
+  const profile = ownProfile ?? shownProfile
+  return pictures.map(picture => gatewaySource(picture.path, picture.name, profile))
+}
+
+/**
+ * Two or more pictures of one message as one mosaic of a fixed shape, whatever
+ * the pictures' own (desktop#1161, Eric chose the gallery 2026-12-03): two side
+ * by side, three as one wide over two, four as 2 × 2, and past four the fourth
+ * tile says "+N" for itself and the rest and opens the grid of all of them. A
+ * tile opens the viewer there, paging the group. Each tile keeps its box while
+ * it loads, so the message never changes height as its pictures arrive. One
+ * picture alone keeps its own shape: callers draw it as before.
+ */
+export function PictureMosaic({ pictures, className }: { pictures: readonly PictureSource[]; className?: string }) {
+  const viewer = useContext(ViewerContext)
+  const shown = pictures.slice(0, 4)
+  const more = pictures.length > 4 ? pictures.length - 3 : 0
+  return (
+    <div
+      className={className ? `picture-mosaic ${className}` : 'picture-mosaic'}
+      data-count={shown.length}
+      role="group"
+      aria-label={t('{count} pictures', { count: String(pictures.length) })}
+    >
+      {shown.map((picture, i) => {
+        const last = more > 0 && i === 3
+        return (
+          <MosaicTile
+            key={`${i}\0${picture.key}`}
+            picture={picture}
+            more={last ? more : 0}
+            onOpen={() => (last ? viewer.grid(pictures) : viewer.open(pictures, i))}
+          />
+        )
+      })}
+    </div>
+  )
+}
+
+function MosaicTile({ picture, more, onOpen }: { picture: PictureSource; more: number; onOpen: () => void }) {
+  const src = usePicture(picture)
+  const label = more ? `${picture.name}, ${t('{count} more pictures', { count: String(more) })}` : picture.name
+  return (
+    <button className="picture-tile" title={picture.name} aria-label={label} onClick={onOpen}>
+      {src ? <img src={src} alt="" /> : <PictureMissing name={picture.name} loading={src === undefined} />}
+      {more ? <span className="picture-tile-more" aria-hidden="true">+{more}</span> : null}
+    </button>
+  )
 }

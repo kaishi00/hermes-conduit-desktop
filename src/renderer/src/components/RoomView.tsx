@@ -33,7 +33,7 @@ import { Markdown } from "./Markdown";
 import { MessageActions, QuotedCard, Reply, clock, quoteRequest, revealMessage } from "./Transcript";
 import { blockquote, copyableReply, parseRoomReply, roomReplyText, sameQuotedText, type QuoteRequest } from "../state/quote";
 import { Icon } from "./icons";
-import { PictureImage, PictureProfile } from "./Picture";
+import { PictureImage, PictureMosaic, PictureProfile, usePicture, type PictureSource } from "./Picture";
 import { displayName, roomUploadProblem } from "../state/attachments";
 import { keptPictures, keptStoredPicture, readRoomPicture, readStoredPicture } from "../state/roomPictures";
 import { isStoredRoomFile, linkedRoomFilesProblem } from "../state/roomFiles";
@@ -148,25 +148,23 @@ interface ShownFile {
 
 /**
  * A picture in a room message, read back from Hermes, or from the plugin
- * for one it stored (`readsStored`); its name if it won't load.
+ * for one it stored (`readsStored`).
  */
-function RoomPicture({ roomId, eventId, file, readsStored }: { roomId: string; eventId?: string; file: ShownFile; readsStored?: boolean }) {
+function roomPictureSource(roomId: string, eventId: string | undefined, file: ShownFile, readsStored?: boolean): PictureSource {
   const stored = file.path && readsStored && isStoredRoomFile(file.path) ? file.path : null;
-  const [src, setSrc] = useState<string | null | undefined>(
-    file.dataUrl ?? (stored ? keptStoredPicture(stored) : file.attachmentId ? keptPictures.get(file.attachmentId) : null),
-  );
-  useEffect(() => {
-    if (src !== undefined) return;
-    let live = true;
-    const read = stored ? readStoredPicture(stored) : file.attachmentId && eventId ? readRoomPicture(roomId, eventId, file.attachmentId) : null;
-    if (!read) return;
-    void read.then((url) => {
-      if (live) setSrc(url);
-    });
-    return () => {
-      live = false;
-    };
-  }, [src, roomId, eventId, file.attachmentId, stored]);
+  const key = file.dataUrl ? `data\0${file.name}\0${file.dataUrl.length}` : stored ? `stored\0${stored}` : `room\0${roomId}\0${eventId ?? ""}\0${file.attachmentId ?? file.name}`;
+  return {
+    key,
+    name: file.name,
+    kept: () => file.dataUrl ?? (stored ? keptStoredPicture(stored) : file.attachmentId ? keptPictures.get(file.attachmentId) : null),
+    read:
+      stored ? () => readStoredPicture(stored) : file.attachmentId && eventId ? () => readRoomPicture(roomId, eventId, file.attachmentId!) : undefined,
+  };
+}
+
+/** A picture in a room message; its name if it won't load. */
+function RoomPicture({ roomId, eventId, file, readsStored }: { roomId: string; eventId?: string; file: ShownFile; readsStored?: boolean }) {
+  const src = usePicture(roomPictureSource(roomId, eventId, file, readsStored));
   if (!src) {
     return (
       <span className="chip" title={file.path ?? file.name}>
@@ -178,20 +176,25 @@ function RoomPicture({ roomId, eventId, file, readsStored }: { roomId: string; e
   return <PictureImage src={src} name={file.name} className="room-picture" />;
 }
 
-/** A room message's files: pictures as themselves, the rest by name. */
+/** A room message's files: pictures as themselves (two or more as one mosaic, desktop#1161), the rest by name. */
 function FileChips({ files, roomId, eventId, readsStored }: { files: ShownFile[]; roomId: string; eventId?: string; readsStored?: boolean }) {
+  const pictures = files.filter((f) => f.kind === "image");
+  const rest = files.filter((f) => f.kind !== "image");
+  const mosaic = pictures.length > 1;
   return (
     <div className="attachments">
-      {files.map((f, i) =>
-        f.kind === "image" ? (
-          <RoomPicture key={i} roomId={roomId} eventId={eventId} file={f} readsStored={readsStored} />
-        ) : (
-          <span key={i} className="chip" title={f.path ?? f.name}>
-            <Icon name="file" />
-            <span>{displayName(f.name)}</span>
-          </span>
-        ),
+      {mosaic ? (
+        <PictureMosaic className="room-mosaic" pictures={pictures.map((f) => roomPictureSource(roomId, eventId, f, readsStored))} />
+      ) : (
+        pictures.map((f, i) => <RoomPicture key={i} roomId={roomId} eventId={eventId} file={f} readsStored={readsStored} />)
       )}
+      {mosaic && rest.length ? <span className="attachments-break" /> : null}
+      {rest.map((f, i) => (
+        <span key={i} className="chip" title={f.path ?? f.name}>
+          <Icon name="file" />
+          <span>{displayName(f.name)}</span>
+        </span>
+      ))}
     </div>
   );
 }

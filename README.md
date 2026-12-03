@@ -16,7 +16,9 @@ phone does.
 
 Your chats, bots, group chats and Needs you (approvals and questions), in a
 window of their own. Send pictures and files (attach, paste or drop them,
-and click one to preview it before it goes),
+and click one to preview it before it goes); several pictures in a message
+show as one mosaic, and open full screen with arrows, a strip of thumbnails
+and a grid of all of them,
 pop a chat out into its own window (it opens there again after you quit and
 reopen Conduit), ask from anywhere with Quick Ask, call
 your bot with the phone's voice modes (or from anywhere, in a small window,
