@@ -72,6 +72,7 @@ import { Workbench } from './components/Workbench'
 import { BENCH_COLUMN, benchHold, benchPlace, readBenchOpen, shownBenchWidth, writeBenchOpen } from './state/workbench'
 import { BROWSER_COLUMN, askedDraft, readBrowserOpen, shownBrowserWidth, useChatBrowser, writeBrowserOpen } from './state/sharedBrowser'
 import { SharedBrowserPanel } from './components/SharedBrowser'
+import { browserHeaderButton, useBrowserOpens } from './state/browserButton'
 import { FileLinks } from './components/Markdown'
 import { WorkLinks, type WorkLinkActions } from './components/WorkLinkCard'
 import { readChatAhead } from './state/readAhead'
@@ -1450,6 +1451,8 @@ function Shell({
   const openTabRef = useRef(openTab)
   openTabRef.current = openTab
   const browserShown = shownTab === 'browser' && !benchShown && !dockedChat && section === 'chats'
+  // The header's Browser button, beside the chat or in its own window (desktop issue 1155).
+  const browserOpens = useBrowserOpens()
   // The chat's side of its bot's browser: the bot's requests reach it, its opens show it, Ask lands in the draft, and the page on screen goes with a message.
   const sendRef = useRef<((text: string) => Promise<unknown>) | null>(null)
   const chatBrowser = useChatBrowser({
@@ -3558,6 +3561,7 @@ function Shell({
                       }
                     : undefined
                 }
+                browser={browserBot && section === 'chats' ? browserHeaderButton(browserOpens, browserBot, { shown: browserShown, show: open => openTab(open ? 'browser' : null) }) : undefined}
                 screen={
                   screenHosts[screenProfile]
                     ? { label: t("Bot's Screen"), on: screenOpen, onClick: () => window.conduit.openScreenWindow({ profile: screenProfile, botName: botTitle, ...(status.url ? { host: status.url } : {}) }) }

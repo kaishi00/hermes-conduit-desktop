@@ -170,6 +170,13 @@ function drawnSettings(): IndexedSetting[] {
       terms: [t('Default browser'), t('Conduit’s browser'), t('Where a link in a chat opens when you click it. A right-click on a link offers both.')]
     },
     {
+      id: 'browser.button',
+      label: t('Browser button opens'),
+      page: 'browser',
+      section: t('Browser'),
+      terms: [t('Beside the chat'), t('Its own window'), t('Where the globe at the top of a chat opens the bot’s browser. The side panel’s Browser tab is there either way.')]
+    },
+    {
       id: 'browser.calls',
       label: t('Voice calls'),
       page: 'browser',

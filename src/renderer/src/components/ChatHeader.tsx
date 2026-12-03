@@ -1,5 +1,7 @@
 import { useEffect, type ReactNode } from 'react'
 import { t } from '@shared/i18n'
+import { useElementWidth } from '../state/elementWidth'
+import { headerFold } from '../state/headerFold'
 import { VOICE_MODES, voiceModeTitle, type VoiceMode } from '../state/gptLive'
 import { statusText, workTone, type WorkItem } from '../state/work'
 import { Icon } from './icons'
@@ -32,10 +34,11 @@ export interface HeaderButton {
  * window of its own. Its title with a workstream's status chip, a line under
  * it (a workstream's way back to its bot, or the bot a window's chat is
  * with), then the Call pill with its voice mode, Open in New Window, the
- * bot's screen, the workbench's and the side panel's toggles, a chat window's pin
- * (issue 608), each where the chat offers it,
+ * bot's browser, the bot's screen, the workbench's and the side panel's
+ * toggles, a chat window's pin (issue 608), each where the chat offers it,
  * and last the chat's own menu (issue 448), which a right-click on the title
- * opens too.
+ * opens too. As the chat narrows (desktop issue 1155), Call keeps only its
+ * icon, then New Window, Browser, Screen and Workbench move into the menu.
  */
 export function ChatHeader({
   title,
@@ -44,6 +47,7 @@ export function ChatHeader({
   subtitle,
   call,
   newWindow,
+  browser,
   screen,
   bench,
   panel,
@@ -63,6 +67,8 @@ export function ChatHeader({
   subtitle?: { text: string; title?: string; onClick?: () => void; back?: boolean }
   call?: HeaderCall
   newWindow?: HeaderButton
+  /** The bot's browser: beside the chat or in its own window, as Settings › Browser & this computer picks. */
+  browser?: HeaderButton
   screen?: HeaderButton
   /** The workbench's toggle, on a chat with a folder. */
   bench?: HeaderButton
@@ -76,14 +82,28 @@ export function ChatHeader({
   trailing?: ReactNode
 }) {
   const more = useHeaderMenu()
-  const items = menu?.length ? menu : null
+  const [headRef, width] = useElementWidth<HTMLDivElement>()
+  const fold = headerFold(width)
+  // Folded, the buttons that don't fit come first in the menu, each as its own line.
+  const folded: HeaderMenuItem[] =
+    fold === 'folded'
+      ? ([
+          newWindow && !newWindow.disabled ? { key: 'fold-window', label: newWindow.label, onClick: newWindow.onClick } : null,
+          browser && !browser.disabled ? { key: 'fold-browser', label: browser.label, onClick: browser.onClick } : null,
+          screen ? { key: 'fold-screen', label: screen.label, onClick: screen.onClick } : null,
+          bench ? { key: 'fold-bench', label: bench.label, onClick: bench.onClick } : null
+        ] as (HeaderMenuItem | null)[]).filter((item): item is HeaderMenuItem => item !== null)
+      : []
+  const all = [...folded, ...(menu ?? [])]
+  const items = all.length ? all : null
+  const shows = (button: HeaderButton | undefined) => !!button && fold !== 'folded'
   // The menu went away with its chat (another chat opened, or none): an open one closes with it.
   const closeMore = more.setOpen
   useEffect(() => {
     if (!items) closeMore(null)
   }, [items === null, closeMore])
   return (
-    <div className="chat-head soft">
+    <div className={`chat-head soft${fold === 'full' ? '' : ` ${fold}`}`} ref={headRef}>
       <div className="chat-titles">
         <div className="chat-title-line">
           {title ? (
@@ -130,7 +150,7 @@ export function ChatHeader({
               onClick={call.onToggle}
             >
               <Icon name={call.calling ? 'phoneDown' : 'phone'} />
-              <span>{call.calling ? t('End call') : t('Call')}</span>
+              {fold === 'full' ? <span>{call.calling ? t('End call') : t('Call')}</span> : null}
             </button>
             <span className="call-pill-line" aria-hidden="true" />
             <span className="call-pill-mode">
@@ -144,17 +164,22 @@ export function ChatHeader({
             </span>
           </div>
         ) : null}
-        {newWindow ? (
+        {newWindow && shows(newWindow) ? (
           <button className="chat-head-toggle" aria-label={newWindow.label} title={newWindow.title ?? newWindow.label} disabled={newWindow.disabled} onClick={newWindow.onClick}>
             <Icon name="window" />
           </button>
         ) : null}
-        {screen ? (
+        {browser && shows(browser) ? (
+          <button className={`chat-head-toggle${browser.on ? ' on' : ''}`} aria-label={browser.label} aria-pressed={browser.on === undefined ? undefined : browser.on} title={browser.title ?? browser.label} disabled={browser.disabled} onClick={browser.onClick}>
+            <Icon name="globe" />
+          </button>
+        ) : null}
+        {screen && shows(screen) ? (
           <button className={`chat-head-toggle${screen.on ? ' on' : ''}`} aria-label={screen.label} aria-pressed={!!screen.on} title={screen.title ?? screen.label} onClick={screen.onClick}>
             <Icon name="screen" />
           </button>
         ) : null}
-        {bench ? (
+        {bench && shows(bench) ? (
           <button className={`chat-head-toggle${bench.on ? ' on' : ''}`} aria-label={bench.label} aria-pressed={!!bench.on} title={bench.title ?? bench.label} onClick={bench.onClick}>
             <Icon name="bench" />
           </button>

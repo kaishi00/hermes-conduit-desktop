@@ -3,6 +3,7 @@ import { t } from '@shared/i18n'
 import type { LinksOpenIn } from '@shared/ipc'
 import { browserKey, type BotGuard, type GuardKind, type GuardLevel, type SigninsCopied, type SigninSource } from '@shared/sharedBrowser'
 import { callsReadPages, setCallsReadPages } from '../state/callBrowser'
+import { useBrowserOpens, writeBrowserOpens } from '../state/browserButton'
 import { ask } from '../state/dialogs'
 import { signinsCopiedNote, finishCopying, noteCopied, startCopying, type CopiedNotes } from '../state/browserSignins'
 import { Select } from './Select'
@@ -53,6 +54,8 @@ export function SharedBrowserSetting({ bots, host }: { bots: readonly { name: st
   }, [])
   // Whether a call's voice may read a page aloud: the app's choice too, off until switched on (callBrowser.ts).
   const [callsRead, setCallsRead] = useState(callsReadPages)
+  // Where the chat header's Browser button opens it: the app's choice too, beside the chat until changed (desktop issue 1155).
+  const browserOpens = useBrowserOpens()
   const pickLinks = (where: string) => void window.conduit.setLinksOpenIn(where === 'conduit' ? 'conduit' : 'computer').then(setLinks, () => undefined)
   useEffect(() => {
     setGuard(null)
@@ -76,6 +79,14 @@ export function SharedBrowserSetting({ bots, host }: { bots: readonly { name: st
           <option value="conduit">{t('Conduit’s browser')}</option>
         </Select>
         <p className="meta">{t('Where a link in a chat opens when you click it. A right-click on a link offers both.')}</p>
+      </dd>
+      <dt data-setting="browser.button">{t('Browser button opens')}</dt>
+      <dd>
+        <Select value={browserOpens} onChange={where => writeBrowserOpens(where === 'window' ? 'window' : 'beside')} aria-label={t('Browser button opens')}>
+          <option value="beside">{t('Beside the chat')}</option>
+          <option value="window">{t('Its own window')}</option>
+        </Select>
+        <p className="meta">{t('Where the globe at the top of a chat opens the bot’s browser. The side panel’s Browser tab is there either way.')}</p>
       </dd>
       <dt data-setting="browser.calls">{t('Voice calls')}</dt>
       <dd>

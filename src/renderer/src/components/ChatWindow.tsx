@@ -60,6 +60,7 @@ import { ArtifactsPanel } from './ArtifactsPanel'
 import { FilesPanel } from './FilesPanel'
 import { ColumnDivider } from './ColumnDivider'
 import { SharedBrowserPanel } from './SharedBrowser'
+import { browserHeaderButton, useBrowserOpens } from '../state/browserButton'
 import { BROWSER_COLUMN, askedDraft, shownBrowserWidth, useChatBrowser } from '../state/sharedBrowser'
 import { FileLinks } from './Markdown'
 import { WorkLinks, type WorkLinkActions } from './WorkLinkCard'
@@ -320,6 +321,8 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
     ...(browserBot ? (['browser'] as const) : [])
   ]
   const shownTab = panelOpen && panelTabs.includes(panelOpen) ? panelOpen : null
+  // The header's Browser button, beside the chat or in its own window (desktop issue 1155).
+  const browserOpens = useBrowserOpens()
   // A docked chat's browser opens beside it too: the main window says where the frame sits (desktop#1088).
   const openTab = useCallback((tab: PanelTab | null) => {
     if (tab) lastTab.current = tab
@@ -737,6 +740,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
                 }
               : undefined
           }
+          browser={browserBot ? browserHeaderButton(browserOpens, browserBot, { shown: shownTab === 'browser', show: open => openTab(open ? 'browser' : null) }) : undefined}
           screen={
             screenSupported
               ? { label: t("Bot's Screen"), on: screenOpen, onClick: () => window.conduit.openScreenWindow({ profile: screenProfile, botName: botTitle, ...(host ? { host } : {}) }) }
