@@ -249,6 +249,7 @@ const api: ConduitApi = {
     forgetAllowance: (key, site, kind) => ipcRenderer.invoke(IPC.browserGuardForget, key, site, kind),
     onGoAhead: listener => listen<BrowserGoAhead>(IPC.browserGoAhead, listener),
     vaultMenu: key => ipcRenderer.send(IPC.browserVaultMenu, key),
+    zoomMenu: key => ipcRenderer.send(IPC.browserZoomMenu, key),
     onNote: listener => listen<BrowserNote>(IPC.browserNote, listener)
   },
   openScreenWindow: screen => ipcRenderer.send(IPC.openScreenWindow, screen),

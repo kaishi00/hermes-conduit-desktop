@@ -29,7 +29,13 @@ vi.mock('electron', () => {
       loadURL: async () => undefined,
       getURL: () => 'https://example.com/',
       navigationHistory: { canGoBack: () => false, canGoForward: () => false },
-      getZoomFactor: () => 1,
+      zoom: 1,
+      getZoomFactor() {
+        return this.zoom
+      },
+      setZoomFactor(zoom: number) {
+        this.zoom = zoom
+      },
       capturePage: async () => ({ isEmpty: () => false, toDataURL: () => 'data:image/png;base64,AAAA' }),
       session: session()
     }
@@ -116,5 +122,21 @@ describe("a docked chat's browser under something of the main window's (desktop#
     ;(hands.contents as unknown as { isFocused: () => boolean }).isFocused = () => true
     browser.handsDone(key, hands.tabId)
     expect(frame.focus).toHaveBeenCalledTimes(1)
+  })
+
+  it('fits a wide page into the narrow panel, and keeps a size the user picks (desktop issue 1154)', () => {
+    const { browser } = docked()
+    const contents = (browser as unknown as { spaces: Map<string, { tabs: { view: { webContents: { zoom: number } } }[] }> }).spaces.get(key)!.tabs[0].view.webContents
+    // 500 px of page: a 1024-wide page would want 0.48, held at half.
+    expect(contents.zoom).toBe(0.5)
+    expect(browser.state(key).zoom).toEqual({ fit: true, factor: 0.5 })
+    browser.command(key, { kind: 'zoom', to: 'actual' })
+    expect(contents.zoom).toBe(1)
+    expect(browser.state(key).zoom).toEqual({ fit: false, factor: 1 })
+    browser.command(key, { kind: 'zoom', to: 'in' })
+    expect(contents.zoom).toBe(1.1)
+    browser.command(key, { kind: 'zoom', to: 'fit' })
+    expect(contents.zoom).toBe(0.5)
+    expect(browser.state(key).zoom).toEqual({ fit: true, factor: 0.5 })
   })
 })

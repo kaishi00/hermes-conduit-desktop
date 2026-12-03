@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { t } from '@shared/i18n'
 import { browserKey, drawnPageName, shownUrl, tabTitle, type BrowserBot, type BrowserPlace, type BrowserState, type BrowserTab } from '@shared/sharedBrowser'
-import { barLine, botAtWork, coverPoints, drawnBox, OVER_PAGE, reachesOver, useBrowserNote, useBrowserState } from '../state/sharedBrowser'
+import { barLine, botAtWork, zoomChip, coverPoints, drawnBox, OVER_PAGE, reachesOver, useBrowserNote, useBrowserState } from '../state/sharedBrowser'
 import { Icon } from './icons'
 import { Orb } from './Orb'
 
@@ -179,6 +179,13 @@ export function SharedBrowserPanel({
             e.currentTarget.blur()
           }}
         />
+        {zoomChip(state) && !blank ? (
+          // The page's size (desktop issue 1154): shown while it isn't drawn at its own size, its menu Fit Width, 100% and a size up or down.
+          <button type="button" className="staged-remove sb-zoom" aria-label={t('Page Size')} title={t('Page Size')} aria-haspopup="menu" onClick={() => window.conduit.browser.zoomMenu(key)}>
+            {zoomChip(state)}
+            <Icon name="chevronDown" />
+          </button>
+        ) : null}
         {state?.canMark && !(active && drawnPageName(active.url) !== null) ? (
           <button
             type="button"

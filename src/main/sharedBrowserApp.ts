@@ -586,6 +586,13 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
       })
   })
 
+  // The page size chip (desktop issue 1154): its menu, under the pointer.
+  ipcMain.on(IPC.browserZoomMenu, (event, key: unknown) => {
+    const window = BrowserWindow.fromWebContents(event.sender)
+    if (typeof key !== 'string' || !parseBrowserKey(key) || !window) return
+    Menu.buildFromTemplate(browser.zoomMenu(key)).popup({ window })
+  })
+
   /** The browser of the bot whose chat a window here shows, for one of Hermes' sessions on a dashboard. */
   const browserFor = (host: string, sessionId: unknown): { key: string; contentsId: number } | null => {
     if (typeof sessionId !== 'string' || !sessionId) return null

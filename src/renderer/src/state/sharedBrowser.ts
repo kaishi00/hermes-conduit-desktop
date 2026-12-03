@@ -4,6 +4,7 @@
  * panel beside the chat was left open on this computer.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { t } from '../../../shared/i18n'
 import { browserKey, emptyBrowser, isWebAddress, siteOf, tabTitle, type BrowserAsk, type BrowserBot, type BrowserNote, type BrowserState, type BrowserTab } from '../../../shared/sharedBrowser'
 import type { ColumnBounds } from './columnWidths'
 import { addTurnBrowser, reportBrowserClosed, watchMarksServed } from './turnSurface'
@@ -281,4 +282,12 @@ export function askedDraft(ask: BrowserAsk): { text: string } | { insert: string
 export function barLine(state: Pick<BrowserState, 'working' | 'paused'> | null | undefined, active: Pick<BrowserTab, 'marking'> | null | undefined): 'marking' | 'working' | null {
   if (active?.marking) return 'marking'
   return state?.working || state?.paused ? 'working' : null
+}
+
+/** What the page size chip says, or null while pages are drawn at their own size: "Fit 61%", or a size the user picked. */
+export function zoomChip(state: Pick<BrowserState, 'zoom'> | null): string | null {
+  const zoom = state?.zoom
+  if (!zoom || (zoom.fit && zoom.factor >= 1)) return null
+  const percent = `${Math.round(zoom.factor * 100)}%`
+  return zoom.fit ? t('Fit {percent}', { percent }) : percent
 }
