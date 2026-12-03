@@ -109,6 +109,84 @@ describe("the bots' workstreams read", () => {
     }
   })
 
+  it('reads idle bots too on the every-fourth tick, with no event', async () => {
+    vi.useFakeTimers()
+    ;(window as unknown as { conduit: unknown }).conduit = { onEvent: () => () => undefined }
+    http.mockImplementation(async (_method, path: string) => ({ counts: { working: path.includes('atlas') ? 1 : 0 }, work: [] }))
+    const { useWorkSessions, DOING_POLL_MS } = await import('../src/renderer/src/state/useWork')
+    function Probe() {
+      useWorkSessions(['atlas', 'beacon'], true)
+      return null
+    }
+    const root = createRoot(document.createElement('div'))
+    try {
+      await act(async () => root.render(createElement(Probe)))
+      await act(flush)
+      // The roster read once: atlas works, beacon does not.
+      expect(http).toHaveBeenCalledTimes(2)
+      const tick = async () =>
+        act(async () => {
+          await vi.advanceTimersByTimeAsync(DOING_POLL_MS)
+          await flush()
+        })
+      // The first three ticks read only the bot that works.
+      for (let i = 1; i <= 3; i++) {
+        await tick()
+        expect(http).toHaveBeenCalledTimes(2 + i)
+        expect(http.mock.calls[http.mock.calls.length - 1]?.[1]).toContain('atlas')
+      }
+      // The fourth reads the whole roster, so a bot that started without an event is still found.
+      await tick()
+      const fourth = http.mock.calls.slice(5).map(call => String(call[1]))
+      expect(fourth.join()).toContain('atlas')
+      expect(fourth.join()).toContain('beacon')
+      expect(http).toHaveBeenCalledTimes(7)
+    } finally {
+      act(() => root.unmount())
+    }
+  })
+
+  it('resumes the poll when the wind-down full read finds a late-starting bot working', async () => {
+    vi.useFakeTimers()
+    ;(window as unknown as { conduit: unknown }).conduit = { onEvent: () => () => undefined }
+    const working: Record<string, number> = { atlas: 1, beacon: 0 }
+    http.mockImplementation(async (_method, path: string) => ({
+      counts: { working: path.includes('atlas') ? working.atlas : working.beacon },
+      work: []
+    }))
+    const { useWorkSessions, DOING_POLL_MS } = await import('../src/renderer/src/state/useWork')
+    let seen: ReturnType<typeof useWorkSessions> = { sessions: new Set(), byBot: new Map() }
+    function Probe() {
+      seen = useWorkSessions(['atlas', 'beacon'], true)
+      return null
+    }
+    const root = createRoot(document.createElement('div'))
+    try {
+      await act(async () => root.render(createElement(Probe)))
+      await act(flush)
+      expect(seen.byBot.get('atlas')?.working).toBe(1)
+      // atlas stops and beacon starts, with no event: the tick reads atlas only, then reads the roster once more.
+      working.atlas = 0
+      working.beacon = 1
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(DOING_POLL_MS)
+        await flush()
+      })
+      expect(seen.byBot.get('beacon')?.working).toBe(1)
+      // That full read found beacon working, so the poll goes on: the next tick reads it again.
+      const calls = http.mock.calls.length
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(DOING_POLL_MS)
+        await flush()
+      })
+      const after = http.mock.calls.slice(calls).map(call => String(call[1]))
+      expect(after.length).toBeGreaterThan(0)
+      expect(after.join()).toContain('beacon')
+    } finally {
+      act(() => root.unmount())
+    }
+  })
+
   it("keeps a bot's last answer through a failed read, keeps polling while it works, and drops a bot whose reads keep failing", async () => {
     vi.useFakeTimers()
     ;(window as unknown as { conduit: unknown }).conduit = { onEvent: () => () => undefined }
