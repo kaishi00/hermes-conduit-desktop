@@ -1,0 +1,416 @@
+/**
+ * A bot's browser signed in where the user is signed in in their own browser on this computer (desktop#1143,
+ * Eric 2026-12-03). The shared browser can't show a passkey prompt on a Mac, and Google turns away a browser
+ * inside an app; the user's own Chrome, Edge or Brave has neither problem. So, when the user asks, the sites
+ * they're signed in to there are copied into the bot's browser.
+ *
+ * Read on this computer, not the Hermes host's: Conduit for desktop runs where the user browses, and Hermes may
+ * be elsewhere. The way it's read follows Hermes Desktop's (apps/desktop/electron/preview-signins.ts and
+ * hermes_cli/browser_preview_signins.py, MIT): nothing here decrypts a cookie. The user's own browser, launched
+ * hidden on a copy of its profile, decrypts its own store with the system's keychain, and its cookies are read
+ * from it over the DevTools protocol (Storage.getCookies). The copy holds the cookie store alone and is deleted
+ * as soon as they're read; the values go from that browser straight into the bot's session.
+ */
+import { spawn, type ChildProcess } from 'node:child_process'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync, copyFileSync, statSync } from 'node:fs'
+import { delimiter, join } from 'node:path'
+
+/** A Chromium browser whose sign-ins can be copied, where it keeps them and where its program is. */
+export interface SigninBrowser {
+  id: 'chrome' | 'edge' | 'brave' | 'chromium'
+  name: string
+  mac: { support: string[]; app: string }
+  windows: { data: string[]; exe: string[] }
+  linux: { config: string; bins: string[] }
+}
+
+export const SIGNIN_BROWSERS: readonly SigninBrowser[] = [
+  {
+    id: 'chrome',
+    name: 'Google Chrome',
+    mac: { support: ['Google', 'Chrome'], app: 'Google Chrome.app/Contents/MacOS/Google Chrome' },
+    windows: { data: ['Google', 'Chrome', 'User Data'], exe: ['Google', 'Chrome', 'Application', 'chrome.exe'] },
+    linux: { config: 'google-chrome', bins: ['google-chrome', 'google-chrome-stable'] }
+  },
+  {
+    id: 'edge',
+    name: 'Microsoft Edge',
+    mac: { support: ['Microsoft Edge'], app: 'Microsoft Edge.app/Contents/MacOS/Microsoft Edge' },
+    windows: { data: ['Microsoft', 'Edge', 'User Data'], exe: ['Microsoft', 'Edge', 'Application', 'msedge.exe'] },
+    linux: { config: 'microsoft-edge', bins: ['microsoft-edge', 'microsoft-edge-stable'] }
+  },
+  {
+    id: 'brave',
+    name: 'Brave',
+    mac: { support: ['BraveSoftware', 'Brave-Browser'], app: 'Brave Browser.app/Contents/MacOS/Brave Browser' },
+    windows: { data: ['BraveSoftware', 'Brave-Browser', 'User Data'], exe: ['BraveSoftware', 'Brave-Browser', 'Application', 'brave.exe'] },
+    linux: { config: 'BraveSoftware/Brave-Browser', bins: ['brave-browser', 'brave'] }
+  },
+  {
+    id: 'chromium',
+    name: 'Chromium',
+    mac: { support: ['Chromium'], app: 'Chromium.app/Contents/MacOS/Chromium' },
+    windows: { data: ['Chromium', 'User Data'], exe: ['Chromium', 'Application', 'chrome.exe'] },
+    linux: { config: 'chromium', bins: ['chromium', 'chromium-browser'] }
+  }
+]
+
+/** What this computer looks like, for finding a browser: passed in so it can be tested on any system. */
+export interface Computer {
+  platform: NodeJS.Platform
+  home: string
+  env: Record<string, string | undefined>
+  isFile(path: string): boolean
+  isDir(path: string): boolean
+}
+
+/** A browser found on this computer: its profile folder and its program. */
+export interface FoundBrowser {
+  id: SigninBrowser['id']
+  name: string
+  dataDir: string
+  exe: string
+}
+
+/** Where `browser` keeps its profiles on this computer, or null when it has none. */
+export function browserDataDir(browser: SigninBrowser, computer: Computer): string | null {
+  const { platform, home, env } = computer
+  let dir: string
+  if (platform === 'darwin') dir = join(home, 'Library', 'Application Support', ...browser.mac.support)
+  else if (platform === 'win32') dir = join(env.LOCALAPPDATA || join(home, 'AppData', 'Local'), ...browser.windows.data)
+  else dir = join(env.XDG_CONFIG_HOME || join(home, '.config'), ...browser.linux.config.split('/'))
+  return computer.isDir(dir) ? dir : null
+}
+
+/** Where `browser`'s program is on this computer, or null. */
+export function browserExe(browser: SigninBrowser, computer: Computer): string | null {
+  const { platform, home, env } = computer
+  let candidates: string[]
+  if (platform === 'darwin') candidates = ['/Applications', join(home, 'Applications')].map(root => join(root, browser.mac.app))
+  else if (platform === 'win32') {
+    const roots = [env.PROGRAMFILES || 'C:\\Program Files', env['PROGRAMFILES(X86)'] || 'C:\\Program Files (x86)', env.LOCALAPPDATA || join(home, 'AppData', 'Local')]
+    candidates = roots.map(root => join(root, ...browser.windows.exe))
+  } else {
+    const path = (env.PATH || '/usr/bin:/usr/local/bin').split(delimiter).filter(Boolean)
+    candidates = browser.linux.bins.flatMap(bin => [...path.map(dir => join(dir, bin)), join('/opt', bin, bin), join('/snap/bin', bin)])
+  }
+  return candidates.find(path => computer.isFile(path)) ?? null
+}
+
+/** The browsers on this computer with both a profile and a program: the ones whose sign-ins can be copied. */
+export function foundBrowsers(computer: Computer): FoundBrowser[] {
+  const found: FoundBrowser[] = []
+  for (const browser of SIGNIN_BROWSERS) {
+    const dataDir = browserDataDir(browser, computer)
+    const exe = dataDir && browserExe(browser, computer)
+    if (dataDir && exe) found.push({ id: browser.id, name: browser.name, dataDir, exe })
+  }
+  return found
+}
+
+/** The profile folder the browser last used (Local State's profile.last_used), else Default: where the user is signed in. */
+export function lastUsedProfile(localState: string | null): string {
+  try {
+    const last = (JSON.parse(localState ?? '') as { profile?: { last_used?: unknown } }).profile?.last_used
+    return typeof last === 'string' && /^[\w .-]+$/.test(last) && last !== '.' && last !== '..' ? last : 'Default'
+  } catch {
+    return 'Default'
+  }
+}
+
+/**
+ * Local State for the copy: the copy has one profile, Default, holding the source profile's cookies. Local State
+ * also holds the key Windows and Linux encrypt the cookie store with, which is why it's copied at all.
+ */
+export function copyLocalState(localState: string, sourceProfile: string): string {
+  try {
+    const state = JSON.parse(localState) as { profile?: { last_used?: string; info_cache?: Record<string, unknown>; last_active_profiles?: string[] } }
+    if (state.profile) {
+      const info = state.profile.info_cache?.[sourceProfile]
+      state.profile.last_used = 'Default'
+      state.profile.last_active_profiles = ['Default']
+      if (state.profile.info_cache) state.profile.info_cache = info ? { Default: info } : {}
+    }
+    return JSON.stringify(state)
+  } catch {
+    return localState
+  }
+}
+
+/** The DevTools address a browser writes to DevToolsActivePort: its port, then its browser target's path. */
+export function devToolsAddress(file: string): string | null {
+  const [port, path] = file.split(/\r?\n/)
+  if (!/^\d{1,5}$/.test(port?.trim() ?? '') || !path?.startsWith('/devtools/browser/')) return null
+  return `ws://127.0.0.1:${port.trim()}${path.trim()}`
+}
+
+/** A cookie as the DevTools protocol gives it. */
+export interface DevToolsCookie {
+  name: string
+  value: string
+  domain: string
+  path?: string
+  expires?: number
+  httpOnly?: boolean
+  secure?: boolean
+  session?: boolean
+  sameSite?: 'Strict' | 'Lax' | 'None'
+  partitionKey?: unknown
+}
+
+/** A cookie as Electron's cookies.set takes it. */
+export interface CookieSet {
+  url: string
+  name: string
+  value: string
+  path: string
+  secure: boolean
+  httpOnly: boolean
+  sameSite: 'unspecified' | 'no_restriction' | 'lax' | 'strict'
+  domain?: string
+  expirationDate?: number
+}
+
+const SAME_SITE: Record<string, CookieSet['sameSite']> = { Lax: 'lax', None: 'no_restriction', Strict: 'strict' }
+
+/**
+ * Electron's cookies.set details for one cookie, or null for one the bot's browser can't hold as the site set
+ * it: a partitioned (CHIPS) cookie set unpartitioned would go to every site that embeds its own.
+ */
+export function cookieToSet(cookie: DevToolsCookie): CookieSet | null {
+  if (!cookie?.name || !cookie.domain || typeof cookie.value !== 'string' || cookie.partitionKey) return null
+  const host = cookie.domain.replace(/^\./, '')
+  const path = cookie.path || '/'
+  const set: CookieSet = {
+    url: `${cookie.secure ? 'https' : 'http'}://${host}${path}`,
+    name: cookie.name,
+    value: cookie.value,
+    path,
+    secure: Boolean(cookie.secure),
+    httpOnly: Boolean(cookie.httpOnly),
+    sameSite: (cookie.sameSite && SAME_SITE[cookie.sameSite]) || 'unspecified'
+  }
+  // A leading dot is a domain cookie; a host-only cookie leaves `domain` out (giving it would widen it to subdomains).
+  if (cookie.domain.startsWith('.')) set.domain = cookie.domain
+  if (!cookie.session && typeof cookie.expires === 'number' && cookie.expires > 0) set.expirationDate = cookie.expires
+  return set
+}
+
+/**
+ * Whether the copy came up signed out though the profile had sign-ins: a browser that can't decrypt a cookie
+ * deletes it at start, and Chrome and Edge on Windows lock their cookies to their own profile folder
+ * (app-bound encryption), as Hermes Desktop found too. Fewer than a tenth left is a copy that lost them.
+ */
+export function copyLostSignins(copied: number, read: number): boolean {
+  return copied > 0 && read < Math.max(1, copied * 0.1)
+}
+
+/** Why sign-ins couldn't be copied, in words for the user. */
+export type SigninsFailure = 'not-found' | 'in-use' | 'locked' | 'no-start' | 'timeout' | 'failed'
+
+export type SigninsResult = { ok: true; copied: number; skipped: number } | { ok: false; failure: SigninsFailure; detail?: string }
+
+/** How long the hidden browser has to start and answer. */
+const START_MS = 20_000
+const READ_MS = 15_000
+
+/** The flags the hidden browser starts with: nothing of its own runs, and its DevTools listen on a free port. */
+export function hiddenBrowserArgs(dir: string): string[] {
+  return [
+    '--headless=new',
+    `--user-data-dir=${dir}`,
+    '--remote-debugging-port=0',
+    '--remote-debugging-address=127.0.0.1',
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--disable-extensions',
+    '--disable-sync',
+    '--disable-background-networking',
+    '--disable-component-update',
+    // Chrome on a Mac otherwise keys a copy's cookies apart from its own folder's and deletes the copied ones at start.
+    '--disable-features=KeychainKeyProviderUserDataDirProtection',
+    'about:blank'
+  ]
+}
+
+/** Copies a SQLite store as it stands, a browser that has it open included, by SQLite's own backup. */
+async function backupStore(from: string, to: string): Promise<void> {
+  try {
+    const sqlite = (await import('node:sqlite')) as unknown as { DatabaseSync: new (path: string, options?: { readOnly?: boolean }) => { close(): void }; backup?: (db: unknown, path: string) => Promise<number> }
+    if (typeof sqlite.backup === 'function') {
+      const db = new sqlite.DatabaseSync(from, { readOnly: true })
+      try {
+        await sqlite.backup(db, to)
+        return
+      } finally {
+        db.close()
+      }
+    }
+  } catch (error) {
+    // A store the running browser holds shut (Windows) can't be read any way: say so rather than copy half of it.
+    if (/locked|busy|EBUSY|EPERM/i.test(String(error))) throw error
+  }
+  copyFileSync(from, to)
+  if (existsSync(`${from}-wal`)) copyFileSync(`${from}-wal`, `${to}-wal`)
+}
+
+/** How many of a cookie store's cookies haven't run out: what the copy should come up with. */
+async function liveCookieRows(store: string): Promise<number> {
+  try {
+    const sqlite = (await import('node:sqlite')) as unknown as { DatabaseSync: new (path: string, options?: { readOnly?: boolean }) => { prepare(sql: string): { get(...args: unknown[]): unknown }; close(): void } }
+    const db = new sqlite.DatabaseSync(store, { readOnly: true })
+    try {
+      // Chromium counts microseconds from 1601; 0 is a cookie that ends with the browser.
+      const now = (Date.now() / 1000 + 11_644_473_600) * 1_000_000
+      const row = db.prepare('SELECT count(*) AS n FROM cookies WHERE expires_utc = 0 OR expires_utc > ?').get(now) as { n?: number } | undefined
+      return Number(row?.n) || 0
+    } finally {
+      db.close()
+    }
+  } catch {
+    return 0
+  }
+}
+
+/** The copy of `browser`'s signed-in profile the hidden browser opens: Local State and the cookie store, nothing else. */
+async function copyProfile(found: FoundBrowser, dir: string): Promise<{ rows: number }> {
+  const localStatePath = join(found.dataDir, 'Local State')
+  const localState = existsSync(localStatePath) ? readFileSync(localStatePath, 'utf8') : null
+  const profile = lastUsedProfile(localState)
+  const source = join(found.dataDir, profile)
+  // Where the store is in the profile, it goes in the copy: a browser reads the one place its release keeps it.
+  const within = [['Network', 'Cookies'], ['Cookies']].find(parts => existsSync(join(source, ...parts)))
+  if (!within) return { rows: 0 }
+  const store = join(source, ...within)
+  if (localState) writeFileSync(join(dir, 'Local State'), copyLocalState(localState, profile), { mode: 0o600 })
+  const copied = join(dir, 'Default', ...within)
+  mkdirSync(join(copied, '..'), { recursive: true, mode: 0o700 })
+  await backupStore(store, copied)
+  return { rows: await liveCookieRows(copied) }
+}
+
+/** The DevToolsActivePort the hidden browser writes once it listens, waited for. */
+async function waitForDevTools(dir: string, child: ChildProcess): Promise<string | null> {
+  const file = join(dir, 'DevToolsActivePort')
+  const until = Date.now() + START_MS
+  while (Date.now() < until) {
+    if (child.exitCode !== null) return null
+    try {
+      const address = devToolsAddress(readFileSync(file, 'utf8'))
+      if (address) return address
+    } catch {
+      // Not written yet.
+    }
+    await new Promise(resolve => setTimeout(resolve, 100))
+  }
+  return null
+}
+
+/** Every cookie the hidden browser holds, read over its DevTools socket. */
+function readCookies(address: string): Promise<DevToolsCookie[]> {
+  return new Promise((resolve, reject) => {
+    const socket = new WebSocket(address)
+    const timer = setTimeout(() => {
+      socket.close()
+      reject(new Error('timeout'))
+    }, READ_MS)
+    socket.addEventListener('open', () => socket.send(JSON.stringify({ id: 1, method: 'Storage.getCookies', params: {} })))
+    socket.addEventListener('message', event => {
+      try {
+        const message = JSON.parse(String(event.data)) as { id?: number; result?: { cookies?: DevToolsCookie[] }; error?: { message?: string } }
+        if (message.id !== 1) return
+        clearTimeout(timer)
+        socket.close()
+        if (message.error) reject(new Error(message.error.message || 'Storage.getCookies failed'))
+        else resolve(message.result?.cookies ?? [])
+      } catch {
+        // Not the answer.
+      }
+    })
+    socket.addEventListener('error', () => {
+      clearTimeout(timer)
+      reject(new Error('socket'))
+    })
+  })
+}
+
+/** Where the cookies go: the bot's session, as Electron's cookies.set takes them. */
+export interface CookieJar {
+  set(details: CookieSet): Promise<void>
+}
+
+/**
+ * Copies the sign-ins of `found`, the user's own browser on this computer, into `jar`, a bot's browser. The
+ * user asked for it (Settings › Browser & this computer, or the passkey note), naming the browser.
+ */
+export async function copySignins(found: FoundBrowser, jar: CookieJar, tempRoot: string, extraArgs: readonly string[] = []): Promise<SigninsResult> {
+  let dir: string | null = null
+  let child: ChildProcess | null = null
+  try {
+    dir = mkdtempSync(join(tempRoot, 'conduit-signins-'))
+    let rows: number
+    try {
+      ;({ rows } = await copyProfile(found, dir))
+    } catch (error) {
+      return { ok: false, failure: 'in-use', detail: String(error) }
+    }
+    if (rows === 0) return { ok: true, copied: 0, skipped: 0 }
+    child = spawn(found.exe, [...hiddenBrowserArgs(dir), ...extraArgs], { stdio: 'ignore', windowsHide: true })
+    child.on('error', () => undefined)
+    const address = await waitForDevTools(dir, child)
+    if (!address) return { ok: false, failure: 'no-start' }
+    let cookies: DevToolsCookie[]
+    try {
+      cookies = await readCookies(address)
+    } catch (error) {
+      return { ok: false, failure: String(error).includes('timeout') ? 'timeout' : 'failed', detail: String(error) }
+    }
+    if (copyLostSignins(rows, cookies.length)) return { ok: false, failure: 'locked' }
+    let copied = 0
+    let skipped = 0
+    for (const cookie of cookies) {
+      const details = cookieToSet(cookie)
+      if (!details) {
+        skipped++
+        continue
+      }
+      try {
+        await jar.set(details)
+        copied++
+      } catch {
+        skipped++
+      }
+    }
+    return { ok: true, copied, skipped }
+  } catch (error) {
+    return { ok: false, failure: 'failed', detail: String(error) }
+  } finally {
+    if (child && child.exitCode === null) child.kill()
+    if (dir) await removeCopy(dir)
+  }
+}
+
+/** The copy holds the user's cookies: it goes as soon as they're read, tried again while the browser lets go of it. */
+async function removeCopy(dir: string): Promise<void> {
+  for (let attempt = 0; attempt < 10; attempt++) {
+    try {
+      rmSync(dir, { recursive: true, force: true })
+      return
+    } catch {
+      await new Promise(resolve => setTimeout(resolve, 300))
+    }
+  }
+}
+
+/** This computer, as foundBrowsers reads it. */
+export function thisComputer(home: string): Computer {
+  const is = (path: string, dir: boolean) => {
+    try {
+      const stat = statSync(path)
+      return dir ? stat.isDirectory() : stat.isFile()
+    } catch {
+      return false
+    }
+  }
+  return { platform: process.platform, home, env: process.env, isFile: path => is(path, false), isDir: path => is(path, true) }
+}

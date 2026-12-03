@@ -366,6 +366,15 @@ export interface BrowserNote {
   kind?: 'loading' | 'passkey'
 }
 
+/** A browser on this computer whose sign-ins can be copied into a bot's: Chrome, Edge, Brave or Chromium. */
+export interface SigninSource {
+  id: string
+  name: string
+}
+
+/** What copying a browser's sign-ins did: how many came in, or why none could. */
+export type SigninsCopied = { ok: true; copied: number; skipped: number } | { ok: false; failure: 'not-found' | 'in-use' | 'locked' | 'no-start' | 'timeout' | 'failed' }
+
 /** The user allowed a held press after the bot stopped waiting: the chat tells the bot to go ahead. */
 export interface BrowserGoAhead {
   key: string
@@ -418,6 +427,10 @@ export interface SharedBrowserApi {
   voice(ask: Record<string, unknown>): Promise<Record<string, unknown>>
   /** Closes a bot's tabs and signs its browser out of every site. */
   clear(key: string): Promise<void>
+  /** The user's own browsers on this computer whose sign-ins can be copied into a bot's (main/browserSignins.ts). */
+  signinSources(): Promise<SigninSource[]>
+  /** Copies the sign-ins of the user's browser `from` into a bot's browser, when the user asks (desktop#1143). */
+  copySignins(key: string, from: string): Promise<SigninsCopied>
   /** A bot's guard: its level and the sites where a kind of press is always allowed. */
   guard(key: string): Promise<BotGuard>
   setGuardLevel(key: string, level: GuardLevel): Promise<BotGuard>

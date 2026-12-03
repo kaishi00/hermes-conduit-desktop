@@ -731,6 +731,8 @@ export const IPC = {
   browserViewing: 'conduit:browser-viewing',
   browserVoice: 'conduit:browser-voice',
   browserClear: 'conduit:browser-clear',
+  browserSigninSources: 'conduit:browser-signin-sources',
+  browserCopySignins: 'conduit:browser-copy-signins',
   browserGuard: 'conduit:browser-guard',
   browserGuardLevel: 'conduit:browser-guard-level',
   browserGuardForget: 'conduit:browser-guard-forget',

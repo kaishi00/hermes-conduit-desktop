@@ -189,6 +189,14 @@ function drawnSettings(): IndexedSetting[] {
       needs: 'connected'
     },
     { id: 'browser.allowed', label: t('Always allowed'), page: 'browser', section: t('Browser'), terms: [t('Nothing yet. “Always allow” on a card adds its site here.')], needs: 'connected' },
+    {
+      id: 'browser.signins',
+      label: t('Sign-ins from your browser'),
+      page: 'browser',
+      section: t('Browser'),
+      terms: [t('Copy Sign-Ins'), t('Chrome, Edge, Brave or Chromium on this computer can share its sign-ins here. None was found.')],
+      needs: 'connected'
+    },
     { id: 'browser.data', label: t('Browsing data'), page: 'browser', section: t('Browser'), terms: [t('Clear Browsing Data…')], needs: 'connected' },
     // Appearance's Language.
     { id: 'appearance.language', label: t('Language'), page: 'appearance' },

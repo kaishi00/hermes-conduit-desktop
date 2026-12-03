@@ -146,12 +146,12 @@ const TYPING_HOLDS_KEYS_MS = 5000
 /** The page's rounded corners, in the panel's own pixels: `.sb-page`'s border-radius in app.css. */
 const PAGE_CORNER = 12
 
-/** Why a typed address wasn't opened. */
 /** The bar's line when a page asks for a passkey where none can open: the request ends, and the site offers its other ways in. */
 export function passkeyNote(): string {
-  return t('Passkeys can’t open in Conduit’s browser on this computer. Choose another way to sign in, or open the page in your browser.')
+  return t('Passkeys can’t open in Conduit’s browser on this computer. Choose another way to sign in, open the page in your browser, or copy your browser’s sign-ins in Settings › Browser & this computer.')
 }
 
+/** Why a typed address wasn't opened. */
 function addressNote(note: 'this-computer' | 'unsupported' | 'empty'): string | undefined {
   return note === 'this-computer' ? t('A page here can’t open an address on this computer.') : note === 'unsupported' ? t('That address isn’t one a browser opens.') : undefined
 }
@@ -797,7 +797,8 @@ export class SharedBrowser {
     })
     // A passkey the page asked for, where no passkey window opens: the request ends soon, and the bar says why (desktop#1143).
     contents.ipc.on(PASSKEY_WAITING_MESSAGE, () => {
-      if (alive() && space.activeId === tab.id) this.deps.onNote?.(space.key, passkeyNote(), 'passkey')
+      // Only a web page: a page Hermes drew has no address for Open in Browser.
+      if (alive() && space.activeId === tab.id && isWebAddress(tab.url)) this.deps.onNote?.(space.key, passkeyNote(), 'passkey')
     })
     contents.on('did-stop-loading', () => {
       if (!contents.isDestroyed()) void nameAfterLoad(contents, this.googlePages, this.firefoxName(contents.session), contents.session.getUserAgent())

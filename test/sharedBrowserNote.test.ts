@@ -79,3 +79,24 @@ describe("Mark's still-loading note (#899)", () => {
     hook.unmount()
   })
 })
+
+describe('the passkey note (desktop#1143)', () => {
+  const PASSKEY = 'Passkeys can’t open here.'
+  it('says it is the passkey note, and stays while the page loads', () => {
+    const hook = renderHook(({ active }: { active: BrowserTab | null }) => useBrowserNote(active), { active: tab() })
+    act(() => hook.result()[1](PASSKEY, 'passkey'))
+    expect(hook.result()[2]).toBe('passkey')
+    hook.rerender({ active: tab({ loading: false }) })
+    expect(hook.result()[0]).toBe(PASSKEY)
+    hook.unmount()
+  })
+
+  it('goes when the page goes elsewhere', () => {
+    const hook = renderHook(({ active }: { active: BrowserTab | null }) => useBrowserNote(active), { active: tab({ loading: false }) })
+    act(() => hook.result()[1](PASSKEY, 'passkey'))
+    hook.rerender({ active: tab({ loading: false, url: 'https://cabins.example/account' }) })
+    expect(hook.result()[0]).toBeNull()
+    expect(hook.result()[2]).toBeUndefined()
+    hook.unmount()
+  })
+})

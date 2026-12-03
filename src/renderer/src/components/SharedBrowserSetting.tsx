@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import { t } from '@shared/i18n'
 import type { LinksOpenIn } from '@shared/ipc'
-import { browserKey, type BotGuard, type GuardKind, type GuardLevel } from '@shared/sharedBrowser'
+import { browserKey, type BotGuard, type GuardKind, type GuardLevel, type SigninsCopied, type SigninSource } from '@shared/sharedBrowser'
 import { callsReadPages, setCallsReadPages } from '../state/callBrowser'
 import { ask } from '../state/dialogs'
+import { signinsCopiedNote } from '../state/browserSignins'
 import { Select } from './Select'
 
 /** What a kind of held press is called in the list of what's always allowed. */
@@ -27,6 +28,18 @@ export function SharedBrowserSetting({ bots, host }: { bots: readonly { name: st
   const key = host && bot ? browserKey(host, bot.name) : null
   const [guard, setGuard] = useState<BotGuard | null>(null)
   const [cleared, setCleared] = useState<string | null>(null)
+  // The user's own browsers on this computer, and what copying one's sign-ins into this bot's browser did (desktop#1143).
+  const [sources, setSources] = useState<SigninSource[] | null>(null)
+  const [source, setSource] = useState('')
+  const [copying, setCopying] = useState(false)
+  const [copied, setCopied] = useState<{ key: string; text: string } | null>(null)
+  useEffect(() => {
+    let current = true
+    void window.conduit.browser.signinSources().then(found => current && setSources(found), () => current && setSources([]))
+    return () => {
+      current = false
+    }
+  }, [])
   // Where a link in a chat opens: one choice for the app, not a bot's.
   const [links, setLinks] = useState<LinksOpenIn>('computer')
   useEffect(() => {
@@ -92,6 +105,14 @@ export function SharedBrowserSetting({ bots, host }: { bots: readonly { name: st
   const name = bot.title || bot.name
   const setLevel = (level: string) => void window.conduit.browser.setGuardLevel(key, level as GuardLevel).then(setGuard).catch(() => undefined)
   const forget = (site: string, kind: GuardKind) => void window.conduit.browser.forgetAllowance(key, site, kind).then(setGuard).catch(() => undefined)
+  const from = sources?.find(each => each.id === source) ?? sources?.[0]
+  const copySignins = async () => {
+    if (!from || copying) return
+    setCopying(true)
+    const result = await window.conduit.browser.copySignins(key, from.id).catch((): SigninsCopied => ({ ok: false, failure: 'failed' }))
+    setCopying(false)
+    setCopied({ key, text: signinsCopiedNote(result, from.name, name) })
+  }
   const clear = async () => {
     if (!(await ask(`${t('Clear {bot}’s browsing data?', { bot: name })}\n\n${t('This closes its tabs and signs its browser out of every site.')}`, { confirm: t('Clear'), destructive: true }))) return
     await window.conduit.browser.clear(key).catch(() => undefined)
@@ -148,6 +169,32 @@ export function SharedBrowserSetting({ bots, host }: { bots: readonly { name: st
             <p className="meta">{t('Nothing yet. “Always allow” on a card adds its site here.')}</p>
           )}
           {guard?.level === 'every' && guard.always.length > 0 && <p className="meta">{t('Not used while the bot asks before everything.')}</p>}
+        </dd>
+        <dt data-setting="browser.signins">{t('Sign-ins from your browser')}</dt>
+        <dd>
+          {sources?.length ? (
+            <div className="browser-signins">
+              {sources.length > 1 && (
+                <Select value={from?.id ?? ''} onChange={setSource} aria-label={t('Sign-ins from your browser')}>
+                  {sources.map(each => (
+                    <option key={each.id} value={each.id}>
+                      {each.name}
+                    </option>
+                  ))}
+                </Select>
+              )}
+              <button className="secondary" disabled={copying} onClick={() => void copySignins()}>
+                {copying ? t('Copying…') : from && sources.length === 1 ? t('Copy Sign-Ins from {browser}', { browser: from.name }) : t('Copy Sign-Ins')}
+              </button>
+            </div>
+          ) : null}
+          <p className="meta">
+            {copied?.key === key
+              ? copied.text
+              : sources && !sources.length
+                ? t('Chrome, Edge, Brave or Chromium on this computer can share its sign-ins here. None was found.')
+                : t('Signs {bot}’s browser in where you’re signed in in your own browser, passkey and Google sign-ins included. Your passwords stay there. Copy again for newer sign-ins.', { bot: name })}
+          </p>
         </dd>
         <dt data-setting="browser.data">{t('Browsing data')}</dt>
         <dd>

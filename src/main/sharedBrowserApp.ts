@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { t } from '../shared/i18n'
 import { IPC, type GatewayEventMessage } from '../shared/ipc'
-import { askWindow, botAddress, browserKey, isWebAddress, parseBrowserKey, siteOf, type BrowserAsk, type BrowserBot, type BrowserChat, type BrowserClosed, type BrowserCommand, type BrowserGoAhead, type BrowserNote, type BrowserPlace, type BrowserViewing } from '../shared/sharedBrowser'
+import { askWindow, botAddress, browserKey, isWebAddress, parseBrowserKey, siteOf, type BrowserAsk, type BrowserBot, type BrowserChat, type BrowserClosed, type BrowserCommand, type BrowserGoAhead, type BrowserNote, type BrowserPlace, type BrowserViewing, type SigninsCopied } from '../shared/sharedBrowser'
 import { writeFileAtomic } from './atomicWrite'
 import { SharedBrowser, type HumanInput } from './sharedBrowser'
 import { LaterOpens, MAX_SELECTION_CHARS, NOT_ON_SCREEN, NOT_READY, NO_PAGE, PAUSED, READ_PAGE_TEXT, READ_SELECTION, READ_WAIT_MS, STILL_LOADING_NOTE, USER_BUSY, WorkingLine, answer, failure, LOOK_ACTION, LOOK_CANCELLED, LOOK_NOT_ON_SCREEN, NO_PICTURE, pictureOf, userDid, windowText, withTabs } from './sharedBrowserBot'
@@ -49,6 +49,7 @@ import {
   type VaultLogin
 } from './sharedBrowserVault'
 import { createBrowserWindow } from './sharedBrowserWindows'
+import { copySignins, foundBrowsers, thisComputer } from './browserSignins'
 
 /** Hermes' requests the shared browser answers. */
 export const BROWSER_REQUEST_METHODS: readonly string[] = ['preview.read', 'preview.act']
@@ -455,6 +456,16 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
   })
   ipcMain.handle(IPC.browserClear, async (_event, key: unknown) => {
     if (typeof key === 'string' && parseBrowserKey(key)) await browser.clear(key)
+  })
+  // The user's own browsers on this computer, and copying one's sign-ins into a bot's browser when they ask (desktop#1143).
+  ipcMain.handle(IPC.browserSigninSources, () => foundBrowsers(thisComputer(app.getPath('home'))).map(({ id, name }) => ({ id, name })))
+  ipcMain.handle(IPC.browserCopySignins, async (_event, key: unknown, from: unknown): Promise<SigninsCopied> => {
+    if (typeof key !== 'string' || !parseBrowserKey(key)) return { ok: false, failure: 'failed' }
+    const found = foundBrowsers(thisComputer(app.getPath('home'))).find(each => each.id === from)
+    if (!found) return { ok: false, failure: 'not-found' }
+    const jar = browser.session(key).cookies
+    const result = await copySignins(found, { set: details => jar.set(details) }, app.getPath('temp'))
+    return result.ok ? result : { ok: false, failure: result.failure }
   })
   ipcMain.handle(IPC.browserGuard, (_event, key: unknown) => (typeof key === 'string' && parseBrowserKey(key) ? book.of(key) : { level: 'ask', always: [] }))
   ipcMain.handle(IPC.browserGuardLevel, (_event, key: unknown, level: unknown) => {

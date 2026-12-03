@@ -78,3 +78,14 @@ describe("a passkey request in the shared browser where none can open (desktop#1
     expect(openExternal).not.toHaveBeenCalled()
   })
 })
+
+describe('the passkey note on a page Hermes drew (desktop#1148 review)', () => {
+  it('is not shown: the page has no address to open in a browser', () => {
+    const { browser, tabs, space, onNote } = browsing('conduit-page://abc/index.html')
+    const { contents, ipc } = page(9)
+    tabs[0].view = { webContents: contents }
+    ;(browser as unknown as { wire: (space: unknown, tab: unknown, contents: unknown) => void }).wire(space, tabs[0], contents)
+    ipc.get(PASSKEY_WAITING_MESSAGE)?.()
+    expect(onNote).not.toHaveBeenCalled()
+  })
+})
