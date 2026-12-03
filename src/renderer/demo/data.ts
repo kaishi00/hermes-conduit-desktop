@@ -39,6 +39,12 @@ export const now = () => Date.now()
 const MIN = 60_000
 const HOUR = 60 * MIN
 const DAY = 24 * HOUR
+/** How long ago yesterday at this hour was, local time: the chat list files it under Yesterday whatever time the demo opens. */
+const yesterdayAt = (hour: number) => {
+  const today = new Date(opened)
+  today.setHours(0, 0, 0, 0)
+  return opened - today.getTime() + DAY - hour * HOUR
+}
 
 export const BOTS: DemoBot[] = [
   {
@@ -70,9 +76,26 @@ export const BOTS: DemoBot[] = [
 
 let nextRow = 1
 
-/** A chat's rows, the first `ago` before the page opened and each a couple of minutes after the last. */
+/** Midnight of the day the page opened, in the visitor's time zone. */
+const today = new Date(opened).setHours(0, 0, 0, 0)
+/** The demo is written as if opened at 2 PM: a chat less than 14 hours old is from today. */
+const WRITTEN_AT = 14 * HOUR
+
+/**
+ * A chat's rows, the first `ago` before the page opened and each a couple of
+ * minutes after the last, kept on the day they were written for however early
+ * the visitor opens the page. Today's chats are squeezed into the hours since
+ * midnight, in the same order; older ones sit at the clock time they'd have
+ * with the page opened at 2 PM. So nothing slides into a folded section after
+ * midnight (and the website smoke test's chat-list step with it).
+ */
 function rows(ago: number, list: Omit<DemoRow, 'timestamp' | 'row_id'>[]): DemoRow[] {
-  return list.map((row, i) => ({ ...row, timestamp: (opened - ago + i * 2 * MIN) / 1000, row_id: nextRow++ }))
+  const at = (i: number) => {
+    const back = ago - i * 2 * MIN
+    if (ago < WRITTEN_AT) return opened - back * Math.min(1, (opened - today) / WRITTEN_AT)
+    return today + WRITTEN_AT - back
+  }
+  return list.map((row, i) => ({ ...row, timestamp: at(i) / 1000, row_id: nextRow++ }))
 }
 
 function chat(id: string, profile: string, title: string, ago: number, list: Omit<DemoRow, 'timestamp' | 'row_id'>[], extra: Partial<DemoChat> = {}): DemoChat {
@@ -173,7 +196,7 @@ export const CHATS: DemoChat[] = [
         "Found it. The test waited a fixed 2 seconds for the welcome screen, and on a busy CI runner the sign-in request sometimes takes longer.\n\nI changed it to wait for the sign-in response instead of the clock:\n\n```ts\nawait Promise.all([\n  page.waitForResponse(r => r.url().endsWith('/api/session') && r.ok()),\n  page.click('#sign-in')\n])\nawait expect(page.locator('#welcome')).toBeVisible()\n```\n\nIt passed **50 runs in a row**. The change is on the branch `fix/login-wait`."
     }
   ]),
-  chat('demo-ebikes', 'atlas', 'Compare e-bikes under $2,000', DAY + 2 * HOUR, [
+  chat('demo-ebikes', 'atlas', 'Compare e-bikes under $2,000', yesterdayAt(14), [
     { role: 'user', text: 'Compare three good commuter e-bikes under $2,000. I ride 12 km each way with one big hill.' },
     { role: 'tool', name: 'web_search', context: 'commuter e-bike under 2000 review 2026', args: { query: 'commuter e-bike under 2000 review 2026' }, text: '12 results' },
     { role: 'tool', name: 'web_extract', context: '3 review pages', args: { urls: 3 }, text: 'Read 3 pages' },

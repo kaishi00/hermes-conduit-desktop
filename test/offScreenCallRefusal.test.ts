@@ -21,7 +21,7 @@ it('restores a refused send’s picture and skips the generic line', () => {
 
 it('gives a refused send’s draft back in the composer', () => {
   const composer = source('components/Composer.tsx')
-  expect(composer).toContain('outcome.then(went => sendDidNotGo(went) && returnDraft(sentKey, sent))')
+  expect(composer).toContain('outcome.then(went => sendDidNotGo(went) && composerDrafts.giveBack(sentKey, sent))')
 })
 
 it('uses the shared reset rule at all three send sites', () => {
