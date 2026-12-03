@@ -11,7 +11,8 @@ import {
   qualifiedModel,
   setupMessage,
   textTurn,
-  toolResponse
+  toolResponse,
+  withoutScheduling
 } from '../src/renderer/src/state/geminiLive'
 import { MAX_SCREEN_CARD_CHARACTERS, recallAnswer, screenCard, withCard, type ScreenCard } from '../src/renderer/src/state/liveCall'
 
@@ -158,5 +159,33 @@ describe('Gemini Live session resumption', () => {
   it('reads the newest handle', () => {
     expect(decode(JSON.stringify({ sessionResumptionUpdate: { newHandle: 'h2', resumable: true } }))).toEqual([{ type: 'resumption', handle: 'h2', resumable: true }])
     expect(decode(JSON.stringify({ sessionResumptionUpdate: { resumable: false } }))).toEqual([{ type: 'resumption', handle: null, resumable: false }])
+  })
+})
+
+describe('Gemini Live thinking', () => {
+  it('asks for the level and makes every call non-blocking', () => {
+    const setup = setupMessage('gemini-4-live', 'x', null, true, 'google', {}, [], 'HIGH').setup as Record<string, any>
+    expect(setup.generationConfig.thinkingConfig).toEqual({ thinkingLevel: 'HIGH' })
+    const behaviors = new Set(setup.tools[0].functionDeclarations.map((f: Record<string, unknown>) => f.behavior))
+    expect([...behaviors]).toEqual(['NON_BLOCKING'])
+    const fast = setupMessage('gemini-4-live', 'x').setup as Record<string, any>
+    expect(fast.generationConfig.thinkingConfig).toBeUndefined()
+    expect(fast.tools[0].functionDeclarations.some((f: Record<string, unknown>) => f.behavior === 'BLOCKING')).toBe(true)
+  })
+
+  it('reads interactionStatus before turnComplete', () => {
+    expect(decode(JSON.stringify({ serverContent: { turnComplete: true, interactionStatus: 'IN_PROGRESS' } }))).toEqual([
+      { type: 'working', idle: false },
+      { type: 'turnComplete' }
+    ])
+    expect(decode(JSON.stringify({ serverContent: { interactionStatus: 'IDLE' } }))).toEqual([{ type: 'working', idle: true }])
+  })
+
+  it('drops scheduling from tool answers and leaves other frames alone', () => {
+    const answer = withoutScheduling(toolResponse('c1', 'recall_memory', { result: 'x' }, 'WHEN_IDLE')) as Record<string, any>
+    const response = answer.toolResponse.functionResponses[0]
+    expect(response).toEqual({ id: 'c1', name: 'recall_memory', response: { result: 'x' } })
+    const turn = textTurn('hi')
+    expect(withoutScheduling(turn)).toBe(turn)
   })
 })

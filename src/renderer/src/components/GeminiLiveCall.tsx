@@ -39,6 +39,7 @@ import {
   decode,
   geminiSendsMemory,
   geminiSendsPersona,
+  geminiThinking,
   geminiVoice,
   instructions,
   quotaExhausted,
@@ -47,8 +48,10 @@ import {
   setupMessage,
   textTurn,
   toolResponse,
+  withoutScheduling,
   type Search,
-  type ServerEvent
+  type ServerEvent,
+  type Thinking
 } from '../state/geminiLive'
 import {
   DEFAULT_MODEL as QWEN_MODEL,
@@ -259,6 +262,10 @@ export function GeminiLiveCall({
   const mutedRef = useRef(false)
   const lineId = useRef(0)
   const modelTurn = useRef(false)
+  // Gemini with a thinking level: its tool answers go without scheduling, and while it works on after speaking
+  // (interactionStatus IN_PROGRESS) queued updates wait, so nothing cuts that work off.
+  const thinks = useRef(false)
+  const working = useRef(false)
   const userSpokeAt = useRef(0)
   const answered = useRef(new Set<string>())
   // What the user's phone lets this mode read (phoneReads), asked as the call starts.
@@ -298,7 +305,7 @@ export function GeminiLiveCall({
   const send = (message: Record<string, unknown>) => {
     if (!socket.current) return
     if (adapter.current) adapter.current.send(message)
-    else window.conduit.liveSend(socket.current, JSON.stringify(message))
+    else window.conduit.liveSend(socket.current, JSON.stringify(thinks.current ? withoutScheduling(message) : message))
   }
 
   const playing = () => (speaker.current ? speaker.current.currentTime < playUntil.current : false)
@@ -580,6 +587,9 @@ export function GeminiLiveCall({
         gate.current.replyEnded()
         userSpokeAt.current = Date.now()
         return
+      case 'working':
+        working.current = thinks.current && !event.idle
+        return
       case 'turnComplete':
         modelTurn.current = false
         gate.current.replyEnded()
@@ -612,7 +622,7 @@ export function GeminiLiveCall({
       if (ended.current || !ready.current) return
       const speaking = playing() || gate.current.replying
       if (!ending.current) setPhase(current => (current === 'failed' ? current : speaking ? 'speaking' : 'listening'))
-      const quiet = !modelTurn.current && !speaking && Date.now() - userSpokeAt.current > USER_QUIET_MS
+      const quiet = !modelTurn.current && !working.current && !speaking && Date.now() - userSpokeAt.current > USER_QUIET_MS
       if (quiet && !ending.current && updates.current.length) send(textTurn(updates.current.shift()!))
     }, 200)
     return () => window.clearInterval(timer)
@@ -635,6 +645,7 @@ export function GeminiLiveCall({
     let voice: string | null = null
     let recall = false
     let search: Search = qwen ? 'none' : 'google'
+    let thinking: Thinking | null = null
     const restartTimer = () => {
       window.clearTimeout(startTimer)
       startTimer = window.setTimeout(() => {
@@ -676,6 +687,8 @@ export function GeminiLiveCall({
       model = opened.model ?? (qwen ? QWEN_MODEL : DEFAULT_MODEL)
       // The voice picked here, else the host's.
       voice = (qwen ? qwenVoice() : geminiVoice()) || opened.voice
+      thinking = qwen ? null : geminiThinking()
+      thinks.current = thinking !== null
       if (qwen) {
         const id = opened.id
         adapter.current = new QwenAdapter(voice || QWEN_VOICE, event => window.conduit.liveSend(id, JSON.stringify(event)))
@@ -689,6 +702,8 @@ export function GeminiLiveCall({
     const replaced = () => {
       connection.current += 1
       openCalls.current.clear()
+      // A new connection starts idle.
+      working.current = false
     }
     // A new connection after the current one dropped: Gemini resumes the session with its handle; Qwen, with none, starts a new one.
     const reconnect = (next: number) => {
@@ -740,7 +755,7 @@ export function GeminiLiveCall({
     }
     const stopListening = window.conduit.onLive(event => {
       if (handoff.current.id && event.id === handoff.current.id) {
-        if (event.type === 'open') window.conduit.liveSend(event.id, JSON.stringify(setupMessage(model, toldNow(), voice, recall, search, { handle: resumeHandle.current }, phoneRef.current.tools)))
+        if (event.type === 'open') window.conduit.liveSend(event.id, JSON.stringify(setupMessage(model, toldNow(), voice, recall, search, { handle: resumeHandle.current }, phoneRef.current.tools, thinking)))
         else if (event.type === 'message') {
           for (const decoded of decode(event.data)) {
             if (decoded.type === 'resumption' && decoded.resumable && decoded.handle) resumeHandle.current = decoded.handle
@@ -768,7 +783,7 @@ export function GeminiLiveCall({
       if (event.id !== socket.current) return
       if (event.type === 'open') {
         trace.current?.step('Socket open, setup sent')
-        send(setupMessage(model, toldNow(), voice, recall, search, qwen ? undefined : { handle: resumeHandle.current }, phoneRef.current.tools))
+        send(setupMessage(model, toldNow(), voice, recall, search, qwen ? undefined : { handle: resumeHandle.current }, phoneRef.current.tools, thinking))
       } else if (event.type === 'message') {
         let frame: string | null = event.data
         // Qwen's turn steps, from its own frames before they're made Gemini's.

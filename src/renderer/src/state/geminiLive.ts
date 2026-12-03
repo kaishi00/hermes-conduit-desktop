@@ -119,7 +119,7 @@ export function instructions(options: {
  * read_last_reply NON_BLOCKING (the call stays open while the model talks on),
  * end_conversation BLOCKING.
  */
-export function functionDeclarations(recall = false, webSearch = false, phoneTools: PhoneTool[] = []): Row[] {
+export function functionDeclarations(recall = false, webSearch = false, phoneTools: PhoneTool[] = [], thinking: Thinking | null = null): Row[] {
   const upper = (value: unknown): unknown => {
     if (Array.isArray(value)) return value.map(upper)
     if (value && typeof value === 'object')
@@ -132,7 +132,8 @@ export function functionDeclarations(recall = false, webSearch = false, phoneToo
     name: tool.name,
     description: tool.description,
     parameters: upper(tool.parameters),
-    behavior: blocking.has(tool.name) ? 'BLOCKING' : 'NON_BLOCKING'
+    // A thinking level refuses BLOCKING calls.
+    behavior: blocking.has(tool.name) && !thinking ? 'BLOCKING' : 'NON_BLOCKING'
   }))
 }
 
@@ -149,16 +150,18 @@ export function setupMessage(
   recall = false,
   search: Search = 'google',
   resumption?: { handle?: string | null },
-  phoneTools: PhoneTool[] = []
+  phoneTools: PhoneTool[] = [],
+  thinking: Thinking | null = null
 ): Row {
   const generationConfig: Row = { responseModalities: ['AUDIO'] }
   if (voice) generationConfig.speechConfig = { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } }
+  if (thinking) generationConfig.thinkingConfig = { thinkingLevel: thinking }
   return {
     setup: {
       model: qualifiedModel(model),
       generationConfig,
       systemInstruction: { parts: [{ text: systemInstruction }] },
-      tools: [{ functionDeclarations: functionDeclarations(recall, search === 'hermes', phoneTools) }, ...(search === 'google' ? [{ googleSearch: {} }] : [])],
+      tools: [{ functionDeclarations: functionDeclarations(recall, search === 'hermes', phoneTools, thinking) }, ...(search === 'google' ? [{ googleSearch: {} }] : [])],
       realtimeInputConfig: {
         automaticActivityDetection: { disabled: false },
         // The user's speech always interrupts the model.
@@ -197,6 +200,21 @@ export function toolResponse(id: string, name: string, result: Record<string, st
   return { toolResponse: { functionResponses: [functionResponse] } }
 }
 
+/** A frame for a thinking session: its tool answers lose their scheduling, which thinking refuses. */
+export function withoutScheduling(frame: Row): Row {
+  const responses = (frame.toolResponse as Row | undefined)?.functionResponses
+  if (!Array.isArray(responses)) return frame
+  return {
+    ...frame,
+    toolResponse: {
+      functionResponses: (responses as Row[]).map(({ scheduling: _s, ...rest }) => {
+        const { scheduling: _r, ...response } = (rest.response ?? {}) as Row
+        return { ...rest, response }
+      })
+    }
+  }
+}
+
 // MARK: Server → client
 
 export type ServerEvent =
@@ -206,6 +224,8 @@ export type ServerEvent =
   | { type: 'output'; text: string }
   | { type: 'interrupted' }
   | { type: 'turnComplete' }
+  /** Thinking's interactionStatus: the model works on (false) until it's IDLE (true), a turnComplete or not. */
+  | { type: 'working'; idle: boolean }
   | { type: 'toolCall'; id: string; name: string; args: Record<string, string> }
   | { type: 'toolCancel'; ids: string[] }
   | { type: 'goAway' }
@@ -236,6 +256,8 @@ export function decode(text: string): ServerEvent[] {
     const said = str((content.outputTranscription as Row | undefined)?.text)
     if (said) events.push({ type: 'output', text: said })
     if (content.interrupted === true) events.push({ type: 'interrupted' })
+    if (content.interactionStatus === 'IN_PROGRESS') events.push({ type: 'working', idle: false })
+    else if (content.interactionStatus === 'IDLE') events.push({ type: 'working', idle: true })
     if (content.turnComplete === true) events.push({ type: 'turnComplete' })
   }
   const calls = (o.toolCall as Row | undefined)?.functionCalls
@@ -313,6 +335,45 @@ export function setGeminiVoice(voice: string): void {
   try {
     if (voice) localStorage.setItem(VOICE_KEY, voice)
     else localStorage.removeItem(VOICE_KEY)
+  } catch {
+    // The default next time.
+  }
+}
+
+// MARK: Thinking
+
+/**
+ * Gemini 4 Live's thinking level, as the phone's Gemini Live Thinking setting. A level thinks before it answers,
+ * for multi-step tool use, and needs every call NON_BLOCKING, no response scheduling, and the turn's end read
+ * from interactionStatus; null is its fast mode. Without thinking it answers most requests itself instead of
+ * handing them to Hermes (notifier issue 1292), so calls think at High by default (Eric, 2026-12-03).
+ */
+export type Thinking = 'LOW' | 'MEDIUM' | 'HIGH'
+export type ThinkingChoice = Thinking | 'OFF'
+export const DEFAULT_THINKING: ThinkingChoice = 'HIGH'
+const THINKING_KEY = 'conduit.geminiLiveThinking'
+
+/** The choice in Settings; the default when none was made. */
+export function geminiThinkingChoice(): ThinkingChoice {
+  try {
+    const saved = localStorage.getItem(THINKING_KEY)
+    return saved === 'OFF' || saved === 'LOW' || saved === 'MEDIUM' || saved === 'HIGH' ? saved : DEFAULT_THINKING
+  } catch {
+    return DEFAULT_THINKING
+  }
+}
+
+/** What a call's setup asks for; null is no thinking level. */
+export const geminiThinking = (): Thinking | null => {
+  const choice = geminiThinkingChoice()
+  return choice === 'OFF' ? null : choice
+}
+
+/** The default is kept as no choice, so it follows a later change of default. */
+export function setGeminiThinking(choice: ThinkingChoice): void {
+  try {
+    if (choice === DEFAULT_THINKING) localStorage.removeItem(THINKING_KEY)
+    else localStorage.setItem(THINKING_KEY, choice)
   } catch {
     // The default next time.
   }

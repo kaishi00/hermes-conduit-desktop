@@ -65,10 +65,13 @@ import {
   availability as geminiAvailability,
   geminiSendsMemory,
   geminiSendsPersona,
+  geminiThinkingChoice,
   geminiVoice,
   setGeminiSendsMemory,
   setGeminiSendsPersona,
+  setGeminiThinking,
   setGeminiVoice,
+  type ThinkingChoice,
   type Availability as GeminiAvailability
 } from '../state/geminiLive'
 import { ask } from '../state/dialogs'
@@ -120,6 +123,7 @@ export function VoiceModeSettings({
   const [geminiMemory, setGeminiMemory] = useState(geminiSendsMemory)
   const [geminiPersona, setGeminiPersona] = useState(geminiSendsPersona)
   const [geminiPick, setGeminiPick] = useState(geminiVoice)
+  const [geminiThinks, setGeminiThinks] = useState(geminiThinkingChoice)
   const geminiStatus = useKeptStatus<GeminiAvailability>(mode === 'gemini', withProfile(GEMINI_STATUS_PATH, profile), geminiAvailability, { timeout: 12_000 })
 
   const [qwenMemory, setQwenMemory] = useState(qwenSendsMemory)
@@ -221,6 +225,27 @@ export function VoiceModeSettings({
             </Select>
           </label>
           <p className="meta settings-caption">{t('The voice Gemini speaks with. Applies to the next conversation.')}</p>
+          <label className="voice-mode-pick" data-setting="voice.geminiThinking">
+            <span className="meta">{t('Thinking')}</span>
+            <Select
+              value={geminiThinks}
+              onChange={picked => {
+                const next = picked as ThinkingChoice
+                setGeminiThinks(next)
+                setGeminiThinking(next)
+              }}
+            >
+              <option value="OFF">{t('Off')}</option>
+              <option value="LOW">{t('Low')}</option>
+              <option value="MEDIUM">{t('Medium')}</option>
+              <option value="HIGH">{t('High')}</option>
+            </Select>
+          </label>
+          <p className="meta settings-caption">
+            {t(
+              'Lets Gemini think before it answers, so it hands more of your requests to Hermes and does better at tasks with several steps. Higher levels think longer, so replies take a little longer to start. Off answers fastest. Applies to the next conversation.'
+            )}
+          </p>
           <label className="voice-mode-pick" data-setting="voice.webLookups">
             <span className="meta">{t('Web lookups')}</span>
             <Select

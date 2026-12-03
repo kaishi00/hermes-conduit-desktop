@@ -240,6 +240,7 @@ function drawnSettings(): IndexedSetting[] {
     { id: 'voice.readAloudVoice', label: t('Speaking voice'), page: 'voice', section: readAloud, terms: [t('Speaks with')] },
     { id: 'voice.mode', label: voiceMode, page: 'voice', terms: modes },
     { id: 'voice.liveVoice', label: t('Voice'), page: 'voice', section: voiceMode, fallback: 'voice.mode' },
+    { id: 'voice.geminiThinking', label: t('Thinking'), page: 'voice', section: voiceMode, terms: [t('Gemini Live')], fallback: 'voice.mode' },
     { id: 'voice.webLookups', label: t('Web lookups'), page: 'voice', section: voiceMode, terms: [t('Google Search'), t('Hermes web search')], fallback: 'voice.mode' },
     { id: 'voice.liveMemory', label: t('Use Hermes memory'), page: 'voice', section: voiceMode, fallback: 'voice.mode' },
     { id: 'voice.livePersonality', label: t('Use Hermes personality'), page: 'voice', section: voiceMode, fallback: 'voice.mode' },
