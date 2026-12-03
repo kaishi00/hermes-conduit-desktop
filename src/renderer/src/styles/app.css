@@ -15033,7 +15033,8 @@ main.docked-pulse.pulse-page {
 }
 
 :root:not([data-platform='darwin']) .app:has(> .titlebar.bare):not(:has(> .banner)) > .body > .chats-section > .chat:not(:has(~ .panel-motion > :is(.ws-panel, .bench))) > :is(.chat-head.soft, .workspace-tabs) {
-  padding-right: calc(144px - var(--shell-gap));
+  /* At least the room the chat column's own edge keeps (the header's padding beside a wide column, desktop#1191). */
+  padding-right: max(calc(144px - var(--shell-gap)), var(--composer-inline-padding, 0px), calc((100% - var(--chat-column, 100%)) / 2));
 }
 
 /*
