@@ -38,6 +38,7 @@ vi.mock('../src/renderer/src/components/GptLiveCall', async () => {
 // The side chat: its sends, and the chat they make.
 const sideSends: string[] = []
 let bridgeOn = false
+let bridgeMounts = 0
 vi.mock('../src/renderer/src/components/CallChatBridge', async () => {
   const { TranscriptStore } = await import('../src/renderer/src/state/transcriptStore')
   const { emptyTranscript } = await import('../src/renderer/src/state/transcript')
@@ -46,6 +47,7 @@ vi.mock('../src/renderer/src/components/CallChatBridge', async () => {
     CallChatBridge: ({ onData, onCreated }: { onData: (data: unknown) => void; onCreated?: (id: string) => void }) => {
       useEffect(() => {
         bridgeOn = true
+        bridgeMounts++
         onData({
           store, liveId: 'side-live', storedId: null, running: false, stop: () => undefined, noteCorrection: () => undefined,
           send: async (text: string) => {
@@ -56,6 +58,7 @@ vi.mock('../src/renderer/src/components/CallChatBridge', async () => {
         })
         return () => {
           bridgeOn = false
+          onData(null)
         }
       }, [])
       return null
@@ -116,6 +119,7 @@ afterEach(() => {
   asked.length = 0
   sideSends.length = 0
   homeSends.length = 0
+  bridgeMounts = 0
 })
 
 describe("a long chat's call runs its requests in a side chat (notifier issue 1247)", () => {
@@ -166,6 +170,8 @@ describe("a long chat's call runs its requests in a side chat (notifier issue 12
     await settle()
     expect(sideSends.at(-1)).toContain('Then this')
     expect(homeSends).toEqual([])
+    // The same side chat, kept through the hang-up: a remount would forget a reply still running.
+    expect(bridgeMounts).toBe(1)
     await settle()
     expect(bridgeOn).toBe(false)
     view.unmount()

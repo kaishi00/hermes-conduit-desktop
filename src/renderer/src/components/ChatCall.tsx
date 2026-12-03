@@ -154,13 +154,22 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
     setSideTurnsDone(0)
     sideWasRunning.current = false
     sideContext.current = ''
+    sideTitle.current = ''
+    // What an earlier side chat call left for its side chat can't follow this call: say so, as a send it didn't take.
+    if (leftNow.current && sideNow.current.side && leftNow.current.chatId === sideNow.current.id) {
+      leftNow.current = null
+      setLeft(null)
+      tell(t('That didn’t reach the chat. Try again.'))
+    }
     const token = {}
     let answer: (on: boolean) => void = () => undefined
     const decided = new Promise<boolean>(resolve => (answer = resolve)).then(on => {
       if (sideDecision.current?.token !== token) return false
-      if (on) setSide(token)
       setDeciding(false)
-      return on
+      // A call that ended before the answer came keeps what it left with the chat.
+      if (!on || !callChat.current.calling) return false
+      setSide(token)
+      return true
     })
     // A request waits for the answer, so none goes to the chat before it.
     sideDecision.current = { token, decided }
@@ -201,7 +210,7 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
   }
   // What the ended call left, as soon as it hands it over (before the next draw shows it).
   const leftNow = useRef<AfterCall | null>(null)
-  // Sends of what the ended call left still on their way to its side chat.
+  // Sends of what the ended call left still on their way (its side chat is kept for them).
   const [sideFlushing, setSideFlushing] = useState(0)
   // The side chat stays while what its call left is still being sent there.
   useEffect(() => {
@@ -221,7 +230,11 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
   /** Sends a call's request into its side chat, the home's latest turns with the first; null when the call has none. */
   const sayToSideChat = async (words: string, attachments: StagedAttachment[]): Promise<Awaited<ReturnType<CallChatData['send']>> | null> => {
     const decision = sideDecision.current
-    if (!decision || !(await decision.decided) || sideDecision.current !== decision) return null
+    if (!decision) return null
+    const on = await decision.decided
+    // A newer call took over while this waited: it didn't go, rather than going to the chat.
+    if (sideDecision.current !== decision) return false
+    if (!on) return null
     let data = sideDataRef.current
     for (let waited = 0; !data && waited < SIDE_BRIDGE_WAIT_MS && sideDecision.current === decision; waited += 50) {
       await new Promise(resolve => setTimeout(resolve, 50))
@@ -445,21 +458,18 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
       : afterCallStep(left, { chatId, calling, running, turnsDone, at: Date.now() })
     if (step.left !== left) setLeft(step.left)
     if (step.send === undefined) {
-      if (!step.left || step.left.sentWhen === null || calling || running) return
+      if (!step.left || step.left.sentWhen === null || calling || (side ? sideRunning : running)) return
       const timer = window.setTimeout(() => setStallTick(tick => tick + 1), Math.max(0, step.left.sentWhen + AFTER_CALL_STALL_MS - Date.now()) + 50)
       return () => window.clearTimeout(timer)
     }
     // One the chat didn't take: the rest would wait on a reply that never comes, so they go with it.
     const sentFrom = step.left
-    const toSide = !!side
-    if (toSide) setSideFlushing(n => n + 1)
+    setSideFlushing(n => n + 1)
     void sayToChat(step.send, callSent.current)
       .then(sent => {
         if (!sent) setLeft(now => afterFailedSend(now, sentFrom))
       })
-      .finally(() => {
-        if (toSide) setSideFlushing(n => n - 1)
-      })
+      .finally(() => setSideFlushing(n => n - 1))
   }, [left, chatId, calling, running, turnsDone, stallTick, side, sideId, sideRunning, sideTurnsDone])
 
   const end = () => setCalling(false)
@@ -494,7 +504,7 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
     }
     // The side chat, kept live while the call runs: its session, transcript and send (CallChatBridge).
     const sideBridge =
-      side && (calling || left || sideFlushing) ? (
+      side ? (
         <CallChatBridge
           target={{ id: sideId, profile }}
           host={host}
