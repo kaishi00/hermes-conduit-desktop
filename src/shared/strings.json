@@ -4979,20 +4979,20 @@
     "zh-Hans": "全宽",
     "zh-Hant": "全寬"
   },
-  "How much of a wide window the chat uses. Comfortable keeps lines easiest to read.": {
-    "de": "Wie viel eines breiten Fensters der Chat nutzt. „Angenehm“ hält die Zeilen am besten lesbar.",
-    "es": "Cuánto de una ventana ancha ocupa el chat. «Cómodo» mantiene las líneas más fáciles de leer.",
-    "fr": "La part d’une fenêtre large qu’occupe la discussion. « Confortable » garde les lignes les plus lisibles.",
-    "id": "Seberapa banyak jendela lebar yang dipakai obrolan. Nyaman membuat baris paling mudah dibaca.",
-    "it": "Quanto di una finestra ampia usa la chat. «Comodo» mantiene le righe più facili da leggere.",
-    "ja": "広いウィンドウでチャットが使う幅です。「標準」は行がいちばん読みやすい幅です。",
-    "ko": "넓은 창에서 채팅이 차지하는 너비입니다. ‘편안하게’는 줄을 가장 읽기 쉽게 유지합니다.",
-    "pl": "Ile szerokiego okna zajmuje czat. „Wygodna” zostawia wiersze najłatwiejsze do czytania.",
-    "pt-BR": "Quanto de uma janela larga o chat usa. “Confortável” mantém as linhas mais fáceis de ler.",
-    "ru": "Какую часть широкого окна занимает чат. «Удобная» оставляет строки самыми удобными для чтения.",
-    "tr": "Sohbetin geniş bir pencerenin ne kadarını kullandığı. Rahat, satırları en kolay okunur tutar.",
-    "zh-Hans": "对话在宽窗口中占用的宽度。“舒适”让每行最易阅读。",
-    "zh-Hant": "聊天在寬視窗中佔用的寬度。「舒適」讓每行最容易閱讀。"
+  "How much of a wide window the chat uses. Auto widens the chat as the window grows; Comfortable keeps lines easiest to read.": {
+    "de": "Wie viel eines breiten Fensters der Chat nutzt. „Automatisch“ verbreitert den Chat mit dem Fenster; „Angenehm“ hält die Zeilen am besten lesbar.",
+    "es": "Cuánto de una ventana ancha ocupa el chat. «Auto» ensancha el chat a medida que crece la ventana; «Cómodo» mantiene las líneas más fáciles de leer.",
+    "fr": "La part d’une fenêtre large qu’occupe la discussion. « Auto » élargit la discussion à mesure que la fenêtre grandit ; « Confortable » garde les lignes les plus lisibles.",
+    "id": "Seberapa banyak jendela lebar yang dipakai obrolan. Otomatis melebarkan obrolan saat jendela membesar; Nyaman membuat baris paling mudah dibaca.",
+    "it": "Quanto di una finestra ampia usa la chat. «Auto» allarga la chat man mano che la finestra cresce; «Comodo» mantiene le righe più facili da leggere.",
+    "ja": "広いウィンドウでチャットが使う幅です。「自動」はウィンドウに合わせてチャットを広げます。「標準」は行がいちばん読みやすい幅です。",
+    "ko": "넓은 창에서 채팅이 차지하는 너비입니다. ‘자동’은 창이 커질수록 채팅을 넓히고, ‘편안하게’는 줄을 가장 읽기 쉽게 유지합니다.",
+    "pl": "Ile szerokiego okna zajmuje czat. „Auto” poszerza czat wraz z oknem; „Wygodna” zostawia wiersze najłatwiejsze do czytania.",
+    "pt-BR": "Quanto de uma janela larga o chat usa. “Auto” alarga o chat conforme a janela cresce; “Confortável” mantém as linhas mais fáceis de ler.",
+    "ru": "Какую часть широкого окна занимает чат. «Авто» расширяет чат вместе с окном; «Удобная» оставляет строки самыми удобными для чтения.",
+    "tr": "Sohbetin geniş bir pencerenin ne kadarını kullandığı. Otomatik, pencere büyüdükçe sohbeti genişletir; Rahat, satırları en kolay okunur tutar.",
+    "zh-Hans": "对话在宽窗口中占用的宽度。“自动”随窗口变大而加宽对话；“舒适”让每行最易阅读。",
+    "zh-Hant": "聊天在寬視窗中佔用的寬度。「自動」隨視窗變大而加寬聊天；「舒適」讓每行最容易閱讀。"
   },
   "Chat titles": {
     "de": "Chat-Titel",

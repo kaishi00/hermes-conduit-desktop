@@ -1,28 +1,33 @@
 /**
  * How wide the chat's column runs in a wide window (Settings › Chat width).
- * Comfortable keeps the 780 px column that reads best; Wide takes up to
- * 1040 px, the iPad's widest chat column; Full width takes the whole pane.
+ * Auto, the default, grows with the pane: 780 px until the pane passes about
+ * 975 px, then 80% of it, up to 1320 px (desktop#1156). Comfortable keeps the
+ * 780 px column at any width; Wide takes up to 1040 px, the iPad's widest chat
+ * column; Full width takes the whole pane.
  * The transcript, its cards and Work cards, the docks above the composer and
  * the composer all follow `--chat-column` (app.css), so they stay one column.
  * Every window shares the choice, as it shares the text size (desktop#449).
  */
 import { keepPlaces } from './chatScale'
 
-export type ChatWidth = 'comfortable' | 'wide' | 'full'
+export type ChatWidth = 'auto' | 'comfortable' | 'wide' | 'full'
 
-export const CHAT_WIDTHS: readonly ChatWidth[] = ['comfortable', 'wide', 'full']
+export const CHAT_WIDTHS: readonly ChatWidth[] = ['auto', 'comfortable', 'wide', 'full']
+
+/** The choice nobody made yet: drawn without a mark on the page and kept as no key. */
+export const DEFAULT_CHAT_WIDTH: ChatWidth = 'auto'
 
 const WIDTH_KEY = 'conduit.chatWidth'
 
 function asWidth(value: string | null | undefined): ChatWidth {
-  return CHAT_WIDTHS.includes(value as ChatWidth) ? (value as ChatWidth) : 'comfortable'
+  return CHAT_WIDTHS.includes(value as ChatWidth) ? (value as ChatWidth) : DEFAULT_CHAT_WIDTH
 }
 
 export function readChatWidth(): ChatWidth {
   try {
     return asWidth(localStorage.getItem(WIDTH_KEY))
   } catch {
-    return 'comfortable'
+    return DEFAULT_CHAT_WIDTH
   }
 }
 
@@ -32,7 +37,7 @@ export function drawChatWidth(width: ChatWidth): void {
   const now = asWidth(root.dataset.chatWidth)
   if (now === width) return
   keepPlaces(() => {
-    if (width === 'comfortable') delete root.dataset.chatWidth
+    if (width === DEFAULT_CHAT_WIDTH) delete root.dataset.chatWidth
     else root.dataset.chatWidth = width
   })
 }
@@ -41,10 +46,10 @@ export function drawChatWidth(width: ChatWidth): void {
 export function applyChatWidth(width: ChatWidth): void {
   drawChatWidth(width)
   try {
-    if (width === 'comfortable') localStorage.removeItem(WIDTH_KEY)
+    if (width === DEFAULT_CHAT_WIDTH) localStorage.removeItem(WIDTH_KEY)
     else localStorage.setItem(WIDTH_KEY, width)
   } catch {
-    // Comfortable next time.
+    // The default next time.
   }
 }
 
