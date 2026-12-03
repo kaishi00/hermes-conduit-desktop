@@ -10,7 +10,7 @@ import { useRecorder } from '../state/useRecorder'
 import { blobToBase64, durationLabel, transcribe, voiceFileName, voicePromptText } from '../state/voice'
 import { sendDidNotGo, suggestCommands, type SlashCommand } from '../state/slash'
 import { INSTRUCTIONS_EVENT, TAP_GUARD_MS, askable, instructionsKey, pauseDelay, type DraftGuesses } from '../state/predictive'
-import { composerDrafts, draftStoreKey, joinDrafts, type ComposerDraft } from '../state/composerDrafts'
+import { composerDrafts, draftStoreKey, joinDrafts, sameDraftTab, type ComposerDraft } from '../state/composerDrafts'
 import { SummaryHost } from '../state/useStepSummaries'
 import { ClipInbox, indexedClipStore, keepsAfter, memoryClipStore, withRetries, type DictationClip } from '../state/dictationClips'
 import { botMentionChoices, filterMentionChoices, insertingMention, mentionQueryAt, mentionTag, type MentionChoice } from '../state/botMentions'
@@ -259,12 +259,16 @@ export function Composer({
     previousKey.current = storeKey
     const to = draftClaim ? draftStoreKey(host, draftClaim.key) : null
     const taking = !!draftClaim && draftClaim.key !== takenClaim.current && to === storeKey && from !== null && from !== storeKey
+    // The same draft under another profile: a roster read names the bot for a New Chat sent from while still bot-less, so
+    // the words typed before it landed and the sends still out belong to that draft, not to a key no composer shows
+    // (desktop#1130's review).
+    const renamed = !taking && from !== null && sameDraftTab(from, storeKey)
     let carried: ComposerDraft | null = null
-    if (taking) {
+    if (from !== null && (taking || renamed)) {
       carried = composerDrafts.carry(from, storeKey)
-      takenClaim.current = draftClaim.key
       for (const out of outSends.current) if (out.key === from) out.key = storeKey
     }
+    if (taking) takenClaim.current = draftClaim.key
     const kept = carried ?? composerDrafts.peek(storeKey)
     setText(kept?.text ?? '')
     setAttachments(kept?.attachments ?? [])

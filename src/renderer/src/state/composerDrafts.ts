@@ -28,6 +28,13 @@ export const draftStoreKey = (host: string, chat: string) => `${host}\u0000${cha
 export const chatDraft = (profile: string | undefined, id: string | null | undefined) => `chat\u0000${profile ?? ''}\u0000${id ?? 'new'}`
 
 /**
+ * Two keys naming the same draft under another profile: the tab's New Chat key keeps its draft tab when a roster read
+ * names the bot for a New Chat that was sent from while still bot-less, and a chat's id stays its own when a profile is
+ * learned late. The words and the sends still out belong to that draft, so they follow the key (desktop#1130's review).
+ */
+export const sameDraftTab = (a: string, b: string) => a !== b && a.slice(a.lastIndexOf('\u0000')) === b.slice(b.lastIndexOf('\u0000'))
+
+/**
  * The draft a send from a New Chat just made, for the composer to take over: only while that chat is the one open, so a
  * later chat switch never carries another chat's draft into it (desktop#1130). The profile comes from the open chat, the
  * one the composer keys by, so a claim can never name a key the composer isn't showing.

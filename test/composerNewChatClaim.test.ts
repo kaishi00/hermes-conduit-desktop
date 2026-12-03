@@ -125,3 +125,61 @@ describe("a New Chat's failed send, once the chat gets its id (desktop#1130)", (
     expect(composerDrafts.peek(store(chat))).toBeNull()
   })
 })
+
+describe('a New Chat named by a roster read while a send is out (desktop#1130 review)', () => {
+  it('keeps the words on screen when only the profile of the key changes', async () => {
+    const tab = 'new\u0000tab4'
+    const botless = chatDraft(undefined, tab)
+    const named = chatDraft('beacon', tab)
+    const { element, root, sends } = setUp()
+    await render(root, botless, sends)
+    await type(element, 'typed before the bot was named')
+    // The roster read lands: the same New Chat draft, now addressed to a bot. Nothing was typed away.
+    await render(root, named, sends)
+    expect(field(element)).toBe('typed before the bot was named')
+    act(() => root.unmount())
+    expect(composerDrafts.peek(store(named))?.text).toBe('typed before the bot was named')
+    expect(composerDrafts.peek(store(botless))).toBeNull()
+  })
+
+  it('brings a refused send back into the chat it made, though its ticket kept the bot-less key', async () => {
+    const tab = 'new\u0000tab5'
+    const botless = chatDraft(undefined, tab)
+    const named = chatDraft('beacon', tab)
+    const chat = chatDraft('beacon', 's-tab5')
+    const { element, root, sends } = setUp()
+    await render(root, botless, sends)
+    await type(element, 'the refused send')
+    await send(element)
+    expect(sends).toHaveLength(1)
+    // The roster read names the bot while the send is still out: the key moves, the send's ticket must follow.
+    await render(root, named, sends)
+    await type(element, 'typed while it went')
+    // The send makes the chat, and the app hands the composer the claim.
+    await render(root, chat, sends, { key: chat })
+    await settleWith(sends[0], false)
+    // Nothing is stranded on a key no composer shows, and nothing goes back into the tab's New Chat draft.
+    expect(field(element)).toBe('typed while it went\n\nthe refused send')
+    act(() => root.unmount())
+    expect(composerDrafts.peek(store(chat))?.text).toBe('typed while it went\n\nthe refused send')
+    expect(composerDrafts.peek(store(botless))).toBeNull()
+    expect(composerDrafts.peek(store(named))).toBeNull()
+    const again = setUp()
+    await render(again.root, named, again.sends)
+    expect(field(again.element)).toBe('')
+    act(() => again.root.unmount())
+  })
+
+  it('still starts blank when the tab opens another New Chat', async () => {
+    const first = chatDraft(undefined, 'new\u0000tab6')
+    const next = chatDraft(undefined, 'new\u0000tab7')
+    const { element, root, sends } = setUp()
+    await render(root, first, sends)
+    await type(element, 'for the first New Chat')
+    await render(root, next, sends)
+    expect(field(element)).toBe('')
+    act(() => root.unmount())
+    expect(composerDrafts.peek(store(first))?.text).toBe('for the first New Chat')
+    expect(composerDrafts.peek(store(next))).toBeNull()
+  })
+})
