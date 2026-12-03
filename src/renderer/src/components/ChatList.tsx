@@ -36,6 +36,7 @@ import { useListMotion } from '../state/listMotion'
 import { chatCategoryNames, chatCategoryOf, withCategoryHeadings, type ChatCategoriesControl } from '../state/chatCategories'
 import { cleanName } from '../state/botCategories'
 import { ask, askText } from '../state/dialogs'
+import { sessionReference } from '../state/sessionRef'
 
 const EXPANDED_NESTS = 'conduit.expanded-nests'
 function readExpandedNests(): Set<string> {
@@ -295,6 +296,14 @@ export function ChatList({
   // A chat's Category choices (issue 3658), shown in place of the menu.
   const [filing, setFiling] = useState(false)
   useEffect(() => setFiling(false), [menu])
+  // Copy Session ID / Reference (desktop issue 1175): which was copied, and whether it worked; it shows in the item, then the menu closes.
+  const [copied, setCopied] = useState<{ what: 'id' | 'reference'; ok: boolean } | null>(null)
+  useEffect(() => setCopied(null), [menu])
+  useEffect(() => {
+    if (!copied) return
+    const timer = window.setTimeout(() => setMenu(null), 900)
+    return () => window.clearTimeout(timer)
+  }, [copied])
   /** A category heading's menu: Rename…, Move Earlier and Later, Delete Category. */
   const [headingMenu, setHeadingMenu] = useState<{ name: string; x: number; y: number } | null>(null)
   const menuRef = useRef<HTMLDivElement>(null)
@@ -1415,6 +1424,28 @@ export function ChatList({
                   {t('Move to Project')} ›
                 </button>
               ) : null}
+              {(['id', 'reference'] as const).map(what => (
+                <button
+                  key={what}
+                  role="menuitem"
+                  onClick={e => {
+                    e.stopPropagation()
+                    const text = what === 'id' ? menu.row.id : sessionReference(menu.row)
+                    navigator.clipboard.writeText(text).then(
+                      () => setCopied({ what, ok: true }),
+                      () => setCopied({ what, ok: false })
+                    )
+                  }}
+                >
+                  {copied?.what === what
+                    ? copied.ok
+                      ? t('Copied')
+                      : t("Couldn't copy")
+                    : what === 'id'
+                      ? t('Copy Session ID')
+                      : t('Copy Session Reference')}
+                </button>
+              ))}
               {onExport ? (
                 <button
                   role="menuitem"

@@ -47,6 +47,10 @@ import { Markdown } from './Markdown'
 import { PulseLearnedView, PulseLeftOutView } from './PulseLearned'
 import { PulseSettings } from './PulseSettings'
 import { ask } from '../state/dialogs'
+import { PulseAsk } from './PulseAsk'
+import { ASKS_CAPABILITY, PULSE } from '../state/pulse'
+import { gateway } from '../gateway'
+import { STATUS_PATH, askPluginStatus, watchPulseCapabilities } from '../state/plugin'
 import { useFittedMenu } from '../state/menuFit'
 
 interface Props {
@@ -101,6 +105,25 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
   }, [])
   // The filter picked, by its key; All each time the page opens, so a filter never hides a new card.
   const [filter, setFilter] = useState<string | null>(null)
+  // Add to Pulse (plugin 0.227.0): shown while the plugin takes it; the last one added, for its Undo.
+  const [capabilities, setCapabilities] = useState<readonly string[] | null>(null)
+  useEffect(() =>
+    watchPulseCapabilities(
+      () => askPluginStatus(() => gateway.http('GET', STATUS_PATH, undefined, 8_000)),
+      caps => setCapabilities(caps)
+    ), [connected])
+  const [asking, setAsking] = useState(false)
+  const [asked, setAsked] = useState<{ id: number; at: number } | null>(null)
+  const takesAsks = availability === 'on' && !!capabilities?.includes(ASKS_CAPABILITY)
+  // The note stays until the forget goes through, so a failed Undo can be tried again.
+  const undoAsked = async (id: number) => {
+    try {
+      await gateway.http('POST', `${PULSE}/memory/forget`, { id })
+      setAsked(current => (current?.id === id ? null : current))
+    } catch (e) {
+      setNote(refusalText(e))
+    }
+  }
 
   useEffect(() => {
     if (!feed || fresh) return
@@ -541,6 +564,11 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
                   </button>
                 </>
               ) : null}
+              {takesAsks ? (
+                <button className="secondary" aria-expanded={asking} onClick={() => setAsking(open => !open)}>
+                  {t('Add to Pulse')}
+                </button>
+              ) : null}
               {availability === 'on' && feed && !feed.quietNow ? (
                 <button className="secondary" onClick={() => void pulse.quiet(true).catch(e => setNote(refusalText(e)))}>
                   {t('Quiet for today')}
@@ -558,6 +586,28 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
               ) : null}
             </div>
             {!wide ? filterRow : null}
+            {asking && takesAsks ? (
+              <PulseAsk
+                onCancel={() => setAsking(false)}
+                onAdded={(id, at) => {
+                  setAsking(false)
+                  setAsked({ id, at })
+                }}
+              />
+            ) : null}
+            {asked ? (
+              <div className="model-note" role="status">
+                {t('Pulse will bring it up {when}', {
+                  when: new Date(asked.at * 1000).toLocaleString(language, { weekday: 'long', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+                })}{' '}
+                <button className="link-button" onClick={() => void undoAsked(asked.id)}>
+                  {t('Undo')}
+                </button>
+                <button className="staged-remove" aria-label={t('Close')} onClick={() => setAsked(null)}>
+                  <Icon name="close" />
+                </button>
+              </div>
+            ) : null}
             {feed?.trouble ? (
               // Its turns keep failing (plugin 0.225.0): said here, not only in
               // Settings, since reports and briefs just stop arriving otherwise.

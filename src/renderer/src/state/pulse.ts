@@ -560,7 +560,42 @@ function newestBrief(cards: readonly PulseCard[]): number | undefined {
 export function refusalText(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error)
   if (/not_found/.test(text)) return t('Pulse no longer has that one.')
+  // Add to Pulse (plugin 0.227.0).
+  if (/reminders_off/.test(text)) return t("Turn on Pulse's memory and follow-ups first.")
+  if (/pulse_off/.test(text)) return t('Turn on Pulse first.')
+  if (/\bpast\b/.test(text)) return t('That time has already passed.')
+  if (/too_far/.test(text)) return t('Pick a time within a year.')
   return text
+}
+
+/** The plugin takes Add to Pulse: something to bring up later, as "@pulse" does in a chat (0.227.0, notifier issue 1274). */
+export const ASKS_CAPABILITY = 'pulse_asks'
+
+const pad = (n: number) => String(n).padStart(2, '0')
+
+/** A moment as a datetime-local input shows it, in this computer's zone. */
+export function localInput(at: Date): string {
+  return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}T${pad(at.getHours())}:${pad(at.getMinutes())}`
+}
+
+/** Tomorrow at 9:00, the time "@pulse" uses when none is said, as the input shows it. */
+export function tomorrowMorning(now = new Date()): string {
+  const at = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 9, 0)
+  return localInput(at)
+}
+
+/** A datetime-local input's value as epoch seconds, or null for none or a value it can't read. */
+export function inputMoment(value: string): number | null {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) return null
+  const at = new Date(value).getTime()
+  return Number.isFinite(at) ? Math.round(at / 1000) : null
+}
+
+/** What Add to Pulse sends (POST /pulse/asks); the plugin's limit is 300 characters. */
+export function askBody(what: string, when: string): { what: string; at: number } | null {
+  const text = what.trim()
+  const at = inputMoment(when)
+  return text && text.length <= 300 && at !== null ? { what: text, at } : null
 }
 
 /** Rewritten at least a second after it came (0.150.0). */

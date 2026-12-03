@@ -3,7 +3,7 @@ import { useEnterSends } from '../state/returnKey'
 import { drawKeys } from '../state/drawKeys'
 import { chatScaleNow, keepPlaceOnScale, rescaledTop } from '../state/chatScale'
 import { flushSync } from 'react-dom'
-import { cronReportMediaTags, cronReportPreview, mediaKind, splitReply, withoutBoardLines } from '../state/media'
+import { cronReportMediaTags, cronReportPreview, joinReplyPictures, mediaKind, splitReply, withoutBoardLines } from '../state/media'
 import { PagePreview, ReplyPage } from './PagePreview'
 import { baseName, type Attachment } from '../state/text'
 import { displayName } from '../state/attachments'
@@ -22,7 +22,8 @@ import { WorkLinkCard, WorkLinks } from './WorkLinkCard'
 import { linkNamedRefs, linkSessionRefs, splitWorkLinks } from '../state/workLinks'
 import { Markdown, StreamingMarkdown } from './Markdown'
 import { useCronReportsOpenInFull } from '../state/cronReports'
-import { GatewayPicture, PictureImage, PictureProfile } from './Picture'
+import { GatewayPicture, PictureGallery, PictureImage, PictureMosaic, PictureProfile, gatewaySource, pictureFrom, useGatewaySources } from './Picture'
+import { chatPictures } from '../state/chatPictures'
 import { gateway } from '../gateway'
 import { readDataUrlPath } from '../state/gatewayPictures'
 import { openPageInBrowser, saveHostFile, sayIfFailed } from '../state/saveMedia'
@@ -496,25 +497,51 @@ function FileChip({ attachment: a }: { attachment: Attachment }) {
   )
 }
 
+/**
+ * A message's attachments: its pictures first, two or more as one mosaic
+ * (desktop#1161), then its files and links as chips.
+ */
 function AttachmentChips({ attachments }: { attachments: Attachment[] }) {
+  const profile = useContext(PictureProfile)
+  const pictures = attachments.filter(a => a.kind === 'image')
+  const rest = attachments.filter(a => a.kind !== 'image')
+  const mosaic = pictures.length > 1
   return (
     <div className="attachments">
-      {attachments.map((a, i) =>
+      {mosaic ? (
+        <PictureMosaic
+          className="sent-mosaic"
+          pictures={pictures.map(a =>
+            a.preview ? pictureFrom(a.preview, baseName(a.value)) : gatewaySource(a.value, baseName(a.value), profile)
+          )}
+        />
+      ) : (
+        pictures.map((a, i) =>
+          a.preview ? (
+            <PictureImage key={i} src={a.preview} name={baseName(a.value)} />
+          ) : (
+            <GatewayPicture key={i} path={a.value} name={baseName(a.value)} fallback={<FileChip attachment={a} />} />
+          )
+        )
+      )}
+      {mosaic && rest.length ? <span className="attachments-break" /> : null}
+      {rest.map((a, i) =>
         a.kind === 'url' ? (
           <a key={i} className="chip" href={a.value} target="_blank" rel="noreferrer" title={a.value}>
             <Icon name="link" />
             <span>{a.value.replace(/^https?:\/\//, '')}</span>
           </a>
-        ) : a.kind === 'image' && a.preview ? (
-          <PictureImage key={i} src={a.preview} name={baseName(a.value)} />
-        ) : a.kind === 'image' ? (
-          <GatewayPicture key={i} path={a.value} name={baseName(a.value)} fallback={<FileChip attachment={a} />} />
         ) : (
           <FileChip key={i} attachment={a} />
         )
       )}
     </div>
   )
+}
+
+/** A run of a reply's `MEDIA:` pictures as one mosaic. */
+function ReplyPictures({ paths }: { paths: { path: string; name: string }[] }) {
+  return <PictureMosaic className="reply-mosaic" pictures={useGatewaySources(paths)} />
 }
 
 /** A reply's Markdown, with each `MEDIA:` file as a card where the tag stood. */
@@ -539,7 +566,7 @@ export const Reply = memo(function Reply({
     return links.chatOf ? linkNamedRefs(referred, links.chatOf) : referred
   }, [split, text, links])
   const boardIds = boards?.map(board => board.id).join(' ') ?? ''
-  const blocks = useMemo(() => splitReply(shown, boardIds ? new Set(boardIds.split(' ')) : undefined), [shown, boardIds])
+  const blocks = useMemo(() => joinReplyPictures(splitReply(shown, boardIds ? new Set(boardIds.split(' ')) : undefined)), [shown, boardIds])
   // While it streams, its markdown parses in blocks, only the open last one again per delta (desktop#198).
   const Text = streaming ? StreamingMarkdown : Markdown
   return (
@@ -553,6 +580,8 @@ export const Reply = memo(function Reply({
           <PagePreview key={i} path={block.path} name={baseName(block.path)} fallback={<FileCard path={block.path} />} />
         ) : block.kind === 'page' ? (
           <ReplyPage key={i} html={block.html} ready={block.complete || !streaming} />
+        ) : block.kind === 'pictures' ? (
+          <ReplyPictures key={i} paths={block.paths} />
         ) : mediaKind(block.path) === 'image' ? (
           <GatewayPicture
             key={i}
@@ -1267,6 +1296,13 @@ export function Transcript({
   const heldFrom = useMemo(() => (olderRows ? firstTime(state.items) : undefined), [olderRows, state.items])
   // A board its reply's line places is drawn there, and its own row draws nothing (phone issue 3215).
   const placement = useMemo(() => placeBoards(state.items), [state.items])
+  // Every picture in the chat, oldest first, read when one is clicked: the viewer pages them all (desktop#1161).
+  const pictureItems = useRef(state.items)
+  pictureItems.current = state.items
+  const pictureGallery = useCallback(
+    () => chatPictures(pictureItems.current).map(p => (p.kind === 'here' ? pictureFrom(p.src, p.name) : gatewaySource(p.path, p.name, profile))),
+    [profile]
+  )
   const shown = useMemo(
     () =>
       withCalls(
@@ -1765,6 +1801,7 @@ export function Transcript({
 
   return (
     <PictureProfile.Provider value={profile}>
+      <PictureGallery.Provider value={pictureGallery}>
       {pins && barPins.length ? <PinnedReplyBar pins={barPins} jump={jumpToPin} onUnpin={pins.unpin} onLabel={pins.label} onShowAll={pins.showAll} /> : null}
       <div className="transcript" ref={scroller} aria-live="polite" onContextMenu={onContextMenu}>
         <div className="transcript-inner">
@@ -1821,6 +1858,7 @@ export function Transcript({
         />
       </div>
       {selectionMenu ? <SelectionMenu at={selectionMenu} items={selectionItems(selectionMenu)} onClose={closeSelectionMenu} /> : null}
+      </PictureGallery.Provider>
     </PictureProfile.Provider>
   )
 }
