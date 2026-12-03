@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { ConnectionStatus } from '@shared/ipc'
 import { dockedPulseUrl } from '@shared/chatWindows'
+import { setKeptAnswersHost } from '../state/keptAnswers'
 import { useBots } from '../state/useBots'
 import { usePulse } from '../state/usePulse'
 import { PulsePage } from './PulsePage'
@@ -21,6 +22,8 @@ export function DockedPulse() {
     return off
   }, [])
   const host = status?.url ?? ''
+  // This frame's dashboard, for what's kept per dashboard: its kept answers and Do it's saved bot (issue 3827).
+  setKeptAnswersHost(host)
   const pulse = usePulse(status?.phase === 'open', true)
   // That dashboard's bots, hidden ones too, so its Pulse settings name the profile Pulse runs in by its bot's title.
   const roster = useBots(status?.phase === 'open', host, { withSessions: false })
@@ -40,7 +43,7 @@ export function DockedPulse() {
             ...(target.botChat ? { botChat: true } : {})
           })
         }
-        bots={[...(roster.bots ?? []), ...roster.hidden]}
+        bots={roster.bots === null ? null : [...roster.bots, ...roster.hidden]}
         connected={status?.phase === 'open'}
       />
     </div>
