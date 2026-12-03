@@ -32,7 +32,7 @@ describe('message box folds (desktop#1156)', () => {
     expect(css).toMatch(/\.composer-row:not\(\[data-fold='0'\]\) > \.hint\s*\{\s*display:\s*none/)
     expect(css).toMatch(/\.composer-row:is\(\[data-fold='2'\], \[data-fold='3'\]\) > :is\(\.prompt-cache-chip, \.reply-speed-chip, \.project-chip, \.folder-chip\) > \.chip-words\s*\{\s*display:\s*none/)
     expect(css).toMatch(/\.composer-row\[data-fold='3'\] > \.model-chip\s*\{[^}]*flex:\s*0 1 auto/)
-    expect(css).toMatch(/\.composer-row\[data-fold='4'\] \.composer-more-chip\s*\{\s*display:\s*inline-flex/)
+    expect(css).toMatch(/\.composer-row:not\(\[data-fold='4'\]\) > \.composer-more\s*\{\s*display:\s*none/)
     // The approval mode's mark stays on the model chip; only its words fold.
     expect(css).toMatch(/\.composer-row\[data-fold='4'\] > \.model-chip > :not\(\.ico\)/)
     // No window-width rule hides the hint or shrinks the chips any more.

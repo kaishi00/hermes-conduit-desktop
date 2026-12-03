@@ -1210,8 +1210,12 @@ a:hover {
 }
 
 .composer-more-chip {
-  display: none;
   padding: 0 9px;
+}
+
+/* Hidden as a whole until the last fold, so it takes no gap in the row. */
+.composer-row:not([data-fold='4']) > .composer-more {
+  display: none;
 }
 
 .composer-row:not([data-fold='0']) > .hint {
@@ -1247,10 +1251,6 @@ a:hover {
   width: 26px;
   padding: 0;
   justify-content: center;
-}
-
-.composer-row[data-fold='4'] .composer-more-chip {
-  display: inline-flex;
 }
 
 /* The "…" chip's menu: what folded, one row each, its name then what its chip said; a row opens what its chip opens. */
@@ -10724,7 +10724,8 @@ button.cap-row-text {
 .new-project-sheet .project-form {
   padding: 4px 0 0;
 }
-.project-chip {
+.project-chip,
+.folder-chip {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -10733,7 +10734,8 @@ button.cap-row-text {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.project-chip svg {
+.project-chip svg,
+.folder-chip svg {
   width: 12px;
   height: 12px;
   flex: none;
