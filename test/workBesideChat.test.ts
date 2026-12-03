@@ -3,6 +3,8 @@ import { act, createElement, type ComponentType } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+
 // The pane's chat, stood in for: an idle chat with no rows.
 vi.mock('../src/renderer/src/state/useChat', () => ({
   useChat: () => ({ transcriptStore: {}, chat: { title: 'Fix the login', storedId: 's1', liveId: 'r1' }, loading: false, error: null, send: vi.fn() })

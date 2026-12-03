@@ -7,6 +7,7 @@ import { Transcript } from './Transcript'
 import { useReplySpeeds } from '../state/useReplySpeeds'
 import { Icon } from './icons'
 import { enterSendsNow, useEnterSends } from '../state/returnKey'
+import { useMouseBack } from '../state/mouseBack'
 
 /** The chat kept beside the open one. */
 export interface BesideChat {
@@ -84,6 +85,8 @@ export function BesideChatPane({
     setSending(false)
   }
 
+  // The mouse's back button goes back to the work list, as Back elsewhere.
+  useMouseBack(onBack)
   const shown = transcript.items.length > BESIDE_ROWS ? { ...transcript, items: transcript.items.slice(-BESIDE_ROWS) } : transcript
   return (
     <aside className="ws-panel beside-chat" aria-label={onBack ? open.title || chat.title || t('Chat') : t('Beside chat')}>
@@ -96,7 +99,7 @@ export function BesideChatPane({
         <span className="ws-title">{open.title || chat.title || t('Chat')}</span>
         {transcript.running ? <span className="beside-working">{t('Working…')}</span> : null}
         <span className="spacer" />
-        {onBack ? (
+        {onBack && onOpenChat ? (
           <button className="link" onClick={onOpenChat} aria-label={t('Open Chat')} title={t('Open Chat')}>
             {t('Open Chat')}
           </button>
