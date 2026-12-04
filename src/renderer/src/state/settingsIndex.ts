@@ -425,7 +425,7 @@ export function searchSettings(entries: readonly IndexedSetting[], query: string
     if (!words.every(word => haystack.includes(word))) return
     const score = label.startsWith(whole)
       ? 0
-      : label.split(/[\s\-–—/&·,.()]+/).some(part => part.startsWith(words[0]!))
+      : label.split(/[\s\-–—/&·,.()"'“”‘’«»„「」]+/).some(part => part.startsWith(words[0]!))
         ? 1
         : label.includes(words[0]!)
           ? 2

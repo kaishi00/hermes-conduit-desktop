@@ -185,6 +185,14 @@ describe('searchSettings', () => {
     expect(found('talk')).toEqual(['c'])
   })
 
+  it('ends a label word at a quote mark', () => {
+    const quoted: IndexedSetting[] = [
+      { id: 'u', label: 'Undo items', page: 'chat' },
+      { id: 'q', label: 'Where "Do it" opens', page: 'chat' }
+    ]
+    expect(searchSettings(quoted, 'do').map(e => e.id)).toEqual(['q', 'u'])
+  })
+
   it('ignores case and accents', () => {
     expect(found('ZEIT')).toEqual(['d'])
     expect(found('resume')).toEqual(['e'])
