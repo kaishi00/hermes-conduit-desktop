@@ -26,6 +26,8 @@ import {
 } from '../state/artifacts'
 import { dayLabel } from '../state/groups'
 import { dataUrlPath, parsePreview, readTextPath, sizeText } from '../state/workspace'
+import { Markdown } from './Markdown'
+import { viewerKind } from './FileViewer'
 import { forgetPageCache, PageFrame, PageFull, pageAddress } from './PagePreview'
 import { openPageInBrowser } from '../state/saveMedia'
 import { isPagePath } from '@shared/viewFileRules'
@@ -78,7 +80,11 @@ export interface OtherStore {
 type Store = FeedStore & { key: string; dashboard?: string; profile?: string; other?: OtherStore }
 /** The stores read so far, how many hosts' first pages are still out, and the read failure the list shows (this host's, or a dashboard its chip shows alone). */
 type Feed = { stores: Store[]; pending: number; error: string | null }
-type Viewer = { item: ArtifactItem; image?: string; page?: string; text?: string; error?: string }
+/** `source`: a Markdown file shown as its source rather than formatted, as the Folder's and the phone's Show Source (issue 1043). */
+type Viewer = { item: ArtifactItem; image?: string; page?: string; text?: string; error?: string; source?: boolean }
+
+/** A text file the viewer formats: Markdown, by its name (or its path, where the name doesn't carry the extension). */
+const isMarkdown = (item: ArtifactItem) => viewerKind(item.name) === 'markdown' || (!!item.path && viewerKind(item.path) === 'markdown')
 
 const ICONS: Record<ArtifactItem['kind'], IconName> = {
   image: 'image',
@@ -762,6 +768,11 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
   /** What the viewer's file can do besides being read here: a page in the browser, any file saved. */
   const viewerActions = (shown: Viewer) => (
     <>
+      {shown.text !== undefined && isMarkdown(shown.item) ? (
+        <button className="secondary" onClick={() => setViewer(current => (current?.item.id === shown.item.id ? { ...current, source: !current.source } : current))}>
+          {shown.source ? t('Show Formatted') : t('Show Source')}
+        </button>
+      ) : null}
       {shown.item.kind === 'page' && openablePath(shown.item) && isPagePath(openablePath(shown.item)!) && !elsewhere(shown.item) ? (
         <button className="secondary" onClick={() => void openPageInBrowser(openablePath(shown.item)!, shown.item.storeProfile ?? profile)}>
           {t('Open in Browser')}
@@ -809,7 +820,13 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
           ) : null}
         </>
       ) : viewer.text !== undefined ? (
-        <pre className="ws-code artifact-text">{viewer.text}</pre>
+        isMarkdown(viewer.item) && !viewer.source ? (
+          <div className="ws-markdown">
+            <Markdown text={viewer.text} />
+          </div>
+        ) : (
+          <pre className="ws-code artifact-text">{viewer.text}</pre>
+        )
       ) : (
         <p className="meta artifact-viewer-note">{t('Loading…')}</p>
       )}

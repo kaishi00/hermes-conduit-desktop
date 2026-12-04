@@ -676,6 +676,53 @@ describe('the Artifacts page: Saved follows the dashboard and the profile (deskt
     act(() => root.unmount())
   })
 
+  it('shows a Markdown file formatted, with Show Source beside Download (issue 1043)', async () => {
+    http.mockImplementation(async (_method: string, path: string) =>
+      path.includes('notes.md')
+        ? { text: '# Notes\n\n- one\n- two' }
+        : { ok: true, items: [{ ...row('/r/notes.md', 5_000), kind: 'document' }], next_before: null }
+    )
+    const path = '../src/renderer/src/components/ArtifactsPanel.tsx'
+    const { ArtifactsPanel } = (await import(/* @vite-ignore */ path)) as { ArtifactsPanel: unknown }
+    const host = document.createElement('div')
+    const root = createRoot(host)
+    act(() => root.render(createElement(ArtifactsPanel as never, { page: true, sessionIds: [] } as never)))
+    await settle()
+    const notes = [...host.querySelectorAll('.artifact-row')].find(r => r.querySelector('.artifact-name')?.textContent === 'notes.md')!
+    act(() => notes.querySelector<HTMLButtonElement>('.artifact-main')!.click())
+    await settle()
+    expect(host.querySelector('.ws-viewer .ws-markdown h1')?.textContent).toBe('Notes')
+    expect(host.querySelectorAll('.ws-viewer .ws-markdown li')).toHaveLength(2)
+    const toggle = () => [...host.querySelectorAll<HTMLButtonElement>('.ws-viewer-head button')].find(b => /^Show (Source|Formatted)$/.test(b.textContent ?? ''))!
+    const head = [...host.querySelectorAll('.ws-viewer-head button')].map(b => b.textContent)
+    expect(head.indexOf('Show Source')).toBe(head.indexOf('Download') - 1)
+    act(() => toggle().click())
+    expect(host.querySelector('.ws-viewer .ws-markdown')).toBeNull()
+    expect(host.querySelector('.ws-viewer pre.artifact-text')?.textContent).toBe('# Notes\n\n- one\n- two')
+    expect(toggle().textContent).toBe('Show Formatted')
+    act(() => toggle().click())
+    expect(host.querySelector('.ws-viewer .ws-markdown h1')).toBeTruthy()
+    act(() => root.unmount())
+  })
+
+  it('keeps a text file that isn\'t Markdown as its source, with no Show Source', async () => {
+    http.mockImplementation(async (_method: string, path: string) =>
+      path.includes('log.txt') ? { text: '# not a heading' } : { ok: true, items: [{ ...row('/r/log.txt', 5_000), kind: 'file' }], next_before: null }
+    )
+    const path = '../src/renderer/src/components/ArtifactsPanel.tsx'
+    const { ArtifactsPanel } = (await import(/* @vite-ignore */ path)) as { ArtifactsPanel: unknown }
+    const host = document.createElement('div')
+    const root = createRoot(host)
+    act(() => root.render(createElement(ArtifactsPanel as never, { page: true, sessionIds: [] } as never)))
+    await settle()
+    const log = [...host.querySelectorAll('.artifact-row')].find(r => r.querySelector('.artifact-name')?.textContent === 'log.txt')!
+    act(() => log.querySelector<HTMLButtonElement>('.artifact-main')!.click())
+    await settle()
+    expect(host.querySelector('.ws-viewer pre.artifact-text')?.textContent).toBe('# not a heading')
+    expect([...host.querySelectorAll('.ws-viewer-head button')].some(b => b.textContent === 'Show Source')).toBe(false)
+    act(() => root.unmount())
+  })
+
   it('does not let a page read started before Refresh overwrite the refreshed frame', async () => {
     setPictureHost('https://refresh-race')
     const reads: ((value: unknown) => void)[] = []

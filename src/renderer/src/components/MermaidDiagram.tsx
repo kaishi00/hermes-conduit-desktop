@@ -1,0 +1,79 @@
+import { useEffect, useState, type ReactNode } from 'react'
+import { t } from '@shared/i18n'
+import { usePageTheme } from '../state/pageTheme'
+
+/**
+ * A Mermaid diagram drawn in place of its ```mermaid code block, as the
+ * phone's MarkupBlock draws one: in a reply, a Markdown file in the Folder and
+ * one in Artifacts (desktop issue 1043). Mermaid is bundled and loaded the
+ * first time a diagram shows, so a chat without one never pays for it.
+ *
+ * Until it has drawn, and when it can't (a reply still streaming its block,
+ * a diagram Mermaid can't read), the block shows its source as any code block
+ * does, with a line saying it couldn't be drawn once Mermaid has refused it.
+ */
+
+type Mermaid = (typeof import('mermaid'))['default']
+
+let loading: Promise<Mermaid> | null = null
+let configured = ''
+let drawn = 0
+
+/** The last diagrams drawn, by look and source, so a block drawn again (a redraw, a reopened file) shows at once. */
+const kept = new Map<string, string>()
+const KEPT_MAX = 40
+
+/** Whether a code block's class names it Mermaid (`language-mermaid`, from a ```mermaid fence). */
+export function isMermaidClass(className: unknown): boolean {
+  return typeof className === 'string' && /(^|\s)language-mermaid(\s|$)/.test(className)
+}
+
+/** The diagram's SVG, drawn by Mermaid in the light or dark look; throws what Mermaid refused. */
+export async function drawMermaid(source: string, light: boolean): Promise<string> {
+  const look = light ? 'default' : 'dark'
+  const key = `${look}\n${source}`
+  const hit = kept.get(key)
+  if (hit !== undefined) return hit
+  const mermaid = await (loading ??= import('mermaid').then(m => m.default))
+  if (configured !== look) {
+    // `strict`: no script or click handlers in the SVG, and its labels sanitized.
+    mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: look, suppressErrorRendering: true, fontFamily: 'inherit' })
+    configured = look
+  }
+  const { svg } = await mermaid.render(`conduit-mermaid-${++drawn}`, source)
+  kept.set(key, svg)
+  if (kept.size > KEPT_MAX) kept.delete(kept.keys().next().value!)
+  return svg
+}
+
+/** How long a changing source waits before it's drawn, so a block streaming in isn't drawn per token. */
+const SETTLE_MS = 250
+
+export function MermaidDiagram({ source, fallback }: { source: string; fallback: ReactNode }) {
+  const light = usePageTheme()?.light ?? false
+  const [shown, setShown] = useState<{ key: string; svg?: string; failed?: true } | null>(null)
+  const key = `${light}\n${source}`
+  useEffect(() => {
+    let live = true
+    const timer = setTimeout(() => {
+      drawMermaid(source, light).then(
+        svg => live && setShown({ key, svg }),
+        () => live && setShown({ key, failed: true })
+      )
+    }, SETTLE_MS)
+    return () => {
+      live = false
+      clearTimeout(timer)
+    }
+  }, [key, source, light])
+  // A diagram drawn for the source before keeps showing while the new one draws, so an edit or a theme change doesn't flash the code.
+  if (shown?.svg) {
+    return <div className="mermaid-diagram" role="img" aria-label={t('Mermaid diagram')} dangerouslySetInnerHTML={{ __html: shown.svg }} />
+  }
+  return (
+    <>
+      {fallback}
+      {shown?.failed && shown.key === key ? <p className="meta mermaid-failed">{t("Couldn't draw this diagram.")}</p> : null}
+    </>
+  )
+}

@@ -14,6 +14,7 @@ import { markdownBlocks } from '../state/markdownBlocks'
 import { withMathMarked } from '../state/replyMath'
 import { rehypeTextDirection } from '../state/textDirection'
 import { DesktopCard } from './DesktopCard'
+import { isMermaidClass, MermaidDiagram } from './MermaidDiagram'
 import { PictureImage, PictureMosaic, pictureFrom } from './Picture'
 import { Icon } from './icons'
 import { SESSION_LINK, sessionInLink } from '../state/workLinks'
@@ -316,7 +317,13 @@ const components: Components = {
       <p {...props}>{children}</p>
     )
   },
-  pre: ({ children }) => <Pre>{children}</Pre>,
+  // A ```mermaid block draws as its diagram, its source shown until then or where it can't (desktop issue 1043).
+  pre: ({ children }) =>
+    isValidElement(children) && isMermaidClass((children.props as { className?: unknown }).className) ? (
+      <MermaidDiagram source={codeToCopy(children)} fallback={<Pre>{children}</Pre>} />
+    ) : (
+      <Pre>{children}</Pre>
+    ),
   code: ({ className, children }) => <Code className={className}>{children}</Code>,
   // A Markdown picture draws as a reply's picture: never wider than its column, a click opens it larger.
   img: ({ src, alt, title }) =>

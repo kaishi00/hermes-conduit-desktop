@@ -56548,5 +56548,35 @@
     "tr": "Genişliğe sığdır, panelden geniş bir sayfayı sığana kadar küçültür, en fazla yarısına kadar.",
     "zh-Hans": "“适应宽度”会把比面板宽的页面缩小到放得下为止，最多缩小到一半。",
     "zh-Hant": "「符合寬度」會把比面板寬的頁面縮小到放得下為止，最多縮小到一半。"
+  },
+  "Couldn't draw this diagram.": {
+    "de": "Dieses Diagramm konnte nicht gezeichnet werden.",
+    "es": "No se pudo dibujar este diagrama.",
+    "fr": "Impossible de dessiner ce diagramme.",
+    "id": "Tidak dapat menggambar diagram ini.",
+    "it": "Impossibile disegnare questo diagramma.",
+    "ja": "この図を描画できませんでした。",
+    "ko": "이 다이어그램을 그릴 수 없습니다.",
+    "pl": "Nie udało się narysować tego diagramu.",
+    "pt-BR": "Não foi possível desenhar este diagrama.",
+    "ru": "Не удалось нарисовать эту диаграмму.",
+    "tr": "Bu diyagram çizilemedi.",
+    "zh-Hans": "无法绘制此图表。",
+    "zh-Hant": "無法繪製此圖表。"
+  },
+  "Mermaid diagram": {
+    "de": "Mermaid-Diagramm",
+    "es": "Diagrama de Mermaid",
+    "fr": "Diagramme Mermaid",
+    "id": "Diagram Mermaid",
+    "it": "Diagramma Mermaid",
+    "ja": "Mermaid 図",
+    "ko": "Mermaid 다이어그램",
+    "pl": "Diagram Mermaid",
+    "pt-BR": "Diagrama Mermaid",
+    "ru": "Диаграмма Mermaid",
+    "tr": "Mermaid diyagramı",
+    "zh-Hans": "Mermaid 图表",
+    "zh-Hant": "Mermaid 圖表"
   }
 }

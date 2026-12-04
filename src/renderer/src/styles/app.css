@@ -18083,3 +18083,19 @@ button.rail-brand-button:hover {
   background: var(--accent-soft);
   color: var(--text);
 }
+
+/* A Mermaid diagram drawn in place of its code block (desktop issue 1043); a wide one scrolls sideways. */
+.mermaid-diagram {
+  margin: 8px 0;
+  overflow-x: auto;
+  text-align: center;
+}
+
+.mermaid-diagram svg {
+  max-width: 100%;
+  height: auto;
+}
+
+.mermaid-failed {
+  margin: -4px 0 8px;
+}
