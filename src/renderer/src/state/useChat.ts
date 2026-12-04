@@ -1651,7 +1651,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
           if (reload?.verb === 'skills') catalogChanged()
           // A typed `/approvals <mode>` wrote the profile's mode: every chat in the profile reads it again,
           // as a Settings save makes them (the gateway listener sends no session info for it).
-          if (ran.name === 'approvals' && ran.arg.trim()) noteApprovalModeSaved(profile ?? '')
+          if (ran.name === 'approvals' && ran.arg) noteApprovalModeSaved(profile ?? '')
           showCompactNote()
           if (result.output) output(result.output)
           return done

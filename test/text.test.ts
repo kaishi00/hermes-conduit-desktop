@@ -37,7 +37,7 @@ describe('cleanUserText', () => {
     expect(cleanUserText('Look\n[image] of my cat', true).text).toBe('Look\n[image] of my cat')
     expect(cleanUserText('Look\n[image]: a diagram', true).text).toBe('Look\n[image]: a diagram')
     expect(cleanUserText('Look\n[image], see below', true).text).toBe('Look\n[image], see below')
-    for (const typed of ["Look\n[image]'s colors", 'Look\n[image](see above)', 'Look\n[image]—a sketch', 'Look\n[image]… again', 'Look\n[image]"quoted"']) {
+    for (const typed of ["Look\n[image]'s colors", 'Look\n[image](see above)', 'Look\n[image]—a sketch', 'Look\n[image]… again', 'Look\n[image]"quoted"', 'Look\n[image]“quoted”', 'Look\n[image]‘quoted’', 'Look\n[image]-ish']) {
       expect(cleanUserText(typed, true).text).toBe(typed)
     }
   })
