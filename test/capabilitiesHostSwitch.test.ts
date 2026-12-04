@@ -29,7 +29,7 @@ beforeEach(() => {
   refused = []
   release = []
   ;(window as unknown as { conduit: unknown }).conduit = {
-    httpOutcome: async (method: string, path: string, _body?: unknown, _timeout?: unknown, pinnedHost?: string) => {
+    httpOutcome: async (method: string, path: string, body?: unknown, _timeout?: unknown, pinnedHost?: string) => {
       if (pinnedHost !== undefined && pinnedHost !== shown) {
         refused.push(`${method} ${path}`)
         return { ok: false, error: 'That Hermes is no longer shown.' }
@@ -48,6 +48,9 @@ beforeEach(() => {
         return { ok: true, result: { ok: true } }
       }
       writes.push({ host: shown, path })
+      // A plugin update first asks for consent; its acceptance is a second POST, the one behind the dialog.
+      if (method === 'POST' && path.endsWith('/update') && (body as { accept_capabilities?: boolean } | undefined)?.accept_capabilities !== true)
+        return { ok: true, result: { consent_required: true, delta_lines: ['Adds a tool'] } }
       return { ok: true, result: {} }
     },
     // Main sends an unpinned call to the dashboard shown when it is sent.
@@ -240,6 +243,33 @@ describe('Plugins tab destructive asks across a shown-dashboard switch (desktop#
       expect(pluginWrites()).toEqual([{ host: HOST_A, path: '/api/dashboard/agent-plugins/plugin-on-a' }])
       // Pinned to the instance's own dashboard, so main could refuse it had the shown one changed.
       expect(pins.filter(pin => pin.method === 'DELETE')).toEqual([{ method: 'DELETE', path: '/api/dashboard/agent-plugins/plugin-on-a', host: HOST_A }])
+    } finally {
+      act(() => root.unmount())
+      act(() => dialogs.unmount())
+    }
+  })
+
+  it('an Update consent answered on another dashboard sends no second update there', async () => {
+    localStorage.setItem('conduit.capabilities.tab', 'plugins')
+    const dialogs = await mountDialogs()
+    const { draw, root } = await open()
+    try {
+      draw(HOST_A)
+      await settle()
+      act(() => rowButton('plugin-on-a').click())
+      await settle()
+      act(() => byText('button.secondary', 'Update').click())
+      await settle()
+      expect(document.body.textContent).toContain('Plugin requires approval for plugin-on-a')
+      // The update request itself went to A, before the consent was asked.
+      expect(pluginWrites()).toEqual([{ host: HOST_A, path: '/api/dashboard/agent-plugins/plugin-on-a/update' }])
+
+      shown = HOST_B
+      draw(HOST_B)
+      await settle()
+      // The consent died with A's tab: no acceptance re-POST, on B or anywhere.
+      expect(document.body.textContent).not.toContain('Plugin requires approval for plugin-on-a')
+      expect(pluginWrites()).toEqual([{ host: HOST_A, path: '/api/dashboard/agent-plugins/plugin-on-a/update' }])
     } finally {
       act(() => root.unmount())
       act(() => dialogs.unmount())
