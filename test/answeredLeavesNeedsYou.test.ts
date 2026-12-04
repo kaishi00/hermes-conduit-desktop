@@ -113,6 +113,23 @@ describe("a question answered on Hermes' card here leaves the Needs you list (is
     expect(hook.result().rows.map(r => r.id)).toEqual(['w-conduit-push-a'])
     hook.unmount()
   })
+
+  it('takes the older of two rows asking the same words, never the newer one', async () => {
+    const now = Date.now()
+    // Both listed when the question is answered: the wait that was open then is the older one, as `rowCards` reads them.
+    const two = {
+      card_answers: true,
+      waiting: [...listed(10, 'conduit-push-a').waiting, ...listed((now + 60_000) / 1000, 'conduit-push-b').waiting]
+    }
+    http.mockResolvedValue(two)
+    const hook = renderHook(() => useWaiting(true, ['furina']), undefined)
+    await settle()
+    expect(hook.result().rows.map(r => r.id)).toEqual(['w-conduit-push-b', 'w-conduit-push-a'])
+    await lockAnswer(asked(), 'q0', 'Yes')
+    await settle()
+    expect(hook.result().rows.map(r => r.id)).toEqual(['w-conduit-push-b'])
+    hook.unmount()
+  })
 })
 
 describe('rowAnsweredHere', () => {

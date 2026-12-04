@@ -103,7 +103,13 @@ export function useWaiting(connected: boolean, profiles: readonly string[]) {
       }
       // A question answered here leaves the list, the counts and the chat's waiting mark with its card, not at the
       // next read the plugin drops the row in (which, without a card holding the short pace, can be the 20 s poll).
-      const merged = [...byProfile.current.values()].flat().filter(row => !rowSettled(row) && !rowAnsweredHere(row)).sort((a, b) => b.at - a.at)
+      // Oldest first, as `rowCards` offers rows its answers: `rowAnsweredHere` claims an answer for the row it takes, and
+      // the wait that was open when the question was answered is that one, not a later row asking the same words.
+      const merged = [...byProfile.current.values()]
+        .flat()
+        .sort((a, b) => a.at - b.at)
+        .filter(row => !rowSettled(row) && !rowAnsweredHere(row))
+        .sort((a, b) => b.at - a.at)
       // Same rows as before and nothing settled since: keep the old array, so nothing downstream re-runs.
       const revision = settlementRevision()
       const unchanged = revision === publishedRevision.current
