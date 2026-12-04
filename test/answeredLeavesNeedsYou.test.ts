@@ -182,4 +182,21 @@ describe('rowAnsweredHere', () => {
     )
     expect(rowAnsweredHere(approval)).toBe(false)
   })
+
+  it('never takes a decision-less batch on its summary: one answer is not the whole row', () => {
+    // A plugin before 0.215.0 lists a batch of two as one row whose summary is all it carries; its first answer must not
+    // take the row while the other question still waits.
+    const [batch] = waitingFromResponse(
+      { waiting: [{ id: 'w-batch', kind: 'question', session_ids: ['live-1'], title: 'Release', summary: 'Which day?', questions: 2, at: 10 }] },
+      'furina'
+    )
+    noteQuestionAnswered('live-1', 'Which day?', Date.now())
+    expect(rowAnsweredHere(batch)).toBe(false)
+    // A single question answering the same words is taken, as it is on #1284's merged path.
+    const [single] = waitingFromResponse(
+      { waiting: [{ id: 'w-single', kind: 'question', session_ids: ['live-1'], title: 'Release', summary: 'Which day?', questions: 1, at: 10 }] },
+      'furina'
+    )
+    expect(rowAnsweredHere(single)).toBe(true)
+  })
 })

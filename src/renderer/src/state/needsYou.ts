@@ -245,14 +245,15 @@ function takesAnswers(ids: readonly string[], questions: readonly { question: st
  */
 export function rowAnsweredHere(row: WaitingRow): boolean {
   // A question row from a plugin without `card_answers` carries no `decision`, and one whose question this app could not
-  // parse carries no `question`: its summary is all it has to hold the words answered on Hermes' card. An approval's row
-  // carries no question at all, so it is never taken for one.
+  // parse carries no `question`: its summary is all it has to hold the words answered on Hermes' card. A batch's summary
+  // stands for no one of its questions, so only a single-question row is matched by it. An approval's row carries no
+  // question at all, so it is never taken for one.
   if (row.kind !== 'question') return false
   const questions = row.decision?.questions.length
     ? row.decision.questions
     : row.question
       ? [{ question: row.question.text }]
-      : row.summary
+      : row.questions <= 1 && row.summary
         ? [{ question: row.summary }]
         : []
   return !!questions.length && takesAnswers(row.sessionIds, questions, row.id, row.at)
