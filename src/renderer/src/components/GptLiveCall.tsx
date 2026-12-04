@@ -503,6 +503,18 @@ export function GptLiveCall({
     }, OPENING_FALLBACK_MS)
   }
 
+  // The user's finished turn, heard live or said during a reconnect: it's what the next delegation asks for.
+  const userFinished = (text: string) => {
+    words.current = { done: [words.current.done, text].filter(Boolean).join(' '), open: '' }
+    keep('user', text)
+    // With a request held, these words may be the answer: then they're spent on it.
+    const answered = askFirst.current.userFinished(text)
+    if (answered) {
+      words.current = { done: '', open: '' }
+      carryOut(answered)
+    }
+  }
+
   const handle = (event: ServerEvent) => {
     switch (event.type) {
       case 'started':
@@ -514,16 +526,17 @@ export function GptLiveCall({
           rejoining.current = false
           if (!ending.current) setPhase('listening')
           const session = pc.current
-          const rejoin = (words: string | null) => {
+          const rejoin = (said: string | null) => {
             if (ended.current) return
             // Dropped again while Hermes transcribed: the words go with the next rejoin.
-            if (pc.current !== session) return void (words && gap.current.carry(words))
-            if (words) {
-              keep('user', words)
-              closeLine('user', words)
+            if (pc.current !== session) return void (said && gap.current.carry(said))
+            // The words said meanwhile are the user's finished turn: a request, a goodbye or an answer, as if heard live.
+            if (said) {
+              closeLine('user', said)
+              userFinished(said)
             }
-            const told = append(words ? rejoinNoteWith(gapNote(words)) : REJOIN_NOTE, 'speakable', null)
-            trace.current?.step(told ? `Reconnected: rejoin note sent${words ? ' with the words said meanwhile' : ''}` : 'Reconnected: rejoin note not sent')
+            const told = append(said ? rejoinNoteWith(gapNote(said)) : REJOIN_NOTE, 'speakable', null)
+            trace.current?.step(told ? `Reconnected: rejoin note sent${said ? ' with the words said meanwhile' : ''}` : 'Reconnected: rejoin note not sent')
             for (const [text, channelName, delegationId] of held.current.splice(0)) append(text, channelName, delegationId)
           }
           // Nothing was recorded: the note goes now, without waiting on a transcription.
@@ -550,16 +563,8 @@ export function GptLiveCall({
       case 'turnDone':
         trace.current?.step(`Turn done: ${event.role}`)
         if (event.role === 'user') {
-          const text = event.transcript.trim() || words.current.open.trim()
-          words.current = { done: [words.current.done, text].filter(Boolean).join(' '), open: '' }
           closeLine('user', event.transcript)
-          keep('user', text)
-          // With a request held, these words may be the answer: then they're spent on it.
-          const answered = askFirst.current.userFinished(text)
-          if (answered) {
-            words.current = { done: '', open: '' }
-            carryOut(answered)
-          }
+          userFinished(event.transcript.trim() || words.current.open.trim())
         } else if (event.role === 'assistant') {
           closeLine('assistant', event.transcript)
           keep('assistant', event.transcript)

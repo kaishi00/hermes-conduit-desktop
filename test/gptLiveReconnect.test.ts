@@ -3,13 +3,14 @@ import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { settle } from './hookHarness'
-import { REJOIN_NOTE } from '../src/renderer/src/state/gptLive'
+import { NOTHING_TO_SEND, REJOIN_NOTE } from '../src/renderer/src/state/gptLive'
 
 // Issue 3874: a GPT-Live call whose connection drops opens a new session for the same call, with the call so far.
 
 const bodies: Record<string, unknown>[] = []
 let refuse = false
 let answerNo = false
+let gaEvents = false
 vi.mock('../src/renderer/src/gateway', () => ({
   gateway: {
     http: async (method: string, path: string, body?: Record<string, unknown>) => {
@@ -17,7 +18,7 @@ vi.mock('../src/renderer/src/gateway', () => ({
         bodies.push(body ?? {})
         if (refuse) throw new Error('No network.')
         if (answerNo) return { ok: false, detail: 'GPT-Live is off on this host.' }
-        return { ok: true, auth: 'subscription', transport: { type: 'webrtc', sdp: 'v=0 answer' }, briefing_applied: true }
+        return { ok: true, auth: 'subscription', ...(gaEvents ? { events: 'ga' } : {}), transport: { type: 'webrtc', sdp: 'v=0 answer' }, briefing_applied: true }
       }
       return {}
     }
@@ -28,6 +29,7 @@ vi.mock('../src/renderer/src/gateway', () => ({
 }))
 
 const transcribed: string[] = []
+let tones = 0
 vi.mock('../src/renderer/src/state/voice', async original => ({
   ...(await original<typeof import('../src/renderer/src/state/voice')>()),
   transcribe: async (_audio: string, mime: string) => {
@@ -60,7 +62,9 @@ beforeEach(() => {
   channels.length = 0
   refuse = false
   answerNo = false
+  gaEvents = false
   transcribed.length = 0
+  tones = 0
   localStorage.clear()
   const track = { stop() {}, getSettings: () => ({}), label: 'mic', enabled: true }
   ;(navigator as unknown as { mediaDevices: unknown }).mediaDevices = {
@@ -77,6 +81,7 @@ beforeEach(() => {
       return { connect() {}, disconnect() {}, getByteTimeDomainData() {}, getFloatTimeDomainData: (out: Float32Array) => out.fill(0.3), fftSize: 256 }
     }
     createOscillator() {
+      tones += 1
       return { frequency: {}, connect: () => ({ connect() {} }), start() {}, stop() {} }
     }
     createGain() {
@@ -137,12 +142,12 @@ const said = (channel: Channel) => channel.sent.map(text => JSON.stringify(JSON.
 
 const GptLiveCallRef: { current: unknown } = { current: null }
 
-async function startCall() {
+async function startCall(onSay: (text: string) => void = () => {}) {
   const path = '../src/renderer/src/components/GptLiveCall'
   const mod = (await import(/* @vite-ignore */ path)) as { GptLiveCall: unknown }
   const host = document.createElement('div')
   const root = createRoot(host)
-  const props = { profile: 'default', chatId: 'c1', items: [], onSay: () => {}, running: false, turnsDone: 0, lastReply: '', onEnd: () => {} }
+  const props = { profile: 'default', chatId: 'c1', items: [], onSay, running: false, turnsDone: 0, lastReply: '', onEnd: () => {} }
   GptLiveCallRef.current = mod.GptLiveCall
   act(() => root.render(createElement(mod.GptLiveCall as never, props)))
   for (let i = 0; i < 6; i++) await settle()
@@ -178,6 +183,28 @@ class FakeMediaRecorder {
 }
 
 describe('a GPT-Live call that drops (issue 3874)', () => {
+  it('takes the words said while it reconnected as the request, with GA events too', async () => {
+    ;(globalThis as unknown as { MediaRecorder: unknown }).MediaRecorder = FakeMediaRecorder
+    gaEvents = true
+    const asked: string[] = []
+    try {
+      const { root } = await startCall(text => asked.push(text))
+      deliver(channels[0]!, { type: 'session.started' })
+      fail(peers[0]!)
+      for (let i = 0; i < 6; i++) await settle()
+      deliver(channels[1]!, { type: 'session.started' })
+      for (let i = 0; i < 6; i++) await settle()
+      // GA delegations carry no text: the request is the user's own words, here the ones said meanwhile.
+      deliver(channels[1]!, { type: 'session.delegation.created', delegation: { id: 'd1', target: 'client' } })
+      for (let i = 0; i < 6; i++) await settle()
+      expect(said(channels[1]!).join('\n')).not.toContain(JSON.stringify(NOTHING_TO_SEND).slice(1, 40))
+      expect(asked.join('\n')).toContain('take the next exit')
+      act(() => root.unmount())
+    } finally {
+      delete (globalThis as unknown as { MediaRecorder?: unknown }).MediaRecorder
+    }
+  })
+
   it('records the microphone while it reconnects and gives the new session those words', async () => {
     ;(globalThis as unknown as { MediaRecorder: unknown }).MediaRecorder = FakeMediaRecorder
     FakeMediaRecorder.made = 0
@@ -237,6 +264,28 @@ describe('a GPT-Live call that drops (issue 3874)', () => {
     expect(bodies).toHaveLength(5)
     expect(host.textContent).toContain('No network.')
     act(() => root.unmount())
+  })
+
+  it('plays the drop cue once for a drop, not again on its retries', async () => {
+    ;(globalThis as unknown as { MediaRecorder: unknown }).MediaRecorder = FakeMediaRecorder
+    try {
+      const { root } = await startCall()
+      deliver(channels[0]!, { type: 'session.started' })
+      vi.useFakeTimers()
+      refuse = true
+      fail(peers[0]!)
+      for (let i = 0; i < 3; i++) {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(3_000)
+        })
+      }
+      expect(bodies.length).toBeGreaterThan(2)
+      // One cue: two notes.
+      expect(tones).toBe(2)
+      act(() => root.unmount())
+    } finally {
+      delete (globalThis as unknown as { MediaRecorder?: unknown }).MediaRecorder
+    }
   })
 
   it('waits out a short disconnect, and reconnects after 6 s of one', async () => {
