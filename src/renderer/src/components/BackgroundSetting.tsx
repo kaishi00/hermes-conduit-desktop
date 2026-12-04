@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { t } from '@shared/i18n'
 import { isHex } from '../state/appearance'
 import {
@@ -172,12 +172,15 @@ export function BackgroundSetting({ dark, host = '', bot = null, bots = [] }: { 
     setBackground(readScope(host, editingBot))
     setOwned(readBotBackgrounds()[host] ?? {})
   }
+  // The late drop below re-reads whatever scope is on screen by then, not the one Settings opened with.
+  const rereadNow = useRef(reread)
+  rereadNow.current = reread
 
   // Opening Settings asks main whether the pictures' copies are still there; one that's gone is dropped, so Settings doesn't claim it.
   useEffect(() => {
     let open = true
     void dropMissingPicture().then(dropped => {
-      if (dropped && open) reread()
+      if (dropped && open) rereadNow.current()
     })
     return () => {
       open = false
@@ -206,6 +209,7 @@ export function BackgroundSetting({ dark, host = '', bot = null, bots = [] }: { 
   /** Give the bot its own background: the Everywhere pick as the start, its picture copied so the two can change apart. */
   const giveOwn = async () => {
     if (!editingBot) return
+    const name = editingBot.name
     setGiveFailed(false)
     const start = readBackground()
     let own = withoutPicture(start)
@@ -218,7 +222,9 @@ export function BackgroundSetting({ dark, host = '', bot = null, bots = [] }: { 
         return
       }
     }
-    update(own)
+    // Saved for the bot it was asked for, even if Settings moved on during the copy.
+    saveBotBackground(host, name, own)
+    rereadNow.current()
   }
   const reset = async () => {
     if (!editingBot) return
