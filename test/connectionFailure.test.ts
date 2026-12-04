@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { connectionFailureKind, isLocalNetworkAddress, troubleshootingTopic } from '../src/main/connectionFailure'
+import { connectionFailureKind, connectionFailureMessage, isLocalNetworkAddress, troubleshootingTopic } from '../src/main/connectionFailure'
 import { trustSystemRoots } from '../src/main/systemRoots'
 
 const failed = (code: string) => new TypeError('fetch failed', { cause: Object.assign(new Error(code), { code }) })
@@ -24,6 +24,7 @@ describe('connection failures', () => {
     expect(connectionFailureKind(unreachable('192.168.1.20'), 'darwin')).toBe('localNetworkBlocked')
     expect(connectionFailureKind(unreachable('fe80::1'), 'darwin')).toBe('localNetworkBlocked')
     expect(connectionFailureKind(new TypeError('fetch failed', { cause: new AggregateError([Object.assign(new Error('x'), { code: 'EHOSTUNREACH', address: '10.0.0.5' })]) }), 'darwin')).toBe('localNetworkBlocked')
+    expect(connectionFailureMessage('localNetworkBlocked')).toMatch(/Local Network \(add Conduit there if it isn’t listed\)/)
     // Not a Mac, not a local address, or not a host unreachable: the plain message.
     expect(connectionFailureKind(unreachable('192.168.1.20'), 'win32')).toBe('unreachable')
     expect(connectionFailureKind(unreachable('100.101.102.103'), 'darwin')).toBe('unreachable')

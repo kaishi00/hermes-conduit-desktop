@@ -88,7 +88,7 @@ export function connectionFailureMessage(kind: ConnectionFailureKind): string {
     case 'unreachable':
       return t('Conduit could not connect to the dashboard at this address. Make sure the dashboard is running and that this device can reach it.')
     case 'localNetworkBlocked':
-      return t('Conduit couldn’t reach the dashboard at this local address. If the Hermes machine is on and the dashboard is running, macOS may be blocking Conduit: turn it on in System Settings > Privacy & Security > Local Network, then try again.')
+      return t('Conduit couldn’t reach the dashboard at this local address. If the Hermes machine is on and the dashboard is running, macOS may be blocking Conduit: turn it on in System Settings > Privacy & Security > Local Network (add Conduit there if it isn’t listed), then try again.')
     case 'tlsUntrusted':
       return t(
         'Conduit reached the server, but this computer doesn’t trust its TLS certificate. If you use your own certificate authority, install its root certificate in this computer’s trusted certificates, then try again.'
