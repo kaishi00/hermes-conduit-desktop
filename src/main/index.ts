@@ -1798,6 +1798,8 @@ function macMenu(): Menu {
     if (front && chatBrowserWindows.has(front) && !front.isDestroyed()) front.webContents.send(IPC.menu, action)
     else command(action)()
   }
+  // Record goes the same way: the chat in front, a chat window's or else the main window's (issue 1173).
+  const frontChat = textSize
   const go = currentRailSections.slice(0, 6).map((section, i) => ({
     label: railSectionLabel(section),
     accelerator: `Cmd+${i + 1}`,
@@ -1845,9 +1847,23 @@ function macMenu(): Menu {
         { role: 'togglefullscreen' }
       ]
     },
-    { label: t('Chat'), submenu: [{ label: t('Stop'), accelerator: 'Cmd+.', click: command('stop') }] },
+    {
+      label: t('Chat'),
+      submenu: [
+        { label: t('Stop'), accelerator: 'Cmd+.', click: command('stop') },
+        // The chat in front records: a chat's own window, else the main window's chat (issue 1173).
+        { label: t('Record'), accelerator: 'Cmd+Shift+R', click: frontChat('record') }
+      ]
+    },
     { role: 'windowMenu' },
-    { role: 'help', submenu: [{ label: t('Keyboard Shortcuts'), accelerator: 'Cmd+/', click: command('shortcuts') }] }
+    {
+      role: 'help',
+      submenu: [
+        { label: t('Keyboard Shortcuts'), accelerator: 'Cmd+/', click: command('shortcuts') },
+        // ⌘K opens the same list; the menu shows ⌘/ alone.
+        { label: t('Keyboard Shortcuts'), accelerator: 'Cmd+K', click: command('shortcuts'), visible: false, acceleratorWorksWhenHidden: true }
+      ]
+    }
   ]
   return Menu.buildFromTemplate(template)
 }

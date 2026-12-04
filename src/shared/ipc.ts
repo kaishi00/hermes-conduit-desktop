@@ -616,6 +616,8 @@ export type MenuAction =
   | 'text-smaller'
   | 'text-normal'
   | 'shortcuts'
+  /** ⌘⇧R: a recording in the composer on screen, or the running one ended as Dictate (issue 1173). */
+  | 'record'
   | 'toggle-sidebar'
   | 'toggle-workbench'
   | 'go-1'

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { glyphs, nextScale, shortcutFor, shortcutForSection, shortcutGroups, SCALES } from '../src/renderer/src/state/shortcuts'
+import { catalogKeys, glyphs, nextScale, shortcutFor, shortcutForSection, shortcutGroups, SCALES } from '../src/renderer/src/state/shortcuts'
 
 const key = (k: string, mods: { ctrl?: boolean; meta?: boolean; alt?: boolean } = {}) => ({
   key: k,
@@ -36,6 +36,32 @@ describe('shortcutFor', () => {
     expect(shortcutFor(key('n', { ctrl: true, alt: true }), false)).toBeNull()
     expect(shortcutFor(key('n'), false)).toBeNull()
     expect(shortcutFor(key('c', { ctrl: true }), false)).toBeNull()
+  })
+
+  it('records on ⌘⇧R and Ctrl+Shift+R, and never on ⌘R alone (issue 1173)', () => {
+    expect(shortcutFor({ ...key('R', { meta: true }), shiftKey: true }, true)).toBe('record')
+    expect(shortcutFor({ ...key('r', { meta: true }), shiftKey: true }, true)).toBe('record')
+    expect(shortcutFor({ ...key('R', { ctrl: true }), shiftKey: true }, false)).toBe('record')
+    expect(shortcutFor({ ...key('R', { ctrl: true }), shiftKey: true }, true)).toBeNull()
+    expect(shortcutFor(key('r', { meta: true }), true)).toBeNull()
+    expect(shortcutFor(key('r', { ctrl: true }), false)).toBeNull()
+    expect(shortcutFor({ ...key('R', { ctrl: true, alt: true }), shiftKey: true }, false)).toBeNull()
+  })
+
+  it('opens the list on ⌘K and Ctrl+K as on ⌘/', () => {
+    expect(shortcutFor(key('k', { meta: true }), true)).toBe('shortcuts')
+    expect(shortcutFor(key('K', { ctrl: true }), false)).toBe('shortcuts')
+    expect(shortcutFor(key('k', { ctrl: true }), true)).toBeNull()
+  })
+
+  it('gives no two actions the same key', () => {
+    const seen = new Map<string, string>()
+    for (const { action, key: k } of catalogKeys()) {
+      expect(seen.get(k), `${k} is ${seen.get(k)}'s and ${action}'s`).toBeUndefined()
+      seen.set(k, action)
+    }
+    // Shift with a key's own key reads as the shifted action, else the plain one.
+    expect(shortcutFor({ ...key('n', { ctrl: true }), shiftKey: true }, false)).toBe('new-chat')
   })
 })
 
@@ -85,7 +111,7 @@ describe('glyphs and groups', () => {
 
   it('lists Quick Ask with its keys, and leaves it out without any', () => {
     expect(shortcutGroups(true, undefined, '⌥Space')[0].rows.at(-1)?.keys).toEqual(['⌥Space'])
-    expect(shortcutGroups(true)[0].rows).toHaveLength(9)
+    expect(shortcutGroups(true)[0].rows).toHaveLength(11)
   })
 
   it('lists Start Live Call with its keys after Quick Ask, and leaves it out without any', () => {
@@ -94,7 +120,7 @@ describe('glyphs and groups', () => {
       ['Quick Ask', 'Alt+Space'],
       ['Start Live Call', 'Ctrl+Alt+L']
     ])
-    expect(shortcutGroups(false, undefined, 'Alt+Space', null)[0].rows).toHaveLength(10)
+    expect(shortcutGroups(false, undefined, 'Alt+Space', null)[0].rows).toHaveLength(12)
   })
 
   it('lists Call in This Chat with its keys after Start Live Call, and leaves it out without any', () => {
@@ -103,13 +129,36 @@ describe('glyphs and groups', () => {
       ['Start Live Call', 'Ctrl+Alt+L'],
       ['Call in This Chat', 'Ctrl+Alt+K']
     ])
-    expect(shortcutGroups(false, undefined, 'Alt+Space', 'Ctrl+Alt+L', null)[0].rows).toHaveLength(11)
+    expect(shortcutGroups(false, undefined, 'Alt+Space', 'Ctrl+Alt+L', null)[0].rows).toHaveLength(13)
   })
 
   it('lists the chat tabs’ keys, Ctrl on a Mac too', () => {
     const tabsOf = (mac: boolean) => shortcutGroups(mac)[0].rows.filter(r => r.title.endsWith('Tab')).map(r => r.keys[0])
     expect(tabsOf(false)).toEqual(['Ctrl+Tab', 'Ctrl+Shift+Tab'])
     expect(tabsOf(true)).toEqual(['⌃⇥', '⌃⇧⇥'])
+  })
+
+  it('lists Record and Send voice message after Stop, on both platforms (issue 1173)', () => {
+    const rowsOf = (mac: boolean) => {
+      const rows = shortcutGroups(mac)[0].rows
+      const at = rows.findIndex(r => r.title === 'Stop')
+      return rows.slice(at + 1, at + 3).map(r => [r.title, r.keys])
+    }
+    expect(rowsOf(true)).toEqual([
+      ['Record', ['⌘⇧R']],
+      ['Send voice message', ['⌘↩']]
+    ])
+    expect(rowsOf(false)).toEqual([
+      ['Record', ['Ctrl+Shift+R']],
+      ['Send voice message', ['Ctrl+Enter']]
+    ])
+    expect(glyphs('record', true)).toBe('⌘⇧R')
+    expect(glyphs('record', false)).toBe('Ctrl+Shift+R')
+  })
+
+  it('lists ⌘K beside ⌘/ for the list itself', () => {
+    expect(shortcutGroups(true).at(-1)?.rows[0]?.keys).toEqual(['⌘/', '⌘K'])
+    expect(shortcutGroups(false).at(-1)?.rows[0]?.keys).toEqual(['Ctrl+/', 'Ctrl+K'])
   })
 })
 

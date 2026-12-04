@@ -3,6 +3,7 @@ import { RING_FRESH_MS, usePlanLimits } from '../state/planLimits'
 import { setKeptAnswersHost } from '../state/keptAnswers'
 import { approvalMark } from '../state/approvalMode'
 import { applyScale, nextScale, readScale, scaleFromStorage, scaleStep, shortcutFor, wheelSteps } from '../state/shortcuts'
+import { pressRecord } from '../state/recordKey'
 import { forgetChatCategory } from '../state/chatCategories'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { t } from '@shared/i18n'
@@ -156,6 +157,24 @@ export function ChatWindow({ chat: request }: { chat: ChatWindowRequest }) {
       offMenu()
     }
   }, [request.docked])
+  // ⌘⇧R, Ctrl+Shift+R off a Mac, records in this chat's composer (issue 1173): docked, the main window passes it on.
+  useEffect(() => {
+    const mac = window.conduit.platform === 'darwin'
+    const onKey = (event: KeyboardEvent) => {
+      // On a Mac the Chat menu's Record arrives as its command.
+      if (mac || shortcutFor(event, false) !== 'record') return
+      event.preventDefault()
+      pressRecord()
+    }
+    window.addEventListener('keydown', onKey)
+    const offMenu = window.conduit.onMenu(action => {
+      if (action === 'record') pressRecord()
+    })
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      offMenu()
+    }
+  }, [])
   useEffect(() => {
     const off = window.conduit.onStatus(setStatus)
     void window.conduit.status().then(s => setStatus(current => current ?? s))
