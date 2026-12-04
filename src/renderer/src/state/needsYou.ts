@@ -122,7 +122,8 @@ export function waitingFromResponse(body: unknown, profile?: string): WaitingRow
     const work = typeof item.work === 'string' ? item.work.trim() : ''
     const reason = typeof item.reason === 'string' && WORK_WAITS.includes(item.reason) ? (item.reason as WorkWait) : undefined
     if (typeof item.id !== 'string') continue
-    if (item.kind !== 'approval' && item.kind !== 'question' && !(item.kind === 'workstream' && work && reason)) continue
+    // A reason this app doesn't know yet still lists the row, as "Needs you": the bot's count includes it.
+    if (item.kind !== 'approval' && item.kind !== 'question' && !(item.kind === 'workstream' && work)) continue
     const at = typeof item.at === 'number' ? item.at : 0
     const room = typeof item.room === 'string' ? item.room.trim() : ''
     rows.push({
@@ -136,7 +137,7 @@ export function waitingFromResponse(body: unknown, profile?: string): WaitingRow
       profile,
       ...(room ? { roomId: room } : {}),
       ...(work ? { work } : {}),
-      ...(item.kind === 'workstream' ? { reason } : {}),
+      ...(item.kind === 'workstream' && reason ? { reason } : {}),
       ...(cards && item.kind === 'question' && rowDecision(item.decision) ? { decision: rowDecision(item.decision) } : {})
     })
   }
