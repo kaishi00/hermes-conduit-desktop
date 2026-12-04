@@ -518,7 +518,7 @@ export function BotEditor({ bot, among = [], onClose, onSaved }: Props) {
               reasoning={{
                 value: reasoning.picked,
                 levels: REASONING_LEVELS,
-                disabled: reasoning.saved === null,
+                disabled: reasoning.saved === null || saving,
                 onChange: level => {
                   if (level) setReasoning(current => ({ ...current, picked: level }))
                 }
