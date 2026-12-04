@@ -39,6 +39,8 @@ export interface ContentRow {
   key: string
   /** The chat to open: the listed row when there is one. */
   row: ChatRow
+  /** The list holds this chat (shown or filtered out), so its row's right-click menu applies; the phone's row.session. */
+  known: boolean
   snippet: SnippetRun[]
 }
 
@@ -195,7 +197,7 @@ export function contentRows(hits: ContentHit[], listed: ChatRow[], known: ChatRo
     const key = scoped(row.profile, row.id)
     if (shown.has(key)) return []
     shown.add(key)
-    return [{ key, row, snippet: hit.snippet }]
+    return [{ key, row, known: !!knownRow, snippet: hit.snippet }]
   })
 }
 

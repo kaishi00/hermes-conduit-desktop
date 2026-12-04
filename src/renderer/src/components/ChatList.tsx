@@ -1171,7 +1171,19 @@ export function ChatList({
               ) : null}
             </div>
             {contentMatches.map(match => (
-              <div key={match.key} className="row-wrap">
+              // A chat the list holds keeps its row's right-click menu, opened where the click was (desktop#1254), as the phone's match keeps its row actions.
+              <div
+                key={match.key}
+                className="row-wrap"
+                onContextMenu={
+                  hasActions && match.known
+                    ? e => {
+                        e.preventDefault()
+                        rowHandlers.menuAt(match.row, e.clientX, e.clientY)
+                      }
+                    : undefined
+                }
+              >
                 <button
                   className="row"
                   aria-current={match.row.id === selectedId ? 'true' : undefined}
