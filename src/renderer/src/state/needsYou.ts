@@ -128,9 +128,9 @@ export function waitingFromResponse(body: unknown, profile?: string): WaitingRow
     const room = typeof item.room === 'string' ? item.room.trim() : ''
     const sessionIds = Array.isArray(item.session_ids) ? item.session_ids.filter((s): s is string => typeof s === 'string') : []
     rows.push({
-      // A workstream's own row is named by its ref, which every bot counts from W1: its profile and chat keep two bots'
-      // (or two hosts') apart, while one Hermes saved at two addresses still lists it once, as a question's row.
-      id: item.kind === 'workstream' ? `work-${profile ?? ''}-${work}-${sessionIds[0] ?? ''}` : item.id,
+      // A workstream's own row is named by its ref, which every bot counts from W1: its profile, chat and when it last
+      // changed keep two bots' (or two hosts') apart, while one Hermes saved at two addresses still lists it once.
+      id: item.kind === 'workstream' ? `work-${profile ?? ''}-${work}-${sessionIds[0] ?? ''}-${typeof item.at === 'number' ? item.at : ''}` : item.id,
       kind: item.kind,
       sessionIds,
       title: cleanTitle(typeof item.title === 'string' ? item.title : '') || 'A chat',

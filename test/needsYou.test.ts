@@ -88,10 +88,10 @@ describe('the waiting list', () => {
     )
     expect(rows.map(r => [r.id, r.kind, r.work, r.reason])).toEqual([
       ['a1', 'approval', 'W1', undefined],
-      ['work-Conduit Chan-W2-w-2', 'workstream', 'W2', 'interrupted'],
+      ['work-Conduit Chan-W2-w-2-20', 'workstream', 'W2', 'interrupted'],
       ['q1', 'question', 'W3', undefined],
-      ['work-Conduit Chan-W6-w-6', 'workstream', 'W6', 'needs_you'],
-      ['work-Conduit Chan-W4-w-4', 'workstream', 'W4', undefined]
+      ['work-Conduit Chan-W6-w-6-8', 'workstream', 'W6', 'needs_you'],
+      ['work-Conduit Chan-W4-w-4-5', 'workstream', 'W4', undefined]
     ])
     // The Work panel answers a workstream's approval and a workstream waiting on its own; a question is answered in its chat.
     expect(rows.map(opensWork)).toEqual([true, true, false, true, true])
