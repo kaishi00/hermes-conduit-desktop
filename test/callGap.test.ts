@@ -75,6 +75,24 @@ describe('a call gap', () => {
     expect(await gap.finish()).toBeNull()
   })
 
+  it('gives a later finish the words an earlier one could not deliver, when the two overlap', async () => {
+    const replies: ((words: string) => void)[] = []
+    const gap = new CallGap(undefined, () => fakeRecorder(new Blob(['pcm'])).recorder, () => new Promise(resolve => replies.push(resolve)))
+    gap.begin(stream)
+    // Drop 1's words are still with Hermes when the call drops again and its new session starts.
+    const first = gap.finish()
+    void first.then(words => words && gap.carry(words))
+    gap.begin(stream)
+    const second = gap.finish()
+    expect(gap.pending).toBe(true)
+    await Promise.resolve()
+    await Promise.resolve()
+    replies[1]!('then left')
+    replies[0]!('take the next exit')
+    expect(await second).toBe('take the next exit then left')
+    expect(gap.pending).toBe(false)
+  })
+
   it('stops recording when the call ends', () => {
     const { recorder, log } = fakeRecorder(new Blob(['pcm']))
     const gap = new CallGap(undefined, () => recorder)

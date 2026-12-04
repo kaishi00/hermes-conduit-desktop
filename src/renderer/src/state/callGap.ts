@@ -113,6 +113,8 @@ export class CallGap {
   private muted = false
   // Words a drop's call couldn't give the model (it dropped again first): they go with the next gap's.
   private carried: string | null = null
+  private inFlight = 0
+  private finishing: Promise<void> = Promise.resolve()
 
   constructor(
     private readonly profile: string | undefined,
@@ -126,7 +128,7 @@ export class CallGap {
 
   /** Whether `finish` has anything to give: a recording, or words carried over. */
   get pending(): boolean {
-    return this.recorder !== null || this.carried !== null
+    return this.recorder !== null || this.carried !== null || this.inFlight > 0
   }
 
   /** Keeps words the call couldn't deliver for the next `finish`. */
@@ -155,14 +157,33 @@ export class CallGap {
     else this.recorder?.resume()
   }
 
-  async finish(): Promise<string | null> {
+  /**
+   * The words said during the drop, with any carried over. An earlier `finish` still transcribing is waited for,
+   * and words its caller carries (the call dropped again meanwhile) come with this one. Not async on purpose:
+   * the caller's `then` on an earlier finish runs before a later finish reads what was carried.
+   */
+  finish(): Promise<string | null> {
     const recorder = this.recorder
-    const carried = this.carried
     this.recorder = null
-    this.carried = null
-    const blob = recorder ? await recorder.stop() : null
-    const words = blob ? await this.words(blob, this.profile) : null
-    return [carried, words].filter(Boolean).join(' ') || null
+    const earlier = this.finishing
+    this.inFlight += 1
+    const run = (async () => {
+      try {
+        const blob = recorder ? await recorder.stop() : null
+        const words = blob ? await this.words(blob, this.profile) : null
+        await earlier
+        const carried = this.carried
+        this.carried = null
+        return [carried, words].filter(Boolean).join(' ') || null
+      } finally {
+        this.inFlight -= 1
+      }
+    })()
+    this.finishing = run.then(
+      () => undefined,
+      () => undefined
+    )
+    return run
   }
 
   cancel(): void {
