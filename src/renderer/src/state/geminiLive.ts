@@ -363,7 +363,6 @@ export function geminiThinkingChoice(): ThinkingChoice {
   }
 }
 
-/** What a call's setup asks for; null is no thinking level. */
 /** Whether a model takes a thinking level: Gemini 4 Live and later. A host that names an older one
  *  (CONDUIT_GEMINI_LIVE_MODEL) gets its fast mode, since a thinking setup would be refused there. */
 export const modelThinks = (model: string): boolean => {
@@ -371,6 +370,7 @@ export const modelThinks = (model: string): boolean => {
   return !['gemini-2', 'gemini-3', 'gemini-live-2', 'gemini-live-3'].some(old => name.includes(old))
 }
 
+/** What a call's setup asks for; null is no thinking level. */
 export const geminiThinking = (): Thinking | null => {
   const choice = geminiThinkingChoice()
   return choice === 'OFF' ? null : choice
