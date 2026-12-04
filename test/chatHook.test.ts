@@ -1306,6 +1306,33 @@ describe("the profile's approval mode (issue 1061)", () => {
     expect(approvalMark(hook.result().chat)).toEqual({ mode: 'manual', held: false })
   })
 
+  it('reads the history again after a typed alias resolves to /undo', async () => {
+    withConfig(() => 'smart')
+    const conduit = (window as unknown as { conduit: Record<string, unknown> }).conduit
+    const base = conduit.rpcOutcome as (method: string, params: Record<string, unknown>) => Promise<unknown>
+    const ran: string[] = []
+    let resumes = 0
+    conduit.rpcOutcome = (method: string, params: Record<string, unknown>) => {
+      if (method === 'session.resume') resumes += 1
+      if (method !== 'slash.exec') return base(method, params)
+      ran.push(String(params.command))
+      return Promise.resolve(
+        ran.length === 1
+          ? { ok: true, result: { type: 'alias', target: '/undo' } }
+          : { ok: true, result: { type: 'output', output: 'Undid the last turn' } },
+      )
+    }
+    const hook = mount(chatInApp, { storedId: 'a', connected: true, url: 'h1' })
+    await settle()
+    const before = resumes
+    await act(async () => {
+      await hook.result().command('/takeback', [])
+    })
+    await settle()
+    expect(ran).toEqual(['/takeback', '/undo'])
+    expect(resumes).toBeGreaterThan(before)
+  })
+
   it("shows YOLO held on in a new chat when the profile's mode is off, and the chat's switch writes nothing", async () => {
     withConfig(() => 'off')
     const hook = mount(chatInApp, { storedId: null, connected: true, url: 'h1' })
