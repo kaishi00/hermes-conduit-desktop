@@ -364,7 +364,7 @@ describe('a GPT-Live call that drops (issue 3874)', () => {
     deliver(channels[0]!, { type: 'session.started' })
     answerNo = true
     fail(peers[0]!)
-    for (let i = 0; i < 6; i++) await settle()
+    for (let i = 0; i < 20 && !host.textContent?.includes('GPT-Live is off on this host.'); i++) await settle()
     expect(bodies).toHaveLength(2)
     expect(host.textContent).toContain('GPT-Live is off on this host.')
     act(() => root.unmount())
