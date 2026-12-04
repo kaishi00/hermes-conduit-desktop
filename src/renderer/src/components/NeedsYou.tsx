@@ -35,7 +35,7 @@ export function NeedsYou({ requests, waiting, listAvailable, titleFor, onOpen, o
     <main className="needs">
       <div className="needs-inner" ref={list}>
         <h1>{t('Needs you')}</h1>
-        <p className="needs-sub">{t('Approvals and questions Hermes is waiting on, in every chat.')}</p>
+        <p className="needs-sub">{t('Approvals, questions and workstreams waiting on you, in every chat.')}</p>
         {empty ? (
           <div className="needs-empty">
             <Icon name="check" />
@@ -67,7 +67,7 @@ export function NeedsYou({ requests, waiting, listAvailable, titleFor, onOpen, o
             onClick={() => ('host' in row ? onOpenOther?.(row) : onOpen(row))}
           >
             <span className={`needs-kind ${row.kind}`}>
-              <Icon name={row.kind === 'approval' ? 'code' : 'chats'} />
+              <Icon name={row.kind === 'approval' ? 'code' : row.kind === 'workstream' ? 'tasks' : 'chats'} />
               {badge ? <HostBadgeMark badge={badge} /> : null}
             </span>
             <span className="needs-body">
@@ -76,7 +76,9 @@ export function NeedsYou({ requests, waiting, listAvailable, titleFor, onOpen, o
                 <span className="meta row-time">{timeLabel(row.at)}</span>
               </span>
               <span className="meta">
-                {row.kind === 'approval'
+                {row.kind === 'workstream'
+                  ? workWaitLine(row)
+                  : row.kind === 'approval'
                   ? t('Needs your OK: {summary}', { summary: row.summary })
                   : row.questions > 1
                     ? t('{count} questions: {summary}', { count: row.questions, summary: row.summary })
@@ -89,4 +91,11 @@ export function NeedsYou({ requests, waiting, listAvailable, titleFor, onOpen, o
       </div>
     </main>
   )
+}
+
+/** What a workstream waits on when no approval or question in its chat says it: its row's line. */
+export function workWaitLine(row: WaitingRow): string {
+  if (row.reason === 'screen') return row.summary ? t('Needs you on its screen: {summary}', { summary: row.summary }) : t('Needs you on its screen')
+  if (row.reason === 'interrupted') return row.summary ? t('Cut off: {summary}', { summary: row.summary }) : t('Cut off before it finished. Continue it or resolve it.')
+  return t('Needs you')
 }

@@ -10,6 +10,11 @@
  * - A relayed question (asked in another Hermes process, so Hermes drew no
  *   card in the chat): its row's `decision` drawn as a card in the chat that
  *   asked, answered through the plugin (`rowCards`, hermes-conduit issue 3626).
+ * - Its workstreams: every one that waits on the user, the ones a bot's
+ *   "needs you" counts (cut off by a restart or a stop, asking for the bot's
+ *   screen, or an approval), each a row that opens the bot's Work panel, where
+ *   its card answers it (notifier 0.230.0, Eric 2026-12-04: the count and the
+ *   list read one list).
  * - Its questions: what a bot asked that waits past its turn (work_propose,
  *   and clarify questions kept after they ran out, notifier 0.189.0). Each is a
  *   row that opens the chat that asked, as the phone's (open-only, Eric
@@ -40,7 +45,7 @@ export function waitingPollDelay(rows: readonly WaitingRow[], failedReads: numbe
 
 export interface WaitingRow {
   id: string
-  kind: 'approval' | 'question'
+  kind: 'approval' | 'question' | 'workstream'
   /** The ids the chat goes by (stored and live). */
   sessionIds: string[]
   title: string
@@ -54,11 +59,34 @@ export interface WaitingRow {
   roomId?: string
   /** A question that waits past its turn: its card, drawn in the chat that asked. */
   question?: WorkQuestion
+  /** The workstream it waits in (its ref, notifier 0.230.0): an approval's or a workstream's row opens the bot's Work panel. */
+  work?: string
+  /** Why a workstream waits with no approval or question in its chat: cut off, or asking for the bot's screen. */
+  reason?: WorkWait
   /**
    * A relayed question's card (the row's `decision`, notifier 0.177.17), for the chat to draw when Hermes
    * drew none there; only from a plugin that takes its answer (`card_answers`, notifier 0.215.0).
    */
   decision?: { requestId: string; questions: ClarifyQuestion[] }
+}
+
+export type WorkWait = 'interrupted' | 'screen' | 'needs_you'
+const WORK_WAITS: readonly string[] = ['interrupted', 'screen', 'needs_you']
+
+/** A row the bot's Work panel answers: a workstream's approval, or a workstream waiting on its own; a question is answered in its chat. */
+export const opensWork = (row: WaitingRow): boolean => !!row.work && row.kind !== 'question'
+
+/** A profile as the waiting list names it: the main profile has no name. */
+const profileKey = (profile: string | undefined) => (profile && profile.toLowerCase() !== 'default' ? profile.toLowerCase() : '')
+
+/**
+ * What waits on the user in a bot's profile, as its "needs you" counts it: every Needs you row of that profile (its chats',
+ * its workstreams' and its questions'), so the count and the list never disagree (Eric, 2026-12-04). A plugin before
+ * 0.230.0 lists none of its workstreams, so the Work strip's own count stands when it's higher.
+ */
+export function profileWaits(rows: readonly WaitingRow[], profile: string, workCount = 0): number {
+  const name = profileKey(profile)
+  return Math.max(rows.filter(row => profileKey(row.profile) === name).length, workCount)
 }
 
 export function waitingPath(profile?: string): string {
@@ -91,7 +119,10 @@ export function waitingFromResponse(body: unknown, profile?: string): WaitingRow
   for (const raw of Array.isArray(list) ? list : []) {
     if (!raw || typeof raw !== 'object') continue
     const item = raw as Record<string, unknown>
-    if (typeof item.id !== 'string' || (item.kind !== 'approval' && item.kind !== 'question')) continue
+    const work = typeof item.work === 'string' ? item.work.trim() : ''
+    const reason = typeof item.reason === 'string' && WORK_WAITS.includes(item.reason) ? (item.reason as WorkWait) : undefined
+    if (typeof item.id !== 'string') continue
+    if (item.kind !== 'approval' && item.kind !== 'question' && !(item.kind === 'workstream' && work && reason)) continue
     const at = typeof item.at === 'number' ? item.at : 0
     const room = typeof item.room === 'string' ? item.room.trim() : ''
     rows.push({
@@ -104,6 +135,8 @@ export function waitingFromResponse(body: unknown, profile?: string): WaitingRow
       at: at > 0 && at < 1e11 ? at * 1000 : at,
       profile,
       ...(room ? { roomId: room } : {}),
+      ...(work ? { work } : {}),
+      ...(item.kind === 'workstream' ? { reason } : {}),
       ...(cards && item.kind === 'question' && rowDecision(item.decision) ? { decision: rowDecision(item.decision) } : {})
     })
   }
