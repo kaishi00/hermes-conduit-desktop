@@ -634,6 +634,8 @@ const connection = new Connection({
   openExternal: url => shell.openExternal(url),
   browserSignIn: (url, headers, signal, signedIn) => openSignInWindow({ url, headers, signal, signedIn, parent: mainWindow }),
   forgetBrowser: forgetSignInSession,
+  // A dashboard removed from this computer takes its bots' browsers with it: signed out, storage emptied (desktop#1202).
+  forgetBrowsers: url => void sharedBrowser.browser.forgetHost(url),
   createSocket,
   onStatus: status => {
     const before = shownHost

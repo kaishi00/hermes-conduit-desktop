@@ -58,7 +58,7 @@ async function until(done: () => boolean) {
   for (let i = 0; i < 200 && !done(); i++) await tick()
 }
 
-function harness(opts: { ticketsBeforeExpiry?: number; hosts?: boolean } = {}) {
+function harness(opts: { ticketsBeforeExpiry?: number; hosts?: boolean; forgetBrowsers?: (url: string) => void } = {}) {
   let session = 0
   let tickets = 0
   const log: string[] = []
@@ -100,6 +100,7 @@ function harness(opts: { ticketsBeforeExpiry?: number; hosts?: boolean } = {}) {
     onStatus: s => statuses.push(s),
     onEvent: () => undefined,
     onRequests: list => requests.push(list),
+    ...(opts.forgetBrowsers ? { forgetBrowsers: opts.forgetBrowsers } : {}),
     setTimeout: fn => timers.push(fn),
     clearTimeout: () => undefined
   })
@@ -921,6 +922,20 @@ describe('more than one Hermes', () => {
     expect(h.connection.current()).toMatchObject({ phase: 'open', url: 'https://two', hosts: [{ url: 'https://two' }] })
     h.connection.signOut()
     expect(h.connection.current()).toEqual({ phase: 'signed-out', hosts: [] })
+  })
+
+  it('clears a removed dashboard’s browsers, and nothing while locked (desktop#1202)', async () => {
+    const forgotten: string[] = []
+    const h = harness({ hosts: true, forgetBrowsers: url => forgotten.push(url) })
+    await h.connection.signIn({ url: 'https://one', method: 'token', token: 'a' })
+    await h.connection.signIn({ url: 'https://two', method: 'token', token: 'b' })
+    await tick()
+    h.connection.removeHost('https://one')
+    expect(forgotten).toEqual(['https://one'])
+    // Locked, nothing is removed: its browsers stay as they are.
+    h.connection.lock()
+    h.connection.removeHost('https://two')
+    expect(forgotten).toEqual(['https://one'])
   })
 
   it('labels the open host by the name it was given', async () => {

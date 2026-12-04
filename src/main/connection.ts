@@ -163,6 +163,8 @@ export interface ConnectionDeps {
   onEvent: (event: GatewayEventMessage) => void
   /** The questions Hermes is waiting on, whenever they change. */
   onRequests?: (requests: PendingRequest[]) => void
+  /** A dashboard left this computer: its bots' browsers are signed out and their storage emptied (sharedBrowser.ts). */
+  forgetBrowsers?: (url: string) => void
   /**
    * One of Hermes' requests that a window's own surface answers rather than Needs you (the shared browser's
    * `preview.read` and `preview.act`): the answer, or null when nothing here shows that chat, and it's declined.
@@ -657,6 +659,8 @@ export class Connection {
   /** Forgets a saved host; the open one signs out (and the next opens). */
   removeHost(url: string): void {
     if (this.locked) return
+    // Its bots' browsers go with it: their sign-ins are no longer reachable from anywhere (desktop#1202).
+    this.deps.forgetBrowsers?.(url)
     if (this.saved?.url === url) return this.signOut()
     const removed = this.deps.store.get?.(url)
     if (removed?.method === 'oidc' && removed.oidc) this.forgetOidc(removed)

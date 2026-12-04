@@ -196,6 +196,11 @@ export class SharedBrowser {
 
   private kept: Record<string, KeptBrowser> | null = null
   private saveTimer: ReturnType<typeof setTimeout> | null = null
+  /**
+   * Every key a session has been made for, remembered between runs: a dashboard removed later
+   * has its bots' partitions cleared, including those made in earlier runs (desktop#1202).
+   */
+  private known: Set<string> | null = null
 
   constructor(private readonly deps: SharedBrowserDeps) {}
 
@@ -365,6 +370,41 @@ export class SharedBrowser {
     return this.kept
   }
 
+  // --- The keys whose partitions exist ---------------------------------------
+
+  private keysPath(): string {
+    return join(app.getPath('userData'), 'shared-browser-keys.json')
+  }
+
+  /** Every key a session was made for, this run's and earlier ones'. Browser storage outlives the app. */
+  private knownKeys(): Set<string> {
+    if (this.known) return this.known
+    this.known = new Set<string>()
+    try {
+      const stored: unknown = JSON.parse(readFileSync(this.keysPath(), 'utf8'))
+      if (Array.isArray(stored)) for (const key of stored) if (typeof key === 'string' && parseBrowserKey(key)) this.known.add(key)
+    } catch {
+      // None yet, or unreadable: only this run's keys are known.
+    }
+    return this.known
+  }
+
+  /** Remembers a key before its partition is used, so a later run can clear it when its dashboard is removed. */
+  private noteKey(key: string): void {
+    const known = this.knownKeys()
+    if (known.has(key) || !parseBrowserKey(key)) return
+    known.add(key)
+    this.writeKeys()
+  }
+
+  private writeKeys(): void {
+    try {
+      writeFileAtomic(this.keysPath(), JSON.stringify([...this.knownKeys()]))
+    } catch {
+      // Not saved: the next new key writes the list again.
+    }
+  }
+
   private saveSoon(): void {
     if (this.saveTimer) clearTimeout(this.saveTimer)
     this.saveTimer = setTimeout(() => this.save(), 800)
@@ -401,6 +441,7 @@ export class SharedBrowser {
   session(key: string): Session {
     const partition = browserPartition(key)
     const pages = session.fromPartition(partition)
+    this.noteKey(key)
     if (this.sessions.has(partition)) return pages
     this.sessions.add(partition)
     // A page may copy what the user picked to copy; nothing else is granted yet (camera, location and notifications ask in a later stage).
@@ -1302,6 +1343,24 @@ export class SharedBrowser {
     delete this.loadKept()[key]
     this.saveSoon()
     await session.fromPartition(browserPartition(key)).clearStorageData()
+  }
+
+  /**
+   * A dashboard is removed from this computer: every bot's browser it had is signed out and its
+   * storage emptied, so no sign-in it held — a copied one included (desktop#1143) — stays on disk
+   * where no window of the app can reach it any more (desktop#1202). The keys come from the list
+   * `noteKey` keeps (earlier runs included) and from the tabs kept for it, so a partition made
+   * before this list existed is reached too. Returns the keys it cleared.
+   */
+  async forgetHost(host: string): Promise<string[]> {
+    const keys = new Set([...this.knownKeys(), ...Object.keys(this.loadKept())])
+    const ofHost = [...keys].filter(key => parseBrowserKey(key)?.host === host)
+    for (const key of ofHost) {
+      await this.clear(key)
+      this.knownKeys().delete(key)
+    }
+    if (ofHost.length) this.writeKeys()
+    return ofHost
   }
 }
 
