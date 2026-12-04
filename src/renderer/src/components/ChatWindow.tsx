@@ -222,7 +222,8 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
     liveSession,
     noteCorrection,
     removeNote,
-    setFolder
+    setFolder,
+    compressing
   } = useChat(request.fresh ? null : request.id, profile, status.sessionAuthority === true, connected, botChat, undefined, host)
   // A turn of the chat running in the gateway, on hermes dashboard, and the gateway's queue (liveWork.ts).
   const liveWork = useLiveWork(chat.storedId ?? null, profile, connected && status.sessionAuthority !== true, useTranscriptValue(transcriptStore, state => state.running), queue.some(row => row.readOnly), applyLiveWork)
@@ -822,6 +823,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
             running={running}
             onClose={() => setContextOpen(false)}
             onCompress={() => void onSend('/compress')}
+            compressing={compressing}
           />
         ) : null}
         {modelOpen && canPickModel ? (
@@ -880,6 +882,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
           }}
         />
         <Composer
+          compressing={compressing}
           browserPage={chatBrowser.viewing}
           sendNow={sendNow}
           placeholder={t('Message {name}…', { name: botTitle })}

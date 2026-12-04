@@ -223,8 +223,8 @@ import {
   type OtherChatRow,
   KEPT_BOTS_CHANGED
 } from './state/keptHosts'
-import { categoryFiler, categoryPatch, refilingRooms, useCategoryOrder, useRoomCategories } from './state/botCategories'
-import { forgetChatCategory, useChatCategories } from './state/chatCategories'
+import { categoryFiler, categoryPatch, cleanName, refilingRooms, useCategoryOrder, useRoomCategories } from './state/botCategories'
+import { chatCategoryNames, chatCategoryOf, forgetChatCategory, useChatCategories } from './state/chatCategories'
 import { StepSummarySettings } from './components/StepSummarySettings'
 import { ReplySpeedSetting } from './components/ReplySpeedSetting'
 import { CronReportSetting } from './components/CronReportSetting'
@@ -235,7 +235,7 @@ import { canDelete, duplicateBot, writeMeta } from './state/botActions'
 import { AskedQuestionBar, WorkPanel } from './components/WorkPanel'
 import { PanelTabs, workCount, type PanelTab } from './components/PanelTabs'
 import { ChatHeader } from './components/ChatHeader'
-import { chatMenuItems } from './state/chatMenu'
+import { chatMenuItems, projectChatRow, type ChatMenuSteps } from './state/chatMenu'
 import { exportChat } from './state/chatExport'
 import { useChatCall } from './components/ChatCall'
 import { CallChatBridge, type CallChatData, type CallChatTarget } from './components/CallChatBridge'
@@ -264,7 +264,7 @@ import { CHAT_MOVED_KEY, useChatFolder } from './components/ChatFolder'
 import { useAnsweringBots, useLiveStatus } from './state/liveStatus'
 import { loadPins, newPin, pinsOfChat, savePins, withoutChat, type PinnedReply } from './state/pinnedReplies'
 import { PinnedRepliesSheet, type PinControls } from './components/PinnedReplies'
-import { loadMarks, saveMarksSoon, toggleStar, isStarred, showsUnread, projectChatUnread as projectChatUnreadIn, type ChatMarks } from './state/chatMarks'
+import { loadMarks, saveMarksSoon, toggleStar, isStarred, isUnread as isRowUnread, showsUnread, projectChatUnread as projectChatUnreadIn, type ChatMarks } from './state/chatMarks'
 import { BADGE_MODE_EVENT, badgeCount, badgeImage, badgeWaitingIds, loadBadgeMode, type BadgeMode } from './state/appBadge'
 import { AppBadgeSetting } from './components/AppBadgeSetting'
 import { readRowFor, useOpenChatRead } from './state/openChatRead'
@@ -620,6 +620,7 @@ function Shell({
     seekRow,
     liveSession,
     removeNote,
+    compressing,
     react: reactTo
   } = useChat(selected.id, selected.profile, status.sessionAuthority === true, connected, selected.botChat === true, selected.id ? undefined : selected.folder, status.url ?? '', selected.draft, selected.id ? undefined : selected.title, draftTabOpen)
   // A turn of the chat running in the gateway, on hermes dashboard, and the gateway's queue (liveWork.ts).
@@ -1824,6 +1825,8 @@ function Shell({
   )
   const [pinSheet, setPinSheet] = useState<{ scope: 'chat' | 'all'; editing?: string } | null>(null)
   const [pinReveal, setPinReveal] = useState<{ pin: PinnedReply; expires: number } | null>(null)
+  // Bumped by a chat's own Delete, Rename, Archive and Move: an open project page reads its chats again (desktop#1172).
+  const [projectsChanged, setProjectsChanged] = useState(0)
   /** A row's Pin, Rename or Delete: shown at once, put back with the reason when Hermes refuses it. */
   const chatAction = useCallback(
     async (row: ChatRow, patch: { pinned?: boolean; title?: string } | null) => {
@@ -1852,6 +1855,7 @@ function Shell({
         return false
       }
       list.refresh()
+      setProjectsChanged(n => n + 1)
       return true
     },
     [list, selected.id, chat.storedId, newChat, updatePins, status.url, categoriesHttp]
@@ -1869,7 +1873,6 @@ function Shell({
 
   // Filter › Projects: the project tree of the profile the list shows (with one profile, All is that one), read again as
   // turns end, as Projects closes (a project made, renamed or deleted there) and after Move to Project.
-  const [projectsChanged, setProjectsChanged] = useState(0)
   // A chat moved from its own window: the main window's tree reads again too.
   useEffect(() => {
     const stored = (event: StorageEvent) => {
@@ -2103,37 +2106,68 @@ function Shell({
       : cleanTitle(chat.title || selected.title || '') || (selected.id ? '' : t('New chat'))
 
   // The open chat's own menu (issue 448): its row's steps, where the Chats list has its row.
-  const headerMenu =
-    openRow && section === 'chats' && !dockedChat
-      ? chatMenuItems(openRow, {
-          // An unpinned or archived chat leaves the saved pinned order, as from its row's menu (desktop#503).
-          archive: connected
-            ? () =>
-                void changeArchived(openRow, true).then(archived => {
-                  if (archived && openRow.pinned) dropFromSavedOrder(markHost, openRow, prefsHttp)
-                })
-            : undefined,
-          pin: () => {
-            // As with Archive: only drop the saved place once Hermes has accepted the unpin.
-            void chatAction(openRow, { pinned: !openRow.pinned }).then(ok => {
-              if (ok && openRow.pinned) dropFromSavedOrder(markHost, openRow, prefsHttp)
+  const menuItemsFor = (row: ChatRow, more?: { steps?: ChatMenuSteps; skip?: Array<keyof ChatMenuSteps>; excludingProject?: string }) => {
+    const steps: ChatMenuSteps = {
+      // An unpinned or archived chat leaves the saved pinned order, as from its row's menu (desktop#503).
+      archive: connected
+        ? () =>
+            void changeArchived(row, true).then(archived => {
+              if (archived && row.pinned) dropFromSavedOrder(markHost, row, prefsHttp)
             })
-          },
-          star: { on: isStarred(marks, openRow), toggle: () => updateMarks(current => toggleStar(current, openRow)) },
-          done: chatDone.available ? { on: isRowDone(openRow), toggle: () => chatDone.toggle(openRow) } : undefined,
-          mute: chatMute.available ? { now: rowMute(openRow), set: seconds => chatMute.setMute(openRow, seconds) } : undefined,
-          rename: async () => {
-            const name = (await askText(t('Rename'), openRow.title))?.trim()
-            if (name && name !== openRow.title) void chatAction(openRow, { title: name })
-          },
-          move: { targets: () => moveTargets(openRow), to: target => void moveToProject(openRow, target) },
-          exportChat: connected ? () => void exportChat(openRow.id, openRow.profile, openRow.title, tell) : undefined,
-          remove: async () => {
-            if (await ask(`${t('Delete conversation?')}\n\n${t('This permanently deletes the conversation and cannot be undone.')}`, { confirm: t('Delete'), destructive: true }))
-              void chatAction(openRow, null)
-          }
+        : undefined,
+      pin: () => {
+        // As with Archive: only drop the saved place once Hermes has accepted the unpin.
+        void chatAction(row, { pinned: !row.pinned }).then(ok => {
+          if (ok && row.pinned) dropFromSavedOrder(markHost, row, prefsHttp)
         })
-      : undefined
+      },
+      star: { on: isStarred(marks, row), toggle: () => updateMarks(current => toggleStar(current, row)) },
+      done: chatDone.available ? { on: isRowDone(row), toggle: () => chatDone.toggle(row) } : undefined,
+      mute: chatMute.available ? { now: rowMute(row), set: seconds => chatMute.setMute(row, seconds) } : undefined,
+      rename: async () => {
+        const name = (await askText(t('Rename'), row.title))?.trim()
+        if (name && name !== row.title) void chatAction(row, { title: name })
+      },
+      move: {
+        // As the phone's excludingProjectID: a chat isn't offered the project it is in.
+        targets: async () => (await moveTargets(row)).filter(target => target.id !== more?.excludingProject),
+        to: target => void moveToProject(row, target)
+      },
+      exportChat: connected ? () => void exportChat(row.id, row.profile, row.title, tell) : undefined,
+      remove: async () => {
+        if (await ask(`${t('Delete conversation?')}\n\n${t('This permanently deletes the conversation and cannot be undone.')}`, { confirm: t('Delete'), destructive: true }))
+          void chatAction(row, null)
+      },
+      ...more?.steps
+    }
+    for (const key of more?.skip ?? []) delete steps[key]
+    return chatMenuItems(row, steps)
+  }
+  const headerMenu = openRow && section === 'chats' && !dockedChat ? menuItemsFor(openRow) : undefined
+  // A chat in the Projects view (issue 1172): the menu its row has in the chat list, built from that row when the list
+  // holds it, else from what the project lists (a Pin or Archive line only where the project's data says which it is).
+  const projectChatMenu = (item: ProjectChat, projectId: string) => {
+    const { row, skip } = projectChatRow(item, listedRows, chatProfile, list.rows)
+    return menuItemsFor(row, {
+      excludingProject: projectId,
+      skip,
+      steps: {
+        openBeside: besideFits && row.id !== selected.id && row.id !== beside?.id && sameProfileAs(row.profile, selected.profile) ? () => openBeside(row) : undefined,
+        openInTab: chatWindowIds.includes(row.id) ? undefined : () => openRowInTab(row),
+        openInWindow: { shown: chatWindowIds.includes(row.id), open: () => void popOut({ id: row.id, profile: row.profile, title: row.title }) },
+        category: {
+          names: chatCategoryNames(chatCategories.categories),
+          current: chatCategoryOf(chatCategories.categories, row),
+          file: name => chatCategories.file(row, name),
+          create: async () => {
+            const name = cleanName(await askText(t('New Category'), '', { confirm: t('Create'), maxLength: 40 }))
+            if (name) chatCategories.file(row, name)
+          }
+        },
+        read: { unread: isRowUnread(marks, row), toggle: () => toggleRead(row) }
+      }
+    })
+  }
 
   /**
    * ⋯'s Branch on a reply, as the phone's: a new chat with the turns through
@@ -2633,6 +2667,7 @@ function Shell({
         if (archived === null) updatePins(current => withoutChat(current, row.profile, row.id))
       }
       void list.reload()
+      setProjectsChanged(n => n + 1)
       return true
     } catch (error) {
       if (archiveHostMounted.current && statusUrlRef.current === host) {
@@ -3450,6 +3485,8 @@ function Shell({
                   onNewChat={(folder, project) => setSelected({ id: null, profile: project.profile ?? newChatBot(), folder, draft: ++draftCount.current })}
                   onClose={() => setProjectsOpen(false)}
                   isUnread={projectChatUnread}
+                  menuFor={projectChatMenu}
+                  reloadKey={projectsChanged}
                   runningIds={runningIds}
                   onHide={() => hideList(true)}
                 />
@@ -3673,6 +3710,7 @@ function Shell({
                       closeContext()
                       openUsageSettings()
                     }}
+                    compressing={compressing}
                   />
                 ) : null}
               </PanelPresence>
@@ -3755,6 +3793,7 @@ function Shell({
                 }}
               />
               <Composer
+                compressing={compressing}
                 browserPage={chatBrowser.viewing}
                 sendNow={sendNow}
                 placeholder={t('Message {name}…', { name: botTitle })}

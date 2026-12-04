@@ -17,6 +17,11 @@ export interface ProjectChat {
   /** Hermes' shared read flag and watermark, when the project's rows carry them (state/chats' ChatRow). */
   unread?: boolean
   readAt?: number
+  /** The session's own flags, when the project's rows carry them: a menu line is shown only where they say which it is. */
+  pinned?: boolean
+  archived?: boolean
+  /** Hermes' `_lineage_root_id` for a compacted chat: the id its pin and category filing are kept under. */
+  lineageRoot?: string
 }
 
 export interface Project {
@@ -67,6 +72,8 @@ const num = (v: unknown) =>
   typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v.trim() && Number.isFinite(Number(v)) ? Number(v) : undefined
 const rows = (v: unknown): Row[] => (Array.isArray(v) ? (v.filter(x => x && typeof x === 'object') as Row[]) : [])
 
+const flag = (v: unknown): boolean | undefined => (v === true || v === 1 ? true : v === false || v === 0 ? false : undefined)
+
 export function parseChat(raw: Row, profile?: string): ProjectChat | null {
   const id = text(raw.id, raw.session_id)
   if (!id) return null
@@ -78,7 +85,10 @@ export function parseChat(raw: Row, profile?: string): ProjectChat | null {
     profile: text(raw.profile) ?? profile,
     preview: text(raw.preview),
     unread: raw.unread === true || raw.unread === 1 || undefined,
-    readAt: raw.last_read_at === 0 ? 0 : toMillis(raw.last_read_at)
+    readAt: raw.last_read_at === 0 ? 0 : toMillis(raw.last_read_at),
+    pinned: flag(raw.pinned),
+    archived: flag(raw.archived),
+    lineageRoot: text(raw._lineage_root_id)
   }
 }
 

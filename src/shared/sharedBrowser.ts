@@ -67,6 +67,53 @@ export interface BrowserState {
   asking?: boolean
   /** A chat showing this browser can send the user's marks to its bot (its plugin takes them): the bar has Mark. */
   canMark?: boolean
+  /** How big its pages are drawn (desktop issue 1154). */
+  zoom?: BrowserZoom
+}
+
+/**
+ * How big a browser's pages are drawn (desktop issue 1154): fitted to the width they're shown at (the
+ * default), or a size the user picked, which every page of that browser keeps until they pick Fit Width.
+ */
+export interface BrowserZoom {
+  /** Fit Width is on: the size follows the page area's width. */
+  fit: boolean
+  /** The pages' zoom factor now: 1 draws a page at its own size. */
+  factor: number
+}
+
+/** A page area narrower than this, in the window's pixels, shows its page scaled down to fit (desktop issue 1154). */
+export const FIT_PAGE_WIDTH = 1024
+/** Fit Width never scales a page below this: past it the page scrolls sideways, as it does at 100%. */
+export const FIT_FLOOR = 0.5
+/** Zoom In and Zoom Out go through these sizes, as a browser's do. */
+export const ZOOM_STEPS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3]
+
+/** Room kept for a page's own vertical scrollbar, which Windows and Linux draw inside the page area. */
+export const FIT_SCROLLBAR = 16
+
+/** The zoom that fits a page FIT_PAGE_WIDTH wide, and its scrollbar, into a page area `width` wide: never above 1 or below FIT_FLOOR, rounded down so it fits. */
+export function fitZoom(width: number): number {
+  if (!Number.isFinite(width) || width <= 0) return 1
+  return Math.min(1, Math.max(FIT_FLOOR, Math.floor((width / (FIT_PAGE_WIDTH + FIT_SCROLLBAR)) * 100) / 100))
+}
+
+/** The next size up or down from `from`, held at the first and last of ZOOM_STEPS. */
+export function zoomStep(from: number, toward: 'in' | 'out'): number {
+  if (toward === 'in') return ZOOM_STEPS.find(step => step > from + 0.004) ?? ZOOM_STEPS[ZOOM_STEPS.length - 1]!
+  return [...ZOOM_STEPS].reverse().find(step => step < from - 0.004) ?? ZOOM_STEPS[0]!
+}
+
+/** A size the user picked, as kept: one of ZOOM_STEPS, else none (Fit Width). */
+export function keptZoom(raw: unknown): number | undefined {
+  return typeof raw === 'number' && ZOOM_STEPS.includes(raw) ? raw : undefined
+}
+
+/** What the zoom does to a browser's size after `to`: undefined is Fit Width, a number the size picked. */
+export function zoomTo(to: 'fit' | 'actual' | 'in' | 'out', now: BrowserZoom): number | undefined {
+  if (to === 'fit') return undefined
+  if (to === 'actual') return 1
+  return zoomStep(now.factor, to)
 }
 
 export const emptyBrowser = (key: string): BrowserState => ({ key, tabs: [], activeId: null, inWindow: false, working: false, paused: false })
@@ -97,6 +144,8 @@ export type BrowserCommand =
   | { kind: 'marks-sent'; tabId: string; marks: string }
   /** The tab's page opens in the user's own browser (the passkey note's Open in Browser). */
   | { kind: 'outside'; tabId: string }
+  /** The browser's pages fit the width again, go back to their own size, or one size up or down (desktop issue 1154). */
+  | { kind: 'zoom'; to: 'fit' | 'actual' | 'in' | 'out' }
 
 /** The most tabs one bot's browser keeps open; the bot's oldest unpinned tab gives way past it. */
 export const MAX_TABS = 40
@@ -263,6 +312,8 @@ export function browserWindowRequest(hash: string): BrowserBot | null {
 export interface KeptBrowser {
   tabs: { url: string; title: string; byBot?: boolean }[]
   active: number
+  /** A size the user picked for its pages; none is Fit Width. */
+  zoom?: number
 }
 
 export function keptBrowser(raw: unknown): KeptBrowser | null {
@@ -272,9 +323,11 @@ export function keptBrowser(raw: unknown): KeptBrowser | null {
     .filter((tab): tab is { url: string; title: string; byBot?: boolean } => !!tab && typeof tab.url === 'string' && /^https?:\/\//i.test(tab.url))
     .slice(0, MAX_TABS)
     .map(tab => ({ url: tab.url, title: typeof tab.title === 'string' ? tab.title.slice(0, 300) : '', ...(tab.byBot === true ? { byBot: true } : {}) }))
-  if (!tabs.length) return null
+  const zoom = keptZoom(value.zoom)
+  // A browser with no tab to keep still keeps a size the user picked.
+  if (!tabs.length && zoom === undefined) return null
   const active = typeof value.active === 'number' && Number.isInteger(value.active) && value.active >= 0 && value.active < tabs.length ? value.active : 0
-  return { tabs, active }
+  return { tabs, active, ...(zoom !== undefined ? { zoom } : {}) }
 }
 
 /**
@@ -442,6 +495,8 @@ export interface SharedBrowserApi {
   onGoAhead(listener: (go: BrowserGoAhead) => void): () => void
   /** The key button: the sign-ins Hermes' vault keeps for the page's site, as a menu; picking one fills it in (never submits). */
   vaultMenu(key: string): void
+  /** The page size chip: Fit Width, 100%, Zoom In and Zoom Out, as a menu (desktop issue 1154). */
+  zoomMenu(key: string): void
   /** Words for the line under a browser's bar (a fill's outcome). */
   onNote(listener: (note: BrowserNote) => void): () => void
 }

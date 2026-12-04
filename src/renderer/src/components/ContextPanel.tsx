@@ -21,6 +21,8 @@ interface Props {
   onCompress: () => void
   /** Opens Settings > Usage; without it Plan limits has no All usage link (a chat's own window). */
   onAllUsage?: () => void
+  /** The chat compresses now: Compress Now waits for it, as on the phone. */
+  compressing?: boolean
 }
 
 type UsageReadout = { kind: 'loading' } | { kind: 'loaded'; usage: SessionUsage } | { kind: 'empty' } | { kind: 'update' } | { kind: 'failed' }
@@ -33,7 +35,7 @@ const count = (value: number) => value.toLocaleString(locale())
  * (hermes-conduit issue 3847), and the chat's tokens and cost. Esc or a
  * click outside closes it.
  */
-export function ContextPanel({ chat, profile, running, onClose, onCompress, onAllUsage }: Props) {
+export function ContextPanel({ chat, profile, running, onClose, onCompress, onAllUsage, compressing }: Props) {
   const [breakdown, setBreakdown] = useState<ContextBreakdown | null>(null)
   const [usage, setUsage] = useState<UsageReadout>({ kind: 'loading' })
   const panel = useRef<HTMLDivElement>(null)
@@ -129,7 +131,7 @@ export function ContextPanel({ chat, profile, running, onClose, onCompress, onAl
         <div className="context-compress">
           <button
             className="secondary"
-            disabled={running || !chat.liveId}
+            disabled={running || compressing || !chat.liveId}
             onClick={() => {
               onClose()
               onCompress()
