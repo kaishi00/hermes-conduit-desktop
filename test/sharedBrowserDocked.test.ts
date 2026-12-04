@@ -3,15 +3,15 @@ import { IPC } from '../src/shared/ipc'
 import { browserKey } from '../src/shared/sharedBrowser'
 
 // desktop#1088: a chat from another dashboard, docked in the main window, lays its bot's browser beside it.
-const fake = vi.hoisted(() => ({ browser: null as null | Record<string, ReturnType<typeof vi.fn>> }))
+const fake = vi.hoisted(() => ({ browser: null as null | Record<string, ReturnType<typeof vi.fn>>, popup: vi.fn(), mainWindow: { isDestroyed: () => false } }))
 const handlers = new Map<string, (...args: never[]) => unknown>()
 const mainPage = { id: 10, isDestroyed: () => false }
 const docked = { id: 20, isDestroyed: () => false, hostWebContents: mainPage, on: vi.fn(), once: vi.fn() }
 const stray = { id: 30, isDestroyed: () => false, hostWebContents: null, once: vi.fn() }
 
 vi.mock('electron', () => ({
-  BrowserWindow: { getAllWindows: () => [{ isDestroyed: () => false, webContents: mainPage }], fromWebContents: () => null },
-  Menu: { buildFromTemplate: () => ({ popup: () => undefined }) },
+  BrowserWindow: { getAllWindows: () => [{ isDestroyed: () => false, webContents: mainPage }], fromWebContents: (contents: unknown) => (contents === mainPage ? fake.mainWindow : null) },
+  Menu: { buildFromTemplate: () => ({ popup: fake.popup }) },
   WebContentsView: class {},
   app: { getPath: () => '/tmp/conduit-1059', getName: () => 'Conduit', on: vi.fn() },
   clipboard: {},
@@ -32,6 +32,7 @@ vi.mock('../src/main/sharedBrowser', () => ({
     frameAt = vi.fn()
     forget = vi.fn()
     closeAll = vi.fn()
+    zoomMenu = vi.fn(() => [])
     focusRequests: unknown
     constructor() {
       fake.browser = this as unknown as Record<string, ReturnType<typeof vi.fn>>
@@ -119,5 +120,16 @@ describe("a docked chat's browser beside it", () => {
     const goneAgain = destroyed()[1][1] as () => void
     goneAgain()
     expect(app.chatBrowser(20)).toBeNull()
+  })
+
+  it("pops the page size menu over the window holding a docked chat (desktop issue 1154)", () => {
+    const zoomMenu = handlers.get(IPC.browserZoomMenu) as (...args: unknown[]) => void
+    fake.popup.mockClear()
+    zoomMenu({ sender: docked }, key)
+    expect(fake.browser!.zoomMenu).toHaveBeenCalledWith(key)
+    expect(fake.popup).toHaveBeenCalledWith({ window: fake.mainWindow })
+    fake.popup.mockClear()
+    zoomMenu({ sender: stray }, key)
+    expect(fake.popup).not.toHaveBeenCalled()
   })
 })

@@ -724,7 +724,8 @@ function createWindow(): void {
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#0b0d12' : '#f5f5f7',
     // Our own title bar: traffic lights stay on the Mac, Windows gets drawn caption buttons.
     titleBarStyle: isMac ? 'hiddenInset' : 'hidden',
-    trafficLightPosition: isMac ? { x: 16, y: 14 } : undefined,
+    // Centred in the rail island's 72 px and level with the chat header's pills, which sit centred at y = 30 (desktop issue 1155).
+    trafficLightPosition: isMac ? { x: 20, y: 24 } : undefined,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
@@ -1777,6 +1778,8 @@ function macMenu(): Menu {
   // The chat's text size goes to the window in front when that is a chat's own window, which sets it for
   // every window; raising the main window over it would take the reader away from the chat (desktop#449).
   const textSize = (action: MenuAction) => () => {
+    // A browser page with the keys takes them for its own size, as Cmd + = - 0 do in a browser (desktop issue 1154).
+    if (sharedBrowser.browser.zoomFocusedPage(action === 'text-bigger' ? 'in' : action === 'text-smaller' ? 'out' : 'fit')) return
     const front = BrowserWindow.getFocusedWindow()
     // Only a chat's window listens for it: Quick Ask and a Bot's Screen leave it to the main window.
     if (front && chatBrowserWindows.has(front) && !front.isDestroyed()) front.webContents.send(IPC.menu, action)

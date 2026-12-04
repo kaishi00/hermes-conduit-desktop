@@ -47,7 +47,7 @@ import { useDashboardProfiles } from './state/useDashboardProfiles'
 import { setDesktopCardsHost } from './state/desktopCards'
 import { setKanbanHost } from './state/useKanban'
 import { setPictureHost } from './state/gatewayPictures'
-import { LIST_COLUMN, PANEL_COLUMN, RAIL_WIDTH, besideChatFits, readListHidden, readWidth, shownListWidth, shownPanelWidth, writeListHidden, writeWidth } from './state/columnWidths'
+import { LIST_COLUMN, PANEL_COLUMN, RAIL_WIDTH, besideChatFits, clampWidth, readListHidden, readWidth, shownListWidth, shownPanelWidth, writeListHidden, writeWidth } from './state/columnWidths'
 import { BesideChatPane, type BesideChat } from './components/BesideChat'
 import { WorkspaceTabStrip, type TabLabel } from './components/WorkspaceTabStrip'
 import {
@@ -70,8 +70,9 @@ import { useLinkOpener } from './state/linkOpener'
 import { HeaderMenu, useHeaderMenu, type HeaderMenuItem } from './components/HeaderMenu'
 import { Workbench } from './components/Workbench'
 import { BENCH_COLUMN, benchHold, benchPlace, readBenchOpen, shownBenchWidth, writeBenchOpen } from './state/workbench'
-import { BROWSER_COLUMN, askedDraft, readBrowserOpen, shownBrowserWidth, useChatBrowser, writeBrowserOpen } from './state/sharedBrowser'
+import { BROWSER_COLUMN, askedDraft, browserBounds, readBrowserOpen, shownBrowserWidth, useChatBrowser, writeBrowserOpen } from './state/sharedBrowser'
 import { SharedBrowserPanel } from './components/SharedBrowser'
+import { browserHeaderButton, useBrowserOpens } from './state/browserButton'
 import { FileLinks } from './components/Markdown'
 import { WorkLinks, type WorkLinkActions } from './components/WorkLinkCard'
 import { readChatAhead } from './state/readAhead'
@@ -619,6 +620,7 @@ function Shell({
     seekRow,
     liveSession,
     removeNote,
+    compressing,
     react: reactTo
   } = useChat(selected.id, selected.profile, status.sessionAuthority === true, connected, selected.botChat === true, selected.id ? undefined : selected.folder, status.url ?? '', selected.draft, selected.id ? undefined : selected.title, draftTabOpen)
   // A turn of the chat running in the gateway, on hermes dashboard, and the gateway's queue (liveWork.ts).
@@ -1450,6 +1452,8 @@ function Shell({
   const openTabRef = useRef(openTab)
   openTabRef.current = openTab
   const browserShown = shownTab === 'browser' && !benchShown && !dockedChat && section === 'chats'
+  // The header's Browser button, beside the chat or in its own window (desktop issue 1155).
+  const browserOpens = useBrowserOpens()
   // The chat's side of its bot's browser: the bot's requests reach it, its opens show it, Ask lands in the draft, and the page on screen goes with a message.
   const sendRef = useRef<((text: string) => Promise<unknown>) | null>(null)
   const chatBrowser = useChatBrowser({
@@ -1524,10 +1528,12 @@ function Shell({
   const panelWidth = shownPanelWidth(panelLive ?? panelStored, windowWidth, listTaken)
   const [browserStored, setBrowserStored] = useState(() => readWidth(BROWSER_COLUMN))
   const [browserLive, setBrowserLive] = useState<number | null>(null)
-  const browserWidth = shownBrowserWidth(browserLive ?? browserStored, windowWidth - RAIL_WIDTH - listTaken)
+  const browserRoom = windowWidth - RAIL_WIDTH - listTaken
+  const browserWidth = shownBrowserWidth(browserLive ?? browserStored, browserRoom)
   const commitBrowser = (width: number | null) => {
     setBrowserLive(null)
-    setBrowserStored(width)
+    // Kept as it's written, so a width from a small room's lowered least doesn't stay under the least.
+    setBrowserStored(width === null ? null : clampWidth(width, BROWSER_COLUMN))
     writeWidth(BROWSER_COLUMN, width)
   }
   const [benchStored, setBenchStored] = useState(() => readWidth(BENCH_COLUMN))
@@ -3594,6 +3600,7 @@ function Shell({
                       }
                     : undefined
                 }
+                browser={browserBot && section === 'chats' ? browserHeaderButton(browserOpens, browserBot, { shown: browserShown, show: open => openTab(open ? 'browser' : null) }) : undefined}
                 screen={
                   screenHosts[screenProfile]
                     ? { label: t("Bot's Screen"), on: screenOpen, onClick: () => window.conduit.openScreenWindow({ profile: screenProfile, botName: botTitle, ...(status.url ? { host: status.url } : {}) }) }
@@ -3692,6 +3699,7 @@ function Shell({
                     running={running}
                     onClose={closeContext}
                     onCompress={() => void onSend('/compress')}
+                    compressing={compressing}
                   />
                 ) : null}
               </PanelPresence>
@@ -3774,6 +3782,7 @@ function Shell({
                 }}
               />
               <Composer
+                compressing={compressing}
                 browserPage={chatBrowser.viewing}
                 sendNow={sendNow}
                 placeholder={t('Message {name}…', { name: botTitle })}
@@ -3819,7 +3828,7 @@ function Shell({
             {benchShown && benchRoot ? (
               <ColumnDivider label={t('Workbench width')} bounds={BENCH_COLUMN} sign={-1} width={benchWidth} onLive={setBenchLive} onCommit={commitBench} />
             ) : dockedChat ? null : browserShown ? (
-              <ColumnDivider label={t('Browser width')} bounds={BROWSER_COLUMN} sign={-1} width={browserWidth} onLive={setBrowserLive} onCommit={commitBrowser} />
+              <ColumnDivider label={t('Browser width')} bounds={browserBounds(browserRoom)} sign={-1} width={browserWidth} onLive={setBrowserLive} onCommit={commitBrowser} />
             ) : (artifactsOpen && selected.id) || workPanelUp || (filesOpen && chat.cwd) || (beside && besideFits) ? (
               <ColumnDivider label={t('Side panel width')} bounds={PANEL_COLUMN} sign={-1} width={panelWidth} onLive={setPanelLive} onCommit={commitPanel} />
             ) : null}

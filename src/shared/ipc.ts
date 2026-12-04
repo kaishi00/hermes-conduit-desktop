@@ -740,6 +740,7 @@ export const IPC = {
   browserGuardForget: 'conduit:browser-guard-forget',
   browserGoAhead: 'conduit:browser-go-ahead',
   browserVaultMenu: 'conduit:browser-vault-menu',
+  browserZoomMenu: 'conduit:browser-zoom-menu',
   browserNote: 'conduit:browser-note',
   screenWindows: 'conduit:screen-windows',
   screenWindowsChanged: 'conduit:screen-windows-changed',

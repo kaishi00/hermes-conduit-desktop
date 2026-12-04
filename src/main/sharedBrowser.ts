@@ -12,7 +12,7 @@
  * says so), the page gives way to a still picture of itself, which the panel
  * draws in its place, until it's clear again.
  */
-import { BrowserWindow, Menu, WebContentsView, app, clipboard, session, shell, webContents, type Session, type WebContents } from 'electron'
+import { BrowserWindow, Menu, WebContentsView, app, clipboard, session, shell, webContents, type MenuItemConstructorOptions, type Session, type WebContents } from 'electron'
 import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -21,6 +21,7 @@ import {
   tabToMakeRoom,
   botAddress,
   emptyBrowser,
+  fitZoom,
   isWebAddress,
   keptBrowser,
   marksNamed,
@@ -28,11 +29,14 @@ import {
   tabAfterClose,
   tabLoads,
   typedAddress,
+  ZOOM_STEPS,
+  zoomTo,
   type BrowserCommand,
   type BrowserNote,
   type BrowserPlace,
   type BrowserState,
   type BrowserTab,
+  type BrowserZoom,
   type KeptBrowser
 } from '../shared/sharedBrowser'
 import { writeFileAtomic } from './atomicWrite'
@@ -115,6 +119,10 @@ interface Workspace {
   holder: number | null
   /** A chat showing this browser can send the user's marks to its bot. */
   canMark?: boolean
+  /** A size the user picked for its pages (desktop issue 1154); none is Fit Width. */
+  zoom?: number
+  /** The size that fits the page area it's shown in now, once it's been shown. */
+  fit?: number
 }
 
 export interface SharedBrowserDeps {
@@ -204,8 +212,26 @@ export class SharedBrowser {
       working: space.working,
       paused: space.paused,
       ...(space.asking ? { asking: true } : {}),
-      ...(space.canMark ? { canMark: true } : {})
+      ...(space.canMark ? { canMark: true } : {}),
+      zoom: this.zoom(space)
     }
+  }
+
+  /** How big the browser's pages are drawn: the size the user picked, else the one that fits where it's shown. */
+  private zoom(space: Workspace): BrowserZoom {
+    return space.zoom !== undefined ? { fit: false, factor: space.zoom } : { fit: true, factor: space.fit ?? 1 }
+  }
+
+  /**
+   * A tab's page takes its browser's size. Electron keeps a zoom per site in a session (each bot's browser has
+   * its own), and a page that moves to another site takes that site's, so this is set again as each page
+   * comes in and as a tab comes on screen.
+   */
+  private applyZoom(space: Workspace, tab: Tab): void {
+    const contents = tab.view?.webContents
+    if (!contents || contents.isDestroyed()) return
+    const want = this.zoom(space).factor
+    if (Math.abs((contents.getZoomFactor() || 1) - want) > 0.004) contents.setZoomFactor(want)
   }
 
   /** A chat showing this browser said whether its plugin takes the user's marks: the bar has Mark, or not. */
@@ -308,7 +334,7 @@ export class SharedBrowser {
     const kept = this.loadKept()[key]
     if (!kept) return null
     const tabs: Tab[] = kept.tabs.map(tab => ({ id: randomUUID(), view: null, url: tab.url, title: tab.title, loading: false, byBot: tab.byBot === true }))
-    const space: Workspace = { key, tabs, activeId: tabs[kept.active]?.id ?? tabs[0]?.id ?? null, presenters: new Map(), windowContents: null, attached: null, working: false, paused: false, still: null, holder: null }
+    const space: Workspace = { key, tabs, activeId: tabs[kept.active]?.id ?? tabs[0]?.id ?? null, presenters: new Map(), windowContents: null, attached: null, working: false, paused: false, still: null, holder: null, ...(kept.zoom !== undefined ? { zoom: kept.zoom } : {}) }
     this.spaces.set(key, space)
     return space
   }
@@ -352,11 +378,15 @@ export class SharedBrowser {
     for (const space of this.spaces.values()) {
       // A page Hermes drew is opened again from Conduit, not kept: its address is gone with this run.
       const tabs = space.tabs.filter(tab => isWebAddress(tab.url))
-      if (!tabs.length) {
+      if (!tabs.length && space.zoom === undefined) {
         delete kept[space.key]
         continue
       }
-      kept[space.key] = { tabs: tabs.map(tab => ({ url: tab.url, title: tab.title, ...(tab.byBot ? { byBot: true } : {}) })), active: Math.max(0, tabs.findIndex(tab => tab.id === space.activeId)) }
+      kept[space.key] = {
+        tabs: tabs.map(tab => ({ url: tab.url, title: tab.title, ...(tab.byBot ? { byBot: true } : {}) })),
+        active: Math.max(0, tabs.findIndex(tab => tab.id === space.activeId)),
+        ...(space.zoom !== undefined ? { zoom: space.zoom } : {})
+      }
     }
     try {
       writeFileAtomic(this.keptPath(), JSON.stringify(kept))
@@ -596,6 +626,7 @@ export class SharedBrowser {
       }
       return
     }
+    if (command.kind === 'zoom') return this.setZoom(space, command.to)
     if (command.kind === 'pause') {
       space.paused = command.paused
       this.changed(space)
@@ -653,6 +684,48 @@ export class SharedBrowser {
     else if (command.kind === 'forward') contents.navigationHistory.goForward()
     else if (command.kind === 'reload') contents.reload()
     else contents.stop()
+  }
+
+  /** The page size chip's menu or a key: Fit Width, 100%, or a size up or down, for every page of this browser. */
+  private setZoom(space: Workspace, to: 'fit' | 'actual' | 'in' | 'out'): void {
+    const next = zoomTo(to, this.zoom(space))
+    if (next === space.zoom) return
+    space.zoom = next
+    const tab = this.tab(space, space.activeId)
+    if (tab) this.applyZoom(space, tab)
+    this.changed(space)
+  }
+
+  /**
+   * The Mac's View menu takes Cmd + = - 0 before a page sees them (for the chat's text size): while a browser's
+   * page has the keys they size that browser's pages instead, as they do on Windows and Linux. True when one did.
+   */
+  zoomFocusedPage(to: 'fit' | 'in' | 'out'): boolean {
+    for (const space of this.spaces.values()) {
+      const tab = space.attached ? this.tab(space, space.attached.tabId) : null
+      const contents = tab?.view?.webContents
+      if (!tab || !contents || contents.isDestroyed() || !contents.isFocused()) continue
+      this.setZoom(space, to)
+      return true
+    }
+    return false
+  }
+
+  /** The page size chip's menu, where the user clicked it (desktop issue 1154). */
+  zoomMenu(key: string): MenuItemConstructorOptions[] {
+    const space = this.space(key)
+    const now = this.zoom(space)
+    const percent = (factor: number) => `${Math.round(factor * 100)}%`
+    const accelerator = (key: string) => ({ accelerator: `CommandOrControl+${key}`, registerAccelerator: false })
+    return [
+      { label: t('Fit Width'), type: 'checkbox', checked: now.fit, sublabel: now.fit ? percent(now.factor) : undefined, ...accelerator('0'), click: () => this.setZoom(space, 'fit') },
+      { label: percent(1), type: 'checkbox', checked: !now.fit && now.factor === 1, click: () => this.setZoom(space, 'actual') },
+      { type: 'separator' },
+      { label: t('Zoom In'), enabled: now.factor < ZOOM_STEPS[ZOOM_STEPS.length - 1]!, ...accelerator('='), click: () => this.setZoom(space, 'in') },
+      { label: t('Zoom Out'), enabled: now.factor > ZOOM_STEPS[0]!, ...accelerator('-'), click: () => this.setZoom(space, 'out') },
+      { type: 'separator' },
+      { label: t('Fit Width scales a page wider than the panel down until it fits, to half its size at most.'), enabled: false }
+    ]
   }
 
   activate(key: string, tabId: string): void {
@@ -824,6 +897,8 @@ export class SharedBrowser {
     contents.on('did-navigate', (_event, url) => {
       // A new document starts untitled: one with no <title> never sends page-title-updated, so the last page's title would stay on the tab.
       if (alive()) tab.title = ''
+      // Another site comes in at its own zoom: it takes the browser's.
+      if (alive()) this.applyZoom(space, tab)
       moved(url)
     })
     contents.on('did-navigate-in-page', (_event, url, isMainFrame) => {
@@ -912,6 +987,10 @@ export class SharedBrowser {
     if (mod && !input.alt && !input.shift && key === 'w') return this.close(space.key, tab.id), true
     if (mod && !input.alt && !input.shift && key === 't') return this.open(space.key, undefined), this.focusAddress(space), true
     if (mod && !input.alt && !input.shift && key === 'l') return this.focusAddress(space), true
+    // A browser's zoom keys (desktop issue 1154); 0 goes back to Fit Width, this browser's own size.
+    if (mod && !input.alt && (key === '=' || key === '+')) return this.setZoom(space, 'in'), true
+    if (mod && !input.alt && (key === '-' || key === '_')) return this.setZoom(space, 'out'), true
+    if (mod && !input.alt && !input.shift && key === '0') return this.setZoom(space, 'fit'), true
     if ((isMac ? mod && key === '[' : input.alt && key === 'arrowleft') && contents.navigationHistory.canGoBack()) return contents.navigationHistory.goBack(), true
     if ((isMac ? mod && key === ']' : input.alt && key === 'arrowright') && contents.navigationHistory.canGoForward()) return contents.navigationHistory.goForward(), true
     if (input.control && key === 'tab') {
@@ -1099,6 +1178,13 @@ export class SharedBrowser {
       space.attached = { window, tabId: tab.id }
     }
     view.setBounds(bounds)
+    // Fit Width: the size that fits this page area, which the panel's chip says while it's on (desktop issue 1154).
+    const fit = fitZoom(bounds.width)
+    if (fit !== space.fit) {
+      space.fit = fit
+      if (space.zoom === undefined) this.deps.onState(this.state(space.key))
+    }
+    this.applyZoom(space, tab)
     // The page sits in the panel with the corners its room has (.sb-page in app.css).
     view.setBorderRadius(Math.round(PAGE_CORNER * screen!.pageZoom))
     if (presenter.place.covered || screen!.frame?.covered) {

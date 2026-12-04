@@ -3331,6 +3331,13 @@ html[data-window='quick'] body {
   color: var(--danger);
 }
 
+.composer-notice.composer-compressing {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-2);
+}
+
 .composer-notice.dictation-clip {
   display: flex;
   align-items: center;
@@ -14501,17 +14508,15 @@ button.ghost:disabled {
 }
 
 @container chat (max-width: 640px) {
-  .call-pill-call > span {
-    display: none;
-  }
-
-  .call-pill-call {
-    padding: 0 10px 0 12px;
-  }
-
   .call-pill-mode .conduit-select {
     max-width: 104px;
   }
+}
+
+/* Under 430 px Call keeps only its icon (ChatHeader's fold, desktop issue 1155). */
+.chat-head.compact .call-pill-call,
+.chat-head.folded .call-pill-call {
+  padding: 0 10px 0 12px;
 }
 
 /*
@@ -14523,10 +14528,10 @@ button.ghost:disabled {
 }
 
 @container chat (max-width: 720px) {
-  /* The size and shape of the header's other buttons, in the link's color. */
+  /* The size and shape of the header's other buttons (32 px in the 40 px pill), in the link's color. */
   .open-main {
-    width: 38px;
-    height: 38px;
+    width: 32px;
+    height: 32px;
     flex: none;
     padding: 0;
     display: inline-flex;
@@ -15466,12 +15471,107 @@ main.docked-pulse.pulse-page {
 }
 
 .chat-head.soft > .chat-head-actions:not(:empty) {
-  padding: 4px;
+  padding: 3px;
   gap: 2px;
   border: 1px solid var(--glass-line);
   border-radius: 999px;
   background: var(--glass);
   box-shadow: var(--glass-shadow);
+}
+
+/*
+ * Both pills 40 px (desktop issue 1155, XRGC's mocks): the title pill on one
+ * line, a workstream's crumb or a window's bot beside the title rather than
+ * under it, and the buttons 32 px in a 40 px toolbar pill.
+ */
+.chat-head.soft > .chat-titles {
+  height: 40px;
+  padding: 0 18px;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+.chat-head.soft > .chat-titles > .chat-title-line {
+  flex: 0 1 auto;
+}
+
+.chat-head.soft > .chat-titles > .chat-subtitle,
+.chat-head.soft > .chat-titles > .chat-window-bot {
+  flex: 0 2 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.chat-head.soft .chat-head-toggle {
+  width: 32px;
+  height: 32px;
+}
+
+.chat-head.soft .chat-head-toggle svg {
+  width: 17px;
+  height: 17px;
+}
+
+.chat-head.soft .chat-head-dot {
+  top: 5px;
+  right: 5px;
+}
+
+.chat-head.soft .call-pill,
+.chat-head.soft .call-pill-call,
+.chat-head.soft .call-pill-mode,
+.chat-head.soft .call-pill-mode .conduit-select {
+  height: 32px;
+}
+
+/*
+ * The open window's chat rises into the title bar's band, as the rail's island
+ * does (desktop issue 1155): its header, 40 px, is level with the island's top
+ * and centred in the band. The band stays the window's drag area behind the
+ * header's gaps; the pills take clicks. While a banner holds the island down
+ * the chat stays under it too.
+ */
+.app:has(> .titlebar.bare):not(:has(> .banner)) > .body > .chats-section > .chat {
+  margin-top: calc(var(--shell-gap) - 44px);
+}
+
+.app:has(> .titlebar.bare):not(:has(> .banner)) > .body > .chats-section > .chat > .chat-head.soft {
+  height: 40px;
+  pointer-events: none;
+}
+
+.app:has(> .titlebar.bare):not(:has(> .banner)) > .body > .chats-section > .chat > .chat-head.soft > *,
+.app:has(> .titlebar.bare):not(:has(> .banner)) > .body > .chats-section > .chat > .workspace-tabs {
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
+}
+
+/* The caption buttons stay over everything that rises into the band, and take their clicks; the rest of the bar passes them on. */
+.titlebar.bare {
+  pointer-events: none;
+}
+
+.titlebar.bare > * {
+  pointer-events: auto;
+}
+
+/*
+ * On a Mac the traffic lights sit inside the rail's island, so the panels
+ * beside the chat rise to the island's top as well. Windows and Linux keep
+ * them under the caption buttons, and with nothing beside the chat its
+ * header stops short of them (3 × 46 px, and a gap).
+ */
+[data-platform='darwin'] .app:has(> .titlebar.bare):not(:has(> .banner)) > .body > .chats-section > .chat ~ .panel-motion > :is(.ws-panel, .bench) {
+  margin-top: calc(var(--shell-gap) - 44px);
+  -webkit-app-region: no-drag;
+}
+
+:root:not([data-platform='darwin']) .app:has(> .titlebar.bare):not(:has(> .banner)) > .body > .chats-section > .chat:not(:has(~ .panel-motion > :is(.ws-panel, .bench))) > :is(.chat-head.soft, .workspace-tabs) {
+  /* At least the room the chat column's own edge keeps (the header's padding beside a wide column, desktop#1191). */
+  padding-right: max(calc(144px - var(--shell-gap)), var(--composer-inline-padding, 0px), calc((100% - var(--chat-column, 100%)) / 2));
 }
 
 /*
@@ -15483,7 +15583,8 @@ main.docked-pulse.pulse-page {
  */
 .titlebar.bare {
   position: relative;
-  z-index: 0;
+  /* Over the body, so the caption buttons stay above what rises into the band (desktop issue 1155); it passes other clicks on. */
+  z-index: 2;
 }
 
 .titlebar.bare .caption-buttons {
@@ -16700,6 +16801,24 @@ button.rail-brand-button:hover {
   }
 }
 
+/* The page size chip (desktop issue 1154): "Fit 61%" and a chevron, in the small-button text Mark uses. */
+.sb-bar .sb-zoom {
+  width: auto;
+  min-width: 28px;
+  padding: 0 6px 0 8px;
+  gap: 3px;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sb-bar .sb-zoom svg {
+  width: 12px;
+  height: 12px;
+}
+
 /* Mark is on: the bar's pin is lit in the marks' blue. */
 .sb-mark.on,
 .sb-mark.on:hover {
@@ -17798,4 +17917,114 @@ button.rail-brand-button:hover {
   .bg-body {
     flex-direction: column;
   }
+}
+
+/*
+ * The side panel's In This Chat header on two rows (desktop issue 1155, XRGC's
+ * mocks): its tabs with Refresh and Close, then search, the kind as a menu and
+ * Saved and Show missing as toggles, named beside their icons where the
+ * panel is wide enough (ArtifactsPanel's FILTER_LABELS_FROM).
+ */
+.panel-tab-row {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 12px 10px 0 0;
+}
+
+.panel-tab-row > .panel-tabs {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding-top: 0;
+}
+
+.panel-tab-row > .spacer {
+  flex: 1;
+}
+
+.panel-tab-row > .staged-remove {
+  width: 28px;
+  height: 28px;
+  font-size: 16px;
+}
+
+.panel-tab-row > .staged-remove svg {
+  width: 16px;
+  height: 16px;
+}
+
+.artifact-filter-row {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 10px 8px;
+}
+
+.artifact-filter-row > .ws-search {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.artifact-filter-row > .artifact-kind {
+  position: relative;
+  flex: none;
+  max-width: 116px;
+  border-color: var(--line);
+  border-radius: 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+/* A kind other than All: a dot on the menu, so it's plain a filter is on. */
+.artifact-filter-row > .artifact-kind.filtered::after {
+  content: '';
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.artifact-toggle {
+  flex: none;
+  min-width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--field);
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.artifact-toggle.labelled {
+  padding: 0 10px;
+}
+
+.artifact-toggle svg {
+  width: 15px;
+  height: 15px;
+}
+
+.artifact-toggle:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.artifact-toggle.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
 }

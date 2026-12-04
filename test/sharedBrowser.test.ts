@@ -23,7 +23,8 @@ import {
   type BrowserState
 } from '../src/shared/sharedBrowser'
 import { CLOSED_ADDRESSES_MAX, LATER_OPEN_CHATS, LATER_OPEN_MS, LATER_OPENS_PER_CHAT, LaterOpens, NO_PAGE, PAGE_TEXT_NOTE, PREVIEW_READ_MAX_CHARS, WORKING_BETWEEN_STEPS_MS, WORKING_LINGERS_MS, WorkingLine, answer, botCloses, closedAddresses, failure, openTabs, sameAddress, windowText, withTabs } from '../src/main/sharedBrowserBot'
-import { BROWSER_COLUMN, CHAT_BESIDE_BROWSER, askedDraft, botAtWork, chatNote, clippedBox, coverPoints, drawnBox, reachesOver, shownBrowserWidth, viewedPage } from '../src/renderer/src/state/sharedBrowser'
+import { CHAT_LEAST, PANEL_COLUMN } from '../src/renderer/src/state/columnWidths'
+import { BROWSER_COLUMN, askedDraft, botAtWork, browserBounds, chatNote, clippedBox, coverPoints, drawnBox, reachesOver, shownBrowserWidth, viewedPage } from '../src/renderer/src/state/sharedBrowser'
 import { closedBody, reportBody, surfaceFor } from '../src/renderer/src/state/turnSurface'
 
 const HOST = 'https://hermes.example.com'
@@ -161,14 +162,24 @@ describe("the bot's reads of the shared browser", () => {
 })
 
 describe("the browser's panel beside the chat", () => {
-  it("gives the browser the user's width, short of the chat's least beside it", () => {
-    expect(shownBrowserWidth(700, 1400)).toBe(700)
-    expect(shownBrowserWidth(1200, 1400)).toBe(1400 - CHAT_BESIDE_BROWSER)
-    // No width dragged yet: the larger share of the room.
-    expect(shownBrowserWidth(null, 1000)).toBe(580)
-    // A narrow window keeps the chat's column, down to the browser's own least.
-    expect(shownBrowserWidth(700, 600)).toBe(600 - CHAT_BESIDE_BROWSER)
-    expect(shownBrowserWidth(100, 1400)).toBe(BROWSER_COLUMN.min)
+  it("gives the browser the user's width, at most half the room and never leaving the chat under 430 px", () => {
+    expect(shownBrowserWidth(500, 1400)).toBe(500)
+    // Half the room is the most (desktop issue 1155: it took 63% and crushed the chat).
+    expect(shownBrowserWidth(1200, 1400)).toBe(700)
+    // No width dragged yet: that most.
+    expect(shownBrowserWidth(null, 1000)).toBe(500)
+    // Under 860 px of room, the chat's 430 px wins over half.
+    expect(shownBrowserWidth(700, 800)).toBe(800 - CHAT_LEAST)
+    expect(shownBrowserWidth(null, 800)).toBe(370)
+    // A room too small for both keeps a panel's least width, and the chat narrows as beside any panel.
+    expect(shownBrowserWidth(700, 600)).toBe(PANEL_COLUMN.min)
+    expect(shownBrowserWidth(BROWSER_COLUMN.max, 5000)).toBe(BROWSER_COLUMN.max)
+  })
+
+  it('stops its divider at the most it shows', () => {
+    expect(browserBounds(1400)).toEqual({ ...BROWSER_COLUMN, max: 700 })
+    // A small room's most is under the browser's least: the least comes down with it.
+    expect(browserBounds(600)).toEqual({ ...BROWSER_COLUMN, min: PANEL_COLUMN.min, max: PANEL_COLUMN.min })
   })
 
   it('checks the page area in its middle and near its corners', () => {

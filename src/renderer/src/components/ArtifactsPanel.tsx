@@ -34,6 +34,8 @@ import { Icon, type IconName } from './icons'
 import { KEPT_PROFILES_MAX_AGE_MS, keptArtifactKey, profileNames, type HostBadge, type KeptArtifact } from '../state/keptHosts'
 import type { KeptHost } from '@shared/ipc'
 import { HostBadgeMark } from './CombinedDashboards'
+import { Select } from './Select'
+import { useElementWidth } from '../state/elementWidth'
 
 interface Props {
   profile?: string
@@ -96,6 +98,8 @@ const failure = (e: unknown) =>
       : String(e)
 
 const SHOW_MISSING_KEY = 'conduit.artifacts.showMissing'
+/** The panel this wide or wider names Saved and Show missing beside their icons (desktop issue 1155's mock: icons at 340, words at 460). */
+export const FILTER_LABELS_FROM = 440
 
 /** Whether the lists show files no longer on the host: off by default, as on the phone, kept on this computer. */
 function readShowMissing(): boolean {
@@ -145,6 +149,8 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
   const [words, setWords] = useState('')
   const [feed, setFeed] = useState<Feed>({ stores: [], pending: 1, error: null })
   const [showMissing, setShowMissing] = useState(readShowMissing)
+  // The panel's own width: its filters' words show only where they fit.
+  const [panelRef, panelWidth] = useElementWidth<HTMLElement>()
   const [pageFailed, setPageFailed] = useState(false)
   const [onlyHost, setOnlyHost] = useState<string | null>(null)
   const [saved, setSaved] = useState<ArtifactItem[] | null | { error: string }>(null)
@@ -810,35 +816,97 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
     </div>
   ) : null
 
+  const refresh = (
+    <button
+      className="staged-remove"
+      aria-label={t('Refresh')}
+      title={t('Refresh')}
+      onClick={() => {
+        forgetPageCache()
+        // A page open in the viewer keeps its old URL otherwise: read it again now, even if it refused before.
+        if (viewer?.item.kind === 'page') void open(viewer.item)
+        setFeed({ stores: [], pending: 1, error: null })
+        setReload(n => n + 1)
+        readSaved()
+      }}
+    >
+      ↻
+    </button>
+  )
+  const close = onClose ? (
+    <button className="staged-remove" aria-label={t('Close')} title={t('Close')} onClick={onClose}>
+      <Icon name="close" />
+    </button>
+  ) : null
+  // Kept while Saved is on, so a failed read never leaves Saved on with no way to turn it off (the phone's `offersSaved || savedOnly`).
+  const offersSaved = Array.isArray(saved) || saved === null || ownSaved.length > 0 || onlySaved
+  const savedLabel = `${t('Saved')}${ownSaved.length ? ` ${ownSaved.length}` : ''}`
+  // The panel's filters on one row under its search (desktop issue 1155): the kind as a menu, Saved and Show missing
+  // as toggles, words beside their icons only where the panel is wide enough for them.
+  const labelled = (panelWidth ?? 0) >= FILTER_LABELS_FROM
+  const panelFilters = (
+    <div className="artifact-filter-row">
+      <label className="chatlist-search ws-search">
+        <Icon name="search" />
+        <input value={query} onChange={e => setQuery(e.target.value)} placeholder={t('Search names and chats')} spellCheck={false} />
+      </label>
+      <Select className={`artifact-kind${filter === 'all' ? '' : ' filtered'}`} value={filter} onChange={picked => setFilter(picked as ArtifactFilter)} aria-label={t('Kind')} title={t('Kind')}>
+        {FILTERS.map(f => (
+          <option key={f} value={f}>
+            {filterTitle(f)}
+          </option>
+        ))}
+      </Select>
+      {offersSaved ? (
+        <button
+          className={`artifact-toggle${onlySaved ? ' on' : ''}${labelled ? ' labelled' : ''}`}
+          aria-pressed={onlySaved}
+          aria-label={labelled ? undefined : savedLabel}
+          title={t('Only what you saved')}
+          onClick={() => setOnlySaved(on => !on)}
+        >
+          <Icon name="star" />
+          {labelled ? <span>{savedLabel}</span> : null}
+        </button>
+      ) : null}
+      {!onlySaved ? (
+        <button
+          className={`artifact-toggle${showMissing ? ' on' : ''}${labelled ? ' labelled' : ''}`}
+          aria-pressed={showMissing}
+          aria-label={labelled ? undefined : t('Show Missing Files')}
+          title={t('Show Missing Files')}
+          onClick={toggleShowMissing}
+        >
+          <Icon name="eye" />
+          {labelled ? <span>{t('Show missing')}</span> : null}
+        </button>
+      ) : null}
+    </div>
+  )
+
   return (
     <PictureProfile.Provider value={profile}>
-      <aside className={page ? 'artifacts-page' : 'ws-panel artifacts-panel'} aria-label={chats.size ? t('In This Chat') : t('Artifacts')}>
-        {tabs}
-        <div className="ws-head">
-          <Icon name="paperclip" />
-          <span className="ws-title">{chats.size ? t('In This Chat') : t('Artifacts')}</span>
-          <span className="spacer" />
-          <button
-            className="staged-remove"
-            aria-label={t('Refresh')}
-            title={t('Refresh')}
-            onClick={() => {
-              forgetPageCache()
-              // A page open in the viewer keeps its old URL otherwise: read it again now, even if it refused before.
-              if (viewer?.item.kind === 'page') void open(viewer.item)
-              setFeed({ stores: [], pending: 1, error: null })
-              setReload(n => n + 1)
-              readSaved()
-            }}
-          >
-            ↻
-          </button>
-          {onClose ? (
-            <button className="staged-remove" aria-label={t('Close')} title={t('Close')} onClick={onClose}>
-              <Icon name="close" />
-            </button>
-          ) : null}
-        </div>
+      <aside ref={page ? undefined : panelRef} className={page ? 'artifacts-page' : 'ws-panel artifacts-panel'} aria-label={chats.size ? t('In This Chat') : t('Artifacts')}>
+        {/* Under the panel's tabs the tab names it, so its Refresh and Close sit on the tabs' row (desktop issue 1155). */}
+        {tabs && !page ? (
+          <div className="panel-tab-row">
+            {tabs}
+            <span className="spacer" />
+            {refresh}
+            {close}
+          </div>
+        ) : (
+          <>
+            {tabs}
+            <div className="ws-head">
+              <Icon name="paperclip" />
+              <span className="ws-title">{chats.size ? t('In This Chat') : t('Artifacts')}</span>
+              <span className="spacer" />
+              {refresh}
+              {close}
+            </div>
+          </>
+        )}
         {note ? (
           <div className="model-note" role="status">
             {note}
@@ -849,42 +917,47 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
         ) : null}
         {shownViewer ?? (
           <>
-            <label className="chatlist-search ws-search">
-              <Icon name="search" />
-              <input value={query} onChange={e => setQuery(e.target.value)} placeholder={t('Search names and chats')} spellCheck={false} />
-            </label>
-            <div className="filter-chips artifact-chips" role="group" aria-label={t('Artifacts')}>
-              {FILTERS.map(f => (
-                <button key={f} className={filter === f ? 'on' : ''} aria-pressed={filter === f} onClick={() => setFilter(f)}>
-                  {filterTitle(f)}
-                </button>
-              ))}
-              {/* Kept while Saved is on, so a failed read never leaves Saved on with no chip to turn it off (the phone's `offersSaved || savedOnly`). */}
-              {Array.isArray(saved) || saved === null || ownSaved.length || onlySaved ? (
-                <button className={onlySaved ? 'on' : ''} aria-pressed={onlySaved} onClick={() => setOnlySaved(on => !on)}>
-                  {t('Saved')}
-                  {ownSaved.length ? ` ${ownSaved.length}` : ''}
-                </button>
-              ) : null}
-              {page && dashboards && dashboards.length > 1 && !onlySaved
-                ? dashboards.map(d => (
-                    <button
-                      key={d.url}
-                      className={`artifact-host-chip${onlyHost === d.url ? ' on' : ''}`}
-                      aria-pressed={onlyHost === d.url}
-                      onClick={() => setOnlyHost(current => (current === d.url ? null : d.url))}
-                    >
-                      {d.badge ? <HostBadgeMark badge={d.badge} /> : null}
-                      {d.name}
+            {page ? (
+              <>
+                <label className="chatlist-search ws-search">
+                  <Icon name="search" />
+                  <input value={query} onChange={e => setQuery(e.target.value)} placeholder={t('Search names and chats')} spellCheck={false} />
+                </label>
+                <div className="filter-chips artifact-chips" role="group" aria-label={t('Artifacts')}>
+                  {FILTERS.map(f => (
+                    <button key={f} className={filter === f ? 'on' : ''} aria-pressed={filter === f} onClick={() => setFilter(f)}>
+                      {filterTitle(f)}
                     </button>
-                  ))
-                : null}
-              {!onlySaved ? (
-                <button className={showMissing ? 'on' : ''} aria-pressed={showMissing} onClick={toggleShowMissing}>
-                  {t('Show Missing Files')}
-                </button>
-              ) : null}
-            </div>
+                  ))}
+                  {offersSaved ? (
+                    <button className={onlySaved ? 'on' : ''} aria-pressed={onlySaved} onClick={() => setOnlySaved(on => !on)}>
+                      {t('Saved')}
+                      {ownSaved.length ? ` ${ownSaved.length}` : ''}
+                    </button>
+                  ) : null}
+                  {page && dashboards && dashboards.length > 1 && !onlySaved
+                    ? dashboards.map(d => (
+                        <button
+                          key={d.url}
+                          className={`artifact-host-chip${onlyHost === d.url ? ' on' : ''}`}
+                          aria-pressed={onlyHost === d.url}
+                          onClick={() => setOnlyHost(current => (current === d.url ? null : d.url))}
+                        >
+                          {d.badge ? <HostBadgeMark badge={d.badge} /> : null}
+                          {d.name}
+                        </button>
+                      ))
+                    : null}
+                  {!onlySaved ? (
+                    <button className={showMissing ? 'on' : ''} aria-pressed={showMissing} onClick={toggleShowMissing}>
+                      {t('Show Missing Files')}
+                    </button>
+                  ) : null}
+                </div>
+              </>
+            ) : (
+              panelFilters
+            )}
             <div className="ws-tree artifact-list">{list()}</div>
           </>
         )}

@@ -60,7 +60,8 @@ import { ArtifactsPanel } from './ArtifactsPanel'
 import { FilesPanel } from './FilesPanel'
 import { ColumnDivider } from './ColumnDivider'
 import { SharedBrowserPanel } from './SharedBrowser'
-import { BROWSER_COLUMN, askedDraft, shownBrowserWidth, useChatBrowser } from '../state/sharedBrowser'
+import { browserHeaderButton, useBrowserOpens } from '../state/browserButton'
+import { BROWSER_COLUMN, askedDraft, browserBounds, shownBrowserWidth, useChatBrowser } from '../state/sharedBrowser'
 import { FileLinks } from './Markdown'
 import { WorkLinks, type WorkLinkActions } from './WorkLinkCard'
 import { revealMessage } from './Transcript'
@@ -69,7 +70,7 @@ import { shownTitle, type WorkItem } from '../state/work'
 import { pathForDraft } from '../state/workspace'
 import { useLinkOpener } from '../state/linkOpener'
 import { useRevealRow } from '../state/revealRow'
-import { PANEL_COLUMN, readWidth, shownWindowPanelWidth, writeWidth } from '../state/columnWidths'
+import { PANEL_COLUMN, clampWidth, readWidth, shownWindowPanelWidth, writeWidth } from '../state/columnWidths'
 import { screenKey } from '@shared/screenWindows'
 import { useTurnSurfaceHost } from '../state/useTurnSurfaceHost'
 import { useChatFolder } from './ChatFolder'
@@ -218,7 +219,8 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
     liveSession,
     noteCorrection,
     removeNote,
-    setFolder
+    setFolder,
+    compressing
   } = useChat(request.fresh ? null : request.id, profile, status.sessionAuthority === true, connected, botChat, undefined, host)
   // A turn of the chat running in the gateway, on hermes dashboard, and the gateway's queue (liveWork.ts).
   const liveWork = useLiveWork(chat.storedId ?? null, profile, connected && status.sessionAuthority !== true, useTranscriptValue(transcriptStore, state => state.running), queue.some(row => row.readOnly), applyLiveWork)
@@ -320,6 +322,8 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
     ...(browserBot ? (['browser'] as const) : [])
   ]
   const shownTab = panelOpen && panelTabs.includes(panelOpen) ? panelOpen : null
+  // The header's Browser button, beside the chat or in its own window (desktop issue 1155).
+  const browserOpens = useBrowserOpens()
   // A docked chat's browser opens beside it too: the main window says where the frame sits (desktop#1088).
   const openTab = useCallback((tab: PanelTab | null) => {
     if (tab) lastTab.current = tab
@@ -737,6 +741,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
                 }
               : undefined
           }
+          browser={browserBot ? browserHeaderButton(browserOpens, browserBot, { shown: shownTab === 'browser', show: open => openTab(open ? 'browser' : null) }) : undefined}
           screen={
             screenSupported
               ? { label: t("Bot's Screen"), on: screenOpen, onClick: () => window.conduit.openScreenWindow({ profile: screenProfile, botName: botTitle, ...(host ? { host } : {}) }) }
@@ -816,6 +821,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
             running={running}
             onClose={() => setContextOpen(false)}
             onCompress={() => void onSend('/compress')}
+            compressing={compressing}
           />
         ) : null}
         {modelOpen && canPickModel ? (
@@ -874,6 +880,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
           }}
         />
         <Composer
+          compressing={compressing}
           browserPage={chatBrowser.viewing}
           sendNow={sendNow}
           placeholder={t('Message {name}…', { name: botTitle })}
@@ -917,13 +924,14 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
       {shownTab === 'browser' ? (
         <ColumnDivider
           label={t('Browser width')}
-          bounds={BROWSER_COLUMN}
+          bounds={browserBounds(windowWidth)}
           sign={-1}
           width={browserWidth}
           onLive={setBrowserLive}
           onCommit={width => {
             setBrowserLive(null)
-            setBrowserStored(width)
+            // Kept as it's written, so a width from a small room's lowered least doesn't stay under the least.
+            setBrowserStored(width === null ? null : clampWidth(width, BROWSER_COLUMN))
             writeWidth(BROWSER_COLUMN, width)
           }}
         />

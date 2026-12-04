@@ -558,9 +558,11 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
     }
   }
 
+  /** The window a menu of a panel pops up over: a docked chat's page is in its host's window, which owns no window of its own. */
+  const menuWindow = (sender: WebContents): BrowserWindow | null => BrowserWindow.fromWebContents(sender.hostWebContents ?? sender)
   ipcMain.on(IPC.browserVaultMenu, (event, key: unknown) => {
     const bot = typeof key === 'string' ? parseBrowserKey(key) : null
-    const window = BrowserWindow.fromWebContents(event.sender)
+    const window = menuWindow(event.sender)
     if (typeof key !== 'string' || !bot || !window) return
     const page = browser.active(key)
     const origin = page ? pageOrigin(page.url) : null
@@ -584,6 +586,13 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
         ]
         Menu.buildFromTemplate(template).popup({ window })
       })
+  })
+
+  // The page size chip (desktop issue 1154): its menu, under the pointer.
+  ipcMain.on(IPC.browserZoomMenu, (event, key: unknown) => {
+    const window = menuWindow(event.sender)
+    if (typeof key !== 'string' || !parseBrowserKey(key) || !window) return
+    Menu.buildFromTemplate(browser.zoomMenu(key)).popup({ window })
   })
 
   /** The browser of the bot whose chat a window here shows, for one of Hermes' sessions on a dashboard. */

@@ -1333,3 +1333,47 @@ describe("the profile's approval mode (issue 1061)", () => {
     expect(yoloOn(hook.result().chat)).toBe(true)
   })
 })
+
+describe('a compression Hermes runs (hermes-conduit 3846)', () => {
+  it('shows from compacting to compacted, then reads the history again; session.info moves the ring', async () => {
+    resumes.a = { messages: history('one') }
+    const hook = mount(chatInApp, { storedId: 'a', connected: true, url: 'h1' })
+    await settle()
+    emit({ type: 'session.info', session_id: 'live-a', payload: { usage: { context_used: 5000, context_max: 100000 } } })
+    expect(hook.result().chat.context).toMatchObject({ used: 5000, max: 100000, percent: 5 })
+    emit({ type: 'status.update', session_id: 'live-a', payload: { kind: 'compacting', text: '🗜️ Compressing…' } })
+    expect(hook.result().compressing).toBe(true)
+    const resumed = calls.filter(c => c === 'session.resume').length
+    emit({ type: 'status.update', session_id: 'live-a', payload: { kind: 'compacted', text: 'done' } })
+    await settle()
+    expect(hook.result().compressing).toBe(false)
+    expect(calls.filter(c => c === 'session.resume').length).toBe(resumed + 1)
+    expect(calls).toContain('session.context_breakdown')
+  })
+
+  it("ends one whose edge came while another chat was on screen", async () => {
+    resumes.a = { messages: history('one') }
+    resumes.b = { messages: history('two') }
+    const hook = mount(chatInApp, { storedId: 'a', connected: true, url: 'h1' })
+    await settle()
+    emit({ type: 'status.update', session_id: 'live-a', payload: { kind: 'compacting', text: '🗜️ Compressing…' } })
+    hook.rerender({ storedId: 'b', connected: true, url: 'h1' })
+    await settle()
+    expect(hook.result().compressing).toBe(false)
+    emit({ type: 'status.update', session_id: 'live-a', payload: { kind: 'compacted', text: 'done' } })
+    hook.rerender({ storedId: 'a', connected: true, url: 'h1' })
+    await settle()
+    expect(hook.result().compressing).toBe(false)
+  })
+
+  it("keeps a send on its way when the compacted edge lands", async () => {
+    resumes.a = { messages: history('one') }
+    mount(chatInApp, { storedId: 'a', connected: true, url: 'h1' })
+    await settle()
+    const resumed = calls.filter(c => c === 'session.resume').length
+    emit({ type: 'message.start', session_id: 'live-a' })
+    emit({ type: 'status.update', session_id: 'live-a', payload: { kind: 'compacted', text: 'done' } })
+    await settle()
+    expect(calls.filter(c => c === 'session.resume').length).toBe(resumed)
+  })
+})
