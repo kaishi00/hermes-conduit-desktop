@@ -1,0 +1,131 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act } from 'react'
+import { renderHook, settle } from './hookHarness'
+
+const http = vi.fn()
+vi.mock('../src/renderer/src/gateway', () => ({ gateway: { http: (...args: unknown[]) => http(...args) } }))
+
+import {
+  ANSWER_CLOCK_SLACK_MS,
+  noteQuestionAnswered,
+  resetNeedsYou,
+  rowAnsweredHere,
+  waitingFromResponse
+} from '../src/renderer/src/state/needsYou'
+import { lockAnswer } from '../src/renderer/src/state/lockAnswer'
+import { useWaiting } from '../src/renderer/src/state/useNeedsYou'
+import type { PendingRequest } from '../src/shared/ipc'
+
+/** The plugin's row for a question it still waits on: it keeps the row until its loop sees the answer. */
+const listed = (at: number, requestId = 'conduit-push-a', question = 'Ship it?', sessions = ['live-1']) => ({
+  card_answers: true,
+  waiting: [
+    {
+      id: `w-${requestId}`,
+      kind: 'question',
+      session_ids: sessions,
+      title: 'Release',
+      summary: question,
+      questions: 1,
+      at,
+      decision: { kind: 'clarify', request_id: requestId, question, questions: [{ qid: 'q0', question, choices: ['Yes', 'No'] }] }
+    }
+  ]
+})
+
+/** Hermes' own card for the question, in the chat it was asked. */
+const asked = (id = 'clr-a', session = 'live-1', question = 'Ship it?'): PendingRequest => ({
+  id,
+  method: 'clarify',
+  sessionId: session,
+  params: { questions: [{ qid: 'q0', question, choices: ['Yes', 'No'] }] },
+  receivedAt: 0,
+  authority: true
+})
+
+const stubWindow = (answered = true) => {
+  ;(window as unknown as { conduit: unknown }).conduit = { onEvent: () => () => {}, answerRequest: vi.fn(async () => answered) }
+}
+
+async function advance(ms: number) {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms)
+  })
+}
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date('2026-12-04T22:00:00Z'))
+  resetNeedsYou()
+  http.mockReset()
+  stubWindow()
+})
+afterEach(() => vi.useRealTimers())
+
+describe("a question answered on Hermes' card here leaves the Needs you list (issue 1259)", () => {
+  it('publishes no row for the wait it answered, though the plugin still lists it', async () => {
+    http.mockResolvedValue(listed(10))
+    const hook = renderHook(() => useWaiting(true, ['furina']), undefined)
+    await settle()
+    expect(hook.result().rows.map(r => r.id)).toEqual(['w-conduit-push-a'])
+
+    expect(await lockAnswer(asked(), 'q0', 'Yes')).toEqual({ status: 'ok', remaining: [] })
+    await settle()
+    // The list still holds the row; the answer given here takes it off at once, not when the plugin drops it.
+    expect(http.mock.calls.length).toBeGreaterThan(1)
+    expect(hook.result().rows).toEqual([])
+    hook.unmount()
+  })
+
+  it('still lists the same words asked again after the clock slack', async () => {
+    http.mockResolvedValue(listed(10))
+    const hook = renderHook(() => useWaiting(true, ['furina']), undefined)
+    await settle()
+    await lockAnswer(asked(), 'q0', 'Yes')
+    await settle()
+    expect(hook.result().rows).toEqual([])
+
+    const answeredAt = Date.now()
+    http.mockResolvedValue(listed((answeredAt + ANSWER_CLOCK_SLACK_MS + 60_000) / 1000, 'conduit-push-b'))
+    await advance(20_000)
+    expect(hook.result().rows.map(r => r.id)).toEqual(['w-conduit-push-b'])
+    hook.unmount()
+  })
+
+  it('takes only a wait in that chat: the same words in another chat keep their row', async () => {
+    http.mockResolvedValue(listed(10))
+    const hook = renderHook(() => useWaiting(true, ['furina']), undefined)
+    await settle()
+    await lockAnswer(asked('clr-c', 'live-2'), 'q0', 'Yes')
+    await settle()
+    expect(hook.result().rows.map(r => r.id)).toEqual(['w-conduit-push-a'])
+    hook.unmount()
+  })
+
+  it("keeps the row when Hermes' card could not take the answer", async () => {
+    stubWindow(false)
+    http.mockResolvedValue(listed(10))
+    const hook = renderHook(() => useWaiting(true, ['furina']), undefined)
+    await settle()
+    expect(await lockAnswer(asked(), 'q0', 'Yes')).toEqual({ status: 'expired' })
+    await settle()
+    expect(hook.result().rows.map(r => r.id)).toEqual(['w-conduit-push-a'])
+    hook.unmount()
+  })
+})
+
+describe('rowAnsweredHere', () => {
+  it('is false with no answer given here, and true for the wait the answer was given for', () => {
+    const [row] = waitingFromResponse(listed(10), 'furina')
+    expect(rowAnsweredHere(row)).toBe(false)
+    noteQuestionAnswered('live-1', 'Ship it?', Date.now())
+    expect(rowAnsweredHere(row)).toBe(true)
+    // Another chat's identical words were not answered here.
+    const [other] = waitingFromResponse(listed(10, 'conduit-push-y', 'Ship it?', ['live-9']), 'furina')
+    expect(rowAnsweredHere(other)).toBe(false)
+    // A row with no time (an older plugin) takes nothing, as its card does not (issue 1011).
+    const { at: _at, ...untimed } = listed(10).waiting[0]
+    expect(rowAnsweredHere(waitingFromResponse({ card_answers: true, waiting: [untimed] }, 'furina')[0])).toBe(false)
+  })
+})
