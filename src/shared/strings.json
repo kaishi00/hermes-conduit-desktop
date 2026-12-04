@@ -56249,18 +56249,18 @@
     "zh-Hans": "右键点按可选择去向",
     "zh-Hant": "按右鍵可選擇去向"
   },
-  "Where Do it opens": {
+  "Where \"Do it\" opens": {
     "de": "Wo „Erledigen“ öffnet",
-    "es": "Dónde se abre Hacerlo",
+    "es": "Dónde se abre «Hacerlo»",
     "fr": "Où « S'en occuper » s'ouvre",
-    "id": "Tempat Kerjakan dibuka",
-    "it": "Dove si apre Fallo",
-    "ja": "「実行」を開く場所",
-    "ko": "실행을 열 곳",
+    "id": "Tempat “Kerjakan” dibuka",
+    "it": "Dove si apre «Fallo»",
+    "ja": "「実行」で開く場所",
+    "ko": "“실행”이 여는 곳",
     "pl": "Gdzie otwiera się „Zrób to”",
-    "pt-BR": "Onde Fazer abre",
+    "pt-BR": "Onde “Fazer” abre",
     "ru": "Где открывается «Сделать»",
-    "tr": "Yap'ın açıldığı yer",
+    "tr": "“Yap”ın açıldığı yer",
     "zh-Hans": "“去做”打开的位置",
     "zh-Hant": "「去做」打開的位置"
   },

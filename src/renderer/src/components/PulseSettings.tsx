@@ -330,10 +330,10 @@ export function PulseSettings({
           <section className="pset-section">
             <h2>{t('Do it')}</h2>
             <div className="pset-row" data-setting="pulse.doIt">
-              <span>{t('Where Do it opens')}</span>
+              <span>{t('Where "Do it" opens')}</span>
               <Select
                 value={doItBot ?? ''}
-                aria-label={t('Where Do it opens')}
+                aria-label={t('Where "Do it" opens')}
                 onChange={picked => {
                   const name = picked || null
                   saveDoItBot(name)
