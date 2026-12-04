@@ -114,6 +114,20 @@ describe("a question answered on Hermes' card here leaves the Needs you list (is
     hook.unmount()
   })
 
+  it('leaves the list for a row from a plugin without card answers too', async () => {
+    // A plugin before 0.215.0 lists the wait without a `decision`: its row has only the summary to go by.
+    http.mockResolvedValue({
+      waiting: [{ id: 'w-plain', kind: 'question', session_ids: ['live-1'], title: 'Release', summary: 'Ship it?', questions: 1, at: 10 }]
+    })
+    const hook = renderHook(() => useWaiting(true, ['furina']), undefined)
+    await settle()
+    expect(hook.result().rows.map(r => r.id)).toEqual(['w-plain'])
+    expect(await lockAnswer(asked(), 'q0', 'Yes')).toEqual({ status: 'ok', remaining: [] })
+    await settle()
+    expect(hook.result().rows).toEqual([])
+    hook.unmount()
+  })
+
   it('takes the older of two rows asking the same words, never the newer one', async () => {
     const now = Date.now()
     // Both listed when the question is answered: the wait that was open then is the older one, as `rowCards` reads them.
@@ -144,5 +158,28 @@ describe('rowAnsweredHere', () => {
     // A row with no time (an older plugin) takes nothing, as its card does not (issue 1011).
     const { at: _at, ...untimed } = listed(10).waiting[0]
     expect(rowAnsweredHere(waitingFromResponse({ card_answers: true, waiting: [untimed] }, 'furina')[0])).toBe(false)
+  })
+
+  it('matches a question row with no decision by its summary, and never an approval', () => {
+    const [plain] = waitingFromResponse(
+      { waiting: [{ id: 'w-plain', kind: 'question', session_ids: ['live-1'], title: 'Release', summary: 'Ship it?', questions: 1, at: 10 }] },
+      'furina'
+    )
+    expect(plain.decision).toBeUndefined()
+    expect(rowAnsweredHere(plain)).toBe(false)
+    noteQuestionAnswered('live-1', 'Ship it?', Date.now())
+    expect(rowAnsweredHere(plain)).toBe(true)
+    // A wait in another chat with the same words took no answer here.
+    const [elsewhere] = waitingFromResponse(
+      { waiting: [{ id: 'w-plain', kind: 'question', session_ids: ['live-9'], title: 'Release', summary: 'Ship it?', questions: 1, at: 10 }] },
+      'furina'
+    )
+    expect(rowAnsweredHere(elsewhere)).toBe(false)
+    // An approval carries no question: the same words do not make it one answered here.
+    const [approval] = waitingFromResponse(
+      { waiting: [{ id: 'w-appr', kind: 'approval', session_ids: ['live-1'], title: 'Run', summary: 'Ship it?', at: 10 }] },
+      'furina'
+    )
+    expect(rowAnsweredHere(approval)).toBe(false)
   })
 })
