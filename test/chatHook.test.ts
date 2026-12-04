@@ -1394,6 +1394,28 @@ describe("the profile's approval mode (issue 1061)", () => {
     await settle()
     expect(yoloOn(hook.result().chat)).toBe(true)
   })
+
+  it("reads the mode from Hermes on the Webapp, whose chat info never says it, and again when Settings saves it", async () => {
+    let mode = 'off'
+    const conduit = (window as unknown as { conduit: Record<string, unknown> }).conduit
+    const base = conduit.rpcOutcome as (method: string, params: Record<string, unknown>) => Promise<unknown>
+    const asked: Record<string, unknown>[] = []
+    conduit.rpcOutcome = (method: string, params: Record<string, unknown>) => {
+      if (method !== 'config.get') return base(method, params)
+      asked.push(params)
+      return Promise.resolve({ ok: true, result: { value: mode } })
+    }
+    resumes.a = { messages: history('one'), info: { yolo: false } }
+    const hook = mount(chatInApp, { storedId: 'a', connected: true, url: 'h1', profile: 'yelan', sessionAuthority: true })
+    await settle()
+    expect(asked).toEqual([{ key: 'approvals.mode', profile: 'yelan' }])
+    expect(approvalMark(hook.result().chat)).toEqual({ mode: 'off', held: true })
+    mode = 'smart'
+    act(() => noteApprovalModeSaved('yelan'))
+    await settle()
+    expect(asked).toHaveLength(2)
+    expect(approvalMark(hook.result().chat)).toEqual({ mode: 'smart', held: false })
+  })
 })
 
 describe('a compression Hermes runs (hermes-conduit 3846)', () => {

@@ -47,6 +47,20 @@ export async function readApprovalMode(http: (method: 'GET', path: string) => Pr
   return approvalModeIn(await http('GET', configPath(profile ?? '')))
 }
 
+/**
+ * The approval mode Hermes holds for a profile, from the Webapp's session authority (`config.get
+ * approvals.mode`), whose chat info never says it. Undefined when it names none of Hermes' modes.
+ */
+export async function readAuthorityApprovalMode(
+  rpc: <T>(method: string, params: Record<string, unknown>) => Promise<T>,
+  profile: string | undefined
+): Promise<string | undefined> {
+  const params: Record<string, unknown> = { key: 'approvals.mode' }
+  if (profile) params.profile = profile
+  const result = await rpc<{ value?: unknown }>('config.get', params)
+  return approvalModeOf(typeof result?.value === 'string' ? result.value : undefined)
+}
+
 const KEY = 'conduit.approvalModeSaved'
 const EVENT = 'conduit:approval-mode-saved'
 

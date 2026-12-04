@@ -5704,6 +5704,30 @@ html[data-window='quick'] body {
   display: inline-flex;
 }
 
+/* An open empty lane's way back into the strip. */
+.lane-fold {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin: -4px -4px -4px 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-3);
+}
+
+.lane-fold:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.lane-fold .ico {
+  width: 13px;
+  height: 13px;
+}
+
 .card-menu {
   z-index: 60;
 }
