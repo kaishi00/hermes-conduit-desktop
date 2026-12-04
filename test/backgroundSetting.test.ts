@@ -259,7 +259,8 @@ describe('Window background › Applies to (desktop#1265)', () => {
 
   it('edits Everywhere at first, and names the bots that keep their own', async () => {
     setConduit({})
-    saveBotBackground(HOST, 'atlas', { ...DEFAULT_BACKGROUND, kind: 'solid' })
+    // Kept under another case, as a profile renamed only in case leaves it.
+    saveBotBackground(HOST, 'Atlas', { ...DEFAULT_BACKGROUND, kind: 'solid' })
     await drawFor(orion)
     expect(button('Everywhere')!.getAttribute('aria-pressed')).toBe('true')
     expect(host.textContent).toContain('Atlas uses its own background.')
