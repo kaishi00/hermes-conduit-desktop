@@ -28,4 +28,17 @@ describe('pressRecord', () => {
     expect(shown.pressed()).toBe(1)
     expect(hidden.pressed()).toBe(0)
   })
+
+  it('still reaches a recording left running in a kept-away section, so the key can end it', () => {
+    document.body.innerHTML = ''
+    const away = document.createElement('div')
+    away.setAttribute('inert', '')
+    document.body.appendChild(away)
+    const hidden = composer(away)
+    hidden.wrap.setAttribute('data-recording', '')
+    const shown = composer(document.body)
+    expect(pressRecord()).toBe(true)
+    expect(hidden.pressed()).toBe(1)
+    expect(shown.pressed()).toBe(0)
+  })
 })

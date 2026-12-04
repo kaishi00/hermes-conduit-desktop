@@ -24,10 +24,19 @@ export interface RecordCandidate {
   focused: boolean
   /** It is drawn: a hidden tab's or a closed pane's composer isn't. */
   shown: boolean
+  /** A recording runs in it, drawn or not: the key ends that one first. */
+  recording?: boolean
 }
 
-/** The composer the key is for: the one with the focus, else the first on screen; -1 when none is. */
+/**
+ * The composer the key is for: one recording, so a recording left running in a section switched away from
+ * can still be ended; else the one with the focus, else the first on screen; -1 when none is.
+ */
 export function recordTarget(candidates: readonly RecordCandidate[]): number {
+  const recording = candidates.findIndex(c => c.recording && c.shown)
+  if (recording >= 0) return recording
+  const hiddenRecording = candidates.findIndex(c => c.recording)
+  if (hiddenRecording >= 0) return hiddenRecording
   const focused = candidates.findIndex(c => c.focused && c.shown)
   if (focused >= 0) return focused
   return candidates.findIndex(c => c.shown)
@@ -39,7 +48,9 @@ export function pressRecord(doc: Document = document): boolean {
   const active = doc.activeElement
   // A section kept mounted while another shows (KeptPane) is inert and keeps its layout, so it still has rects.
   const shown = (wrap: HTMLElement) => wrap.getClientRects().length > 0 && !wrap.closest('[inert]')
-  const at = recordTarget(wraps.map(wrap => ({ focused: !!active && wrap.contains(active), shown: shown(wrap) })))
+  const at = recordTarget(
+    wraps.map(wrap => ({ focused: !!active && wrap.contains(active), shown: shown(wrap), recording: wrap.hasAttribute('data-recording') }))
+  )
   if (at < 0) return false
   wraps[at]!.dispatchEvent(new CustomEvent(RECORD_EVENT))
   return true

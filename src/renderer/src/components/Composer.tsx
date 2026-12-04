@@ -895,6 +895,8 @@ export function Composer({
     if (!recorder.recording || !canAttach) return
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (!sendsVoice(event, onMac())) return
+      // Not from another section while this one is kept away (KeptPane): ⌘⇧R ends it there, as Dictate.
+      if (wrap.current?.closest('[inert]')) return
       event.preventDefault()
       voiceKey.current()
     }
@@ -915,7 +917,7 @@ export function Composer({
   }
   const paused = draftGuess && draftGuess.draft === text && onSuggestion && !chips && !staged && !running && !disabled ? draftGuess : null
   return (
-    <div className="composer-wrap" ref={wrap}>
+    <div className="composer-wrap" ref={wrap} data-recording={recorder.recording ? '' : undefined}>
       {chips ? <SuggestedReplies replies={chips} onSend={onSuggestion!} onEdit={fill} /> : null}
       {paused ? (
         <div className="suggested-replies" role="group" aria-label={t('Suggestions')}>
@@ -1099,7 +1101,7 @@ export function Composer({
               <>
                 <span className="voice-dot" />
                 <span className="voice-time">{durationLabel(recorder.elapsed)}</span>
-                <span className="voice-meter" aria-label={t('Microphone input level')}>
+                <span className="voice-meter" role="img" aria-label={t('Microphone input level')}>
                   <span ref={meter} />
                 </span>
                 <button className="secondary" onClick={recorder.cancel}>

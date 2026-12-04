@@ -53,3 +53,11 @@ describe('recordTarget', () => {
     expect(recordTarget([])).toBe(-1)
   })
 })
+
+describe('recordTarget with a recording running', () => {
+  it('ends the recording first, shown or in a section switched away from', () => {
+    expect(recordTarget([{ focused: true, shown: true }, { focused: false, shown: true, recording: true }])).toBe(1)
+    expect(recordTarget([{ focused: true, shown: true }, { focused: false, shown: false, recording: true }])).toBe(1)
+    expect(recordTarget([{ focused: false, shown: false, recording: true }, { focused: false, shown: true, recording: true }])).toBe(1)
+  })
+})
