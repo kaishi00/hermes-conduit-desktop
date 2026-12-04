@@ -1,7 +1,8 @@
 /**
  * Conduit's keyboard shortcuts, after the phone's catalog: ⌘N New Chat, ⌘F
  * Search, ⌘. Stop, ⌘, Settings, ⌘1 to ⌘6 the sections, ⌘+ ⌘− ⌘0 (and Ctrl with the scroll wheel) the chat's
- * text size, ⌘\ the chat list, ⌘B the workbench and ⌘/ this list. The Mac's menu bar holds them there; Windows
+ * text size, ⌘\ the chat list, ⌘B the workbench, ⌘⇧R Record (⌘↩ while recording sends the voice message)
+ * and ⌘/ or ⌘K this list. The Mac's menu bar holds them there; Windows
  * has no menu bar, so the window reads Ctrl and the same key.
  */
 import { readEnterSends, sendKeyGlyphs } from './returnKey'

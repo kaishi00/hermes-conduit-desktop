@@ -1798,8 +1798,12 @@ function macMenu(): Menu {
     if (front && chatBrowserWindows.has(front) && !front.isDestroyed()) front.webContents.send(IPC.menu, action)
     else command(action)()
   }
-  // Record goes the same way: the chat in front, a chat window's or else the main window's (issue 1173).
-  const frontChat = textSize
+  // Record goes to the composer in front: a chat window's, Quick Ask's, or else the main window's (issue 1173).
+  const frontChat = (action: MenuAction) => () => {
+    const front = BrowserWindow.getFocusedWindow()
+    if (front && !front.isDestroyed() && (chatBrowserWindows.has(front) || quickAsk.owns(front))) front.webContents.send(IPC.menu, action)
+    else command(action)()
+  }
   const go = currentRailSections.slice(0, 6).map((section, i) => ({
     label: railSectionLabel(section),
     accelerator: `Cmd+${i + 1}`,

@@ -1,5 +1,6 @@
 import { useDashboardProfiles } from '../state/useDashboardProfiles'
-import { glyphs } from '../state/shortcuts'
+import { glyphs, shortcutFor } from '../state/shortcuts'
+import { pressRecord } from '../state/recordKey'
 import { useEffect, useRef, useState } from 'react'
 import type { ConnectionStatus } from '@shared/ipc'
 import { useChat } from '../state/useChat'
@@ -93,6 +94,7 @@ function QuickChat({ status, onNew }: { status: ConnectionStatus; onNew: () => v
   useEffect(() => window.conduit.onQuickAskShown(() => setShown(n => n + 1)), [])
 
   useEffect(() => {
+    const mac = window.conduit.platform === 'darwin'
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !running.current && !pickerOpen.current) {
         event.preventDefault()
@@ -100,10 +102,21 @@ function QuickChat({ status, onNew }: { status: ConnectionStatus; onNew: () => v
       } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'n') {
         event.preventDefault()
         onNew()
+      } else if (!mac && shortcutFor(event, false) === 'record') {
+        // Ctrl+Shift+R records in Quick Ask's composer, as in a chat window (issue 1173).
+        event.preventDefault()
+        pressRecord()
       }
     }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    // On a Mac the Chat menu's Record arrives as its command, sent here while Quick Ask is in front.
+    const offMenu = window.conduit.onMenu(action => {
+      if (action === 'record') pressRecord()
+    })
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      offMenu()
+    }
   }, [onNew])
 
   const started = transcript.items.length > 0

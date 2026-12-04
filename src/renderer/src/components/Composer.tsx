@@ -23,7 +23,7 @@ import { FileViewer } from './FileViewer'
 import { replySpeedLabel, replySpeedSpoken } from '../state/replySpeeds'
 import type { ComposerReplySpeed } from '../state/useReplySpeeds'
 import { Spinner } from './Spinner'
-import { sendKeys, stopKeys, voiceSendKey } from '../state/shortcuts'
+import { glyphs, sendKeys, stopKeys, voiceSendKey } from '../state/shortcuts'
 import { RECORD_EVENT, sendsVoice } from '../state/recordKey'
 import { enterSendsNow, useEnterSends } from '../state/returnKey'
 import { COMPOSER_FOLDS, foldComposerRow } from '../state/composerFold'
@@ -1194,6 +1194,7 @@ export function Composer({
               className="attach"
               aria-label={t('Record')}
               title={t('Record: dictate, or send a voice message')}
+              data-tip-keys={glyphs('record', onMac())}
               disabled={disabled || recorder.recording || transcribing}
               onClick={() => {
                 setNotice(null)
