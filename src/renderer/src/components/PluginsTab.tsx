@@ -1,8 +1,8 @@
 import { answerKeeper, keptAnswer } from '../state/keptAnswers'
 import { keptLarge, largeKeeper } from '../state/keptLarge'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
-import { gateway } from '../gateway'
+import { gateway, shownHostHttp } from '../gateway'
 import { startRestart } from '../state/hostActions'
 import {
   CATALOG_PATH,
@@ -29,7 +29,6 @@ import { ask, tell } from '../state/dialogs'
 import { PageLoading } from './PageLoading'
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
-const restartRequest = (method: 'GET' | 'POST', path: string) => gateway.http(method, path, method === 'POST' ? {} : undefined, 30_000)
 
 function Switch({ label, checked, disabled, onChange }: { label: string; checked: boolean; disabled?: boolean; onChange: (on: boolean) => void }) {
   return (
@@ -72,6 +71,31 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
   const canManage = profile === 'default'
 
   const generation = useRef(0)
+  /**
+   * This instance's calls, to the dashboard it was drawn for: once another is shown, main refuses a
+   * call pinned to the old one instead of sending it to the new one (issue 1182's rule, the other
+   * tabs' `pinned(host)`). Reads and writes alike, since `act` re-reads after a switch.
+   */
+  const http = useMemo(() => (host ? shownHostHttp(host) : gateway.http), [host])
+  /**
+   * The confirmation this instance has up, if any. Answering one after the shown dashboard changed
+   * would remove, install or update on the dashboard now shown, so the dialog dies with the tab
+   * that asked it, as `dialogs.ts` asks of every question (issue 1233).
+   */
+  const asking = useRef<AbortController | null>(null)
+  useEffect(() => () => asking.current?.abort(), [])
+  /** `ask`, with this instance's signal: the promise answers false if the tab went away first. */
+  const confirm = async (text: string, options: { confirm?: string; destructive?: boolean } = {}) => {
+    asking.current?.abort()
+    const mine = new AbortController()
+    asking.current = mine
+    try {
+      return await ask(text, { ...options, signal: mine.signal })
+    } finally {
+      if (asking.current === mine) asking.current = null
+    }
+  }
+  const restartRequest = (method: 'GET' | 'POST', path: string) => http(method, path, method === 'POST' ? {} : undefined, 30_000)
   /** The load whose catalog answer was drawn, so a kept one read later never covers it. */
   const catalogAnswered = useRef(0)
 
@@ -87,7 +111,7 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
     // Each answer is drawn the moment it lands: the installed list comes from the hub and
     // must not wait on the catalog, which is the slower of the two on a large host
     // (desktop#444).
-    const hubRead = gateway.http('GET', scoped(HUB_PATH, profile)).then(
+    const hubRead = http('GET', scoped(HUB_PATH, profile)).then(
       value => {
         if (!current()) return
         try {
@@ -101,7 +125,7 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
         if (current()) setError(`${t("Couldn't load agent plugins")} ${message(reason)}`)
       }
     )
-    const catalogRead = readCatalog((method, path, body, timeout) => gateway.http(method, path, body, timeout)).then(
+    const catalogRead = readCatalog((method, path, body, timeout) => http(method, path, body, timeout)).then(
       value => {
         // A read a newer load replaced says nothing: it would draw over the newer one's answer.
         if (!current()) return
@@ -128,7 +152,7 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
       }
     )
     await Promise.allSettled([hubRead, catalogRead, manageRead])
-  }, [profile])
+  }, [profile, http])
 
   // The load of the profile on screen now: a change that settles after a profile switch reloads that one.
   const latestLoad = useRef(load)
@@ -168,16 +192,16 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
   const flip = (plugin: InstalledPlugin, on: boolean) =>
     act(plugin.name, async () => {
       setInstalled(list => list && list.map(p => (p.name === plugin.name ? { ...p, status: on ? 'enabled' : 'disabled' } : p)))
-      await gateway.http('POST', `${pluginPath(plugin.name)}/${on ? 'enable' : 'disable'}`, {}, 60_000)
+      await http('POST', `${pluginPath(plugin.name)}/${on ? 'enable' : 'disable'}`, {}, 60_000)
       // Turning one off waits for a restart; on loads it live when the gateway can.
       if (!on) setRestart(true)
     })
 
   const update = (plugin: InstalledPlugin, accept = false) =>
     act(plugin.name, async () => {
-      const outcome = parseUpdate(await gateway.http('POST', `${pluginPath(plugin.folder)}/update`, accept ? { accept_capabilities: true } : {}, 180_000))
+      const outcome = parseUpdate(await http('POST', `${pluginPath(plugin.folder)}/update`, accept ? { accept_capabilities: true } : {}, 180_000))
       if (outcome.kind === 'consent') {
-        if (await ask(`${t('Plugin requires approval for {name}', { name: plugin.name })}\n\n${outcome.lines.join('\n')}`)) {
+        if (await confirm(`${t('Plugin requires approval for {name}', { name: plugin.name })}\n\n${outcome.lines.join('\n')}`)) {
           setBusy(null)
           await update(plugin, true)
         }
@@ -188,17 +212,17 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
     })
 
   const remove = async (plugin: InstalledPlugin) => {
-    if (!(await ask(t('Remove {name}?', { name: plugin.name }), { confirm: t('Remove'), destructive: true }))) return
+    if (!(await confirm(t('Remove {name}?', { name: plugin.name }), { confirm: t('Remove'), destructive: true }))) return
     void act(plugin.name, async () => {
-      await gateway.http('DELETE', pluginPath(plugin.folder), undefined, 60_000)
+      await http('DELETE', pluginPath(plugin.folder), undefined, 60_000)
       setRestart(true)
     })
   }
 
   const install = async (entry: CatalogPlugin) => {
-    if (!(await ask(t('Install {name}?', { name: entry.title })))) return
+    if (!(await confirm(t('Install {name}?', { name: entry.title })))) return
     void act(entry.name, async () => {
-      const outcome = parseInstall(await gateway.http('POST', INSTALL_PATH, installBody(entry), 180_000), entry)
+      const outcome = parseInstall(await http('POST', INSTALL_PATH, installBody(entry), 180_000), entry)
       if (outcome.restart) setRestart(true)
       setNote(
         outcome.missingEnv.length

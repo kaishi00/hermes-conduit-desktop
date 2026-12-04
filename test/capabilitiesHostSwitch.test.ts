@@ -13,6 +13,8 @@ let shown = HOST_A
 let reads: Array<{ host: string; path: string }> = []
 let rpcs: Array<{ host: string; method: string }> = []
 let writes: Array<{ host: string; path: string }> = []
+/** The host each write named: the one it was drawn for, or the one shown when it sent nothing else. */
+let pins: Array<{ method: string; path: string; host: string }> = []
 let refused: string[] = []
 let release: Array<() => void> = []
 
@@ -23,6 +25,7 @@ beforeEach(() => {
   reads = []
   rpcs = []
   writes = []
+  pins = []
   refused = []
   release = []
   ;(window as unknown as { conduit: unknown }).conduit = {
@@ -35,13 +38,16 @@ beforeEach(() => {
         reads.push({ host: shown, path })
         if (path.startsWith('/api/skills')) return { ok: true, result: shown === HOST_A ? [skill('alpha'), skill('only-on-a')] : [skill('alpha'), skill('only-on-b')] }
         if (path.startsWith('/api/dashboard/plugins/hub')) return { ok: true, result: { plugins: [plugin(shown === HOST_A ? 'plugin-on-a' : 'plugin-on-b')] } }
+        if (path === '/api/plugins/conduit_push/plugin-catalog') return { ok: true, result: { entries: [{ name: 'alpha', title: 'Alpha' }] } }
         return { ok: true, result: {} }
       }
+      pins.push({ method, path, host: pinnedHost ?? shown })
       if (method === 'PUT') {
         writes.push({ host: shown, path })
         if (path === '/api/skills/toggle' && release.length === 0 && writes.length === 1) await new Promise<void>(resolve => release.push(resolve))
         return { ok: true, result: { ok: true } }
       }
+      writes.push({ host: shown, path })
       return { ok: true, result: {} }
     },
     // Main sends an unpinned call to the dashboard shown when it is sent.
@@ -156,5 +162,135 @@ describe('Skills & tools across a shown-dashboard switch', () => {
     expect(tab('2').classList.contains('on')).toBe(true)
     expect(tab('1').classList.contains('on')).toBe(false)
     act(() => root.unmount())
+  })
+})
+
+/** Hermes' dialog host: in the app it sits at the root, outside the settings page a switch remounts. */
+async function mountDialogs() {
+  const path = '../src/renderer/src/components/Dialogs.tsx'
+  const { DialogHost } = (await import(/* @vite-ignore */ path)) as { DialogHost: unknown }
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  act(() => root.render(createElement(DialogHost as never)))
+  return root
+}
+
+const byText = (selector: string, needle: string) => {
+  const found = [...document.querySelectorAll<HTMLElement>(selector)].find(el => (el.textContent ?? '').trim() === needle)
+  if (!found) throw new Error(`no ${selector} "${needle}"`)
+  return found
+}
+
+const pluginWrites = () => writes.filter(write => write.path.startsWith('/api/dashboard/agent-plugins'))
+
+/** A row's name is its expanded header's button, which also carries the badges and the description. */
+const rowButton = (name: string) => {
+  const found = [...document.querySelectorAll<HTMLElement>('button.cap-row-text')].find(el => (el.textContent ?? '').includes(name))
+  if (!found) throw new Error(`no row "${name}"`)
+  return found
+}
+
+describe('Plugins tab destructive asks across a shown-dashboard switch (desktop#1233)', () => {
+  it('a Remove confirmation answered on another dashboard removes nothing there', async () => {
+    localStorage.setItem('conduit.capabilities.tab', 'plugins')
+    const dialogs = await mountDialogs()
+    const { draw, root } = await open()
+    try {
+      draw(HOST_A)
+      await settle()
+      // Expand the row and press Remove: the confirmation is up, and nothing is sent until it's answered.
+      act(() => rowButton('plugin-on-a').click())
+      await settle()
+      act(() => byText('button.secondary.danger', 'Remove').click())
+      await settle()
+      expect(document.body.textContent).toContain('Remove plugin-on-a?')
+      expect(pluginWrites()).toEqual([])
+
+      // The shown dashboard changes before the user answers: Shell key={status.url} remounts the page.
+      shown = HOST_B
+      draw(HOST_B)
+      await settle()
+
+      // The confirmation belonged to the tab that asked it, so it went with that tab.
+      expect(document.body.textContent).not.toContain('Remove plugin-on-a?')
+      expect(document.body.textContent).toContain('plugin-on-b')
+      expect(pluginWrites()).toEqual([])
+      expect(refused).toEqual([])
+    } finally {
+      act(() => root.unmount())
+      act(() => dialogs.unmount())
+    }
+  })
+
+  it('answered while its own dashboard is shown, the Remove deletes there, naming that dashboard', async () => {
+    localStorage.setItem('conduit.capabilities.tab', 'plugins')
+    const dialogs = await mountDialogs()
+    const { draw, root } = await open()
+    try {
+      draw(HOST_A)
+      await settle()
+      act(() => rowButton('plugin-on-a').click())
+      await settle()
+      act(() => byText('button.secondary.danger', 'Remove').click())
+      await settle()
+      expect(document.body.textContent).toContain('Remove plugin-on-a?')
+      act(() => byText('button.primary.destructive', 'Remove').click())
+      await settle()
+      expect(pluginWrites()).toEqual([{ host: HOST_A, path: '/api/dashboard/agent-plugins/plugin-on-a' }])
+      // Pinned to the instance's own dashboard, so main could refuse it had the shown one changed.
+      expect(pins.filter(pin => pin.method === 'DELETE')).toEqual([{ method: 'DELETE', path: '/api/dashboard/agent-plugins/plugin-on-a', host: HOST_A }])
+    } finally {
+      act(() => root.unmount())
+      act(() => dialogs.unmount())
+    }
+  })
+
+  it('a plugin switched after main changed dashboards is refused, not sent to the one now shown', async () => {
+    localStorage.setItem('conduit.capabilities.tab', 'plugins')
+    const { draw, root } = await open()
+    try {
+      draw(HOST_A)
+      await settle()
+      // Main has switched; the window has not drawn the switch yet, so this page is still A's.
+      shown = HOST_B
+      const toggle = document.querySelector<HTMLInputElement>('input[role="switch"]')!
+      act(() => toggle.click())
+      await settle()
+      expect(refused.some(call => call.startsWith('POST /api/dashboard/agent-plugins/'))).toBe(true)
+      // Nothing of A's plugin was enabled or disabled on B; the refusal is shown, not swallowed.
+      expect(pluginWrites()).toEqual([])
+      const dialogs = await mountDialogs()
+      await settle()
+      expect(document.body.textContent).toContain('That Hermes is no longer shown.')
+      act(() => byText('button.primary', 'OK').click())
+      await settle()
+      act(() => dialogs.unmount())
+    } finally {
+      act(() => root.unmount())
+    }
+  })
+
+  it('an Install confirmation answered on another dashboard installs nothing there', async () => {
+    localStorage.setItem('conduit.capabilities.tab', 'plugins')
+    const dialogs = await mountDialogs()
+    const { draw, root } = await open()
+    try {
+      draw(HOST_A)
+      await settle()
+      act(() => byText('button.secondary', 'Install').click())
+      await settle()
+      expect(document.body.textContent).toContain('Install Alpha?')
+
+      shown = HOST_B
+      draw(HOST_B)
+      await settle()
+      expect(document.body.textContent).not.toContain('Install Alpha?')
+      expect(pluginWrites()).toEqual([])
+      expect(refused).toEqual([])
+    } finally {
+      act(() => root.unmount())
+      act(() => dialogs.unmount())
+    }
   })
 })
