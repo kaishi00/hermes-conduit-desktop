@@ -98,12 +98,19 @@ export function mediaGapRecorder(stream: MediaStream): GapRecorder | null {
 
 /** Hermes' words for a recording, or null for none, a failure, or a wait past GAP_TRANSCRIPTION_WAIT_MS. */
 export async function hermesGapWords(blob: Blob, profile?: string): Promise<string | null> {
-  const words = transcribe(await blobToBase64(blob), blob.type || 'audio/webm', profile).then(
+  // Once the call stops waiting, the transcription ends in main too, instead of running to its own timeout.
+  const stop = new AbortController()
+  const words = transcribe(await blobToBase64(blob), blob.type || 'audio/webm', profile, stop.signal).then(
     text => text.trim() || null,
     () => null
   )
   let timer = 0
-  const late = new Promise<null>(resolve => (timer = window.setTimeout(() => resolve(null), GAP_TRANSCRIPTION_WAIT_MS)))
+  const late = new Promise<null>(resolve => {
+    timer = window.setTimeout(() => {
+      stop.abort()
+      resolve(null)
+    }, GAP_TRANSCRIPTION_WAIT_MS)
+  })
   return Promise.race([words, late]).finally(() => window.clearTimeout(timer))
 }
 

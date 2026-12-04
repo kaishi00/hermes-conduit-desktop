@@ -256,6 +256,9 @@ export function GptLiveCall({
   const delegations = useRef(new Set<string>())
   // What the user says while the call is down, given to the model once it's back.
   const gap = useRef(new CallGap(profile))
+  // Where the drop happened: the saved turns, and how much of the next request's words were there. Words said during
+  // the drop came before anything the new session heard, so they're placed there when Hermes gives them back late.
+  const gapAt = useRef<{ turns: number; done: number } | null>(null)
 
   // What the call had for the model while it reconnected (a reply from Hermes, a job's news): it goes after the
   // rejoin note, so nothing that came in during the drop is lost.
@@ -505,9 +508,19 @@ export function GptLiveCall({
 
   // The user's finished turn, heard live or said during a reconnect: it's what the next delegation asks for.
   // `open`: what's being said now, kept when the turn that finished came from a reconnect's recording.
-  const userFinished = (text: string, open = '') => {
-    words.current = { done: [words.current.done, text].filter(Boolean).join(' '), open }
-    keep('user', text)
+  // `at`: where the drop happened, for words Hermes gives back after the new session already heard a turn: they're
+  // placed there in the saved turns and in the next request, so the order stays the one the user spoke in.
+  const userFinished = (text: string, open = '', at: { turns: number; done: number } | null = null) => {
+    if (at) {
+      const said = text.trim()
+      const done = words.current.done
+      const cut = Math.min(at.done, done.length)
+      words.current = { done: [done.slice(0, cut).trimEnd(), said, done.slice(cut).trimStart()].filter(Boolean).join(' '), open }
+      if (said) record.current.splice(Math.min(at.turns, record.current.length), 0, { role: 'user', text: said, at: Date.now() / 1000 })
+    } else {
+      words.current = { done: [words.current.done, text].filter(Boolean).join(' '), open }
+      keep('user', text)
+    }
     // With a request held, these words may be the answer: then they're spent on it.
     const answered = askFirst.current.userFinished(text)
     if (answered) {
@@ -534,8 +547,9 @@ export function GptLiveCall({
             // The words said meanwhile are the user's finished turn: a request, a goodbye or an answer, as if heard live.
             if (said) {
               closeLine('user', said)
-              userFinished(said, words.current.open)
+              userFinished(said, words.current.open, gapAt.current)
             }
+            gapAt.current = null
             const told = append(said ? rejoinNoteWith(gapNote(said)) : REJOIN_NOTE, 'speakable', null)
             trace.current?.step(told ? `Reconnected: rejoin note sent${said ? ' with the words said meanwhile' : ''}` : 'Reconnected: rejoin note not sent')
             for (const [text, channelName, delegationId] of held.current.splice(0)) append(text, channelName, delegationId)
@@ -671,7 +685,11 @@ export function GptLiveCall({
       if (rejoining.current && !sessionUp.current) return retry(attempting, t('The GPT-Live connection was lost.'))
       closePeer()
       // The microphone stays open: what's said until the call is back is kept, and a cue says it dropped.
-      if (gap.current.begin(mic.current)) playDropCue()
+      if (gap.current.begin(mic.current)) {
+        playDropCue()
+        // Spoken order: the words that follow belong before anything the reconnected session hears.
+        gapAt.current ??= { turns: record.current.length, done: words.current.done.length }
+      }
       reconnect(0)
     }
 

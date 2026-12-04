@@ -26,12 +26,34 @@ function settled<T>(outcome: RpcOutcome<T>): T {
   return outcome.result
 }
 
+let stops = 0
+
 export const gateway = {
   async rpc<T = unknown>(method: string, params?: Record<string, unknown>): Promise<T> {
     return settled(await window.conduit.rpcOutcome<T>(method, params))
   },
-  async http<T = unknown>(method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', path: string, body?: unknown, timeoutMs?: number): Promise<T> {
-    return settled(await window.conduit.httpOutcome<T>(method, path, body, timeoutMs))
+  /**
+   * `signal`: the caller stops waiting before the request's own timeout, and the request ends in main with it (a
+   * gap's transcription once a reconnected call stops waiting for its words). Without one, nothing can end it early.
+   */
+  async http<T = unknown>(
+    method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE',
+    path: string,
+    body?: unknown,
+    timeoutMs?: number,
+    signal?: AbortSignal
+  ): Promise<T> {
+    if (!signal) return settled(await window.conduit.httpOutcome<T>(method, path, body, timeoutMs))
+    if (signal.aborted) throw new DOMException('Aborted', 'AbortError')
+    // The ticket names this request in main, where the signal can't go.
+    const ticket = `http-${++stops}`
+    const stop = () => window.conduit.httpCancel(ticket)
+    signal.addEventListener('abort', stop, { once: true })
+    try {
+      return settled(await window.conduit.httpOutcome<T>(method, path, body, timeoutMs, undefined, ticket))
+    } finally {
+      signal.removeEventListener('abort', stop)
+    }
   }
 }
 

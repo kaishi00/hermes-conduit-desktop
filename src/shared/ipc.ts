@@ -459,8 +459,10 @@ export interface ConduitApi {
    * `gateway`, which throws with both.
    */
   rpcOutcome<T = unknown>(method: string, params?: Record<string, unknown>): Promise<RpcOutcome<T>>
-  /** `host` pins the call to that dashboard: refused, not sent elsewhere, once another is shown (issue 1024). */
-  httpOutcome<T = unknown>(method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', path: string, body?: unknown, timeoutMs?: number, host?: string): Promise<RpcOutcome<T>>
+  /** `host` pins the call to that dashboard: refused, not sent elsewhere, once another is shown (issue 1024). `ticket` names the call so `httpCancel` can end it before its own timeout. */
+  httpOutcome<T = unknown>(method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', path: string, body?: unknown, timeoutMs?: number, host?: string, ticket?: string): Promise<RpcOutcome<T>>
+  /** Ends the call `ticket` named, as if its own timeout had run out: a gap's transcription once the call stops waiting. */
+  httpCancel(ticket: string): void
   /** A dashboard REST call; `path` starts with `/api/`. */
   http<T = unknown>(method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<T>
   /** The Conduit plugin's newest version and changelog on its main branch, read by the main process (the window can't reach GitHub). */
@@ -800,6 +802,7 @@ export const IPC = {
   reconnect: 'conduit:reconnect',
   rpc: 'conduit:rpc',
   http: 'conduit:http',
+  httpCancel: 'conduit:http-cancel',
   statusChanged: 'conduit:status-changed',
   event: 'conduit:event',
   windowMinimize: 'conduit:window-minimize',

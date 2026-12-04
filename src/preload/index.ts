@@ -178,7 +178,8 @@ const api: ConduitApi = {
     return outcome.result
   },
   rpcOutcome: (method, params) => ipcRenderer.invoke(IPC.rpc, method, params),
-  httpOutcome: (method, path, body, timeoutMs, host) => ipcRenderer.invoke(IPC.http, method, path, body, timeoutMs, host),
+  httpOutcome: (method, path, body, timeoutMs, host, ticket) => ipcRenderer.invoke(IPC.http, method, path, body, timeoutMs, host, ticket),
+  httpCancel: ticket => ipcRenderer.send(IPC.httpCancel, ticket),
   pluginRelease: () => ipcRenderer.invoke(IPC.pluginRelease),
   liveOpen: (path, query) => ipcRenderer.invoke(IPC.liveOpen, path, query),
   liveOpenMinted: path => ipcRenderer.invoke(IPC.liveOpenMinted, path),

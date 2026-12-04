@@ -1,8 +1,18 @@
 // @vitest-environment happy-dom
-import { describe, expect, it } from 'vitest'
-import { CallGap, gapNote, type GapRecorder } from '../src/renderer/src/state/callGap'
+import { describe, expect, it, vi } from 'vitest'
+import { CallGap, GAP_TRANSCRIPTION_WAIT_MS, gapNote, hermesGapWords, type GapRecorder } from '../src/renderer/src/state/callGap'
 
 // Issue 3874: what the user says while a live call reconnects reaches the model once it's back.
+
+// Hermes' transcription of a gap's recording: the signal it was given, and a promise that only ends on an abort.
+const tried: (AbortSignal | undefined)[] = []
+vi.mock('../src/renderer/src/state/voice', async original => ({
+  ...(await original<typeof import('../src/renderer/src/state/voice')>()),
+  transcribe: async (_audio: string, _mime: string, _profile?: string, signal?: AbortSignal) => {
+    tried.push(signal)
+    return new Promise<string>(() => {})
+  }
+}))
 
 function fakeRecorder(blob: Blob | null) {
   const log: string[] = []
@@ -100,6 +110,24 @@ describe('a call gap', () => {
     gap.cancel()
     expect(log).toEqual(['start', 'stop'])
     expect(gap.recording).toBe(false)
+  })
+
+  it('ends the transcription once the call stops waiting for its words', async () => {
+    vi.useFakeTimers()
+    try {
+      tried.length = 0
+      const words = hermesGapWords(new Blob(['speech']), 'navia')
+      // The recording is read and the request started.
+      await vi.advanceTimersByTimeAsync(0)
+      expect(tried).toHaveLength(1)
+      expect(tried[0]?.aborted).toBe(false)
+      // The call's wait runs out: it goes on without the words, and Hermes' request ends with it.
+      await vi.advanceTimersByTimeAsync(GAP_TRANSCRIPTION_WAIT_MS)
+      expect(await words).toBeNull()
+      expect(tried[0]?.aborted).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("quotes the words in the phone's note without closing it early", () => {

@@ -1510,7 +1510,16 @@ function registerIpc(): void {
       return rpcFailure(error)
     }
   })
-  ipcMain.handle(IPC.http, async (event, method: string, path: string, body?: unknown, timeoutMs?: unknown, host?: unknown): Promise<RpcOutcome> => {
+  // A window's http call it may end before its own timeout, by the ticket it named: a gap's transcription once the
+  // reconnected call stops waiting for its words (desktop#1230).
+  const httpStops = new Map<string, AbortController>()
+  ipcMain.on(IPC.httpCancel, (_event, ticket: unknown) => {
+    if (typeof ticket === 'string') httpStops.get(ticket)?.abort()
+  })
+  ipcMain.handle(IPC.http, async (event, method: string, path: string, body?: unknown, timeoutMs?: unknown, host?: unknown, ticket?: unknown): Promise<RpcOutcome> => {
+    const key = typeof ticket === 'string' && ticket ? ticket : null
+    const stop = key ? new AbortController() : null
+    if (key && stop) httpStops.set(key, stop)
     try {
       // A longer wait only for what asks for it (a recording's transcription), never past ten minutes.
       const timeout = typeof timeoutMs === 'number' && Number.isFinite(timeoutMs) ? Math.min(600_000, Math.max(1_000, timeoutMs)) : undefined
@@ -1518,10 +1527,12 @@ function registerIpc(): void {
       if (!pinnedHostMatches(host, farHost(event.sender.id) ?? shownHost)) throw new Error('That Hermes is no longer shown.')
       const through = connectionOf(event.sender.id)
       if (!through) throw new Error('Not connected to that Hermes.')
-      return { ok: true, result: await through.http(method, path, body, timeout) }
+      return { ok: true, result: await through.http(method, path, body, timeout, stop?.signal) }
     } catch (error) {
       const code = (error as { code?: unknown }).code
       return { ok: false, error: error instanceof Error ? error.message : String(error), code: typeof code === 'number' ? code : undefined }
+    } finally {
+      if (key) httpStops.delete(key)
     }
   })
   ipcMain.handle(IPC.pluginRelease, () => pluginRelease())

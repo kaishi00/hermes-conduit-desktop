@@ -29,18 +29,30 @@ vi.mock('../src/renderer/src/gateway', () => ({
 }))
 
 const transcribed: string[] = []
+// `holds` makes that many next transcriptions wait, so a drop's words can come back after a turn the new session
+// already heard.
+let holds = 0
+let release: ((text: string) => void) | null = null
 let tones = 0
 vi.mock('../src/renderer/src/state/voice', async original => ({
   ...(await original<typeof import('../src/renderer/src/state/voice')>()),
   transcribe: async (_audio: string, mime: string) => {
     transcribed.push(mime)
-    return 'take the next exit'
+    if (holds <= 0) return 'take the next exit'
+    holds -= 1
+    return new Promise<string>(resolve => {
+      release = resolve
+    })
   }
 }))
 
+// The call's saved turns, in the order the save gets them.
+let savedTurns: { role: string; text: string }[] = []
 vi.mock('../src/renderer/src/state/voiceSave', async original => ({
   ...(await original<typeof import('../src/renderer/src/state/voiceSave')>()),
-  saveCall: async () => {}
+  saveCall: async (_profile: unknown, _call: unknown, _kind: unknown, turns: { role: string; text: string }[]) => {
+    savedTurns = turns.map(turn => ({ role: turn.role, text: turn.text }))
+  }
 }))
 
 interface Channel {
@@ -65,6 +77,9 @@ beforeEach(() => {
   gaEvents = false
   transcribed.length = 0
   tones = 0
+  holds = 0
+  release = null
+  savedTurns = []
   localStorage.clear()
   const track = { stop() {}, getSettings: () => ({}), label: 'mic', enabled: true }
   ;(navigator as unknown as { mediaDevices: unknown }).mediaDevices = {
@@ -283,6 +298,38 @@ describe('a GPT-Live call that drops (issue 3874)', () => {
       // One cue: two notes.
       expect(tones).toBe(2)
       act(() => root.unmount())
+    } finally {
+      delete (globalThis as unknown as { MediaRecorder?: unknown }).MediaRecorder
+    }
+  })
+
+  it('keeps the words said during a drop ahead of a turn the new session heard first', async () => {
+    ;(globalThis as unknown as { MediaRecorder: unknown }).MediaRecorder = FakeMediaRecorder
+    holds = 1
+    const asked: string[] = []
+    try {
+      const { root } = await startCall(text => asked.push(text))
+      deliver(channels[0]!, { type: 'session.started' })
+      fail(peers[0]!)
+      for (let i = 0; i < 6; i++) await settle()
+      // The new session starts while Hermes is still transcribing what was said during the drop.
+      deliver(channels[1]!, { type: 'session.started' })
+      for (let i = 0; i < 6; i++) await settle()
+      // A turn the new session hears finishes before those words come back.
+      deliver(channels[1]!, { type: 'turn.done', turn: { role: 'user', transcript: 'book it for eight' } })
+      for (let i = 0; i < 6; i++) await settle()
+      await act(async () => release?.('take the next exit'))
+      for (let i = 0; i < 6; i++) await settle()
+      // The next request carries both, in the order they were spoken.
+      deliver(channels[1]!, { type: 'session.delegation.created', delegation: { id: 'd1', target: 'client' } })
+      for (let i = 0; i < 6; i++) await settle()
+      const request = asked.at(-1) ?? ''
+      expect(request).toContain('take the next exit')
+      expect(request).toContain('book it for eight')
+      expect(request.indexOf('take the next exit')).toBeLessThan(request.indexOf('book it for eight'))
+      act(() => root.unmount())
+      // The saved call keeps that order too.
+      expect(savedTurns.map(turn => turn.text)).toEqual(['take the next exit', 'book it for eight'])
     } finally {
       delete (globalThis as unknown as { MediaRecorder?: unknown }).MediaRecorder
     }
