@@ -79,6 +79,7 @@ describe('the Context panel, layout A with the cache pill', () => {
       onCompress: () => undefined
     })
     expect(host.querySelector('.context-hero .context-percent')?.textContent).toBe('43%')
+    expect(host.querySelector('.context-bar')?.getAttribute('aria-label')).toBe('Window usage: 43%')
     expect(host.querySelector('.context-hero-text')?.textContent).toContain('86,400 of 200,000 tokens')
     expect(host.querySelector('.context-hero .context-cache-pill.live')?.textContent).toMatch(/^Prompt cache live · /)
     const legend = [...host.querySelectorAll('.context-legend .context-row')].map(r => r.textContent)
@@ -103,6 +104,7 @@ describe('the Context panel, layout A with the cache pill', () => {
     })
     expect(host.querySelector('.context-hero .context-percent')?.textContent).toBe('—')
     expect(host.querySelector('.context-hero-text .meta')).toBeNull()
+    expect(host.querySelector('.context-bar')?.getAttribute('aria-label')).toBe('Window usage')
     unmount()
   })
 })
