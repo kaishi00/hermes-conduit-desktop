@@ -96,37 +96,56 @@ export function ContextPanel({ chat, profile, running, onClose, onCompress, onAl
   const window_ = breakdown?.window ?? chat.context ?? null
   const capacity = Math.max(window_?.max ?? 0, breakdown?.window?.max ?? 0)
   const shown = (breakdown?.categories ?? []).filter(c => c.tokens > 0)
-  const total = Math.max(capacity, shown.reduce((sum, c) => sum + c.tokens, 0), 1)
+  const filled = shown.reduce((sum, c) => sum + c.tokens, 0)
+  const total = Math.max(capacity, filled, 1)
+  const free = capacity > filled ? capacity - filled : 0
   const percent = Math.round(window_?.percent ?? 0)
+  const used = window_?.used ?? 0
 
   return (
     <div className="model-picker context-panel" role="dialog" aria-label={t('Context')} ref={panel}>
-      <div className="model-current">
-        <span className="model-current-name">{t('Context')}</span>
+      <div className="model-card-bar context-bar-title">
+        <span className="model-card-title">{t('Context')}</span>
         <button className="staged-remove" aria-label={t('Close')} onClick={onClose}>
           <Icon name="close" />
         </button>
       </div>
       <div className="context-body">
-        <dl className="job-facts">
-          <dt>{t('Used')}</dt>
-          <dd>{t('{count} tokens', { count: count(window_?.used ?? 0) })}</dd>
-          <dt>{t('Capacity')}</dt>
-          <dd>{capacity ? t('{count} tokens', { count: count(capacity) }) : '—'}</dd>
-          <PromptCacheFact warmUntil={chat.cacheWarmUntil} />
-        </dl>
-        <div className="context-meter">
-          <div className="context-meter-top">
-            <span className="meta">{t('Window usage')}</span>
-            <strong>{percent}%</strong>
+        {/* Desktop issue 1158, layout A: how full the window is says itself first, the prompt cache a pill under it (from layout B). */}
+        <div className="context-hero">
+          <strong className="context-percent">{percent}%</strong>
+          <div className="context-hero-text">
+            <span>{t('of the window is used')}</span>
+            <span className="meta">{capacity ? t('{used} of {capacity} tokens', { used: count(used), capacity: count(capacity) }) : t('{count} tokens', { count: count(used) })}</span>
+            <PromptCachePill warmUntil={chat.cacheWarmUntil} />
           </div>
-          <div className="context-bar" role="img" aria-label={t('Window usage')}>
+        </div>
+        <div className="context-meter">
+          <div className="context-bar" role="img" aria-label={`${t('Window usage')}: ${percent}%`}>
             {shown.length ? (
               shown.map(c => <span key={c.id} style={{ width: `max(${(c.tokens / total) * 100}%, 2px)`, background: c.color }} title={`${c.label}: ${count(c.tokens)}`} />)
             ) : (
               <span style={{ width: `${Math.min(100, window_?.percent ?? 0)}%`, background: 'var(--accent)' }} />
             )}
           </div>
+          {shown.length ? (
+            <div className="context-legend" role="group" aria-label={t('Breakdown')}>
+              {shown.map(c => (
+                <div key={c.id} className="context-row">
+                  <span className="context-dot" style={{ background: c.color }} />
+                  <span className="context-row-label">{c.label}</span>
+                  <span className="context-row-count">{count(c.tokens)}</span>
+                </div>
+              ))}
+              {capacity ? (
+                <div className="context-row">
+                  <span className="context-dot free" />
+                  <span className="context-row-label">{t('Free')}</span>
+                  <span className="context-row-count">{count(free)}</span>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
         </div>
         <div className="context-compress">
           <button
@@ -142,18 +161,6 @@ export function ContextPanel({ chat, profile, running, onClose, onCompress, onAl
           <span className="meta">{t('Summarizes older messages so the chat has room again. The chat and its memory stay.')}</span>
         </div>
         {plan.inUse || plan.others.length ? <PlanLimits inUse={plan.inUse} others={plan.others} onAllUsage={onAllUsage} /> : null}
-        {shown.length ? (
-          <section className="job-section">
-            <h3>{t('Breakdown')}</h3>
-            {shown.map(c => (
-              <div key={c.id} className="context-row">
-                <span className="context-dot" style={{ background: c.color }} />
-                <span>{c.label}</span>
-                <span className="meta">{count(c.tokens)}</span>
-              </div>
-            ))}
-          </section>
-        ) : null}
         <section className="job-section">
           <h3>{t('Usage')}</h3>
           {usage.kind === 'loading' ? <span className="meta">{t('Loading…')}</span> : null}
@@ -162,27 +169,28 @@ export function ContextPanel({ chat, profile, running, onClose, onCompress, onAl
           {usage.kind === 'failed' ? <span className="meta">{t("Couldn't load this chat's usage.")}</span> : null}
           {usage.kind === 'loaded' ? (
             <>
-              <dl className="job-facts">
-                <dt>{t('Input')}</dt>
-                <dd>{count(usage.usage.input)}</dd>
-                <dt>{t('Output')}</dt>
-                <dd>{count(usage.usage.output)}</dd>
-                {usage.usage.cacheRead ? (
-                  <>
-                    <dt>{t('Cache reads')}</dt>
-                    <dd>{count(usage.usage.cacheRead)}</dd>
-                  </>
-                ) : null}
-                <dt>{usage.usage.costStatus === 'estimated' ? t('Estimated cost') : t('Cost')}</dt>
-                <dd>{costText(usage.usage)}</dd>
-                <dt>{t('API calls')}</dt>
-                <dd>{count(usage.usage.apiCalls)}</dd>
-              </dl>
+              <div className="usage-tiles">
+                <UsageTile label={t('Input')} value={count(usage.usage.input)} />
+                <UsageTile label={t('Output')} value={count(usage.usage.output)} />
+                {usage.usage.cacheRead ? <UsageTile label={t('Cache reads')} value={count(usage.usage.cacheRead)} /> : null}
+                <UsageTile label={usage.usage.costStatus === 'estimated' ? t('Estimated cost') : t('Cost')} value={costText(usage.usage)} cost />
+                <UsageTile label={t('API calls')} value={count(usage.usage.apiCalls)} />
+              </div>
               {usage.usage.compressions || usage.usage.subagentRuns ? <span className="meta">{t("Includes the chat's compressions and the agents it started.")}</span> : null}
             </>
           ) : null}
         </section>
       </div>
+    </div>
+  )
+}
+
+/** One of the chat's numbers as a tile; the cost tinted, so it's found at a glance. */
+function UsageTile({ label, value, cost }: { label: string; value: string; cost?: boolean }) {
+  return (
+    <div className={`usage-tile${cost ? ' cost' : ''}`}>
+      <span className="usage-tile-label">{label}</span>
+      <span className="usage-tile-value">{value}</span>
     </div>
   )
 }
@@ -223,17 +231,18 @@ function PlanLimits({ inUse, others, onAllUsage }: { inUse: ProviderQuota | null
   )
 }
 
-/** The prompt cache's state, as the composer's chip has it, with when it goes cold; nothing while it's unknown. */
-function PromptCacheFact({ warmUntil }: { warmUntil?: number }) {
+/** The prompt cache's state as a pill under the window's numbers, as the composer's chip has it, with when it goes cold; nothing while it's unknown. */
+function PromptCachePill({ warmUntil }: { warmUntil?: number }) {
   const { live, timeLeft } = usePromptCacheState(warmUntil)
   if (live === undefined || warmUntil === undefined) return null
   return (
-    <>
-      <dt>{t('Prompt cache')}</dt>
-      <dd title={live ? t('Your next message reuses the cached prompt, so it costs less and starts faster.') : t('Your next message processes the whole prompt again.')}>
-        {live ? t('Live, {time} left (until {clock})', { time: timeLeft ?? '', clock: promptCacheClock(warmUntil) }) : t('Cold')}
-      </dd>
-    </>
+    <span
+      className={`context-cache-pill${live ? ' live' : ''}`}
+      title={live ? t('Your next message reuses the cached prompt, so it costs less and starts faster.') : t('Your next message processes the whole prompt again.')}
+    >
+      <span className="context-cache-dot" aria-hidden="true" />
+      {live ? t('Prompt cache live · {time} left (until {clock})', { time: timeLeft ?? '', clock: promptCacheClock(warmUntil) }) : t('Prompt cache cold')}
+    </span>
   )
 }
 
