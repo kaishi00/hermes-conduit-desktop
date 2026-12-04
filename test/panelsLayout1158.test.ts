@@ -93,4 +93,16 @@ describe('the Context panel, layout A with the cache pill', () => {
     ])
     unmount()
   })
+  it("says an unknown window as a dash, never 0%", async () => {
+    ;(window as unknown as { conduit: { rpcOutcome: unknown } }).conduit.rpcOutcome = async () => ({ ok: true, result: { categories: breakdown.categories } })
+    const { host, unmount } = await mount('ContextPanel', {
+      chat: { messages: [], liveId: 'live-1', storedId: 'stored-1', model: 'm', provider: 'p' },
+      running: false,
+      onClose: () => undefined,
+      onCompress: () => undefined
+    })
+    expect(host.querySelector('.context-hero .context-percent')?.textContent).toBe('—')
+    expect(host.querySelector('.context-hero-text .meta')).toBeNull()
+    unmount()
+  })
 })

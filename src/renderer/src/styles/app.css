@@ -4179,27 +4179,8 @@ html[data-window='quick'] body {
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
 }
 
-.model-current {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  padding: 0 2px 0 4px;
-}
 
-.model-current-name {
-  font-weight: 700;
-  font-size: 15px;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 
-.model-current .meta {
-  flex: 1;
-  color: var(--text-3);
-  font-size: 12px;
-}
 
 .model-note {
   padding: 4px 4px;
@@ -4523,7 +4504,7 @@ html[data-window='quick'] body {
 }
 
 .pick-row-wrap.on .pick-row-logo {
-  background: var(--accent-soft);
+  background: var(--menu);
 }
 
 .pick-row .ico {
@@ -12760,13 +12741,7 @@ button.secondary.danger {
   margin-left: auto;
 }
 
-.model-current .refresh-models {
-  margin-left: auto;
-}
 
-.model-current .refresh-models + .staged-remove {
-  margin-left: 0;
-}
 
 /*
  * The chat's text is the size Chat text size sets (Settings, or

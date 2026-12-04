@@ -113,10 +113,11 @@ export function ContextPanel({ chat, profile, running, onClose, onCompress, onAl
       <div className="context-body">
         {/* Desktop issue 1158, layout A: how full the window is says itself first, the prompt cache a pill under it (from layout B). */}
         <div className="context-hero">
-          <strong className="context-percent">{percent}%</strong>
+          {/* A window Hermes hasn't said is unknown, never 0%. */}
+          <strong className="context-percent">{window_ ? `${percent}%` : '—'}</strong>
           <div className="context-hero-text">
             <span>{t('of the window is used')}</span>
-            <span className="meta">{capacity ? t('{used} of {capacity} tokens', { used: count(used), capacity: count(capacity) }) : t('{count} tokens', { count: count(used) })}</span>
+            {window_ ? <span className="meta">{capacity ? t('{used} of {capacity} tokens', { used: count(used), capacity: count(capacity) }) : t('{count} tokens', { count: count(used) })}</span> : null}
             <PromptCachePill warmUntil={chat.cacheWarmUntil} />
           </div>
         </div>
