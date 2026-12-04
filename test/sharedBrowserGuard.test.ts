@@ -272,14 +272,23 @@ describe('what the user allowed', () => {
     const book = new GuardBook(store().store, () => now)
     const sign = pressSign(probe({ label: 'Place Order' }), 'spend')
     expect(sign).toBe(pressSign(probe({ label: 'place order' }), 'spend'))
-    expect(book.takeOnce(KEY, sign)).toBe(false)
-    book.allowOnce(KEY, sign)
-    expect(book.takeOnce(KEY, pressSign(probe({ label: 'Delete' }), 'delete'))).toBe(false)
-    expect(book.takeOnce(KEY, sign)).toBe(true)
-    expect(book.takeOnce(KEY, sign)).toBe(false)
-    book.allowOnce(KEY, sign)
+    expect(book.takeOnce(KEY, 's1', sign)).toBe(false)
+    book.allowOnce(KEY, 's1', sign)
+    expect(book.takeOnce(KEY, 's1', pressSign(probe({ label: 'Delete' }), 'delete'))).toBe(false)
+    expect(book.takeOnce(KEY, 's1', sign)).toBe(true)
+    expect(book.takeOnce(KEY, 's1', sign)).toBe(false)
+    book.allowOnce(KEY, 's1', sign)
     now = ONCE_LASTS_MS + 1
-    expect(book.takeOnce(KEY, sign)).toBe(false)
+    expect(book.takeOnce(KEY, 's1', sign)).toBe(false)
+  })
+
+  it("keeps a late 'once' to the chat it was asked in (861)", () => {
+    const book = new GuardBook(store().store)
+    const sign = pressSign(probe({ label: 'Place Order' }), 'spend')
+    book.allowOnce(KEY, 's1', sign)
+    // Another chat with the same bot shares its browser, but is asked for its own.
+    expect(book.takeOnce(KEY, 's2', sign)).toBe(false)
+    expect(book.takeOnce(KEY, 's1', sign)).toBe(true)
   })
 
   it('asks before every press whatever was always allowed, and offers no "always" then', () => {

@@ -243,8 +243,9 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
         if (choice === 'session' || choice === 'always') book.allow(key, sessionId, probe.site, kind, choice)
         // The bot stopped waiting before the answer came: it's told in the chat, and its next try at this press goes in.
         if (choice && choice !== 'deny' && entry.waiters === 0) {
-          if (choice === 'once') book.allowOnce(key, sign)
           const chat = [...chats].find(([, shown]) => shown.sessionId === sessionId && shown.key === key)
+          // Armed only for the chat it was asked in, and only when that chat is there to hear the go-ahead.
+          if (choice === 'once' && chat) book.allowOnce(key, sessionId, sign)
           if (chat) sendTo(chat[0], IPC.browserGoAhead, { key, sessionId, text: guardGoAhead(probe) } satisfies BrowserGoAhead)
         }
         return choice
@@ -268,7 +269,7 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
       probe = { mode: 'click', label: target.slice(0, 80), control: 'other', submits: false, writes: false, pays: false, site: siteOf(url), url, title: browser.active(key)?.title ?? '' }
       kind = 'press'
     }
-    if (!kind || book.allowed(key, sessionId, probe.site, kind) || book.takeOnce(key, pressSign(probe, kind))) return {}
+    if (!kind || book.allowed(key, sessionId, probe.site, kind) || book.takeOnce(key, sessionId, pressSign(probe, kind))) return {}
     const entry = askAbout(host, key, sessionId, bot, probe, kind, level, typed)
     if (!entry) return { refuse: { success: false, error: COULD_NOT_ASK } }
     entry.waiters++

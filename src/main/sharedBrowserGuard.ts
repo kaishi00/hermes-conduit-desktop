@@ -418,16 +418,16 @@ export class GuardBook {
     this.save()
   }
 
-  /** One press allowed after the bot stopped waiting: good for its next try at that press, for a while. */
-  allowOnce(key: string, sign: string): void {
+  /** One press allowed after the bot stopped waiting: good for its next try at that press in the chat it was asked for, for a while. */
+  allowOnce(key: string, sessionId: string, sign: string): void {
     // One the bot never came back for goes once its time is up.
     for (const [id, until] of this.once) if (until < this.now()) this.once.delete(id)
-    this.once.set(`${key}\u001f${sign}`, this.now() + ONCE_LASTS_MS)
+    this.once.set(`${key}\u001f${sessionId}\u001f${sign}`, this.now() + ONCE_LASTS_MS)
   }
 
-  /** Uses up a single allowed press; false when there is none. */
-  takeOnce(key: string, sign: string): boolean {
-    const id = `${key}\u001f${sign}`
+  /** Uses up a single allowed press for that chat; false when there is none. Another chat with the bot is asked for its own. */
+  takeOnce(key: string, sessionId: string, sign: string): boolean {
+    const id = `${key}\u001f${sessionId}\u001f${sign}`
     const until = this.once.get(id)
     if (until === undefined) return false
     this.once.delete(id)
