@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderHook, settle } from './hookHarness'
 import { useChat } from '../src/renderer/src/state/useChat'
 import { approvalMark, noteApprovalModeSaved, yoloOn } from '../src/renderer/src/state/approvalMode'
-import { forgetTranscripts } from '../src/renderer/src/state/transcriptCache'
+import { forgetTranscripts, keyOf } from '../src/renderer/src/state/transcriptCache'
+import { isCompressing } from '../src/renderer/src/state/compress'
 import { forgetChatLengths, noteChatLength } from '../src/renderer/src/state/chatLength'
 import { settleRunning } from '../src/renderer/src/state/longChat'
 import { useTranscript, useTranscriptValue } from '../src/renderer/src/state/transcriptStore'
@@ -1402,6 +1403,8 @@ describe('a compression Hermes runs (hermes-conduit 3846)', () => {
       heldCompress!({ status: 'pending' })
       await running
     })
+    // Hermes goes on compressing: the claim holds for chat a until its edge.
+    expect(isCompressing(keyOf('a', undefined, 'h1'))).toBe(true)
     emit({ type: 'status.update', session_id: 'live-a', payload: { kind: 'compacted', text: 'done' } })
     hook.rerender({ storedId: 'a', connected: true, url: 'h1' })
     await settle()
