@@ -402,4 +402,17 @@ describe('a bot’s own background (desktop#1265)', () => {
     expect(remove).toHaveBeenCalledWith(66)
     expect(readBotBackground(HOST, 'atlas')).toBeNull()
   })
+
+  it('a deleted bot drops its pick even when its copy can’t go yet, so the sweep can take it', async () => {
+    saveBotBackground(HOST, 'atlas', setPicture(picture(), { v: 67 }))
+    bridge({ removeBackground: async () => Promise.reject(new Error('EBUSY')) })
+    expect(await forgetBotBackground(HOST, 'atlas', { deleted: true })).toBe(true)
+    expect(readBotBackground(HOST, 'atlas')).toBeNull()
+  })
+
+  it('a default profile saved as Default is drawn for a chat with no profile', () => {
+    saveBotBackground(HOST, 'Default', setPicture(picture(), { v: 68 }))
+    showBackgroundOf(HOST, 'default')
+    expect(sheet()).toContain('bot-68.png')
+  })
 })

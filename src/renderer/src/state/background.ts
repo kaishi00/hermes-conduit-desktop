@@ -441,7 +441,12 @@ export function readBotBackgrounds(): Record<string, Record<string, Background>>
 
 /** The bot's own background on `host`, or null when it shows the Everywhere one. */
 export function readBotBackground(host: string, profile: string): Background | null {
-  return readBotBackgrounds()[host]?.[profile] ?? null
+  const bots = readBotBackgrounds()[host] ?? {}
+  if (bots[profile]) return bots[profile]
+  // Profiles are compared without case elsewhere (a default profile saved as 'Default' is read for a chat with no profile, 'default').
+  const lower = profile.toLowerCase()
+  const key = Object.keys(bots).find(k => k.toLowerCase() === lower)
+  return key ? bots[key] : null
 }
 
 /** Keeps a bot's own background, or with null drops it so the bot shows the Everywhere one again. Draws what this window shows now. */
@@ -466,7 +471,7 @@ export function saveBotBackground(host: string, profile: string, background: Bac
  * was deleted. The picture is removed first; if that fails the pick stays, so
  * nothing points at a copy that's left behind unowned.
  */
-export async function forgetBotBackground(host: string, profile: string): Promise<boolean> {
+export async function forgetBotBackground(host: string, profile: string, { deleted = false } = {}): Promise<boolean> {
   const own = readBotBackground(host, profile)
   if (!own) return true
   const bridge = window.conduit
@@ -474,7 +479,8 @@ export async function forgetBotBackground(host: string, profile: string): Promis
     try {
       await bridge.removeBackground(own.picture.v)
     } catch {
-      return false
+      // A deleted bot's pick goes anyway: its copy, no longer named, is swept the next time Settings opens.
+      if (!deleted) return false
     }
   }
   saveBotBackground(host, profile, null)

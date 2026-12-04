@@ -2310,7 +2310,7 @@ function Shell({
           forgetAvatars()
           // Its own window background and stored picture go with it (desktop#1265).
           const host = await window.conduit.status().then(s => s.url, () => null)
-          if (host) void forgetBotBackground(host, bot.name)
+          if (host) void forgetBotBackground(host, bot.name, { deleted: true })
         }
         return null
       } catch (e) {
