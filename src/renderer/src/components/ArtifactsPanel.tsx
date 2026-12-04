@@ -81,7 +81,7 @@ type Store = FeedStore & { key: string; dashboard?: string; profile?: string; ot
 /** The stores read so far, how many hosts' first pages are still out, and the read failure the list shows (this host's, or a dashboard its chip shows alone). */
 type Feed = { stores: Store[]; pending: number; error: string | null }
 /** `source`: a Markdown file shown as its source rather than formatted, as the Folder's and the phone's Show Source (issue 1043). */
-type Viewer = { item: ArtifactItem; image?: string; page?: string; text?: string; error?: string; source?: boolean }
+type Viewer = { item: ArtifactItem; image?: string; page?: string; text?: string; truncated?: boolean; error?: string; source?: boolean }
 
 /** A text file the viewer formats: Markdown, by its name (or its path, where the name doesn't carry the extension). */
 const isMarkdown = (item: ArtifactItem) => viewerKind(item.name) === 'markdown' || (!!item.path && viewerKind(item.path) === 'markdown')
@@ -530,7 +530,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
         if (!outcome.ok) throw new Error(outcome.error)
         const preview = parsePreview(outcome.result)
         setViewer(current =>
-          run !== openRun.current || current?.item.id !== item.id ? current : preview.binary ? { item, error: t("This file isn't text, so it can't be shown here.") } : { item, text: preview.text }
+          run !== openRun.current || current?.item.id !== item.id ? current : preview.binary ? { item, error: t("This file isn't text, so it can't be shown here.") } : { item, text: preview.text, truncated: preview.truncated }
         )
         return
       }
@@ -556,7 +556,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
           ? current
           : preview.binary
             ? { item, error: t("This file isn't text, so it can't be shown here.") }
-            : { item, text: preview.text }
+            : { item, text: preview.text, truncated: preview.truncated }
       )
     } catch (e) {
       setViewer(current => (run !== openRun.current || current?.item.id !== item.id ? current : { item, error: e instanceof Error ? e.message : String(e) }))
@@ -820,13 +820,17 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
           ) : null}
         </>
       ) : viewer.text !== undefined ? (
-        isMarkdown(viewer.item) && !viewer.source ? (
-          <div className="ws-markdown">
-            <Markdown text={viewer.text} />
-          </div>
-        ) : (
-          <pre className="ws-code artifact-text">{viewer.text}</pre>
-        )
+        <>
+          {isMarkdown(viewer.item) && !viewer.source ? (
+            <div className="ws-markdown">
+              <Markdown text={viewer.text} />
+            </div>
+          ) : (
+            <pre className="ws-code artifact-text">{viewer.text}</pre>
+          )}
+          {/* A long file is read only in part, as in the Folder: say so rather than end mid-document. */}
+          {viewer.truncated ? <p className="meta artifact-viewer-note">{t('Only the start of this file is shown.')}</p> : null}
+        </>
       ) : (
         <p className="meta artifact-viewer-note">{t('Loading…')}</p>
       )}

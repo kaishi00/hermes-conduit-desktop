@@ -726,6 +726,26 @@ describe('the Artifacts page: Saved follows the dashboard and the profile (deskt
     act(() => root.unmount())
   })
 
+  it('says when only the start of a long Markdown file is shown', async () => {
+    http.mockImplementation(async (_method: string, path: string) =>
+      path.includes('long.md')
+        ? { text: '# Long', truncated: true }
+        : { ok: true, items: [{ ...row('/r/long.md', 5_000), kind: 'document' }], next_before: null }
+    )
+    const path = '../src/renderer/src/components/ArtifactsPanel.tsx'
+    const { ArtifactsPanel } = (await import(/* @vite-ignore */ path)) as { ArtifactsPanel: unknown }
+    const host = document.createElement('div')
+    const root = createRoot(host)
+    act(() => root.render(createElement(ArtifactsPanel as never, { page: true, sessionIds: [] } as never)))
+    await settle()
+    const long = [...host.querySelectorAll('.artifact-row')].find(r => r.querySelector('.artifact-name')?.textContent === 'long.md')!
+    act(() => long.querySelector<HTMLButtonElement>('.artifact-main')!.click())
+    await settle()
+    expect(host.querySelector('.ws-viewer .ws-markdown h1')?.textContent).toBe('Long')
+    expect(host.querySelector('.ws-viewer')?.textContent).toContain('Only the start of this file is shown.')
+    act(() => root.unmount())
+  })
+
   it('keeps a text file that isn\'t Markdown as its source, with no Show Source', async () => {
     http.mockImplementation(async (_method: string, path: string) =>
       path.includes('log.txt') ? { text: '# not a heading' } : { ok: true, items: [{ ...row('/r/log.txt', 5_000), kind: 'file' }], next_before: null }

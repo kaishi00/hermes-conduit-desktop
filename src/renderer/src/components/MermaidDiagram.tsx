@@ -29,21 +29,40 @@ export function isMermaidClass(className: unknown): boolean {
 }
 
 /** The diagram's SVG, drawn by Mermaid in the light or dark look; throws what Mermaid refused. */
-export async function drawMermaid(source: string, light: boolean): Promise<string> {
-  const look = light ? 'default' : 'dark'
-  const key = `${look}\n${source}`
+/** A diagram drawn before in this look and source, or undefined; a hit counts as a use, so a diagram kept open stays kept. */
+export function keptMermaid(source: string, light: boolean): string | undefined {
+  const key = `${light ? 'default' : 'dark'}\n${source}`
   const hit = kept.get(key)
-  if (hit !== undefined) return hit
-  const mermaid = await (loading ??= import('mermaid').then(m => m.default))
-  if (configured !== look) {
-    // `strict`: no script or click handlers in the SVG, and its labels sanitized.
-    mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: look, suppressErrorRendering: true, fontFamily: 'inherit' })
-    configured = look
+  if (hit !== undefined) {
+    kept.delete(key)
+    kept.set(key, hit)
   }
-  const { svg } = await mermaid.render(`conduit-mermaid-${++drawn}`, source)
-  kept.set(key, svg)
-  if (kept.size > KEPT_MAX) kept.delete(kept.keys().next().value!)
-  return svg
+  return hit
+}
+
+/** One draw at a time: Mermaid's look is global, so a draw started in one look never finishes in another. */
+let queue: Promise<unknown> = Promise.resolve()
+
+export function drawMermaid(source: string, light: boolean): Promise<string> {
+  const hit = keptMermaid(source, light)
+  if (hit !== undefined) return Promise.resolve(hit)
+  const turn = queue.then(async () => {
+    const look = light ? 'default' : 'dark'
+    const again = keptMermaid(source, light)
+    if (again !== undefined) return again
+    const mermaid = await (loading ??= import('mermaid').then(m => m.default))
+    if (configured !== look) {
+      // `strict`: no script or click handlers in the SVG, and its labels sanitized.
+      mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: look, suppressErrorRendering: true, fontFamily: 'inherit' })
+      configured = look
+    }
+    const { svg } = await mermaid.render(`conduit-mermaid-${++drawn}`, source)
+    kept.set(`${look}\n${source}`, svg)
+    if (kept.size > KEPT_MAX) kept.delete(kept.keys().next().value!)
+    return svg
+  })
+  queue = turn.catch(() => undefined)
+  return turn
 }
 
 /** How long a changing source waits before it's drawn, so a block streaming in isn't drawn per token. */
@@ -51,10 +70,19 @@ const SETTLE_MS = 250
 
 export function MermaidDiagram({ source, fallback }: { source: string; fallback: ReactNode }) {
   const light = usePageTheme()?.light ?? false
-  const [shown, setShown] = useState<{ key: string; svg?: string; failed?: true } | null>(null)
   const key = `${light}\n${source}`
+  // A diagram drawn before shows from the first frame, with no wait and no flash of its source.
+  const [shown, setShown] = useState<{ key: string; svg?: string; failed?: true } | null>(() => {
+    const svg = keptMermaid(source, light)
+    return svg === undefined ? null : { key, svg }
+  })
   useEffect(() => {
     let live = true
+    const hit = keptMermaid(source, light)
+    if (hit !== undefined) {
+      setShown({ key, svg: hit })
+      return
+    }
     const timer = setTimeout(() => {
       drawMermaid(source, light).then(
         svg => live && setShown({ key, svg }),
