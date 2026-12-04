@@ -192,6 +192,13 @@ describe('rowAnsweredHere', () => {
     )
     noteQuestionAnswered('live-1', 'Which day?', Date.now())
     expect(rowAnsweredHere(batch)).toBe(false)
+    // A row that does not say how many questions it asks could be a batch too: its summary takes nothing.
+    const [uncounted] = waitingFromResponse(
+      { waiting: [{ id: 'w-uncounted', kind: 'question', session_ids: ['live-1'], title: 'Release', summary: 'Which day?', at: 10 }] },
+      'furina'
+    )
+    expect(uncounted.questions).toBe(0)
+    expect(rowAnsweredHere(uncounted)).toBe(false)
     // A single question answering the same words is taken, as it is on #1284's merged path.
     const [single] = waitingFromResponse(
       { waiting: [{ id: 'w-single', kind: 'question', session_ids: ['live-1'], title: 'Release', summary: 'Which day?', questions: 1, at: 10 }] },
