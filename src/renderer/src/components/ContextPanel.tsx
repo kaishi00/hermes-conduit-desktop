@@ -122,7 +122,7 @@ export function ContextPanel({ chat, profile, running, onClose, onCompress, onAl
           </div>
         </div>
         <div className="context-meter">
-          <div className="context-bar" role="img" aria-label={`${t('Window usage')}: ${percent}%`}>
+          <div className="context-bar" role="img" aria-label={window_ ? `${t('Window usage')}: ${percent}%` : t('Window usage')}>
             {shown.length ? (
               shown.map(c => <span key={c.id} style={{ width: `max(${(c.tokens / total) * 100}%, 2px)`, background: c.color }} title={`${c.label}: ${count(c.tokens)}`} />)
             ) : (
