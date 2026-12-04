@@ -111,9 +111,11 @@ const STORED_PICTURE_LINE = /^[ \t]*\[(?:screenshot(?: detail=(?:low|high|auto))
 
 /**
  * That history row joins the part after a picture straight onto its `[image]`, with no line break.
- * Punctuation right after it reads as the person's own words (`[image]: a diagram`), so it stays.
+ * Punctuation right after it reads as the person's own words (`[image]: a diagram`, `[image]'s`, `[image](…)`,
+ * `[image]—`, `[image]…`), so it stays (hermes-conduit 3783). A bracket doesn't: a plugin's note (`[Conduit: …]`)
+ * is what Hermes glues on.
  */
-const GLUED_PICTURE = /^([ \t]*\[image\])(?=[^\s:;,.!?)])/gm
+const GLUED_PICTURE = /^([ \t]*\[image\])(?=[^\s:;,.!?()…'’"”—–])/gm
 
 /**
  * A prompt without the context Hermes added for the model on that turn:

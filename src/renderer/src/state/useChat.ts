@@ -1637,8 +1637,10 @@ export function useChat(storedId: string | null, profile: string | undefined, se
         showCompactNote()
         return done
       }
+      // What ran, past any alias Hermes resolved it through (hermes-conduit 3850).
+      const ran = parseSlashCommand(current)
       // /undo, /retry and /compress change the history Hermes keeps: read it again.
-      const rewrites = ['undo', 'retry', 'compress', 'compact'].includes(name)
+      const rewrites = ['undo', 'retry', 'compress', 'compact'].includes(ran.name)
       switch (result.type) {
         case 'alias':
           showCompactNote()
@@ -1649,7 +1651,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
           if (reload?.verb === 'skills') catalogChanged()
           // A typed `/approvals <mode>` wrote the profile's mode: every chat in the profile reads it again,
           // as a Settings save makes them (the gateway listener sends no session info for it).
-          if (name === 'approvals' && arg.trim()) noteApprovalModeSaved(profile ?? '')
+          if (ran.name === 'approvals' && ran.arg.trim()) noteApprovalModeSaved(profile ?? '')
           showCompactNote()
           if (result.output) output(result.output)
           return done
