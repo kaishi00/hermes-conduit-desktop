@@ -88,10 +88,10 @@ describe('the waiting list', () => {
     )
     expect(rows.map(r => [r.id, r.kind, r.work, r.reason])).toEqual([
       ['a1', 'approval', 'W1', undefined],
-      ['work-W2', 'workstream', 'W2', 'interrupted'],
+      ['work-Conduit Chan-W2-w-2', 'workstream', 'W2', 'interrupted'],
       ['q1', 'question', 'W3', undefined],
-      ['work-W6', 'workstream', 'W6', 'needs_you'],
-      ['work-W4', 'workstream', 'W4', undefined]
+      ['work-Conduit Chan-W6-w-6', 'workstream', 'W6', 'needs_you'],
+      ['work-Conduit Chan-W4-w-4', 'workstream', 'W4', undefined]
     ])
     // The Work panel answers a workstream's approval and a workstream waiting on its own; a question is answered in its chat.
     expect(rows.map(opensWork)).toEqual([true, true, false, true, true])
@@ -100,6 +100,11 @@ describe('the waiting list', () => {
     expect(profileWaits(rows, 'Other')).toBe(0)
     expect(profileWaits(rows, 'Other', 2)).toBe(2)
     expect(profileWaits(waitingFromResponse({ waiting: [{ id: 'm', kind: 'approval', session_ids: ['s'] }] }), 'default')).toBe(1)
+    // Every bot counts its workstreams from W1: two bots' W1 rows stay two rows.
+    const w1 = { id: 'work-W1', kind: 'workstream', reason: 'interrupted', work: 'W1', title: 'x', at: 1 }
+    const a = waitingFromResponse({ waiting: [{ ...w1, session_ids: ['a-1'] }] }, 'Atlas')[0]!
+    const b = waitingFromResponse({ waiting: [{ ...w1, session_ids: ['b-1'] }] }, 'Nova')[0]!
+    expect(a.id).not.toBe(b.id)
   })
 
   it('keeps the hosted room a wait is in, so its row opens the room', () => {

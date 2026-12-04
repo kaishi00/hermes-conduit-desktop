@@ -126,10 +126,13 @@ export function waitingFromResponse(body: unknown, profile?: string): WaitingRow
     if (item.kind !== 'approval' && item.kind !== 'question' && !(item.kind === 'workstream' && work)) continue
     const at = typeof item.at === 'number' ? item.at : 0
     const room = typeof item.room === 'string' ? item.room.trim() : ''
+    const sessionIds = Array.isArray(item.session_ids) ? item.session_ids.filter((s): s is string => typeof s === 'string') : []
     rows.push({
-      id: item.id,
+      // A workstream's own row is named by its ref, which every bot counts from W1: its profile and chat keep two bots'
+      // (or two hosts') apart, while one Hermes saved at two addresses still lists it once, as a question's row.
+      id: item.kind === 'workstream' ? `work-${profile ?? ''}-${work}-${sessionIds[0] ?? ''}` : item.id,
       kind: item.kind,
-      sessionIds: Array.isArray(item.session_ids) ? item.session_ids.filter((s): s is string => typeof s === 'string') : [],
+      sessionIds,
       title: cleanTitle(typeof item.title === 'string' ? item.title : '') || 'A chat',
       summary: typeof item.summary === 'string' ? item.summary : '',
       questions: typeof item.questions === 'number' ? item.questions : 0,

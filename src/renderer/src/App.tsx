@@ -2868,6 +2868,13 @@ function Shell({
       // A wait in a room this Hermes hosts opens the room, as the phone's does.
       const room = row.roomId ? groupRooms.rooms?.find(r => r.roomId === row.roomId) : undefined
       if (room) return showRoom(room)
+      // A workstream with no chat yet: its bot's Bot Chat, with the Work panel holding its card.
+      const bot = opensWork(row) && !row.sessionIds.length ? roster.bots?.find(b => sameProfileAs(b.name, row.profile)) : undefined
+      if (bot) {
+        openBot(bot)
+        openTabRef.current('work')
+        return
+      }
       const known = (list.rows ?? []).find(r => row.sessionIds.includes(r.id))
       setSelected({ id: known?.id ?? row.sessionIds[0] ?? null, profile: known?.profile ?? row.profile, title: known?.title ?? row.title })
       setSection('chats')
@@ -2878,7 +2885,7 @@ function Shell({
         openTabRef.current('work')
       }
     },
-    [list.rows, groupRooms.rooms, showRoom]
+    [list.rows, groupRooms.rooms, showRoom, roster.bots, openBot]
   )
 
   /**
@@ -2918,25 +2925,6 @@ function Shell({
   )
   const openDockedRef = useRef(openDocked)
   openDockedRef.current = openDocked
-  const openOtherWaiting = useCallback(
-    (row: KeptWaitingRow) => {
-      // A wait in a room that dashboard hosts opens the room in place, as the phone's does, while its list holds it.
-      const room = row.roomId ? [...groupChats.before, ...groupChats.after].find(o => o.host === row.host && o.kind === 'room' && o.room.roomId === row.roomId) : undefined
-      if (room && room.kind === 'room') {
-        setOpenRoom(null)
-        setOpenCopy(null)
-        setDockedRoom({ host: row.host, kind: 'room', id: room.room.roomId, roomId: room.room.roomId, title: room.room.name })
-        setSection('room')
-        return
-      }
-      // The chat as that dashboard's list names it, when it's listed.
-      const known = otherChats.find(r => r.host === row.host && row.sessionIds.includes(r.id))
-      const id = known?.id ?? row.sessionIds[0]
-      if (!id) return
-      openDocked({ host: row.host, id, profile: known?.profile ?? row.profile, title: known?.title ?? row.title })
-    },
-    [otherChats, openDocked, groupChats.before, groupChats.after]
-  )
   const statusUrl = status.url ?? ''
   const openOtherChat = useCallback(
     (row: OtherChatRow) => openDocked({ host: row.host, id: row.id, profile: row.profile, title: row.title }),
@@ -2978,6 +2966,28 @@ function Shell({
         : { host: other.host, id: `new-${Date.now()}`, fresh: true, profile: other.bot.name, title: other.bot.title, author: other.bot.title, botChat: true }
     )
   }, [openDocked])
+  const openOtherWaiting = useCallback(
+    (row: KeptWaitingRow) => {
+      // A wait in a room that dashboard hosts opens the room in place, as the phone's does, while its list holds it.
+      const room = row.roomId ? [...groupChats.before, ...groupChats.after].find(o => o.host === row.host && o.kind === 'room' && o.room.roomId === row.roomId) : undefined
+      if (room && room.kind === 'room') {
+        setOpenRoom(null)
+        setOpenCopy(null)
+        setDockedRoom({ host: row.host, kind: 'room', id: room.room.roomId, roomId: room.room.roomId, title: room.room.name })
+        setSection('room')
+        return
+      }
+      // The chat as that dashboard's list names it, when it's listed.
+      const known = otherChats.find(r => r.host === row.host && row.sessionIds.includes(r.id))
+      const id = known?.id ?? row.sessionIds[0]
+      // A workstream with no chat yet opens its bot's Bot Chat there, whose Work tab holds its card.
+      const bot = !id && opensWork(row) ? otherBots.find(o => o.host === row.host && sameProfileAs(o.bot.name, row.profile)) : undefined
+      if (bot) return openOtherBot(bot)
+      if (!id) return
+      openDocked({ host: row.host, id, profile: known?.profile ?? row.profile, title: known?.title ?? row.title })
+    },
+    [otherChats, openDocked, groupChats.before, groupChats.after, otherBots, openOtherBot]
+  )
   useEffect(() => {
     const bot = takeBotAfterSwitch(statusUrl, roster.bots)
     if (bot) openBot(bot)
