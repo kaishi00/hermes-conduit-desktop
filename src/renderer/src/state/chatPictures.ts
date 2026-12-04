@@ -27,9 +27,12 @@ function withoutCode(text: string): string {
   return text
     .split('\n')
     .map(line => {
-      const marker = /^\s{0,3}(`{3,}|~{3,})/.exec(line)?.[1]
+      // A fence inside a quote counts as one; only a bare run of the same mark closes it.
+      const bare = line.replace(/^(?:\s{0,3}>\s?)+/, '')
+      const marker = /^\s{0,3}(`{3,}|~{3,})/.exec(bare)?.[1]
       if (fence) {
-        if (marker && marker[0] === fence[0] && marker.length >= fence.length) fence = null
+        const closer = /^\s{0,3}(`{3,}|~{3,})\s*$/.exec(bare)?.[1]
+        if (closer && closer[0] === fence[0] && closer.length >= fence.length) fence = null
         return ''
       }
       if (marker) {
