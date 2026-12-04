@@ -82,7 +82,8 @@ export function KanbanBoard({ connected, bots: ownBots, tiles = [], hostBadge, s
 
   // Assigned to: anyone, one person, or nobody.
   const [who, setWho] = useState(ANYONE)
-  // Empty lanes opened from the strip or the Lanes menu; the rest stay folded until a card lands in them.
+  // Empty lanes opened from the strip or the Lanes menu; the rest stay folded until a card lands in them. An open
+  // empty lane's fold button puts it back, and leaving the board (this view goes) folds them all, as on the phone.
   const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set())
   // Done shows the last week until Show all.
   const [allDone, setAllDone] = useState(false)
@@ -257,6 +258,15 @@ export function KanbanBoard({ connected, bots: ownBots, tiles = [], hostBadge, s
     setLanesOpen(false)
     if (!shown.some(column => column.name === name)) setOpened(was => new Set(was).add(name))
     setJump({ name, n: Date.now() })
+  }
+
+  /** Folds an empty lane opened from the strip or the Lanes menu back into the strip. */
+  function foldLane(name: string) {
+    setOpened(was => {
+      const next = new Set(was)
+      next.delete(name)
+      return next
+    })
   }
 
   const cardBody = (task: KanbanTask, lane: string) => {
@@ -564,6 +574,11 @@ export function KanbanBoard({ connected, bots: ownBots, tiles = [], hostBadge, s
                       </span>
                     ) : null}
                     <span className="meta">{column.tasks.length.toLocaleString()}</span>
+                    {!column.tasks.length ? (
+                      <button className="lane-fold" aria-label={`${t('Fold into Empty')}, ${columnTitle(column.name)}`} title={t('Fold into Empty')} onClick={() => foldLane(column.name)}>
+                        <Icon name="collapse" />
+                      </button>
+                    ) : null}
                   </div>
                   <div className="lane-cards">{laneCards(column)}</div>
                 </BoardLane>

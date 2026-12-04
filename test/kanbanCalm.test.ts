@@ -119,8 +119,28 @@ describe('the calmer board, drawn', () => {
     act(() => (host.querySelector('section.lane-folded button') as HTMLElement).click())
     await settle()
     expect(laneNames()).toEqual(['Triage', 'To Do', 'Blocked', 'Done'])
+    // Only the open empty lane has a fold button, and it puts the lane back in the strip.
+    expect([...host.querySelectorAll('section.lane .lane-fold')].map(b => b.getAttribute('aria-label'))).toEqual(['Fold into Empty, Triage'])
+    act(() => (host.querySelector('section.lane[aria-label="Triage"] .lane-fold') as HTMLElement).click())
+    await settle()
+    expect(laneNames()).toEqual(['To Do', 'Blocked', 'Done'])
+    expect([...host.querySelectorAll('section.lane-folded')].map(lane => lane.getAttribute('aria-label'))).toEqual(['Triage'])
     act(() => root.unmount())
     host.remove()
+  })
+
+  it('folds an opened lane again when the board is drawn afresh', async () => {
+    const first = await drawBoard()
+    act(() => (first.host.querySelector('section.lane-folded button') as HTMLElement).click())
+    await settle()
+    expect(first.host.querySelector('section.lane[aria-label="Triage"]')).not.toBeNull()
+    act(() => first.root.unmount())
+    first.host.remove()
+    const again = await drawBoard()
+    expect(again.host.querySelector('section.lane[aria-label="Triage"]')).toBeNull()
+    expect([...again.host.querySelectorAll('section.lane-folded')].map(lane => lane.getAttribute('aria-label'))).toEqual(['Triage'])
+    act(() => again.root.unmount())
+    again.host.remove()
   })
 
   it('folds the lanes an Assigned to pick empties', async () => {

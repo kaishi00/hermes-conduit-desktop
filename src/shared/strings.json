@@ -56743,5 +56743,20 @@
     "tr": "Mermaid diyagramı",
     "zh-Hans": "Mermaid 图表",
     "zh-Hant": "Mermaid 圖表"
+  },
+  "Fold into Empty": {
+    "de": "In „Leer“ einklappen",
+    "es": "Plegar en Vacías",
+    "fr": "Replier dans Vides",
+    "id": "Lipat ke Kosong",
+    "it": "Comprimi in Vuote",
+    "ja": "「空」に折りたたむ",
+    "ko": "비어 있음으로 접기",
+    "pl": "Zwiń do Puste",
+    "pt-BR": "Recolher em Vazias",
+    "ru": "Свернуть в «Пустые»",
+    "tr": "Boş'a katla",
+    "zh-Hans": "折叠到“空”",
+    "zh-Hant": "摺疊到「空」"
   }
 }
