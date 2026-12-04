@@ -453,7 +453,7 @@ export function readBotBackground(host: string, profile: string): Background | n
  * 'default'), so reading, saving and Reset all go through here and agree.
  */
 export function botBackgroundKey(bots: Record<string, unknown>, profile: string): string | null {
-  if (profile in bots) return profile
+  if (Object.hasOwn(bots, profile)) return profile
   const lower = profile.toLowerCase()
   return Object.keys(bots).find(k => k.toLowerCase() === lower) ?? null
 }
@@ -463,8 +463,8 @@ export function saveBotBackground(host: string, profile: string, background: Bac
   const all = readBotBackgrounds()
   const bots = { ...(all[host] ?? {}) }
   // One entry per bot: a pick kept under another case is replaced, not shadowed.
-  const kept = botBackgroundKey(bots, profile)
-  if (kept) delete bots[kept]
+  const lower = profile.toLowerCase()
+  for (const key of Object.keys(bots)) if (key.toLowerCase() === lower) delete bots[key]
   if (background) bots[profile] = background
   if (Object.keys(bots).length) all[host] = bots
   else delete all[host]

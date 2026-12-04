@@ -429,4 +429,11 @@ describe('a bot’s own background (desktop#1265)', () => {
     expect(Object.keys(readBotBackgrounds()[HOST])).toEqual(['default'])
     expect(readBotBackground(HOST, 'Default')?.picture.v).toBe(71)
   })
+
+  it('Reset clears every case of a bot’s pick, and a bot named like an Object method has none', () => {
+    localStorage.setItem('conduit.background.bots', JSON.stringify({ [HOST]: { Default: picture(), default: picture() } }))
+    saveBotBackground(HOST, 'default', null)
+    expect(readBotBackground(HOST, 'Default')).toBeNull()
+    expect(readBotBackground(HOST, 'toString')).toBeNull()
+  })
 })
