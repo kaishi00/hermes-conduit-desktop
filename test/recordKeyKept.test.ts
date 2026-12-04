@@ -1,0 +1,31 @@
+// @vitest-environment happy-dom
+import { describe, expect, it } from 'vitest'
+import { pressRecord, RECORD_EVENT } from '../src/renderer/src/state/recordKey'
+
+// jsdom lays nothing out, so each composer says it has a box, as a kept-away pane's still does.
+function composer(parent: HTMLElement): { wrap: HTMLElement; pressed: () => number } {
+  const wrap = document.createElement('div')
+  wrap.className = 'composer-wrap'
+  wrap.getClientRects = () => [{}] as unknown as DOMRectList
+  let count = 0
+  wrap.addEventListener(RECORD_EVENT, () => count++)
+  parent.appendChild(wrap)
+  return { wrap, pressed: () => count }
+}
+
+describe('pressRecord', () => {
+  it('passes over a composer in a section kept mounted while another shows (inert)', () => {
+    document.body.innerHTML = ''
+    const away = document.createElement('div')
+    away.inert = true
+    away.setAttribute('inert', '')
+    document.body.appendChild(away)
+    const hidden = composer(away)
+    expect(pressRecord()).toBe(false)
+    expect(hidden.pressed()).toBe(0)
+    const shown = composer(document.body)
+    expect(pressRecord()).toBe(true)
+    expect(shown.pressed()).toBe(1)
+    expect(hidden.pressed()).toBe(0)
+  })
+})

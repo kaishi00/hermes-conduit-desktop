@@ -51,13 +51,16 @@ export function useEnterSends(): boolean {
   return on
 }
 
-type EnterPress = Pick<KeyboardEvent, 'key' | 'shiftKey' | 'altKey' | 'metaKey' | 'ctrlKey' | 'isComposing'>
+export type EnterPress = Pick<KeyboardEvent, 'key' | 'shiftKey' | 'altKey' | 'metaKey' | 'ctrlKey' | 'isComposing'>
+
+/** ⌘ alone on a Mac, Ctrl alone elsewhere: the command key Enter is pressed with. */
+export const commandHeld = (event: Pick<KeyboardEvent, 'metaKey' | 'ctrlKey'>, mac: boolean): boolean =>
+  mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey
 
 /** Whether this key press sends the message; anything else Enter does stays the field's own (a new line). */
 export function enterSendsNow(event: EnterPress, enterSends: boolean, mac: boolean): boolean {
   if (event.key !== 'Enter' || event.isComposing || event.altKey) return false
-  const command = mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey
-  if (command) return !event.shiftKey
+  if (commandHeld(event, mac)) return !event.shiftKey
   if (event.metaKey || event.ctrlKey || event.shiftKey) return false
   return enterSends
 }

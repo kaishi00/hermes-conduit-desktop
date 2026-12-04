@@ -77,7 +77,11 @@ export const voiceSendKey = (mac: boolean): string => (mac ? '⌘↩' : 'Ctrl+En
 export function glyphs(action: MenuAction, mac: boolean): string {
   const shifted = SHIFT_KEYS[action]?.[0]
   if (shifted) return mac ? `⌘⇧${shifted.toUpperCase()}` : `Ctrl+Shift+${shifted.toUpperCase()}`
-  const key = KEYS[action]?.[0] ?? ''
+  return keyGlyph(KEYS[action]?.[0] ?? '', mac)
+}
+
+/** One key of the catalog with the command key: "⌘K" on a Mac, "Ctrl+K" elsewhere. */
+function keyGlyph(key: string, mac: boolean): string {
   if (mac) return `⌘${key === '-' ? '−' : key.toUpperCase()}`
   return `Ctrl+${key === '+' ? 'Plus' : key === '-' ? 'Minus' : key.toUpperCase()}`
 }
@@ -159,7 +163,7 @@ export function shortcutGroups(
         { title: t('Zoom the chat text with the wheel'), keys: ['Ctrl+Scroll'] }
       ]
     },
-    { title: '', rows: [{ title: t('Keyboard Shortcuts'), keys: [glyphs('shortcuts', mac), mac ? '⌘K' : 'Ctrl+K'] }] }
+    { title: '', rows: [{ title: t('Keyboard Shortcuts'), keys: [glyphs('shortcuts', mac), keyGlyph(KEYS.shortcuts!.at(-1)!, mac)] }] }
   ]
 }
 

@@ -814,6 +814,9 @@ export function Composer({
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    // ⌘Enter while it records is the voice message's, answered by the recording's own listener (state/recordKey.ts),
+    // before an open suggestion list could take it too.
+    if (recorder.recording && canAttach && sendsVoice(event.nativeEvent, onMac())) return
     if (pickedTag && !event.nativeEvent.isComposing) {
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault()
@@ -853,8 +856,6 @@ export function Composer({
     }
     if (enterSendsNow(event.nativeEvent, enterSends, onMac())) {
       event.preventDefault()
-      // ⌘Enter while it records is the voice message's, answered by the recording's own listener (state/recordKey.ts).
-      if (recorder.recording && canAttach && sendsVoice(event.nativeEvent, onMac())) return
       // Return ends a dictation running, and its words land in the draft rather than going.
       if (recorder.recording) void dictate()
       else send()

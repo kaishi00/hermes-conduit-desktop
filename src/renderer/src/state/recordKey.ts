@@ -7,15 +7,15 @@
  * voice message, the strip's Send voice message; Enter stays Dictate.
  */
 
+import { commandHeld, type EnterPress } from './returnKey'
+
 /** Sent to a composer's `.composer-wrap`: start a recording there, or end the one running as Dictate. */
 export const RECORD_EVENT = 'conduit:record'
 
-type CommandEnter = Pick<KeyboardEvent, 'key' | 'shiftKey' | 'altKey' | 'metaKey' | 'ctrlKey' | 'isComposing'>
-
 /** Whether this press is ⌘Enter (Ctrl+Enter off a Mac): while a recording runs, it sends it as a voice message. */
-export function sendsVoice(event: CommandEnter, mac: boolean): boolean {
+export function sendsVoice(event: EnterPress, mac: boolean): boolean {
   if (event.key !== 'Enter' || event.isComposing || event.altKey || event.shiftKey) return false
-  return mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey
+  return commandHeld(event, mac)
 }
 
 /** What `recordTarget` reads of a composer. */
@@ -37,7 +37,9 @@ export function recordTarget(candidates: readonly RecordCandidate[]): number {
 export function pressRecord(doc: Document = document): boolean {
   const wraps = [...doc.querySelectorAll<HTMLElement>('.composer-wrap')]
   const active = doc.activeElement
-  const at = recordTarget(wraps.map(wrap => ({ focused: !!active && wrap.contains(active), shown: wrap.getClientRects().length > 0 })))
+  // A section kept mounted while another shows (KeptPane) is inert and keeps its layout, so it still has rects.
+  const shown = (wrap: HTMLElement) => wrap.getClientRects().length > 0 && !wrap.closest('[inert]')
+  const at = recordTarget(wraps.map(wrap => ({ focused: !!active && wrap.contains(active), shown: shown(wrap) })))
   if (at < 0) return false
   wraps[at]!.dispatchEvent(new CustomEvent(RECORD_EVENT))
   return true
