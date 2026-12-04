@@ -851,3 +851,52 @@ describe('the Artifacts page: Saved is a toggle that keeps the kind filter', () 
     act(() => root.unmount())
   })
 })
+
+describe('the In This Chat panel filters on one row (desktop issue 1155)', () => {
+  const PANEL = '../src/renderer/src/components/ArtifactsPanel.tsx'
+  const render = async (props: Record<string, unknown>) => {
+    const { ArtifactsPanel } = (await import(/* @vite-ignore */ PANEL)) as { ArtifactsPanel: unknown }
+    const host = document.createElement('div')
+    document.body.append(host)
+    const root = createRoot(host)
+    act(() => root.render(createElement(ArtifactsPanel as never, { sessionIds: ['s1'], onClose: () => {}, ...props } as never)))
+    await settle()
+    return { host, root }
+  }
+  const withWidth = async <T>(width: number, run: () => Promise<T>) => {
+    const was = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth')
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => width })
+    try {
+      return await run()
+    } finally {
+      if (was) Object.defineProperty(HTMLElement.prototype, 'clientWidth', was)
+      else delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth
+    }
+  }
+
+  beforeEach(() => http.mockImplementation(async () => ({ ok: true, items: [row('/here/a.png', 5_000)], next_before: null })))
+
+  it('puts the kind menu and the Show missing toggle in the panel row, icons only when narrow, and Refresh and Close beside the tabs', async () => {
+    const { host, root } = await withWidth(300, () => render({ tabs: createElement('div', { className: 'tabs-stub' }) }))
+    const row = host.querySelector('.artifact-filter-row')
+    expect(row?.querySelector('.artifact-kind')).not.toBeNull()
+    expect(host.querySelector('.artifact-chips, .artifact-chip')).toBeNull()
+    const missing = row?.querySelector<HTMLButtonElement>('.artifact-toggle[title="Show Missing Files"]')
+    expect(missing?.getAttribute('aria-label')).toBe('Show Missing Files')
+    expect(missing?.classList.contains('labelled')).toBe(false)
+    // Under the tabs, no heading of its own: Close is on the tabs' row.
+    expect(host.querySelector('.panel-tab-row .tabs-stub')).not.toBeNull()
+    expect(host.querySelector('.panel-tab-row [aria-label="Close"]')).not.toBeNull()
+    expect(host.querySelector('.ws-head')).toBeNull()
+    act(() => root.unmount())
+  })
+
+  it('names its toggles beside their icons from 440 px, and keeps its heading without tabs', async () => {
+    const { host, root } = await withWidth(480, () => render({}))
+    const missing = host.querySelector<HTMLButtonElement>('.artifact-filter-row .artifact-toggle[title="Show Missing Files"]')
+    expect(missing?.classList.contains('labelled')).toBe(true)
+    expect(missing?.textContent).toBe('Show missing')
+    expect(host.querySelector('.ws-head')).not.toBeNull()
+    act(() => root.unmount())
+  })
+})

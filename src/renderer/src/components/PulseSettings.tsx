@@ -3,7 +3,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useBackScroll } from '../state/keptScroll'
 import { locale, t } from '@shared/i18n'
 import { gateway } from '../gateway'
-import { PULSE } from '../state/pulse'
+import { PULSE, doItBots } from '../state/pulse'
+import { saveDoItBot, savedDoItBot } from '../state/pulseDoItBot'
 import { STATUS_PATH, askPluginStatus, watchPulseCapabilities } from '../state/plugin'
 import {
   FOLLOWUP_BUDGETS,
@@ -47,8 +48,8 @@ export function PulseSettings({
 }: {
   onBack: () => void
   onChanged: () => void
-  /** The host's bots, to name the profile Pulse runs in as the rest of the app does. */
-  bots?: readonly { name: string; title: string }[] | null
+  /** The host's bots, to name the profile Pulse runs in as the rest of the app does, and for Do it's bot. */
+  bots?: readonly { name: string; title: string; botChatId?: string; hidden?: boolean }[] | null
   /** A reconnect asks again: a plugin restarted behind this page may report new capabilities. */
   connected?: boolean
 }) {
@@ -66,6 +67,8 @@ export function PulseSettings({
   // Back from What Pulse remembers lands where Pulse settings was.
   useBackScroll(showMemory ? 'memory' : 'settings')
   const [showBehind, setShowBehind] = useState(false)
+  // Do it's bot, kept on this computer for this dashboard (issue 3827).
+  const [doItBot, setDoItBot] = useState<string | null>(() => savedDoItBot())
   const language = locale()
   // The plugin's capabilities on this page's host, asked here so every place
   // that shows these settings (a docked dashboard's included) knows what a
@@ -322,6 +325,39 @@ export function PulseSettings({
                 <p className="meta">{t("At night, Pulse's notifications wait for the morning brief unless they can't.")}</p>
               </>
             ) : null}
+          </section>
+
+          <section className="pset-section">
+            <h2>{t('Do it')}</h2>
+            <div className="pset-row" data-setting="pulse.doIt">
+              <span>{t('Where Do it opens')}</span>
+              <Select
+                value={doItBot ?? ''}
+                aria-label={t('Where Do it opens')}
+                onChange={picked => {
+                  const name = picked || null
+                  saveDoItBot(name)
+                  setDoItBot(name)
+                }}
+              >
+                <option value="">{t('New chat')}</option>
+                {doItBots(bots).map(bot => (
+                  <option key={bot.name} value={bot.name}>
+                    {bot.title}
+                  </option>
+                ))}
+                {doItBot && bots && !doItBots(bots).some(bot => bot.name === doItBot) ? (
+                  <option value={doItBot} disabled>
+                    {doItBot}
+                  </option>
+                ) : null}
+              </Select>
+            </div>
+            <p className="meta">
+              {t(
+                "Where Do it opens for a card from no chat, such as one from your calendar, and for one from a messaging app's chat or a chat quiet for three days: a new chat, or a bot's Bot Chat. Right-click Do it to pick another for one card, its own chat included."
+              )}
+            </p>
           </section>
 
           <section className="pset-section">

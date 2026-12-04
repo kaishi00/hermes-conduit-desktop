@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { actionMessage, backText, canAct, inProgressText, isInProgress, withTapHere, canBeDone, canPutAwayForGood, clearedTitle, heading, layout, lookedText, parseFeed } from '../src/renderer/src/state/pulse'
+import { actionMessage, backText, doItBots, doItMessage, doItOpensOwnChat, canAct, inProgressText, isInProgress, withTapHere, canBeDone, canPutAwayForGood, clearedTitle, heading, layout, lookedText, parseFeed } from '../src/renderer/src/state/pulse'
 
 const raw = {
   cards: [
@@ -85,6 +85,44 @@ describe('the Pulse feed', () => {
     const report = parseFeed(raw).cards[3]!
     expect(clearedTitle({ ...report, restUntil: new Date(2026, 10, 19, 9).getTime() }, now)).toBe('Not now · Back tomorrow')
     expect(lookedText(parseFeed(raw).cards[0]!, 'en')).toBe('Before writing this, Pulse looked at your calendar and the web.')
+  })
+})
+
+describe('Do it past a poor chat (issue 3827)', () => {
+  it('opens a new chat for a messaging or quiet chat, saying where the card came from', () => {
+    const fromChat = raw.cards[2] as Record<string, unknown>
+    const fromNoChat = raw.cards[1] as Record<string, unknown>
+    const [, , followup] = parseFeed(raw).cards
+    expect(doItOpensOwnChat(followup)).toBe(true)
+    expect(doItMessage(followup)).toBe(actionMessage(followup))
+    const [gateway] = parseFeed({ cards: [{ ...fromChat, do_it_elsewhere: 'gateway' }] }).cards
+    expect(gateway.doItElsewhere).toBe('gateway')
+    expect(doItOpensOwnChat(gateway)).toBe(false)
+    expect(doItMessage(gateway)).toBe(`${actionMessage(gateway)}\n\nThis came up in my chat “Chat” (session c1). Look there if you need more of what was said.`)
+    expect(doItMessage({ ...gateway, chatTitle: '' }, 'Book it')).toBe('Book it\n\nThis came up in another chat of mine (session c1). Look there if you need more of what was said.')
+    // From no chat, a note about another chat makes no sense; "" from an older plugin is no reason.
+    const [found] = parseFeed({ cards: [{ ...fromNoChat, do_it_elsewhere: 'idle' }] }).cards
+    expect(doItMessage(found)).toBe(actionMessage(found))
+    expect(parseFeed({ cards: [{ ...fromChat, do_it_elsewhere: '' }] }).cards[0].doItElsewhere).toBeUndefined()
+  })
+
+  it('goes where the card’s menu picks, its own chat included', () => {
+    const [, , followup] = parseFeed(raw).cards
+    const [gateway] = parseFeed({ cards: [{ ...(raw.cards[2] as Record<string, unknown>), do_it_elsewhere: 'gateway' }] }).cards
+    expect(doItOpensOwnChat(gateway, { kind: 'own' })).toBe(true)
+    expect(doItMessage(gateway, undefined, { kind: 'own' })).toBe(actionMessage(gateway))
+    expect(doItOpensOwnChat(followup, { kind: 'new' })).toBe(false)
+    const bot = { kind: 'bot', name: 'atlas', chatId: 'tip', title: 'Atlas' } as const
+    expect(doItMessage(followup, undefined, bot)).toMatch(/This came up in my chat “Chat”/)
+    expect(doItMessage({ ...followup, profile: 'work' }, undefined, bot)).toMatch(/\(session work\/c1\)/)
+    // Only bots the Bots list shows with a Bot Chat, which acted can name.
+    const bots = [
+      { name: 'atlas', title: 'Atlas', botChatId: 'tip' },
+      { name: 'kai', title: 'Kai', botChatId: 'k', hidden: true },
+      { name: 'new', title: 'New' }
+    ]
+    expect(doItBots(bots).map(b => b.name)).toEqual(['atlas'])
+    expect(doItBots(null)).toEqual([])
   })
 })
 

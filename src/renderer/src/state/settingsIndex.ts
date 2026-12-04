@@ -170,6 +170,13 @@ function drawnSettings(): IndexedSetting[] {
       terms: [t('Default browser'), t('Conduit’s browser'), t('Where a link in a chat opens when you click it. A right-click on a link offers both.')]
     },
     {
+      id: 'browser.button',
+      label: t('Browser button opens'),
+      page: 'browser',
+      section: t('Browser'),
+      terms: [t('Beside the chat'), t('Its own window'), t('Where the globe at the top of a chat opens the bot’s browser. The side panel’s Browser tab is there either way.')]
+    },
+    {
       id: 'browser.calls',
       label: t('Voice calls'),
       page: 'browser',
@@ -328,6 +335,7 @@ function drawnSettings(): IndexedSetting[] {
     { id: 'pulse.quietDays', label: t('Quiet days'), page: 'pulse', section: pulseQuiet, fallback: 'pulse.enabled' },
     { id: 'pulse.vacation', label: t('Vacation'), page: 'pulse', section: pulseQuiet, terms: [t('Back on')], fallback: 'pulse.enabled' },
     { id: 'pulse.night', label: t('Night'), page: 'pulse', section: pulseQuiet, terms: [t('Night starts'), t('Night ends')], fallback: 'pulse.enabled' },
+    { id: 'pulse.doIt', label: t('Where Do it opens'), page: 'pulse', section: t('Do it'), terms: [t('New chat'), t('Bot Chat')], fallback: 'pulse.enabled' },
     { id: 'pulse.note', label: t('What you want from Pulse'), page: 'pulse', terms: [t('Note to Pulse')], fallback: 'pulse.enabled' },
     { id: 'pulse.profiles', label: t('Profiles'), page: 'pulse', section: t('What Pulse reads'), terms: [t('Leave out')], fallback: 'pulse.enabled' },
     { id: 'pulse.memory', label: t('Memory'), page: 'pulse', section: t('What Pulse reads'), terms: [t('What Pulse remembers')], fallback: 'pulse.enabled' },

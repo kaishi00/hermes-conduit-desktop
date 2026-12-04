@@ -724,7 +724,8 @@ function createWindow(): void {
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#0b0d12' : '#f5f5f7',
     // Our own title bar: traffic lights stay on the Mac, Windows gets drawn caption buttons.
     titleBarStyle: isMac ? 'hiddenInset' : 'hidden',
-    trafficLightPosition: isMac ? { x: 16, y: 14 } : undefined,
+    // Centred in the rail island's 72 px and level with the chat header's pills, which sit centred at y = 30 (desktop issue 1155).
+    trafficLightPosition: isMac ? { x: 20, y: 24 } : undefined,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,

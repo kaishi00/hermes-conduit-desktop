@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { t } from '../../../shared/i18n'
 import { browserKey, emptyBrowser, isWebAddress, siteOf, tabTitle, type BrowserAsk, type BrowserBot, type BrowserNote, type BrowserState, type BrowserTab } from '../../../shared/sharedBrowser'
-import type { ColumnBounds } from './columnWidths'
+import { CHAT_LEAST, PANEL_COLUMN, type ColumnBounds } from './columnWidths'
 import { addTurnBrowser, reportBrowserClosed, watchMarksServed } from './turnSurface'
 
 /** A bot's browser, read now and kept as it changes. */
@@ -53,16 +53,26 @@ export function useBrowserNote(active: BrowserTab | null): [string | null, (note
 }
 
 export const BROWSER_COLUMN: ColumnBounds = { key: 'conduit.browserWidth', min: 380, max: 1800 }
-/** Beside an open browser the chat narrows to a column, down to this. */
-export const CHAT_BESIDE_BROWSER = 340
-/** The browser's share of the room beside the rail and list when no width was dragged. */
-export const BROWSER_SHARE = 0.58
+/** The browser beside the chat takes at most this share of the room beside the list (desktop issue 1155). */
+export const BROWSER_MOST_SHARE = 0.5
 
-/** The browser panel's width in the room the chat and it share: the user's, short of the chat's least width beside it. */
+/**
+ * The browser panel's width in the room the chat and it share: the user's,
+ * but at most half the room and never so wide the chat has less than its
+ * least width beside it (CHAT_LEAST, as beside every other panel; desktop
+ * issue 1155: a width dragged in a big window crushed the chat in a small
+ * one). Undragged, it takes that most. A room too small for both keeps the
+ * panel at a panel's least width and the chat narrows, as beside any panel.
+ */
 export function shownBrowserWidth(stored: number | null, room: number): number {
-  const most = room - CHAT_BESIDE_BROWSER
-  const wanted = stored ?? Math.round(room * BROWSER_SHARE)
-  return Math.max(Math.min(BROWSER_COLUMN.min, most), Math.min(wanted, most, BROWSER_COLUMN.max))
+  const most = Math.max(PANEL_COLUMN.min, Math.min(Math.round(room * BROWSER_MOST_SHARE), room - CHAT_LEAST))
+  return Math.min(stored ?? most, most, BROWSER_COLUMN.max)
+}
+
+/** The browser divider's bounds in that room: dragging and its End key stop at the most it shows. */
+export function browserBounds(room: number): ColumnBounds {
+  const max = shownBrowserWidth(null, room)
+  return { ...BROWSER_COLUMN, min: Math.min(BROWSER_COLUMN.min, max), max }
 }
 
 const OPEN_KEY = 'conduit.browserOpen'

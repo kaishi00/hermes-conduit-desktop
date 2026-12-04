@@ -25,6 +25,11 @@ export interface PulseCard {
   chatTitle: string
   /** The Kanban task whose worker's session the chat is; "" for one not named. */
   kanbanTask?: string
+  /**
+   * Why Do it goes past the card's chat (notifier 0.228.0, issue 3827): "gateway" for a messaging
+   * platform's chat, "idle" for one quiet for three days. Do it opens a new chat in its place.
+   */
+  doItElsewhere?: string
   itemId?: number
   /** A report item's topic ("date", "promise", "deadline"…). */
   topic: string
@@ -151,6 +156,7 @@ export function parseCard(raw: unknown): PulseCard | null {
     chatId: str(row.chat_id),
     chatTitle: str(row.chat_title),
     kanbanTask: typeof row.kanban_task === 'string' ? row.kanban_task : undefined,
+    doItElsewhere: str(row.do_it_elsewhere) || undefined,
     itemId: int(row.item_id),
     topic: str(row.topic),
     createdAt: when(row.created_at),
@@ -220,6 +226,38 @@ export const canPutAwayForGood = (card: PulseCard) => !canBeDone(card)
 
 /** Opens its own chat: one it came from that isn't a Kanban worker's. */
 export const hasChat = (card: PulseCard) => !!card.chatId && card.kanbanTask === undefined
+
+/**
+ * Do it opens the card's own chat: not one Pulse says is a poor place to act, a messaging
+ * platform's or one gone quiet, which gets a new chat instead (issue 3827).
+ */
+export const doItOpensOwnChat = (card: PulseCard, picked?: DoItTarget) =>
+  hasChat(card) && (picked ? picked.kind === 'own' : !card.doItElsewhere)
+
+/**
+ * Where Do it goes for one card, picked from its menu (right-click on Do it), as the phone's long
+ * press does: the card's own chat, a new chat, or a bot's Bot Chat (issue 3827).
+ */
+export type DoItTarget = { kind: 'own' } | { kind: 'new' } | { kind: 'bot'; name: string; chatId: string; title: string }
+
+/** A bot Do it can go to: one the Bots list shows that has its Bot Chat, which acted names. */
+export const doItBots = <B extends { name: string; title: string; botChatId?: string; hidden?: boolean }>(bots: readonly B[] | null | undefined) =>
+  (bots ?? []).filter(bot => !bot.hidden && !!bot.botChatId)
+
+/**
+ * What Do it leaves in the composer (`words`: an Ask's, else the card's reminder), and in a chat
+ * that took the place of the card's own, where it came from, so Hermes can look there.
+ */
+export function doItMessage(card: PulseCard, words?: string, picked?: DoItTarget): string {
+  const message = words ?? actionMessage(card)
+  if (!hasChat(card) || doItOpensOwnChat(card, picked)) return message
+  // Its session id too (`profile/id` for a named profile), which Hermes' session search takes.
+  const session = card.profile ? `${card.profile}/${card.chatId}` : card.chatId
+  const cameFrom = card.chatTitle
+    ? t('This came up in my chat “{title}” (session {session}). Look there if you need more of what was said.', { title: card.chatTitle, session })
+    : t('This came up in another chat of mine (session {session}). Look there if you need more of what was said.', { session })
+  return `${message}\n\n${cameFrom}`
+}
 
 /** The card's heading: a report item's topic, else its kind. */
 export function heading(card: PulseCard): string {

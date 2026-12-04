@@ -27,6 +27,13 @@ describe('Settings > Browser', () => {
     expect(html.indexOf('browser.links')).toBeLessThan(html.indexOf('browser.guard'))
   })
 
+  it('offers where the header’s Browser button opens, beside the chat first (desktop issue 1155)', async () => {
+    const html = await draw([], 'http://dashboard.test')
+    expect(html).toContain('data-setting="browser.button"')
+    expect(html).toContain('Beside the chat')
+    expect(html.indexOf('browser.links')).toBeLessThan(html.indexOf('browser.button'))
+  })
+
   it('keeps Open links in before the bots are read, without a bot’s rows', async () => {
     const html = await draw([], 'http://dashboard.test')
     expect(html).toContain('data-setting="browser.links"')
