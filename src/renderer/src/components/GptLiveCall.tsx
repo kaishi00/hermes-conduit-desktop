@@ -504,8 +504,9 @@ export function GptLiveCall({
   }
 
   // The user's finished turn, heard live or said during a reconnect: it's what the next delegation asks for.
-  const userFinished = (text: string) => {
-    words.current = { done: [words.current.done, text].filter(Boolean).join(' '), open: '' }
+  // `open`: what's being said now, kept when the turn that finished came from a reconnect's recording.
+  const userFinished = (text: string, open = '') => {
+    words.current = { done: [words.current.done, text].filter(Boolean).join(' '), open }
     keep('user', text)
     // With a request held, these words may be the answer: then they're spent on it.
     const answered = askFirst.current.userFinished(text)
@@ -533,7 +534,7 @@ export function GptLiveCall({
             // The words said meanwhile are the user's finished turn: a request, a goodbye or an answer, as if heard live.
             if (said) {
               closeLine('user', said)
-              userFinished(said)
+              userFinished(said, words.current.open)
             }
             const told = append(said ? rejoinNoteWith(gapNote(said)) : REJOIN_NOTE, 'speakable', null)
             trace.current?.step(told ? `Reconnected: rejoin note sent${said ? ' with the words said meanwhile' : ''}` : 'Reconnected: rejoin note not sent')
