@@ -356,6 +356,17 @@ function replySelection(): { key: string; text: string } | null {
   const replyOf = (node: Node) => (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>('.assistant[data-key]')
   const start = replyOf(range.startContainer)
   if (!start || start !== replyOf(range.endContainer) || !start.dataset.key) return null
+  // The reply's foot (its time and buttons) isn't the reply's words: a selection dragged into it stops before it.
+  const foot = start.querySelector(':scope > .reply-foot')
+  if (foot && range.intersectsNode(foot)) {
+    const into = range.cloneRange()
+    if (range.comparePoint(foot, 0) >= 0) into.setStartBefore(foot)
+    const tail = into.toString().trim()
+    const words = text.trimEnd()
+    const kept = tail && words.endsWith(tail) ? words.slice(0, -tail.length).trimEnd() : words
+    if (!kept.trim()) return null
+    return { key: start.dataset.key, text: kept }
+  }
   return { key: start.dataset.key, text }
 }
 
@@ -633,7 +644,7 @@ interface ItemProps {
   item: TranscriptItem
   /** Who answers in this chat, for "Replying to". */
   author: string
-  /** The answering bot's face heading each reply with its name and time, as on the phone, moving on the newest one. */
+  /** The answering bot's face heading each reply with its name, as on the phone, moving on the newest one. */
   face?: (moving: boolean) => React.ReactNode
   onQuote?: (request: QuoteRequest) => void
   /** The card's click for a quote, when the quoted reply is loaded. */

@@ -23,7 +23,9 @@ describe('sentTime', () => {
   })
 
   it("numbers the day before when the language has no word for it, and older days, by day and month", () => {
-    for (const days of [2, 10]) {
+    // In English the computer's own locale says it, which may have a word for the day before (es "anteayer").
+    const dayBeforeHasWord = !/\d/.test(new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' }).format(-2, 'day'))
+    for (const days of dayBeforeHasWord ? [10] : [2, 10]) {
       const shown = sentTime(at(days), now)
       const dayMonth = new Intl.DateTimeFormat(undefined, { day: '2-digit', month: '2-digit' }).format(at(days))
       expect(shown).toContain(dayMonth)
