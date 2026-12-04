@@ -96,14 +96,19 @@ export function ModelsPage({ bots, profile: initialProfile, onBack }: Props) {
     }
   }, [profile])
 
+  /** The profile the shown level is for, so a save that fails after a switch never puts its level on the next one. */
+  const reasoningProfile = useRef(profile)
+  reasoningProfile.current = profile
   const saveChatReasoning = async (level: string) => {
     const before = chatReasoning
+    const forProfile = profile
     setChatReasoning(level)
     setSaving('reasoning')
     setSaveError(null)
     try {
       await saveProfileReasoning(configHttp, profile, level)
     } catch (e) {
+      if (reasoningProfile.current !== forProfile) return
       setChatReasoning(before)
       setSaveError(t('Couldn’t save that change: {error}', { error: e instanceof Error ? e.message : String(e) }))
     } finally {
