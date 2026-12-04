@@ -200,6 +200,20 @@ function titleOf(doc: Document): string {
 }
 
 /**
+ * The colour a picture's `currentColor` resolves to when its own SVG leaves it unset (issue 1240).
+ * A picture is drawn in an <img>, and a page's colour never reaches inside one: `currentColor`
+ * falls back to the document's initial black whatever the app's theme is, so a diagram that
+ * leaves its colour to the page drew black on a dark theme. The scheme is read inside the image,
+ * where `prefers-color-scheme` follows the dashboard's app, so the same picture is readable on
+ * both themes without drawing it as markup. `:where(:root:not([color]))` is deliberate: it has
+ * no specificity, so a diagram that sets its own `color` (attribute or rule) keeps it, and a
+ * picture with no `color` of its own follows the theme.
+ */
+const THEME_COLOR_STYLE =
+  '<style>:where(:root:not([color])){color:#111318}' +
+  '@media (prefers-color-scheme: dark){:where(:root:not([color])){color:#ffffff}}</style>'
+
+/**
  * An SVG reply block as a picture: the address for an <img>, and its title where it has one. The
  * <img> is the security boundary: an SVG drawn as an image runs no script, loads nothing but
  * data: addresses, and cannot navigate; in the app the renderer is sandboxed, navigation is
@@ -212,7 +226,10 @@ export function svgPicture(source: string): { url: string; title: string } | nul
   const svg = source.trim()
   const root = pictureRoot(svg)
   if (!root) return null
-  const named = declaresNamespace(svg.slice(root.start, root.end)) ? svg : `${svg.slice(0, root.start + 4)} xmlns="${SVG_NS}"${svg.slice(root.start + 4)}`
+  const namespace = declaresNamespace(svg.slice(root.start, root.end)) ? '' : ` xmlns="${SVG_NS}"`
+  const named =
+    `${svg.slice(0, root.start + 4)}${namespace}${svg.slice(root.start + 4, root.end)}` +
+    `${THEME_COLOR_STYLE}${svg.slice(root.end)}`
   const doc = drawableDocument(named)
   if (!doc) return null
   try {

@@ -2,7 +2,7 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { SVG_MAX_BYTES, svgPictureUrl } from '../src/renderer/src/state/svgReply'
+import { SVG_MAX_BYTES, svgPicture, svgPictureUrl } from '../src/renderer/src/state/svgReply'
 
 const good = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="red"/></svg>'
 let Markdown: (props: { text: string }) => unknown
@@ -104,6 +104,38 @@ describe('a fenced svg block in a reply (issue 1169)', () => {
     expect(gt.match(/xmlns=/g)).toHaveLength(1)
     const quoted = decode(svgPictureUrl('<svg title=" xmlns=x"><rect/></svg>')!)
     expect(quoted.startsWith('<svg xmlns="http://www.w3.org/2000/svg" title')).toBe(true)
+  })
+
+  it('gives a diagram that leaves its colour to the page the theme’s text colour (issue 1240)', () => {
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="currentColor"/></svg>'
+    const picture = decode(svgPictureUrl(svg)!)
+    // Inside the root element, before its children: the picture is an <img>, where the page's
+    // colour never arrives, so the scheme is read inside the image itself.
+    expect(picture).toContain('><style>:where(:root:not([color])){color:#111318}')
+    expect(picture).toContain('@media (prefers-color-scheme: dark){:where(:root:not([color])){color:#ffffff}}')
+    expect(picture.indexOf('<style>')).toBeLessThan(picture.indexOf('<rect'))
+    // Drawn through the reply too, not only through svgPicture.
+    expect(decode(draw(fence(svg)).match(/src="data:image\/svg\+xml;charset=utf-8,([^"]*)"/)![1].replace(/&amp;/g, '&'))).toContain('color:#ffffff')
+  })
+
+  it('leaves a colour the diagram sets itself alone', () => {
+    const own = '<svg xmlns="http://www.w3.org/2000/svg" color="#ff0000"><g fill="currentColor"><rect/></g></svg>'
+    const picture = decode(svgPictureUrl(own)!)
+    expect(picture).toContain('color="#ff0000"')
+    // The theme rule is guarded by :not([color]), so an SVG with its own colour is not given ours.
+    expect(picture).toContain(':where(:root:not([color]))')
+    const styled = '<svg xmlns="http://www.w3.org/2000/svg"><style>svg { color: #00ff00 }</style><rect fill="currentColor"/></svg>'
+    expect(svgPictureUrl(styled)).not.toBeNull()
+    expect(decode(svgPictureUrl(styled)!)).toContain('<style>svg { color: #00ff00 }</style>')
+  })
+
+  it('still reads the title, and keeps one complete root, with the theme style in place', () => {
+    const titled = '<svg xmlns="http://www.w3.org/2000/svg"><title>Sales by month</title><rect fill="currentColor"/></svg>'
+    expect(svgPicture(titled)?.title).toBe('Sales by month')
+    const prefixed = decode(svgPictureUrl('<?xml version="1.0"?><!-- made by a tool --><svg xmlns="http://www.w3.org/2000/svg"><rect/></svg>')!)
+    expect(prefixed.startsWith('<?xml')).toBe(true)
+    expect((prefixed.match(/<style>/g) ?? []).length).toBe(1)
+    expect(prefixed.endsWith('</svg>')).toBe(true)
   })
 
   it('stays fast on crafted input that made the old namespace test quadratic', () => {
