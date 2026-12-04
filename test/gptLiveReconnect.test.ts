@@ -1,0 +1,177 @@
+// @vitest-environment happy-dom
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { settle } from './hookHarness'
+import { REJOIN_NOTE } from '../src/renderer/src/state/gptLive'
+
+// Issue 3874: a GPT-Live call whose connection drops opens a new session for the same call, with the call so far.
+
+const bodies: Record<string, unknown>[] = []
+let refuse = false
+vi.mock('../src/renderer/src/gateway', () => ({
+  gateway: {
+    http: async (method: string, path: string, body?: Record<string, unknown>) => {
+      if (method === 'POST' && String(path).includes('/gpt-live/session')) {
+        bodies.push(body ?? {})
+        if (refuse) throw new Error('No network.')
+        return { ok: true, auth: 'subscription', transport: { type: 'webrtc', sdp: 'v=0 answer' }, briefing_applied: true }
+      }
+      return {}
+    }
+  },
+  keptGateway: () => ({ http: async () => ({}) }),
+  dashboardHttp: () => async () => ({}),
+  GatewayError: class extends Error {}
+}))
+
+vi.mock('../src/renderer/src/state/voiceSave', async original => ({
+  ...(await original<typeof import('../src/renderer/src/state/voiceSave')>()),
+  saveCall: async () => {}
+}))
+
+interface Channel {
+  readyState: string
+  sent: string[]
+  onmessage: ((event: { data: string }) => void) | null
+}
+interface Peer {
+  connectionState: string
+  onconnectionstatechange: (() => void) | null
+  closed: boolean
+}
+const peers: Peer[] = []
+const channels: Channel[] = []
+
+beforeEach(() => {
+  bodies.length = 0
+  peers.length = 0
+  channels.length = 0
+  refuse = false
+  localStorage.clear()
+  const track = { stop() {}, getSettings: () => ({}), label: 'mic', enabled: true }
+  ;(navigator as unknown as { mediaDevices: unknown }).mediaDevices = {
+    getUserMedia: async () => ({ getTracks: () => [track], getAudioTracks: () => [track] })
+  }
+  class Context {
+    sampleRate = 16000
+    currentTime = 0
+    destination = {}
+    createMediaStreamSource() {
+      return { connect() {} }
+    }
+    createAnalyser() {
+      return { connect() {}, disconnect() {}, getByteTimeDomainData() {}, fftSize: 256 }
+    }
+    close() {
+      return Promise.resolve()
+    }
+  }
+  ;(globalThis as unknown as { AudioContext: unknown }).AudioContext = Context
+  class FakePeer implements Peer {
+    iceGatheringState = 'complete'
+    connectionState = 'new'
+    localDescription = { sdp: 'v=0' }
+    onconnectionstatechange: (() => void) | null = null
+    closed = false
+    constructor() {
+      peers.push(this)
+    }
+    addTrack() {}
+    createDataChannel() {
+      const channel: Channel & Record<string, unknown> = {
+        readyState: 'open',
+        sent: [],
+        onmessage: null,
+        addEventListener() {},
+        close() {},
+        send(text: string) {
+          channel.sent.push(text)
+        }
+      }
+      channels.push(channel)
+      return channel
+    }
+    async createOffer() {
+      return { type: 'offer', sdp: 'v=0' }
+    }
+    async setLocalDescription() {}
+    async setRemoteDescription() {}
+    addEventListener() {}
+    close() {
+      this.closed = true
+    }
+  }
+  ;(globalThis as unknown as { RTCPeerConnection: unknown }).RTCPeerConnection = FakePeer
+  ;(window as unknown as { conduit: unknown }).conduit = { onEvent: () => () => {}, httpOutcome: async () => ({ ok: true, result: {} }) }
+})
+
+afterEach(() => vi.useRealTimers())
+
+const deliver = (channel: Channel, message: Record<string, unknown>) => act(() => channel.onmessage?.({ data: JSON.stringify(message) }))
+const fail = (peer: Peer) =>
+  act(() => {
+    peer.connectionState = 'failed'
+    peer.onconnectionstatechange?.()
+  })
+const said = (channel: Channel) => channel.sent.map(text => JSON.stringify(JSON.parse(text)))
+
+async function startCall() {
+  const mod = await import('../src/renderer/src/components/GptLiveCall')
+  const host = document.createElement('div')
+  const root = createRoot(host)
+  const props = { profile: 'default', chatId: 'c1', items: [], onSay: () => {}, running: false, turnsDone: 0, lastReply: '', onEnd: () => {} }
+  act(() => root.render(createElement(mod.GptLiveCall as never, props)))
+  for (let i = 0; i < 6; i++) await settle()
+  return { host, root }
+}
+
+describe('a GPT-Live call that drops (issue 3874)', () => {
+  it('opens a new session with the call so far, says it is back, and never greets again', async () => {
+    const { host, root } = await startCall()
+    expect(bodies).toHaveLength(1)
+    deliver(channels[0]!, { type: 'session.started' })
+    deliver(channels[0]!, { type: 'turn.done', turn: { role: 'user', transcript: 'Find a coffee place on my way.' } })
+    deliver(channels[0]!, { type: 'turn.done', turn: { role: 'assistant', transcript: 'Sure, which way are you headed?' } })
+
+    fail(peers[0]!)
+    expect(peers[0]!.closed).toBe(true)
+    for (let i = 0; i < 6; i++) await settle()
+    expect(host.textContent).toContain('Reconnecting')
+    expect(bodies).toHaveLength(2)
+    const history = JSON.stringify(bodies[1]!.history)
+    expect(history).toContain('Find a coffee place on my way.')
+    expect(history).toContain('Sure, which way are you headed?')
+
+    deliver(channels[1]!, { type: 'session.started' })
+    expect(said(channels[1]!).some(text => text.includes("you're back"))).toBe(true)
+    expect(said(channels[1]!).join('\n')).toContain(JSON.stringify(REJOIN_NOTE).slice(1, 40))
+    expect(host.textContent).toContain('Listening')
+    act(() => root.unmount())
+  })
+
+  it('tries three more sessions, then fails with the last reason', async () => {
+    const { host, root } = await startCall()
+    deliver(channels[0]!, { type: 'session.started' })
+    vi.useFakeTimers()
+    refuse = true
+    fail(peers[0]!)
+    for (let i = 0; i < 4; i++) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10_000)
+      })
+    }
+    expect(bodies).toHaveLength(5)
+    expect(host.textContent).toContain('No network.')
+    act(() => root.unmount())
+  })
+
+  it('fails a call whose connection is lost before it started', async () => {
+    const { host, root } = await startCall()
+    fail(peers[0]!)
+    await settle()
+    expect(bodies).toHaveLength(1)
+    expect(host.textContent).toContain('The GPT-Live connection was lost.')
+    act(() => root.unmount())
+  })
+})

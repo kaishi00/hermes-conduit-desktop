@@ -30,6 +30,14 @@ export const DATA_CHANNEL = 'oai-events'
 export const APPEND_MAX_BYTES = 500
 /** How long GPT-Live has, after the answer, to start the session. */
 export const START_TIMEOUT_MS = 15_000
+/**
+ * How long WebRTC's temporary "disconnected" may last before the call opens a new session (the phone's
+ * reconnectGrace). A changed network address never comes back on its own: GPT-Live takes no ICE restart.
+ */
+export const RECONNECT_GRACE_MS = 6_000
+/** Told to a new session after a drop, as on the phone (GPTLiveConversationController.rejoinNote). Not UI copy. */
+export const REJOIN_NOTE =
+  "[The call's connection to you broke and this is a new session for the same call; the conversation so far is in your history. Anything the user said while the connection was down wasn't heard. Say in a few words that you're back. If your last answer was cut off, or the user's last question got no answer, give it now.]"
 
 export const withProfile = (path: string, profile?: string) => (profile && profile !== 'default' ? `${path}?profile=${encodeURIComponent(profile)}` : path)
 

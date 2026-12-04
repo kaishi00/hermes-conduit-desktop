@@ -12,6 +12,8 @@ import {
   NOTHING_TO_READ,
   NOTHING_TO_SEND,
   NO_REPLY,
+  RECONNECT_GRACE_MS,
+  REJOIN_NOTE,
   SENT_TO_CHAT,
   SESSION_PATH,
   SESSION_TIMEOUT_MS,
@@ -63,6 +65,7 @@ import { AskFirstButton } from './AskFirstButton'
 import { NO_PHONE_READS, delegatedPhoneReply, gptLivePhoneRules, loadPhoneReads, markedPhoneRead, type PhoneReads } from '../state/phoneReads'
 import { CALL_BROWSER, NO_CALL_BROWSER, callToolTyped, delegatedBrowserReply, gptLiveBrowserBlock, loadCallBrowser, withCallBrowser, type CallBrowser } from '../state/callBrowser'
 import { dashboardHost } from '../state/dashboardProfile'
+import { RECONNECT_ATTEMPTS, reconnectDelayMs } from '@shared/liveReconnect'
 
 interface Props {
   profile?: string
@@ -103,7 +106,7 @@ interface Props {
   ringId?: string | null
 }
 
-type Phase = 'starting' | 'listening' | 'speaking' | 'ending' | 'failed'
+type Phase = 'starting' | 'reconnecting' | 'listening' | 'speaking' | 'ending' | 'failed'
 interface Line {
   id: number
   who: 'user' | 'assistant'
@@ -237,10 +240,19 @@ export function GptLiveCall({
     void saveCall(profile, callId.current, 'gpt-live', record.current, live.current.chatId, resumed.current?.from ?? 0, ringId, live.current.sideChatId)
   }
 
+  // A drop opens a new session for the call (issue 3874): whether one of its sessions has started, whether the
+  // one opening is a reconnect, whether the current one has, and the delegations made on it.
+  const startedOnce = useRef(false)
+  const rejoining = useRef(false)
+  const sessionUp = useRef(false)
+  const delegations = useRef(new Set<string>())
+
   const append = (text: string, channelName: Channel, delegationId: string | null) => {
     const dc = channel.current
     if (!dc || dc.readyState !== 'open') return false
-    for (const message of appendMessages(text, channelName, delegationId, dialect.current)) dc.send(JSON.stringify(message))
+    // A reply to a delegation an earlier session made goes without its id: this session never had it.
+    const id = delegationId !== null && delegations.current.has(delegationId) ? delegationId : null
+    for (const message of appendMessages(text, channelName, id, dialect.current)) dc.send(JSON.stringify(message))
     return true
   }
 
@@ -473,6 +485,15 @@ export function GptLiveCall({
     switch (event.type) {
       case 'started':
         trace.current?.step('Conversation started')
+        sessionUp.current = true
+        startedOnce.current = true
+        if (rejoining.current) {
+          // A new session after a drop: told it's back, never greeted again.
+          rejoining.current = false
+          trace.current?.step(append(REJOIN_NOTE, 'speakable', null) ? 'Reconnected: rejoin note sent' : 'Reconnected: rejoin note not sent')
+          if (!ending.current) setPhase('listening')
+          return
+        }
         sendOpening()
         setPhase(current => {
           if (current === 'starting') startLimit()
@@ -512,6 +533,7 @@ export function GptLiveCall({
         return
       case 'delegation':
         trace.current?.step('Delegated to Hermes')
+        delegations.current.add(event.id)
         delegate(event.id, event.text)
         return
       case 'error':
@@ -567,51 +589,104 @@ export function GptLiveCall({
     ending.current = false
     // The first run's teardown saved its empty call: the real call saves again when it ends.
     saved.current = false
+    startedOnce.current = false
+    rejoining.current = false
     let gone = false
     const over = () => gone || ended.current
     let startTimer = 0
-    const connect = async () => {
-      trace.current = startCallTrace('GPT-Live')
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
-        if (over()) return stream.getTracks().forEach(track => track.stop())
-        trace.current.step(micStep(stream))
-        mic.current = stream
-        setMicStream(stream)
-        const peer = new RTCPeerConnection()
-        pc.current = peer
-        stream.getAudioTracks().forEach(track => peer.addTrack(track, stream))
-        peer.ontrack = event => {
-          const audio = speaker.current ?? new Audio()
-          speaker.current = audio
-          audio.autoplay = true
-          audio.srcObject = event.streams[0] ?? new MediaStream([event.track])
-          void audio.play().catch(() => undefined)
-        }
-        peer.onconnectionstatechange = () => {
-          trace.current?.step(`Connection ${peer.connectionState}`)
-          if (peer.connectionState === 'failed') fail(t('The GPT-Live connection was lost.'))
-        }
-        const dc = peer.createDataChannel(DATA_CHANNEL)
-        channel.current = dc
-        dc.onmessage = event => typeof event.data === 'string' && received(event.data)
-        dc.addEventListener('open', () => trace.current?.step('Data channel open'), { once: true })
-        await peer.setLocalDescription(await peer.createOffer())
-        // The whole offer, candidates included: the host sends it on in one request.
-        await new Promise<void>(resolve => {
-          if (peer.iceGatheringState === 'complete') return resolve()
-          const done = () => peer.iceGatheringState === 'complete' && resolve()
-          peer.addEventListener('icegatheringstatechange', done)
-          window.setTimeout(resolve, 3000)
-        })
+    let dropTimer = 0
+    let retryTimer = 0
+    // Read once per call: a reconnect's session gets the same briefing.
+    let setup: { seeded: { role: 'user' | 'assistant'; text: string }[]; briefed: (rules: boolean) => string; briefedText: string; phone: PhoneReads } | null = null
+
+    // Closes the session's peer and channel, keeping the microphone for the next one.
+    const closePeer = () => {
+      window.clearTimeout(startTimer)
+      window.clearTimeout(dropTimer)
+      if (quiet.current) window.clearTimeout(quiet.current)
+      quiet.current = null
+      turns.current = new TurnAssembler()
+      channel.current?.close()
+      pc.current?.close()
+      channel.current = null
+      pc.current = null
+    }
+
+    // The connection was lost (issue 3874): GPT-Live takes no new offer on an answered call, so a new session
+    // opens for the same call, given the conversation so far, as the phone's does. One that never started fails.
+    const dropped = () => {
+      if (over()) return
+      if (!startedOnce.current) return fail(t('The GPT-Live connection was lost.'))
+      if (ending.current) return finish()
+      closePeer()
+      reconnect(0)
+    }
+
+    const reconnect = (attempt: number) => {
+      rejoining.current = true
+      delegations.current.clear()
+      setPhase('reconnecting')
+      trace.current?.step(attempt ? `Reconnect attempt ${attempt + 1}` : 'Reconnecting as a new GPT-Live session')
+      // The first new session goes at once; retries wait 1, 2 and 4 seconds.
+      retryTimer = window.setTimeout(() => {
         if (over()) return
+        void openSession(attempt).catch(e => retry(attempt, e instanceof Error ? e.message : String(e)))
+      }, attempt ? reconnectDelayMs(attempt - 1) : 0)
+    }
+
+    const retry = (attempt: number, message: string) => {
+      if (over()) return
+      closePeer()
+      if (attempt < RECONNECT_ATTEMPTS) reconnect(attempt + 1)
+      else {
+        trace.current?.step('Reconnect gave up')
+        fail(message)
+      }
+    }
+
+    // One session of the call: `attempt` is a reconnect's (null for the call's first).
+    const openSession = async (attempt: number | null) => {
+      const stream = mic.current
+      if (!stream) return
+      sessionUp.current = false
+      const peer = new RTCPeerConnection()
+      pc.current = peer
+      stream.getAudioTracks().forEach(track => peer.addTrack(track, stream))
+      peer.ontrack = event => {
+        const audio = speaker.current ?? new Audio()
+        speaker.current = audio
+        audio.autoplay = true
+        audio.srcObject = event.streams[0] ?? new MediaStream([event.track])
+        void audio.play().catch(() => undefined)
+      }
+      peer.onconnectionstatechange = () => {
+        if (pc.current !== peer) return
+        trace.current?.step(`Connection ${peer.connectionState}`)
+        window.clearTimeout(dropTimer)
+        if (peer.connectionState === 'failed') dropped()
+        // WebRTC's temporary state: a blip comes back by itself, a changed network never does.
+        else if (peer.connectionState === 'disconnected') dropTimer = window.setTimeout(() => pc.current === peer && dropped(), RECONNECT_GRACE_MS)
+      }
+      const dc = peer.createDataChannel(DATA_CHANNEL)
+      channel.current = dc
+      dc.onmessage = event => pc.current === peer && typeof event.data === 'string' && received(event.data)
+      dc.addEventListener('open', () => trace.current?.step('Data channel open'), { once: true })
+      await peer.setLocalDescription(await peer.createOffer())
+      // The whole offer, candidates included: the host sends it on in one request.
+      await new Promise<void>(resolve => {
+        if (peer.iceGatheringState === 'complete') return resolve()
+        const done = () => peer.iceGatheringState === 'complete' && resolve()
+        peer.addEventListener('icegatheringstatechange', done)
+        window.setTimeout(resolve, 3000)
+      })
+      if (over() || pc.current !== peer) return
+      if (!setup) {
         // A resumed call is seeded with the saved call's turns, a fresh one with the chat's.
-        const seeded = history(
+        const seeded =
           resumed.current?.turns ??
-            (seed ?? items).flatMap((item): { role: 'user' | 'assistant'; text: string }[] =>
-              item.kind === 'user' || item.kind === 'assistant' ? [{ role: item.kind, text: item.text }] : []
-            )
-        )
+          (seed ?? items).flatMap((item): { role: 'user' | 'assistant'; text: string }[] =>
+            item.kind === 'user' || item.kind === 'assistant' ? [{ role: item.kind, text: item.text }] : []
+          )
         // The persona and memory only when switched on; a host without them starts the call without.
         // Where the user is and their phone's state, when their phone lets GPT-Live read it, and the phone's read
         // tools, which GPT-Live reaches with a marked delegation answered here.
@@ -626,38 +701,53 @@ export function GptLiveCall({
         // The browser beside the chat is one more marker, taught and answered where the phone's are.
         const phone = withCallBrowser(phoneOnly, browser)
         browserRef.current = browser
-        phoneRef.current = phone
         // The phone's read rules only where a delegation carries its text: GA's carries none (the request is in the
         // transcript), so a marker could never match there and the model would be taught a read it can't make.
         const briefed = (rules: boolean) =>
           briefing(language(), persona, memory, asked, undefined, undefined, phone.context, rules ? gptLivePhoneRules(phone.tools) + gptLiveBrowserBlock(browser) : '')
-        const briefedText = briefed(teachesPhoneReads(billing))
-        const body: Record<string, unknown> = { sdp: peer.localDescription?.sdp ?? '', billing, briefing: briefedText }
-        if (seeded.length) body.history = seeded
-        if (voice) body.voice = voice
-        trace.current.step(`Session requested (${String(billing)}, ${peer.iceGatheringState} ICE, ${seeded.length} history items)`)
-        const answer = sessionAnswer(await gateway.http('POST', withProfile(SESSION_PATH, profile), body, SESSION_TIMEOUT_MS), billing)
-        trace.current.step(`Session answered (${answer.dialect} events, briefing ${answer.briefingApplied ? 'applied' : 'sent after start'})`)
-        if (over()) return
-        dialect.current = answer.dialect
-        // What Conduit sends shows the read rules as this host's next call would get them (desktop#363).
-        rememberGptLiveDialect(dashboardHost(), billing, answer.dialect)
-        if (!teachesPhoneReads(billing, answer.dialect)) phoneRef.current = { ...phone, tools: [] }
-        setNote(voiceNote(voice, answer.voice))
-        await peer.setRemoteDescription({ type: 'answer', sdp: answer.sdp })
-        // Given with the session where the host takes it; otherwise once it starts.
-        if (!answer.briefingApplied) {
-          const late = teachesPhoneReads(billing, answer.dialect) ? briefedText : briefed(false)
-          const sendBriefing = () => append(late, 'instructions', null)
-          if (dc.readyState === 'open') sendBriefing()
-          else dc.addEventListener('open', sendBriefing, { once: true })
-        }
-        startTimer = window.setTimeout(() => {
-          setPhase(current => {
-            if (current === 'starting') window.setTimeout(() => fail(notStartedMessage(voice, billing)))
-            return current
-          })
-        }, START_TIMEOUT_MS)
+        setup = { seeded, briefed, briefedText: briefed(teachesPhoneReads(billing)), phone }
+      }
+      const { briefed, briefedText, phone } = setup
+      phoneRef.current = phone
+      // A reconnect's session gets the call so far after the turns it was seeded with.
+      const said = attempt === null ? setup.seeded : [...setup.seeded, ...record.current.map(turn => ({ role: turn.role, text: turn.text }))]
+      const seeded = history(said)
+      const body: Record<string, unknown> = { sdp: peer.localDescription?.sdp ?? '', billing, briefing: briefedText }
+      if (seeded.length) body.history = seeded
+      if (voice) body.voice = voice
+      trace.current?.step(`Session requested (${String(billing)}, ${peer.iceGatheringState} ICE, ${seeded.length} history items)`)
+      const answer = sessionAnswer(await gateway.http('POST', withProfile(SESSION_PATH, profile), body, SESSION_TIMEOUT_MS), billing)
+      trace.current?.step(`Session answered (${answer.dialect} events, briefing ${answer.briefingApplied ? 'applied' : 'sent after start'})`)
+      if (over() || pc.current !== peer) return
+      dialect.current = answer.dialect
+      // What Conduit sends shows the read rules as this host's next call would get them (desktop#363).
+      rememberGptLiveDialect(dashboardHost(), billing, answer.dialect)
+      if (!teachesPhoneReads(billing, answer.dialect)) phoneRef.current = { ...phone, tools: [] }
+      setNote(voiceNote(voice, answer.voice))
+      await peer.setRemoteDescription({ type: 'answer', sdp: answer.sdp })
+      // Given with the session where the host takes it; otherwise once it starts.
+      if (!answer.briefingApplied) {
+        const late = teachesPhoneReads(billing, answer.dialect) ? briefedText : briefed(false)
+        const sendBriefing = () => pc.current === peer && append(late, 'instructions', null)
+        if (dc.readyState === 'open') sendBriefing()
+        else dc.addEventListener('open', sendBriefing, { once: true })
+      }
+      startTimer = window.setTimeout(() => {
+        if (over() || pc.current !== peer || sessionUp.current) return
+        if (attempt !== null) retry(attempt, notStartedMessage(voice, billing))
+        else fail(notStartedMessage(voice, billing))
+      }, START_TIMEOUT_MS)
+    }
+
+    const connect = async () => {
+      trace.current = startCallTrace('GPT-Live')
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
+        if (over()) return stream.getTracks().forEach(track => track.stop())
+        trace.current.step(micStep(stream))
+        mic.current = stream
+        setMicStream(stream)
+        await openSession(null)
       } catch (e) {
         const message = e instanceof Error ? e.message : String(e)
         if (e instanceof DOMException && (e.name === 'NotAllowedError' || e.name === 'SecurityError'))
@@ -669,6 +759,8 @@ export function GptLiveCall({
     void connect()
     return () => {
       window.clearTimeout(startTimer)
+      window.clearTimeout(dropTimer)
+      window.clearTimeout(retryTimer)
       window.clearTimeout(limitTimer.current)
       window.clearTimeout(openingTimer.current)
       gone = true
@@ -726,6 +818,8 @@ export function GptLiveCall({
   const status =
     phase === 'starting'
       ? t('Connecting…')
+      : phase === 'reconnecting'
+        ? t('Reconnecting…')
       : phase === 'listening'
         ? muted
           ? t('Muted')
@@ -746,7 +840,7 @@ export function GptLiveCall({
     <>
       <CallCards cards={[]} jobs={jobList} />
       <div
-        className={`voice-call live phase-${phase === 'starting' ? 'starting' : phase === 'failed' ? 'failed' : phase === 'speaking' ? 'speaking' : 'listening'}`}
+        className={`voice-call live phase-${phase === 'starting' || phase === 'reconnecting' ? 'starting' : phase === 'failed' ? 'failed' : phase === 'speaking' ? 'speaking' : 'listening'}`}
         role="region"
         aria-label={t('Voice call')}
       >
