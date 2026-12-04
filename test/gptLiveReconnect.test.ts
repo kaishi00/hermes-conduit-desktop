@@ -117,7 +117,8 @@ const fail = (peer: Peer) =>
 const said = (channel: Channel) => channel.sent.map(text => JSON.stringify(JSON.parse(text)))
 
 async function startCall() {
-  const mod = await import('../src/renderer/src/components/GptLiveCall')
+  const path = '../src/renderer/src/components/GptLiveCall'
+  const mod = (await import(/* @vite-ignore */ path)) as { GptLiveCall: unknown }
   const host = document.createElement('div')
   const root = createRoot(host)
   const props = { profile: 'default', chatId: 'c1', items: [], onSay: () => {}, running: false, turnsDone: 0, lastReply: '', onEnd: () => {} }
