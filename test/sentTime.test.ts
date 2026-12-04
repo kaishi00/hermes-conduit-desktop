@@ -12,6 +12,10 @@ describe('sentTime', () => {
     expect(sentTime(at(0), now)).toBe(time(at(0)))
   })
 
+  it('shows only the time for a time just past midnight on a clock ahead', () => {
+    expect(sentTime(at(-1, 0, 10), now)).toBe(time(at(-1, 0, 10)))
+  })
+
   it('names yesterday rather than numbering it', () => {
     const shown = sentTime(at(1), now)
     expect(shown.endsWith(` ${time(at(1))}`)).toBe(true)

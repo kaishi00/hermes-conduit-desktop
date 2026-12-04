@@ -11,7 +11,8 @@ export function sentTime(at: number | undefined, now = Date.now()): string {
   if (!at) return ''
   const time = formatDate(at, { hour: 'numeric', minute: '2-digit' })
   const days = Math.round((startOfDay(now) - startOfDay(at)) / 86_400_000)
-  if (days === 0) return time
+  // A time ahead of today (a host clock a little ahead past midnight) reads as today.
+  if (days <= 0) return time
   const word = days === 1 || days === 2 ? dayWord(-days) : null
   if (word) return `${word} ${time}`
   const sameYear = new Date(at).getFullYear() === new Date(now).getFullYear()
