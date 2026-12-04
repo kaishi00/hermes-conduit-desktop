@@ -752,7 +752,7 @@ a:hover {
   margin-top: 0;
 }
 
-/* Each reply's head: the bot's picture, its name and the time, as the phone heads every answer. */
+/* Each reply's head: the bot's picture and its name, as the phone heads every answer. Its time is in its foot. */
 .reply-head {
   display: flex;
   align-items: center;
@@ -762,6 +762,18 @@ a:hover {
 }
 .reply-speed {
   font-variant-numeric: tabular-nums;
+}
+/* A reply's foot: its time and speed, always shown, then its buttons, shown on hover (issue 1205). */
+.reply-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 26px;
+  margin-top: 2px;
+  line-height: 16px;
+}
+.reply-foot > .message-actions {
+  margin-top: 0;
 }
 .reply-name {
   font-size: 12px;
@@ -3904,7 +3916,7 @@ html[data-window='quick'] body {
   opacity: 1;
 }
 
-.assistant > .message-actions:last-child {
+.assistant > .reply-foot:last-child {
   margin-bottom: -10px;
 }
 
