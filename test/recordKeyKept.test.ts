@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-import { describe, expect, it } from 'vitest'
-import { pressRecord, recordsHere, RECORD_EVENT } from '../src/renderer/src/state/recordKey'
+import { describe, expect, it, vi } from 'vitest'
+import { pressRecord, recordsHere, recordWithDock, RECORD_EVENT } from '../src/renderer/src/state/recordKey'
 
 // jsdom lays nothing out, so each composer says it has a box, as a kept-away pane's still does.
 function composer(parent: HTMLElement): { wrap: HTMLElement; pressed: () => number } {
@@ -53,5 +53,23 @@ describe('a recording under a docked chat', () => {
     expect(recordsHere()).toBe(true)
     expect(pressRecord()).toBe(true)
     expect(main.pressed()).toBe(1)
+  })
+})
+
+describe('recordWithDock', () => {
+  it('ends a recording here first, else asks the docked chat, else falls back to this page', async () => {
+    document.body.innerHTML = ''
+    const main = composer(document.body)
+    const docked = vi.fn(async () => true)
+    expect(await recordWithDock(docked)).toBe(true)
+    expect(docked).toHaveBeenCalledTimes(1)
+    expect(main.pressed()).toBe(0)
+    main.wrap.setAttribute('data-recording', '')
+    expect(await recordWithDock(docked)).toBe(true)
+    expect(docked).toHaveBeenCalledTimes(1)
+    expect(main.pressed()).toBe(1)
+    main.wrap.removeAttribute('data-recording')
+    expect(await recordWithDock(async () => false)).toBe(true)
+    expect(main.pressed()).toBe(2)
   })
 })

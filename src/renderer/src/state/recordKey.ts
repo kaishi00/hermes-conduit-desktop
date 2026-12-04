@@ -60,3 +60,13 @@ export function pressRecord(doc: Document = document): boolean {
   wraps[at]!.dispatchEvent(new CustomEvent(RECORD_EVENT))
   return true
 }
+
+/**
+ * Where the record key goes when a chat is docked over this page's: a recording still running here is ended
+ * first; else the docked chat's page records, and when that page can't be reached, this page's composer does.
+ */
+export async function recordWithDock(tellDocked: () => Promise<boolean>, doc: Document = document): Promise<boolean> {
+  if (recordsHere(doc)) return pressRecord(doc)
+  if (await tellDocked()) return true
+  return pressRecord(doc)
+}
