@@ -14,6 +14,7 @@ import {
   NO_REPLY,
   RECONNECT_GRACE_MS,
   REJOIN_NOTE,
+  rejoinNoteWith,
   SENT_TO_CHAT,
   SESSION_PATH,
   SESSION_TIMEOUT_MS,
@@ -66,6 +67,7 @@ import { NO_PHONE_READS, delegatedPhoneReply, gptLivePhoneRules, loadPhoneReads,
 import { CALL_BROWSER, NO_CALL_BROWSER, callToolTyped, delegatedBrowserReply, gptLiveBrowserBlock, loadCallBrowser, withCallBrowser, type CallBrowser } from '../state/callBrowser'
 import { dashboardHost } from '../state/dashboardProfile'
 import { RECONNECT_ATTEMPTS, reconnectDelayMs } from '@shared/liveReconnect'
+import { CallGap, gapNote, playDropCue } from '../state/callGap'
 
 interface Props {
   profile?: string
@@ -246,6 +248,8 @@ export function GptLiveCall({
   const rejoining = useRef(false)
   const sessionUp = useRef(false)
   const delegations = useRef(new Set<string>())
+  // What the user says while the call is down, given to the model once it's back.
+  const gap = useRef(new CallGap(profile))
 
   const append = (text: string, channelName: Channel, delegationId: string | null) => {
     const dc = channel.current
@@ -257,6 +261,7 @@ export function GptLiveCall({
   }
 
   const teardown = () => {
+    gap.current.cancel()
     save()
     if (quiet.current) window.clearTimeout(quiet.current)
     try {
@@ -488,10 +493,22 @@ export function GptLiveCall({
         sessionUp.current = true
         startedOnce.current = true
         if (rejoining.current) {
-          // A new session after a drop: told it's back, never greeted again.
+          // A new session after a drop: told it's back, with what the user said meanwhile, never greeted again.
           rejoining.current = false
-          trace.current?.step(append(REJOIN_NOTE, 'speakable', null) ? 'Reconnected: rejoin note sent' : 'Reconnected: rejoin note not sent')
           if (!ending.current) setPhase('listening')
+          const session = pc.current
+          const rejoin = (words: string | null) => {
+            if (ended.current || pc.current !== session) return
+            if (words) {
+              keep('user', words)
+              closeLine('user', words)
+            }
+            const told = append(words ? rejoinNoteWith(gapNote(words)) : REJOIN_NOTE, 'speakable', null)
+            trace.current?.step(told ? `Reconnected: rejoin note sent${words ? ' with the words said meanwhile' : ''}` : 'Reconnected: rejoin note not sent')
+          }
+          // Nothing was recorded: the note goes now, without waiting on a transcription.
+          if (gap.current.recording) void gap.current.finish().then(rejoin)
+          else rejoin(null)
           return
         }
         sendOpening()
@@ -619,6 +636,8 @@ export function GptLiveCall({
       if (!startedOnce.current) return fail(t('The GPT-Live connection was lost.'))
       if (ending.current) return finish()
       closePeer()
+      // The microphone stays open: what's said until the call is back is kept, and a cue says it dropped.
+      if (gap.current.begin(mic.current)) playDropCue()
       reconnect(0)
     }
 
@@ -803,6 +822,7 @@ export function GptLiveCall({
   const toggleMute = () => {
     const next = !muted
     setMuted(next)
+    gap.current.setMuted(next)
     mic.current?.getAudioTracks().forEach(track => (track.enabled = !next && !ending.current))
   }
 

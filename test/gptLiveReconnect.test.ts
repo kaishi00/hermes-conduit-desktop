@@ -25,6 +25,15 @@ vi.mock('../src/renderer/src/gateway', () => ({
   GatewayError: class extends Error {}
 }))
 
+const transcribed: string[] = []
+vi.mock('../src/renderer/src/state/voice', async original => ({
+  ...(await original<typeof import('../src/renderer/src/state/voice')>()),
+  transcribe: async (_audio: string, mime: string) => {
+    transcribed.push(mime)
+    return 'take the next exit'
+  }
+}))
+
 vi.mock('../src/renderer/src/state/voiceSave', async original => ({
   ...(await original<typeof import('../src/renderer/src/state/voiceSave')>()),
   saveCall: async () => {}
@@ -48,6 +57,7 @@ beforeEach(() => {
   peers.length = 0
   channels.length = 0
   refuse = false
+  transcribed.length = 0
   localStorage.clear()
   const track = { stop() {}, getSettings: () => ({}), label: 'mic', enabled: true }
   ;(navigator as unknown as { mediaDevices: unknown }).mediaDevices = {
@@ -61,7 +71,13 @@ beforeEach(() => {
       return { connect() {} }
     }
     createAnalyser() {
-      return { connect() {}, disconnect() {}, getByteTimeDomainData() {}, fftSize: 256 }
+      return { connect() {}, disconnect() {}, getByteTimeDomainData() {}, getFloatTimeDomainData: (out: Float32Array) => out.fill(0.3), fftSize: 256 }
+    }
+    createOscillator() {
+      return { frequency: {}, connect: () => ({ connect() {} }), start() {}, stop() {} }
+    }
+    createGain() {
+      return { gain: { setValueAtTime() {}, linearRampToValueAtTime() {} } }
     }
     close() {
       return Promise.resolve()
@@ -127,7 +143,57 @@ async function startCall() {
   return { host, root }
 }
 
+class FakeMediaRecorder {
+  static made = 0
+  state = 'inactive'
+  mimeType = 'audio/webm'
+  ondataavailable: ((event: { data: Blob }) => void) | null = null
+  private listeners: (() => void)[] = []
+  constructor() {
+    FakeMediaRecorder.made += 1
+  }
+  start() {
+    this.state = 'recording'
+  }
+  pause() {
+    this.state = 'paused'
+  }
+  resume() {
+    this.state = 'recording'
+  }
+  stop() {
+    this.state = 'inactive'
+    this.ondataavailable?.({ data: new Blob(['speech']) })
+    this.listeners.forEach(listener => listener())
+  }
+  addEventListener(_type: string, listener: () => void) {
+    this.listeners.push(listener)
+  }
+}
+
 describe('a GPT-Live call that drops (issue 3874)', () => {
+  it('records the microphone while it reconnects and gives the new session those words', async () => {
+    ;(globalThis as unknown as { MediaRecorder: unknown }).MediaRecorder = FakeMediaRecorder
+    FakeMediaRecorder.made = 0
+    try {
+      const { host, root } = await startCall()
+      deliver(channels[0]!, { type: 'session.started' })
+      fail(peers[0]!)
+      for (let i = 0; i < 6; i++) await settle()
+      expect(FakeMediaRecorder.made).toBe(1)
+      deliver(channels[1]!, { type: 'session.started' })
+      for (let i = 0; i < 6; i++) await settle()
+      expect(transcribed).toEqual(['audio/webm'])
+      const sent = said(channels[1]!).join('\n')
+      expect(sent).toContain('While the connection was down')
+      expect(sent).toContain('take the next exit')
+      expect(host.textContent).toContain('take the next exit')
+      act(() => root.unmount())
+    } finally {
+      delete (globalThis as unknown as { MediaRecorder?: unknown }).MediaRecorder
+    }
+  })
+
   it('opens a new session with the call so far, says it is back, and never greets again', async () => {
     const { host, root } = await startCall()
     expect(bodies).toHaveLength(1)

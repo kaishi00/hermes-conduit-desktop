@@ -10,6 +10,7 @@ import { gateway } from '../gateway'
 import { askedQuestionsForCall } from '../state/askedForCalls'
 import { PERSONALITY_PATH, NO_REPLY, personaText, replyPrompt, withProfile } from '../state/gptLive'
 import { FUNCTION_TOOLS, audioAppend, decode, pcmSamples, responseCreate, textTurn } from '../state/grokLive'
+import { CallGap, gapNote, playDropCue } from '../state/callGap'
 import {
   ASK_THREAD,
   BAD_ARGUMENTS,
@@ -350,6 +351,7 @@ export function LocalLiveCall({
   }
 
   const teardown = () => {
+    gap.current.cancel()
     save()
     if (socket.current) window.conduit.liveClose(socket.current)
     socket.current = null
@@ -414,6 +416,20 @@ export function LocalLiveCall({
       responding.current = true
       send(responseCreate())
     }
+  }
+
+  // What the user says while the call reconnects reaches the model once it's back, as on the phone (issue 3874): in
+  // either mode it's the next turn, so Hermes answers it when it answers each turn.
+  const gap = useRef(new CallGap(profile))
+  const deliverGap = () => {
+    if (!gap.current.recording) return
+    void gap.current.finish().then(words => {
+      if (!words || ended.current || ending.current) return
+      keep('user', words)
+      userLine(null, words, true)
+      send(textTurn(gapNote(words)))
+      respond()
+    })
   }
 
   // Closes once the goodbye has played out, or at the timeout.
@@ -718,6 +734,7 @@ export function LocalLiveCall({
     ready.current = true
     trace.current?.step(agent.current ? 'Session ready (agent mode, server VAD)' : 'Session ready (Hermes answers each turn, server VAD)')
     setPhase('listening')
+    deliverGap()
     // A server that never ends the check's response mustn't hide the call's own replies.
     window.setTimeout(() => (checking.current = false), 5000)
   }
@@ -910,6 +927,7 @@ export function LocalLiveCall({
         gate.current.replyEnded()
         keepHeard()
         setPhase('reconnecting')
+        if (gap.current.begin(mic.current)) playDropCue()
         trace.current?.step('Connection lost: opening a new session')
       }
       void openSocket()
@@ -1105,6 +1123,7 @@ export function LocalLiveCall({
     const next = !muted
     setMuted(next)
     mutedRef.current = next
+    gap.current.setMuted(next)
     // A muted microphone sends nothing: a short silence ends the user's turn now.
     if (next && ready.current) send(audioAppend(SILENCE))
   }

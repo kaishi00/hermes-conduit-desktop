@@ -54,6 +54,7 @@ import { RECONNECT_ATTEMPTS, isRefusalClose, reconnectDelayMs } from '@shared/li
 import { NO_PHONE_READS, loadPhoneReads, phoneTool, type PhoneReads } from '../state/phoneReads'
 import { NO_CALL_BROWSER, callBrowserBlock, callTool, loadCallBrowser, withCallBrowser, type CallBrowser } from '../state/callBrowser'
 import { ECHO_TAIL_MS, SpeakerGate, echoDelay, micLatency, talksOver } from '../state/speakerGate'
+import { CallGap, gapNote, playDropCue } from '../state/callGap'
 
 interface Props {
   profile?: string
@@ -255,6 +256,19 @@ export function GrokLiveCall({
     }
   }
 
+  // What the user says while the call reconnects reaches the model once it's back, as on the phone (issue 3874).
+  const gap = useRef(new CallGap(profile))
+  const deliverGap = () => {
+    if (!gap.current.recording) return
+    void gap.current.finish().then(words => {
+      if (!words || ended.current || ending.current) return
+      keep('user', words)
+      userLine(null, words, true)
+      send(textTurn(gapNote(words)))
+      respond()
+    })
+  }
+
   const playing = () => (context.current ? context.current.currentTime < playUntil.current : false)
 
   const stopPlayback = () => {
@@ -288,6 +302,7 @@ export function GrokLiveCall({
 
   const teardown = () => {
     save()
+    gap.current.cancel()
     if (socket.current) window.conduit.liveClose(socket.current)
     socket.current = null
     processor.current?.disconnect()
@@ -504,6 +519,7 @@ export function GrokLiveCall({
           ready.current = true
           trace.current?.step('Session ready (server VAD, 700 ms silence, 300 ms padding)')
           setPhase('listening')
+          deliverGap()
         }
         sendOpening()
         return
@@ -653,6 +669,7 @@ export function GrokLiveCall({
         stopPlayback()
         gate.current.replyEnded()
         setPhase('reconnecting')
+        if (gap.current.begin(mic.current)) playDropCue()
         trace.current?.step('Connection lost: opening a new session')
       }
       void openSocket()
@@ -797,6 +814,7 @@ export function GrokLiveCall({
     const next = !muted
     setMuted(next)
     mutedRef.current = next
+    gap.current.setMuted(next)
     // A muted microphone sends nothing: a short silence ends the user's turn now.
     if (next && ready.current) send(audioAppend(SILENCE))
   }
