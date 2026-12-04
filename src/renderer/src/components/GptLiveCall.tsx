@@ -515,7 +515,9 @@ export function GptLiveCall({
           if (!ending.current) setPhase('listening')
           const session = pc.current
           const rejoin = (words: string | null) => {
-            if (ended.current || pc.current !== session) return
+            if (ended.current) return
+            // Dropped again while Hermes transcribed: the words go with the next rejoin.
+            if (pc.current !== session) return void (words && gap.current.carry(words))
             if (words) {
               keep('user', words)
               closeLine('user', words)
@@ -525,7 +527,7 @@ export function GptLiveCall({
             for (const [text, channelName, delegationId] of held.current.splice(0)) append(text, channelName, delegationId)
           }
           // Nothing was recorded: the note goes now, without waiting on a transcription.
-          if (gap.current.recording) void gap.current.finish().then(rejoin)
+          if (gap.current.pending) void gap.current.finish().then(rejoin)
           else rejoin(null)
           return
         }

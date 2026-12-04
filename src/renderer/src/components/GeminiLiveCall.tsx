@@ -310,9 +310,11 @@ export function GeminiLiveCall({
     if (gap.current.begin(mic.current)) playDropCue()
   }
   const deliverGap = () => {
-    if (!gap.current.recording) return
+    if (!gap.current.pending) return
     void gap.current.finish().then(words => {
       if (!words || ended.current || ending.current) return
+      // Dropped again while Hermes transcribed: the words go once the call is back.
+      if (!ready.current || !socket.current) return gap.current.carry(words)
       keep('user', words)
       addLine('user', words)
       closeLines()
@@ -833,6 +835,7 @@ export function GeminiLiveCall({
           // As on the phone: most likely Search's own quota, so the call opens again without it.
           search = 'none'
           told = instructions({ ...toldWith, search })
+          if (ready.current) dropped()
           ready.current = false
           // A GoAway's next connection would resume with Search: it closes, and this one serves instead.
           handoff.current.drop()

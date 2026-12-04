@@ -59,7 +59,7 @@ export function mediaGapRecorder(stream: MediaStream): GapRecorder | null {
       measure = () => {
         if (heard || recorder.state !== 'recording') return
         analyser.getFloatTimeDomainData(samples)
-        for (const sample of samples) if (Math.abs(sample) >= SPEECH_PEAK) return void (heard = true)
+        for (const sample of samples) if (Math.abs(sample) >= SPEECH_PEAK) return void ((heard = true), quiet())
       }
       meter = window.setInterval(measure, 50)
     } catch {
@@ -75,7 +75,11 @@ export function mediaGapRecorder(stream: MediaStream): GapRecorder | null {
     start: () => {
       recorder.start()
       listen()
-      cap = window.setTimeout(() => recorder.state !== 'inactive' && recorder.stop(), GAP_MAX_MS)
+      cap = window.setTimeout(() => {
+        measure()
+        quiet()
+        if (recorder.state !== 'inactive') recorder.stop()
+      }, GAP_MAX_MS)
     },
     pause: () => recorder.state === 'recording' && recorder.pause(),
     resume: () => recorder.state === 'paused' && recorder.resume(),
@@ -98,14 +102,17 @@ export async function hermesGapWords(blob: Blob, profile?: string): Promise<stri
     text => text.trim() || null,
     () => null
   )
-  const late = new Promise<null>(resolve => window.setTimeout(() => resolve(null), GAP_TRANSCRIPTION_WAIT_MS))
-  return Promise.race([words, late])
+  let timer = 0
+  const late = new Promise<null>(resolve => (timer = window.setTimeout(() => resolve(null), GAP_TRANSCRIPTION_WAIT_MS)))
+  return Promise.race([words, late]).finally(() => window.clearTimeout(timer))
 }
 
 /** One call's gap: `begin` when the connection drops (true the first time in a drop), `finish` once it's back. */
 export class CallGap {
   private recorder: GapRecorder | null = null
   private muted = false
+  // Words a drop's call couldn't give the model (it dropped again first): they go with the next gap's.
+  private carried: string | null = null
 
   constructor(
     private readonly profile: string | undefined,
@@ -115,6 +122,16 @@ export class CallGap {
 
   get recording(): boolean {
     return this.recorder !== null
+  }
+
+  /** Whether `finish` has anything to give: a recording, or words carried over. */
+  get pending(): boolean {
+    return this.recorder !== null || this.carried !== null
+  }
+
+  /** Keeps words the call couldn't deliver for the next `finish`. */
+  carry(words: string): void {
+    this.carried = this.carried ? `${this.carried} ${words}` : words
   }
 
   begin(stream: MediaStream | null): boolean {
@@ -140,15 +157,18 @@ export class CallGap {
 
   async finish(): Promise<string | null> {
     const recorder = this.recorder
+    const carried = this.carried
     this.recorder = null
-    if (!recorder) return null
-    const blob = await recorder.stop()
-    return blob ? this.words(blob, this.profile) : null
+    this.carried = null
+    const blob = recorder ? await recorder.stop() : null
+    const words = blob ? await this.words(blob, this.profile) : null
+    return [carried, words].filter(Boolean).join(' ') || null
   }
 
   cancel(): void {
     const recorder = this.recorder
     this.recorder = null
+    this.carried = null
     void recorder?.stop()
   }
 }

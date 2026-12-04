@@ -55,6 +55,26 @@ describe('a call gap', () => {
     expect(new CallGap(undefined, () => null).begin(stream)).toBe(false)
   })
 
+  it('carries words the call could not deliver into the next drop', async () => {
+    const first = fakeRecorder(new Blob(['pcm']))
+    let said = 'take the next exit'
+    const gap = new CallGap(undefined, () => first.recorder, async () => said)
+    gap.begin(stream)
+    // The call dropped again while Hermes was still transcribing: the words wait.
+    gap.carry(await gap.finish() as string)
+    expect(gap.recording).toBe(false)
+    expect(gap.pending).toBe(true)
+    said = 'then left'
+    gap.begin(stream)
+    expect(await gap.finish()).toBe('take the next exit then left')
+    expect(gap.pending).toBe(false)
+
+    gap.carry('dropped')
+    gap.cancel()
+    expect(gap.pending).toBe(false)
+    expect(await gap.finish()).toBeNull()
+  })
+
   it('stops recording when the call ends', () => {
     const { recorder, log } = fakeRecorder(new Blob(['pcm']))
     const gap = new CallGap(undefined, () => recorder)

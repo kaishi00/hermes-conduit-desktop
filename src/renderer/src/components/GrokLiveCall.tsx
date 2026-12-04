@@ -259,9 +259,11 @@ export function GrokLiveCall({
   // What the user says while the call reconnects reaches the model once it's back, as on the phone (issue 3874).
   const gap = useRef(new CallGap(profile))
   const deliverGap = () => {
-    if (!gap.current.recording) return
+    if (!gap.current.pending) return
     void gap.current.finish().then(words => {
       if (!words || ended.current || ending.current) return
+      // Dropped again while Hermes transcribed: the words go once the call is back.
+      if (!ready.current) return gap.current.carry(words)
       keep('user', words)
       userLine(null, words, true)
       send(textTurn(gapNote(words)))

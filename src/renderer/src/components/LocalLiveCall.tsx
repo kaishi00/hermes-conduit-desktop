@@ -422,9 +422,11 @@ export function LocalLiveCall({
   // either mode it's the next turn, so Hermes answers it when it answers each turn.
   const gap = useRef(new CallGap(profile))
   const deliverGap = () => {
-    if (!gap.current.recording) return
+    if (!gap.current.pending) return
     void gap.current.finish().then(words => {
       if (!words || ended.current || ending.current) return
+      // Dropped again while Hermes transcribed: the words go once the call is back.
+      if (!ready.current) return gap.current.carry(words)
       keep('user', words)
       userLine(null, words, true)
       send(textTurn(gapNote(words)))
