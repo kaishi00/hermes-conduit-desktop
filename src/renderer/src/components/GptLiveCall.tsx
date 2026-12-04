@@ -633,6 +633,8 @@ export function GptLiveCall({
     let startTimer = 0
     let dropTimer = 0
     let retryTimer = 0
+    // The reconnect attempt under way.
+    let attempting = 0
     // Read once per call: a reconnect's session gets the same briefing.
     let setup: { seeded: { role: 'user' | 'assistant'; text: string }[]; briefed: (rules: boolean) => string; briefedText: string; phone: PhoneReads } | null = null
 
@@ -657,6 +659,8 @@ export function GptLiveCall({
       if (over()) return
       if (!startedOnce.current) return fail(t('The GPT-Live connection was lost.'))
       if (ending.current) return finish()
+      // A reconnect's own session whose connection failed before it started is one more failed attempt.
+      if (rejoining.current && !sessionUp.current) return retry(attempting, t('The GPT-Live connection was lost.'))
       closePeer()
       // The microphone stays open: what's said until the call is back is kept, and a cue says it dropped.
       if (gap.current.begin(mic.current)) playDropCue()
@@ -664,6 +668,7 @@ export function GptLiveCall({
     }
 
     const reconnect = (attempt: number) => {
+      attempting = attempt
       rejoining.current = true
       if (!attempt) lastError.current = null
       delegations.current.clear()

@@ -287,6 +287,29 @@ describe('a GPT-Live call that drops (issue 3874)', () => {
     act(() => root.unmount())
   })
 
+  it("counts a new session whose connection fails before it starts as a failed attempt", async () => {
+    const { host, root } = await startCall()
+    deliver(channels[0]!, { type: 'session.started' })
+    vi.useFakeTimers()
+    try {
+      fail(peers[0]!)
+      for (let i = 1; i <= 4; i++) {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(5_000)
+        })
+        fail(peers[i]!)
+      }
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10_000)
+      })
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(bodies).toHaveLength(5)
+    expect(host.textContent).toContain('The GPT-Live connection was lost.')
+    act(() => root.unmount())
+  })
+
   it('fails at once when the host refuses the new session', async () => {
     const { host, root } = await startCall()
     deliver(channels[0]!, { type: 'session.started' })
