@@ -78,6 +78,7 @@ describe('the waiting list', () => {
           { id: 'a1', kind: 'approval', session_ids: ['w-1'], title: 'W1', summary: 'Push it?', at: 30, work: 'W1' },
           { id: 'work-W2', kind: 'workstream', reason: 'interrupted', work: 'W2', session_ids: ['w-2'], title: 'Tidy the docs', summary: 'Hermes restarted', questions: 0, at: 20 },
           { id: 'q1', kind: 'question', session_ids: ['w-3'], title: 'W3', summary: 'Which?', questions: 1, at: 10, work: 'W3' },
+          { id: 'work-W6', kind: 'workstream', reason: 'needs_you', work: 'W6', session_ids: ['w-6'], title: 'Waits', at: 8 },
           // An unknown reason, or a workstream row with no ref, isn't one.
           { id: 'work-W4', kind: 'workstream', reason: 'later', work: 'W4', session_ids: [], title: 'x', at: 5 },
           { id: 'work-W5', kind: 'workstream', reason: 'screen', session_ids: [], title: 'x', at: 5 }
@@ -88,12 +89,13 @@ describe('the waiting list', () => {
     expect(rows.map(r => [r.id, r.kind, r.work, r.reason])).toEqual([
       ['a1', 'approval', 'W1', undefined],
       ['work-W2', 'workstream', 'W2', 'interrupted'],
-      ['q1', 'question', 'W3', undefined]
+      ['q1', 'question', 'W3', undefined],
+      ['work-W6', 'workstream', 'W6', 'needs_you']
     ])
     // The Work panel answers a workstream's approval and a workstream waiting on its own; a question is answered in its chat.
-    expect(rows.map(opensWork)).toEqual([true, true, false])
+    expect(rows.map(opensWork)).toEqual([true, true, false, true])
     // A bot's count is its profile's rows, the main profile's by no name, and never below the Work strip's own (an older plugin).
-    expect(profileWaits(rows, 'conduit chan')).toBe(3)
+    expect(profileWaits(rows, 'conduit chan')).toBe(4)
     expect(profileWaits(rows, 'Other')).toBe(0)
     expect(profileWaits(rows, 'Other', 2)).toBe(2)
     expect(profileWaits(waitingFromResponse({ waiting: [{ id: 'm', kind: 'approval', session_ids: ['s'] }] }), 'default')).toBe(1)
