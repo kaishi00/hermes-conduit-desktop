@@ -276,7 +276,7 @@ import { useHiddenRowReads } from './state/hiddenRows'
 import { botsWithLatestPreviews, previewAsks, useLatestPreviews, withLatestPreviews } from './state/latestPreviews'
 import { muteOf, muteOfTarget, muteProfilesToAsk, turnNotifies, useChatMute, type MuteTarget } from './state/chatMute'
 import { SCALES, applyScale, nextScale, readScale, scaleFromStorage, shortcutFor, wheelSteps } from './state/shortcuts'
-import { pressRecord } from './state/recordKey'
+import { pressRecord, recordsHere } from './state/recordKey'
 import { ShortcutsSheet } from './components/ShortcutsSheet'
 import { HotkeySetting } from './components/HotkeySetting'
 import { LoginItemSetting } from './components/LoginItemSetting'
@@ -773,7 +773,8 @@ function Shell({
     else if (action === 'shortcuts') setShortcutsOpen(open => !open)
     else if (action === 'record') {
       // The chat on screen records: a docked chat's in its own page, else this page's composer (issue 1173).
-      if (section === 'chats' && dockedRef.current) void tellDockedRecord(dockedFrame.current)
+      // A recording still running in this page, under the docked chat, is ended first.
+      if (section === 'chats' && dockedRef.current && !recordsHere()) void tellDockedRecord(dockedFrame.current)
       else pressRecord()
     }
     else if (action === 'text-bigger') setChatScale(s => nextScale(s, 1))

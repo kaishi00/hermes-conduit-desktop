@@ -29,6 +29,7 @@ afterEach(() => {
   act(() => roots.forEach(root => root.unmount()))
   roots = []
   document.body.innerHTML = ''
+  delete (window as unknown as { conduit?: unknown }).conduit
 })
 
 async function draw(parent: HTMLElement = document.body) {

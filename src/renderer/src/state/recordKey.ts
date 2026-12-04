@@ -42,6 +42,11 @@ export function recordTarget(candidates: readonly RecordCandidate[]): number {
   return candidates.findIndex(c => c.shown)
 }
 
+/** Whether a composer in this page records, drawn or not: a chat docked over it doesn't take the key from it. */
+export function recordsHere(doc: Document = document): boolean {
+  return !!doc.querySelector('.composer-wrap[data-recording]')
+}
+
 /** Passes the key to the composer it is for in this page. False when the page has none on screen. */
 export function pressRecord(doc: Document = document): boolean {
   const wraps = [...doc.querySelectorAll<HTMLElement>('.composer-wrap')]

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest'
-import { pressRecord, RECORD_EVENT } from '../src/renderer/src/state/recordKey'
+import { pressRecord, recordsHere, RECORD_EVENT } from '../src/renderer/src/state/recordKey'
 
 // jsdom lays nothing out, so each composer says it has a box, as a kept-away pane's still does.
 function composer(parent: HTMLElement): { wrap: HTMLElement; pressed: () => number } {
@@ -40,5 +40,18 @@ describe('pressRecord', () => {
     expect(pressRecord()).toBe(true)
     expect(hidden.pressed()).toBe(1)
     expect(shown.pressed()).toBe(0)
+  })
+})
+
+describe('a recording under a docked chat', () => {
+  it('is found and ended though its pane is hidden with no box', () => {
+    document.body.innerHTML = ''
+    expect(recordsHere()).toBe(false)
+    const main = composer(document.body)
+    main.wrap.getClientRects = () => [] as unknown as DOMRectList
+    main.wrap.setAttribute('data-recording', '')
+    expect(recordsHere()).toBe(true)
+    expect(pressRecord()).toBe(true)
+    expect(main.pressed()).toBe(1)
   })
 })
