@@ -13,7 +13,7 @@ import { noteChatSession } from './expiredQuestions'
 import { connectionFrom, connectionOwner, type ConnectionCard } from './connections'
 import { isRuntimeGone } from './runtimeGone'
 import { gateway, GatewayError } from '../gateway'
-import { approvalsOff, noteApprovalModeSaved, onApprovalModeSaved, readApprovalMode, type ApprovalMode } from './approvalMode'
+import { approvalsOff, noteApprovalModeSaved, onApprovalModeSaved, readApprovalMode, readAuthorityApprovalMode, type ApprovalMode } from './approvalMode'
 import { updateConfig, withValue } from './profileConfig'
 import { forgetTranscripts, keepTranscript, keptOlderAt, keptTranscript, keyOf } from './transcriptCache'
 import { addChatNote, chatNotes, forgetChatNote, rememberChatNotes, withChatNotes, withoutResetReceipts } from './chatNotes'
@@ -856,10 +856,11 @@ export function useChat(storedId: string | null, profile: string | undefined, se
     }
   }, [connected, storedId, profile, draft, folder, chat.model, chat.provider, chat.liveId])
 
-  // The profile's approval mode (issue 1061): a chat's session says it in its info, a new chat before its
-  // first send reads it from the profile's config, and every chat in the profile reads it again when
-  // Settings saves it. A config read is newer than the session's word, so it wins over a resume or
-  // `session.info` that lands after it; only the newest read applies. Off shows YOLO held on.
+  // The profile's approval mode (issue 1061). The dashboard says it in a chat's info. The Webapp's session
+  // authority never does, so a chat there reads it from Hermes (`config.get approvals.mode`) as it opens;
+  // a new chat before its first send reads the profile's config. Every chat in the profile reads it again
+  // when Settings or the model panel saves it. A read is newer than the session's word, so it wins over a
+  // resume or `session.info` that lands after it; only the newest read applies. Off shows YOLO held on.
   const [profileApprovalMode, setProfileApprovalMode] = useState<string | undefined>()
   useEffect(() => {
     setProfileApprovalMode(undefined)
@@ -868,13 +869,16 @@ export function useChat(storedId: string | null, profile: string | undefined, se
     let ticket = 0
     const read = () => {
       const mine = ++ticket
-      void readApprovalMode((method, path) => gateway.http(method, path), profile)
+      const reading = storedId && sessionAuthority
+        ? readAuthorityApprovalMode(gateway.rpc, profile)
+        : readApprovalMode((method, path) => gateway.http(method, path), profile)
+      void reading
         .then(mode => {
           if (live && mine === ticket && mode) setProfileApprovalMode(mode)
         })
         .catch(() => undefined)
     }
-    if (!storedId) read()
+    if (!storedId || sessionAuthority) read()
     const stop = onApprovalModeSaved(saved => {
       if (saved === (profile || 'default')) read()
     })
@@ -882,7 +886,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
       live = false
       stop()
     }
-  }, [connected, profile, host, storedId, draft])
+  }, [connected, profile, host, storedId, draft, sessionAuthority])
   const compressing = useCompressing(chat.storedId ? keyOf(chat.storedId, profile, host) : null)
   const chatWithMode = useMemo(
     () => (!profileApprovalMode || chat.approvalMode === profileApprovalMode ? chat : { ...chat, approvalMode: profileApprovalMode }),
