@@ -6383,6 +6383,12 @@ html[data-window='quick'] body {
   background: var(--danger);
 }
 
+/* The folded More chip clips at its padding edge: its dot sits inside it, halo and all. */
+.composer-more-chip .plan-dot {
+  top: 2px;
+  right: 2px;
+}
+
 /* Pulse */
 .pulse-head {
   display: flex;
