@@ -346,7 +346,7 @@ export function PulseSettings({
                     {bot.title}
                   </option>
                 ))}
-                {doItBot && bots && !doItBots(bots).some(bot => bot.name === doItBot) ? (
+                {doItBot && !doItBots(bots).some(bot => bot.name === doItBot) ? (
                   <option value={doItBot} disabled>
                     {doItBot}
                   </option>

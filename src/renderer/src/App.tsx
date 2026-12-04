@@ -4053,7 +4053,9 @@ function Shell({
             onOpenBoard={() => setSection('tasks')}
             chips={pulseHostChips}
             onPickHost={pickPulseHost}
-            bots={roster.bots === null && !roster.error ? null : glowBots} connected={connected}
+            bots={roster.bots === null ? null : glowBots}
+            onReloadBots={() => void roster.refresh()}
+            connected={connected}
           />
         ) : section === 'room' && shownCopy && shownCopyRoom ? (
           <RoomView

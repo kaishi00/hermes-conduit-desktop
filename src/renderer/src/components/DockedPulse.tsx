@@ -44,7 +44,8 @@ export function DockedPulse() {
             ...(target.botChat ? { botChat: true } : {})
           })
         }
-        bots={roster.bots === null ? (roster.error ? [] : null) : [...roster.bots, ...roster.hidden]}
+        bots={roster.bots === null ? null : [...roster.bots, ...roster.hidden]}
+        onReloadBots={() => void roster.refresh()}
         connected={status?.phase === 'open'}
       />
     </div>

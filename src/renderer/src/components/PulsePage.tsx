@@ -68,6 +68,8 @@ interface Props {
   onPickHost?: (url: string) => void
   /** The host's bots, for Pulse's settings to name its profile, and Do it's menu to offer their Bot Chats. */
   bots?: readonly { name: string; title: string; botChatId?: string; hidden?: boolean }[] | null
+  /** Reads the bots again, when Do it needs the saved bot and the last read failed. */
+  onReloadBots?: () => void
   connected?: boolean
 }
 
@@ -78,7 +80,7 @@ type Menu = { kind: 'down' | 'later' | 'doit'; card: PulseCard; x: number; y: nu
  * earlier cards, and Done and cleared, each card with its Why?, Do it, Done,
  * Not now and thumbs. Opening it marks every card seen.
  */
-export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHost, bots, connected }: Props) {
+export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHost, bots, onReloadBots, connected }: Props) {
   const { feed, error, availability } = pulse
   const language = locale()
   // The cards unseen when the screen opened stay New until it's left.
@@ -186,14 +188,19 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
     const profile = card.profile || feed?.profile || 'default'
     // Settings > Pulse > Do it's bot, for a card that doesn't open its own chat, unless the menu picked.
     const savedName = (pick || doItOpensOwnChat(card)) ? null : savedDoItBot()
-    // Before the bot list is read, never a new chat in the saved bot's place.
+    // Before the bot list is read, never a new chat in the saved bot's place; a read that failed is tried again.
     if (savedName && !bots) {
+      onReloadBots?.()
       setNote(t("{name}'s Bot Chat is still loading. Try again in a moment.", { name: savedName }))
       return
     }
     const saved = savedName ? menuBots.find(bot => bot.name === savedName) : undefined
-    // A saved bot since renamed, deleted or hidden: a new chat, and say why.
-    if (savedName && !saved) setNote(t("Couldn't find {name}'s Bot Chat on this dashboard, so Do it opened a new chat. Settings > Pulse > Do it picks another.", { name: savedName }))
+    // A saved bot since renamed, deleted or hidden: say so here, where the note stays on screen, rather than open a
+    // new chat in its place.
+    if (savedName && !saved) {
+      setNote(t("Couldn't find {name}'s Bot Chat on this dashboard. Pick another in Settings > Pulse > Do it, or right-click Do it.", { name: savedName }))
+      return
+    }
     const picked: DoItTarget | undefined =
       pick ?? (saved ? { kind: 'bot', name: saved.name, chatId: saved.botChatId ?? '', title: saved.title } : undefined)
     // A pick's Ask leaves its own words in the composer (0.150.0).

@@ -56189,20 +56189,20 @@
     "zh-Hans": "“去做”打开的位置",
     "zh-Hant": "「去做」打開的位置"
   },
-  "Couldn't find {name}'s Bot Chat on this dashboard, so Do it opened a new chat. Settings > Pulse > Do it picks another.": {
-    "de": "Der Bot-Chat von {name} wurde auf diesem Dashboard nicht gefunden, daher hat „Erledigen“ einen neuen Chat geöffnet. Unter Einstellungen > Pulse > Erledigen wählst du einen anderen.",
-    "es": "No se encontró el chat de bot de {name} en este panel, así que Hacerlo abrió un chat nuevo. Elige otro en Ajustes > Pulse > Hacerlo.",
-    "fr": "La discussion de bot de {name} est introuvable sur ce tableau de bord, donc « S'en occuper » a ouvert une nouvelle discussion. Choisissez-en un autre dans Réglages > Pulse > S'en occuper.",
-    "id": "Obrolan Bot {name} tidak ditemukan di dasbor ini, jadi Kerjakan membuka obrolan baru. Pilih yang lain di Pengaturan > Pulse > Kerjakan.",
-    "it": "La chat di {name} non è stata trovata in questa dashboard, quindi Fallo ha aperto una nuova chat. Scegline un altro in Impostazioni > Pulse > Fallo.",
-    "ja": "このダッシュボードで{name}のボットチャットが見つからなかったため、「実行」は新しいチャットを開きました。設定 > Pulse > 実行 で別のボットを選べます。",
-    "ko": "이 대시보드에서 {name}의 봇 채팅을 찾지 못해 실행이 새 채팅을 열었습니다. 설정 > Pulse > 실행에서 다른 봇을 고르세요.",
-    "pl": "Nie znaleziono czatu z botem {name} na tym pulpicie, więc Zrób to otworzyło nowy czat. Wybierz innego w Ustawienia > Pulse > Zrób to.",
-    "pt-BR": "O Chat de Bot de {name} não foi encontrado neste painel, então Fazer abriu um novo chat. Escolha outro em Ajustes > Pulse > Fazer.",
-    "ru": "Чат с ботом {name} не найден на этой панели, поэтому «Сделать» открыло новый чат. Выберите другого в Настройки > Pulse > Сделать.",
-    "tr": "{name} adlı botun Bot Sohbeti bu panoda bulunamadı, bu yüzden Yap yeni bir sohbet açtı. Ayarlar > Pulse > Yap bölümünden başkasını seçin.",
-    "zh-Hans": "在此仪表板上找不到 {name} 的 Bot Chat，因此“去做”打开了一个新聊天。可在 设置 > Pulse > 去做 中另选一个。",
-    "zh-Hant": "在此儀表板上找不到 {name} 的機器人聊天，因此「去做」開啟了新聊天。可在 設定 > Pulse > 去做 中另選一個。"
+  "Couldn't find {name}'s Bot Chat on this dashboard. Pick another in Settings > Pulse > Do it, or right-click Do it.": {
+    "de": "Der Bot-Chat von {name} wurde auf diesem Dashboard nicht gefunden. Wähle unter Einstellungen > Pulse > Erledigen einen anderen oder klicke mit der rechten Maustaste auf „Erledigen“.",
+    "es": "No se encontró el chat de bot de {name} en este panel. Elige otro en Ajustes > Pulse > Hacerlo, o haz clic derecho en Hacerlo.",
+    "fr": "La discussion de bot de {name} est introuvable sur ce tableau de bord. Choisissez-en un autre dans Réglages > Pulse > S'en occuper, ou faites un clic droit sur « S'en occuper ».",
+    "id": "Obrolan Bot {name} tidak ditemukan di dasbor ini. Pilih yang lain di Pengaturan > Pulse > Kerjakan, atau klik kanan Kerjakan.",
+    "it": "La chat di {name} non è stata trovata in questa dashboard. Scegline un altro in Impostazioni > Pulse > Fallo, oppure fai clic destro su Fallo.",
+    "ja": "このダッシュボードで{name}のボットチャットが見つかりませんでした。設定 > Pulse > 実行 で別のボットを選ぶか、「実行」を右クリックしてください。",
+    "ko": "이 대시보드에서 {name}의 봇 채팅을 찾지 못했습니다. 설정 > Pulse > 실행에서 다른 봇을 고르거나 실행을 오른쪽 클릭하세요.",
+    "pl": "Nie znaleziono czatu z botem {name} na tym pulpicie. Wybierz innego w Ustawienia > Pulse > Zrób to albo kliknij prawym przyciskiem Zrób to.",
+    "pt-BR": "O Chat de Bot de {name} não foi encontrado neste painel. Escolha outro em Ajustes > Pulse > Fazer, ou clique com o botão direito em Fazer.",
+    "ru": "Чат с ботом {name} не найден на этой панели. Выберите другого в Настройки > Pulse > Сделать или щёлкните правой кнопкой по «Сделать».",
+    "tr": "{name} adlı botun Bot Sohbeti bu panoda bulunamadı. Ayarlar > Pulse > Yap bölümünden başkasını seçin ya da Yap'a sağ tıklayın.",
+    "zh-Hans": "在此仪表板上找不到 {name} 的 Bot Chat。请在 设置 > Pulse > 去做 中另选一个，或右键点按“去做”。",
+    "zh-Hant": "在此儀表板上找不到 {name} 的機器人聊天。請在 設定 > Pulse > 去做 中另選一個，或在「去做」上按右鍵。"
   },
   "{name}'s Bot Chat is still loading. Try again in a moment.": {
     "de": "Der Bot-Chat von {name} lädt noch. Versuche es gleich noch einmal.",
