@@ -10,3 +10,10 @@ import type { ChatRow } from './chats'
 export function sessionReference(row: Pick<ChatRow, 'id' | 'profile'>): string {
   return `@session:${row.profile || 'default'}/${row.id}`
 }
+
+/** Writes `text` to the clipboard; whether it was copied (a refusal is an answer, not an error). */
+export const copyToClipboard = (text: string): Promise<boolean> =>
+  navigator.clipboard.writeText(text).then(
+    () => true,
+    () => false
+  )

@@ -3,11 +3,15 @@ import type { HeaderMenuItem } from '../components/HeaderMenu'
 import type { MoveTarget } from '../components/ChatList'
 import type { ChatRow } from './chats'
 import type { ProjectChat } from './projects'
+import { sessionReference } from './sessionRef'
+import { currentTarget } from './projectFolders'
+import { cleanName } from './botCategories'
+import { chatCategoryNames, chatCategoryOf, type ChatCategories } from './chatCategories'
 import { MUTE_CHOICES, muteEnd, type ChatMute } from './chatMute'
 
 /** What the open chat's menu can do: each step left out is one this chat or this Hermes doesn't offer. */
 export interface ChatMenuSteps {
-  /** The chat list row's opening lines (desktop issue 1172): left out in the open chat's own header menu. */
+  /** The chat list row's opening lines (desktop issue 1172): left out where they would open the chat that is already open. */
   openBeside?: () => void
   openInTab?: () => void
   /** Open in New Window, or Show Window when the chat has one. */
@@ -24,20 +28,38 @@ export interface ChatMenuSteps {
   /** Mark as read or unread, with its switch. */
   read?: { unread: boolean; toggle: () => void }
   rename?: () => void
-  move?: { targets: () => Promise<MoveTarget[]>; to: (target: MoveTarget) => void }
+  /** `folder` is the chat's own, when known: its project is shown checked and does nothing, as in the composer's folder chip. */
+  move?: { targets: () => Promise<MoveTarget[]>; to: (target: MoveTarget) => void; folder?: string }
+  /** Copy Session ID and Copy Session Reference (desktop issue 1175): writes the text, and says whether it was copied. */
+  copy?: (text: string) => Promise<boolean>
   /** Export Chat… (desktop issue 1069): Hermes' export of the chat, saved where the person picks. */
   exportChat?: () => void
   remove?: () => void
 }
 
+/** The Category step (issue 3658) for a row, from the host's filings; New Category asks for a name with `askName`. */
+export function categoryStep(
+  control: { categories: ChatCategories; file: (row: Pick<ChatRow, 'id' | 'profile' | 'lineageRoot'>, name: string | null) => void },
+  row: Pick<ChatRow, 'id' | 'profile' | 'lineageRoot'>,
+  askName: () => Promise<string | null | undefined>
+): NonNullable<ChatMenuSteps['category']> {
+  return {
+    names: chatCategoryNames(control.categories),
+    current: chatCategoryOf(control.categories, row),
+    file: name => control.file(row, name),
+    create: async () => {
+      const name = cleanName(await askName())
+      if (name) control.file(row, name)
+    }
+  }
+}
+
 /**
- * The open chat's menu in its header (issue 448): its row's steps in the
- * chat list, in the list's order. Open Beside and Open in New Window are the
- * header's own buttons, the open chat is read, and a pinned chat's place
- * among the pins is the list's to change, so those stay out unless a caller
- * passes them (a chat in the Projects view, issue 1172, has the row's full menu).
+ * A chat's menu, in the chat list's order: the open chat's header menu (issue 448, desktop issue 1244), a chat in the
+ * Projects view (issue 1172). Each step a caller leaves out is a line this chat or this window doesn't offer.
+ * A pinned chat's place among the pins is the list's to change, so those lines aren't here.
  */
-export function chatMenuItems(row: Pick<ChatRow, 'pinned'>, steps: ChatMenuSteps): HeaderMenuItem[] {
+export function chatMenuItems(row: Pick<ChatRow, 'pinned' | 'id' | 'profile'>, steps: ChatMenuSteps): HeaderMenuItem[] {
   const items: HeaderMenuItem[] = []
   if (steps.openBeside) items.push({ key: 'beside', label: t('Open Beside'), onClick: steps.openBeside })
   if (steps.openInTab) items.push({ key: 'tab', label: t('Open in New Tab'), onClick: steps.openInTab })
@@ -77,14 +99,29 @@ export function chatMenuItems(row: Pick<ChatRow, 'pinned'>, steps: ChatMenuSteps
   if (steps.read) items.push({ key: 'read', label: steps.read.unread ? t('Mark as read') : t('Mark as unread'), onClick: steps.read.toggle })
   if (steps.rename) items.push({ key: 'rename', label: t('Rename'), onClick: steps.rename })
   if (steps.move) {
-    const { targets, to } = steps.move
+    const { targets, to, folder } = steps.move
     items.push({
       key: 'move',
       label: t('Move to Project'),
       loading: t('Loading projects…'),
       empty: t('No Projects'),
-      items: async () => (await targets()).map(target => ({ key: target.id, label: target.title, title: target.path, onClick: () => to(target) }))
+      items: async () => {
+        const all = await targets()
+        const here = currentTarget(folder, all)
+        return all.map(target =>
+          target === here
+            ? { key: target.id, label: `✓ ${target.title}`, title: target.path }
+            : { key: target.id, label: target.title, title: target.path, onClick: () => to(target) }
+        )
+      }
     })
+  }
+  if (steps.copy) {
+    const { copy } = steps
+    items.push(
+      { key: 'copy-id', label: t('Copy Session ID'), feedback: () => copy(row.id) },
+      { key: 'copy-reference', label: t('Copy Session Reference'), feedback: () => copy(sessionReference(row)) }
+    )
   }
   if (steps.exportChat) items.push({ key: 'export', label: t('Export Chat…'), onClick: steps.exportChat })
   if (steps.remove) items.push({ key: 'delete', label: t('Delete'), danger: true, onClick: steps.remove })

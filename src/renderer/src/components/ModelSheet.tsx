@@ -17,8 +17,14 @@ import { Spinner } from './Spinner'
 const providerRow = (providers: ModelProviderRow[] | null, slug: string) => providers?.find(p => p.slug === slug)
 export const providerName = (providers: ModelProviderRow[] | null, slug: string) => providerRow(providers, slug)?.name || slug
 
-/** The model in use: its provider's logo, its name and provider, and the buttons the panel puts beside them. */
+/**
+ * The model in use (desktop issue 1158, layout A): a title bar with the
+ * panel's buttons, then its provider's logo, its name and provider across the
+ * card's whole width, so a long provider name has room; one that still
+ * doesn't fit ends in an ellipsis and says itself whole in a tooltip.
+ */
 export function ModelCard({
+  title,
   model,
   provider,
   providers,
@@ -27,6 +33,8 @@ export function ModelCard({
   actions,
   children
 }: {
+  /** The panel's name in the title bar (Model, or the setting's). */
+  title: string
   model: string
   provider?: string | null
   providers: ModelProviderRow[] | null
@@ -37,18 +45,28 @@ export function ModelCard({
   children?: ReactNode
 }) {
   const name = provider ? providerName(providers, provider) : ''
+  const providerLine = [name, note].filter(Boolean).join(' · ')
   return (
     <div className="model-card">
+      <div className="model-card-bar">
+        <span className="model-card-title">{title}</span>
+        {busy ? <Spinner className="model-card-busy" /> : null}
+        {actions}
+      </div>
       <div className="model-card-head">
         <span className="model-card-logo" aria-hidden="true">
           {provider ? <ProviderLogo slug={provider} title={name} size={22} /> : <Icon name="server" />}
         </span>
         <span className="model-card-text">
-          <span className="model-card-name">{model}</span>
-          {name || note ? <span className="model-card-provider">{[name, note].filter(Boolean).join(' · ')}</span> : null}
+          <span className="model-card-name" title={model}>
+            {model}
+          </span>
+          {providerLine ? (
+            <span className="model-card-provider" title={providerLine}>
+              {providerLine}
+            </span>
+          ) : null}
         </span>
-        {busy ? <Spinner className="model-card-busy" /> : null}
-        {actions}
       </div>
       {children}
     </div>
@@ -151,7 +169,7 @@ export function ReasoningBars({
   )
 }
 
-/** A model row: the model, and under it the provider with its logo where the row names one, and Hidden for one hidden with Edit; checked, switching, highlighted; Pin beside it. */
+/** A model row: where the row names its provider, the provider's logo first and its name under the model's (desktop issue 1158); and Hidden for one hidden with Edit; checked, switching, highlighted; Pin beside it. */
 export function PickRow({
   model,
   provider,
@@ -188,16 +206,18 @@ export function PickRow({
   return (
     <div ref={rowRef} className={`pick-row-wrap${on ? ' on' : ''}${highlighted ? ' highlighted' : ''}`}>
       <button className="pick-row" aria-pressed={on} disabled={disabled} onClick={onPick}>
+        {withProvider ? (
+          <span className="pick-row-logo" aria-hidden="true">
+            <ProviderLogo slug={provider} title={name} size={18} />
+          </span>
+        ) : null}
         <span className="pick-row-text">
-          <span className="pick-row-name">{model}</span>
+          <span className="pick-row-name" title={model}>
+            {model}
+          </span>
           {withProvider || hidden ? (
-            <span className="pick-row-provider">
-              {withProvider ? (
-                <>
-                  <ProviderLogo slug={provider} title={name} size={15} />
-                  {name}
-                </>
-              ) : null}
+            <span className="pick-row-provider" title={withProvider ? name : undefined}>
+              {withProvider ? name : null}
               {hidden ? <span className="pick-row-hidden">{withProvider ? ` · ${t('Hidden')}` : t('Hidden')}</span> : null}
             </span>
           ) : null}

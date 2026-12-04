@@ -28,7 +28,9 @@ import { gateway } from '../gateway'
 import { readDataUrlPath } from '../state/gatewayPictures'
 import { openPageInBrowser, saveHostFile, sayIfFailed } from '../state/saveMedia'
 import { FileViewer, viewerKind } from './FileViewer'
-import { formatDate, locale, t } from '@shared/i18n'
+import { locale, t } from '@shared/i18n'
+import { sentTime } from '../state/sentTime'
+import { replySelection } from '../state/replySelection'
 import { blockquote, copyableReply, excerpt, parseReplyEnvelope, sameQuotedText, type QuoteRequest } from '../state/quote'
 import { BoardFollowUps, BoardView } from './BoardView'
 import { placeBoards, sameBoards, type PlacedBoard } from '../state/boards'
@@ -288,8 +290,8 @@ export function revealMessage(container: HTMLElement | null, key: string | undef
   el.classList.add('flash')
 }
 
-/** What a passage search skips in a reply: its action row and notes, which aren't the reply's words. */
-const NOT_REPLY_TEXT = '.message-actions, .message-menu, .read-problem, .followed-up'
+/** What a passage search skips in a reply: its foot (time and action row) and notes, which aren't the reply's words. */
+const NOT_REPLY_TEXT = '.reply-foot, .message-actions, .message-menu, .read-problem, .followed-up'
 
 /**
  * The range of `passage` in a reply's drawn text, whitespace aside (the
@@ -344,18 +346,6 @@ export function revealPassage(container: HTMLElement | null, key: string | undef
   highlights.set(PASSAGE_HIGHLIGHT, new Mark(range))
   if (passageTimer) clearTimeout(passageTimer)
   passageTimer = setTimeout(() => highlights.delete(PASSAGE_HIGHLIGHT), 2400)
-}
-
-/** A reply's selection: its text and the row it's in, when it lies within one finished reply. */
-function replySelection(): { key: string; text: string } | null {
-  const selection = window.getSelection()
-  const text = selection?.toString() ?? ''
-  if (!selection || selection.rangeCount === 0 || !text.trim()) return null
-  const range = selection.getRangeAt(0)
-  const replyOf = (node: Node) => (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>('.assistant[data-key]')
-  const start = replyOf(range.startContainer)
-  if (!start || start !== replyOf(range.endContainer) || !start.dataset.key) return null
-  return { key: start.dataset.key, text }
 }
 
 /** The menu for text selected in a reply (right-click): Copy, Quote and Pin, as the phone's selection menu. */
@@ -618,8 +608,9 @@ const PlacedBoardView = memo(
   (a, b) => a.board?.board === b.board?.board
 )
 
+/** When a message was sent: the time today, with its day before that (sentTime.ts, issue 1205). */
 export function clock(ms?: number): string {
-  return ms ? formatDate(ms, { hour: 'numeric', minute: '2-digit' }) : ''
+  return sentTime(ms)
 }
 
 interface ItemProps {
@@ -631,7 +622,7 @@ interface ItemProps {
   item: TranscriptItem
   /** Who answers in this chat, for "Replying to". */
   author: string
-  /** The answering bot's face heading each reply with its name and time, as on the phone, moving on the newest one. */
+  /** The answering bot's face heading each reply with its name, as on the phone, moving on the newest one. */
   face?: (moving: boolean) => React.ReactNode
   onQuote?: (request: QuoteRequest) => void
   /** The card's click for a quote, when the quoted reply is loaded. */
@@ -816,7 +807,20 @@ export function BriefCard({ bot, task, words, at }: { bot: string; task: string;
   )
 }
 
-function ReplyActions({ messageKey, text, menu, react }: { messageKey: string; text: string; menu: MessageMenuItem[]; react?: ReactControls }) {
+function ReplyActions({
+  stamp,
+  messageKey,
+  text,
+  menu,
+  react
+}: {
+  /** The reply's time and speed, always shown, ahead of the buttons that show on hover. */
+  stamp?: React.ReactNode
+  messageKey: string
+  text: string
+  menu: MessageMenuItem[]
+  react?: ReactControls
+}) {
   const reading = useReadingKey() === messageKey
   const profile = useContext(PictureProfile)
   const [problem, setProblem] = useState<string | null>(null)
@@ -830,7 +834,10 @@ function ReplyActions({ messageKey, text, menu, react }: { messageKey: string; t
   }
   return (
     <>
-      <MessageActions copy={copyableReply(text)} menu={menu} react={react} read={read} />
+      <div className="reply-foot">
+        {stamp}
+        <MessageActions copy={copyableReply(text)} menu={menu} react={react} read={read} />
+      </div>
       {problem ? (
         <div className="read-problem" role="status">
           {t("Hermes couldn't read this aloud: {error}", { error: problem })}
@@ -939,6 +946,18 @@ const Item = memo(function Item({
       )
     }
     case 'assistant': {
+      // How fast it was written and when it was sent, at the end of the reply where the reading ends, as under your own message (issue 1205).
+      const stamp =
+        item.at || speed ? (
+          <>
+            {speed ? (
+              <span className="time reply-speed" title={replySpeedSpoken(speed)} aria-label={replySpeedSpoken(speed)}>
+                {replySpeedLabel(speed)}
+              </span>
+            ) : null}
+            {item.at ? <span className="time">{clock(item.at)}</span> : null}
+          </>
+        ) : null
       const reply = (
         <div className={`assistant${item.streaming ? ' streaming' : ''}`} data-key={item.key}>
           <div className="reply-head">
@@ -948,12 +967,6 @@ const Item = memo(function Item({
               </span>
             )}
             <span className="reply-name">{author}</span>
-            {item.at ? <span className="time">{clock(item.at)}</span> : null}
-            {speed ? (
-              <span className="time reply-speed" title={replySpeedSpoken(speed)} aria-label={replySpeedSpoken(speed)}>
-                {replySpeedLabel(speed)}
-              </span>
-            ) : null}
           </div>
           {followedUp ? (
             <span className="followed-up">
@@ -964,8 +977,9 @@ const Item = memo(function Item({
           <Reply text={item.text} streaming={item.streaming} boards={boards} />
           {onFollowUp && followUps?.length ? <BoardFollowUps next={followUps} onFollowUp={onFollowUp} /> : null}
           <ReactionChips reactions={item.reactions ?? []} author={author} onPick={onReact} />
-          {!item.streaming && item.text.trim() ? (
+          {item.streaming ? null : item.text.trim() ? (
             <ReplyActions
+              stamp={stamp}
               messageKey={item.key}
               text={item.text}
               react={onReact ? { reactions: item.reactions ?? [], onPick: onReact } : undefined}
@@ -977,6 +991,8 @@ const Item = memo(function Item({
                 ...(thinkingToggle ? [thinkingToggle] : [])
               ]}
             />
+          ) : stamp ? (
+            <div className="reply-foot">{stamp}</div>
           ) : null}
         </div>
       )

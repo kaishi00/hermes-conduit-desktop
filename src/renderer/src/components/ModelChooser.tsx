@@ -196,6 +196,7 @@ function ModelChooserPage({
         ) : (
           <>
             <ModelCard
+              title={label}
               model={lines.title}
               provider={current?.model ? current.provider : null}
               providers={providers}

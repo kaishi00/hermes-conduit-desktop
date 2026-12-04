@@ -1,0 +1,108 @@
+// @vitest-environment happy-dom
+/**
+ * Desktop issue 1158: the Model panel's layout A (a title bar with the
+ * buttons, the model and provider across the card, rows that lead with their
+ * provider's logo, Fast mode and the approval mode in one card) and the
+ * Context panel's layout A with layout B's prompt cache pill (the percent
+ * first, the legend under the bar with Free last, usage as tiles).
+ */
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { setLanguage } from '../src/shared/i18n'
+import { settle } from './hookHarness'
+
+const breakdown = {
+  context_max: 200_000,
+  context_used: 86_400,
+  context_percent: 43.2,
+  categories: [
+    { id: 'system', label: 'System prompt', tokens: 6_200, color: 'purple' },
+    { id: 'tools', label: 'Tools', tokens: 14_800, color: 'blue' },
+    { id: 'messages', label: 'Messages', tokens: 65_400, color: 'orange' }
+  ]
+}
+const usage = { input_tokens: 412_300, output_tokens: 38_900, cache_read_tokens: 0, api_call_count: 27, cost_usd: 1.84, cost_status: 'estimated' }
+
+beforeEach(() => {
+  setLanguage('en')
+  localStorage.clear()
+  ;(window as unknown as { conduit: unknown }).conduit = {
+    rpcOutcome: async (method: string) => (method === 'session.context_breakdown' ? { ok: true, result: breakdown } : { ok: true, result: { providers: [] } }),
+    httpOutcome: async (_method: string, path: string) => (path.includes('/sessions/usage') ? { ok: true, result: usage } : { ok: false, error: 'none', code: 404 })
+  }
+})
+
+async function mount(component: 'ModelPicker' | 'ContextPanel', props: Record<string, unknown>) {
+  const path = `../src/renderer/src/components/${component}`
+  const module = (await import(/* @vite-ignore */ path)) as Record<string, unknown>
+  const host = document.createElement('div')
+  document.body.append(host)
+  const root = createRoot(host)
+  act(() => root.render(createElement(module[component] as never, props as never)))
+  await settle()
+  return { host, unmount: () => act(() => root.unmount()) }
+}
+
+describe('the Model panel, layout A', () => {
+  it('puts the buttons in a title bar and gives the model and provider the card, each whole in a tooltip', async () => {
+    const { host, unmount } = await mount('ModelPicker', {
+      chat: { messages: [], model: 'claude-sonnet-4.5', provider: 'example-gateway', approvalMode: 'smart' },
+      onClose: () => undefined,
+      setModel: async () => ({ kind: 'switched' }),
+      setReasoning: async () => undefined,
+      setSpeed: async () => undefined,
+      setYolo: async () => undefined,
+      setApprovalMode: async () => undefined
+    })
+    const bar = host.querySelector('.model-card > .model-card-bar')!
+    expect(bar.querySelector('.model-card-title')?.textContent).toBe('Model')
+    expect(bar.querySelector('button[aria-label="Close"]')).not.toBeNull()
+    const head = host.querySelector('.model-card > .model-card-head')!
+    expect(head.querySelector('button')).toBeNull()
+    expect(head.querySelector('.model-card-name')?.getAttribute('title')).toBe('claude-sonnet-4.5')
+    expect(head.querySelector('.model-card-provider')?.getAttribute('title')).toBe('example-gateway')
+    // Fast mode and the approval mode, one card.
+    const rows = [...host.querySelectorAll('.model-switches > .model-switch')].map(r => r.textContent ?? '')
+    expect(rows[0]).toContain('Fast mode')
+    expect(rows[1]).toContain('Approval mode')
+    unmount()
+  })
+})
+
+describe('the Context panel, layout A with the cache pill', () => {
+  it('says the percent first, the legend under the bar with Free last, the cache as a pill and usage as tiles', async () => {
+    const { host, unmount } = await mount('ContextPanel', {
+      chat: { messages: [], liveId: 'live-1', storedId: 'stored-1', model: 'm', provider: 'p', cacheWarmUntil: Date.now() / 1000 + 240 },
+      running: false,
+      onClose: () => undefined,
+      onCompress: () => undefined
+    })
+    expect(host.querySelector('.context-hero .context-percent')?.textContent).toBe('43%')
+    expect(host.querySelector('.context-hero-text')?.textContent).toContain('86,400 of 200,000 tokens')
+    expect(host.querySelector('.context-hero .context-cache-pill.live')?.textContent).toMatch(/^Prompt cache live · /)
+    const legend = [...host.querySelectorAll('.context-legend .context-row')].map(r => r.textContent)
+    expect(legend).toEqual(['System prompt6,200', 'Tools14,800', 'Messages65,400', 'Free113,600'])
+    const tiles = [...host.querySelectorAll('.usage-tiles .usage-tile')].map(t => [t.querySelector('.usage-tile-label')?.textContent, t.classList.contains('cost')])
+    // No cache reads, so no tile for them; the prompt cache is the pill, not a tile.
+    expect(tiles).toEqual([
+      ['Input', false],
+      ['Output', false],
+      ['Estimated cost', true],
+      ['API calls', false]
+    ])
+    unmount()
+  })
+  it("says an unknown window as a dash, never 0%", async () => {
+    ;(window as unknown as { conduit: { rpcOutcome: unknown } }).conduit.rpcOutcome = async () => ({ ok: true, result: { categories: breakdown.categories } })
+    const { host, unmount } = await mount('ContextPanel', {
+      chat: { messages: [], liveId: 'live-1', storedId: 'stored-1', model: 'm', provider: 'p' },
+      running: false,
+      onClose: () => undefined,
+      onCompress: () => undefined
+    })
+    expect(host.querySelector('.context-hero .context-percent')?.textContent).toBe('—')
+    expect(host.querySelector('.context-hero-text .meta')).toBeNull()
+    unmount()
+  })
+})

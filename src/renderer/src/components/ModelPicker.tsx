@@ -172,6 +172,7 @@ export function ModelPicker({ chat, profile, defaultModel, onClose, setModel, se
   const reasoning = (chat.reasoning ?? '').toLowerCase()
   const card = (
     <ModelCard
+      title={t('Model')}
       model={chat.model || defaultModel || t('Model')}
       provider={chat.provider}
       providers={providers}

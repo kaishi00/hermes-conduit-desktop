@@ -4,7 +4,6 @@ import { setKeptAnswersHost } from '../state/keptAnswers'
 import { approvalMark } from '../state/approvalMode'
 import { applyScale, nextScale, readScale, scaleFromStorage, scaleStep, shortcutFor, wheelSteps } from '../state/shortcuts'
 import { pressRecord } from '../state/recordKey'
-import { forgetChatCategory } from '../state/chatCategories'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { t } from '@shared/i18n'
 import type { ChatWindowRequest, ConnectionStatus } from '@shared/ipc'
@@ -53,11 +52,7 @@ import { AskedQuestionBar, WorkPanel } from './WorkPanel'
 import { useChatCall } from './ChatCall'
 import { ChatHeader } from './ChatHeader'
 import { Icon } from './icons'
-import { chatMenuItems } from '../state/chatMenu'
-import { exportChat } from '../state/chatExport'
-import { loadPins, savePins, withoutChat } from '../state/pinnedReplies'
-import { mutateSession } from '../state/chatActions'
-import { ask, askText, tell } from '../state/dialogs'
+import { useWindowChatMenu } from '../state/useWindowChatMenu'
 import { PanelTabs, workCount, type PanelTab } from './PanelTabs'
 import { ArtifactsPanel } from './ArtifactsPanel'
 import { FilesPanel } from './FilesPanel'
@@ -694,42 +689,22 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
   )
   sendRef.current = onSend
 
-  // A window's chat has no list row beside it, so its header's menu (issue 448) renames and deletes it here. A bot's
-  // one chat and a workstream keep their names and aren't deleted from a list either; a docked chat is its dashboard's.
+  // A window's chat has no list row beside it, so its header's menu (issue 448, desktop issue 1244) has the row's lines
+  // here (state/useWindowChatMenu). A bot's one chat and a workstream keep their names and aren't deleted from a list
+  // either; a docked chat is its dashboard's.
   const storedId = chat.storedId ?? (request.fresh ? null : request.id)
-  const headerMenu =
-    !docked && !botChat && !workItem && storedId && connected
-      ? chatMenuItems(
-          { pinned: false },
-          {
-            rename: async () => {
-              const name = (await askText(t('Rename'), title))?.trim()
-              if (!name || name === title) return
-              try {
-                await mutateSession(gateway.http, storedId, profile, { title: name })
-                setRenamed(name)
-              } catch (e) {
-                void tell(t('Couldn’t change “{title}”: {reason}', { title, reason: e instanceof Error ? e.message : String(e) }))
-              }
-            },
-            exportChat: () => void exportChat(storedId, profile, title, tell),
-            remove: async () => {
-              if (!(await ask(`${t('Delete conversation?')}\n\n${t('This permanently deletes the conversation and cannot be undone.')}`, { confirm: t('Delete'), destructive: true }))) return
-              try {
-                await mutateSession(gateway.http, storedId, profile, null)
-                // A deleted chat's pinned replies go with it, as from its row; the main window reads them again when this one closes.
-                const pinHost = host
-                savePins(pinHost, withoutChat(loadPins(pinHost), profile, storedId))
-                // Its category too (issue 3658); the main window hears the change.
-                forgetChatCategory(host, { id: storedId, profile, lineageRoot: request.lineageRoot }, gateway.http)
-                window.close()
-              } catch (e) {
-                void tell(t('Couldn’t change “{title}”: {reason}', { title, reason: e instanceof Error ? e.message : String(e) }))
-              }
-            }
-          }
-        )
-      : undefined
+  const headerMenu = useWindowChatMenu({
+    id: storedId,
+    profile,
+    title,
+    lineageRoot: request.lineageRoot,
+    host,
+    connected,
+    setFolder,
+    cwd: chat.cwd,
+    on: !docked && !botChat && !workItem,
+    onRenamed: setRenamed
+  })
   // The composer's folder chip moves the chat to another folder (ChatFolder.tsx).
   const folderChip = useChatFolder({ on: !!chat.storedId, connected, host, profile, cwd: chat.cwd, title: chat.title, setFolder })
 

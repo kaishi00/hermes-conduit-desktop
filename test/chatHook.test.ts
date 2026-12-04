@@ -1416,6 +1416,33 @@ describe("the profile's approval mode (issue 1061)", () => {
     expect(asked).toHaveLength(2)
     expect(approvalMark(hook.result().chat)).toEqual({ mode: 'smart', held: false })
   })
+
+  it('tries a failed read on the Webapp once more, so one dropped request leaves no YOLO switch', async () => {
+    vi.useFakeTimers()
+    try {
+      const conduit = (window as unknown as { conduit: Record<string, unknown> }).conduit
+      const base = conduit.rpcOutcome as (method: string, params: Record<string, unknown>) => Promise<unknown>
+      let asks = 0
+      conduit.rpcOutcome = (method: string, params: Record<string, unknown>) => {
+        if (method !== 'config.get') return base(method, params)
+        asks += 1
+        return Promise.resolve(asks === 1 ? { ok: false, error: 'socket dropped' } : { ok: true, result: { value: 'off' } })
+      }
+      resumes.a = { messages: history('one'), info: { yolo: false } }
+      const hook = mount(chatInApp, { storedId: 'a', connected: true, url: 'h1', sessionAuthority: true })
+      await settle()
+      expect(asks).toBe(1)
+      expect(hook.result().chat.approvalMode).toBeUndefined()
+      await act(async () => {
+        vi.advanceTimersByTime(2000)
+      })
+      await settle()
+      expect(asks).toBe(2)
+      expect(approvalMark(hook.result().chat)).toEqual({ mode: 'off', held: true })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })
 
 describe('a compression Hermes runs (hermes-conduit 3846)', () => {

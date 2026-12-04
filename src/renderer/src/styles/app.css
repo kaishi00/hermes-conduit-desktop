@@ -752,7 +752,7 @@ a:hover {
   margin-top: 0;
 }
 
-/* Each reply's head: the bot's picture, its name and the time, as the phone heads every answer. */
+/* Each reply's head: the bot's picture and its name, as the phone heads every answer. Its time is in its foot. */
 .reply-head {
   display: flex;
   align-items: center;
@@ -762,6 +762,18 @@ a:hover {
 }
 .reply-speed {
   font-variant-numeric: tabular-nums;
+}
+/* A reply's foot: its time and speed, always shown, then its buttons, shown on hover (issue 1205). */
+.reply-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 26px;
+  margin-top: 2px;
+  line-height: 16px;
+}
+.reply-foot > .message-actions {
+  margin-top: 0;
 }
 .reply-name {
   font-size: 12px;
@@ -3904,7 +3916,7 @@ html[data-window='quick'] body {
   opacity: 1;
 }
 
-.assistant > .message-actions:last-child {
+.assistant > .reply-foot:last-child {
   margin-bottom: -10px;
 }
 
@@ -4179,27 +4191,8 @@ html[data-window='quick'] body {
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
 }
 
-.model-current {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  padding: 0 2px 0 4px;
-}
 
-.model-current-name {
-  font-weight: 700;
-  font-size: 15px;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 
-.model-current .meta {
-  flex: 1;
-  color: var(--text-3);
-  font-size: 12px;
-}
 
 .model-note {
   padding: 4px 4px;
@@ -4218,11 +4211,33 @@ html[data-window='quick'] body {
   background: var(--surface);
 }
 
+/* Desktop issue 1158, layout A: the panel's name and buttons in a bar of their own, so the model and its provider get the card's width. */
+.model-card-bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 36px;
+  padding: 4px 6px 0 14px;
+}
+
+.model-card-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .model-card-head {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 12px 10px 12px 12px;
+  padding: 4px 14px 12px 12px;
 }
 
 .model-card-logo {
@@ -4250,7 +4265,7 @@ html[data-window='quick'] body {
 }
 
 .model-card-name {
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 650;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -4472,15 +4487,36 @@ html[data-window='quick'] body {
 }
 
 .pick-row-provider {
-  display: flex;
-  align-items: center;
-  gap: 5px;
   min-width: 0;
   font-size: 12px;
-  font-weight: 600;
-  color: var(--accent);
+  color: var(--text-3);
   overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.pick-row-wrap.on .pick-row-name,
+.pick-row-wrap.on .pick-row-provider {
+  color: var(--accent);
+}
+
+.pick-row-wrap.on .pick-row-name {
+  font-weight: 600;
+}
+
+/* A row that names its provider leads with the provider's logo (desktop issue 1158). */
+.pick-row-logo {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: var(--surface-hover);
+}
+
+.pick-row-wrap.on .pick-row-logo {
+  background: var(--menu);
 }
 
 .pick-row .ico {
@@ -4811,8 +4847,20 @@ html[data-window='quick'] body {
 .model-switches {
   flex: none;
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  flex-direction: column;
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+/* Fast mode and the approval mode as one group, a hairline between rows (desktop issue 1158). */
+.model-switches > .model-switch {
+  flex: none;
+  border-radius: 0;
+  background: none;
+}
+
+.model-switches > .model-switch + .model-switch {
+  border-top: 1px solid var(--line);
 }
 
 .model-switch {
@@ -6362,33 +6410,95 @@ html[data-window='quick'] body {
   display: flex;
   flex-direction: column;
   gap: 14px;
-  padding: 4px 16px 16px;
+  padding: 4px 10px 10px;
   overflow-y: auto;
 }
 
-.context-panel .job-facts {
-  grid-template-columns: 110px 1fr;
-  font-size: 13px;
+/* The Context panel's title bar, as the Model panel's (desktop issue 1158). */
+.context-bar-title {
+  padding: 0 0 0 10px;
+}
+
+/* Captions in the panel wrap rather than end in an ellipsis. */
+.context-body .meta {
+  white-space: normal;
+  overflow: visible;
+}
+
+/* Desktop issue 1158, layout A: the window's fullness as the biggest thing in the panel, the prompt cache a pill under its numbers. */
+.context-hero {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.context-percent {
+  flex: none;
+  font-size: 44px;
+  font-weight: 750;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.context-hero-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.context-hero-text .meta {
+  font-size: 12.5px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.context-cache-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.context-cache-pill.live {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.context-cache-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
 }
 
 .context-meter {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 10px;
 }
 
-.context-meter-top {
-  display: flex;
-  justify-content: space-between;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
+.context-legend {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 20px;
 }
 
 .context-bar {
   display: flex;
   gap: 2px;
-  height: 8px;
-  border-radius: 4px;
+  height: 10px;
+  border-radius: 5px;
   overflow: hidden;
   background: var(--surface-hover);
 }
@@ -6406,17 +6516,75 @@ html[data-window='quick'] body {
 
 .context-row {
   display: grid;
-  grid-template-columns: 10px 1fr auto;
+  grid-template-columns: 10px minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
   font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
 
+.context-row-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.context-row-count {
+  font-weight: 600;
+}
+
 .context-dot {
   width: 9px;
   height: 9px;
   border-radius: 50%;
+}
+
+/* Free: the bar's grey end, drawn hollow. */
+.context-dot.free {
+  box-shadow: inset 0 0 0 1.5px var(--text-3);
+}
+
+.context-compress button {
+  width: 100%;
+  min-height: 38px;
+}
+
+/* The chat's usage as tiles; the cost tinted (desktop issue 1158). */
+.usage-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.usage-tile {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 9px 11px;
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.usage-tile-label {
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+
+.usage-tile-value {
+  font-size: 15px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.usage-tile.cost {
+  background: var(--accent-soft);
+}
+
+.usage-tile.cost .usage-tile-label,
+.usage-tile.cost .usage-tile-value {
+  color: var(--accent);
 }
 
 /* Plan limits in the Context panel (hermes-conduit issue 3847): the chat's provider whole, the others a line each. */
@@ -12609,13 +12777,7 @@ button.secondary.danger {
   margin-left: auto;
 }
 
-.model-current .refresh-models {
-  margin-left: auto;
-}
 
-.model-current .refresh-models + .staged-remove {
-  margin-left: 0;
-}
 
 /*
  * The chat's text is the size Chat text size sets (Settings, or

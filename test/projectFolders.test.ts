@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { firstListed, folderStart, HOST_HOME, listedFolder, newChatProjects, projectFor } from '../src/renderer/src/state/projectFolders'
+import { currentTarget, firstListed, folderStart, HOST_HOME, listedFolder, newChatProjects, projectFor } from '../src/renderer/src/state/projectFolders'
 import type { Project } from '../src/renderer/src/state/projects'
 import { forgetResolvedHosts, hostSpellings, isThisComputer, resolveHost } from '../src/main/localFolders'
 
@@ -132,5 +132,37 @@ describe('a new chat’s project, spelled otherwise (desktop#652 review)', () =>
     const list = ['/srv/Site', '/srv/site'].map(path => ({ id: path, title: path, path, isHome: false, isAuto: false, count: 0, previews: [] }))
     expect(projectFor('/srv/site', list)?.id).toBe('/srv/site')
     expect(projectFor('/srv/Site', list)?.id).toBe('/srv/Site')
+  })
+})
+
+describe('the target holding a chat’s folder (desktop#1248 review)', () => {
+  const target = (path: string) => ({ id: path, title: path, path })
+
+  it('finds the target whatever the folder’s case, a trailing separator aside', () => {
+    const list = [target('/srv/Site'), target('/srv/other/')]
+    expect(currentTarget('/SRV/site', list)).toBe(list[0])
+    expect(currentTarget('/srv/other', list)).toBe(list[1])
+    expect(currentTarget('/srv/Site///', list)).toBe(list[0])
+    expect(currentTarget('/srv/nope', list)).toBeUndefined()
+  })
+
+  it('prefers the exact spelling when two folders differ only by case', () => {
+    const list = [target('/srv/Site'), target('/srv/site')]
+    expect(currentTarget('/srv/site', list)).toBe(list[1])
+    expect(currentTarget('/srv/Site', list)).toBe(list[0])
+  })
+
+  it('finds a Windows path, whatever its case or separator at the end', () => {
+    const list = [target('C:\\Dev\\Site')]
+    expect(currentTarget('c:\\dev\\site', list)).toBe(list[0])
+    expect(currentTarget('C:\\Dev\\Site\\', list)).toBe(list[0])
+  })
+
+  it('finds none for no folder, an empty or blank one, or no targets', () => {
+    const list = [target('/srv/site')]
+    expect(currentTarget(undefined, list)).toBeUndefined()
+    expect(currentTarget('', list)).toBeUndefined()
+    expect(currentTarget('  ', list)).toBeUndefined()
+    expect(currentTarget('/srv/site', [])).toBeUndefined()
   })
 })

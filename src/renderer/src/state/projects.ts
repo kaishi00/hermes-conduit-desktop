@@ -121,6 +121,26 @@ export function parseProjects(response: unknown, profile?: string): Project[] {
   return list.flatMap(p => parseProject(p, profile) ?? [])
 }
 
+/** Written on each move: the other windows (the main one's Projects filter) hear `storage` and read their trees again. */
+export const CHAT_MOVED_KEY = 'conduit.chat-folder-moved'
+export function tellChatMoved(): void {
+  try {
+    localStorage.setItem(CHAT_MOVED_KEY, String(Date.now()))
+  } catch {
+    // The main window reads its tree again when a turn ends.
+  }
+}
+
+/** Move to Project's targets: the chat's profile's projects that have a folder (as the phone offers them). */
+export async function moveTargetsFor(
+  rpc: (method: string, params?: Record<string, unknown>) => Promise<unknown>,
+  profile: string | undefined
+): Promise<Array<{ id: string; title: string; path: string }>> {
+  const named = profile && profile !== 'default' ? profile : undefined
+  const response = await rpc('projects.tree', named ? { preview_limit: 0, profile: named } : { preview_limit: 0 })
+  return parseProjects(response).flatMap(p => (!p.isHome && p.path ? [{ id: p.id, title: p.title, path: p.path }] : []))
+}
+
 /** A project's chats in lanes: each repo's groups, named with their repo when there are several. */
 export function parseProjectChats(response: unknown, profile?: string): ProjectDetail | null {
   const project = ((response ?? {}) as Row).project as Row | undefined

@@ -88,9 +88,11 @@ export function ChatHeader({
   // a disabled one is left out, as a menu line can't be greyed.
   const foldLine = (key: string, button: HeaderButton | undefined): HeaderMenuItem | null =>
     button && !button.disabled ? { key, label: button.label, title: button.title ?? button.label, onClick: button.onClick } : null
+  // A menu that has its own Open in New Window line (the chat's menu does) doesn't get the button's as well.
+  const menuHasWindow = !!menu?.some(line => line.key === 'window')
   const folded: HeaderMenuItem[] =
     fold === 'folded'
-      ? [foldLine('fold-window', newWindow), foldLine('fold-browser', browser), foldLine('fold-screen', screen), foldLine('fold-bench', bench)].filter(
+      ? [foldLine('fold-window', menuHasWindow ? undefined : newWindow), foldLine('fold-browser', browser), foldLine('fold-screen', screen), foldLine('fold-bench', bench)].filter(
           (item): item is HeaderMenuItem => item !== null
         )
       : []

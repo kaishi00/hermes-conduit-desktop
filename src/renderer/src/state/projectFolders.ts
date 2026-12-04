@@ -59,5 +59,13 @@ export function projectFor(folder: string | undefined, projects: readonly Projec
   return made.find(p => p.path?.trim().replace(/[\\/]+$/, '') === exact) ?? made.find(p => folderKey(p.path) === key) ?? null
 }
 
+/** The target holding `folder` (the exact spelling first, then case aside), as the composer's folder chip finds the project. */
+export function currentTarget<T extends { path: string }>(folder: string | undefined, targets: readonly T[]): T | undefined {
+  const key = folderKey(folder)
+  if (!folder || !key) return undefined
+  const exact = folder.trim().replace(/[\\/]+$/, '')
+  return targets.find(x => x.path.trim().replace(/[\\/]+$/, '') === exact) ?? targets.find(x => folderKey(x.path) === key)
+}
+
 // Case aside: a Mac's and a Windows host's folders are, and Finder or Explorer may spell one otherwise.
 const folderKey = (path: string | undefined) => path?.trim().replace(/[\\/]+$/, '').toLowerCase() || ''

@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { type ReactNode, type SetStateAction, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
 import { Icon } from './icons'
 
@@ -14,9 +14,16 @@ export interface HeaderMenuItem {
   /** What to say while `items` is read, and when it has none. */
   loading?: string
   empty?: string
+  /**
+   * A step that reports how it went (Copy Session ID): the menu stays open and the line says Copied or Couldn't copy,
+   * then the menu closes. The report counts only while the menu it was asked from is still the one open.
+   */
+  feedback?: () => Promise<boolean>
 }
 
 interface Open {
+  /** Which opening this is, given when it opens; the lines it shows next keep it (desktop issue 1244). */
+  id?: number
   /** Where it opens: its right edge under the button, or its left at a right-click. */
   x: number
   y: number
@@ -34,7 +41,34 @@ interface Open {
  * the header draws the button and the menu.
  */
 export function useHeaderMenu() {
-  const [open, setOpen] = useState<Open | null>(null)
+  const [open, setOpenState] = useState<Open | null>(null)
+  const serial = useRef(0)
+  // A fresh opening gets its own id; a change that spreads the open one (a line's lines) keeps it.
+  const setOpen = useCallback(
+    (next: SetStateAction<Open | null>) =>
+      setOpenState(current => {
+        const value = typeof next === 'function' ? next(current) : next
+        return value && value.id === undefined ? { ...value, id: ++serial.current } : value
+      }),
+    []
+  )
+  // Set while rendering, so a report that lands between a new opening's commit and any effect still sees it.
+  const openRef = useRef(open)
+  openRef.current = open
+  const [reported, setReported] = useState<{ id: number; key: string; ok: boolean } | null>(null)
+  useEffect(() => {
+    if (!reported) return
+    const timer = window.setTimeout(() => setOpen(current => (current?.id === reported.id ? null : current)), 900)
+    return () => window.clearTimeout(timer)
+  }, [reported, setOpen])
+  const report = useCallback((id: number | undefined, key: string, ok: boolean) => {
+    if (id !== undefined && openRef.current?.id === id) setReported({ id, key, ok })
+  }, [])
+  // Whichever way the menu closes (a window click, Escape, the ⋯ toggle, the report's own close), no report outlives it.
+  const isOpen = open !== null
+  useEffect(() => {
+    if (!isOpen) setReported(null)
+  }, [isOpen])
   useEffect(() => {
     if (!open) return
     const close = () => setOpen(null)
@@ -47,8 +81,8 @@ export function useHeaderMenu() {
       window.removeEventListener('keydown', onKey)
       window.removeEventListener('blur', close)
     }
-  }, [open !== null])
-  return { open, setOpen }
+  }, [open !== null, setOpen])
+  return { open, setOpen, reported: open && reported?.id === open.id ? reported : null, report }
 }
 
 export function HeaderMenuButton({ menu }: { menu: ReturnType<typeof useHeaderMenu> }) {
@@ -106,6 +140,16 @@ export function HeaderMenu({ menu, items, title, search }: { menu: ReturnType<ty
   if (!open) return null
   const inside = open.inside
   const pick = (item: HeaderMenuItem, e: React.MouseEvent) => {
+    if (item.feedback) {
+      // Stays open for the answer: the window's click would close it.
+      e.stopPropagation()
+      const asked = open.id
+      void item.feedback().then(
+        ok => menu.report(asked, item.key, ok),
+        () => menu.report(asked, item.key, false)
+      )
+      return
+    }
     if (!item.items) return item.onClick?.()
     e.stopPropagation()
     // This reading's own place: an answer that comes after the menu closed or went back fills nothing.
@@ -118,7 +162,7 @@ export function HeaderMenu({ menu, items, title, search }: { menu: ReturnType<ty
   }
   const line = (item: HeaderMenuItem) => (
     <button key={item.key} role="menuitem" className={item.danger ? 'danger' : undefined} title={item.title} aria-haspopup={item.items ? 'menu' : undefined} onClick={e => pick(item, e)}>
-      {item.items ? `${item.label} ›` : item.label}
+      {menu.reported?.key === item.key ? (menu.reported.ok ? t('Copied') : t("Couldn't copy")) : item.items ? `${item.label} ›` : item.label}
     </button>
   )
   // The menu holds only its items: the title, the search field and a note sit beside it in the box, since a menu
