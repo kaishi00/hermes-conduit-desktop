@@ -130,7 +130,7 @@ export function waitingFromResponse(body: unknown, profile?: string): WaitingRow
     rows.push({
       // A workstream's own row is named by its ref, which every bot counts from W1: its profile, chat and when it last
       // changed keep two bots' (or two hosts') apart, while one Hermes saved at two addresses still lists it once.
-      id: item.kind === 'workstream' ? `work-${profile ?? ''}-${work}-${sessionIds[0] ?? ''}-${typeof item.at === 'number' ? item.at : ''}` : item.id,
+      id: item.kind === 'workstream' ? `work-${profileKey(profile)}-${work}-${sessionIds[0] ?? ''}-${typeof item.at === 'number' ? item.at : ''}` : item.id,
       kind: item.kind,
       sessionIds,
       title: cleanTitle(typeof item.title === 'string' ? item.title : '') || 'A chat',

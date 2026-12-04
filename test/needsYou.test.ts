@@ -88,10 +88,10 @@ describe('the waiting list', () => {
     )
     expect(rows.map(r => [r.id, r.kind, r.work, r.reason])).toEqual([
       ['a1', 'approval', 'W1', undefined],
-      ['work-Conduit Chan-W2-w-2-20', 'workstream', 'W2', 'interrupted'],
+      ['work-conduit chan-W2-w-2-20', 'workstream', 'W2', 'interrupted'],
       ['q1', 'question', 'W3', undefined],
-      ['work-Conduit Chan-W6-w-6-8', 'workstream', 'W6', 'needs_you'],
-      ['work-Conduit Chan-W4-w-4-5', 'workstream', 'W4', undefined]
+      ['work-conduit chan-W6-w-6-8', 'workstream', 'W6', 'needs_you'],
+      ['work-conduit chan-W4-w-4-5', 'workstream', 'W4', undefined]
     ])
     // The Work panel answers a workstream's approval and a workstream waiting on its own; a question is answered in its chat.
     expect(rows.map(opensWork)).toEqual([true, true, false, true, true])
@@ -105,6 +105,10 @@ describe('the waiting list', () => {
     const a = waitingFromResponse({ waiting: [{ ...w1, session_ids: ['a-1'] }] }, 'Atlas')[0]!
     const b = waitingFromResponse({ waiting: [{ ...w1, session_ids: ['b-1'] }] }, 'Nova')[0]!
     expect(a.id).not.toBe(b.id)
+    // One Hermes saved at two addresses names its main profile 'default' here and nothing there: one row.
+    expect(waitingFromResponse({ waiting: [{ ...w1, session_ids: ['a-1'] }] }, 'default')[0]!.id).toBe(
+      waitingFromResponse({ waiting: [{ ...w1, session_ids: ['a-1'] }] })[0]!.id
+    )
   })
 
   it('keeps the hosted room a wait is in, so its row opens the room', () => {
