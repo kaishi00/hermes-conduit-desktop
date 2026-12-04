@@ -14,12 +14,16 @@ import {
   backgroundReadability,
   backgroundStyle,
   dropMissingPicture,
+  forgetBotBackground,
   isApplied,
   normalizeBackground,
   readBackground,
+  readBotBackground,
   saferPick,
   saveBackground,
+  saveBotBackground,
   setGradient,
+  showBackgroundOf,
   setKind,
   setPicture,
   setSolid,
@@ -324,5 +328,66 @@ describe('a picture whose copy is gone', () => {
     })
     expect(await dropMissingPicture()).toBe(false)
     expect(readBackground().picture.v).toBe(9)
+  })
+})
+
+describe('a bot’s own background (desktop#1265)', () => {
+  const HOST = 'https://hermes.example'
+  const sheet = () => document.getElementById('conduit-background')!.textContent ?? ''
+  const picture = () => setKind(setPicture(DEFAULT_BACKGROUND, { v: 7, name: 'a.png', width: 10, height: 10 }), 'picture')
+  const bridge = (conduit: unknown) => ((window as unknown as { conduit: unknown }).conduit = conduit)
+  afterEach(() => {
+    showBackgroundOf(null, null)
+    bridge(undefined)
+  })
+
+  it('a window shows its bot’s own pick, and the Everywhere one for a bot without one, for a room, and on another dashboard', () => {
+    saveBackground(setSolid(setKind(DEFAULT_BACKGROUND, 'solid'), 'dark', '#223344'))
+    saveBotBackground(HOST, 'atlas', setSolid(setKind(DEFAULT_BACKGROUND, 'solid'), 'dark', '#112233'))
+    showBackgroundOf(HOST, 'atlas')
+    expect(sheet()).toContain('#112233')
+    showBackgroundOf(HOST, 'orion')
+    expect(sheet()).toContain('#223344')
+    showBackgroundOf(HOST, null)
+    expect(sheet()).toContain('#223344')
+    showBackgroundOf('https://other.example', 'atlas')
+    expect(sheet()).toContain('#223344')
+  })
+
+  it('a bot left on Glow keeps the glow even with an Everywhere picture', () => {
+    saveBackground(picture())
+    saveBotBackground(HOST, 'atlas', DEFAULT_BACKGROUND)
+    showBackgroundOf(HOST, 'atlas')
+    expect(sheet()).toBe('')
+    showBackgroundOf(HOST, 'nova')
+    expect(sheet()).toContain('wallpaper.png')
+  })
+
+  it('draws a bot’s picture from its own copy', () => {
+    saveBotBackground(HOST, 'atlas', setPicture(picture(), { v: 1234 }))
+    showBackgroundOf(HOST, 'atlas')
+    expect(sheet()).toContain('conduit-file://background/bot-1234.png')
+    expect(sheet()).not.toContain('wallpaper.png')
+  })
+
+  it('drops a bot’s picture whose copy is gone, asking main by its version', async () => {
+    saveBotBackground(HOST, 'atlas', setPicture(picture(), { v: 55 }))
+    const has = vi.fn(async (v?: number) => v !== 55)
+    bridge({ hasBackground: has })
+    expect(await dropMissingPicture()).toBe(true)
+    expect(has).toHaveBeenCalledWith(55)
+    expect(readBotBackground(HOST, 'atlas')?.kind).toBe('glow')
+  })
+
+  it('forgetting a bot removes its copy first, and keeps the pick if that fails', async () => {
+    saveBotBackground(HOST, 'atlas', setPicture(picture(), { v: 66 }))
+    bridge({ removeBackground: async () => Promise.reject(new Error('EBUSY')) })
+    expect(await forgetBotBackground(HOST, 'atlas')).toBe(false)
+    expect(readBotBackground(HOST, 'atlas')).not.toBeNull()
+    const remove = vi.fn(async () => undefined)
+    bridge({ removeBackground: remove })
+    expect(await forgetBotBackground(HOST, 'atlas')).toBe(true)
+    expect(remove).toHaveBeenCalledWith(66)
+    expect(readBotBackground(HOST, 'atlas')).toBeNull()
   })
 })

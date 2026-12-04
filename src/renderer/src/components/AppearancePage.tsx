@@ -27,7 +27,7 @@ import { APP_ICONS, appIconUrl, chooseAppIcon, useAppIcon } from '../state/appIc
 import { useMouseBack } from '../state/mouseBack'
 import type { PersonPicture } from '../state/useRoomLooks'
 import { YourPicture } from './YourPicture'
-import { BackgroundSetting } from './BackgroundSetting'
+import { BackgroundSetting, type BackgroundBot } from './BackgroundSetting'
 import { SettingsBack } from './SettingsBack'
 
 const pageTitle = (page: LaunchPage) =>
@@ -73,9 +73,15 @@ export function AppearancePage({
   onOpensOn,
   opensHere,
   personPicture,
+  bot = null,
+  bots = [],
   children
 }: {
   host: string
+  /** The bot picked at the top of Settings: Window background's Applies to can give it its own (desktop#1265). */
+  bot?: BackgroundBot | null
+  /** This dashboard's bots, for the line naming those with their own background. */
+  bots?: readonly BackgroundBot[]
   /** Rows Settings draws here itself: Language, which reloads the window. */
   children?: ReactNode
   /** Your picture on this Hermes, drawn at the top of the rail (and in rooms); none where Hermes doesn't keep one. */
@@ -156,7 +162,7 @@ export function AppearancePage({
         </div>
       </section>
 
-      <BackgroundSetting dark={dark} />
+      <BackgroundSetting dark={dark} host={host} bot={bot} bots={bots} />
 
       <section className="pset-section">
         <h2 data-setting="appearance.icon">{t('App icon')}</h2>

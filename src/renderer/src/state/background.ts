@@ -15,7 +15,7 @@
  * is only previewed until the person applies it anyway or picks a safer
  * shade; the pick itself is never changed for them.
  */
-import { GROUND_BYTES, wallpaperUrl } from '../../../shared/backgroundRules'
+import { GROUND_BYTES, botWallpaperUrl, wallpaperUrl } from '../../../shared/backgroundRules'
 import { isHex } from './appearance'
 import {
   READABLE,
@@ -29,6 +29,12 @@ import {
 } from './backgroundContrast'
 
 export const BACKGROUND_KEY = 'conduit.background'
+/**
+ * A bot's own background (desktop#1265): by dashboard, then by profile, each a
+ * Background as `conduit.background` keeps it. A bot with no entry shows the
+ * Everywhere one, so nothing changes until someone gives a bot its own.
+ */
+export const BOT_BACKGROUNDS_KEY = 'conduit.background.bots'
 const STYLE_ID = 'conduit-background'
 
 export type BackgroundKind = 'glow' | 'picture' | 'solid' | 'gradient'
@@ -313,7 +319,10 @@ export function canvasValue(background: Background, mode: Mode): string | null {
   return null
 }
 
-function modeBlock(background: Background, mode: Mode): string {
+/** Where a pick's picture is served: the Everywhere copy, or a bot's own (desktop#1265). */
+export const pictureUrl = (background: Background, own: boolean): string => (own ? botWallpaperUrl(background.picture.v) : wallpaperUrl(background.picture.v))
+
+function modeBlock(background: Background, mode: Mode, own: boolean): string {
   if (!isApplied(background, mode)) return ''
   const vars = { ...SOLID_SURFACES[mode] }
   const canvas = canvasValue(background, mode)
@@ -324,10 +333,10 @@ function modeBlock(background: Background, mode: Mode): string {
   if (background.kind === 'solid') rules.push(`html[data-window='quick'] .quick.started { background-color: ${canvas}; }`)
   else {
     // A picture: a fixed layer behind the page (under everything, a sheet drawn into the body too), blurred, with the window's own ground laid over it by `dim`.
-    const { blur, dim, v } = background.picture
+    const { blur, dim } = background.picture
     // Not in the quick window, which paints its own look, nor in a docked frame: that is a separate page (a <webview>) laid over the main window, so its own copy of the picture would sit misaligned and doubled inside the pane. A docked frame shows the window's ground (--backdrop) instead.
     rules.push(
-      `${PICTURE_WINDOWS} body::before { content: ''; position: fixed; inset: ${-2 * blur}px; z-index: -1; pointer-events: none; background: url("${wallpaperUrl(v)}") center / cover no-repeat; filter: blur(${blur}px); }`,
+      `${PICTURE_WINDOWS} body::before { content: ''; position: fixed; inset: ${-2 * blur}px; z-index: -1; pointer-events: none; background: url("${pictureUrl(background, own)}") center / cover no-repeat; filter: blur(${blur}px); }`,
       `${PICTURE_WINDOWS} body::after { content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none; background: var(--backdrop); opacity: ${dim / 100}; }`
     )
   }
@@ -335,20 +344,20 @@ function modeBlock(background: Background, mode: Mode): string {
 }
 
 /** The stylesheet a background adds over theme.css; none for glow, which is theme.css's own look. Each mode's block stands alone, so a mode that isn't drawn keeps the glow. */
-export function backgroundStyle(background: Background): string {
-  const dark = modeBlock(background, 'dark')
-  const light = modeBlock(background, 'light')
+export function backgroundStyle(background: Background, own = false): string {
+  const dark = modeBlock(background, 'dark', own)
+  const light = modeBlock(background, 'light', own)
   return [dark && `@media (prefers-color-scheme: dark) { ${dark} }`, light && `@media (prefers-color-scheme: light) { ${light} }`].filter(Boolean).join('\n')
 }
 
-function applyBackground(background: Background): void {
+function applyBackground(background: Background, own: boolean): void {
   let style = document.getElementById(STYLE_ID)
   if (!style) {
     style = document.createElement('style')
     style.id = STYLE_ID
     document.head.appendChild(style)
   }
-  style.textContent = backgroundStyle(background)
+  style.textContent = backgroundStyle(background, own)
 }
 
 /** The stored background with no picture: back to glow if the picture was what showed, the solid and gradient picks as they were. */
@@ -362,7 +371,8 @@ export function withoutPicture(background: Background): Background {
  * copy deleted by hand, leaves a picture that is set but isn't drawn (and,
  * set, takes the glow away). So this asks main, and if the copy is gone, the
  * stored picture is dropped: glow again if that was the kind, nothing left of
- * the picture's fields. The first paint doesn't wait for the answer (the usual
+ * the picture's fields. Every bot's own picture is asked about the same way
+ * (desktop#1265). The first paint doesn't wait for the answer (the usual
  * case, a copy that's there, would pay a round trip for nothing); a missing
  * copy shows the flat ground for that one round trip and then the glow.
  * Returns whether something was dropped. A page with no such question (the
@@ -371,27 +381,119 @@ export function withoutPicture(background: Background): Background {
 export async function dropMissingPicture(): Promise<boolean> {
   const bridge = window.conduit
   if (!bridge || !('hasBackground' in bridge)) return false
-  const asked = readBackground().picture.v
-  if (asked <= 0) return false
-  try {
-    if (await bridge.hasBackground()) return false
-  } catch {
-    return false
+  const gone = async (v?: number): Promise<boolean> => {
+    try {
+      return !(await bridge.hasBackground(v))
+    } catch {
+      return false
+    }
   }
-  // Another window may have chosen a picture while main was answering; that one is left alone.
-  const now = readBackground()
-  if (now.picture.v !== asked) return false
-  saveBackground(withoutPicture(now))
+  let dropped = false
+  const asked = readBackground().picture.v
+  if (asked > 0 && (await gone())) {
+    // Another window may have chosen a picture while main was answering; that one is left alone.
+    const now = readBackground()
+    if (now.picture.v === asked) {
+      saveBackground(withoutPicture(now))
+      dropped = true
+    }
+  }
+  for (const [host, bots] of Object.entries(readBotBackgrounds())) {
+    for (const [profile, background] of Object.entries(bots)) {
+      const v = background.picture.v
+      if (v <= 0 || !(await gone(v))) continue
+      const now = readBotBackground(host, profile)
+      if (now?.picture.v !== v) continue
+      saveBotBackground(host, profile, withoutPicture(now))
+      dropped = true
+    }
+  }
+  return dropped
+}
+
+/** Keeps a change made on this page to the Everywhere background, and draws what this window shows now. */
+export function saveBackground(background: Background): void {
+  writeBackground(background)
+  applyStoredBackground()
+}
+
+// A bot's own background (desktop#1265).
+
+export function readBotBackgrounds(): Record<string, Record<string, Background>> {
+  try {
+    const raw = record(JSON.parse(localStorage.getItem(BOT_BACKGROUNDS_KEY) ?? 'null'))
+    const out: Record<string, Record<string, Background>> = {}
+    for (const [host, bots] of Object.entries(raw)) {
+      const kept = Object.fromEntries(Object.entries(record(bots)).map(([profile, value]) => [profile, normalizeBackground(value)]))
+      if (Object.keys(kept).length) out[host] = kept
+    }
+    return out
+  } catch {
+    return {}
+  }
+}
+
+/** The bot's own background on `host`, or null when it shows the Everywhere one. */
+export function readBotBackground(host: string, profile: string): Background | null {
+  return readBotBackgrounds()[host]?.[profile] ?? null
+}
+
+/** Keeps a bot's own background, or with null drops it so the bot shows the Everywhere one again. Draws what this window shows now. */
+export function saveBotBackground(host: string, profile: string, background: Background | null): void {
+  const all = readBotBackgrounds()
+  const bots = { ...(all[host] ?? {}) }
+  if (background) bots[profile] = background
+  else delete bots[profile]
+  if (Object.keys(bots).length) all[host] = bots
+  else delete all[host]
+  try {
+    if (Object.keys(all).length) localStorage.setItem(BOT_BACKGROUNDS_KEY, JSON.stringify(all))
+    else localStorage.removeItem(BOT_BACKGROUNDS_KEY)
+  } catch {
+    // Kept as it was.
+  }
+  applyStoredBackground()
+}
+
+/**
+ * Drops a bot's own background and its stored picture: Reset, and a bot that
+ * was deleted. The picture is removed first; if that fails the pick stays, so
+ * nothing points at a copy that's left behind unowned.
+ */
+export async function forgetBotBackground(host: string, profile: string): Promise<boolean> {
+  const own = readBotBackground(host, profile)
+  if (!own) return true
+  const bridge = window.conduit
+  if (own.picture.v > 0 && bridge && 'removeBackground' in bridge) {
+    try {
+      await bridge.removeBackground(own.picture.v)
+    } catch {
+      return false
+    }
+  }
+  saveBotBackground(host, profile, null)
   return true
 }
 
-/** Keeps and draws a change made on this page. */
-export function saveBackground(background: Background): void {
-  writeBackground(background)
-  applyBackground(background)
+/** The bot whose background this window shows: the open chat's, else the profile in use; null shows the Everywhere one. */
+let shown: { host: string; profile: string } | null = null
+
+/** What a window shows for `profile` on `host`: the bot's own background if it has one, else the Everywhere one. */
+export function shownBackground(host: string | null, profile: string | null): { background: Background; own: boolean } {
+  const own = host && profile ? readBotBackground(host, profile) : null
+  return own ? { background: own, own: true } : { background: readBackground(), own: false }
+}
+
+/** Points this window at a bot (or none, for the Everywhere background) and draws it. */
+export function showBackgroundOf(host: string | null, profile: string | null): void {
+  const next = host && profile ? { host, profile } : null
+  if (next?.host === shown?.host && next?.profile === shown?.profile) return
+  shown = next
+  applyStoredBackground()
 }
 
 /** At startup, before the first paint, and again when another window changes it. */
 export function applyStoredBackground(): void {
-  applyBackground(readBackground())
+  const { background, own } = shownBackground(shown?.host ?? null, shown?.profile ?? null)
+  applyBackground(background, own)
 }

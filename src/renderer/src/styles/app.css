@@ -17741,6 +17741,17 @@ button.rail-brand-button:hover {
   flex-wrap: wrap;
   gap: 10px 16px;
 }
+/* Applies to: the bot picked at the top of Settings, or Everywhere (desktop#1265). */
+.bg-applies {
+  margin-top: 12px;
+}
+.bg-scope-note {
+  margin: 6px 0 0;
+}
+.bg-preview.small {
+  width: 120px;
+  height: 76px;
+}
 .bg-head h2 {
   margin-bottom: 0;
 }

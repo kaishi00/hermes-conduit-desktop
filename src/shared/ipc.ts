@@ -361,13 +361,16 @@ export interface ConduitApi {
   /**
    * Settings > Appearance > Background: the system's file dialog for a picture (PNG or JPEG, up to 20 MB). Main
    * checks and decodes it and keeps its own copy, which the page loads from `conduit-file://background/`; the answer
-   * is that copy's facts, or why there isn't one.
+   * is that copy's facts, or why there isn't one. With `forBot`, the copy is a bot's own (desktop#1265), named by the
+   * answer's version, and the Everywhere copy is left as it is.
    */
-  pickBackground(): Promise<BackgroundPick>
-  /** Deletes the background picture's copy. */
-  removeBackground(): Promise<void>
-  /** Whether the background picture's copy is there. The page keeps a picture as set only while it is. */
-  hasBackground(): Promise<boolean>
+  pickBackground(forBot?: boolean): Promise<BackgroundPick>
+  /** Deletes the Everywhere picture's copy, or with a version that bot copy. */
+  removeBackground(version?: number): Promise<void>
+  /** Whether the Everywhere picture's copy is there, or with a version that bot copy. The page keeps a picture as set only while it is. */
+  hasBackground(version?: number): Promise<boolean>
+  /** Copies the Everywhere picture as a new bot copy (Give a bot its own background); its version, or null when there's no copy. */
+  copyBackground(): Promise<number | null>
   /**
    * A path link's right-click menu (desktop issue 686): Show in Folder, Show in Finder or Explorer while this
    * window's dashboard runs on this computer, and Copy Path; `at` places it for the keyboard. The choice, or null when none was picked.
@@ -788,6 +791,7 @@ export const IPC = {
   pickBackground: 'conduit:pick-background',
   removeBackground: 'conduit:remove-background',
   hasBackground: 'conduit:has-background',
+  copyBackground: 'conduit:copy-background',
   pathLinkMenu: 'conduit:path-link-menu',
   showOnComputer: 'conduit:show-on-computer',
   viewHostFile: 'conduit:view-host-file',

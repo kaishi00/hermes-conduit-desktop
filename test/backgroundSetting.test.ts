@@ -2,7 +2,7 @@
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { BACKGROUND_KEY, readBackground } from '../src/renderer/src/state/background'
+import { BACKGROUND_KEY, BOT_BACKGROUNDS_KEY, readBackground, readBotBackground, saveBotBackground, DEFAULT_BACKGROUND } from '../src/renderer/src/state/background'
 import { searchSettings, settingsIndex } from '../src/renderer/src/state/settingsIndex'
 import { expectAccessible } from './axe'
 
@@ -245,5 +245,73 @@ describe('the Appearance page and Settings search', () => {
       expect(searchSettings(index, query).map(e => e.id), query).toContain('appearance.background')
     }
     expect(index.find(e => e.id === 'appearance.background')?.page).toBe('appearance')
+  })
+})
+
+describe('Window background › Applies to (desktop#1265)', () => {
+  const HOST = 'https://hermes.example'
+  const atlas = { name: 'atlas', title: 'Atlas' }
+  const orion = { name: 'orion', title: 'Orion' }
+  const drawFor = async (bot: { name: string; title: string } | null) => {
+    const BackgroundSetting = await load('BackgroundSetting')
+    act(() => root.render(createElement(BackgroundSetting as never, { dark: true, host: HOST, bot, bots: [atlas, orion] } as never)))
+  }
+
+  it('edits Everywhere at first, and names the bots that keep their own', async () => {
+    setConduit({})
+    saveBotBackground(HOST, 'atlas', { ...DEFAULT_BACKGROUND, kind: 'solid' })
+    await drawFor(orion)
+    expect(button('Everywhere')!.getAttribute('aria-pressed')).toBe('true')
+    expect(host.textContent).toContain('Atlas uses its own background.')
+    click('Solid')
+    expect(readBackground().kind).toBe('solid')
+    expect(readBotBackground(HOST, 'orion')).toBeNull()
+    await expectAccessible(host)
+  })
+
+  it('a bot with none shows the Everywhere one, until it is given its own', async () => {
+    setConduit({})
+    await drawFor(orion)
+    click('Orion')
+    expect(host.textContent).toContain('Orion uses the Everywhere background.')
+    expect(kinds()).toEqual([])
+    await act(async () => button('Give Orion Its Own Background')!.click())
+    expect(readBotBackground(HOST, 'orion')?.kind).toBe('glow')
+    expect(host.textContent).toContain('Orion has its own background.')
+    click('Gradient')
+    expect(readBotBackground(HOST, 'orion')?.kind).toBe('gradient')
+    // The Everywhere pick is left as it was.
+    expect(readBackground().kind).toBe('glow')
+    await expectAccessible(host)
+  })
+
+  it('copies the Everywhere picture for a bot, and picks its own copy apart from it', async () => {
+    const remove = vi.fn(async () => undefined)
+    const pick = vi.fn(async () => ({ ok: true, name: 'sea.png', width: 800, height: 600, bright: '#F0F0F0', dark: '#101010', version: 77 }))
+    setConduit({ copyBackground: async () => 42, pickBackground: pick, removeBackground: remove, hasBackground: async () => true })
+    localStorage.setItem(BACKGROUND_KEY, JSON.stringify({ ...DEFAULT_BACKGROUND, kind: 'picture', picture: { ...DEFAULT_BACKGROUND.picture, v: 5, name: 'hills.jpg', width: 10, height: 10 } }))
+    await drawFor(atlas)
+    click('Atlas')
+    await act(async () => button('Give Atlas Its Own Background')!.click())
+    expect(readBotBackground(HOST, 'atlas')?.picture).toMatchObject({ v: 42, name: 'hills.jpg' })
+    await act(async () => button('Choose Picture…')!.click())
+    expect(pick).toHaveBeenCalledWith(true)
+    // The bot's old copy goes; the Everywhere one stays.
+    expect(remove).toHaveBeenCalledWith(42)
+    expect(readBotBackground(HOST, 'atlas')?.picture).toMatchObject({ v: 77, name: 'sea.png' })
+    expect(readBackground().picture.v).toBe(5)
+  })
+
+  it('Reset drops the bot’s pick and its stored picture', async () => {
+    const remove = vi.fn(async () => undefined)
+    setConduit({ removeBackground: remove, hasBackground: async () => true })
+    saveBotBackground(HOST, 'atlas', { ...DEFAULT_BACKGROUND, kind: 'picture', picture: { ...DEFAULT_BACKGROUND.picture, v: 31, name: 'a.png' } })
+    await drawFor(atlas)
+    click('Atlas')
+    await act(async () => button('Reset')!.click())
+    expect(remove).toHaveBeenCalledWith(31)
+    expect(readBotBackground(HOST, 'atlas')).toBeNull()
+    expect(localStorage.getItem(BOT_BACKGROUNDS_KEY)).toBeNull()
+    expect(host.textContent).toContain('Atlas uses the Everywhere background.')
   })
 })

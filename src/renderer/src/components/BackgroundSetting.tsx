@@ -1,10 +1,10 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { t } from '@shared/i18n'
-import { wallpaperUrl } from '@shared/backgroundRules'
 import { isHex } from '../state/appearance'
 import {
   BACKGROUND_KEY,
   BACKGROUND_KINDS,
+  BOT_BACKGROUNDS_KEY,
   BLUR_MAX,
   DIM_MAX,
   DIM_MIN,
@@ -13,14 +13,20 @@ import {
   backgroundReadability,
   canvasValue,
   dropMissingPicture,
+  forgetBotBackground,
+  pictureUrl,
   readBackground,
+  readBotBackground,
+  readBotBackgrounds,
   saferPick,
   saveBackground,
+  saveBotBackground,
   setGradient,
   setKind,
   setPicture,
   setSolid,
   swapGradient,
+  withoutPicture,
   type Background,
   type BackgroundKind
 } from '../state/background'
@@ -103,17 +109,17 @@ function ModeChoice({ mode, onChange }: { mode: Mode; onChange: (mode: Mode) => 
 }
 
 /** The window in miniature, on the background as it'd be drawn. */
-function Preview({ background, mode }: { background: Background; mode: Mode }) {
+function Preview({ background, mode, own, small }: { background: Background; mode: Mode; own: boolean; small?: boolean }) {
   const { kind, picture } = background
   const canvas = canvasValue(background, mode)
   const style: CSSProperties = canvas ? { background: canvas } : {}
   const text = rgba(INK[mode].text)
   const secondary = rgba(INK[mode].secondary)
   return (
-    <div className="bg-preview" style={style} aria-hidden="true">
+    <div className={small ? 'bg-preview small' : 'bg-preview'} style={style} aria-hidden="true">
       {kind === 'picture' && picture.v > 0 ? (
         <>
-          <div className="bg-preview-picture" style={{ backgroundImage: `url("${wallpaperUrl(picture.v)}")`, filter: `blur(${Math.round(picture.blur / 4)}px)` }} />
+          <div className="bg-preview-picture" style={{ backgroundImage: `url("${pictureUrl(background, own)}")`, filter: `blur(${Math.round(picture.blur / 4)}px)` }} />
           <div className="bg-preview-dim" style={{ opacity: picture.dim / 100 }} />
         </>
       ) : null}
@@ -133,44 +139,194 @@ function Preview({ background, mode }: { background: Background; mode: Mode }) {
 
 const MARK: Record<Level, string> = { ok: '✓', amber: '!', red: '✕' }
 
+/** A bot as Settings names it: its profile and its title. */
+export interface BackgroundBot {
+  name: string
+  title: string
+}
+
+/** The pick a scope edits: the Everywhere one, or the bot's own (null while it shows the Everywhere one). */
+const readScope = (host: string, bot: BackgroundBot | null): Background | null => (bot ? readBotBackground(host, bot.name) : readBackground())
+
+/** "Atlas and Nova", "Atlas, Nova and Orion": the bots that keep their own background. */
+function listNames(names: string[]): string {
+  if (names.length <= 1) return names[0] ?? ''
+  return t('{names} and {last}', { names: names.slice(0, -1).join(', '), last: names.at(-1)! })
+}
+
 /**
  * Settings > Appearance > Background (desktop#1053), kept on this computer
  * (state/background.ts): the profile's glow as before, a picture, a solid or
  * a gradient, with a live readability check of the text on it
- * (state/backgroundContrast.ts).
+ * (state/backgroundContrast.ts). Applies to (desktop#1265) picks what's
+ * edited: the Everywhere background, or the bot picked at the top of Settings,
+ * which can have its own or show the Everywhere one.
  */
-export function BackgroundSetting({ dark }: { dark: boolean }) {
-  const [background, setBackground] = useState<Background>(readBackground)
+export function BackgroundSetting({ dark, host = '', bot = null, bots = [] }: { dark: boolean; host?: string; bot?: BackgroundBot | null; bots?: readonly BackgroundBot[] }) {
+  const [scope, setScope] = useState<'everywhere' | 'bot'>('everywhere')
+  const editingBot = scope === 'bot' && bot && host ? bot : null
+  const [background, setBackground] = useState<Background | null>(() => readScope(host, editingBot))
+  const [owned, setOwned] = useState(() => readBotBackgrounds()[host] ?? {})
+  const [giveFailed, setGiveFailed] = useState(false)
+  const reread = () => {
+    setBackground(readScope(host, editingBot))
+    setOwned(readBotBackgrounds()[host] ?? {})
+  }
+
+  // Opening Settings asks main whether the pictures' copies are still there; one that's gone is dropped, so Settings doesn't claim it.
+  useEffect(() => {
+    let open = true
+    void dropMissingPicture().then(dropped => {
+      if (dropped && open) reread()
+    })
+    return () => {
+      open = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  useEffect(() => {
+    reread()
+    setGiveFailed(false)
+    const follow = (e: StorageEvent) => {
+      if (e.key === null || e.key === BACKGROUND_KEY || e.key === BOT_BACKGROUNDS_KEY) reread()
+    }
+    window.addEventListener('storage', follow)
+    return () => window.removeEventListener('storage', follow)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [host, editingBot?.name])
+
+  const update = (next: Background) => {
+    setBackground(next)
+    if (editingBot) saveBotBackground(host, editingBot.name, next)
+    else saveBackground(next)
+    setOwned(readBotBackgrounds()[host] ?? {})
+  }
+
+  /** Give the bot its own background: the Everywhere pick as the start, its picture copied so the two can change apart. */
+  const giveOwn = async () => {
+    if (!editingBot) return
+    setGiveFailed(false)
+    const start = readBackground()
+    let own = withoutPicture(start)
+    if (start.picture.v > 0) {
+      try {
+        const v = await window.conduit.copyBackground()
+        own = v ? setPicture(start, { v }) : own
+      } catch {
+        setGiveFailed(true)
+        return
+      }
+    }
+    update(own)
+  }
+  const reset = async () => {
+    if (!editingBot) return
+    setGiveFailed(false)
+    if (!(await forgetBotBackground(host, editingBot.name))) setGiveFailed(true)
+    reread()
+  }
+
+  const appliesTo = bot && host ? (
+    <div className="bg-row bg-applies">
+      <span className="bg-row-label">{t('Applies to')}</span>
+      <div className="segmented" role="group" aria-label={t('Applies to')}>
+        <button aria-pressed={scope === 'bot'} onClick={() => setScope('bot')}>
+          {bot.title}
+        </button>
+        <button aria-pressed={scope === 'everywhere'} onClick={() => setScope('everywhere')}>
+          {t('Everywhere')}
+        </button>
+      </div>
+    </div>
+  ) : null
+
+  const ownNames = bots.filter(b => owned[b.name]).map(b => b.title)
+  const scopeNote = editingBot ? (
+    background ? (
+      <p className="meta bg-scope-note">
+        {t('{name} has its own background.', { name: editingBot.title })}{' '}
+        <button className="bg-text-button" onClick={() => void reset()}>
+          {t('Reset')}
+        </button>
+      </p>
+    ) : null
+  ) : ownNames.length ? (
+    <p className="meta bg-scope-note">
+      {ownNames.length === 1
+        ? t('{name} uses its own background.', { name: ownNames[0]! })
+        : t('{names} use their own background.', { names: listNames(ownNames) })}
+    </p>
+  ) : null
+
+  if (editingBot && !background) {
+    const everywhere = readBackground()
+    return (
+      <section className="pset-section bg-setting">
+        <div className="bg-head">
+          <div>
+            <h2 data-setting="appearance.background">{t('Window background')}</h2>
+            <p className="meta">{t('This computer only')}</p>
+          </div>
+        </div>
+        {appliesTo}
+        <div className="bg-body">
+          <div className="bg-controls">
+            <p className="meta">{t('{name} uses the Everywhere background.', { name: editingBot.title })}</p>
+            <div className="bg-read-actions">
+              <button className="ask-btn" onClick={() => void giveOwn()}>
+                {t('Give {name} Its Own Background', { name: editingBot.title })}
+              </button>
+            </div>
+            {giveFailed ? <p className="meta warns">{t('Conduit couldn’t copy the picture.')}</p> : null}
+          </div>
+          <Preview background={everywhere} mode={dark ? 'dark' : 'light'} own={false} small />
+        </div>
+      </section>
+    )
+  }
+
+  return (
+    <PickEditor
+      key={editingBot?.name ?? ''}
+      dark={dark}
+      background={background ?? readBackground()}
+      own={editingBot !== null}
+      update={update}
+      reread={reread}
+      header={
+        <>
+          {appliesTo}
+          {scopeNote}
+          {giveFailed ? <p className="meta warns">{t('Conduit couldn’t remove the picture.')}</p> : null}
+        </>
+      }
+    />
+  )
+}
+
+/** The pick being edited: Glow, Picture, Solid or Gradient with their controls, the preview and the readability check. */
+function PickEditor({
+  dark,
+  background,
+  own,
+  update,
+  reread,
+  header
+}: {
+  dark: boolean
+  background: Background
+  own: boolean
+  update: (next: Background) => void
+  reread: () => void
+  header: ReactNode
+}) {
   const [editing, setEditing] = useState<Mode>(dark ? 'dark' : 'light')
   const [refused, setRefused] = useState<'type' | 'size' | 'decode' | 'write' | null>(null)
   const [removeFailed, setRemoveFailed] = useState(false)
   // The website demo has no file dialog to pick a picture with.
   const canPick = 'pickBackground' in window.conduit
   const kinds = BACKGROUND_KINDS.filter(kind => kind !== 'picture' || canPick)
-
-  // Opening Settings asks main whether the picture's copy is still there; if it's gone the picture is dropped, so Settings doesn't claim one.
-  useEffect(() => {
-    let open = true
-    void dropMissingPicture().then(dropped => {
-      if (dropped && open) setBackground(readBackground())
-    })
-    return () => {
-      open = false
-    }
-  }, [])
-
-  useEffect(() => {
-    const follow = (e: StorageEvent) => {
-      if (e.key === null || e.key === BACKGROUND_KEY) setBackground(readBackground())
-    }
-    window.addEventListener('storage', follow)
-    return () => window.removeEventListener('storage', follow)
-  }, [])
-
-  const update = (next: Background) => {
-    setBackground(next)
-    saveBackground(next)
-  }
 
   const { kind } = background
   const windowMode: Mode = dark ? 'dark' : 'light'
@@ -183,31 +339,32 @@ export function BackgroundSetting({ dark }: { dark: boolean }) {
     setRemoveFailed(false)
     let picked: Awaited<ReturnType<typeof window.conduit.pickBackground>>
     try {
-      picked = await window.conduit.pickBackground()
+      picked = await window.conduit.pickBackground(own)
     } catch {
       // The dialog or main failed: say so, and show what's stored.
       setRefused('write')
-      setBackground(readBackground())
+      reread()
       return
     }
     if (picked.ok) {
       setRefused(null)
-      // The choice may have changed in another window while the dialog was open, so it's read again rather than taken from before.
-      update(setKind(setPicture(readBackground(), { v: picked.version, name: picked.name, width: picked.width, height: picked.height, bright: picked.bright as `#${string}`, dark: picked.dark as `#${string}` }), 'picture'))
+      // A bot's copy is a new file each time, so the one it replaces is removed (the Everywhere copy is written over).
+      if (own && background.picture.v > 0) void window.conduit.removeBackground(background.picture.v).catch(() => undefined)
+      update(setKind(setPicture(background, { v: picked.version, name: picked.name, width: picked.width, height: picked.height, bright: picked.bright as `#${string}`, dark: picked.dark as `#${string}` }), 'picture'))
     } else if (picked.reason !== 'cancelled') setRefused(picked.reason)
   }
   const removePicture = async () => {
     setRefused(null)
     setRemoveFailed(false)
     try {
-      await window.conduit.removeBackground()
+      await window.conduit.removeBackground(own ? background.picture.v : undefined)
     } catch {
       // The copy is still there (in use, or not allowed): the picture stays set, and the page says so.
       setRemoveFailed(true)
-      setBackground(readBackground())
+      reread()
       return
     }
-    update(setPicture(readBackground(), { v: 0, name: '', width: 0, height: 0, bright: '#808080', dark: '#808080' }))
+    update(setPicture(background, { v: 0, name: '', width: 0, height: 0, bright: '#808080', dark: '#808080' }))
   }
 
   const solid = background.solid[mode]
@@ -413,9 +570,10 @@ export function BackgroundSetting({ dark }: { dark: boolean }) {
           ))}
         </div>
       </div>
+      {header}
       <div className="bg-body">
         {controls}
-        <Preview background={background} mode={kind === 'solid' || kind === 'gradient' ? editing : windowMode} />
+        <Preview background={background} mode={kind === 'solid' || kind === 'gradient' ? editing : windowMode} own={own} />
       </div>
       {check}
       <p className="meta">

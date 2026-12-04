@@ -3,13 +3,14 @@
  * desktop#1053). It's picked through the system's file dialog, never a path
  * the page names: the file is checked (kind, size, the dimensions in its header), decoded with nativeImage,
  * and its decoded pixels are written as a PNG into Conduit's own data folder.
- * The page only ever loads that one copy, from conduit-file://background/
- * (viewFiles.ts), so no other path is served and a file that isn't really a
- * picture fails at the decode. The rules are in src/shared/backgroundRules.ts.
+ * The page only ever loads those copies, from conduit-file://background/
+ * (viewFiles.ts): the Everywhere one and each bot's own (desktop#1265, named
+ * by a version main checks), so no other path is served and a file that isn't
+ * really a picture fails at the decode. The rules are in src/shared/backgroundRules.ts.
  */
 import { app, dialog, nativeImage, type BrowserWindow } from 'electron'
-import { mkdir, open, rm, stat } from 'node:fs/promises'
-import { basename, dirname, join } from 'node:path'
+import { copyFile, mkdir, open, rm, stat } from 'node:fs/promises'
+import { basename, join } from 'node:path'
 import { writeFileAtomic } from './atomicWrite'
 import { t } from '../shared/i18n'
 import {
@@ -17,14 +18,31 @@ import {
   WALLPAPER_FILE,
   WALLPAPER_HEAD_BYTES,
   WALLPAPER_MAX_BYTES,
+  botWallpaperFile,
   copyIsGone,
+  isBotWallpaperVersion,
   fitWithin,
   pictureAreas,
   wallpaperRefusal,
   type BackgroundPick
 } from '../shared/backgroundRules'
 
-export const wallpaperPath = () => join(app.getPath('userData'), 'background', WALLPAPER_FILE)
+export const wallpaperFolder = () => join(app.getPath('userData'), 'background')
+export const wallpaperPath = () => join(wallpaperFolder(), WALLPAPER_FILE)
+
+/** The copy a page names: none for the Everywhere one, a bot's by its version; a version that can't name one throws. */
+function copyPath(version: unknown): string {
+  if (version === undefined || version === null) return wallpaperPath()
+  if (!isBotWallpaperVersion(version)) throw new Error('Not a background copy')
+  return join(wallpaperFolder(), botWallpaperFile(version))
+}
+
+/** A version no other copy has: the time, moved on past any copy already there. */
+async function freshVersion(): Promise<number> {
+  let version = Date.now()
+  while (await stat(copyPath(version)).then(() => true, () => false)) version++
+  return version
+}
 
 /** What reading a picked file turns up: its size and first bytes, then its whole contents when it passes the checks. */
 async function readPicked(path: string): Promise<{ refusal: Extract<BackgroundPick, { ok: false }>['reason'] } | { bytes: Buffer }> {
@@ -47,8 +65,8 @@ async function readPicked(path: string): Promise<{ refusal: Extract<BackgroundPi
   }
 }
 
-/** Asks for a picture and keeps a decoded copy of it as the background's; says why when it can't. */
-export async function chooseWallpaper(owner: BrowserWindow | null): Promise<BackgroundPick> {
+/** Asks for a picture and keeps a decoded copy of it as the Everywhere background's, or with `forBot` as a new bot copy; says why when it can't. */
+export async function chooseWallpaper(owner: BrowserWindow | null, forBot = false): Promise<BackgroundPick> {
   const options: Electron.OpenDialogOptions = {
     properties: ['openFile'],
     filters: [{ name: t('Image'), extensions: [...WALLPAPER_EXTENSIONS] }]
@@ -68,9 +86,10 @@ export async function chooseWallpaper(owner: BrowserWindow | null): Promise<Back
     const { width, height } = image.getSize()
     const areas = pictureAreas(image.toBitmap(), width, height)
     const png = image.toPNG()
-    await mkdir(dirname(wallpaperPath()), { recursive: true })
-    writeFileAtomic(wallpaperPath(), png)
-    return { ok: true, name: basename(path), width: whole.width, height: whole.height, ...areas, version: Date.now() }
+    await mkdir(wallpaperFolder(), { recursive: true })
+    const version = forBot ? await freshVersion() : Date.now()
+    writeFileAtomic(forBot ? copyPath(version) : wallpaperPath(), png)
+    return { ok: true, name: basename(path), width: whole.width, height: whole.height, ...areas, version }
   } catch (error) {
     console.warn('Conduit: the background picture was not kept', error)
     return { ok: false, reason: 'write' }
@@ -81,8 +100,8 @@ export async function chooseWallpaper(owner: BrowserWindow | null): Promise<Back
  * Whether the stored copy is there as a regular file. Any failure other than a
  * missing file rejects, so the page leaves the stored background alone.
  */
-export async function hasWallpaper(): Promise<boolean> {
-  return stat(wallpaperPath()).then(
+export async function hasWallpaper(version?: unknown): Promise<boolean> {
+  return stat(copyPath(version)).then(
     info => info.isFile(),
     error => {
       if (copyIsGone(error)) return false
@@ -91,6 +110,14 @@ export async function hasWallpaper(): Promise<boolean> {
   )
 }
 
-export async function removeWallpaper(): Promise<void> {
-  await rm(wallpaperPath(), { force: true })
+export async function removeWallpaper(version?: unknown): Promise<void> {
+  await rm(copyPath(version), { force: true })
+}
+
+/** Copies the Everywhere picture as a new bot copy, for a bot given its own background from it; null when there's no Everywhere copy. */
+export async function copyWallpaper(): Promise<number | null> {
+  if (!(await hasWallpaper())) return null
+  const version = await freshVersion()
+  await copyFile(wallpaperPath(), copyPath(version))
+  return version
 }

@@ -15,8 +15,8 @@ import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { copyDown, hostFileName, type DataUrl, type Download, type ReadText } from './hostFiles'
-import { isWallpaperRequest } from '../shared/backgroundRules'
-import { wallpaperPath } from './wallpaper'
+import { wallpaperRequestFile } from '../shared/backgroundRules'
+import { wallpaperFolder } from './wallpaper'
 import { FILE_SCHEME, KEPT_VIEWS, byteRange, isPagePath, pageReadResult, stagedViewName, viewedFileUrl, viewedType } from '../shared/viewFileRules'
 
 interface View {
@@ -46,8 +46,9 @@ export function serveViewedFiles(): void {
   app.on('will-quit', emptyFolder)
   protocol.handle(FILE_SCHEME, async request => {
     const url = new URL(request.url)
-    // The background picture's one fixed address (wallpaper.ts), apart from the temporary copies.
-    const view = isWallpaperRequest(url) ? { file: wallpaperPath(), type: 'image/png' } : views.get(url.hostname)
+    // The background pictures' addresses (wallpaper.ts): the Everywhere copy and bots' own, apart from the temporary copies.
+    const wallpaper = wallpaperRequestFile(url)
+    const view = wallpaper ? { file: join(wallpaperFolder(), wallpaper), type: 'image/png' } : views.get(url.hostname)
     const size = view ? await stat(view.file).then(s => s.size, () => null) : null
     if (!view || size === null) return new Response('Not found', { status: 404 })
     const headers: Record<string, string> = {

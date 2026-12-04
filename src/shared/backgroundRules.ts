@@ -91,8 +91,28 @@ export function fitWithin(width: number, height: number, longSide = WALLPAPER_LO
 /** What the stored copy is called in the page: the version changes with each pick, so a new picture isn't served from the old one's cache. */
 export const wallpaperUrl = (version: number) => `${FILE_SCHEME}://${BACKGROUND_HOST}/${WALLPAPER_FILE}?v=${Math.max(0, Math.floor(version))}`
 
-/** Whether a conduit-file request is for the stored copy. */
-export const isWallpaperRequest = (url: URL) => url.hostname === BACKGROUND_HOST && url.pathname === `/${WALLPAPER_FILE}`
+/** A bot's own stored copy (desktop#1265), named by the version it was picked at: `bot-<version>.png`. */
+export const botWallpaperFile = (version: number) => `bot-${Math.max(0, Math.floor(version))}.png`
+const BOT_FILE = /^bot-([1-9][0-9]{0,15})\.png$/
+
+/** Whether `version` can name a bot's stored copy: a whole number above zero, as Date.now() gives. */
+export const isBotWallpaperVersion = (version: unknown): version is number =>
+  typeof version === 'number' && Number.isSafeInteger(version) && version > 0
+
+/** What a bot's own copy is called in the page. */
+export const botWallpaperUrl = (version: number) => `${FILE_SCHEME}://${BACKGROUND_HOST}/${botWallpaperFile(version)}`
+
+/** Which stored copy a conduit-file request is for: the Everywhere one's file name, a bot's, or null for any other request. */
+export function wallpaperRequestFile(url: URL): string | null {
+  if (url.hostname !== BACKGROUND_HOST) return null
+  const name = url.pathname.slice(1)
+  if (name === WALLPAPER_FILE) return name
+  const bot = BOT_FILE.exec(name)
+  return bot && isBotWallpaperVersion(Number(bot[1])) ? name : null
+}
+
+/** Whether a conduit-file request is for a stored copy. */
+export const isWallpaperRequest = (url: URL) => wallpaperRequestFile(url) !== null
 
 /**
  * Whether a failed look at the stored copy means it's gone. Only a missing file

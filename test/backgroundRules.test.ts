@@ -4,11 +4,14 @@ import {
   WALLPAPER_HEAD_BYTES,
   WALLPAPER_LONG_SIDE,
   WALLPAPER_MAX_BYTES,
+  botWallpaperUrl,
   copyIsGone,
   fitWithin,
+  isBotWallpaperVersion,
   isWallpaperRequest,
   pictureAreas,
   wallpaperRefusal,
+  wallpaperRequestFile,
   wallpaperSize,
   wallpaperType,
   wallpaperUrl
@@ -106,6 +109,17 @@ describe('the stored copy', () => {
     expect(isWallpaperRequest(new URL(wallpaperUrl(3)))).toBe(true)
     expect(isWallpaperRequest(new URL('conduit-file://background/other.png'))).toBe(false)
     expect(isWallpaperRequest(new URL('conduit-file://0a1b2c/file.png'))).toBe(false)
+  })
+
+  it('serves a bot’s own copy by its version, and nothing a page could bend into another path (desktop#1265)', () => {
+    expect(botWallpaperUrl(1765000000000)).toBe('conduit-file://background/bot-1765000000000.png')
+    expect(wallpaperRequestFile(new URL(botWallpaperUrl(42)))).toBe('bot-42.png')
+    expect(wallpaperRequestFile(new URL(wallpaperUrl(3)))).toBe('wallpaper.png')
+    for (const bad of ['bot-0.png', 'bot-01.png', 'bot-1.jpg', 'bot-x.png', 'bot-1.png/..', '..%2Fbot-1.png', 'bot-12345678901234567.png'])
+      expect(wallpaperRequestFile(new URL(`conduit-file://background/${bad}`))).toBeNull()
+    expect(wallpaperRequestFile(new URL('conduit-file://elsewhere/bot-1.png'))).toBeNull()
+    expect(isBotWallpaperVersion(5)).toBe(true)
+    for (const bad of [0, -1, 1.5, '5', null, undefined, Number.MAX_SAFE_INTEGER + 1]) expect(isBotWallpaperVersion(bad)).toBe(false)
   })
 
   it('counts as gone only when the file or its folder is missing, not when the disk refuses or fails', () => {

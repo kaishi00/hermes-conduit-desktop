@@ -22,6 +22,7 @@ import { IPhoneAppCard, IPhoneAppPanel, SignInYourIphone } from './components/IP
 import { useOfferIphone } from './state/useOfferIphone'
 import { PROFILE_COLUMN_WIDTH } from './components/ProfileColumn'
 import { SettingsProfilePicker, settingsProfileTile } from './components/SettingsProfile'
+import { forgetBotBackground, showBackgroundOf } from './state/background'
 import { SettingsBack, SettingsBackShown } from './components/SettingsBack'
 import { SettingsNav } from './components/SettingsNav'
 import { SettingsSearchField, SettingsSearchResults } from './components/SettingsSearch'
@@ -2310,6 +2311,9 @@ function Shell({
             return null
           await gateway.http('DELETE', `/api/profiles/${encodeURIComponent(bot.name)}`, undefined, 30000)
           forgetAvatars()
+          // Its own window background and stored picture go with it (desktop#1265).
+          const host = await window.conduit.status().then(s => s.url, () => null)
+          if (host) void forgetBotBackground(host, bot.name)
         }
         return null
       } catch (e) {
@@ -3298,6 +3302,12 @@ function Shell({
     },
     []
   )
+  // The window background follows the same bot as the glow: one with its own shows it, the rest the Everywhere one;
+  // a room has no one bot, so it shows the Everywhere one (desktop#1265).
+  const backgroundProfile = section === 'room' ? null : section === 'chats' ? (selected.profile ?? chatProfile) : chatProfile
+  useEffect(() => {
+    showBackgroundOf(status.url ?? null, backgroundProfile)
+  }, [status.url, backgroundProfile])
   // Bots has no page of its own (Eric, 2026-11-20): it opens the bot last opened here, else the one used most recently.
   useEffect(() => {
     if (section !== 'bots' || newBot || editingBot) return
@@ -4752,7 +4762,7 @@ function Settings({
   if (view === 'appearance')
     return (
       frame(<>
-        <AppearancePage host={status.url ?? ''} onBack={() => setPage('main')} onOpensOn={onOpensOn} opensHere={opensHere} personPicture={personPicture}>
+        <AppearancePage host={status.url ?? ''} bot={pulseBots.find(b => b.name === profile) ?? null} bots={pulseBots} onBack={() => setPage('main')} onOpensOn={onOpensOn} opensHere={opensHere} personPicture={personPicture}>
           <section className="pset-section">
             <h2 data-setting="appearance.language">{t('Language')}</h2>
             <Select

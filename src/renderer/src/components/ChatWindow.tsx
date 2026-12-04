@@ -1,3 +1,4 @@
+import { showBackgroundOf } from '../state/background'
 import { drawChatScale } from '../state/chatScale'
 import { RING_FRESH_MS, usePlanLimits } from '../state/planLimits'
 import { setKeptAnswersHost } from '../state/keptAnswers'
@@ -183,6 +184,10 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
   const botChat = request.botChat === true
   const docked = request.docked === true
   useDashboardProfiles(status.phase, status.url)
+  // A chat in a window of its own shows its bot's own background, if it has one (desktop#1265); a docked one is the main window's pane.
+  useEffect(() => {
+    if (!docked) showBackgroundOf(host, profile ?? 'default')
+  }, [docked, host, profile])
   const display = useChatDisplay(profile, connected, true)
   // Only this chat's bot is drawn here: its name and face, not every bot's chats (desktop#292).
   const roster = useBots(connected, host, { withSessions: false })
