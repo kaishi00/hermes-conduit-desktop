@@ -28,7 +28,7 @@ export function reachMethods(platform: string): ReachMethod[] {
       ...(platform === 'darwin'
         ? {
             note: t(
-              'On a Mac, Conduit needs Local Network access: turn it on in System Settings > Privacy & Security > Local Network. If Conduit isn’t listed and macOS never asks, macOS saved a refusal earlier that only a reset can clear; Tailscale or an HTTPS domain still works.'
+              'On a Mac, Conduit needs Local Network access: turn it on in System Settings > Privacy & Security > Local Network. If Conduit isn’t listed, add it there (macOS 27.2 or later); if it’s gone when you reopen Settings, reinstall Conduit and add it again. On older macOS only a reset clears a refusal macOS saved earlier. Tailscale or an HTTPS domain still works.'
             )
           }
         : {})
