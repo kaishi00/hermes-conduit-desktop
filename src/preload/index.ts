@@ -141,6 +141,7 @@ const api: ConduitApi = {
   removeBackground: (version?: number) => ipcRenderer.invoke(IPC.removeBackground, version),
   hasBackground: (version?: number) => ipcRenderer.invoke(IPC.hasBackground, version),
   copyBackground: () => ipcRenderer.invoke(IPC.copyBackground),
+  pruneBackgrounds: (keep: number[]) => ipcRenderer.invoke(IPC.pruneBackgrounds, keep),
   pathLinkMenu: at => ipcRenderer.invoke(IPC.pathLinkMenu, at),
   showOnComputer: path => ipcRenderer.invoke(IPC.showOnComputer, path),
   viewHostFile: (path, profile, ticket) => ipcRenderer.invoke(IPC.viewHostFile, path, profile, ticket),

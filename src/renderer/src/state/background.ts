@@ -404,9 +404,15 @@ export async function dropMissingPicture(): Promise<boolean> {
       if (v <= 0 || !(await gone(v))) continue
       const now = readBotBackground(host, profile)
       if (now?.picture.v !== v) continue
-      saveBotBackground(host, profile, withoutPicture(now))
+      // A bot whose whole pick was the picture shows the Everywhere one again, as a bot with none does.
+      saveBotBackground(host, profile, now.kind === 'picture' ? null : withoutPicture(now))
       dropped = true
     }
+  }
+  // Bot copies nothing names any more (a removal that failed, a bot deleted while its copy was in use) are swept.
+  if ('pruneBackgrounds' in bridge) {
+    const keep = Object.values(readBotBackgrounds()).flatMap(bots => Object.values(bots).map(b => b.picture.v)).filter(v => v > 0)
+    void bridge.pruneBackgrounds(keep).catch(() => undefined)
   }
   return dropped
 }

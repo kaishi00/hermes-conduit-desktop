@@ -3306,8 +3306,9 @@ function Shell({
   // a room has no one bot, so it shows the Everywhere one (desktop#1265).
   const backgroundProfile = section === 'room' ? null : section === 'chats' ? (selected.profile ?? chatProfile) : chatProfile
   useEffect(() => {
-    showBackgroundOf(status.url ?? null, backgroundProfile)
-  }, [status.url, backgroundProfile])
+    // A room shows Everywhere; a chat with no profile is the default bot's, as its glow is.
+    showBackgroundOf(status.url ?? null, section === 'room' ? null : (backgroundProfile ?? 'default'))
+  }, [status.url, backgroundProfile, section])
   // Bots has no page of its own (Eric, 2026-11-20): it opens the bot last opened here, else the one used most recently.
   useEffect(() => {
     if (section !== 'bots' || newBot || editingBot) return

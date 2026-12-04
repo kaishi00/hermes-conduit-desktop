@@ -48,7 +48,7 @@ import { browserKey } from '../shared/sharedBrowser'
 import type { LinksOpenIn } from '../shared/ipc'
 import { passkeysCantOpen } from '../preload/passkeyPage'
 import { HOST_PAGE_PRIVILEGES, attachedBrowserKind, browserFrameKind, confineBrowserPage, hostPageKey, serveHostPages } from './hostPages'
-import { chooseWallpaper, copyWallpaper, hasWallpaper, removeWallpaper } from './wallpaper'
+import { chooseWallpaper, copyWallpaper, hasWallpaper, pruneWallpapers, removeWallpaper } from './wallpaper'
 import { FILE_SCHEME_PRIVILEGES, openPageInBrowser, pageTextForTab, serveViewedFiles, viewHostFile, viewStagedFile } from './viewFiles'
 import { isPagePath, pageDownloadDecision, type PageRead } from '../shared/viewFileRules'
 import { confineNavigation, openLinksInConduit } from './navigation'
@@ -1234,6 +1234,7 @@ function registerIpc(): void {
   ipcMain.handle(IPC.removeBackground, (_event, version: unknown) => removeWallpaper(version))
   ipcMain.handle(IPC.hasBackground, (_event, version: unknown) => hasWallpaper(version))
   ipcMain.handle(IPC.copyBackground, () => copyWallpaper())
+  ipcMain.handle(IPC.pruneBackgrounds, (_e, keep: unknown) => pruneWallpapers(keep))
   // A path link's right-click (desktop issue 686): open it in the Folder, show it in Finder or Explorer while the
   // dashboard runs on this computer (Eric, 2026-11-27), or copy it. The choice goes back to the page, which looks the
   // path up; null when the menu closed without one.

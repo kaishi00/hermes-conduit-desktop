@@ -9,7 +9,7 @@
  * really a picture fails at the decode. The rules are in src/shared/backgroundRules.ts.
  */
 import { app, dialog, nativeImage, type BrowserWindow } from 'electron'
-import { copyFile, mkdir, open, rm, stat } from 'node:fs/promises'
+import { copyFile, mkdir, open, readdir, rm, stat } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { writeFileAtomic } from './atomicWrite'
 import { t } from '../shared/i18n'
@@ -112,6 +112,29 @@ export async function hasWallpaper(version?: unknown): Promise<boolean> {
 
 export async function removeWallpaper(version?: unknown): Promise<void> {
   await rm(copyPath(version), { force: true })
+}
+
+/** Deletes the bot copies not in `keep` that are over a minute old; the Everywhere copy is never touched. */
+export async function pruneWallpapers(keep: unknown, now = Date.now()): Promise<void> {
+  if (!Array.isArray(keep)) return
+  const kept = new Set(keep.filter(isBotWallpaperVersion).map(botWallpaperFile))
+  let names: string[]
+  try {
+    names = await readdir(wallpaperFolder())
+  } catch {
+    return
+  }
+  for (const name of names) {
+    const match = /^bot-([1-9][0-9]{0,15})\.png$/.exec(name)
+    if (!match || !isBotWallpaperVersion(Number(match[1])) || kept.has(name)) continue
+    const path = join(wallpaperFolder(), name)
+    try {
+      if (now - (await stat(path)).mtimeMs < 60_000) continue
+      await rm(path, { force: true })
+    } catch {
+      // In use or not allowed: the next sweep tries again.
+    }
+  }
 }
 
 /** Copies the Everywhere picture as a new bot copy, for a bot given its own background from it; null when there's no Everywhere copy. */

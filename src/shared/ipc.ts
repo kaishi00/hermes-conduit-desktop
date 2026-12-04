@@ -371,6 +371,8 @@ export interface ConduitApi {
   hasBackground(version?: number): Promise<boolean>
   /** Copies the Everywhere picture as a new bot copy (Give a bot its own background); its version, or null when there's no copy. */
   copyBackground(): Promise<number | null>
+  /** Deletes the bot copies not in `keep` that are over a minute old (a pick still being saved is left alone). */
+  pruneBackgrounds(keep: number[]): Promise<void>
   /**
    * A path link's right-click menu (desktop issue 686): Show in Folder, Show in Finder or Explorer while this
    * window's dashboard runs on this computer, and Copy Path; `at` places it for the keyboard. The choice, or null when none was picked.
@@ -792,6 +794,7 @@ export const IPC = {
   removeBackground: 'conduit:remove-background',
   hasBackground: 'conduit:has-background',
   copyBackground: 'conduit:copy-background',
+  pruneBackgrounds: 'conduit:prune-backgrounds',
   pathLinkMenu: 'conduit:path-link-menu',
   showOnComputer: 'conduit:show-on-computer',
   viewHostFile: 'conduit:view-host-file',

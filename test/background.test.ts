@@ -376,7 +376,19 @@ describe('a bot’s own background (desktop#1265)', () => {
     bridge({ hasBackground: has })
     expect(await dropMissingPicture()).toBe(true)
     expect(has).toHaveBeenCalledWith(55)
-    expect(readBotBackground(HOST, 'atlas')?.kind).toBe('glow')
+    // The picture was its whole pick, so it shows the Everywhere one again.
+    expect(readBotBackground(HOST, 'atlas')).toBeNull()
+  })
+
+  it('a bot that only kept a picture beside another kind keeps that kind, and the sweep keeps every named copy', async () => {
+    saveBotBackground(HOST, 'atlas', { ...setPicture(picture(), { v: 56 }), kind: 'solid' })
+    saveBotBackground(HOST, 'nova', setPicture(picture(), { v: 77 }))
+    const prune = vi.fn(async () => undefined)
+    bridge({ hasBackground: async (v?: number) => v !== 56, pruneBackgrounds: prune })
+    expect(await dropMissingPicture()).toBe(true)
+    expect(readBotBackground(HOST, 'atlas')?.kind).toBe('solid')
+    expect(readBotBackground(HOST, 'atlas')?.picture.v).toBe(0)
+    expect(prune).toHaveBeenCalledWith([77])
   })
 
   it('forgetting a bot removes its copy first, and keeps the pick if that fails', async () => {
