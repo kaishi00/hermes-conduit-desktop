@@ -38,9 +38,9 @@ export const RECONNECT_GRACE_MS = 6_000
 /** Told to a new session after a drop, as on the phone (GPTLiveConversationController.rejoinNote). Not UI copy. */
 /** The rejoin note when the call kept what the user said while it was down (GPTLiveConversationController.rejoinNote(saidMeanwhile:)). */
 export const rejoinNoteWith = (note: string) =>
-  "[The call's connection to you broke and this is a new session for the same call; the conversation so far is in your history. Say in a few words that you're back, then go on.] " + note
+  "[The call's connection to you broke and this is a new session for the same call; the conversation so far, or as much of it as fits, is in your history. Say in a few words that you're back, then go on.] " + note
 export const REJOIN_NOTE =
-  "[The call's connection to you broke and this is a new session for the same call; the conversation so far is in your history. Anything the user said while the connection was down wasn't heard. Say in a few words that you're back. If your last answer was cut off, or the user's last question got no answer, give it now.]"
+  "[The call's connection to you broke and this is a new session for the same call; the conversation so far, or as much of it as fits, is in your history. Anything the user said while the connection was down wasn't heard. Say in a few words that you're back. If your last answer was cut off, or the user's last question got no answer, give it now.]"
 
 export const withProfile = (path: string, profile?: string) => (profile && profile !== 'default' ? `${path}?profile=${encodeURIComponent(profile)}` : path)
 

@@ -3,7 +3,7 @@ import { CallLines } from './CallLines'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { CallBacks, callMeMarker, chatWork, jobWork, withSession, type CallWork } from '../state/callbacks'
 import { language, t } from '@shared/i18n'
-import { gateway } from '../gateway'
+import { GatewayError, gateway } from '../gateway'
 import { askedQuestionsForCall } from '../state/askedForCalls'
 import { stopReading } from '../state/readAloud'
 import type { TranscriptItem } from '../state/transcript'
@@ -132,6 +132,12 @@ const GOODBYE =
  * you talk with GPT-Live, and what you ask it to do goes to Hermes as the chat's
  * next message, with Hermes' reply told back to you in the call.
  */
+/** The host answered a session request with no: trying again gets the same answer. */
+class SessionRefused extends Error {}
+
+/** A gateway status that refuses rather than fails: not a timeout or a rate limit, which a retry can get past. */
+const refusedCode = (code?: number) => code !== undefined && code >= 400 && code < 500 && code !== 408 && code !== 429
+
 export function GptLiveCall({
   profile,
   chatId,
@@ -251,9 +257,19 @@ export function GptLiveCall({
   // What the user says while the call is down, given to the model once it's back.
   const gap = useRef(new CallGap(profile))
 
+  // What the call had for the model while it reconnected (a reply from Hermes, a job's news): it goes after the
+  // rejoin note, so nothing that came in during the drop is lost.
+  const held = useRef<[string, Channel, string | null][]>([])
+  // Why the latest reconnect attempt failed, told when they run out.
+  const lastError = useRef<string | null>(null)
+
   const append = (text: string, channelName: Channel, delegationId: string | null) => {
     const dc = channel.current
-    if (!dc || dc.readyState !== 'open') return false
+    if (!dc || dc.readyState !== 'open') {
+      if (!rejoining.current || ended.current) return false
+      held.current.push([text, channelName, delegationId])
+      return true
+    }
     // A reply to a delegation an earlier session made goes without its id: this session never had it.
     const id = delegationId !== null && delegations.current.has(delegationId) ? delegationId : null
     for (const message of appendMessages(text, channelName, id, dialect.current)) dc.send(JSON.stringify(message))
@@ -262,6 +278,7 @@ export function GptLiveCall({
 
   const teardown = () => {
     gap.current.cancel()
+    held.current = []
     save()
     if (quiet.current) window.clearTimeout(quiet.current)
     try {
@@ -505,6 +522,7 @@ export function GptLiveCall({
             }
             const told = append(words ? rejoinNoteWith(gapNote(words)) : REJOIN_NOTE, 'speakable', null)
             trace.current?.step(told ? `Reconnected: rejoin note sent${words ? ' with the words said meanwhile' : ''}` : 'Reconnected: rejoin note not sent')
+            for (const [text, channelName, delegationId] of held.current.splice(0)) append(text, channelName, delegationId)
           }
           // Nothing was recorded: the note goes now, without waiting on a transcription.
           if (gap.current.recording) void gap.current.finish().then(rejoin)
@@ -557,6 +575,8 @@ export function GptLiveCall({
         trace.current?.step(`Server error${event.code ? ` (${event.code})` : ''}`)
         // A late append after a close is expected noise.
         if (event.code === 'context_injection_incomplete') return
+        // A reconnect's session refused: the attempts go on, and the last refusal is what the call fails with.
+        if (rejoining.current && event.message) lastError.current = t('GPT-Live refused the conversation: {message}', { message: event.message })
         setPhase(current => {
           if (current === 'starting') {
             window.setTimeout(() =>
@@ -619,6 +639,8 @@ export function GptLiveCall({
     // Closes the session's peer and channel, keeping the microphone for the next one.
     const closePeer = () => {
       window.clearTimeout(startTimer)
+      // The greeting is once per call: its fallback ended with the first session.
+      window.clearTimeout(openingTimer.current)
       window.clearTimeout(dropTimer)
       if (quiet.current) window.clearTimeout(quiet.current)
       quiet.current = null
@@ -643,13 +665,22 @@ export function GptLiveCall({
 
     const reconnect = (attempt: number) => {
       rejoining.current = true
+      if (!attempt) lastError.current = null
       delegations.current.clear()
       setPhase('reconnecting')
       trace.current?.step(attempt ? `Reconnect attempt ${attempt + 1}` : 'Reconnecting as a new GPT-Live session')
       // The first new session goes at once; retries wait 1, 2 and 4 seconds.
       retryTimer = window.setTimeout(() => {
         if (over()) return
-        void openSession(attempt).catch(e => retry(attempt, e instanceof Error ? e.message : String(e)))
+        void openSession(attempt).catch(e => {
+          const message = e instanceof Error ? e.message : String(e)
+          // A host that answered no (the wrong billing, a refusal) says the same next time: the call fails now.
+          if (e instanceof SessionRefused || (e instanceof GatewayError && refusedCode(e.code))) {
+            trace.current?.step('Reconnect refused')
+            return over() || fail(message)
+          }
+          retry(attempt, message)
+        })
       }, attempt ? reconnectDelayMs(attempt - 1) : 0)
     }
 
@@ -659,7 +690,7 @@ export function GptLiveCall({
       if (attempt < RECONNECT_ATTEMPTS) reconnect(attempt + 1)
       else {
         trace.current?.step('Reconnect gave up')
-        fail(message)
+        fail(lastError.current ?? message)
       }
     }
 
@@ -735,7 +766,13 @@ export function GptLiveCall({
       if (seeded.length) body.history = seeded
       if (voice) body.voice = voice
       trace.current?.step(`Session requested (${String(billing)}, ${peer.iceGatheringState} ICE, ${seeded.length} history items)`)
-      const answer = sessionAnswer(await gateway.http('POST', withProfile(SESSION_PATH, profile), body, SESSION_TIMEOUT_MS), billing)
+      const response = await gateway.http('POST', withProfile(SESSION_PATH, profile), body, SESSION_TIMEOUT_MS)
+      let answer: ReturnType<typeof sessionAnswer>
+      try {
+        answer = sessionAnswer(response, billing)
+      } catch (e) {
+        throw new SessionRefused(e instanceof Error ? e.message : String(e))
+      }
       trace.current?.step(`Session answered (${answer.dialect} events, briefing ${answer.briefingApplied ? 'applied' : 'sent after start'})`)
       if (over() || pc.current !== peer) return
       dialect.current = answer.dialect
