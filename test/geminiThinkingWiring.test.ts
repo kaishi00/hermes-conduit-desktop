@@ -145,6 +145,8 @@ describe('a Gemini Live call with a thinking model', () => {
     await hear({ type: 'close', id: 'live-1', code: 1006, reason: '' })
     for (let i = 0; i < 6; i++) await settle()
     await hear({ type: 'open', id: 'live-2' })
+    // The setup frame itself must be sent, or the "no thinkingConfig" below passes vacuously.
+    expect(setup()).toContain('"setup"')
     expect(setup()).not.toContain('thinkingConfig')
     await hear(frame({ setupComplete: {} }, 'live-2'))
     await hear(frame({ toolCall: { functionCalls: [{ id: 'call-1', name: 'read_last_reply', args: {} }] } }, 'live-2'))
