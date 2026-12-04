@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeAll, describe, expect, it } from 'vitest'
@@ -136,6 +138,21 @@ describe('a fenced svg block in a reply (issue 1169)', () => {
     expect(prefixed.startsWith('<?xml')).toBe(true)
     expect((prefixed.match(/<style>/g) ?? []).length).toBe(1)
     expect(prefixed.endsWith('</svg>')).toBe(true)
+  })
+
+  it('keeps the theme’s text colours as theme.css declares them', () => {
+    // The picture cannot read a CSS variable: its colour is written into the image, so the two
+    // values are copied. Reading the sheet here makes a theme edit break this test instead of
+    // letting every fenced svg drift from the rest of the text.
+    const css = readFileSync(join(__dirname, '../src/renderer/src/styles/theme.css'), 'utf8')
+    const dark = css.slice(css.indexOf(':root {'), css.indexOf('@media (prefers-color-scheme: light)'))
+    const light = css.slice(css.indexOf('@media (prefers-color-scheme: light)'))
+    expect(dark).toContain('--text: #ffffff;')
+    expect(light).toContain('--text: #111318;')
+    // And the picture uses exactly those, in its two scheme branches.
+    const picture = decode(svgPictureUrl('<svg xmlns="http://www.w3.org/2000/svg"><rect fill="currentColor"/></svg>')!)
+    expect(picture).toContain('{color:#111318}')
+    expect(picture).toContain('(prefers-color-scheme: dark){:where(:root:not([color])){color:#ffffff}}')
   })
 
   it('stays fast on crafted input that made the old namespace test quadratic', () => {
