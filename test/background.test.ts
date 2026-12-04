@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  readBotBackgrounds,
   BACKGROUND_KEY,
   BLUR_MAX,
   DEFAULT_BACKGROUND,
@@ -414,5 +415,18 @@ describe('a bot’s own background (desktop#1265)', () => {
     saveBotBackground(HOST, 'Default', setPicture(picture(), { v: 68 }))
     showBackgroundOf(HOST, 'default')
     expect(sheet()).toContain('bot-68.png')
+  })
+
+  it('a pick kept under another case is reset and replaced, not shadowed', async () => {
+    saveBotBackground(HOST, 'Default', setPicture(picture(), { v: 69 }))
+    const remove = vi.fn(async () => undefined)
+    bridge({ removeBackground: remove })
+    expect(await forgetBotBackground(HOST, 'default')).toBe(true)
+    expect(remove).toHaveBeenCalledWith(69)
+    expect(readBotBackground(HOST, 'Default')).toBeNull()
+    saveBotBackground(HOST, 'Default', setPicture(picture(), { v: 70 }))
+    saveBotBackground(HOST, 'default', setPicture(picture(), { v: 71 }))
+    expect(Object.keys(readBotBackgrounds()[HOST])).toEqual(['default'])
+    expect(readBotBackground(HOST, 'Default')?.picture.v).toBe(71)
   })
 })

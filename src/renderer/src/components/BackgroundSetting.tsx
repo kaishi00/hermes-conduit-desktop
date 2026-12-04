@@ -17,6 +17,7 @@ import {
   pictureUrl,
   readBackground,
   readBotBackground,
+  botBackgroundKey,
   readBotBackgrounds,
   saferPick,
   saveBackground,
@@ -247,7 +248,7 @@ export function BackgroundSetting({ dark, host = '', bot = null, bots = [] }: { 
     </div>
   ) : null
 
-  const ownNames = bots.filter(b => owned[b.name]).map(b => b.title)
+  const ownNames = bots.filter(b => botBackgroundKey(owned, b.name)).map(b => b.title)
   const scopeNote = editingBot ? (
     background ? (
       <p className="meta bg-scope-note">

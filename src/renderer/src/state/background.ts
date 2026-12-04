@@ -442,19 +442,30 @@ export function readBotBackgrounds(): Record<string, Record<string, Background>>
 /** The bot's own background on `host`, or null when it shows the Everywhere one. */
 export function readBotBackground(host: string, profile: string): Background | null {
   const bots = readBotBackgrounds()[host] ?? {}
-  if (bots[profile]) return bots[profile]
-  // Profiles are compared without case elsewhere (a default profile saved as 'Default' is read for a chat with no profile, 'default').
-  const lower = profile.toLowerCase()
-  const key = Object.keys(bots).find(k => k.toLowerCase() === lower)
+  const key = botBackgroundKey(bots, profile)
   return key ? bots[key] : null
+}
+
+/**
+ * The key `profile`'s pick is kept under in `bots`: its own name, else one
+ * that differs only in case. Profiles are compared without case elsewhere (a
+ * default profile saved as 'Default' is read for a chat with no profile,
+ * 'default'), so reading, saving and Reset all go through here and agree.
+ */
+export function botBackgroundKey(bots: Record<string, unknown>, profile: string): string | null {
+  if (profile in bots) return profile
+  const lower = profile.toLowerCase()
+  return Object.keys(bots).find(k => k.toLowerCase() === lower) ?? null
 }
 
 /** Keeps a bot's own background, or with null drops it so the bot shows the Everywhere one again. Draws what this window shows now. */
 export function saveBotBackground(host: string, profile: string, background: Background | null): void {
   const all = readBotBackgrounds()
   const bots = { ...(all[host] ?? {}) }
+  // One entry per bot: a pick kept under another case is replaced, not shadowed.
+  const kept = botBackgroundKey(bots, profile)
+  if (kept) delete bots[kept]
   if (background) bots[profile] = background
-  else delete bots[profile]
   if (Object.keys(bots).length) all[host] = bots
   else delete all[host]
   try {
