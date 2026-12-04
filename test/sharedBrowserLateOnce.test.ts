@@ -135,6 +135,29 @@ describe('a late Allow once (desktop issue 861)', () => {
     expect(asks).toHaveLength(3)
   })
 
+  it("answers the bot's own retry that is waiting on the same card, with no go-ahead and no once armed", async () => {
+    showChat(1, 's-1')
+    // The first press is held and the bot stops waiting before the answer.
+    expect(await heldPress('s-1')).toMatchObject({ success: false })
+    expect(asks).toHaveLength(1)
+
+    // The bot asks again for the same press: it waits on that same card, not a second one.
+    const retry = press('s-1')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(asks).toHaveLength(1)
+
+    asks[0].answer({ choice: 'once' })
+    await vi.advanceTimersByTimeAsync(0)
+
+    // The waiting retry goes in through the answer itself. No go-ahead is sent: the press happens here.
+    expect(await retry).toMatchObject({ success: true })
+    expect(sent.filter(s => s.channel === IPC.browserGoAhead)).toEqual([])
+
+    // Nothing was armed for later: the next press is put to the user again.
+    expect(await heldPress('s-1')).toMatchObject({ success: false })
+    expect(asks).toHaveLength(2)
+  })
+
   it('keeps no once when the chat that was asked is gone before the answer', async () => {
     showChat(1, 's-1')
     expect(await heldPress('s-1')).toMatchObject({ success: false })
