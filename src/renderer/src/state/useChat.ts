@@ -467,6 +467,9 @@ const DELTA_FLUSH_MS = 100
 
 /** `host`: the dashboard this window shows, which keeps its own transcripts. */
 /** `title`: a new chat's title from a `conduit://new` link, given to Hermes as the chat is made. */
+/** How long a failed approval mode read waits before its one retry. */
+const APPROVAL_MODE_RETRY_MS = 2000
+
 export function useChat(storedId: string | null, profile: string | undefined, sessionAuthority: boolean, connected: boolean, botChat = false, folder?: string, host = '', draft?: number, title?: string, draftOpen?: (draft: number) => boolean) {
   const newChatTitle = useRef(title)
   newChatTitle.current = title
@@ -867,8 +870,10 @@ export function useChat(storedId: string | null, profile: string | undefined, se
     if (!connected) return
     let live = true
     let ticket = 0
-    const read = () => {
+    let retry: ReturnType<typeof setTimeout> | undefined
+    const read = (again = true) => {
       const mine = ++ticket
+      clearTimeout(retry)
       const reading = storedId && sessionAuthority
         ? readAuthorityApprovalMode(gateway.rpc, profile)
         : readApprovalMode((method, path) => gateway.http(method, path), profile)
@@ -876,7 +881,10 @@ export function useChat(storedId: string | null, profile: string | undefined, se
         .then(mode => {
           if (live && mine === ticket && mode) setProfileApprovalMode(mode)
         })
-        .catch(() => undefined)
+        .catch(() => {
+          // A failed read is tried once more, so one dropped request doesn't leave the chat on the YOLO switch.
+          if (live && mine === ticket && again) retry = setTimeout(() => read(false), APPROVAL_MODE_RETRY_MS)
+        })
     }
     if (!storedId || sessionAuthority) read()
     const stop = onApprovalModeSaved(saved => {
@@ -884,6 +892,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
     })
     return () => {
       live = false
+      clearTimeout(retry)
       stop()
     }
   }, [connected, profile, host, storedId, draft, sessionAuthority])
