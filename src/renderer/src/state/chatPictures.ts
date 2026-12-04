@@ -9,39 +9,37 @@
 import type { TranscriptItem } from './transcript'
 import { cronReportMediaTags, mediaKind, splitReply } from './media'
 import { baseName } from './text'
+import { replyMarkdown, type MarkdownNode } from './replyMarkdown'
 import { t } from '../../../shared/i18n'
 
 export type ChatPicture = { kind: 'here'; src: string; name: string } | { kind: 'host'; path: string; name: string }
-
-// `![alt](address "title")`, the address in <> or bare.
-const MARKDOWN_PICTURE = /!\[([^\]\n]*)\]\(\s*(?:<([^>\n]+)>|([^)\s]+))(?:\s+(?:"[^"\n]*"|'[^'\n]*'))?\s*\)/g
 
 /** Whether a Markdown picture's address opens in the viewer: a web address. A mosaic of a reply's pictures takes the same (Markdown.tsx). */
 export function pagedPictureAddress(src: string): boolean {
   return /^https?:\/\//i.test(src)
 }
 
-/** The text with its code (fenced blocks and inline spans) blanked, so a Markdown example quoted there isn't taken for a picture. */
-function withoutCode(text: string): string {
-  let fence: string | null = null
-  return text
-    .split('\n')
-    .map(line => {
-      // A fence inside a quote counts as one; only a bare run of the same mark closes it.
-      const bare = line.replace(/^(?:\s{0,3}>\s?)+/, '')
-      const marker = /^\s{0,3}(`{3,}|~{3,})/.exec(bare)?.[1]
-      if (fence) {
-        const closer = /^\s{0,3}(`{3,}|~{3,})\s*$/.exec(bare)?.[1]
-        if (closer && closer[0] === fence[0] && closer.length >= fence.length) fence = null
-        return ''
-      }
-      if (marker) {
-        fence = marker
-        return ''
-      }
-      return line.replace(/(`+)[\s\S]*?\1/g, span => ' '.repeat(span.length))
-    })
-    .join('\n')
+// A link's own picture opens the link instead of the viewer, and code shows its text
+// (a fence line quoted in a blockquote included). The parse knows both; a text scan did not.
+const NOT_A_PICTURE = new Set(['link', 'linkReference', 'code', 'inlineCode'])
+
+/** Every link definition's address, by its identifier, so `![alt][ref]` reads as the picture it draws. */
+function definedAddresses(tree: MarkdownNode, into = new Map<string, string>()): Map<string, string> {
+  if (tree.type === 'definition' && tree.identifier && tree.url) into.set(tree.identifier, tree.url)
+  for (const child of tree.children ?? []) definedAddresses(child, into)
+  return into
+}
+
+/** The pictures a parsed reply draws that open larger, in drawing order. */
+function picturesOf(node: MarkdownNode, defined: Map<string, string>, into: ChatPicture[]): void {
+  if (NOT_A_PICTURE.has(node.type)) return
+  const address =
+    node.type === 'image' ? node.url : node.type === 'imageReference' && node.identifier ? defined.get(node.identifier) : undefined
+  if (address !== undefined) {
+    if (pagedPictureAddress(address)) into.push({ kind: 'here', src: address, name: node.alt?.trim() || t('Image') })
+    return
+  }
+  for (const child of node.children ?? []) picturesOf(child, defined, into)
 }
 
 /**
@@ -51,15 +49,9 @@ function withoutCode(text: string): string {
  */
 export function markdownPictures(text: string): ChatPicture[] {
   if (!text.includes('![')) return []
-  const plain = withoutCode(text)
+  const tree = replyMarkdown(text)
   const pictures: ChatPicture[] = []
-  for (const match of plain.matchAll(MARKDOWN_PICTURE)) {
-    const src = (match[2] ?? match[3] ?? '').trim()
-    // Inside a link's words when its paragraph has opened more [ than it closed before the picture.
-    const paragraph = plain.slice(0, match.index ?? 0).split(/\n[ \t]*\n/).pop() ?? ''
-    const inLink = (paragraph.match(/\[/g)?.length ?? 0) > (paragraph.match(/\]/g)?.length ?? 0)
-    if (!inLink && pagedPictureAddress(src)) pictures.push({ kind: 'here', src, name: match[1]?.trim() || t('Image') })
-  }
+  picturesOf(tree, definedAddresses(tree), pictures)
   return pictures
 }
 

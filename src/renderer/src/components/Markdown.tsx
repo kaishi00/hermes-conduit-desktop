@@ -1,8 +1,5 @@
 import { createContext, isValidElement, memo, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import ReactMarkdown, { defaultUrlTransform, type Components, type Options } from 'react-markdown'
-import remarkBreaks from 'remark-breaks'
-import remarkGfm from 'remark-gfm'
-import remarkMath from 'remark-math'
 import rehypeKatex from 'rehype-katex'
 import 'katex/dist/katex.min.css'
 import { looksLikePath } from '../state/workspace'
@@ -10,6 +7,7 @@ import type { FileLinkActions } from '../state/linkOpener'
 import { faviconFailed, faviconUrl, fileType } from '../state/linkMarks'
 import { remarkDesktopCards } from '../state/desktopCards'
 import { remarkHtmlTags, withFoldsApart } from '../state/htmlInReplies'
+import { replySyntaxPlugins } from '../state/replyMarkdown'
 import { markdownBlocks } from '../state/markdownBlocks'
 import { withMathMarked } from '../state/replyMath'
 import { rehypeTextDirection } from '../state/textDirection'
@@ -28,13 +26,7 @@ import { t } from '@shared/i18n'
 // Math reads as on the phone (issue 3572): withMathMarked writes each formula as `$$…$$`, so
 // single dollars are off and a price never opens one. KaTeX draws it; a formula it can't
 // read shows its source.
-const plugins: Options['remarkPlugins'] = [
-  [remarkGfm, { singleTilde: false }],
-  [remarkMath, { singleDollarTextMath: false }],
-  remarkBreaks,
-  remarkDesktopCards,
-  remarkHtmlTags
-]
+const plugins: Options['remarkPlugins'] = [...replySyntaxPlugins, remarkDesktopCards, remarkHtmlTags]
 // Each block reads right to left or left to right from its first letter (textDirection, desktop #943).
 const rehypePlugins: Options['rehypePlugins'] = [
   [rehypeKatex, { throwOnError: false, errorColor: 'inherit', strict: 'ignore' }],

@@ -276,6 +276,71 @@ describe("the chat's pictures, oldest first", () => {
     }
   })
 
+  it('reads a stray bracket in the paragraph as text, not as an open link', async () => {
+    const { chatPictures } = (await import(/* @vite-ignore */ chatPicturesPath)) as { chatPictures: (items: unknown[]) => unknown[] }
+    const reply = 'See [note and ![stray](https://x.test/stray.png) beside a ] bracket.'
+    expect(chatPictures([{ kind: 'assistant', key: 'a1', streaming: false, text: reply }])).toEqual([
+      { kind: 'here', src: 'https://x.test/stray.png', name: 'stray' }
+    ])
+  })
+
+  it('reads escaped brackets as text, so a picture between them is not taken for a link', async () => {
+    const { chatPictures } = (await import(/* @vite-ignore */ chatPicturesPath)) as { chatPictures: (items: unknown[]) => unknown[] }
+    const reply = '\\[![escaped](https://x.test/escaped.png)\\](not a link)'
+    expect(chatPictures([{ kind: 'assistant', key: 'a1', streaming: false, text: reply }])).toEqual([
+      { kind: 'here', src: 'https://x.test/escaped.png', name: 'escaped' }
+    ])
+  })
+
+  it('keeps a quoted fence line inside a top-level fence, where the transcript draws code', async () => {
+    const { chatPictures } = (await import(/* @vite-ignore */ chatPicturesPath)) as { chatPictures: (items: unknown[]) => unknown[] }
+    const reply = ['```', '> ```', '![inside](https://x.test/inside.png)', '```', '![last](https://x.test/last.png)'].join('\n')
+    expect(chatPictures([{ kind: 'assistant', key: 'a1', streaming: false, text: reply }])).toEqual([
+      { kind: 'here', src: 'https://x.test/last.png', name: 'last' }
+    ])
+  })
+
+  it('reads a picture written as a reference, which the transcript draws as a picture', async () => {
+    const { chatPictures } = (await import(/* @vite-ignore */ chatPicturesPath)) as { chatPictures: (items: unknown[]) => unknown[] }
+    expect(
+      chatPictures([{ kind: 'assistant', key: 'a1', streaming: false, text: 'A chart:\n\n![chart][c]\n\n[c]: https://x.test/ref.png' }])
+    ).toEqual([{ kind: 'here', src: 'https://x.test/ref.png', name: 'chart' }])
+  })
+
+  it('draws no <img> for a web address thumbnail until it comes into view', async () => {
+    const watched: { element: Element; fire: () => void }[] = []
+    class Observer {
+      constructor(private callback: IntersectionObserverCallback) {}
+      observe(element: Element) {
+        watched.push({ element, fire: () => this.callback([{ isIntersecting: true } as IntersectionObserverEntry], this as never) })
+      }
+      disconnect() {}
+    }
+    const was = (globalThis as { IntersectionObserver?: unknown }).IntersectionObserver
+    Object.assign(globalThis, { IntersectionObserver: Observer })
+    try {
+      const module = (await import(/* @vite-ignore */ picture)) as PictureModule
+      // A web address is already here (`kept`), unlike a host file read through the dashboard.
+      const web = ['one', 'two', 'three'].map((name, i) => ({
+        key: `https://x.test/${i + 1}.png`,
+        name,
+        kept: () => `https://x.test/${i + 1}.png`
+      }))
+      const host = document.createElement('div')
+      document.body.append(host)
+      const root = createRoot(host)
+      act(() => root.render(createElement(module.PictureViewerHost, null, createElement(module.PictureMosaic, { pictures: web }))))
+      await act(async () => host.querySelectorAll<HTMLButtonElement>('.picture-tile')[0]!.click())
+      const thumb = watched.find(w => w.element.getAttribute('aria-label') === 'three')!.element
+      expect(thumb.querySelector('img')).toBeNull()
+      await act(async () => watched.find(w => w.element === thumb)!.fire())
+      expect(thumb.querySelector('img')?.getAttribute('src')).toBe('https://x.test/3.png')
+      act(() => root.unmount())
+    } finally {
+      Object.assign(globalThis, { IntersectionObserver: was })
+    }
+  })
+
   it('opens a picture its gallery lacks (a reply still streaming) with its own message', async () => {
     const { placePicture, pictureFrom } = (await import(/* @vite-ignore */ picture)) as PictureModule & {
       placePicture: (g: Source[], i: number, all?: Source[]) => { pictures: Source[]; index: number }

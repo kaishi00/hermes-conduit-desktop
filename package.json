@@ -59,7 +59,9 @@
     "remark-breaks": "4.0.0",
     "remark-gfm": "4.0.1",
     "remark-math": "6.0.0",
+    "remark-parse": "11.0.0",
     "typescript": "6.0.3",
+    "unified": "11.0.5",
     "vite": "8.3.5",
     "vitest": "4.1.12",
     "vosk-browser": "0.0.8"
