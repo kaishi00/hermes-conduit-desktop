@@ -82,6 +82,8 @@ export function ModelChooser({ value, onChange, providers, defaultLabel, emptyLa
           reasoning={reasoning}
           onClose={() => setOpen(false)}
           onPick={next => {
+            // A save still running takes no second pick: two writes could land out of order.
+            if (disabled) return
             // The page closes on a pick unless it has reasoning to set, as on the phone.
             if (!reasoning) setOpen(false)
             if (next !== value) onChange(next)

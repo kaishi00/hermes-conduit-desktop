@@ -281,8 +281,10 @@ export function BotEditor({ bot, among = [], onClose, onSaved }: Props) {
       // Beside the model, in the bot's config: `profiles.configure` takes no level.
       if (reasoningChanged) {
         try {
-          await saveProfileReasoning(configHttp, bot.name, reasoning.picked)
-          setReasoning(current => ({ ...current, saved: current.picked }))
+          // The level written, not one picked while it was saving.
+          const picked = reasoning.picked
+          await saveProfileReasoning(configHttp, bot.name, picked)
+          setReasoning(current => ({ ...current, saved: picked }))
         } catch {
           problems.push(t('The reasoning was not saved.'))
         }
