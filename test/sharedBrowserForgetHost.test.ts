@@ -3,8 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-/** Where the app's data is, and every partition whose storage was emptied, in the order it was. */
-const mock = vi.hoisted(() => ({ dir: '', cleared: [] as string[] }))
+/** Where the app's data is, every partition whose storage was emptied, and one that refuses it. */
+const mock = vi.hoisted(() => ({ dir: '', cleared: [] as string[], failing: '' }))
 
 vi.mock('electron', () => ({
   BrowserWindow: { getAllWindows: () => [], fromWebContents: () => null },
@@ -15,6 +15,7 @@ vi.mock('electron', () => ({
   session: {
     fromPartition: (partition: string) => ({
       clearStorageData: async () => {
+        if (partition === mock.failing) throw new Error('The partition is busy.')
         mock.cleared.push(partition)
       },
       setPermissionRequestHandler: () => undefined,
@@ -47,6 +48,7 @@ const readKeys = (): string[] => JSON.parse(readFileSync(keysFile(), 'utf8')) as
 beforeEach(() => {
   mock.dir = mkdtempSync(join(tmpdir(), 'conduit-1202-'))
   mock.cleared.length = 0
+  mock.failing = ''
 })
 
 afterEach(() => {
@@ -90,6 +92,21 @@ describe('a dashboard removed from this computer (desktop#1202)', () => {
     // Its kept tabs go with its sign-ins.
     shared.save()
     expect(JSON.parse(readFileSync(keptFile(), 'utf8'))).toEqual({})
+  })
+
+  it('tries again on a later removal when a partition refuses to clear, and clears the rest', async () => {
+    const shared = browser()
+    shared.session(work)
+    shared.session(home)
+    mock.failing = browserPartition(work)
+    const cleared = await shared.forgetHost(HOST)
+    expect(cleared).toEqual([home])
+    expect(readKeys()).toEqual([work])
+    // The one that stayed can be cleared once the partition is free.
+    mock.failing = ''
+    expect(await shared.forgetHost(HOST)).toEqual([work])
+    expect(readKeys()).toEqual([])
+    expect(mock.cleared.sort()).toEqual([browserPartition(home), browserPartition(work)].sort())
   })
 
   it('keeps the other dashboard’s keys, and clears nothing for a dashboard that never had a browser', async () => {

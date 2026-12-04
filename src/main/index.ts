@@ -635,7 +635,7 @@ const connection = new Connection({
   browserSignIn: (url, headers, signal, signedIn) => openSignInWindow({ url, headers, signal, signedIn, parent: mainWindow }),
   forgetBrowser: forgetSignInSession,
   // A dashboard removed from this computer takes its bots' browsers with it: signed out, storage emptied (desktop#1202).
-  forgetBrowsers: url => void sharedBrowser.browser.forgetHost(url),
+  forgetBrowsers: url => sharedBrowser.browser.forgetHost(url).catch(() => undefined),
   createSocket,
   onStatus: status => {
     const before = shownHost

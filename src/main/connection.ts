@@ -579,6 +579,8 @@ export class Connection {
     if (this.locked) return
     const previous = this.saved
     if (previous?.method === 'oidc' && previous.oidc) this.forgetOidc(previous)
+    // It leaves this computer, and its bots' browsers go with it: their sign-ins would be unreachable (desktop#1202).
+    if (previous) this.deps.forgetBrowsers?.(previous.url)
     this.generation++
     this.withdrawAsks()
     this.teardown()
@@ -659,9 +661,9 @@ export class Connection {
   /** Forgets a saved host; the open one signs out (and the next opens). */
   removeHost(url: string): void {
     if (this.locked) return
-    // Its bots' browsers go with it: their sign-ins are no longer reachable from anywhere (desktop#1202).
-    this.deps.forgetBrowsers?.(url)
+    // The open one goes through signOut, which takes its bots' browsers with it; another's go now.
     if (this.saved?.url === url) return this.signOut()
+    this.deps.forgetBrowsers?.(url)
     const removed = this.deps.store.get?.(url)
     if (removed?.method === 'oidc' && removed.oidc) this.forgetOidc(removed)
     this.deps.store.remove?.(url)

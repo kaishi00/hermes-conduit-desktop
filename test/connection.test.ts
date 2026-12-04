@@ -938,6 +938,22 @@ describe('more than one Hermes', () => {
     expect(forgotten).toEqual(['https://one'])
   })
 
+  it('clears the shown dashboard’s browsers when it is signed out (desktop#1202)', async () => {
+    const forgotten: string[] = []
+    const h = harness({ hosts: true, forgetBrowsers: url => forgotten.push(url) })
+    await h.connection.signIn({ url: 'https://one', method: 'token', token: 'a' })
+    await h.connection.signIn({ url: 'https://two', method: 'token', token: 'b' })
+    await tick()
+    h.connection.signOut()
+    expect(forgotten).toEqual(['https://two'])
+    await tick()
+    expect(h.connection.current()).toMatchObject({ phase: 'open', url: 'https://one' })
+    // Nothing was removed by the locked call below, so nothing more of it is cleared.
+    h.connection.lock()
+    h.connection.signOut()
+    expect(forgotten).toEqual(['https://two'])
+  })
+
   it('labels the open host by the name it was given', async () => {
     const h = harness({ hosts: true })
     await h.connection.signIn({ url: 'https://one', method: 'token', token: 'a' })

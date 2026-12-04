@@ -401,7 +401,7 @@ export class SharedBrowser {
     try {
       writeFileAtomic(this.keysPath(), JSON.stringify([...this.knownKeys()]))
     } catch {
-      // Not saved: the next new key writes the list again.
+      // Not saved: the next key added or removed writes the list again.
     }
   }
 
@@ -1355,12 +1355,18 @@ export class SharedBrowser {
   async forgetHost(host: string): Promise<string[]> {
     const keys = new Set([...this.knownKeys(), ...Object.keys(this.loadKept())])
     const ofHost = [...keys].filter(key => parseBrowserKey(key)?.host === host)
+    const cleared: string[] = []
     for (const key of ofHost) {
-      await this.clear(key)
-      this.knownKeys().delete(key)
+      try {
+        await this.clear(key)
+        this.knownKeys().delete(key)
+        cleared.push(key)
+      } catch {
+        // Its storage couldn't be emptied now: its key stays, so removing the host again tries it once more.
+      }
     }
-    if (ofHost.length) this.writeKeys()
-    return ofHost
+    if (cleared.length) this.writeKeys()
+    return cleared
   }
 }
 
