@@ -10,6 +10,7 @@ export type Policy = 'off' | 'strict' | 'lookups' | 'open'
 export type Coordination = 'off' | 'ask' | 'auto'
 export type Approvals = 'chats' | 'ask' | 'off'
 
+/** A workstream model; an empty `model` with a level runs the Bot Chat's model at that level. */
 export interface WorkModel {
   model: string
   provider?: string
@@ -53,8 +54,12 @@ export function parseWorkSettings(raw: unknown): WorkSettings {
     approvals: o.workstream_approvals === 'ask' || o.workstream_approvals === 'off' ? (o.workstream_approvals as Approvals) : 'chats',
     chatApprovals: str(o.chat_approvals),
     model:
-      model && str(model.model)
-        ? { model: str(model.model), provider: str(model.provider) || undefined, reasoningEffort: str(model.reasoning_effort) || undefined }
+      model && (str(model.model) || str(model.reasoning_effort))
+        ? {
+            model: str(model.model),
+            provider: (str(model.model) && str(model.provider)) || undefined,
+            reasoningEffort: str(model.reasoning_effort) || undefined
+          }
         : null,
     unavailable: str(o.unavailable)
   }
@@ -127,12 +132,28 @@ export function approvalsCaption(settings: WorkSettings, bot: string): string {
   }
 }
 
-/** The body that saves a workstream model pick: null for the Bot Chat's own. */
+/** The body that saves a workstream model pick: null for the Bot Chat's own, a level alone for the Bot Chat's model at it. */
 export function modelBody(pick: WorkModel | null): Row | null {
-  if (!pick) return null
+  if (!pick || (!pick.model && !pick.reasoningEffort)) return null
   return {
-    model: pick.model,
-    ...(pick.provider ? { provider: pick.provider } : {}),
+    ...(pick.model ? { model: pick.model } : {}),
+    ...(pick.model && pick.provider ? { provider: pick.provider } : {}),
     ...(pick.reasoningEffort ? { reasoning_effort: pick.reasoningEffort } : {})
   }
+}
+
+/** The Workstream Model's chooser value: '' while it follows the Bot Chat's model. */
+export const workModelValue = (current: WorkModel | null) => (current?.model ? `${current.provider ?? ''}\n${current.model}` : '')
+
+/** A model picked ('' for Same as Bot Chat), keeping the level picked for the last one. */
+export function withWorkModel(current: WorkModel | null, provider: string, model: string): WorkModel | null {
+  const reasoningEffort = current?.reasoningEffort
+  if (!model && !reasoningEffort) return null
+  return { model, provider: (model && provider) || undefined, reasoningEffort }
+}
+
+/** A level picked ('' for the model's default), on the model picked or the Bot Chat's. */
+export function withWorkReasoning(current: WorkModel | null, level: string): WorkModel | null {
+  if (!current?.model && !level) return null
+  return { model: current?.model ?? '', provider: current?.provider, reasoningEffort: level || undefined }
 }

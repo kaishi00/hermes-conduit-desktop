@@ -13,6 +13,8 @@ export interface HelperSlot {
   caption: string
   provider: string
   model: string
+  /** Its own reasoning ('' for the chat's), Hermes' `auxiliary.<task>.reasoning_effort`. */
+  reasoningEffort: string
   /** A slot that follows another while unpinned: that slot's title. */
   follows?: string
 }
@@ -193,11 +195,24 @@ export function parseModelSettings(raw: unknown, profile = 'default'): ModelSett
       caption: builtIn(task)?.caption ?? str(row.hint),
       provider: str(row.provider),
       model: str(row.model),
+      reasoningEffort: str(row.reasoning_effort).trim(),
       follows: inherits ? (titles.get(inherits) ?? inherits) : undefined
     })
   }
   return { main: { provider: str(main.provider), model: str(main.model) }, slots }
 }
+
+/** A helper's reasoning levels, the phone's: no Ultra, which Hermes keeps for chats. */
+export const HELPER_REASONING_LEVELS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const
+
+/** The body that saves a helper's reasoning ('' back to the chat's: null clears it); its model stays. */
+export const helperReasoningBody = (slot: HelperSlot, level: string): Record<string, unknown> => ({
+  scope: 'auxiliary',
+  task: slot.task,
+  provider: hasOwnModel(slot) ? slot.provider : 'auto',
+  model: hasOwnModel(slot) ? slot.model : '',
+  reasoning_effort: level || null
+})
 
 /** A slot with a model of its own; "auto" with no model is the chat model. */
 export const hasOwnModel = (slot: HelperSlot) => !!slot.model && slot.provider !== 'auto'

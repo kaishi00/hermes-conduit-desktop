@@ -5,7 +5,9 @@ import { gateway } from '../gateway'
 import {
   hasOwnModel,
   helperSummary,
+  helperReasoningBody,
   helperSwitch,
+  HELPER_REASONING_LEVELS,
   intervalValue,
   parseInterval,
   parseModelSettings,
@@ -14,11 +16,12 @@ import {
   type ModelSettings
 } from '../state/helperModels'
 import { readConfig, updateConfig, withValue, type Http } from '../state/profileConfig'
-import { type ModelProviderRow } from '../state/models'
+import { REASONING_LEVELS, type ModelProviderRow } from '../state/models'
+import { readProfileReasoning, saveProfileReasoning } from '../state/profileReasoning'
 import { Icon } from './icons'
 import { FallbackModels } from './FallbackModels'
 import { ProvidersSection } from './ProvidersSection'
-import { ModelChooser } from './ModelChooser'
+import { ModelChooser, type ChooserReasoning } from './ModelChooser'
 import { useModelCatalog } from '../state/modelCatalog'
 import { ModelCatalogNote, RefreshModelsButton } from './ModelCatalogNote'
 import { useMouseBack } from '../state/mouseBack'
@@ -57,6 +60,8 @@ export function ModelsPage({ bots, profile: initialProfile, onBack }: Props) {
   const generation = useRef(0)
   /** Image generation's page: its backend and model, as in Skills & tools > Tools. */
   const [imageOpen, setImageOpen] = useState(false)
+  /** The chat model's reasoning, the profile's `agent.reasoning_effort`; null until read. */
+  const [chatReasoning, setChatReasoning] = useState<string | null>(null)
 
   const load = useCallback(async () => {
     const mine = ++generation.current
@@ -77,6 +82,34 @@ export function ModelsPage({ bots, profile: initialProfile, onBack }: Props) {
     const all = await gateway.rpc<{ providers?: ModelProviderRow[] }>('model.options', profile !== 'default' ? { profile } : {}).catch(() => null)
     if (generation.current === mine) setCatalog(all?.providers ? all.providers.flatMap(p => [p.slug, p.name]) : null)
   }, [profile])
+
+  useEffect(() => {
+    let current = true
+    setChatReasoning(null)
+    readProfileReasoning(configHttp, profile)
+      .then(level => {
+        if (current) setChatReasoning(level)
+      })
+      .catch(() => undefined)
+    return () => {
+      current = false
+    }
+  }, [profile])
+
+  const saveChatReasoning = async (level: string) => {
+    const before = chatReasoning
+    setChatReasoning(level)
+    setSaving('reasoning')
+    setSaveError(null)
+    try {
+      await saveProfileReasoning(configHttp, profile, level)
+    } catch (e) {
+      setChatReasoning(before)
+      setSaveError(t('Couldn’t save that change: {error}', { error: e instanceof Error ? e.message : String(e) }))
+    } finally {
+      setSaving(null)
+    }
+  }
 
   useEffect(() => {
     // The profile's settings as Hermes last gave them, until it answers again.
@@ -108,7 +141,13 @@ export function ModelsPage({ bots, profile: initialProfile, onBack }: Props) {
     }
   }
 
-  const picker = (key: string, value: { provider: string; model: string }, sameAsChats: boolean, onPick: (provider: string, model: string) => void) => {
+  const picker = (
+    key: string,
+    value: { provider: string; model: string },
+    sameAsChats: boolean,
+    onPick: (provider: string, model: string) => void,
+    reasoning?: ChooserReasoning
+  ) => {
     const current = value.model && value.provider !== 'auto' ? `${value.provider}\n${value.model}` : ''
     return (
       <ModelChooser
@@ -118,6 +157,7 @@ export function ModelsPage({ bots, profile: initialProfile, onBack }: Props) {
         emptyLabel={t('Default')}
         label={key}
         disabled={saving !== null || !modelCatalog.answered}
+        reasoning={reasoning}
         onChange={next => {
           const [provider = '', model = ''] = next.split('\n')
           onPick(provider, model)
@@ -165,9 +205,23 @@ export function ModelsPage({ bots, profile: initialProfile, onBack }: Props) {
             </h2>
             <div className="pset-row">
               <span>{t('New chats')}</span>
-              {picker(t('Chat model'), settings.main, false, (provider, model) => {
-                if (model) void assign('main', { scope: 'main', provider, model })
-              })}
+              {picker(
+                t('Chat model'),
+                settings.main,
+                false,
+                (provider, model) => {
+                  if (model) void assign('main', { scope: 'main', provider, model })
+                },
+                // The profile's reasoning, as the phone's Default model and Hermes' dashboard set it.
+                {
+                  value: chatReasoning ?? '',
+                  levels: REASONING_LEVELS,
+                  disabled: chatReasoning === null || saving !== null,
+                  onChange: level => {
+                    if (level && level !== chatReasoning) void saveChatReasoning(level)
+                  }
+                }
+              )}
             </div>
             <ModelCatalogNote catalog={modelCatalog} />
             <p className="meta">{t('New chats start on this model. A chat that’s already open keeps its own until you change it there.')}</p>
@@ -191,7 +245,17 @@ export function ModelsPage({ bots, profile: initialProfile, onBack }: Props) {
                       void assign(
                         slot.task,
                         model ? { scope: 'auxiliary', task: slot.task, provider, model } : { scope: 'auxiliary', task: slot.task, provider: 'auto', model: '' }
-                      )
+                      ),
+                    // Its own reasoning, as the phone's helper pages set it; a model picked keeps it.
+                    {
+                      value: slot.reasoningEffort,
+                      levels: HELPER_REASONING_LEVELS,
+                      inheritLabel: t('Same as chats'),
+                      disabled: saving !== null,
+                      onChange: level => {
+                        if (level !== slot.reasoningEffort) void assign(slot.task, helperReasoningBody(slot, level))
+                      }
+                    }
                   )}
                 </div>
                 {slot.caption ? <p className="meta">{slot.caption}</p> : null}

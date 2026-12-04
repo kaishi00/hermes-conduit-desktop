@@ -30,7 +30,10 @@ interface Props {
 export interface ChooserReasoning {
   value: string
   levels: readonly string[]
-  inheritLabel: string
+  /** What no level is called ("Same as chats"); left out where the setting always has one (the chat model, a bot's). */
+  inheritLabel?: string
+  /** The level isn't read yet. */
+  disabled?: boolean
   onChange: (value: string) => void
 }
 
@@ -289,16 +292,23 @@ function ModelChooserPage({
   )
 }
 
-/** The setting's reasoning in the top card: the rising bars at its own levels (a saved level it doesn't list stays), its inherit choice under them. */
+/** The setting's reasoning in the top card: the rising bars at its own levels (a saved level it doesn't list stays), its inherit choice, where it has one, under them. */
 function ReasoningChoice({ reasoning }: { reasoning: ChooserReasoning }) {
   const levels = reasoning.value && !reasoning.levels.includes(reasoning.value) ? [...reasoning.levels, reasoning.value] : reasoning.levels
   return (
     <>
-      <ReasoningBars levels={levels} value={reasoning.value} unsetTitle={reasoning.inheritLabel} onPick={reasoning.onChange} />
-      <button className={`model-inherit${!reasoning.value ? ' on' : ''}`} aria-pressed={!reasoning.value} onClick={() => reasoning.onChange('')}>
-        <Icon name={!reasoning.value ? 'check' : 'chevron'} />
-        {reasoning.inheritLabel}
-      </button>
+      <ReasoningBars levels={levels} value={reasoning.value} disabled={reasoning.disabled} unsetTitle={reasoning.inheritLabel} onPick={reasoning.onChange} />
+      {reasoning.inheritLabel ? (
+        <button
+          className={`model-inherit${!reasoning.value ? ' on' : ''}`}
+          aria-pressed={!reasoning.value}
+          disabled={reasoning.disabled}
+          onClick={() => reasoning.onChange('')}
+        >
+          <Icon name={!reasoning.value ? 'check' : 'chevron'} />
+          {reasoning.inheritLabel}
+        </button>
+      ) : null}
     </>
   )
 }

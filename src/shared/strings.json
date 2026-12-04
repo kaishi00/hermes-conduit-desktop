@@ -4649,6 +4649,21 @@
     "zh-Hans": "回复",
     "zh-Hant": "回覆"
   },
+  "Same as Start From": {
+    "de": "Wie „Ausgehend von“",
+    "es": "Igual que Empezar desde",
+    "fr": "Comme Partir de",
+    "id": "Sama dengan Mulai dari",
+    "it": "Come Parti da",
+    "ja": "作成元と同じ",
+    "ko": "시작 기준과 같음",
+    "pl": "Jak w Zacznij od",
+    "pt-BR": "Igual a Começar de",
+    "ru": "Как в «Начать с»",
+    "tr": "Başlangıç ile aynı",
+    "zh-Hans": "与“起始于”相同",
+    "zh-Hant": "與「起始於」相同"
+  },
   "Show the last {count} days": {
     "de": "Letzte {count} Tage zeigen",
     "es": "Mostrar los últimos {count} días",
@@ -4693,6 +4708,21 @@
     "tr": "Görev kimliği",
     "zh-Hans": "任务 ID",
     "zh-Hant": "任務 ID"
+  },
+  "The reasoning was not saved.": {
+    "de": "Das Denkniveau wurde nicht gespeichert.",
+    "es": "No se guardó el razonamiento.",
+    "fr": "Le raisonnement n’a pas été enregistré.",
+    "id": "Penalaran tidak disimpan.",
+    "it": "Il ragionamento non è stato salvato.",
+    "ja": "推論レベルは保存されませんでした。",
+    "ko": "추론 수준이 저장되지 않았습니다.",
+    "pl": "Nie zapisano rozumowania.",
+    "pt-BR": "O raciocínio não foi salvo.",
+    "ru": "Уровень рассуждений не сохранён.",
+    "tr": "Akıl yürütme kaydedilmedi.",
+    "zh-Hans": "推理级别未保存。",
+    "zh-Hant": "推理等級未儲存。"
   },
   "The worker asks": {
     "de": "Der Worker fragt",

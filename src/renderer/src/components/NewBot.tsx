@@ -22,6 +22,8 @@ import { StarterFaceArt } from './StarterFaceArt'
 import { Icon } from './icons'
 import { ModelChooser } from './ModelChooser'
 import { useModelCatalog } from '../state/modelCatalog'
+import { REASONING_LEVELS } from '../state/models'
+import { saveProfileReasoning } from '../state/profileReasoning'
 import { ModelCatalogNote, RefreshModelsButton } from './ModelCatalogNote'
 import { mayMove, movingPicture, TooLargeError } from '../state/movingPicture'
 import type { HostBadge, NewBotCarry } from '../state/keptHosts'
@@ -68,6 +70,8 @@ export function NewBot({ bots, protocol, onClose, onCreated, dashboards, onCreat
   const [face, setFace] = useState(() => carried?.face ?? nextFreeFace(bots))
   const [picture, setPicture] = useState<string | null>(carried?.picture ?? null)
   const [pick, setPick] = useState('')
+  /** The new bot's reasoning; '' keeps its Start From profile's. */
+  const [reasoning, setReasoning] = useState('')
   const [cloneFrom, setCloneFrom] = useState(MAIN_PROFILE)
   const [shareAuth, setShareAuth] = useState(carried?.shareAuth ?? true)
   // The dashboard it's made on: the one on screen until another is picked.
@@ -160,6 +164,10 @@ export function NewBot({ bots, protocol, onClose, onCreated, dashboards, onCreat
     }
     if (!lookSaved || (picture && !photoSaved)) warnings.push(t('The bot was created, but its picture or look was not saved. Edit the bot to try again.'))
     if (!modelPinned(params, created)) warnings.push(t('The model was not saved.'))
+    // In its config, as Edit Bot saves it: `profiles.create` takes no level.
+    if (reasoning) {
+      await saveProfileReasoning(gateway.http, slug, reasoning).catch(() => warnings.push(t('The reasoning was not saved.')))
+    }
     // The bot can use Conduit's features from the start: its profile gets the plugin turned on (issue 2803).
     const pluginWarning = await turnOnPluginForNewBot(gateway.http, slug, !cloneFrom.trim())
     if (pluginWarning) warnings.push(pluginWarning)
@@ -324,7 +332,15 @@ export function NewBot({ bots, protocol, onClose, onCreated, dashboards, onCreat
             {t('Model')}
             <RefreshModelsButton catalog={catalog} />
           </h2>
-          <ModelChooser value={pick} onChange={setPick} providers={providers} defaultLabel={t('Default')} label={t('Model')} disabled={!catalog.answered} />
+          <ModelChooser
+            value={pick}
+            onChange={setPick}
+            providers={providers}
+            defaultLabel={t('Default')}
+            label={t('Model')}
+            disabled={!catalog.answered}
+            reasoning={{ value: reasoning, levels: REASONING_LEVELS, inheritLabel: t('Same as Start From'), onChange: setReasoning }}
+          />
           <ModelCatalogNote catalog={catalog} />
         </section>
 

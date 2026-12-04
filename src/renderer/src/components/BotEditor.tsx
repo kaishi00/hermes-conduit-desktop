@@ -38,6 +38,9 @@ import { StarterFaceArt } from './StarterFaceArt'
 import { Icon } from './icons'
 import { ModelChooser } from './ModelChooser'
 import { useModelCatalog } from '../state/modelCatalog'
+import { REASONING_LEVELS } from '../state/models'
+import { readProfileReasoning, saveProfileReasoning } from '../state/profileReasoning'
+import type { Http } from '../state/profileConfig'
 import { ModelCatalogNote, RefreshModelsButton } from './ModelCatalogNote'
 import { ask, askText } from '../state/dialogs'
 import { categoryNamesOf, cleanName, editCategoryPatch, sameCategory } from '../state/botCategories'
@@ -125,6 +128,9 @@ export function BotEditor({ bot, among = [], onClose, onSaved }: Props) {
   const glowShown = glowOf(bot.name)
   const glowValue = /^#[0-9a-f]{6}$/i.test(glowShown) ? glowShown : faceHex(starterFace(draft.face ?? bot.face))
   const update = (patch: Partial<Draft>) => setDraft(current => ({ ...current, ...patch }))
+  /** The bot's reasoning, its profile's `agent.reasoning_effort`: as saved (null until read) and as picked. */
+  const [reasoning, setReasoning] = useState<{ saved: string | null; picked: string }>({ saved: null, picked: '' })
+  const reasoningChanged = reasoning.saved !== null && !!reasoning.picked && reasoning.picked !== reasoning.saved
 
   const loadDetails = async () => {
     setDetailsError(null)
@@ -148,8 +154,19 @@ export function BotEditor({ bot, among = [], onClose, onSaved }: Props) {
     }
   }
 
+  /** Its reasoning isn't in `profiles.describe`: read from its config; a level picked meanwhile stays. */
+  const loadReasoning = async () => {
+    try {
+      const saved = await readProfileReasoning(configHttp, bot.name)
+      setReasoning(current => ({ saved, picked: current.picked || saved }))
+    } catch {
+      // The bars stay waiting; a save writes nothing for them.
+    }
+  }
+
   useEffect(() => {
     void loadDetails()
+    void loadReasoning()
   }, [bot.name])
 
   const modelValue = draft.provider && draft.model ? `${draft.provider}\n${draft.model}` : ''
@@ -173,6 +190,7 @@ export function BotEditor({ bot, among = [], onClose, onSaved }: Props) {
   const changed = useMemo(() => {
     if (Object.keys(metaPatch(bot, draft)).length || draft.picture || draft.removePicture) return true
     if (editCategoryPatch(bot.category, draft.category, among)) return true
+    if (reasoningChanged) return true
     if (!details) return draft.description.trim() !== (bot.description ?? '').trim()
     return (
       draft.description.trim() !== details.description.trim() ||
@@ -180,7 +198,7 @@ export function BotEditor({ bot, among = [], onClose, onSaved }: Props) {
       (!!draft.provider && !!draft.model && (draft.provider !== details.provider || draft.model !== details.model)) ||
       (!!draft.capabilities && Object.keys(capabilityParams(details.capabilities, draft.capabilities)).length > 0)
     )
-  }, [bot, draft, details, among])
+  }, [bot, draft, details, among, reasoningChanged])
 
   /** Writes the look again over Hermes' newest copy, once, after another client wrote it first. */
   const retryMeta = async (patch: Record<string, unknown>) => {
@@ -258,6 +276,15 @@ export function BotEditor({ bot, among = [], onClose, onSaved }: Props) {
           avatarChanged(bot.name)
         } catch {
           problems.push(t('The picture was not removed.'))
+        }
+      }
+      // Beside the model, in the bot's config: `profiles.configure` takes no level.
+      if (reasoningChanged) {
+        try {
+          await saveProfileReasoning(configHttp, bot.name, reasoning.picked)
+          setReasoning(current => ({ ...current, saved: current.picked }))
+        } catch {
+          problems.push(t('The reasoning was not saved.'))
         }
       }
       if (details && draft.provider && draft.model && (draft.provider !== details.provider || draft.model !== details.model)) {
@@ -485,6 +512,15 @@ export function BotEditor({ bot, among = [], onClose, onSaved }: Props) {
               emptyLabel={t('Default')}
               label={t('Model')}
               disabled={!catalog.answered || !details}
+              // What its new chats and workstreams think at, as on the phone.
+              reasoning={{
+                value: reasoning.picked,
+                levels: REASONING_LEVELS,
+                disabled: reasoning.saved === null,
+                onChange: level => {
+                  if (level) setReasoning(current => ({ ...current, picked: level }))
+                }
+              }}
               onChange={next => {
                 const [provider = '', model = ''] = next.split('\n')
                 update({ provider, model })
@@ -521,3 +557,5 @@ export function BotEditor({ bot, among = [], onClose, onSaved }: Props) {
     </main>
   )
 }
+
+const configHttp: Http = (method, path, body) => gateway.http(method, path, body)

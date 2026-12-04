@@ -1,13 +1,16 @@
 import { useEffect, useState } from 'react'
 import { t } from '@shared/i18n'
 import { gateway } from '../gateway'
-import type { ModelProviderRow } from '../state/models'
+import { REASONING_LEVELS, type ModelProviderRow } from '../state/models'
 import { ModelChooser } from './ModelChooser'
 import { WORK, workPath } from '../state/work'
 import {
   approvalsCaption,
   coordinationCaption,
   modelBody,
+  workModelValue,
+  withWorkModel,
+  withWorkReasoning,
   parseWorkSettings,
   policyCaption,
   policyChoices,
@@ -87,7 +90,7 @@ export function BotWorkSettings({ bot, botName, providers }: Props) {
 
   const on = settings.policy !== 'off'
   const steps = quickStepsChoices(settings)
-  const modelValue = settings.model ? `${settings.model.provider ?? ''}\n${settings.model.model}` : ''
+  const modelValue = workModelValue(settings.model)
 
   return (
     <>
@@ -212,9 +215,20 @@ export function BotWorkSettings({ bot, botName, providers }: Props) {
               defaultLabel={t('Same as Bot Chat')}
               label={t('Workstream Model')}
               disabled={saving}
+              // Hermes' per-session reasoning, as on the phone: on Same as Bot Chat, the Bot Chat's model at this level.
+              reasoning={{
+                value: settings.model?.reasoningEffort ?? '',
+                levels: REASONING_LEVELS,
+                inheritLabel: t('Default'),
+                disabled: saving,
+                onChange: level => {
+                  const pick = withWorkReasoning(settings.model, level)
+                  void save({ workstream_model: modelBody(pick) }, { model: pick })
+                }
+              }}
               onChange={next => {
                 const [provider = '', model = ''] = next.split('\n')
-                const pick = model ? { model, provider: provider || undefined } : null
+                const pick = withWorkModel(settings.model, provider, model)
                 void save({ workstream_model: modelBody(pick) }, { model: pick })
               }}
             />
