@@ -1362,7 +1362,13 @@ export class SharedBrowser {
         this.knownKeys().delete(key)
         cleared.push(key)
       } catch {
-        // Its storage couldn't be emptied now: its key stays, so removing the host again tries it once more.
+        // Its storage couldn't be emptied now: its key stays listed, so removing the host again tries it
+        // once more. A key that came from the kept tabs alone is written down here, since clear() has
+        // already dropped it from them.
+        if (!this.knownKeys().has(key)) {
+          this.knownKeys().add(key)
+          this.writeKeys()
+        }
       }
     }
     if (cleared.length) this.writeKeys()

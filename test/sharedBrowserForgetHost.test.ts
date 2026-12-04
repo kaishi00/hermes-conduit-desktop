@@ -109,6 +109,19 @@ describe('a dashboard removed from this computer (desktop#1202)', () => {
     expect(mock.cleared.sort()).toEqual([browserPartition(home), browserPartition(work)].sort())
   })
 
+  it('keeps a kept-only key whose clear fails, so a later removal tries it again', async () => {
+    writeFileSync(keptFile(), JSON.stringify({ [home]: { tabs: [{ url: 'https://example.com/', title: 'Example' }], active: 0 } }))
+    const shared = browser()
+    mock.failing = browserPartition(home)
+    expect(await shared.forgetHost(HOST)).toEqual([])
+    // The failure is written down: `clear` has already dropped its kept tabs, so nothing else names it.
+    expect(readKeys()).toEqual([home])
+    mock.failing = ''
+    expect(await shared.forgetHost(HOST)).toEqual([home])
+    expect(mock.cleared).toEqual([browserPartition(home)])
+    expect(readKeys()).toEqual([])
+  })
+
   it('keeps the other dashboard’s keys, and clears nothing for a dashboard that never had a browser', async () => {
     const shared = browser()
     shared.session(work)
