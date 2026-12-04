@@ -28,10 +28,16 @@ export function isMermaidClass(className: unknown): boolean {
   return typeof className === 'string' && /(^|\s)language-mermaid(\s|$)/.test(className)
 }
 
-/** The diagram's SVG, drawn by Mermaid in the light or dark look; throws what Mermaid refused. */
-/** A diagram drawn before in this look and source, or undefined; a hit counts as a use, so a diagram kept open stays kept. */
-export function keptMermaid(source: string, light: boolean): string | undefined {
-  const key = `${light ? 'default' : 'dark'}\n${source}`
+const keptKey = (source: string, light: boolean) => `${light ? 'default' : 'dark'}\n${source}`
+
+/** A diagram drawn before in this look and source, or undefined, leaving the kept order as it is (safe in a render). */
+export function peekMermaid(source: string, light: boolean): string | undefined {
+  return kept.get(keptKey(source, light))
+}
+
+/** As peekMermaid, and a hit counts as a use, so a diagram kept in use outlives ones drawn since. */
+function takeKept(source: string, light: boolean): string | undefined {
+  const key = keptKey(source, light)
   const hit = kept.get(key)
   if (hit !== undefined) {
     kept.delete(key)
@@ -40,24 +46,34 @@ export function keptMermaid(source: string, light: boolean): string | undefined 
   return hit
 }
 
+/** Mermaid, imported once; an import that failed (a chunk that didn't load) is tried again by the next draw. */
+function loadMermaid(): Promise<Mermaid> {
+  const attempt = (loading ??= import('mermaid').then(m => m.default))
+  attempt.catch(() => {
+    if (loading === attempt) loading = null
+  })
+  return attempt
+}
+
 /** One draw at a time: Mermaid's look is global, so a draw started in one look never finishes in another. */
 let queue: Promise<unknown> = Promise.resolve()
 
+/** The diagram's SVG, drawn by Mermaid in the light or dark look; throws what Mermaid refused. */
 export function drawMermaid(source: string, light: boolean): Promise<string> {
-  const hit = keptMermaid(source, light)
+  const hit = takeKept(source, light)
   if (hit !== undefined) return Promise.resolve(hit)
   const turn = queue.then(async () => {
     const look = light ? 'default' : 'dark'
-    const again = keptMermaid(source, light)
+    const again = takeKept(source, light)
     if (again !== undefined) return again
-    const mermaid = await (loading ??= import('mermaid').then(m => m.default))
+    const mermaid = await loadMermaid()
     if (configured !== look) {
       // `strict`: no script or click handlers in the SVG, and its labels sanitized.
       mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: look, suppressErrorRendering: true, fontFamily: 'inherit' })
       configured = look
     }
     const { svg } = await mermaid.render(`conduit-mermaid-${++drawn}`, source)
-    kept.set(`${look}\n${source}`, svg)
+    kept.set(keptKey(source, light), svg)
     if (kept.size > KEPT_MAX) kept.delete(kept.keys().next().value!)
     return svg
   })
@@ -73,14 +89,14 @@ export function MermaidDiagram({ source, fallback }: { source: string; fallback:
   const key = `${light}\n${source}`
   // A diagram drawn before shows from the first frame, with no wait and no flash of its source.
   const [shown, setShown] = useState<{ key: string; svg?: string; failed?: true } | null>(() => {
-    const svg = keptMermaid(source, light)
+    const svg = peekMermaid(source, light)
     return svg === undefined ? null : { key, svg }
   })
   useEffect(() => {
     let live = true
-    const hit = keptMermaid(source, light)
+    const hit = peekMermaid(source, light)
     if (hit !== undefined) {
-      setShown({ key, svg: hit })
+      setShown(current => (current?.key === key && current.svg === hit ? current : { key, svg: hit }))
       return
     }
     const timer = setTimeout(() => {

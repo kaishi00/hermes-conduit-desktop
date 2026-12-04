@@ -92,4 +92,46 @@ describe('a Mermaid block in Markdown (desktop issue 1043)', () => {
     const tail = order.slice(order.indexOf('render graph TD\n  L1'))
     expect(tail).toEqual(['render graph TD\n  L1', 'init dark', 'render graph TD\n  D1'])
   })
+
+  it('draws one source again in the other look, with that look', async () => {
+    const { drawMermaid } = (await import(/* @vite-ignore */ diagramPath)) as { drawMermaid: (source: string, light: boolean) => Promise<string> }
+    render.mockResolvedValue({ svg: '<svg/>' })
+    await drawMermaid('graph TD\n  Both', true)
+    await drawMermaid('graph TD\n  Both', false)
+    await drawMermaid('graph TD\n  Both', true)
+    expect(render.mock.calls.filter(c => c[1] === 'graph TD\n  Both')).toHaveLength(2)
+    expect(initialize.mock.calls.map(c => (c[0] as { theme: string }).theme).slice(-2)).toEqual(['default', 'dark'])
+  })
+
+  it('keeps a diagram in use past ones drawn after it, and lets the oldest unused one go', async () => {
+    const { drawMermaid, peekMermaid } = (await import(/* @vite-ignore */ diagramPath)) as {
+      drawMermaid: (source: string, light: boolean) => Promise<string>
+      peekMermaid: (source: string, light: boolean) => string | undefined
+    }
+    render.mockImplementation(async (_id: string, source: string) => ({ svg: `<svg>${source}</svg>` }))
+    await drawMermaid('graph TD\n  First', true)
+    await drawMermaid('graph TD\n  Second', true)
+    for (let i = 0; i < 38; i++) await drawMermaid(`graph TD\n  Fill${i}`, true)
+    // First is used again, so Second is now the oldest unused one.
+    await drawMermaid('graph TD\n  First', true)
+    await drawMermaid('graph TD\n  Newest', true)
+    expect(peekMermaid('graph TD\n  First', true)).toBe('<svg>graph TD\n  First</svg>')
+    expect(peekMermaid('graph TD\n  Second', true)).toBeUndefined()
+  })
+
+  it('tries the import again on the next draw after a load fails', async () => {
+    vi.resetModules()
+    let fail = true
+    vi.doMock('mermaid', () => {
+      if (fail) throw new Error('chunk failed to load')
+      return { default: { render: (...args: unknown[]) => render(...args), initialize: (...args: unknown[]) => initialize(...args) } }
+    })
+    const { drawMermaid } = (await import(/* @vite-ignore */ diagramPath)) as { drawMermaid: (source: string, light: boolean) => Promise<string> }
+    await expect(drawMermaid('graph TD\n  Retry', true)).rejects.toThrow()
+    fail = false
+    vi.resetModules()
+    render.mockResolvedValue({ svg: '<svg data-retried="yes"/>' })
+    await expect(drawMermaid('graph TD\n  Retry', true)).resolves.toContain('data-retried')
+    vi.doUnmock('mermaid')
+  })
 })

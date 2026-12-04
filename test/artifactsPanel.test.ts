@@ -410,6 +410,34 @@ describe('the Artifacts page: pictures the phone shows (Eric, 2026-11-29)', () =
     expect(farPaths.filter(p => p.startsWith('/api/fs/read-data-url')).every(p => !p.includes('profile='))).toBe(true)
     act(() => root.unmount())
   })
+  it("says when only the start of another dashboard's long Markdown file is shown, read in that host's profile", async () => {
+    http.mockImplementation(async () => ({ ok: true, items: [], next_before: null }))
+    ;(window as unknown as { conduit: unknown }).conduit = {
+      keptHttp: async (_url: string, path: string) => {
+        farPaths.push(path)
+        if (path === '/api/profiles') return { ok: true, result: { profiles: [{ name: 'default' }] } }
+        if (path.startsWith('/api/fs/read-text')) return { ok: true, result: { text: '# Far notes', truncated: true } }
+        return { ok: true, result: { ok: true, items: [{ ...row('/far/notes.md', 1_000), kind: 'document' }], next_before: null } }
+      }
+    }
+    const { host, root } = await render({
+      profile: 'furina',
+      kept: [{ url: FAR, state: 'live' }],
+      dashboards: [
+        { url: 'https://here.example', name: 'Here', badge: null },
+        { url: FAR, name: 'Far', badge: null }
+      ]
+    })
+    const notes = [...host.querySelectorAll('.artifact-row')].find(r => r.querySelector('.artifact-name')?.textContent === 'notes.md')!
+    act(() => notes.querySelector<HTMLButtonElement>('.artifact-main')!.click())
+    await settle()
+    expect(host.querySelector('.ws-viewer .ws-markdown h1')?.textContent).toBe('Far notes')
+    expect(host.querySelector('.ws-viewer')?.textContent).toContain('Only the start of this file is shown.')
+    const reads = farPaths.filter(p => p.startsWith('/api/fs/read-text'))
+    expect(reads.length).toBe(1)
+    expect(reads[0]).not.toContain('profile=')
+    act(() => root.unmount())
+  })
 })
 
 describe('the Artifacts page: desktop#790 review leftovers', () => {
