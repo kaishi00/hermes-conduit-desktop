@@ -307,6 +307,14 @@ describe("the chat's pictures, oldest first", () => {
     ).toEqual([{ kind: 'here', src: 'https://x.test/ref.png', name: 'chart' }])
   })
 
+  it('resolves a repeated definition to the first address, the one the transcript draws', async () => {
+    const { chatPictures } = (await import(/* @vite-ignore */ chatPicturesPath)) as { chatPictures: (items: unknown[]) => unknown[] }
+    const reply = ['![chart][c]', '', '[c]: https://x.test/first.png', '[c]: https://x.test/second.png'].join('\n')
+    expect(chatPictures([{ kind: 'assistant', key: 'a1', streaming: false, text: reply }])).toEqual([
+      { kind: 'here', src: 'https://x.test/first.png', name: 'chart' }
+    ])
+  })
+
   it('draws no <img> for a web address thumbnail until it comes into view', async () => {
     const watched: { element: Element; fire: () => void }[] = []
     class Observer {

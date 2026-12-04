@@ -23,23 +23,38 @@ export function pagedPictureAddress(src: string): boolean {
 // (a fence line quoted in a blockquote included). The parse knows both; a text scan did not.
 const NOT_A_PICTURE = new Set(['link', 'linkReference', 'code', 'inlineCode'])
 
-/** Every link definition's address, by its identifier, so `![alt][ref]` reads as the picture it draws. */
-function definedAddresses(tree: MarkdownNode, into = new Map<string, string>()): Map<string, string> {
-  if (tree.type === 'definition' && tree.identifier && tree.url) into.set(tree.identifier, tree.url)
-  for (const child of tree.children ?? []) definedAddresses(child, into)
-  return into
+/**
+ * One walk for both: the pictures the reply draws that could open larger, and the
+ * link definitions, so `![alt][ref]` reads as the picture it draws. A definition's
+ * first address is the one the transcript uses; a later duplicate is ignored, as
+ * react-markdown's own definition map does.
+ */
+function collectPictures(node: MarkdownNode, pictures: MarkdownNode[], defined: Map<string, string>): void {
+  if (NOT_A_PICTURE.has(node.type)) return
+  if (node.type === 'definition') {
+    if (node.identifier && node.url && !defined.has(node.identifier)) defined.set(node.identifier, node.url)
+    return
+  }
+  if (node.type === 'image' || node.type === 'imageReference') {
+    pictures.push(node)
+    return
+  }
+  for (const child of node.children ?? []) collectPictures(child, pictures, defined)
 }
 
 /** The pictures a parsed reply draws that open larger, in drawing order. */
-function picturesOf(node: MarkdownNode, defined: Map<string, string>, into: ChatPicture[]): void {
-  if (NOT_A_PICTURE.has(node.type)) return
-  const address =
-    node.type === 'image' ? node.url : node.type === 'imageReference' && node.identifier ? defined.get(node.identifier) : undefined
-  if (address !== undefined) {
-    if (pagedPictureAddress(address)) into.push({ kind: 'here', src: address, name: node.alt?.trim() || t('Image') })
-    return
+function drawnPictures(tree: MarkdownNode): ChatPicture[] {
+  const found: MarkdownNode[] = []
+  const defined = new Map<string, string>()
+  collectPictures(tree, found, defined)
+  const pictures: ChatPicture[] = []
+  for (const node of found) {
+    const address =
+      node.type === 'image' ? node.url : node.identifier ? defined.get(node.identifier) : undefined
+    if (address !== undefined && pagedPictureAddress(address))
+      pictures.push({ kind: 'here', src: address, name: node.alt?.trim() || t('Image') })
   }
-  for (const child of node.children ?? []) picturesOf(child, defined, into)
+  return pictures
 }
 
 /**
@@ -49,10 +64,7 @@ function picturesOf(node: MarkdownNode, defined: Map<string, string>, into: Chat
  */
 export function markdownPictures(text: string): ChatPicture[] {
   if (!text.includes('![')) return []
-  const tree = replyMarkdown(text)
-  const pictures: ChatPicture[] = []
-  picturesOf(tree, definedAddresses(tree), pictures)
-  return pictures
+  return drawnPictures(replyMarkdown(text))
 }
 
 /** A reply's pictures in the order its blocks draw them. */
