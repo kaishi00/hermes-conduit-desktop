@@ -35,6 +35,7 @@ describe('In messages (desktop#1254)', () => {
   it('opens a held chat’s row menu where the right-click was, and none for a chat the list doesn’t hold', async () => {
     const path = '../src/renderer/src/components/ChatList.tsx'
     const { ChatList } = (await import(/* @vite-ignore */ path)) as { ChatList: unknown }
+    const onRename = vi.fn()
     const host = document.createElement('div')
     document.body.append(host)
     const root = createRoot(host)
@@ -51,7 +52,7 @@ describe('In messages (desktop#1254)', () => {
           onSelect: () => {},
           onNewChat: () => {},
           onPin: async () => true,
-          onRename: () => {},
+          onRename,
           onArchive: async () => true
         } as never)
       )
@@ -80,10 +81,29 @@ describe('In messages (desktop#1254)', () => {
     expect(menu.style.top).toBe('640px')
     expect([...menu.querySelectorAll('[role="menuitem"]')].some(b => b.textContent === 'Rename')).toBe(true)
 
+    // Rename edits the match in place: it is the chat's only row on screen.
+    const rename = [...menu.querySelectorAll('[role="menuitem"]')].find(b => b.textContent === 'Rename') as HTMLElement
+    act(() => rename.click())
+    const editor = group.querySelector('input.row-rename') as HTMLInputElement
+    expect(editor).not.toBeNull()
+    expect(editor.value).toBe('Beta')
+    act(() => {
+      setValue.call(editor, 'Beta setup')
+      editor.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    act(() => editor.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })))
+    expect(onRename).toHaveBeenCalledWith(expect.objectContaining({ id: 'b' }), 'Beta setup')
+    expect(group.querySelector('input.row-rename')).toBeNull()
+
+    // The ⋯ button opens the same menu, for the keyboard; only the held match has one.
+    const heldWraps = [...group.querySelectorAll('.row-wrap')] as HTMLElement[]
+    expect(heldWraps.map(w => !!w.querySelector('.row-more'))).toEqual([true, false])
+    act(() => (heldWraps[0].querySelector('.row-more') as HTMLElement).click())
+    expect(host.querySelector('.row-menu')).not.toBeNull()
     act(() => window.dispatchEvent(new MouseEvent('click')))
     expect(host.querySelector('.row-menu')).toBeNull()
     const unheld = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 120, clientY: 700 })
-    act(() => wraps[1].dispatchEvent(unheld))
+    act(() => heldWraps[1].dispatchEvent(unheld))
     expect(unheld.defaultPrevented).toBe(false)
     expect(host.querySelector('.row-menu')).toBeNull()
     act(() => root.unmount())

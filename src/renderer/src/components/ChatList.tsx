@@ -1170,13 +1170,17 @@ export function ChatList({
                 </span>
               ) : null}
             </div>
-            {contentMatches.map(match => (
-              // A chat the list holds keeps its row's right-click menu, opened where the click was (desktop#1254), as the phone's match keeps its row actions.
+            {contentMatches.map(match => {
+              // A chat the list holds keeps its row's actions (desktop#1254), as the phone's match keeps its row actions:
+              // the right-click menu at the click, the ⋯ button, and Rename's editor in place, since the match is its only row on screen.
+              const acts = hasActions && match.known
+              const renamingThis = acts && renaming?.id === match.row.id
+              return (
               <div
                 key={match.key}
                 className="row-wrap"
                 onContextMenu={
-                  hasActions && match.known
+                  acts
                     ? e => {
                         e.preventDefault()
                         rowHandlers.menuAt(match.row, e.clientX, e.clientY)
@@ -1184,6 +1188,20 @@ export function ChatList({
                     : undefined
                 }
               >
+                {renamingThis ? (
+                  <input
+                    className="row-rename"
+                    aria-label={t('Rename')}
+                    autoFocus
+                    value={renaming!.title}
+                    onChange={e => rowHandlers.rename(match.row.id, e.target.value)}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter') rowHandlers.finishRename(true)
+                      else if (e.key === 'Escape') rowHandlers.finishRename(false)
+                    }}
+                    onBlur={() => rowHandlers.finishRename(true)}
+                  />
+                ) : (
                 <button
                   className="row"
                   aria-current={match.row.id === selectedId ? 'true' : undefined}
@@ -1200,8 +1218,25 @@ export function ChatList({
                     {match.snippet.map((run, i) => (run.match ? <mark key={i}>{run.text}</mark> : <span key={i}>{run.text}</span>))}
                   </span>
                 </button>
+                )}
+                {acts && !renamingThis ? (
+                  <button
+                    className="row-more"
+                    aria-label={t('More')}
+                    title={t('More')}
+                    aria-haspopup="menu"
+                    onClick={e => {
+                      e.stopPropagation()
+                      const box = e.currentTarget.getBoundingClientRect()
+                      rowHandlers.toggleMenu(match.row, box.right, box.bottom)
+                    }}
+                  >
+                    <Icon name="more" />
+                  </button>
+                ) : null}
               </div>
-            ))}
+              )
+            })}
           </div>
         ) : null}
         {rows && query.trim() && !sections.length && !contentMatches.length && !content.searching ? (
