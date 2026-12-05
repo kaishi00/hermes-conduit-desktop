@@ -13021,6 +13021,31 @@ button.secondary.danger {
   padding: 4px 4px 4px 12px;
 }
 
+/* What a category heading hides (folded, or past Show more): an unread dot and the approvals waiting, after its name. */
+.sect-head .sect-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sect-head .sect-unread {
+  flex: none;
+  margin: 0 0 0 4px;
+}
+
+.sect-head .sect-waiting {
+  flex: none;
+  margin-left: 4px;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.sect-head .sect-waiting::before {
+  width: 6px;
+  height: 6px;
+}
+
 .sect-more {
   flex: none;
   display: inline-grid;

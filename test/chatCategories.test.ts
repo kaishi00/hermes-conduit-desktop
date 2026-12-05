@@ -14,6 +14,7 @@ import {
   refilingChats,
   useChatCategories,
   withCategoryHeadings,
+  hiddenCategoryMarks,
   type ChatCategories
 } from '../src/renderer/src/state/chatCategories'
 
@@ -197,10 +198,39 @@ describe('chat categories (issue 3658)', () => {
     const out = withCategoryHeadings(sections, categories, options)
     expect(out.map(s => s.key)).toEqual(['date:pinned', 'cat:work', 'date:today'])
     expect(out[1]!.rows.map(r => r.id)).toEqual(['r0', 'r1', 'r2', 'r3', 'r4', 'r5'])
+    expect(out[1]!.allRows?.map(r => r.id)).toEqual(['r0', 'r1', 'r2', 'r3', 'r4', 'r5'])
     expect(out[2]!.rows.map(r => r.id)).toEqual(['r6'])
     const withoutOpen = withCategoryHeadings(sections, categories, { ...options, openId: null })
     expect(withoutOpen[1]).toMatchObject({ hidden: 1, category: 'Work', profile: 'cat:work' })
     expect(withCategoryHeadings(sections, categories, { ...options, showsAll: () => true })[1]).toMatchObject({ hidden: 0, extra: 1 })
+  })
+
+  it("puts today's unfiled chats above the headings and older days below them", () => {
+    const categories: ChatCategories = { order: [], chats: { default: { f: 'Work' } } }
+    const sections = [
+      { title: 'Pinned', key: 'date:pinned', rows: [{ id: 'p' }] },
+      { title: 'Today', key: 'date:today', rows: [{ id: 'f' }, { id: 'new' }] },
+      { title: 'Yesterday', key: 'date:yesterday', rows: [{ id: 'old' }] }
+    ]
+    const options = { fileable: () => true, showsAll: () => false, openId: null, pinnedKey: 'date:pinned', freshKey: 'date:today' }
+    const out = withCategoryHeadings(sections, categories, options)
+    expect(out.map(s => s.key)).toEqual(['date:pinned', 'date:today', 'cat:work', 'date:yesterday'])
+    expect(out[1]!.rows.map(r => r.id)).toEqual(['new'])
+    // Every chat of today filed: no Today section, the headings come straight after Pinned.
+    const allFiled: ChatCategories = { order: [], chats: { default: { f: 'Work', new: 'Work' } } }
+    expect(withCategoryHeadings(sections, allFiled, options).map(s => s.key)).toEqual(['date:pinned', 'cat:work', 'date:yesterday'])
+  })
+
+  it("counts the unread and waiting chats a heading hides, folded or past Show more", () => {
+    const rows = Array.from({ length: 7 }, (_, i) => ({ id: `r${i}` }))
+    const section = { title: 'Work', key: 'cat:work', category: 'Work', rows: rows.slice(0, 5), allRows: rows }
+    const unread = (r: { id: string }) => ['r1', 'r6'].includes(r.id)
+    const waiting = (r: { id: string }) => r.id === 'r5' || r.id === 'r2'
+    // Open: only r5 and r6 are past Show more.
+    expect(hiddenCategoryMarks(section, false, unread, waiting)).toEqual({ unread: 1, waiting: 1 })
+    // Folded: every chat is hidden.
+    expect(hiddenCategoryMarks(section, true, unread, waiting)).toEqual({ unread: 2, waiting: 2 })
+    expect(hiddenCategoryMarks({ ...section, rows }, false, unread, waiting)).toEqual({ unread: 0, waiting: 0 })
   })
 
   it('shows headings in the chat list once a chat is filed, and files one from its menu', async () => {
@@ -225,7 +255,8 @@ describe('chat categories (issue 3658)', () => {
 
     categories = { order: [], chats: { coder: { b: 'Work' } } }
     act(() => root.render(createElement(ChatList as never, props() as never)))
-    expect([...host.querySelectorAll('button.sect')].map(b => b.textContent)).toEqual(['Work', 'Today'])
+    // Today's chat not filed yet comes before the headings.
+    expect([...host.querySelectorAll('button.sect')].map(b => b.textContent)).toEqual(['Today', 'Work'])
 
     // The row's menu: Category › then a name.
     const alpha = [...host.querySelectorAll('.row-wrap')].find(el => el.textContent?.includes('Alpha'))!
@@ -239,6 +270,30 @@ describe('chat categories (issue 3658)', () => {
     expect([...host.querySelectorAll('button.sect')].map(b => b.textContent)).toEqual(['Work'])
     act(() => root.unmount())
   })
+  it('marks the approvals waiting in the chats a heading hides', async () => {
+    const path = '../src/renderer/src/components/ChatList.tsx'
+    const { ChatList } = (await import(/* @vite-ignore */ path)) as { ChatList: unknown }
+    const now = Date.now()
+    const rows = Array.from({ length: 7 }, (_, i) => ({ id: `c${i}`, title: `Chat ${i}`, activeAt: now - i * 1000, pinned: false }))
+    const categories: ChatCategories = { order: ['Work'], chats: { default: Object.fromEntries(rows.map(r => [r.id, 'Work'])) } }
+    const control = () => ({ categories, set: vi.fn(), file: vi.fn(), rename: vi.fn(), remove: vi.fn(), move: vi.fn() })
+    const props = { rows, error: null, selectedId: null, runningIds: new Set<string>(), waitingIds: new Set(['c6']), onSelect: () => {}, onNewChat: () => {}, onPin: async () => true, categories: control() }
+    const host = document.createElement('div')
+    document.body.append(host)
+    const root = createRoot(host)
+    act(() => root.render(createElement(ChatList as never, props as never)))
+    const waiting = () => host.querySelector('.sect-head .sect-waiting')?.textContent ?? null
+    // c6 is past Show more: the heading says so.
+    expect(waiting()).toBe('1 to approve')
+    act(() => (host.querySelector('button.show-more') as HTMLButtonElement).click())
+    expect(waiting()).toBeNull()
+    // Folded, the heading hides every chat, c6 included.
+    act(() => (host.querySelector('.sect-head button.sect') as HTMLButtonElement).click())
+    expect(host.querySelectorAll('.row-wrap').length).toBe(0)
+    expect(waiting()).toBe('1 to approve')
+    act(() => root.unmount())
+  })
+
   it('keeps a heading showing all its chats when it is renamed', async () => {
     const path = '../src/renderer/src/components/ChatList.tsx'
     const { ChatList } = (await import(/* @vite-ignore */ path)) as { ChatList: unknown }

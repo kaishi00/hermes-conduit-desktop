@@ -33,7 +33,7 @@ import { ProfileColumn } from './ProfileColumn'
 import type { MixedTile } from '../state/botOrder'
 import { Spinner } from './Spinner'
 import { useListMotion } from '../state/listMotion'
-import { chatCategoryNames, chatCategoryOf, withCategoryHeadings, type ChatCategoriesControl } from '../state/chatCategories'
+import { chatCategoryNames, chatCategoryOf, hiddenCategoryMarks, withCategoryHeadings, type ChatCategoriesControl } from '../state/chatCategories'
 import { cleanName } from '../state/botCategories'
 import { askText } from '../state/dialogs'
 import { CHAT_CATEGORY_RENAMED, CHAT_CATEGORY_RENAMED_STORAGE, ManageCategoriesSheet, promptDeleteChatCategory, promptRenameChatCategory } from './ManageCategoriesSheet'
@@ -97,6 +97,8 @@ interface ListSection {
   extra?: number
   /** A chat category's heading (issue 3658): its name. */
   category?: string
+  /** A category's every chat, `rows` being the ones it lists. */
+  allRows?: ChatRow[]
 }
 
 interface Props {
@@ -590,7 +592,7 @@ export function ChatList({
       : sections.map(section => (section.rows[0]?.pinned ? { ...section, rows: pinned.filter(r => shown.has(r.id)) } : section))
     const categorized: ListSection[] =
       categorizes && filedCategories
-        ? withCategoryHeadings(arranged, filedCategories, { fileable: r => !isOther(r), showsAll: key => showingAll.has(key), openId: categoryOpenId, pinnedKey: 'date:pinned' })
+        ? withCategoryHeadings(arranged, filedCategories, { fileable: r => !isOther(r), showsAll: key => showingAll.has(key), openId: categoryOpenId, pinnedKey: 'date:pinned', freshKey: 'date:today' })
         : arranged
     if (grouped) {
       // A section per other host, after this host's profiles.
@@ -1054,6 +1056,8 @@ export function ChatList({
               if (section.category && categories) {
                 const name = section.category
                 const menuOpen = headingMenu?.name.toLowerCase() === name.toLowerCase()
+                // A folded heading, or one past Show more, never hides an unread reply or an approval waiting.
+                const hiddenMarks = hiddenCategoryMarks(section, closed, r => !!marks && showsUnread(marks, r, r.id === selectedId), r => waitingIds.has(r.id))
                 return (
                   <div
                     className="sect-head"
@@ -1066,7 +1070,13 @@ export function ChatList({
                     <button className="sect sect-profile" aria-expanded={!closed} onClick={() => toggleSection(sectionKey(section))}>
                       <Icon name="chevronDown" className={closed ? 'closed' : undefined} />
                       <Icon name="folder" className="sect-category" />
-                      {section.title}
+                      <span className="sect-title">{section.title}</span>
+                      {hiddenMarks.unread ? <span className="unread-dot sect-unread" role="img" aria-label={t('Unread')} /> : null}
+                      {hiddenMarks.waiting ? (
+                        <span className="running waiting sect-waiting">
+                          {hiddenMarks.waiting === 1 ? t('1 to approve') : t('{count} to approve', { count: hiddenMarks.waiting })}
+                        </span>
+                      ) : null}
                     </button>
                     <button
                       type="button"

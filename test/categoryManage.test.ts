@@ -121,7 +121,7 @@ describe('chat categories: visible ⋯ button on headings and Manage Categories 
     render()
     await settle()
     expect(categories.chats.default).toEqual({ a: 'Clients' })
-    expect([...host.querySelectorAll('button.sect')].map(b => b.textContent)).toEqual(['Clients', 'Today'])
+    expect([...host.querySelectorAll('button.sect')].map(b => b.textContent)).toEqual(['Today', 'Clients'])
 
     // Delete from the heading ⋯ menu: cancelling keeps it, confirming deletes and explains chats return by date.
     await click(host.querySelector('button.sect-more'))

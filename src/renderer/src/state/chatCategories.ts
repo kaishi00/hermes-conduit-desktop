@@ -342,6 +342,8 @@ export interface CategorizedSection<R> {
   hidden?: number
   extra?: number
   category?: string
+  /** A category's every chat, `rows` being the ones it lists: what a folded heading, or one past Show more, hides. */
+  allRows?: R[]
 }
 
 /** The newest chats a category's heading lists before Show more, as All's profile sections do. */
@@ -349,13 +351,15 @@ export const CATEGORY_PREVIEW_COUNT = 5
 
 /**
  * The list's sections with a heading per category between Pinned and the day sections, the filed chats taken out
- * of those; the sections as they were when nothing listed is filed. Each heading lists its newest few, the open
- * chat kept past them, until Show more (`showsAll`, by the section's `profile`, the key Show more uses).
+ * of those; the sections as they were when nothing listed is filed. Today's chats not filed yet come before the
+ * headings (`freshKey`), so a new chat isn't listed under every heading; older days come after them. Each heading
+ * lists its newest few, the open chat kept past them, until Show more (`showsAll`, by the section's `profile`, the
+ * key Show more uses).
  */
 export function withCategoryHeadings<R extends FileableRow>(
   sections: CategorizedSection<R>[],
   categories: ChatCategories,
-  options: { fileable: (row: R) => boolean; showsAll: (key: string) => boolean; openId: string | null; pinnedKey: string }
+  options: { fileable: (row: R) => boolean; showsAll: (key: string) => boolean; openId: string | null; pinnedKey: string; freshKey?: string }
 ): CategorizedSection<R>[] {
   const pinned = sections.filter(s => s.key === options.pinnedKey)
   const dated = sections.filter(s => s.key !== options.pinnedKey)
@@ -368,8 +372,17 @@ export function withCategoryHeadings<R extends FileableRow>(
     const over = all.length > CATEGORY_PREVIEW_COUNT
     const capped = over && !options.showsAll(key)
     const rows = capped ? all.filter((row, i) => i < CATEGORY_PREVIEW_COUNT || row.id === options.openId) : all
-    return { title: heading.name, rows, key, profile: key, category: heading.name, hidden: capped ? all.length - rows.length : 0, extra: over && !capped ? all.length - CATEGORY_PREVIEW_COUNT : 0 }
+    return { title: heading.name, rows, key, profile: key, category: heading.name, hidden: capped ? all.length - rows.length : 0, extra: over && !capped ? all.length - CATEGORY_PREVIEW_COUNT : 0, allRows: all }
   })
   const rest = dated.map(s => ({ ...s, rows: s.rows.filter(r => !filed.has(r)) })).filter(s => s.rows.length)
-  return [...pinned, ...categorized, ...rest]
+  const fresh = rest.filter(s => s.key === options.freshKey)
+  return [...pinned, ...fresh, ...categorized, ...rest.filter(s => s.key !== options.freshKey)]
+}
+
+/** What a category's heading hides (all of it folded, else the chats past Show more): its unread chats and those waiting on the person. */
+export function hiddenCategoryMarks<R>(section: CategorizedSection<R>, closed: boolean, unread: (row: R) => boolean, waiting: (row: R) => boolean): { unread: number; waiting: number } {
+  const all = section.allRows ?? section.rows
+  const listed = new Set(section.rows)
+  const hidden = closed ? all : all.filter(row => !listed.has(row))
+  return { unread: hidden.filter(unread).length, waiting: hidden.filter(waiting).length }
 }
