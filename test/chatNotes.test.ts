@@ -295,6 +295,19 @@ describe('withChatNotes', () => {
     ])
   })
 
+  it('moves a running turn\'s boundary down by the notes it puts above it (desktop#1325 review)', () => {
+    const running = (turnFrom: number): TranscriptState => ({ ...state(row('row-10'), row('row-12')), running: true, turnFrom })
+    // A note above the window, as the resume sets the boundary past its rows: each row moves down by one.
+    const top = withChatNotes(running(2), [note('note-5', 'row-4')])
+    expect(top.items.map(i => i.key)).toEqual(['note-5', 'row-10', 'row-12'])
+    expect(top.turnFrom).toBe(3)
+    // A note placed before the turn's first row moves it down too; one after that row leaves it be.
+    expect(withChatNotes(running(1), [note('note-8', 'row-11')]).turnFrom).toBe(2)
+    expect(withChatNotes(running(1), [note('note-9', 'row-12')]).turnFrom).toBe(1)
+    // With no turn running there is no boundary to move.
+    expect(withChatNotes(state(row('row-10')), [note('note-5', 'row-4')]).turnFrom).toBeUndefined()
+  })
+
   it('keeps a long-chat notice above a note that goes to the top', () => {
     const notice = { kind: 'notice', key: 'long-chat', text: 'long', tone: 'info' } as TranscriptItem
     expect(withChatNotes(state(notice, row('row-10')), [note('note-6', 'row-4')]).items.map(i => i.key)).toEqual([

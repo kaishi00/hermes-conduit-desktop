@@ -252,7 +252,12 @@ export function withChatNotes(state: TranscriptState, kept: readonly ChatNote[])
   }
   const items: TranscriptItem[] = [...(after.get(-1) ?? [])]
   state.items.forEach((item, index) => items.push(item, ...(after.get(index) ?? [])))
-  return { ...state, items }
+  // The turn boundary is an index: a note put above it moves it down by that note, as prependOlder does.
+  let above = 0
+  if (state.turnFrom !== undefined) {
+    for (const [floor, list] of after) if (floor < state.turnFrom) above += list.length
+  }
+  return state.turnFrom === undefined ? { ...state, items } : { ...state, items, turnFrom: state.turnFrom + above }
 }
 
 /** The index of the last drawn `row-` older than `anchor`; -1 when every drawn row is newer. */
