@@ -160,7 +160,11 @@ export function useKeptWaiting(kept: readonly KeptHost[]): KeptWaitingRow[] {
     const urls = live ? live.split('\n') : []
     for (const url of [...byHost.current.keys()]) if (!urls.includes(url)) byHost.current.delete(url)
     for (const url of [...profiles.current.keys()]) if (!urls.includes(url)) profiles.current.delete(url)
-    const show = () => setRows([...byHost.current.values()].flatMap(m => [...m.values()].flat()).filter(row => !rowGone(row)).sort((a, b) => b.at - a.at))
+    // A chat found gone in a window of its own leaves this host's row at once (issue 1300). Its report marks the
+    // chat's id for this Hermes without a host as well as for the window's address, and one Hermes saved at a kept
+    // address lists the same chat's wait there, so that mark drops the kept row too.
+    const gone = (row: KeptWaitingRow) => rowGone(row) || rowGone({ ...row, host: '' } as WaitingRow)
+    const show = () => setRows([...byHost.current.values()].flatMap(m => [...m.values()].flat()).filter(row => !gone(row)).sort((a, b) => b.at - a.at))
     show()
     if (!urls.length) return
     let stopped = false

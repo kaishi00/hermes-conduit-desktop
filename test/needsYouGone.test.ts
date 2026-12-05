@@ -115,4 +115,39 @@ describe('another combined host’s approval for a chat found gone', () => {
     expect(hook.result().map(r => r.id)).toEqual(['q1'])
     hook.unmount()
   })
+
+  it('leaves it too when the window was on the shown address of the same Hermes (issue 1300)', async () => {
+    // One Hermes at the shown address and a kept one: the shown list's rows carry no host, the kept list's carry
+    // theirs. A chat window opened from the shown list names the shown address, so the no-host mark is the only one
+    // that reaches the kept address's row for the same chat.
+    const keptHttp = async (_url: string, path: string) =>
+      path.startsWith('/api/profiles') ? { ok: true, result: { profiles: ['default'] } } : { ok: true, result: { waiting: [approval, question] } }
+    let reported: ((gone: { id: string; host?: string }) => void) | null = null
+    ;(window as unknown as { conduit: unknown }).conduit = {
+      httpOutcome: async (_method: string, path: string) =>
+        path.includes('/waiting') ? { ok: true, result: { waiting: [approval, question] } } : { ok: true, result: { messages: [] } },
+      keptHttp,
+      onEvent: () => () => undefined,
+      onChatGone: (listener: (gone: { id: string; host?: string }) => void) => {
+        reported = listener
+        return () => {
+          reported = null
+        }
+      }
+    }
+    const hook = renderHook(
+      () => ({ shown: useWaiting(true, ['atlas']), kept: useKeptWaiting([{ url: HOST_B, state: 'live' } as KeptHost]) }),
+      undefined
+    )
+    await settle()
+    await settle()
+    expect(hook.result().shown.rows.map(r => r.id)).toEqual(['w1', 'q1'])
+    expect(hook.result().kept.map(r => r.id)).toEqual(['w1', 'q1'])
+    // The chat window opened from the shown list found its chat gone and names the shown address.
+    act(() => reported!({ id: 'gone-1', host: HOST_A }))
+    await settle()
+    expect(hook.result().shown.rows.map(r => r.id)).toEqual(['q1'])
+    expect(hook.result().kept.map(r => r.id)).toEqual(['q1'])
+    hook.unmount()
+  })
 })
