@@ -17,6 +17,7 @@ import {
 } from '../src/renderer/src/state/geminiLive'
 import { MAX_SCREEN_CARD_CHARACTERS, joinSpoken, recallAnswer, screenCard, withCard, type ScreenCard } from '../src/renderer/src/state/liveCall'
 import { TOOL_RUN } from '../src/renderer/src/state/gptLive'
+import { instructions as grokInstructions } from '../src/renderer/src/state/grokLive'
 import { callBrowserBlock } from '../src/renderer/src/state/callBrowser'
 
 describe('Gemini Live on the host', () => {
@@ -207,8 +208,16 @@ describe('a run of tool calls', () => {
   // Gemini 4 Live thinking: its own filler plus "acknowledge it first" made two heads-ups in a row, and every
   // browser step was narrated (Eric 2026-12-05).
   it('gets one heads-up, not a line per step, in every search mode', () => {
-    expect(TOOL_RUN).toContain('at most one short line before a run of tool calls')
+    expect(TOOL_RUN).toContain('a run of tool calls gets at most one short line')
+    // Grok acknowledges once ask_thread returns: the one line keeps that timing.
+    expect(TOOL_RUN).toContain('or once it returns')
     for (const search of ['google', 'hermes', 'none'] as const) expect(instructions({ search }).split(TOOL_RUN)).toHaveLength(2)
+  })
+
+  it('keeps Grok acknowledging once ask_thread returns', () => {
+    const grok = grokInstructions({})
+    expect(grok.split(TOOL_RUN)).toHaveLength(2)
+    expect(grok).toContain('only once it returns, acknowledge it out loud')
   })
 
   it('reports the browser once it is done, not each step', () => {

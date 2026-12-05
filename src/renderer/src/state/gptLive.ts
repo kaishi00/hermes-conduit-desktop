@@ -335,7 +335,7 @@ export const ACKNOWLEDGEMENT =
  * followed "acknowledge it first" said both, and narrated every browser scroll and read (Eric 2026-12-05).
  */
 export const TOOL_RUN =
-  'While you work with tools, speak once, not at every step: say at most one short line before a run of tool calls (that line is the acknowledgement any rule here asks for, whether for a lookup, the browser or Hermes), then nothing more until you have the answer. Never describe each step as you go (opening, scrolling, reading, checking, reviewing), never think out loud, and never repeat a heads-up in other words.'
+  'While you work with tools, speak once, not at every step: a run of tool calls gets at most one short line, said when a rule here says to acknowledge (before the call, or once it returns), and that line is the acknowledgement any rule here asks for, whether for a lookup, the browser or Hermes. Then say nothing more until you have the answer. Never describe each step as you go (opening, scrolling, reading, checking, reviewing), never think out loud, and never repeat a heads-up in other words.'
 /** The default answer-length rule; a call takes the one its style picks (answerLengthRule). */
 export const ANSWER_LENGTH = answerLengthRule('standard')
 
