@@ -93,6 +93,7 @@ import { emptyTranscript } from './state/transcript'
 import { liveDoing, stepTitle } from './state/liveDoing'
 import { lastReplyOf } from './state/transcriptReads'
 import { useRevealRow } from './state/revealRow'
+import { revealChatKey, revealInChat } from './state/revealInChat'
 import { forgetSummaries } from './state/stepSummaries'
 import { WAKE_EVENT, wakeBindings, wakeChat, wakeProfiles, type WakeBinding } from './state/wakeSettings'
 import { forgetChatLists } from './state/savedChatList'
@@ -954,7 +955,10 @@ function Shell({
   const benchShownRef = useRef(benchShown)
   benchShownRef.current = benchShown
   // A file path in a reply opens in the Folder, or in the workbench's Files while it's open.
-  const [reveal, setReveal] = useState<{ path: string; id: number } | null>(null)
+  // It belongs to the chat that named it: another chat's panel keeps its own tree (desktop issue 1261).
+  const revealChat = { id: chat.storedId ?? selected.id, draft: selected.draft, profile: selected.profile }
+  const [reveal, setReveal] = useState<{ path: string; id: number; chat: string } | null>(null)
+  const shownReveal = revealInChat(reveal, revealChat)
   const cwd = chat.cwd
   // Looked up for the chat first, as the phone does: a name the host doesn't have says so (desktop issue 686).
   const fileLinks = useLinkOpener({
@@ -963,7 +967,7 @@ function Shell({
     profile: selected.profile,
     sessionIds: [selected.id, chat.storedId],
     reveal: path => {
-      setReveal(current => ({ path, id: (current?.id ?? 0) + 1 }))
+      setReveal(current => ({ path, id: (current?.id ?? 0) + 1, chat: revealChatKey(revealChat) }))
       if (benchShownRef.current) return
       lastTab.current = 'files'
       setArtifactsOpen(false)
@@ -3925,7 +3929,7 @@ function Shell({
                   waiting={benchWaiting}
                   profile={selected.profile}
                   refreshKey={turnsDone}
-                  reveal={reveal}
+                  reveal={shownReveal}
                   transcript={transcriptStore}
                   onShowStep={key => (key === null ? revealLatest(chatPane.current) : revealMessage(chatPane.current, key))}
                   onInsertPath={path => setQuote(quoteRequest({ insert: pathForDraft(path) }))}
@@ -4001,7 +4005,7 @@ function Shell({
                 root={chat.cwd}
                 profile={selected.profile}
                 refreshKey={turnsDone}
-                reveal={reveal}
+                reveal={shownReveal}
                 onInsertPath={path => setQuote(quoteRequest({ insert: pathForDraft(path) }))}
                 onClose={() => showFiles(false)}
                 tabs={panelTabBar}
