@@ -10389,6 +10389,39 @@ button.cap-row-text {
   background: var(--surface);
   font-size: 15px;
 }
+
+/* Settings > Appearance > Avatar shape: each shape drawn as it would show. */
+.face-shape-choices {
+  display: flex;
+  gap: 10px;
+}
+
+.face-shape-choice {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--line-strong);
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.face-shape-choice[aria-pressed='true'] {
+  border-color: transparent;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.face-shape-sample {
+  width: 36px;
+  height: 36px;
+  background: color-mix(in srgb, var(--accent) 45%, transparent);
+}
 /* Runs of steps and of reviews, folded to one line. */
 .step-run,
 .review-run {

@@ -4,10 +4,15 @@ import type { ThemeChoice } from '@shared/ipc'
 import {
   ACCENTS,
   CHAT_FONTS,
+  FACE_SHAPES,
   accentTitle,
   applyAccent,
   applyChatFont,
+  applyFaceShape,
   chatFontTitle,
+  faceRadius,
+  faceShapeTitle,
+  readFaceShape,
   fontFamily,
   readAccent,
   readChatFont,
@@ -15,7 +20,8 @@ import {
   markColor,
   isHex,
   type Accent,
-  type ChatFontStyle
+  type ChatFontStyle,
+  type FaceShape
 } from '../state/appearance'
 import { sectionTitle } from '../state/shortcuts'
 import type { RailSection } from '@shared/ipc'
@@ -110,6 +116,7 @@ export function AppearancePage({
   const [accent, setAccent] = useState<Accent>(readAccent)
   const [lastCustom, setLastCustom] = useState(readLastCustom)
   const [font, setFont] = useState<ChatFontStyle>(readChatFont)
+  const [faceShape, setFaceShape] = useState<FaceShape>(readFaceShape)
   const dark = useDark()
   const icon = useAppIcon()
 
@@ -249,6 +256,27 @@ export function AppearancePage({
             </div>
           </>
         ) : null}
+      </section>
+
+      <section className="pset-section">
+        <h2 data-setting="appearance.faceShape">{t('Avatar shape')}</h2>
+        <p className="meta">{t('Choose the shape of bot and profile pictures and group chat icons. People’s own pictures stay round.')}</p>
+        <div className="face-shape-choices" role="group" aria-label={t('Avatar shape')}>
+          {FACE_SHAPES.map(shape => (
+            <button
+              key={shape}
+              className="face-shape-choice"
+              aria-pressed={faceShape === shape}
+              onClick={() => {
+                setFaceShape(shape)
+                applyFaceShape(shape)
+              }}
+            >
+              <span className="face-shape-sample" style={{ borderRadius: faceRadius(shape) }} aria-hidden="true" />
+              {faceShapeTitle(shape)}
+            </button>
+          ))}
+        </div>
       </section>
 
       {children}

@@ -1,8 +1,9 @@
 /**
  * Settings > Appearance, after the phone's: the theme (in the main process,
  * so Chromium's `prefers-color-scheme` follows it), the accent color of your
- * own messages and Conduit's highlights (ConduitAccentChoice), and the chat
- * text style (ChatFontStyle). The accent and the style stay on this computer.
+ * own messages and Conduit's highlights (ConduitAccentChoice), the chat
+ * text style (ChatFontStyle) and the avatar shape (BotFaceStyle). The accent,
+ * the style and the shape stay on this computer.
  */
 import { t } from '../../../shared/i18n'
 
@@ -12,9 +13,14 @@ export type Accent = AccentChoice | `#${string}`
 export const ACCENTS: AccentChoice[] = ['amber', 'blue', 'green', 'teal', 'purple', 'pink']
 export type ChatFontStyle = 'standard' | 'rounded' | 'serif' | 'mono'
 export const CHAT_FONTS: ChatFontStyle[] = ['standard', 'rounded', 'serif', 'mono']
+/** The shape of bot and profile faces and group chat faces (the phone's BotFaceStyle); a person's own picture stays round. */
+export type FaceShape = 'squircle' | 'circle'
+export const FACE_SHAPES: FaceShape[] = ['squircle', 'circle']
 
 const ACCENT_KEY = 'conduit.accentChoice'
 const FONT_KEY = 'conduit.chatFontStyle'
+/** The phone's key too: the squircle until a pick. */
+const FACE_SHAPE_KEY = 'conduit.botFaceStyle'
 const STYLE_ID = 'conduit-accent'
 
 export type RGB = [number, number, number]
@@ -111,6 +117,13 @@ export function chatFontTitle(style: ChatFontStyle): string {
       return t('Default')
   }
 }
+
+export function faceShapeTitle(shape: FaceShape): string {
+  return shape === 'circle' ? t('Circle') : t('Squircle')
+}
+
+/** A face's corner, as `--face-radius` takes it: 28.57% (the app mark's 8px on 28px) or half the side. */
+export const faceRadius = (shape: FaceShape) => (shape === 'circle' ? '50%' : '28.57%')
 
 export const hex = (rgb: readonly number[]) =>
   `#${rgb
@@ -298,6 +311,7 @@ export function readAccent(): Accent {
   return stored(ACCENT_KEY, ACCENTS, 'amber')
 }
 export const readChatFont = () => stored(FONT_KEY, CHAT_FONTS, 'standard')
+export const readFaceShape = () => stored(FACE_SHAPE_KEY, FACE_SHAPES, 'squircle')
 
 export function applyAccent(choice: Accent, save = true): void {
   let style = document.getElementById(STYLE_ID)
@@ -321,8 +335,15 @@ export function applyChatFont(style: ChatFontStyle, save = true): void {
   if (save) store(FONT_KEY, style, 'standard')
 }
 
+/** Every face's corner follows `--face-radius`, set on the root element so it outranks the stylesheet's default. */
+export function applyFaceShape(shape: FaceShape, save = true): void {
+  document.documentElement.style.setProperty('--face-radius', faceRadius(shape))
+  if (save) store(FACE_SHAPE_KEY, shape, 'squircle')
+}
+
 /** At startup, before the first paint. */
 export function applyStoredAppearance(): void {
   applyAccent(readAccent(), false)
   applyChatFont(readChatFont(), false)
+  applyFaceShape(readFaceShape(), false)
 }

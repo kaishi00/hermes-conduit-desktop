@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { accentStyle, fontFamily, hex, markColor, swatchColor } from '../src/renderer/src/state/appearance'
+import { accentStyle, faceRadius, fontFamily, hex, markColor, swatchColor } from '../src/renderer/src/state/appearance'
 
 describe('accent', () => {
   it('keeps theme.css for amber', () => {
@@ -27,6 +27,13 @@ describe('chat text style', () => {
     expect(fontFamily('standard')).toBeNull()
     expect(fontFamily('mono')).toBe('var(--mono)')
     expect(fontFamily('serif')).toContain('serif')
+  })
+})
+
+describe('avatar shape', () => {
+  it('gives the squircle the app mark corner and the circle half the side', () => {
+    expect(faceRadius('squircle')).toBe('28.57%')
+    expect(faceRadius('circle')).toBe('50%')
   })
 })
 

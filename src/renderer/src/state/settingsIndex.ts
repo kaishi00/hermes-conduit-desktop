@@ -362,6 +362,7 @@ function drawnSettings(): IndexedSetting[] {
     },
     { id: 'appearance.icon', label: t('App icon'), page: 'appearance' },
     { id: 'appearance.accent', label: t('Accent color'), page: 'appearance', terms: [t('Custom color')] },
+    { id: 'appearance.faceShape', label: t('Avatar shape'), page: 'appearance', terms: [t('Squircle'), t('Circle')] },
     { id: 'appearance.textStyle', label: t('Chat text style'), page: 'appearance' }
   ]
 }
