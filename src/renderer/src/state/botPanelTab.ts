@@ -10,7 +10,11 @@ export type PanelTab = 'work' | 'chat' | 'files' | 'browser'
 const KEY = 'conduit.panelTabByBot'
 /** Bots kept, the most recently picked last; older ones are forgotten past this. */
 const MOST = 200
-const TABS: readonly PanelTab[] = ['work', 'chat', 'files', 'browser']
+const TABS = ['work', 'chat', 'files', 'browser'] as const satisfies readonly PanelTab[]
+// Every tab is listed: a tab missing here would read as never set.
+type Unlisted = Exclude<PanelTab, (typeof TABS)[number]>
+const everyTabListed: [Unlisted] extends [never] ? true : never = true
+void everyTabListed
 
 /** The bot a choice belongs to: its dashboard and profile, as the shared browser's bot is. */
 export function botPanelKey(host: string | null | undefined, profile: string | null | undefined): string | null {
@@ -33,7 +37,7 @@ export function readBotPanelTab(key: string | null): PanelTab | null | undefined
   if (!key) return undefined
   const value = readAll()[key]
   if (value === 'closed') return null
-  return TABS.includes(value as PanelTab) ? (value as PanelTab) : undefined
+  return (TABS as readonly string[]).includes(value as string) ? (value as PanelTab) : undefined
 }
 
 export function writeBotPanelTab(key: string | null, tab: PanelTab | null): void {

@@ -337,9 +337,10 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
   const chatId = request.fresh ? (chat.storedId ?? null) : (chat.storedId ?? request.id)
   // The side panel, as the main window's (Eric, 2026-11-20, option C, softer): the bot's Work, In This Chat and the
   // chat's Files, where the chat has them, one open at a time.
-  // It opens on the tab its bot was left on, here or in the main window, and a pick here is the bot's (Eric, 2026-12-05).
+  // It opens on the tab its bot was left on, here or in the main window, and a pick here is the bot's (Eric, 2026-12-05);
+  // the Live Call shortcut's small call window opens with the panel closed.
   const panelBot = botPanelKey(host, profile)
-  const [panelOpen, setPanelOpen] = useState<PanelTab | null>(() => readBotPanelTab(panelBot) ?? null)
+  const [panelOpen, setPanelOpen] = useState<PanelTab | null>(() => (request.call === true ? null : (readBotPanelTab(panelBot) ?? null)))
   const lastTab = useRef<PanelTab>(panelOpen ?? 'work')
   const panelBotSeen = useRef(panelBot)
   useLayoutEffect(() => {

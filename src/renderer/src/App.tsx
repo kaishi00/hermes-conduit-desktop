@@ -1470,7 +1470,12 @@ function Shell({
   ]
   const shownTab: PanelTab | null = artifactsOpen && selected.id ? 'chat' : showWork ? 'work' : filesOpen && chat.cwd ? 'files' : browserOpen && browserBot ? 'browser' : null
   const lastTab = useRef<PanelTab>('work')
+  // Set by an explicit pick, so a pick made with the move to another bot (a Needs you row opening its Work) is that bot's.
+  const panelPicked = useRef(false)
   const openTab = (tab: PanelTab | null) => {
+    panelPicked.current = true
+    // A pick that changed nothing renders nothing, so it mustn't wait for a later move to another bot.
+    setTimeout(() => (panelPicked.current = false), 0)
     if (tab) lastTab.current = tab
     // The side panel and the workbench share the room beside the chat: one at a time.
     if (tab && benchShown) showBench(false)
@@ -1490,17 +1495,23 @@ function Shell({
     if (!panelBot) return
     if (panelBotSeen.current !== panelBot) {
       panelBotSeen.current = panelBot
-      const kept = readBotPanelTab(panelBot)
-      if (kept === undefined || kept === panelChoice) return
-      if (kept) lastTab.current = kept
-      setArtifactsOpen(kept === 'chat')
-      setWorkOpen(kept === 'work')
-      showFiles(kept === 'files')
-      showBrowser(kept === 'browser')
-      return
+      if (!panelPicked.current) {
+        const kept = readBotPanelTab(panelBot)
+        if (kept === undefined || kept === panelChoice) return
+        if (kept) lastTab.current = kept
+        setArtifactsOpen(kept === 'chat')
+        setWorkOpen(kept === 'work')
+        showFiles(kept === 'files')
+        showBrowser(kept === 'browser')
+        return
+      }
     }
     writeBotPanelTab(panelBot, panelChoice)
   }, [panelBot, panelChoice, showFiles, showBrowser])
+  // A pick counts only for the render it was made in.
+  useLayoutEffect(() => {
+    panelPicked.current = false
+  })
   const browserShown = shownTab === 'browser' && !benchShown && !dockedChat && section === 'chats'
   // The header's Browser button, beside the chat or in its own window (desktop issue 1155).
   const browserOpens = useBrowserOpens()
