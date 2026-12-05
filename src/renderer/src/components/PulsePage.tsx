@@ -203,10 +203,11 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
     const learned = pick ? undefined : learnedDoItTarget(card, menuBots)
     // Settings > Pulse > Do it's bot, for a card that doesn't open its own chat, unless the menu picked or Do it learned.
     const savedName = (pick || learned || doItOpensOwnChat(card)) ? null : savedDoItBot()
-    // Before the bot list is read, never a new chat in the saved bot's place; a read that failed is tried again.
-    if (savedName && !bots) {
+    // Before the bot list is read, never a new chat in the saved or learned bot's place; a read that failed is tried again.
+    const learnedBot = !pick && !bots && card.doItLike?.route === 'bot' ? card.doItLike.profile || 'Hermes' : null
+    if ((savedName || learnedBot) && !bots) {
       onReloadBots?.()
-      setNote(t("{name}'s Bot Chat is still loading. Try again in a moment.", { name: savedName }))
+      setNote(t("{name}'s Bot Chat is still loading. Try again in a moment.", { name: learnedBot ?? savedName ?? '' }))
       return
     }
     const saved = savedName ? menuBots.find(bot => bot.name === savedName) : undefined

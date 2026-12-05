@@ -6864,6 +6864,7 @@ html[data-window='quick'] body {
 /* Do it goes where it last got a card like this done (notifier 0.235.0). */
 .pulse-like {
   margin: 0;
+  white-space: normal;
 }
 
 /* Do it was tapped and it isn't done yet (notifier issue 1234). */
