@@ -35,7 +35,8 @@ beforeEach(() => {
     rpcOutcome: async (method: string) => (method === 'session.resume' ? resumeOutcome : { ok: true, result: {} }),
     httpOutcome: async (_method: string, path: string) =>
       path.includes('/waiting') ? { ok: true, result: { waiting: listed } } : { ok: true, result: { messages: [] } },
-    onEvent: () => () => undefined
+    onEvent: () => () => undefined,
+    onChatGone: () => () => undefined
   }
 })
 

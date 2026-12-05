@@ -16171,7 +16171,9 @@ button.rail-brand-button:hover {
 }
 
 /* A chevron over an end of a faces strip that goes on past it (components/ScrollHints.tsx): a small
-   chip over the faces, there only while there is more that way. */
+   chip over the faces, there only while there is more that way. Only the chevron itself takes the pointer
+   (below): the chip's box covers part of the first and last face, and a click there belongs to that face
+   (issue 1300). */
 .scroll-hint {
   position: absolute;
   left: 50%;
@@ -16187,6 +16189,7 @@ button.rail-brand-button:hover {
   background: var(--surface);
   color: var(--text-3);
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+  pointer-events: none;
 }
 
 .scroll-hint:hover {
@@ -16198,6 +16201,7 @@ button.rail-brand-button:hover {
 .scroll-hint svg {
   width: 12px;
   height: 12px;
+  pointer-events: auto;
 }
 
 .scroll-hint.up {

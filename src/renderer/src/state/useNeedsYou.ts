@@ -3,7 +3,7 @@ import { gateway } from '../gateway'
 import { isNeedsYouRequest, type PendingRequest } from '../../../shared/ipc'
 import { noteRequests, takeCancel } from './expiredQuestions'
 import { WAITING_CHANGED } from './lockAnswer'
-import { WAITING_POLL_MS, rowAnsweredHere, rowGone, rowSettled, settlementRevision, waitingFromResponse, waitingPath, waitingPollDelay, type WaitingRow } from './needsYou'
+import { WAITING_POLL_MS, noteChatGone, rowAnsweredHere, rowGone, rowSettled, settlementRevision, waitingFromResponse, waitingPath, waitingPollDelay, type WaitingRow } from './needsYou'
 
 /** The approvals and questions waiting on this window, as the main process holds them; `all` adds the screen install's sudo asks. */
 export function useRequests(all = false): PendingRequest[] {
@@ -161,6 +161,17 @@ export function useWaiting(connected: boolean, profiles: readonly string[]) {
       if (soon) clearTimeout(soon)
     }
   }, [connected, read, profileKey])
+
+  // A chat in a window of its own found its chat gone: the main process passes it here, and that chat's approval
+  // leaves Needs you at once, as a docked chat's does (issue 1300).
+  useEffect(
+    () =>
+      window.conduit.onChatGone(({ id, host }) => {
+        noteChatGone([id], Date.now(), host ?? '')
+        window.dispatchEvent(new Event(WAITING_CHANGED))
+      }),
+    []
+  )
 
   const refresh = useCallback(() => (paced.current ? paced.current() : read()), [read])
   return { rows: available ? rows : [], available, refresh }

@@ -224,6 +224,8 @@ const api: ConduitApi = {
   onChatWindows: listener => listen<string[]>(IPC.chatWindowsChanged, listener),
   chatWindowNotReopened: (title, reason) => ipcRenderer.send(IPC.chatWindowNotReopened, title, reason),
   onChatWindowsNotReopened: listener => listen<{ title: string; reason: string }[]>(IPC.chatWindowsNotReopened, listener),
+  chatWindowGone: (id, host) => ipcRenderer.send(IPC.chatWindowGone, id, host),
+  onChatGone: listener => listen<{ id: string; host?: string }>(IPC.chatGone, listener),
   reopenChatWindows: () => ipcRenderer.invoke(IPC.reopenChatWindows),
   setReopenChatWindows: on => ipcRenderer.invoke(IPC.setReopenChatWindows, on),
   browser: {

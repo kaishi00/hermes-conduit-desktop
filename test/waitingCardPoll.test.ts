@@ -23,7 +23,7 @@ async function advance(ms: number) {
 beforeEach(() => {
   vi.useFakeTimers()
   http.mockReset()
-  ;(window as unknown as { conduit: unknown }).conduit = { onEvent: () => () => {} }
+  ;(window as unknown as { conduit: unknown }).conduit = { onEvent: () => () => {}, onChatGone: () => () => {} }
 })
 afterEach(() => vi.useRealTimers())
 
