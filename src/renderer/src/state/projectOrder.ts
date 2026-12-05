@@ -17,7 +17,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Project } from './projects'
 import { installationId, PREFS_PATH } from './pinnedOrder'
-import { t } from '@shared/i18n'
+import { t } from '../../../shared/i18n'
 
 export const PROJECT_ORDER_SYNC_KEY = 'projects.order'
 
@@ -54,15 +54,24 @@ export function lastActivity(project: Project): number | undefined {
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 const byName = (a: Project, b: Project) => collator.compare(a.title, b.title) || (projectKey(a) < projectKey(b) ? -1 : projectKey(a) > projectKey(b) ? 1 : 0)
 
-/** Newest activity first; ones with none last, by name. A stable sort keeps one folder's rows in their profiles' order. */
+/**
+ * Newest activity first; ones with none last, by name. A folder's activity is its newest row's, so under All one
+ * folder's rows (one per profile) sit together, in their profiles' order (the sort is stable).
+ */
 function byRecent(projects: readonly Project[]): Project[] {
+  const newest = new Map<string, number>()
+  for (const project of projects) {
+    const time = lastActivity(project)
+    const key = projectKey(project)
+    if (time !== undefined && time > (newest.get(key) ?? -Infinity)) newest.set(key, time)
+  }
   return [...projects].sort((a, b) => {
-    const x = lastActivity(a)
-    const y = lastActivity(b)
+    const x = newest.get(projectKey(a))
+    const y = newest.get(projectKey(b))
     if (x !== undefined && y !== undefined && x !== y) return y - x
     if (x !== undefined && y === undefined) return -1
     if (x === undefined && y !== undefined) return 1
-    return byName(a, b)
+    return projectKey(a) === projectKey(b) ? 0 : byName(a, b)
   })
 }
 

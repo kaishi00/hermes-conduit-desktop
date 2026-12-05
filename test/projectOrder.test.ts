@@ -29,6 +29,12 @@ describe('Projects order (the phone’s ProjectOrder)', () => {
     expect(ids(arrangedProjects([alpha, echo], { sort: 'recent', order: [] }))).toEqual(['p_e', 'p_a'])
   })
 
+  it('keeps one folder’s rows together under All, at its newest row’s place', () => {
+    const work = project('p_w', 'Work', { path: '/srv/work', lastActive: 500, profile: 'default' })
+    const workAtlas = project('p_x', 'Work', { path: '/srv/work', lastActive: 50, profile: 'atlas' })
+    expect(ids(arrangedProjects([work, alpha, workAtlas, beta], { sort: 'recent', order: [] }))).toEqual(['p_w', 'p_x', 'p_b', 'p_a'])
+  })
+
   it('sorts Name in any case, Home still first', () => {
     expect(ids(arrangedProjects([gamma, beta, home, idle, alpha], { sort: 'name', order: [] }))).toEqual(['__no_project__', 'p_a', 'p_b', 'p_d', 'p_c'])
   })
