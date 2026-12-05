@@ -78,7 +78,7 @@ export function RailFaces({
             >
               <span className="rail-face-avatar">
                 <BotAvatar bot={bot} size={34} host={tile.own ? undefined : tile.host} />
-                {needs || busy ? <WorkRing needs={needs ? work!.needsYou : 0} /> : null}
+                {needs || busy ? <WorkRing needs={needs ? work!.needsYou : 0} bot={bot.name} /> : null}
               </span>
               {badge ? (
                 <span className="rail-face-badge">

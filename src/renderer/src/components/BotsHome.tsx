@@ -1178,7 +1178,7 @@ export function BotsHome({
       >
         <FaceDrop tileKey={tile.key} center={pinned}>
           <BotAvatar bot={bot} size={pinned ? 52 : 30} moving host={tile.own ? undefined : tile.host} />
-          {needs || busy ? <WorkRing needs={needs} /> : null}
+          {needs || busy ? <WorkRing needs={needs} bot={bot.name} /> : null}
           {dropTarget === tile.key ? (
             <span className="drop-plus" aria-hidden="true">
               <Icon name="plus" />

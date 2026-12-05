@@ -14557,6 +14557,7 @@ button.secondary.danger {
  * percentage of the ring's own side gains 1.29px; on a circle the extra is past round and changes
  * nothing). The ring itself never turns, or a squircle would tumble: a conic light turns behind a mask
  * that leaves only the ring's 2px band, as the phone turns an AngularGradient in a fixed BotFaceShape.
+ * The light is the bot's glow color (`--work-color`, set by WorkRing), the working blue without one.
  */
 .work-ring {
   position: absolute;
@@ -14566,7 +14567,7 @@ button.secondary.danger {
 }
 .work-ring.working {
   border: 2px solid transparent;
-  background: color-mix(in srgb, var(--working) 22%, transparent) border-box;
+  background: color-mix(in srgb, var(--work-color, var(--working)) 22%, transparent) border-box;
   -webkit-mask: linear-gradient(#000 0 0) padding-box, linear-gradient(#000 0 0) border-box;
   -webkit-mask-composite: xor;
   mask: linear-gradient(#000 0 0) padding-box exclude, linear-gradient(#000 0 0) border-box;
@@ -14577,8 +14578,8 @@ button.secondary.danger {
   inset: -50%;
   background: conic-gradient(
     transparent 0 50%,
-    color-mix(in srgb, var(--working) 45%, transparent) 78%,
-    var(--working)
+    color-mix(in srgb, var(--work-color, var(--working)) 45%, transparent) 78%,
+    var(--work-color, var(--working))
   );
   animation: work-ring-spin 1.4s linear infinite;
 }

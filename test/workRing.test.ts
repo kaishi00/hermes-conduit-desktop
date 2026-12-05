@@ -9,12 +9,15 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
-async function mount(needs: number) {
+async function mount(needs: number, glow?: (name?: string | null) => string) {
   const path = '../src/renderer/src/components/WorkRing.tsx'
   const { WorkRing } = (await import(/* @vite-ignore */ path)) as { WorkRing: unknown }
+  const glowPath = '../src/renderer/src/components/GlowColors.tsx'
+  const { GlowContext } = (await import(/* @vite-ignore */ glowPath)) as { GlowContext: import('react').Context<(name?: string | null) => string> }
   const host = document.createElement('div')
   document.body.append(host)
-  act(() => createRoot(host).render(createElement(WorkRing as never, { needs } as never)))
+  const ring = createElement(WorkRing as never, { needs, bot: 'furina' } as never)
+  act(() => createRoot(host).render(glow ? createElement(GlowContext.Provider, { value: glow }, ring) : ring))
   return host.querySelector('.work-ring')!
 }
 
@@ -29,6 +32,14 @@ describe('a bot at work, on its face', () => {
     expect(needs.querySelector('.work-ring-count')?.textContent).toBe('3')
   })
 
+  it("turns in the bot's own glow color, as the phone's comet does, and needs you stays amber (app.css)", async () => {
+    const ring = (await mount(0, name => (name === 'furina' ? 'rgb(90, 140, 230)' : 'gold'))) as HTMLElement
+    expect(ring.style.getPropertyValue('--work-color')).toBe('rgb(90, 140, 230)')
+    const css = readFileSync(join(__dirname, '../src/renderer/src/styles/app.css'), 'utf8')
+    expect(css).toMatch(/\.work-ring\.working::before \{[^}]*var\(--work-color, var\(--working\)\) 45%[^}]*var\(--work-color, var\(--working\)\)\s*\);/)
+    expect(css).toMatch(/\.work-ring\.needs \{\s*border: 2px solid var\(--warning\);/)
+  })
+
   it('shows what a working bot is doing now, else Working (never its last message), after an orb of the step, and the words for needs you (BotsHome.tsx)', () => {
     const src = readFileSync(join(__dirname, '../src/renderer/src/components/BotsHome.tsx'), 'utf8')
     expect(src).toMatch(/\(tile\.own && liveDoing\?\.bot\.toLowerCase\(\) === bot\.name\.toLowerCase\(\) \? liveDoing\.text : null\) \|\| \(tile\.own \? otherChatsDoing\?\.get\(bot\.name\) : null\) \|\| botWork\?\.doing \|\| null;/)
@@ -38,7 +49,7 @@ describe('a bot at work, on its face', () => {
     expect(app).toMatch(/liveDoing: liveDoingNow \? \{ bot: selected\.profile \?\? 'default', text: liveDoingNow \} : null,/)
     expect(app).toMatch(/otherChatsDoing: answering,/)
     expect(src).toMatch(/\{needs \? \(\s*<span className="meta bot-side-pill needs">/)
-    expect(src).toMatch(/\{needs \|\| busy \? <WorkRing needs=\{needs\} \/> : null\}/)
+    expect(src).toMatch(/\{needs \|\| busy \? <WorkRing needs=\{needs\} bot=\{bot\.name\} \/> : null\}/)
   })
 
   it('spins only with motion allowed, and pulses a needs-you ring once (app.css)', () => {
