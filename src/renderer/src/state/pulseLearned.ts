@@ -79,7 +79,10 @@ const rows = (value: unknown) => (Array.isArray(value) ? value.filter((v): v is 
 const SCOPES = new Set(['all', 'kind', 'place', 'timely', 'loud', 'quiet', 'habit'])
 /** The parts of the day habits time (never the night: it's held anyway). */
 const PARTS = ['morning', 'midday', 'evening']
-const parts = (value: unknown) => (Array.isArray(value) ? value.filter((v): v is string => PARTS.includes(v as string)) : [])
+const parts = (value: unknown, allowed = PARTS) =>
+  Array.isArray(value) ? value.filter((v): v is string => allowed.includes(v as string)) : []
+/** Where the user acts on them: the night too once it's turned off, since its pushes go out (notifier issue 1332). */
+const ACT_PARTS = [...PARTS, 'night']
 
 export function parsePreference(raw: unknown, chatPlace = '', chatTitle = ''): Preference | null {
   if (!raw || typeof raw !== 'object') return null
@@ -100,7 +103,7 @@ export function parsePreference(raw: unknown, chatPlace = '', chatTitle = ''): P
     votes: Math.max(0, num(o.votes) ?? 0),
     pushes: Math.max(0, Math.round(num(o.pushes) ?? 0)),
     chatTitle: !named && chatPlace && value === chatPlace ? chatTitle : named,
-    ...(scope === 'habit' ? { quietParts, actsIn: parts(o.acts_in) } : {})
+    ...(scope === 'habit' ? { quietParts, actsIn: parts(o.acts_in, ACT_PARTS) } : {})
   }
 }
 
@@ -262,7 +265,8 @@ export function preferenceDetail(p: Preference, language?: string): string {
     const acted: Record<string, string> = {
       morning: t('You act on them in the morning'),
       midday: t('You act on them in the middle of the day'),
-      evening: t('You act on them in the evening')
+      evening: t('You act on them in the evening'),
+      night: t('You act on them at night')
     }
     return [...(p.quietParts ?? []).map(part => held[part]), ...(p.actsIn ?? []).map(part => acted[part])].join(' · ')
   }

@@ -57464,6 +57464,21 @@
     "zh-Hans": "你会在午间处理",
     "zh-Hant": "你會在午間處理"
   },
+  "You act on them at night": {
+    "de": "Du reagierst nachts darauf",
+    "es": "Las atiendes por la noche",
+    "fr": "Vous y donnez suite la nuit",
+    "id": "Anda menindaklanjutinya pada larut malam",
+    "it": "Le gestisci di notte",
+    "ja": "夜間に対応しています",
+    "ko": "밤에 처리함",
+    "pl": "Zajmujesz się nimi w nocy",
+    "pt-BR": "Você age sobre elas de madrugada",
+    "ru": "Вы реагируете на них ночью",
+    "tr": "Bunlarla gece ilgileniyorsun",
+    "zh-Hans": "你会在夜里处理",
+    "zh-Hant": "你會在夜裡處理"
+  },
   "You act on them in the evening": {
     "de": "Du reagierst abends darauf",
     "es": "Las atiendes por la tarde",

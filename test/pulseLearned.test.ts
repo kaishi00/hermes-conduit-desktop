@@ -49,6 +49,12 @@ describe('what Pulse learned', () => {
     expect(parsePreference({ scope: 'habit', value: 'date', quiet: [], acts_in: [] })).toBeNull()
   })
 
+  it('says the user acts on them at night once the night is off (notifier issue 1332)', () => {
+    const habit = parsePreference({ scope: 'habit', value: 'followup', quiet: ['morning'], acts_in: ['night'] })
+    expect(habit?.actsIn).toEqual(['night'])
+    expect(preferenceDetail(habit!, 'en')).toBe('No notifications in the morning · You act on them at night')
+  })
+
   it('reads what was left out and why', () => {
     const entries = parseLeftOut({
       left_out: [
