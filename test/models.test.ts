@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { groupModels, reasoningTitle, typedModelId, typedModelProviders } from '../src/renderer/src/state/models'
+import { groupModels, reasoningLabel, reasoningTitle, typedModelId, typedModelProviders } from '../src/renderer/src/state/models'
 import { chatSettings } from '../src/renderer/src/state/useChat'
 
 describe('the Model panel', () => {
@@ -22,6 +22,9 @@ describe('the Model panel', () => {
     expect(reasoningTitle('none')).toBe('Off')
     expect(reasoningTitle('xhigh')).toBe('Extra High')
     expect(reasoningTitle('super_high')).toBe('Super high')
+    // A label reads a hand-written saved level as Conduit names it; nothing set stays empty.
+    expect(['High', ' off ', 'Disabled', 'false', ''].map(reasoningLabel)).toEqual(['High', 'Off', 'Off', 'Off', ''])
+    expect(reasoningLabel(undefined)).toBe('')
   })
 
   it('reads the chat’s settings from Hermes’ session info', () => {

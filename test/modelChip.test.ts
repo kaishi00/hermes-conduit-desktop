@@ -44,6 +44,11 @@ describe("the composer's model chip (issue 1061)", () => {
     expect(shouted.querySelector('.model-chip-effort')?.textContent).toBe('Extra High')
     const plain = await chip({ model: 'claude-opus-4-6', reasoning: '' })
     expect(plain.querySelector('.model-chip-effort')).toBeNull()
+    // A hand-written saved level reads Off, as the Model settings name it.
+    const off = await chip({ model: 'claude-opus-4-6', reasoning: 'false' })
+    expect(off.querySelector('.model-chip-effort')?.textContent).toBe('Off')
+    const disabled = await chip({ model: 'claude-opus-4-6', reasoning: 'DISABLED' })
+    expect(disabled.querySelector('.model-chip-effort')?.textContent).toBe('Off')
   })
 
   it('marks the approval mode, Off with a warm outline, and says when the profile holds it', async () => {

@@ -90,6 +90,36 @@ describe('the Model panel, layout A with layout B\'s steps and tiles', () => {
     expect(picked).toEqual(['max'])
     unmount()
   })
+  it('reads a hand-written saved off level as Off on the steps, not as a level of its own', async () => {
+    const { host, unmount } = await mount('ModelPicker', {
+      chat: { messages: [], model: 'm', provider: 'p', reasoning: 'off' },
+      onClose: () => undefined,
+      setModel: async () => ({ kind: 'switched' }),
+      setReasoning: async () => undefined,
+      setSpeed: async () => undefined,
+      setYolo: async () => undefined,
+      setApprovalMode: async () => undefined
+    })
+    const steps = [...host.querySelectorAll('.reasoning-steps-row > button[role="radio"]')]
+    expect(steps.map(s => s.textContent)).toEqual(['Off', 'Min', 'Low', 'Med', 'High', 'XHigh', 'Max', 'Ultra'])
+    expect(steps.map(s => s.getAttribute('aria-checked'))).toEqual(['true', 'false', 'false', 'false', 'false', 'false', 'false', 'false'])
+    expect(host.querySelector('.reasoning-steps-head b')?.textContent).toBe('Off · step 1 of 8')
+    unmount()
+  })
+  it('names a raw saved level in the steps head as the Model settings do', async () => {
+    const host = document.createElement('div')
+    document.body.append(host)
+    const root = createRoot(host)
+    const path = '../src/renderer/src/components/' + 'ModelSheet'
+    const { ReasoningSteps } = (await import(/* @vite-ignore */ path)) as { ReasoningSteps: never }
+    act(() =>
+      root.render(createElement(ReasoningSteps, { levels: ['minimal', 'high', 'max'], value: 'false', onPick: () => undefined } as never))
+    )
+    await settle()
+    expect(host.querySelector('.reasoning-steps-head b')?.textContent).toBe('Off')
+    act(() => root.unmount())
+    host.remove()
+  })
   it('draws Pinned and recent as tiles, two to a row, each with its logo, Pin, the model and its provider', async () => {
     // A fresh catalog: the earlier tests' panels kept Hermes' empty answer.
     vi.resetModules()

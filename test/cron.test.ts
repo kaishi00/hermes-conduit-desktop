@@ -157,6 +157,9 @@ describe('the scheduled-job editor', () => {
 
     expect(pinsModel(pinned)).toBe(true)
     expect(modelSummary(pinned)).toBe('claude-sonnet · High')
+    // A hand-written saved level reads as the model settings name it, not by its raw word.
+    expect(modelSummary(job({ model: 'claude-sonnet', reasoningEffort: 'disabled' }))).toBe('claude-sonnet · Off')
+    expect(modelSummary(job({ model: 'claude-sonnet', reasoningEffort: 'false' }))).toBe('claude-sonnet · Off')
     expect(pinsModel(job({}))).toBe(false)
     expect(modelSummary(job({}))).toBe('Profile default')
     // A job that runs no agent has no model.

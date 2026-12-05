@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { t } from '@shared/i18n'
-import { groupModels, reasoningTitle, reasoningWord, shownLevels, typedModelId, typedModelProviders, type ModelProviderRow } from '../state/models'
+import { groupModels, reasoningLabel, reasoningWord, shownLevels, typedModelId, typedModelProviders, type ModelProviderRow } from '../state/models'
 import { ModelCard, PickRow, ProviderHeader, QuickPickTiles, ReasoningSteps, TypedIdRow } from './ModelSheet'
 import { isPinned, pinnedRows, recentRows } from '../state/modelQuickPicks'
 import { chooserLines, chooserListed, chooserPick, chooserValue, providerStartsOpen } from '../state/modelChooser'
@@ -51,7 +51,7 @@ export interface ChooserReasoning {
 export function ModelChooser({ value, onChange, providers, defaultLabel, emptyLabel, label, disabled, className, reasoning }: Props) {
   const [open, setOpen] = useState(false)
   const lines = chooserLines(value, providers, defaultLabel ?? emptyLabel ?? t('Not set'))
-  const detail = [lines.detail, reasoning?.value ? reasoningTitle(reasoningWord(reasoning.value)) : ''].filter(Boolean).join(' · ')
+  const detail = [lines.detail, reasoningLabel(reasoning?.value)].filter(Boolean).join(' · ')
   return (
     <>
       <button

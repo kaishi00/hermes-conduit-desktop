@@ -61,6 +61,16 @@ export function reasoningTitle(level: string): string {
   }
 }
 
+/**
+ * A saved level as a label reads it ("Off", "High"), and nothing set reads as
+ * empty; a hand-written level reads as Conduit names it, so every surface that
+ * shows the level (a row's detail, the composer's chip, the steps' head) says
+ * the same thing.
+ */
+export function reasoningLabel(value: string | null | undefined): string {
+  return value ? reasoningTitle(reasoningWord(value)) : ''
+}
+
 /** A level's short name, for the reasoning's row of steps where the full names don't fit. */
 export function reasoningShortTitle(level: string): string {
   switch (level) {

@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { t } from '@shared/i18n'
-import { reasoningShortTitle, reasoningTitle, type ModelProviderRow } from '../state/models'
+import { reasoningLabel, reasoningShortTitle, reasoningTitle, type ModelProviderRow } from '../state/models'
 import { providerQuotaLine } from '../state/usage'
 import { ProviderLogo } from './ProviderLogo'
 import { Icon } from './icons'
@@ -96,7 +96,7 @@ export function ReasoningSteps({
   const index = levels.indexOf(value)
   const title = index >= 0
     ? t('{level} · step {n} of {count}', { level: reasoningTitle(levels[index]!), n: index + 1, count: levels.length })
-    : (unsetTitle ?? (value ? reasoningTitle(value) : ''))
+    : (unsetTitle ?? reasoningLabel(value))
   const step = (to: number) => {
     const next = Math.min(levels.length - 1, Math.max(0, to))
     if (next !== index) onPick(levels[next]!)
