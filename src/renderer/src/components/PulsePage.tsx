@@ -192,6 +192,8 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
 
   // Do it's menu: the card's own chat (one from a chat), a new chat and the bots' Bot Chats (issue 3827).
   const menuBots = useMemo(() => doItBots(bots), [bots])
+  // Settings > Pulse's bot, read once a render for every card's like-last-time line.
+  const savedBot = savedDoItBot()
   const hasDoItMenu = (card: PulseCard) => hasChat(card) || menuBots.length > 0
 
   const doIt = (card: PulseCard, ask?: LookAction, pick?: DoItTarget) => {
@@ -246,7 +248,6 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
     const isBusy = busy.has(card.id)
     const progress = cleared ? null : inProgressText(card, Date.now(), language)
     // Do it goes where it last got a card like this done (notifier 0.235.0).
-    const likeLine = cleared || !canAct(card) ? null : likeLastTimeText(card, learnedDoItTarget(card, menuBots), savedDoItBot())
     const reason = backReason(card, Date.now(), language) ?? card.why
     const looked = lookedText(card, language)
     const explains = !!(reason || looked)
@@ -256,6 +257,8 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
     const shape = look ? <PulseLookBody body={look.body} framed /> : null
     const brief = look?.body.shape === 'brief' && (look.body.summary || look.body.today.length || look.body.open.length || look.body.held) ? look.body : null
     const ask = !cleared ? askAction(look) : undefined
+    // Do it goes where it last got a card like this done (notifier 0.235.0): said on any card that shows Do it.
+    const likeLine = cleared || !(ask || canAct(card)) ? null : likeLastTimeText(card, learnedDoItTarget(card, menuBots), savedBot)
     // Apple's Maps, Calendar and Reminders links open only on a Mac.
     const extras = extraActions(look).filter(
       a => a.does !== 'open' || window.conduit.platform === 'darwin' || !/^(maps:|calshow:|x-apple-reminderkit:)/i.test(a.value)

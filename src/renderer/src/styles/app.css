@@ -6755,6 +6755,11 @@ html[data-window='quick'] body {
   opacity: 0.7;
 }
 
+/* Do it goes where it last got a card like this done (notifier 0.235.0). */
+.pulse-like {
+  margin: 0;
+}
+
 /* Do it was tapped and it isn't done yet (notifier issue 1234). */
 .pulse-progress {
   margin: 6px 0 0;
