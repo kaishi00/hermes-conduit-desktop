@@ -134,7 +134,7 @@ async function openReasoning() {
   const button = bySelector(document.body, 'button[aria-label="Chat model"]')
   await act(async () => button.click())
   await settle()
-  return bySelector(document.body, 'div.reasoning-bars-strip')
+  return bySelector(document.body, 'div.reasoning-steps-row')
 }
 
 async function pickChatModel() {

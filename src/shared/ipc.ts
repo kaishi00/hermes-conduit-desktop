@@ -537,6 +537,13 @@ export interface ConduitApi {
   chatWindowNotReopened(title: string, reason: string): void
   /** The main window hears which reopened windows closed that way, a launch's at once. */
   onChatWindowsNotReopened(listener: (failed: { title: string; reason: string }[]) => void): () => void
+  /**
+   * A chat in a window of its own found its chat gone (Hermes' `session not found`): the main process passes it to
+   * the main window, whose Needs you drops that chat's approval (issue 1300). `host` is the dashboard the window is on.
+   */
+  chatWindowGone(id: string, host?: string): void
+  /** The main window hears a chat window's gone chat, keyed to the dashboard it was on. */
+  onChatGone(listener: (gone: { id: string; host?: string }) => void): () => void
   /** Settings' Reopen Chat Windows (issue 931): whether a launch reopens the chat windows open at the last quit. */
   reopenChatWindows(): Promise<boolean>
   setReopenChatWindows(on: boolean): Promise<boolean>
@@ -721,6 +728,8 @@ export const IPC = {
   chatWindowsChanged: 'conduit:chat-windows-changed',
   chatWindowNotReopened: 'conduit:chat-window-not-reopened',
   chatWindowsNotReopened: 'conduit:chat-windows-not-reopened',
+  chatWindowGone: 'conduit:chat-window-gone',
+  chatGone: 'conduit:chat-gone',
   reopenChatWindows: 'conduit:reopen-chat-windows',
   setReopenChatWindows: 'conduit:set-reopen-chat-windows',
   openScreenWindow: 'conduit:open-screen-window',

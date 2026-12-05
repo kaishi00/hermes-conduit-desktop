@@ -4229,7 +4229,6 @@ html[data-window='quick'] body {
 .model-card {
   flex: none;
   border-radius: 14px;
-  background: var(--surface);
 }
 
 /* Desktop issue 1158, layout A: the panel's name and buttons in a bar of their own, so the model and its provider get the card's width. */
@@ -4313,68 +4312,73 @@ html[data-window='quick'] body {
   height: 32px;
 }
 
-/* The reasoning, one bar per level rising to the right, as on the phone. */
-.reasoning-bars {
+/* The reasoning, a row of named steps (desktop issue 1158, layout B). */
+.reasoning-steps {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 10px 14px 12px;
-  border-top: 1px solid var(--line);
+  padding: 4px 14px 6px;
 }
 
-.reasoning-bars-head {
+.reasoning-steps-head {
   display: flex;
   justify-content: space-between;
+  gap: 8px;
   font-size: 12.5px;
   color: var(--text-3);
 }
 
-.reasoning-bars-head b {
-  color: var(--accent);
-  font-weight: 650;
+.reasoning-steps-head b {
+  color: var(--text-2);
+  font-weight: 500;
 }
 
-.reasoning-bars-strip {
+.reasoning-steps-row {
   display: flex;
-  align-items: flex-end;
-  gap: 8px;
-  height: 40px;
-  border-radius: 6px;
-  cursor: pointer;
-  touch-action: none;
-  user-select: none;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--surface);
 }
 
-.reasoning-bars-strip.disabled {
-  cursor: default;
+.reasoning-steps-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.reasoning-steps-row.disabled {
   opacity: 0.6;
 }
 
-.reasoning-bars-strip:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 4px;
+.reasoning-step {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 6px 2px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: background-color 0.12s, color 0.12s;
 }
 
-.reasoning-bar {
-  flex: 1;
-  border-radius: 6px;
-  background: var(--line-strong);
-  transition: background-color 0.12s;
+.reasoning-step:hover:not(:disabled):not(.on) {
+  background: var(--surface-hover);
 }
 
-.reasoning-bar.below {
-  background: color-mix(in srgb, var(--accent) 55%, transparent);
+.reasoning-step:disabled {
+  cursor: default;
 }
 
-.reasoning-bar.on {
+.reasoning-step.on {
   background: var(--accent);
-}
-
-.reasoning-bars-ends {
-  display: flex;
-  justify-content: space-between;
-  font-size: 11.5px;
-  color: var(--text-4);
+  color: var(--accent-ink);
+  font-weight: 650;
 }
 
 .model-inherit {
@@ -4575,6 +4579,108 @@ html[data-window='quick'] body {
 .pick-row-pin:hover {
   background: var(--surface-hover);
   color: var(--text);
+}
+
+/* Pinned and recent as tiles, two to a row (desktop issue 1158, layout B). */
+.model-quick-tiles {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.model-quick-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.pick-tile-wrap {
+  position: relative;
+  min-width: 0;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.pick-tile-wrap:hover {
+  background: var(--surface-hover);
+}
+
+.pick-tile-wrap.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.pick-tile-wrap.highlighted {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.pick-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px 9px;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pick-tile:disabled {
+  cursor: default;
+}
+
+.pick-tile .pick-row-logo {
+  width: 26px;
+  height: 26px;
+  margin-bottom: 4px;
+}
+
+.pick-tile-name,
+.pick-tile-provider {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.pick-tile-name {
+  font-size: 13.5px;
+  font-weight: 650;
+}
+
+.pick-tile-provider {
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.pick-tile-wrap.on .pick-tile-name,
+.pick-tile-wrap.on .pick-tile-provider {
+  color: var(--accent);
+}
+
+.pick-tile-wrap.on .pick-row-logo {
+  background: var(--menu);
+}
+
+.pick-tile-corner {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: flex;
+  align-items: center;
+}
+
+.pick-tile-corner .pick-row-check {
+  color: var(--accent);
 }
 
 /* A provider: logo, name and quota left, its count, open or closed; it sticks while its models scroll. */
@@ -16176,7 +16282,9 @@ button.rail-brand-button:hover {
 }
 
 /* A chevron over an end of a faces strip that goes on past it (components/ScrollHints.tsx): a small
-   chip over the faces, there only while there is more that way. */
+   chip over the faces, there only while there is more that way. Only the chevron itself takes the pointer
+   (below): the chip's box covers part of the first and last face, and a click there belongs to that face
+   (issue 1300). */
 .scroll-hint {
   position: absolute;
   left: 50%;
@@ -16192,6 +16300,7 @@ button.rail-brand-button:hover {
   background: var(--surface);
   color: var(--text-3);
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+  pointer-events: none;
 }
 
 .scroll-hint:hover {
@@ -16203,6 +16312,7 @@ button.rail-brand-button:hover {
 .scroll-hint svg {
   width: 12px;
   height: 12px;
+  pointer-events: auto;
 }
 
 .scroll-hint.up {

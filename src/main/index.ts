@@ -990,6 +990,14 @@ function registerIpc(): void {
     if (!window || !chatBrowserWindows.has(window)) return
     noteNotReopened(typeof title === 'string' ? title : '', typeof reason === 'string' ? reason : '')
   })
+  // A chat in a window of its own found its chat gone (Hermes' `session not found`): the main window's Needs you drops
+  // that chat's approval at once, as a docked chat's does (issue 1300).
+  ipcMain.on(IPC.chatWindowGone, (event, id: unknown, dashboard: unknown) => {
+    const window = BrowserWindow.fromWebContents(event.sender)
+    if (!window || window.isDestroyed() || !chatBrowserWindows.has(window)) return
+    if (typeof id !== 'string' || !id || !mainWindow || mainWindow.isDestroyed()) return
+    mainWindow.webContents.send(IPC.chatGone, { id, ...(typeof dashboard === 'string' && dashboard ? { host: dashboard } : {}) })
+  })
   ipcMain.handle(IPC.reopenChatWindows, () => reopenChatWindowsOn())
   ipcMain.handle(IPC.setReopenChatWindows, (_event, on: unknown) => {
     if (typeof on !== 'boolean' || !chooseReopenChatWindows(on)) return false

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { t } from '@shared/i18n'
 import { groupModels, reasoningTitle, typedModelId, typedModelProviders, type ModelProviderRow } from '../state/models'
-import { ModelCard, PickRow, ProviderHeader, ReasoningBars, TypedIdRow } from './ModelSheet'
+import { ModelCard, PickRow, ProviderHeader, QuickPickTiles, ReasoningSteps, TypedIdRow } from './ModelSheet'
 import { isPinned, pinnedRows, recentRows } from '../state/modelQuickPicks'
 import { chooserLines, chooserListed, chooserPick, chooserValue, providerStartsOpen } from '../state/modelChooser'
 import { useModelQuickPicks, useModelVisibility } from './ModelOptions'
@@ -159,7 +159,7 @@ function ModelChooserPage({
   const typedProviders = typedId && providers ? typedModelProviders(providers, typedId, current?.provider) : []
   const lines = chooserLines(value, providers, defaultLabel ?? emptyLabel ?? t('Not set'))
 
-  function row(model: string, provider: string, withProvider: boolean, index?: number) {
+  function row(model: string, provider: string, withProvider: boolean, index?: number, tile?: boolean) {
     const v = chooserValue(provider, model)
     const lit = index !== undefined && index === highlight
     return (
@@ -176,6 +176,7 @@ function ModelChooserPage({
         onPick={() => onPick(v)}
         onPin={() => quick.toggle({ model, provider })}
         rowRef={lit ? node => (highlighted.current = node) : undefined}
+        tile={tile}
       />
     )
   }
@@ -259,12 +260,10 @@ function ModelChooserPage({
               ) : (
                 <>
                   {pinned.length || recent.length ? (
-                    <section className="model-group-card" aria-label={t('Quick picks')}>
-                      {pinned.length ? <div className="model-group-name">{t('Pinned')}</div> : null}
-                      {pinned.map(p => row(p.model, p.provider, true))}
-                      {recent.length ? <div className="model-group-name">{t('Recent')}</div> : null}
-                      {recent.map(p => row(p.model, p.provider, true))}
-                    </section>
+                    <QuickPickTiles>
+                      {pinned.map(p => row(p.model, p.provider, true, undefined, true))}
+                      {recent.map(p => row(p.model, p.provider, true, undefined, true))}
+                    </QuickPickTiles>
                   ) : null}
                   {!!providers?.length && !all.length ? <div className="model-note">{t('All providers are hidden. Click Edit to restore one.')}</div> : null}
                   {all.map(group => {
@@ -300,7 +299,7 @@ function ReasoningChoice({ reasoning }: { reasoning: ChooserReasoning }) {
   const levels = reasoning.value && !reasoning.levels.includes(reasoning.value) ? [...reasoning.levels, reasoning.value] : reasoning.levels
   return (
     <>
-      <ReasoningBars levels={levels} value={reasoning.value} disabled={reasoning.disabled} unsetTitle={reasoning.inheritLabel} onPick={reasoning.onChange} />
+      <ReasoningSteps levels={levels} value={reasoning.value} disabled={reasoning.disabled} unsetTitle={reasoning.inheritLabel} onPick={reasoning.onChange} />
       {reasoning.inheritLabel ? (
         <button
           className={`model-inherit${!reasoning.value ? ' on' : ''}`}

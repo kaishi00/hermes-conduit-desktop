@@ -4,11 +4,12 @@
  * buttons, the model and provider across the card, rows that lead with their
  * provider's logo, Fast mode and the approval mode in one card) and the
  * Context panel's layout A with layout B's prompt cache pill (the percent
- * first, the legend under the bar with Free last, usage as tiles).
+ * first, the legend under the bar with Free last, usage as tiles), with the
+ * reasoning as layout B's row of named steps (Eric 2026-12-05).
  */
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { setLanguage } from '../src/shared/i18n'
 import { settle } from './hookHarness'
 
@@ -44,7 +45,7 @@ async function mount(component: 'ModelPicker' | 'ContextPanel', props: Record<st
   return { host, unmount: () => act(() => root.unmount()) }
 }
 
-describe('the Model panel, layout A', () => {
+describe('the Model panel, layout A with layout B\'s steps and tiles', () => {
   it('puts the buttons in a title bar and gives the model and provider the card, each whole in a tooltip', async () => {
     const { host, unmount } = await mount('ModelPicker', {
       chat: { messages: [], model: 'claude-sonnet-4.5', provider: 'example-gateway', approvalMode: 'smart' },
@@ -66,6 +67,55 @@ describe('the Model panel, layout A', () => {
     const rows = [...host.querySelectorAll('.model-switches > .model-switch')].map(r => r.textContent ?? '')
     expect(rows[0]).toContain('Fast mode')
     expect(rows[1]).toContain('Approval mode')
+    unmount()
+  })
+  it('draws the reasoning as named steps, the picked one checked and named with its place', async () => {
+    const picked: string[] = []
+    const { host, unmount } = await mount('ModelPicker', {
+      chat: { messages: [], model: 'm', provider: 'p', reasoning: 'high' },
+      onClose: () => undefined,
+      setModel: async () => ({ kind: 'switched' }),
+      setReasoning: async (level: string) => void picked.push(level),
+      setSpeed: async () => undefined,
+      setYolo: async () => undefined,
+      setApprovalMode: async () => undefined
+    })
+    const steps = [...host.querySelectorAll('.reasoning-steps-row > button[role="radio"]')]
+    expect(steps.map(s => s.textContent)).toEqual(['Off', 'Min', 'Low', 'Med', 'High', 'XHigh', 'Max', 'Ultra'])
+    expect(steps.map(s => s.getAttribute('aria-checked'))).toEqual(['false', 'false', 'false', 'false', 'true', 'false', 'false', 'false'])
+    expect(host.querySelector('.reasoning-steps-head b')?.textContent).toBe('High · step 5 of 8')
+    expect(host.querySelector('.reasoning-bars')).toBeNull()
+    await act(async () => (steps[6] as HTMLButtonElement).click())
+    await settle()
+    expect(picked).toEqual(['max'])
+    unmount()
+  })
+  it('draws Pinned and recent as tiles, two to a row, each with its logo, Pin, the model and its provider', async () => {
+    // A fresh catalog: the earlier tests' panels kept Hermes' empty answer.
+    vi.resetModules()
+    localStorage.setItem('conduit.modelQuickPicks.', JSON.stringify({ pinned: [{ model: 'gemini-3-pro', provider: 'google' }], recent: [{ model: 'gpt-5.1', provider: 'openai' }] }))
+    ;(window as unknown as { conduit: { rpcOutcome: unknown } }).conduit.rpcOutcome = async (method: string) =>
+      method === 'model.options'
+        ? { ok: true, result: { providers: [{ slug: 'google', name: 'Google', models: ['gemini-3-pro'] }, { slug: 'openai', name: 'OpenAI', models: ['gpt-5.1'] }] } }
+        : { ok: true, result: {} }
+    const { host, unmount } = await mount('ModelPicker', {
+      chat: { messages: [], model: 'm', provider: 'p' },
+      onClose: () => undefined,
+      setModel: async () => ({ kind: 'switched' }),
+      setReasoning: async () => undefined,
+      setSpeed: async () => undefined,
+      setYolo: async () => undefined,
+      setApprovalMode: async () => undefined
+    })
+    const section = host.querySelector('.model-quick-tiles')!
+    expect(section.querySelector('.model-group-name')?.textContent).toBe('Pinned and recent')
+    const tiles = [...section.querySelectorAll('.model-quick-grid > .pick-tile-wrap')]
+    expect(tiles.map(tile => [tile.querySelector('.pick-tile-name')?.textContent, tile.querySelector('.pick-tile-provider')?.textContent])).toEqual([
+      ['gemini-3-pro', 'Google'],
+      ['gpt-5.1', 'OpenAI']
+    ])
+    expect(tiles[0]!.querySelector('.pick-row-pin.pinned')).not.toBeNull()
+    expect(tiles[1]!.querySelector('.pick-row-pin.pinned')).toBeNull()
     unmount()
   })
 })

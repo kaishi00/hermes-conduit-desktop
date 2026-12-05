@@ -45,7 +45,7 @@ const asked = (id = 'clr-a', session = 'live-1', question = 'Ship it?'): Pending
 })
 
 const stubWindow = (answered = true) => {
-  ;(window as unknown as { conduit: unknown }).conduit = { onEvent: () => () => {}, answerRequest: vi.fn(async () => answered) }
+  ;(window as unknown as { conduit: unknown }).conduit = { onEvent: () => () => {}, onChatGone: () => () => {}, answerRequest: vi.fn(async () => answered) }
 }
 
 async function advance(ms: number) {
