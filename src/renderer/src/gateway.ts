@@ -85,3 +85,13 @@ export const shownHostHttp =
 
 /** This dashboard's http (null), or a kept one's. */
 export const dashboardHttp = (host: string | null): DashboardHttp => (host ? keptGateway(host).http : (method, path, body) => gateway.http(method, path, body))
+
+/**
+ * A settings page's own calls, pinned to the dashboard it was drawn for: once another dashboard is shown, main refuses
+ * them instead of sending them there (the fence of issue 1024). A page drawn on its own, without a host, sends them
+ * unpinned, as before.
+ */
+export const pinnedHttp =
+  (host?: string) =>
+  async <T = unknown>(method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', path: string, body?: unknown, timeoutMs?: number): Promise<T> =>
+    host ? shownHostHttp(host)<T>(method, path, body, timeoutMs) : gateway.http<T>(method, path, body, timeoutMs)

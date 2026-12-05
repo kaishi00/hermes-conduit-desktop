@@ -1,7 +1,7 @@
 import { answerKeeper, keptAnswer } from '../state/keptAnswers'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
-import { gateway } from '../gateway'
+import { gateway, pinnedHttp } from '../gateway'
 import {
   hasOwnModel,
   helperSummary,
@@ -34,6 +34,11 @@ import { SettingsBack } from './SettingsBack'
 interface Props {
   bots: { name: string; title: string }[]
   profile: string
+  /**
+   * The shown dashboard's address. This page's reads and saves are pinned to it, so one still queued when another
+   * dashboard is shown is refused instead of landing on that one (issue 1285).
+   */
+  host?: string
   onBack: () => void
 }
 
@@ -44,9 +49,20 @@ const withProfile = (path: string, profile: string) => (profile && profile !== '
  * chats start on and each helper model. A pick saves at once (a guarded
  * model asks first), for new chats; a running chat keeps its own.
  */
-export function ModelsPage({ bots, profile: initialProfile, onBack }: Props) {
+export function ModelsPage({ bots, profile: initialProfile, host, onBack }: Props) {
   useMouseBack(onBack)
   const [profile, setProfile] = useState(initialProfile)
+  /** This page's calls, pinned to the dashboard it was drawn for: a save that comes off the queue after a switch is refused, never sent there. */
+  const http = useMemo(() => pinnedHttp(host), [host])
+  const configHttp = useMemo<Http>(() => (method, path, body) => http(method, path, body), [http])
+  /** Cancels what this page asks once it goes: a confirmation outliving the switch answers Cancel, not the next dashboard. */
+  const leaving = useRef<AbortController | null>(null)
+  useEffect(() => {
+    // Fresh on every mount, StrictMode's second one included: the first was aborted by its own cleanup.
+    const controller = new AbortController()
+    leaving.current = controller
+    return () => controller.abort()
+  }, [])
   const [settings, setSettings] = useState<ModelSettings | null>(null)
   const modelCatalog = useModelCatalog(
     useMemo(() => (profile !== 'default' ? { explicit_only: true, profile } : { explicit_only: true }), [profile]),
@@ -69,7 +85,7 @@ export function ModelsPage({ bots, profile: initialProfile, onBack }: Props) {
     try {
       const path = withProfile('/api/model/auxiliary', profile)
       const keep = answerKeeper(path)
-      const raw = await gateway.http('GET', path)
+      const raw = await http('GET', path)
       const answer = parseModelSettings(raw, profile)
       if (generation.current === mine) {
         setSettings(answer)
@@ -81,7 +97,7 @@ export function ModelsPage({ bots, profile: initialProfile, onBack }: Props) {
     // Every provider Hermes knows, connected or not: a new endpoint's name stays clear of them.
     const all = await gateway.rpc<{ providers?: ModelProviderRow[] }>('model.options', profile !== 'default' ? { profile } : {}).catch(() => null)
     if (generation.current === mine) setCatalog(all?.providers ? all.providers.flatMap(p => [p.slug, p.name]) : null)
-  }, [profile])
+  }, [profile, http])
 
   useEffect(() => {
     let current = true
@@ -132,11 +148,12 @@ export function ModelsPage({ bots, profile: initialProfile, onBack }: Props) {
     setSaveError(null)
     try {
       const path = withProfile('/api/model/set', profile)
-      let answer = (await gateway.http('POST', path, body)) as { confirm_required?: unknown; confirm_message?: unknown } | null
+      let answer = (await http('POST', path, body)) as { confirm_required?: unknown; confirm_message?: unknown } | null
       if (answer?.confirm_required === true) {
         const note = typeof answer.confirm_message === 'string' && answer.confirm_message ? answer.confirm_message : t('Use This Model?')
-        if (!(await ask(note))) return
-        answer = (await gateway.http('POST', path, { ...body, confirm_expensive_model: true })) as typeof answer
+        // A confirmation the page can't outlive: the switch goes Cancel here, so the old page answers nothing.
+        if (!(await ask(note, { signal: leaving.current?.signal }))) return
+        answer = (await http('POST', path, { ...body, confirm_expensive_model: true })) as typeof answer
       }
       await load()
     } catch (e) {
@@ -267,11 +284,13 @@ export function ModelsPage({ bots, profile: initialProfile, onBack }: Props) {
                 {slot.follows && !hasOwnModel(slot) ? (
                   <p className="meta">{t('Follows {slot} while it has no model of its own.', { slot: slot.follows })}</p>
                 ) : null}
-                {helperSwitch(slot.task) ? <HelperSwitchRow key={`${profile}:${slot.task}`} profile={profile} words={helperSwitch(slot.task)!} /> : null}
+                {helperSwitch(slot.task) ? (
+                  <HelperSwitchRow key={`${profile}:${slot.task}`} profile={profile} words={helperSwitch(slot.task)!} http={configHttp} />
+                ) : null}
               </div>
             ))}
           </section>
-          <FallbackModels key={`fallbacks:${profile}`} profile={profile} />
+          <FallbackModels key={`fallbacks:${profile}`} profile={profile} host={host} />
           <section className="pset-section">
             <h2 data-setting="models.image">{t('Image generation')}</h2>
             <p className="meta">{t('The backend and model Hermes makes pictures with, as in Skills & tools > Tools.')}</p>
@@ -286,6 +305,7 @@ export function ModelsPage({ bots, profile: initialProfile, onBack }: Props) {
             profiles={profiles}
             defaultProvider={settings.main.provider}
             catalog={catalog}
+            host={host}
             onChanged={() => void load()}
           />
         </>
@@ -294,13 +314,11 @@ export function ModelsPage({ bots, profile: initialProfile, onBack }: Props) {
   )
 }
 
-const configHttp: Http = (method, path, body) => gateway.http(method, path, body)
-
 /**
  * A helper's on/off switch (Background review's) and the intervals that decide when it runs, read from and saved in
  * the profile's config, in turn with every config save. The intervals rest while the switch is off.
  */
-function HelperSwitchRow({ profile, words }: { profile: string; words: HelperSwitch }) {
+function HelperSwitchRow({ profile, words, http }: { profile: string; words: HelperSwitch; http: Http }) {
   const [config, setConfig] = useState<Record<string, unknown> | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -308,7 +326,7 @@ function HelperSwitchRow({ profile, words }: { profile: string; words: HelperSwi
 
   useEffect(() => {
     let current = true
-    readConfig(configHttp, profile).then(
+    readConfig(http, profile).then(
       read => current && setConfig(read),
       e => current && setError(t('Could not load profile settings: {error}', { error: e instanceof Error ? e.message : String(e) }))
     )
@@ -327,7 +345,7 @@ function HelperSwitchRow({ profile, words }: { profile: string; words: HelperSwi
     setSaving(true)
     setError(null)
     try {
-      await updateConfig(configHttp, profile, read => withValue(read, key, next))
+      await updateConfig(http, profile, read => withValue(read, key, next))
     } catch (e) {
       setConfig(before)
       setError(t('Couldn’t save that change: {error}', { error: e instanceof Error ? e.message : String(e) }))

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
-import { gateway } from '../gateway'
+import { pinnedHttp } from '../gateway'
 import { delegateChain, fallbackList, isComplete, moved, sameList, savedValue, type Fallback } from '../state/fallbacks'
 import { groupModels } from '../state/models'
 import { readConfig, updateConfig, withValue, type Http } from '../state/profileConfig'
@@ -8,17 +8,22 @@ import { ModelChooser } from './ModelChooser'
 import { useModelCatalog } from '../state/modelCatalog'
 import { ModelCatalogNote, RefreshModelsButton } from './ModelCatalogNote'
 
-const http: Http = (method, path, body) => gateway.http(method, path, body)
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 interface Props {
   profile: string
   /** The subagents' list (`delegation.fallback_providers`), which can follow the chat's. */
   delegate?: boolean
+  /** The shown dashboard's address: a save still queued when another is shown is refused, never sent there (issue 1285). */
+  host?: string
 }
 
 /** Settings > Models & providers' Fallback models, and Memory & delegation's Delegate fallback models, after the phone's. */
-export function FallbackModels({ profile, delegate = false }: Props) {
+export function FallbackModels({ profile, delegate = false, host }: Props) {
+  const http = useMemo<Http>(() => {
+    const send = pinnedHttp(host)
+    return (method, path, body) => send(method, path, body)
+  }, [host])
   const key = delegate ? 'delegation.fallback_providers' : 'fallback_providers'
   const [entries, setEntries] = useState<Fallback[] | null>(null)
   const [saved, setSaved] = useState<Fallback[]>([])
@@ -47,7 +52,7 @@ export function FallbackModels({ profile, delegate = false }: Props) {
     } catch (e) {
       if (read.current === mine) setError(t('Could not load fallback models.') + ` ${message(e)}`)
     }
-  }, [profile, delegate])
+  }, [profile, delegate, http])
 
   useEffect(() => {
     setEntries(null)
