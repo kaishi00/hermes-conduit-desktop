@@ -1,13 +1,22 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
 import { useChat } from '../state/useChat'
 import { useTranscript } from '../state/transcriptStore'
 import type { ChatDisplay } from '../state/display'
-import { Transcript } from './Transcript'
+import { prefillRequest, Transcript } from './Transcript'
 import { useReplySpeeds } from '../state/useReplySpeeds'
 import { Icon } from './icons'
-import { enterSendsNow, useEnterSends } from '../state/returnKey'
 import { useMouseBack } from '../state/mouseBack'
+import { Composer } from './Composer'
+import { ChatQueueDock } from './ChatQueueDock'
+import { LiveWorkDock } from './LiveWorkDock'
+import { useLiveWork } from '../state/useLiveWork'
+import { useCommands } from '../state/useCommands'
+import { approvalMark } from '../state/approvalMode'
+import { chatDraft } from '../state/composerDrafts'
+import { looksLikeSlashCommand } from '../state/slash'
+import type { QuoteRequest } from '../state/quote'
+import type { StagedAttachment } from '../state/attachments'
 
 /** The chat kept beside the open one. */
 export interface BesideChat {
@@ -24,9 +33,11 @@ export const BESIDE_ROWS = 60
  * wide window, Open Beside on a chat's row opens that chat and keeps the one
  * on screen here, so a reply can be watched in one while writing in the
  * other. Live from Hermes: its newest rows, the reply as it streams, Swap and
- * Close, and a plain message box. Nothing else here acts on the chat: its
- * rows take no actions, and a question or an approval it waits on is answered
- * after Swap.
+ * Close, and the chat's own composer and queue line, as in its own column:
+ * files, slash commands, Stop, and a send into a running turn that follows the
+ * profile's busy mode, queued with Send now or steered (Eric 2026-12-05; it was
+ * a plain box that sent words between turns only). Its rows take no actions,
+ * and a question or an approval it waits on is answered after Swap.
  */
 export function BesideChatPane({
   chat,
@@ -62,34 +73,55 @@ export function BesideChatPane({
   onBack?: () => void
   onOpenChat?: () => void
 }) {
-  const { transcriptStore, chat: open, loading, error, send } = useChat(chat.id, chat.profile, sessionAuthority, connected, false, undefined, host)
+  const {
+    transcriptStore,
+    chat: open,
+    loading,
+    error,
+    send,
+    stop,
+    command,
+    notice,
+    queue,
+    cancelQueued,
+    editQueued,
+    sendQueuedNow,
+    discardLost,
+    resendLost,
+    applyLiveWork,
+    compressing
+  } = useChat(chat.id, chat.profile, sessionAuthority, connected, false, undefined, host)
   const transcript = useTranscript(transcriptStore)
   const replySpeeds = useReplySpeeds(open.storedId ?? open.liveId, chat.profile, connected, transcript.running, false)
-  const [text, setText] = useState('')
-  const enterSends = useEnterSends()
-  const [sending, setSending] = useState(false)
-  const box = useRef<HTMLTextAreaElement>(null)
-  useEffect(() => setText(''), [chat.id])
+  const commands = useCommands(chat.profile, connected)
+  // A turn running in the gateway, on hermes dashboard, and the gateway's queue, which the dock's forwarded rows follow (liveWork.ts).
+  const liveWork = useLiveWork(open.storedId ?? null, chat.profile, connected && !sessionAuthority, transcript.running, queue.some(row => row.readOnly), applyLiveWork)
+  const [quote, setQuote] = useState<QuoteRequest | null>(null)
+  const pane = useRef<HTMLElement>(null)
 
-  // Words only, while the chat is between turns and Hermes is connected.
-  const canSend = connected && !transcript.running && !sending && !!text.trim()
-  const submit = async () => {
-    if (!canSend) return
-    const words = text
-    setSending(true)
-    setText('')
-    // It has no queue dock: a send forwarded behind a turn in the gateway stays in its chat.
-    const sent = await send(words, [], undefined, { noDock: true })
-    // One that didn't go keeps its words in the box.
-    if (sent === false) setText(current => current || words)
-    setSending(false)
-  }
+  // The chat's own send: into a running turn it follows the busy mode (useChat's send); a queued one shows in the dock.
+  const onSend = useCallback(
+    async (text: string, attachments: StagedAttachment[] = []) => {
+      if (looksLikeSlashCommand(text) && !attachments.length) {
+        const outcome = await command(text, commands)
+        if (outcome.kind === 'unsent') return false
+        // A new chat, or the Model panel, is the chat's own column's: this pane keeps its chat.
+        if (outcome.kind === 'new') notice(t('Start a new chat from the chat list. This chat stays open.'), 'info')
+        if (outcome.kind === 'model') notice(t('Open the chat to change its model.'), 'info')
+        if (outcome.kind === 'prefill') setQuote(prefillRequest(outcome.text, author))
+        return true
+      }
+      const sent = await send(text, attachments)
+      return sent !== false
+    },
+    [command, commands, notice, send, author]
+  )
 
   // The mouse's back button goes back to the work list, as Back elsewhere.
   useMouseBack(onBack)
   const shown = transcript.items.length > BESIDE_ROWS ? { ...transcript, items: transcript.items.slice(-BESIDE_ROWS) } : transcript
   return (
-    <aside className="ws-panel beside-chat" aria-label={onBack ? open.title || chat.title || t('Chat') : t('Beside chat')}>
+    <aside ref={pane} className="ws-panel beside-chat" aria-label={onBack ? open.title || chat.title || t('Chat') : t('Beside chat')}>
       <div className="ws-head">
         {onBack ? (
           <button className="staged-remove" data-back aria-label={t('Back')} title={`${t('Back')}: ${t('Goes back to the work list.')}`} onClick={onBack}>
@@ -138,38 +170,42 @@ export function BesideChatPane({
           replySpeeds={replySpeeds.rows}
         />
       </div>
-      <form
-        className="beside-box"
-        onSubmit={e => {
-          e.preventDefault()
-          void submit()
+      <LiveWorkDock work={liveWork} running={transcript.running} />
+      <ChatQueueDock
+        rows={queue}
+        chatKey={chat.id}
+        onSendNow={sendQueuedNow}
+        onEdit={editQueued}
+        onCancel={cancelQueued}
+        onDiscard={discardLost}
+        onResend={async row => {
+          const words = await resendLost(row)
+          if (words) setQuote(prefillRequest(words, author))
         }}
-      >
-        <textarea
-          ref={box}
-          rows={2}
-          value={text}
-          placeholder={t('Message {name}…', { name: author })}
-          aria-label={t('Message {name}…', { name: author })}
-          disabled={!connected}
-          onChange={e => setText(e.target.value)}
-          onKeyDown={e => {
-            if (enterSendsNow(e.nativeEvent, enterSends, window.conduit.platform === 'darwin')) {
-              e.preventDefault()
-              void submit()
-            }
-          }}
-        />
-        <button
-          type="submit"
-          className="send beside-send"
-          disabled={!canSend}
-          aria-label={t('Send')}
-          title={transcript.running ? t('Sends once the reply has finished') : t('Send')}
-        >
-          <Icon name="send" />
-        </button>
-      </form>
+      />
+      <Composer
+        compressing={compressing}
+        placeholder={t('Message {name}…', { name: author })}
+        quote={quote}
+        commands={commands}
+        approval={approvalMark(open)}
+        context={open.context}
+        speed={replySpeeds.composer}
+        promptCache={open.cacheWarmUntil}
+        running={transcript.running}
+        disabled={!connected}
+        model={open.model}
+        reasoning={open.reasoning}
+        cwd={open.cwd}
+        onSend={onSend}
+        onStop={() => void stop()}
+        fieldId="beside-composer-input"
+        focusKey={`beside-${chat.id}`}
+        draftKey={chatDraft(chat.profile, chat.id)}
+        canAttach
+        dropZone={pane}
+        voice={{ profile: chat.profile }}
+      />
     </aside>
   )
 }

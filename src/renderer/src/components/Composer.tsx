@@ -125,6 +125,8 @@ interface Props {
   mentions?: MentionChoice[]
   /** Shown while the draft starts with `/` where nothing runs slash commands (a room): it goes as written. */
   slashNote?: string
+  /** The field's id, its label's target: another composer on screen beside the chat's (the Beside pane) takes its own. */
+  fieldId?: string
 }
 
 const chatReply = (reply: ReplyReference, draft: string) => replyEnvelope(reply.text, draft)
@@ -174,7 +176,8 @@ export function Composer({
   voice,
   mentionBots,
   mentions,
-  slashNote
+  slashNote,
+  fieldId = 'composer-input'
 }: Props) {
   const [text, setText] = useState('')
   // The model chip: the approval mode's mark, the model and its effort; Off gets a warm outline (issue 1061).
@@ -1073,7 +1076,7 @@ export function Composer({
           </div>
         ) : null}
         {notice ? <div className="composer-notice">{notice}</div> : null}
-        <label className="sr-only" htmlFor="composer-input">
+        <label className="sr-only" htmlFor={fieldId}>
           {t('Message')}
         </label>
         {recorder.recording || transcribing ? (
@@ -1120,7 +1123,7 @@ export function Composer({
           </div>
         ) : null}
         <textarea
-          id="composer-input"
+          id={fieldId}
           ref={area}
           dir="auto"
           rows={1}

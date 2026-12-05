@@ -28904,21 +28904,6 @@
     "zh-Hans": "发送中…",
     "zh-Hant": "傳送中…"
   },
-  "Sends once the reply has finished": {
-    "de": "Wird gesendet, sobald die Antwort fertig ist",
-    "es": "Se envía cuando termine la respuesta",
-    "fr": "S'envoie une fois la réponse terminée",
-    "id": "Terkirim setelah balasan selesai",
-    "it": "Si invia quando la risposta è finita",
-    "ja": "返信が終わると送信されます",
-    "ko": "답장이 끝나면 보내요",
-    "pl": "Wyśle się po zakończeniu odpowiedzi",
-    "pt-BR": "Envia quando a resposta terminar",
-    "ru": "Отправится, когда ответ закончится",
-    "tr": "Yanıt bitince gönderilir",
-    "zh-Hans": "回复结束后发送",
-    "zh-Hant": "回覆結束後傳送"
-  },
   "Sends these words again as a new message, without any files it had.": {
     "de": "Sendet diese Worte noch einmal als neue Nachricht, ohne die Dateien, die sie hatte.",
     "es": "Vuelve a enviar estas palabras como un mensaje nuevo, sin los archivos que tenía.",
@@ -57493,5 +57478,20 @@
     "tr": "Bazı canlı ses modları kontrol edilemedi.",
     "zh-Hans": "无法检查部分实时语音模式。",
     "zh-Hant": "無法檢查部分即時語音模式。"
+  },
+  "Open the chat to change its model.": {
+    "de": "Öffne den Chat, um sein Modell zu ändern.",
+    "es": "Abre el chat para cambiar su modelo.",
+    "fr": "Ouvrez la conversation pour changer son modèle.",
+    "id": "Buka obrolan untuk mengganti modelnya.",
+    "it": "Apri la chat per cambiarne il modello.",
+    "ja": "モデルを変更するにはチャットを開いてください。",
+    "ko": "모델을 바꾸려면 채팅을 여세요.",
+    "pl": "Otwórz czat, aby zmienić jego model.",
+    "pt-BR": "Abra o chat para trocar o modelo dele.",
+    "ru": "Откройте чат, чтобы сменить его модель.",
+    "tr": "Modelini değiştirmek için sohbeti açın.",
+    "zh-Hans": "打开聊天以更改它的模型。",
+    "zh-Hant": "打開聊天以更改它的模型。"
   }
 }

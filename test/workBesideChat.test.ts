@@ -1,19 +1,58 @@
 // @vitest-environment happy-dom
 import { act, createElement, type ComponentType } from 'react'
 import { createRoot } from 'react-dom/client'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { settle } from './hookHarness'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-// The pane's chat, stood in for: an idle chat with no rows.
+// The pane's chat, stood in for: a chat with no rows, idle or mid-turn, its queue as each test sets it.
+const chatState = vi.hoisted(() => ({
+  running: false,
+  queue: [] as unknown[],
+  send: null as null | ((...args: unknown[]) => Promise<unknown>),
+  sendQueuedNow: null as null | ((...args: unknown[]) => Promise<void>)
+}))
 vi.mock('../src/renderer/src/state/useChat', () => ({
-  useChat: () => ({ transcriptStore: {}, chat: { title: 'Fix the login', storedId: 's1', liveId: 'r1' }, loading: false, error: null, send: vi.fn() })
+  useChat: () => ({
+    transcriptStore: {},
+    chat: { title: 'Fix the login', storedId: 's1', liveId: 'r1', model: 'gpt-5.5' },
+    loading: false,
+    error: null,
+    send: chatState.send,
+    stop: () => undefined,
+    command: async () => ({ kind: 'unsent' }),
+    notice: () => undefined,
+    queue: chatState.queue,
+    cancelQueued: () => undefined,
+    editQueued: () => undefined,
+    sendQueuedNow: chatState.sendQueuedNow,
+    discardLost: () => undefined,
+    resendLost: async () => null,
+    applyLiveWork: () => undefined,
+    compressing: false
+  })
 }))
 vi.mock('../src/renderer/src/state/transcriptStore', () => ({
-  useTranscript: () => ({ items: [], running: false })
+  useTranscript: () => ({ items: [], running: chatState.running })
 }))
 vi.mock('../src/renderer/src/state/useReplySpeeds', () => ({ useReplySpeeds: () => ({ rows: {} }) }))
-vi.mock('../src/renderer/src/components/Transcript', () => ({ Transcript: () => null }))
+vi.mock('../src/renderer/src/state/useCommands', () => ({ useCommands: () => [] }))
+vi.mock('../src/renderer/src/state/useLiveWork', () => ({ useLiveWork: () => null }))
+vi.mock('../src/renderer/src/components/LiveWorkDock', () => ({ LiveWorkDock: () => null }))
+vi.mock('../src/renderer/src/components/Transcript', () => ({
+  Transcript: () => null,
+  prefillRequest: (text: string) => ({ id: 1, draft: text })
+}))
+
+beforeEach(() => {
+  localStorage.clear()
+  ;(window as unknown as { conduit: unknown }).conduit = { platform: 'win32' }
+  chatState.running = false
+  chatState.queue = []
+  chatState.send = vi.fn(async () => null)
+  chatState.sendQueuedNow = vi.fn(async () => undefined)
+})
 
 afterEach(() => {
   document.body.innerHTML = ''
@@ -54,6 +93,52 @@ describe('a workstream in its Bot Chat’s Work panel (issue 3771)', () => {
     const names = [...host.querySelectorAll('button')].map(b => b.getAttribute('aria-label'))
     expect(names).toContain('Swap Chats')
     expect(names).not.toContain('Back')
+    act(() => root.unmount())
+  })
+})
+
+async function type(host: HTMLElement, value: string) {
+  const field = host.querySelector<HTMLTextAreaElement>('#beside-composer-input')!
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field, value)
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await settle()
+}
+
+describe('the pane’s composer is the chat’s own (Eric 2026-12-05)', () => {
+  it('draws the chat composer, with its own field id beside the main one', async () => {
+    const { host, root } = await draw({ onBack: vi.fn(), onOpenChat: vi.fn() })
+    expect(host.querySelector('.composer-wrap .composer')).not.toBeNull()
+    expect(host.querySelector('#beside-composer-input')).not.toBeNull()
+    expect(host.querySelector('#composer-input')).toBeNull()
+    expect(host.querySelector('label[for="beside-composer-input"]')).not.toBeNull()
+    expect(host.querySelector('.beside-box')).toBeNull()
+    act(() => root.unmount())
+  })
+
+  it('sends into a running turn, where useChat’s send follows the busy mode', async () => {
+    chatState.running = true
+    const { host, root } = await draw({ onBack: vi.fn(), onOpenChat: vi.fn() })
+    await type(host, 'i want #1334 in this')
+    const button = host.querySelector<HTMLButtonElement>('.composer button.send')!
+    expect(button.disabled).toBe(false)
+    act(() => button.click())
+    await settle()
+    expect(chatState.send).toHaveBeenCalledOnce()
+    expect((chatState.send as ReturnType<typeof vi.fn>).mock.calls[0][0]).toBe('i want #1334 in this')
+    act(() => root.unmount())
+  })
+
+  it('shows a queued message with Send now', async () => {
+    chatState.running = true
+    const row = { admissionId: 'adm-1', inputId: 'i1', text: 'later', status: 'queued', sequence: 1, canSendNow: true, canEdit: true, steering: false }
+    chatState.queue = [row]
+    const { host, root } = await draw({ onBack: vi.fn(), onOpenChat: vi.fn() })
+    const sendNow = [...host.querySelectorAll<HTMLButtonElement>('.queue-dock button')].find(b => b.textContent === 'Send now')
+    expect(sendNow).toBeDefined()
+    act(() => sendNow!.click())
+    expect(chatState.sendQueuedNow).toHaveBeenCalledWith(expect.objectContaining({ admissionId: 'adm-1' }))
     act(() => root.unmount())
   })
 })

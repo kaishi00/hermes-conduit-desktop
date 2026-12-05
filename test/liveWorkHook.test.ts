@@ -68,17 +68,6 @@ describe("applyLiveWork on hermes dashboard", () => {
     expect(userWords(hook.result().transcript)).toEqual(['later'])
   })
 
-  it('keeps a Beside send forwarded behind a gateway turn in its chat, with no dock row', async () => {
-    const hook = renderHook(chatHook, {})
-    mounted.push(hook)
-    await settle()
-    await act(async () => {
-      await hook.result().send('later', [], undefined, { noDock: true })
-    })
-    expect(hook.result().queue).toEqual([])
-    expect(userWords(hook.result().transcript)).toEqual(['later'])
-  })
-
   it('lets go of a forwarded send that left the queue without running now, and reads the history', async () => {
     const hook = renderHook(chatHook, {})
     mounted.push(hook)
