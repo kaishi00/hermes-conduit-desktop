@@ -17,8 +17,11 @@ describe('a shown card’s detail text', () => {
   it('wraps inside the card, where `.meta` is one ellipsized line elsewhere', () => {
     const rule = bodies('.shown-card .meta').join('\n')
     expect(rule).toMatch(/white-space:\s*normal/)
-    // The app's own `.meta` stays a single line; only the card's wraps.
-    expect(bodies('.meta').join('\n')).toMatch(/white-space:\s*nowrap/)
+    // The app's own `.meta` rule itself stays a single line; only the card's wraps. (Not `bodies('.meta')`: that
+    // would also pick `.hosts li > .meta`, another nowrap rule, and hide the base rule losing it.)
+    const base = /(?:^|\n)\.meta\s*\{([^}]*)\}/.exec(css)
+    expect(base, 'the base .meta rule').not.toBeNull()
+    expect(base![1]).toMatch(/white-space:\s*nowrap/)
   })
 
   it('sits in a text column that may shrink, so its row cannot widen past the card', () => {
@@ -46,7 +49,8 @@ describe('a shown card’s detail text', () => {
           type: 'timeline',
           title: 'Trip',
           timeline: [{ label: 'Monday', title: 'Kyoto', stops: [{ time: '09:00', text: 'Walk the river', place: 'Kamogawa', note: detail }] }]
-        }
+        },
+        { type: 'steps', steps: [{ text: 'Boil the water', timer: 300 }] }
       ],
       next: []
     }
@@ -58,6 +62,7 @@ describe('a shown card’s detail text', () => {
     // The timeline's separators keep a non-breaking space before the dot, so a wrapped line never starts with a bare "·".
     expect(html).toContain('\u00a0· Kyoto')
     expect(html).toContain('\u00a0· Kamogawa')
+    expect(html).toContain('\u00a0· 5 min')
     expect(html).toContain('class="shown-time"')
   })
 })
