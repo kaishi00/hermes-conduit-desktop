@@ -36,7 +36,7 @@ import { useListMotion } from '../state/listMotion'
 import { chatCategoryNames, chatCategoryOf, withCategoryHeadings, type ChatCategoriesControl } from '../state/chatCategories'
 import { cleanName } from '../state/botCategories'
 import { askText } from '../state/dialogs'
-import { CHAT_CATEGORY_RENAMED, ManageCategoriesSheet, promptDeleteChatCategory, promptRenameChatCategory } from './ManageCategoriesSheet'
+import { CHAT_CATEGORY_RENAMED, CHAT_CATEGORY_RENAMED_STORAGE, ManageCategoriesSheet, promptDeleteChatCategory, promptRenameChatCategory } from './ManageCategoriesSheet'
 import { sessionReference } from '../state/sessionRef'
 
 const EXPANDED_NESTS = 'conduit.expanded-nests'
@@ -412,10 +412,9 @@ export function ChatList({
   const grouped = canGroup && groupByProfile
   const [showingAll, setShowingAll] = useState<Set<string>>(() => new Set())
   const [closedSections, setClosedSections] = useState<string[]>(readClosedSections)
-  // A renamed category keeps its folded and Show-more state whichever menu renamed it (heading, row, header, or pop-out).
+  // A renamed category keeps its folded and Show-more state whichever window renamed it (heading, row, header, or pop-out).
   useEffect(() => {
-    const onRenamed = (event: Event) => {
-      const { oldKey, newKey } = (event as CustomEvent<{ oldKey: string; newKey: string }>).detail
+    const migrate = (oldKey: string, newKey: string) => {
       setClosedSections(current => (current.includes(oldKey) ? [...new Set(current.map(k => (k === oldKey ? newKey : k)))] : current))
       setShowingAll(current => {
         if (!current.has(oldKey)) return current
@@ -425,8 +424,25 @@ export function ChatList({
         return next
       })
     }
+    const onRenamed = (event: Event) => {
+      const { oldKey, newKey } = (event as CustomEvent<{ oldKey: string; newKey: string }>).detail
+      migrate(oldKey, newKey)
+    }
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== CHAT_CATEGORY_RENAMED_STORAGE || !event.newValue) return
+      try {
+        const parsed = JSON.parse(event.newValue) as { oldKey?: unknown; newKey?: unknown }
+        if (typeof parsed.oldKey === 'string' && typeof parsed.newKey === 'string') migrate(parsed.oldKey, parsed.newKey)
+      } catch {
+        // Ignore malformed cross-window payloads.
+      }
+    }
     window.addEventListener(CHAT_CATEGORY_RENAMED, onRenamed)
-    return () => window.removeEventListener(CHAT_CATEGORY_RENAMED, onRenamed)
+    window.addEventListener('storage', onStorage)
+    return () => {
+      window.removeEventListener(CHAT_CATEGORY_RENAMED, onRenamed)
+      window.removeEventListener('storage', onStorage)
+    }
   }, [])
   const toggleSection = (p: string) => {
     const next = closedSections.includes(p) ? closedSections.filter(x => x !== p) : [...closedSections, p]

@@ -233,11 +233,17 @@ export function forgetChatCategory(host: string, row: FileableRow, http: Http): 
  */
 export function useChatCategories(host: string, connected: boolean, http: Http) {
   const [categories, setCategories] = useState<ChatCategories>(() => load(host))
+  const latest = useRef(categories)
+  latest.current = categories
   const asked = useRef('')
   useEffect(() => {
-    setCategories(load(host))
+    const reload = () => {
+      const fresh = load(host)
+      latest.current = fresh
+      setCategories(fresh)
+    }
+    reload()
     asked.current = ''
-    const reload = () => setCategories(load(host))
     const changed = (event: Event) => {
       if ((event as CustomEvent<string>).detail === host) reload()
     }
@@ -278,14 +284,13 @@ export function useChatCategories(host: string, connected: boolean, http: Http) 
       live = false
     }
   }, [host, connected, http])
-  const latest = useRef(categories)
-  latest.current = categories
   const set = useCallback(
     (next: ChatCategories) => {
       if (JSON.stringify(next) === JSON.stringify(latest.current)) return
       latest.current = next
       setCategories(next)
       save(host, next)
+      window.dispatchEvent(new CustomEvent(CHANGED, { detail: host }))
       send(host, http)
     },
     [host, http]

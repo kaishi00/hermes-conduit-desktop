@@ -701,6 +701,10 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
   // either; a docked chat is its dashboard's.
   const [managingCategories, setManagingCategories] = useState(false)
   const storedId = chat.storedId ?? (request.fresh ? null : request.id)
+  const menuActive = !docked && !botChat && !workItem && !!storedId && connected
+  const categoriesHttp = useMemo(() => shownHostHttp(host), [host])
+  // One shared control for both the pop-out's header Category › menu and its Manage Categories sheet.
+  const chatCategories = useChatCategories(host, menuActive, categoriesHttp)
   const headerMenu = useWindowChatMenu({
     id: storedId,
     profile,
@@ -712,6 +716,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
     cwd: chat.cwd,
     on: !docked && !botChat && !workItem,
     onRenamed: setRenamed,
+    categories: chatCategories,
     onManageCategories: () => setManagingCategories(true)
   })
   // The composer's folder chip moves the chat to another folder (ChatFolder.tsx).
@@ -720,7 +725,14 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
   return (
     <div className="chat-window-page" style={{ ...(panelWidth !== null ? { '--panel-width': `${panelWidth}px` } : {}), '--browser-width': `${browserWidth}px` } as CSSProperties}>
       {folderChip.menus}
-      {managingCategories ? <WindowManageCategories host={host} connected={connected} onClose={() => setManagingCategories(false)} /> : null}
+      {managingCategories ? (
+        <ManageCategoriesSheet
+          names={chatCategoryNames(chatCategories.categories)}
+          onRename={name => promptRenameChatCategory(chatCategories, name)}
+          onDelete={name => promptDeleteChatCategory(chatCategories, name)}
+          onClose={() => setManagingCategories(false)}
+        />
+      ) : null}
       <main className="chat chat-window-chat" ref={pane} aria-label={title}>
         <ChatHeader
           title={title}
@@ -999,19 +1011,5 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
         <SharedBrowserPanel bot={browserBot} tabs={panelTabBar} onClose={() => openTab(null)} />
       ) : null}
     </div>
-  )
-}
-
-/** Manage Categories sheet for a pop-out chat window (desktop#1287), synced live with the window's menu and the main window. */
-function WindowManageCategories({ host, connected, onClose }: { host: string; connected: boolean; onClose: () => void }) {
-  const categoriesHttp = useMemo(() => shownHostHttp(host), [host])
-  const categories = useChatCategories(host, connected, categoriesHttp)
-  return (
-    <ManageCategoriesSheet
-      names={chatCategoryNames(categories.categories)}
-      onRename={name => promptRenameChatCategory(categories, name)}
-      onDelete={name => promptDeleteChatCategory(categories, name)}
-      onClose={onClose}
-    />
   )
 }

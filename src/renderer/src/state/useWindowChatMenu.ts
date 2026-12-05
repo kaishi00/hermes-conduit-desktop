@@ -16,7 +16,7 @@ import { t } from '@shared/i18n'
 import type { HeaderMenuItem } from '../components/HeaderMenu'
 import { gateway, shownHostHttp } from '../gateway'
 import { categoryStep, chatMenuItems } from './chatMenu'
-import { forgetChatCategory, useChatCategories } from './chatCategories'
+import { forgetChatCategory, useChatCategories, type ChatCategoriesControl } from './chatCategories'
 import { isDone, useChatDone } from './chatDone'
 import { muteOf, useChatMute } from './chatMute'
 import { exportChat } from './chatExport'
@@ -47,14 +47,17 @@ export interface WindowChatMenuChat {
   on: boolean
   /** Renamed from this menu: the window shows the new name. */
   onRenamed: (name: string) => void
+  /** Shared chat categories control from ChatWindow so the header menu and Manage Categories sheet never diverge. */
+  categories?: ChatCategoriesControl
   /** Opens Manage Categories from Category › (desktop#1287). */
   onManageCategories?: () => void
 }
 
-export function useWindowChatMenu({ id, profile, title, lineageRoot, host, connected, setFolder, cwd, on, onRenamed, onManageCategories }: WindowChatMenuChat): HeaderMenuItem[] | undefined {
+export function useWindowChatMenu({ id, profile, title, lineageRoot, host, connected, setFolder, cwd, on, onRenamed, categories: sharedCategories, onManageCategories }: WindowChatMenuChat): HeaderMenuItem[] | undefined {
   const active = on && !!id && connected
   const categoriesHttp = useMemo(() => shownHostHttp(host), [host])
-  const categories = useChatCategories(host, active, categoriesHttp)
+  const ownCategories = useChatCategories(sharedCategories ? '' : host, sharedCategories ? false : active, categoriesHttp)
+  const categories = sharedCategories ?? ownCategories
   const profiles = useMemo(() => [profile ?? 'default'], [profile])
   // The marks are read once at open; another window or device may change them after. Each time this window gets focus
   // (as before a click on its menu) they are read again, within the hooks' own read interval.

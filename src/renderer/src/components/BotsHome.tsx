@@ -35,7 +35,7 @@ import { useListMotion } from "../state/listMotion";
 import { MeasuringStrategy, closestCenter, pointerWithin, useDroppable, type CollisionDetection, type DragEndEvent, type DragOverEvent, type Modifier, type UniqueIdentifier } from "@dnd-kit/core";
 import { SortableContext, rectSortingStrategy, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { DragArea, SortableButton, onlyVertical } from "./Sortable";
-import { categorySections, movingCategory, renamingCategory, refileTiles, sameCategory, cleanName, useFoldedCategories, type CategorySection } from "../state/botCategories";
+import { categoryNamesOf, categorySections, movingCategory, renamingCategory, refileTiles, sameCategory, cleanName, useFoldedCategories, type CategorySection } from "../state/botCategories";
 import { ask, askText } from "../state/dialogs";
 import { ManageCategoriesSheet } from "./ManageCategoriesSheet";
 
@@ -644,6 +644,16 @@ export function BotsHome({
     (url) => keptHiddenBots(url).map((o) => ({ key: mixedBotKey(o.host, o.bot.name), host: o.host, bot: o.bot, own: false })),
     hostUrl,
   );
+  /** Every bot or room category, including categories whose bots are all pinned or hidden (for Manage Categories). */
+  const manageableCategoryNames = categories
+    ? categoryNamesOf(
+        [
+          ...fileable.map((tile) => tile.bot),
+          ...Object.values(filedRooms).map((name) => ({ category: { id: "", name } })),
+        ],
+        categories.order,
+      )
+    : [];
   const newCategory = async (tile: MixedTile) => {
     setMenu(null);
     const name = cleanName(await askText(t("New Category"), "", { confirm: t("Create"), maxLength: 40 }));
@@ -683,7 +693,8 @@ export function BotsHome({
           {t("Remove from Category")}
         </button>
       ) : null}
-      {onEdit && categoryNames.length ? (
+      {/* Gated on onEdit to match the heading menu's own editability check and iOS canManageBots. */}
+      {onEdit && manageableCategoryNames.length ? (
         <button role="menuitem" disabled={busy} onClick={() => { setMenu(null); setManagingCategories(true); }}>
           {t("Manage Categories…")}
         </button>
@@ -780,7 +791,7 @@ export function BotsHome({
                   {t("Remove from Category")}
                 </button>
               ) : null}
-              {onEdit && categoryNames.length ? (
+              {onEdit && manageableCategoryNames.length ? (
                 <button role="menuitem" data-room-menu="manage-categories" disabled={busy} onClick={() => { setRoomMenu(null); setManagingCategories(true); }}>
                   {t("Manage Categories…")}
                 </button>
@@ -811,7 +822,7 @@ export function BotsHome({
       );
     }
     const runs = [top, order, end].filter((run) => run.length);
-    const rows = top.length + (order.length ? 3 : 0) + end.length + runs.length + (roomMenu.sub ? categoryNames.length + 2 + (onEdit && categoryNames.length ? 1 : 0) : 0);
+    const rows = top.length + (order.length ? 3 : 0) + end.length + runs.length + (roomMenu.sub ? categoryNames.length + 2 + (onEdit && manageableCategoryNames.length ? 1 : 0) : 0);
     return (
       <div className="host-menu row-menu" role="menu" aria-label={menuRoom.name} data-room-menu="menu" style={{ left: Math.min(roomMenu.x, window.innerWidth - 200), top: Math.max(8, Math.min(roomMenu.y, window.innerHeight - 36 * rows)) }}>
         {runs.flatMap((run, i) => (i ? [<div key={`sep${i}`} className="host-menu-sep" role="separator" />, ...run] : run))}
@@ -1380,7 +1391,7 @@ export function BotsHome({
       {menuEl}
       {managingCategories && categories ? (
         <ManageCategoriesSheet
-          names={categoryNames}
+          names={manageableCategoryNames}
           busy={busy}
           onRename={renameCategory}
           onDelete={deleteCategory}

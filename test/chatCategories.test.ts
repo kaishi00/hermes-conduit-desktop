@@ -19,7 +19,8 @@ import {
 
 vi.mock('../src/renderer/src/state/dialogs', () => ({
   ask: async () => true,
-  askText: async () => 'Job'
+  askText: async () => 'Job',
+  useFrontDialog: () => null
 }))
 
 vi.mock('../src/renderer/src/gateway', () => ({
