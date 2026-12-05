@@ -172,6 +172,8 @@ describe('the shared browser in a voice call', () => {
     expect(block).toContain('delegate "Browser:"')
     expect(block).toContain('never "in the background"')
     expect(block).toContain('<browser_page>')
+    // What was done is said once it's done, not each step (Eric 2026-12-05).
+    expect(block).toContain('not each step on the way')
     expect(gptLiveBrowserBlock(NO_CALL_BROWSER)).toBe('')
     expect(delegatedBrowserReply({ status: 'ok', result: '{"success":true}' })).toContain('{"success":true}')
     expect(delegatedBrowserReply({ status: 'error', error: 'No page is open in the browser.' })).toBe('[No page is open in the browser.]')
