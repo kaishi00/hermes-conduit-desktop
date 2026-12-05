@@ -13,7 +13,8 @@ describe('bot faces are squircles, as the app mark in the rail corner', () => {
 
   it.each(['.bot-avatar', '.profile-column-face', '.profile-column-all', '.work-ring', '.bot-face', '.draft-face'])('%s uses it, never a circle', selector => {
     const body = rule(selector)
-    expect(body).toContain('border-radius: var(--face-radius)')
+    // A ring round the face is concentric with it: the face's corner plus the gap between them.
+    expect(body).toMatch(/border-radius: (var\(--face-radius\)|calc\(var\(--face-radius\) \+ [\d.]+px\))/)
     expect(body).not.toMatch(/border-radius: 50%/)
   })
 

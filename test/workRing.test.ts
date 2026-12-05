@@ -50,7 +50,14 @@ describe('a bot at work, on its face', () => {
     expect(css).toMatch(/\.bot-side-face \.work-ring-count \{[^}]*top: -5px;\s*bottom: auto;/)
     expect(css).toMatch(/\.rail-face-badge \{[^}]*top: 1px;/)
     expect(css).toMatch(/\.work-ring-count \{[^}]*bottom: -5px;/)
-    expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*\.work-ring\.working,\s*\.work-ring\.needs::after \{\s*animation: none;/)
+    expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*\.work-ring\.working::before,\s*\.work-ring\.needs::after \{\s*animation: none;/)
+    // The ring keeps the face's shape and never turns (a turning squircle tumbles): only the conic light
+    // behind its band-shaped mask spins, as the phone turns an AngularGradient in a still BotFaceShape.
+    const working = css.match(/\n\.work-ring\.working \{([^}]*)\}/)![1]
+    expect(working).not.toMatch(/animation|overflow/)
+    expect(working).toMatch(/mask: linear-gradient\(#000 0 0\) padding-box exclude, linear-gradient\(#000 0 0\) border-box;/)
+    expect(css).toMatch(/\.work-ring\.working::before \{[^}]*conic-gradient\([\s\S]*animation: work-ring-spin 1\.4s linear infinite;/)
+    expect(css).toMatch(/\n\.work-ring \{[^}]*border-radius: calc\(var\(--face-radius\) \+ 1\.29px\);/)
     // The line under a busy bot's name is steady text after its orb, no sweep.
     expect(css).not.toMatch(/work-line-sweep/)
   })

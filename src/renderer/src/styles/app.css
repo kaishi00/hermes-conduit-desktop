@@ -14551,17 +14551,35 @@ button.secondary.danger {
  * A bot at work (Eric, 2026-11-26): a thin arc circling its face while it works, a steady amber ring
  * with the count when something needs you (one pulse as it appears), and its last line shimmering
  * under its name. Only transform, opacity and a background position move, so many busy bots stay smooth.
+ *
+ * The ring keeps the face's shape, a squircle or a circle (Appearance > Avatar shape), and is concentric
+ * with it: its corner is the face's plus the 3px between them (28.57% of the 6px is 1.71px, so the
+ * percentage of the ring's own side gains 1.29px; on a circle the extra is past round and changes
+ * nothing). The ring itself never turns, or a squircle would tumble: a conic light turns behind a mask
+ * that leaves only the ring's 2px band, as the phone turns an AngularGradient in a fixed BotFaceShape.
  */
 .work-ring {
   position: absolute;
   inset: -3px;
-  border-radius: var(--face-radius);
+  border-radius: calc(var(--face-radius) + 1.29px);
   pointer-events: none;
 }
 .work-ring.working {
   border: 2px solid transparent;
-  border-top-color: var(--working);
-  border-right-color: color-mix(in srgb, var(--working) 45%, transparent);
+  background: color-mix(in srgb, var(--working) 22%, transparent) border-box;
+  -webkit-mask: linear-gradient(#000 0 0) padding-box, linear-gradient(#000 0 0) border-box;
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) padding-box exclude, linear-gradient(#000 0 0) border-box;
+}
+.work-ring.working::before {
+  content: "";
+  position: absolute;
+  inset: -50%;
+  background: conic-gradient(
+    transparent 0 50%,
+    color-mix(in srgb, var(--working) 45%, transparent) 78%,
+    var(--working)
+  );
   animation: work-ring-spin 1.4s linear infinite;
 }
 .work-ring.needs {
@@ -14571,7 +14589,7 @@ button.secondary.danger {
   content: "";
   position: absolute;
   inset: -2px;
-  border-radius: var(--face-radius);
+  border-radius: inherit;
   border: 2px solid var(--warning);
   opacity: 0;
   animation: work-ring-ping 1.1s ease-out 1;
@@ -14625,7 +14643,7 @@ button.secondary.danger {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .work-ring.working,
+  .work-ring.working::before,
   .work-ring.needs::after {
     animation: none;
   }
