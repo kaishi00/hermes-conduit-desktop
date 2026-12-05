@@ -33,7 +33,19 @@ import { ProfileColumn } from './ProfileColumn'
 import type { MixedTile } from '../state/botOrder'
 import { Spinner } from './Spinner'
 import { useListMotion } from '../state/listMotion'
-import { chatCategoryNames, chatCategoryOf, withCategoryHeadings, type ChatCategoriesControl } from '../state/chatCategories'
+import {
+  categoryChips,
+  chatCategoryNames,
+  chatCategoryOf,
+  chosenCategoryChip,
+  inChatCategory,
+  readCategoryChip,
+  readCategoryChips,
+  withCategoryHeadings,
+  writeCategoryChip,
+  writeCategoryChips,
+  type ChatCategoriesControl
+} from '../state/chatCategories'
 import { cleanName } from '../state/botCategories'
 import { askText } from '../state/dialogs'
 import { CHAT_CATEGORY_RENAMED, CHAT_CATEGORY_RENAMED_STORAGE, ManageCategoriesSheet, promptDeleteChatCategory, promptRenameChatCategory } from './ManageCategoriesSheet'
@@ -536,7 +548,29 @@ export function ChatList({
   // Chat categories (issue 3658): once a chat is filed, a heading per category under Pinned, the rest by day; a
   // search or a lookup lists every match by day.
   const filedCategories = categories?.categories
-  const categorizes = !grouped && !!filedCategories && Object.keys(filedCategories.chats).length > 0 && !query.trim() && !looksUp
+  const hasFiled = !!filedCategories && Object.keys(filedCategories.chats).length > 0
+  // Categories as chips (Filter menu, kept on this computer): the list stays newest first, a chip per category above
+  // it counts that category's unread and waiting chats, and a chip chosen lists only its chats.
+  const [chipsOn, setChipsOn] = useState(readCategoryChips)
+  const [keptChip, setKeptChip] = useState(readCategoryChip)
+  const usesChips = chipsOn && !grouped && hasFiled
+  const chips = useMemo(
+    () =>
+      usesChips && filedCategories
+        ? categoryChips(
+            inShown.filter(r => !isOther(r)),
+            filedCategories,
+            { unread: r => !!marks && isUnread(marks, r), waiting: r => waitingIds.has(r.id) }
+          )
+        : [],
+    [usesChips, filedCategories, inShown, marks, waitingIds]
+  )
+  const chosenChip = usesChips ? chosenCategoryChip(keptChip, chips) : null
+  const pickChip = (name: string | null) => {
+    setKeptChip(name)
+    writeCategoryChip(name)
+  }
+  const categorizes = !usesChips && !grouped && hasFiled && !query.trim() && !looksUp
   const categoryOpenId = categorizes ? selectedId : null
   const { sections, listed, allowed, pinnedSection, nesting, hidesEverything } = useMemo(() => {
     const q = searchFold(query.trim())
@@ -563,12 +597,14 @@ export function ChatList({
       : selected.filter(
           r => !(hiddenProjects.size && hidesChat(projectOf(projectsIndex, r), r.pinned, listsWaits && waitingIds.has(r.id), hiddenProjects)) && !sourceHides(r, searchScope)
         )
-    const filtered = q ? sourced.filter(r => searchText(r).includes(q)) : sourced
+    const searched = q ? sourced.filter(r => searchText(r).includes(q)) : sourced
+    // A chip chosen lists only its category's chats, a search's matches too.
+    const filtered = chosenChip && filedCategories ? searched.filter(r => inChatCategory(filedCategories, r, chosenChip)) : searched
     // Another combined host's chats, only in All with no filter: found by title or by the host's name. Another
     // dashboard's face shows only its profile's, and none of this dashboard's.
     const others = otherProfile
       ? otherRows.filter(r => r.host === otherProfile.host && sameProfile(r, otherProfile.name) && (!q || searchText(r).includes(q)))
-      : !profile && !active.length
+      : !profile && !active.length && !chosenChip
         ? otherRows.filter(r => (q ? searchText(r).includes(q) || searchFold(badgeFor?.(r.host)?.name ?? '').includes(q) : !sourceHides(r, r.host)))
         : []
     const sections = sectionRows(grouped ? filtered : [...filtered, ...others])
@@ -624,7 +660,7 @@ export function ChatList({
       nesting,
       hidesEverything: !filtered.length && selected.length > 0 && !q
     }
-  }, [rows, query, profile, marks, active, looksUp, filterContext, pinOrder.orders, grouped, showingAll, groupOpenId, bots, botNames, allLeftOut, otherRows, otherProfile, badgeFor, hiddenProjects, projectsIndex, waitingIds, readSources, searchScope, categorizes, filedCategories, categoryOpenId])
+  }, [rows, query, profile, marks, active, looksUp, filterContext, pinOrder.orders, grouped, showingAll, groupOpenId, bots, botNames, allLeftOut, otherRows, otherProfile, badgeFor, hiddenProjects, projectsIndex, waitingIds, readSources, searchScope, categorizes, filedCategories, categoryOpenId, chosenChip])
   /**
    * The pins a pinned row moves among: the Pinned section, or grouped by
    * profile its own section's, so a move there orders only that profile's
@@ -806,6 +842,17 @@ export function ChatList({
     const key = foldedKeyForSelection(sections, listedAs)
     if (key && closedSections.includes(key)) toggleSection(key)
   }, [listedAs, selectedId])
+  // A chat opened from elsewhere (a notification, Needs you, a link) that the chosen chip leaves out goes back to All,
+  // so its row shows. Only when the open chat changes: choosing a chip afterwards keeps it.
+  const chipFor = useRef<string | null>(null)
+  useEffect(() => {
+    if (!selectedId || chipFor.current === selectedId) return
+    // Asked once the chat is listed, so a list still loading doesn't use up the check.
+    const row = inShown.find(r => r.id === selectedId)
+    if (!row) return
+    chipFor.current = selectedId
+    if (chosenChip && filedCategories && !inChatCategory(filedCategories, row, chosenChip)) pickChip(null)
+  }, [selectedId, inShown])
 
   // What a row's handlers read, so they keep one identity and memoized rows skip a redraw (desktop#199).
   const latest = useRef({ onSelect, onOpenInTab, finishRename, dropPin: pinOrder.drop, searchScope })
@@ -958,6 +1005,15 @@ export function ChatList({
                   }
                 : undefined
             }
+            categoryChips={chipsOn}
+            onCategoryChips={
+              hasFiled
+                ? on => {
+                    setChipsOn(on)
+                    writeCategoryChips(on)
+                  }
+                : undefined
+            }
             open={filterOpen}
             onOpen={setFilterOpen}
             onNeedsYou={onNeedsYou}
@@ -984,6 +1040,42 @@ export function ChatList({
           >
             <Icon name="close" />
           </button>
+        </div>
+      ) : null}
+      {chips.length ? (
+        <div className="category-chips" role="tablist" aria-label={t('Category')}>
+          <button role="tab" aria-selected={!chosenChip} className={`category-chip${chosenChip ? '' : ' on'}`} onClick={() => pickChip(null)}>
+            {t('All')}
+          </button>
+          {chips.map(chip => {
+            const on = chosenChip === chip.name
+            return (
+              <button
+                key={chip.key}
+                role="tab"
+                aria-selected={on}
+                className={`category-chip${on ? ' on' : ''}`}
+                onClick={() => pickChip(on ? null : chip.name)}
+                onContextMenu={e => {
+                  e.preventDefault()
+                  setMenu(null)
+                  setHeadingMenu({ name: chip.name, x: e.clientX, y: e.clientY })
+                }}
+              >
+                {chip.name}
+                {chip.waiting ? (
+                  <span className="category-chip-count waiting" role="img" aria-label={t('{count} waiting on you', { count: chip.waiting })}>
+                    {chip.waiting}
+                  </span>
+                ) : null}
+                {chip.unread ? (
+                  <span className="category-chip-count" role="img" aria-label={t('{count} unread', { count: chip.unread })}>
+                    {chip.unread}
+                  </span>
+                ) : null}
+              </button>
+            )
+          })}
         </div>
       ) : null}
       <div className="chatlist-scroll" ref={scroller}>
@@ -1183,6 +1275,8 @@ export function ChatList({
                   muted={!!muteOf?.(row)}
                   windowed={!!windowIds?.includes(row.id)}
                   botName={botName(row)}
+                  // Under the All chip each chat says its category; a chip chosen says it once, above the list.
+                  category={usesChips && !chosenChip && filedCategories && !isOther(row) ? chatCategoryOf(filedCategories, row) : null}
                   renameTitle={renaming?.id === row.id ? renaming.title : null}
                   hasActions={hasActions}
                   on={rowHandlers}
@@ -1583,11 +1677,27 @@ export function ChatList({
         </div>
       ) : null}
       {headingMenu && categories ? (() => {
-        const shown = sections.flatMap(section => (section.category ? [section.category] : []))
+        const shown = chips.length ? chips.map(chip => chip.name) : sections.flatMap(section => (section.category ? [section.category] : []))
         const at = shown.findIndex(name => name.toLowerCase() === headingMenu.name.toLowerCase())
         const left = Math.max(8, Math.min(headingMenu.fromRight ? headingMenu.x - 180 : headingMenu.x, window.innerWidth - 220))
+        // A chip's menu reads its chats' unread marks, as the chip counts them.
+        const unreadIn = chips.length && marks
+          ? inShown.filter(r => !isOther(r) && !waitingIds.has(r.id) && isUnread(marks, r) && inChatCategory(categories.categories, r, headingMenu.name))
+          : []
         return (
-          <div className="host-menu row-menu" role="menu" aria-label={headingMenu.name} style={{ left, top: Math.max(8, Math.min(headingMenu.y, window.innerHeight - 170)) }}>
+          <div className="host-menu row-menu" role="menu" aria-label={headingMenu.name} style={{ left, top: Math.max(8, Math.min(headingMenu.y, window.innerHeight - 200)) }}>
+            {chips.length && onToggleRead ? (
+              <button
+                role="menuitem"
+                disabled={!unreadIn.length}
+                onClick={() => {
+                  setHeadingMenu(null)
+                  for (const row of unreadIn) onToggleRead(row)
+                }}
+              >
+                {t('Mark All as Read')}
+              </button>
+            ) : null}
             <button role="menuitem" onClick={() => void renameChatCategory(headingMenu.name)}>
               {t('Rename…')}
             </button>
@@ -1707,6 +1817,7 @@ const ChatRowItem = memo(function ChatRowItem({
   muted,
   windowed,
   botName,
+  category = null,
   drag,
   renameTitle,
   hasActions,
@@ -1727,6 +1838,8 @@ const ChatRowItem = memo(function ChatRowItem({
   /** The chat is open in a window of its own (desktop#479): its row says so, and a click brings that window forward. */
   windowed: boolean
   botName: string | null
+  /** The chat's category, shown as a tag on its second line while categories show as chips and All is chosen. */
+  category?: string | null
   /** A pinned row the list can reorder: dnd kit's ref, slide and pointer listener (SortableChatRow). */
   drag?: ReturnType<typeof useSortableItem>
   renameTitle: string | null
@@ -1798,8 +1911,9 @@ const ChatRowItem = memo(function ChatRowItem({
               {t('Running')}
               {status ? ` · ${status}` : ''}
             </span>
-          ) : row.preview || botName ? (
+          ) : row.preview || botName || category ? (
             <span className="meta">
+              {category ? <span className="row-category">{category}</span> : null}
               {botName ? `${botName} · ` : ''}
               {row.preview ?? ''}
             </span>

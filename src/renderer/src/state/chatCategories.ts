@@ -333,6 +333,89 @@ export function useChatCategories(host: string, connected: boolean, http: Http) 
 
 export type ChatCategoriesControl = ReturnType<typeof useChatCategories>
 
+/**
+ * Categories as chips: a choice kept on this computer, like Chat width, for a list that stays newest first with a
+ * chip per category above it instead of a heading per category. Headings stay the default (the phone's way).
+ */
+const CHIPS_KEY = 'conduit.chatCategories.chips'
+const CHIP_KEY = 'conduit.chatCategories.chip'
+
+export function readCategoryChips(): boolean {
+  try {
+    return localStorage.getItem(CHIPS_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+export function writeCategoryChips(on: boolean): void {
+  try {
+    localStorage.setItem(CHIPS_KEY, on ? '1' : '0')
+  } catch {
+    // Kept for this window only.
+  }
+}
+
+/** The chip chosen, by name; null is All. */
+export function readCategoryChip(): string | null {
+  try {
+    return cleanName(localStorage.getItem(CHIP_KEY)) || null
+  } catch {
+    return null
+  }
+}
+
+export function writeCategoryChip(name: string | null): void {
+  try {
+    if (name) localStorage.setItem(CHIP_KEY, name)
+    else localStorage.removeItem(CHIP_KEY)
+  } catch {
+    // Kept for this window only.
+  }
+}
+
+/** A category's chip: its chats among the rows given, and how many of them are unread or wait on the person. */
+export interface CategoryChip {
+  name: string
+  key: string
+  count: number
+  unread: number
+  waiting: number
+}
+
+/**
+ * A chip per category with a chat among `rows`, in the headings' order. A chat that waits counts as waiting, not
+ * as unread too, so a chip never counts one chat twice.
+ */
+export function categoryChips<R extends FileableRow>(
+  rows: readonly R[],
+  categories: ChatCategories,
+  options: { unread: (row: R) => boolean; waiting: (row: R) => boolean }
+): CategoryChip[] {
+  const { headings } = chatCategorySections(rows, categories)
+  return headings.map(heading => {
+    let unread = 0
+    let waiting = 0
+    for (const row of heading.rows) {
+      if (options.waiting(row)) waiting++
+      else if (options.unread(row)) unread++
+    }
+    return { name: heading.name, key: heading.key, count: heading.rows.length, unread, waiting }
+  })
+}
+
+/** Whether a row is filed under `name`, matched in any case. */
+export function inChatCategory(categories: ChatCategories, row: FileableRow, name: string): boolean {
+  const filed = chatCategoryOf(categories, row)
+  return !!filed && sameCategory(filed, name)
+}
+
+/** The chip to show as chosen: the one kept, while a chip of that name is offered; else null (All). */
+export function chosenCategoryChip(kept: string | null, chips: readonly CategoryChip[]): string | null {
+  if (!kept) return null
+  return chips.find(chip => sameCategory(chip.name, kept))?.name ?? null
+}
+
 /** A chat list section, as ChatList draws it; a category's carries its name. */
 export interface CategorizedSection<R> {
   title: string

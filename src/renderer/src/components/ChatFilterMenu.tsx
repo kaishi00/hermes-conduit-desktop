@@ -35,7 +35,7 @@ export interface SourceChoices {
  * All, which clears them, closes it. Needs you leads it, every profile's
  * waits; Projects opens a page of the profile's projects to untick, and
  * Show in Chats one of its sources, both of which All leaves as they are. Archived opens the manually archived chats, and
- * Group by profile sits at its foot while the list shows every profile.
+ * Group by profile sits at its foot while the list shows every profile, below Categories as chips once a chat is filed.
  */
 export function ChatFilterMenu({
   selection,
@@ -49,6 +49,8 @@ export function ChatFilterMenu({
   onClear,
   groupByProfile,
   onGroupByProfile,
+  categoryChips,
+  onCategoryChips,
   open,
   onOpen,
   onNeedsYou,
@@ -71,6 +73,9 @@ export function ChatFilterMenu({
   /** Offered under All with two or more profiles. */
   groupByProfile?: boolean
   onGroupByProfile?: (on: boolean) => void
+  /** Categories as chips instead of headings, offered once a chat is filed. */
+  categoryChips?: boolean
+  onCategoryChips?: (on: boolean) => void
   open: boolean
   onOpen: (open: boolean) => void
   /** Needs you: every profile's waiting chats, where the list is served. */
@@ -277,15 +282,21 @@ export function ChatFilterMenu({
               </button>
             </>
           ) : null}
+          {onGroupByProfile || onCategoryChips ? <hr /> : null}
+          {onCategoryChips ? (
+            <button role="menuitemcheckbox" aria-checked={!!categoryChips} className="filter-item" onClick={() => onCategoryChips(!categoryChips)}>
+              <span className="filter-check" aria-hidden="true">
+                {categoryChips ? '✓' : ''}
+              </span>
+              <span className="filter-label">{t('Categories as chips')}</span>
+            </button>
+          ) : null}
           {onGroupByProfile ? (
-            <>
-              <hr />
-              <label className="filter-item filter-toggle">
-                <span className="filter-check" aria-hidden="true" />
-                <span className="filter-label">{t('Group by profile')}</span>
-                <input type="checkbox" checked={!!groupByProfile} onChange={e => onGroupByProfile(e.target.checked)} />
-              </label>
-            </>
+            <label className="filter-item filter-toggle">
+              <span className="filter-check" aria-hidden="true" />
+              <span className="filter-label">{t('Group by profile')}</span>
+              <input type="checkbox" checked={!!groupByProfile} onChange={e => onGroupByProfile(e.target.checked)} />
+            </label>
           ) : null}
         </div>
       ) : null}
