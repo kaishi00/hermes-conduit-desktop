@@ -11,8 +11,21 @@ import { Icon } from './icons'
 import { HeaderMenu, useHeaderMenu, type HeaderMenuItem } from './HeaderMenu'
 import { ask, askText, tell } from '../state/dialogs'
 import { includedInAll, readLeftOut } from '../state/profileGroups'
+import { SortableButton, SortableList, onlyVertical } from './Sortable'
+import {
+  PROJECT_SORTS,
+  arrangedProjects,
+  canMoveProject,
+  droppingProject,
+  movingProject,
+  projectKey,
+  sortTitle,
+  useProjectOrder
+} from '../state/projectOrder'
 
 interface Props {
+  /** The dashboard on screen, whose Projects order (Recent, Name or Custom) this keeps. */
+  host?: string
   /** The chat list's profile; null reads the active one. */
   profile: string | null
   /** This dashboard's profiles: under All the page lists each one's projects, named by its profile. */
@@ -36,9 +49,13 @@ interface Props {
 }
 
 const reason = (e: unknown) => (e instanceof Error ? e.message : String(e))
+/** The host's synced preferences, for Projects' order. */
+const prefsHttp = (method: 'GET' | 'PUT', path: string, body?: unknown) => gateway.http(method, path, body)
+/** A project row's own key: under All two profiles can list one project id. */
+const rowKey = (project: Project) => (project.profile ? `${project.profile}:${project.id}` : project.id)
 
 /** The phone's Chats › Projects: Hermes' projects, then one project's chats by folder. */
-export function ProjectsPane({ profile, profiles, connected, selectedId, onSelect, onNewChat, onClose, isUnread, runningIds, onHide, menuFor, reloadKey = 0 }: Props) {
+export function ProjectsPane({ host = '', profile, profiles, connected, selectedId, onSelect, onNewChat, onClose, isUnread, runningIds, onHide, menuFor, reloadKey = 0 }: Props) {
   const [projects, setProjects] = useState<Project[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [open, setOpen] = useState<Project | null>(null)
@@ -51,6 +68,10 @@ export function ProjectsPane({ profile, profiles, connected, selectedId, onSelec
   useEffect(() => {
     if (!projectMenu.open) setMenuProject(null)
   }, [projectMenu.open])
+  // Recent, Name or Custom, from the heading's sort button (Reinhard's request, Eric 2026-12-05), synced as projects.order.
+  const projectOrder = useProjectOrder(host, connected, prefsHttp)
+  const sortMenu = useHeaderMenu()
+  const shown = useMemo(() => (projects ? arrangedProjects(projects, projectOrder.order) : null), [projects, projectOrder.order])
   // The open project's own profile under All, the list's otherwise.
   const scope = open?.profile ?? profile
   const withProfile = useCallback((params: Record<string, unknown>) => (scope ? { ...params, profile: scope } : params), [scope])
@@ -121,9 +142,15 @@ export function ProjectsPane({ profile, profiles, connected, selectedId, onSelec
     return own ? { ...params, profile: own } : params
   }
   const projectMenuItems = (project: Project): HeaderMenuItem[] => {
-    // As on the phone: only a project made in Hermes has a menu, Rename and Delete.
-    if (project.isAuto || project.isHome) return []
     const items: HeaderMenuItem[] = []
+    // Any project but Home moves; a move picks Custom from the order on screen.
+    const list = shown ?? []
+    if (canMoveProject(project, -1, list))
+      items.push({ key: 'earlier', label: t('Move Earlier'), onClick: () => projectOrder.change(movingProject(projectOrder.order, project, -1, list)) })
+    if (canMoveProject(project, 1, list))
+      items.push({ key: 'later', label: t('Move Later'), onClick: () => projectOrder.change(movingProject(projectOrder.order, project, 1, list)) })
+    // As on the phone: only a project made in Hermes has Rename and Delete.
+    if (project.isAuto || project.isHome) return items
     items.push({
       key: 'rename',
       label: t('Rename'),
@@ -184,6 +211,18 @@ export function ProjectsPane({ profile, profiles, connected, selectedId, onSelec
           <Icon name="back" />
         </button>
         <h1>{t('Projects')}</h1>
+        <button
+          className="round"
+          aria-label={t('Sort Projects')}
+          aria-haspopup="menu"
+          title={`${t('Sort Projects')}: ${sortTitle(projectOrder.order.sort)}`}
+          onClick={e => {
+            const box = e.currentTarget.getBoundingClientRect()
+            sortMenu.setOpen({ x: box.left, y: box.bottom + 4 })
+          }}
+        >
+          <Icon name="sort" />
+        </button>
         <button className="round" aria-label={t('New Project')} title={t('New Project')} onClick={() => setCreating(true)}>
           <Icon name="plus" />
         </button>
@@ -213,18 +252,33 @@ export function ProjectsPane({ profile, profiles, connected, selectedId, onSelec
       >
         {projects === null && !error ? <div className="empty">{t('Loading projects…')}</div> : null}
         {error ? <div className="empty">{`${t('Couldn’t Load Projects')} ${error}`}</div> : null}
-        {projects && !projects.some(p => !p.isHome) && !creating ? <div className="empty">{t('Projects you make here or in Hermes Desktop show here.')}</div> : null}
-        {projects?.map(project => {
+        {shown && !shown.some(p => !p.isHome) && !creating ? <div className="empty">{t('Projects you make here or in Hermes Desktop show here.')}</div> : null}
+        {shown ? (
+          <SortableList
+            ids={shown.map(rowKey)}
+            modifiers={[onlyVertical]}
+            onStart={() => projectMenu.setOpen(null)}
+            onMove={({ active, over }) => {
+              const moved = shown.find(p => rowKey(p) === active.id)
+              const target = shown.find(p => rowKey(p) === over?.id)
+              // Home leads every order, so nothing lands above it.
+              if (!moved || !target || moved.isHome || target.isHome) return
+              projectOrder.change(droppingProject(projectOrder.order, projectKey(moved), projectKey(target), shown))
+            }}
+          >
+        {shown.map(project => {
           // The dot while any chat the tree lists for it is unread, and the Running line beside it (issue 1496).
           const unread = !!isUnread && project.previews.some(chat => isUnread(chat))
           const running = !!runningIds && project.previews.some(chat => runningIds.has(chat.id))
           return (
-            <button
-              key={project.profile ? `${project.profile}:${project.id}` : project.id}
+            <SortableButton
+              id={rowKey(project)}
+              key={rowKey(project)}
+              disabled={project.isHome}
               className="row project-row"
               onClick={() => setOpen(project)}
               onContextMenu={e => {
-                if (project.isAuto || project.isHome) return
+                if (project.isHome) return
                 e.preventDefault()
                 setMenuProject(project)
                 projectMenu.setOpen({ x: e.clientX, y: e.clientY })
@@ -243,11 +297,21 @@ export function ProjectsPane({ profile, profiles, connected, selectedId, onSelec
               {project.profileTitle ? <span className="meta project-row-profile">{project.profileTitle}</span> : null}
               {running ? <span className="running">{t('Running')}</span> : null}
               {project.path ? <span className="meta project-path">{project.path}</span> : null}
-            </button>
+            </SortableButton>
           )
         })}
+          </SortableList>
+        ) : null}
       </div>
       <HeaderMenu menu={projectMenu} items={projectMenu.open && menuProject ? projectMenuItems(menuProject) : []} />
+      <HeaderMenu
+        menu={sortMenu}
+        items={PROJECT_SORTS.map(sort => ({
+          key: sort,
+          label: sort === projectOrder.order.sort ? `✓ ${sortTitle(sort)}` : sortTitle(sort),
+          onClick: () => projectOrder.change({ ...projectOrder.order, sort })
+        }))}
+      />
     </section>
   )
 }

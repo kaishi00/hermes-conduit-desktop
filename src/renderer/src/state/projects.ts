@@ -34,6 +34,8 @@ export interface Project {
   isAuto: boolean
   count: number
   previews: ProjectChat[]
+  /** When its newest chat was last active, in ms (Hermes' `lastActive`), for Projects' Recent order. */
+  lastActive?: number
   /** Under All, the profile whose project it is: Hermes keeps each profile's projects in its own projects.db. */
   profile?: string
   /** That profile's name as its face shows it. */
@@ -111,7 +113,8 @@ export function parseProject(raw: Row, profile?: string): Project | null {
     isHome,
     isAuto,
     count: num(raw.session_count) ?? num(raw.sessionCount) ?? previews.length,
-    previews
+    previews,
+    lastActive: toMillis(raw.lastActive ?? raw.last_active)
   }
 }
 

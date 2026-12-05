@@ -12,8 +12,8 @@ vi.mock('../src/renderer/src/gateway', () => ({
       if (method === 'projects.tree')
         return {
           projects: [
-            { id: 'p_site', name: 'Site', path: '/work/site', session_count: 1, is_auto: false },
-            { id: 'auto', name: 'Scratch', path: '/work/scratch', session_count: 1, is_auto: true }
+            { id: 'p_site', name: 'Site', path: '/work/site', session_count: 1, is_auto: false, lastActive: 2 },
+            { id: 'auto', name: 'Scratch', path: '/work/scratch', session_count: 1, is_auto: true, lastActive: 1 }
           ]
         }
       if (method === 'projects.project_sessions')
@@ -65,9 +65,10 @@ describe('the Projects view under All (desktop#1165)', () => {
   it('lists every profile’s projects, each with its profile on a line below the project', async () => {
     const host = await mount({ profile: null, profiles: [{ name: 'default', title: 'Hermes' }, { name: 'atlas', title: 'Atlas' }] })
     const rows = [...host.querySelectorAll('.project-row')]
-    expect(rows.map(r => r.querySelector('.row-title')?.textContent)).toEqual(['Site', 'Scratch', 'Site', 'Scratch'])
+    // In the list's order (Recent), one folder's rows together in the profiles' order.
+    expect(rows.map(r => r.querySelector('.row-title')?.textContent)).toEqual(['Site', 'Site', 'Scratch', 'Scratch'])
     // A line of its own, after the row's title line, not a chip beside the title.
-    expect(rows.map(r => r.querySelector(':scope > .project-row-profile')?.textContent)).toEqual(['Hermes', 'Hermes', 'Atlas', 'Atlas'])
+    expect(rows.map(r => r.querySelector(':scope > .project-row-profile')?.textContent)).toEqual(['Hermes', 'Atlas', 'Hermes', 'Atlas'])
     expect(rows[0]!.querySelector('.row-title .project-profile')).toBeNull()
     expect(rows[0]!.children[1]?.className).toContain('project-row-profile')
     expect(calls.filter(c => c.method === 'projects.tree').map(c => c.params.profile)).toEqual(['default', 'atlas'])
@@ -82,7 +83,7 @@ describe('the Projects view under All (desktop#1165)', () => {
   it('opens an All project in its own profile and names the profile on its page', async () => {
     const host = await mount({ profile: null, profiles: [{ name: 'default', title: 'Hermes' }, { name: 'atlas', title: 'Atlas' }] })
     calls.length = 0
-    act(() => void (host.querySelectorAll('.project-row')[2] as HTMLElement).click())
+    act(() => void (host.querySelectorAll('.project-row')[1] as HTMLElement).click())
     await settle()
     expect(calls.find(c => c.method === 'projects.project_sessions')?.params).toEqual({ project_id: 'p_site', profile: 'atlas' })
     expect(host.querySelector('.project-meta .project-profile')?.textContent).toBe('Atlas')

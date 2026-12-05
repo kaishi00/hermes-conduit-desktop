@@ -12,8 +12,8 @@ vi.mock('../src/renderer/src/gateway', () => ({
       if (method === 'projects.tree')
         return {
           projects: [
-            { id: 'p_site', name: 'Site', path: '/work/site', session_count: 1, is_auto: false },
-            { id: 'auto', name: 'Scratch', path: '/work/scratch', session_count: 1, is_auto: true }
+            { id: 'p_site', name: 'Site', path: '/work/site', session_count: 1, is_auto: false, lastActive: 2 },
+            { id: 'auto', name: 'Scratch', path: '/work/scratch', session_count: 1, is_auto: true, lastActive: 1 }
           ]
         }
       if (method === 'projects.project_sessions')
@@ -73,14 +73,32 @@ async function mount(extra: Record<string, unknown> = {}) {
 }
 
 describe('the Projects view right-click menus (desktop#1172)', () => {
-  it('a project made in Hermes opens Rename and Delete; an automatic one has no menu, as on the phone', async () => {
+  it('a project made in Hermes opens Rename and Delete; an automatic one only moves, as on the phone', async () => {
     const host = await mount()
     const rows = host.querySelectorAll('.project-row')
     rightClick(rows[0]!)
-    expect(labels()).toEqual(['Rename', 'Delete'])
-    const automatic = new MouseEvent('contextmenu', { bubbles: true, cancelable: true })
-    act(() => void rows[1]!.dispatchEvent(automatic))
-    expect(automatic.defaultPrevented).toBe(false)
+    expect(labels()).toEqual(['Move Later', 'Rename', 'Delete'])
+    act(() => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
+    rightClick(rows[1]!)
+    expect(labels()).toEqual(['Move Earlier'])
+  })
+
+  it('Move Earlier picks Custom and sends the order to the host', async () => {
+    const host = await mount()
+    rightClick(host.querySelectorAll('.project-row')[1]!)
+    act(() => void ([...document.querySelectorAll('[role="menuitem"]')].find(b => b.textContent === 'Move Earlier') as HTMLElement).click())
+    await settle()
+    expect([...host.querySelectorAll('.project-row .row-title')].map(r => r.textContent)).toEqual(['Scratch', 'Site'])
+    expect(JSON.parse(localStorage.getItem('conduit.projectOrder.') ?? 'null')).toEqual({ sort: 'custom', order: ['/work/scratch', '/work/site'] })
+  })
+
+  it('the sort button picks Name', async () => {
+    const host = await mount()
+    act(() => void (host.querySelector('[aria-label="Sort Projects"]') as HTMLElement).click())
+    expect(labels()).toEqual(['✓ Recent', 'Name', 'Custom'])
+    act(() => void ([...document.querySelectorAll('[role="menuitem"]')].find(b => b.textContent === 'Name') as HTMLElement).click())
+    await settle()
+    expect([...host.querySelectorAll('.project-row .row-title')].map(r => r.textContent)).toEqual(['Scratch', 'Site'])
   })
 
   it('a chat inside a project opens the chat menu the app supplies for it', async () => {
