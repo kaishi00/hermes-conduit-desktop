@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useKeptStatus } from '../state/useKeptStatus'
-import { useVoiceModeChoices, voiceModeCheckMessage } from '../state/voiceModeAvailability'
+import { modesWithCurrent, useVoiceModeChoices, voiceModeCheckMessage } from '../state/voiceModeAvailability'
 import { locale, t } from '@shared/i18n'
 import {
   API_VOICES,
@@ -120,7 +120,9 @@ export function VoiceModeSettings({
   const [qwenSearch, setQwenSearch] = useState<SearchMode>(() => searchMode('qwen'))
   const [billing, setBilling] = useState<Billing>(gptLiveBilling)
   const choices = useVoiceModeChoices(host, profile, billing)
-  const otherModes = VOICE_MODES.filter(choice => !choices.modes.includes(choice))
+  const shownModes = modesWithCurrent(choices.modes, selectedMode)
+  // While the first check runs every engine would read as "to set up".
+  const otherModes = choices.checking ? [] : VOICE_MODES.filter(choice => !shownModes.includes(choice))
   const check = voiceModeCheckMessage(choices)
   const status = useKeptStatus<Availability>(mode === 'gpt', withProfile(STATUS_PATH, profile), body => availability(body, billing), { timeout: 12_000, variant: billing })
   const [voice, setVoice] = useState(() => gptLiveVoice(gptLiveBilling()))
@@ -182,7 +184,7 @@ export function VoiceModeSettings({
     <div className="voice-mode-settings">
       <span className="meta">{t('Voice mode')}</span>
       <div className="segmented" data-setting="voice.mode" role="group" aria-label={t('Voice mode')}>
-        {choices.modes.map(choice => (
+        {shownModes.map(choice => (
           <button key={choice} aria-pressed={selectedMode === choice} onClick={() => choose(choice)}>
             {voiceModeTitle(choice)}
           </button>

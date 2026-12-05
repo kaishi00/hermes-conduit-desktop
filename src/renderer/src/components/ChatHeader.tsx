@@ -3,7 +3,7 @@ import { t } from '@shared/i18n'
 import { useElementWidth } from '../state/elementWidth'
 import { headerFold } from '../state/headerFold'
 import { voiceModeTitle, type VoiceMode } from '../state/gptLive'
-import { voiceModeCheckMessage, type VoiceModeChoices } from '../state/voiceModeAvailability'
+import { modesWithCurrent, voiceModeCheckMessage, type VoiceModeChoices } from '../state/voiceModeAvailability'
 import { statusText, workTone, type WorkItem } from '../state/work'
 import { Icon } from './icons'
 import { Select } from './Select'
@@ -169,7 +169,7 @@ export function ChatHeader({
               >
                 {/* The current mode stays listed even when the host's check
                     hid it, so the pill never goes blank. */}
-                {(call.choices.modes.includes(call.mode) ? call.choices.modes : [call.mode, ...call.choices.modes]).map(mode => (
+                {modesWithCurrent(call.choices.modes, call.mode).map(mode => (
                   <option key={mode} value={mode}>
                     {voiceModeTitle(mode)}
                   </option>

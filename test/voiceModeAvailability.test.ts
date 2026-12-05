@@ -73,7 +73,7 @@ describe('voice mode pickers', () => {
     const trigger = header.querySelector<HTMLButtonElement>('[aria-label="Voice mode"]')
     expect(trigger?.textContent).toContain('Grok Live')
     act(() => trigger?.click())
-    expect([...document.querySelectorAll('[role="option"]')].map(row => row.textContent?.trim())).toEqual(['Grok Live', 'Classic', 'Gemini Live', 'GPT-Live'])
+    expect([...document.querySelectorAll('[role="option"]')].map(row => row.textContent?.trim())).toEqual(['Classic', 'Gemini Live', 'GPT-Live', 'Grok Live'])
     const capsule = render(VoiceModeCapsule, { mode: 'grok', choices, onPick: () => undefined })
     act(() => capsule.querySelector('button')?.click())
     expect(capsule.querySelector('[role="menuitemradio"][aria-checked="true"]')?.textContent?.trim()).toBe('Grok Live')
@@ -114,6 +114,20 @@ function mountChecks(host: string | undefined, profile: string, billing: Billing
 describe('voice readiness checks', () => {
   const host = 'https://voice.example'
   const profile = 'work'
+
+  it('offers GPT-Live on API billing from its api answer, which has no top-level available', async () => {
+    const dashboard = 'https://gpt-api.example'
+    vi.stubGlobal('conduit', {
+      httpOutcome: vi.fn(async (_method: string, path: string) =>
+        path.includes('/gpt-live/')
+          ? { ok: true, result: { ok: true, api: { available: true, auth: 'api' } } }
+          : { ok: true, result: { ok: true, available: false } })
+    })
+    const { choices } = mountChecks(dashboard, 'default', 'api')
+    await act(async () => undefined)
+    expect(choices().modes).toEqual(['classic', 'gpt'])
+    expect(choices().failed).toBe(false)
+  })
 
   it('prefetches on connection and profile changes before either picker opens', async () => {
     const dashboard = 'https://prefetch.example'

@@ -3,7 +3,7 @@ import { t } from '../../../shared/i18n'
 import { GatewayError, pinnedHttp } from '../gateway'
 import { dashboardProfilePath } from './dashboardProfile'
 import { availability as geminiAvailability, STATUS_PATH as GEMINI_STATUS } from './geminiLive'
-import { availability as gptAvailability, gptLiveBilling, STATUS_PATH as GPT_STATUS, withProfile, type Billing, type VoiceMode } from './gptLive'
+import { availability as gptAvailability, gptLiveBilling, STATUS_PATH as GPT_STATUS, VOICE_MODES, withProfile, type Billing, type VoiceMode } from './gptLive'
 import { availability as grokAvailability, STATUS_PATH as GROK_STATUS } from './grokLive'
 import { STATUS_PATH as LOCAL_STATUS } from './localLive'
 import { availability as qwenAvailability, STATUS_PATH as QWEN_STATUS } from './qwenLive'
@@ -27,7 +27,9 @@ function checkModes(key: string, host: string, profile: string | undefined, bill
   const check = async (path: string, timeout: number, usable: (body: unknown) => boolean): Promise<boolean | null> => {
     try {
       const body = await http('GET', path, undefined, timeout)
-      if (!body || typeof body !== 'object' || typeof (body as { available?: unknown }).available !== 'boolean') return null
+      // Each engine's own availability reads its body: GPT-Live on API billing
+      // answers under `api`, with no top-level `available`.
+      if (!body || typeof body !== 'object') return null
       return usable(body)
     } catch (error) {
       return error instanceof GatewayError && error.code === 404 ? false : null
@@ -45,7 +47,7 @@ function checkModes(key: string, host: string, profile: string | undefined, bill
       read('qwen', withProfile(QWEN_STATUS, profile), 12_000, body => qwenAvailability(body).ok),
       read('gpt', withProfile(GPT_STATUS, profile), 12_000, body => gptAvailability(body, billing).ok),
       read('grok', withProfile(GROK_STATUS, profile), 30_000, body => grokAvailability(body).ok),
-      read('local', localPath, 30_000, body => (body as { available: boolean }).available)
+      read('local', localPath, 30_000, body => (body as { available?: unknown }).available === true)
     ]).then(results => {
       const snapshot: ChoiceSnapshot = {
         modes: ['classic', ...results.filter(result => result.available === true).map(result => result.mode)],
@@ -97,4 +99,10 @@ export function useVoiceModeChoices(host: string | undefined, profile?: string, 
 export function voiceModeCheckMessage({ checking, failed }: ChoiceSnapshot): string | null {
   if (checking) return t('Checking…')
   return failed ? t("Couldn't check some live voice modes.") : null
+}
+
+/** The available modes plus the current one, so a picker never hides the mode
+ * a call takes, in the order Settings and the header show them. */
+export function modesWithCurrent(modes: readonly VoiceMode[], current: VoiceMode): VoiceMode[] {
+  return VOICE_MODES.filter(mode => mode === current || modes.includes(mode))
 }

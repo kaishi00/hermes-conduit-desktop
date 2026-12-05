@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { t } from '@shared/i18n'
 import { Icon } from './icons'
 import { voiceModeTitle, type VoiceMode } from '../state/gptLive'
-import { voiceModeCheckMessage, type VoiceModeChoices } from '../state/voiceModeAvailability'
+import { modesWithCurrent, voiceModeCheckMessage, type VoiceModeChoices } from '../state/voiceModeAvailability'
 
 /**
  * The mode menu on a call, after the phone's VoiceModeCapsule: the call's
@@ -43,7 +43,7 @@ export function VoiceModeCapsule({ mode, choices, onPick }: { mode: VoiceMode; c
       </button>
       {open ? (
         <div className="host-menu message-menu voice-mode-menu" role="menu" aria-label={t('Voice mode')}>
-          {(choices.modes.includes(mode) ? choices.modes : [mode, ...choices.modes]).map(choice => (
+          {modesWithCurrent(choices.modes, mode).map(choice => (
             <button
               key={choice}
               role="menuitemradio"
