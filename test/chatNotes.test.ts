@@ -255,11 +255,43 @@ describe('withChatNotes', () => {
     expect(withChatNotes(state(row('row-10')), [note('note-4', 'live-7')]).items.map(i => i.key)).toEqual(['row-10', 'note-4'])
   })
 
-  it('keeps the end placement when older pages may still hold the anchor', () => {
-    expect(withChatNotes(state(row('row-10'), row('row-12')), [note('note-5', 'row-4')], true).items.map(i => i.key)).toEqual([
+  it('puts a note above the drawn window when its anchor is older than it (desktop#1325)', () => {
+    // A long chat's newest page, older pages still unread: the anchor row is not drawn.
+    expect(withChatNotes(state(row('row-10'), row('row-12')), [note('note-5', 'row-4')]).items.map(i => i.key)).toEqual([
+      'note-5',
+      'row-10',
+      'row-12'
+    ])
+    // A gap between two drawn rows: after the last older one, never at the end.
+    expect(withChatNotes(state(row('row-10'), row('row-12'), row('row-14')), [note('note-8', 'row-11')]).items.map(i => i.key)).toEqual([
+      'row-10',
+      'note-8',
+      'row-12',
+      'row-14'
+    ])
+  })
+
+  it('keeps old notes above a compaction summary, in order, never at the end (desktop#1325)', () => {
+    const said = (id: number, kind: 'user' | 'assistant', text: string) => ({ kind, key: `row-${id}`, text }) as TranscriptItem
+    // Two notes followed rows 4 and 6, which the summary folded in; the kept tail is re-stored under 10 and up.
+    const drawn = withChatNotes(state(said(10, 'user', '[summary #1]'), said(11, 'user', 'Q2'), said(12, 'assistant', 'A2')), [
+      note('note-a', 'row-4'),
+      note('note-b', 'row-6')
+    ])
+    expect(drawn.items.map(i => i.key)).toEqual(['note-a', 'note-b', 'row-10', 'row-11', 'row-12'])
+    // Read again with two more turns: they stay above the summary, not at the bottom beside the newest row.
+    const reread = withChatNotes(state(said(10, 'user', '[summary #1]'), said(13, 'user', 'Q3'), said(14, 'assistant', 'A3')), [
+      note('note-a', 'row-4'),
+      note('note-b', 'row-6')
+    ])
+    expect(reread.items.map(i => i.key)).toEqual(['note-a', 'note-b', 'row-10', 'row-13', 'row-14'])
+  })
+
+  it('still puts a note at the end when its anchor is newer than every drawn row', () => {
+    expect(withChatNotes(state(row('row-10'), row('row-12')), [note('note-9', 'row-20')]).items.map(i => i.key)).toEqual([
       'row-10',
       'row-12',
-      'note-5'
+      'note-9'
     ])
   })
 

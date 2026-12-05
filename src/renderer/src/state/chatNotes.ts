@@ -4,11 +4,13 @@
  * open draws them again (hermes-conduit issue 3394; the phone's
  * mergeLocalNotes). Each note remembers the stored row it followed and goes
  * back after it, or by what that row said when a compaction re-stored it
- * under new ids, or by row id when every row is drawn; it goes at the end
- * when the row isn't drawn and older pages may still hold it (or it came
- * while the chat wasn't on screen). The notes keep their order either way
- * (desktop#934). Kept per dashboard, profile and chat (transcriptCache's
- * keyOf), across launches.
+ * under new ids, or by row id: after the last drawn row older than its
+ * anchor, and above the drawn window when that row is gone, folded into a
+ * compaction summary, or still on an unread older page (desktop#934,
+ * desktop#1325). It goes at the end only when it came while the chat wasn't
+ * on screen, and when its anchor isn't a stored row at all. The notes keep
+ * their order either way. Kept per dashboard, profile and chat
+ * (transcriptCache's keyOf), across launches.
  */
 import type { OutputItem, TranscriptItem, TranscriptState } from './transcript'
 import { isResetCommand } from './slash'
@@ -208,11 +210,13 @@ export function newNoteKey(): string {
 /**
  * `state` with the kept notes it doesn't draw put back: each after the row
  * it followed, or by what that row said when a compaction re-stored it,
- * then by its stored row's id when every row is drawn, never above a note
- * that came before it. With older pages still unread, an undrawn anchor may
- * simply be on one of them, so it keeps the end placement.
+ * then by its stored row's id, never above a note that came before it. A row
+ * that is gone, folded into a compaction summary, or still on an unread
+ * older page is found by the id order all the same: the note goes after the
+ * last drawn row older than it, above the drawn window when there is none,
+ * never at the end among newer turns (desktop#1325).
  */
-export function withChatNotes(state: TranscriptState, kept: readonly ChatNote[], olderMayExist = false): TranscriptState {
+export function withChatNotes(state: TranscriptState, kept: readonly ChatNote[]): TranscriptState {
   if (!kept.length) return state
   const drawn = new Set(state.items.map(item => item.key))
   const missing = kept.filter(note => !drawn.has(note.key) && !isResetReceipt(note))
@@ -237,7 +241,7 @@ export function withChatNotes(state: TranscriptState, kept: readonly ChatNote[],
     // A compaction stores its kept rows under new ids: place the note by the old row's words, then by its id.
     const bySays = found === undefined && note.afterSays !== undefined ? says.get(note.afterSays) : undefined
     const byId =
-      found === undefined && bySays === undefined && !olderMayExist && afterKey !== null && afterKey !== undefined
+      found === undefined && bySays === undefined && afterKey !== null && afterKey !== undefined
         ? afterRowId(state, afterKey)
         : null
     const placed = found ?? bySays ?? byId

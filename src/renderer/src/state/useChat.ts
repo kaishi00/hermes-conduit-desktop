@@ -732,7 +732,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
         olderNow.current = olderAt
         setOlder(olderAt)
         // The chat's own notes, which Hermes' rows never hold (issue 3394).
-        for (const id of new Set([storedId, result.stored_session_id ?? storedId])) state = withChatNotes(state, chatNotes(keyOf(id, profile, host)), olderAt?.more === true)
+        for (const id of new Set([storedId, result.stored_session_id ?? storedId])) state = withChatNotes(state, chatNotes(keyOf(id, profile, host)))
         state = withInflight(state, result)
         state = withPendingConnection(state, result)
         dispatch({ type: 'reset', state })
@@ -1043,7 +1043,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
       setOlder(olderAt)
       // The notes drawn now, and any kept for the chat, stay: Hermes' rows never hold them (issue 3394).
       rememberChatNotes(keyOf(stored, profile, host), transcriptRef.current)
-      for (const id of new Set([stored, result.stored_session_id ?? stored])) state = withChatNotes(state, chatNotes(keyOf(id, profile, host)), olderAt?.more === true)
+      for (const id of new Set([stored, result.stored_session_id ?? stored])) state = withChatNotes(state, chatNotes(keyOf(id, profile, host)))
       state = withInflight(state, result)
       state = withPendingConnection(state, result)
       dispatch({ type: 'reset', state })
