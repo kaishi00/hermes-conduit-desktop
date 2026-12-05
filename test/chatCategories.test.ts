@@ -269,4 +269,35 @@ describe('chat categories (issue 3658)', () => {
     expect(shownRows()).toBe(7)
     act(() => root.unmount())
   })
+
+  it('keeps in-memory category changes across same-window hooks and sends them even when localStorage.setItem throws (desktop#1296)', async () => {
+    localStorage.setItem('conduit.chatCategories.s', JSON.stringify({ order: ['Work'], chats: { default: { a: 'Work' } } }))
+    const http = vi.fn(async () => ({}))
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('QuotaExceededError', 'QuotaExceededError')
+    })
+    let first: ReturnType<typeof useChatCategories> | undefined
+    let second: ReturnType<typeof useChatCategories> | undefined
+    const Probe = () => {
+      first = useChatCategories('s', false, http)
+      second = useChatCategories('s', false, http)
+      return null
+    }
+    const root = createRoot(document.createElement('div'))
+    try {
+      await act(async () => root.render(createElement(Probe)))
+      await act(async () => first!.rename('Work', 'Job'))
+      await new Promise(resolve => setTimeout(resolve, 0))
+      expect(first!.categories.chats).toEqual({ default: { a: 'Job' } })
+      expect(second!.categories.chats).toEqual({ default: { a: 'Job' } })
+      expect(http).toHaveBeenCalledWith(
+        'PUT',
+        expect.any(String),
+        expect.objectContaining({ changes: { 'chats.categories': { order: ['Job'], chats: { default: { a: 'Job' } } } } })
+      )
+    } finally {
+      setItemSpy.mockRestore()
+      act(() => root.unmount())
+    }
+  })
 })

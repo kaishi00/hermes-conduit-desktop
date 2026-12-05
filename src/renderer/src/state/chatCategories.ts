@@ -188,27 +188,29 @@ function isUnsent(host: string): boolean {
 }
 
 /** Each host's sends, one at a time: an older PUT landing after a newer one would leave the host a step behind. */
-const lines = new Map<string, { chain: Promise<void>; waiting: boolean }>()
+const lines = new Map<string, { chain: Promise<void>; waiting: boolean; pending?: ChatCategories }>()
 
 /** Sends this host's kept filings once the send before it is answered; changes made meanwhile go in that one send. */
-function send(host: string, http: Http): void {
+function send(host: string, http: Http, next?: ChatCategories): void {
   markUnsent(host, true)
   const line = lines.get(host) ?? { chain: Promise.resolve(), waiting: false }
   lines.set(host, line)
+  if (next) line.pending = next
   // One already waiting reads the kept copy when it goes, so it carries this change too.
   if (line.waiting) return
   line.waiting = true
   line.chain = line.chain
     .then(async () => {
       line.waiting = false
-      const categories = load(host)
+      const categories = line.pending ?? load(host)
+      line.pending = undefined
       await http('PUT', PREFS_PATH, {
         installation_id: installationId(),
         device: 'Conduit for desktop',
         changes: { [CHAT_CATEGORIES_SYNC_KEY]: isEmptyChatCategories(categories) ? null : categories }
       })
       // Only once the host holds what's kept here: a change made since stays unsent until its own send.
-      if (JSON.stringify(load(host)) === JSON.stringify(categories)) markUnsent(host, false)
+      if (!line.waiting && JSON.stringify(line.pending ?? load(host)) === JSON.stringify(categories)) markUnsent(host, false)
     })
     .catch(() => undefined)
 }
@@ -223,8 +225,8 @@ export function forgetChatCategory(host: string, row: FileableRow, http: Http): 
   if (!chatCategoryOf(before, row)) return
   const next = filingChat(before, row, null)
   save(host, next)
-  send(host, http)
-  window.dispatchEvent(new CustomEvent(CHANGED, { detail: host }))
+  send(host, http, next)
+  window.dispatchEvent(new CustomEvent(CHANGED, { detail: { host, categories: next } }))
 }
 
 /**
@@ -237,6 +239,11 @@ export function useChatCategories(host: string, connected: boolean, http: Http) 
   latest.current = categories
   const asked = useRef('')
   useEffect(() => {
+    const apply = (fresh: ChatCategories) => {
+      if (JSON.stringify(fresh) === JSON.stringify(latest.current)) return
+      latest.current = fresh
+      setCategories(fresh)
+    }
     const reload = () => {
       const fresh = load(host)
       latest.current = fresh
@@ -245,7 +252,12 @@ export function useChatCategories(host: string, connected: boolean, http: Http) 
     reload()
     asked.current = ''
     const changed = (event: Event) => {
-      if ((event as CustomEvent<string>).detail === host) reload()
+      const detail = (event as CustomEvent<string | { host?: string; categories?: ChatCategories }>).detail
+      const target = typeof detail === 'string' ? detail : detail?.host
+      if (target !== host) return
+      // Carry the new value directly so a failed localStorage write doesn't snap in-memory state back to the stale copy (desktop#1296).
+      if (typeof detail === 'object' && detail?.categories) apply(detail.categories)
+      else reload()
     }
     const stored = (event: StorageEvent) => {
       if (event.key === `${STORAGE}.${host}`) reload()
@@ -290,8 +302,8 @@ export function useChatCategories(host: string, connected: boolean, http: Http) 
       latest.current = next
       setCategories(next)
       save(host, next)
-      window.dispatchEvent(new CustomEvent(CHANGED, { detail: host }))
-      send(host, http)
+      window.dispatchEvent(new CustomEvent(CHANGED, { detail: { host, categories: next } }))
+      send(host, http, next)
     },
     [host, http]
   )
