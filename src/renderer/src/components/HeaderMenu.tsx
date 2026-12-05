@@ -19,6 +19,8 @@ export interface HeaderMenuItem {
    * then the menu closes. The report counts only while the menu it was asked from is still the one open.
    */
   feedback?: () => Promise<boolean>
+  /** What a `feedback` line says once it reports, in place of Copied and Couldn't copy (Move to Project's Moved to …). */
+  reports?: { done: string; failed: string }
 }
 
 interface Open {
@@ -162,7 +164,13 @@ export function HeaderMenu({ menu, items, title, search }: { menu: ReturnType<ty
   }
   const line = (item: HeaderMenuItem) => (
     <button key={item.key} role="menuitem" className={item.danger ? 'danger' : undefined} title={item.title} aria-haspopup={item.items ? 'menu' : undefined} onClick={e => pick(item, e)}>
-      {menu.reported?.key === item.key ? (menu.reported.ok ? t('Copied') : t("Couldn't copy")) : item.items ? `${item.label} ›` : item.label}
+      {menu.reported?.key === item.key
+        ? menu.reported.ok
+          ? (item.reports?.done ?? t('Copied'))
+          : (item.reports?.failed ?? t("Couldn't copy"))
+        : item.items
+          ? `${item.label} ›`
+          : item.label}
     </button>
   )
   // The menu holds only its items: the title, the search field and a note sit beside it in the box, since a menu

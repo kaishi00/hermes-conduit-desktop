@@ -29,7 +29,7 @@ export interface ChatMenuSteps {
   read?: { unread: boolean; toggle: () => void }
   rename?: () => void
   /** `folder` is the chat's own, when known: its project is shown checked and does nothing, as in the composer's folder chip. */
-  move?: { targets: () => Promise<MoveTarget[]>; to: (target: MoveTarget) => void; folder?: string }
+  move?: { targets: () => Promise<MoveTarget[]>; to: (target: MoveTarget) => Promise<boolean>; folder?: string }
   /** Copy Session ID and Copy Session Reference (desktop issue 1175): writes the text, and says whether it was copied. */
   copy?: (text: string) => Promise<boolean>
   /** Export Chat… (desktop issue 1069): Hermes' export of the chat, saved where the person picks. */
@@ -114,7 +114,14 @@ export function chatMenuItems(row: Pick<ChatRow, 'pinned' | 'id' | 'profile'>, s
         return all.map(target =>
           target === here
             ? { key: target.id, label: `✓ ${target.title}`, title: target.path }
-            : { key: target.id, label: target.title, title: target.path, onClick: () => to(target) }
+            : {
+                key: target.id,
+                label: target.title,
+                title: target.path,
+                // The row stays where it is in the list, so the line says the move landed, then the menu closes.
+                feedback: () => to(target),
+                reports: { done: t('Moved to {project}', { project: target.title }), failed: t('Couldn’t move') }
+              }
         )
       }
     })

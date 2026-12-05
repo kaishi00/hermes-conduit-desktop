@@ -160,7 +160,7 @@ describe('the chat header’s menu', () => {
 
   it('says while projects load, and when there are none', async () => {
     let answer: (targets: { id: string; title: string; path: string }[]) => void = () => {}
-    const to = vi.fn()
+    const to = vi.fn(async () => true)
     const targets = () => new Promise<{ id: string; title: string; path: string }[]>(resolve => (answer = resolve))
     await renderHeader({ menu: chatMenuItems({ pinned: false }, { move: { targets, to } }) })
     click(more())
@@ -172,6 +172,10 @@ describe('the chat header’s menu', () => {
     expect(host.querySelector('.menu-note')).toBeNull()
     click(item('Garden'))
     expect(to).toHaveBeenCalledWith({ id: 'p1', title: 'Garden', path: '/garden' })
+    // The row stays where it is in the list, so the line says the move landed before the menu closes.
+    await settle()
+    expect(labels()).toContain('Moved to Garden')
+    act(() => window.dispatchEvent(new MouseEvent('click')))
     click(more())
     click(item('Move to Project ›'))
     await settle()

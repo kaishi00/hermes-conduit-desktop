@@ -92,8 +92,12 @@ export function useWindowChatMenu({ id, profile, title, lineageRoot, host, conne
       folder: cwd,
       // Through the window's own setFolder, so its folder chip and cwd follow the move.
       to: target =>
-        void setFolder(target.path).then(tellChatMoved, e =>
-          tell(t('Couldn’t move “{title}” to {project}: {reason}', { title, project: target.title, reason: e instanceof Error ? e.message : String(e) }))
+        setFolder(target.path).then(
+          () => (tellChatMoved(), true),
+          e => {
+            void tell(t('Couldn’t move “{title}” to {project}: {reason}', { title, project: target.title, reason: e instanceof Error ? e.message : String(e) }))
+            return false
+          }
         )
     },
     copy: copyToClipboard,

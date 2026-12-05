@@ -114,9 +114,31 @@ export async function moveChat(rpc: Rpc, http: Http, id: string, profile: string
     const params: Record<string, unknown> = { session_key: id, cwd }
     if (profile && profile !== 'default') params.profile = profile
     await rpc('session.workspace.move', params)
+  } else {
+    await authorityMutation(rpc, http, id, profile, 'workspace', { cwd })
+  }
+  await releaseProjectFiling(http, id, profile)
+}
+
+/**
+ * After a folder move, the chat's project follows the folder again, as the
+ * phone's releaseProjectFiling: Hermes can file a chat in a project by id
+ * (`project_id`, which Hermes Desktop sets), and that filing wins over the
+ * folder, so the move alone left the chat where it was. Only a chat the
+ * mutation snapshot names as filed (`project_id` a string, `""` for one
+ * taken out of every project) is written, so an older Hermes, whose
+ * snapshot has no `project_id`, and a failed read get no write. A refused
+ * write throws.
+ */
+export async function releaseProjectFiling(http: Http, id: string, profile: string | undefined): Promise<void> {
+  let snapshot: unknown
+  try {
+    snapshot = await http('GET', sessionPath(id, profile, '/mutation-snapshot'))
+  } catch {
     return
   }
-  await authorityMutation(rpc, http, id, profile, 'workspace', { cwd })
+  if (typeof (snapshot as { project_id?: unknown } | null)?.project_id !== 'string') return
+  await mutateSession(http, id, profile, { project_membership: { state: 'auto' } })
 }
 
 /**

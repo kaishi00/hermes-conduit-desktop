@@ -1968,16 +1968,18 @@ function Shell({
   // Move to Project: the chat's profile's projects with a folder, as the phone offers them.
   const moveTargets = useCallback((row: ChatRow): Promise<MoveTarget[]> => moveTargetsFor(gateway.rpc, row.profile), [])
   const moveToProject = useCallback(
-    async (row: ChatRow, target: MoveTarget) => {
+    async (row: ChatRow, target: MoveTarget): Promise<boolean> => {
       try {
         // The open chat goes through its own setFolder, so its folder chip and cwd follow the move.
         if (row.id === (chat.storedId ?? selected.id)) await setFolder(target.path)
         else await moveChat(gateway.rpc, gateway.http, row.id, row.profile, target.path, status.sessionAuthority === true)
         setProjectsChanged(n => n + 1)
+        return true
       } catch (e) {
         void tell(
           t('Couldn’t move “{title}” to {project}: {reason}', { title: row.title, project: target.title, reason: e instanceof Error ? e.message : String(e) })
         )
+        return false
       }
     },
     [status.sessionAuthority, chat.storedId, selected.id, setFolder]
@@ -2196,7 +2198,7 @@ function Shell({
       move: {
         // As the phone's excludingProjectID: a chat isn't offered the project it is in.
         targets: async () => (await moveTargets(row)).filter(target => target.id !== more?.excludingProject),
-        to: target => void moveToProject(row, target),
+        to: target => moveToProject(row, target),
         folder: more?.folder
       },
       category: categoryStep(chatCategories, row, () => askText(t('New Category'), '', { confirm: t('Create'), maxLength: 40 }), () => setManagingChatCategories(true)),
@@ -3671,7 +3673,7 @@ function Shell({
                   searchScope={markHost}
                   onPinnedReplies={pins.length ? () => setPinSheet({ scope: 'all' }) : undefined}
                   moveTargets={moveTargets}
-                  onMove={(row, target) => void moveToProject(row, target)}
+                  onMove={moveToProject}
                   otherRows={otherChats}
                   badgeFor={badgeFor}
                   onOpenOther={selectOtherRow}

@@ -183,7 +183,8 @@ interface Props {
   onPinnedReplies?: () => void
   /** Move to Project: the projects a chat can move into (its profile's, each with its folder), read when asked. */
   moveTargets?: (row: ChatRow) => Promise<MoveTarget[]>
-  onMove?: (row: ChatRow, target: MoveTarget) => void
+  /** Says whether the move landed, which the line shows before the menu closes. */
+  onMove?: (row: ChatRow, target: MoveTarget) => Promise<boolean> | void
   /** Open Beside: the row opens and the chat on screen stays beside it; only in a window wide enough for both. */
   onOpenBeside?: (row: ChatRow) => void
   canOpenBeside?: (row: ChatRow) => boolean
@@ -314,6 +315,14 @@ export function ChatList({
     const timer = window.setTimeout(() => setMenu(null), 900)
     return () => window.clearTimeout(timer)
   }, [copied])
+  // Move to Project's line says the move landed (the row stays where it is in the list), then the menu closes, as Copy's does.
+  const [projectMove, setProjectMove] = useState<{ id: string; ok: boolean } | null>(null)
+  useEffect(() => setProjectMove(null), [menu])
+  useEffect(() => {
+    if (!projectMove) return
+    const timer = window.setTimeout(() => setMenu(null), 900)
+    return () => window.clearTimeout(timer)
+  }, [projectMove])
   /** A category heading's menu: Rename…, Move Earlier and Later, Delete Category. */
   const [headingMenu, setHeadingMenu] = useState<{ name: string; x: number; y: number; fromRight?: boolean } | null>(null)
   const [managingCategories, setManagingCategories] = useState(false)
@@ -1392,8 +1401,22 @@ export function ChatList({
               {moving === null ? <div className="menu-note">{t('Loading projects…')}</div> : null}
               {moving && !moving.length ? <div className="menu-note">{t('No Projects')}</div> : null}
               {moving?.map(target => (
-                <button key={target.id} role="menuitem" title={target.path} onClick={() => onMove?.(menu.row, target)}>
-                  {target.title}
+                <button
+                  key={target.id}
+                  role="menuitem"
+                  title={target.path}
+                  onClick={e => {
+                    const asked = menu
+                    const landed = onMove?.(menu.row, target)
+                    if (!landed) return
+                    // Stays open for the answer: the window's click would close it.
+                    e.stopPropagation()
+                    void landed.then(ok => {
+                      if (openMenuRef.current === asked) setProjectMove({ id: target.id, ok })
+                    })
+                  }}
+                >
+                  {projectMove?.id === target.id ? (projectMove.ok ? t('Moved to {project}', { project: target.title }) : t('Couldn’t move')) : target.title}
                 </button>
               ))}
             </>

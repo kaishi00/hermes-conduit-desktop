@@ -57508,5 +57508,35 @@
     "tr": "Modelini değiştirmek için sohbeti açın.",
     "zh-Hans": "打开聊天以更改它的模型。",
     "zh-Hant": "打開聊天以更改它的模型。"
+  },
+  "Moved to {project}": {
+    "de": "Nach {project} verschoben",
+    "es": "Movido a {project}",
+    "fr": "Déplacé vers {project}",
+    "id": "Dipindahkan ke {project}",
+    "it": "Spostato in {project}",
+    "ja": "{project} に移動しました",
+    "ko": "{project}(으)로 옮겼습니다",
+    "pl": "Przeniesiono do {project}",
+    "pt-BR": "Movido para {project}",
+    "ru": "Перемещено в {project}",
+    "tr": "{project} projesine taşındı",
+    "zh-Hans": "已移至 {project}",
+    "zh-Hant": "已移到 {project}"
+  },
+  "Couldn’t move": {
+    "de": "Verschieben nicht möglich",
+    "es": "No se pudo mover",
+    "fr": "Déplacement impossible",
+    "id": "Tidak dapat memindahkan",
+    "it": "Impossibile spostare",
+    "ja": "移動できませんでした",
+    "ko": "옮길 수 없음",
+    "pl": "Nie udało się przenieść",
+    "pt-BR": "Não foi possível mover",
+    "ru": "Не удалось переместить",
+    "tr": "Taşınamadı",
+    "zh-Hans": "无法移动",
+    "zh-Hant": "無法移動"
   }
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { busyOnGateway, identityFields, moveChat, mutateSession, sessionIsBusy, sessionPath, warrantsRetry, withQuery } from '../src/renderer/src/state/chatActions'
+import { busyOnGateway, identityFields, moveChat, mutateSession, releaseProjectFiling, sessionIsBusy, sessionPath, warrantsRetry, withQuery } from '../src/renderer/src/state/chatActions'
 import { httpErrorText } from '../src/main/connection'
 
 describe('a chat row’s Pin, Rename and Delete', () => {
@@ -113,6 +113,53 @@ describe('Move to Project', () => {
     await moveChat(rpc, http, 's1', undefined, '/srv/site', true)
     expect(sent).toHaveLength(2)
     expect(sent[1]).toMatchObject({ method: 'session.mutate', session_id: 's1', operation: 'workspace', payload: { cwd: '/srv/site' }, expected_revision: 4, expected_generation: 2 })
+  })
+})
+
+describe('a folder move clears a filing Hermes keeps by id', () => {
+  /** A host whose snapshot answers `snapshot` (or fails), recording every request. */
+  const host = (snapshot: Record<string, unknown> | Error) => {
+    const calls: [string, string, unknown][] = []
+    const http = async <T,>(method: string, path: string, body?: unknown) => {
+      calls.push([method, path, body])
+      if (method === 'GET') {
+        if (snapshot instanceof Error) throw snapshot
+        return snapshot as T
+      }
+      return { ok: true, project_id: null } as T
+    }
+    return { calls, http }
+  }
+
+  it('sends project_membership auto for a chat filed in a project, with its profile and revision', async () => {
+    const h = host({ runtime_revision: 7, project_id: 'p_alpha' })
+    const rpc = async <T,>() => ({}) as T
+    await moveChat(rpc, h.http, 's1', 'coder', '/srv/beta', false)
+    const patch = h.calls.find(([method]) => method === 'PATCH')!
+    expect(patch[1]).toBe('/api/sessions/s1?profile=coder')
+    expect(patch[2]).toMatchObject({ project_membership: { state: 'auto' }, expected_revision: 7, profile: 'coder' })
+  })
+
+  it('clears a chat taken out of every project too', async () => {
+    const h = host({ runtime_revision: 2, project_id: '' })
+    await releaseProjectFiling(h.http, 's1', undefined)
+    expect(h.calls.map(([method]) => method)).toEqual(['GET', 'GET', 'PATCH'])
+  })
+
+  it('writes nothing for an unfiled chat, an older Hermes or a failed read', async () => {
+    for (const snapshot of [{ runtime_revision: 2, project_id: null }, { runtime_revision: 2 }, new Error('HTTP 404')]) {
+      const h = host(snapshot)
+      await releaseProjectFiling(h.http, 's1', undefined)
+      expect(h.calls.map(([method]) => method)).toEqual(['GET'])
+    }
+  })
+
+  it('throws a refused write, so the move says it failed', async () => {
+    const http = async <T,>(method: string) => {
+      if (method === 'GET') return { runtime_revision: 1, project_id: 'p_alpha' } as T
+      throw new Error('HTTP 422: invalid_project')
+    }
+    await expect(releaseProjectFiling(http, 's1', undefined)).rejects.toThrow('invalid_project')
   })
 })
 

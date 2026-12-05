@@ -94,39 +94,40 @@ async function popup(extra: Record<string, unknown> = {}) {
 }
 
 describe('the open chat’s menu and the chat list row’s menu (main window)', () => {
+  /** The chat list's props for `listRow`, every row step passed. */
+  const listProps = (listRow: Row, listExtra: Record<string, unknown>) => ({
+    rows: [listRow],
+    error: null,
+    selectedId: null,
+    runningIds: new Set(),
+    onSelect: noop,
+    onNewChat: noop,
+    onOpenBeside: noop,
+    canOpenBeside: () => true,
+    onOpenInTab: noop,
+    onOpenInWindow: noop,
+    onArchive: async () => true,
+    onPin: async () => true,
+    marks: { stars: [], seen: {}, baseline: Date.now() + 60_000, unread: [] },
+    onStar: noop,
+    isDone: () => false,
+    onDone: noop,
+    muteOf: () => null,
+    onMute: noop,
+    categories: { categories: { order: [], chats: {} }, file: noop },
+    onToggleRead: noop,
+    onRename: noop,
+    moveTargets: async () => [],
+    onMove: noop,
+    onExport: noop,
+    onDelete: noop,
+    ...listExtra
+  })
   /** The list's right-click menu for `listRow`, and the header menu built from `steps`, both as labels. */
   async function bothMenus(listRow: Row, listExtra: Record<string, unknown>, steps: Record<string, unknown>) {
     const { ChatList } = await load<{ ChatList: unknown }>('components/ChatList.tsx')
     const { chatMenuItems } = await load<{ chatMenuItems: (row: Row, steps: Record<string, unknown>) => Item[] }>('state/chatMenu.ts')
-    const listSteps = {
-      rows: [listRow],
-      error: null,
-      selectedId: null,
-      runningIds: new Set(),
-      onSelect: noop,
-      onNewChat: noop,
-      onOpenBeside: noop,
-      canOpenBeside: () => true,
-      onOpenInTab: noop,
-      onOpenInWindow: noop,
-      onArchive: async () => true,
-      onPin: async () => true,
-      marks: { stars: [], seen: {}, baseline: Date.now() + 60_000, unread: [] },
-      onStar: noop,
-      isDone: () => false,
-      onDone: noop,
-      muteOf: () => null,
-      onMute: noop,
-      categories: { categories: { order: [], chats: {} }, file: noop },
-      onToggleRead: noop,
-      onRename: noop,
-      moveTargets: async () => [],
-      onMove: noop,
-      onExport: noop,
-      onDelete: noop,
-      ...listExtra
-    }
-    await mount(ChatList, listSteps)
+    await mount(ChatList, listProps(listRow, listExtra))
     act(() => host.querySelector<HTMLButtonElement>('.row-more')!.click())
     const fromList = withoutArrow(labels())
     act(() => root!.unmount())
@@ -135,6 +136,19 @@ describe('the open chat’s menu and the chat list row’s menu (main window)', 
     click(more())
     return { fromList, fromHeader: withoutArrow(labels()) }
   }
+  it('says in the list menu’s line that a move landed, since the row stays where it is', async () => {
+    const { ChatList } = await load<{ ChatList: unknown }>('components/ChatList.tsx')
+    const onMove = vi.fn(async () => true)
+    await mount(ChatList, listProps(row, { moveTargets: async () => [{ id: 'p1', title: 'Garden', path: '/garden' }], onMove }))
+    act(() => host.querySelector<HTMLButtonElement>('.row-more')!.click())
+    click(item('Move to Project ›'))
+    await settle()
+    click(item('Garden'))
+    await settle()
+    expect(onMove).toHaveBeenCalledWith(row, { id: 'p1', title: 'Garden', path: '/garden' })
+    expect(labels()).toContain('Moved to Garden')
+  })
+
   // Every step a caller can pass, as the main window passes them for the open chat's row.
   const everyStep = {
     openBeside: noop,
