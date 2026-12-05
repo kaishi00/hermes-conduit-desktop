@@ -5,7 +5,7 @@ import { setKeptAnswersHost } from '../state/keptAnswers'
 import { approvalMark } from '../state/approvalMode'
 import { applyScale, nextScale, readScale, scaleFromStorage, scaleStep, shortcutFor, wheelSteps } from '../state/shortcuts'
 import { pressRecord } from '../state/recordKey'
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { t } from '@shared/i18n'
 import type { ChatWindowRequest, ConnectionStatus } from '@shared/ipc'
 import { pinDecision } from '../state/chatWindowPin'
@@ -57,6 +57,7 @@ import { useWindowChatMenu } from '../state/useWindowChatMenu'
 import { chatCategoryNames, useChatCategories } from '../state/chatCategories'
 import { ManageCategoriesSheet, promptDeleteChatCategory, promptRenameChatCategory } from './ManageCategoriesSheet'
 import { PanelTabs, workCount, type PanelTab } from './PanelTabs'
+import { botPanelKey, readBotPanelTab, writeBotPanelTab } from '../state/botPanelTab'
 import { ArtifactsPanel } from './ArtifactsPanel'
 import { FilesPanel } from './FilesPanel'
 import { ColumnDivider } from './ColumnDivider'
@@ -336,8 +337,19 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
   const chatId = request.fresh ? (chat.storedId ?? null) : (chat.storedId ?? request.id)
   // The side panel, as the main window's (Eric, 2026-11-20, option C, softer): the bot's Work, In This Chat and the
   // chat's Files, where the chat has them, one open at a time.
-  const [panelOpen, setPanelOpen] = useState<PanelTab | null>(null)
-  const lastTab = useRef<PanelTab>('work')
+  // It opens on the tab its bot was left on, here or in the main window, and a pick here is the bot's (Eric, 2026-12-05).
+  const panelBot = botPanelKey(host, profile)
+  const [panelOpen, setPanelOpen] = useState<PanelTab | null>(() => readBotPanelTab(panelBot) ?? null)
+  const lastTab = useRef<PanelTab>(panelOpen ?? 'work')
+  const panelBotSeen = useRef(panelBot)
+  useLayoutEffect(() => {
+    if (!panelBot || panelBotSeen.current === panelBot) return
+    panelBotSeen.current = panelBot
+    const kept = readBotPanelTab(panelBot)
+    if (kept === undefined) return
+    if (kept) lastTab.current = kept
+    setPanelOpen(kept)
+  }, [panelBot])
   // The bot's work: a Bot Chat offers it, and a workstream's chat shows its status and its way back to the bot.
   const work = useWork(profile, connected, botChat || panelOpen === 'work')
   const openWorkItem = chatId ? work.snapshot?.items.find(item => item.kind === 'workstream' && item.sessionId === chatId) : undefined
@@ -363,7 +375,8 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
   const openTab = useCallback((tab: PanelTab | null) => {
     if (tab) lastTab.current = tab
     setPanelOpen(tab)
-  }, [])
+    writeBotPanelTab(panelBot, tab)
+  }, [panelBot])
   const sendRef = useRef<((text: string) => Promise<unknown>) | null>(null)
   const chatBrowser = useChatBrowser({
     bot: browserBot,

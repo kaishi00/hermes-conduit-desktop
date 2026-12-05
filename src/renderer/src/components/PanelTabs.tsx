@@ -1,7 +1,9 @@
 import { t } from '@shared/i18n'
 import type { WorkSnapshot } from '../state/work'
 
-export type PanelTab = 'work' | 'chat' | 'files' | 'browser'
+import type { PanelTab } from '../state/botPanelTab'
+
+export type { PanelTab }
 
 /** The count a bot's work shows, as its status's colour: needs you orange, then ready green, then working blue. */
 export function workCount(snapshot: WorkSnapshot | null | undefined): { tone: 'needs' | 'ready' | 'working'; count: number; label: string } | null {

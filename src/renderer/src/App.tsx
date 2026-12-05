@@ -71,6 +71,7 @@ import { useLinkOpener } from './state/linkOpener'
 import { HeaderMenu, useHeaderMenu, type HeaderMenuItem } from './components/HeaderMenu'
 import { Workbench } from './components/Workbench'
 import { BENCH_COLUMN, benchHold, benchPlace, readBenchOpen, shownBenchWidth, writeBenchOpen } from './state/workbench'
+import { botPanelKey, readBotPanelTab, writeBotPanelTab } from './state/botPanelTab'
 import { BROWSER_COLUMN, askedDraft, browserBounds, readBrowserOpen, shownBrowserWidth, useChatBrowser, writeBrowserOpen } from './state/sharedBrowser'
 import { SharedBrowserPanel } from './components/SharedBrowser'
 import { browserHeaderButton, useBrowserOpens } from './state/browserButton'
@@ -1480,6 +1481,26 @@ function Shell({
   }
   const openTabRef = useRef(openTab)
   openTabRef.current = openTab
+  // The tab is remembered per bot (Eric, 2026-12-05): moving to another bot brings back the tab it was left on, or
+  // the panel closed; a bot never set keeps what shows. Every way the panel changes (a tab, a close, a reveal) is kept.
+  const panelBot = dockedChat ? null : botPanelKey(status.url, selected.profile)
+  const panelChoice: PanelTab | null = artifactsOpen ? 'chat' : workOpen ? 'work' : filesOpen ? 'files' : browserOpen ? 'browser' : null
+  const panelBotSeen = useRef<string | null>(null)
+  useLayoutEffect(() => {
+    if (!panelBot) return
+    if (panelBotSeen.current !== panelBot) {
+      panelBotSeen.current = panelBot
+      const kept = readBotPanelTab(panelBot)
+      if (kept === undefined || kept === panelChoice) return
+      if (kept) lastTab.current = kept
+      setArtifactsOpen(kept === 'chat')
+      setWorkOpen(kept === 'work')
+      showFiles(kept === 'files')
+      showBrowser(kept === 'browser')
+      return
+    }
+    writeBotPanelTab(panelBot, panelChoice)
+  }, [panelBot, panelChoice, showFiles, showBrowser])
   const browserShown = shownTab === 'browser' && !benchShown && !dockedChat && section === 'chats'
   // The header's Browser button, beside the chat or in its own window (desktop issue 1155).
   const browserOpens = useBrowserOpens()
