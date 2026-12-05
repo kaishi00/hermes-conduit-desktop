@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { t } from '@shared/i18n'
-import { REASONING_LEVELS, groupModels, reasoningTitle, typedModelId, typedModelProviders, type ModelProviderRow } from '../state/models'
+import { groupModels, reasoningTitle, reasoningWord, shownLevels, typedModelId, typedModelProviders, type ModelProviderRow } from '../state/models'
 import { ModelCard, PickRow, ProviderHeader, QuickPickTiles, ReasoningSteps, TypedIdRow } from './ModelSheet'
 import { isPinned, pinnedRows, recentRows } from '../state/modelQuickPicks'
 import { chooserLines, chooserListed, chooserPick, chooserValue, providerStartsOpen } from '../state/modelChooser'
@@ -302,10 +302,11 @@ function ModelChooserPage({
  * goes last.
  */
 function ReasoningChoice({ reasoning }: { reasoning: ChooserReasoning }) {
-  const levels = shownLevels(reasoning.levels, reasoning.value)
+  const value = reasoningWord(reasoning.value)
+  const levels = shownLevels(reasoning.levels, value)
   return (
     <>
-      <ReasoningSteps levels={levels} value={reasoning.value} disabled={reasoning.disabled} unsetTitle={reasoning.inheritLabel} onPick={reasoning.onChange} />
+      <ReasoningSteps levels={levels} value={value} disabled={reasoning.disabled} unsetTitle={reasoning.inheritLabel} onPick={reasoning.onChange} />
       {reasoning.inheritLabel ? (
         <button
           className={`model-inherit${!reasoning.value ? ' on' : ''}`}
@@ -321,10 +322,3 @@ function ReasoningChoice({ reasoning }: { reasoning: ChooserReasoning }) {
   )
 }
 
-/** A setting's levels with its saved one kept in place, exported for the tests. */
-export function shownLevels(levels: readonly string[], value: string): readonly string[] {
-  if (!value || levels.includes(value)) return levels
-  const known = REASONING_LEVELS as readonly string[]
-  if (!known.includes(value)) return [...levels, value]
-  return known.filter(level => level === value || levels.includes(level)).concat(levels.filter(level => !known.includes(level)))
-}

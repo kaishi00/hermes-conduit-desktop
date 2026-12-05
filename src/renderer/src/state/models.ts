@@ -16,6 +16,28 @@ export interface ModelProviderRow {
 /** Lowest first; Hermes turns reasoning off with "none". */
 export const REASONING_LEVELS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as const
 
+/**
+ * A saved level as Conduit names it: a config written by hand can say
+ * "High" or "off" (Hermes takes off, false and disabled for none, as
+ * profileReasoning reads them). Empty stays empty.
+ */
+export function reasoningWord(value: string): string {
+  const text = value.trim().toLowerCase()
+  return text === 'off' || text === 'false' || text === 'disabled' ? 'none' : text
+}
+
+/**
+ * A setting's levels with its saved one kept, in its place among them (Off
+ * before Min, not after Ultra) so the step's place line reads true; one
+ * Conduit doesn't know goes last.
+ */
+export function shownLevels(levels: readonly string[], value: string): readonly string[] {
+  if (!value || levels.includes(value)) return levels
+  const known = REASONING_LEVELS as readonly string[]
+  if (!known.includes(value)) return [...levels, value]
+  return known.filter(level => level === value || levels.includes(level)).concat(levels.filter(level => !known.includes(level)))
+}
+
 export function reasoningTitle(level: string): string {
   switch (level) {
     case 'none':

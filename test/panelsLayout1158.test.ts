@@ -161,7 +161,7 @@ describe('the Context panel, layout A with the cache pill', () => {
 
 describe('a settings Model page, layout B', () => {
   it('keeps a saved level the page doesn\'t list in its place among the levels', async () => {
-    const { shownLevels } = (await import(/* @vite-ignore */ '../src/renderer/src/components/' + 'ModelChooser')) as { shownLevels: (levels: readonly string[], value: string) => readonly string[] }
+    const { reasoningWord, shownLevels } = await import('../src/renderer/src/state/models')
     const noOff = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']
     expect(shownLevels(noOff, 'none')).toEqual(['none', ...noOff])
     expect(shownLevels(noOff, 'high')).toBe(noOff)
@@ -169,6 +169,9 @@ describe('a settings Model page, layout B', () => {
     expect(shownLevels(['low', 'high'], 'medium')).toEqual(['low', 'medium', 'high'])
     // One Conduit doesn't know goes last.
     expect(shownLevels(['low', 'high'], 'turbo')).toEqual(['low', 'high', 'turbo'])
+    // A hand-written config's word is read as Conduit names it.
+    expect(['High', ' off ', 'Disabled', 'false', ''].map(reasoningWord)).toEqual(['high', 'none', 'none', 'none', ''])
+    expect(shownLevels(noOff, reasoningWord('Off'))).toEqual(['none', ...noOff])
   })
   it('draws Pinned and recent as tiles on the page too', async () => {
     vi.resetModules()
