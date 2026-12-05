@@ -51,7 +51,9 @@ function recompute(): void {
 export function retireTip(id: TipId, storage?: Pick<Storage, 'getItem' | 'setItem'>): void {
   const kept = doneTips(storage)
   done = new Set([...(done ?? []), ...kept, id])
-  if (!kept.has(id)) {
+  // Written whenever the store lags this run, so an earlier refused retire
+  // lands once the store takes writes again.
+  if (TIPS.some(tip => done!.has(tip) && !kept.has(tip))) {
     try {
       ;(storage ?? localStorage).setItem(TIPS_DONE_KEY, JSON.stringify(TIPS.filter(tip => done!.has(tip))))
     } catch {

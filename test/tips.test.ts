@@ -116,6 +116,20 @@ describe('the tips’ store when storage refuses', () => {
     expect(shown()).toEqual([])
   })
 
+  it('writes an earlier refused retire once storage takes writes again, even retiring a tip it holds', () => {
+    let refuse = true
+    let held: string | null = JSON.stringify(['botsGestures'])
+    const store = {
+      getItem: () => held,
+      setItem: (_key: string, value: string) => { if (refuse) throw new Error('quota'); held = value }
+    }
+    retireTip('avatarShape', store)
+    expect(held).toBe(JSON.stringify(['botsGestures']))
+    refuse = false
+    retireTip('botsGestures', store)
+    expect(held).toBe(JSON.stringify(['botsGestures', 'avatarShape']))
+  })
+
   it('reads nothing done when storage itself can’t be reached', () => {
     const real = Object.getOwnPropertyDescriptor(window, 'localStorage')
     Object.defineProperty(window, 'localStorage', { configurable: true, get: () => { throw new Error('denied') } })
