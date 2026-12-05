@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useBackScroll } from '../state/keptScroll'
 import { t } from '@shared/i18n'
 import { ModelChooser } from './ModelChooser'
-import { gateway } from '../gateway'
+import { pinnedHttp } from '../gateway'
 import {
   ProviderService,
   blocksSave,
@@ -32,7 +32,6 @@ import { useMouseBack } from '../state/mouseBack'
 import { ask } from '../state/dialogs'
 import { Select } from './Select'
 
-const request = (method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown, timeoutMs?: number) => gateway.http(method, path, body, timeoutMs)
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 /** The connected providers as last shown, kept per dashboard and profile (Screens that open on their last answer). */
@@ -59,6 +58,8 @@ interface Props {
   defaultProvider: string
   /** Every name Hermes' model catalog lists, so a new endpoint never takes one. */
   catalog: string[] | null
+  /** The shown dashboard's address: a write still queued when another is shown is refused, never sent there (issue 1285). */
+  host?: string
   /** Hermes' model lists change with the providers: read them again. */
   onChanged: () => void
 }
@@ -68,8 +69,13 @@ interface Props {
  * connected providers, Add a provider and a provider's page, with a shared
  * key or one only this profile uses, a sign-in, or a custom endpoint.
  */
-export function ProvidersSection({ profile, profileName, profiles, defaultProvider, catalog, onChanged }: Props) {
-  const service = useMemo(() => new ProviderService(request, profile, profiles), [profile, profiles])
+export function ProvidersSection({ profile, profileName, profiles, defaultProvider, catalog, host, onChanged }: Props) {
+  /** This section's calls, pinned to the dashboard it was drawn for: main refuses one that comes off the queue after a switch. */
+  const request = useMemo(() => {
+    const send = pinnedHttp(host)
+    return (method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown, timeoutMs?: number) => send(method, path, body, timeoutMs)
+  }, [host])
+  const service = useMemo(() => new ProviderService(request, profile, profiles), [request, profile, profiles])
   const [entries, setEntries] = useState<ProviderEntry[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [open, setOpen] = useState<string | null>(null)
@@ -116,6 +122,7 @@ export function ProvidersSection({ profile, profileName, profiles, defaultProvid
         service={service}
         profileName={profileName}
         defaultProvider={defaultProvider}
+        host={host}
         onBack={() => setOpen(null)}
         onChanged={changed}
       />
@@ -272,6 +279,7 @@ function ProviderPage({
   service,
   profileName,
   defaultProvider,
+  host,
   onBack,
   onChanged
 }: {
@@ -279,6 +287,7 @@ function ProviderPage({
   service: ProviderService
   profileName: string
   defaultProvider: string
+  host?: string
   onBack: () => void
   onChanged: () => Promise<void>
 }) {
@@ -307,7 +316,7 @@ function ProviderPage({
       {runsDefault ? <p className="meta">{t('This provider runs the default model. Pick another default to remove it.')}</p> : null}
       {entry.account ? <AccountSection entry={entry} service={service} busy={busy} run={run} /> : null}
       {entry.key ? <KeySection entry={entry} service={service} profileName={profileName} busy={busy} runsDefault={runsDefault} run={run} /> : null}
-      {showsKeyOrder(entry) ? <KeyOrderSection entry={entry} profile={service.profile} /> : null}
+      {showsKeyOrder(entry) ? <KeyOrderSection entry={entry} profile={service.profile} host={host} /> : null}
       {entry.settings.length ? <SettingsSection entry={entry} service={service} busy={busy} run={run} /> : null}
       {entry.endpoint ? (
         <>
@@ -344,8 +353,6 @@ function ProviderPage({
 
 type Run = (work: () => Promise<string | null | void>) => Promise<void>
 
-const configHttp: Http = (method, path, body) => gateway.http(method, path, body)
-
 const keyOrderTitle = (order: KeyOrder) =>
   order === 'fill_first'
     ? t('First key until it runs out')
@@ -356,7 +363,12 @@ const keyOrderTitle = (order: KeyOrder) =>
         : t('Least used first')
 
 /** How Hermes picks among the profile's keys for the provider once it has more than one (`credential_pool_strategies.<id>`). */
-function KeyOrderSection({ entry, profile }: { entry: ProviderEntry; profile: string }) {
+function KeyOrderSection({ entry, profile, host }: { entry: ProviderEntry; profile: string; host?: string }) {
+  /** Its config reads and saves, pinned to the dashboard it was drawn for (issue 1285). */
+  const http = useMemo<Http>(() => {
+    const send = pinnedHttp(host)
+    return (method, path, body) => send(method, path, body)
+  }, [host])
   const key = keyOrderKey(entry.id)!
   const keys = entry.key?.keysInUse ?? 0
   const [order, setOrder] = useState<KeyOrder | null>(null)
@@ -366,7 +378,7 @@ function KeyOrderSection({ entry, profile }: { entry: ProviderEntry; profile: st
   const read = useCallback(async () => {
     setFailed(false)
     try {
-      setOrder(keyOrderFrom(valueAt(await readConfig(configHttp, profile), key)))
+      setOrder(keyOrderFrom(valueAt(await readConfig(http, profile), key)))
     } catch {
       setFailed(true)
     }
@@ -381,7 +393,7 @@ function KeyOrderSection({ entry, profile }: { entry: ProviderEntry; profile: st
     setSaving(true)
     setError(null)
     try {
-      await updateConfig(configHttp, profile, config => withValue(config, key, next))
+      await updateConfig(http, profile, config => withValue(config, key, next))
     } catch {
       setOrder(before)
       setError(t('Could not save the key order.'))
