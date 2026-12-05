@@ -465,6 +465,8 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
   const askCall = useRef(() => undefined)
   askCall.current = () => {
     if (callingNow.current) return
+    // A new call in the Live Call window, kept from the last one, starts with the panel closed, as a new window does.
+    if (callWindow) setPanelOpen(null)
     callAsked.current = true
     setCallAskedTick(n => n + 1)
   }

@@ -50,4 +50,11 @@ describe('side panel tab per bot', () => {
     expect(readBotPanelTab(botPanelKey('https://a', 'bot5'))).toBe('files')
     expect(readBotPanelTab(botPanelKey('https://a', 'bot6'))).toBeUndefined()
   })
+  it('counts a pick that changes nothing as the newest', () => {
+    for (let i = 0; i < 200; i++) writeBotPanelTab(botPanelKey('https://a', `bot${i}`), 'chat')
+    writeBotPanelTab(botPanelKey('https://a', 'bot0'), 'chat')
+    writeBotPanelTab(botPanelKey('https://a', 'new'), 'work')
+    expect(readBotPanelTab(botPanelKey('https://a', 'bot0'))).toBe('chat')
+    expect(readBotPanelTab(botPanelKey('https://a', 'bot1'))).toBeUndefined()
+  })
 })

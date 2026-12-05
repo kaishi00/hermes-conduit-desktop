@@ -2,7 +2,8 @@
  * The side panel's tab, remembered per bot on this computer (Eric, 2026-12-05): Furina can stay on
  * Browser while Raiden shows Work, and moving between them brings each one's back. Closed is
  * remembered too. A bot never set keeps whatever the panel shows as it opens. The main window and
- * a chat's own window share it.
+ * a chat's own window share it; each write reads the store again first, so two windows' picks only
+ * race if made in the same instant, and the later one wins.
  */
 /** The side panel's tabs: the bot's Work, In This Chat, the chat's Files and the bot's browser. */
 export type PanelTab = 'work' | 'chat' | 'files' | 'browser'
@@ -44,7 +45,8 @@ export function writeBotPanelTab(key: string | null, tab: PanelTab | null): void
   if (!key) return
   const all = readAll()
   const value = tab ?? 'closed'
-  if (all[key] === value) return
+  // The newest pick goes last, a pick that changes nothing included, so the bots used longest ago are the ones forgotten.
+  if (all[key] === value && Object.keys(all).at(-1) === key) return
   delete all[key]
   all[key] = value
   const keys = Object.keys(all)
@@ -52,6 +54,6 @@ export function writeBotPanelTab(key: string | null, tab: PanelTab | null): void
   try {
     localStorage.setItem(KEY, JSON.stringify(all))
   } catch {
-    // Kept for this window only.
+    // Storage refused it: the pick isn't kept, and the bot opens on what it was last kept on.
   }
 }
