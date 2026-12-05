@@ -5,6 +5,7 @@
  * sets it for the open profile, a bot's Model for the bot's profile.
  */
 import { readConfig, updateConfig, withValue, type Http } from './profileConfig'
+import { reasoningWord } from './models'
 
 type Row = Record<string, unknown>
 
@@ -24,9 +25,8 @@ export function profileReasoning(config: unknown): string {
   for (const value of [agent.reasoning_effort, row.reasoning, row.reasoning_effort]) {
     if (value === false) return 'none'
     if (typeof value !== 'string') continue
-    const text = value.trim().toLowerCase()
-    if (!text) continue
-    return text === 'false' || text === 'off' || text === 'disabled' ? 'none' : text
+    const text = reasoningWord(value)
+    if (text) return text
   }
   return DEFAULT_PROFILE_REASONING
 }

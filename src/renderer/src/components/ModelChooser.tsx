@@ -51,7 +51,7 @@ export interface ChooserReasoning {
 export function ModelChooser({ value, onChange, providers, defaultLabel, emptyLabel, label, disabled, className, reasoning }: Props) {
   const [open, setOpen] = useState(false)
   const lines = chooserLines(value, providers, defaultLabel ?? emptyLabel ?? t('Not set'))
-  const detail = [lines.detail, reasoning?.value ? reasoningTitle(reasoning.value) : ''].filter(Boolean).join(' · ')
+  const detail = [lines.detail, reasoning?.value ? reasoningTitle(reasoningWord(reasoning.value)) : ''].filter(Boolean).join(' · ')
   return (
     <>
       <button

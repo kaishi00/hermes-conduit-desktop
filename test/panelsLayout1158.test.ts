@@ -173,6 +173,27 @@ describe('a settings Model page, layout B', () => {
     expect(['High', ' off ', 'Disabled', 'false', ''].map(reasoningWord)).toEqual(['high', 'none', 'none', 'none', ''])
     expect(shownLevels(noOff, reasoningWord('Off'))).toEqual(['none', ...noOff])
   })
+  it('names a hand-written saved level on the row as the page does', async () => {
+    const { ModelChooser } = (await import(/* @vite-ignore */ '../src/renderer/src/components/' + 'ModelChooser')) as { ModelChooser: never }
+    const host = document.createElement('div')
+    document.body.append(host)
+    const root = createRoot(host)
+    act(() =>
+      root.render(
+        createElement(ModelChooser, {
+          value: '',
+          onChange: () => undefined,
+          providers: [],
+          defaultLabel: 'Same as chats',
+          label: 'Delegate model',
+          reasoning: { value: ' DISABLED ', levels: ['low', 'high'], onChange: () => undefined }
+        } as never)
+      )
+    )
+    expect(host.querySelector('.model-chooser-detail')?.textContent).toContain('Off')
+    act(() => root.unmount())
+    host.remove()
+  })
   it('draws Pinned and recent as tiles on the page too', async () => {
     vi.resetModules()
     localStorage.setItem('conduit.modelQuickPicks.', JSON.stringify({ pinned: [{ model: 'gemini-3-pro', provider: 'google' }], recent: [{ model: 'gpt-5.1', provider: 'openai' }] }))

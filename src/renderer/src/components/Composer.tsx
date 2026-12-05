@@ -2,7 +2,7 @@ import type { PlanAlert } from '../state/planLimits'
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ClipboardEvent, type DragEvent, type KeyboardEvent, type RefObject } from 'react'
 import type { ContextWindow } from '../state/context'
 import { Icon } from './icons'
-import { reasoningTitle } from '../state/models'
+import { reasoningTitle, reasoningWord } from '../state/models'
 import { APPROVAL_ICONS, approvalModeTitle, type ApprovalMode } from '../state/approvalMode'
 import { Orb } from './Orb'
 import { t } from '@shared/i18n'
@@ -178,7 +178,7 @@ export function Composer({
 }: Props) {
   const [text, setText] = useState('')
   // The model chip: the approval mode's mark, the model and its effort; Off gets a warm outline (issue 1061).
-  const effort = reasoning ? reasoningTitle(reasoning.toLowerCase()) : ''
+  const effort = reasoning ? reasoningTitle(reasoningWord(reasoning)) : ''
   const off = approval?.mode === 'off'
   const modelChipBody = (
     <>

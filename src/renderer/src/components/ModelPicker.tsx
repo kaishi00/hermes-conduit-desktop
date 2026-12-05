@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
 import type { ModelSwitch, OpenChat } from '../state/useChat'
-import { REASONING_LEVELS, groupModels, typedModelId, typedModelProviders } from '../state/models'
+import { REASONING_LEVELS, groupModels, reasoningWord, typedModelId, typedModelProviders } from '../state/models'
 import { Icon } from './icons'
 import { isPinned, pinnedRows, recentRows, type ModelPick } from '../state/modelQuickPicks'
 import { useModelQuickPicks, useModelVisibility } from './ModelOptions'
@@ -170,7 +170,7 @@ export function ModelPicker({ chat, profile, defaultModel, onClose, setModel, se
     )
   }
 
-  const reasoning = (chat.reasoning ?? '').toLowerCase()
+  const reasoning = reasoningWord(chat.reasoning ?? '')
   const card = (
     <ModelCard
       title={t('Model')}
