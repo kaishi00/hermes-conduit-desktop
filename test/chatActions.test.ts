@@ -146,12 +146,19 @@ describe('a folder move clears a filing Hermes keeps by id', () => {
     expect(h.calls.map(([method]) => method)).toEqual(['GET', 'GET', 'PATCH'])
   })
 
-  it('writes nothing for an unfiled chat, an older Hermes or a failed read', async () => {
-    for (const snapshot of [{ runtime_revision: 2, project_id: null }, { runtime_revision: 2 }, new Error('HTTP 404')]) {
+  it('writes nothing for an unfiled chat or an older Hermes, with or without the snapshot route', async () => {
+    const missing = Object.assign(new Error('HTTP 404'), { code: 404 })
+    for (const snapshot of [{ runtime_revision: 2, project_id: null }, { runtime_revision: 2 }, missing]) {
       const h = host(snapshot)
       await releaseProjectFiling(h.http, 's1', undefined)
       expect(h.calls.map(([method]) => method)).toEqual(['GET'])
     }
+  })
+
+  it('throws a failed snapshot read, so the move doesn’t say it landed', async () => {
+    const h = host(Object.assign(new Error('HTTP 500'), { code: 500 }))
+    await expect(releaseProjectFiling(h.http, 's1', undefined)).rejects.toThrow('HTTP 500')
+    expect(h.calls.map(([method]) => method)).toEqual(['GET'])
   })
 
   it('throws a refused write, so the move says it failed', async () => {

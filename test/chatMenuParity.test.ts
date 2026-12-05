@@ -149,6 +149,21 @@ describe('the open chat’s menu and the chat list row’s menu (main window)', 
     expect(labels()).toContain('Moved to Garden')
   })
 
+  it('says in the line when the move failed, a rejected one too', async () => {
+    const { ChatList } = await load<{ ChatList: unknown }>('components/ChatList.tsx')
+    for (const onMove of [vi.fn(async () => false), vi.fn(async () => Promise.reject(new Error('gone')))]) {
+      await mount(ChatList, listProps(row, { moveTargets: async () => [{ id: 'p1', title: 'Garden', path: '/garden' }], onMove }))
+      act(() => host.querySelector<HTMLButtonElement>('.row-more')!.click())
+      click(item('Move to Project ›'))
+      await settle()
+      click(item('Garden'))
+      await settle()
+      expect(labels()).toContain('Couldn’t move')
+      act(() => root!.unmount())
+      root = undefined
+    }
+  })
+
   // Every step a caller can pass, as the main window passes them for the open chat's row.
   const everyStep = {
     openBeside: noop,

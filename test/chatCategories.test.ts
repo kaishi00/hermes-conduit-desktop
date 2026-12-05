@@ -298,6 +298,33 @@ describe('chat categories (issue 3658)', () => {
     act(() => root.unmount())
   })
 
+  it('counts a nested chat whose parent sits in a folded section (desktop#1352)', async () => {
+    const path = '../src/renderer/src/components/ChatList.tsx'
+    const { ChatList } = (await import(/* @vite-ignore */ path)) as { ChatList: unknown }
+    const now = Date.now()
+    const rows = [
+      { id: 'parent', title: 'Parent', activeAt: now, pinned: false },
+      { id: 'child', title: 'Child', activeAt: now - 1000, pinned: false, nestUnder: 'parent' },
+      { id: 'solo', title: 'Solo', activeAt: now - 2000, pinned: false }
+    ]
+    const categories: ChatCategories = { order: ['Work'], chats: { default: { child: 'Work', solo: 'Work' } } }
+    const control = () => ({ categories, set: vi.fn(), file: vi.fn(), rename: vi.fn(), remove: vi.fn(), move: vi.fn() })
+    const props = { rows, error: null, selectedId: null, runningIds: new Set<string>(), waitingIds: new Set(['child']), onSelect: () => {}, onNewChat: () => {}, onPin: async () => true, categories: control() }
+    const host = document.createElement('div')
+    document.body.append(host)
+    const root = createRoot(host)
+    act(() => root.render(createElement(ChatList as never, props as never)))
+    const heading = () => host.querySelector('.sect-head')
+    // Today is open: the child shows on its parent's nest line, so the Work heading hides nothing unspoken.
+    expect(heading()?.textContent).toBe('Work')
+    expect(host.querySelector('.nest-toggle')?.getAttribute('aria-label')).toBe('Parent, 1 session · 1 to approve')
+    // Folded, Today draws nothing: the child is off the list, so the Work heading has to say it waits.
+    act(() => ([...host.querySelectorAll('button.sect')].find(b => b.textContent === 'Today') as HTMLButtonElement).click())
+    expect(host.querySelector('.nest-toggle')).toBeNull()
+    expect(heading()?.querySelector('.sect-waiting')?.textContent).toBe('1 to approve')
+    act(() => root.unmount())
+  })
+
   it('keeps a heading showing all its chats when it is renamed', async () => {
     const path = '../src/renderer/src/components/ChatList.tsx'
     const { ChatList } = (await import(/* @vite-ignore */ path)) as { ChatList: unknown }

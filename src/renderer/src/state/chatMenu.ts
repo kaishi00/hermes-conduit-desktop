@@ -6,7 +6,8 @@ import type { ProjectChat } from './projects'
 import { sessionReference } from './sessionRef'
 import { currentTarget } from './projectFolders'
 import { cleanName } from './botCategories'
-import { chatCategoryNames, chatCategoryOf, type ChatCategories } from './chatCategories'
+import { chatCategoryNames, chatCategoryOf, type ChatCategories, type FileableRow } from './chatCategories'
+import { tell } from './dialogs'
 import { MUTE_CHOICES, muteEnd, type ChatMute } from './chatMute'
 
 /** What the open chat's menu can do: each step left out is one this chat or this Hermes doesn't offer. */
@@ -37,20 +38,41 @@ export interface ChatMenuSteps {
   remove?: () => void
 }
 
+/**
+ * Files a chat from any menu (list row, open chat's ⋯). The list draws a pinned chat under Pinned only, so a pinned
+ * chat put in a category is unpinned with it (`unpin` answers whether Hermes took it) and the person is told; taking
+ * it out of a category leaves its pin alone (issue 1238).
+ */
+export function fileChat(
+  file: (row: FileableRow, name: string | null) => void,
+  row: FileableRow & { pinned?: boolean; title?: string },
+  name: string | null,
+  unpin?: () => Promise<boolean>
+): void {
+  file(row, name)
+  const category = cleanName(name)
+  if (!category || !row.pinned || !unpin) return
+  void unpin().then(
+    ok => (ok ? tell(t('“{title}” moved from Pinned to {category}.', { title: row.title || row.id, category })) : undefined),
+    () => undefined
+  )
+}
+
 /** The Category step (issue 3658, desktop#1287) for a row, from the host's filings; New Category asks for a name with `askName`. */
 export function categoryStep(
   control: { categories: ChatCategories; file: (row: Pick<ChatRow, 'id' | 'profile' | 'lineageRoot'>, name: string | null) => void },
-  row: Pick<ChatRow, 'id' | 'profile' | 'lineageRoot'>,
+  row: Pick<ChatRow, 'id' | 'profile' | 'lineageRoot'> & Partial<Pick<ChatRow, 'pinned' | 'title'>>,
   askName: () => Promise<string | null | undefined>,
-  manage?: () => void
+  manage?: () => void,
+  unpin?: () => Promise<boolean>
 ): NonNullable<ChatMenuSteps['category']> {
   return {
     names: chatCategoryNames(control.categories),
     current: chatCategoryOf(control.categories, row),
-    file: name => control.file(row, name),
+    file: name => fileChat(control.file, row, name, unpin),
     create: async () => {
       const name = cleanName(await askName())
-      if (name) control.file(row, name)
+      if (name) fileChat(control.file, row, name, unpin)
     },
     manage
   }

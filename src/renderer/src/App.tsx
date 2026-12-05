@@ -2201,7 +2201,12 @@ function Shell({
         to: target => moveToProject(row, target),
         folder: more?.folder
       },
-      category: categoryStep(chatCategories, row, () => askText(t('New Category'), '', { confirm: t('Create'), maxLength: 40 }), () => setManagingChatCategories(true)),
+      category: categoryStep(chatCategories, row, () => askText(t('New Category'), '', { confirm: t('Create'), maxLength: 40 }), () => setManagingChatCategories(true), async () => {
+        // A pinned chat put in a category leaves Pinned, as the list does it (issue 1238).
+        const ok = await chatAction(row, { pinned: false })
+        if (ok) dropFromSavedOrder(markHost, row, prefsHttp)
+        return ok
+      }),
       read: { unread: isRowUnread(marks, row), toggle: () => toggleRead(row) },
       copy: copyToClipboard,
       exportChat: connected ? () => void exportChat(row.id, row.profile, row.title, tell) : undefined,

@@ -77,6 +77,24 @@ export function ancestorsOf(nesting: Nesting, id: string | null | undefined): Se
   return out
 }
 
+/**
+ * The nested rows the list shows: a row shows on its top-level parent, so that parent must be drawn, i.e. listed
+ * by a section that isn't folded. A chat filed in one category can nest under a parent in another section (Today,
+ * or another category), and that section can be folded: nothing draws it then, so it isn't shown anywhere.
+ */
+export function nestedUnderDrawn(nesting: Nesting, drawn: ReadonlySet<string>): Set<string> {
+  const out = new Set<string>()
+  if (!nesting.nested.size) return out
+  const parentOf = new Map<string, string>()
+  for (const [parent, list] of nesting.children) for (const child of list) parentOf.set(child.id, parent)
+  for (const id of parentOf.keys()) {
+    let root = parentOf.get(id)!
+    while (parentOf.has(root)) root = parentOf.get(root)!
+    if (drawn.has(root)) out.add(id)
+  }
+  return out
+}
+
 /** The parent's line for what sits under it: "2 jobs · 1 running", in the phone's words. */
 export function nestSummary(below: ChatRow[], running: (row: ChatRow) => boolean, waiting: (row: ChatRow) => boolean): string {
   const count = below.length
