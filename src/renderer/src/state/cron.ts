@@ -113,7 +113,7 @@ export function parseJob(raw: unknown): CronJob | null {
     script: text(row.script),
     model: text(row.model),
     provider: text(row.provider),
-    reasoningEffort: text(row.reasoning_effort)?.toLowerCase(),
+    reasoningEffort: row.reasoning_effort === false ? 'none' : text(row.reasoning_effort)?.toLowerCase(),
     profile: text(row.profile)
   }
 }

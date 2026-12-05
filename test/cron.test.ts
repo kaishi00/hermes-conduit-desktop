@@ -160,6 +160,10 @@ describe('the scheduled-job editor', () => {
     // A hand-written saved level reads as the model settings name it, not by its raw word.
     expect(modelSummary(job({ model: 'claude-sonnet', reasoningEffort: 'disabled' }))).toBe('claude-sonnet · Off')
     expect(modelSummary(job({ model: 'claude-sonnet', reasoningEffort: 'false' }))).toBe('claude-sonnet · Off')
+    // A hand-written `reasoning_effort: false` is a boolean in the JSON, and Hermes reads it as none too.
+    const off = parseJobs([{ id: 'off', enabled: true, model: 'claude-sonnet', reasoning_effort: false }])
+    expect(off[0]!.reasoningEffort).toBe('none')
+    expect(modelSummary(off[0]!)).toBe('claude-sonnet · Off')
     expect(pinsModel(job({}))).toBe(false)
     expect(modelSummary(job({}))).toBe('Profile default')
     // A job that runs no agent has no model.

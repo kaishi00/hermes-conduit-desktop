@@ -23,7 +23,7 @@ describe('the Model panel', () => {
     expect(reasoningTitle('xhigh')).toBe('Extra High')
     expect(reasoningTitle('super_high')).toBe('Super high')
     // A label reads a hand-written saved level as Conduit names it; nothing set stays empty.
-    expect(['High', ' off ', 'Disabled', 'false', ''].map(reasoningLabel)).toEqual(['High', 'Off', 'Off', 'Off', ''])
+    expect(['High', ' off ', 'Disabled', 'false', ''].map(v => reasoningLabel(v))).toEqual(['High', 'Off', 'Off', 'Off', ''])
     expect(reasoningLabel(undefined)).toBe('')
   })
 
