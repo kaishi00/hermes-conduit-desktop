@@ -13499,8 +13499,14 @@ button.secondary.danger {
   left: calc(100% + 6px);
   width: 260px;
   min-width: 0;
+  max-height: calc(100% - 16px);
   gap: 4px;
   padding: 10px;
+}
+
+.show-in-all > strong,
+.show-in-all > .meta {
+  flex: none;
 }
 
 .show-in-all > .meta {
@@ -13509,7 +13515,23 @@ button.secondary.danger {
   white-space: normal;
 }
 
+/* Long profile lists scroll here while the title and Group by profile stay in view (hermes-conduit#3907). */
+.show-in-all-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.show-in-all .show-in-all-list::-webkit-scrollbar-track {
+  margin-block: 0;
+}
+
 .show-in-all-row {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 10px;

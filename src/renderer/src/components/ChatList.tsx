@@ -1658,19 +1658,21 @@ function ShowInAll({
     <div className="host-menu show-in-all" role="dialog" aria-label={t('Show in All')} ref={ref}>
       <strong>{t('Show in All')}</strong>
       <span className="meta">{t("All lists these profiles' chats together, newest first. A new chat asks which profile to use.")}</span>
-      {bots.map(bot => (
-        <label key={bot.name} className="show-in-all-row">
-          <BotAvatar bot={bot} size={22} />
-          <span className="show-in-all-name">{bot.title}</span>
-          <input
-            type="checkbox"
-            checked={isIn(bot.name)}
-            disabled={isIn(bot.name) && included.length === 1}
-            aria-label={t('{name} profile', { name: bot.title })}
-            onChange={e => onInclude(bot.name, e.target.checked)}
-          />
-        </label>
-      ))}
+      <div className="show-in-all-list">
+        {bots.map(bot => (
+          <label key={bot.name} className="show-in-all-row">
+            <BotAvatar bot={bot} size={22} />
+            <span className="show-in-all-name">{bot.title}</span>
+            <input
+              type="checkbox"
+              checked={isIn(bot.name)}
+              disabled={isIn(bot.name) && included.length === 1}
+              aria-label={t('{name} profile', { name: bot.title })}
+              onChange={e => onInclude(bot.name, e.target.checked)}
+            />
+          </label>
+        ))}
+      </div>
       <label className="show-in-all-row group">
         <span className="show-in-all-name">{t('Group by profile')}</span>
         <input type="checkbox" checked={groupByProfile} onChange={e => onGroupByProfile(e.target.checked)} />
