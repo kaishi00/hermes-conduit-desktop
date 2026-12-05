@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { t } from '@shared/i18n'
-import { groupModels, reasoningTitle, typedModelId, typedModelProviders, type ModelProviderRow } from '../state/models'
+import { REASONING_LEVELS, groupModels, reasoningTitle, typedModelId, typedModelProviders, type ModelProviderRow } from '../state/models'
 import { ModelCard, PickRow, ProviderHeader, QuickPickTiles, ReasoningSteps, TypedIdRow } from './ModelSheet'
 import { isPinned, pinnedRows, recentRows } from '../state/modelQuickPicks'
 import { chooserLines, chooserListed, chooserPick, chooserValue, providerStartsOpen } from '../state/modelChooser'
@@ -40,7 +40,7 @@ export interface ChooserReasoning {
 /**
  * A model setting's row, naming its model and provider, which opens the
  * Model page: the pick on top, the setting's default first, then search,
- * Quick picks and every provider, closed (the phone's ModelChooserPage,
+ * Pinned and recent and every provider, closed (the phone's ModelChooserPage,
  * Eric 2026-11-08: no drop-down menus). The setting keeps its own saves;
  * this only hands back a pick.
  *
@@ -294,9 +294,15 @@ function ModelChooserPage({
   )
 }
 
-/** The setting's reasoning in the top card: the rising bars at its own levels (a saved level it doesn't list stays), its inherit choice, where it has one, under them. */
+/**
+ * The setting's reasoning in the top card: the named steps at its own levels,
+ * its inherit choice, where it has one, under them. A saved level the page
+ * doesn't list stays, in its place among the levels (Off before Min, not
+ * after Ultra), so the step's place line reads true; one Conduit doesn't know
+ * goes last.
+ */
 function ReasoningChoice({ reasoning }: { reasoning: ChooserReasoning }) {
-  const levels = reasoning.value && !reasoning.levels.includes(reasoning.value) ? [...reasoning.levels, reasoning.value] : reasoning.levels
+  const levels = shownLevels(reasoning.levels, reasoning.value)
   return (
     <>
       <ReasoningSteps levels={levels} value={reasoning.value} disabled={reasoning.disabled} unsetTitle={reasoning.inheritLabel} onPick={reasoning.onChange} />
@@ -313,4 +319,12 @@ function ReasoningChoice({ reasoning }: { reasoning: ChooserReasoning }) {
       ) : null}
     </>
   )
+}
+
+/** A setting's levels with its saved one kept in place, exported for the tests. */
+export function shownLevels(levels: readonly string[], value: string): readonly string[] {
+  if (!value || levels.includes(value)) return levels
+  const known = REASONING_LEVELS as readonly string[]
+  if (!known.includes(value)) return [...levels, value]
+  return known.filter(level => level === value || levels.includes(level)).concat(levels.filter(level => !known.includes(level)))
 }

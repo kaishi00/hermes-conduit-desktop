@@ -4212,9 +4212,6 @@ html[data-window='quick'] body {
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
 }
 
-
-
-
 .model-note {
   padding: 4px 4px;
   font-size: 12px;
@@ -4225,7 +4222,7 @@ html[data-window='quick'] body {
   color: var(--danger);
 }
 
-/* The model in use: its provider's logo, name and provider, then the reasoning bars. */
+/* The model in use: its provider's logo, name and provider, then the row of reasoning steps. */
 .model-card {
   flex: none;
   border-radius: 14px;

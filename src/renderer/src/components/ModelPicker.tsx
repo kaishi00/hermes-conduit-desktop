@@ -29,7 +29,7 @@ interface Props {
 
 /**
  * The chat's model and run settings, as the phone's Model sheet (Eric
- * 2026-11-20, option A): the model in use with its reasoning bars, search,
+ * 2026-11-20, option A): the model in use with its reasoning steps, search,
  * Pinned and Recent, All providers opening in place, Fast, and the approval
  * mode as Manual, Smart and Off (the YOLO switch on a Hermes that says no mode).
  * Every control applies when it's clicked, with no Apply step, and the panel

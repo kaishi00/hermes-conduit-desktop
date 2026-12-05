@@ -158,3 +158,50 @@ describe('the Context panel, layout A with the cache pill', () => {
     unmount()
   })
 })
+
+describe('a settings Model page, layout B', () => {
+  it('keeps a saved level the page doesn\'t list in its place among the levels', async () => {
+    const { shownLevels } = (await import(/* @vite-ignore */ '../src/renderer/src/components/' + 'ModelChooser')) as { shownLevels: (levels: readonly string[], value: string) => readonly string[] }
+    const noOff = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']
+    expect(shownLevels(noOff, 'none')).toEqual(['none', ...noOff])
+    expect(shownLevels(noOff, 'high')).toBe(noOff)
+    expect(shownLevels(noOff, '')).toBe(noOff)
+    expect(shownLevels(['low', 'high'], 'medium')).toEqual(['low', 'medium', 'high'])
+    // One Conduit doesn't know goes last.
+    expect(shownLevels(['low', 'high'], 'turbo')).toEqual(['low', 'high', 'turbo'])
+  })
+  it('draws Pinned and recent as tiles on the page too', async () => {
+    vi.resetModules()
+    localStorage.setItem('conduit.modelQuickPicks.', JSON.stringify({ pinned: [{ model: 'gemini-3-pro', provider: 'google' }], recent: [{ model: 'gpt-5.1', provider: 'openai' }] }))
+    const { ModelChooser } = (await import(/* @vite-ignore */ '../src/renderer/src/components/' + 'ModelChooser')) as { ModelChooser: never }
+    const host = document.createElement('div')
+    document.body.append(host)
+    const root = createRoot(host)
+    act(() =>
+      root.render(
+        createElement(ModelChooser, {
+          value: '',
+          onChange: () => undefined,
+          providers: [
+            { slug: 'google', name: 'Google', models: ['gemini-3-pro'] },
+            { slug: 'openai', name: 'OpenAI', models: ['gpt-5.1'] }
+          ],
+          defaultLabel: 'Same as chats',
+          label: 'Delegate model'
+        } as never)
+      )
+    )
+    await act(async () => (host.querySelector('.model-chooser-row') as HTMLButtonElement).click())
+    await settle()
+    const section = document.querySelector('.model-quick-tiles')!
+    expect(section.querySelector('.model-group-name')?.textContent).toBe('Pinned and recent')
+    const tiles = [...section.querySelectorAll('.model-quick-grid > .pick-tile-wrap')]
+    expect(tiles.map(tile => [tile.querySelector('.pick-tile-name')?.textContent, tile.querySelector('.pick-tile-provider')?.textContent])).toEqual([
+      ['gemini-3-pro', 'Google'],
+      ['gpt-5.1', 'OpenAI']
+    ])
+    expect(tiles[0]!.querySelector('.pick-row-pin.pinned')).not.toBeNull()
+    act(() => root.unmount())
+    host.remove()
+  })
+})
