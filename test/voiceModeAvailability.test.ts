@@ -4,8 +4,8 @@ import { createRoot } from 'react-dom/client'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import './hookHarness'
 import { noteDashboardProfiles, setDashboardProfilesHost } from '../src/renderer/src/state/dashboardProfile'
-import { voiceMode, type Billing } from '../src/renderer/src/state/gptLive'
-import { useVoiceModeChoices, type VoiceModeChoices } from '../src/renderer/src/state/voiceModeAvailability'
+import { voiceMode, VOICE_MODE_STORAGE_KEY, type Billing } from '../src/renderer/src/state/gptLive'
+import { modesWithCurrent, useVoiceModeChoices, type VoiceModeChoices } from '../src/renderer/src/state/voiceModeAvailability'
 
 let ChatHeader: ComponentType<Record<string, unknown>>
 let VoiceModeCapsule: ComponentType<Record<string, unknown>>
@@ -95,6 +95,41 @@ describe('voice mode pickers', () => {
     await act(async () => qwen.click())
     expect(voiceMode()).toBe('classic')
     expect(settings.textContent).toContain('Qwen Live is not available on this Hermes server.')
+  })
+
+  it('keeps a saved mode the host hid in VOICE_MODES order and hides Set up while the first check runs', async () => {
+    localStorage.setItem(VOICE_MODE_STORAGE_KEY, 'qwen')
+    const pending: { path: string; release: (value: unknown) => void }[] = []
+    vi.stubGlobal('conduit', {
+      httpOutcome: vi.fn(
+        (_method: string, path: string) => new Promise(resolve => pending.push({ path, release: resolve }))
+      )
+    })
+    const settings = render(VoiceModeSettings, { host: 'https://voice-order.example', speaksWith: '', onOpen: () => undefined })
+
+    // While the first check runs, only Classic and the saved mode are offered, and Set up stays closed.
+    const picker = settings.querySelector('[data-setting="voice.mode"]')!
+    expect([...picker.querySelectorAll('button')].map(button => button.textContent)).toEqual(['Classic', 'Qwen Live'])
+    expect(picker.querySelector('button[aria-pressed="true"]')?.textContent).toBe('Qwen Live')
+    expect(settings.querySelector('details')).toBeNull()
+
+    await act(async () => {
+      for (const { path, release } of pending) {
+        release({ ok: true, result: { ok: true, available: path.includes('gemini-live') || path.includes('gpt-live'), auth: 'subscription' } })
+      }
+      await Promise.resolve()
+    })
+
+    // The saved mode keeps its place between the host's modes: not appended to the end, not dropped.
+    expect([...picker.querySelectorAll('button')].map(button => button.textContent)).toEqual(['Classic', 'Gemini Live', 'Qwen Live', 'GPT-Live'])
+    expect(picker.querySelector('button[aria-pressed="true"]')?.textContent).toBe('Qwen Live')
+    expect([...settings.querySelectorAll('details button')].map(button => button.textContent)).toEqual(['Grok Live', 'Local Live'])
+  })
+})
+
+describe('voice mode order', () => {
+  it('puts a mid-list current mode back in its VOICE_MODES place', () => {
+    expect(modesWithCurrent(['classic', 'gemini', 'gpt'], 'qwen')).toEqual(['classic', 'gemini', 'qwen', 'gpt'])
   })
 })
 
@@ -226,6 +261,14 @@ describe('voice readiness checks', () => {
     expect(choices().failed).toBe(true)
     await act(async () => draw(otherHost))
     expect(choices().modes).toEqual(['classic', 'qwen'])
+    expect(choices().failed).toBe(true)
+  })
+
+  it('treats an array body as a failed check, not an engine the host ruled out', async () => {
+    vi.stubGlobal('conduit', { httpOutcome: vi.fn(async () => ({ ok: true, result: [] })) })
+    const { choices } = mountChecks('https://array-body.example', 'default')
+    await act(async () => undefined)
+    expect(choices().modes).toEqual(['classic'])
     expect(choices().failed).toBe(true)
   })
 })

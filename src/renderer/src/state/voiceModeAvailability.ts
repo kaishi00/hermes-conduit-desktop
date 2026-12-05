@@ -28,8 +28,9 @@ function checkModes(key: string, host: string, profile: string | undefined, bill
     try {
       const body = await http('GET', path, undefined, timeout)
       // Each engine's own availability reads its body: GPT-Live on API billing
-      // answers under `api`, with no top-level `available`.
-      if (!body || typeof body !== 'object') return null
+      // answers under `api`, with no top-level `available`. An array body is no
+      // answer at all: treat it as a failed check, not a definitive "no".
+      if (!body || typeof body !== 'object' || Array.isArray(body)) return null
       return usable(body)
     } catch (error) {
       return error instanceof GatewayError && error.code === 404 ? false : null
