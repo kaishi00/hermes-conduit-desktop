@@ -35,6 +35,8 @@ import { useListMotion } from "../state/listMotion";
 import { MeasuringStrategy, closestCenter, pointerWithin, useDroppable, type CollisionDetection, type DragEndEvent, type DragOverEvent, type Modifier, type UniqueIdentifier } from "@dnd-kit/core";
 import { SortableContext, rectSortingStrategy, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { DragArea, SortableButton, onlyVertical } from "./Sortable";
+import { AvatarShapeTip, BotsGesturesTip } from "./Tips";
+import { retireTip } from "../state/tips";
 import { categoryNamesOf, categorySections, movingCategory, renamingCategory, refileTiles, sameCategory, cleanName, useFoldedCategories, type CategorySection } from "../state/botCategories";
 import { ask, askText } from "../state/dialogs";
 import { ManageCategoriesSheet } from "./ManageCategoriesSheet";
@@ -255,6 +257,8 @@ interface Props {
    * it, no headings and no Category in a bot's menu.
    */
   categories?: BotCategories;
+  /** Settings > Appearance, from the avatar shape's tip. */
+  onOpenAppearance?: () => void;
 }
 
 export interface BotCategories {
@@ -354,6 +358,7 @@ export function BotsHome({
   draft: keptDraft,
   onDraft,
   categories,
+  onOpenAppearance,
 }: Props) {
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -428,7 +433,13 @@ export function BotsHome({
     const part = band ? (pinnedKeys.has(key) ? band.pinned : band.rest).map((tile) => tile.key) : shownKeys;
     const among = stepLine(key, (sections ?? []).map((section) => section.items.map((tile) => tile.key)), part);
     const next = neighbour(among, key, by);
-    return next ? () => move(key, next) : null;
+    return next
+      ? () => {
+          // The person has found how to arrange the bots: the gestures' tip goes.
+          retireTip("botsGestures");
+          move(key, next);
+        }
+      : null;
   };
   const ownBadge = hostUrl && badgeFor ? badgeFor(hostUrl) : null;
   const [ownDraft, setOwnDraft] = useState<BotsDraft | null>(null);
@@ -438,6 +449,8 @@ export function BotsHome({
   const canDrag = canStartRooms && (bots?.length ?? 0) >= ROOM_MIN_MEMBERS;
 
   const join = (...names: string[]) => {
+    // A group chat begun, from a drop or a menu: the gestures' tip has done its job.
+    retireTip("botsGestures");
     setDraft((current) => {
       if (current?.busy) return current;
       const base = current ?? {
@@ -467,7 +480,8 @@ export function BotsHome({
   };
   const farFits = (own: number, current: FarMember[], adding: FarMember[]) =>
     canAddFar(own, current.map((m) => m.far), adding.filter((m) => !current.some((c) => c.key === m.key)).map((m) => m.far), ROOM_MAX_MEMBERS);
-  const joinMixed = (names: string[], far: FarMember[]) =>
+  const joinMixed = (names: string[], far: FarMember[]) => {
+    retireTip("botsGestures");
     setDraft((current) => {
       if (current?.busy) return current;
       const base = current ?? { roomId: crypto.randomUUID(), members: [], name: "", busy: false };
@@ -476,6 +490,7 @@ export function BotsHome({
       if (!farFits(members.length, kept, far)) return current;
       return { ...base, members, far: [...kept, ...far.filter((m) => !kept.some((k) => k.key === m.key))], error: undefined };
     });
+  };
   const leaveFar = (key: string) =>
     setDraft((current) =>
       current && !current.busy ? { ...current, far: (current.far ?? []).filter((m) => m.key !== key) } : current,
@@ -1267,11 +1282,16 @@ export function BotsHome({
           ) : null}
         </p>
       ) : null}
+      <AvatarShapeTip wanted={tiles.length > 0 && !searching} onOpenAppearance={onOpenAppearance} />
       <DragArea
         collisionDetection={collide}
         modifiers={[keepAxis]}
         measuring={{ droppable: { strategy: MeasuringStrategy.Always } }}
-        onDragStart={() => setMenu(null)}
+        onDragStart={({ active }) => {
+          setMenu(null);
+          // A bot picked up: the gestures' tip has done its job.
+          if ((active.data.current as { kind?: string } | undefined)?.kind === "bot") retireTip("botsGestures");
+        }}
         onDragOver={dragOver}
         onDragEnd={dragEnd}
         onDragCancel={endDrag}
@@ -1315,6 +1335,8 @@ export function BotsHome({
               </Fragment>
             ))
           : listTiles.map((tile) => botRow(tile))}
+        {/* Under the bots, as the phone's Bots Home has it; not while searching, when nothing drags, nor while a group chat is being started. */}
+        <BotsGesturesTip wanted={tiles.length > 1 && !searching && !draft && (canMove || canDrag)} rooms={canDrag} />
         {showRooms ? (
           <div className="bot-side-section" role="group" aria-label={t("Group chats")}>
             <div className="bot-side-section-head">

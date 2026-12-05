@@ -3365,6 +3365,10 @@ function Shell({
     // The group chat being started outlives the Bots list, which goes with its section (desktop#336).
     draft: botsDraft,
     onDraft: setBotsDraft,
+    onOpenAppearance: () => {
+      setSection('settings')
+      setAppearanceRequest(Date.now())
+    },
     bots: shownRoster,
     error: roster.error,
     runningProfiles: runningProfiles,

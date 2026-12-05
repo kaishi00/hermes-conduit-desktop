@@ -6,6 +6,7 @@
  * the style and the shape stay on this computer.
  */
 import { t } from '../../../shared/i18n'
+import { retireTip } from './tips'
 
 export type AccentChoice = 'amber' | 'blue' | 'green' | 'teal' | 'purple' | 'pink'
 /** A preset, or a color of your own as "#RRGGBB", stored under the same key as the phone stores it. */
@@ -342,7 +343,11 @@ export function applyChatFont(style: ChatFontStyle, save = true): void {
 export function applyFaceShape(shape: FaceShape, save = true): void {
   if (shape === 'circle') document.documentElement.style.setProperty('--face-radius', faceRadius(shape))
   else document.documentElement.style.removeProperty('--face-radius')
-  if (save) store(FACE_SHAPE_KEY, shape, 'squircle')
+  if (save) {
+    store(FACE_SHAPE_KEY, shape, 'squircle')
+    // Picked, here or in its tip: the tip has done its job.
+    retireTip('avatarShape')
+  }
 }
 
 /** At startup, before the first paint. */

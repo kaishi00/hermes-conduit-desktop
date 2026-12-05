@@ -18702,3 +18702,97 @@ button.rail-brand-button:hover {
 .mermaid-failed {
   margin: -4px 0 8px;
 }
+
+/* The one-time tips (components/Tips.tsx, state/tips.ts): the tooltip's colors at a card's size. */
+.tip-card {
+  position: relative;
+  display: flex;
+  gap: 10px;
+  margin: 6px 10px 8px;
+  padding: 11px 32px 12px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--menu);
+  color: var(--text);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
+  font-size: 13px;
+  animation: tip-card-in 0.2s ease-out;
+}
+.tip-card-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.tip-card-icon svg {
+  width: 17px;
+  height: 17px;
+}
+.tip-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.tip-card-body p {
+  margin: 0;
+  color: var(--text-2);
+  line-height: 1.4;
+}
+.tip-card-close {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.tip-card-close:hover {
+  background: var(--field);
+  color: var(--text);
+}
+.tip-card-close svg {
+  width: 13px;
+  height: 13px;
+}
+.tip-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-top: 6px;
+}
+.tip-shape-choices {
+  display: flex;
+  gap: 8px;
+}
+.tip-shape-choices .face-shape-choice {
+  padding: 6px 10px;
+}
+.tip-shape-choices .face-shape-sample {
+  width: 26px;
+  height: 26px;
+}
+@keyframes tip-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tip-card {
+    animation: none;
+  }
+}
