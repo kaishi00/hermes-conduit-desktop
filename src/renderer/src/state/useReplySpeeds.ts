@@ -46,18 +46,16 @@ interface Read {
  * when a turn ends. Another chat starts with none; a plugin without the route,
  * or a chat Hermes has no row for yet, shows none. The composer's chip keeps
  * the last speed it showed, dimmed, while a turn runs and until that turn's
- * speed is read: providers report tokens only at the end of a call. A view
- * with no composer (the Beside pane) passes `withComposer` false.
+ * speed is read: providers report tokens only at the end of a call.
  */
 export function useReplySpeeds(
   sessionId: string | null,
   profile: string | undefined,
   connected: boolean,
-  running: boolean,
-  withComposer = true
+  running: boolean
 ): ShownReplySpeeds {
   const shown = useReplySpeedShown()
-  const inComposer = useReplySpeedInComposer() && withComposer
+  const inComposer = useReplySpeedInComposer()
   const reading = shown || inComposer
   const scope = `${profile ?? ''}\n${sessionId ?? ''}`
   const [read, setRead] = useState<Read>({ scope, fresh: false })

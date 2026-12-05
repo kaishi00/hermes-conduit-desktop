@@ -92,7 +92,7 @@ export function BesideChatPane({
     compressing
   } = useChat(chat.id, chat.profile, sessionAuthority, connected, false, undefined, host)
   const transcript = useTranscript(transcriptStore)
-  const replySpeeds = useReplySpeeds(open.storedId ?? open.liveId, chat.profile, connected, transcript.running, false)
+  const replySpeeds = useReplySpeeds(open.storedId ?? open.liveId, chat.profile, connected, transcript.running)
   const commands = useCommands(chat.profile, connected)
   // A turn running in the gateway, on hermes dashboard, and the gateway's queue, which the dock's forwarded rows follow (liveWork.ts).
   const liveWork = useLiveWork(open.storedId ?? null, chat.profile, connected && !sessionAuthority, transcript.running, queue.some(row => row.readOnly), applyLiveWork)

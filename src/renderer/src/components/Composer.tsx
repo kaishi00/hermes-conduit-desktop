@@ -529,6 +529,7 @@ export function Composer({
     approval?.mode,
     contextPercent,
     !!onContext,
+    !!context,
     promptCache,
     promptCacheShown,
     cacheShown.live,
@@ -1235,6 +1236,18 @@ export function Composer({
               </span>
               {contextPercent}%
             </button>
+          ) : context ? (
+            // Shown only, where no Context panel opens (the Beside pane): the ring and its percent, as the model chip shows the model.
+            <span
+              className="chip context-chip"
+              title={t('Context: {percent}% full', { percent: Math.round(context.percent ?? 0) })}
+              aria-label={t('Context: {percent}% full', { percent: Math.round(context.percent ?? 0) })}
+            >
+              <span className="context-ring-wrap">
+                <ContextRing percent={context.percent ?? 0} />
+              </span>
+              {contextPercent}%
+            </span>
           ) : null}
           {promptCacheShown ? <PromptCacheChip warmUntil={promptCache} /> : null}
           {speed ? (
@@ -1270,7 +1283,7 @@ export function Composer({
               <span className="chip-words">{folderName(cwd)}</span>
             </span>
           ) : null}
-          {(model || onModel) || onContext || (promptCacheShown && promptCache !== undefined) || speed || project || cwd ? (
+          {(model || onModel) || onContext || context || (promptCacheShown && promptCache !== undefined) || speed || project || cwd ? (
             <span className="composer-more">
               <button
                 className="chip chip-button composer-more-chip"
@@ -1302,13 +1315,13 @@ export function Composer({
                       <span className="composer-more-value">{[model || t('Model'), model ? effort : ''].filter(Boolean).join(' · ')}</span>
                     </button>
                   ) : null}
-                  {onContext ? (
+                  {onContext || context ? (
                     <button
                       role="menuitem"
-                      disabled={disabled}
+                      disabled={disabled || !onContext}
                       onClick={() => {
                         setMoreMenu(false)
-                        onContext()
+                        onContext?.()
                       }}
                     >
                       <span className="composer-more-label">{t('Context')}</span>

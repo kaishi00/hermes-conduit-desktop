@@ -16,7 +16,7 @@ const chatState = vi.hoisted(() => ({
 vi.mock('../src/renderer/src/state/useChat', () => ({
   useChat: () => ({
     transcriptStore: {},
-    chat: { title: 'Fix the login', storedId: 's1', liveId: 'r1', model: 'gpt-5.5' },
+    chat: { title: 'Fix the login', storedId: 's1', liveId: 'r1', model: 'gpt-5.5', context: { used: 12, max: 100, percent: 12 } },
     loading: false,
     error: null,
     send: chatState.send,
@@ -139,6 +139,17 @@ describe('the pane’s composer is the chat’s own (Eric 2026-12-05)', () => {
     expect(sendNow).toBeDefined()
     act(() => sendNow!.click())
     expect(chatState.sendQueuedNow).toHaveBeenCalledWith(expect.objectContaining({ admissionId: 'adm-1' }))
+    act(() => root.unmount())
+  })
+})
+
+describe('the pane’s composer chips', () => {
+  it('shows the context ring, though no Context panel opens from the pane', async () => {
+    const { host, root } = await draw({ onBack: vi.fn(), onOpenChat: vi.fn() })
+    const chip = host.querySelector('.composer .context-chip')
+    expect(chip).not.toBeNull()
+    expect(chip?.tagName).toBe('SPAN')
+    expect(chip?.getAttribute('aria-haspopup')).toBeNull()
     act(() => root.unmount())
   })
 })
