@@ -1057,7 +1057,8 @@ export function ChatList({
                 const name = section.category
                 const menuOpen = headingMenu?.name.toLowerCase() === name.toLowerCase()
                 // A folded heading, or one past Show more, never hides an unread reply or an approval waiting.
-                const hiddenMarks = hiddenCategoryMarks(section, closed, r => !!marks && showsUnread(marks, r, r.id === selectedId), r => waitingIds.has(r.id))
+                // A row nested under a listed parent shows on it (its dot, the nest's line), so it isn't hidden while the heading is open.
+                const hiddenMarks = hiddenCategoryMarks(section, closed, r => !!marks && showsUnread(marks, r, r.id === selectedId), r => waitingIds.has(r.id), r => nesting.nested.has(r.id))
                 return (
                   <div
                     className="sect-head"

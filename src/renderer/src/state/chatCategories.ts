@@ -379,10 +379,19 @@ export function withCategoryHeadings<R extends FileableRow>(
   return [...pinned, ...fresh, ...categorized, ...rest.filter(s => s.key !== options.freshKey)]
 }
 
-/** What a category's heading hides (all of it folded, else the chats past Show more): its unread chats and those waiting on the person. */
-export function hiddenCategoryMarks<R>(section: CategorizedSection<R>, closed: boolean, unread: (row: R) => boolean, waiting: (row: R) => boolean): { unread: number; waiting: number } {
+/**
+ * What a category's heading hides (all of it folded, else the chats past Show more): its unread chats and those
+ * waiting on the person. A row `nested` under a listed parent shows on that parent, so open it isn't hidden.
+ */
+export function hiddenCategoryMarks<R>(
+  section: CategorizedSection<R>,
+  closed: boolean,
+  unread: (row: R) => boolean,
+  waiting: (row: R) => boolean,
+  nested: (row: R) => boolean = () => false
+): { unread: number; waiting: number } {
   const all = section.allRows ?? section.rows
   const listed = new Set(section.rows)
-  const hidden = closed ? all : all.filter(row => !listed.has(row))
+  const hidden = closed ? all : all.filter(row => !listed.has(row) && !nested(row))
   return { unread: hidden.filter(unread).length, waiting: hidden.filter(waiting).length }
 }

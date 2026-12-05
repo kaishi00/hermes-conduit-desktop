@@ -231,6 +231,10 @@ describe('chat categories (issue 3658)', () => {
     // Folded: every chat is hidden.
     expect(hiddenCategoryMarks(section, true, unread, waiting)).toEqual({ unread: 2, waiting: 2 })
     expect(hiddenCategoryMarks({ ...section, rows }, false, unread, waiting)).toEqual({ unread: 0, waiting: 0 })
+    // r5 nested under a listed parent shows on it: open, it isn't hidden; folded, it is.
+    const nested = (r: { id: string }) => r.id === 'r5'
+    expect(hiddenCategoryMarks(section, false, unread, waiting, nested)).toEqual({ unread: 1, waiting: 0 })
+    expect(hiddenCategoryMarks(section, true, unread, waiting, nested)).toEqual({ unread: 2, waiting: 2 })
   })
 
   it('shows headings in the chat list once a chat is filed, and files one from its menu', async () => {
