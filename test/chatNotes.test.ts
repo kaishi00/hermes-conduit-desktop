@@ -6,7 +6,7 @@ import { useChat } from '../src/renderer/src/state/useChat'
 import { forgetTranscripts } from '../src/renderer/src/state/transcriptCache'
 import { forgetChatLengths } from '../src/renderer/src/state/chatLength'
 import { useTranscript } from '../src/renderer/src/state/transcriptStore'
-import { addChatNote, chatNotes, forgetChatNote, forgetChatNotes, MAX_CHAT_NOTES, rememberChatNotes, withChatNotes, type ChatNote } from '../src/renderer/src/state/chatNotes'
+import { addChatNote, chatNotes, forgetChatNote, forgetChatNotes, MAX_CHAT_NOTES, rememberChatNotes, withChatNotes, withoutChatNote, type ChatNote } from '../src/renderer/src/state/chatNotes'
 import type { TranscriptItem, TranscriptState } from '../src/renderer/src/state/transcript'
 
 type Event = { type: string; session_id?: string; payload?: unknown }
@@ -306,6 +306,20 @@ describe('withChatNotes', () => {
     expect(withChatNotes(running(1), [note('note-9', 'row-12')]).turnFrom).toBe(1)
     // With no turn running there is no boundary to move.
     expect(withChatNotes(state(row('row-10')), [note('note-5', 'row-4')]).turnFrom).toBeUndefined()
+  })
+
+  it('moves a running turn\'s boundary up when a note above it is removed (desktop#1325 review)', () => {
+    const output = (key: string): TranscriptItem => ({ kind: 'output', key, text: key, format: 'plain' }) as TranscriptItem
+    const running = { items: [output('note-a'), row('row-1'), row('row-2')], running: true, turnFrom: 2 } as TranscriptState
+    const gone = withoutChatNote(running, 'note-a')
+    expect(gone.items.map(i => i.key)).toEqual(['row-1', 'row-2'])
+    expect(gone.turnFrom).toBe(1)
+    // A note below the boundary leaves it be.
+    const below = withoutChatNote({ items: [row('row-1'), output('note-b')], running: true, turnFrom: 1 } as TranscriptState, 'note-b')
+    expect(below.items.map(i => i.key)).toEqual(['row-1'])
+    expect(below.turnFrom).toBe(1)
+    // A key that isn't drawn hands the state back as it was.
+    expect(withoutChatNote(running, 'note-z')).toBe(running)
   })
 
   it('keeps a long-chat notice above a note that goes to the top', () => {

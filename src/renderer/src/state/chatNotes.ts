@@ -279,6 +279,17 @@ function rowNumber(key: string): number | null {
   return match ? Number(match[1]) : null
 }
 
+/**
+ * `state` without one of its notes: a note taken out above a running turn's
+ * boundary moves that index up with it, as withdrawPendingUser does.
+ */
+export function withoutChatNote(state: TranscriptState, key: string): TranscriptState {
+  const index = state.items.findIndex(item => item.kind === 'output' && item.key === key)
+  if (index < 0) return state
+  const turnFrom = state.turnFrom === undefined || state.turnFrom <= index ? state.turnFrom : state.turnFrom - 1
+  return { ...state, items: state.items.filter((_, at) => at !== index), turnFrom }
+}
+
 /** Forgets every kept note (tests). */
 export function forgetChatNotes(): void {
   memory = []

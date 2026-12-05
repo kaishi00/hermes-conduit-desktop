@@ -18,7 +18,7 @@ import { gateway, GatewayError } from '../gateway'
 import { approvalsOff, noteApprovalModeSaved, onApprovalModeSaved, readApprovalMode, readAuthorityApprovalMode, type ApprovalMode } from './approvalMode'
 import { updateConfig, withValue } from './profileConfig'
 import { forgetTranscripts, keepTranscript, keptOlderAt, keptTranscript, keyOf } from './transcriptCache'
-import { addChatNote, chatNotes, forgetChatNote, rememberChatNotes, withChatNotes, withoutResetReceipts } from './chatNotes'
+import { addChatNote, chatNotes, forgetChatNote, rememberChatNotes, withChatNotes, withoutChatNote, withoutResetReceipts } from './chatNotes'
 import { TranscriptStore } from './transcriptStore'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { contextBaselinePath, contextFromUsage, parseBreakdown, type ContextWindow } from './context'
@@ -2127,8 +2127,8 @@ export function useChat(storedId: string | null, profile: string | undefined, se
     (key: string) => {
       forgetChatNote(key)
       const state = transcriptStore.get()
-      const items = state.items.filter(item => item.kind !== 'output' || item.key !== key)
-      if (items.length !== state.items.length) transcriptStore.set({ ...state, items })
+      const next = withoutChatNote(state, key)
+      if (next !== state) transcriptStore.set(next)
     },
     [transcriptStore]
   )
