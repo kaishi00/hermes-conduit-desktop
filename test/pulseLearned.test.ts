@@ -56,5 +56,6 @@ describe('what Pulse learned', () => {
     expect(entries[1]!.cardId).toBe(9)
     expect(leftOutReason(entries[1]!)).toBe('Not picked in the look ahead')
     expect(leftOutReason({ ...entries[1]!, decision: 'skipped', skip: 'covered' })).toBe('Your calendar, reminders or a scheduled job covers it')
+    expect(leftOutReason({ ...entries[1]!, decision: 'skipped', skip: 'underway' })).toBe('You or Hermes are already on it')
   })
 })

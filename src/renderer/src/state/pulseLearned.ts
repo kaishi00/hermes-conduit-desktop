@@ -317,6 +317,8 @@ export function leftOutReason(entry: LeftOut): string {
           return t('Already done')
         case 'covered':
           return t('Your calendar, reminders or a scheduled job covers it')
+        case 'underway':
+          return t('You or Hermes are already on it')
         case 'raised':
           return t('Brought up lately, and nothing changed since')
         case 'rated':
