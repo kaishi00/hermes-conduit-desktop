@@ -62,6 +62,9 @@ export interface Preference {
   votes: number
   pushes: number
   chatTitle: string
+  /** "habit" (plugin 0.237.0): the parts of the day the kind's pushes wait past, and the ones the user acts on them in. */
+  quietParts?: string[]
+  actsIn?: string[]
 }
 
 export interface Learned {
@@ -73,15 +76,22 @@ export interface Learned {
 const str = (value: unknown) => (typeof value === 'string' ? value : '')
 const num = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : undefined)
 const rows = (value: unknown) => (Array.isArray(value) ? value.filter((v): v is Record<string, unknown> => !!v && typeof v === 'object') : [])
-const SCOPES = new Set(['all', 'kind', 'place', 'timely', 'loud', 'quiet'])
+const SCOPES = new Set(['all', 'kind', 'place', 'timely', 'loud', 'quiet', 'habit'])
+/** The parts of the day habits time (never the night: it's held anyway). */
+const PARTS = ['morning', 'midday', 'evening']
+const parts = (value: unknown) => (Array.isArray(value) ? value.filter((v): v is string => PARTS.includes(v as string)) : [])
 
 export function parsePreference(raw: unknown, chatPlace = '', chatTitle = ''): Preference | null {
   if (!raw || typeof raw !== 'object') return null
   const o = raw as Record<string, unknown>
-  const effect = num(o.effect)
-  if (!SCOPES.has(str(o.scope)) || effect === undefined) return null
+  const scope = str(o.scope)
+  const effect = num(o.effect) ?? (scope === 'habit' ? 0 : undefined)
+  if (!SCOPES.has(scope) || effect === undefined) return null
   const value = str(o.value)
   const named = str(o.chat_title)
+  // A kind's habits (stage 7 of the proactive-agents picks): listed only while a part of the day is quiet.
+  const quietParts = parts(o.quiet)
+  if (scope === 'habit' && !quietParts.length) return null
   return {
     scope: str(o.scope),
     value,
@@ -89,7 +99,8 @@ export function parsePreference(raw: unknown, chatPlace = '', chatTitle = ''): P
     useful: Math.max(0, num(o.useful) ?? 0),
     votes: Math.max(0, num(o.votes) ?? 0),
     pushes: Math.max(0, Math.round(num(o.pushes) ?? 0)),
-    chatTitle: !named && chatPlace && value === chatPlace ? chatTitle : named
+    chatTitle: !named && chatPlace && value === chatPlace ? chatTitle : named,
+    ...(scope === 'habit' ? { quietParts, actsIn: parts(o.acts_in) } : {})
   }
 }
 
@@ -223,6 +234,8 @@ export function subject(scope: string, value: string, chatTitle: string): string
     case 'loud':
     case 'quiet':
       return t('How loudly “{kind}” cards come up', { kind: kindName(value) })
+    case 'habit':
+      return t('When “{kind}” cards notify you', { kind: kindName(value) })
     case 'timely':
       return value === 'yes' ? t("What's overdue or due within a day") : t("What isn't due within a day")
     default:
@@ -239,6 +252,19 @@ export function preferenceDetail(p: Preference, language?: string): string {
   if (p.scope === 'loud') {
     const louder = t('Louder')
     return p.pushes > 0 ? `${louder} · ${t('After {count} notifications you acted on within the hour', { count: p.pushes })}` : louder
+  }
+  if (p.scope === 'habit') {
+    const held: Record<string, string> = {
+      morning: t('No notifications in the morning'),
+      midday: t('No notifications in the middle of the day'),
+      evening: t('No notifications in the evening')
+    }
+    const acted: Record<string, string> = {
+      morning: t('You act on them in the morning'),
+      midday: t('You act on them in the middle of the day'),
+      evening: t('You act on them in the evening')
+    }
+    return [...(p.quietParts ?? []).map(part => held[part]), ...(p.actsIn ?? []).map(part => acted[part])].join(' · ')
   }
   // A kind its ignored pushes made quieter (plugin 0.233.0); its reset forgets the kind's loudness, as Louder's does.
   if (p.scope === 'quiet') {
