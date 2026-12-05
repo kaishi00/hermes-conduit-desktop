@@ -4048,6 +4048,7 @@ function Shell({
           <NewBot
             bots={[...(roster.bots ?? []), ...roster.hidden]}
             protocol={roster.protocol}
+            host={status.url}
             dashboards={newBotDashboards}
             onCreateElsewhere={createBotElsewhere}
             carried={carriedBot}
@@ -4067,7 +4068,7 @@ function Shell({
             }}
           />
         ) : section === 'bots' && editingBot ? (
-          <BotEditor key={editingBot.name} bot={editingBot} among={glowBots} onClose={closeBotEditor} onSaved={() => void roster.refresh()} />
+          <BotEditor key={editingBot.name} bot={editingBot} among={glowBots} host={status.url} onClose={closeBotEditor} onSaved={() => void roster.refresh()} />
         ) : section === 'bots' ? null : section === 'tasks' ? (
           <Tasks
             bots={orderedRoster}

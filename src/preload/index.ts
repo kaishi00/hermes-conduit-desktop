@@ -179,7 +179,7 @@ const api: ConduitApi = {
     if (!outcome.ok) throw new RpcError(outcome.error, outcome.code)
     return outcome.result
   },
-  rpcOutcome: (method, params) => ipcRenderer.invoke(IPC.rpc, method, params),
+  rpcOutcome: (method, params, host) => ipcRenderer.invoke(IPC.rpc, method, params, host),
   httpOutcome: (method, path, body, timeoutMs, host, ticket) => ipcRenderer.invoke(IPC.http, method, path, body, timeoutMs, host, ticket),
   httpCancel: ticket => ipcRenderer.send(IPC.httpCancel, ticket),
   pluginRelease: () => ipcRenderer.invoke(IPC.pluginRelease),

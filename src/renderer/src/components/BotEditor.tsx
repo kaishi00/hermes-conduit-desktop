@@ -1,6 +1,6 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
-import { gateway } from '../gateway'
+import { gateway, shownHostHttp, shownHostRpc } from '../gateway'
 import { answerKeeper, keptAnswer } from '../state/keptAnswers'
 import { BOTS_META_KEY, botsFromProfiles, keptColor, type Bot } from '../state/bots'
 import {
@@ -49,6 +49,8 @@ interface Props {
   bot: Bot
   /** This host's bots, for the Category choices and the id a category already has here. */
   among?: readonly Bot[]
+  /** The shown dashboard's address: pins saves and reads to it across a dashboard switch (issue 1312). */
+  host?: string
   onClose: () => void
   /** Read the roster again after a save. */
   onSaved: () => void
@@ -100,7 +102,7 @@ function CapabilitySection({
  * the name, description and personality, the model, and the skills, tools
  * and MCP servers the bot may use. Save writes only what changed.
  */
-export function BotEditor({ bot, among = [], onClose, onSaved }: Props) {
+export function BotEditor({ bot, among = [], host: hostProp, onClose, onSaved }: Props) {
   const [draft, setDraft] = useState<Draft>(() => draftFor(bot))
   const [details, setDetails] = useState<BotDetails | null>(null)
   // Shown from the last answer on this dashboard while Hermes answers again, and changed only once it has (Screens that open on their last answer).
@@ -120,7 +122,19 @@ export function BotEditor({ bot, among = [], onClose, onSaved }: Props) {
   const picker = useRef<HTMLInputElement>(null)
   const movingPicker = useRef<HTMLInputElement>(null)
   const stored = useAvatar(bot.name, bot.hasAvatar)
-  const host = useContext(SummaryHost)
+  const contextHost = useContext(SummaryHost)
+  const host = hostProp ?? contextHost
+  const pageHost = host || undefined
+  /** This sheet's calls, pinned to the dashboard it was drawn for: refused by main once another is shown (issue 1312). */
+  const rpc = useMemo(() => (pageHost ? shownHostRpc(pageHost) : gateway.rpc), [pageHost])
+  const http = useMemo<Http>(() => (pageHost ? shownHostHttp(pageHost) : gateway.http), [pageHost])
+  /** Cancels open confirmations and stops follow-up writes once the editor unmounts on a dashboard switch. */
+  const leaving = useRef<AbortController | null>(null)
+  useEffect(() => {
+    const controller = new AbortController()
+    leaving.current = controller
+    return () => controller.abort()
+  }, [])
   const glowOf = useContext(GlowContext)
   const [glowPicked, setGlowPicked] = useState(() => !!readPicks(host)[bot.name])
   useEffect(() => subscribePicks((changed, picks) => changed === host && setGlowPicked(!!picks[bot.name])), [host, bot.name])
@@ -136,7 +150,8 @@ export function BotEditor({ bot, among = [], onClose, onSaved }: Props) {
     setDetailsError(null)
     try {
       const keep = answerKeeper(describeRoute)
-      const answer = await gateway.rpc('profiles.describe', { name: bot.name })
+      const answer = await rpc('profiles.describe', { name: bot.name })
+      if (leaving.current?.signal.aborted) return
       const loaded = parseDetails(answer)
       setDetails(loaded)
       keep(answer)
@@ -150,15 +165,15 @@ export function BotEditor({ bot, among = [], onClose, onSaved }: Props) {
         capabilities: current.capabilities ?? loaded.capabilities
       }))
     } catch (e) {
-      setDetailsError(message(e))
+      if (!leaving.current?.signal.aborted) setDetailsError(message(e))
     }
   }
 
   /** Its reasoning isn't in `profiles.describe`: read from its config; a level picked meanwhile stays. */
   const loadReasoning = async () => {
     try {
-      const saved = await readProfileReasoning(configHttp, bot.name)
-      setReasoning(current => ({ saved, picked: current.picked || saved }))
+      const saved = await readProfileReasoning(http, bot.name)
+      if (!leaving.current?.signal.aborted) setReasoning(current => ({ saved, picked: current.picked || saved }))
     } catch {
       // The bars stay waiting; a save writes nothing for them.
     }
@@ -202,14 +217,15 @@ export function BotEditor({ bot, among = [], onClose, onSaved }: Props) {
 
   /** Writes the look again over Hermes' newest copy, once, after another client wrote it first. */
   const retryMeta = async (patch: Record<string, unknown>) => {
-    const fresh = botsFromProfiles(await gateway.rpc('profiles.list', {})).find(other => other.name === bot.name)
-    if (!fresh) return 'failed'
+    const fresh = botsFromProfiles(await rpc('profiles.list', {})).find(other => other.name === bot.name)
+    if (!fresh || leaving.current?.signal.aborted) return 'failed'
     const params: Record<string, unknown> = { name: bot.name, ui_meta: { [BOTS_META_KEY]: mergedMeta(fresh.meta, patch) } }
     if (fresh.metaRevision !== undefined) params.ui_meta_expected_revisions = { [BOTS_META_KEY]: fresh.metaRevision }
-    return metaOutcome(await gateway.rpc('profiles.configure', params))
+    return metaOutcome(await rpc('profiles.configure', params))
   }
 
   const save = async () => {
+    const signal = leaving.current?.signal
     setSaving(true)
     setError(null)
     setWarning(null)
@@ -219,13 +235,14 @@ export function BotEditor({ bot, among = [], onClose, onSaved }: Props) {
       let uploaded = false
       if (draft.picture) {
         try {
-          await gateway.rpc('profiles.set_asset', { name: bot.name, asset: 'avatar', data: draft.picture })
+          await rpc('profiles.set_asset', { name: bot.name, asset: 'avatar', data: draft.picture })
           uploaded = true
           avatarChanged(bot.name)
         } catch {
           problems.push(t('The picture was not saved.'))
         }
       }
+      if (signal?.aborted) return
       const removing = !draft.picture && draft.removePicture
       const patch = metaPatch(bot, draft)
       Object.assign(patch, editCategoryPatch(bot.category, draft.category, among) ?? {})
@@ -249,7 +266,8 @@ export function BotEditor({ bot, among = [], onClose, onSaved }: Props) {
       if (soulChanged) params.soul = draft.soul
       let metaSaved = !Object.keys(patch).length
       if (Object.keys(params).length > 1) {
-        const result = await gateway.rpc('profiles.configure', params)
+        const result = await rpc('profiles.configure', params)
+        if (signal?.aborted) return
         const failed = failedSections(result, [...(descriptionChanged ? ['description'] : []), ...(soulChanged ? ['soul'] : [])])
         if (failed.length) problems.push(t('The description or personality was not saved.'))
         if (
@@ -262,6 +280,7 @@ export function BotEditor({ bot, among = [], onClose, onSaved }: Props) {
         if (!metaSaved) {
           let outcome = metaOutcome(result)
           if (outcome === 'conflict') outcome = await retryMeta(patch)
+          if (signal?.aborted) return
           metaSaved = outcome === 'persisted' || outcome === 'unsupported'
           if (!metaSaved) {
             if (changesLook) problems.push(categoryOnly ? t('Couldn’t save that change. Try again.') : t('The name or color was not saved.'))
@@ -272,45 +291,52 @@ export function BotEditor({ bot, among = [], onClose, onSaved }: Props) {
       }
       if (removing && metaSaved) {
         try {
-          await gateway.rpc('profiles.set_asset', { name: bot.name, asset: 'avatar', clear: true })
+          await rpc('profiles.set_asset', { name: bot.name, asset: 'avatar', clear: true })
           avatarChanged(bot.name)
         } catch {
           problems.push(t('The picture was not removed.'))
         }
+        if (signal?.aborted) return
       }
       // Beside the model, in the bot's config: `profiles.configure` takes no level.
       if (reasoningChanged) {
         try {
           // The level written, not one picked while it was saving.
           const picked = reasoning.picked
-          await saveProfileReasoning(configHttp, bot.name, picked)
-          setReasoning(current => ({ ...current, saved: picked }))
+          await saveProfileReasoning(http, bot.name, picked)
+          if (!signal?.aborted) setReasoning(current => ({ ...current, saved: picked }))
         } catch {
           problems.push(t('The reasoning was not saved.'))
         }
+        if (signal?.aborted) return
       }
       if (details && draft.provider && draft.model && (draft.provider !== details.provider || draft.model !== details.model)) {
         const pin = { name: bot.name, provider: draft.provider, model: draft.model }
         try {
-          const answer = (await gateway.rpc('profiles.configure', pin)) as { confirm_required?: unknown; confirm_message?: unknown } | null
+          const answer = (await rpc('profiles.configure', pin)) as { confirm_required?: unknown; confirm_message?: unknown } | null
+          if (signal?.aborted) return
           if (answer?.confirm_required === true) {
             const note = typeof answer.confirm_message === 'string' && answer.confirm_message ? answer.confirm_message : t('Use This Model?')
-            if (await ask(note)) await gateway.rpc('profiles.configure', { ...pin, confirm_expensive_model: true })
-            else problems.push(t('The model was not saved.'))
+            // A confirmation the page can't outlive: a dashboard switch answers Cancel, not a write to the next Hermes.
+            if (await ask(note, { signal })) {
+              if (signal?.aborted) return
+              await rpc('profiles.configure', { ...pin, confirm_expensive_model: true })
+            } else problems.push(t('The model was not saved.'))
           }
         } catch {
           problems.push(t('The model was not saved.'))
         }
       }
+      if (signal?.aborted) return
       onSaved()
       if (problems.length) {
         setWarning(problems.join(' '))
         void loadDetails()
       } else onClose()
     } catch (e) {
-      setError(t('Could not save the bot: {error}', { error: message(e) }))
+      if (!signal?.aborted) setError(t('Could not save the bot: {error}', { error: message(e) }))
     } finally {
-      setSaving(false)
+      if (!signal?.aborted) setSaving(false)
     }
   }
 
@@ -447,7 +473,7 @@ export function BotEditor({ bot, among = [], onClose, onSaved }: Props) {
                 onChange={async e => {
                   const picked = e.target.value
                   if (picked !== '\u0001new') return update({ category: picked })
-                  const name = cleanName(await askText(t('New Category'), '', { confirm: t('Create'), maxLength: 40 }))
+                  const name = cleanName(await askText(t('New Category'), '', { confirm: t('Create'), maxLength: 40, signal: leaving.current?.signal }))
                   if (name) update({ category: name })
                 }}
               >
@@ -551,13 +577,11 @@ export function BotEditor({ bot, among = [], onClose, onSaved }: Props) {
             ))}
           </section>
         ) : null}
-        <BotDefaultFolder bot={bot.name} botName={draft.title.trim() || bot.title} />
-        <BotWorkSettings bot={bot.name} botName={draft.title.trim() || bot.title} providers={providers} />
-        <BotHolds bot={bot.name} botName={draft.title.trim() || bot.title} />
-        <BotPluginRow bot={bot.name} botName={draft.title.trim() || bot.title} />
+        <BotDefaultFolder bot={bot.name} botName={draft.title.trim() || bot.title} host={pageHost} />
+        <BotWorkSettings bot={bot.name} botName={draft.title.trim() || bot.title} providers={providers} host={pageHost} />
+        <BotHolds bot={bot.name} botName={draft.title.trim() || bot.title} host={pageHost} />
+        <BotPluginRow bot={bot.name} botName={draft.title.trim() || bot.title} host={pageHost} />
       </div>
     </main>
   )
 }
-
-const configHttp: Http = (method, path, body) => gateway.http(method, path, body)

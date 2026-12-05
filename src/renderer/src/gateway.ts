@@ -75,6 +75,15 @@ export function keptGateway(host: string) {
 }
 
 /**
+ * The shown dashboard's rpc, pinned to `host`: once another dashboard is shown, main refuses the call instead of
+ * sending it there (issue 1312).
+ */
+export const shownHostRpc =
+  (host: string) =>
+  async <T = unknown>(method: string, params?: Record<string, unknown>): Promise<T> =>
+    settled(await window.conduit.rpcOutcome<T>(method, params, host))
+
+/**
  * The shown dashboard's http, pinned to `host`: once another dashboard is shown, main refuses the call instead of
  * sending it there. For what's sent later than it's asked for, like the chat categories' queued sends (issue 1024).
  */
@@ -85,6 +94,16 @@ export const shownHostHttp =
 
 /** This dashboard's http (null), or a kept one's. */
 export const dashboardHttp = (host: string | null): DashboardHttp => (host ? keptGateway(host).http : (method, path, body) => gateway.http(method, path, body))
+
+/**
+ * A page's own RPC calls, pinned to the dashboard it was drawn for: once another dashboard is shown, main refuses
+ * them instead of sending them there (issue 1312). A page drawn on its own, without a host, sends them unpinned,
+ * as before.
+ */
+export const pinnedRpc =
+  (host?: string) =>
+  async <T = unknown>(method: string, params?: Record<string, unknown>): Promise<T> =>
+    host ? shownHostRpc(host)<T>(method, params) : gateway.rpc<T>(method, params)
 
 /**
  * A settings page's own calls, pinned to the dashboard it was drawn for: once another dashboard is shown, main refuses

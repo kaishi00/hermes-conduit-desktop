@@ -1512,8 +1512,10 @@ function registerIpc(): void {
     }
   })
   ipcMain.handle(IPC.reconnect, event => connectionOf(event.sender.id)?.reconnectNow())
-  ipcMain.handle(IPC.rpc, async (event, method: string, params?: Record<string, unknown>): Promise<RpcOutcome> => {
+  ipcMain.handle(IPC.rpc, async (event, method: string, params?: Record<string, unknown>, host?: unknown): Promise<RpcOutcome> => {
     try {
+      // A request pinned to a host goes only to it, checked here where the switch happens (issue 1312).
+      if (!pinnedHostMatches(host, farHost(event.sender.id) ?? shownHost)) throw new Error('That Hermes is no longer shown.')
       const through = connectionOf(event.sender.id)
       if (!through) throw Object.assign(new Error('Not connected to that Hermes.'), { data: { reason: 'not_connected' } })
       const result = await through.rpc(method, params ?? {})

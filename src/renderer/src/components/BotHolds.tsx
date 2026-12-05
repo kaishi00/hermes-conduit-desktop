@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { language, t } from '@shared/i18n'
-import { gateway } from '../gateway'
+import { gateway, shownHostHttp } from '../gateway'
 import { ask } from '../state/dialogs'
 import { relativeTime } from '../state/pulseLook'
+import { SummaryHost } from '../state/useStepSummaries'
 import {
   botNames,
   categoryTitle,
@@ -17,7 +18,6 @@ import {
 } from '../state/botDirectory'
 import { Select } from './Select'
 
-const http = (method: string, path: string, body?: unknown) => gateway.http(method as 'GET' | 'POST', path, body)
 const when = (at: number) => relativeTime(new Date(at), new Date(), language())
 
 /**
@@ -26,7 +26,19 @@ const when = (at: number) => relativeTime(new Date(at), new Date(), language())
  * current it is, with Remove and Found by. The user may widen; a bot only
  * narrows. Hidden where the plugin keeps no directory.
  */
-export function BotHolds({ bot, botName }: { bot: string; botName: string }) {
+export function BotHolds({ bot, botName, host }: { bot: string; botName: string; host?: string }) {
+  const contextHost = useContext(SummaryHost)
+  const pageHost = host ?? (contextHost || undefined)
+  const http = useMemo(() => {
+    const send = pageHost ? shownHostHttp(pageHost) : gateway.http
+    return (method: string, path: string, body?: unknown) => send(method as 'GET' | 'POST', path, body)
+  }, [pageHost])
+  const leaving = useRef<AbortController | null>(null)
+  useEffect(() => {
+    const controller = new AbortController()
+    leaving.current = controller
+    return () => controller.abort()
+  }, [])
   const [holds, setHolds] = useState<Holds | null>(null)
   const [missing, setMissing] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -76,9 +88,9 @@ export function BotHolds({ bot, botName }: { bot: string; botName: string }) {
   const remove = async (hold: Hold) => {
     const sure = await ask(
       `${t('Remove from the directory?')}\n\n${t('Your other bots stop finding “{title}”. {bot} keeps whatever it is; it can register it again.', { title: hold.title, bot: botName })}`,
-      { confirm: t('Remove'), destructive: true }
+      { confirm: t('Remove'), destructive: true, signal: leaving.current?.signal }
     )
-    if (!sure) return
+    if (!sure || leaving.current?.signal.aborted) return
     setBusy(hold.id)
     setError(null)
     try {

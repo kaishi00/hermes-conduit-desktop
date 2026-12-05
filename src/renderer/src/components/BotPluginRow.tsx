@@ -1,14 +1,18 @@
-import { useEffect, useState } from 'react'
+import { useContext, useEffect, useMemo, useState } from 'react'
 import { t } from '@shared/i18n'
-import { gateway } from '../gateway'
+import { gateway, shownHostHttp } from '../gateway'
 import { botPluginPath, botPluginState, offersTurnOn, turnOnBotPlugin, type BotPluginState } from '../state/botPlugin'
+import { SummaryHost } from '../state/useStepSummaries'
 
 /**
  * Edit Bot's Turn On, after the phone's (hermes-conduit issue 2803): shown
  * only for a bot whose profile has the Conduit plugin off, and gone once
  * it's on. An older plugin, or none, shows nothing.
  */
-export function BotPluginRow({ bot, botName }: { bot: string; botName: string }) {
+export function BotPluginRow({ bot, botName, host }: { bot: string; botName: string; host?: string }) {
+  const contextHost = useContext(SummaryHost)
+  const pageHost = host ?? (contextHost || undefined)
+  const http = useMemo(() => (pageHost ? shownHostHttp(pageHost) : gateway.http), [pageHost])
   const [state, setState] = useState<BotPluginState | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -20,8 +24,7 @@ export function BotPluginRow({ bot, botName }: { bot: string; botName: string })
     // A dropped read is tried again, so the row isn't lost while Edit Bot is open.
     const delays = [3_000, 10_000, 30_000]
     const read = () => {
-      gateway
-        .http('GET', botPluginPath(bot), undefined, 30_000)
+      http('GET', botPluginPath(bot), undefined, 30_000)
         .then(body => live && setState(botPluginState(body)))
         .catch(() => {
           const delay = delays.shift()
@@ -40,7 +43,7 @@ export function BotPluginRow({ bot, botName }: { bot: string; botName: string })
   const turnOn = async () => {
     setBusy(true)
     setError(null)
-    const failure = await turnOnBotPlugin(gateway.http, bot)
+    const failure = await turnOnBotPlugin(http, bot)
     setBusy(false)
     if (failure) setError(failure)
     else setState(current => (current ? { ...current, on: true } : current))
