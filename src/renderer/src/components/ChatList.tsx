@@ -23,7 +23,7 @@ import { arrangePinned, edgeScrollStep, moved, usePinnedOrder } from '../state/p
 import { gateway } from '../gateway'
 import type { HostBadge, OtherChatRow } from '../state/keptHosts'
 import { HostBadgeMark } from './CombinedDashboards'
-import { EMPTY_NESTING, ancestorsOf, descendants, nestRows, nestSummary } from '../state/chatNesting'
+import { EMPTY_NESTING, ancestorsOf, descendants, nestRows, nestSummary, nestedUnderDrawn } from '../state/chatNesting'
 import { ChatFilterMenu, type FilterChoice } from './ChatFilterMenu'
 import { MUTE_CHOICES, muteEnd } from '../state/chatMute'
 import { filterProjects, hiddenNow, hiddenProjectsSlot, hidesChat, projectIndex, projectOf, readHiddenProjects, writeHiddenProjects, NO_PROJECT } from '../state/hiddenProjects'
@@ -644,6 +644,13 @@ export function ChatList({
   }
   const rowsById = useMemo(() => new Map(sections.flatMap(section => section.rows).map(row => [row.id, row] as const)), [sections])
   const [expandedNests, setExpandedNests] = useState<Set<string>>(readExpandedNests)
+  // A nested chat shows under its top-level parent, so it is out of the list only while a section draws that parent:
+  // a folded section draws nothing, and the chat's own category heading then has to count it (desktop#1352).
+  const nestedShown = useMemo(() => {
+    if (!nesting.nested.size) return new Set<string>()
+    const drawn = new Set(sections.filter(section => !sectionClosed(section)).flatMap(section => section.rows.map(row => row.id)))
+    return nestedUnderDrawn(nesting, drawn)
+  }, [sections, nesting, closedSections, query, looksUp])
   // The open chat's parents stay open, so its row shows.
   const openAncestors = useMemo(() => ancestorsOf(nesting, selectedId), [nesting, selectedId])
   const toggleNest = (id: string, open: boolean) =>
@@ -1057,8 +1064,9 @@ export function ChatList({
                 const name = section.category
                 const menuOpen = headingMenu?.name.toLowerCase() === name.toLowerCase()
                 // A folded heading, or one past Show more, never hides an unread reply or an approval waiting.
-                // A row nested under a listed parent shows on it (its dot, the nest's line), so it isn't hidden while the heading is open.
-                const hiddenMarks = hiddenCategoryMarks(section, closed, r => !!marks && showsUnread(marks, r, r.id === selectedId), r => waitingIds.has(r.id), r => nesting.nested.has(r.id))
+                // A row nested under a parent a section draws shows on it (its dot, the nest's line), so it isn't
+                // hidden; a parent in a folded section draws nothing, so the row is counted here instead.
+                const hiddenMarks = hiddenCategoryMarks(section, closed, r => !!marks && showsUnread(marks, r, r.id === selectedId), r => waitingIds.has(r.id), r => nestedShown.has(r.id))
                 return (
                   <div
                     className="sect-head"
