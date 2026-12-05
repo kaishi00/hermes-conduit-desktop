@@ -167,7 +167,9 @@ export function ChatHeader({
                 onOpen={call.choices.refresh}
                 onChange={picked => call.onMode(picked as VoiceMode)}
               >
-                {call.choices.modes.map(mode => (
+                {/* The current mode stays listed even when the host's check
+                    hid it, so the pill never goes blank. */}
+                {(call.choices.modes.includes(call.mode) ? call.choices.modes : [call.mode, ...call.choices.modes]).map(mode => (
                   <option key={mode} value={mode}>
                     {voiceModeTitle(mode)}
                   </option>

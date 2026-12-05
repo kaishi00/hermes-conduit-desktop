@@ -65,6 +65,20 @@ describe('voice mode pickers', () => {
     expect([...capsule.querySelectorAll('[role="menuitemradio"]')].map(row => row.textContent?.trim())).toEqual(['Classic', 'Gemini Live', 'GPT-Live'])
   })
 
+  it('keeps the current mode listed and ticked when the host check hid it', () => {
+    const header = render(ChatHeader, {
+      title: 'Chat',
+      call: { calling: false, mode: 'grok', disabled: false, choices, onToggle: () => undefined, onMode: () => undefined }
+    })
+    const trigger = header.querySelector<HTMLButtonElement>('[aria-label="Voice mode"]')
+    expect(trigger?.textContent).toContain('Grok Live')
+    act(() => trigger?.click())
+    expect([...document.querySelectorAll('[role="option"]')].map(row => row.textContent?.trim())).toEqual(['Grok Live', 'Classic', 'Gemini Live', 'GPT-Live'])
+    const capsule = render(VoiceModeCapsule, { mode: 'grok', choices, onPick: () => undefined })
+    act(() => capsule.querySelector('button')?.click())
+    expect(capsule.querySelector('[role="menuitemradio"][aria-checked="true"]')?.textContent?.trim()).toBe('Grok Live')
+  })
+
   it('keeps unconfigured setup in Settings without selecting it for calls', async () => {
     vi.stubGlobal('conduit', {
       httpOutcome: vi.fn(async (_method: string, path: string) => {

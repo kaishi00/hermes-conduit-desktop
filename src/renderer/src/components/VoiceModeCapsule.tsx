@@ -43,7 +43,7 @@ export function VoiceModeCapsule({ mode, choices, onPick }: { mode: VoiceMode; c
       </button>
       {open ? (
         <div className="host-menu message-menu voice-mode-menu" role="menu" aria-label={t('Voice mode')}>
-          {choices.modes.map(choice => (
+          {(choices.modes.includes(mode) ? choices.modes : [mode, ...choices.modes]).map(choice => (
             <button
               key={choice}
               role="menuitemradio"
