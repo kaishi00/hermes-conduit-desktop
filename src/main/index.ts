@@ -54,7 +54,6 @@ import { isPagePath, pageDownloadDecision, type PageRead } from '../shared/viewF
 import { confineNavigation, openLinksInConduit } from './navigation'
 import { endSocket, LiveOwners, PAGE_CLOSED, PAGE_RELOADED, replacesPage, type LiveClose } from './liveOwners'
 import { pluginRelease } from './pluginRelease'
-import { chatGoneForMain } from './chatGoneRelay'
 import { cleanHeaders } from './proxyHeaders'
 import { KeptHosts, keptRpcWritable, pinnedHostMatches } from './keptHosts'
 import { readServerCertificate } from './serverCertificate'
@@ -997,7 +996,7 @@ function registerIpc(): void {
     const window = BrowserWindow.fromWebContents(event.sender)
     if (!window || window.isDestroyed() || !chatBrowserWindows.has(window)) return
     if (typeof id !== 'string' || !id || !mainWindow || mainWindow.isDestroyed()) return
-    mainWindow.webContents.send(IPC.chatGone, chatGoneForMain(id, typeof dashboard === 'string' && dashboard ? dashboard : undefined, shownHost))
+    mainWindow.webContents.send(IPC.chatGone, { id, ...(typeof dashboard === 'string' && dashboard ? { host: dashboard } : {}) })
   })
   ipcMain.handle(IPC.reopenChatWindows, () => reopenChatWindowsOn())
   ipcMain.handle(IPC.setReopenChatWindows, (_event, on: unknown) => {

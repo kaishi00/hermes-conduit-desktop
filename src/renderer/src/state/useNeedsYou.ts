@@ -163,11 +163,15 @@ export function useWaiting(connected: boolean, profiles: readonly string[]) {
   }, [connected, read, profileKey])
 
   // A chat in a window of its own found its chat gone: the main process passes it here, and that chat's approval
-  // leaves Needs you at once, as a docked chat's does (issue 1300).
+  // leaves Needs you at once, as a docked chat's does (issue 1300). Both keys are marked as the chat window's own
+  // gone path does (useChat): its own dashboard's rows carry no host, a kept one's do, and one Hermes saved at two
+  // addresses lists the same chat's row once, under either.
   useEffect(
     () =>
       window.conduit.onChatGone(({ id, host }) => {
-        noteChatGone([id], Date.now(), host ?? '')
+        const at = Date.now()
+        noteChatGone([id], at)
+        noteChatGone([id], at, host ?? '')
         window.dispatchEvent(new Event(WAITING_CHANGED))
       }),
     []

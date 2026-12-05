@@ -4,7 +4,6 @@ import { join } from 'node:path'
 import { act } from 'react'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { renderHook, settle } from './hookHarness'
-import { chatGoneForMain } from '../src/main/chatGoneRelay'
 import { useWaiting } from '../src/renderer/src/state/useNeedsYou'
 import { resetNeedsYou } from '../src/renderer/src/state/needsYou'
 
@@ -47,6 +46,19 @@ describe('a chat window of its own found its chat gone', () => {
     hook.unmount()
   })
 
+  it('drops it too when the window was on a kept address of the same Hermes', async () => {
+    // One Hermes saved at the shown address and a kept one: the row is listed once, from the shown address, whose
+    // rows carry no host. The report names the kept address, and both keys are marked (the review's nit, issue 1300).
+    const hook = renderHook(() => useWaiting(true, ['atlas']), undefined)
+    await settle()
+    await act(async () => {
+      reported!({ id: 'gone-1', host: 'https://kept.example' })
+    })
+    await settle()
+    expect(hook.result().rows.map(r => r.id)).toEqual(['q1'])
+    hook.unmount()
+  })
+
   it('leaves another chat’s rows alone', async () => {
     const hook = renderHook(() => useWaiting(true, ['atlas']), undefined)
     await settle()
@@ -59,14 +71,6 @@ describe('a chat window of its own found its chat gone', () => {
   })
 })
 
-describe('the dashboard a gone chat is keyed by (issue 1300)', () => {
-  it('names the host only when the window is on a kept dashboard, not the one on screen', () => {
-    expect(chatGoneForMain('gone-1', 'https://a.example', 'https://a.example')).toEqual({ id: 'gone-1' })
-    expect(chatGoneForMain('gone-1', 'https://b.example', 'https://a.example')).toEqual({ id: 'gone-1', host: 'https://b.example' })
-    expect(chatGoneForMain('gone-1', undefined, 'https://a.example')).toEqual({ id: 'gone-1' })
-  })
-})
-
 describe('the report’s wiring', () => {
   it('goes from the chat window through the main process to the main window', () => {
     const chatWindow = readFileSync(join(__dirname, '../src/renderer/src/components/ChatWindow.tsx'), 'utf8')
@@ -74,7 +78,7 @@ describe('the report’s wiring', () => {
     const preload = readFileSync(join(__dirname, '../src/preload/index.ts'), 'utf8')
     expect(chatWindow).toContain('window.conduit.chatWindowGone(request.id, host)')
     expect(main).toContain('ipcMain.on(IPC.chatWindowGone')
-    expect(main).toContain('mainWindow.webContents.send(IPC.chatGone, chatGoneForMain(')
+    expect(main).toContain('mainWindow.webContents.send(IPC.chatGone, { id, ...(typeof dashboard')
     expect(preload).toContain('chatWindowGone: (id, host) => ipcRenderer.send(IPC.chatWindowGone, id, host)')
     expect(preload).toContain('onChatGone: listener => listen<{ id: string; host?: string }>(IPC.chatGone, listener)')
   })
