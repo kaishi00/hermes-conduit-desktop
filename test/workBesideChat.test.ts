@@ -11,12 +11,14 @@ const chatState = vi.hoisted(() => ({
   running: false,
   queue: [] as unknown[],
   send: null as null | ((...args: unknown[]) => Promise<unknown>),
-  sendQueuedNow: null as null | ((...args: unknown[]) => Promise<void>)
+  sendQueuedNow: null as null | ((...args: unknown[]) => Promise<void>),
+  context: { used: 12, max: 100, percent: 12 } as unknown,
+  speed: undefined as undefined | { rate: number; stale: boolean }
 }))
 vi.mock('../src/renderer/src/state/useChat', () => ({
   useChat: () => ({
     transcriptStore: {},
-    chat: { title: 'Fix the login', storedId: 's1', liveId: 'r1', model: 'gpt-5.5', context: { used: 12, max: 100, percent: 12 } },
+    chat: { title: 'Fix the login', storedId: 's1', liveId: 'r1', model: 'gpt-5.5', context: chatState.context },
     loading: false,
     error: null,
     send: chatState.send,
@@ -36,7 +38,7 @@ vi.mock('../src/renderer/src/state/useChat', () => ({
 vi.mock('../src/renderer/src/state/transcriptStore', () => ({
   useTranscript: () => ({ items: [], running: chatState.running })
 }))
-vi.mock('../src/renderer/src/state/useReplySpeeds', () => ({ useReplySpeeds: () => ({ rows: {} }) }))
+vi.mock('../src/renderer/src/state/useReplySpeeds', () => ({ useReplySpeeds: () => ({ rows: {}, composer: chatState.speed }) }))
 vi.mock('../src/renderer/src/state/useCommands', () => ({ useCommands: () => [] }))
 vi.mock('../src/renderer/src/state/useLiveWork', () => ({ useLiveWork: () => null }))
 vi.mock('../src/renderer/src/components/LiveWorkDock', () => ({ LiveWorkDock: () => null }))
@@ -150,6 +152,29 @@ describe('the pane’s composer chips', () => {
     expect(chip).not.toBeNull()
     expect(chip?.tagName).toBe('SPAN')
     expect(chip?.getAttribute('aria-haspopup')).toBeNull()
+    expect(chip?.textContent).toContain('12%')
     act(() => root.unmount())
+  })
+
+  it('shows the ring at 0% before Hermes says how full the chat is', async () => {
+    chatState.context = undefined
+    try {
+      const { host, root } = await draw({ onBack: vi.fn(), onOpenChat: vi.fn() })
+      expect(host.querySelector('.composer .context-chip')?.textContent).toContain('0%')
+      act(() => root.unmount())
+    } finally {
+      chatState.context = { used: 12, max: 100, percent: 12 }
+    }
+  })
+
+  it('shows the reply speed chip, as the chat’s column does', async () => {
+    chatState.speed = { rate: 42, stale: false }
+    try {
+      const { host, root } = await draw({ onBack: vi.fn(), onOpenChat: vi.fn() })
+      expect(host.querySelector('.composer .reply-speed-chip')).not.toBeNull()
+      act(() => root.unmount())
+    } finally {
+      chatState.speed = undefined
+    }
   })
 })

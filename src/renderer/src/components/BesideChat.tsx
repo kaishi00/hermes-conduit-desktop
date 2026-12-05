@@ -190,6 +190,7 @@ export function BesideChatPane({
         commands={commands}
         approval={approvalMark(open)}
         context={open.context}
+        contextShown
         speed={replySpeeds.composer}
         promptCache={open.cacheWarmUntil}
         running={transcript.running}

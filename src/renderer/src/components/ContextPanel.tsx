@@ -82,7 +82,7 @@ export function ContextPanel({ chat, profile, running, onClose, onCompress, onAl
     }
     const onDown = (e: MouseEvent) => {
       const target = e.target as HTMLElement
-      if (panel.current && !panel.current.contains(target) && !target.closest?.('.context-chip')) onClose()
+      if (panel.current && !panel.current.contains(target) && !target.closest?.('.context-chip[aria-haspopup]')) onClose()
     }
     window.addEventListener('keydown', onKey)
     window.addEventListener('mousedown', onDown)
