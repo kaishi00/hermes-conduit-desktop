@@ -7640,6 +7640,8 @@ code.file-link:hover {
    so the row's text wraps there instead of widening the row. */
 .shown-card .meta {
   white-space: normal;
+  /* The timeline's day title sits in the head, not in one of the columns below, so it needs its own break chance. */
+  overflow-wrap: anywhere;
 }
 
 .shown-list li > div,

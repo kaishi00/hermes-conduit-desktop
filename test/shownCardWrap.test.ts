@@ -17,6 +17,8 @@ describe('a shown card’s detail text', () => {
   it('wraps inside the card, where `.meta` is one ellipsized line elsewhere', () => {
     const rule = bodies('.shown-card .meta').join('\n')
     expect(rule).toMatch(/white-space:\s*normal/)
+    // The timeline's day title is a `.meta` in the head, outside the columns below, so the card's `.meta` breaks too.
+    expect(rule).toMatch(/overflow-wrap:\s*anywhere/)
     // The app's own `.meta` rule itself stays a single line; only the card's wraps. (Not `bodies('.meta')`: that
     // would also pick `.hosts li > .meta`, another nowrap rule, and hide the base rule losing it.)
     const base = /(?:^|\n)\.meta\s*\{([^}]*)\}/.exec(css)
