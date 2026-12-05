@@ -30,7 +30,7 @@ import { cleanTitle } from '../state/text'
 import { notificationsEnabled, placedNotification, requestNotification, turnNotification, TurnReplies, type NotificationSpec } from '../state/notifications'
 import { readMuted } from '../state/chatMute'
 import { turnDecision } from '../state/quietTurns'
-import { gateway } from '../gateway'
+import { gateway, shownHostHttp } from '../gateway'
 
 import type { StagedAttachment } from '../state/attachments'
 import { CHAT_WINDOW_LIMIT, chatWindowTitle } from '@shared/chatWindows'
@@ -54,6 +54,8 @@ import { useChatCall } from './ChatCall'
 import { ChatHeader } from './ChatHeader'
 import { Icon } from './icons'
 import { useWindowChatMenu } from '../state/useWindowChatMenu'
+import { chatCategoryNames, useChatCategories } from '../state/chatCategories'
+import { ManageCategoriesSheet, promptDeleteChatCategory, promptRenameChatCategory } from './ManageCategoriesSheet'
 import { PanelTabs, workCount, type PanelTab } from './PanelTabs'
 import { ArtifactsPanel } from './ArtifactsPanel'
 import { FilesPanel } from './FilesPanel'
@@ -697,6 +699,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
   // A window's chat has no list row beside it, so its header's menu (issue 448, desktop issue 1244) has the row's lines
   // here (state/useWindowChatMenu). A bot's one chat and a workstream keep their names and aren't deleted from a list
   // either; a docked chat is its dashboard's.
+  const [managingCategories, setManagingCategories] = useState(false)
   const storedId = chat.storedId ?? (request.fresh ? null : request.id)
   const headerMenu = useWindowChatMenu({
     id: storedId,
@@ -708,7 +711,8 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
     setFolder,
     cwd: chat.cwd,
     on: !docked && !botChat && !workItem,
-    onRenamed: setRenamed
+    onRenamed: setRenamed,
+    onManageCategories: () => setManagingCategories(true)
   })
   // The composer's folder chip moves the chat to another folder (ChatFolder.tsx).
   const folderChip = useChatFolder({ on: !!chat.storedId, connected, host, profile, cwd: chat.cwd, title: chat.title, setFolder })
@@ -716,6 +720,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
   return (
     <div className="chat-window-page" style={{ ...(panelWidth !== null ? { '--panel-width': `${panelWidth}px` } : {}), '--browser-width': `${browserWidth}px` } as CSSProperties}>
       {folderChip.menus}
+      {managingCategories ? <WindowManageCategories host={host} connected={connected} onClose={() => setManagingCategories(false)} /> : null}
       <main className="chat chat-window-chat" ref={pane} aria-label={title}>
         <ChatHeader
           title={title}
@@ -994,5 +999,19 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
         <SharedBrowserPanel bot={browserBot} tabs={panelTabBar} onClose={() => openTab(null)} />
       ) : null}
     </div>
+  )
+}
+
+/** Manage Categories sheet for a pop-out chat window (desktop#1287), synced live with the window's menu and the main window. */
+function WindowManageCategories({ host, connected, onClose }: { host: string; connected: boolean; onClose: () => void }) {
+  const categoriesHttp = useMemo(() => shownHostHttp(host), [host])
+  const categories = useChatCategories(host, connected, categoriesHttp)
+  return (
+    <ManageCategoriesSheet
+      names={chatCategoryNames(categories.categories)}
+      onRename={name => promptRenameChatCategory(categories, name)}
+      onDelete={name => promptDeleteChatCategory(categories, name)}
+      onClose={onClose}
+    />
   )
 }

@@ -23,8 +23,8 @@ export interface ChatMenuSteps {
   done?: { on: boolean; toggle: () => void }
   /** Its mute (null when it has none), and the change: seconds, null until unmuted, 0 to unmute. */
   mute?: { now: ChatMute | null; set: (seconds: number | null) => void }
-  /** Category (issue 3658): the names, the one it's filed under, and the ways to file it. */
-  category?: { names: string[]; current: string | null; file: (name: string | null) => void; create: () => void }
+  /** Category (issue 3658, desktop#1287): the names, the one it's filed under, and the ways to file or manage them. */
+  category?: { names: string[]; current: string | null; file: (name: string | null) => void; create: () => void; manage?: () => void }
   /** Mark as read or unread, with its switch. */
   read?: { unread: boolean; toggle: () => void }
   rename?: () => void
@@ -37,11 +37,12 @@ export interface ChatMenuSteps {
   remove?: () => void
 }
 
-/** The Category step (issue 3658) for a row, from the host's filings; New Category asks for a name with `askName`. */
+/** The Category step (issue 3658, desktop#1287) for a row, from the host's filings; New Category asks for a name with `askName`. */
 export function categoryStep(
   control: { categories: ChatCategories; file: (row: Pick<ChatRow, 'id' | 'profile' | 'lineageRoot'>, name: string | null) => void },
   row: Pick<ChatRow, 'id' | 'profile' | 'lineageRoot'>,
-  askName: () => Promise<string | null | undefined>
+  askName: () => Promise<string | null | undefined>,
+  manage?: () => void
 ): NonNullable<ChatMenuSteps['category']> {
   return {
     names: chatCategoryNames(control.categories),
@@ -50,7 +51,8 @@ export function categoryStep(
     create: async () => {
       const name = cleanName(await askName())
       if (name) control.file(row, name)
-    }
+    },
+    manage
   }
 }
 
@@ -85,14 +87,15 @@ export function chatMenuItems(row: Pick<ChatRow, 'pinned' | 'id' | 'profile'>, s
     )
   }
   if (steps.category) {
-    const { names, current, file, create } = steps.category
+    const { names, current, file, create, manage } = steps.category
     items.push({
       key: 'category',
       label: t('Category'),
       items: () => [
         ...names.map(name => ({ key: `category:${name}`, label: `${current && current.toLowerCase() === name.toLowerCase() ? '✓ ' : ''}${name}`, onClick: () => file(name) })),
         { key: 'category-new', label: t('New Category…'), onClick: create },
-        ...(current ? [{ key: 'category-none', label: t('Remove from Category'), onClick: () => file(null) }] : [])
+        ...(current ? [{ key: 'category-none', label: t('Remove from Category'), onClick: () => file(null) }] : []),
+        ...(manage && names.length ? [{ key: 'category-manage', label: t('Manage Categories…'), onClick: manage }] : [])
       ]
     })
   }

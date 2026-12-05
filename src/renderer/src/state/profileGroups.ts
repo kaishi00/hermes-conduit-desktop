@@ -112,6 +112,15 @@ export function writeClosedSections(profiles: string[]): void {
   }
 }
 
+/** Keeps a folded section folded when its key changes (a renamed chat category). */
+export function renameClosedSection(oldKey: string, newKey: string): string[] | null {
+  const closed = readClosedSections()
+  if (!closed.includes(oldKey)) return null
+  const next = [...new Set(closed.map(k => (k === oldKey ? newKey : k)))]
+  writeClosedSections(next)
+  return next
+}
+
 const LEFT_OUT_KEY = 'conduit.allProfiles.leftOut'
 
 /**

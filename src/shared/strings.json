@@ -56968,5 +56968,50 @@
     "tr": "Conduit resmi kopyalayamadı.",
     "zh-Hans": "Conduit 无法复制图片。",
     "zh-Hant": "Conduit 無法複製圖片。"
+  },
+  "Manage Categories": {
+    "de": "Kategorien verwalten",
+    "es": "Gestionar categorías",
+    "fr": "Gérer les catégories",
+    "id": "Kelola Kategori",
+    "it": "Gestisci categorie",
+    "ja": "カテゴリを管理",
+    "ko": "카테고리 관리",
+    "pl": "Zarządzaj kategoriami",
+    "pt-BR": "Gerenciar categorias",
+    "ru": "Управление категориями",
+    "tr": "Kategorileri Yönet",
+    "zh-Hans": "管理类别",
+    "zh-Hant": "管理類別"
+  },
+  "Manage Categories…": {
+    "de": "Kategorien verwalten …",
+    "es": "Gestionar categorías…",
+    "fr": "Gérer les catégories…",
+    "id": "Kelola Kategori…",
+    "it": "Gestisci categorie…",
+    "ja": "カテゴリを管理…",
+    "ko": "카테고리 관리…",
+    "pl": "Zarządzaj kategoriami…",
+    "pt-BR": "Gerenciar categorias…",
+    "ru": "Управление категориями…",
+    "tr": "Kategorileri Yönet…",
+    "zh-Hans": "管理类别…",
+    "zh-Hant": "管理類別…"
+  },
+  "No categories yet.": {
+    "de": "Noch keine Kategorien.",
+    "es": "Aún no hay categorías.",
+    "fr": "Aucune catégorie pour le moment.",
+    "id": "Belum ada kategori.",
+    "it": "Nessuna categoria ancora.",
+    "ja": "カテゴリはまだありません。",
+    "ko": "아직 카테고리가 없습니다.",
+    "pl": "Nie ma jeszcze żadnych kategorii.",
+    "pt-BR": "Nenhuma categoria ainda.",
+    "ru": "Категорий пока нет.",
+    "tr": "Henüz kategori yok.",
+    "zh-Hans": "还没有类别。",
+    "zh-Hant": "尚未建立類別。"
   }
 }

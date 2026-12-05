@@ -37,6 +37,7 @@ import { SortableContext, rectSortingStrategy, verticalListSortingStrategy } fro
 import { DragArea, SortableButton, onlyVertical } from "./Sortable";
 import { categorySections, movingCategory, renamingCategory, refileTiles, sameCategory, cleanName, useFoldedCategories, type CategorySection } from "../state/botCategories";
 import { ask, askText } from "../state/dialogs";
+import { ManageCategoriesSheet } from "./ManageCategoriesSheet";
 
 
 /** What a bot's right-click menu can do, besides Edit Bot. */
@@ -366,7 +367,8 @@ export function BotsHome({
     null,
   );
   /** A heading's menu: Rename…, Move Earlier and Later, Delete Category. */
-  const [headingMenu, setHeadingMenu] = useState<{ name: string; x: number; y: number } | null>(null);
+  const [headingMenu, setHeadingMenu] = useState<{ name: string; x: number; y: number; fromRight?: boolean } | null>(null);
+  const [managingCategories, setManagingCategories] = useState(false);
   /** A group chat's menu: Group Settings, Category (`sub`: its items showing), Move Earlier and Later, Disband Group. */
   const [roomMenu, setRoomMenu] = useState<{ roomId: string; x: number; y: number; sub?: boolean } | null>(null);
   useEffect(() => {
@@ -681,6 +683,11 @@ export function BotsHome({
           {t("Remove from Category")}
         </button>
       ) : null}
+      {onEdit && categoryNames.length ? (
+        <button role="menuitem" disabled={busy} onClick={() => { setMenu(null); setManagingCategories(true); }}>
+          {t("Manage Categories…")}
+        </button>
+      ) : null}
     </>
   );
   const fileRoom = async (roomId: string, name: string | null | "new") => {
@@ -773,6 +780,11 @@ export function BotsHome({
                   {t("Remove from Category")}
                 </button>
               ) : null}
+              {onEdit && categoryNames.length ? (
+                <button role="menuitem" data-room-menu="manage-categories" disabled={busy} onClick={() => { setRoomMenu(null); setManagingCategories(true); }}>
+                  {t("Manage Categories…")}
+                </button>
+              ) : null}
             </div>
           ) : null}
         </Fragment>,
@@ -799,7 +811,7 @@ export function BotsHome({
       );
     }
     const runs = [top, order, end].filter((run) => run.length);
-    const rows = top.length + (order.length ? 3 : 0) + end.length + runs.length + (roomMenu.sub ? categoryNames.length + 2 : 0);
+    const rows = top.length + (order.length ? 3 : 0) + end.length + runs.length + (roomMenu.sub ? categoryNames.length + 2 + (onEdit && categoryNames.length ? 1 : 0) : 0);
     return (
       <div className="host-menu row-menu" role="menu" aria-label={menuRoom.name} data-room-menu="menu" style={{ left: Math.min(roomMenu.x, window.innerWidth - 200), top: Math.max(8, Math.min(roomMenu.y, window.innerHeight - 36 * rows)) }}>
         {runs.flatMap((run, i) => (i ? [<div key={`sep${i}`} className="host-menu-sep" role="separator" />, ...run] : run))}
@@ -808,8 +820,9 @@ export function BotsHome({
   })() : null;
   const headingMenuEl = headingMenu ? (() => {
     const at = categoryNames.findIndex((name) => sameCategory(name, headingMenu.name));
+    const left = Math.max(8, Math.min(headingMenu.fromRight ? headingMenu.x - 180 : headingMenu.x, window.innerWidth - 200));
     return (
-      <div className="host-menu row-menu" role="menu" style={{ left: Math.min(headingMenu.x, window.innerWidth - 200), top: Math.min(headingMenu.y, window.innerHeight - 160) }}>
+      <div className="host-menu row-menu" role="menu" aria-label={headingMenu.name} style={{ left, top: Math.max(8, Math.min(headingMenu.y, window.innerHeight - 160)) }}>
         <button role="menuitem" disabled={busy} onClick={() => void renameCategory(headingMenu.name)}>
           {t("Rename…")}
         </button>
@@ -832,25 +845,28 @@ export function BotsHome({
       ? section.items.reduce((sum, tile) => sum + ((tile.own ? work?.get(tile.bot.name) : otherWork?.get(keptWorkKey(tile.host, tile.bot.name)))?.needsYou ?? 0), 0)
       : 0;
     const title = section.name ?? t("Other");
+    const editable = !!(section.name && onEdit && categories);
+    const menuOpen = !!(section.name && headingMenu && sameCategory(headingMenu.name, section.name));
     return (
       <DropZone
         id={`heading:${section.key}`}
         data={{ zone: "heading", name: section.name, sectionKey: section.key }}
         className={`bot-side-section-head bot-category-head${headingTarget === section.key ? " drop-target" : ""}`}
+        onContextMenu={
+          editable
+            ? (e) => {
+                e.preventDefault();
+                setMenu(null);
+                setRoomMenu(null);
+                setHeadingMenu({ name: section.name!, x: e.clientX, y: e.clientY });
+              }
+            : undefined
+        }
       >
         <button
           className="bot-category-toggle"
           aria-expanded={!isFolded}
           onClick={() => toggleFold(section.key)}
-          onContextMenu={
-            section.name && onEdit && categories
-              ? (e) => {
-                  e.preventDefault();
-                  setMenu(null);
-                  setHeadingMenu({ name: section.name!, x: e.clientX, y: e.clientY });
-                }
-              : undefined
-          }
         >
           <Icon name={isFolded ? "chevron" : "chevronDown"} />
           <h2>{title}</h2>
@@ -864,6 +880,29 @@ export function BotsHome({
           </span>
         ) : null}
         {waiting ? <span className="bot-category-waiting" title={t("Needs you")}>{waiting}</span> : null}
+        {editable ? (
+          <button
+            type="button"
+            className="sect-more bot-category-more"
+            aria-label={t("More")}
+            title={t("More")}
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            onClick={(e) => {
+              e.stopPropagation();
+              setMenu(null);
+              setRoomMenu(null);
+              const box = e.currentTarget.getBoundingClientRect();
+              setHeadingMenu((current) =>
+                current && sameCategory(current.name, section.name!)
+                  ? null
+                  : { name: section.name!, x: box.right, y: box.bottom + 4, fromRight: true },
+              );
+            }}
+          >
+            <Icon name="more" />
+          </button>
+        ) : null}
       </DropZone>
     );
   };
@@ -1339,6 +1378,15 @@ export function BotsHome({
       {draftForm}
       </DragArea>
       {menuEl}
+      {managingCategories && categories ? (
+        <ManageCategoriesSheet
+          names={categoryNames}
+          busy={busy}
+          onRename={renameCategory}
+          onDelete={deleteCategory}
+          onClose={() => setManagingCategories(false)}
+        />
+      ) : null}
     </section>
   );
 
@@ -1364,10 +1412,10 @@ function FaceDrop({ tileKey, center = false, children }: { tileKey: string; cent
 }
 
 /** A category's heading: a bot or group chat dropped on it files there. */
-function DropZone({ id, data, className, children }: { id: string; data: Record<string, unknown>; className: string; children: ReactNode }) {
+function DropZone({ id, data, className, onContextMenu, children }: { id: string; data: Record<string, unknown>; className: string; onContextMenu?: (e: MouseEvent) => void; children: ReactNode }) {
   const { setNodeRef } = useDroppable({ id, data });
   return (
-    <div ref={setNodeRef} className={className}>
+    <div ref={setNodeRef} className={className} onContextMenu={onContextMenu}>
       {children}
     </div>
   );

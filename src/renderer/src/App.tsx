@@ -226,7 +226,8 @@ import {
   KEPT_BOTS_CHANGED
 } from './state/keptHosts'
 import { categoryFiler, categoryPatch, refilingRooms, useCategoryOrder, useRoomCategories } from './state/botCategories'
-import { forgetChatCategory, useChatCategories } from './state/chatCategories'
+import { chatCategoryNames, forgetChatCategory, useChatCategories } from './state/chatCategories'
+import { ManageCategoriesSheet, promptDeleteChatCategory, promptRenameChatCategory } from './components/ManageCategoriesSheet'
 import { StepSummarySettings } from './components/StepSummarySettings'
 import { ReplySpeedSetting } from './components/ReplySpeedSetting'
 import { CronReportSetting } from './components/CronReportSetting'
@@ -894,6 +895,7 @@ function Shell({
   // host, so each is pinned to its own: a queued one is refused after a switch rather than landing on the next (issue 1024).
   const categoriesHttp = useMemo(() => shownHostHttp(status.url ?? ''), [status.url])
   const chatCategories = useChatCategories(status.url ?? '', connected, categoriesHttp)
+  const [managingChatCategories, setManagingChatCategories] = useState(false)
   const roomOrder = useSyncedOrder(status.url ?? '', connected, prefsHttp, 'rooms')
   const orderedRoster = useMemo(() => (roster.bots ? orderedBots(roster.bots, botOrder.order) : null), [roster.bots, botOrder.order])
   const glowBots = useMemo(() => [...(roster.bots ?? []), ...roster.hidden], [roster.bots, roster.hidden])
@@ -2150,7 +2152,7 @@ function Shell({
         to: target => void moveToProject(row, target),
         folder: more?.folder
       },
-      category: categoryStep(chatCategories, row, () => askText(t('New Category'), '', { confirm: t('Create'), maxLength: 40 })),
+      category: categoryStep(chatCategories, row, () => askText(t('New Category'), '', { confirm: t('Create'), maxLength: 40 }), () => setManagingChatCategories(true)),
       read: { unread: isRowUnread(marks, row), toggle: () => toggleRead(row) },
       copy: copyToClipboard,
       exportChat: connected ? () => void exportChat(row.id, row.profile, row.title, tell) : undefined,
@@ -3624,6 +3626,7 @@ function Shell({
                   onOpenOther={selectOtherRow}
                   onHide={() => hideList(true)}
                   categories={chatCategories}
+                  onManageCategories={() => setManagingChatCategories(true)}
                   footer={offerIphone.shown ? <IPhoneAppCard onDone={offerIphone.done} /> : null}
                 />
               )}
@@ -4300,6 +4303,14 @@ function Shell({
       ) : null}
       {pickingProject ? <HeaderMenu menu={projectMenu} title={t('Project')} items={projectItems} /> : null}
       {folderChip.menus}
+      {managingChatCategories ? (
+        <ManageCategoriesSheet
+          names={chatCategoryNames(chatCategories.categories)}
+          onRename={name => promptRenameChatCategory(chatCategories, name)}
+          onDelete={name => promptDeleteChatCategory(chatCategories, name)}
+          onClose={() => setManagingChatCategories(false)}
+        />
+      ) : null}
       {newProjectOpen && pickingProject ? (
         <div className="shortcuts-backdrop" onClick={() => setNewProjectOpen(false)}>
           <div className="shortcuts-sheet link-sheet new-project-sheet" role="dialog" aria-modal="true" aria-label={t('New Project')} onClick={e => e.stopPropagation()}>

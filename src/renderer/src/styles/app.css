@@ -12828,6 +12828,108 @@ button.secondary.danger {
   transform: rotate(-90deg);
 }
 
+/* Category headings (desktop#1287): the fold toggle and its visible ⋯ menu button sit side by side. */
+.sect-head {
+  display: flex;
+  align-items: center;
+  padding: 10px 6px 2px 0;
+}
+
+.sect-head .sect.sect-profile {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+  padding: 4px 4px 4px 12px;
+}
+
+.sect-more {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-3);
+  opacity: 0.65;
+  cursor: pointer;
+  transition: opacity 0.12s ease, background 0.12s ease, color 0.12s ease;
+}
+
+.sect-head:hover .sect-more,
+.bot-category-head:hover .sect-more,
+.sect-more:hover,
+.sect-more:focus-visible,
+.sect-more[aria-expanded='true'] {
+  opacity: 1;
+  color: var(--text);
+}
+
+.sect-more:hover,
+.sect-more:focus-visible,
+.sect-more[aria-expanded='true'] {
+  background: var(--surface-hover, rgba(127, 127, 127, 0.14));
+}
+
+.sect-more svg {
+  width: 14px;
+  height: 14px;
+}
+
+.bot-category-more {
+  width: 22px;
+  height: 22px;
+}
+
+/* Manage Categories sheet (desktop#1287): rename and delete categories in one list. */
+.manage-categories-sheet {
+  width: min(440px, 100%);
+}
+
+.manage-categories-list {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+}
+
+.manage-categories-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+
+.manage-categories-row:first-child {
+  border-top: 0;
+}
+
+.manage-categories-icon {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  color: var(--text-3);
+}
+
+.manage-categories-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.manage-categories-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+}
+
 /* A voice job's nest under the call or chat it came from (the phone's nests, #556). */
 .nest-toggle {
   display: flex;

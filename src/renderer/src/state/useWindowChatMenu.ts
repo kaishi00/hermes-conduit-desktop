@@ -47,9 +47,11 @@ export interface WindowChatMenuChat {
   on: boolean
   /** Renamed from this menu: the window shows the new name. */
   onRenamed: (name: string) => void
+  /** Opens Manage Categories from Category › (desktop#1287). */
+  onManageCategories?: () => void
 }
 
-export function useWindowChatMenu({ id, profile, title, lineageRoot, host, connected, setFolder, cwd, on, onRenamed }: WindowChatMenuChat): HeaderMenuItem[] | undefined {
+export function useWindowChatMenu({ id, profile, title, lineageRoot, host, connected, setFolder, cwd, on, onRenamed, onManageCategories }: WindowChatMenuChat): HeaderMenuItem[] | undefined {
   const active = on && !!id && connected
   const categoriesHttp = useMemo(() => shownHostHttp(host), [host])
   const categories = useChatCategories(host, active, categoriesHttp)
@@ -71,7 +73,7 @@ export function useWindowChatMenu({ id, profile, title, lineageRoot, host, conne
   return chatMenuItems(row, {
     done: chatDone.available ? { on: isDone(chatDone.marks, row), toggle: () => chatDone.toggle(row) } : undefined,
     mute: chatMute.available ? { now: muteOf(chatMute.mutes, row), set: seconds => chatMute.setMute(row, seconds) } : undefined,
-    category: categoryStep(categories, row, () => askText(t('New Category'), '', { confirm: t('Create'), maxLength: 40 })),
+    category: categoryStep(categories, row, () => askText(t('New Category'), '', { confirm: t('Create'), maxLength: 40 }), onManageCategories),
     rename: async () => {
       const name = (await askText(t('Rename'), title))?.trim()
       if (!name || name === title) return
