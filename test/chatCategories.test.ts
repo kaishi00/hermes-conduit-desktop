@@ -300,4 +300,116 @@ describe('chat categories (issue 3658)', () => {
       act(() => root.unmount())
     }
   })
+
+  it('clears unsent after a successful PUT on partial setItem failure and keeps renames across reconnect and delete (desktop#1296)', async () => {
+    const hostKey = 'conduit.chatCategories.partial'
+    const unsentKey = `${hostKey}.unsent`
+    localStorage.setItem(hostKey, JSON.stringify({ order: ['Work'], chats: { default: { a: 'Work', b: 'Work' } } }))
+    let syncedCopy: ChatCategories = { order: ['Work'], chats: { default: { a: 'Work', b: 'Work' } } }
+    let offline = false
+    const http = vi.fn(async (method: string) => {
+      if (method === 'GET') return { values: { 'chats.categories': { value: syncedCopy } } }
+      if (offline) throw new Error('offline')
+      return {}
+    })
+    const realSetItem = Storage.prototype.setItem
+    // Partial quota failure: the larger categories payload fails while the 1-byte .unsent flag still persists.
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+      if (key === hostKey) throw new DOMException('QuotaExceededError', 'QuotaExceededError')
+      return realSetItem.call(this, key, value)
+    })
+    let control: ReturnType<typeof useChatCategories> | undefined
+    const Probe = ({ connected }: { connected: boolean }) => {
+      control = useChatCategories('partial', connected, http)
+      return null
+    }
+    const root = createRoot(document.createElement('div'))
+    const flush = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+    try {
+      await act(async () => root.render(createElement(Probe, { connected: true })))
+      await flush()
+      http.mockClear()
+
+      // Rename while connected: PUT succeeds with Job and clears the persisted .unsent flag.
+      await act(async () => control!.rename('Work', 'Job'))
+      await flush()
+      expect(http).toHaveBeenCalledWith('PUT', expect.any(String), expect.objectContaining({ changes: { 'chats.categories': { order: ['Job'], chats: { default: { a: 'Job', b: 'Job' } } } } }))
+      expect(localStorage.getItem(unsentKey)).toBeNull()
+
+      // Deleting a chat afterward uses in-memory state (keeps Job, drops only b) instead of reverting to stale Work.
+      http.mockClear()
+      await act(async () => forgetChatCategory('partial', { id: 'b' }, http))
+      await flush()
+      expect(control!.categories.chats).toEqual({ default: { a: 'Job' } })
+      expect(http).toHaveBeenCalledWith('PUT', expect.any(String), expect.objectContaining({ changes: { 'chats.categories': { order: ['Job'], chats: { default: { a: 'Job' } } } } }))
+      expect(localStorage.getItem(unsentKey)).toBeNull()
+
+      // Reconnecting after a successful send reads the phone's newer synced copy instead of re-PUTting stale Work.
+      syncedCopy = { order: ['Job'], chats: { default: { a: 'Job', p: 'FromPhone' } } }
+      http.mockClear()
+      await act(async () => root.render(createElement(Probe, { connected: false })))
+      await act(async () => root.render(createElement(Probe, { connected: true })))
+      await flush()
+      expect(http).toHaveBeenCalledWith('GET', expect.any(String))
+      expect(http).not.toHaveBeenCalledWith('PUT', expect.any(String), expect.anything())
+      expect(control!.categories.chats).toEqual(syncedCopy.chats)
+
+      // Rename while offline with partial setItem failure: reconnect PUTs the new in-memory rename (not stale storage).
+      offline = true
+      await act(async () => root.render(createElement(Probe, { connected: false })))
+      await act(async () => control!.rename('Job', 'Clients'))
+      await flush()
+      expect(localStorage.getItem(unsentKey)).toBe('1')
+      offline = false
+      http.mockClear()
+      await act(async () => root.render(createElement(Probe, { connected: true })))
+      await flush()
+      expect(http).toHaveBeenCalledWith(
+        'PUT',
+        expect.any(String),
+        expect.objectContaining({ changes: { 'chats.categories': { order: ['Clients'], chats: { default: { a: 'Clients', p: 'FromPhone' } } } } })
+      )
+      expect(localStorage.getItem(unsentKey)).toBeNull()
+    } finally {
+      setItemSpy.mockRestore()
+      act(() => root.unmount())
+    }
+  })
+
+  it('keeps an offline change made under total setItem failure from being overwritten on reconnect (desktop#1296)', async () => {
+    const hostKey = 'conduit.chatCategories.totalfail'
+    localStorage.setItem(hostKey, JSON.stringify({ order: ['Work'], chats: { default: { a: 'Work' } } }))
+    let offline = true
+    const http = vi.fn(async (method: string) => {
+      if (method === 'GET') return { values: { 'chats.categories': { value: { order: ['Work'], chats: { default: { a: 'Work' } } } } } }
+      if (offline) throw new Error('offline')
+      return {}
+    })
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('QuotaExceededError', 'QuotaExceededError')
+    })
+    let control: ReturnType<typeof useChatCategories> | undefined
+    const Probe = ({ connected }: { connected: boolean }) => {
+      control = useChatCategories('totalfail', connected, http)
+      return null
+    }
+    const root = createRoot(document.createElement('div'))
+    const flush = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+    try {
+      await act(async () => root.render(createElement(Probe, { connected: false })))
+      await act(async () => control!.rename('Work', 'Job'))
+      await flush()
+      offline = false
+      http.mockClear()
+      await act(async () => root.render(createElement(Probe, { connected: true })))
+      await flush()
+      // Sent via PUT (in-memory unsent set), not overwritten by reconnect GET.
+      expect(http).toHaveBeenCalledWith('PUT', expect.any(String), expect.objectContaining({ changes: { 'chats.categories': { order: ['Job'], chats: { default: { a: 'Job' } } } } }))
+      expect(http).not.toHaveBeenCalledWith('GET', expect.any(String))
+      expect(control!.categories.chats).toEqual({ default: { a: 'Job' } })
+    } finally {
+      setItemSpy.mockRestore()
+      act(() => root.unmount())
+    }
+  })
 })
