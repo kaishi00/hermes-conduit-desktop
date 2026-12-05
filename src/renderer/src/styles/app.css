@@ -464,7 +464,7 @@ a:hover {
   white-space: nowrap;
 }
 
-/* Categories as chips: All and a chip per category above the list, scrolling sideways when they don't fit. */
+/* Chips above the list: All, Unread, Active now and a chip per category, scrolling sideways when they don't fit. */
 .category-chips {
   display: flex;
   gap: 6px;
@@ -508,8 +508,8 @@ a:hover {
   font-weight: 600;
 }
 
-/* Unread sits between All and the categories, set a little apart: it narrows whichever of them is chosen. */
-.category-chip-unread {
+/* Unread and Active sit between All and the categories, set a little apart: they narrow whichever category is chosen. */
+.category-chip-status-end {
   margin-right: 6px;
 }
 

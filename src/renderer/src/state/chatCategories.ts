@@ -334,8 +334,9 @@ export function useChatCategories(host: string, connected: boolean, http: Http) 
 export type ChatCategoriesControl = ReturnType<typeof useChatCategories>
 
 /**
- * Categories as chips: a choice kept on this computer, like Chat width, for a list that stays newest first with a
- * chip per category above it instead of a heading per category. Headings stay the default (the phone's way).
+ * Chips above the list: a choice kept on this computer, like Chat width, for a list that stays newest first with
+ * All, Unread and Active now above it, then a chip per category instead of a heading per category. Headings stay
+ * the default (the phone's way).
  */
 const CHIPS_KEY = 'conduit.chatCategories.chips'
 const CHIP_KEY = 'conduit.chatCategories.chip'

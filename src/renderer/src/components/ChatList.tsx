@@ -549,37 +549,43 @@ export function ChatList({
   // search or a lookup lists every match by day.
   const filedCategories = categories?.categories
   const hasFiled = !!filedCategories && Object.keys(filedCategories.chats).length > 0
-  // Categories as chips (Filter menu, kept on this computer): the list stays newest first, a chip per category above
-  // it counts that category's unread and waiting chats, and a chip chosen lists only its chats.
+  // Chips above the list (Filter menu, kept on this computer): All, Unread and Active, then a chip per category in
+  // place of the headings. The list stays newest first; Unread and Active are the Filter menu's statuses in one click,
+  // a category chip lists only its chats, and one of each combines.
   const [chipsOn, setChipsOn] = useState(readCategoryChips)
   const [keptChip, setKeptChip] = useState(readCategoryChip)
-  const usesChips = chipsOn && !grouped && hasFiled
+  const usesChips = chipsOn && !grouped && !!marks
   const chips = useMemo(
     () =>
-      usesChips && filedCategories
+      usesChips && hasFiled && filedCategories
         ? categoryChips(
             inShown.filter(r => !isOther(r)),
             filedCategories,
             { unread: r => !!marks && isUnread(marks, r), waiting: r => waitingIds.has(r.id) }
           )
         : [],
-    [usesChips, filedCategories, inShown, marks, waitingIds]
+    [usesChips, hasFiled, filedCategories, inShown, marks, waitingIds]
   )
   const chosenChip = usesChips ? chosenCategoryChip(keptChip, chips) : null
   const pickChip = (name: string | null) => {
     setKeptChip(name)
     writeCategoryChip(name)
   }
-  // The Unread chip beside All: the Filter menu's Unread status in one click, counting the unread chats under the
-  // category chosen (or every category's under All).
+  // Unread is the Unread status; Active is Running and Needs approval together: the chats being worked on now.
   const unreadChipOn = active.includes('unread')
-  const unreadChipCount = useMemo(
-    () =>
-      usesChips && filterContext && filedCategories
-        ? selectRows(inShown, ['unread'], filterContext).filter(r => !chosenChip || inChatCategory(filedCategories, r, chosenChip)).length
-        : 0,
-    [usesChips, filterContext, filedCategories, inShown, chosenChip]
-  )
+  const activeChipOn = active.includes('running') && active.includes('waiting')
+  const statusChip = (chip: 'unread' | 'active' | null) => {
+    const rest = selection.filter(k => k !== 'unread' && k !== 'running' && k !== 'waiting')
+    setSelection(chip === 'unread' ? [...rest, 'unread'] : chip === 'active' ? [...rest, 'running', 'waiting'] : rest)
+  }
+  const { unreadChipCount, activeChipCount } = useMemo(() => {
+    if (!usesChips || !filterContext) return { unreadChipCount: 0, activeChipCount: 0 }
+    const under = (list: ChatRow[]) => (chosenChip && filedCategories ? list.filter(r => inChatCategory(filedCategories, r, chosenChip)) : list)
+    return {
+      unreadChipCount: under(selectRows(inShown, ['unread'], filterContext)).length,
+      activeChipCount: under(selectRows(inShown, ['running', 'waiting'], filterContext)).length
+    }
+  }, [usesChips, filterContext, filedCategories, inShown, chosenChip])
   const categorizes = !usesChips && !grouped && hasFiled && !query.trim() && !looksUp
   const categoryOpenId = categorizes ? selectedId : null
   const { sections, listed, allowed, pinnedSection, nesting, hidesEverything } = useMemo(() => {
@@ -1016,14 +1022,10 @@ export function ChatList({
                 : undefined
             }
             categoryChips={chipsOn}
-            onCategoryChips={
-              hasFiled
-                ? on => {
-                    setChipsOn(on)
-                    writeCategoryChips(on)
-                  }
-                : undefined
-            }
+            onCategoryChips={on => {
+              setChipsOn(on)
+              writeCategoryChips(on)
+            }}
             open={filterOpen}
             onOpen={setFilterOpen}
             onNeedsYou={onNeedsYou}
@@ -1052,25 +1054,44 @@ export function ChatList({
           </button>
         </div>
       ) : null}
-      {chips.length ? (
-        <div className="category-chips" role="group" aria-label={t('Category')}>
-          <button aria-pressed={!chosenChip} className={`category-chip${chosenChip ? '' : ' on'}`} onClick={() => pickChip(null)}>
-            {t('All')}
+      {usesChips ? (
+        <div className="category-chips" role="group" aria-label={t('Chips above the list')}>
+          {(() => {
+            const allOn = !chosenChip && !unreadChipOn && !activeChipOn
+            return (
+              <button
+                aria-pressed={allOn}
+                className={`category-chip${allOn ? ' on' : ''}`}
+                onClick={() => {
+                  pickChip(null)
+                  statusChip(null)
+                }}
+              >
+                {t('All')}
+              </button>
+            )
+          })()}
+          <button aria-pressed={unreadChipOn} className={`category-chip${unreadChipOn ? ' on' : ''}`} onClick={() => statusChip(unreadChipOn ? null : 'unread')}>
+            {t('Unread')}
+            {unreadChipCount ? (
+              <span className="category-chip-count" role="img" aria-label={t('{count} unread', { count: unreadChipCount })}>
+                {unreadChipCount}
+              </span>
+            ) : null}
           </button>
-          {marks ? (
-            <button
-              aria-pressed={unreadChipOn}
-              className={`category-chip category-chip-unread${unreadChipOn ? ' on' : ''}`}
-              onClick={() => setSelection(settingFilter(selection, 'unread', !unreadChipOn))}
-            >
-              {t('Unread')}
-              {unreadChipCount ? (
-                <span className="category-chip-count" role="img" aria-label={t('{count} unread', { count: unreadChipCount })}>
-                  {unreadChipCount}
-                </span>
-              ) : null}
-            </button>
-          ) : null}
+          <button
+            aria-pressed={activeChipOn}
+            className={`category-chip category-chip-status-end${activeChipOn ? ' on' : ''}`}
+            title={t('Running or waiting on you')}
+            onClick={() => statusChip(activeChipOn ? null : 'active')}
+          >
+            {t('Active now')}
+            {activeChipCount ? (
+              <span className="category-chip-count" role="img" aria-label={t('{count} running or waiting on you', { count: activeChipCount })}>
+                {activeChipCount}
+              </span>
+            ) : null}
+          </button>
           {chips.map(chip => {
             const on = chosenChip === chip.name
             return (

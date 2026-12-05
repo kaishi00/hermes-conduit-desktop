@@ -63,7 +63,7 @@ afterEach(() => {
 
 const filed: ChatCategories = { order: ['Work', 'Home'], chats: { default: { a: 'Work', b: 'Home', c: 'work' } } }
 
-describe('categories as chips: the pure parts', () => {
+describe('chips above the list: the pure parts', () => {
   it('makes a chip per category with chats, in the headings order, counting unread and waiting once each', () => {
     const rows = [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }]
     const chips = categoryChips(rows, filed, { unread: r => r.id === 'a' || r.id === 'c', waiting: r => r.id === 'c' })
@@ -102,7 +102,7 @@ describe('categories as chips: the pure parts', () => {
   })
 })
 
-describe('categories as chips: the chat list', () => {
+describe('chips above the list: the chat list', () => {
   const now = Date.now()
   const rows = [
     { id: 'a', title: 'Alpha', activeAt: now, pinned: false, unread: true },
@@ -146,7 +146,7 @@ describe('categories as chips: the chat list', () => {
   it('lists every chat newest first under All, with chips counting unread and waiting chats and a tag on each filed chat', async () => {
     writeCategoryChips(true)
     await renderList()
-    expect(chipLabels()).toEqual(['All', 'Unread1', 'Work11', 'Home'])
+    expect(chipLabels()).toEqual(['All', 'Unread1', 'Active now1', 'Work11', 'Home'])
     expect(host.querySelector('.category-chip.on')!.textContent).toBe('All')
     expect(titles()).toEqual(['Alpha', 'Beta', 'Unfiled', 'Waits'])
     expect(host.querySelectorAll('.sect-more')).toHaveLength(0)
@@ -186,11 +186,34 @@ describe('categories as chips: the chat list', () => {
     await click([...host.querySelectorAll('.category-chip')].find(el => el.textContent?.startsWith('Home')))
     expect(titles()).toEqual([])
     expect(unread().textContent).toBe('Unread')
-    await click(host.querySelector('.category-chip[aria-pressed="false"]'))
-    await click(unread())
+    await click([...host.querySelectorAll('.category-chip')].find(el => el.textContent === 'All'))
     expect(unread().getAttribute('aria-pressed')).toBe('false')
+    expect(readCategoryChip()).toBeNull()
     expect(titles()).toEqual(['Alpha', 'Beta', 'Unfiled', 'Waits'])
     expect(await accessibilityViolations(host)).toEqual([])
+  })
+
+  it('lists the chats running or waiting on the person from Active now, which takes Unread’s place', async () => {
+    writeCategoryChips(true)
+    await renderList({ runningIds: new Set(['b']) })
+    const chip = (label: string) => [...host.querySelectorAll('.category-chip')].find(el => el.textContent?.startsWith(label))!
+    expect(chip('Active now').textContent).toBe('Active now2')
+    await click(chip('Unread'))
+    await click(chip('Active now'))
+    expect(chip('Unread').getAttribute('aria-pressed')).toBe('false')
+    expect(chip('Active now').getAttribute('aria-pressed')).toBe('true')
+    expect(titles()).toEqual(['Beta', 'Waits'])
+    await click(chip('Work'))
+    expect(titles()).toEqual(['Waits'])
+    expect(await accessibilityViolations(host)).toEqual([])
+  })
+
+  it('shows All, Unread and Active now with no categories, and keeps the day sections', async () => {
+    writeCategoryChips(true)
+    await renderList({ categories: { categories: { order: [], chats: {} }, set: () => {}, file: () => {}, rename: () => {}, remove: () => {}, move: () => {} } })
+    expect(chipLabels()).toEqual(['All', 'Unread1', 'Active now1'])
+    expect(host.querySelectorAll('.row-category')).toHaveLength(0)
+    expect(titles()).toEqual(['Alpha', 'Beta', 'Unfiled', 'Waits'])
   })
 
   it('marks a chip’s unread chats read from its menu, leaving the waiting ones', async () => {
@@ -209,15 +232,14 @@ describe('categories as chips: the chat list', () => {
     expect(toggled).toEqual(['a'])
   })
 
-  it('offers Categories as chips in the Filter menu once a chat is filed', async () => {
+  it('offers Chips above the list in the Filter menu, off by default', async () => {
     await renderList({ categories: { categories: { order: [], chats: {} }, set: () => {}, file: () => {}, rename: () => {}, remove: () => {}, move: () => {} } })
     await click(host.querySelector('.filter-button'))
-    expect(host.textContent).not.toContain('Categories as chips')
-    await renderList()
-    const item = [...host.querySelectorAll('[role="menuitemcheckbox"]')].find(el => el.textContent?.includes('Categories as chips'))
+    const item = [...host.querySelectorAll('[role="menuitemcheckbox"]')].find(el => el.textContent?.includes('Chips above the list'))
     expect(item?.getAttribute('aria-checked')).toBe('false')
     await click(item)
     expect(readCategoryChips()).toBe(true)
     expect(host.querySelector('.category-chips')).not.toBeNull()
+    expect(await accessibilityViolations(host)).toEqual([])
   })
 })

@@ -35,7 +35,7 @@ export interface SourceChoices {
  * All, which clears them, closes it. Needs you leads it, every profile's
  * waits; Projects opens a page of the profile's projects to untick, and
  * Show in Chats one of its sources, both of which All leaves as they are. Archived opens the manually archived chats, and
- * Group by profile sits at its foot while the list shows every profile, below Categories as chips once a chat is filed.
+ * Group by profile sits at its foot while the list shows every profile, below Chips above the list.
  */
 export function ChatFilterMenu({
   selection,
@@ -73,7 +73,7 @@ export function ChatFilterMenu({
   /** Offered under All with two or more profiles. */
   groupByProfile?: boolean
   onGroupByProfile?: (on: boolean) => void
-  /** Categories as chips instead of headings, offered once a chat is filed. */
+  /** Chips above the list (All, Unread, Active now, then the categories in place of their headings). */
   categoryChips?: boolean
   onCategoryChips?: (on: boolean) => void
   open: boolean
@@ -288,7 +288,7 @@ export function ChatFilterMenu({
               <span className="filter-check" aria-hidden="true">
                 {categoryChips ? '✓' : ''}
               </span>
-              <span className="filter-label">{t('Categories as chips')}</span>
+              <span className="filter-label">{t('Chips above the list')}</span>
             </button>
           ) : null}
           {onGroupByProfile ? (

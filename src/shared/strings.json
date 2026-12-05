@@ -57494,21 +57494,6 @@
     "zh-Hans": "无法检查部分实时语音模式。",
     "zh-Hant": "無法檢查部分即時語音模式。"
   },
-  "Categories as chips": {
-    "de": "Kategorien als Chips",
-    "es": "Categorías como chips",
-    "fr": "Catégories en pastilles",
-    "id": "Kategori sebagai chip",
-    "it": "Categorie come chip",
-    "ja": "カテゴリをチップで表示",
-    "ko": "카테고리를 칩으로 표시",
-    "pl": "Kategorie jako etykiety",
-    "pt-BR": "Categorias como chips",
-    "ru": "Категории как метки",
-    "tr": "Kategoriler etiket olarak",
-    "zh-Hans": "以标签显示分类",
-    "zh-Hant": "以標籤顯示分類"
-  },
   "Mark All as Read": {
     "de": "Alle als gelesen markieren",
     "es": "Marcar todo como leído",
@@ -57553,5 +57538,65 @@
     "tr": "{count} sizi bekliyor",
     "zh-Hans": "{count} 项等你处理",
     "zh-Hant": "{count} 項等你處理"
+  },
+  "Chips above the list": {
+    "de": "Chips über der Liste",
+    "es": "Chips sobre la lista",
+    "fr": "Pastilles au-dessus de la liste",
+    "id": "Chip di atas daftar",
+    "it": "Chip sopra l’elenco",
+    "ja": "リストの上にチップを表示",
+    "ko": "목록 위에 칩 표시",
+    "pl": "Etykiety nad listą",
+    "pt-BR": "Chips acima da lista",
+    "ru": "Метки над списком",
+    "tr": "Listenin üstünde etiketler",
+    "zh-Hans": "在列表上方显示标签",
+    "zh-Hant": "在列表上方顯示標籤"
+  },
+  "Active now": {
+    "de": "Gerade aktiv",
+    "es": "Activos ahora",
+    "fr": "Actives maintenant",
+    "id": "Aktif sekarang",
+    "it": "Attive ora",
+    "ja": "進行中",
+    "ko": "지금 진행 중",
+    "pl": "Teraz aktywne",
+    "pt-BR": "Ativos agora",
+    "ru": "Сейчас в работе",
+    "tr": "Şu an etkin",
+    "zh-Hans": "进行中",
+    "zh-Hant": "進行中"
+  },
+  "Running or waiting on you": {
+    "de": "Läuft oder wartet auf dich",
+    "es": "En curso o esperando tu respuesta",
+    "fr": "En cours ou en attente de vous",
+    "id": "Berjalan atau menunggu Anda",
+    "it": "In corso o in attesa di te",
+    "ja": "実行中、またはあなたの対応待ち",
+    "ko": "실행 중이거나 기다리는 중",
+    "pl": "W toku lub czeka na Ciebie",
+    "pt-BR": "Em execução ou aguardando você",
+    "ru": "В работе или ждут вас",
+    "tr": "Çalışıyor veya sizi bekliyor",
+    "zh-Hans": "运行中或等你处理",
+    "zh-Hant": "執行中或等你處理"
+  },
+  "{count} running or waiting on you": {
+    "de": "{count} laufen oder warten auf dich",
+    "es": "{count} en curso o esperando tu respuesta",
+    "fr": "{count} en cours ou en attente de vous",
+    "id": "{count} berjalan atau menunggu Anda",
+    "it": "{count} in corso o in attesa di te",
+    "ja": "実行中または対応待ち {count}件",
+    "ko": "실행 중이거나 기다리는 항목 {count}개",
+    "pl": "W toku lub czeka na Ciebie: {count}",
+    "pt-BR": "{count} em execução ou aguardando você",
+    "ru": "В работе или ждут вас: {count}",
+    "tr": "{count} çalışıyor veya sizi bekliyor",
+    "zh-Hans": "{count} 项运行中或等你处理",
+    "zh-Hant": "{count} 項執行中或等你處理"
   }
 }
