@@ -40,6 +40,15 @@ describe('what Pulse learned', () => {
     expect(parsePreference({ scope: 'quiet', value: 'date', effect: -0.8, pushes: 6 })?.scope).toBe('quiet')
   })
 
+  it("lists when a kind's pushes wait, from its habits (plugin 0.237.0)", () => {
+    const habit = parsePreference({ scope: 'habit', value: 'followup', quiet: ['morning', 'night'], acts_in: ['evening'] })
+    expect(habit?.quietParts).toEqual(['morning'])
+    expect(preferenceDetail(habit!, 'en')).toBe('No notifications in the morning · You act on them in the evening')
+    expect(subject('habit', 'followup', '')).toBe('When “Follow-ups” cards notify you')
+    // Nothing quiet: nothing to list.
+    expect(parsePreference({ scope: 'habit', value: 'date', quiet: [], acts_in: [] })).toBeNull()
+  })
+
   it('reads what was left out and why', () => {
     const entries = parseLeftOut({
       left_out: [
