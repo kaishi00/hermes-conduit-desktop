@@ -16,6 +16,8 @@ import {
   doItBots,
   doItMessage,
   doItOpensOwnChat,
+  learnedDoItTarget,
+  likeLastTimeText,
   hasChat,
   heading,
   isCleared,
@@ -195,8 +197,10 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
   const doIt = (card: PulseCard, ask?: LookAction, pick?: DoItTarget) => {
     setNote(null)
     const profile = card.profile || feed?.profile || 'default'
-    // Settings > Pulse > Do it's bot, for a card that doesn't open its own chat, unless the menu picked.
-    const savedName = (pick || doItOpensOwnChat(card)) ? null : savedDoItBot()
+    // Where Do it last got a card of the kind done comes first (Eric, 2026-12-05), unless the menu picked.
+    const learned = pick ? undefined : learnedDoItTarget(card, menuBots)
+    // Settings > Pulse > Do it's bot, for a card that doesn't open its own chat, unless the menu picked or Do it learned.
+    const savedName = (pick || learned || doItOpensOwnChat(card)) ? null : savedDoItBot()
     // Before the bot list is read, never a new chat in the saved bot's place; a read that failed is tried again.
     if (savedName && !bots) {
       onReloadBots?.()
@@ -211,7 +215,7 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
       return
     }
     const picked: DoItTarget | undefined =
-      pick ?? (saved ? { kind: 'bot', name: saved.name, chatId: saved.botChatId ?? '', title: saved.title } : undefined)
+      pick ?? learned ?? (saved ? { kind: 'bot', name: saved.name, chatId: saved.botChatId ?? '', title: saved.title } : undefined)
     // A pick's Ask leaves its own words in the composer (0.150.0).
     const words = doItMessage(card, ask?.value, picked)
     // A card whose chat is a messaging platform's or gone quiet gets a new chat (issue 3827),
@@ -241,6 +245,8 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
     const cleared = isCleared(card) || replaced
     const isBusy = busy.has(card.id)
     const progress = cleared ? null : inProgressText(card, Date.now(), language)
+    // Do it goes where it last got a card like this done (notifier 0.235.0).
+    const likeLine = cleared || !canAct(card) ? null : likeLastTimeText(card, learnedDoItTarget(card, menuBots), savedDoItBot())
     const reason = backReason(card, Date.now(), language) ?? card.why
     const looked = lookedText(card, language)
     const explains = !!(reason || looked)
@@ -309,6 +315,7 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
         {place === 'under' || place === 'side' ? shape : null}
         {card.quote && !cleared && look?.body.shape !== 'promise' ? <p className="pulse-quote">“{card.quote}”</p> : null}
         {progress ? <p className="pulse-progress">{progress}</p> : null}
+        {likeLine ? <p className="meta pulse-like">{likeLine}</p> : null}
         {hasChat(card) ? (
           <button
             className="pulse-source"

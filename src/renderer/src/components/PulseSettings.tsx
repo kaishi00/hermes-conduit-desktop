@@ -358,6 +358,9 @@ export function PulseSettings({
                 "Where Do it opens for a card from no chat, such as one from your calendar, and for one from a messaging app's chat or a chat quiet for three days: a new chat, or a bot's Bot Chat. Right-click Do it to pick another for one card, its own chat included."
               )}
             </p>
+            {capabilities?.includes('pulse_do_it_like') ? (
+              <p className="meta">{t('Once Do it gets a card done somewhere, cards of that kind go there first, and the card says so.')}</p>
+            ) : null}
           </section>
 
           <section className="pset-section">

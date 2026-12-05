@@ -30,6 +30,11 @@ export interface PulseCard {
    * platform's chat, "idle" for one quiet for three days. Do it opens a new chat in its place.
    */
   doItElsewhere?: string
+  /**
+   * Where Do it went the last time it got a card of this kind done (notifier 0.235.0): Do it goes there first, ahead
+   * of Settings > Pulse's bot (Eric, 2026-12-05).
+   */
+  doItLike?: DoItLike
   itemId?: number
   /** A report item's topic ("date", "promise", "deadline"…). */
   topic: string
@@ -157,6 +162,7 @@ export function parseCard(raw: unknown): PulseCard | null {
     chatTitle: str(row.chat_title),
     kanbanTask: typeof row.kanban_task === 'string' ? row.kanban_task : undefined,
     doItElsewhere: str(row.do_it_elsewhere) || undefined,
+    doItLike: doItLike(row.do_it_like),
     itemId: int(row.item_id),
     topic: str(row.topic),
     createdAt: when(row.created_at),
@@ -243,6 +249,47 @@ export type DoItTarget = { kind: 'own' } | { kind: 'new' } | { kind: 'bot'; name
 /** A bot Do it can go to: one the Bots list shows that has its Bot Chat, which acted names. */
 export const doItBots = <B extends { name: string; title: string; botChatId?: string; hidden?: boolean }>(bots: readonly B[] | null | undefined) =>
   (bots ?? []).filter(bot => !bot.hidden && !!bot.botChatId)
+
+/** Where Do it last got a card of a kind done, as the feed's "do_it_like" says: a bot's Bot Chat (its profile, "" for the main one), a new chat, or the card's own chat. */
+export type DoItLike = { route: 'bot' | 'new' | 'own'; profile: string }
+
+function doItLike(value: unknown): DoItLike | undefined {
+  if (!value || typeof value !== 'object') return undefined
+  const { route, profile } = value as { route?: unknown; profile?: unknown }
+  if (route !== 'bot' && route !== 'new' && route !== 'own') return undefined
+  return { route, profile: typeof profile === 'string' ? profile : '' }
+}
+
+/**
+ * Where Do it goes for `card` with no pick of the user's: where it last got a card of the kind done (`doItLike`), while
+ * that place is still there (the bot one of `bots`, the card's own chat one it has); undefined otherwise, and Settings >
+ * Pulse's bot.
+ */
+export function learnedDoItTarget<B extends { name: string; title: string; botChatId?: string; hidden?: boolean; isDefault?: boolean }>(
+  card: PulseCard,
+  bots: readonly B[] | null | undefined
+): DoItTarget | undefined {
+  const like = card.doItLike
+  if (!like) return undefined
+  if (like.route === 'new') return { kind: 'new' }
+  if (like.route === 'own') return hasChat(card) ? { kind: 'own' } : undefined
+  const bot = doItBots(bots).find(b => (like.profile ? b.name === like.profile : !!b.isDefault))
+  return bot ? { kind: 'bot', name: bot.name, chatId: bot.botChatId ?? '', title: bot.title } : undefined
+}
+
+/**
+ * The line a card shows when Do it goes where it last got the kind done and that isn't where it would go otherwise
+ * (`saved`: Settings > Pulse's bot); null when it isn't.
+ */
+export function likeLastTimeText(card: PulseCard, learned: DoItTarget | undefined, saved: string | null): string | null {
+  if (!learned) return null
+  const ownByDefault = doItOpensOwnChat(card)
+  const usualBot = ownByDefault ? null : saved
+  if (learned.kind === 'bot')
+    return usualBot === learned.name ? null : t("Do it goes to {name}'s Bot Chat, like last time", { name: learned.title })
+  if (learned.kind === 'new') return ownByDefault || usualBot ? t('Do it opens a new chat, like last time') : null
+  return ownByDefault ? null : t('Do it opens its chat, like last time')
+}
 
 /**
  * What Do it leaves in the composer (`words`: an Ask's, else the card's reminder), and in a chat
