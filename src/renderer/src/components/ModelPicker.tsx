@@ -10,7 +10,7 @@ import { EditModelsButton, ModelVisibilityEditor } from './ModelVisibilityEditor
 import { useModelCatalog } from '../state/modelCatalog'
 import { ModelCatalogNote, RefreshModelsButton } from './ModelCatalogNote'
 import { ask } from '../state/dialogs'
-import { ModelCard, PickRow, ProviderHeader, ReasoningBars, SwitchRow, TypedIdRow } from './ModelSheet'
+import { ModelCard, PickRow, ProviderHeader, QuickPickTiles, ReasoningSteps, SwitchRow, TypedIdRow } from './ModelSheet'
 import { APPROVAL_MODES, approvalModeOf, approvalModeTitle, type ApprovalMode } from '../state/approvalMode'
 
 interface Props {
@@ -147,7 +147,7 @@ export function ModelPicker({ chat, profile, defaultModel, onClose, setModel, se
     }
   }
 
-  function row(model: string, provider: string, withProvider: boolean, index?: number) {
+  function row(model: string, provider: string, withProvider: boolean, index?: number, tile?: boolean) {
     const key = `${provider}/${model}`
     const lit = index !== undefined && index === highlight
     return (
@@ -165,6 +165,7 @@ export function ModelPicker({ chat, profile, defaultModel, onClose, setModel, se
         onPick={() => void pick(model, provider)}
         onPin={() => quick.toggle({ model, provider })}
         rowRef={lit ? node => (highlighted.current = node) : undefined}
+        tile={tile}
       />
     )
   }
@@ -187,7 +188,7 @@ export function ModelPicker({ chat, profile, defaultModel, onClose, setModel, se
         </>
       }
     >
-      <ReasoningBars levels={REASONING_LEVELS} value={reasoning} unsetTitle={reasoning ? undefined : t('Default')} disabled={!!busy} onPick={level => void apply('reasoning', () => setReasoning(level))} />
+      <ReasoningSteps levels={REASONING_LEVELS} value={reasoning} unsetTitle={reasoning ? undefined : t('Default')} disabled={!!busy} onPick={level => void apply('reasoning', () => setReasoning(level))} />
     </ModelCard>
   )
 
@@ -282,12 +283,10 @@ export function ModelPicker({ chat, profile, defaultModel, onClose, setModel, se
             ) : (
               <>
                 {pinned.length || recent.length ? (
-                  <section className="model-group-card" aria-label={t('Quick picks')}>
-                    {pinned.length ? <div className="model-group-name">{t('Pinned')}</div> : null}
-                    {pinned.map(p => row(p.model, p.provider, true))}
-                    {recent.length ? <div className="model-group-name">{t('Recent')}</div> : null}
-                    {recent.map(p => row(p.model, p.provider, true))}
-                  </section>
+                  <QuickPickTiles>
+                    {pinned.map(p => row(p.model, p.provider, true, undefined, true))}
+                    {recent.map(p => row(p.model, p.provider, true, undefined, true))}
+                  </QuickPickTiles>
                 ) : null}
                 <ModelCatalogNote catalog={catalog} />
                 <button className="model-all-providers" onClick={() => setAllProviders(true)}>

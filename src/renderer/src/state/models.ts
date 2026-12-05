@@ -39,6 +39,20 @@ export function reasoningTitle(level: string): string {
   }
 }
 
+/** A level's short name, for the reasoning's row of steps where the full names don't fit. */
+export function reasoningShortTitle(level: string): string {
+  switch (level) {
+    case 'minimal':
+      return t('Min')
+    case 'medium':
+      return t('Med')
+    case 'xhigh':
+      return t('XHigh')
+    default:
+      return reasoningTitle(level)
+  }
+}
+
 /**
  * Each provider with the models that match `query`: every word must be in
  * the provider's name or the model's id. A provider whose name matches

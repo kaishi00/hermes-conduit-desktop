@@ -1,6 +1,6 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { t } from '@shared/i18n'
-import { reasoningTitle, type ModelProviderRow } from '../state/models'
+import { reasoningShortTitle, reasoningTitle, type ModelProviderRow } from '../state/models'
 import { providerQuotaLine } from '../state/usage'
 import { ProviderLogo } from './ProviderLogo'
 import { Icon } from './icons'
@@ -9,7 +9,7 @@ import { Spinner } from './Spinner'
 /**
  * The parts the Model panel and every setting's Model page share, after the
  * phone's Model sheet (Eric 2026-11-20, option A): the model in use as a card
- * with its provider's logo, the reasoning as rising bars, rows that name their
+ * with its provider's logo, the reasoning as a row of named steps, rows that name their
  * provider with its logo, and the providers closed, each with its logo,
  * count and quota.
  */
@@ -74,11 +74,12 @@ export function ModelCard({
 }
 
 /**
- * The reasoning as one bar per level, rising from the first to the last, as
- * on the phone: a click picks a bar, a drag across them follows the pointer
- * and sends the level once, on release; ← → move it from the keyboard.
+ * The reasoning as a row of named steps, Off to the highest level the setting
+ * offers, the level picked in the accent colour and named with its place above
+ * the row (layout B of desktop issue 1158, Eric 2026-12-05). A click picks a
+ * step; the arrow keys, Home and End move along the row.
  */
-export function ReasoningBars({
+export function ReasoningSteps({
   levels,
   value,
   disabled,
@@ -92,52 +93,26 @@ export function ReasoningBars({
   /** What no level reads as (a setting that follows another's), shown in place of a level. */
   unsetTitle?: string
 }) {
-  const strip = useRef<HTMLDivElement>(null)
-  const [dragging, setDragging] = useState<number | null>(null)
   const index = levels.indexOf(value)
-  const shown = dragging ?? index
-  const title = shown >= 0 ? reasoningTitle(levels[shown]!) : (unsetTitle ?? (value ? reasoningTitle(value) : ''))
-  const at = (x: number) => {
-    const box = strip.current?.getBoundingClientRect()
-    if (!box || !box.width) return 0
-    return Math.min(levels.length - 1, Math.max(0, Math.floor(((x - box.left) / box.width) * levels.length)))
-  }
+  const title = index >= 0
+    ? t('{level} · step {n} of {count}', { level: reasoningTitle(levels[index]!), n: index + 1, count: levels.length })
+    : (unsetTitle ?? (value ? reasoningTitle(value) : ''))
   const step = (to: number) => {
     const next = Math.min(levels.length - 1, Math.max(0, to))
     if (next !== index) onPick(levels[next]!)
   }
   return (
-    <div className="reasoning-bars">
-      <div className="reasoning-bars-head">
+    <div className="reasoning-steps">
+      <div className="reasoning-steps-head">
         <span>{t('Reasoning')}</span>
         <b>{title}</b>
       </div>
       <div
-        ref={strip}
-        className={`reasoning-bars-strip${disabled ? ' disabled' : ''}`}
-        role="slider"
+        className={`reasoning-steps-row${disabled ? ' disabled' : ''}`}
+        role="radiogroup"
         tabIndex={disabled ? -1 : 0}
         aria-label={t('Reasoning')}
-        aria-valuemin={0}
-        aria-valuemax={levels.length - 1}
-        aria-valuenow={index >= 0 ? index : undefined}
-        aria-valuetext={title}
         aria-disabled={disabled || undefined}
-        onPointerDown={e => {
-          if (disabled || e.button !== 0) return
-          e.currentTarget.setPointerCapture(e.pointerId)
-          setDragging(at(e.clientX))
-        }}
-        onPointerMove={e => {
-          if (dragging !== null) setDragging(at(e.clientX))
-        }}
-        onPointerUp={e => {
-          if (dragging === null) return
-          const level = at(e.clientX)
-          setDragging(null)
-          if (level !== index) onPick(levels[level]!)
-        }}
-        onPointerCancel={() => setDragging(null)}
         onKeyDown={e => {
           if (disabled) return
           const moves: Record<string, number> = { ArrowLeft: index - 1, ArrowDown: index - 1, ArrowRight: index + 1, ArrowUp: index + 1, Home: 0, End: levels.length - 1 }
@@ -153,17 +128,20 @@ export function ReasoningBars({
         }}
       >
         {levels.map((level, i) => (
-          <span
+          <button
             key={level}
-            className={`reasoning-bar${i < shown ? ' below' : i === shown ? ' on' : ''}`}
-            style={{ height: `${28 + (72 * i) / Math.max(1, levels.length - 1)}%` }}
+            type="button"
+            role="radio"
+            tabIndex={-1}
+            aria-checked={i === index}
+            className={`reasoning-step${i === index ? ' on' : ''}`}
             title={reasoningTitle(level)}
-          />
+            disabled={disabled}
+            onClick={() => step(i)}
+          >
+            {reasoningShortTitle(level)}
+          </button>
         ))}
-      </div>
-      <div className="reasoning-bars-ends" aria-hidden="true">
-        <span>{reasoningTitle(levels[0]!)}</span>
-        <span>{reasoningTitle(levels[levels.length - 1]!)}</span>
       </div>
     </div>
   )
@@ -183,7 +161,8 @@ export function PickRow({
   hidden,
   onPick,
   onPin,
-  rowRef
+  rowRef,
+  tile
 }: {
   model: string
   provider: string
@@ -199,10 +178,44 @@ export function PickRow({
   onPick: () => void
   onPin: () => void
   rowRef?: (node: HTMLDivElement | null) => void
+  /** Drawn as a tile of the Pinned and recent grid (desktop issue 1158, layout B): logo and Pin on top, the model over its provider. */
+  tile?: boolean
 }) {
   const name = providerName(providers, provider)
   // Several providers serve one model, so Pin names both.
   const label = withProvider ? `${model}, ${name}` : model
+  const pin = (
+    <button
+      className={`pick-row-pin${pinned ? ' pinned' : ''}`}
+      aria-label={pinned ? t('Unpin {name}', { name: label }) : t('Pin {name}', { name: label })}
+      title={pinned ? t('Unpin') : t('Pin')}
+      aria-pressed={pinned}
+      onClick={onPin}
+    >
+      <Icon name="pin" />
+    </button>
+  )
+  if (tile) {
+    return (
+      <div ref={rowRef} className={`pick-tile-wrap${on ? ' on' : ''}${highlighted ? ' highlighted' : ''}`}>
+        <button className="pick-tile" aria-pressed={on} disabled={disabled} onClick={onPick}>
+          <span className="pick-row-logo" aria-hidden="true">
+            <ProviderLogo slug={provider} title={name} size={16} />
+          </span>
+          <span className="pick-tile-name" title={model}>
+            {model}
+          </span>
+          <span className="pick-tile-provider" title={name}>
+            {name}
+          </span>
+        </button>
+        <span className="pick-tile-corner">
+          {busy ? <Spinner /> : on ? <Icon name="check" className="pick-row-check" /> : null}
+          {pin}
+        </span>
+      </div>
+    )
+  }
   return (
     <div ref={rowRef} className={`pick-row-wrap${on ? ' on' : ''}${highlighted ? ' highlighted' : ''}`}>
       <button className="pick-row" aria-pressed={on} disabled={disabled} onClick={onPick}>
@@ -224,16 +237,18 @@ export function PickRow({
         </span>
         {busy ? <Spinner /> : on ? <Icon name="check" className="pick-row-check" /> : null}
       </button>
-      <button
-        className={`pick-row-pin${pinned ? ' pinned' : ''}`}
-        aria-label={pinned ? t('Unpin {name}', { name: label }) : t('Pin {name}', { name: label })}
-        title={pinned ? t('Unpin') : t('Pin')}
-        aria-pressed={pinned}
-        onClick={onPin}
-      >
-        <Icon name="pin" />
-      </button>
+      {pin}
     </div>
+  )
+}
+
+/** Pinned and recent models as one grid of tiles, two to a row (desktop issue 1158, layout B). */
+export function QuickPickTiles({ children }: { children: ReactNode }) {
+  return (
+    <section className="model-quick-tiles" aria-label={t('Quick picks')}>
+      <div className="model-group-name">{t('Pinned and recent')}</div>
+      <div className="model-quick-grid">{children}</div>
+    </section>
   )
 }
 
