@@ -13,7 +13,8 @@ const chatState = vi.hoisted(() => ({
   send: null as null | ((...args: unknown[]) => Promise<unknown>),
   sendQueuedNow: null as null | ((...args: unknown[]) => Promise<void>),
   context: { used: 12, max: 100, percent: 12 } as unknown,
-  speed: undefined as undefined | { rate: number; stale: boolean }
+  speed: undefined as undefined | { rate: number; stale: boolean },
+  planAlert: null as null | { tone: 'low' | 'out'; text: string }
 }))
 vi.mock('../src/renderer/src/state/useChat', () => ({
   useChat: () => ({
@@ -40,6 +41,7 @@ vi.mock('../src/renderer/src/state/transcriptStore', () => ({
 }))
 vi.mock('../src/renderer/src/state/useReplySpeeds', () => ({ useReplySpeeds: () => ({ rows: {}, composer: chatState.speed }) }))
 vi.mock('../src/renderer/src/state/useCommands', () => ({ useCommands: () => [] }))
+vi.mock('../src/renderer/src/state/planLimits', () => ({ RING_FRESH_MS: 0, usePlanLimits: () => ({ inUse: null, others: [], alert: chatState.planAlert }) }))
 vi.mock('../src/renderer/src/state/useLiveWork', () => ({ useLiveWork: () => null }))
 vi.mock('../src/renderer/src/components/LiveWorkDock', () => ({ LiveWorkDock: () => null }))
 vi.mock('../src/renderer/src/components/Transcript', () => ({
@@ -164,6 +166,19 @@ describe('the pane’s composer chips', () => {
       act(() => root.unmount())
     } finally {
       chatState.context = { used: 12, max: 100, percent: 12 }
+    }
+  })
+
+  it('puts the provider dot and its line on the ring, as the chat’s column does', async () => {
+    chatState.planAlert = { tone: 'low', text: 'Anthropic: 12% left' }
+    try {
+      const { host, root } = await draw({ onBack: vi.fn(), onOpenChat: vi.fn() })
+      const chip = host.querySelector('.composer .context-chip')
+      expect(chip?.querySelector('.plan-dot.low')).not.toBeNull()
+      expect(chip?.getAttribute('title')).toContain('Anthropic: 12% left')
+      act(() => root.unmount())
+    } finally {
+      chatState.planAlert = null
     }
   })
 

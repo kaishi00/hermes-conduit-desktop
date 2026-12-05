@@ -5,6 +5,7 @@ import { useTranscript } from '../state/transcriptStore'
 import type { ChatDisplay } from '../state/display'
 import { prefillRequest, Transcript } from './Transcript'
 import { useReplySpeeds } from '../state/useReplySpeeds'
+import { RING_FRESH_MS, usePlanLimits } from '../state/planLimits'
 import { Icon } from './icons'
 import { useMouseBack } from '../state/mouseBack'
 import { Composer } from './Composer'
@@ -94,6 +95,8 @@ export function BesideChatPane({
   const transcript = useTranscript(transcriptStore)
   const replySpeeds = useReplySpeeds(open.storedId ?? open.liveId, chat.profile, connected, transcript.running)
   const commands = useCommands(chat.profile, connected)
+  // The ring's provider dot and line, as the chat's own column has (hermes-conduit issue 3847).
+  const planLimits = usePlanLimits(chat.profile, open.provider, transcript.running, RING_FRESH_MS, connected)
   // A turn running in the gateway, on hermes dashboard, and the gateway's queue, which the dock's forwarded rows follow (liveWork.ts).
   const liveWork = useLiveWork(open.storedId ?? null, chat.profile, connected && !sessionAuthority, transcript.running, queue.some(row => row.readOnly), applyLiveWork)
   const [quote, setQuote] = useState<QuoteRequest | null>(null)
@@ -191,6 +194,7 @@ export function BesideChatPane({
         approval={approvalMark(open)}
         context={open.context}
         contextShown
+        planAlert={planLimits.alert}
         speed={replySpeeds.composer}
         promptCache={open.cacheWarmUntil}
         running={transcript.running}

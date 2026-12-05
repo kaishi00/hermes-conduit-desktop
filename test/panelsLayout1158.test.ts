@@ -187,6 +187,29 @@ describe('the Context panel, layout A with the cache pill', () => {
     expect(host.querySelector('.context-bar')?.getAttribute('aria-label')).toBe('Window usage')
     unmount()
   })
+  it('stays open for a press on the ring that opens it, and closes for a ring shown only (the Beside pane\'s)', async () => {
+    let closed = 0
+    const opener = document.createElement('button')
+    opener.className = 'chip chip-button context-chip'
+    opener.setAttribute('aria-haspopup', 'dialog')
+    opener.setAttribute('aria-label', 'Context: 12% full')
+    const shownOnly = document.createElement('span')
+    shownOnly.className = 'chip context-chip'
+    document.body.append(opener, shownOnly)
+    const { unmount } = await mount('ContextPanel', {
+      chat: { messages: [], liveId: 'live-1', storedId: 'stored-1', model: 'm', provider: 'p' },
+      running: false,
+      onClose: () => { closed += 1 },
+      onCompress: () => undefined
+    })
+    act(() => { opener.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })) })
+    expect(closed).toBe(0)
+    act(() => { shownOnly.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })) })
+    expect(closed).toBe(1)
+    unmount()
+    opener.remove()
+    shownOnly.remove()
+  })
 })
 
 describe('a settings Model page, layout B', () => {

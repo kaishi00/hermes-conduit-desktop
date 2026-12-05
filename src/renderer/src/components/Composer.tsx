@@ -1227,8 +1227,8 @@ export function Composer({
           {onContext ? (
             <button
               className="chip chip-button context-chip"
-              title={[t('Context: {percent}% full', { percent: Math.round(context?.percent ?? 0) }), planAlert?.text].filter(Boolean).join('\n')}
-              aria-label={[t('Context: {percent}% full', { percent: Math.round(context?.percent ?? 0) }), planAlert?.text].filter(Boolean).join('. ')}
+              title={[t('Context: {percent}% full', { percent: contextPercent }), planAlert?.text].filter(Boolean).join('\n')}
+              aria-label={[t('Context: {percent}% full', { percent: contextPercent }), planAlert?.text].filter(Boolean).join('. ')}
               aria-haspopup="dialog"
               disabled={disabled}
               onClick={onContext}
@@ -1302,7 +1302,7 @@ export function Composer({
               >
                 …
                 {/* The ring folds into this chip at the last fold, so its dot does too (hermes-conduit issue 3847). */}
-                {planAlert && onContext ? <span className={`plan-dot ${planAlert.tone}`} /> : null}
+                {planAlert && (onContext || contextShown) ? <span className={`plan-dot ${planAlert.tone}`} /> : null}
               </button>
               {moreMenu && allFolded ? (
                 <div className="host-menu message-menu composer-more-menu" role="menu" aria-label={t('More')}>
