@@ -22,6 +22,7 @@ export function SelectGroup(_props: { id: string; label: ReactNode; children?: R
 type Props = {
   value: string | number
   onChange: (value: string) => void
+  onOpen?: () => void
   children: ReactNode
   disabled?: boolean
   className?: string
@@ -110,7 +111,7 @@ function Segments({ value, onChange, children, disabled, title, id, ...aria }: P
   )
 }
 
-function Menu({ value, onChange, children, disabled, className, title, id, shownLabel, ...aria }: Props) {
+function Menu({ value, onChange, onOpen, children, disabled, className, title, id, shownLabel, ...aria }: Props) {
   const rows = selectOptions(children)
   const current = String(value)
   const shown = shownOption(rows, current)
@@ -124,6 +125,7 @@ function Menu({ value, onChange, children, disabled, className, title, id, shown
 
   function openMenu() {
     if (disabled || rows.length === 0) return
+    onOpen?.()
     const at = rows.findIndex(row => row.value === current)
     setActive(at >= 0 && !rows[at].disabled ? at : stepOption(rows, -1, 1))
     setOpen(true)

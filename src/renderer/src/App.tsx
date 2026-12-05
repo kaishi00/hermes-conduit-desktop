@@ -4728,7 +4728,7 @@ function Settings({
           <dl className="settings-card">
             <dt data-setting="voice.mode">{t('Voice mode')}</dt>
             <dd>
-              <VoiceModeSettings profile={profile} speaksWith={speaksWithTitle} onOpen={setVoicePage} />
+              <VoiceModeSettings host={status.phase === 'open' ? status.url : undefined} profile={profile} speaksWith={speaksWithTitle} onOpen={setVoicePage} />
             </dd>
             <dt data-setting="voice.readAloud">{t('Read Aloud')}</dt>
             <dd>

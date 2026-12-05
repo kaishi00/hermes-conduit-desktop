@@ -57373,5 +57373,20 @@
     "tr": "Menüsü için bir bota sağ tıklayın. Taşımak için sürükleyin.",
     "zh-Hans": "右键点按机器人可打开菜单。拖动可移动它。",
     "zh-Hant": "右鍵點按機器人可打開選單。拖移可移動它。"
+  },
+  "Couldn't check some live voice modes.": {
+    "de": "Einige Live-Sprachmodi konnten nicht geprüft werden.",
+    "es": "No se pudieron comprobar algunos modos de voz en directo.",
+    "fr": "Impossible de vérifier certains modes vocaux en direct.",
+    "id": "Beberapa mode suara live tidak dapat diperiksa.",
+    "it": "Impossibile verificare alcune modalità vocali dal vivo.",
+    "ja": "一部のライブ音声モードを確認できませんでした。",
+    "ko": "일부 실시간 음성 모드를 확인할 수 없습니다.",
+    "pl": "Nie udało się sprawdzić niektórych trybów głosowych na żywo.",
+    "pt-BR": "Não foi possível verificar alguns modos de voz ao vivo.",
+    "ru": "Не удалось проверить некоторые голосовые режимы реального времени.",
+    "tr": "Bazı canlı ses modları kontrol edilemedi.",
+    "zh-Hans": "无法检查部分实时语音模式。",
+    "zh-Hant": "無法檢查部分即時語音模式。"
   }
 }

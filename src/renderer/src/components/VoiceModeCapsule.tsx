@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { t } from '@shared/i18n'
 import { Icon } from './icons'
-import { VOICE_MODES, voiceModeTitle, type VoiceMode } from '../state/gptLive'
+import { voiceModeTitle, type VoiceMode } from '../state/gptLive'
+import { voiceModeCheckMessage, type VoiceModeChoices } from '../state/voiceModeAvailability'
 
 /**
  * The mode menu on a call, after the phone's VoiceModeCapsule: the call's
@@ -9,8 +10,9 @@ import { VOICE_MODES, voiceModeTitle, type VoiceMode } from '../state/gptLive'
  * that mode, in the same chat, and Voice settings keep it; the call's own
  * mode leaves the call as it is.
  */
-export function VoiceModeCapsule({ mode, onPick }: { mode: VoiceMode; onPick: (mode: VoiceMode) => void }) {
+export function VoiceModeCapsule({ mode, choices, onPick }: { mode: VoiceMode; choices: VoiceModeChoices; onPick: (mode: VoiceMode) => void }) {
   const [open, setOpen] = useState(false)
+  const check = voiceModeCheckMessage(choices)
   useEffect(() => {
     if (!open) return
     const close = () => setOpen(false)
@@ -32,7 +34,8 @@ export function VoiceModeCapsule({ mode, onPick }: { mode: VoiceMode; onPick: (m
         aria-expanded={open}
         onClick={e => {
           e.stopPropagation()
-          setOpen(o => !o)
+          if (!open) choices.refresh()
+          setOpen(!open)
         }}
       >
         {voiceModeTitle(mode)}
@@ -40,7 +43,7 @@ export function VoiceModeCapsule({ mode, onPick }: { mode: VoiceMode; onPick: (m
       </button>
       {open ? (
         <div className="host-menu message-menu voice-mode-menu" role="menu" aria-label={t('Voice mode')}>
-          {VOICE_MODES.map(choice => (
+          {choices.modes.map(choice => (
             <button
               key={choice}
               role="menuitemradio"
@@ -54,6 +57,7 @@ export function VoiceModeCapsule({ mode, onPick }: { mode: VoiceMode; onPick: (m
               {voiceModeTitle(choice)}
             </button>
           ))}
+          {check ? <button role="menuitem" disabled>{check}</button> : null}
         </div>
       ) : null}
     </span>

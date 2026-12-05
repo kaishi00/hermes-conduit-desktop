@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useKeptStatus } from '../state/useKeptStatus'
+import { useVoiceModeChoices, voiceModeCheckMessage } from '../state/voiceModeAvailability'
 import { locale, t } from '@shared/i18n'
 import {
   API_VOICES,
@@ -19,9 +20,11 @@ import {
   setSendsPersona,
   setVoiceMode,
   VOICE_MODE_EVENT,
+  VOICE_MODES,
   sendsMemory,
   sendsPersona,
   voiceMode,
+  voiceModeTitle,
   withProfile,
   type Availability,
   type Billing,
@@ -99,19 +102,26 @@ export function VoiceLink({ label, detail, setting, onOpen }: { label: string; d
  * page of their own.
  */
 export function VoiceModeSettings({
+  host,
   profile,
   speaksWith,
   onOpen
 }: {
+  host?: string
   profile?: string
   /** What Speaks with is set to, in a word or two. */
   speaksWith: string
   onOpen: (page: 'listens' | 'speaks') => void
 }) {
-  const [mode, setMode] = useState<VoiceMode>(voiceMode)
+  const [selectedMode, setSelectedMode] = useState<VoiceMode>(voiceMode)
+  const [setupMode, setSetupMode] = useState<VoiceMode | null>(null)
+  const mode = setupMode ?? selectedMode
   const [geminiSearch, setGeminiSearch] = useState<SearchMode>(() => searchMode('gemini'))
   const [qwenSearch, setQwenSearch] = useState<SearchMode>(() => searchMode('qwen'))
   const [billing, setBilling] = useState<Billing>(gptLiveBilling)
+  const choices = useVoiceModeChoices(host, profile, billing)
+  const otherModes = VOICE_MODES.filter(choice => !choices.modes.includes(choice))
+  const check = voiceModeCheckMessage(choices)
   const status = useKeptStatus<Availability>(mode === 'gpt', withProfile(STATUS_PATH, profile), body => availability(body, billing), { timeout: 12_000, variant: billing })
   const [voice, setVoice] = useState(() => gptLiveVoice(gptLiveBilling()))
   const [limit, setLimit] = useState(apiLimitMinutes)
@@ -142,12 +152,16 @@ export function VoiceModeSettings({
 
 
   useEffect(() => {
-    const changed = () => setMode(voiceMode())
+    const changed = () => {
+      setSelectedMode(voiceMode())
+      setSetupMode(null)
+    }
     window.addEventListener(VOICE_MODE_EVENT, changed)
     return () => window.removeEventListener(VOICE_MODE_EVENT, changed)
   }, [])
   const choose = (next: VoiceMode) => {
-    setMode(next)
+    setSetupMode(null)
+    setSelectedMode(next)
     setVoiceMode(next)
   }
   const pay = async (next: Billing) => {
@@ -168,25 +182,25 @@ export function VoiceModeSettings({
     <div className="voice-mode-settings">
       <span className="meta">{t('Voice mode')}</span>
       <div className="segmented" data-setting="voice.mode" role="group" aria-label={t('Voice mode')}>
-        <button aria-pressed={mode === 'classic'} onClick={() => choose('classic')}>
-          {t('Classic')}
-        </button>
-        <button aria-pressed={mode === 'gemini'} onClick={() => choose('gemini')}>
-          {t('Gemini Live')}
-        </button>
-        <button aria-pressed={mode === 'qwen'} onClick={() => choose('qwen')}>
-          {t('Qwen Live')}
-        </button>
-        <button aria-pressed={mode === 'gpt'} onClick={() => choose('gpt')}>
-          {t('GPT-Live')}
-        </button>
-        <button aria-pressed={mode === 'grok'} onClick={() => choose('grok')}>
-          {t('Grok Live')}
-        </button>
-        <button aria-pressed={mode === 'local'} onClick={() => choose('local')}>
-          {t('Local Live')}
-        </button>
+        {choices.modes.map(choice => (
+          <button key={choice} aria-pressed={selectedMode === choice} onClick={() => choose(choice)}>
+            {voiceModeTitle(choice)}
+          </button>
+        ))}
       </div>
+      {check ? <p className="meta settings-caption" role="status">{check}</p> : null}
+      {otherModes.length ? (
+        <details>
+          <summary>{t('Set up')}</summary>
+          <div className="segmented" role="group" aria-label={t('Set up')}>
+            {otherModes.map(choice => (
+              <button key={choice} aria-pressed={setupMode === choice} onClick={() => setSetupMode(choice)}>
+                {voiceModeTitle(choice)}
+              </button>
+            ))}
+          </div>
+        </details>
+      ) : null}
       {mode === 'gemini' ? (
         <>
           <p

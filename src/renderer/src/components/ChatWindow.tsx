@@ -414,12 +414,17 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
   // An artifact's Show in Chat: its message, here.
   const showInChat = useRevealRow(transcriptStore, chatId, chat.storedId, key => requestAnimationFrame(() => revealMessage(pane.current, key)), seekRow)
   // Docked, the chat's call (components/ChatCall.tsx), running here on the chat's own dashboard.
+  // Calls run docked, and in the Live call shortcut's small window (Eric, 2026-11-27); any other chat window leaves
+  // them to the main window.
+  const callWindow = !docked && request.call === true
+  const calls = docked || callWindow
   const endCallRef = useRef<() => void>(() => undefined)
   const chatCall = useChatCall({
     profile,
     chatId,
     liveId: chat.liveId,
     connected,
+    showVoiceModePicker: calls,
     store: transcriptStore,
     running,
     turnsDone,
@@ -431,10 +436,6 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
     sessionAuthority: status.sessionAuthority === true,
     title
   })
-  // Calls run docked, and in the Live call shortcut's small window (Eric, 2026-11-27); any other chat window leaves
-  // them to the main window.
-  const callWindow = !docked && request.call === true
-  const calls = docked || callWindow
   const calling = calls && chatCall.calling
   const endCall = chatCall.end
   endCallRef.current = endCall

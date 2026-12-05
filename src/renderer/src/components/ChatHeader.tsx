@@ -2,7 +2,8 @@ import { useEffect, type ReactNode } from 'react'
 import { t } from '@shared/i18n'
 import { useElementWidth } from '../state/elementWidth'
 import { headerFold } from '../state/headerFold'
-import { VOICE_MODES, voiceModeTitle, type VoiceMode } from '../state/gptLive'
+import { voiceModeTitle, type VoiceMode } from '../state/gptLive'
+import { voiceModeCheckMessage, type VoiceModeChoices } from '../state/voiceModeAvailability'
 import { statusText, workTone, type WorkItem } from '../state/work'
 import { Icon } from './icons'
 import { Select } from './Select'
@@ -13,6 +14,7 @@ export interface HeaderCall {
   calling: boolean
   /** The running call's mode while one runs, else the next call's. */
   mode: VoiceMode
+  choices: VoiceModeChoices
   disabled: boolean
   onToggle: () => void
   onMode: (mode: VoiceMode) => void
@@ -98,6 +100,7 @@ export function ChatHeader({
       : []
   const all = [...folded, ...(menu ?? [])]
   const items = all.length ? all : null
+  const voiceCheck = call && voiceModeCheckMessage(call.choices)
   const shows = (button: HeaderButton | undefined) => !!button && fold !== 'folded'
   // The menu went away with its chat (another chat opened, or none): an open one closes with it.
   const closeMore = more.setOpen
@@ -156,12 +159,20 @@ export function ChatHeader({
             </button>
             <span className="call-pill-line" aria-hidden="true" />
             <span className="call-pill-mode">
-              <Select aria-label={t('Voice mode')} title={t('Voice mode')} value={call.mode} onChange={picked => call.onMode(picked as VoiceMode)}>
-                {VOICE_MODES.map(mode => (
+              <Select
+                aria-label={t('Voice mode')}
+                title={t('Voice mode')}
+                value={call.mode}
+                shownLabel={voiceModeTitle(call.mode)}
+                onOpen={call.choices.refresh}
+                onChange={picked => call.onMode(picked as VoiceMode)}
+              >
+                {call.choices.modes.map(mode => (
                   <option key={mode} value={mode}>
                     {voiceModeTitle(mode)}
                   </option>
                 ))}
+                {voiceCheck ? <option value="" disabled>{voiceCheck}</option> : null}
               </Select>
             </span>
           </div>
