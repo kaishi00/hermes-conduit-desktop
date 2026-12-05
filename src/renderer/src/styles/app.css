@@ -6178,8 +6178,17 @@ html[data-window='quick'] body {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 12px 16px;
+  /* 28 px targets in a 46 px head, as the panel had at 22 px: the buttons were hard to hit (desktop#1316). */
+  padding: 9px 16px;
   border-bottom: 1px solid var(--line);
+}
+.task-panel-head .staged-remove {
+  width: 28px;
+  height: 28px;
+}
+.task-panel-head .staged-remove svg {
+  width: 16px;
+  height: 16px;
 }
 
 .task-panel-head .spacer {

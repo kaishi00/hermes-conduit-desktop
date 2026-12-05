@@ -77,6 +77,38 @@ describe('A chat’s Kanban task in the chat', () => {
     act(() => root.unmount())
   })
 
+  it('closes on a press outside it, and stays on one inside', async () => {
+    const { box, root } = await draw()
+    click(box.querySelector('.plan-toggle'))
+    click(box.querySelector('.chat-task-open'))
+    await settle()
+    const press = (el: Element | null | undefined, button = 0) =>
+      act(() => (el as Element).dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button })))
+    // Its own body keeps it open, and so does a right press outside.
+    press(box.querySelector('.task-panel-scroll'))
+    await settle()
+    expect(box.querySelector('.task-panel')).not.toBeNull()
+    press(box.querySelector('.plan-toggle'), 2)
+    await settle()
+    expect(box.querySelector('.task-panel')).not.toBeNull()
+    // The chat behind it closes it.
+    press(box.querySelector('.plan-toggle'))
+    await settle()
+    expect(box.querySelector('.task-panel')).toBeNull()
+    act(() => root.unmount())
+  })
+
+  it('Escape closes it', async () => {
+    const { box, root } = await draw()
+    click(box.querySelector('.plan-toggle'))
+    click(box.querySelector('.chat-task-open'))
+    await settle()
+    expect(box.querySelector('.task-panel')).not.toBeNull()
+    act(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
+    expect(box.querySelector('.task-panel')).toBeNull()
+    act(() => root.unmount())
+  })
+
   it('reads the open task again when the line sees it move on, not on an unchanged read', async () => {
     const { box, root, render } = await draw()
     click(box.querySelector('.plan-toggle'))
