@@ -1319,6 +1319,21 @@
     "zh-Hans": "你在一小时内处理了 {count} 条通知后",
     "zh-Hant": "你在一小時內處理了 {count} 則通知後"
   },
+  "After {count} notifications you left alone": {
+    "de": "Nach {count} Mitteilungen, die du liegen gelassen hast",
+    "es": "Tras {count} notificaciones que dejaste sin atender",
+    "fr": "Après {count} notifications laissées de côté",
+    "id": "Setelah {count} notifikasi yang Anda biarkan",
+    "it": "Dopo {count} notifiche lasciate da parte",
+    "ja": "対応しなかった通知{count}件から",
+    "ko": "처리하지 않은 알림 {count}건 이후",
+    "pl": "Po {count} powiadomieniach pozostawionych bez reakcji",
+    "pt-BR": "Após {count} notificações deixadas de lado",
+    "ru": "После {count} уведомлений, оставленных без ответа",
+    "tr": "Dokunmadığınız {count} bildirimden sonra",
+    "zh-Hans": "你有 {count} 条通知没有处理后",
+    "zh-Hant": "你有 {count} 則通知沒有處理後"
+  },
   "All": {
     "de": "Alle",
     "es": "Todos",
@@ -18238,6 +18253,21 @@
     "tr": "Daha belirgin",
     "zh-Hans": "更显眼",
     "zh-Hant": "更顯眼"
+  },
+  "Quieter": {
+    "de": "Leiser",
+    "es": "Menos visible",
+    "fr": "Moins présent",
+    "id": "Kurang menonjol",
+    "it": "Meno presente",
+    "ja": "控えめにする",
+    "ko": "덜 눈에 띄게",
+    "pl": "Ciszej",
+    "pt-BR": "Menos visível",
+    "ru": "Незаметнее",
+    "tr": "Daha az belirgin",
+    "zh-Hans": "更低调",
+    "zh-Hant": "更低調"
   },
   "Low": {
     "de": "Niedrig",

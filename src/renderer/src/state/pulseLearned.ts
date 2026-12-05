@@ -73,7 +73,7 @@ export interface Learned {
 const str = (value: unknown) => (typeof value === 'string' ? value : '')
 const num = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : undefined)
 const rows = (value: unknown) => (Array.isArray(value) ? value.filter((v): v is Record<string, unknown> => !!v && typeof v === 'object') : [])
-const SCOPES = new Set(['all', 'kind', 'place', 'timely', 'loud'])
+const SCOPES = new Set(['all', 'kind', 'place', 'timely', 'loud', 'quiet'])
 
 export function parsePreference(raw: unknown, chatPlace = '', chatTitle = ''): Preference | null {
   if (!raw || typeof raw !== 'object') return null
@@ -221,6 +221,7 @@ export function subject(scope: string, value: string, chatTitle: string): string
     case 'kind':
       return t('“{kind}” cards', { kind: kindName(value) })
     case 'loud':
+    case 'quiet':
       return t('How loudly “{kind}” cards come up', { kind: kindName(value) })
     case 'timely':
       return value === 'yes' ? t("What's overdue or due within a day") : t("What isn't due within a day")
@@ -238,6 +239,11 @@ export function preferenceDetail(p: Preference, language?: string): string {
   if (p.scope === 'loud') {
     const louder = t('Louder')
     return p.pushes > 0 ? `${louder} · ${t('After {count} notifications you acted on within the hour', { count: p.pushes })}` : louder
+  }
+  // A kind its ignored pushes made quieter (plugin 0.233.0); its reset forgets the kind's loudness, as Louder's does.
+  if (p.scope === 'quiet') {
+    const quieter = t('Quieter')
+    return p.pushes > 0 ? `${quieter} · ${t('After {count} notifications you left alone', { count: p.pushes })}` : quieter
   }
   const size = Math.abs(p.effect)
   const parts = [

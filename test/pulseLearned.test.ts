@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { causeText, isKeptOut, isLookAhead, leftOutReason, lessonText, parseLearned, parseLeftOut, preferenceDetail, subject } from '../src/renderer/src/state/pulseLearned'
+import { causeText, isKeptOut, isLookAhead, leftOutReason, lessonText, parseLearned, parseLeftOut, parsePreference, preferenceDetail, subject } from '../src/renderer/src/state/pulseLearned'
 
 describe('what Pulse learned', () => {
   it('reads lessons, levels and preferences, dropping what it does not know', () => {
@@ -33,6 +33,11 @@ describe('what Pulse learned', () => {
     expect(preferenceDetail({ scope: 'loud', value: 'followup', effect: 1, useful: 0, votes: 0, pushes: 3, chatTitle: '' }, 'en')).toBe(
       'Louder · After 3 notifications you acted on within the hour'
     )
+    expect(preferenceDetail({ scope: 'quiet', value: 'date', effect: -0.8, useful: 0, votes: 0, pushes: 6, chatTitle: '' }, 'en')).toBe(
+      'Quieter · After 6 notifications you left alone'
+    )
+    expect(subject('quiet', 'date', '')).toBe(subject('loud', 'date', ''))
+    expect(parsePreference({ scope: 'quiet', value: 'date', effect: -0.8, pushes: 6 })?.scope).toBe('quiet')
   })
 
   it('reads what was left out and why', () => {
