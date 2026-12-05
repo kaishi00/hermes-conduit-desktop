@@ -521,9 +521,9 @@ export interface ConduitApi {
   /**
    * A docked page tells the main window's pane, straight through its frame: 'moved' when its chat opened in
    * a window of its own, 'closed' when its room copy was deleted (either closes the pane), 'ask' for whether
-   * Chats is on screen, 'calling' and 'call-ended' as a call starts and ends in its chat.
+   * Chats is on screen, 'calling' and 'call-ended' as a call starts and ends in its chat, 'gone' when Hermes says its chat isn't there.
    */
-  dockedToPane(message: 'moved' | 'closed' | 'ask' | 'calling' | 'call-ended'): void
+  dockedToPane(message: 'moved' | 'closed' | 'ask' | 'calling' | 'call-ended' | 'gone'): void
   /** Whether this chat window is kept on top of every other window (issue 608); null outside a chat window. */
   chatWindowOnTop(): Promise<boolean | null>
   /** Keeps this chat window on top or not, remembered for its chat; what it is now, null outside a chat window. */

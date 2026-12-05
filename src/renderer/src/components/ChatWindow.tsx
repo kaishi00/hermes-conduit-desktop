@@ -215,6 +215,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
     chat,
     loading,
     error,
+    chatGone,
     send,
     stop,
     command,
@@ -269,6 +270,10 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
 
   // A window Conduit reopened at launch (issue 931) whose chat didn't open (deleted since, or no longer there)
   // closes, and the main window says which and why. Once its chat has opened, a later error stays in the window.
+  // A docked page's chat that isn't there tells the main window's pane, whose Needs you list drops its approval.
+  useEffect(() => {
+    if (docked && chatGone) window.conduit.dockedToPane('gone')
+  }, [docked, chatGone])
   const reopenSettled = useRef(!request.reopened)
   if (chat.liveId) reopenSettled.current = true
   useEffect(() => {

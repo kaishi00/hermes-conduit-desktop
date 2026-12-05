@@ -1,3 +1,5 @@
+import { t } from '../../../shared/i18n'
+
 /**
  * Whether Hermes refused a chat request because the chat's live runtime is gone: a socket's park
  * outlived `dashboard.ws_orphan_reap_grace_s` (20 s by default), or an idle or LRU eviction. Hermes
@@ -10,3 +12,6 @@ export function isRuntimeGone(error: unknown): boolean {
   if (e?.code === 4001 && (e.reason === undefined || e.reason === null || e.reason === 'not_found')) return true
   return typeof e?.message === 'string' && /session not found/i.test(e.message)
 }
+
+/** Hermes `session not found` on opening a chat: the chat has no stored row or live runtime left. */
+export const chatGoneLine = (): string => t('This chat is no longer on your Hermes host.')

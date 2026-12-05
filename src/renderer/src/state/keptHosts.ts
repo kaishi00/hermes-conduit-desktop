@@ -9,7 +9,8 @@ import { useEffect, useRef, useState } from 'react'
 import type { HostSummary, KeptHost, KeptHostState } from '../../../shared/ipc'
 import { t } from '../../../shared/i18n'
 import { badgeLetters } from '../../../shared/hostNames'
-import { WAITING_POLL_MS, waitingFromResponse, waitingPath, type WaitingRow } from './needsYou'
+import { WAITING_CHANGED } from './lockAnswer'
+import { WAITING_POLL_MS, noteChatGone, rowGone, waitingFromResponse, waitingPath, type WaitingRow } from './needsYou'
 import { CHAT_LIST_PAGE, CHAT_LIST_PATH, keepSameRows, rowsFromResponse, type ChatRow } from './chats'
 import { keptRosters, rosterFromProfiles, type Bot } from './bots'
 import { PULSE, parseFeed } from './pulse'
@@ -159,7 +160,7 @@ export function useKeptWaiting(kept: readonly KeptHost[]): KeptWaitingRow[] {
     const urls = live ? live.split('\n') : []
     for (const url of [...byHost.current.keys()]) if (!urls.includes(url)) byHost.current.delete(url)
     for (const url of [...profiles.current.keys()]) if (!urls.includes(url)) profiles.current.delete(url)
-    const show = () => setRows([...byHost.current.values()].flatMap(m => [...m.values()].flat()).sort((a, b) => b.at - a.at))
+    const show = () => setRows([...byHost.current.values()].flatMap(m => [...m.values()].flat()).filter(row => !rowGone(row)).sort((a, b) => b.at - a.at))
     show()
     if (!urls.length) return
     let stopped = false
@@ -198,10 +199,13 @@ export function useKeptWaiting(kept: readonly KeptHost[]): KeptWaitingRow[] {
       if (!document.hidden) void read()
     }
     document.addEventListener('visibilitychange', onVisible)
+    // A docked chat found gone drops its approval at once, without another read.
+    window.addEventListener(WAITING_CHANGED, show)
     return () => {
       stopped = true
       clearInterval(timer)
       document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener(WAITING_CHANGED, show)
     }
   }, [live])
 
@@ -213,6 +217,12 @@ export const otherHostsWaiting = (kept: readonly KeptWaitingRow[], here: readonl
   const ids = new Set(here.map(r => r.id))
   const seen = new Set<string>()
   return kept.filter(r => !ids.has(r.id) && !seen.has(r.id) && !!seen.add(r.id))
+}
+
+/** A docked chat's page said Hermes has no such chat (no runtime or row left): its approval can't be answered, so it leaves Needs you. */
+export function dockedChatGone(chat: { id: string; host: string }): void {
+  noteChatGone([chat.id], Date.now(), chat.host)
+  window.dispatchEvent(new Event(WAITING_CHANGED))
 }
 
 /** A chat on another combined host: it opens in place, in the main window's chat pane (components/DockedChat). */

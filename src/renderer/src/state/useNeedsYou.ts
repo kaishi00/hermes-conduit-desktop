@@ -3,7 +3,7 @@ import { gateway } from '../gateway'
 import { isNeedsYouRequest, type PendingRequest } from '../../../shared/ipc'
 import { noteRequests, takeCancel } from './expiredQuestions'
 import { WAITING_CHANGED } from './lockAnswer'
-import { WAITING_POLL_MS, rowAnsweredHere, rowSettled, settlementRevision, waitingFromResponse, waitingPath, waitingPollDelay, type WaitingRow } from './needsYou'
+import { WAITING_POLL_MS, rowAnsweredHere, rowGone, rowSettled, settlementRevision, waitingFromResponse, waitingPath, waitingPollDelay, type WaitingRow } from './needsYou'
 
 /** The approvals and questions waiting on this window, as the main process holds them; `all` adds the screen install's sudo asks. */
 export function useRequests(all = false): PendingRequest[] {
@@ -108,7 +108,7 @@ export function useWaiting(connected: boolean, profiles: readonly string[]) {
       const merged = [...byProfile.current.values()]
         .flat()
         .sort((a, b) => a.at - b.at)
-        .filter(row => !rowSettled(row) && !rowAnsweredHere(row))
+        .filter(row => !rowSettled(row) && !rowGone(row) && !rowAnsweredHere(row))
         .sort((a, b) => b.at - a.at)
       // Same rows as before and nothing settled since: keep the old array, so nothing downstream re-runs.
       const revision = settlementRevision()

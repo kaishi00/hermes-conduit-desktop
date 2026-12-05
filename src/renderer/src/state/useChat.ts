@@ -11,7 +11,9 @@ import {
 } from './chatTakeover'
 import { noteChatSession } from './expiredQuestions'
 import { connectionFrom, connectionOwner, type ConnectionCard } from './connections'
-import { isRuntimeGone } from './runtimeGone'
+import { chatGoneLine, isRuntimeGone } from './runtimeGone'
+import { noteChatGone } from './needsYou'
+import { WAITING_CHANGED } from './lockAnswer'
 import { gateway, GatewayError } from '../gateway'
 import { approvalsOff, noteApprovalModeSaved, onApprovalModeSaved, readApprovalMode, readAuthorityApprovalMode, type ApprovalMode } from './approvalMode'
 import { updateConfig, withValue } from './profileConfig'
@@ -526,6 +528,8 @@ export function useChat(storedId: string | null, profile: string | undefined, se
   /** Failed opens being read again (reloadHistory with no live id): a jump waits for them (desktop#520). */
   const [reopening, setReopening] = useState(0)
   const [error, setError] = useState<string | null>(null)
+  /** The open ended in Hermes' answer that the chat isn't there (its runtime and row are gone). */
+  const [chatGone, setChatGone] = useState(false)
   const liveId = useRef<string | null>(null)
   /** Tool ids a completed history read could not settle, kept per chat for this window. */
   const readFailed = useRef(new Map<string, Set<string>>())
@@ -658,6 +662,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
     setLoadingOlder(false)
     setChat({ storedId, liveId: null, ...(!storedId && folder ? { cwd: folder } : {}), ...(draftKey !== null ? draftOverrides.current : {}) })
     setError(null)
+    setChatGone(false)
     if (!storedId) {
       drawn.current = null
       dispatch({ type: 'reset', state: emptyTranscript })
@@ -758,7 +763,16 @@ export function useChat(storedId: string | null, profile: string | undefined, se
         // A Kanban worker reached anyway (a link, a kept row): only the board may run it.
         if (e instanceof GatewayError && e.code === 4132)
           setError(t("This chat is a Kanban task's worker, so only the board can run it. Open the task on the Kanban board and check its Worker Log."))
-        else setError(e instanceof Error ? e.message : String(e))
+        else if (isRuntimeGone(e)) {
+          // No chat to open: an approval listed for it can't be answered, so it leaves Needs you.
+          setError(chatGoneLine())
+          setChatGone(true)
+          // The main window passes its own address as `host`, while its own Needs you rows carry none: mark both.
+          const goneAt = Date.now()
+          noteChatGone([storedId], goneAt)
+          if (host) noteChatGone([storedId], goneAt, host)
+          window.dispatchEvent(new Event(WAITING_CHANGED))
+        } else setError(e instanceof Error ? e.message : String(e))
       })
       .finally(() => {
         if (ticket !== request.current) return
@@ -2139,6 +2153,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
     react,
     loading,
     error,
+    chatGone,
     send,
     stop,
     command,

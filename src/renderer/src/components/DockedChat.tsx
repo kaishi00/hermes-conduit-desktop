@@ -1,6 +1,7 @@
 import { useEffect, type MutableRefObject } from 'react'
 import { dockedChatUrl } from '@shared/chatWindows'
 import { IPC, type ChatWindowRequest } from '@shared/ipc'
+import { dockedChatGone } from '../state/keptHosts'
 import { coverPoints, drawnBox, OVER_PAGE, reachesOver } from '../state/sharedBrowser'
 
 /** Another combined dashboard's chat, opened in the main window's chat pane. */
@@ -81,6 +82,9 @@ export function DockedChatPane({
       else if (args?.[0] === 'ask') tell()
       else if (args?.[0] === 'calling') onCall(true)
       else if (args?.[0] === 'call-ended') onCall(false)
+      else if (args?.[0] === 'gone') {
+        dockedChatGone(chat)
+      }
     }
     el.addEventListener('dom-ready', tell)
     el.addEventListener('ipc-message', heard)
@@ -88,7 +92,7 @@ export function DockedChatPane({
       el.removeEventListener('dom-ready', tell)
       el.removeEventListener('ipc-message', heard)
     }
-  }, [frame, shown, onMoved, onCall])
+  }, [frame, shown, onMoved, onCall, chat.id, chat.host])
   // The frame goes with its call: the main window hears it ended.
   useEffect(() => () => onCall(false), [onCall])
   useFrameAt(frame)
