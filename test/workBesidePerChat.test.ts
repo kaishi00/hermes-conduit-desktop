@@ -1,0 +1,14 @@
+import { readFileSync } from 'node:fs'
+import { expect, it } from 'vitest'
+
+const app = readFileSync(new URL('../src/renderer/src/App.tsx', import.meta.url), 'utf8')
+
+it('keeps the workstream open in a Bot Chat’s Work panel for that chat', () => {
+  // Brought back for the chat on screen, by dashboard and chat, never dropped by a move to another bot or tab.
+  expect(app).toMatch(/setWorkBeside\(besideKey \? \(besideByChat\.current\.get\(besideKey\) \?\? null\) : null\)\s*\}, \[besideKey\]\)/)
+  expect(app).not.toMatch(/useEffect\(\(\) => setWorkBeside\(null\)/)
+  // Every open, Back and Open Chat goes through the kept copy.
+  expect(app.match(/setWorkBeside\(/g)).toHaveLength(2)
+  expect(app).toContain('onBack={() => keepWorkBeside(null)}')
+  expect(app).toContain('keepWorkBeside({ id: item.sessionId')
+})

@@ -1380,8 +1380,19 @@ function Shell({
   const controlPulse = turnsDone + outputs
   const workBot = roster.bots?.find(bot => bot.name === (selected.profile ?? 'default'))
   const workBesideFace = useReplyFace(workBot)
-  // Another chat, another bot or the panel closed: the panel opens on its list next time.
-  useEffect(() => setWorkBeside(null), [selected.id, selected.profile, workOpen])
+  // The workstream open in a Bot Chat's Work panel is that Bot Chat's (Eric, 2026-12-05): moving to another bot, another
+  // tab or closing the panel keeps it, and coming back finds it open, until Back or Open Chat. Kept for this session.
+  const besideByChat = useRef(new Map<string, BesideChat>())
+  const besideKey = status.url && selected.id ? `${status.url}\n${selected.id}` : null
+  useLayoutEffect(() => {
+    setWorkBeside(besideKey ? (besideByChat.current.get(besideKey) ?? null) : null)
+  }, [besideKey])
+  const keepWorkBeside = (next: BesideChat | null) => {
+    setWorkBeside(next)
+    if (!besideKey) return
+    if (next) besideByChat.current.set(besideKey, next)
+    else besideByChat.current.delete(besideKey)
+  }
   // The bot's browser: its own tabs and sign-ins, per dashboard and profile, the same in every chat with it.
   const browserBot = useMemo(
     () => (section === 'chats' && status.url ? { host: status.url, profile: selected.profile ?? 'default', botName: workBot?.title ?? 'Hermes' } : null),
@@ -4004,9 +4015,9 @@ function Shell({
                     author={workBot?.title ?? 'Hermes'}
                     face={workBesideFace}
                     display={chatDisplay}
-                    onBack={() => setWorkBeside(null)}
+                    onBack={() => keepWorkBeside(null)}
                     onOpenChat={() => {
-                      setWorkBeside(null)
+                      keepWorkBeside(null)
                       setBotsSide(true)
                       setSelected({ id: workBeside.id, profile: workBeside.profile, title: workBeside.title })
                     }}
@@ -4027,7 +4038,7 @@ function Shell({
                     onOpenChat={item => {
                       // Beside its Bot Chat, a workstream opens in the panel's place (issue 3771).
                       if (inBotChat) {
-                        setWorkBeside({ id: item.sessionId, profile: selected.profile, title: shownTitle(item) })
+                        keepWorkBeside({ id: item.sessionId, profile: selected.profile, title: shownTitle(item) })
                         return
                       }
                       // The panel is the bot tab's list of its work: its rows keep the bots beside the chat they open.
