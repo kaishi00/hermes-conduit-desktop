@@ -1336,7 +1336,8 @@ export function BotsHome({
             ))
           : listTiles.map((tile) => botRow(tile))}
         {/* Under the bots, as the phone's Bots Home has it; not while searching, when nothing drags, nor while a group chat is being started. */}
-        <BotsGesturesTip wanted={tiles.length > 1 && !searching && !draft && (canMove || canDrag)} rooms={canDrag} />
+        {/* Its first line is the right-click menu, there only while the bots can be edited. */}
+        <BotsGesturesTip wanted={!!onEdit && tiles.length > 1 && !searching && !draft && (canMove || canDrag)} rooms={canDrag} />
         {showRooms ? (
           <div className="bot-side-section" role="group" aria-label={t("Group chats")}>
             <div className="bot-side-section-head">

@@ -69,7 +69,12 @@ function storageChanged(event: StorageEvent): void {
 
 function subscribe(listener: () => void): () => void {
   listeners.add(listener)
-  if (listeners.size === 1) window.addEventListener('storage', storageChanged)
+  if (listeners.size === 1) {
+    window.addEventListener('storage', storageChanged)
+    // Another window may have retired one while no tip here was listening.
+    done = doneTips()
+    queueMicrotask(recompute)
+  }
   return () => {
     listeners.delete(listener)
     if (listeners.size === 0) window.removeEventListener('storage', storageChanged)

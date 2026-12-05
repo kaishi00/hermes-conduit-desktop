@@ -138,3 +138,33 @@ describe('dragging on Bots', () => {
     done()
   })
 })
+
+describe('the gestures’ tip on Bots (the phone’s BotsHomeGesturesTip)', () => {
+  const tips = async () => {
+    const { TIPS_DONE_KEY, resetTipsForTests } = await import('../src/renderer/src/state/tips')
+    localStorage.removeItem(TIPS_DONE_KEY)
+    resetTipsForTests()
+    return TIPS_DONE_KEY
+  }
+  const shownTip = (host: HTMLElement) => host.querySelector('[data-tip]')?.getAttribute('data-tip') ?? null
+
+  it('shows under the bots while they can be edited, and goes for good once a bot is dragged', async () => {
+    const key = await tips()
+    const { host, row, box, done } = await drawBots({ onEdit: () => {} })
+    expect(shownTip(host)).toBe('botsGestures')
+    const target = box(row('AYAKA'))
+    await drag(row('CHONGYUN'), 200, target.top + 28)
+    await settle()
+    expect(localStorage.getItem(key)).toContain('botsGestures')
+    // The shape's tip takes its turn.
+    expect(shownTip(host)).toBe('avatarShape')
+    done()
+  })
+
+  it('stays away without the bots’ menu, its first line', async () => {
+    await tips()
+    const { host, done } = await drawBots()
+    expect(shownTip(host)).toBe('avatarShape')
+    done()
+  })
+})
