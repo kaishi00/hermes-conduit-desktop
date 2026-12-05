@@ -3611,7 +3611,7 @@ function Shell({
                   onClose={() => setProjectsOpen(false)}
                   isUnread={projectChatUnread}
                   menuFor={projectChatMenu}
-                  reloadKey={projectsChanged}
+                  reloadKey={projectsChanged + turnsDone}
                   runningIds={runningIds}
                   onHide={() => hideList(true)}
                 />

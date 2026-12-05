@@ -2,7 +2,8 @@
 import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderHook, settle } from './hookHarness'
-import { useChat } from '../src/renderer/src/state/useChat'
+import { refusesCwdExplicit, useChat } from '../src/renderer/src/state/useChat'
+import { GatewayError } from '../src/renderer/src/gateway'
 import { approvalMark, noteApprovalModeSaved, yoloOn } from '../src/renderer/src/state/approvalMode'
 import { forgetTranscripts, keyOf } from '../src/renderer/src/state/transcriptCache'
 import { isCompressing } from '../src/renderer/src/state/compress'
@@ -1512,5 +1513,58 @@ describe('a compression Hermes runs (hermes-conduit 3846)', () => {
     hook.rerender({ storedId: 'a', connected: true, url: 'h1' })
     await settle()
     expect(hook.result().compressing).toBe(false)
+  })
+})
+
+describe('a new chat in a project folder (hermes-conduit#3910)', () => {
+  it('sends cwd_explicit: true with the project folder and falls back once when an older gateway refuses the key', async () => {
+    const conduit = (window as unknown as { conduit: { rpcOutcome: (m: string, p: Record<string, unknown>) => Promise<unknown> } }).conduit
+    const rpc = conduit.rpcOutcome
+    const seen: Record<string, unknown>[] = []
+    conduit.rpcOutcome = (method, params) => {
+      if (method !== 'session.create') return rpc(method, params)
+      seen.push({ ...params })
+      if (seen.length === 1) {
+        return Promise.resolve({
+          ok: false,
+          code: 4000,
+          error: 'invalid params for session.create: cwd_explicit: Extra inputs are not permitted'
+        })
+      }
+      return Promise.resolve({ ok: true, result: { session_id: 'live-new', stored_session_id: 'new' } })
+    }
+    const hook = mount(chatInApp, { storedId: null, connected: true, url: 'h1', profile: 'atlas', folder: '/repo/app' })
+    await act(async () => {
+      await hook.result().send('hello')
+    })
+    expect(seen).toHaveLength(2)
+    expect(seen[0]).toMatchObject({ profile: 'atlas', cwd: '/repo/app', cwd_explicit: true })
+    expect(seen[1]).toMatchObject({ profile: 'atlas', cwd: '/repo/app' })
+    expect(seen[1]).not.toHaveProperty('cwd_explicit')
+  })
+
+  it('omits cwd and cwd_explicit for a plain chat without a project folder', async () => {
+    const conduit = (window as unknown as { conduit: { rpcOutcome: (m: string, p: Record<string, unknown>) => Promise<unknown> } }).conduit
+    const rpc = conduit.rpcOutcome
+    const seen: Record<string, unknown>[] = []
+    conduit.rpcOutcome = (method, params) => {
+      if (method !== 'session.create') return rpc(method, params)
+      seen.push({ ...params })
+      return Promise.resolve({ ok: true, result: { session_id: 'live-new', stored_session_id: 'new' } })
+    }
+    const hook = mount(chatInApp, { storedId: null, connected: true, url: 'h1', profile: 'atlas' })
+    await act(async () => {
+      await hook.result().send('hello')
+    })
+    expect(seen).toHaveLength(1)
+    expect(seen[0]).not.toHaveProperty('cwd')
+    expect(seen[0]).not.toHaveProperty('cwd_explicit')
+  })
+
+  it('only treats unknown-param refusals naming cwd_explicit as fallbackable', () => {
+    expect(refusesCwdExplicit(new GatewayError('invalid params for session.create: cwd_explicit: Extra inputs are not permitted', 4000))).toBe(true)
+    expect(refusesCwdExplicit(new GatewayError('invalid_params', 4001, 'invalid_params', 'unknown field cwd_explicit'))).toBe(true)
+    expect(refusesCwdExplicit(new GatewayError('invalid params for session.create: cwd: not a dir', 4000))).toBe(false)
+    expect(refusesCwdExplicit(new GatewayError('cwd_explicit busy', 4090))).toBe(false)
   })
 })
