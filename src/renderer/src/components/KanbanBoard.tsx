@@ -680,7 +680,8 @@ export function TaskPanel({
   onComment,
   onDelete,
   extra,
-  pinned = false
+  pinned = false,
+  closeOnOutsidePress = false
 }: {
   id: string
   task: KanbanTask | null
@@ -699,6 +700,11 @@ export function TaskPanel({
   extra?: ReactNode
   /** `board` names the task's own board, never "whichever is current" (a chat's task, desktop#593): its attachments save without the task on a board shown. */
   pinned?: boolean
+  /**
+   * A primary press outside the panel closes it: the chat's panel lies over the chat (desktop#1316). Off on the
+   * board, where pressing a card or a lane opens another task instead.
+   */
+  closeOnOutsidePress?: boolean
 }) {
   const [detail, setDetail] = useState<KanbanTaskDetail | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
@@ -768,6 +774,21 @@ export function TaskPanel({
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose, editing])
+
+  // A primary press outside the panel closes it (desktop#1316): the chat's panel lies over the chat, and the chat
+  // behind it is where the user goes back to. As with Escape, a draft in the edit form keeps it open, and so do its
+  // own presses, the row that opened it (`.chat-task-open`, whose click keeps the same task or opens another), a
+  // select it opens (a portal that keeps its presses) and a dialog's backdrop (which stops the press before this).
+  useEffect(() => {
+    if (!closeOnOutsidePress) return
+    const away = (e: MouseEvent) => {
+      if (e.button !== 0 || editing) return
+      if ((e.target as Element | null)?.closest?.('.task-panel, .chat-task-open')) return
+      onClose()
+    }
+    window.addEventListener('mousedown', away)
+    return () => window.removeEventListener('mousedown', away)
+  }, [closeOnOutsidePress, editing, onClose])
 
   // The ⋯ menu closes on a click anywhere else, or on Escape, which then leaves the panel open.
   useEffect(() => {

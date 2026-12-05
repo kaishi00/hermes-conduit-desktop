@@ -39,18 +39,6 @@ export function ChatTaskPanel({
       live.current = false
     }
   }, [])
-  // A primary press outside the panel closes it (desktop#1316): it lies over the chat, and the chat behind it is
-  // what the user goes back to. Its own presses, its ⋯ menu and a select it opens (a portal that keeps its presses)
-  // leave it open, and a dialog's backdrop stops the press before this sees it.
-  useEffect(() => {
-    const away = (e: MouseEvent) => {
-      if (e.button !== 0) return
-      if ((e.target as Element | null)?.closest?.('.task-panel')) return
-      onClose()
-    }
-    window.addEventListener('mousedown', away)
-    return () => window.removeEventListener('mousedown', away)
-  }, [onClose])
   const load = useCallback(async () => {
     try {
       return parseTaskDetail(await gateway.http('GET', path('')))
@@ -91,6 +79,7 @@ export function ChatTaskPanel({
       board={task.board}
       pinned
       touched={touched}
+      closeOnOutsidePress
       onClose={onClose}
       onPatch={async fields => {
         await gateway.http('PATCH', path(''), fields)

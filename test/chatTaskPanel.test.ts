@@ -109,6 +109,40 @@ describe('A chat’s Kanban task in the chat', () => {
     act(() => root.unmount())
   })
 
+  it('a press on the row that opened it keeps the panel, not a fresh one', async () => {
+    const { box, root } = await draw()
+    click(box.querySelector('.plan-toggle'))
+    click(box.querySelector('.chat-task-open'))
+    await settle()
+    const reads = () => calls.filter(call => call.method === 'GET' && call.path.startsWith('/api/plugins/kanban/tasks/t2')).length
+    const first = reads()
+    // The row's click keeps the same task: a press there must not close and reopen the panel (its tab and drafts reset).
+    act(() => box.querySelector('.chat-task-open')?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })))
+    await settle()
+    expect(box.querySelector('.task-panel')).not.toBeNull()
+    expect(reads()).toBe(first)
+    act(() => root.unmount())
+  })
+
+  it('a press outside keeps it open while its edit form holds a draft', async () => {
+    const { box, root } = await draw()
+    click(box.querySelector('.plan-toggle'))
+    click(box.querySelector('.chat-task-open'))
+    await settle()
+    click(box.querySelector('.task-panel .task-more [aria-label="More"]'))
+    const edit = [...box.querySelectorAll('.task-panel .task-more-menu button')].find(button => button.textContent === 'Edit')
+    click(edit)
+    await settle()
+    const form = box.querySelector('.task-edit')
+    expect(form).not.toBeNull()
+    act(() => box.querySelector('.plan-toggle')?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })))
+    await settle()
+    // The draft stays: neither the panel nor the form goes.
+    expect(box.querySelector('.task-panel')).not.toBeNull()
+    expect(box.querySelector('.task-edit')).toBe(form)
+    act(() => root.unmount())
+  })
+
   it('reads the open task again when the line sees it move on, not on an unchanged read', async () => {
     const { box, root, render } = await draw()
     click(box.querySelector('.plan-toggle'))
