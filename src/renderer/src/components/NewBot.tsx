@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
-import { gateway } from '../gateway'
+import { gateway, shownHostHttp, shownHostRpc } from '../gateway'
+import { SummaryHost } from '../state/useStepSummaries'
 import { BOTS_META_KEY, keptColor, rosterFromProfiles, type Bot } from '../state/bots'
 import {
   MAIN_PROFILE,
@@ -44,6 +45,8 @@ interface Props {
   bots: Bot[]
   /** Hermes adds the messaging section to a new bot's SOUL itself. */
   protocol: boolean
+  /** The shown dashboard's address: pins creates and follow-up writes across a switch (issue 1312). */
+  host?: string
   onClose: () => void
   /** The bot was made: `introduce` when it can reach a model and should say hello in its Bot Chat. */
   onCreated: (bot: Bot | null, introduce: boolean, warning: string | null) => void
@@ -63,7 +66,18 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
  * with a composed SOUL, then its face, color and picture. It says hello in
  * its Bot Chat once its profile can reach a model.
  */
-export function NewBot({ bots, protocol, onClose, onCreated, dashboards, onCreateElsewhere, carried }: Props) {
+export function NewBot({ bots, protocol, host: hostProp, onClose, onCreated, dashboards, onCreateElsewhere, carried }: Props) {
+  const contextHost = useContext(SummaryHost)
+  const pageHost = hostProp ?? (contextHost || dashboards?.[0]?.url || undefined)
+  /** This sheet's calls, pinned to the dashboard it was drawn for: refused by main once another is shown (issue 1312). */
+  const rpc = useMemo(() => (pageHost ? shownHostRpc(pageHost) : gateway.rpc), [pageHost])
+  const http = useMemo(() => (pageHost ? shownHostHttp(pageHost) : gateway.http), [pageHost])
+  const leaving = useRef<AbortController | null>(null)
+  useEffect(() => {
+    const controller = new AbortController()
+    leaving.current = controller
+    return () => controller.abort()
+  }, [])
   const [name, setName] = useState(carried?.name ?? '')
   const [description, setDescription] = useState(carried?.description ?? '')
   const [soul, setSoul] = useState(carried?.soul ?? '')
@@ -121,6 +135,7 @@ export function NewBot({ bots, protocol, onClose, onCreated, dashboards, onCreat
       onCreateElsewhere(elsewhere.url, { name, description: description.trim(), soul, face, picture, shareAuth })
       return
     }
+    const signal = leaving.current?.signal
     setSaving(true)
     setError(null)
     const title = titleFor(name)
@@ -135,52 +150,60 @@ export function NewBot({ bots, protocol, onClose, onCreated, dashboards, onCreat
     )
     let created: unknown
     try {
-      created = await gateway.rpc('profiles.create', params)
+      created = await rpc('profiles.create', params)
     } catch (e) {
-      setError(t('Could not create the bot: {error}', { error: message(e) }))
-      setSaving(false)
+      if (!signal?.aborted) {
+        setError(t('Could not create the bot: {error}', { error: message(e) }))
+        setSaving(false)
+      }
       return
     }
+    if (signal?.aborted) return
     const warnings: string[] = []
     // The picture goes first, so the look only claims a photo the store holds.
     let photoSaved = false
     if (picture) {
       try {
-        await gateway.rpc('profiles.set_asset', { name: slug, asset: 'avatar', data: picture })
+        await rpc('profiles.set_asset', { name: slug, asset: 'avatar', data: picture })
         photoSaved = true
         avatarChanged(slug)
       } catch {
         photoSaved = false
       }
+      if (signal?.aborted) return
     }
     const meta: Record<string, unknown> = { created: Date.now(), face, color: faceHex(starterFace(face)) }
     if (title) meta.title = title
     if (photoSaved) Object.assign(meta, { imageKind: 'photo', custom: true })
     let lookSaved = true
     try {
-      lookSaved = metaOutcome(await gateway.rpc('profiles.configure', { name: slug, ui_meta: { [BOTS_META_KEY]: meta } })) !== 'failed'
+      lookSaved = metaOutcome(await rpc('profiles.configure', { name: slug, ui_meta: { [BOTS_META_KEY]: meta } })) !== 'failed'
     } catch {
       lookSaved = false
     }
+    if (signal?.aborted) return
     if (!lookSaved || (picture && !photoSaved)) warnings.push(t('The bot was created, but its picture or look was not saved. Edit the bot to try again.'))
     if (!modelPinned(params, created)) warnings.push(t('The model was not saved.'))
     // In its config, as Edit Bot saves it: `profiles.create` takes no level.
     if (reasoning) {
-      await saveProfileReasoning(gateway.http, slug, reasoning).catch(() => warnings.push(t('The reasoning was not saved.')))
+      await saveProfileReasoning(http, slug, reasoning).catch(() => warnings.push(t('The reasoning was not saved.')))
+      if (signal?.aborted) return
     }
     // The bot can use Conduit's features from the start: its profile gets the plugin turned on (issue 2803).
-    const pluginWarning = await turnOnPluginForNewBot(gateway.http, slug, !cloneFrom.trim())
+    const pluginWarning = await turnOnPluginForNewBot(http, slug, !cloneFrom.trim())
+    if (signal?.aborted) return
     if (pluginWarning) warnings.push(pluginWarning)
     // The hello is a real model turn: a bot that can't reach a model skips it and says so.
-    const missing = needsModel(await gateway.rpc('setup.runtime_check', { profile: slug }).catch(() => null))
+    const missing = needsModel(await rpc('setup.runtime_check', { profile: slug }).catch(() => null))
+    if (signal?.aborted) return
     if (missing) warnings.push(t('No model is ready for this bot yet, so it skipped its introduction. Edit the bot and pick a model.'))
-    const fresh = await gateway
-      .rpc('profiles.list', { include_sessions: true })
+    const fresh = await rpc('profiles.list', { include_sessions: true })
       .then(body => {
         const roster = rosterFromProfiles(body)
         return [...roster.bots, ...roster.hidden].find(b => b.name === slug) ?? null
       })
       .catch(() => null)
+    if (signal?.aborted) return
     setSaving(false)
     onCreated(fresh, !missing, warnings.length ? warnings.join(' ') : null)
   }

@@ -1,11 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
-import { gateway } from '../gateway'
+import { gateway, shownHostHttp } from '../gateway'
 import { readConfig, updateConfig, valueAt, withValue, type Http } from '../state/profileConfig'
 import { folderStart } from '../state/projectFolders'
+import { SummaryHost } from '../state/useStepSummaries'
 import { ChooseFolder } from './NewProjectForm'
-
-const http: Http = (method, path, body) => gateway.http(method, path, body)
 
 /**
  * Edit Bot's Default Folder, after the phone's: the bot's own `terminal.cwd`,
@@ -13,7 +12,10 @@ const http: Http = (method, path, body) => gateway.http(method, path, body)
  * folder chip) or a workstream is given a folder. The same key as Settings >
  * Approvals & safety > Default working directory, for this bot's profile.
  */
-export function BotDefaultFolder({ bot, botName }: { bot: string; botName: string }) {
+export function BotDefaultFolder({ bot, botName, host }: { bot: string; botName: string; host?: string }) {
+  const contextHost = useContext(SummaryHost)
+  const pageHost = host ?? (contextHost || undefined)
+  const http = useMemo<Http>(() => (pageHost ? shownHostHttp(pageHost) : gateway.http), [pageHost])
   const [folder, setFolder] = useState<string | null>(null)
   const [loadError, setLoadError] = useState(false)
   const [picking, setPicking] = useState(false)

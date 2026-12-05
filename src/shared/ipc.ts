@@ -461,9 +461,10 @@ export interface ConduitApi {
    * The same calls, answering with the outcome rather than throwing: an error
    * thrown across the context bridge keeps only its message, and the window
    * needs the code too (a 404, a revision conflict). Use the renderer's
-   * `gateway`, which throws with both.
+   * `gateway`, which throws with both. `host` pins the call to that dashboard:
+   * refused, not sent elsewhere, once another is shown (issue 1312).
    */
-  rpcOutcome<T = unknown>(method: string, params?: Record<string, unknown>): Promise<RpcOutcome<T>>
+  rpcOutcome<T = unknown>(method: string, params?: Record<string, unknown>, host?: string): Promise<RpcOutcome<T>>
   /** `host` pins the call to that dashboard: refused, not sent elsewhere, once another is shown (issue 1024). `ticket` names the call so `httpCancel` can end it before its own timeout. */
   httpOutcome<T = unknown>(method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', path: string, body?: unknown, timeoutMs?: number, host?: string, ticket?: string): Promise<RpcOutcome<T>>
   /** Ends the call `ticket` named, as if its own timeout had run out: a gap's transcription once the call stops waiting. */

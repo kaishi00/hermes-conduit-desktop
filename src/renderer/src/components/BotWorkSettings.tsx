@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useContext, useEffect, useMemo, useState } from 'react'
 import { t } from '@shared/i18n'
-import { gateway } from '../gateway'
+import { gateway, shownHostHttp } from '../gateway'
+import { SummaryHost } from '../state/useStepSummaries'
 import { REASONING_LEVELS, type ModelProviderRow } from '../state/models'
 import { ModelChooser } from './ModelChooser'
 import { WORK, workPath } from '../state/work'
@@ -25,13 +26,18 @@ interface Props {
   botName: string
   /** The models to pick from, as the Model panel lists them. */
   providers: ModelProviderRow[] | null
+  /** The shown dashboard's address: pins work-settings reads and writes across a switch (issue 1312). */
+  host?: string
 }
 
 /**
  * Edit Bot > Work, after the phone's: each change saves at once, shows
  * what Hermes kept, and says so when it didn't save.
  */
-export function BotWorkSettings({ bot, botName, providers }: Props) {
+export function BotWorkSettings({ bot, botName, providers, host }: Props) {
+  const contextHost = useContext(SummaryHost)
+  const pageHost = host ?? (contextHost || undefined)
+  const http = useMemo(() => (pageHost ? shownHostHttp(pageHost) : gateway.http), [pageHost])
   const [settings, setSettings] = useState<WorkSettings | null>(null)
   const [missing, setMissing] = useState(false)
   const [loadError, setLoadError] = useState(false)
@@ -42,7 +48,7 @@ export function BotWorkSettings({ bot, botName, providers }: Props) {
   const load = async () => {
     setLoadError(false)
     try {
-      setSettings(parseWorkSettings(await gateway.http('GET', path)))
+      setSettings(parseWorkSettings(await http('GET', path)))
     } catch (e) {
       // An older plugin, or none: no Work section.
       if ((e as { code?: unknown }).code === 404) setMissing(true)
@@ -61,7 +67,7 @@ export function BotWorkSettings({ bot, botName, providers }: Props) {
     setSaving(true)
     setSaveError(false)
     try {
-      setSettings(parseWorkSettings(await gateway.http('POST', path, change)))
+      setSettings(parseWorkSettings(await http('POST', path, change)))
     } catch {
       setSettings(before)
       setSaveError(true)
