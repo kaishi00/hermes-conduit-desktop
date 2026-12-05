@@ -12,7 +12,9 @@ describe('a task panel’s header buttons', () => {
     expect(bodies('.task-panel-head .staged-remove svg').join('\n')).toMatch(/width:\s*16px/)
   })
 
-  it('keep the head at its 46 px height: the 28 px buttons with 9 px above and below, as 22 px ones had with 12 px', () => {
+  it('gives a 46 px head around its 24 px pill: 28 px buttons with 9 px above and below, where 22 px ones had 12 px', () => {
     expect(bodies('.task-panel-head').join('\n')).toMatch(/padding:\s*9px 16px/)
+    // max(28 px button, 24 px pill) + 9 + 9 = 46 px, so the loaded head keeps the height the 22 px buttons gave at 12 px.
+    expect(bodies('.task-pill').join('\n')).toMatch(/height:\s*24px/)
   })
 })

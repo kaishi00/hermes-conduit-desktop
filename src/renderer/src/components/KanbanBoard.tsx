@@ -776,19 +776,20 @@ export function TaskPanel({
   }, [onClose, editing])
 
   // A primary press outside the panel closes it (desktop#1316): the chat's panel lies over the chat, and the chat
-  // behind it is where the user goes back to. As with Escape, a draft in the edit form keeps it open, and so do its
+  // behind it is where the user goes back to. As with Escape, a draft in the edit form keeps it open, and so does a
+  // typed reply: its text is the only copy until the send lands, so the same guard covers a comment in flight. Its
   // own presses, the row that opened it (`.chat-task-open`, whose click keeps the same task or opens another), a
   // select it opens (a portal that keeps its presses) and a dialog's backdrop (which stops the press before this).
   useEffect(() => {
     if (!closeOnOutsidePress) return
     const away = (e: MouseEvent) => {
-      if (e.button !== 0 || editing) return
+      if (e.button !== 0 || editing || reply.trim()) return
       if ((e.target as Element | null)?.closest?.('.task-panel, .chat-task-open')) return
       onClose()
     }
     window.addEventListener('mousedown', away)
     return () => window.removeEventListener('mousedown', away)
-  }, [closeOnOutsidePress, editing, onClose])
+  }, [closeOnOutsidePress, editing, reply, onClose])
 
   // The ⋯ menu closes on a click anywhere else, or on Escape, which then leaves the panel open.
   useEffect(() => {
