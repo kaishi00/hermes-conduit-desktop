@@ -329,6 +329,13 @@ const END_CALL_RULE =
   'When the user says goodbye to you, even at the end of a longer sentence (not a goodbye to someone or something else), or asks to end, hang up or close the call, say a short goodbye, then delegate "End call:": Conduit closes the call. Never say the marker aloud.'
 export const ACKNOWLEDGEMENT =
   'Keep that acknowledgement to a word or a few, in your own words and different each time; "Sure.", "On it." or "Okay, give me a moment." only show the length, so don\'t reuse them word for word. Don\'t keep saying you\'ll ask, tell or check with Hermes: say Hermes is on it at most once on a call, or when the user asks who\'s doing it. If you just told the user what you\'re about to do, that was the acknowledgement: don\'t add another.'
+/**
+ * One heads-up for a run of tool calls, never a line per step, as the phone's LiveVoiceAcknowledgement.toolRun.
+ * Gemini 4 Live with a thinking level speaks its own "let me check" filler while it works, and a call that also
+ * followed "acknowledge it first" said both, and narrated every browser scroll and read (Eric 2026-12-05).
+ */
+export const TOOL_RUN =
+  'While you work with tools, speak once, not at every step: say at most one short line before a run of tool calls (that line is the acknowledgement any rule here asks for, whether for a lookup, the browser or Hermes), then nothing more until you have the answer. Never describe each step as you go (opening, scrolling, reading, checking, reviewing), never think out loud, and never repeat a heads-up in other words.'
 /** The default answer-length rule; a call takes the one its style picks (answerLengthRule). */
 export const ANSWER_LENGTH = answerLengthRule('standard')
 

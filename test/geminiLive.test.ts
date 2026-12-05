@@ -15,7 +15,9 @@ import {
   toolResponse,
   withoutScheduling
 } from '../src/renderer/src/state/geminiLive'
-import { MAX_SCREEN_CARD_CHARACTERS, recallAnswer, screenCard, withCard, type ScreenCard } from '../src/renderer/src/state/liveCall'
+import { MAX_SCREEN_CARD_CHARACTERS, joinSpoken, recallAnswer, screenCard, withCard, type ScreenCard } from '../src/renderer/src/state/liveCall'
+import { TOOL_RUN } from '../src/renderer/src/state/gptLive'
+import { callBrowserBlock } from '../src/renderer/src/state/callBrowser'
 
 describe('Gemini Live on the host', () => {
   it('reads the status and the minted socket', () => {
@@ -198,5 +200,32 @@ describe('Gemini Live thinking', () => {
     expect(response).toEqual({ id: 'c1', name: 'recall_memory', response: { result: 'x' } })
     const turn = textTurn('hi')
     expect(withoutScheduling(turn)).toBe(turn)
+  })
+})
+
+describe('a run of tool calls', () => {
+  // Gemini 4 Live thinking: its own filler plus "acknowledge it first" made two heads-ups in a row, and every
+  // browser step was narrated (Eric 2026-12-05).
+  it('gets one heads-up, not a line per step, in every search mode', () => {
+    expect(TOOL_RUN).toContain('at most one short line before a run of tool calls')
+    for (const search of ['google', 'hermes', 'none'] as const) expect(instructions({ search }).split(TOOL_RUN)).toHaveLength(2)
+  })
+
+  it('reports the browser once it is done, not each step', () => {
+    const block = callBrowserBlock({ has: true, page: null, reads: true })
+    expect(block).toContain('not each step on the way')
+  })
+})
+
+describe('joinSpoken', () => {
+  it('puts back a space Gemini dropped at a seam', () => {
+    expect(joinSpoken('for you.', 'Let me check')).toBe('for you. Let me check')
+    expect(joinSpoken('thank', 'you')).toBe('thank you')
+  })
+
+  it('keeps chunks that carry their own space, and unspaced scripts', () => {
+    expect(joinSpoken('Let me', ' check')).toBe('Let me check')
+    expect(joinSpoken('今日は', 'いい天気')).toBe('今日はいい天気')
+    expect(joinSpoken('', 'Hi')).toBe('Hi')
   })
 })

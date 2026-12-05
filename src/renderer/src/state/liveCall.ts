@@ -5,7 +5,7 @@
  * live-call ones; the answers the tools give; and PCM audio. Written for the
  * model, not UI copy.
  */
-import { ACKNOWLEDGEMENT, languageRule } from './gptLive'
+import { ACKNOWLEDGEMENT, TOOL_RUN, languageRule } from './gptLive'
 import { answerLengthRule, liveStyle, styleInstructions, type LiveStyle } from './liveStyle'
 import { REQUESTS_RULE, REQUEST_TOOL_SPECS } from './liveRequests'
 import { FIND_CHAT_RULE, FIND_CHAT_SPEC, READ_CHAT_SPEC } from './chatFinder'
@@ -233,7 +233,7 @@ export function liveInstructions(options: {
   const rules = `You are the voice of the user's Hermes agent, speaking with them through the Conduit app on their computer, in a call attached to the chat open on their screen. This is speech, not text: talk naturally, in full spoken sentences.
 ${answerLengthRule(style.answerLength)}
 Never speak while the user is speaking. If they interrupt you, stop and listen. If you have nothing useful to add, stay silent rather than filling the pause.
-Answer quick questions yourself. ${options.lookups}
+Answer quick questions yourself. ${options.lookups} ${TOOL_RUN}
 Call ask_thread for work that needs the user's Hermes agent: their files, code, systems, accounts, questions about this chat, follow-ups, or longer multi-step research. Pass the complete request. It goes to Hermes as the chat's next message, so Hermes has the chat's earlier turns; while Hermes is still answering one, the next waits and goes once it's done. ${options.announces ? 'Every time you call ask_thread, first acknowledge it out loud.' : 'Call ask_thread without announcing it first, and only once it returns, acknowledge it out loud.'} ${ACKNOWLEDGEMENT} Then carry on with the conversation; Hermes' reply arrives later on this call. When it arrives, tell the user what Hermes found or did, with the details that matter.
 When the user asks to hear a reply again, word for word or in full (Hermes' last reply), don't answer from memory: call read_last_reply and read what it returns word for word, all of it, once.
 ${JOBS_RULE}
@@ -300,4 +300,21 @@ export function pcmSamples(base64: string): Float32Array<ArrayBuffer> {
     out[i] = v / 0x8000
   }
   return out
+}
+
+/** Scripts written without spaces between words: Thai, Lao, Myanmar, Khmer, kana, CJK ideographs, half-width kana. */
+const UNSPACED = /[\u0E00-\u0EFF\u1000-\u109F\u1780-\u17FF\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\uFF66-\uFF9F]/
+const spacedWord = (c: string) => /[\p{L}\p{N}]/u.test(c) && !UNSPACED.test(c)
+
+/**
+ * The model's transcript, as the phone's joinTranscriptChunk: Gemini streams it in word-sized chunks and sometimes
+ * drops the space at a seam ("for you." + "Let me"), so it goes back between two words of a spaced script, or after a
+ * sentence mark followed straight by a letter.
+ */
+export function joinSpoken(existing: string, chunk: string): string {
+  const last = [...existing].at(-1)
+  const first = [...chunk][0]
+  if (!last || !first || /\s/.test(last) || /\s/.test(first)) return existing + chunk
+  const space = spacedWord(last) ? spacedWord(first) : '.,!?;:'.includes(last) && /\p{L}/u.test(first) && spacedWord(first)
+  return space ? `${existing} ${chunk}` : existing + chunk
 }

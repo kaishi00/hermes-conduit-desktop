@@ -122,7 +122,7 @@ const READS_OFF =
 export function callBrowserBlock(browser: CallBrowser): string {
   if (!browser.has) return ''
   return (
-    `\n\nThe browser beside this chat: the user and Hermes share a real web browser in Conduit, next to the chat this call is attached to, and the user can see it. ${CALL_BROWSER} works it for you, at once and without Hermes: look says which page is up, open shows a page, scroll moves it, and back, forward and reload move through the tab's pages${browser.reads ? ", and read gives you the page's text to answer from" : ''}. When the user asks to open or show a page, to scroll, or to go back${browser.reads ? ', or asks what a page says' : ''}, call it yourself: this takes precedence over the ask_thread rule, and needs no acknowledgement. Say in a few words what you did, never the address letter by letter.` +
+    `\n\nThe browser beside this chat: the user and Hermes share a real web browser in Conduit, next to the chat this call is attached to, and the user can see it. ${CALL_BROWSER} works it for you, at once and without Hermes: look says which page is up, open shows a page, scroll moves it, and back, forward and reload move through the tab's pages${browser.reads ? ", and read gives you the page's text to answer from" : ''}. When the user asks to open or show a page, to scroll, or to go back${browser.reads ? ', or asks what a page says' : ''}, call it yourself: this takes precedence over the ask_thread rule, and needs no acknowledgement. Once it's done, say in a few words what you did or found, not each step on the way, and never the address letter by letter.` +
     (browser.reads ? '' : READS_OFF) +
     ` Clicking, typing, filling in a form, signing in, and anything that takes several steps on a page are Hermes' work: call ask_thread for those, and Hermes is told which page is on screen. Never call start_job for work in this browser, even when asked for it in the background: only this chat has the browser beside it.` +
     pageLine(browser)
@@ -137,7 +137,7 @@ export function gptLiveBrowserBlock(browser: CallBrowser): string {
   if (!browser.has) return ''
   const marker = phoneMarker(callBrowserTool(browser.reads))
   return (
-    `\n\n[The browser beside this chat: the user and Hermes share a real web browser in Conduit, next to the chat this call is attached to, and the user can see it. When the user asks to open or show a page, to scroll, or to go back${browser.reads ? ', or asks what a page says' : ''}, delegate "${marker}:" as above. Say in a few words what was done, never the address letter by letter.` +
+    `\n\n[The browser beside this chat: the user and Hermes share a real web browser in Conduit, next to the chat this call is attached to, and the user can see it. When the user asks to open or show a page, to scroll, or to go back${browser.reads ? ', or asks what a page says' : ''}, delegate "${marker}:" as above. Once it's done, say in a few words what was done, not each step on the way, and never the address letter by letter.` +
     (browser.reads ? '' : READS_OFF) +
     ` Clicking, typing, filling in a form, signing in, and anything that takes several steps on a page are Hermes' work: delegate those as a request for Hermes, who is told which page is on screen, and never "in the background" or "in a separate chat", since only this chat has the browser beside it.]` +
     pageLine(browser)

@@ -25,6 +25,7 @@ import {
   SHOW_ON_SCREEN,
   screenCard,
   withCard,
+  joinSpoken,
   type ScreenCard
 } from '../state/liveCall'
 import {
@@ -417,7 +418,7 @@ export function GeminiLiveCall({
   const addLine = (who: Line['who'], text: string) =>
     setLines(current => {
       const last = current.at(-1)
-      if (last && last.open && last.who === who) return [...current.slice(0, -1), { ...last, text: last.text + text }]
+      if (last && last.open && last.who === who) return [...current.slice(0, -1), { ...last, text: who === 'assistant' ? joinSpoken(last.text, text) : last.text + text }]
       const closed = current.map(line => (line.open ? { ...line, open: false } : line))
       return [...closed, { id: ++lineId.current, who, text, open: true }].slice(-8)
     })
@@ -600,7 +601,7 @@ export function GeminiLiveCall({
           keep('user', heard.current)
           heard.current = ''
         }
-        spoken.current += event.text
+        spoken.current = joinSpoken(spoken.current, event.text)
         addLine('assistant', event.text)
         return
       case 'interrupted':
