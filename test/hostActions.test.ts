@@ -257,3 +257,33 @@ describe('an install updated outside the dashboard (issues 3731, 1064)', () => {
     expect(updatedElsewhere(check({ install_method: 'docker', update_available: true }))).toBeNull()
   })
 })
+
+describe('a start for a dashboard that is no longer shown (#1359)', () => {
+  const A = 'https://a.example'
+  const B = 'https://b.example'
+  afterEach(() => vi.useRealTimers())
+
+  it('asks nothing, claims nothing and leaves the shown dashboard its version and row', async () => {
+    vi.resetModules()
+    const m = await import('../src/renderer/src/state/hostActions')
+    const asked: string[] = []
+    const request = async (method: string, path: string) => {
+      asked.push(`${method} ${path}`)
+      return method === 'GET' && path.startsWith('/api/hermes/update/check')
+        ? { current_version: '0.23.6', update_available: false, behind: 0 }
+        : {}
+    }
+    // B is the dashboard on screen, its panel loaded.
+    await m.startCheck(B, request, false, () => B)
+    expect(m.hostActionsNow()).toMatchObject({ host: B, update: { kind: 'checked' }, version: '0.23.6' })
+    const before = asked.length
+
+    // The stale answers of the page that left: they must neither run nor replace B's state.
+    await m.startRestart(A, request, () => B)
+    await m.startUpdate(A, request, 'fallback', () => {}, () => B)
+    await m.startCheck(A, request, false, () => B)
+    expect(asked.slice(before)).toEqual([])
+    expect(m.hostActionsNow()).toMatchObject({ host: B, update: { kind: 'checked' }, version: '0.23.6', restart: { kind: 'idle' } })
+    expect(m.hostBusy(B)).toBe(false)
+  })
+})

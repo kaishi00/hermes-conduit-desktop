@@ -164,6 +164,26 @@ export function HostActions({ host, connected }: { host: string; connected: bool
   const { update, restart, version } = useHostActions(host)
   const busy = updateInProgress(update) || restartInProgress(restart) || !connected
 
+  /**
+   * The confirmation this page has up, if any. `DialogHost` sits outside the Shell that remounts this
+   * page on a dashboard switch, so an open dialog would outlive the page that asked it; answering it
+   * later would run the action on neither host and wipe the newly-shown host's panel (issue 1359).
+   * So the dialog dies with the page, as `dialogs.ts` asks of every question (#1241, #1295, #1322).
+   */
+  const asking = useRef<AbortController | null>(null)
+  useEffect(() => () => asking.current?.abort(), [])
+  /** `ask` with this page's signal: the promise answers false if the page went away first. */
+  const confirm = async (text: string, options: { confirm?: string; destructive?: boolean } = {}) => {
+    asking.current?.abort()
+    const mine = new AbortController()
+    asking.current = mine
+    try {
+      return await ask(text, { ...options, signal: mine.signal })
+    } finally {
+      if (asking.current === mine) asking.current = null
+    }
+  }
+
   // Hermes answers from its cache, so opening Settings is cheap; an update's outcome stays.
   useEffect(() => {
     if (connected && ['idle', 'checked', 'checkFailed'].includes(update.kind)) void startCheck(host, request, false)
@@ -186,7 +206,7 @@ export function HostActions({ host, connected }: { host: string; connected: bool
     const lines = [t("Hermes pulls the new version and restarts. Chats and messaging channels pause until it's back.")]
     if (check?.rollbackTo)
       lines.push(t('This host is newer than the {release} release; updating moves it back to that release.', { release: check.rollbackTo }))
-    if (!(await ask(`${t('Update Hermes on your host?')}\n\n${lines.join('\n\n')}`, { confirm: t('Update Hermes') }))) return
+    if (!(await confirm(`${t('Update Hermes on your host?')}\n\n${lines.join('\n\n')}`, { confirm: t('Update Hermes') }))) return
     void startUpdate(host, request, t("Hermes can't update itself here."), () => void window.conduit.reconnect())
   }
 
@@ -194,7 +214,7 @@ export function HostActions({ host, connected }: { host: string; connected: bool
     const text = `${t('Restart the gateway?')}\n\n${t(
       "Hermes restarts its gateway process. Messaging channels, running sessions and any profiles that share this gateway reconnect once it's back."
     )}`
-    if (await ask(text, { confirm: t('Restart Gateway') })) void startRestart(host, request)
+    if (await confirm(text, { confirm: t('Restart Gateway') })) void startRestart(host, request)
   }
 
   return (

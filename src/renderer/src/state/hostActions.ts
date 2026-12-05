@@ -436,13 +436,23 @@ function claim(host: string) {
 }
 
 /**
+ * Whether `host` is the dashboard on screen, the one its state belongs to. A start for another host
+ * is a stale one — an answer that came in after the switch — and does nothing at all: claiming it
+ * would replace the shown host's state before the run fence was ever consulted, wiping the panel
+ * the user is looking at (issue 1359).
+ */
+function onScreenFor(host: string, onScreen: () => string) {
+  return onScreen() === host
+}
+
+/**
  * `onScreen` names the dashboard the window's gateway answers for. A run whose
  * dashboard leaves the screen stops there and its row clears: the host
  * carries on with the update or the restart by itself, and Settings checks
  * again when that dashboard is back on screen.
  */
 export async function startCheck(host: string, request: Runner['request'], force: boolean, onScreen: () => string = dashboardHost) {
-  if (hostBusy(host)) return
+  if (!onScreenFor(host, onScreen) || hostBusy(host)) return
   claim(host)
   const run = runner(host, request, onScreen)
   set({ update: { kind: 'checking' } })
@@ -458,7 +468,7 @@ export async function startUpdate(
   onUpdated: () => void,
   onScreen: () => string = dashboardHost
 ) {
-  if (hostBusy(host)) return
+  if (!onScreenFor(host, onScreen) || hostBusy(host)) return
   claim(host)
   const run = runner(host, request, onScreen)
   const outcome = await runUpdate(run, state => run.live() && set({ update: state }), fallback)
@@ -469,7 +479,7 @@ export async function startUpdate(
 }
 
 export async function startRestart(host: string, request: Runner['request'], onScreen: () => string = dashboardHost) {
-  if (hostBusy(host)) return
+  if (!onScreenFor(host, onScreen) || hostBusy(host)) return
   claim(host)
   const run = runner(host, request, onScreen)
   const outcome = await runRestart(run, state => run.live() && set({ restart: state }))
