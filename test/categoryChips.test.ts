@@ -146,7 +146,7 @@ describe('categories as chips: the chat list', () => {
   it('lists every chat newest first under All, with chips counting unread and waiting chats and a tag on each filed chat', async () => {
     writeCategoryChips(true)
     await renderList()
-    expect(chipLabels()).toEqual(['All', 'Work11', 'Home'])
+    expect(chipLabels()).toEqual(['All', 'Unread1', 'Work11', 'Home'])
     expect(host.querySelector('.category-chip.on')!.textContent).toBe('All')
     expect(titles()).toEqual(['Alpha', 'Beta', 'Unfiled', 'Waits'])
     expect(host.querySelectorAll('.sect-more')).toHaveLength(0)
@@ -174,6 +174,23 @@ describe('categories as chips: the chat list', () => {
     await renderList({ selectedId: 'a' })
     expect(host.querySelector('.category-chip.on')!.textContent).toBe('All')
     expect(titles()).toEqual(['Alpha', 'Beta', 'Unfiled', 'Waits'])
+  })
+
+  it('lists every unread chat from the Unread chip in one click, within a chosen category too', async () => {
+    writeCategoryChips(true)
+    await renderList()
+    const unread = () => [...host.querySelectorAll('.category-chip')].find(el => el.textContent?.startsWith('Unread'))!
+    await click(unread())
+    expect(unread().getAttribute('aria-pressed')).toBe('true')
+    expect(titles()).toEqual(['Alpha'])
+    await click([...host.querySelectorAll('.category-chip')].find(el => el.textContent?.startsWith('Home')))
+    expect(titles()).toEqual([])
+    expect(unread().textContent).toBe('Unread')
+    await click(host.querySelector('.category-chip[aria-pressed="false"]'))
+    await click(unread())
+    expect(unread().getAttribute('aria-pressed')).toBe('false')
+    expect(titles()).toEqual(['Alpha', 'Beta', 'Unfiled', 'Waits'])
+    expect(await accessibilityViolations(host)).toEqual([])
   })
 
   it('marks a chip’s unread chats read from its menu, leaving the waiting ones', async () => {

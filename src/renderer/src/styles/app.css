@@ -472,6 +472,9 @@ a:hover {
   overflow-x: auto;
   scrollbar-width: none;
   flex: none;
+  /* The row's end fades, so a chip past the edge reads as more to scroll to rather than cut off. */
+  mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent);
+  padding-right: 20px;
 }
 
 .category-chips::-webkit-scrollbar {
@@ -503,6 +506,11 @@ a:hover {
   background: var(--accent-soft);
   color: var(--accent);
   font-weight: 600;
+}
+
+/* Unread sits between All and the categories, set a little apart: it narrows whichever of them is chosen. */
+.category-chip-unread {
+  margin-right: 6px;
 }
 
 .category-chip-count {

@@ -570,6 +570,16 @@ export function ChatList({
     setKeptChip(name)
     writeCategoryChip(name)
   }
+  // The Unread chip beside All: the Filter menu's Unread status in one click, counting the unread chats under the
+  // category chosen (or every category's under All).
+  const unreadChipOn = active.includes('unread')
+  const unreadChipCount = useMemo(
+    () =>
+      usesChips && filterContext && filedCategories
+        ? selectRows(inShown, ['unread'], filterContext).filter(r => !chosenChip || inChatCategory(filedCategories, r, chosenChip)).length
+        : 0,
+    [usesChips, filterContext, filedCategories, inShown, chosenChip]
+  )
   const categorizes = !usesChips && !grouped && hasFiled && !query.trim() && !looksUp
   const categoryOpenId = categorizes ? selectedId : null
   const { sections, listed, allowed, pinnedSection, nesting, hidesEverything } = useMemo(() => {
@@ -1043,17 +1053,30 @@ export function ChatList({
         </div>
       ) : null}
       {chips.length ? (
-        <div className="category-chips" role="tablist" aria-label={t('Category')}>
-          <button role="tab" aria-selected={!chosenChip} className={`category-chip${chosenChip ? '' : ' on'}`} onClick={() => pickChip(null)}>
+        <div className="category-chips" role="group" aria-label={t('Category')}>
+          <button aria-pressed={!chosenChip} className={`category-chip${chosenChip ? '' : ' on'}`} onClick={() => pickChip(null)}>
             {t('All')}
           </button>
+          {marks ? (
+            <button
+              aria-pressed={unreadChipOn}
+              className={`category-chip category-chip-unread${unreadChipOn ? ' on' : ''}`}
+              onClick={() => setSelection(settingFilter(selection, 'unread', !unreadChipOn))}
+            >
+              {t('Unread')}
+              {unreadChipCount ? (
+                <span className="category-chip-count" role="img" aria-label={t('{count} unread', { count: unreadChipCount })}>
+                  {unreadChipCount}
+                </span>
+              ) : null}
+            </button>
+          ) : null}
           {chips.map(chip => {
             const on = chosenChip === chip.name
             return (
               <button
                 key={chip.key}
-                role="tab"
-                aria-selected={on}
+                aria-pressed={on}
                 className={`category-chip${on ? ' on' : ''}`}
                 onClick={() => pickChip(on ? null : chip.name)}
                 onContextMenu={e => {
