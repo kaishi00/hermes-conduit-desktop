@@ -7636,10 +7636,10 @@ code.file-link:hover {
 
 /* A card's detail text wraps inside it (desktop#1326): `.meta` is one ellipsized line in the app's rows, but a card's
    row is a flex line of a fixed width, where the nowrap text set the row's min-content width and ran past the card's
-   border. The text columns below may shrink, so the detail wraps there instead of widening the row. */
+   border. The text columns below may shrink and break a long word of their own (a title that is one long token too),
+   so the row's text wraps there instead of widening the row. */
 .shown-card .meta {
   white-space: normal;
-  overflow-wrap: anywhere;
 }
 
 .shown-list li > div,
@@ -7647,6 +7647,7 @@ code.file-link:hover {
 .shown-person-head > div {
   min-width: 0;
   flex: 1 1 auto;
+  overflow-wrap: anywhere;
 }
 
 .shown-value {

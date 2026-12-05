@@ -17,7 +17,6 @@ describe('a shown card’s detail text', () => {
   it('wraps inside the card, where `.meta` is one ellipsized line elsewhere', () => {
     const rule = bodies('.shown-card .meta').join('\n')
     expect(rule).toMatch(/white-space:\s*normal/)
-    expect(rule).toMatch(/overflow-wrap:\s*anywhere/)
     // The app's own `.meta` stays a single line; only the card's wraps.
     expect(bodies('.meta').join('\n')).toMatch(/white-space:\s*nowrap/)
   })
@@ -28,18 +27,27 @@ describe('a shown card’s detail text', () => {
       const rule = bodies(selector).join('\n')
       expect(rule, selector).toMatch(/min-width:\s*0/)
       expect(rule, selector).toMatch(/flex:\s*1 1 auto/)
+      // A title that is one long token breaks there too, not only the `.meta` detail.
+      expect(rule, selector).toMatch(/overflow-wrap:\s*anywhere/)
     }
     // The time column keeps its width instead of taking a share.
     expect(bodies('.shown-time').join('\n')).toMatch(/flex:\s*none/)
   })
 
-  it('draws the list row the rules name: a detail div inside the row’s text column', async () => {
+  it('draws the rows the rules name: a detail div inside the list row, a stop note in the timeline column', async () => {
     // A path the node typecheck doesn't follow: the component is the renderer's, checked by tsconfig.web.json.
     const path = '../src/renderer/src/components/BoardView.tsx'
     const { BoardView } = (await import(/* @vite-ignore */ path)) as { BoardView: (props: { board: unknown }) => ReactElement }
     const board = {
       id: 'b1',
-      cards: [{ type: 'list', title: 'Reading', list: [{ title: 'A long title', detail, value: '12 min' }] }],
+      cards: [
+        { type: 'list', title: 'Reading', list: [{ title: 'A long title', detail, value: '12 min' }] },
+        {
+          type: 'timeline',
+          title: 'Trip',
+          timeline: [{ label: 'Monday', title: 'Kyoto', stops: [{ time: '09:00', text: 'Walk the river', place: 'Kamogawa', note: detail }] }]
+        }
+      ],
       next: []
     }
     const html = renderToStaticMarkup(createElement(BoardView, { board }))
@@ -47,5 +55,9 @@ describe('a shown card’s detail text', () => {
     // `li > div` holds the title and the `.meta` detail; the value is the row's right column.
     expect(html).toMatch(/<li><div><strong>A long title<\/strong><div class="meta">/)
     expect(html).toContain('class="shown-value"')
+    // The timeline's separators keep a non-breaking space before the dot, so a wrapped line never starts with a bare "·".
+    expect(html).toContain('\u00a0· Kyoto')
+    expect(html).toContain('\u00a0· Kamogawa')
+    expect(html).toContain('class="shown-time"')
   })
 })

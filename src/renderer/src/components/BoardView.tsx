@@ -193,7 +193,7 @@ function CardBody({ card }: { card: Card }) {
           {list(card.steps).map((step, index) => (
             <li key={index}>
               <span>{text(step.text)}</span>
-              {number(step.timer) ? <span className="meta"> · {timerText(number(step.timer)!)}</span> : null}
+              {number(step.timer) ? <span className="meta">{'\u00a0· '}{timerText(number(step.timer)!)}</span> : null}
             </li>
           ))}
         </ol>
@@ -283,7 +283,7 @@ function CardBody({ card }: { card: Card }) {
             <div key={index} className="shown-day">
               <div className="shown-day-head">
                 <strong>{text(day.label)}</strong>
-                {day.title ? <span className="meta"> · {text(day.title)}</span> : null}
+                {day.title ? <span className="meta">{'\u00a0· '}{text(day.title)}</span> : null}
               </div>
               <ul>
                 {list(day.stops).map((stop, stopIndex) => (
@@ -291,7 +291,7 @@ function CardBody({ card }: { card: Card }) {
                     {stop.time ? <span className="shown-time">{text(stop.time)}</span> : null}
                     <span>
                       {text(stop.text)}
-                      {stop.place ? <span className="meta"> · {text(stop.place)}</span> : null}
+                      {stop.place ? <span className="meta">{'\u00a0· '}{text(stop.place)}</span> : null}
                       {stop.note ? <div className="meta">{text(stop.note)}</div> : null}
                     </span>
                   </li>
