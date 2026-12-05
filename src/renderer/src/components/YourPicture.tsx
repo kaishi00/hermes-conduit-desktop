@@ -42,7 +42,7 @@ export function YourPicture({ picture, title, caption }: { picture: PersonPictur
     <section className="pset-section">
       <h2>{title}</h2>
       <div className="you-in-rooms">
-        <LookFace look={picture.picture ? { picture: picture.picture } : undefined} name={t('You')} size={52} />
+        <LookFace look={picture.picture ? { picture: picture.picture } : undefined} name={t('You')} size={52} person />
         <div className="link-row-text">
           <strong>{t('Your picture')}</strong>
           <span className="meta">{caption}</span>

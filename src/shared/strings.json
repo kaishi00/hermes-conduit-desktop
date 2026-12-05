@@ -4754,6 +4754,36 @@
     "zh-Hans": "与“起始于”相同",
     "zh-Hant": "與「起始於」相同"
   },
+  "Scroll down": {
+    "de": "Nach unten scrollen",
+    "es": "Desplazar hacia abajo",
+    "fr": "Défiler vers le bas",
+    "id": "Gulir ke bawah",
+    "it": "Scorri verso il basso",
+    "ja": "下にスクロール",
+    "ko": "아래로 스크롤",
+    "pl": "Przewiń w dół",
+    "pt-BR": "Rolar para baixo",
+    "ru": "Прокрутить вниз",
+    "tr": "Aşağı kaydır",
+    "zh-Hans": "向下滚动",
+    "zh-Hant": "向下捲動"
+  },
+  "Scroll up": {
+    "de": "Nach oben scrollen",
+    "es": "Desplazar hacia arriba",
+    "fr": "Défiler vers le haut",
+    "id": "Gulir ke atas",
+    "it": "Scorri verso l’alto",
+    "ja": "上にスクロール",
+    "ko": "위로 스크롤",
+    "pl": "Przewiń w górę",
+    "pt-BR": "Rolar para cima",
+    "ru": "Прокрутить вверх",
+    "tr": "Yukarı kaydır",
+    "zh-Hans": "向上滚动",
+    "zh-Hant": "向上捲動"
+  },
   "Show the last {count} days": {
     "de": "Letzte {count} Tage zeigen",
     "es": "Mostrar los últimos {count} días",

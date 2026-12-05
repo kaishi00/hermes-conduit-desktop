@@ -7,6 +7,7 @@ import { WorkRing } from './WorkRing'
 import { BotAvatar } from './BotsHome'
 import { HostBadgeMark } from './CombinedDashboards'
 import { useListMotion } from '../state/listMotion'
+import { ScrollHints } from './ScrollHints'
 
 /**
  * The collapsed strip of faces (the floating glass shell, Eric 2026-11-26):
@@ -38,53 +39,57 @@ export function RailFaces({
   const faces = useRef<HTMLDivElement>(null)
   useListMotion(faces)
   if (!tiles.length) return null
+  // The strip scrolls inside its frame, which holds the chevrons that say there is more above or below.
   return (
-    <div
-      ref={faces}
-      className="rail-faces"
-      role="group"
-      aria-label={t('Bots')}
-    >
-      {tiles.map(tile => {
-        const { bot } = tile
-        const label = bot.title || bot.name
-        const isOpen =
-          !!open && open.profile.toLowerCase() === bot.name.toLowerCase() && (open.host ? !tile.own && tile.host === open.host : tile.own)
-        // In a combined group every face wears its dashboard's badge, as in the Bots list.
-        const badge = badgeFor?.(tile) ?? null
-        const work = workOf?.(tile)
-        const needs = (work?.needsYou ?? 0) > 0
-        const busy = !needs && ((work?.working ?? 0) > 0 || (tile.own && running.has(bot.name)))
-        const name = badge ? `${label} · ${badge.name}` : label
-        const state = needs ? t('{count} needs you', { count: work!.needsYou }) : busy ? t('Working') : null
-        return (
-          <button
-            key={tile.key}
-            data-motion-key={tile.key}
-            className="rail-face"
-            data-profile={bot.name}
-            aria-label={state ? `${name} · ${state}` : name}
-            title={state ? `${name} · ${state}` : name}
-            aria-current={isOpen ? 'page' : undefined}
-            onClick={() => onOpen(tile)}
-            // A face has no menu: not the rail's section menu, nor the system's.
-            onContextMenu={(e: MouseEvent) => {
-              e.preventDefault()
-              e.stopPropagation()
-            }}
-          >
-            <span className="rail-face-avatar">
-              <BotAvatar bot={bot} size={34} host={tile.own ? undefined : tile.host} />
-              {needs || busy ? <WorkRing needs={needs ? work!.needsYou : 0} /> : null}
-            </span>
-            {badge ? (
-              <span className="rail-face-badge">
-                <HostBadgeMark badge={badge} />
+    <div className="rail-faces">
+      <div
+        ref={faces}
+        className="rail-faces-list"
+        role="group"
+        aria-label={t('Bots')}
+      >
+        {tiles.map(tile => {
+          const { bot } = tile
+          const label = bot.title || bot.name
+          const isOpen =
+            !!open && open.profile.toLowerCase() === bot.name.toLowerCase() && (open.host ? !tile.own && tile.host === open.host : tile.own)
+          // In a combined group every face wears its dashboard's badge, as in the Bots list.
+          const badge = badgeFor?.(tile) ?? null
+          const work = workOf?.(tile)
+          const needs = (work?.needsYou ?? 0) > 0
+          const busy = !needs && ((work?.working ?? 0) > 0 || (tile.own && running.has(bot.name)))
+          const name = badge ? `${label} · ${badge.name}` : label
+          const state = needs ? t('{count} needs you', { count: work!.needsYou }) : busy ? t('Working') : null
+          return (
+            <button
+              key={tile.key}
+              data-motion-key={tile.key}
+              className="rail-face"
+              data-profile={bot.name}
+              aria-label={state ? `${name} · ${state}` : name}
+              title={state ? `${name} · ${state}` : name}
+              aria-current={isOpen ? 'page' : undefined}
+              onClick={() => onOpen(tile)}
+              // A face has no menu: not the rail's section menu, nor the system's.
+              onContextMenu={(e: MouseEvent) => {
+                e.preventDefault()
+                e.stopPropagation()
+              }}
+            >
+              <span className="rail-face-avatar">
+                <BotAvatar bot={bot} size={34} host={tile.own ? undefined : tile.host} />
+                {needs || busy ? <WorkRing needs={needs ? work!.needsYou : 0} /> : null}
               </span>
-            ) : null}
-          </button>
-        )
-      })}
+              {badge ? (
+                <span className="rail-face-badge">
+                  <HostBadgeMark badge={badge} />
+                </span>
+              ) : null}
+            </button>
+          )
+        })}
+      </div>
+      <ScrollHints scroller={faces} />
     </div>
   )
 }

@@ -7,6 +7,7 @@ import type { HostBadge } from '../state/keptHosts'
 import { BotAvatar } from './BotsHome'
 import { HostBadgeMark } from './CombinedDashboards'
 import { SortableButton, SortableList, onlyVertical } from './Sortable'
+import { ScrollHints } from './ScrollHints'
 
 /** The column's width, beside the list's own (styles: .profile-column-wrap). */
 export const PROFILE_COLUMN_WIDTH = 52
@@ -183,6 +184,7 @@ export function ProfileColumn({
           })}
         </div>
       </SortableList>
+      <ScrollHints scroller={column} />
       {named && !menu ? (
         <span className="profile-column-name" role="tooltip" style={{ top: named.top, left: named.left }}>
           {named.text}

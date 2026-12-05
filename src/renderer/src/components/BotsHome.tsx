@@ -71,7 +71,8 @@ export function BotAvatar({ bot, size, moving = false, host }: { bot: Bot; size:
       style={{
         width: size,
         height: size,
-        boxShadow: `0 0 0 2px color-mix(in srgb, ${color} 25%, transparent)`,
+        // Drawn inside its edge by .bot-avatar::after, so no clipping parent cuts it.
+        ["--face-ring" as string]: `color-mix(in srgb, ${color} 25%, transparent)`,
       }}
       aria-hidden="true"
     >
@@ -87,18 +88,21 @@ export function BotAvatar({ bot, size, moving = false, host }: { bot: Bot; size:
   );
 }
 
-/** Another person, or another person's agent, as their own Conduit draws them (a room look), else their initial. */
-export function LookFace({ look, name, size }: { look?: RoomLook; name: string; size: number }) {
+/**
+ * Another person, or another person's agent, as their own Conduit draws them (a room look), else their initial.
+ * `person` is for a human's own picture, which stays round; an agent's face is a squircle like any bot's.
+ */
+export function LookFace({ look, name, size, person }: { look?: RoomLook; name: string; size: number; person?: boolean }) {
   const url = lookPictureUrl(look);
   return (
     <span
-      className="bot-avatar look-face"
+      className={person ? "bot-avatar look-face person" : "bot-avatar look-face"}
       style={{
         width: size,
         height: size,
         background: url ? undefined : look?.color,
         color: url || !look?.color ? undefined : "#fff",
-        boxShadow: look?.color ? `0 0 0 2px color-mix(in srgb, ${look.color} 25%, transparent)` : undefined,
+        ["--face-ring" as string]: look?.color ? `color-mix(in srgb, ${look.color} 25%, transparent)` : undefined,
       }}
       aria-hidden="true"
     >

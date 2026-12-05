@@ -476,7 +476,7 @@ export function RoomView({ room: givenRoom, storesFiles = false, readsStoredFile
                 <span className="room-pill-name">{name}</span>
                 {member.owner ? (
                   <span className="room-pill-owner">
-                    {lookOf(member.owner) ? <LookFace look={lookOf(member.owner)} name={member.owner} size={12} /> : null}
+                    {lookOf(member.owner) ? <LookFace look={lookOf(member.owner)} name={member.owner} size={12} person /> : null}
                     {member.owner}
                   </span>
                 ) : null}
@@ -611,7 +611,7 @@ export function RoomView({ room: givenRoom, storesFiles = false, readsStoredFile
                 ) : item.kind === "person" ? (
                   <div key={item.key} className="room-member room-person" data-key={item.key}>
                     {lookOf(item.name) ? (
-                      <LookFace look={lookOf(item.name)} name={item.name} size={30} />
+                      <LookFace look={lookOf(item.name)} name={item.name} size={30} person />
                     ) : (
                       <span className="bot-avatar blank room-person-face" style={{ width: 30, height: 30 }} aria-hidden="true">
                         {item.name.trim().charAt(0).toUpperCase()}

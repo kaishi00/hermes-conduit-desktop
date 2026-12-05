@@ -315,7 +315,8 @@ a:hover {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 16px 16px 8px;
+  /* Chats sits level with the chat's title pill (the pill's centre is 30px down), not 14px under it. */
+  padding: 2px 16px 8px;
 }
 
 .chatlist-head h1 {
@@ -1144,6 +1145,8 @@ a:hover {
    resolved where the column is used); Comfortable 780 px, Wide up to 1040 px, Full width the whole pane. */
 :root {
   --chat-column: clamp(780px, 80cqw, 1320px);
+  /* One corner for every bot face and the rail's app mark (the ratio of 8px on 28px): the same shape at any size. */
+  --face-radius: 28.57%;
 }
 :root[data-chat-width='comfortable'] {
   --chat-column: 780px;
@@ -1826,7 +1829,8 @@ a:hover {
   background: var(--warning);
 }
 
-/* The pane beside the sidebar: the page's column starts at the sidebar, as wide as the page reads well. */
+/* The pane beside the sidebar: the page's column starts at the sidebar and grows with the window (the header row
+   and the cards share this width, so they stay aligned), up to where a line of settings stops reading well. */
 .settings-split > .settings {
   padding: 28px 40px 40px;
   container-type: inline-size;
@@ -1834,7 +1838,7 @@ a:hover {
 
 .settings-split > .settings > * {
   width: 100%;
-  max-width: 880px;
+  max-width: 1200px;
 }
 
 /* A narrow window: the sidebar and the pane's labels give up some width. */
@@ -2775,11 +2779,12 @@ html[data-window='quick'] body {
 }
 
 .bot-avatar {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: none;
-  border-radius: 50%;
+  border-radius: var(--face-radius);
   overflow: hidden;
   color: #fff;
   font-weight: 700;
@@ -2790,6 +2795,22 @@ html[data-window='quick'] body {
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+/* The face's glow-colour ring is drawn inside its edge: outside it, a menu row or field that clips its
+   contents cut it flat on one side. It follows the face's corner. */
+.bot-avatar::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 2px var(--face-ring, transparent);
+  pointer-events: none;
+}
+
+/* A person's picture stays round; only bots (and their agents) are squircles. The ring follows the corner. */
+.bot-avatar.person {
+  border-radius: 50%;
 }
 
 /* Group chats */
@@ -2877,7 +2898,7 @@ html[data-window='quick'] body {
 .room-faces > span {
   position: relative;
   display: inline-flex;
-  border-radius: 50%;
+  border-radius: var(--face-radius);
   box-shadow: 0 0 0 2px var(--backdrop);
 }
 
@@ -2907,7 +2928,7 @@ html[data-window='quick'] body {
   border: 0;
   padding: 0;
   background: none;
-  border-radius: 50%;
+  border-radius: var(--face-radius);
 }
 
 .draft-x {
@@ -8546,13 +8567,13 @@ code.file-link:hover {
   height: 44px;
   padding: 4px;
   border: 2px solid transparent;
-  border-radius: 50%;
+  border-radius: var(--face-radius);
   background: none;
 }
 
 .bot-face svg,
 .bot-face > * {
-  border-radius: 50%;
+  border-radius: var(--face-radius);
   overflow: hidden;
 }
 
@@ -13232,7 +13253,7 @@ button.secondary.danger {
   padding: 0;
   border: 0;
   background: none;
-  border-radius: 50%;
+  border-radius: var(--face-radius);
   cursor: pointer;
   align-self: flex-start;
   display: inline-flex;
@@ -14425,7 +14446,7 @@ button.secondary.danger {
 .work-ring {
   position: absolute;
   inset: -3px;
-  border-radius: 50%;
+  border-radius: var(--face-radius);
   pointer-events: none;
 }
 .work-ring.working {
@@ -14441,7 +14462,7 @@ button.secondary.danger {
   content: "";
   position: absolute;
   inset: -2px;
-  border-radius: 50%;
+  border-radius: var(--face-radius);
   border: 2px solid var(--warning);
   opacity: 0;
   animation: work-ring-ping 1.1s ease-out 1;
@@ -15154,7 +15175,7 @@ button.ghost:disabled {
 }
 
 .profile-column-wrap {
-  position: relative;
+  position: relative; /* holds the scroll chevrons */
   flex: none;
   width: 52px;
   display: flex;
@@ -15167,7 +15188,8 @@ button.ghost:disabled {
   flex-direction: column;
   align-items: center;
   gap: 8px;
-  padding: 16px 0 12px;
+  /* All keeps a 5px gap under the island's top edge and sits level with the Chats heading beside it. */
+  padding: 5px 0 12px;
   overflow-y: auto;
   scrollbar-width: none;
 }
@@ -15180,7 +15202,7 @@ button.ghost:disabled {
   flex: none;
   width: 38px;
   height: 38px;
-  border-radius: 50%;
+  border-radius: var(--face-radius);
   border: 1px solid var(--line-strong);
   background: var(--surface);
   padding: 0;
@@ -15242,7 +15264,7 @@ button.ghost:disabled {
   height: 38px;
   padding: 0;
   border: 0;
-  border-radius: 50%;
+  border-radius: var(--face-radius);
   background: none;
   display: grid;
   place-items: center;
@@ -16057,6 +16079,8 @@ main.docked-pulse.pulse-page {
   display: flex;
   justify-content: center;
   margin-bottom: 2px;
+  /* The mark's centre is level with All and the Chats heading (30px down) rather than 13px under them. */
+  margin-top: -15px;
 }
 
 .rail-brand-button {
@@ -16078,9 +16102,9 @@ button.rail-brand-button:hover {
 }
 
 .rail-brand .brand-mark {
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--face-radius);
 }
 
 .rail-brand-host {
@@ -16109,7 +16133,11 @@ button.rail-brand-button:hover {
 
 /* The traffic lights sit at the island's top corner on a Mac: the brand starts below them. */
 [data-platform='darwin'] .app:has(> .titlebar.bare):not(:has(> .banner)) > .body > .rail {
+  /* 38px to the mark's top edge once the brand's -15px margin is taken: under the lights (which end at y 30), not level with All. */
   padding-top: 40px;
+}
+[data-platform='darwin'] .app:has(> .titlebar.bare):not(:has(> .banner)) > .body > .rail > .rail-brand {
+  margin-top: -17px;
 }
 
 /*
@@ -16118,18 +16146,78 @@ button.rail-brand-button:hover {
  * outgrow it. The open bot's face takes the accent ring.
  */
 .rail-faces {
+  position: relative;
   flex: 0 1 auto;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  margin-top: 2px;
+  border-top: 1px solid var(--glass-line);
+}
+
+/* The strip itself scrolls, inside the frame that holds the chevrons (ScrollHints). */
+.rail-faces-list {
+  flex: 1 1 auto;
   min-height: 0;
   width: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 8px;
-  margin-top: 2px;
   padding: 10px 0 4px;
-  border-top: 1px solid var(--glass-line);
   overflow-y: auto;
   scrollbar-width: none;
+}
+
+/* A chevron over an end of a faces strip that goes on past it (components/ScrollHints.tsx): a small
+   chip over the faces, there only while there is more that way. */
+.scroll-hint {
+  position: absolute;
+  left: 50%;
+  z-index: 2;
+  width: 30px;
+  height: 18px;
+  margin-left: -15px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--text-3);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+}
+
+.scroll-hint:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.scroll-hint .icon,
+.scroll-hint svg {
+  width: 12px;
+  height: 12px;
+}
+
+.scroll-hint.up {
+  top: 4px;
+}
+
+.scroll-hint.down {
+  bottom: 4px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .scroll-hint {
+    animation: scroll-hint-in 0.15s ease-out;
+  }
+}
+
+@keyframes scroll-hint-in {
+  from {
+    opacity: 0;
+  }
 }
 
 /* Only the strip gives way when the rail runs short; the rail's own buttons and dot keep their size. */
@@ -16137,7 +16225,7 @@ button.rail-brand-button:hover {
   flex-shrink: 0;
 }
 
-.rail-faces::-webkit-scrollbar {
+.rail-faces-list::-webkit-scrollbar {
   display: none;
 }
 
@@ -16186,8 +16274,9 @@ button.rail-brand-button:hover {
 
 /*
  * You on this Hermes at the top of the rail (Eric, 2026-11-26): your picture
- * in place of the app's mark, round like a face, with this dashboard's badge
- * in a combined group so the button still says which Hermes.
+ * in place of the app's mark, with this dashboard's badge
+ * in a combined group so the button still says which Hermes. A person's own picture stays round on
+ * purpose (people round, bots squircle, as on the phone), so it sits round beside the squircle mark.
  */
 /* Connection, only when something's wrong (Eric, 2026-11-26): a quiet ring while reconnecting,
    amber once it's been down a while, and Sign In named under the mark. */
