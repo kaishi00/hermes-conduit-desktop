@@ -15,9 +15,10 @@ export type TipId = (typeof TIPS)[number]
 export const TIPS_DONE_KEY = 'conduit.tips.done'
 
 /** The tips done on this computer: closed, or what they show was used. */
-export function doneTips(storage: Pick<Storage, 'getItem'> = localStorage): Set<TipId> {
+export function doneTips(storage?: Pick<Storage, 'getItem'>): Set<TipId> {
   try {
-    const value = JSON.parse(storage.getItem(TIPS_DONE_KEY) ?? '[]') as unknown
+    // Inside the try: with storage turned off, reading localStorage itself throws.
+    const value = JSON.parse((storage ?? localStorage).getItem(TIPS_DONE_KEY) ?? '[]') as unknown
     return new Set(Array.isArray(value) ? value.filter((id): id is TipId => (TIPS as readonly string[]).includes(id)) : [])
   } catch {
     return new Set()
@@ -47,12 +48,12 @@ function recompute(): void {
  * The tip is done for good: closed, or the person did what it shows. Kept
  * even when storage refuses, for the rest of this run.
  */
-export function retireTip(id: TipId, storage: Pick<Storage, 'getItem' | 'setItem'> = localStorage): void {
+export function retireTip(id: TipId, storage?: Pick<Storage, 'getItem' | 'setItem'>): void {
   const kept = doneTips(storage)
   done = new Set([...(done ?? []), ...kept, id])
   if (!kept.has(id)) {
     try {
-      storage.setItem(TIPS_DONE_KEY, JSON.stringify(TIPS.filter(tip => done!.has(tip))))
+      ;(storage ?? localStorage).setItem(TIPS_DONE_KEY, JSON.stringify(TIPS.filter(tip => done!.has(tip))))
     } catch {
       // Done for this run.
     }
@@ -60,10 +61,13 @@ export function retireTip(id: TipId, storage: Pick<Storage, 'getItem' | 'setItem
   recompute()
 }
 
+/** The store's tips with this run's: a retire the store refused stays done until the run ends. */
+const readAgain = () => new Set([...(done ?? []), ...doneTips()])
+
 /** Another window retired one: read the store again. */
 function storageChanged(event: StorageEvent): void {
   if (event.key !== TIPS_DONE_KEY && event.key !== null) return
-  done = doneTips()
+  done = readAgain()
   recompute()
 }
 
@@ -72,7 +76,7 @@ function subscribe(listener: () => void): () => void {
   if (listeners.size === 1) {
     window.addEventListener('storage', storageChanged)
     // Another window may have retired one while no tip here was listening.
-    done = doneTips()
+    done = readAgain()
     queueMicrotask(recompute)
   }
   return () => {

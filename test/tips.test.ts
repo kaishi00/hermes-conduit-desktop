@@ -104,3 +104,25 @@ describe('the one-time tips (the phone’s TipKit tips)', () => {
     expect(doneTips({ getItem: () => '{bad' })).toEqual(new Set())
   })
 })
+
+describe('the tips’ store when storage refuses', () => {
+  it('keeps a retire it couldn’t write for the rest of the run, through a remount', () => {
+    const refusing = { getItem: () => null, setItem: () => { throw new Error('quota') } }
+    retireTip('avatarShape', refusing)
+    draw(null, { wanted: true })
+    expect(shown()).toEqual([])
+    act(() => root.render(createElement('div')))
+    draw(null, { wanted: true })
+    expect(shown()).toEqual([])
+  })
+
+  it('reads nothing done when storage itself can’t be reached', () => {
+    const real = Object.getOwnPropertyDescriptor(window, 'localStorage')
+    Object.defineProperty(window, 'localStorage', { configurable: true, get: () => { throw new Error('denied') } })
+    try {
+      expect(doneTips()).toEqual(new Set())
+    } finally {
+      if (real) Object.defineProperty(window, 'localStorage', real)
+    }
+  })
+})
