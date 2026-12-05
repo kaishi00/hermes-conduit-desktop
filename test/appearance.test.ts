@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { accentStyle, faceRadius, fontFamily, hex, markColor, swatchColor } from '../src/renderer/src/state/appearance'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { accentStyle, applyFaceShape, faceRadius, fontFamily, readFaceShape, hex, markColor, swatchColor } from '../src/renderer/src/state/appearance'
 
 describe('accent', () => {
   it('keeps theme.css for amber', () => {
@@ -34,6 +34,52 @@ describe('avatar shape', () => {
   it('gives the squircle the app mark corner and the circle half the side', () => {
     expect(faceRadius('squircle')).toBe('28.57%')
     expect(faceRadius('circle')).toBe('50%')
+  })
+
+  describe('kept on this computer', () => {
+    afterEach(() => vi.unstubAllGlobals())
+    const setUp = () => {
+      const kept = new Map<string, string>()
+      const root = new Map<string, string>()
+      vi.stubGlobal('localStorage', {
+        getItem: (key: string) => kept.get(key) ?? null,
+        setItem: (key: string, value: string) => kept.set(key, value),
+        removeItem: (key: string) => kept.delete(key)
+      })
+      vi.stubGlobal('document', {
+        documentElement: {
+          style: {
+            setProperty: (name: string, value: string) => root.set(name, value),
+            removeProperty: (name: string) => root.delete(name)
+          }
+        }
+      })
+      return { kept, root }
+    }
+
+    it('keeps a circle under the phone key and sets it on the root', () => {
+      const { kept, root } = setUp()
+      expect(readFaceShape()).toBe('squircle')
+      applyFaceShape('circle')
+      expect(kept.get('conduit.botFaceStyle')).toBe('circle')
+      expect(root.get('--face-radius')).toBe('50%')
+      expect(readFaceShape()).toBe('circle')
+    })
+
+    it('leaves the squircle to the stylesheet and forgets the key', () => {
+      const { kept, root } = setUp()
+      applyFaceShape('circle')
+      applyFaceShape('squircle')
+      expect(kept.has('conduit.botFaceStyle')).toBe(false)
+      expect(root.has('--face-radius')).toBe(false)
+      expect(readFaceShape()).toBe('squircle')
+    })
+
+    it('reads an unknown value as the squircle', () => {
+      const { kept } = setUp()
+      kept.set('conduit.botFaceStyle', 'hexagon')
+      expect(readFaceShape()).toBe('squircle')
+    })
   })
 })
 

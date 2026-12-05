@@ -335,9 +335,13 @@ export function applyChatFont(style: ChatFontStyle, save = true): void {
   if (save) store(FONT_KEY, style, 'standard')
 }
 
-/** Every face's corner follows `--face-radius`, set on the root element so it outranks the stylesheet's default. */
+/**
+ * Every face's corner follows `--face-radius`. The stylesheet owns the
+ * squircle default; a circle is set on the root element, which outranks it.
+ */
 export function applyFaceShape(shape: FaceShape, save = true): void {
-  document.documentElement.style.setProperty('--face-radius', faceRadius(shape))
+  if (shape === 'circle') document.documentElement.style.setProperty('--face-radius', faceRadius(shape))
+  else document.documentElement.style.removeProperty('--face-radius')
   if (save) store(FACE_SHAPE_KEY, shape, 'squircle')
 }
 
