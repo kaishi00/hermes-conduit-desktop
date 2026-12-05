@@ -146,9 +146,9 @@ export function ProjectsPane({ host = '', profile, profiles, connected, selected
     // Any project but Home moves; a move picks Custom from the order on screen.
     const list = shown ?? []
     if (canMoveProject(project, -1, list))
-      items.push({ key: 'earlier', label: t('Move Earlier'), onClick: () => projectOrder.change(movingProject(projectOrder.order, project, -1, list)) })
+      items.push({ key: 'earlier', label: t('Move Earlier'), onClick: () => projectOrder.change(current => movingProject(current, project, -1, list)) })
     if (canMoveProject(project, 1, list))
-      items.push({ key: 'later', label: t('Move Later'), onClick: () => projectOrder.change(movingProject(projectOrder.order, project, 1, list)) })
+      items.push({ key: 'later', label: t('Move Later'), onClick: () => projectOrder.change(current => movingProject(current, project, 1, list)) })
     // As on the phone: only a project made in Hermes has Rename and Delete.
     if (project.isAuto || project.isHome) return items
     items.push({
@@ -263,7 +263,7 @@ export function ProjectsPane({ host = '', profile, profiles, connected, selected
               const target = shown.find(p => rowKey(p) === over?.id)
               // Home leads every order, so nothing lands above it.
               if (!moved || !target || moved.isHome || target.isHome) return
-              projectOrder.change(droppingProject(projectOrder.order, projectKey(moved), projectKey(target), shown))
+              projectOrder.change(current => droppingProject(current, projectKey(moved), projectKey(target), shown))
             }}
           >
         {shown.map(project => {
@@ -278,7 +278,8 @@ export function ProjectsPane({ host = '', profile, profiles, connected, selected
               className="row project-row"
               onClick={() => setOpen(project)}
               onContextMenu={e => {
-                if (project.isHome) return
+                // Home, or a lone folder project with nothing to offer, keeps no menu.
+                if (project.isHome || projectMenuItems(project).length === 0) return
                 e.preventDefault()
                 setMenuProject(project)
                 projectMenu.setOpen({ x: e.clientX, y: e.clientY })

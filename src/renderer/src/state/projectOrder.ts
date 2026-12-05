@@ -215,18 +215,24 @@ export function useProjectOrder(host: string, connected: boolean, http: Http) {
       live = false
     }
   }, [host, connected, http])
+  // The latest order, so a menu item or a drop that closed over an older render
+  // still moves from what is on screen now, and change keeps one identity.
+  const latest = useRef(order)
+  latest.current = order
   const change = useCallback(
-    (next: ProjectOrder) => {
-      if (same(next, order)) return
-      setOrder(next)
-      saveProjectOrder(host, next)
+    (next: ProjectOrder | ((current: ProjectOrder) => ProjectOrder)) => {
+      const value = typeof next === 'function' ? next(latest.current) : next
+      if (same(value, latest.current)) return
+      latest.current = value
+      setOrder(value)
+      saveProjectOrder(host, value)
       void http('PUT', PREFS_PATH, {
         installation_id: installationId(),
         device: 'Conduit for desktop',
-        changes: { [PROJECT_ORDER_SYNC_KEY]: projectOrderValue(next) }
+        changes: { [PROJECT_ORDER_SYNC_KEY]: projectOrderValue(value) }
       }).catch(() => undefined)
     },
-    [order, host, http]
+    [host, http]
   )
   return { order, change }
 }

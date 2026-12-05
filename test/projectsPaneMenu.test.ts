@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const calls: { method: string; params: Record<string, unknown> }[] = []
+const tree = { lone: false }
 vi.mock('../src/renderer/src/gateway', () => ({
   gateway: {
     http: async () => ({ ok: true }),
@@ -14,7 +15,7 @@ vi.mock('../src/renderer/src/gateway', () => ({
           projects: [
             { id: 'p_site', name: 'Site', path: '/work/site', session_count: 1, is_auto: false, lastActive: 2 },
             { id: 'auto', name: 'Scratch', path: '/work/scratch', session_count: 1, is_auto: true, lastActive: 1 }
-          ]
+          ].slice(tree.lone ? 1 : 0)
         }
       if (method === 'projects.project_sessions')
         return { project: { id: 'p_site', name: 'Site', repos: [{ path: '/work/site', groups: [{ id: 'g', label: 'main', sessions: [{ id: 's1', title: 'Fix header', last_active: 1 }] }] }] } }
@@ -34,6 +35,7 @@ vi.mock('../src/renderer/src/state/dialogs', () => ({
 let root: Root | null = null
 beforeEach(() => {
   calls.length = 0
+  tree.lone = false
   answers.text = 'Renamed'
   answers.confirm = true
   localStorage.clear()
@@ -81,6 +83,13 @@ describe('the Projects view right-click menus (desktop#1172)', () => {
     act(() => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
     rightClick(rows[1]!)
     expect(labels()).toEqual(['Move Earlier'])
+  })
+
+  it('a lone automatic project, with nothing to offer, opens no empty menu', async () => {
+    tree.lone = true
+    const host = await mount()
+    rightClick(host.querySelectorAll('.project-row')[0]!)
+    expect(document.querySelector('.header-menu')).toBeNull()
   })
 
   it('Move Earlier picks Custom and sends the order to the host', async () => {
@@ -150,7 +159,7 @@ describe('the Projects view right-click menus (desktop#1172)', () => {
     rightClick(chat)
     expect(labels()).toEqual(['Pin'])
     act(() => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
-    expect(labels()).toEqual([])
+    expect(document.querySelector('.header-menu')).toBeNull()
     asked.length = 0
     // A re-render while the menu is shut (the app re-reads after a change) must not ask for the stale chat's lines.
     const path = '../src/renderer/src/components/ProjectsPane.tsx'
