@@ -26,7 +26,7 @@ export interface ChatCategories {
 
 export const NO_CHAT_CATEGORIES: ChatCategories = { order: [], chats: {} }
 
-interface FileableRow {
+export interface FileableRow {
   id: string
   profile?: string
   lineageRoot?: string

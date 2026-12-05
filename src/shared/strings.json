@@ -57523,5 +57523,20 @@
     "tr": "Projeleri Sırala",
     "zh-Hans": "项目排序",
     "zh-Hant": "專案排序"
+  },
+  "“{title}” moved from Pinned to {category}.": {
+    "de": "„{title}“ wurde von „Angeheftet“ nach {category} verschoben.",
+    "es": "«{title}» pasó de Fijados a {category}.",
+    "fr": "« {title} » est passé d’Épinglés à {category}.",
+    "id": "“{title}” dipindahkan dari Disematkan ke {category}.",
+    "it": "“{title}” è passata da In evidenza a {category}.",
+    "ja": "「{title}」を「ピン固定済み」から {category} に移しました。",
+    "ko": "“{title}” 채팅을 고정됨에서 {category}(으)로 옮겼습니다.",
+    "pl": "„{title}” przeniesiono z Przypiętych do {category}.",
+    "pt-BR": "“{title}” saiu de Fixados e foi para {category}.",
+    "ru": "«{title}» перемещён из закреплённых в {category}.",
+    "tr": "“{title}” Sabitlenmiş’ten {category} kategorisine taşındı.",
+    "zh-Hans": "“{title}”已从“已置顶”移到 {category}。",
+    "zh-Hant": "「{title}」已從「已釘選」移到 {category}。"
   }
 }

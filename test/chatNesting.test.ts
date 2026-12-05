@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ancestorsOf, descendants, nestRows, nestSummary } from '../src/renderer/src/state/chatNesting'
+import { ancestorsOf, descendants, nestRows, nestSummary, nestedUnderDrawn } from '../src/renderer/src/state/chatNesting'
 import { withVoice, type VoiceList } from '../src/renderer/src/state/voiceList'
 import type { ChatRow } from '../src/renderer/src/state/chats'
 
@@ -43,6 +43,16 @@ describe("voice jobs nested under the row they came from (the phone's nests)", (
     expect([...ancestorsOf(nesting, 'sub')].sort()).toEqual(['chat', 'job'])
     expect(ancestorsOf(nesting, 'chat').size).toBe(0)
     expect(descendants(nesting, rows[0]!).map(r => r.id)).toEqual(['job', 'sub'])
+  })
+
+  it('only shows a nested chat on a top-level parent the list draws (desktop#1352)', () => {
+    const rows = [row('open'), row('folded'), row('a', { nestUnder: 'open' }), row('b', { nestUnder: 'a' }), row('c', { nestUnder: 'folded' })]
+    const nesting = nestRows(rows)
+    // The parent chain ends at a row an open section lists: the chat shows under it, all the way down.
+    expect([...nestedUnderDrawn(nesting, new Set(['open']))].sort()).toEqual(['a', 'b'])
+    expect([...nestedUnderDrawn(nesting, new Set(['open', 'folded']))].sort()).toEqual(['a', 'b', 'c'])
+    // A folded section lists none of its rows, so a chat filed under one of its rows is drawn nowhere.
+    expect([...nestedUnderDrawn(nesting, new Set())]).toEqual([])
   })
 
   it("sums up a nest in the phone's words", () => {
