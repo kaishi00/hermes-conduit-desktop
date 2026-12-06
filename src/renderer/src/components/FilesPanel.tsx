@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { t } from '@shared/i18n'
 import { CLOSE_KEYS, closeAndRefocus, closesTab } from '../state/tabClose'
 import { gateway } from '../gateway'
+import { SummaryHost } from '../state/useStepSummaries'
+import { endWorkspaceDrag, startWorkspaceDrag } from '../state/workspaceReferences'
 import { answerKeeper, keptAnswer } from '../state/keptAnswers'
 import {
   baseName,
@@ -93,6 +95,7 @@ const FOCUS_REFRESH_GAP = 5000
  * Hermes' own, and offers no search or changes.
  */
 export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, onClose, tabs, embedded = false, shown: onScreen = true }: Props) {
+  const host = useContext(SummaryHost)
   const [plugin, setPlugin] = useState<boolean | null>(null)
   const [listings, setListings] = useState<Record<string, Listed>>({})
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set([root]))
@@ -438,7 +441,8 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
         style={{ paddingLeft: 10 + depth * 14 }}
         title={entry.path}
         draggable
-        onDragStart={e => e.dataTransfer.setData('text/plain', entry.path)}
+        onDragStart={e => startWorkspaceDrag(e.dataTransfer, entry, host, profile)}
+        onDragEnd={endWorkspaceDrag}
         onClick={() => (entry.isDirectory ? toggle(entry) : void openFile(entry))}
         onContextMenu={e => {
           e.preventDefault()
@@ -560,7 +564,8 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
               className="ws-row"
               title={entry.path}
               draggable
-              onDragStart={e => e.dataTransfer.setData('text/plain', entry.path)}
+              onDragStart={e => startWorkspaceDrag(e.dataTransfer, entry, host, profile)}
+              onDragEnd={endWorkspaceDrag}
               onClick={() => void openFile(entry, [...(open.back ?? []), open.entry], true)}
             >
               <span className="ws-twisty" />

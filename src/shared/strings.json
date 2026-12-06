@@ -25739,6 +25739,21 @@
     "zh-Hans": "隐藏密钥",
     "zh-Hant": "遮蔽機密資訊"
   },
+  "Reference": {
+    "de": "Referenz",
+    "es": "Referencia",
+    "fr": "Référence",
+    "id": "Referensi",
+    "it": "Riferimento",
+    "ja": "参照",
+    "ko": "참조",
+    "pl": "Odwołanie",
+    "pt-BR": "Referência",
+    "ru": "Ссылка",
+    "tr": "Referans",
+    "zh-Hans": "引用",
+    "zh-Hant": "參照"
+  },
   "Refresh": {
     "de": "Aktualisieren",
     "es": "Actualizar",

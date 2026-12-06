@@ -1,22 +1,39 @@
 // @vitest-environment happy-dom
 import { act, createElement, createRef } from 'react'
 import { createRoot } from 'react-dom/client'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { settle } from './hookHarness'
+
+vi.mock('../src/renderer/src/gateway', () => ({
+  gateway: {
+    http: async (_method: string, path: string) =>
+      path.startsWith('/api/fs/read-data-url')
+        ? { dataUrl: 'data:image/png;base64,aW1hZ2U=' }
+        : { entries: [
+            { name: 'report draft.txt', path: '/work/report draft.txt' },
+            { name: 'photo.png', path: '/work/photo.png' },
+            { name: 'examples', path: '/work/examples', isDirectory: true },
+            { name: 'README', path: '/README' }
+          ] }
+  }
+}))
 
 beforeEach(() => {
   localStorage.clear()
   ;(window as unknown as { conduit: unknown }).conduit = {}
 })
 
-async function draw() {
+async function draw(withFolder = false) {
   const path = '../src/renderer/src/components/Composer'
   const { Composer } = (await import(/* @vite-ignore */ path)) as { Composer: unknown }
+  const filesPath = '../src/renderer/src/components/FilesPanel'
+  const { FilesPanel } = withFolder ? await import(/* @vite-ignore */ filesPath) : { FilesPanel: null }
   const zone = createRef<HTMLDivElement>()
   const host = document.createElement('div')
   document.body.append(host)
   const root = createRoot(host)
-  act(() =>
+  const onSend = vi.fn(async (text: string) => text === '/help')
+  const render = (focusKey = withFolder ? 'workspace-reference-test' : 'chat-1') => act(() =>
     root.render(
       createElement(
         'div',
@@ -25,17 +42,19 @@ async function draw() {
           placeholder: 'Message',
           running: false,
           disabled: false,
-          onSend: () => undefined,
+          onSend,
           onStop: () => undefined,
-          focusKey: 'chat-1',
+          focusKey,
           canAttach: true,
           dropZone: zone
-        } as never)
+        } as never),
+        FilesPanel ? createElement(FilesPanel, { root: '/work', refreshKey: 0, onInsertPath: () => {}, onClose: () => {} }) : null
       )
     )
   )
+  render()
   await settle()
-  return { host, root, zone: zone.current! }
+  return { host, root, zone: zone.current!, onSend, render }
 }
 
 function dropFile(zone: HTMLDivElement, file: File) {
@@ -91,4 +110,60 @@ describe('a file dropped into a chat leaves the caret in the composer (desktop#9
     expect(after.selectionEnd).toBe(5)
     act(() => root.unmount())
   })
+})
+
+it('keeps workspace drops as named references through chat changes and a refused send (desktop#1243)', async () => {
+  const { host, root, onSend, render } = await draw(true)
+  const field = host.querySelector<HTMLTextAreaElement>('#composer-input')!
+  const rows = [...host.querySelectorAll('.ws-tree .ws-row')]
+  const drop = (name: string) => {
+    const row = rows.find(element => element.textContent?.includes(name))!
+    const dataTransfer = new DataTransfer()
+    const drag = (type: string) => Object.assign(new Event(type, { bubbles: true, cancelable: true }), { dataTransfer })
+    act(() => {
+      row.dispatchEvent(drag('dragstart'))
+      expect(dataTransfer.getData('text/plain')).toContain(name)
+      expect(field.dispatchEvent(drag('drop'))).toBe(false)
+      row.dispatchEvent(drag('dragend'))
+    })
+  }
+  drop('report draft.txt')
+  drop('photo.png')
+  drop('examples')
+  await settle()
+  const chips = () => [...host.querySelectorAll('.staged-chip')]
+  expect(chips().map(chip => chip.querySelector('.staged-name')?.textContent)).toEqual(['report draft.txt', 'photo.png', 'examples'])
+  expect(chips().every(chip => chip.textContent?.includes('Reference'))).toBe(true)
+  expect(chips()[1].querySelector('img')).not.toBeNull()
+  expect(field.value).toBe('')
+  render('chat-2')
+  await settle()
+  expect(chips()).toHaveLength(0)
+  render()
+  await settle()
+  expect(chips()).toHaveLength(3)
+  const send = () => act(() => host.querySelector<HTMLButtonElement>('button[aria-label="Send"]')!.click())
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field, '/help')
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  send()
+  await settle()
+  expect(onSend).toHaveBeenLastCalledWith('/help', [])
+  expect(chips()).toHaveLength(3)
+  act(() => host.querySelector<HTMLButtonElement>('[aria-label="Remove photo.png"]')!.click())
+  send()
+  await settle()
+  expect(onSend).toHaveBeenCalledWith('`/work/report draft.txt`\n/work/examples', [])
+  expect(chips()).toHaveLength(2)
+  act(() => {
+    host.querySelector<HTMLButtonElement>('[aria-label="Remove report draft.txt"]')!.click()
+    host.querySelector<HTMLButtonElement>('[aria-label="Remove examples"]')!.click()
+  })
+  drop('README')
+  send()
+  await settle()
+  expect(onSend).toHaveBeenLastCalledWith('`/README`', [])
+  act(() => root.unmount())
+  host.remove()
 })

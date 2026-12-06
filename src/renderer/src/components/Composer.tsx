@@ -10,7 +10,7 @@ import { LONG_PASTE_CHARACTERS, attachmentLimitBytes, displayName, stagePaste, t
 import { stageFile } from '../state/picture'
 import { useRecorder } from '../state/useRecorder'
 import { blobToBase64, durationLabel, transcribe, voiceFileName, voicePromptText } from '../state/voice'
-import { sendDidNotGo, suggestCommands, type SlashCommand } from '../state/slash'
+import { looksLikeSlashCommand, sendDidNotGo, suggestCommands, type SlashCommand } from '../state/slash'
 import { INSTRUCTIONS_EVENT, TAP_GUARD_MS, askable, instructionsKey, pauseDelay, type DraftGuesses } from '../state/predictive'
 import { composerDrafts, draftStoreKey, joinDrafts, sameDraftTab, type ComposerDraft } from '../state/composerDrafts'
 import { SummaryHost } from '../state/useStepSummaries'
@@ -20,6 +20,8 @@ import type { Bot } from '../state/bots'
 import { carriesReply, excerpt, insertQuote, replyEnvelope, type QuoteRequest, type ReplyReference } from '../state/quote'
 import { ask } from '../state/dialogs'
 import { FileViewer } from './FileViewer'
+import { gatewaySource, usePicture } from './Picture'
+import { appendWorkspacePaths, droppedWorkspaceReference, isWorkspaceDrag, type WorkspaceReference } from '../state/workspaceReferences'
 import { replySpeedLabel, replySpeedSpoken } from '../state/replySpeeds'
 import type { ComposerReplySpeed } from '../state/useReplySpeeds'
 import { Spinner } from './Spinner'
@@ -41,6 +43,12 @@ function folderName(path: string): string {
 /** Whether a drag carries files (not words or a link). */
 function carriesFiles(event: DragEvent | globalThis.DragEvent): boolean {
   return Array.from(event.dataTransfer?.types ?? []).includes('Files')
+}
+
+function ReferenceThumbnail({ reference }: { reference: WorkspaceReference }) {
+  const src = usePicture(gatewaySource(reference.path, reference.name, reference.profile))
+  const [failed, setFailed] = useState<string | null>(null)
+  return src && src !== failed ? <img src={src} alt="" onError={() => setFailed(src)} /> : <Icon name="image" />
 }
 
 interface Props {
@@ -214,6 +222,7 @@ export function Composer({
     .join('\n')
   const enterSends = useEnterSends()
   const [attachments, setAttachments] = useState<StagedAttachment[]>([])
+  const [references, setReferences] = useState<WorkspaceReference[]>([])
   /** The staged file its chip opened in the viewer, to check before it's sent (desktop#611); it closes once the file leaves the composer. */
   const [viewingId, setViewingId] = useState<string | null>(null)
   const viewing = viewingId ? (attachments.find(a => a.id === viewingId) ?? null) : null
@@ -260,7 +269,7 @@ export function Composer({
   const promptCacheShown = usePromptCacheInComposer()
   const storeKey = draftStoreKey(host, draftKey ?? focusKey)
   const shownDraft = useRef<ComposerDraft>({ text: '', attachments: [], replyTo: null })
-  shownDraft.current = { text, attachments, replyTo }
+  shownDraft.current = { text, attachments, references, replyTo }
   const shownKey = useRef(storeKey)
   shownKey.current = storeKey
   // The draft's key before this one, so a chat Hermes names takes the New Chat's words over (desktop#1130).
@@ -290,6 +299,7 @@ export function Composer({
     const kept = carried ?? composerDrafts.peek(storeKey)
     setText(kept?.text ?? '')
     setAttachments(kept?.attachments ?? [])
+    setReferences(kept?.references ?? [])
     setNotice(null)
     setReplyTo(kept?.replyTo ?? null)
     // Words coming back to this chat land here while it's on screen, from whichever composer they left (desktop#1112).
@@ -299,6 +309,7 @@ export function Composer({
         shownDraft.current = draft
         setText(draft.text)
         setAttachments(draft.attachments)
+        setReferences(draft.references ?? [])
         setReplyTo(draft.replyTo)
       },
       typeIn: words => {
@@ -377,18 +388,37 @@ export function Composer({
       if (unread.length) setNotice(t("Couldn't read {names}.", { names: unread.join(', ') }))
     } finally {
       setStaging(n => n - 1)
-      // After the drop has finished: the browser's own focus change would otherwise take it back.
-      if (focusTimer.current) clearTimeout(focusTimer.current)
-      focusTimer.current = window.setTimeout(() => {
-        focusTimer.current = null
-        const field = area.current
-        if (!field || shownKey.current !== storeKey) return
-        const start = Math.min(from, field.value.length)
-        const end = Math.min(to, field.value.length)
-        field.focus()
-        field.setSelectionRange(start, end)
-      }, 0)
+      focusAfterDrop(from, to)
     }
+  }
+
+  function focusAfterDrop(from?: number, to = from) {
+    // After the drop has finished: the browser's own focus change would otherwise take it back.
+    if (focusTimer.current) clearTimeout(focusTimer.current)
+    focusTimer.current = window.setTimeout(() => {
+      focusTimer.current = null
+      const field = area.current
+      if (!field || shownKey.current !== storeKey) return
+      field.focus()
+      if (from !== undefined && to !== undefined) {
+        field.setSelectionRange(Math.min(from, field.value.length), Math.min(to, field.value.length))
+      }
+    }, 0)
+  }
+
+  function onReferenceDragOver(event: DragEvent<HTMLDivElement>) {
+    if (!isWorkspaceDrag(event.dataTransfer, host)) return
+    event.preventDefault()
+    event.dataTransfer.dropEffect = disabled ? 'none' : 'copy'
+  }
+
+  function onReferenceDrop(event: DragEvent<HTMLDivElement>) {
+    if (!isWorkspaceDrag(event.dataTransfer, host)) return
+    event.preventDefault()
+    const reference = droppedWorkspaceReference(event.dataTransfer, host)
+    if (!reference || disabled) return
+    setReferences(current => current.some(item => item.id === reference.id) ? current : [...current, reference])
+    focusAfterDrop()
   }
 
   // Files dropped on the chat around the composer attach too.
@@ -572,7 +602,7 @@ export function Composer({
 
   // Staged files, a note, a reply chip or the suggestions: a small window makes room for them. The Viewing chip sits in
   // the files' row and isn't counted: the page goes along without being something the user staged.
-  const staged = attachments.length > 0 || staging > 0 || !!notice || !!compressing || !!replyTo || !!picked || !!pickedTag || !!showsSlashNote
+  const staged = attachments.length > 0 || references.length > 0 || staging > 0 || !!notice || !!compressing || !!replyTo || !!picked || !!pickedTag || !!showsSlashNote
 
   // While I pause: the draft, asked about once after the chosen pause; its guesses count only while it stays the same.
   const [draftGuess, setDraftGuess] = useState<(DraftGuesses & { draft: string }) | null>(null)
@@ -647,7 +677,7 @@ export function Composer({
     area.current?.focus()
   }
 
-  const hasContent = text.trim().length > 0 || attachments.length > 0
+  const hasContent = text.trim().length > 0 || attachments.length > 0 || references.length > 0
   // Send waits while a dictation runs, until its words are in the draft to read over (Eric, 2026-10-26).
   const dictating = recorder.recording || transcribing
   const canSend = !disabled && hasContent && staging === 0 && !dictating
@@ -660,9 +690,12 @@ export function Composer({
       return
     }
     const replying = replyTo && carriesReply(text, attachments.length > 0)
-    const sent: ComposerDraft = { text, attachments, replyTo }
+    // A command can ignore its arguments. Keep workspace references for the next message.
+    const sendingReferences = attachments.length || !looksLikeSlashCommand(text) ? references : []
+    const sent: ComposerDraft = { text, attachments, references: sendingReferences, replyTo }
     const sentKey = storeKey
-    const words = address ? address(text) : text
+    const message = appendWorkspacePaths(text, sendingReferences)
+    const words = address ? address(message) : message
     const outcome = onSend(replying ? wrapReply(replyTo, words.trim()) : words, attachments)
     // A refused send (a bot chat's reset with attachments) gives the draft back too, attachments included.
     // It goes back by its chat, not to this composer, which may have closed or been replaced by then (desktop#1112),
@@ -677,6 +710,7 @@ export function Composer({
     }
     setText('')
     setAttachments([])
+    if (sendingReferences.length) setReferences([])
     setNotice(null)
     // A slash command leaves the reply attached for the next message.
     if (replying) setReplyTo(null)
@@ -952,14 +986,14 @@ export function Composer({
           ))}
         </div>
       ) : null}
-      <div className={`composer${dragging ? ' dropping' : ''}`}>
+      <div className={`composer${dragging ? ' dropping' : ''}`} onDragOver={onReferenceDragOver} onDrop={onReferenceDrop}>
         {dragging ? (
           <div className="drop-hint">
             <Icon name="paperclip" />
             {t('Drop to attach')}
           </div>
         ) : null}
-        {attachments.length || staging || browserPage ? (
+        {attachments.length || references.length || staging || browserPage ? (
           <div className="staged">
             {browserPage ? (
               // The page beside the chat goes with the message like a file does, so it's a chip among them.
@@ -998,6 +1032,22 @@ export function Composer({
                   </button>
                 )}
                 <button className="staged-remove" aria-label={t('Remove {name}', { name: displayName(a.name) })} onClick={() => remove(a.id)}>
+                  <Icon name="close" />
+                </button>
+              </span>
+            ))}
+            {references.map(reference => (
+              <span key={reference.id} className="staged-chip workspace-reference-chip" title={reference.path}>
+                {reference.kind === 'image'
+                  ? <ReferenceThumbnail reference={reference} />
+                  : <Icon name={reference.kind === 'folder' ? 'folder' : 'file'} />}
+                <span className="staged-name">{reference.name}</span>
+                <span className="viewing-chip-label">{t('Reference')}</span>
+                <button
+                  className="staged-remove"
+                  aria-label={t('Remove {name}', { name: reference.name })}
+                  onClick={() => setReferences(current => current.filter(item => item.id !== reference.id))}
+                >
                   <Icon name="close" />
                 </button>
               </span>
