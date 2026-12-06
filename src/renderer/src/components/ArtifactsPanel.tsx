@@ -578,7 +578,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
       .filter(Boolean)
       .join(' · ')
 
-  const row = (item: ArtifactItem, stamp = item.at) => {
+  const row = (item: ArtifactItem, stamp: number) => {
     const path = openablePath(item)
     return (
       <div key={item.id} className={`artifact-row${item.exists || item.keptPath ? '' : ' gone'}`}>
