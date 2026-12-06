@@ -10411,6 +10411,8 @@ button.cap-row-text {
 .cron-report {
   max-width: 560px;
   display: grid;
+  /* One column no wider than the card: a long command or link in the opened text wraps, not runs past the edge. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
   padding: 12px 16px;
   border-radius: 16px;
@@ -10426,6 +10428,11 @@ button.cap-row-text {
 }
 .cron-report-body {
   font-size: 14px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cron-report-body pre {
+  overflow-x: auto;
 }
 /* A card's folded text, drawn as markdown at one size (FoldedMarkdown), cut at --folded-lines. */
 .folded-markdown {

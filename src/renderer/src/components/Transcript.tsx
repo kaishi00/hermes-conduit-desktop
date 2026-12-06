@@ -788,13 +788,16 @@ export function CronReportCard({ job, report, acted, at }: { job: string; report
   )
 }
 
-/** A workstream's brief from the bot coordinating it, after the phone's WorkstreamBriefCard: the task folded to a few lines, Show all opens it. */
-export function BriefCard({ bot, task, words, at }: { bot: string; task: string; words?: string; at?: number }) {
+/**
+ * A workstream's brief from the bot coordinating it, or what the bot passed on after it (`followUp`), after the
+ * phone's WorkstreamBriefCard: the task folded to a few lines, Show all opens it.
+ */
+export function BriefCard({ bot, task, words, followUp, at }: { bot: string; task: string; words?: string; followUp?: boolean; at?: number }) {
   const [open, setOpen] = useState(false)
   return (
     <div className="cron-report brief-card">
       <div className="cron-report-head">
-        <strong className="brief-from">{t('Brief from {bot}', { bot })}</strong>
+        <strong className="brief-from">{followUp ? t('{bot} passes on', { bot }) : t('Brief from {bot}', { bot })}</strong>
         <span className="spacer" />
         <button className="link" aria-expanded={open} onClick={() => setOpen(o => !o)}>
           {open ? t('Show less') : t('Show all')}
@@ -1071,7 +1074,7 @@ const Item = memo(function Item({
     case 'cron':
       return <CronReportCard job={item.job} report={item.report} acted={item.acted} at={item.at} />
     case 'brief':
-      return <BriefCard bot={item.bot} task={item.task} words={item.words} at={item.at} />
+      return <BriefCard bot={item.bot} task={item.task} words={item.words} followUp={item.followUp} at={item.at} />
     case 'review':
       return (
         <details className="review-card" data-key={item.key}>

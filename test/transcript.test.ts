@@ -16,6 +16,7 @@ import {
   reactionsFrom,
   setReactions,
   workstreamBrief,
+  coordinatorFollowUp,
   type TranscriptState
 } from '../src/renderer/src/state/transcript'
 
@@ -103,6 +104,37 @@ describe("Hermes' own summary after a compaction", () => {
 
   it('reads the words, not the summary, from a user row it merged into', () => {
     expect(withoutCompaction(`${prior}\nPlease rerun the tests.\n\n${delimiter}\n\n${summary}`)).toBe('Please rerun the tests.')
+  })
+})
+
+describe('what the coordinating bot passes on after the brief', () => {
+  // Zhongli's hand-off follow-up, 2026-12-06: the brief held only "you can quit it", so the bot sent the task.
+  const followUp =
+    'Zhongli, who coordinates this work, passes on:\nTask: disable Chrome\'s on-device AI model on the MacBook Air.\n' +
+    'Step 1: read https://chromeenterprise.google/policies/gen-ai-local-foundational-model-settings/ first.'
+  const quote =
+    "\n\nThe user's message that Zhongli is answering now, as they wrote it (this is the user speaking; Zhongli's own words are Zhongli's):\n«you can quit it»"
+
+  it("reads the bot, its words and the user's message it quotes last, as the phone does", () => {
+    expect(coordinatorFollowUp(followUp)).toEqual({
+      bot: 'Zhongli',
+      task: "Task: disable Chrome's on-device AI model on the MacBook Air.\nStep 1: read https://chromeenterprise.google/policies/gen-ai-local-foundational-model-settings/ first."
+    })
+    expect(coordinatorFollowUp(followUp + quote)).toMatchObject({ bot: 'Zhongli', words: 'you can quit it' })
+    expect(coordinatorFollowUp(followUp + quote)?.task.endsWith('first.')).toBe(true)
+    // A quote the bot wrote itself, with its own words after, stays the bot's.
+    const own = followUp + quote + '\nThen tell me.'
+    expect(coordinatorFollowUp(own)?.words).toBeUndefined()
+    expect(coordinatorFollowUp('Zhongli, who coordinates this work, passes on:\n  ')).toBeNull()
+    expect(coordinatorFollowUp('Please tell Zhongli, who coordinates this work, passes on:\nnothing')).toMatchObject({ bot: 'Please tell Zhongli' })
+    expect(coordinatorFollowUp('Zhongli, who coordinates this work, passes on: inline')).toBeNull()
+  })
+
+  it("shows as the bot's card, not as a message the user typed, stored or live", () => {
+    const items = fromHistory([{ role: 'user', text: followUp + quote, timestamp: 1_700_000_000, row_id: 1 }])
+    expect(items).toEqual([expect.objectContaining({ kind: 'brief', bot: 'Zhongli', followUp: true, words: 'you can quit it' })])
+    const live = play([{ type: 'user.message', payload: { text: followUp } }])
+    expect(live.items).toEqual([expect.objectContaining({ kind: 'brief', followUp: true })])
   })
 })
 

@@ -218,6 +218,8 @@ export interface BriefItem {
   task: string
   /** The user's message the bot was answering, when the brief quotes it. */
   words?: string
+  /** What the bot passed on after the brief (the plugin's FOLLOW_UP), drawn as its note rather than the brief. */
+  followUp?: true
   at?: number
 }
 
@@ -318,19 +320,50 @@ export function workstreamBrief(raw: string): { bot: string; task: string; words
   return words ? { bot, task, words } : { bot, task }
 }
 
+const FOLLOW_UP_HEAD = ', who coordinates this work, passes on:'
+
+/**
+ * What the coordinating bot passes on to its workstream after the brief (the plugin's FOLLOW_UP), as the phone reads
+ * it (WorkstreamBrief.parseFollowUp): the bot, its words, and the user's message it quotes last. A hand-off's brief
+ * holds only the user's ask, so the bot follows it with the task in its own words; it is the bot's note, not
+ * something the user typed.
+ */
+export function coordinatorFollowUp(raw: string): { bot: string; task: string; words?: string } | null {
+  const text = raw.replace(/\r\n/g, '\n')
+  const end = text.indexOf('\n')
+  if (end < 0) return null
+  const head = text.slice(0, end)
+  if (!head.endsWith(FOLLOW_UP_HEAD)) return null
+  const bot = head.slice(0, -FOLLOW_UP_HEAD.length).trim()
+  let task = text.slice(end + 1).trimEnd()
+  let words: string | undefined
+  // The plugin quotes the user's message last, in «»: one earlier in the text is the bot's own.
+  const quoted = task.lastIndexOf(BRIEF_WORDS)
+  const open = quoted >= 0 ? task.indexOf('«', quoted) : -1
+  if (open >= 0 && task.endsWith('»')) {
+    words = task.slice(open + 1, -1).trim() || undefined
+    task = task.slice(0, quoted)
+  }
+  task = task.trim()
+  if (!bot || !task) return null
+  return words ? { bot, task, words } : { bot, task }
+}
+
 /** Whether the row says it is Hermes' summary (`_compressed_summary`, on the row or its metadata). */
 function flaggedSummary(row: HistoryRow): boolean {
   const flag = (value: unknown) => value === true || value === 1
   return flag(row._compressed_summary) || flag(metadataOf(row.metadata)?._compressed_summary)
 }
 
-/** A user row: a cron report's note, a workstream's brief, or a message of yours. */
+/** A user row: a cron report's note, a workstream's brief or what its bot passed on after it, or a message of yours. */
 function userRow(key: string, raw: string, at?: number, typed?: string, stored = false): UserItem | CronReportItem | BriefItem | null {
   if (isContextEngineSummary(raw)) return null
   const cron = cronReport(raw)
   if (cron) return { kind: 'cron', key, ...cron, at }
   const brief = workstreamBrief(raw)
   if (brief) return { kind: 'brief', key, ...brief, at }
+  const followUp = coordinatorFollowUp(raw)
+  if (followUp) return { kind: 'brief', key, ...followUp, followUp: true, at }
   return userItem(key, raw, at, typed, stored)
 }
 

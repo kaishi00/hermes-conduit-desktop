@@ -47234,6 +47234,21 @@
     "zh-Hans": "来自 {bot} 的任务说明",
     "zh-Hant": "來自 {bot} 的任務說明"
   },
+  "{bot} passes on": {
+    "de": "{bot} gibt weiter",
+    "es": "{bot} transmite",
+    "fr": "{bot} transmet",
+    "id": "{bot} meneruskan",
+    "it": "{bot} inoltra",
+    "ja": "{bot}からの伝達",
+    "ko": "{bot}의 전달",
+    "pl": "{bot} przekazuje",
+    "pt-BR": "{bot} repassa",
+    "ru": "{bot} передаёт",
+    "tr": "{bot} iletiyor",
+    "zh-Hans": "{bot} 转达",
+    "zh-Hant": "{bot} 轉達"
+  },
   "For: “{words}”": {
     "de": "Für: „{words}“",
     "es": "Para: «{words}»",
