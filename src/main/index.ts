@@ -700,7 +700,9 @@ function savedUrls(): string[] {
  * own but for a Hermes the main window already counts. The main window adds the badge's share, as it draws the number.
  */
 function showWindowsWaiting(): void {
-  const combined = (hostStore.list?.() ?? []).filter(h => h.combined).map(h => h.url)
+  // The main window's Needs you counts a combined Hermes only while its kept connection is live.
+  const live = new Set(keptHosts.list().filter(h => h.state === 'live').map(h => h.url))
+  const combined = (hostStore.list?.() ?? []).filter(h => h.combined && live.has(h.url)).map(h => h.url)
   const counts = [...dashboardCounts].flatMap(([id, count]) => {
     const host = windowHosts.get(id)
     return host ? [{ host, ...count }] : []
@@ -758,6 +760,8 @@ const keptHosts: KeptHosts = new KeptHosts({
       if (!window.isDestroyed()) window.webContents.send(IPC.keptHostsChanged, keptShownTo(window.webContents.id, hosts))
     }
     closeStrandedChatWindows()
+    // A combined Hermes' waits move between the main window's count and its own window's as its connection comes and goes.
+    showWindowsWaiting()
   },
   onHermesName: (url, name) => noteHermesName(url, name),
   onStatus: (url, status) => sendToFarWindows(url, IPC.statusChanged, status),

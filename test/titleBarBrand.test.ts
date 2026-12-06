@@ -122,6 +122,38 @@ describe('brand in the rail (floating glass shell)', () => {
     expect(host.querySelector('.host-menu')).toBeNull()
   })
 
+  it('New Window opens the list on the first window button, and says it did; a brand not drawn leaves it', async () => {
+    const { Brand, NEW_WINDOW_EVENT } = (await load()) as unknown as { Brand: unknown; NEW_WINDOW_EVENT: string }
+    const drawn = vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList)
+    try {
+      const host = mount(Brand, { inRail: true, hosts, currentUrl: hosts[0].url, onSwitch: () => {}, onOpenWindow: () => {} })
+      const event = new Event(NEW_WINDOW_EVENT, { cancelable: true })
+      act(() => void window.dispatchEvent(event))
+      expect(event.defaultPrevented).toBe(true)
+      expect(host.querySelector('.host-menu')).not.toBeNull()
+      expect(document.activeElement?.classList.contains('host-window')).toBe(true)
+      // Pressed again while open, focus stays on the window button and the list stays open.
+      const again = new Event(NEW_WINDOW_EVENT, { cancelable: true })
+      act(() => void window.dispatchEvent(again))
+      expect(again.defaultPrevented).toBe(true)
+      expect(document.activeElement?.classList.contains('host-window')).toBe(true)
+      // Closed and opened by a press, focus is on the Hermes you're on again.
+      act(() => host.querySelector<HTMLButtonElement>('.rail-brand-button')!.click())
+      act(() => host.querySelector<HTMLButtonElement>('.rail-brand-button')!.click())
+      expect(document.activeElement?.getAttribute('aria-checked')).toBe('true')
+    } finally {
+      drawn.mockRestore()
+    }
+  })
+
+  it('New Window with one Hermes, or none drawn, is left to the app to answer', async () => {
+    const { Brand, NEW_WINDOW_EVENT } = (await load()) as unknown as { Brand: unknown; NEW_WINDOW_EVENT: string }
+    mount(Brand, { inRail: true, hosts: hosts.slice(0, 1), currentUrl: hosts[0].url, onSwitch: () => {}, onOpenWindow: () => {} })
+    const event = new Event(NEW_WINDOW_EVENT, { cancelable: true })
+    act(() => void window.dispatchEvent(event))
+    expect(event.defaultPrevented).toBe(false)
+  })
+
   it('a dashboard window lists only its own Hermes, with no switch or window buttons', async () => {
     const { Brand } = await load()
     const host = mount(Brand, { inRail: true, hosts: hosts.slice(1), currentUrl: hosts[1].url })

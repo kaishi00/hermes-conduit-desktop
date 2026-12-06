@@ -85,7 +85,7 @@ export function dashboardWindowsDue(waiting: readonly DashboardReopen[], shown: 
 
 /**
  * What the dashboard windows add to the main window's tray count and app badge: each window's own, but for a Hermes
- * the main window already counts (a combined one, which its Needs you lists beside its own).
+ * the main window already counts (a combined one live beside it, which its Needs you lists).
  */
 export function windowsWaiting(counts: readonly { host: string; waiting: number; badge: number }[], countedByMain: readonly string[]): { waiting: number; badge: number } {
   let waiting = 0
