@@ -11,6 +11,7 @@ import {
   gapText,
   parseCallsStatus,
   parseTestCall,
+  testCallSignInNeeded,
   testCallMessage,
   testCallPrompt,
   testCallRang,
@@ -36,7 +37,7 @@ export function HermesCallSettings({ profile, onNewChat }: { profile?: string; o
   const [rules, setRules] = useState('')
   // The host rings a test call itself (plugin 0.239+), and says where it went.
   const [ringsTest, setRingsTest] = useState(false)
-  const [test, setTest] = useState<{ state: 'idle' | 'ringing' | 'failed' | 'unreadable' } | { state: 'done'; result: TestCallResult }>({ state: 'idle' })
+  const [test, setTest] = useState<{ state: 'idle' | 'ringing' | 'failed' | 'unreadable' | 'signIn' } | { state: 'done'; result: TestCallResult }>({ state: 'idle' })
   const saving = useRef<{ timer: number | null; chain: Promise<void> }>({ timer: null, chain: Promise.resolve() })
 
   useEffect(() => {
@@ -67,13 +68,13 @@ export function HermesCallSettings({ profile, onNewChat }: { profile?: string; o
   const ringTest = async () => {
     const asked = profile
     setTest({ state: 'ringing' })
-    // An answer this build can't read (a newer plugin's outcome) did go out: only a failed request is the connection's.
+    // An answer this build can't read (a newer plugin's outcome) did go out, and a 401 is a sign-in that ran out: only a failed request is the connection's.
     const result = await gateway.http('POST', withProfile(TEST_CALL_PATH, asked), {}, 30_000).then(
       raw => parseTestCall(raw) ?? ('unreadable' as const),
-      () => null
+      error => (testCallSignInNeeded(error) ? ('signIn' as const) : null)
     )
     if (asked !== profileRef.current) return
-    setTest(result === null ? { state: 'failed' } : result === 'unreadable' ? { state: 'unreadable' } : { state: 'done', result })
+    setTest(result === null ? { state: 'failed' } : result === 'unreadable' || result === 'signIn' ? { state: result } : { state: 'done', result })
   }
   const profileRef = useRef(profile)
   profileRef.current = profile
@@ -172,6 +173,10 @@ export function HermesCallSettings({ profile, onNewChat }: { profile?: string; o
               ) : test.state === 'failed' ? (
                 <p className="meta settings-caption" role="status">
                   {t("Couldn't reach Hermes to ring. Check your connection and try again.")}
+                </p>
+              ) : test.state === 'signIn' ? (
+                <p className="meta settings-caption" role="status">
+                  {t('Your sign-in to this dashboard ran out, so nothing rang. Sign in again and try once more.')}
                 </p>
               ) : test.state === 'unreadable' ? (
                 <p className="meta settings-caption" role="status">
