@@ -162,11 +162,11 @@ describe("the bot's reads of the shared browser", () => {
 })
 
 describe("the browser's panel beside the chat", () => {
-  it("gives the browser the user's width, at most half the room and never leaving the chat under 430 px", () => {
+  it("gives the browser the user's width, and never leaves the chat under 430 px", () => {
     expect(shownBrowserWidth(500, 1400)).toBe(500)
-    // Half the room is the most (desktop issue 1155: it took 63% and crushed the chat).
-    expect(shownBrowserWidth(1200, 1400)).toBe(700)
-    // No width dragged yet: that most.
+    // A dragged width goes past half, as far as leaves the chat its least width (desktop issue 1393: half cramped the page).
+    expect(shownBrowserWidth(1200, 1400)).toBe(1400 - CHAT_LEAST)
+    // No width dragged yet: half the room (desktop issue 1155: it took 63% and crushed the chat).
     expect(shownBrowserWidth(null, 1000)).toBe(500)
     // Under 860 px of room, the chat's 430 px wins over half.
     expect(shownBrowserWidth(700, 800)).toBe(800 - CHAT_LEAST)
@@ -176,8 +176,13 @@ describe("the browser's panel beside the chat", () => {
     expect(shownBrowserWidth(BROWSER_COLUMN.max, 5000)).toBe(BROWSER_COLUMN.max)
   })
 
+  it("keeps a width dragged in a big window from crushing the chat in a small one", () => {
+    expect(shownBrowserWidth(1300, 1000)).toBe(1000 - CHAT_LEAST)
+    expect(shownBrowserWidth(1300, 860)).toBe(860 - CHAT_LEAST)
+  })
+
   it('stops its divider at the most it shows', () => {
-    expect(browserBounds(1400)).toEqual({ ...BROWSER_COLUMN, max: 700 })
+    expect(browserBounds(1400)).toEqual({ ...BROWSER_COLUMN, max: 1400 - CHAT_LEAST })
     // A small room's most is under the browser's least: the least comes down with it.
     expect(browserBounds(600)).toEqual({ ...BROWSER_COLUMN, min: PANEL_COLUMN.min, max: PANEL_COLUMN.min })
   })

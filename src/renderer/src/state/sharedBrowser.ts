@@ -53,25 +53,31 @@ export function useBrowserNote(active: BrowserTab | null): [string | null, (note
 }
 
 export const BROWSER_COLUMN: ColumnBounds = { key: 'conduit.browserWidth', min: 380, max: 1800 }
-/** The browser beside the chat takes at most this share of the room beside the list (desktop issue 1155). */
-export const BROWSER_MOST_SHARE = 0.5
+/** The browser beside the chat takes this share of the room beside the list until the user drags it (desktop issue 1155). */
+export const BROWSER_STANDARD_SHARE = 0.5
+
+/** The most the browser takes in a room: all but the chat's least width (CHAT_LEAST, as beside every other panel), and never under a panel's least. */
+const browserMost = (room: number) => Math.max(PANEL_COLUMN.min, room - CHAT_LEAST)
 
 /**
  * The browser panel's width in the room the chat and it share: the user's,
- * but at most half the room and never so wide the chat has less than its
- * least width beside it (CHAT_LEAST, as beside every other panel; desktop
+ * never so wide the chat has less than its least width beside it (desktop
  * issue 1155: a width dragged in a big window crushed the chat in a small
- * one). Undragged, it takes that most. A room too small for both keeps the
- * panel at a panel's least width and the chat narrows, as beside any panel.
+ * one). Undragged, it takes half the room, so a page and its chat sit side
+ * by side; dragged, it takes as much of the room as leaves the chat that
+ * least width (desktop issue 1393: half cramped a page the user was working
+ * through with the bot). A room too small for both keeps the panel at a
+ * panel's least width and the chat narrows, as beside any panel.
  */
 export function shownBrowserWidth(stored: number | null, room: number): number {
-  const most = Math.max(PANEL_COLUMN.min, Math.min(Math.round(room * BROWSER_MOST_SHARE), room - CHAT_LEAST))
-  return Math.min(stored ?? most, most, BROWSER_COLUMN.max)
+  const most = browserMost(room)
+  const standard = Math.max(PANEL_COLUMN.min, Math.min(Math.round(room * BROWSER_STANDARD_SHARE), most))
+  return Math.min(stored ?? standard, most, BROWSER_COLUMN.max)
 }
 
 /** The browser divider's bounds in that room: dragging and its End key stop at the most it shows. */
 export function browserBounds(room: number): ColumnBounds {
-  const max = shownBrowserWidth(null, room)
+  const max = browserMost(room)
   return { ...BROWSER_COLUMN, min: Math.min(BROWSER_COLUMN.min, max), max }
 }
 
