@@ -86,6 +86,32 @@ const MARGIN = 8
 
 type Place = { left: number; top?: number; bottom?: number; width: number; maxHeight: number }
 
+/**
+ * Where the menu sits for a field at `rect`: under it, or above it when there's more room there; never past
+ * the window's edges. `needed` is how tall its rows are, so it opens on the roomier side.
+ */
+function placeFor(rect: { left: number; top: number; bottom: number; width: number }, needed: number): Place {
+  const below = window.innerHeight - rect.bottom - GAP - MARGIN
+  const above = rect.top - GAP - MARGIN
+  const up = below < Math.min(MENU_MAX, needed) && above > below
+  const width = Math.max(rect.width, 160)
+  const left = Math.max(MARGIN, Math.min(rect.left, window.innerWidth - width - MARGIN))
+  return up
+    ? { left, bottom: window.innerHeight - rect.top + GAP, width, maxHeight: Math.min(MENU_MAX, above) }
+    : { left, top: rect.bottom + GAP, width, maxHeight: Math.min(MENU_MAX, below) }
+}
+
+/** Whether a field has scrolled out of the window, taking its menu with it. */
+function goneFromWindow(rect: { top: number; bottom: number; left: number; right: number; width: number; height: number }): boolean {
+  if (rect.width + rect.height === 0) return false
+  return rect.bottom <= 0 || rect.top >= window.innerHeight || rect.right <= 0 || rect.left >= window.innerWidth
+}
+
+/** The same spot twice is no move: a scroll frame that changes nothing leaves the rows (and their focus) be. */
+function samePlace(a: Place | null, b: Place): boolean {
+  return !!a && a.left === b.left && a.top === b.top && a.bottom === b.bottom && a.width === b.width && a.maxHeight === b.maxHeight
+}
+
 export function Select(props: Props) {
   return props.segments ? <Segments {...props} /> : <Menu {...props} />
 }
@@ -147,18 +173,8 @@ function Menu({ value, onChange, onOpen, children, disabled, className, title, i
   // Under the field, or above it when there's more room there; never past the window's edges.
   useLayoutEffect(() => {
     if (!open || !trigger.current) return
-    const rect = trigger.current.getBoundingClientRect()
-    const below = window.innerHeight - rect.bottom - GAP - MARGIN
-    const above = rect.top - GAP - MARGIN
-    const needed = Math.min(MENU_MAX, menu.current?.scrollHeight ?? MENU_MAX)
-    const up = below < needed && above > below
-    const width = Math.max(rect.width, 160)
-    const left = Math.max(MARGIN, Math.min(rect.left, window.innerWidth - width - MARGIN))
-    setPlace(
-      up
-        ? { left, bottom: window.innerHeight - rect.top + GAP, width, maxHeight: Math.min(MENU_MAX, above) }
-        : { left, top: rect.bottom + GAP, width, maxHeight: Math.min(MENU_MAX, below) }
-    )
+    const next = placeFor(trigger.current.getBoundingClientRect(), menu.current?.scrollHeight ?? MENU_MAX)
+    setPlace(current => (samePlace(current, next) ? current : next))
   }, [open])
 
   useEffect(() => {
@@ -174,9 +190,25 @@ function Menu({ value, onChange, onOpen, children, disabled, className, title, i
       const target = e.target as Node
       if (!menu.current?.contains(target) && !trigger.current?.contains(target)) close(false)
     }
-    // The page moving under it would leave it floating where the field was.
+    // The page moving under it would leave it floating where the field was: it goes with its field, and closes
+    // only once that field has left the window. A scroll elsewhere (a lane, a list beside it, the board's own
+    // momentum) is no reason to take the menu away from under the pointer choosing in it.
+    let frame = 0
+    const follow = () => {
+      frame = 0
+      const el = trigger.current
+      if (!el) return close(false)
+      const rect = el.getBoundingClientRect()
+      if (goneFromWindow(rect)) close(false)
+      else {
+        const next = placeFor(rect, menu.current?.scrollHeight ?? MENU_MAX)
+        setPlace(current => (samePlace(current, next) ? current : next))
+      }
+    }
     const onScroll = (e: Event) => {
-      if (!menu.current?.contains(e.target as Node)) close(false)
+      // Its own rows scrolling is the menu moving, not the page.
+      if (menu.current?.contains(e.target as Node)) return
+      if (!frame) frame = requestAnimationFrame(follow)
     }
     const onResize = () => close(false)
     window.addEventListener('mousedown', onDown, true)
@@ -188,6 +220,7 @@ function Menu({ value, onChange, onOpen, children, disabled, className, title, i
       window.removeEventListener('scroll', onScroll, true)
       window.removeEventListener('resize', onResize)
       window.removeEventListener('blur', onResize)
+      if (frame) cancelAnimationFrame(frame)
     }
   }, [open])
 
