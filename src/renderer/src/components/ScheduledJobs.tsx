@@ -825,7 +825,7 @@ export function JobEditor({
                     </label>
                   ))}
                 </div>
-              ) : installed && !skillChoices.length ? (
+              ) : installed ? (
                 <span className="meta">{t('No skills yet')}</span>
               ) : null}
               {/* The list didn't load: the job's own skills still show, and the installed ones are asked for again. */}
