@@ -50,7 +50,6 @@ async function draw(job: CronJob | null, keepsMonitors: boolean, installedSkills
 
 const text = (host: HTMLElement) => host.textContent ?? ''
 /** The run and change-monitor pickers show their pick; their other choices open only in the menu. */
-/** Run, Script and Change monitor show their pick; their other choices open only in the menu. */
 const picks = (host: HTMLElement) => [...host.querySelectorAll('.job-advanced > .job-advanced-body label')].map(label => label.textContent ?? '')
 const scripts = (host: HTMLElement) => [...host.querySelectorAll<HTMLInputElement>('.job-advanced input[placeholder="check.py"]')].map(input => input.value)
 const monitorToggle = (host: HTMLElement) => host.querySelector<HTMLInputElement>('.job-advanced input[role="switch"]')!
@@ -135,6 +134,14 @@ describe('the scheduled-job editor’s Advanced section (desktop#1406)', () => {
     const none = await draw(null, true, [])
     expect(text(none.host)).toContain('No skills yet')
     none.close()
+  })
+
+  it('opens on a job that reads another job’s output, which the editor keeps but cannot change', async () => {
+    const { host, close } = await draw({ id: 'join', enabled: true, name: 'Join', prompt: 'Go', schedule: { kind: 'cron', expr: '0 8 * * *' }, contextFrom: ['other-job'] }, true)
+    expect(host.querySelector<HTMLDetailsElement>('details.job-advanced')!.open).toBe(true)
+    expect(host.querySelector('summary')!.textContent).toBe('Advanced')
+    expect(scripts(host)).toEqual([''])
+    close()
   })
 
   it('owes a script-only job no word about monitors on an older Hermes', async () => {

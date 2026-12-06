@@ -504,9 +504,12 @@ function RunTop({ run, title }: { run: CronRun; title: string }) {
   )
 }
 
-/** Whether a job runs with more than its prompt: folded away under Advanced, and shown there when it does. */
+/**
+ * Whether a job runs with more than its prompt: folded away under Advanced, and shown there when it
+ * does. Another job's output joining the run (`contextFrom`) counts, though the editor keeps it as it is.
+ */
 function hasAdvanced(draft: JobDraft): boolean {
-  return !draft.runsAgent || !!draft.script.trim() || draft.skills.length > 0 || draft.continuity || draft.monitorMode !== 'none'
+  return !draft.runsAgent || !!draft.script.trim() || draft.skills.length > 0 || draft.continuity || draft.monitorMode !== 'none' || draft.contextFrom.length > 0
 }
 
 const MODES: { mode: ScheduleMode; label: () => string }[] = [
