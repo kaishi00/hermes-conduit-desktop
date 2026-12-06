@@ -533,7 +533,7 @@ export function JobEditor({
   /** Another combined dashboard the job is on (its models, delivery targets and skills are read there); null for this one. */
   host: string | null
   loadTargets: (owner: string | undefined, host: string | null) => Promise<DeliveryTarget[]>
-  loadSkills: (owner: string | undefined, host: string | null) => Promise<string[]>
+  loadSkills: (owner: string | undefined, host: string | null) => Promise<string[] | null>
   /** Whether that dashboard keeps change monitors and continuity. */
   supportsAdvanced: (host: string | null) => Promise<boolean>
   onCancel: () => void
@@ -561,8 +561,9 @@ export function JobEditor({
     }
   }, [owner, host, loadTargets, loadSkills, supportsAdvanced])
 
-  // The profile's installed skills, with any the job names that the list doesn't (a skill since removed) kept.
-  const skillChoices = useMemo(() => [...new Set([...(installed ?? []), ...draft.skills])], [installed, draft.skills])
+  // The profile's installed skills, with any the job named when the editor opened (a skill since removed) kept as a
+  // row, so one turned off can be turned back on.
+  const skillChoices = useMemo(() => [...new Set([...(installed ?? []), ...original.skills, ...draft.skills])], [installed, original.skills, draft.skills])
   const advancedSummary = !draft.runsAgent
     ? t('Script only')
     // What can hold the job back or carry into it is named, even folded.
@@ -810,7 +811,7 @@ export function JobEditor({
                     </label>
                   ))}
                 </div>
-              ) : installed ? (
+              ) : installed && !skillChoices.length ? (
                 <span className="meta">{t('No skills yet')}</span>
               ) : null}
             </div>

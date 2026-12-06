@@ -22,7 +22,7 @@ const watch: CronJob = {
   monitorScript: 'changes.sh'
 }
 
-async function draw(job: CronJob | null, keepsMonitors: boolean) {
+async function draw(job: CronJob | null, keepsMonitors: boolean, installedSkills: string[] | null = ['email', 'docs']) {
   const path = '../src/renderer/src/components/ScheduledJobs.tsx'
   const { JobEditor } = (await import(/* @vite-ignore */ path)) as { JobEditor: unknown }
   const host = document.createElement('div')
@@ -37,7 +37,7 @@ async function draw(job: CronJob | null, keepsMonitors: boolean) {
         profile: null,
         host: null,
         loadTargets: async () => [],
-        loadSkills: async () => ['email', 'docs'],
+        loadSkills: async () => installedSkills,
         supportsAdvanced: async () => keepsMonitors,
         onCancel: () => undefined,
         onSave: async (...args: unknown[]) => void saves.push(args)
@@ -112,6 +112,29 @@ describe('the scheduled-job editor’s Advanced section (desktop#1406)', () => {
     expect(scripts(host)).toEqual(['pre.sh'])
     expect(host.querySelectorAll('.job-skills label').length).toBe(3)
     close()
+  })
+
+  it('keeps a detached skill’s row to switch back on, and a list that didn’t load says nothing', async () => {
+    const withJob = await draw(watch, true)
+    const gone = [...withJob.host.querySelectorAll<HTMLInputElement>('.job-skills label')].find(label => label.textContent === 'gone')!.querySelector('input')!
+    // Flipped as a person's click does, under React (as the switch above).
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'checked')!.set!.call(gone, false)
+      gone.dispatchEvent(new Event('click', { bubbles: true }))
+    })
+    await settle()
+    // Off, but still a row: the job named it when the editor opened.
+    expect([...withJob.host.querySelectorAll('.job-skills label')].map(label => label.textContent)).toEqual(['email', 'docs', 'gone'])
+    expect(gone.checked).toBe(false)
+    withJob.close()
+    // The skills read failed: not "no skills yet", and nothing to pick.
+    const failed = await draw(null, true, null)
+    expect(failed.host.querySelector('.job-skills')).toBeNull()
+    expect(text(failed.host)).not.toContain('No skills yet')
+    failed.close()
+    const none = await draw(null, true, [])
+    expect(text(none.host)).toContain('No skills yet')
+    none.close()
   })
 
   it('owes a script-only job no word about monitors on an older Hermes', async () => {

@@ -206,13 +206,13 @@ export function useCron(sources: readonly CronSource[], connected: boolean) {
     }
   }, [])
 
-  /** The profile's installed skills by name, for the editor's picker; a read that fails leaves none. */
+  /** The profile's installed skills by name, for the editor's picker; null when the read fails, so it isn't read as none. */
   const skillNames = useCallback(
-    async (owner: string | undefined, host: string | null = null): Promise<string[]> => {
+    async (owner: string | undefined, host: string | null = null): Promise<string[] | null> => {
       try {
         return parseSkills(await dashboardHttp(host)('GET', cronPath('/api/skills', owner))).map(skill => skill.name)
       } catch {
-        return []
+        return null
       }
     },
     []
