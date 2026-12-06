@@ -626,7 +626,10 @@ function openDashboardWindow(url: string): boolean {
     had.focus()
     return true
   }
-  if (where !== 'new' || !shownHost) return false
+  // One whose window is already gone (closing) opens a new one.
+  if (where === 'existing') dashboardBrowsers.delete(url)
+  else if (where !== 'new') return false
+  if (!shownHost) return false
   // Dashboard windows come before the combined group in what's kept, so only their own count is capped.
   if (dashboardBrowsers.size >= MAX_KEPT) return false
   const label = (hostStore.list?.() ?? []).find(h => h.url === url)?.name
@@ -642,6 +645,18 @@ function openDashboardWindow(url: string): boolean {
   watchDockedChats(window)
   keptHosts.sync(connection.current())
   return true
+}
+
+/**
+ * The main window switches to a Hermes (its menu, Settings, a phone's pairing): one with a window of its own comes
+ * forward there instead, so a Hermes is never in two windows.
+ */
+function switchMainWindow(url: string): boolean {
+  if (dashboardBrowsers.has(url)) {
+    openDashboardWindow(url)
+    return false
+  }
+  return connection.switchHost(url, taken => keptHosts.take(taken))
 }
 
 /** The dashboard windows whose Hermes is no longer kept (the one on screen signed out or locked, or it was removed) close. */
@@ -738,7 +753,7 @@ const pairing = new Pairing({
   mailbox: process.env.CONDUIT_PAIR_MAILBOX || undefined,
   onEvent: event => send(IPC.pairEvent, event),
   signIn: request => connection.signIn(request),
-  switchHost: url => connection.switchHost(url, taken => keptHosts.take(taken)),
+  switchHost: url => switchMainWindow(url),
   nameHost: (url, name) => {
     if (hostStore.get?.(url)?.name) return
     hostStore.rename?.(url, name)
@@ -866,8 +881,13 @@ function registerIpc(): void {
     if (rebuildMenu(isMac, recordingIn !== null)) Menu.setApplicationMenu(macMenu())
   })
   ipcMain.handle(IPC.requests, event => connectionOf(event.sender.id)?.requests() ?? [])
-  ipcMain.on(IPC.setWaiting, (_event, count: number) => tray.setWaiting(Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0))
-  ipcMain.on(IPC.setBadge, (_event, count: unknown, image: unknown) => setAppBadge(cleanCount(count), cleanImage(image), mainWindow))
+  // The tray's count and the app's number are the main window's (a dashboard window's waits join them in a later stage).
+  ipcMain.on(IPC.setWaiting, (event, count: number) => {
+    if (!dashboardPages.has(event.sender.id)) tray.setWaiting(Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0)
+  })
+  ipcMain.on(IPC.setBadge, (event, count: unknown, image: unknown) => {
+    if (!dashboardPages.has(event.sender.id)) setAppBadge(cleanCount(count), cleanImage(image), mainWindow)
+  })
   ipcMain.on(IPC.windowShow, () => showWindow())
   ipcMain.on(IPC.language, event => {
     const choice = languageChoice()
@@ -1256,7 +1276,8 @@ function registerIpc(): void {
         : { ok: false, error: t('Bad request.') }
   )
   ipcMain.handle(IPC.signOut, event => (dashboardPages.has(event.sender.id) ? undefined : connection.signOut()))
-  ipcMain.handle(IPC.openDashboardWindow, (_event, url: unknown) => typeof url === 'string' && openDashboardWindow(url))
+  // Asked for from the main window's dashboard menu only.
+  ipcMain.handle(IPC.openDashboardWindow, (event, url: unknown) => fromMain(event) && typeof url === 'string' && openDashboardWindow(url))
   ipcMain.handle(IPC.pairStart, () => pairing.start())
   ipcMain.handle(IPC.pairConfirm, () => pairing.confirm())
   ipcMain.handle(IPC.pairCancel, () => pairing.cancel())
@@ -1273,12 +1294,7 @@ function registerIpc(): void {
   ipcMain.handle(IPC.phoneSignInCancel, event => (fromMain(event) ? phoneSignIn.cancel() : undefined))
   ipcMain.handle(IPC.switchHost, (event, url: unknown) => {
     if (typeof url !== 'string' || dashboardPages.has(event.sender.id)) return false
-    // A Hermes with a window of its own comes forward there, rather than in the main window too.
-    if (dashboardBrowsers.has(url)) {
-      openDashboardWindow(url)
-      return false
-    }
-    return connection.switchHost(url, taken => keptHosts.take(taken))
+    return switchMainWindow(url)
   })
   ipcMain.handle(IPC.removeHost, (event, url: unknown) => {
     if (typeof url !== 'string' || dashboardPages.has(event.sender.id)) return
@@ -1565,11 +1581,13 @@ function registerIpc(): void {
   ipcMain.handle(IPC.keptHosts, event => keptShownTo(event.sender.id, keptHosts.list()))
   ipcMain.handle(IPC.renameHost, (_e, url: unknown, name: unknown) => {
     if (typeof url !== 'string' || typeof name !== 'string') return
+    // A dashboard window renames only its own Hermes.
+    if (dashboardPages.has(_e.sender.id) && windowHosts.get(_e.sender.id) !== url) return
     hostStore.rename?.(url, name)
     connection.hostsChanged()
   })
   ipcMain.handle(IPC.setCombined, (_e, url: unknown, on: unknown) => {
-    if (typeof url !== 'string' || typeof on !== 'boolean') return
+    if (typeof url !== 'string' || typeof on !== 'boolean' || dashboardPages.has(_e.sender.id)) return
     hostStore.setCombined?.(url, on)
     connection.hostsChanged()
   })

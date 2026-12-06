@@ -57958,5 +57958,35 @@
     "tr": "{name} öğesini yeni pencerede aç",
     "zh-Hans": "在新窗口中打开 {name}",
     "zh-Hant": "在新視窗中開啟 {name}"
+  },
+  "Sign-ins and your other Hermes are in Conduit’s main window.": {
+    "de": "Anmeldungen und deine anderen Hermes findest du im Hauptfenster von Conduit.",
+    "es": "Los inicios de sesión y tus otros Hermes están en la ventana principal de Conduit.",
+    "fr": "Les connexions et vos autres Hermes sont dans la fenêtre principale de Conduit.",
+    "id": "Proses masuk dan Hermes kamu yang lain ada di jendela utama Conduit.",
+    "it": "Gli accessi e gli altri tuoi Hermes sono nella finestra principale di Conduit.",
+    "ja": "サインインとほかの Hermes は Conduit のメインウインドウにあります。",
+    "ko": "로그인과 다른 Hermes는 Conduit 기본 창에 있습니다.",
+    "pl": "Logowania i pozostałe Hermes są w głównym oknie Conduit.",
+    "pt-BR": "As entradas e seus outros Hermes ficam na janela principal do Conduit.",
+    "ru": "Входы и другие ваши Hermes находятся в главном окне Conduit.",
+    "tr": "Oturum açma işlemleri ve diğer Hermes’leriniz Conduit ana penceresinde.",
+    "zh-Hans": "登录和你的其他 Hermes 都在 Conduit 主窗口中。",
+    "zh-Hant": "登入和你的其他 Hermes 都在 Conduit 主視窗中。"
+  },
+  "Close another Hermes window first: Conduit keeps up to twelve Hermes connected at once.": {
+    "de": "Schließe zuerst ein anderes Hermes-Fenster: Conduit hält bis zu zwölf Hermes gleichzeitig verbunden.",
+    "es": "Cierra primero otra ventana de Hermes: Conduit mantiene conectados hasta doce Hermes a la vez.",
+    "fr": "Fermez d’abord une autre fenêtre Hermes : Conduit garde jusqu’à douze Hermes connectés à la fois.",
+    "id": "Tutup dulu jendela Hermes lain: Conduit menjaga hingga dua belas Hermes tetap terhubung sekaligus.",
+    "it": "Chiudi prima un’altra finestra di Hermes: Conduit tiene connessi fino a dodici Hermes alla volta.",
+    "ja": "先にほかの Hermes ウインドウを閉じてください。Conduit が同時に接続しておけるのは12個までです。",
+    "ko": "먼저 다른 Hermes 창을 닫으세요. Conduit는 한 번에 최대 열두 개의 Hermes를 연결해 둡니다.",
+    "pl": "Najpierw zamknij inne okno Hermes: Conduit utrzymuje połączenie z maksymalnie dwunastoma Hermes naraz.",
+    "pt-BR": "Feche outra janela do Hermes primeiro: o Conduit mantém até doze Hermes conectados ao mesmo tempo.",
+    "ru": "Сначала закройте другое окно Hermes: Conduit держит подключёнными до двенадцати Hermes одновременно.",
+    "tr": "Önce başka bir Hermes penceresini kapatın: Conduit aynı anda en fazla on iki Hermes’i bağlı tutar.",
+    "zh-Hans": "请先关闭另一个 Hermes 窗口：Conduit 最多同时保持十二个 Hermes 连接。",
+    "zh-Hant": "請先關閉另一個 Hermes 視窗：Conduit 最多同時保持十二個 Hermes 連線。"
   }
 }
