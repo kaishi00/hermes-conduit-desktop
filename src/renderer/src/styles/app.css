@@ -18187,6 +18187,12 @@ button.rail-brand-button:hover {
 .bot-side-pin .bot-side-pill {
   width: 100%;
 }
+/* A word too wide even at FitText's least size: one line ending in "…" rather than cut mid-letter. */
+.bot-side-pin .row-title.fit-cut {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 .bot-side-pin .bot-side-face .drop-plus,
 .bot-side-pin .bot-side-face .bot-tile-badge {
   right: 0;

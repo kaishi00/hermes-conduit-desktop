@@ -21,11 +21,13 @@ export function useFitWidth<T extends HTMLElement>(text: string, min: number) {
     if (!el) return
     const fit = () => {
       el.style.fontSize = ''
+      el.classList.remove('fit-cut')
       const scale = fitScale(el.clientWidth, el.scrollWidth, min)
       if (scale < 1) el.style.fontSize = `${parseFloat(getComputedStyle(el).fontSize) * scale}px`
+      // Still too wide at its least size: one line ending in "…", never a word cut mid-letter.
+      if (el.scrollWidth > el.clientWidth + 0.5) el.classList.add('fit-cut')
     }
     fit()
-    if (typeof ResizeObserver === 'undefined') return
     let width = el.clientWidth
     const watch = new ResizeObserver(() => {
       // Only the box's width decides; a font change of our own changes its height.
