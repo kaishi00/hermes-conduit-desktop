@@ -75,6 +75,8 @@ interface Props {
   draftClaim?: { key: string } | null
   /** Pictures and files can go with the message: the Attach button, a pasted picture, a long paste, a drop. */
   canAttach?: boolean
+  /** Whether this chat's workspace explorer can stage host paths here. */
+  canReferenceWorkspace?: boolean
   /** Where else a dropped file attaches (the chat around the composer). */
   dropZone?: RefObject<HTMLElement | null>
   /** Told whether anything shows above the field (files, a reply, suggestions), so a small window can make room. */
@@ -159,6 +161,7 @@ export function Composer({
   draftKey,
   draftClaim,
   canAttach,
+  canReferenceWorkspace,
   dropZone,
   onStagedChange,
   checkAttachments,
@@ -237,6 +240,7 @@ export function Composer({
   const [notice, setNotice] = useState<string | null>(null)
   const [staging, setStaging] = useState(0)
   const [dragging, setDragging] = useState(false)
+  const [draggingReference, setDraggingReference] = useState(false)
   const [replyTo, setReplyTo] = useState<ReplyReference | null>(null)
   const [highlight, setHighlight] = useState(0)
   const [dismissed, setDismissed] = useState<string | null>(null)
@@ -409,17 +413,33 @@ export function Composer({
   function onReferenceDragOver(event: DragEvent<HTMLDivElement>) {
     if (!isWorkspaceDrag(event.dataTransfer, host)) return
     event.preventDefault()
-    event.dataTransfer.dropEffect = disabled ? 'none' : 'copy'
+    const allowed = !!canReferenceWorkspace && !disabled
+    event.dataTransfer.dropEffect = allowed ? 'copy' : 'none'
+    setDraggingReference(allowed)
+  }
+
+  function onReferenceDragLeave(event: DragEvent<HTMLDivElement>) {
+    if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return
+    setDraggingReference(false)
   }
 
   function onReferenceDrop(event: DragEvent<HTMLDivElement>) {
     if (!isWorkspaceDrag(event.dataTransfer, host)) return
     event.preventDefault()
+    setDraggingReference(false)
+    if (disabled || !canReferenceWorkspace) return
     const reference = droppedWorkspaceReference(event.dataTransfer, host)
-    if (!reference || disabled) return
+    if (!reference) return
     setReferences(current => current.some(item => item.id === reference.id) ? current : [...current, reference])
     focusAfterDrop()
   }
+
+  useEffect(() => {
+    if (!draggingReference) return
+    const clear = () => setDraggingReference(false)
+    window.addEventListener('dragend', clear)
+    return () => window.removeEventListener('dragend', clear)
+  }, [draggingReference])
 
   // Files dropped on the chat around the composer attach too.
   const stageRef = useRef(stage)
@@ -690,7 +710,7 @@ export function Composer({
       return
     }
     const replying = replyTo && carriesReply(text, attachments.length > 0)
-    // A command can ignore its arguments. Keep workspace references for the next message.
+    // With an attachment, a slash-prefixed draft goes as a message. Only a dispatched command leaves references staged.
     const sendingReferences = attachments.length || !looksLikeSlashCommand(text) ? references : []
     const sent: ComposerDraft = { text, attachments, references: sendingReferences, replyTo }
     const sentKey = storeKey
@@ -986,11 +1006,16 @@ export function Composer({
           ))}
         </div>
       ) : null}
-      <div className={`composer${dragging ? ' dropping' : ''}`} onDragOver={onReferenceDragOver} onDrop={onReferenceDrop}>
-        {dragging ? (
+      <div
+        className={`composer${dragging || draggingReference ? ' dropping' : ''}`}
+        onDragOver={onReferenceDragOver}
+        onDragLeave={onReferenceDragLeave}
+        onDrop={onReferenceDrop}
+      >
+        {dragging || draggingReference ? (
           <div className="drop-hint">
             <Icon name="paperclip" />
-            {t('Drop to attach')}
+            {draggingReference ? t('Drop to reference') : t('Drop to attach')}
           </div>
         ) : null}
         {attachments.length || references.length || staging || browserPage ? (
@@ -1046,7 +1071,10 @@ export function Composer({
                 <button
                   className="staged-remove"
                   aria-label={t('Remove {name}', { name: reference.name })}
-                  onClick={() => setReferences(current => current.filter(item => item.id !== reference.id))}
+                  onClick={() => {
+                    setReferences(current => current.filter(item => item.id !== reference.id))
+                    area.current?.focus()
+                  }}
                 >
                   <Icon name="close" />
                 </button>

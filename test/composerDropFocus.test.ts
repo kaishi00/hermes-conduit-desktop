@@ -33,7 +33,7 @@ async function draw(withFolder = false) {
   document.body.append(host)
   const root = createRoot(host)
   const onSend = vi.fn(async (text: string) => text === '/help')
-  const render = (focusKey = withFolder ? 'workspace-reference-test' : 'chat-1') => act(() =>
+  const render = (focusKey = withFolder ? 'workspace-reference-test' : 'chat-1', canReferenceWorkspace = withFolder, disabled = false) => act(() =>
     root.render(
       createElement(
         'div',
@@ -41,11 +41,12 @@ async function draw(withFolder = false) {
         createElement(Composer as never, {
           placeholder: 'Message',
           running: false,
-          disabled: false,
+          disabled,
           onSend,
           onStop: () => undefined,
           focusKey,
           canAttach: true,
+          canReferenceWorkspace,
           dropZone: zone
         } as never),
         FilesPanel ? createElement(FilesPanel, { root: '/work', refreshKey: 0, onInsertPath: () => {}, onClose: () => {} }) : null
@@ -116,17 +117,27 @@ it('keeps workspace drops as named references through chat changes and a refused
   const { host, root, onSend, render } = await draw(true)
   const field = host.querySelector<HTMLTextAreaElement>('#composer-input')!
   const rows = [...host.querySelectorAll('.ws-tree .ws-row')]
-  const drop = (name: string) => {
+  const drop = (name: string, allowed = true, disabled = false) => {
     const row = rows.find(element => element.textContent?.includes(name))!
     const dataTransfer = new DataTransfer()
     const drag = (type: string) => Object.assign(new Event(type, { bubbles: true, cancelable: true }), { dataTransfer })
     act(() => {
       row.dispatchEvent(drag('dragstart'))
       expect(dataTransfer.getData('text/plain')).toContain(name)
+      field.dispatchEvent(drag('dragover'))
+    })
+    expect(host.querySelector('.drop-hint')?.textContent ?? '').toBe(allowed && !disabled ? 'Drop to reference' : '')
+    act(() => {
       expect(field.dispatchEvent(drag('drop'))).toBe(false)
       row.dispatchEvent(drag('dragend'))
     })
+    expect(host.querySelector('.drop-hint')).toBeNull()
   }
+  render(undefined, false)
+  drop('photo.png', false)
+  render(undefined, true, true)
+  drop('photo.png', true, true)
+  render()
   drop('report draft.txt')
   drop('photo.png')
   drop('examples')
@@ -151,7 +162,12 @@ it('keeps workspace drops as named references through chat changes and a refused
   await settle()
   expect(onSend).toHaveBeenLastCalledWith('/help', [])
   expect(chips()).toHaveLength(3)
-  act(() => host.querySelector<HTMLButtonElement>('[aria-label="Remove photo.png"]')!.click())
+  const removePhoto = host.querySelector<HTMLButtonElement>('[aria-label="Remove photo.png"]')!
+  act(() => {
+    removePhoto.focus()
+    removePhoto.click()
+  })
+  expect(document.activeElement).toBe(field)
   send()
   await settle()
   expect(onSend).toHaveBeenCalledWith('`/work/report draft.txt`\n/work/examples', [])
@@ -161,9 +177,25 @@ it('keeps workspace drops as named references through chat changes and a refused
     host.querySelector<HTMLButtonElement>('[aria-label="Remove examples"]')!.click()
   })
   drop('README')
+  onSend.mockClear()
+  onSend.mockResolvedValueOnce(true)
   send()
   await settle()
-  expect(onSend).toHaveBeenLastCalledWith('`/README`', [])
+  expect(onSend).toHaveBeenCalledExactlyOnceWith('`/README`', [])
+  expect(chips()).toHaveLength(0)
+  drop('examples')
+  dropFile(host.querySelector<HTMLDivElement>('.composer')!, new File(['note'], 'note.txt', { type: 'text/plain' }))
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)) })
+  expect(chips().map(chip => chip.querySelector('.staged-name')?.textContent)).toEqual(['note.txt', 'examples'])
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field, '/help')
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  onSend.mockResolvedValueOnce(true)
+  send()
+  await settle()
+  expect(onSend).toHaveBeenLastCalledWith('/help\n/work/examples', [expect.objectContaining({ name: 'note.txt' })])
+  expect(chips()).toHaveLength(0)
   act(() => root.unmount())
   host.remove()
 })

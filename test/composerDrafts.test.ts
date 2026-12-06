@@ -1,9 +1,20 @@
 import { describe, expect, it } from 'vitest'
-import { DraftStore, chatDraft, claimedDraftKey, draftStoreKey, isEmptyDraft } from '../src/renderer/src/state/composerDrafts'
+import { DraftStore, chatDraft, claimedDraftKey, draftStoreKey, isEmptyDraft, joinDrafts } from '../src/renderer/src/state/composerDrafts'
+import type { WorkspaceReference } from '../src/renderer/src/state/workspaceReferences'
 
 const words = (text: string) => ({ text, attachments: [], replyTo: null })
 
 describe('composer drafts', () => {
+  it('keeps the newer copy of a workspace reference when a refused send returns the same one', () => {
+    const newer: WorkspaceReference = { id: 'report', name: 'report.txt', path: '/work/report.txt', kind: 'file' }
+    const another: WorkspaceReference = { id: 'photos', name: 'photos', path: '/work/photos', kind: 'folder' }
+    const draft = joinDrafts(
+      { ...words(''), references: [newer] },
+      { ...words(''), references: [{ ...newer, name: 'older name' }, another] }
+    )
+    expect(draft.references).toEqual([newer, another])
+  })
+
   it('keeps a draft for its own chat until an empty one replaces it', () => {
     const store = new DraftStore()
     const a = draftStoreKey('https://one', chatDraft('default', 's1'))

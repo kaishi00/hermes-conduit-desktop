@@ -3978,6 +3978,7 @@ function Shell({
                 draftKey={chatDraft(selected.profile, selected.id ?? newChatTabDraft)}
                 draftClaim={draftClaimKey}
                 canAttach
+                canReferenceWorkspace
                 dropZone={chatPane}
                 voice={calling ? undefined : { profile: selected.profile }}
                 mentionBots={mentionBots}

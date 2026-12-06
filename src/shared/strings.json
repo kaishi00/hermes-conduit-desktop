@@ -10304,6 +10304,21 @@
     "zh-Hans": "再拖入或点按一个机器人。",
     "zh-Hant": "再拖入或按一下一個機器人。"
   },
+  "Drop to reference": {
+    "de": "Hier ablegen, um zu referenzieren",
+    "es": "Suelta para añadir una referencia",
+    "fr": "Déposer pour ajouter une référence",
+    "id": "Lepaskan untuk menambahkan referensi",
+    "it": "Rilascia per aggiungere un riferimento",
+    "ja": "ドロップして参照を追加",
+    "ko": "놓아서 참조 추가",
+    "pl": "Upuść, aby dodać odwołanie",
+    "pt-BR": "Solte para adicionar uma referência",
+    "ru": "Перетащите, чтобы добавить ссылку",
+    "tr": "Referans eklemek için bırakın",
+    "zh-Hans": "拖放以添加引用",
+    "zh-Hant": "拖放以新增參照"
+  },
   "Drop to attach": {
     "de": "Zum Anhängen ablegen",
     "es": "Suelta para adjuntar",

@@ -964,6 +964,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
           focusKey={request.id}
           draftKey={chatDraft(profile, callWindow ? `${request.id}-${openedAt}` : request.id)}
           canAttach
+          canReferenceWorkspace={!docked}
           dropZone={pane}
           voice={calling ? undefined : { profile }}
           mentionBots={mentionBots}
