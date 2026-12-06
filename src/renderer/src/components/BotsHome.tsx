@@ -1,4 +1,5 @@
 import { WorkRing } from "./WorkRing";
+import { FitText } from "./FitText";
 import { Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type FormEvent, type MouseEvent, type ReactNode, type SetStateAction } from "react";
 import type { BotWork } from "../state/useWork";
 import { timeLabel } from "../state/chats";
@@ -1188,8 +1189,10 @@ export function BotsHome({
         </FaceDrop>
         {pinned ? (
           <span className="bot-side-text">
-            <span className="row-title">{bot.title}</span>
-            {status ? <span className={`meta bot-side-pill${needs ? " needs" : ""}`}>{status}</span> : null}
+            {/* The whole name on up to two lines, broken only between words, a word too wide for the tile
+                shrinking to fit; the state on one line, a little smaller before any "…" (issue 4023). */}
+            <FitText className="row-title" text={bot.title} min={0.7} />
+            {status ? <FitText className={`meta bot-side-pill${needs ? " needs" : ""}`} text={status} min={0.8} /> : null}
           </span>
         ) : (
         <span className="bot-side-text">
