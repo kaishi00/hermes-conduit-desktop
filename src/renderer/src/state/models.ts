@@ -128,12 +128,20 @@ export function providersIncludingCurrent(
   const slug = provider?.trim() ?? ''
   const id = model?.trim() ?? ''
   if (!slug || !id || slug.toLowerCase() === 'custom') return providers
-  const wanted = slug.toLowerCase()
-  const index = providers.findIndex(row => [row.slug, row.name, ...(row.aliases ?? [])].some(name => name.toLowerCase() === wanted))
-  if (index < 0) return [{ slug, name: slug, models: [id] }, ...providers]
-  const row = providers[index]!
+  const row = listedProviderRow(providers, slug)
+  if (!row) return [{ slug, name: slug, models: [id], is_current: true }, ...providers]
   if (row.models?.length) return providers
-  return providers.map((other, i) => (i === index ? { ...row, models: [id] } : other))
+  return providers.map(other => (other === row ? { ...row, models: [id] } : other))
+}
+
+/**
+ * The listed row for a provider the session names by its slug, display name
+ * or an alias, in any case. Rows are keyed by slug, so a session's provider
+ * is read through this before it is compared with one.
+ */
+export function listedProviderRow(providers: ModelProviderRow[], provider: string | null | undefined): ModelProviderRow | undefined {
+  const wanted = provider?.trim().toLowerCase()
+  return wanted ? providers.find(row => [row.slug, row.name, ...(row.aliases ?? [])].some(name => name.toLowerCase() === wanted)) : undefined
 }
 
 /** A provider's models less the ones Hermes lists as unavailable: the only ones any list shows. */

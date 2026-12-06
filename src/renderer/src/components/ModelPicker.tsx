@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
 import type { ModelSwitch, OpenChat } from '../state/useChat'
-import { REASONING_LEVELS, groupModels, providersIncludingCurrent, reasoningWord, typedModelId, typedModelProviders } from '../state/models'
+import { REASONING_LEVELS, groupModels, listedProviderRow, providersIncludingCurrent, reasoningWord, typedModelId, typedModelProviders } from '../state/models'
 import { Icon } from './icons'
 import { isPinned, pinnedRows, recentRows, type ModelPick } from '../state/modelQuickPicks'
 import { useModelQuickPicks, useModelVisibility } from './ModelOptions'
@@ -67,9 +67,12 @@ export function ModelPicker({ chat, profile, defaultModel, onClose, setModel, se
   // no row (an external-process plugin). The chat's model is folded in under its provider, so it has
   // a row to check from the first frame, in All providers and the search too; what Edit hid stays
   // hidden (desktop#1392, as the phone's #4078). It leaves once the chat is switched off it.
+  // The chat's provider as the catalog names it: a row is keyed by its slug, so one the session
+  // names by its display name, an alias or in another case is found first.
+  const chatProvider = listedProviderRow(listed ?? [], chat.provider)?.slug || chat.provider?.trim() || ''
   const providers = useMemo(
-    () => (chat.model && chat.provider ? providersIncludingCurrent(listed ?? [], chat.model, chat.provider) : listed),
-    [listed, chat.model, chat.provider]
+    () => (chat.model && chatProvider ? providersIncludingCurrent(listed ?? [], chat.model, chatProvider) : listed),
+    [listed, chat.model, chatProvider]
   )
   const shownProviders = useMemo(() => (providers ? visibleProviders(visibility, providers) : null), [providers, visibility])
   // The notes under the models read the folded rows, so the chat's row never sits under "Loading…" or
@@ -117,12 +120,12 @@ export function ModelPicker({ chat, profile, defaultModel, onClose, setModel, se
   // Checked against every listed row and what Edit hid, so a hidden model stays hidden once its row is gone.
   const typedId = typedModelId(query)
   const typedProviders =
-    typedId && catalog.answered ? typedModelProviders(listed ?? [], typedId, chat.provider).filter(provider => !modelHidden(visibility, provider.slug, typedId)) : []
+    typedId && catalog.answered ? typedModelProviders(listed ?? [], typedId, chatProvider).filter(provider => !modelHidden(visibility, provider.slug, typedId)) : []
   const quick = useModelQuickPicks()
-  const inUse: ModelPick | null = chat.model ? { model: chat.model, provider: chat.provider ?? '' } : null
+  const inUse: ModelPick | null = chat.model ? { model: chat.model, provider: chatProvider } : null
   const pinned = pinnedRows(quick.picks, shownProviders ?? [])
   const recent = recentRows(quick.picks, shownProviders ?? [], inUse)
-  const current = (model: string, provider: string) => model === chat.model && (!chat.provider || provider === chat.provider)
+  const current = (model: string, provider: string) => model === chat.model && (!chatProvider || provider === chatProvider)
 
   async function pick(model: string, provider: string) {
     // Kept models wait for Hermes' answer before one is picked.
@@ -186,7 +189,7 @@ export function ModelPicker({ chat, profile, defaultModel, onClose, setModel, se
     <ModelCard
       title={t('Model')}
       model={chat.model || defaultModel || t('Model')}
-      provider={chat.provider}
+      provider={chatProvider}
       providers={providers}
       busy={!!busy && busy.includes('/')}
       actions={
@@ -232,7 +235,7 @@ export function ModelPicker({ chat, profile, defaultModel, onClose, setModel, se
   return (
     <div className={`model-picker model-sheet${allProviders || searching ? ' tall' : ''}`} role="dialog" aria-label={t('Model')} ref={panel}>
       {editing ? (
-        <ModelVisibilityEditor providers={listed} openProvider={chat.provider} onDone={() => setEditing(false)} />
+        <ModelVisibilityEditor providers={listed} openProvider={chatProvider} onDone={() => setEditing(false)} />
       ) : allProviders ? (
         <>
           <div className="model-sheet-bar">
@@ -258,7 +261,7 @@ export function ModelPicker({ chat, profile, defaultModel, onClose, setModel, se
             {!!listed?.length && !all.length ? <div className="model-note">{t('All providers are hidden. Click Edit to restore one.')}</div> : null}
             {all.map(group => {
               // The provider holding the model in use opens first.
-              const opened = toggled[group.slug] ?? group.slug === chat.provider
+              const opened = toggled[group.slug] ?? group.slug === chatProvider
               return (
                 <section key={group.slug} className="provider-section">
                   <ProviderHeader
@@ -267,7 +270,7 @@ export function ModelPicker({ chat, profile, defaultModel, onClose, setModel, se
                     row={providers?.find(p => p.slug === group.slug)}
                     count={group.models.length}
                     open={opened}
-                    holdsPick={group.slug === chat.provider}
+                    holdsPick={group.slug === chatProvider}
                     onToggle={() => setToggled(s => ({ ...s, [group.slug]: !opened }))}
                   />
                   {opened ? group.models.map(model => row(model, group.slug, false)) : null}

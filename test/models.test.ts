@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { groupModels, providersIncludingCurrent, reasoningLabel, reasoningTitle, typedModelId, typedModelProviders } from '../src/renderer/src/state/models'
+import { groupModels, listedProviderRow, providersIncludingCurrent, reasoningLabel, reasoningTitle, typedModelId, typedModelProviders } from '../src/renderer/src/state/models'
 import { chatSettings } from '../src/renderer/src/state/useChat'
 
 describe('the Model panel', () => {
@@ -67,10 +67,11 @@ describe('a provider Hermes’ answer leaves out (desktop#1392)', () => {
 
   it('gets a one-model row for the model the chat runs on, first in the list', () => {
     const merged = providersIncludingCurrent([gemini], ' gemini-3.8-flash-high ', ` ${plugin} `)
-    expect(merged).toEqual([{ slug: plugin, name: plugin, models: ['gemini-3.8-flash-high'] }, gemini])
+    const added = { slug: plugin, name: plugin, models: ['gemini-3.8-flash-high'], is_current: true }
+    expect(merged).toEqual([added, gemini])
     expect(groupModels(merged, 'flash')).toEqual([{ slug: plugin, name: plugin, models: ['gemini-3.8-flash-high'] }])
     // Nothing listed yet still gives the chat's model its row.
-    expect(providersIncludingCurrent([], 'gemini-3.8-flash-high', plugin)).toEqual([{ slug: plugin, name: plugin, models: ['gemini-3.8-flash-high'] }])
+    expect(providersIncludingCurrent([], 'gemini-3.8-flash-high', plugin)).toEqual([added])
   })
 
   it('seeds an empty row, found by slug, name or alias, and keeps what Hermes said about it', () => {
@@ -85,6 +86,14 @@ describe('a provider Hermes’ answer leaves out (desktop#1392)', () => {
   it('leaves a populated row that lacks the model as Hermes filtered it', () => {
     const rows = [gemini]
     expect(providersIncludingCurrent(rows, 'gemini-4-neon', 'Gemini ')).toBe(rows)
+  })
+
+  it('finds a row by its slug, display name or alias, in any case', () => {
+    const row = { slug: plugin, name: 'Antigravity Subscription DirectSDK', aliases: ['antigravity-direct'], models: [] }
+    expect(listedProviderRow([row], ' ANTIGRAVITY-DIRECT ')).toBe(row)
+    expect(listedProviderRow([row], 'antigravity_subscription_directsdk')).toBeUndefined()
+    expect(listedProviderRow([row], '')).toBeUndefined()
+    expect(listedProviderRow([row], undefined)).toBeUndefined()
   })
 
   it('adds nothing without a usable selection, or for a bare custom provider', () => {

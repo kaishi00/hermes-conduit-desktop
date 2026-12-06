@@ -10,10 +10,10 @@ const gemini = { slug: 'gemini', name: 'Gemini', models: ['gemini-4-hydrogen'] }
 type Answer = (method: string, params: Record<string, unknown>) => Promise<unknown>
 
 /** The panel for a chat on the plugin provider, over how `model.options` answers. */
-async function panelOver(answer: Answer) {
+async function panelOver(answer: Answer, chat: Record<string, unknown> = {}) {
   installConduitMock()
   ;(window as unknown as { conduit: { rpcOutcome: Answer } }).conduit.rpcOutcome = answer
-  return panel({ model: 'gemini-3.8-flash', provider: plugin })
+  return panel({ model: 'gemini-3.8-flash', provider: plugin, ...chat })
 }
 
 const answeredWith = (providers: unknown[]): Answer => async () => ({ ok: true, result: { providers } })
@@ -80,6 +80,22 @@ describe("the Model panel's row for the chat's model (desktop#1392)", () => {
     expect(host.textContent).toContain('Could not load models.')
     expect(host.querySelector<HTMLButtonElement>('.pick-row')!.disabled).toBe(true)
     unmount()
+  })
+
+  it('checks the row when the session names the provider by an alias or in another case', async () => {
+    // A row is keyed by its slug, so the session's spelling is read through the catalog's.
+    const aliased = await panelOver(
+      answeredWith([{ slug: plugin, name: 'Antigravity Subscription DirectSDK', aliases: ['antigravity-direct'], models: [] }]),
+      { provider: ' Antigravity-Direct ' }
+    )
+    await allProviders(aliased.host)
+    expect(sections(aliased.host)).toEqual([['Antigravity Subscription DirectSDK', ['gemini-3.8-flash:true']]])
+    aliased.unmount()
+
+    const cased = await panelOver(answeredWith([gemini]), { model: 'gemini-4-hydrogen', provider: 'GEMINI' })
+    await allProviders(cased.host)
+    expect(sections(cased.host)).toEqual([['Gemini', ['gemini-4-hydrogen:true']]])
+    cased.unmount()
   })
 
   it('keeps a provider Edit hid hidden', async () => {
