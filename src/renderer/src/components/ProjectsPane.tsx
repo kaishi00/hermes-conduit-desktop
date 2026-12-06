@@ -204,6 +204,7 @@ export function ProjectsPane({ host = '', profile, profiles, connected, selected
       />
     )
   }
+  const menuItems = projectMenu.open && menuProject ? projectMenuItems(menuProject) : []
   return (
     <section className="chatlist projects" aria-label={t('Projects')}>
       <div className="chatlist-head">
@@ -304,7 +305,8 @@ export function ProjectsPane({ host = '', profile, profiles, connected, selected
           </SortableList>
         ) : null}
       </div>
-      <HeaderMenu menu={projectMenu} items={projectMenu.open && menuProject ? projectMenuItems(menuProject) : []} />
+      {/* A menu whose lines went away while it was open (a reload took the projects it moved among) isn't drawn empty. */}
+      {menuItems.length ? <HeaderMenu menu={projectMenu} items={menuItems} /> : null}
       <HeaderMenu
         menu={sortMenu}
         items={PROJECT_SORTS.map(sort => ({
