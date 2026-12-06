@@ -77,6 +77,7 @@ import { ScreenWindowSet } from './screenWindowSet'
 import { createScreenWindow } from './screenWindows'
 import { installSharedBrowser } from './sharedBrowserApp'
 import { keepWindowPlace, openingPlace, placeNow, saveWindowPlaces } from './windowPlaces'
+import { answerWindowCallState, tellWindowsRunningTheShell } from './windowCallStatus'
 import { readOpenChatWindows, writeOpenChatWindows } from './reopenChatWindows'
 import { dueNow, forNextLaunch, keptChat, type ReopenEntry } from '../shared/reopenChatWindows'
 import type { WindowPlace } from '../shared/windowPlaces'
@@ -218,7 +219,7 @@ function frontDashboardWindow(): BrowserWindow | null {
 
 /** The pages with a call running in them (the main window's or a dashboard window's, a docked chat's included), by webContents id. */
 const callingPages = new Set<number>()
-/** The Live call window has a call (told to the main window, which brings it forward rather than start another). */
+/** The Live call window has a call (told to every window that runs the Shell, each of which brings it forward rather than start another). */
 let windowCallRunning = false
 
 /**
@@ -1393,14 +1394,15 @@ function registerIpc(): void {
     if (isMac) Menu.setApplicationMenu(null)
     for (const keys of Object.values(hotkeys)) keys.suspend()
   })
-  // The Live call window's call, told to the main window: it keeps wake phrases quiet and asks before a switch
-  // meanwhile, and a call it starts itself ends this one (it takes the microphone).
+  // The Live call window's call, told to every window that runs the Shell (the main window and each dashboard
+  // window, issue #1385): each keeps wake phrases quiet and asks before a switch meanwhile, and a call it starts
+  // itself ends this one (it takes the microphone).
   let windowCallIn: Electron.WebContents | null = null
   /** A call window closed mid-call waits on its call ending (see openChatWindow). */
   let afterWindowCall: (() => void) | null = null
   const tellWindowCall = (calling: boolean) => {
     windowCallRunning = calling
-    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.windowCall, calling)
+    tellWindowsRunningTheShell(BrowserWindow.getAllWindows(), dashboardPages, mainWindow, IPC.windowCall, calling)
   }
   const windowCallGone = () => {
     if (windowCallIn && !windowCallIn.isDestroyed()) {
@@ -1430,6 +1432,11 @@ function registerIpc(): void {
       }
       tellWindowCall(true)
     } else if (windowCallIn === event.sender) windowCallGone()
+  })
+  // A window opened or reloaded while the call runs missed the status: asked, it's sent again on the same channel the
+  // changes come on, after every earlier one, so a newer start or end still wins (issue #1385).
+  ipcMain.on(IPC.windowCallState, event => {
+    answerWindowCallState(event.sender, IPC.windowCall, windowCallRunning)
   })
   ipcMain.on(IPC.callWindowChat, (event, storedId: unknown) => {
     const window = BrowserWindow.fromWebContents(event.sender)

@@ -274,6 +274,7 @@ const api: ConduitApi = {
   setHotkeyRecording: on => ipcRenderer.send(IPC.hotkeyRecording, on),
   noteWindowCall: calling => ipcRenderer.send(IPC.windowCall, calling),
   onWindowCall: listener => listen<boolean>(IPC.windowCall, calling => listener(calling === true)),
+  askWindowCall: () => ipcRenderer.send(IPC.windowCallState),
   endWindowCall: () => ipcRenderer.send(IPC.endWindowCall),
   noteCallWindowChat: storedId => ipcRenderer.send(IPC.callWindowChat, storedId),
   onMenu: listener => listen<MenuAction>(IPC.menu, listener),

@@ -1159,7 +1159,13 @@ function Shell({
   // (Eric, 2026-11-27). Call in This Chat falls back to it with no chat to call from; a call already running comes
   // forward instead of a second call taking the microphone.
   const [windowCalling, setWindowCalling] = useState(false)
-  useEffect(() => window.conduit.onWindowCall(setWindowCalling), [])
+  // A window opened or reloaded while the Live call window's call runs missed the status: it asks once it listens, and
+  // the answer comes on the same channel, after anything sent before (issue #1385).
+  useEffect(() => {
+    const off = window.conduit.onWindowCall(setWindowCalling)
+    window.conduit.askWindowCall?.()
+    return off
+  }, [])
   const startWindowCall = () => {
     if (!connected || calling || dockedCalling) {
       window.conduit.window.show()

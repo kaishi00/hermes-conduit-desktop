@@ -588,6 +588,8 @@ export interface ConduitApi {
   noteWindowCall(calling: boolean): void
   /** Whether a call runs in its own window (the Live call shortcut's). */
   onWindowCall(listener: (calling: boolean) => void): () => void
+  /** A window that opened or reloaded while that call runs asks for the status it missed: it comes on `onWindowCall` at once. */
+  askWindowCall?(): void
   /** The Live call window's chat was made (the call's first request): the window is now that chat's. */
   noteCallWindowChat(storedId: string): void
   /** Ends the call running in its own window: a call started in the main window takes the microphone. */
@@ -789,6 +791,7 @@ export const IPC = {
   setHotkey: 'conduit:set-hotkey',
   hotkeyRecording: 'conduit:hotkey-recording',
   windowCall: 'conduit:window-call',
+  windowCallState: 'conduit:window-call-state',
   endWindowCall: 'conduit:end-window-call',
   callWindowChat: 'conduit:call-window-chat',
   windowShow: 'conduit:window-show',
