@@ -9,6 +9,7 @@ import {
   isEmptyReport,
   moneyLabel,
   parseQuotas,
+  quotaSummary,
   parseUsage,
   periodDays,
   periodLabel,
@@ -268,10 +269,10 @@ export function UsagePage({ bots, profile: initialProfile, onBack }: Props) {
         <PageLoading />
       )}
 
-      {quotas ? (
+      {quotas && quotas.some(quota => quotaSummary(quota, quotaNow)) ? (
         <section className="pset-section">
           <h2>{t('Provider quota')}</h2>
-          {quotas.map(quota => (
+          {quotas.filter(quota => quotaSummary(quota, quotaNow)).map(quota => (
             <Quota key={quota.slug} quota={quota} language={language} now={quotaNow} />
           ))}
           <p className="meta">

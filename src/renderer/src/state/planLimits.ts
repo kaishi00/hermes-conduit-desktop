@@ -89,7 +89,7 @@ export interface PlanAlert {
 
 /** The ring's dot: the chat's provider under a fifth left or limited, as its provider row's line colours it; else none. */
 export function planAlert(inUse: ProviderQuota | null, now = Date.now()): PlanAlert | null {
-  const summary = inUse ? quotaSummary(inUse) : null
+  const summary = inUse ? quotaSummary(inUse, now) : null
   if (!summary) return null
   const line = quotaLine(summary, now)
   return line.tone === 'plain' ? null : { tone: line.tone, text: `${inUse!.title}: ${line.text}` }
@@ -122,13 +122,20 @@ export function usePlanLimits(profile: string | undefined, provider: string | un
   return { inUse, others, alert: planAlert(inUse, now), now }
 }
 
+/** `setTimeout` fires at once past 2³¹−1 ms, so a reset further out is re-armed in chunks. */
+export const MAX_QUOTA_TIMER_MS = 2_147_483_647
+
+export function quotaResetDelay(next: number, now = Date.now()): number {
+  return Math.min(Math.max(1, next - now + 1), MAX_QUOTA_TIMER_MS)
+}
+
 /** Redraws when the soonest reset still ahead arrives, so an open panel clears a limit that has passed. */
 export function useRefreshAtQuotaReset(quotas: readonly ProviderQuota[] | null | undefined): number {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     const next = nextQuotaReset(quotas, Date.now())
     if (next === undefined) return
-    const timer = window.setTimeout(() => setNow(Date.now()), Math.max(1, next - Date.now() + 1))
+    const timer = window.setTimeout(() => setNow(Date.now()), quotaResetDelay(next))
     return () => window.clearTimeout(timer)
   }, [quotas, now])
   return now

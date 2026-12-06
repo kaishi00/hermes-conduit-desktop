@@ -206,7 +206,7 @@ function PlanLimits({ inUse, others, now, onAllUsage }: { inUse: ProviderQuota |
   return (
     <section className="job-section plan-limits">
       <h3>{t('Plan limits')}</h3>
-      {inUse ? (
+      {inUse && quotaSummary(inUse, now) ? (
         <div className="plan-limits-in-use">
           <Quota quota={inUse} language={language} now={now} />
           <span className="meta">{t('In this chat')}</span>
@@ -214,7 +214,8 @@ function PlanLimits({ inUse, others, now, onAllUsage }: { inUse: ProviderQuota |
       ) : null}
       {others.map(quota => {
         const summary = quotaSummary(quota, now)
-        const line = summary ? quotaLine(summary, now) : null
+        if (!summary) return null
+        const line = quotaLine(summary, now)
         return (
           <div key={quota.slug} className="plan-limits-row">
             <ProviderLogo slug={quota.slug} title={quota.title} />

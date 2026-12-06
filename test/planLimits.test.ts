@@ -16,8 +16,8 @@ vi.mock('../src/renderer/src/gateway', () => ({
   GatewayError: class extends Error {}
 }))
 
-const { keptQuotas, planAlert, planLimitsFor, quotasKey, readPlanLimits, RING_FRESH_MS, PANEL_FRESH_MS, quotasParams } = await import('../src/renderer/src/state/planLimits')
-const { parseQuotas } = await import('../src/renderer/src/state/usage')
+const { keptQuotas, planAlert, planLimitsFor, quotasKey, readPlanLimits, RING_FRESH_MS, PANEL_FRESH_MS, quotasParams, quotaResetDelay, MAX_QUOTA_TIMER_MS } = await import('../src/renderer/src/state/planLimits')
+const { nextQuotaReset, parseQuotas } = await import('../src/renderer/src/state/usage')
 
 const soon = new Date(Date.now() + 3 * 3600_000).toISOString()
 let options: unknown = {
@@ -91,5 +91,29 @@ describe('plan limits', () => {
     rpc.mockImplementationOnce(() => Promise.reject(new Error('rate limited')))
     await readPlanLimits(undefined, 0)
     expect(keptQuotas()?.length).toBe(2)
+  })
+
+  it('redraws at the soonest reset still ahead and clamps a delay setTimeout would fire at once', () => {
+    const now = 1_700_000_000_000
+    const quotas = parseQuotas({
+      providers: [{
+        slug: 'openai-codex',
+        name: 'ChatGPT',
+        usage: {
+          windows: [
+            { label: 'Session', used_percent: 100, resets_at: new Date(now - 1000).toISOString() },
+            { label: 'Weekly', used_percent: 10, resets_at: new Date(now + 5000).toISOString() }
+          ]
+        },
+        limit: { scope: 'account', resets_at: new Date(now + 2000).toISOString() }
+      }]
+    })
+    expect(nextQuotaReset(quotas, now)).toBe(now + 2000)
+    expect(nextQuotaReset(quotas, now + 3000)).toBe(now + 5000)
+    expect(nextQuotaReset(quotas, now + 6000)).toBeUndefined()
+    expect(quotaResetDelay(now + 10, now)).toBe(11)
+    expect(quotaResetDelay(now + 3_000_000_000, now)).toBe(MAX_QUOTA_TIMER_MS)
+    const expired = parseQuotas({ providers: [{ slug: 'anthropic', name: 'Anthropic', limit: { scope: 'account', resets_at: new Date(now - 1000).toISOString() } }] })
+    expect(planAlert(expired[0]!, now)).toBeNull()
   })
 })
