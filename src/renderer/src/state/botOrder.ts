@@ -161,6 +161,40 @@ export function saveOrder(host: string, order: string[], kind: OrderKind): void 
   } catch {
     // Kept for this window only.
   }
+  // This window's readers of the saved order (useSavedBotOrder); other windows hear storage.
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(ORDER_EVENT, { detail: { host, kind } }))
+}
+
+const ORDER_EVENT = 'conduit:saved-order'
+
+/**
+ * The host's saved bot order, kept current as the main column changes it (a drag, a synced
+ * order arriving) in this window or another: what the beside pane's and a chat window's @
+ * list read, so they follow the main column's order while open (desktop#1378 review).
+ */
+export function useSavedBotOrder(host: string): string[] {
+  const [order, setOrder] = useState(() => loadOrder(host))
+  useEffect(() => {
+    setOrder(loadOrder(host))
+    const reread = () => setOrder(current => {
+      const next = loadOrder(host)
+      return current.length === next.length && current.every((n, i) => n === next[i]) ? current : next
+    })
+    const saved = (e: Event) => {
+      const detail = (e as CustomEvent<{ host: string; kind: OrderKind }>).detail
+      if (detail?.host === host && detail.kind === 'bots') reread()
+    }
+    const stored = (e: StorageEvent) => {
+      if (e.key === null || e.key === `${STORAGE.bots}.${host}`) reread()
+    }
+    window.addEventListener(ORDER_EVENT, saved)
+    window.addEventListener('storage', stored)
+    return () => {
+      window.removeEventListener(ORDER_EVENT, saved)
+      window.removeEventListener('storage', stored)
+    }
+  }, [host])
+  return order
 }
 
 type Http = (method: 'GET' | 'PUT', path: string, body?: unknown) => Promise<unknown>

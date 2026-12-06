@@ -172,6 +172,12 @@ describe('the pane’s composer is the chat’s own (Eric 2026-12-05)', () => {
     await type(host, '@')
     const tags = [...host.querySelectorAll('.mention-suggestions .slash-name')].map(n => n.textContent)
     expect(tags).toEqual(['@furina', '@raiden'])
+    // Reordered in the main column while the pane is open: the pane follows.
+    const { saveOrder } = await import('../src/renderer/src/state/botOrder')
+    act(() => saveOrder('h', ['raiden', 'furina', 'carl'], 'bots'))
+    await type(host, '')
+    await type(host, '@')
+    expect([...host.querySelectorAll('.mention-suggestions .slash-name')].map(n => n.textContent)).toEqual(['@raiden', '@furina'])
     act(() => root.unmount())
   })
 
