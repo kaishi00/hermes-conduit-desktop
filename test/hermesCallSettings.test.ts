@@ -6,6 +6,7 @@ import {
   isTestRing,
   parseCallsStatus,
   parseTestCall,
+  testCallSignInNeeded,
   testCallMessage,
   testCallPrompt,
   testCallRang,
@@ -46,6 +47,13 @@ describe('Calls from Hermes settings', () => {
     expect(watchPrompt('  only prod \n\n never before 9 \n')).toBe(
       'Make my scheduled checks that call me match this note. Update the ones I already have instead of adding new ones:\nonly prod\nnever before 9'
     )
+  })
+
+  it("tells a test ring's expired sign-in from a connection failure", () => {
+    expect(testCallSignInNeeded({ code: 401 })).toBe(true)
+    expect(testCallSignInNeeded({ code: 502 })).toBe(false)
+    expect(testCallSignInNeeded(new Error('network down'))).toBe(false)
+    expect(testCallSignInNeeded(null)).toBe(false)
   })
 
   it('reads where a test ring went, and says where it stopped', () => {

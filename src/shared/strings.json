@@ -10304,6 +10304,21 @@
     "zh-Hans": "再拖入或点按一个机器人。",
     "zh-Hant": "再拖入或按一下一個機器人。"
   },
+  "Drop to reference": {
+    "de": "Hier ablegen, um zu referenzieren",
+    "es": "Suelta para añadir una referencia",
+    "fr": "Déposer pour ajouter une référence",
+    "id": "Lepaskan untuk menambahkan referensi",
+    "it": "Rilascia per aggiungere un riferimento",
+    "ja": "ドロップして参照を追加",
+    "ko": "놓아서 참조 추가",
+    "pl": "Upuść, aby dodać odwołanie",
+    "pt-BR": "Solte para adicionar uma referência",
+    "ru": "Перетащите, чтобы добавить ссылку",
+    "tr": "Referans eklemek için bırakın",
+    "zh-Hans": "拖放以添加引用",
+    "zh-Hant": "拖放以新增參照"
+  },
   "Drop to attach": {
     "de": "Zum Anhängen ablegen",
     "es": "Suelta para adjuntar",
@@ -25738,6 +25753,21 @@
     "tr": "Gizli bilgileri maskele",
     "zh-Hans": "隐藏密钥",
     "zh-Hant": "遮蔽機密資訊"
+  },
+  "Reference": {
+    "de": "Referenz",
+    "es": "Referencia",
+    "fr": "Référence",
+    "id": "Referensi",
+    "it": "Riferimento",
+    "ja": "参照",
+    "ko": "참조",
+    "pl": "Odwołanie",
+    "pt-BR": "Referência",
+    "ru": "Ссылка",
+    "tr": "Referans",
+    "zh-Hans": "引用",
+    "zh-Hant": "參照"
   },
   "Refresh": {
     "de": "Aktualisieren",
@@ -57928,6 +57958,21 @@
     "tr": "Hermes, Conduit’in bu sürümünün anlamadığı bir yanıt verdi. Conduit’i güncelleyip yeniden deneyin.",
     "zh-Hans": "Hermes 的回应这个版本的 Conduit 无法理解。请更新 Conduit 后再试。",
     "zh-Hant": "Hermes 的回應這個版本的 Conduit 無法理解。請更新 Conduit 後再試。"
+  },
+  "Your sign-in to this dashboard ran out, so nothing rang. Sign in again and try once more.": {
+    "de": "Deine Anmeldung bei diesem Dashboard ist abgelaufen, daher hat nichts geklingelt. Melde dich erneut an und versuche es noch einmal.",
+    "es": "Tu sesión en este panel caducó, así que no sonó nada. Inicia sesión de nuevo y vuelve a intentarlo.",
+    "fr": "Votre connexion à ce tableau de bord a expiré, donc rien n’a sonné. Reconnectez-vous et réessayez.",
+    "id": "Masuk Anda ke dasbor ini sudah kedaluwarsa, jadi tidak ada yang berdering. Masuk lagi dan coba sekali lagi.",
+    "it": "L’accesso a questa dashboard è scaduto, quindi non ha squillato nulla. Accedi di nuovo e riprova.",
+    "ja": "このダッシュボードへのサインインの有効期限が切れたため、何も鳴りませんでした。もう一度サインインしてやり直してください。",
+    "ko": "이 대시보드의 로그인이 만료되어 아무것도 울리지 않았습니다. 다시 로그인한 후 한 번 더 시도하세요.",
+    "pl": "Twoje logowanie do tego panelu wygasło, więc nic nie zadzwoniło. Zaloguj się ponownie i spróbuj jeszcze raz.",
+    "pt-BR": "Seu login neste painel expirou, então nada tocou. Entre de novo e tente outra vez.",
+    "ru": "Срок входа в эту панель истёк, поэтому ничего не зазвонило. Войдите снова и попробуйте ещё раз.",
+    "tr": "Bu panodaki oturumunuzun süresi doldu, bu yüzden hiçbir şey çalmadı. Yeniden oturum açıp bir kez daha deneyin.",
+    "zh-Hans": "你在此仪表板的登录已过期，因此没有响铃。请重新登录后再试一次。",
+    "zh-Hant": "你在此儀表板的登入已過期，因此沒有響鈴。請重新登入後再試一次。"
   },
   "Sign in to {name} in Conduit’s main window, then open it here again.": {
     "de": "Melde dich im Hauptfenster von Conduit bei {name} an und öffne es dann hier erneut.",

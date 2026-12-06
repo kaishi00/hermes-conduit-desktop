@@ -24,6 +24,7 @@ import { SummaryHost } from '../state/useStepSummaries'
 import { chatDraft } from '../state/composerDrafts'
 import { openElsewhereMessage, owner } from '../state/chatTakeover'
 import { mentionCandidates, withMentionNote, withoutMentionNote } from '../state/botMentions'
+import { orderedBots, useSavedBotOrder } from '../state/botOrder'
 import { clearExpired } from '../state/expiredQuestions'
 import { botChatResetRefused, looksLikeSlashCommand, SEND_REFUSED } from '../state/slash'
 import { cleanTitle } from '../state/text'
@@ -208,6 +209,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
   const display = useChatDisplay(profile, connected, true)
   // Only this chat's bot is drawn here: its name and face, not every bot's chats (desktop#292).
   const roster = useBots(connected, host, { withSessions: false })
+  const savedOrder = useSavedBotOrder(host)
   const bot = roster.bots?.find(b => b.name === (profile ?? 'default'))
   const face = useReplyFace(bot)
   const botTitle = bot?.title ?? request.author ?? 'Hermes'
@@ -307,7 +309,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
   const delegates = useAgents(chat.liveId, connected, running)
   const chatTasks = useChatTasks(chat.storedId ?? chat.liveId, profile, connected, running)
   const replySpeeds = useReplySpeeds(chat.storedId ?? chat.liveId, profile, connected, running)
-  const mentionBots = useMemo(() => mentionCandidates(roster.bots ?? [], '', profile ?? 'default'), [roster.bots, profile])
+  const mentionBots = useMemo(() => mentionCandidates(orderedBots(roster.bots ?? [], savedOrder), '', profile ?? 'default'), [roster.bots, savedOrder, profile])
   const connectionActions = useMemo(
     () => ({ respond: respondConnection, reissue: reissueConnection, wake: wakeConnection }),
     [respondConnection, reissueConnection, wakeConnection]
@@ -964,6 +966,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
           focusKey={request.id}
           draftKey={chatDraft(profile, callWindow ? `${request.id}-${openedAt}` : request.id)}
           canAttach
+          canReferenceWorkspace={!docked}
           dropZone={pane}
           voice={calling ? undefined : { profile }}
           mentionBots={mentionBots}

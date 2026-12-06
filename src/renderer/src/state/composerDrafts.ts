@@ -1,14 +1,16 @@
 import type { StagedAttachment } from './attachments'
 import type { ReplyReference } from './quote'
+import type { WorkspaceReference } from './workspaceReferences'
 
 /** Unsent words, files and a quoted reply, kept for the chat they were typed in. */
 export interface ComposerDraft {
   text: string
   attachments: StagedAttachment[]
+  references?: WorkspaceReference[]
   replyTo: ReplyReference | null
 }
 
-export const isEmptyDraft = (draft: ComposerDraft) => !draft.text && draft.attachments.length === 0 && !draft.replyTo
+export const isEmptyDraft = (draft: ComposerDraft) => !draft.text && draft.attachments.length === 0 && !draft.references?.length && !draft.replyTo
 
 /**
  * Words coming back joined with newer ones already there: the newer words, files and reply stay as they are, and the
@@ -18,7 +20,16 @@ export function joinDrafts(newer: ComposerDraft, returning: ComposerDraft): Comp
   if (isEmptyDraft(newer)) return returning
   const text = !returning.text ? newer.text : !newer.text ? returning.text : `${newer.text}\n\n${returning.text}`
   const ids = new Set(newer.attachments.map(a => a.id))
-  return { text, attachments: [...newer.attachments, ...returning.attachments.filter(a => !ids.has(a.id))], replyTo: newer.replyTo ?? returning.replyTo }
+  const references = new Map((newer.references ?? []).map(reference => [reference.id, reference]))
+  for (const reference of returning.references ?? []) {
+    if (!references.has(reference.id)) references.set(reference.id, reference)
+  }
+  return {
+    text,
+    attachments: [...newer.attachments, ...returning.attachments.filter(a => !ids.has(a.id))],
+    ...(references.size ? { references: [...references.values()] } : {}),
+    replyTo: newer.replyTo ?? returning.replyTo
+  }
 }
 
 /** A draft's key: its host as well as the chat, since two hosts can share profile names and ids. */
@@ -110,7 +121,11 @@ export class DraftStore {
   save(key: string, draft: ComposerDraft): void {
     this.drafts.delete(key)
     if (isEmptyDraft(draft) || this.capacity <= 0) return
-    this.drafts.set(key, { text: draft.text, attachments: [...draft.attachments], replyTo: draft.replyTo })
+    this.drafts.set(key, {
+      ...draft,
+      attachments: [...draft.attachments],
+      ...(draft.references?.length ? { references: [...draft.references] } : {})
+    })
     while (this.drafts.size > this.capacity) this.drafts.delete(this.drafts.keys().next().value as string)
   }
 

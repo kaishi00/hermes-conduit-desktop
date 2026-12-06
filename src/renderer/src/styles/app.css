@@ -3364,7 +3364,8 @@ html[data-window='quick'] body {
 }
 
 /* The page the browser beside the chat shows, going with the message. */
-.viewing-chip {
+.viewing-chip,
+.workspace-reference-chip {
   max-width: min(320px, 100%);
 }
 

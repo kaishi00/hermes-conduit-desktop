@@ -17,7 +17,9 @@ import { approvalMark } from '../state/approvalMode'
 import { chatDraft } from '../state/composerDrafts'
 import { looksLikeSlashCommand } from '../state/slash'
 import { useBots } from '../state/useBots'
+import { usePredictions } from '../state/usePredictions'
 import { mentionCandidates, withMentionNote, withoutMentionNote } from '../state/botMentions'
+import { orderedBots, useSavedBotOrder } from '../state/botOrder'
 import type { QuoteRequest } from '../state/quote'
 import type { StagedAttachment } from '../state/attachments'
 
@@ -104,10 +106,13 @@ export function BesideChatPane({
   const liveWork = useLiveWork(open.storedId ?? null, chat.profile, connected && !sessionAuthority, transcript.running, queue.some(row => row.readOnly), applyLiveWork)
   const [quote, setQuote] = useState<QuoteRequest | null>(null)
   const pane = useRef<HTMLElement>(null)
-  // Its dashboard's bots for the @ list and Mention a Bot, as its own column has; the bot it talks to is left out.
+  // Its dashboard's bots for the @ list and Mention a Bot, in the saved bot order as its own column has; the bot it talks to is left out.
   const roster = useBots(connected, host, { withSessions: false })
+  const savedOrder = useSavedBotOrder(host)
   const profile = chat.profile ?? 'default'
-  const mentionBots = useMemo(() => mentionCandidates(roster.bots ?? [], '', profile), [roster.bots, profile])
+  // Its own suggested replies and a paused draft's guesses, as a chat window has (hermes-conduit stage 4c).
+  const predictions = usePredictions(transcriptStore, connected ? (open.liveId ?? undefined) : undefined)
+  const mentionBots = useMemo(() => mentionCandidates(orderedBots(roster.bots ?? [], savedOrder), '', profile), [roster.bots, savedOrder, profile])
 
   // The chat's own send: into a running turn it follows the busy mode (useChat's send); a queued one shows in the dock.
   const onSend = useCallback(
@@ -210,6 +215,9 @@ export function BesideChatPane({
         reasoning={open.reasoning}
         cwd={open.cwd}
         onSend={onSend}
+        replies={predictions.replies}
+        onDraftPause={predictions.askDraft}
+        onSuggestion={text => void onSend(text, [])}
         onStop={() => void stop()}
         fieldId="beside-composer-input"
         focusKey={`beside-${chat.id}`}

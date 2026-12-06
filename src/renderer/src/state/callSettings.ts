@@ -121,6 +121,11 @@ export interface TestCallResult {
 // A word the relay sent, never free text.
 const word = (v: unknown) => (typeof v === 'string' && /^[A-Za-z0-9_.' -]{1,80}$/.test(v.trim()) ? v.trim() : undefined)
 
+/** Whether a failed test-call request was the dashboard asking for a fresh sign-in (401), not the connection, as on the phone. */
+export function testCallSignInNeeded(error: unknown): boolean {
+  return (error as { code?: unknown } | null)?.code === 401
+}
+
 /** POST /calls/test's answer, as the phone's HermesTestCallResult.parse; null when it isn't one. */
 export function parseTestCall(raw: unknown): TestCallResult | null {
   const r = (raw ?? {}) as Record<string, unknown>
