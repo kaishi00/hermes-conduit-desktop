@@ -14,8 +14,10 @@ const chatState = vi.hoisted(() => ({
   sendQueuedNow: null as null | ((...args: unknown[]) => Promise<void>),
   context: { used: 12, max: 100, percent: 12 } as unknown,
   speed: undefined as undefined | { rate: number; stale: boolean },
-  planAlert: null as null | { tone: 'low' | 'out'; text: string }
+  planAlert: null as null | { tone: 'low' | 'out'; text: string },
+  bots: null as null | { name: string; title?: string }[]
 }))
+vi.mock('../src/renderer/src/state/useBots', () => ({ useBots: () => ({ bots: chatState.bots }) }))
 vi.mock('../src/renderer/src/state/useChat', () => ({
   useChat: () => ({
     transcriptStore: {},
@@ -56,6 +58,7 @@ beforeEach(() => {
   chatState.queue = []
   chatState.send = vi.fn(async () => null)
   chatState.sendQueuedNow = vi.fn(async () => undefined)
+  chatState.bots = null
 })
 
 afterEach(() => {
@@ -131,6 +134,20 @@ describe('the pane’s composer is the chat’s own (Eric 2026-12-05)', () => {
     await settle()
     expect(chatState.send).toHaveBeenCalledOnce()
     expect((chatState.send as ReturnType<typeof vi.fn>).mock.calls[0][0]).toBe('i want #1334 in this')
+    act(() => root.unmount())
+  })
+
+  it('tags its dashboard’s bots, less its own, and sends the tag’s note as the chat’s column does', async () => {
+    chatState.bots = [{ name: 'carl', title: 'Carl' }, { name: 'raiden', title: 'Raiden' }]
+    const { host, root } = await draw({ onBack: vi.fn(), onOpenChat: vi.fn() })
+    await type(host, 'ask @raiden about it')
+    const button = host.querySelector<HTMLButtonElement>('.composer button.send')!
+    act(() => button.click())
+    await settle()
+    const sent = (chatState.send as ReturnType<typeof vi.fn>).mock.calls[0][0] as string
+    expect(sent.startsWith('ask @raiden about it\n\n[@mentions')).toBe(true)
+    expect(sent).toContain('raiden')
+    expect(sent).not.toMatch(/carl/i)
     act(() => root.unmount())
   })
 

@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
 import { useChat } from '../state/useChat'
 import { useTranscript } from '../state/transcriptStore'
@@ -16,6 +16,8 @@ import { useCommands } from '../state/useCommands'
 import { approvalMark } from '../state/approvalMode'
 import { chatDraft } from '../state/composerDrafts'
 import { looksLikeSlashCommand } from '../state/slash'
+import { useBots } from '../state/useBots'
+import { mentionCandidates, withMentionNote, withoutMentionNote } from '../state/botMentions'
 import type { QuoteRequest } from '../state/quote'
 import type { StagedAttachment } from '../state/attachments'
 
@@ -35,7 +37,8 @@ export const BESIDE_ROWS = 60
  * on screen here, so a reply can be watched in one while writing in the
  * other. Live from Hermes: its newest rows, the reply as it streams, Swap and
  * Close, and the chat's own composer and queue line, as in its own column:
- * files, slash commands, Stop, and a send into a running turn that follows the
+ * files, slash commands, Stop, the @ list of its dashboard's bots (its own bot
+ * left out, the tag's note sent as its column sends it), and a send into a running turn that follows the
  * profile's busy mode, queued with Send now or steered (Eric 2026-12-05; it was
  * a plain box that sent words between turns only). Its rows take no actions,
  * and a question or an approval it waits on is answered after Swap.
@@ -101,6 +104,10 @@ export function BesideChatPane({
   const liveWork = useLiveWork(open.storedId ?? null, chat.profile, connected && !sessionAuthority, transcript.running, queue.some(row => row.readOnly), applyLiveWork)
   const [quote, setQuote] = useState<QuoteRequest | null>(null)
   const pane = useRef<HTMLElement>(null)
+  // Its dashboard's bots for the @ list and Mention a Bot, as its own column has; the bot it talks to is left out.
+  const roster = useBots(connected, host, { withSessions: false })
+  const profile = chat.profile ?? 'default'
+  const mentionBots = useMemo(() => mentionCandidates(roster.bots ?? [], '', profile), [roster.bots, profile])
 
   // The chat's own send: into a running turn it follows the busy mode (useChat's send); a queued one shows in the dock.
   const onSend = useCallback(
@@ -111,13 +118,13 @@ export function BesideChatPane({
         // A new chat, or the Model panel, is the chat's own column's: this pane keeps its chat.
         if (outcome.kind === 'new') notice(t('Start a new chat from the chat list. This chat stays open.'), 'info')
         if (outcome.kind === 'model') notice(t('Open the chat to change its model.'), 'info')
-        if (outcome.kind === 'prefill') setQuote(prefillRequest(outcome.text, author))
+        if (outcome.kind === 'prefill') setQuote(prefillRequest(withoutMentionNote(outcome.text), author))
         return true
       }
-      const sent = await send(text, attachments)
+      const sent = await send(withMentionNote(text, roster.bots, profile), attachments)
       return sent !== false
     },
-    [command, commands, notice, send, author]
+    [command, commands, notice, send, author, roster.bots, profile]
   )
 
   // The mouse's back button goes back to the work list, as Back elsewhere.
@@ -178,7 +185,7 @@ export function BesideChatPane({
         rows={queue}
         chatKey={chat.id}
         onSendNow={sendQueuedNow}
-        onEdit={editQueued}
+        onEdit={(row, text) => editQueued(row, withMentionNote(text, roster.bots, profile))}
         onCancel={cancelQueued}
         onDiscard={discardLost}
         onResend={async row => {
@@ -210,6 +217,7 @@ export function BesideChatPane({
         canAttach
         dropZone={pane}
         voice={{ profile: chat.profile }}
+        mentionBots={mentionBots}
       />
     </aside>
   )
