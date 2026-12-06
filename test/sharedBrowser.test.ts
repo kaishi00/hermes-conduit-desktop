@@ -185,6 +185,8 @@ describe("the browser's panel beside the chat", () => {
     expect(browserBounds(1400)).toEqual({ ...BROWSER_COLUMN, max: 1400 - CHAT_LEAST })
     // A small room's most is under the browser's least: the least comes down with it.
     expect(browserBounds(600)).toEqual({ ...BROWSER_COLUMN, min: PANEL_COLUMN.min, max: PANEL_COLUMN.min })
+    // A room wider than the column's most: the line stops where the panel does.
+    expect(browserBounds(5000)).toEqual(BROWSER_COLUMN)
   })
 
   it('checks the page area in its middle and near its corners', () => {

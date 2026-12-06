@@ -77,7 +77,7 @@ export function shownBrowserWidth(stored: number | null, room: number): number {
 
 /** The browser divider's bounds in that room: dragging and its End key stop at the most it shows. */
 export function browserBounds(room: number): ColumnBounds {
-  const max = browserMost(room)
+  const max = Math.min(BROWSER_COLUMN.max, browserMost(room))
   return { ...BROWSER_COLUMN, min: Math.min(BROWSER_COLUMN.min, max), max }
 }
 
