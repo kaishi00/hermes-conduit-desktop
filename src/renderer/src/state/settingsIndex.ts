@@ -279,6 +279,7 @@ function drawnSettings(): IndexedSetting[] {
     { id: 'calls.spacing', label: t('Time between calls'), page: 'calls', fallback: 'calls.enabled' },
     { id: 'calls.perHour', label: t('Calls per hour'), page: 'calls', fallback: 'calls.enabled' },
     { id: 'calls.perDay', label: t('Calls per day'), page: 'calls', fallback: 'calls.enabled' },
+    { id: 'calls.test', label: t('Try a test call'), page: 'calls' },
 
     // Chat, below the profile's rows: this computer's.
     { id: 'chat.takeover', label: t('Take over automatically'), page: 'chat', section: t('Chats open on your computer') },

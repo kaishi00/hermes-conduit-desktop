@@ -253,6 +253,8 @@ import { HermesCallSettings } from './components/HermesCallSettings'
 import { WakePhraseSettings } from './components/WakePhraseSettings'
 import { IncomingCall } from './components/IncomingCall'
 import { declineOnHost, useRings, type Ring } from './state/rings'
+import { isTestRing, testCallSpokenLine } from './state/callSettings'
+import { computerCanSpeak, speakOnComputer } from './state/speechOutput'
 import { VoiceLink, VoiceModeSettings } from './components/VoiceModeSettings'
 import { readAloud, readsRepliesAloud, setReadsRepliesAloud } from './state/readAloud'
 import { READ_ALOUD_SPEEDS, readAloudSpeed, setReadAloudSpeed, speedLabel } from './state/classicVoice'
@@ -3249,6 +3251,11 @@ function Shell({
   )
   const answerRing = (call: Ring) => {
     rings.dismiss(call.id)
+    // Settings' Try a test call: no chat to open, nothing for Hermes to hear. It says calls ring here.
+    if (isTestRing(call.sessionIds)) {
+      if (computerCanSpeak()) void speakOnComputer(testCallSpokenLine(call.name || 'Hermes')).done.catch(() => undefined)
+      return
+    }
     window.conduit.window.show()
     const known = (list.rows ?? []).find(r => call.sessionIds.includes(r.id))
     const id = known?.id ?? call.sessionIds.at(-1) ?? null
@@ -3266,6 +3273,8 @@ function Shell({
   }
   const declineRing = (call: Ring, missed: boolean) => {
     rings.dismiss(call.id)
+    // A test ring declined or missed leaves no missed call and tells Hermes nothing: no chat has it.
+    if (isTestRing(call.sessionIds)) return
     // A miss is the iPhone's to report (it may still be answered there), unless no iPhone is paired; a decline is the user's, from here.
     if (!missed) declineOnHost(call)
     else if (call.reportsMiss) declineOnHost(call, 'missed')

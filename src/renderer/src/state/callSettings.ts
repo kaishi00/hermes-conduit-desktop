@@ -96,3 +96,76 @@ export const testCallPrompt = () => t('Call me now to test calls.')
  */
 export const watchPrompt = (note: string) =>
   t('Make my scheduled checks that call me match this note. Update the ones I already have instead of adding new ones:\n{note}', { note: cleanRules(note) })
+
+/** Settings' Try a test call (notifier `call-test`, plugin 0.239+): the host rings the device calls go to at once, with no chat. */
+export const TEST_CALL_CAPABILITY = 'call-test'
+export const TEST_CALL_PATH = '/api/plugins/conduit_push/calls/test'
+/** The chat a test ring names (the plugin's calls.TEST_CALL_SESSION): no chat has it, so a ring naming it is a test. */
+export const TEST_CALL_SESSION = 'conduit-test-call'
+
+export const isTestRing = (sessionIds: readonly string[]) => sessionIds.includes(TEST_CALL_SESSION)
+
+export type TestCallOutcome = 'rang' | 'not_rung' | 'muted' | 'apple_refused' | 'refused' | 'blocked' | 'relay_failed' | 'computer' | 'nowhere'
+const OUTCOMES: readonly TestCallOutcome[] = ['rang', 'not_rung', 'muted', 'apple_refused', 'refused', 'blocked', 'relay_failed', 'computer', 'nowhere']
+
+export interface TestCallResult {
+  outcome: TestCallOutcome
+  /** The device calls ring, as it named itself when it paired. */
+  deviceName?: string
+  /** Why it didn't ring: `no_ring_token`, or Apple's reason (BadDeviceToken for a development build's token). */
+  ringRefused?: string
+  /** Apple's reason for refusing it outright. */
+  reason?: string
+}
+
+// A word the relay sent, never free text.
+const word = (v: unknown) => (typeof v === 'string' && /^[A-Za-z0-9_.' -]{1,80}$/.test(v.trim()) ? v.trim() : undefined)
+
+/** POST /calls/test's answer, as the phone's HermesTestCallResult.parse; null when it isn't one. */
+export function parseTestCall(raw: unknown): TestCallResult | null {
+  const r = (raw ?? {}) as Record<string, unknown>
+  const test = (r.test ?? {}) as Record<string, unknown>
+  if (r.ok !== true || !(OUTCOMES as readonly unknown[]).includes(test.outcome)) return null
+  const device = (test.device ?? {}) as Record<string, unknown>
+  const name = typeof device.name === 'string' && device.name.trim() ? device.name.trim().slice(0, 64) : undefined
+  return { outcome: test.outcome as TestCallOutcome, deviceName: name, ringRefused: word(test.ring_refused), reason: word(test.reason) }
+}
+
+export const testCallRang = (result: TestCallResult) => result.outcome === 'rang' || result.outcome === 'computer'
+
+/** Where the test ring went or where it stopped, in the app's language (the phone's words). */
+export function testCallMessage(result: TestCallResult): string {
+  const name = result.deviceName ?? t('The paired device')
+  const devHint = t("A development build of Conduit can't be rung through the relay. Install Conduit from TestFlight or the App Store.")
+  switch (result.outcome) {
+    case 'rang':
+      return t('Rang {name}. Calls from this profile go to that device.', { name })
+    case 'computer':
+      return t('Rang Conduit on your computer. No iPhone is paired with this profile.')
+    case 'not_rung': {
+      const lead = t('{name} got a notification instead of a ring.', { name })
+      if (result.ringRefused === 'no_ring_token')
+        return `${lead} ${t('It gave the relay no call token. Turn on Ring like a phone call in Settings > Notifications on that device.')}`
+      if (result.ringRefused === 'BadDeviceToken') return `${lead} ${devHint}`
+      if (result.ringRefused) return `${lead} ${t('Apple refused its call token ({reason}).', { reason: result.ringRefused })}`
+      return lead
+    }
+    case 'muted':
+      return t('Nothing rang: {name} turned off this kind of notification.', { name })
+    case 'apple_refused': {
+      const line = t('Nothing reached {name}: Apple refused it ({reason}).', { name, reason: result.reason ?? '?' })
+      return result.reason === 'BadDeviceToken' || result.ringRefused === 'BadDeviceToken' ? `${line} ${devHint}` : line
+    }
+    case 'refused':
+      return t("Nothing rang: the relay no longer knows this profile's devices. Pair this profile again in Settings > Notifications.")
+    case 'blocked':
+      return t('Nothing rang: something in front of the push relay, such as a firewall or blocklist, refused your Hermes host.')
+    case 'relay_failed':
+      return t("Nothing rang: the push relay couldn't take the call. Try again in a moment.")
+    case 'nowhere':
+      return t('Nothing rang: no device is paired with this profile, and no computer running Conduit is asking for its calls.')
+  }
+}
+
+/** What an answered test ring says here. */
+export const testCallSpokenLine = (name: string) => t('This is a test call from {name}. Calls from Hermes ring this computer. Goodbye.', { name })

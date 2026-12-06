@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { cleanRules, gapChoices, gapText, parseCallsStatus, testCallPrompt, watchPrompt } from '../src/renderer/src/state/callSettings'
+import {
+  cleanRules,
+  gapChoices,
+  gapText,
+  isTestRing,
+  parseCallsStatus,
+  parseTestCall,
+  testCallMessage,
+  testCallPrompt,
+  testCallRang,
+  testCallSpokenLine,
+  watchPrompt
+} from '../src/renderer/src/state/callSettings'
 
 describe('Calls from Hermes settings', () => {
   it('reads the host status, keeping settings older plugins lack absent', () => {
@@ -34,5 +46,27 @@ describe('Calls from Hermes settings', () => {
     expect(watchPrompt('  only prod \n\n never before 9 \n')).toBe(
       'Make my scheduled checks that call me match this note. Update the ones I already have instead of adding new ones:\nonly prod\nnever before 9'
     )
+  })
+
+  it('reads where a test ring went, and says where it stopped', () => {
+    const rang = parseTestCall({ ok: true, test: { outcome: 'rang', device: { installation: '2c98a778', name: "Ul'dah" }, watch: false } })
+    expect(rang).toEqual({ outcome: 'rang', deviceName: "Ul'dah", ringRefused: undefined, reason: undefined })
+    expect(testCallRang(rang!)).toBe(true)
+    expect(testCallMessage(rang!)).toBe("Rang Ul'dah. Calls from this profile go to that device.")
+    const dev = parseTestCall({ ok: true, test: { outcome: 'not_rung', device: { name: 'Gridania' }, ring_refused: 'BadDeviceToken' } })!
+    expect(testCallRang(dev)).toBe(false)
+    expect(testCallMessage(dev)).toContain('Gridania got a notification instead of a ring.')
+    expect(testCallMessage(dev)).toContain('TestFlight')
+    expect(testCallMessage({ outcome: 'not_rung', ringRefused: 'no_ring_token' })).toContain('Ring like a phone call')
+    expect(testCallMessage({ outcome: 'apple_refused', reason: 'Unregistered' })).toBe('Nothing reached The paired device: Apple refused it (Unregistered).')
+    expect(testCallMessage({ outcome: 'nowhere' })).toContain('no device is paired')
+    expect(parseTestCall({ ok: true, test: { outcome: 'surprise' } })).toBeNull()
+    expect(parseTestCall({ ok: true, test: { outcome: 'not_rung', ring_refused: 'two\nlines' } })?.ringRefused).toBeUndefined()
+  })
+
+  it('tells a test ring by the chat it names, and says calls ring here', () => {
+    expect(isTestRing(['conduit-test-call'])).toBe(true)
+    expect(isTestRing(['st-1'])).toBe(false)
+    expect(testCallSpokenLine('Furina')).toBe('This is a test call from Furina. Calls from Hermes ring this computer. Goodbye.')
   })
 })

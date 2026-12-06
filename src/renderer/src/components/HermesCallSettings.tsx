@@ -3,7 +3,24 @@ import { t } from '@shared/i18n'
 import { gateway } from '../gateway'
 import { CALLS_CAPABILITY, CALLS_PATH } from '../state/callbacks'
 import { STATUS_PATH, pluginStatus, serves } from '../state/plugin'
-import { cleanRules, gapChoices, gapText, parseCallsStatus, testCallPrompt, watchPrompt, withProfile, type Bounds, type CallSettings, type CallsStatus } from '../state/callSettings'
+import {
+  TEST_CALL_CAPABILITY,
+  TEST_CALL_PATH,
+  cleanRules,
+  gapChoices,
+  gapText,
+  parseCallsStatus,
+  parseTestCall,
+  testCallMessage,
+  testCallPrompt,
+  testCallRang,
+  watchPrompt,
+  withProfile,
+  type Bounds,
+  type CallSettings,
+  type CallsStatus,
+  type TestCallResult
+} from '../state/callSettings'
 import { Select } from './Select'
 import { APP_STORE_URL } from '../state/otherApp'
 
@@ -17,6 +34,9 @@ export function HermesCallSettings({ profile, onNewChat }: { profile?: string; o
   const [state, setState] = useState<'loading' | 'ready' | 'failed' | 'unsupported'>('loading')
   const [draft, setDraft] = useState<CallSettings | null>(null)
   const [rules, setRules] = useState('')
+  // The host rings a test call itself (plugin 0.239+), and says where it went.
+  const [ringsTest, setRingsTest] = useState(false)
+  const [test, setTest] = useState<{ state: 'idle' | 'ringing' | 'failed' } | { state: 'done'; result: TestCallResult }>({ state: 'idle' })
   const saving = useRef<{ timer: number | null; chain: Promise<void> }>({ timer: null, chain: Promise.resolve() })
 
   useEffect(() => {
@@ -24,10 +44,12 @@ export function HermesCallSettings({ profile, onNewChat }: { profile?: string; o
     setState('loading')
     setStatus(null)
     setDraft(null)
+    setTest({ state: 'idle' })
     void (async () => {
       const plugin = await gateway.http('GET', withProfile(STATUS_PATH, profile), undefined, 12_000).then(pluginStatus, () => null)
       if (!live) return
       if (!plugin || !serves(plugin, [CALLS_CAPABILITY])) return setState('unsupported')
+      setRingsTest(serves(plugin, [TEST_CALL_CAPABILITY]))
       const read = await gateway.http('GET', withProfile(CALLS_PATH, profile), undefined, 12_000).then(parseCallsStatus, () => null)
       if (!live) return
       if (!read) return setState('failed')
@@ -41,6 +63,16 @@ export function HermesCallSettings({ profile, onNewChat }: { profile?: string; o
       if (saving.current.timer) window.clearTimeout(saving.current.timer)
     }
   }, [profile])
+
+  const ringTest = async () => {
+    const asked = profile
+    setTest({ state: 'ringing' })
+    const result = await gateway.http('POST', withProfile(TEST_CALL_PATH, asked), {}, 30_000).then(parseTestCall, () => null)
+    if (asked !== profileRef.current) return
+    setTest(result ? { state: 'done', result } : { state: 'failed' })
+  }
+  const profileRef = useRef(profile)
+  profileRef.current = profile
 
   // Saved once the user stops changing things, one save at a time; one the host didn't take puts back what it holds.
   const change = (edit: Partial<CallSettings>) => {
@@ -121,6 +153,25 @@ export function HermesCallSettings({ profile, onNewChat }: { profile?: string; o
               </a>
             </p>
           ) : null}
+          {ringsTest ? (
+            <>
+              <div>
+                <button className="secondary" data-setting="calls.test" disabled={test.state === 'ringing'} onClick={() => void ringTest()}>
+                  {test.state === 'ringing' ? t('Ringing…') : t('Try a test call')}
+                </button>
+              </div>
+              <p className="meta settings-caption">{t('Rings the device calls go to right away, with no chat. Answer it to hear that calls work.')}</p>
+              {test.state === 'done' ? (
+                <p className={`meta settings-caption ${testCallRang(test.result) ? 'call-test-rang' : 'call-test-stopped'}`} role="status" data-test-outcome={test.result.outcome}>
+                  {testCallMessage(test.result)}
+                </p>
+              ) : test.state === 'failed' ? (
+                <p className="meta settings-caption call-test-stopped" role="status">
+                  {t("Couldn't reach Hermes to ring. Check your connection and try again.")}
+                </p>
+              ) : null}
+            </>
+          ) : null}
           {draft.enabled ? (
             <>
               {toggle('calls.whenAsked', t('Call when I ask'), draft.when_asked, on => change({ when_asked: on }))}
@@ -130,7 +181,7 @@ export function HermesCallSettings({ profile, onNewChat }: { profile?: string; o
                 )}
               </p>
               {/* The call tool came with plugin 0.14, as did "decides". */}
-              {onNewChat && status.canRing && draft.when_asked && draft.decides !== undefined ? (
+              {!ringsTest && onNewChat && status.canRing && draft.when_asked && draft.decides !== undefined ? (
                 <>
                   <div>
                     <button className="secondary" onClick={() => onNewChat(testCallPrompt())}>
