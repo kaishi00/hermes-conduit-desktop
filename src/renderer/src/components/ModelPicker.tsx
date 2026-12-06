@@ -69,10 +69,11 @@ export function ModelPicker({ chat, profile, defaultModel, onClose, setModel, se
   // hidden (desktop#1392, as the phone's #4078). It leaves once the chat is switched off it.
   // The chat's provider as the catalog names it: a row is keyed by its slug, so one the session
   // names by its display name, an alias or in another case is found first.
+  const chatModel = chat.model?.trim() ?? ''
   const chatProvider = listedProviderRow(listed ?? [], chat.provider)?.slug || chat.provider?.trim() || ''
   const providers = useMemo(
-    () => (chat.model && chatProvider ? providersIncludingCurrent(listed ?? [], chat.model, chatProvider) : listed),
-    [listed, chat.model, chatProvider]
+    () => (chatModel && chatProvider ? providersIncludingCurrent(listed ?? [], chatModel, chatProvider) : listed),
+    [listed, chatModel, chatProvider]
   )
   const shownProviders = useMemo(() => (providers ? visibleProviders(visibility, providers) : null), [providers, visibility])
   // The notes under the models read the folded rows, so the chat's row never sits under "Loading…" or
@@ -122,10 +123,10 @@ export function ModelPicker({ chat, profile, defaultModel, onClose, setModel, se
   const typedProviders =
     typedId && catalog.answered ? typedModelProviders(listed ?? [], typedId, chatProvider).filter(provider => !modelHidden(visibility, provider.slug, typedId)) : []
   const quick = useModelQuickPicks()
-  const inUse: ModelPick | null = chat.model ? { model: chat.model, provider: chatProvider } : null
+  const inUse: ModelPick | null = chatModel ? { model: chatModel, provider: chatProvider } : null
   const pinned = pinnedRows(quick.picks, shownProviders ?? [])
   const recent = recentRows(quick.picks, shownProviders ?? [], inUse)
-  const current = (model: string, provider: string) => model === chat.model && (!chatProvider || provider === chatProvider)
+  const current = (model: string, provider: string) => model === chatModel && (!chatProvider || provider === chatProvider)
 
   async function pick(model: string, provider: string) {
     // Kept models wait for Hermes' answer before one is picked.

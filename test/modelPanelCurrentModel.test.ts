@@ -98,6 +98,13 @@ describe("the Model panel's row for the chat's model (desktop#1392)", () => {
     cased.unmount()
   })
 
+  it('checks the row when the model id comes padded', async () => {
+    const { host, unmount } = await panelOver(answeredWith([]), { model: ' gemini-3.8-flash ' })
+    await allProviders(host)
+    expect(sections(host)).toEqual([[plugin, ['gemini-3.8-flash:true']]])
+    unmount()
+  })
+
   it('keeps a provider Edit hid hidden', async () => {
     installConduitMock()
     localStorage.setItem('conduit.modelVisibility.', JSON.stringify({ hiddenProviders: [plugin], hiddenModels: [] }))
