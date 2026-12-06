@@ -15,7 +15,9 @@ const chatState = vi.hoisted(() => ({
   context: { used: 12, max: 100, percent: 12 } as unknown,
   speed: undefined as undefined | { rate: number; stale: boolean },
   planAlert: null as null | { tone: 'low' | 'out'; text: string },
-  bots: null as null | { name: string; title?: string }[]
+  bots: null as null | { name: string; title?: string }[],
+  command: null as null | ((...args: unknown[]) => Promise<unknown>),
+  editQueued: null as null | ((...args: unknown[]) => Promise<void>)
 }))
 vi.mock('../src/renderer/src/state/useBots', () => ({ useBots: () => ({ bots: chatState.bots }) }))
 vi.mock('../src/renderer/src/state/useChat', () => ({
@@ -26,11 +28,11 @@ vi.mock('../src/renderer/src/state/useChat', () => ({
     error: null,
     send: chatState.send,
     stop: () => undefined,
-    command: async () => ({ kind: 'unsent' }),
+    command: (...args: unknown[]) => chatState.command!(...args),
     notice: () => undefined,
     queue: chatState.queue,
     cancelQueued: () => undefined,
-    editQueued: () => undefined,
+    editQueued: (...args: unknown[]) => chatState.editQueued!(...args),
     sendQueuedNow: chatState.sendQueuedNow,
     discardLost: () => undefined,
     resendLost: async () => null,
@@ -59,6 +61,8 @@ beforeEach(() => {
   chatState.send = vi.fn(async () => null)
   chatState.sendQueuedNow = vi.fn(async () => undefined)
   chatState.bots = null
+  chatState.command = vi.fn(async () => ({ kind: 'unsent' }))
+  chatState.editQueued = vi.fn(async () => undefined)
 })
 
 afterEach(() => {
@@ -148,6 +152,50 @@ describe('the pane’s composer is the chat’s own (Eric 2026-12-05)', () => {
     expect(sent.startsWith('ask @raiden about it\n\n[@mentions')).toBe(true)
     expect(sent).toContain('raiden')
     expect(sent).not.toMatch(/carl/i)
+    act(() => root.unmount())
+  })
+
+  it('offers its dashboard’s bots in the saved order, less the one it talks to', async () => {
+    chatState.bots = [{ name: 'carl', title: 'Carl' }, { name: 'raiden', title: 'Raiden' }, { name: 'furina', title: 'Furina' }]
+    localStorage.setItem('conduit.botOrder.h', JSON.stringify(['furina', 'carl', 'raiden']))
+    const { host, root } = await draw({ onBack: vi.fn(), onOpenChat: vi.fn() })
+    await type(host, '@')
+    const tags = [...host.querySelectorAll('.mention-suggestions .slash-name')].map(n => n.textContent)
+    expect(tags).toEqual(['@furina', '@raiden'])
+    act(() => root.unmount())
+  })
+
+  it('notes the tag in a queued message’s Edit, once', async () => {
+    chatState.running = true
+    chatState.bots = [{ name: 'carl', title: 'Carl' }, { name: 'raiden', title: 'Raiden' }]
+    const row = { admissionId: 'adm-1', inputId: 'i1', text: 'later', status: 'queued', sequence: 1, canSendNow: true, canEdit: true, steering: false }
+    chatState.queue = [row]
+    const { host, root } = await draw({ onBack: vi.fn(), onOpenChat: vi.fn() })
+    const edit = [...host.querySelectorAll<HTMLButtonElement>('.queue-dock button')].find(b => b.textContent === 'Edit')!
+    act(() => edit.click())
+    const field = host.querySelector<HTMLTextAreaElement>('.queue-row.editing textarea')!
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field, 'later, ask @raiden')
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    const save = [...host.querySelectorAll<HTMLButtonElement>('.queue-row.editing button')].find(b => b.textContent === 'Save')!
+    act(() => save.click())
+    await settle()
+    const text = (chatState.editQueued as ReturnType<typeof vi.fn>).mock.calls[0][1] as string
+    expect(text.startsWith('later, ask @raiden\n\n[@mentions')).toBe(true)
+    expect(text.split('[@mentions').length).toBe(2)
+    act(() => root.unmount())
+  })
+
+  it('puts a command’s words back in the box without the tag’s note', async () => {
+    chatState.command = vi.fn(async () => ({ kind: 'prefill', text: 'ask @raiden\n\n[@mentions resolved from the Bot Mode roster — the user is referring to: raiden]' }))
+    const { host, root } = await draw({ onBack: vi.fn(), onOpenChat: vi.fn() })
+    await type(host, '/retry')
+    act(() => host.querySelector<HTMLButtonElement>('.composer button.send')!.click())
+    await settle()
+    expect(chatState.command).toHaveBeenCalledOnce()
+    const field = host.querySelector<HTMLTextAreaElement>('#beside-composer-input')!
+    expect(field.value).toBe('ask @raiden')
     act(() => root.unmount())
   })
 

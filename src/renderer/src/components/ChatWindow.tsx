@@ -24,6 +24,7 @@ import { SummaryHost } from '../state/useStepSummaries'
 import { chatDraft } from '../state/composerDrafts'
 import { openElsewhereMessage, owner } from '../state/chatTakeover'
 import { mentionCandidates, withMentionNote, withoutMentionNote } from '../state/botMentions'
+import { loadBotOrder, orderedBots } from '../state/botOrder'
 import { clearExpired } from '../state/expiredQuestions'
 import { botChatResetRefused, looksLikeSlashCommand, SEND_REFUSED } from '../state/slash'
 import { cleanTitle } from '../state/text'
@@ -307,7 +308,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
   const delegates = useAgents(chat.liveId, connected, running)
   const chatTasks = useChatTasks(chat.storedId ?? chat.liveId, profile, connected, running)
   const replySpeeds = useReplySpeeds(chat.storedId ?? chat.liveId, profile, connected, running)
-  const mentionBots = useMemo(() => mentionCandidates(roster.bots ?? [], '', profile ?? 'default'), [roster.bots, profile])
+  const mentionBots = useMemo(() => mentionCandidates(orderedBots(roster.bots ?? [], loadBotOrder(host)), '', profile ?? 'default'), [roster.bots, host, profile])
   const connectionActions = useMemo(
     () => ({ respond: respondConnection, reissue: reissueConnection, wake: wakeConnection }),
     [respondConnection, reissueConnection, wakeConnection]

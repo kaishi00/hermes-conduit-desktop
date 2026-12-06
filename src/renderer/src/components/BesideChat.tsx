@@ -18,6 +18,7 @@ import { chatDraft } from '../state/composerDrafts'
 import { looksLikeSlashCommand } from '../state/slash'
 import { useBots } from '../state/useBots'
 import { mentionCandidates, withMentionNote, withoutMentionNote } from '../state/botMentions'
+import { loadBotOrder, orderedBots } from '../state/botOrder'
 import type { QuoteRequest } from '../state/quote'
 import type { StagedAttachment } from '../state/attachments'
 
@@ -104,10 +105,10 @@ export function BesideChatPane({
   const liveWork = useLiveWork(open.storedId ?? null, chat.profile, connected && !sessionAuthority, transcript.running, queue.some(row => row.readOnly), applyLiveWork)
   const [quote, setQuote] = useState<QuoteRequest | null>(null)
   const pane = useRef<HTMLElement>(null)
-  // Its dashboard's bots for the @ list and Mention a Bot, as its own column has; the bot it talks to is left out.
+  // Its dashboard's bots for the @ list and Mention a Bot, in the saved bot order as its own column has; the bot it talks to is left out.
   const roster = useBots(connected, host, { withSessions: false })
   const profile = chat.profile ?? 'default'
-  const mentionBots = useMemo(() => mentionCandidates(roster.bots ?? [], '', profile), [roster.bots, profile])
+  const mentionBots = useMemo(() => mentionCandidates(orderedBots(roster.bots ?? [], loadBotOrder(host)), '', profile), [roster.bots, host, profile])
 
   // The chat's own send: into a running turn it follows the busy mode (useChat's send); a queued one shows in the dock.
   const onSend = useCallback(
