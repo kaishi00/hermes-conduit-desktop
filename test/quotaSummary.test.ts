@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { liveQuota, providerQuotaLine, quotaLine, quotaSummary, type ProviderQuota } from '../src/renderer/src/state/usage'
+import { accountStateText, liveQuota, providerQuotaLine, quotaLine, quotaSummary, type ProviderQuota } from '../src/renderer/src/state/usage'
 
 const quota = (over: Partial<ProviderQuota>): ProviderQuota => ({ slug: 'p', title: 'P', windows: [], accounts: [], limit: null, ...over })
 const NOW = Date.parse('2026-11-20T12:00:00Z')
@@ -83,5 +83,8 @@ describe("a model list's provider quota", () => {
     })
     expect(quotaSummary(pool, NOW)).toEqual({ left: null, resetsAt: future })
     expect(quotaSummary(quota({ accounts: [{ id: 'a', label: '', state: 'limited', windows: [], resetsAt: past }] }), NOW)).toBeNull()
+    const aged = liveQuota(quota({ accounts: [{ id: 'a', label: 'Work', state: 'limited', windows: [], resetsAt: past }] }), NOW).accounts[0]!
+    expect(accountStateText(aged, 'en')).toBeNull()
+    expect(accountStateText({ id: 'b', label: '', state: 'unknown', windows: [] }, 'en')).toBe('Not reported yet')
   })
 })

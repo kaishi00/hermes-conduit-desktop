@@ -181,6 +181,8 @@ export interface QuotaAccount {
   windows: QuotaWindow[]
   state: AccountState
   resetsAt?: number
+  /** The account was limited until a time that has passed. Not a fresh "unknown". */
+  agedOut?: boolean
 }
 
 export type RateLimit = { scope: 'account'; resetsAt?: number } | { scope: 'models'; models: { model: string; resetsAt?: number }[] }
@@ -286,11 +288,13 @@ function liveLimit(limit: RateLimit | null, now: number): RateLimit | null {
 
 function liveAccount(account: QuotaAccount, now: number): QuotaAccount {
   const expired = account.resetsAt !== undefined && account.resetsAt <= now
+  const agedOut = account.state === 'limited' && expired
   return {
     ...account,
     windows: account.windows.filter(window => stillAhead(window.resetsAt, now)),
-    state: account.state === 'limited' && expired ? 'unknown' : account.state,
-    resetsAt: expired ? undefined : account.resetsAt
+    state: agedOut ? 'unknown' : account.state,
+    resetsAt: expired ? undefined : account.resetsAt,
+    agedOut
   }
 }
 
@@ -454,6 +458,9 @@ export function accountStateText(account: QuotaAccount, language?: string): stri
     case 'limited':
       return account.resetsAt ? t('Limited until {time}', { time: absoluteLabel(account.resetsAt, language) }) : t('Limited')
     case 'unknown':
+      // A limit that aged out did report; it just isn't in force. A genuine
+      // unknown with no windows still says it hasn't been reported.
+      if (account.agedOut) return null
       return account.windows.length ? null : t('Not reported yet')
     case 'unavailable':
       return t('Signed out')

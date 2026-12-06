@@ -161,7 +161,9 @@ export function ContextPanel({ chat, profile, running, onClose, onCompress, onAl
           </button>
           <span className="meta">{t('Summarizes older messages so the chat has room again. The chat and its memory stay.')}</span>
         </div>
-        {plan.inUse || plan.others.length ? <PlanLimits inUse={plan.inUse} others={plan.others} now={plan.now} onAllUsage={onAllUsage} /> : null}
+        {(plan.inUse && quotaSummary(plan.inUse, plan.now)) || plan.others.some(quota => quotaSummary(quota, plan.now)) ? (
+          <PlanLimits inUse={plan.inUse} others={plan.others} now={plan.now} onAllUsage={onAllUsage} />
+        ) : null}
         <section className="job-section">
           <h3>{t('Usage')}</h3>
           {usage.kind === 'loading' ? <span className="meta">{t('Loading…')}</span> : null}
