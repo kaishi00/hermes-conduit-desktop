@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { GatewayEventMessage } from '../src/shared/ipc'
-import { DemoHermes } from '../src/renderer/demo/hermes'
+import { DemoHermes, demoUpdate } from '../src/renderer/demo/hermes'
 import { BOTS, CHATS, JOBS, LINKS, PULSE_CARDS, TASKS } from '../src/renderer/demo/data'
 import { CALL_LINES, SUGGESTIONS, scriptFor } from '../src/renderer/demo/scripts'
 import { rosterFromProfiles } from '../src/renderer/src/state/bots'
@@ -113,6 +113,19 @@ describe('the demo’s world, read by the app', () => {
   it('says Hermes is up to date', async () => {
     const { hermes } = demo()
     expect(parseUpdateCheck(await hermes.http('GET', '/api/hermes/update/check'))?.updateAvailable).toBe(false)
+  })
+
+  it('has Hermes behind only when the page asks (?update=available), and Conduit’s update ready on ?update=ready', async () => {
+    const { hermes } = demo()
+    const ask = async (search: string) => {
+      vi.stubGlobal('location', { search })
+      return { which: demoUpdate(), hermes: parseUpdateCheck(await hermes.http('GET', '/api/hermes/update/check')) }
+    }
+    expect(await ask('')).toMatchObject({ which: 'current', hermes: { updateAvailable: false } })
+    expect(await ask('?update=ready')).toMatchObject({ which: 'ready', hermes: { updateAvailable: false } })
+    expect(await ask('?update=available')).toMatchObject({ which: 'available', hermes: { updateAvailable: true, sourceVersion: '0.24.0' } })
+    expect(await ask('?update=nonsense')).toMatchObject({ which: 'current' })
+    vi.unstubAllGlobals()
   })
 
   it('answers a call it doesn’t know as a dashboard without that route', async () => {

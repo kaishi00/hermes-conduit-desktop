@@ -24,6 +24,7 @@ const PAGE_ICONS: Record<PageId, IconName> = {
   appearance: 'image',
   notifications: 'bell',
   windows: 'window',
+  updates: 'refresh',
   connection: 'server',
   plugin: 'code',
   usage: 'clock',

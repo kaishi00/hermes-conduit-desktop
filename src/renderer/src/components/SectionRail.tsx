@@ -29,6 +29,8 @@ export interface SectionRailProps {
   needsCount: number
   onSelect: (section: RailSection) => void
   onSettings: () => void
+  /** A Conduit update is downloaded and waits for Restart to Update. */
+  settingsDot?: boolean
   onChangeLayout: (next: RailLayout) => void
   /** The app's mark and Hermes switcher, at the top of the island (Brand with `inRail`). */
   brand?: ReactNode
@@ -58,6 +60,7 @@ export function SectionRail({
   needsCount,
   onSelect,
   onSettings,
+  settingsDot,
   onChangeLayout,
   brand,
   faces
@@ -195,13 +198,14 @@ export function SectionRail({
         <span className="spacer" />
         <button
           className="railbtn"
-          aria-label={t('Settings')}
+          aria-label={settingsDot ? t('Settings, an update is ready') : t('Settings')}
           title={t('Settings')}
           data-tip-keys={settingsKey}
           aria-current={settingsSelected ? 'page' : undefined}
           onClick={onSettings}
         >
           <NavGlyph name="settings" />
+          {settingsDot ? <span className="rail-dot" aria-hidden="true" /> : null}
         </button>
       </nav>
       {menu ? (

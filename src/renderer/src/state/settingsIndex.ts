@@ -35,6 +35,7 @@ export type SettingsPage =
   | 'browser'
   | 'notifications'
   | 'windows'
+  | 'updates'
   | 'connection'
   | 'help'
 
@@ -91,7 +92,8 @@ export const SETTINGS_PAGES: Record<Exclude<SettingsPage, 'main'>, PageInfo> = {
   // This app.
   appearance: { title: () => t('Appearance'), detail: () => t('Choose how Conduit appears across the app.') },
   notifications: { title: () => t('Notifications'), detail: () => t('When a reply finishes or something needs you, and the icon badge') },
-  windows: { title: () => t('Windows & startup'), detail: () => t('Open at sign-in, chat windows, lock, graphics, updates') },
+  windows: { title: () => t('Windows & startup'), detail: () => t('Open at sign-in, chat windows, lock, graphics') },
+  updates: { title: () => t('Updates'), detail: () => t('Conduit for desktop and Hermes: what is installed and what is new') },
   // Server & help.
   connection: { title: () => t('Connection'), detail: () => t('Dashboards, sign-in and the gateway') },
   plugin: { title: () => t('Conduit plugin'), detail: () => t('Version, updates and what it does here'), needs: 'connected' },
@@ -112,7 +114,7 @@ export const SETTINGS_GROUPS: readonly { title: () => string; pages: readonly Se
   { title: () => t('How Hermes works'), pages: ['models', 'memory', 'capabilities', 'workspace', 'vault', 'advanced'] },
   { title: () => t('What Hermes can see & do'), pages: ['pulse', 'browser'] },
   { title: () => t('People'), pages: ['multiplayer', 'directory'] },
-  { title: () => t('This app'), pages: ['appearance', 'notifications', 'windows'] },
+  { title: () => t('This app'), pages: ['appearance', 'notifications', 'windows', 'updates'] },
   { title: () => t('Server & help'), pages: ['connection', 'plugin', 'usage', 'help', 'iphone'] }
 ]
 
@@ -221,7 +223,9 @@ function drawnSettings(): IndexedSetting[] {
     { id: 'windows.menuBar', label: t('Menu Bar'), page: 'windows', terms: [t('Hide from the Dock when the window is closed')], needs: 'mac' },
     { id: 'windows.lock', label: t('Lock'), page: 'windows' },
     { id: 'windows.graphics', label: t('Graphics'), page: 'windows', terms: [t('Use graphics acceleration')] },
-    { id: 'windows.updates', label: t('Updates'), page: 'windows', terms: [t('Install updates automatically')] },
+    // Updates.
+    { id: 'updates.app', label: t('Conduit for desktop'), page: 'updates', terms: [t('Updates'), t('Installed'), t('Available'), t('Install updates automatically'), t('Restart to Update')] },
+    { id: 'updates.hermes', label: 'Hermes', page: 'updates', terms: [t('Update Hermes'), t('Version'), t('Installed'), t('Available')], needs: 'host' },
     // Connection.
     { id: 'connection.status', label: t('Connection'), page: 'connection', terms: [t('Connected'), t('Not connected')] },
     {
@@ -232,7 +236,6 @@ function drawnSettings(): IndexedSetting[] {
     },
     { id: 'connection.dashboard', label: t('Dashboard'), page: 'connection' },
     { id: 'connection.signedIn', label: t('Signed in with'), page: 'connection', terms: [t('Sign out')] },
-    { id: 'connection.version', label: t('Version'), page: 'connection', terms: [t('Update Hermes')], needs: 'host' },
     { id: 'connection.gateway', label: t('Gateway'), page: 'connection', needs: 'host' },
     { id: 'connection.askDashboard', label: t('Saved Dashboards'), page: 'connection', terms: [t('Ask Which Dashboard at Launch')], needs: 'dashboards' },
     { id: 'connection.combine', label: t('Combine Dashboards'), page: 'connection', needs: 'dashboards' },

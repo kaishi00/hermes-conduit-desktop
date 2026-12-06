@@ -147,8 +147,7 @@ interface Props {
   onOtherProfile?: (tile: MixedTile) => void
   /** Another dashboard's profile the list shows, from its face; this dashboard's `profile` is null then. */
   otherProfile?: { host: string; name: string } | null
-  /** A row's menu (right-click or ⋯): Pin or Unpin, Rename, Archive, Delete. */
-  /** Returns whether Hermes accepted the change; a refused unpin keeps its saved place. */
+  /** A row's menu (right-click or ⋯): Pin or Unpin, Rename, Archive, Delete. Returns whether Hermes accepted the change; a refused unpin keeps its saved place. */
   onPin?: (row: ChatRow) => Promise<boolean>
   /** Takes a chat out of Pinned whatever its pin is now (a chat put in a category, issue 1238); `onPin` switches. */
   onUnpin?: (row: ChatRow) => Promise<boolean>
@@ -777,6 +776,11 @@ export function ChatList({
     if (!row.profile || row.profile === 'default' || profile) return null
     return bots?.find(b => b.name === row.profile)?.title ?? row.profile
   }
+  // The phone's row picture (V2ChatsView badgesRows: All, not grouped by profile, whose section says whose chat it
+  // is): each row's bot leads it as a face in place of the "Name · " text. A search lists matches, so its rows keep the text.
+  const botsByName = useMemo(() => new Map((bots ?? []).map(b => [b.name, b])), [bots])
+  const rowFaces = canGroup && !grouped && !query.trim()
+  const rowBot = (row: ChatRow): Bot | null => (rowFaces ? (botsByName.get(row.profile || 'default') ?? null) : null)
 
   // Bring the open chat into view once its row is there: a chat just made
   // from the composer shows up a moment after its first send.
@@ -1204,6 +1208,7 @@ export function ChatList({
               const waits = waitingIds.has(row.id)
               const running = !waits && runningIds.has(row.id)
               const selected = row.id === selectedId
+              const face = rowBot(row)
               const RowItem = canReorder && row.pinned && renaming?.id !== row.id ? SortableChatRow : ChatRowItem
               return (
                 <RowItem
@@ -1221,7 +1226,8 @@ export function ChatList({
                   done={!!isDone?.(row)}
                   muted={!!muteOf?.(row)}
                   windowed={!!windowIds?.includes(row.id)}
-                  botName={botName(row)}
+                  botName={face ? null : botName(row)}
+                  bot={face}
                   renameTitle={renaming?.id === row.id ? renaming.title : null}
                   hasActions={hasActions}
                   on={rowHandlers}
@@ -1763,6 +1769,7 @@ const ChatRowItem = memo(function ChatRowItem({
   muted,
   windowed,
   botName,
+  bot,
   drag,
   renameTitle,
   hasActions,
@@ -1783,6 +1790,8 @@ const ChatRowItem = memo(function ChatRowItem({
   /** The chat is open in a window of its own (desktop#479): its row says so, and a click brings that window forward. */
   windowed: boolean
   botName: string | null
+  /** In All (not grouped by profile), the bot whose chat this is: its face leads the row, as on the phone. */
+  bot: Bot | null
   /** A pinned row the list can reorder: dnd kit's ref, slide and pointer listener (SortableChatRow). */
   drag?: ReturnType<typeof useSortableItem>
   renameTitle: string | null
@@ -1820,12 +1829,18 @@ const ChatRowItem = memo(function ChatRowItem({
         />
       ) : (
         <button
-          className={done ? 'row done' : 'row'}
+          className={`${done ? 'row done' : 'row'}${bot ? ' has-face' : ''}`}
           aria-current={selected ? 'true' : undefined}
           onClick={e => on.select(row, e)}
           onAuxClick={e => (e.button === 1 ? on.select(row, e) : undefined)}
           onMouseDown={e => (e.button === 1 ? e.preventDefault() : undefined)}
         >
+          {bot ? (
+            // BotAvatar is hidden from assistive tech: the name the "Name · " text gave stays on the face.
+            <span className="row-face" role="img" aria-label={bot.title}>
+              <BotAvatar bot={bot} size={30} />
+            </span>
+          ) : null}
           <span className="row-top">
             <span className="row-title">
               {unread ? <span className="unread-dot" role="img" aria-label={t('Unread')} /> : null}

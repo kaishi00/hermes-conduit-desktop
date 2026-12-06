@@ -191,8 +191,16 @@ export function usePinnedOrder(host: string, rows: ChatRow[] | null, http: Http)
     const changed = (event: Event) => {
       if ((event as CustomEvent<string>).detail === host) setOrders(loadOrders(host))
     }
+    // Another window saved them (a pop-out filing its chat): its event doesn't reach this window.
+    const stored = (event: StorageEvent) => {
+      if (event.key === storageKey(host)) setOrders(loadOrders(host))
+    }
     window.addEventListener(ORDERS_CHANGED, changed)
-    return () => window.removeEventListener(ORDERS_CHANGED, changed)
+    window.addEventListener('storage', stored)
+    return () => {
+      window.removeEventListener(ORDERS_CHANGED, changed)
+      window.removeEventListener('storage', stored)
+    }
   }, [host])
   // Each profile's name as Hermes lists it, for its synced copy's address; orders are kept by its lowercase.
   const names = useRef(new Map<string, string>())

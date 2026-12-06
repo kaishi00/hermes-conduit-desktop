@@ -421,6 +421,24 @@ a:hover {
   border-color: color-mix(in srgb, var(--accent) 22%, transparent);
 }
 
+.row.has-face {
+  position: relative;
+  padding-inline-start: 52px;
+}
+
+/* A chat's bot in All, as the phone puts its picture on each row; the face keeps the Avatar shape setting. */
+.row-face {
+  position: absolute;
+  inset-inline-start: 12px;
+  top: 50%;
+  display: inline-flex;
+  transform: translateY(-50%);
+}
+
+.row.done .row-face {
+  opacity: 0.55;
+}
+
 .row-top {
   display: flex;
   justify-content: space-between;
@@ -2246,6 +2264,44 @@ body.resizing-columns {
 /* Needs you: the rail badge, the page, and the cards that answer. */
 .railbtn {
   position: relative;
+}
+
+/* Settings' button: a Conduit update is downloaded. */
+.rail-dot {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--accent-fill);
+  box-shadow: 0 0 0 2px var(--rail);
+}
+
+/* The line that points at Updates: one line in a row, with no paragraph margins under it. */
+.updates-notice {
+  margin: 0;
+}
+
+/* Hermes' caption under its buttons starts where the rows above it do (the Conduit section's caption does). */
+.host-actions .settings-caption {
+  margin-left: 0;
+}
+
+.updates-versions {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 2px 14px;
+  margin: 0 0 8px;
+}
+
+.updates-versions dt {
+  color: var(--text-3);
+  font-weight: 400;
+}
+
+.updates-versions dd {
+  margin: 0;
 }
 
 .badge {
