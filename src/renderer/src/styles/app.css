@@ -18172,11 +18172,20 @@ button.rail-brand-button:hover {
   align-items: center;
   width: 100%;
 }
+/* The whole name on up to two lines, breaking only between words; FitText shrinks a word wider than the tile
+   (issue 4023). Full width, so the tile and not the text sets the box FitText measures. */
 .bot-side-pin .row-title {
-  max-width: 100%;
+  width: 100%;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+.bot-side-pin .bot-side-pill {
+  width: 100%;
 }
 .bot-side-pin .bot-side-face .drop-plus,
 .bot-side-pin .bot-side-face .bot-tile-badge {
