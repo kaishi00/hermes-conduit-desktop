@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { t } from '@shared/i18n'
+import { formatDate, t } from '@shared/i18n'
 import { GatewayError, gateway } from '../gateway'
 import { answerKeeper, keptAnswer } from '../state/keptAnswers'
 import {
@@ -563,21 +563,22 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
     }
   }
 
-  const meta = (item: ArtifactItem) =>
+  const meta = (item: ArtifactItem, stamp: number) =>
     [
       dashboardOf(item) ? [dashboardOf(item)!.name, elsewhere(item)?.dashboardProfile].filter(Boolean).join(' · ') : (item.storeLabel ?? ''),
       kindTitle(item.kind),
       item.source === 'attached' ? t('You sent') : '',
       item.host ?? '',
       item.size !== undefined ? sizeText(item.size) : '',
-      !chats.size && item.sessionTitle ? item.sessionTitle : '',
+      // A chat's own list gives the time its day heading groups by, as the phone's does; every chat's shows the chat.
+      chats.size ? formatDate(stamp, { hour: 'numeric', minute: '2-digit' }) : item.sessionTitle,
       item.exists ? '' : t('No longer on the host'),
       !item.exists && item.keptPath ? t('Kept copy') : ''
     ]
       .filter(Boolean)
       .join(' · ')
 
-  const row = (item: ArtifactItem) => {
+  const row = (item: ArtifactItem, stamp = item.at) => {
     const path = openablePath(item)
     return (
       <div key={item.id} className={`artifact-row${item.exists || item.keptPath ? '' : ' gone'}`}>
@@ -609,7 +610,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
           </span>
           <span className="artifact-body">
             <span className="artifact-name">{item.name}</span>
-            <span className="meta artifact-meta">{meta(item)}</span>
+            <span className="meta artifact-meta">{meta(item, stamp)}</span>
             {item.note ? <span className="artifact-note">{item.note}</span> : null}
           </span>
         </button>
@@ -659,13 +660,15 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
     )
   }
 
-  const grouped = (items: ArtifactItem[], at?: (item: ArtifactItem) => number) =>
-    days(items, at).map(group => (
+  const grouped = (items: ArtifactItem[], at?: (item: ArtifactItem) => number) => {
+    const stamp = at ?? ((item: ArtifactItem) => item.at)
+    return days(items, stamp).map(group => (
       <section key={group.day} className="artifact-day">
         <h4 className="meta">{dayLabel(group.day)}</h4>
-        {group.items.map(row)}
+        {group.items.map(item => row(item, stamp(item)))}
       </section>
     ))
+  }
 
   const list = () => {
     if (onlySaved) {

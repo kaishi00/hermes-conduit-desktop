@@ -1016,3 +1016,61 @@ describe('the In This Chat panel filters on one row (desktop issue 1155)', () =>
     act(() => root.unmount())
   })
 })
+
+describe('a chat’s own list gives each row the time it was created (desktop issue 1404)', () => {
+  const PANEL = '../src/renderer/src/components/ArtifactsPanel.tsx'
+  // The phone's row time in a chat's sheet: the hour and minute, its day heading above it carrying the date.
+  const clock = (ms: number) => new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(ms)
+  const FIRST = Date.UTC(2026, 11, 6, 8, 5)
+  const SECOND = Date.UTC(2026, 11, 6, 15, 40)
+  const render = async (props: Record<string, unknown>) => {
+    const { ArtifactsPanel } = (await import(/* @vite-ignore */ PANEL)) as { ArtifactsPanel: unknown }
+    const host = document.createElement('div')
+    document.body.append(host)
+    const root = createRoot(host)
+    act(() => root.render(createElement(ArtifactsPanel as never, { sessionIds: [], onClose: () => {}, ...props } as never)))
+    await settle()
+    return { host, root }
+  }
+  const metas = (host: HTMLElement) => [...host.querySelectorAll('.artifact-meta')].map(n => n.textContent ?? '')
+  const twoToday = async () => ({ ok: true, items: [row('/here/first.png', SECOND / 1000), row('/here/second.png', FIRST / 1000)], next_before: null })
+
+  beforeEach(() => http.mockImplementation(twoToday))
+
+  it('gives the hour and minute under the day heading, where every chat’s page gives the chat', async () => {
+    const chat = await render({ sessionIds: ['s1'] })
+    expect(metas(chat.host)).toHaveLength(2)
+    // Each row its own time, in the order the list came, so two files of the same day are told apart.
+    expect(metas(chat.host)[0]).toContain(clock(SECOND))
+    expect(metas(chat.host)[1]).toContain(clock(FIRST))
+    // The chat is the one on screen: its name would say nothing.
+    expect(metas(chat.host).some(meta => meta.includes('Chat'))).toBe(false)
+    act(() => chat.root.unmount())
+
+    const page = await render({ page: true, sessionIds: [] })
+    expect(metas(page.host)).toHaveLength(2)
+    // Every chat's page names the chat, as the phone does, and gives no time.
+    expect(metas(page.host)[0]).toContain('Chat')
+    expect(metas(page.host).some(meta => meta.includes(clock(SECOND)) || meta.includes(clock(FIRST)))).toBe(false)
+    act(() => page.root.unmount())
+  })
+
+  it('gives a saved row the time it was saved, the day its heading says', async () => {
+    // Made on the 1st, saved today: Saved groups by the save, so the row's time is the save's too.
+    const MADE = Date.UTC(2026, 11, 1, 8, 5)
+    const SAVED = Date.UTC(2026, 11, 6, 15, 40)
+    http.mockImplementation(async (method?: string, path?: string) => {
+      if (path?.includes('/artifacts/pins')) return method === 'POST' ? { ok: true } : { ok: true, pins: [{ ...row('/here/made.png', MADE / 1000), pinned_at: SAVED / 1000 }] }
+      if (path?.includes('/artifacts')) return { ok: true, items: [row('/here/made.png', MADE / 1000)], next_before: null }
+      return { ok: true }
+    })
+    const { host, root } = await render({ sessionIds: ['s1'] })
+    act(() => host.querySelector<HTMLButtonElement>('.artifact-toggle[title="Only what you saved"]')!.click())
+    await settle()
+    const shown = metas(host)
+    expect(shown).toHaveLength(1)
+    expect(shown[0]).toContain(clock(SAVED))
+    expect(shown[0]).not.toContain(clock(MADE))
+    act(() => root.unmount())
+  })
+})
