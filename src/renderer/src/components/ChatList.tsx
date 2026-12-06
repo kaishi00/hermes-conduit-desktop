@@ -147,8 +147,7 @@ interface Props {
   onOtherProfile?: (tile: MixedTile) => void
   /** Another dashboard's profile the list shows, from its face; this dashboard's `profile` is null then. */
   otherProfile?: { host: string; name: string } | null
-  /** A row's menu (right-click or ⋯): Pin or Unpin, Rename, Archive, Delete. */
-  /** Returns whether Hermes accepted the change; a refused unpin keeps its saved place. */
+  /** A row's menu (right-click or ⋯): Pin or Unpin, Rename, Archive, Delete. Returns whether Hermes accepted the change; a refused unpin keeps its saved place. */
   onPin?: (row: ChatRow) => Promise<boolean>
   /** Takes a chat out of Pinned whatever its pin is now (a chat put in a category, issue 1238); `onPin` switches. */
   onUnpin?: (row: ChatRow) => Promise<boolean>

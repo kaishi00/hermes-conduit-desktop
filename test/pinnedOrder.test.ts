@@ -123,4 +123,20 @@ describe("a chat unpinned or archived from the open chat's menu (desktop#503)", 
     list.unmount()
     elsewhere.unmount()
   })
+
+  it("reads the orders again when another window saves them (a pop-out's filing), so a re-pin goes on top", () => {
+    saveOrders(host, { byProfile: { furina: ['f1', 'f2'] }, mixed: [] })
+    const list = renderHook(() => usePinnedOrder(host, [], vi.fn(async () => ({}))), undefined)
+    // The other window's write reaches this one as a storage event only.
+    localStorage.setItem(`conduit.pinnedChatOrder.${host}`, JSON.stringify({ byProfile: { furina: ['f2'] }, mixed: [] }))
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: 'unrelated' }))
+    })
+    expect(list.result().orders.byProfile.furina).toEqual(['f1', 'f2'])
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: `conduit.pinnedChatOrder.${host}` }))
+    })
+    expect(list.result().orders.byProfile.furina).toEqual(['f2'])
+    list.unmount()
+  })
 })
