@@ -26,6 +26,7 @@ import { STATUS_PATH, pluginStatus } from './plugin'
 import { DASHBOARD_PROFILES_CAPABILITY } from './dashboardProfile'
 import type { BotWork } from './useWork'
 import { keepsFor } from './savedHosts'
+import { keptWaitsCounted } from '../../../shared/dashboardWindows'
 
 export const keptStateLabel = (state: KeptHostState): string =>
   state === 'live'
@@ -152,7 +153,7 @@ export function useKeptWaiting(kept: readonly KeptHost[]): KeptWaitingRow[] {
   const profiles = useRef(new Map<string, { names: string[]; at: number }>())
   const byHost = useRef(new Map<string, Map<string, KeptWaitingRow[]>>())
   const live = kept
-    .filter(h => h.state === 'live')
+    .filter(h => keptWaitsCounted(h.state))
     .map(h => h.url)
     .join('\n')
 

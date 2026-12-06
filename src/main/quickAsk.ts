@@ -24,12 +24,14 @@ export class QuickAsk {
   private window: BrowserWindow | null = null
   private height = QUICK_ASK_FIELD_HEIGHT
 
-  toggle(): void {
+  /** Shows it, or hides it when it's in front; `aim` runs just before it shows (the Hermes it asks, stage 2c). */
+  toggle(aim?: (contents: Electron.WebContents) => void): void {
     const window = this.ensure()
     if (window.isVisible() && window.isFocused()) {
       window.hide()
       return
     }
+    aim?.(window.webContents)
     this.place(window)
     window.show()
     window.focus()
@@ -52,6 +54,11 @@ export class QuickAsk {
 
   hide(): void {
     this.window?.hide()
+  }
+
+  /** Its page, while it has a window. */
+  contents(): Electron.WebContents | null {
+    return this.window && !this.window.isDestroyed() ? this.window.webContents : null
   }
 
   /** Whether this is Quick Ask's own window, which floats without the Dock icon (dockPresence.ts). */

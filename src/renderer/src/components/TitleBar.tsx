@@ -71,9 +71,8 @@ export function Brand({ subtitle, hosts = [], currentUrl, onSwitch, onOpenWindow
       if (!toggleRef.current?.getClientRects().length) return
       event.preventDefault()
       // Already open, focus moves to the first window button now; else the opening does it.
-      const button = menuRef.current?.querySelector<HTMLElement>('.host-window')
-      if (button) {
-        button.focus()
+      if (menuRef.current) {
+        menuRef.current.querySelector<HTMLElement>('.host-window')?.focus()
         return
       }
       forWindowRef.current = true

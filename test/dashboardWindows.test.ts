@@ -5,6 +5,7 @@ import {
   dashboardWindowHost,
   dashboardWindowsDue,
   dashboardWindowsForNextLaunch,
+  keptWaitsCounted,
   readDashboardReopen,
   windowsWaiting
 } from '../src/shared/dashboardWindows'
@@ -73,5 +74,10 @@ describe('dashboard windows', () => {
     expect(MAX_KEPT + 1).toBe(12)
     const capped = Object.keys(strings).filter(key => /up to twelve/.test(key))
     expect(capped.length).toBeGreaterThanOrEqual(2)
+  })
+
+  it('counts a kept Hermes in the main window only while it is live, the rule the tray sum shares', () => {
+    expect(keptWaitsCounted('live')).toBe(true)
+    for (const state of ['connecting', 'down', 'signIn'] as const) expect(keptWaitsCounted(state)).toBe(false)
   })
 })

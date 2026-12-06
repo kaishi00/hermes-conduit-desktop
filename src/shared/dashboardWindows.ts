@@ -5,7 +5,14 @@
  * its hash; the main process reads its calls through that Hermes' kept
  * connection, as a chat window on another dashboard does.
  */
+import type { KeptHostState } from './ipc'
 import { readPlace, type WindowPlace } from './windowPlaces'
+
+/**
+ * Whether the main window's Needs you counts a kept Hermes' waits: only while its kept connection is live
+ * (useKeptWaiting). The tray and badge sum leaves out a dashboard window's count by the same rule (windowsWaiting).
+ */
+export const keptWaitsCounted = (state: KeptHostState): boolean => state === 'live'
 
 /** The page hash a dashboard window opens on. */
 export function dashboardWindowHash(url: string): string {
