@@ -133,7 +133,10 @@ export function quotaResetDelay(next: number, now = Date.now()): number {
 export function useRefreshAtQuotaReset(quotas: readonly ProviderQuota[] | null | undefined): number {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
-    const next = nextQuotaReset(quotas, Date.now())
+    // Use the clock this hook last drew with, not the wall clock. A read can
+    // arrive with a reset that is already past the wall clock but still ahead
+    // of that draw; measuring from the wall clock would schedule nothing.
+    const next = nextQuotaReset(quotas, now)
     if (next === undefined) return
     const timer = window.setTimeout(() => setNow(Date.now()), quotaResetDelay(next))
     return () => window.clearTimeout(timer)

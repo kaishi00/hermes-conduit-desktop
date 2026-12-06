@@ -5,7 +5,9 @@
  * under a fifth left or limited, read from the same kept `model.options`
  * answer Settings > Usage keeps, no more often than the ring allows.
  */
+import { act } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { renderHook } from './hookHarness'
 import { setLanguage } from '../src/shared/i18n'
 import { keptAnswer, setKeptAnswersHost } from '../src/renderer/src/state/keptAnswers'
 
@@ -16,7 +18,7 @@ vi.mock('../src/renderer/src/gateway', () => ({
   GatewayError: class extends Error {}
 }))
 
-const { keptQuotas, planAlert, planLimitsFor, quotasKey, readPlanLimits, RING_FRESH_MS, PANEL_FRESH_MS, quotasParams, quotaResetDelay, MAX_QUOTA_TIMER_MS } = await import('../src/renderer/src/state/planLimits')
+const { keptQuotas, planAlert, planLimitsFor, quotasKey, readPlanLimits, RING_FRESH_MS, PANEL_FRESH_MS, quotasParams, quotaResetDelay, MAX_QUOTA_TIMER_MS, useRefreshAtQuotaReset } = await import('../src/renderer/src/state/planLimits')
 const { nextQuotaReset, parseQuotas } = await import('../src/renderer/src/state/usage')
 
 const soon = new Date(Date.now() + 3 * 3600_000).toISOString()
@@ -115,5 +117,25 @@ describe('plan limits', () => {
     expect(quotaResetDelay(now + 3_000_000_000, now)).toBe(MAX_QUOTA_TIMER_MS)
     const expired = parseQuotas({ providers: [{ slug: 'anthropic', name: 'Anthropic', limit: { scope: 'account', resets_at: new Date(now - 1000).toISOString() } }] })
     expect(planAlert(expired[0]!, now)).toBeNull()
+  })
+
+  it('redraws when a read brings a reset that is already past the wall clock', () => {
+    vi.useFakeTimers()
+    try {
+      const start = Date.parse('2026-12-06T12:00:00Z')
+      vi.setSystemTime(start)
+      const hook = renderHook((quotas: ReturnType<typeof parseQuotas> | null) => useRefreshAtQuotaReset(quotas), null)
+      const opened = hook.result()
+      vi.setSystemTime(start + 10_000)
+      hook.rerender(parseQuotas({
+        providers: [{ slug: 'openai-codex', name: 'ChatGPT', limit: { scope: 'account', resets_at: new Date(start + 5_000).toISOString() } }]
+      }))
+      expect(hook.result()).toBe(opened)
+      act(() => { vi.advanceTimersByTime(5) })
+      expect(hook.result()).toBeGreaterThanOrEqual(start + 10_000)
+      hook.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
