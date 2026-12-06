@@ -214,6 +214,7 @@ const api: ConduitApi = {
   openChatWindow: chat => ipcRenderer.invoke(IPC.openChatWindow, chat),
   openDashboardWindow: url => ipcRenderer.invoke(IPC.openDashboardWindow, url),
   toMainWindow: action => ipcRenderer.send(IPC.toMainWindow, action),
+  setCalling: calling => ipcRenderer.send(IPC.pageCalling, calling),
   onWindowsBadge: listener => listen<number>(IPC.windowsBadge, listener),
   pageWatched: () => ipcRenderer.invoke(IPC.pageWatched),
   computerInUse: () => ipcRenderer.invoke(IPC.computerInUse),

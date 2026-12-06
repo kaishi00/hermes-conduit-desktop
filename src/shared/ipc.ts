@@ -514,6 +514,8 @@ export interface ConduitApi {
   openDashboardWindow?(url: string): Promise<boolean>
   /** From a dashboard window: the main window comes forward and opens New Window's list of Hermes, or Settings. */
   toMainWindow?(action: 'new-window' | 'settings'): void
+  /** A call runs in this page (its own chat's or a docked chat's), so the Live Call shortcuts come here. */
+  setCalling?(calling: boolean): void
   /** What the dashboard windows add to the app badge the main window draws (their own Hermes' waits). */
   onWindowsBadge?(listener: (count: number) => void): () => void
   /**
@@ -730,6 +732,7 @@ export const IPC = {
   openChatWindow: 'conduit:open-chat-window',
   openDashboardWindow: 'conduit:open-dashboard-window',
   toMainWindow: 'conduit:to-main-window',
+  pageCalling: 'conduit:page-calling',
   windowsBadge: 'conduit:windows-badge',
   closeChatWindows: 'conduit:close-chat-windows',
   chatWindows: 'conduit:chat-windows',

@@ -216,9 +216,24 @@ function frontDashboardWindow(): BrowserWindow | null {
   return front && !front.isDestroyed() && dashboardPages.has(front.webContents.id) ? front : null
 }
 
-/** A Live Call shortcut's command: to the dashboard window used last, else the main window. */
+/** The pages with a call running in them (the main window's or a dashboard window's, a docked chat's included), by webContents id. */
+const callingPages = new Set<number>()
+/** The Live call window has a call (told to the main window, which brings it forward rather than start another). */
+let windowCallRunning = false
+
+/**
+ * A Live Call shortcut's command: to the window with a call running, which brings it forward rather than start a
+ * second one; else to the dashboard window used last, else the main window.
+ */
 function sendToFront(action: MenuAction): void {
-  const front = frontDashboardWindow()
+  for (const id of callingPages) {
+    const page = webContents.fromId(id)
+    if (!page || page.isDestroyed()) continue
+    if (dashboardPages.has(id)) page.send(IPC.menu, action)
+    else sendCommand(action)
+    return
+  }
+  const front = windowCallRunning ? null : frontDashboardWindow()
   if (front) front.webContents.send(IPC.menu, action)
   else sendCommand(action)
 }
@@ -1016,6 +1031,17 @@ function registerIpc(): void {
     dashboardCounts.set(id, { waiting: dashboardCounts.get(id)?.waiting ?? 0, badge: cleanCount(count) })
     showWindowsWaiting()
   })
+  // A call running in the main window's page or a dashboard window's: the Live Call shortcuts go there (sendToFront).
+  ipcMain.on(IPC.pageCalling, (event, calling: unknown) => {
+    const id = event.sender.id
+    if (calling !== true) {
+      callingPages.delete(id)
+      return
+    }
+    if (callingPages.has(id)) return
+    callingPages.add(id)
+    event.sender.once('destroyed', () => callingPages.delete(id))
+  })
   // New Window and Settings from a dashboard window are the main window's: it comes forward and does them there.
   ipcMain.on(IPC.toMainWindow, (_event, action: unknown) => {
     if (action !== 'new-window' && action !== 'settings') return
@@ -1129,6 +1155,7 @@ function registerIpc(): void {
   ipcMain.handle(IPC.setGraphics, (_event, on: unknown) => (typeof on === 'boolean' ? setGraphics(on) : currentGraphics()))
   ipcMain.on(IPC.restartApp, () => restartApp())
   ipcMain.on(IPC.openChat, (event, chat: OpenChatRequest) => {
+    if (!chat || typeof chat !== 'object') return
     quickAsk.hide()
     // A chat on a Hermes with a window of its own opens there (Quick Ask's Open in Conduit on it, a chat window's Open in Main Window).
     const host = (typeof chat?.host === 'string' && chat.host) || farHost(event.sender.id)
@@ -1372,6 +1399,7 @@ function registerIpc(): void {
   /** A call window closed mid-call waits on its call ending (see openChatWindow). */
   let afterWindowCall: (() => void) | null = null
   const tellWindowCall = (calling: boolean) => {
+    windowCallRunning = calling
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.windowCall, calling)
   }
   const windowCallGone = () => {
