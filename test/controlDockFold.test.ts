@@ -13,7 +13,7 @@ let ControlDock: ComponentType<DockProps>
 const rpc = gateway.rpc as unknown as ReturnType<typeof vi.fn>
 
 /** The goal's title is long and it carries criteria, the state that used to take the transcript's room. */
-const snapshot = (sessionId: string) => ({
+const snapshot = (sessionId: string, goal: Record<string, unknown> = {}) => ({
   control: {
     revision: `r-${sessionId}`,
     goal: {
@@ -21,7 +21,8 @@ const snapshot = (sessionId: string) => ({
       status: 'active',
       turns_used: 2,
       max_turns: 10,
-      subgoals: ['Tests pass', 'Docs updated']
+      subgoals: ['Tests pass', 'Docs updated'],
+      ...goal
     },
     loop: { prompt: 'Check CI', status: 'active', interval_seconds: 300, until: 'Friday 5 pm' },
     heartbeat: { prompt: 'Any news?', status: 'active', interval_seconds: 3600 }
@@ -77,6 +78,28 @@ describe('the control dock folds its rows', () => {
 
     act(() => toggles(host)[1]!.click())
     expect(host.textContent).toContain('Until Friday 5 pm')
+
+    act(() => root.unmount())
+  })
+
+  it("shows a paused goal's reason only once its row opens", async () => {
+    rpc.mockImplementation(async (_method: string, params: Record<string, unknown>) =>
+      snapshot(String(params.session_id), {
+        status: 'paused',
+        paused_reason: 'Waiting for the release manager to sign off before continuing'
+      })
+    )
+    const { host, root } = mount('live-1')
+    await settle()
+
+    expect(host.textContent).toContain('Goal · paused')
+    expect(host.textContent).not.toContain('release manager')
+
+    act(() => toggles(host)[0]!.click())
+    expect(host.textContent).toContain('Waiting for the release manager to sign off before continuing')
+
+    act(() => toggles(host)[0]!.click())
+    expect(host.textContent).not.toContain('release manager')
 
     act(() => root.unmount())
   })

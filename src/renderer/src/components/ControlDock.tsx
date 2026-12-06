@@ -37,7 +37,7 @@ function ControlRow({ open, onToggle, caption, text, detail, actions, children }
         <button className="control-toggle" type="button" aria-expanded={open} onClick={onToggle}>
           <Icon name="chevron" />
           <span className="meta">{caption}</span>
-          <span className="control-title" title={text}>
+          <span className="control-title" title={open ? undefined : text}>
             {text}
           </span>
         </button>

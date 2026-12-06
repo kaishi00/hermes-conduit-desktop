@@ -9805,6 +9805,9 @@ button.cap-row-text {
 .control-detail {
   padding-left: 24px;
 }
+.control-row.open .control-detail {
+  white-space: normal;
+}
 .control-actions {
   display: flex;
   gap: 10px;
