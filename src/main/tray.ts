@@ -107,6 +107,14 @@ export class ConduitTray {
             this.deps.command('new-chat')
           }
         },
+        // The main window's list of saved Hermes, to open one in a window of its own (a window per Hermes, stage 2b).
+        {
+          label: t('New Window'),
+          click: () => {
+            this.deps.showWindow()
+            this.deps.command('new-window')
+          }
+        },
         { label: t('Quick Ask'), ...(this.quickAsk ? { accelerator: this.quickAsk } : {}), click: () => this.deps.quickAsk() },
         { label: t('Start Live Call'), ...(this.liveCall ? { accelerator: this.liveCall } : {}), click: () => this.deps.liveCall() },
         {

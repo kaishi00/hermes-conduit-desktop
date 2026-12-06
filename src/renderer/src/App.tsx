@@ -83,7 +83,7 @@ import { Icon } from './components/icons'
 import { useMouseBack } from './state/mouseBack'
 import { NeedsYou } from './components/NeedsYou'
 import { SignIn } from './components/SignIn'
-import { Brand, TitleBar } from './components/TitleBar'
+import { Brand, NEW_WINDOW_EVENT, TitleBar } from './components/TitleBar'
 import { RailFaces } from './components/RailFaces'
 import { setRunningCall, switchEndingCall } from './state/callSwitch'
 import { LiveTranscript, prefillRequest, quoteRequest, revealLatest, revealMessage } from './components/Transcript'
@@ -198,6 +198,7 @@ import {
   keptHiddenBots,
   keptStateLabel,
   showProfileAfterSwitch,
+  forgetAfterSwitch,
   type HostBadge,
   openRoomAfterSwitch,
   newBotAfterSwitch,
@@ -418,10 +419,13 @@ export function App() {
     DASHBOARD_WINDOW || !window.conduit.openDashboardWindow
       ? undefined
       : (url: string) =>
-          void window.conduit.openDashboardWindow?.(url).then(opened => {
-            // Past the computer's cap of live dashboards, it says so rather than doing nothing.
-            if (!opened) void tell(t('Close another Hermes window first: Conduit keeps up to twelve Hermes connected at once.'))
-          })
+          void window.conduit.openDashboardWindow?.(url).then(
+            opened => {
+              // Past the computer's cap of live dashboards, it says so rather than doing nothing.
+              if (!opened) void tell(t('Close another Hermes window first: Conduit keeps up to twelve Hermes connected at once.'))
+            },
+            () => undefined
+          )
   const onRepair = () => status.url && setRepairing(savedHost(status.hosts, status.url))
   const brand = {
     subtitle: signedOut ? undefined : status.hostLabel,
@@ -492,6 +496,11 @@ export function App() {
 type Section = 'bots' | 'room' | 'chats' | 'tasks' | 'pulse' | 'artifacts' | 'needs' | 'settings'
 
 const REOPEN_SECTION = 'conduit.reopen-section'
+
+/** Switches with something carried over (state/keptHosts' …AfterSwitch); a switch that didn't happen drops it. */
+function switchCarrying(url: string): void {
+  void window.conduit.switchHost(url).then(switched => switched || forgetAfterSwitch(url), () => forgetAfterSwitch(url))
+}
 
 /** Comes back to Settings once a page that takes the whole window (Connection Setup, Add another Hermes) closes. */
 function reopenSettings(): void {
@@ -795,7 +804,12 @@ function Shell({
   const runShortcut = useRef<(action: MenuAction) => void>(() => {})
   runShortcut.current = action => {
     if (action === 'new-chat') newChat()
-    else if (action === 'needs-you') setSection('needs')
+    else if (action === 'new-window') {
+      // The main window's list of saved Hermes, each with its window button; a dashboard window asks the main window.
+      if (DASHBOARD_WINDOW) window.conduit.toMainWindow?.('new-window')
+      else if (window.dispatchEvent(new Event(NEW_WINDOW_EVENT, { cancelable: true })))
+        void tell(t('To open a Hermes in a new window, add another one in Settings > Connection.'))
+    } else if (action === 'needs-you') setSection('needs')
     else if (action === 'settings') setSection('settings')
     else if (action === 'shortcuts') setShortcutsOpen(open => !open)
     else if (action === 'record') {
@@ -2867,8 +2881,12 @@ function Shell({
     const unreadIds = (listedRows ?? []).filter(row => showsUnread(marks, row, row.id === readRow?.id)).map(row => row.id)
     return badgeCount(badgeMode, needsCount, badgeWaiting, unreadIds)
   }, [badgeMode, needsCount, waitingIds, requests, chat.liveId, chat.storedId, waiting.rows, otherWaiting, listedRows, marks, readRow])
+  // The dashboard windows' own Hermes' share (a window per Hermes, stage 2b), which the main window draws with its own.
+  const [windowsBadge, setWindowsBadge] = useState(0)
+  useEffect(() => (DASHBOARD_WINDOW ? undefined : window.conduit.onWindowsBadge?.(setWindowsBadge)), [])
+  const shownBadge = badge + windowsBadge
   // Only Windows draws the number itself; the Dock and Linux launchers take the count.
-  useEffect(() => window.conduit.setBadge(badge, window.conduit.platform === 'win32' ? badgeImage(badge) : null), [badge])
+  useEffect(() => window.conduit.setBadge(shownBadge, window.conduit.platform === 'win32' ? badgeImage(shownBadge) : null), [shownBadge])
   // No number, and nothing waiting in the tray, once this screen goes (signed out, or a host being edited).
   useEffect(() => () => {
     window.conduit.setBadge(0, null)
@@ -3038,7 +3056,7 @@ function Shell({
   const createBotElsewhere = useCallback(async (url: string, bot: NewBotCarry) => {
     if (!(await switchEndingCall(hostName(url)))) return
     newBotAfterSwitch(url, bot)
-    void window.conduit.switchHost(url)
+    switchCarrying(url)
   }, [])
   const openOtherBot = useCallback((other: OtherBot) => {
     // Its Bot Chat opens in place; a bot with none yet starts one there, made on its own dashboard by the first send.
@@ -3144,7 +3162,7 @@ function Shell({
       if (!(await switchEndingCall(hostName(tile.host)))) return
       reopenSettings()
       showProfileAfterSwitch({ host: tile.host, bot: tile.bot })
-      void window.conduit.switchHost(tile.host)
+      switchCarrying(tile.host)
     },
     [chooseProfile]
   )
@@ -3170,7 +3188,7 @@ function Shell({
     }
     if (!(await switchEndingCall(hostName(other.host)))) return
     openRoomAfterSwitch(other)
-    void window.conduit.switchHost(other.host)
+    switchCarrying(other.host)
   }, [keptHosts])
   // A near group chat opened closes the docked one; so does its dashboard no longer kept, or the room leaving its list.
   useEffect(() => {
@@ -5157,7 +5175,13 @@ function Settings({
                 )}
               </ul>
               {DASHBOARD_WINDOW ? (
-                <p className="meta">{t('Sign-ins and your other Hermes are in Conduit’s main window.')}</p>
+                <>
+                  <p className="meta">{t('Sign-ins and your other Hermes are in Conduit’s main window.')}</p>
+                  {/* Its Settings, where they are (a window per Hermes, stage 2b). */}
+                  <button className="link add-host" onClick={() => window.conduit.toMainWindow?.('settings')}>
+                    {t('Open in Main Window')}
+                  </button>
+                </>
               ) : (
                 <button className="link add-host" onClick={onAddHost}>
                   {t('Add another Hermes…')}

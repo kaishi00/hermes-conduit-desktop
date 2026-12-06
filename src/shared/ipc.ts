@@ -512,6 +512,10 @@ export interface ConduitApi {
    * the main window for the one on screen there; false for one that isn't saved or past the kept cap.
    */
   openDashboardWindow?(url: string): Promise<boolean>
+  /** From a dashboard window: the main window comes forward and opens New Window's list of Hermes, or Settings. */
+  toMainWindow?(action: 'new-window' | 'settings'): void
+  /** What the dashboard windows add to the app badge the main window draws (their own Hermes' waits). */
+  onWindowsBadge?(listener: (count: number) => void): () => void
   /**
    * The chat window that opened this session: 'watching' when it's in front
    * (a notification would only repeat it), 'open' when it's behind; with
@@ -626,6 +630,8 @@ export const DEFAULT_RAIL_SECTIONS: readonly RailSection[] = ['bots', 'chats', '
 /** Commands the menu bar sends the window. */
 export type MenuAction =
   | 'new-chat'
+  /** ⌘⇧N: the list of saved Hermes to open one in a window of its own (a window per Hermes, stage 2b). */
+  | 'new-window'
   | 'needs-you'
   | 'search'
   | 'stop'
@@ -723,6 +729,8 @@ export const IPC = {
   openChat: 'conduit:open-chat',
   openChatWindow: 'conduit:open-chat-window',
   openDashboardWindow: 'conduit:open-dashboard-window',
+  toMainWindow: 'conduit:to-main-window',
+  windowsBadge: 'conduit:windows-badge',
   closeChatWindows: 'conduit:close-chat-windows',
   chatWindows: 'conduit:chat-windows',
   chatWindowOnTop: 'conduit:chat-window-on-top',

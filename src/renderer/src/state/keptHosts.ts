@@ -860,6 +860,17 @@ export function takeNewBotAfterSwitch(host: string, now = Date.now()): NewBotCar
   return bot
 }
 
+/**
+ * A switch the main window didn't make (its Hermes has a window of its own, which came forward instead) carries
+ * nothing: what waited for it is dropped, so a later switch there doesn't open it.
+ */
+export function forgetAfterSwitch(host: string): void {
+  if (pendingRoom?.host === host) pendingRoom = null
+  if (pendingBot?.host === host) pendingBot = null
+  if (pendingProfile?.host === host) pendingProfile = null
+  if (pendingNewBot?.host === host) pendingNewBot = null
+}
+
 /** The launch list's rows: the combined group, two or more, is one row where its first member stands. */
 export type LaunchRow = { kind: 'host'; host: HostSummary } | { kind: 'group'; members: HostSummary[]; opens: string }
 

@@ -52499,21 +52499,6 @@
     "zh-Hans": "重新打开聊天窗口",
     "zh-Hant": "重新開啟聊天視窗"
   },
-  "When Conduit opens again after you quit it, chats that had a window of their own open in it again.": {
-    "de": "Wenn Conduit nach dem Beenden wieder startet, öffnen sich Chats, die ein eigenes Fenster hatten, wieder darin.",
-    "es": "Cuando Conduit vuelve a abrirse después de salir, los chats que tenían ventana propia se abren de nuevo en ella.",
-    "fr": "Quand Conduit se rouvre après que vous l’avez quitté, les conversations qui avaient leur propre fenêtre s’y rouvrent.",
-    "id": "Saat Conduit dibuka lagi setelah Anda keluar, obrolan yang punya jendela sendiri terbuka lagi di jendela itu.",
-    "it": "Quando Conduit si riapre dopo che l’hai chiuso, le chat che avevano una finestra tutta loro si riaprono lì.",
-    "ja": "Conduit を終了した後に再び開くと、専用のウインドウで開いていたチャットがそのウインドウで再び開きます。",
-    "ko": "Conduit를 종료한 뒤 다시 열면 별도 창에 있던 채팅이 그 창에서 다시 열립니다.",
-    "pl": "Gdy Conduit otworzy się ponownie po zamknięciu, czaty, które miały osobne okno, znów się w nim otworzą.",
-    "pt-BR": "Quando o Conduit abre de novo depois que você o fecha, as conversas que tinham janela própria abrem nela de novo.",
-    "ru": "Когда Conduit снова открывается после выхода, чаты, у которых было отдельное окно, снова открываются в нём.",
-    "tr": "Conduit'ten çıktıktan sonra yeniden açıldığında, kendi penceresi olan sohbetler yine o pencerede açılır.",
-    "zh-Hans": "退出 Conduit 后再次打开时，原本有单独窗口的聊天会在窗口中重新打开。",
-    "zh-Hant": "結束 Conduit 後再次開啟時，原本有單獨視窗的聊天會在視窗中重新開啟。"
-  },
   "“{title}” didn’t reopen in its own window: {reason}": {
     "de": "„{title}“ wurde nicht wieder in einem eigenen Fenster geöffnet: {reason}",
     "es": "«{title}» no se reabrió en su propia ventana: {reason}",
@@ -58033,5 +58018,50 @@
     "tr": "Önce başka bir Hermes penceresini kapatın: Conduit aynı anda en fazla on iki Hermes’i bağlı tutar.",
     "zh-Hans": "请先关闭另一个 Hermes 窗口：Conduit 最多同时保持十二个 Hermes 连接。",
     "zh-Hant": "請先關閉另一個 Hermes 視窗：Conduit 最多同時保持十二個 Hermes 連線。"
+  },
+  "When Conduit opens again after you quit it, chats and Hermes that had a window of their own open in it again.": {
+    "de": "Wenn Conduit nach dem Beenden wieder startet, öffnen sich Chats und Hermes, die ein eigenes Fenster hatten, wieder darin.",
+    "es": "Cuando Conduit vuelve a abrirse después de salir, los chats y los Hermes que tenían ventana propia se abren de nuevo en ella.",
+    "fr": "Quand Conduit se rouvre après que vous l’avez quitté, les conversations et les Hermes qui avaient leur propre fenêtre s’y rouvrent.",
+    "id": "Saat Conduit dibuka lagi setelah Anda keluar, obrolan dan Hermes yang punya jendela sendiri terbuka lagi di jendela itu.",
+    "it": "Quando Conduit si riapre dopo che l’hai chiuso, le chat e gli Hermes che avevano una finestra tutta loro si riaprono lì.",
+    "ja": "Conduit を終了した後に再び開くと、専用のウインドウで開いていたチャットと Hermes がそのウインドウで再び開きます。",
+    "ko": "Conduit를 종료한 뒤 다시 열면 별도 창에 있던 채팅과 Hermes가 그 창에서 다시 열립니다.",
+    "pl": "Gdy Conduit otworzy się ponownie po zamknięciu, czaty i Hermesy, które miały osobne okno, znów się w nim otworzą.",
+    "pt-BR": "Quando o Conduit abre de novo depois que você o fecha, as conversas e os Hermes que tinham janela própria abrem nela de novo.",
+    "ru": "Когда Conduit снова открывается после выхода, чаты и Hermes, у которых было отдельное окно, снова открываются в нём.",
+    "tr": "Conduit'ten çıktıktan sonra yeniden açıldığında, kendi penceresi olan sohbetler ve Hermes'ler yine o pencerede açılır.",
+    "zh-Hans": "退出 Conduit 后再次打开时，原本有单独窗口的聊天和 Hermes 会在窗口中重新打开。",
+    "zh-Hant": "結束 Conduit 後再次開啟時，原本有單獨視窗的聊天和 Hermes 會在視窗中重新開啟。"
+  },
+  "New Window": {
+    "de": "Neues Fenster",
+    "es": "Nueva ventana",
+    "fr": "Nouvelle fenêtre",
+    "id": "Jendela Baru",
+    "it": "Nuova finestra",
+    "ja": "新規ウインドウ",
+    "ko": "새 창",
+    "pl": "Nowe okno",
+    "pt-BR": "Nova janela",
+    "ru": "Новое окно",
+    "tr": "Yeni Pencere",
+    "zh-Hans": "新建窗口",
+    "zh-Hant": "新增視窗"
+  },
+  "To open a Hermes in a new window, add another one in Settings > Connection.": {
+    "de": "Um einen Hermes in einem neuen Fenster zu öffnen, füge unter Einstellungen > Verbindung einen weiteren hinzu.",
+    "es": "Para abrir un Hermes en una ventana nueva, añade otro en Ajustes > Conexión.",
+    "fr": "Pour ouvrir un Hermes dans une nouvelle fenêtre, ajoutez-en un autre dans Réglages > Connexion.",
+    "id": "Untuk membuka Hermes di jendela baru, tambahkan Hermes lain di Pengaturan > Koneksi.",
+    "it": "Per aprire un Hermes in una nuova finestra, aggiungine un altro in Impostazioni > Connessione.",
+    "ja": "Hermes を新しいウインドウで開くには、設定 > 接続 で別の Hermes を追加してください。",
+    "ko": "Hermes를 새 창에서 열려면 설정 > 연결에서 다른 Hermes를 추가하세요.",
+    "pl": "Aby otworzyć Hermesa w nowym oknie, dodaj kolejnego w Ustawienia > Połączenie.",
+    "pt-BR": "Para abrir um Hermes em uma nova janela, adicione outro em Ajustes > Conexão.",
+    "ru": "Чтобы открыть Hermes в новом окне, добавьте ещё один в Настройки > Подключение.",
+    "tr": "Bir Hermes'i yeni pencerede açmak için Ayarlar > Bağlantı'dan bir tane daha ekle.",
+    "zh-Hans": "要在新窗口中打开 Hermes，请先在“设置 > 连接”中再添加一个。",
+    "zh-Hant": "要在新視窗中開啟 Hermes，請先在「設定 > 連線」中再新增一個。"
   }
 }

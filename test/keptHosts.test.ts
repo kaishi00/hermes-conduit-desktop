@@ -687,6 +687,21 @@ describe('New Bot on another combined dashboard', () => {
   })
 })
 
+describe('a switch a dashboard window took', () => {
+  it('drops what waited for it, so a later switch there opens none of it', async () => {
+    const { forgetAfterSwitch, newBotAfterSwitch, takeNewBotAfterSwitch, showProfileAfterSwitch, takeProfileAfterSwitch } = await import(
+      '../src/renderer/src/state/keptHosts'
+    )
+    const bot = { name: 'Scout', description: '', soul: '', face: 3, picture: null, shareAuth: true }
+    newBotAfterSwitch('https://b.example', bot)
+    showProfileAfterSwitch({ host: 'https://c.example', bot: { name: 'raiden' } } as never)
+    forgetAfterSwitch('https://b.example')
+    expect(takeNewBotAfterSwitch('https://b.example')).toBeNull()
+    // Another host's carry stays.
+    expect(takeProfileAfterSwitch('https://c.example', [{ name: 'raiden' }] as never)?.name).toBe('raiden')
+  })
+})
+
 describe("another host's bots' pills", () => {
   it('reads each bot\'s work as its host names it, keyed by host and name', () => {
     expect(keptWorkPath('default', true)).toBe('/api/plugins/conduit_push/workstreams')

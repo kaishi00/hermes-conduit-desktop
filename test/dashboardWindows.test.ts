@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { dashboardWindowFor, dashboardWindowHash, dashboardWindowHost } from '../src/shared/dashboardWindows'
+import {
+  dashboardWindowFor,
+  dashboardWindowHash,
+  dashboardWindowHost,
+  dashboardWindowsDue,
+  dashboardWindowsForNextLaunch,
+  readDashboardReopen,
+  windowsWaiting
+} from '../src/shared/dashboardWindows'
+import { MAX_KEPT } from '../src/main/keptHosts'
+import strings from '../src/shared/strings.json'
 
 describe('dashboard windows', () => {
   it('names its Hermes in the page hash, and reads it back', () => {
@@ -17,5 +27,51 @@ describe('dashboard windows', () => {
     expect(dashboardWindowFor('https://b.example', at)).toBe('existing')
     expect(dashboardWindowFor('https://c.example', at)).toBe('new')
     expect(dashboardWindowFor('https://d.example', at)).toBeNull()
+  })
+
+  it('reads the reopen list: each http(s) Hermes once, with a good place, up to the cap', () => {
+    const place = { x: 10, y: 20, width: 900, height: 600, maximized: true }
+    const read = readDashboardReopen(
+      [
+        { url: 'https://a.example', place },
+        { url: 'https://a.example' },
+        { url: 'file:///etc/passwd' },
+        { url: 'https://b.example', place: { x: 'no' } },
+        null,
+        'https://c.example',
+        { url: 'https://c.example' }
+      ],
+      2
+    )
+    expect(read).toEqual([{ url: 'https://a.example', place }, { url: 'https://b.example' }])
+    expect(readDashboardReopen({ url: 'https://a.example' }, 5)).toEqual([])
+  })
+
+  it('keeps the windows open now, then the ones not reopened yet while their Hermes is saved', () => {
+    const open = [{ url: 'https://a.example', place: { x: 0, y: 0, width: 800, height: 600, maximized: false } }]
+    const waiting = [{ url: 'https://a.example' }, { url: 'https://b.example' }, { url: 'https://gone.example' }]
+    expect(dashboardWindowsForNextLaunch(open, waiting, ['https://a.example', 'https://b.example'], MAX_KEPT)).toEqual([open[0], { url: 'https://b.example' }])
+    expect(dashboardWindowsForNextLaunch(open, waiting, ['https://a.example', 'https://b.example'], 1)).toEqual([open[0]])
+  })
+
+  it('reopens each saved Hermes but the one the main window shows', () => {
+    const waiting = [{ url: 'https://a.example' }, { url: 'https://b.example' }, { url: 'https://gone.example' }]
+    expect(dashboardWindowsDue(waiting, 'https://a.example', ['https://a.example', 'https://b.example'])).toEqual([{ url: 'https://b.example' }])
+  })
+
+  it('adds each window’s waits to the tray and badge, but not a Hermes the main window counts already', () => {
+    const counts = [
+      { host: 'https://a.example', waiting: 2, badge: 3 },
+      { host: 'https://b.example', waiting: 1, badge: 1 },
+      { host: 'https://c.example', waiting: 4, badge: 5 }
+    ]
+    expect(windowsWaiting(counts, ['https://b.example'])).toEqual({ waiting: 6, badge: 8 })
+    expect(windowsWaiting([], [])).toEqual({ waiting: 0, badge: 0 })
+  })
+
+  it('says “twelve” where the cap is written, the window on screen and the eleven kept beside it', () => {
+    expect(MAX_KEPT + 1).toBe(12)
+    const capped = Object.keys(strings).filter(key => /up to twelve/.test(key))
+    expect(capped.length).toBeGreaterThanOrEqual(2)
   })
 })

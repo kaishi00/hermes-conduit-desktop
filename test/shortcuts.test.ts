@@ -61,7 +61,10 @@ describe('shortcutFor', () => {
       seen.set(k, action)
     }
     // Shift with a key's own key reads as the shifted action, else the plain one.
-    expect(shortcutFor({ ...key('n', { ctrl: true }), shiftKey: true }, false)).toBe('new-chat')
+    expect(shortcutFor({ ...key('f', { ctrl: true }), shiftKey: true }, false)).toBe('search')
+    // Ctrl+Shift+N is New Window, Ctrl+N New Chat.
+    expect(shortcutFor({ ...key('n', { ctrl: true }), shiftKey: true }, false)).toBe('new-window')
+    expect(shortcutFor(key('n', { ctrl: true }), false)).toBe('new-chat')
   })
 })
 
@@ -111,7 +114,7 @@ describe('glyphs and groups', () => {
 
   it('lists Quick Ask with its keys, and leaves it out without any', () => {
     expect(shortcutGroups(true, undefined, '⌥Space')[0].rows.at(-1)?.keys).toEqual(['⌥Space'])
-    expect(shortcutGroups(true)[0].rows).toHaveLength(11)
+    expect(shortcutGroups(true)[0].rows).toHaveLength(12)
   })
 
   it('lists Start Live Call with its keys after Quick Ask, and leaves it out without any', () => {
@@ -120,7 +123,7 @@ describe('glyphs and groups', () => {
       ['Quick Ask', 'Alt+Space'],
       ['Start Live Call', 'Ctrl+Alt+L']
     ])
-    expect(shortcutGroups(false, undefined, 'Alt+Space', null)[0].rows).toHaveLength(12)
+    expect(shortcutGroups(false, undefined, 'Alt+Space', null)[0].rows).toHaveLength(13)
   })
 
   it('lists Call in This Chat with its keys after Start Live Call, and leaves it out without any', () => {
@@ -129,7 +132,7 @@ describe('glyphs and groups', () => {
       ['Start Live Call', 'Ctrl+Alt+L'],
       ['Call in This Chat', 'Ctrl+Alt+K']
     ])
-    expect(shortcutGroups(false, undefined, 'Alt+Space', 'Ctrl+Alt+L', null)[0].rows).toHaveLength(13)
+    expect(shortcutGroups(false, undefined, 'Alt+Space', 'Ctrl+Alt+L', null)[0].rows).toHaveLength(14)
   })
 
   it('lists the chat tabs’ keys, Ctrl on a Mac too', () => {

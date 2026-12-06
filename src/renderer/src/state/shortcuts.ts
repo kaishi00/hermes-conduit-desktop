@@ -1,6 +1,6 @@
 /**
  * Conduit's keyboard shortcuts, after the phone's catalog: ⌘N New Chat, ⌘F
- * Search, ⌘. Stop, ⌘, Settings, ⌘1 to ⌘6 the sections, ⌘+ ⌘− ⌘0 (and Ctrl with the scroll wheel) the chat's
+ * Search, ⌘⇧N New Window, ⌘. Stop, ⌘, Settings, ⌘1 to ⌘6 the sections, ⌘+ ⌘− ⌘0 (and Ctrl with the scroll wheel) the chat's
  * text size, ⌘\ the chat list, ⌘B the workbench, ⌘⇧R Record (⌘↩ while recording sends the voice message)
  * and ⌘/ or ⌘K this list. The Mac's menu bar holds them there; Windows
  * has no menu bar, so the window reads Ctrl and the same key.
@@ -40,7 +40,9 @@ const KEYS: Partial<Record<MenuAction, string[]>> = {
  * KEYS' own keys don't look at Shift, as ? and + are shifted keys on many layouts.
  */
 const SHIFT_KEYS: Partial<Record<MenuAction, string[]>> = {
-  record: ['r']
+  record: ['r'],
+  // A saved Hermes in a window of its own, as browsers open a new window (a window per Hermes, stage 2b).
+  'new-window': ['n']
 }
 
 /** Every key the catalog holds, as `shift+key` for a shifted one: no two actions may share one (shortcuts.test.ts). */
@@ -129,6 +131,7 @@ export function shortcutGroups(
       title: t('Chats'),
       rows: [
         row(t('New Chat'), 'new-chat'),
+        row(t('New Window'), 'new-window'),
         row(t('Search'), 'search'),
         { title: t('Send'), keys: sendKeys(mac) },
         { title: t('Stop'), keys: stopKeys(mac) },

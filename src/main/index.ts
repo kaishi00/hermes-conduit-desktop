@@ -141,8 +141,8 @@ import { naturalScroll, watchNavigateBack } from './navigateBack'
 import { flushStorageBackup, saveStorageBackup, storageBackup } from './storageBackup'
 import { checkForUpdates, downloadUpdate, installUpdate, setAutoUpdate, startUpdates, updateState } from './updates'
 import { applyOverlay, cleanCount, cleanImage, setAppBadge } from './appBadge'
-import { createDashboardWindow } from './dashboardWindows'
-import { dashboardWindowFor } from '../shared/dashboardWindows'
+import { createDashboardWindow, readOpenDashboardWindows, writeOpenDashboardWindows } from './dashboardWindows'
+import { dashboardWindowFor, dashboardWindowsDue, dashboardWindowsForNextLaunch, windowsWaiting, type DashboardReopen } from '../shared/dashboardWindows'
 
 const isMac = process.platform === 'darwin'
 /** No input for this long and Conduit isn't in use here (state/computerInUse). */
@@ -271,6 +271,9 @@ const dockedChats = new Set<number>()
  */
 const dashboardBrowsers = new Map<string, BrowserWindow>()
 const dashboardPages = new Set<number>()
+/** Each dashboard window's own tray count and app badge, by its page's webContents id, and the main window's tray count. */
+const dashboardCounts = new Map<number, { waiting: number; badge: number }>()
+let mainWaiting = 0
 /** The dashboard on screen. */
 let shownHost: string | null = null
 /** The other dashboard a window's chat is on; null for the one on screen. */
@@ -500,7 +503,7 @@ function rememberChatWindowsSoon(): void {
   if (rememberTimer) clearTimeout(rememberTimer)
   rememberTimer = setTimeout(() => {
     rememberTimer = null
-    if (!reopenListTaken) writeOpenChatWindows(chatWindowsForNextLaunch())
+    if (!reopenListTaken) writeWindowsForNextLaunch()
   }, 400)
 }
 
@@ -509,8 +512,44 @@ function keepChatWindowsForNextLaunch(): void {
   if (reopenListTaken) return
   if (rememberTimer) clearTimeout(rememberTimer)
   rememberTimer = null
-  writeOpenChatWindows(chatWindowsForNextLaunch())
+  writeWindowsForNextLaunch()
   reopenListTaken = true
+}
+
+/** Both lists the next launch reopens: the chat windows' and the dashboard windows' (stage 2b), under the same switch. */
+function writeWindowsForNextLaunch(): void {
+  writeOpenChatWindows(chatWindowsForNextLaunch())
+  writeOpenDashboardWindows(dashboardWindowsToKeep())
+}
+
+/**
+ * Dashboard windows reopen too (stage 2b of a window per Hermes, Eric 2026-12-06): each Hermes that had a window at
+ * the quit gets it back, where it was, once the main window shows a dashboard; their chat windows follow, as their
+ * Hermes is then kept. A Hermes no longer saved, or the one the main window opens on, is left out.
+ */
+let dashboardReopenWaiting: DashboardReopen[] | null = null
+
+function dashboardWindowsWaiting(): DashboardReopen[] {
+  dashboardReopenWaiting ??= reopenChatWindowsOn() ? readOpenDashboardWindows(MAX_KEPT) : []
+  return dashboardReopenWaiting
+}
+
+function dashboardWindowsToKeep(): DashboardReopen[] {
+  if (!reopenChatWindowsOn()) return []
+  const open = [...dashboardBrowsers].flatMap(([url, window]) => {
+    const place = placeNow(window)
+    return [{ url, ...(place ? { place } : {}) }]
+  })
+  return dashboardWindowsForNextLaunch(open, dashboardWindowsWaiting(), savedUrls(), MAX_KEPT)
+}
+
+function reopenWaitingDashboardWindows(): void {
+  if (!mainWindowShown || !shownHost || reopenListTaken) return
+  const waiting = dashboardWindowsWaiting()
+  if (!waiting.length) return
+  dashboardReopenWaiting = []
+  for (const entry of dashboardWindowsDue(waiting, shownHost, savedUrls())) openDashboardWindow(entry.url, entry.place)
+  rememberChatWindowsSoon()
 }
 
 /**
@@ -612,9 +651,8 @@ function keptShownTo(contentsId: number, hosts: KeptHost[]): KeptHost[] {
  * beside the one on screen while that window is open. The one on screen brings the main window forward, and one with
  * a window brings that one; false for a Hermes that isn't saved, or once the kept cap is full.
  */
-function openDashboardWindow(url: string): boolean {
-  const saved = (hostStore.list?.() ?? []).map(h => h.url)
-  const where = dashboardWindowFor(url, { shown: shownHost, open: [...dashboardBrowsers.keys()], saved })
+function openDashboardWindow(url: string, reopen?: WindowPlace): boolean {
+  const where = dashboardWindowFor(url, { shown: shownHost, open: [...dashboardBrowsers.keys()], saved: savedUrls() })
   if (where === 'main') {
     showWindow()
     return true
@@ -633,18 +671,43 @@ function openDashboardWindow(url: string): boolean {
   // Dashboard windows come before the combined group in what's kept, so only their own count is capped.
   if (dashboardBrowsers.size >= MAX_KEPT) return false
   const label = (hostStore.list?.() ?? []).find(h => h.url === url)?.name
-  const window = createDashboardWindow(url, label, () => {
+  const window = createDashboardWindow(url, label, reopen)
+  const id = window.webContents.id
+  window.on('closed', () => {
     if (dashboardBrowsers.get(url) === window) dashboardBrowsers.delete(url)
     dashboardPages.delete(id)
+    dashboardCounts.delete(id)
+    showWindowsWaiting()
     keptHosts.sync(connection.current())
+    rememberChatWindowsSoon()
   })
-  const id = window.webContents.id
   dashboardBrowsers.set(url, window)
   dashboardPages.add(id)
   windowHosts.set(id, url)
   watchDockedChats(window)
   keptHosts.sync(connection.current())
+  rememberChatWindowsSoon()
   return true
+}
+
+/** The saved Hermes' addresses. */
+function savedUrls(): string[] {
+  return (hostStore.list?.() ?? []).map(h => h.url)
+}
+
+/**
+ * The tray's count and the app badge sum every window's (stage 2b): the main window's, and each dashboard window's
+ * own but for a Hermes the main window already counts. The main window adds the badge's share, as it draws the number.
+ */
+function showWindowsWaiting(): void {
+  const combined = (hostStore.list?.() ?? []).filter(h => h.combined).map(h => h.url)
+  const counts = [...dashboardCounts].flatMap(([id, count]) => {
+    const host = windowHosts.get(id)
+    return host ? [{ host, ...count }] : []
+  })
+  const extra = windowsWaiting(counts, combined)
+  tray.setWaiting(mainWaiting + extra.waiting)
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.windowsBadge, extra.badge)
 }
 
 /**
@@ -725,6 +788,7 @@ const connection = new Connection({
     sendStatus(status)
     keptHosts.sync(status)
     closeStrandedDashboardWindows()
+    reopenWaitingDashboardWindows()
     reopenWaitingChatWindows()
     if (shownHost !== before) {
       // A switch keeps the chat and screen windows on the combined dashboards (the one left becomes a kept one); any other closes them.
@@ -827,7 +891,8 @@ function createWindow(): void {
   // The sign-in's start stays in the tray (issue 442): the window is made, and shows when asked for.
   window.once('show', () => {
     mainWindowShown = true
-    // The chat windows open at the last quit come back once the main window shows (issue 931).
+    // The dashboard and chat windows open at the last quit come back once the main window shows (issue 931).
+    reopenWaitingDashboardWindows()
     reopenWaitingChatWindows()
   })
   // Windows shutting down closes every window with no Quit first: the chat windows are kept before they close,
@@ -881,12 +946,28 @@ function registerIpc(): void {
     if (rebuildMenu(isMac, recordingIn !== null)) Menu.setApplicationMenu(macMenu())
   })
   ipcMain.handle(IPC.requests, event => connectionOf(event.sender.id)?.requests() ?? [])
-  // The tray's count and the app's number are the main window's (a dashboard window's waits join them in a later stage).
+  // The tray's count and the app's number sum every window's: a dashboard window's join the main window's (showWindowsWaiting).
   ipcMain.on(IPC.setWaiting, (event, count: number) => {
-    if (!dashboardPages.has(event.sender.id)) tray.setWaiting(Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0)
+    const clean = Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0
+    const id = event.sender.id
+    if (dashboardPages.has(id)) dashboardCounts.set(id, { waiting: clean, badge: dashboardCounts.get(id)?.badge ?? 0 })
+    else mainWaiting = clean
+    showWindowsWaiting()
   })
   ipcMain.on(IPC.setBadge, (event, count: unknown, image: unknown) => {
-    if (!dashboardPages.has(event.sender.id)) setAppBadge(cleanCount(count), cleanImage(image), mainWindow)
+    const id = event.sender.id
+    if (!dashboardPages.has(id)) {
+      setAppBadge(cleanCount(count), cleanImage(image), mainWindow)
+      return
+    }
+    dashboardCounts.set(id, { waiting: dashboardCounts.get(id)?.waiting ?? 0, badge: cleanCount(count) })
+    showWindowsWaiting()
+  })
+  // New Window and Settings from a dashboard window are the main window's: it comes forward and does them there.
+  ipcMain.on(IPC.toMainWindow, (_event, action: unknown) => {
+    if (action !== 'new-window' && action !== 'settings') return
+    showWindow()
+    sendCommand(action)
   })
   ipcMain.on(IPC.windowShow, () => showWindow())
   ipcMain.on(IPC.language, event => {
@@ -1090,8 +1171,11 @@ function registerIpc(): void {
   ipcMain.handle(IPC.setReopenChatWindows, (_event, on: unknown) => {
     if (typeof on !== 'boolean' || !chooseReopenChatWindows(on)) return false
     // Off forgets the list; on starts it from the windows open now.
-    if (!on) reopenWaiting = []
-    writeOpenChatWindows(chatWindowsForNextLaunch())
+    if (!on) {
+      reopenWaiting = []
+      dashboardReopenWaiting = []
+    }
+    writeWindowsForNextLaunch()
     return true
   })
   ipcMain.handle(IPC.chatWindowOf, (_event, sessionId: unknown, show: unknown, storedIds: unknown) => {
@@ -1913,6 +1997,12 @@ function railSectionLabel(section: RailSection): string {
 
 function macMenu(): Menu {
   const command = (action: MenuAction) => () => {
+    // A dashboard window in front takes its own commands (New Chat, Search, the sections…); New Window is the main window's.
+    const front = BrowserWindow.getFocusedWindow()
+    if (action !== 'new-window' && front && !front.isDestroyed() && dashboardPages.has(front.webContents.id)) {
+      front.webContents.send(IPC.menu, action)
+      return
+    }
     showWindow()
     sendCommand(action)
   }
@@ -1958,6 +2048,7 @@ function macMenu(): Menu {
       label: t('File'),
       submenu: [
         { label: t('New Chat'), accelerator: 'Cmd+N', click: command('new-chat') },
+        { label: t('New Window'), accelerator: 'Cmd+Shift+N', click: command('new-window') },
         { label: t('Search'), accelerator: 'Cmd+F', click: command('search') },
         { type: 'separator' },
         { role: 'close' }
