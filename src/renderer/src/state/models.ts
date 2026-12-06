@@ -11,6 +11,7 @@ export interface ModelProviderRow {
   models?: string[]
   is_current?: boolean | null
   unavailable_models?: string[] | null
+  aliases?: string[] | null
 }
 
 /** Lowest first; Hermes turns reasoning off with "none". */
@@ -106,6 +107,33 @@ export function typedModelProviders(providers: ModelProviderRow[], id: string, p
   const offered = providers.filter(provider => !(provider.models ?? []).some(model => model.toLowerCase() === wanted))
   const first = preferred ? offered.find(provider => provider.slug === preferred) : undefined
   return first ? [first, ...offered.filter(provider => provider !== first)] : offered
+}
+
+/**
+ * `model.options` lists a provider only when Hermes can detect its
+ * credentials, so a chat can run on one it leaves out (an external-process
+ * plugin) and the model it runs on has no row to check (hermes-conduit issue
+ * 3595, desktop#1392). The chat's model is folded in: a provider missing from
+ * the list gets a one-model row, first, and an empty one is seeded with it,
+ * keeping what Hermes said about it. A populated row that lacks the model is
+ * left alone, since Hermes filtered it deliberately. A bare `custom` is
+ * skipped: its endpoint isn't part of a picker row, so a same-named row can't
+ * be told from another endpoint's.
+ */
+export function providersIncludingCurrent(
+  providers: ModelProviderRow[],
+  model: string | null | undefined,
+  provider: string | null | undefined
+): ModelProviderRow[] {
+  const slug = provider?.trim() ?? ''
+  const id = model?.trim() ?? ''
+  if (!slug || !id || slug.toLowerCase() === 'custom') return providers
+  const wanted = slug.toLowerCase()
+  const index = providers.findIndex(row => [row.slug, row.name, ...(row.aliases ?? [])].some(name => name.toLowerCase() === wanted))
+  if (index < 0) return [{ slug, name: slug, models: [id] }, ...providers]
+  const row = providers[index]!
+  if (row.models?.length) return providers
+  return providers.map((other, i) => (i === index ? { ...row, models: [id] } : other))
 }
 
 /** A provider's models less the ones Hermes lists as unavailable: the only ones any list shows. */

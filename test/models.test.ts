@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { groupModels, reasoningLabel, reasoningTitle, typedModelId, typedModelProviders } from '../src/renderer/src/state/models'
+import { groupModels, providersIncludingCurrent, reasoningLabel, reasoningTitle, typedModelId, typedModelProviders } from '../src/renderer/src/state/models'
 import { chatSettings } from '../src/renderer/src/state/useChat'
 
 describe('the Model panel', () => {
@@ -58,5 +58,40 @@ describe('a typed model id (hermes-conduit issue 2841)', () => {
     expect(typedModelProviders(providers, 'gpt-5-preview').map(p => p.slug)).toEqual(['openai', 'deepinfra', 'custom:lab'])
     expect(typedModelProviders(providers, 'gpt-5-preview', 'custom:lab').map(p => p.slug)).toEqual(['custom:lab', 'openai', 'deepinfra'])
     expect(typedModelProviders(providers, 'GPT-5', 'openai').map(p => p.slug)).toEqual(['deepinfra', 'custom:lab'])
+  })
+})
+
+describe('a provider Hermes’ answer leaves out (desktop#1392)', () => {
+  const gemini = { slug: 'gemini', name: 'Gemini', models: ['gemini-4-hydrogen'] }
+  const plugin = 'antigravity-subscription-directsdk'
+
+  it('gets a one-model row for the model the chat runs on, first in the list', () => {
+    const merged = providersIncludingCurrent([gemini], ' gemini-3.8-flash-high ', ` ${plugin} `)
+    expect(merged).toEqual([{ slug: plugin, name: plugin, models: ['gemini-3.8-flash-high'] }, gemini])
+    expect(groupModels(merged, 'flash')).toEqual([{ slug: plugin, name: plugin, models: ['gemini-3.8-flash-high'] }])
+    // Nothing listed yet still gives the chat's model its row.
+    expect(providersIncludingCurrent([], 'gemini-3.8-flash-high', plugin)).toEqual([{ slug: plugin, name: plugin, models: ['gemini-3.8-flash-high'] }])
+  })
+
+  it('seeds an empty row, found by slug, name or alias, and keeps what Hermes said about it', () => {
+    const skeleton = { slug: plugin, name: 'Antigravity Subscription DirectSDK', aliases: ['antigravity-direct'], models: [], is_current: true }
+    const rows = [skeleton]
+    const seeded = providersIncludingCurrent(rows, 'gemini-3.8-flash', ' Antigravity-Direct ')
+    expect(seeded).toEqual([{ ...skeleton, models: ['gemini-3.8-flash'] }])
+    expect(skeleton.models).toEqual([])
+    expect(providersIncludingCurrent([skeleton], 'gemini-3.8-flash', 'Antigravity Subscription DirectSDK')[0]?.models).toEqual(['gemini-3.8-flash'])
+  })
+
+  it('leaves a populated row that lacks the model as Hermes filtered it', () => {
+    const rows = [gemini]
+    expect(providersIncludingCurrent(rows, 'gemini-4-neon', 'Gemini ')).toBe(rows)
+  })
+
+  it('adds nothing without a usable selection, or for a bare custom provider', () => {
+    const rows = [{ slug: 'custom:relay', name: 'Relay', models: [] }]
+    expect(providersIncludingCurrent(rows, 'm', '')).toBe(rows)
+    expect(providersIncludingCurrent(rows, ' ', plugin)).toBe(rows)
+    expect(providersIncludingCurrent(rows, 'm', ' Custom ')).toBe(rows)
+    expect(providersIncludingCurrent(rows, undefined, null)).toBe(rows)
   })
 })
