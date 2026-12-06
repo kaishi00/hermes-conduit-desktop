@@ -273,13 +273,72 @@ function tightest(list: QuotaWindow[]): QuotaSummary | null {
   return best ? { left: 1 - windowFraction(best), resetsAt: best.resetsAt } : null
 }
 
+function stillAhead(at: number | undefined, now: number): boolean {
+  return at === undefined || at > now
+}
+
+function liveLimit(limit: RateLimit | null, now: number): RateLimit | null {
+  if (!limit) return null
+  if (limit.scope === 'account') return stillAhead(limit.resetsAt, now) ? limit : null
+  const models = limit.models.filter(model => stillAhead(model.resetsAt, now))
+  return models.length ? { scope: 'models', models } : null
+}
+
+function liveAccount(account: QuotaAccount, now: number): QuotaAccount {
+  const expired = account.resetsAt !== undefined && account.resetsAt <= now
+  return {
+    ...account,
+    windows: account.windows.filter(window => stillAhead(window.resetsAt, now)),
+    state: account.state === 'limited' && expired ? 'unknown' : account.state,
+    resetsAt: expired ? undefined : account.resetsAt
+  }
+}
+
 /**
- * The phone's ProviderQuota.summary: how much is left of the tightest window,
- * or that the provider is limited. A pool counts the account Hermes can still
- * use with the most left; a window on one model family counts only when the
- * provider has no other. Null when nothing usable is reported.
+ * The quota still in force at `now`. A window or a rate limit whose reset
+ * has passed has rolled over: Hermes can keep serving the snapshot from
+ * before that reset. A limit or window with no reset stays. A pool account
+ * marked limited only until a time that has passed isn't limited.
  */
-export function quotaSummary(quota: ProviderQuota): QuotaSummary | null {
+export function liveQuota(quota: ProviderQuota, now = Date.now()): ProviderQuota {
+  return {
+    ...quota,
+    windows: quota.windows.filter(window => stillAhead(window.resetsAt, now)),
+    accounts: quota.accounts.map(account => liveAccount(account, now)),
+    limit: liveLimit(quota.limit, now)
+  }
+}
+
+/** The soonest reset still ahead, so an open panel can redraw when it lifts. */
+export function nextQuotaReset(quotas: readonly ProviderQuota[] | null | undefined, now = Date.now()): number | undefined {
+  if (!quotas) return undefined
+  const times: number[] = []
+  for (const quota of quotas) {
+    for (const window of quota.windows) if (window.resetsAt !== undefined && window.resetsAt > now) times.push(window.resetsAt)
+    for (const account of quota.accounts) {
+      if (account.resetsAt !== undefined && account.resetsAt > now) times.push(account.resetsAt)
+      for (const window of account.windows) if (window.resetsAt !== undefined && window.resetsAt > now) times.push(window.resetsAt)
+    }
+    if (quota.limit?.scope === 'account' && quota.limit.resetsAt !== undefined && quota.limit.resetsAt > now) times.push(quota.limit.resetsAt)
+    if (quota.limit?.scope === 'models') {
+      for (const model of quota.limit.models) if (model.resetsAt !== undefined && model.resetsAt > now) times.push(model.resetsAt)
+    }
+  }
+  return times.length ? Math.min(...times) : undefined
+}
+
+/**
+ * The phone's ProviderQuota.summary: how much is left of the tightest window
+ * still in force, or that the provider is limited. A pool counts the account
+ * Hermes can still use with the most left; a window on one model family
+ * counts only when the provider has no other. Null when nothing usable is
+ * reported. A reset that has passed is left out first.
+ */
+export function quotaSummary(quota: ProviderQuota, now = Date.now()): QuotaSummary | null {
+  return summaryOf(liveQuota(quota, now))
+}
+
+function summaryOf(quota: ProviderQuota): QuotaSummary | null {
   if (quota.limit?.scope === 'account') return { left: null, resetsAt: quota.limit.resetsAt }
   const own = tightest(quota.windows)
   if (own) return own
@@ -292,9 +351,13 @@ export function quotaSummary(quota: ProviderQuota): QuotaSummary | null {
     if (!best || (s.left ?? 0) > (best.left ?? 0) || ((s.left ?? 0) === (best.left ?? 0) && (s.resetsAt ?? Infinity) < (best.resetsAt ?? Infinity))) best = s
   }
   if (best) return best
+  // Nothing left to use, and an account is still limited: the pool is, until
+  // the soonest of those. One whose limit has passed doesn't free a sibling.
   const signedIn = quota.accounts.filter(a => a.state !== 'unavailable')
-  if (signedIn.length && signedIn.every(a => a.state === 'limited')) {
-    const times = signedIn.map(a => a.resetsAt).filter((at): at is number => at !== undefined)
+  const stillLimited = signedIn.filter(a => a.state === 'limited')
+  const blocked = stillLimited.length > 0 && signedIn.every(a => a.state === 'limited' || (a.state === 'unknown' && a.windows.length === 0))
+  if (blocked) {
+    const times = stillLimited.map(a => a.resetsAt).filter((at): at is number => at !== undefined)
     return { left: null, resetsAt: times.length ? Math.min(...times) : undefined }
   }
   return null
@@ -326,7 +389,7 @@ export function quotaLine(summary: QuotaSummary, now = Date.now()): { text: stri
 /** A model list's provider row's quota line, from the catalog's raw row; null when it reports none. */
 export function providerQuotaLine(row: unknown, now = Date.now()): { text: string; tone: 'plain' | 'low' | 'out' } | null {
   const quota = row && typeof row === 'object' ? quotaFromRow(row as Row) : null
-  const summary = quota ? quotaSummary(quota) : null
+  const summary = quota ? quotaSummary(quota, now) : null
   return summary ? quotaLine(summary, now) : null
 }
 

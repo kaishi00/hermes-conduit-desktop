@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { providerQuotaLine, quotaLine, quotaSummary, type ProviderQuota } from '../src/renderer/src/state/usage'
+import { liveQuota, providerQuotaLine, quotaLine, quotaSummary, type ProviderQuota } from '../src/renderer/src/state/usage'
 
 const quota = (over: Partial<ProviderQuota>): ProviderQuota => ({ slug: 'p', title: 'P', windows: [], accounts: [], limit: null, ...over })
 const NOW = Date.parse('2026-11-20T12:00:00Z')
@@ -14,7 +14,8 @@ describe("a model list's provider quota", () => {
             { label: 'Weekly', usedPercent: 60, modelScoped: false, resetsAt: 5 },
             { label: 'Opus', usedPercent: 95, modelScoped: true }
           ]
-        })
+        }),
+        0
       )
     ).toEqual({ left: 0.4, resetsAt: 5 })
     expect(quotaSummary(quota({ windows: [{ label: 'Opus', usedPercent: 90, modelScoped: true }] }))?.left).toBeCloseTo(0.1)
@@ -35,10 +36,11 @@ describe("a model list's provider quota", () => {
             { id: 'b', label: '', state: 'limited', windows: [], resetsAt: 7 },
             { id: 'c', label: '', state: 'unavailable', windows: [] }
           ]
-        })
+        }),
+        0
       )
     ).toEqual({ left: null, resetsAt: 7 })
-    expect(quotaSummary(quota({ limit: { scope: 'account', resetsAt: 3 } }))).toEqual({ left: null, resetsAt: 3 })
+    expect(quotaSummary(quota({ limit: { scope: 'account', resetsAt: 3 } }), 0)).toEqual({ left: null, resetsAt: 3 })
     expect(quotaSummary(quota({}))).toBeNull()
   })
 
@@ -53,5 +55,33 @@ describe("a model list's provider quota", () => {
   it('reads a catalog row as Hermes sends it, and nothing from a row without usage', () => {
     expect(providerQuotaLine({ slug: 'openai-codex', name: 'ChatGPT', usage: { windows: [{ label: 'Weekly', used_percent: 4 }] } }, NOW)?.text).toBe('96% left')
     expect(providerQuotaLine({ slug: 'zai', name: 'Z.AI', models: ['glm'] }, NOW)).toBeNull()
+  })
+
+  it('drops a window and a rate limit whose reset has passed, and keeps one with no time', () => {
+    const past = NOW - 13 * 3_600_000
+    const future = NOW + 5 * 86_400_000
+    const spent = quota({
+      windows: [
+        { label: 'Session', usedPercent: 100, modelScoped: false, resetsAt: past },
+        { label: 'Weekly', usedPercent: 53, modelScoped: false, resetsAt: future }
+      ],
+      limit: { scope: 'account', resetsAt: past }
+    })
+    expect(liveQuota(spent, NOW).windows.map(w => w.label)).toEqual(['Weekly'])
+    expect(liveQuota(spent, NOW).limit).toBeNull()
+    expect(quotaSummary(spent, NOW)).toEqual({ left: 0.47, resetsAt: future })
+    expect(quotaSummary(quota({ limit: { scope: 'account' } }), NOW)).toEqual({ left: null, resetsAt: undefined })
+    expect(
+      liveQuota(quota({ limit: { scope: 'models', models: [{ model: 'old', resetsAt: past }, { model: 'new', resetsAt: future }, { model: 'open' }] } }), NOW).limit
+    ).toEqual({ scope: 'models', models: [{ model: 'new', resetsAt: future }, { model: 'open' }] })
+
+    const pool = quota({
+      accounts: [
+        { id: 'a', label: 'Still', state: 'limited', windows: [], resetsAt: future },
+        { id: 'b', label: 'Done', state: 'limited', windows: [{ label: 'Session', usedPercent: 100, modelScoped: false, resetsAt: past }], resetsAt: past }
+      ]
+    })
+    expect(quotaSummary(pool, NOW)).toEqual({ left: null, resetsAt: future })
+    expect(quotaSummary(quota({ accounts: [{ id: 'a', label: '', state: 'limited', windows: [], resetsAt: past }] }), NOW)).toBeNull()
   })
 })

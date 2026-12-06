@@ -161,7 +161,7 @@ export function ContextPanel({ chat, profile, running, onClose, onCompress, onAl
           </button>
           <span className="meta">{t('Summarizes older messages so the chat has room again. The chat and its memory stay.')}</span>
         </div>
-        {plan.inUse || plan.others.length ? <PlanLimits inUse={plan.inUse} others={plan.others} onAllUsage={onAllUsage} /> : null}
+        {plan.inUse || plan.others.length ? <PlanLimits inUse={plan.inUse} others={plan.others} now={plan.now} onAllUsage={onAllUsage} /> : null}
         <section className="job-section">
           <h3>{t('Usage')}</h3>
           {usage.kind === 'loading' ? <span className="meta">{t('Loading…')}</span> : null}
@@ -201,20 +201,20 @@ function UsageTile({ label, value, cost }: { label: string; value: string; cost?
  * that reports a quota on one line, as its model list row says it; Settings
  * > Usage has the rest. Only providers that report one are drawn.
  */
-function PlanLimits({ inUse, others, onAllUsage }: { inUse: ProviderQuota | null; others: ProviderQuota[]; onAllUsage?: () => void }) {
+function PlanLimits({ inUse, others, now, onAllUsage }: { inUse: ProviderQuota | null; others: ProviderQuota[]; now: number; onAllUsage?: () => void }) {
   const language = locale()
   return (
     <section className="job-section plan-limits">
       <h3>{t('Plan limits')}</h3>
       {inUse ? (
         <div className="plan-limits-in-use">
-          <Quota quota={inUse} language={language} />
+          <Quota quota={inUse} language={language} now={now} />
           <span className="meta">{t('In this chat')}</span>
         </div>
       ) : null}
       {others.map(quota => {
-        const summary = quotaSummary(quota)
-        const line = summary ? quotaLine(summary) : null
+        const summary = quotaSummary(quota, now)
+        const line = summary ? quotaLine(summary, now) : null
         return (
           <div key={quota.slug} className="plan-limits-row">
             <ProviderLogo slug={quota.slug} title={quota.title} />

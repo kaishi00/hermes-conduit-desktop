@@ -1,5 +1,5 @@
 import { t } from '@shared/i18n'
-import { absoluteLabel, accountStateText, percentLabel, relativeLabel, windowFraction, type ProviderQuota, type QuotaWindow } from '../state/usage'
+import { absoluteLabel, accountStateText, liveQuota, percentLabel, relativeLabel, windowFraction, type ProviderQuota, type QuotaWindow } from '../state/usage'
 import { ProviderLogo } from './ProviderLogo'
 
 /**
@@ -7,7 +7,7 @@ import { ProviderLogo } from './ProviderLogo'
  * window with when it resets, and a pool's accounts. The Context panel draws
  * the chat's provider with it too (hermes-conduit issue 3847).
  */
-export function WindowBar({ window: w, language }: { window: QuotaWindow; language?: string }) {
+export function WindowBar({ window: w, language, now = Date.now() }: { window: QuotaWindow; language?: string; now?: number }) {
   const fraction = windowFraction(w)
   return (
     <div className="usage-window">
@@ -25,24 +25,26 @@ export function WindowBar({ window: w, language }: { window: QuotaWindow; langua
       >
         <span style={{ width: `${fraction * 100}%` }} />
       </div>
-      {w.resetsAt ? <div className="meta">{t('Resets {time}', { time: relativeLabel(w.resetsAt, Date.now(), language) })}</div> : null}
+      {w.resetsAt ? <div className="meta">{t('Resets {time}', { time: relativeLabel(w.resetsAt, now, language) })}</div> : null}
     </div>
   )
 }
 
-export function Quota({ quota, language }: { quota: ProviderQuota; language?: string }) {
+export function Quota({ quota, language, now = Date.now() }: { quota: ProviderQuota; language?: string; now?: number }) {
+  const shown = liveQuota(quota, now)
+  if (!shown.limit && shown.windows.length === 0 && shown.accounts.length === 0) return null
   return (
     <div className="usage-quota">
       <strong className="usage-quota-title">
-        <ProviderLogo slug={quota.slug} title={quota.title} />
-        {quota.title}
+        <ProviderLogo slug={shown.slug} title={shown.title} />
+        {shown.title}
       </strong>
-      {quota.limit?.scope === 'account' ? (
+      {shown.limit?.scope === 'account' ? (
         <div className="usage-limit">
-          {quota.limit.resetsAt ? t('Rate limited until {time}', { time: absoluteLabel(quota.limit.resetsAt, language) }) : t('Rate limited')}
+          {shown.limit.resetsAt ? t('Rate limited until {time}', { time: absoluteLabel(shown.limit.resetsAt, language) }) : t('Rate limited')}
         </div>
-      ) : quota.limit?.scope === 'models' ? (
-        quota.limit.models.map(entry => (
+      ) : shown.limit?.scope === 'models' ? (
+        shown.limit.models.map(entry => (
           <div key={entry.model} className="usage-limit">
             {entry.resetsAt
               ? t('{model} limited until {time}', { model: entry.model, time: absoluteLabel(entry.resetsAt, language) })
@@ -50,10 +52,10 @@ export function Quota({ quota, language }: { quota: ProviderQuota; language?: st
           </div>
         ))
       ) : null}
-      {quota.windows.map(w => (
-        <WindowBar key={w.label} window={w} language={language} />
+      {shown.windows.map(w => (
+        <WindowBar key={w.label} window={w} language={language} now={now} />
       ))}
-      {quota.accounts.map((account, index) => {
+      {shown.accounts.map((account, index) => {
         const state = accountStateText(account, language)
         return (
           <div key={account.id} className="usage-account">
@@ -62,7 +64,7 @@ export function Quota({ quota, language }: { quota: ProviderQuota; language?: st
               {state ? <span className={account.state === 'limited' ? 'usage-limit' : 'meta'}>{state}</span> : null}
             </div>
             {account.windows.map(w => (
-              <WindowBar key={w.label} window={w} language={language} />
+              <WindowBar key={w.label} window={w} language={language} now={now} />
             ))}
           </div>
         )

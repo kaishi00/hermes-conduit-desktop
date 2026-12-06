@@ -14,7 +14,7 @@
 import { useEffect, useState } from 'react'
 import { gateway } from '../gateway'
 import { answerKeeper, keptAnswer, keptAt, keptAnswersHost } from './keptAnswers'
-import { parseQuotas, quotaLine, quotaSummary, type ProviderQuota } from './usage'
+import { nextQuotaReset, parseQuotas, quotaLine, quotaSummary, type ProviderQuota } from './usage'
 
 /** Where the quotas' `model.options` answer is kept: an RPC, so a name of its own. Settings > Usage keeps it here too. */
 export const quotasKey = (profile?: string) => `rpc:model.options:quotas:${profile || 'default'}`
@@ -118,7 +118,20 @@ export function usePlanLimits(profile: string | undefined, provider: string | un
   }, [profile, provider, turn, freshMs, enabled])
   const quotas = held.profile === profile ? held.quotas : keptQuotas(profile)
   const { inUse, others } = planLimitsFor(enabled ? quotas : null, provider)
-  return { inUse, others, alert: planAlert(inUse) }
+  const now = useRefreshAtQuotaReset(enabled ? quotas : null)
+  return { inUse, others, alert: planAlert(inUse, now), now }
+}
+
+/** Redraws when the soonest reset still ahead arrives, so an open panel clears a limit that has passed. */
+export function useRefreshAtQuotaReset(quotas: readonly ProviderQuota[] | null | undefined): number {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const next = nextQuotaReset(quotas, Date.now())
+    if (next === undefined) return
+    const timer = window.setTimeout(() => setNow(Date.now()), Math.max(1, next - Date.now() + 1))
+    return () => window.clearTimeout(timer)
+  }, [quotas, now])
+  return now
 }
 
 const usageListeners = new Set<() => void>()
