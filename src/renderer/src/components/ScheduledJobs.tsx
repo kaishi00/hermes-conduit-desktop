@@ -551,18 +551,29 @@ export function JobEditor({
   // Null until that dashboard has said whether it keeps change monitors and continuity.
   const [advancedRun, setAdvancedRun] = useState<boolean | null>(null)
   const [installed, setInstalled] = useState<string[] | null>(null)
+  const [skillsFailed, setSkillsFailed] = useState(false)
+  const [skillsRead, setSkillsRead] = useState(0)
   // Open on a job that already has one of these, so nothing it runs with is hidden.
   const [advancedOpen, setAdvancedOpen] = useState(hasAdvanced(original))
 
   useEffect(() => {
     let live = true
     void loadTargets(owner, host).then(list => live && setTargets(list))
-    void loadSkills(owner, host).then(list => live && setInstalled(list))
     void supportsAdvanced(host).then(answer => live && setAdvancedRun(answer))
     return () => {
       live = false
     }
-  }, [owner, host, loadTargets, loadSkills, supportsAdvanced])
+  }, [owner, host, loadTargets, supportsAdvanced])
+
+  // Read again when asked, since a failed read shows the job's own skills alone.
+  useEffect(() => {
+    let live = true
+    setSkillsFailed(false)
+    void loadSkills(owner, host).then(list => live && (setInstalled(list), setSkillsFailed(list === null)))
+    return () => {
+      live = false
+    }
+  }, [owner, host, loadSkills, skillsRead])
 
   // The profile's installed skills, with any the job named when the editor opened (a skill since removed) kept as a
   // row, so one turned off can be turned back on.
@@ -816,6 +827,12 @@ export function JobEditor({
                 </div>
               ) : installed && !skillChoices.length ? (
                 <span className="meta">{t('No skills yet')}</span>
+              ) : null}
+              {/* The list didn't load: the job's own skills still show, and the installed ones are asked for again. */}
+              {skillsFailed ? (
+                <button type="button" className="secondary" onClick={() => setSkillsRead(read => read + 1)}>
+                  {t('Try Again')}
+                </button>
               ) : null}
             </div>
           ) : null}

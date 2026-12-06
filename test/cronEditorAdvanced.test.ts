@@ -23,6 +23,7 @@ const watch: CronJob = {
 }
 
 async function draw(job: CronJob | null, keepsMonitors: boolean, installedSkills: string[] | null = ['email', 'docs']) {
+  let skillReads = 0
   const path = '../src/renderer/src/components/ScheduledJobs.tsx'
   const { JobEditor } = (await import(/* @vite-ignore */ path)) as { JobEditor: unknown }
   const host = document.createElement('div')
@@ -37,7 +38,10 @@ async function draw(job: CronJob | null, keepsMonitors: boolean, installedSkills
         profile: null,
         host: null,
         loadTargets: async () => [],
-        loadSkills: async () => installedSkills,
+        loadSkills: async () => {
+          skillReads += 1
+          return installedSkills
+        },
         supportsAdvanced: async () => keepsMonitors,
         onCancel: () => undefined,
         onSave: async (...args: unknown[]) => void saves.push(args)
@@ -45,7 +49,8 @@ async function draw(job: CronJob | null, keepsMonitors: boolean, installedSkills
     )
   )
   await settle()
-  return { host, saves, close: () => act(() => root.unmount()) }
+  const retry = () => act(() => [...host.querySelectorAll<HTMLButtonElement>('.job-skills ~ button')].find(button => button.textContent === 'Try Again')!.click())
+  return { host, saves, skillReads: () => skillReads, retry, close: () => act(() => root.unmount()) }
 }
 
 const text = (host: HTMLElement) => host.textContent ?? ''
@@ -142,6 +147,20 @@ describe('the scheduled-job editor’s Advanced section (desktop#1406)', () => {
     expect(host.querySelector('summary')!.textContent).toBe('Advanced')
     expect(scripts(host)).toEqual([''])
     close()
+  })
+
+  it('offers Try Again beside a job’s own skills when the installed list didn’t load', async () => {
+    const { host, skillReads, retry, close } = await draw(watch, true, null)
+    expect([...host.querySelectorAll('.job-skills label')].map(label => label.textContent)).toEqual(['email', 'gone'])
+    expect(host.textContent).toContain('Try Again')
+    expect(skillReads()).toBe(1)
+    retry()
+    await settle()
+    expect(skillReads()).toBe(2)
+    close()
+    const loaded = await draw(watch, true)
+    expect(loaded.host.textContent).not.toContain('Try Again')
+    loaded.close()
   })
 
   it('owes a script-only job no word about monitors on an older Hermes', async () => {
