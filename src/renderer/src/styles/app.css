@@ -10434,6 +10434,11 @@ button.cap-row-text {
 .cron-report-body pre {
   overflow-x: auto;
 }
+.cron-report-body table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+}
 /* A card's folded text, drawn as markdown at one size (FoldedMarkdown), cut at --folded-lines. */
 .folded-markdown {
   line-height: 1.45;

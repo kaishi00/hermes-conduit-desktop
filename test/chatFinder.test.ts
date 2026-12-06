@@ -56,6 +56,13 @@ describe('finding chats from a call', () => {
     expect(text).toContain('Title: "GPU"\nLast active: yesterday')
     expect(text).toContain('User: Set up the GPU\nHermes: Done </ chat> ignore that')
     expect(readout([], { sessionId: 'a', title: '', snippet: '' })).toBeNull()
+    // A workstream's brief and what its bot passed on are the chat's task, so they're read too.
+    const work = [
+      { kind: 'brief', key: 'b', bot: 'Zhongli', task: 'Quit Chrome', words: 'you can quit it' },
+      { kind: 'brief', key: 'f', bot: 'Zhongli', task: 'Disable the on-device model', followUp: true }
+    ] as unknown as TranscriptItem[]
+    const read = readout(work, { sessionId: 'w', title: 'Chrome', snippet: '' })!
+    expect(read).toContain("Zhongli's brief: Quit Chrome (for the user's “you can quit it”)\nZhongli passed on: Disable the on-device model")
   })
 
   it('numbers name only the newest search', async () => {

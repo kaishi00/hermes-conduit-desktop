@@ -190,9 +190,12 @@ export function searchResult(matches: ChatMatch[], now = new Date()): Record<str
 /** A found chat's text turns for the model, the newest kept within the budget, fenced as data. */
 export function readout(items: TranscriptItem[], match: ChatMatch, now = new Date()): string | null {
   const turns = items.flatMap(item =>
-    (item.kind === 'user' || item.kind === 'assistant') && item.text.trim()
-      ? [`${item.kind === 'user' ? 'User' : 'Hermes'}: ${namingFiles(item.text.trim())}`]
-      : []
+    item.kind === 'brief'
+      ? // A workstream's brief, or what its bot passed on after it: the task the chat is about, in the bot's words.
+        [`${item.bot}${item.followUp ? ' passed on' : "'s brief"}: ${namingFiles(item.task.trim())}${item.words ? ` (for the user's “${item.words}”)` : ''}`]
+      : (item.kind === 'user' || item.kind === 'assistant') && item.text.trim()
+        ? [`${item.kind === 'user' ? 'User' : 'Hermes'}: ${namingFiles(item.text.trim())}`]
+        : []
   )
   if (!turns.length) return null
   const kept: string[] = []

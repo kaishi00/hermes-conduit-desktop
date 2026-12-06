@@ -135,6 +135,17 @@ describe('what the coordinating bot passes on after the brief', () => {
     expect(items).toEqual([expect.objectContaining({ kind: 'brief', bot: 'Zhongli', followUp: true, words: 'you can quit it' })])
     const live = play([{ type: 'user.message', payload: { text: followUp } }])
     expect(live.items).toEqual([expect.objectContaining({ kind: 'brief', followUp: true })])
+
+  })
+
+  it("drops a reaction on the card's row rather than putting it on another message", () => {
+    const stored = { ...emptyTranscript, items: fromHistory([
+      { role: 'user', text: followUp, row_id: 3 },
+      { role: 'assistant', text: 'On it.', row_id: 4 }
+    ]) }
+    const withLive = play([{ type: 'user.message', payload: { text: 'also check the flags' } }], stored)
+    const reacted = play([{ type: 'message.reaction', payload: { row_id: 3, role: 'user', reactions: [{ emoji: '👍', author: 'agent' }] } }], withLive)
+    expect(reacted).toBe(withLive)
   })
 })
 

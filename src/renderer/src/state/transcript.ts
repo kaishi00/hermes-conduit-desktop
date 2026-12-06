@@ -880,6 +880,9 @@ export function applyEvent(state: TranscriptState, event: { type: string; payloa
       const reactions = reactionsFrom(payload.reactions)
       const known = state.items.find(i => (i.kind === 'assistant' || i.kind === 'user') && i.rowId === rowId)
       if (known) return setReactions(state, known.key, reactions)
+      // A stored row drawn as a card (a brief, what its bot passed on, a job report) shows no reactions: one on it
+      // is dropped here rather than falling to the newest row-less message, which isn't the row reacted to.
+      if (state.items.some(i => i.key === `row-${rowId}`)) return state
       const role = str(payload.role)
       if (role !== 'assistant' && role !== 'user') return state
       const live = [...state.items].reverse().find(i => i.kind === role && !i.rowId && !(i.kind === 'user' && i.pending))
