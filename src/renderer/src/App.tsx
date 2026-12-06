@@ -1624,7 +1624,7 @@ function Shell({
   const besideFace = useReplyFace(besideBot)
   const besideFits = besideChatFits(windowWidth, listTaken)
   const sameProfileAs = (a?: string, b?: string) => (a ?? 'default').toLowerCase() === (b ?? 'default').toLowerCase()
-  // The chats in windows of their own (up to three), from the main process.
+  // The chats in windows of their own (up to six), from the main process.
   const [chatWindowIds, setChatWindowIds] = useState<string[]>([])
   const chatWindowIdsRef = useRef(chatWindowIds)
   chatWindowIdsRef.current = chatWindowIds

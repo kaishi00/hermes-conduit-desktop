@@ -166,12 +166,12 @@ describe('combined dashboards in the main process', () => {
     await expect(h.kept.http('https://d.example', '/api/profiles')).rejects.toMatchObject({ data: { reason: 'not_connected' } })
   })
 
-  it('needs two in the group, keeps at most three beside the one on screen, and connects beside one left out', async () => {
+  it('needs two in the group, keeps at most eleven beside the one on screen, and connects beside one left out', async () => {
     const one = harness([host('https://a.example', { combined: undefined }), host('https://b.example')])
     one.kept.sync(open('https://a.example'))
     expect(one.kept.list()).toEqual([])
 
-    const urls = ['a', 'b', 'c', 'd', 'e', 'f'].map(n => `https://${n}.example`)
+    const urls = 'abcdefghijklmn'.split('').map(n => `https://${n}.example`)
     const many = harness([host('https://z.example', { combined: undefined }), ...urls.map(u => host(u))])
     many.kept.sync(open('https://z.example'))
     expect(many.kept.list().map(k => k.url)).toEqual(urls.slice(0, MAX_KEPT))

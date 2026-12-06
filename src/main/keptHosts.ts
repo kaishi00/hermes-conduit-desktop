@@ -2,8 +2,8 @@
  * Combined dashboards (the phone's AppState+CombinedDashboards.swift, stage
  * 3): the hosts switched on in Settings' Combine Dashboards, two or more,
  * are one group. Once the host on screen has connected, the group's others
- * sign in quietly beside it with what was saved for them, up to three at
- * once (four with the one on screen), and stay connected while it's in use.
+ * sign in quietly beside it with what was saved for them, up to eleven at
+ * once (twelve with the one on screen), and stay connected while it's in use.
  * The main window reads what it shows of them (Needs you) through `http`;
  * their events, requests and status go only to the chat windows open on
  * them (`connection`), which use their sockets whole. One whose sign-in is refused waits until it's
@@ -15,8 +15,12 @@ import type { Fetch } from './auth'
 import { BOTS_META_KEY } from '../shared/botsMeta'
 import type { ConnectionStatus, GatewayEventMessage, KeptHost, KeptHostState, PendingRequest } from '../shared/ipc'
 
-/** Kept beside the one on screen (stage 0's cap of four live dashboards). */
-export const MAX_KEPT = 3
+/**
+ * Kept beside the one on screen: twelve live dashboards on a computer, where the phone keeps stage 0's
+ * four for its memory and battery. A desktop runs every Hermes someone has at once (eight, Lyuseefur,
+ * 2026-12-06), and a kept host is one socket and a minute's reads.
+ */
+export const MAX_KEPT = 11
 /** What the window may ask a kept host over its socket. */
 export const KEPT_RPC_METHODS: readonly string[] = ['profiles.list', 'profiles.get_asset', 'groups.list', 'model.options']
 /**
