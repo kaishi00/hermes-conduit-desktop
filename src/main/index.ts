@@ -45,7 +45,7 @@ import { probeHost } from './auth'
 import { forgetSignInSession, openSignInWindow } from './browserSignIn'
 import { openedPageUrl, pageServed, pageUrl, registerPageScheme, servePages } from './pages'
 import { browserKey } from '../shared/sharedBrowser'
-import type { LinksOpenIn } from '../shared/ipc'
+import type { KeptHost, LinksOpenIn } from '../shared/ipc'
 import { passkeysCantOpen } from '../preload/passkeyPage'
 import { HOST_PAGE_PRIVILEGES, attachedBrowserKind, browserFrameKind, confineBrowserPage, hostPageKey, serveHostPages } from './hostPages'
 import { chooseWallpaper, copyWallpaper, hasWallpaper, pruneWallpapers, removeWallpaper } from './wallpaper'
@@ -55,7 +55,7 @@ import { confineNavigation, openLinksInConduit } from './navigation'
 import { endSocket, LiveOwners, PAGE_CLOSED, PAGE_RELOADED, replacesPage, type LiveClose } from './liveOwners'
 import { pluginRelease } from './pluginRelease'
 import { cleanHeaders } from './proxyHeaders'
-import { KeptHosts, keptRpcWritable, pinnedHostMatches } from './keptHosts'
+import { KeptHosts, keptRpcWritable, MAX_KEPT, pinnedHostMatches } from './keptHosts'
 import { readServerCertificate } from './serverCertificate'
 import { hostSpellings, isThisComputer, localSpelling, showOnComputerLabel } from './localFolders'
 import { stat, writeFile } from 'node:fs/promises'
@@ -141,6 +141,8 @@ import { naturalScroll, watchNavigateBack } from './navigateBack'
 import { flushStorageBackup, saveStorageBackup, storageBackup } from './storageBackup'
 import { checkForUpdates, downloadUpdate, installUpdate, setAutoUpdate, startUpdates, updateState } from './updates'
 import { applyOverlay, cleanCount, cleanImage, setAppBadge } from './appBadge'
+import { createDashboardWindow } from './dashboardWindows'
+import { dashboardWindowFor } from '../shared/dashboardWindows'
 
 const isMac = process.platform === 'darwin'
 /** No input for this long and Conduit isn't in use here (state/computerInUse). */
@@ -262,6 +264,13 @@ const windowHosts = new Map<number, string>()
  * and never through the one on screen.
  */
 const dockedChats = new Set<number>()
+/**
+ * Each dashboard window (the whole app on another saved Hermes, main/dashboardWindows.ts) by its Hermes, and their
+ * pages' webContents ids. A dashboard window reads through its Hermes' kept connection, as a chat window on it does,
+ * and hears every event of it, as the main window hears the one on screen's.
+ */
+const dashboardBrowsers = new Map<string, BrowserWindow>()
+const dashboardPages = new Set<number>()
 /** The dashboard on screen. */
 let shownHost: string | null = null
 /** The other dashboard a window's chat is on; null for the one on screen. */
@@ -360,7 +369,7 @@ function sendToFarWindows(url: string, channel: string, payload: unknown, sessio
   const pages = [...BrowserWindow.getAllWindows().filter(window => !window.isDestroyed()).map(window => window.webContents), ...dockedPages()]
   for (const page of pages) {
     if (farHost(page.id) !== url) continue
-    if (channel === IPC.event && !eventRouter.wants(page.id, sessionId)) continue
+    if (channel === IPC.event && !dashboardPages.has(page.id) && !eventRouter.wants(page.id, sessionId)) continue
     page.send(channel, payload)
   }
 }
@@ -588,6 +597,59 @@ function connectionOf(contentsId: number): Connection | null {
   return connection
 }
 
+/**
+ * The kept hosts a window lists beside the one it shows: the combined group's (Combine Dashboards) for every window but
+ * a dashboard window, which shows its own Hermes alone. A host kept only for its dashboard window is in no one's list.
+ */
+function keptShownTo(contentsId: number, hosts: KeptHost[]): KeptHost[] {
+  if (dashboardPages.has(contentsId)) return []
+  const combined = new Set((hostStore.list?.() ?? []).filter(h => h.combined).map(h => h.url))
+  return hosts.filter(h => combined.has(h.url))
+}
+
+/**
+ * Open in New Window on a saved Hermes (Eric, 2026-12-06): the whole app on it in a window of its own, kept connected
+ * beside the one on screen while that window is open. The one on screen brings the main window forward, and one with
+ * a window brings that one; false for a Hermes that isn't saved, or once the kept cap is full.
+ */
+function openDashboardWindow(url: string): boolean {
+  const saved = (hostStore.list?.() ?? []).map(h => h.url)
+  const where = dashboardWindowFor(url, { shown: shownHost, open: [...dashboardBrowsers.keys()], saved })
+  if (where === 'main') {
+    showWindow()
+    return true
+  }
+  const had = dashboardBrowsers.get(url)
+  if (where === 'existing' && had && !had.isDestroyed()) {
+    if (had.isMinimized()) had.restore()
+    had.show()
+    had.focus()
+    return true
+  }
+  if (where !== 'new' || !shownHost) return false
+  // Dashboard windows come before the combined group in what's kept, so only their own count is capped.
+  if (dashboardBrowsers.size >= MAX_KEPT) return false
+  const label = (hostStore.list?.() ?? []).find(h => h.url === url)?.name
+  const window = createDashboardWindow(url, label, () => {
+    if (dashboardBrowsers.get(url) === window) dashboardBrowsers.delete(url)
+    dashboardPages.delete(id)
+    keptHosts.sync(connection.current())
+  })
+  const id = window.webContents.id
+  dashboardBrowsers.set(url, window)
+  dashboardPages.add(id)
+  windowHosts.set(id, url)
+  watchDockedChats(window)
+  keptHosts.sync(connection.current())
+  return true
+}
+
+/** The dashboard windows whose Hermes is no longer kept (the one on screen signed out or locked, or it was removed) close. */
+function closeStrandedDashboardWindows(): void {
+  const kept = shownHost ? keptHosts.wanted(shownHost) : []
+  for (const [url, window] of dashboardBrowsers) if (!kept.includes(url) && !window.isDestroyed()) window.close()
+}
+
 /** The shared browser beside the chat: its pages, its windows' calls and the bot's side (sharedBrowserApp.ts). */
 const sharedBrowser = installSharedBrowser({
   // The shared browser's guard asks through the dashboard's own connection, so its card is one of that chat's approvals.
@@ -612,8 +674,11 @@ const keptHosts: KeptHosts = new KeptHosts({
   fetch: globalThis.fetch.bind(globalThis),
   store: hostStore,
   createSocket,
+  windowed: () => [...dashboardBrowsers.keys()],
   onChange: hosts => {
-    send(IPC.keptHostsChanged, hosts)
+    for (const window of BrowserWindow.getAllWindows()) {
+      if (!window.isDestroyed()) window.webContents.send(IPC.keptHostsChanged, keptShownTo(window.webContents.id, hosts))
+    }
     closeStrandedChatWindows()
   },
   onHermesName: (url, name) => noteHermesName(url, name),
@@ -644,6 +709,7 @@ const connection = new Connection({
     shownHost = status.phase === 'signed-out' || status.phase === 'locked' ? null : (status.url ?? null)
     sendStatus(status)
     keptHosts.sync(status)
+    closeStrandedDashboardWindows()
     reopenWaitingChatWindows()
     if (shownHost !== before) {
       // A switch keeps the chat and screen windows on the combined dashboards (the one left becomes a kept one); any other closes them.
@@ -906,8 +972,8 @@ function registerIpc(): void {
   ipcMain.handle(IPC.openChatWindow, (_event, chat: unknown) => {
     const request = chat as ChatWindowRequest | null
     if (!request || typeof request.id !== 'string' || !request.id) return false
-    // The dashboard on screen, or a combined one kept beside it.
-    const host = typeof request.host === 'string' && request.host ? request.host : shownHost
+    // The dashboard on screen, or a combined one kept beside it; a dashboard window's own Hermes for one it opens.
+    const host = typeof request.host === 'string' && request.host ? request.host : (farHost(_event.sender.id) ?? shownHost)
     if (!host || !chatWindowDashboards().includes(host)) return false
     // The Live call shortcut's window: a new chat that starts a call as it opens. Asked for again, the window
     // it already is comes forward and starts another call if it has none.
@@ -1039,8 +1105,8 @@ function registerIpc(): void {
   ipcMain.on(IPC.openScreenWindow, (_event, screen: unknown) => {
     const request = screen as { profile?: unknown; botName?: unknown; host?: unknown } | null
     if (!request || typeof request.profile !== 'string' || !request.profile) return
-    // The dashboard on screen's bot, or another combined dashboard's while it's kept beside it.
-    const host = typeof request.host === 'string' && request.host ? request.host : shownHost
+    // The dashboard on screen's bot, or another combined dashboard's while it's kept beside it; a dashboard window's own.
+    const host = typeof request.host === 'string' && request.host ? request.host : (farHost(_event.sender.id) ?? shownHost)
     if (!host || !chatWindowDashboards().includes(host)) return
     screenWindows.show({ profile: request.profile, botName: typeof request.botName === 'string' && request.botName ? request.botName : request.profile, host })
   })
@@ -1178,12 +1244,19 @@ function registerIpc(): void {
     if (!cleaned.ok) return { ok: false, error: cleaned.error }
     return probeHost(url, globalThis.fetch.bind(globalThis), cleaned.headers)
   })
-  ipcMain.handle(IPC.signIn, (_event, request: SignInRequest) => connection.signIn(request))
-  ipcMain.handle(IPC.cancelSignIn, () => connection.cancelSignIn())
-  ipcMain.handle(IPC.editHost, (_event, from: unknown, request: SignInRequest) =>
-    typeof from === 'string' && request && typeof request.url === 'string' ? connection.editHost(from, request) : { ok: false, error: t('Bad request.') }
+  // Signing in, out and switching are the main window's: a dashboard window stays on its own Hermes.
+  const mainOnly = { ok: false, error: t('Only Conduit’s main window can do that.') }
+  ipcMain.handle(IPC.signIn, (event, request: SignInRequest) => (dashboardPages.has(event.sender.id) ? mainOnly : connection.signIn(request)))
+  ipcMain.handle(IPC.cancelSignIn, event => (dashboardPages.has(event.sender.id) ? undefined : connection.cancelSignIn()))
+  ipcMain.handle(IPC.editHost, (event, from: unknown, request: SignInRequest) =>
+    dashboardPages.has(event.sender.id)
+      ? mainOnly
+      : typeof from === 'string' && request && typeof request.url === 'string'
+        ? connection.editHost(from, request)
+        : { ok: false, error: t('Bad request.') }
   )
-  ipcMain.handle(IPC.signOut, () => connection.signOut())
+  ipcMain.handle(IPC.signOut, event => (dashboardPages.has(event.sender.id) ? undefined : connection.signOut()))
+  ipcMain.handle(IPC.openDashboardWindow, (_event, url: unknown) => typeof url === 'string' && openDashboardWindow(url))
   ipcMain.handle(IPC.pairStart, () => pairing.start())
   ipcMain.handle(IPC.pairConfirm, () => pairing.confirm())
   ipcMain.handle(IPC.pairCancel, () => pairing.cancel())
@@ -1198,9 +1271,19 @@ function registerIpc(): void {
     return phoneSignIn.send(Array.isArray(urls) ? urls.filter((u): u is string => typeof u === 'string') : [])
   })
   ipcMain.handle(IPC.phoneSignInCancel, event => (fromMain(event) ? phoneSignIn.cancel() : undefined))
-  ipcMain.handle(IPC.switchHost, (_e, url: unknown) => typeof url === 'string' && connection.switchHost(url, taken => keptHosts.take(taken)))
-  ipcMain.handle(IPC.removeHost, (_e, url: unknown) => {
-    if (typeof url === 'string') connection.removeHost(url)
+  ipcMain.handle(IPC.switchHost, (event, url: unknown) => {
+    if (typeof url !== 'string' || dashboardPages.has(event.sender.id)) return false
+    // A Hermes with a window of its own comes forward there, rather than in the main window too.
+    if (dashboardBrowsers.has(url)) {
+      openDashboardWindow(url)
+      return false
+    }
+    return connection.switchHost(url, taken => keptHosts.take(taken))
+  })
+  ipcMain.handle(IPC.removeHost, (event, url: unknown) => {
+    if (typeof url !== 'string' || dashboardPages.has(event.sender.id)) return
+    dashboardBrowsers.get(url)?.close()
+    connection.removeHost(url)
   })
   ipcMain.handle(IPC.status, event => {
     const far = farHost(event.sender.id)
@@ -1479,7 +1562,7 @@ function registerIpc(): void {
       return code === 404 || code === 410 ? t('This chat is no longer on your Hermes host.') : t("Couldn't export this chat. Try again.")
     }
   })
-  ipcMain.handle(IPC.keptHosts, () => keptHosts.list())
+  ipcMain.handle(IPC.keptHosts, event => keptShownTo(event.sender.id, keptHosts.list()))
   ipcMain.handle(IPC.renameHost, (_e, url: unknown, name: unknown) => {
     if (typeof url !== 'string' || typeof name !== 'string') return
     hostStore.rename?.(url, name)

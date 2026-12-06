@@ -311,6 +311,10 @@ import { DockedChatPane, tellDockedLiveCall, tellDockedRecord, tellDockedShown, 
 import { DockedPulseFrame } from './components/DockedPulse'
 import { keepsBotChatPlace } from './state/chatPlaces'
 import { botSideScroll, ScrollPane, useBackScroll, useShownAgain } from './state/keptScroll'
+import { dashboardWindowHost } from '@shared/dashboardWindows'
+
+/** A dashboard window's Hermes (the whole app on it, beside the main window); null in the main window. */
+const DASHBOARD_WINDOW = dashboardWindowHost(window.location.hash)
 
 /** A call's transcript while no call reads it. */
 
@@ -345,8 +349,12 @@ export function App() {
   useEffect(() => setAdding(false), [url])
   // The launch list's combined row opens the member used last.
   useEffect(() => {
-    if (url) writeLastHost(url)
+    if (url && !DASHBOARD_WINDOW) writeLastHost(url)
   }, [url])
+  // A dashboard window is named for its Hermes, in the taskbar and the window list.
+  useEffect(() => {
+    if (DASHBOARD_WINDOW) document.title = `${hostName(DASHBOARD_WINDOW)} – Conduit`
+  }, [status?.hosts])
   // Model pickers open on the catalog kept from this host's last answer, never another host's.
   setCatalogHost(url ?? '')
   setKeptAnswersHost(url ?? '')
@@ -405,12 +413,16 @@ export function App() {
     setRepairing(null)
     void window.conduit.switchHost(url)
   }
+  // Open in New Window on another saved Hermes: the main window's host list only (a dashboard window stays on its own).
+  const openWindow = DASHBOARD_WINDOW || !window.conduit.openDashboardWindow ? undefined : (url: string) => void window.conduit.openDashboardWindow?.(url)
   const onRepair = () => status.url && setRepairing(savedHost(status.hosts, status.url))
   const brand = {
     subtitle: signedOut ? undefined : status.hostLabel,
-    hosts: status.hosts,
+    // A dashboard window lists only its own Hermes: it neither switches nor opens others.
+    hosts: DASHBOARD_WINDOW ? status.hosts?.filter(h => h.url === DASHBOARD_WINDOW) : status.hosts,
     currentUrl: status.url,
-    onSwitch: switchTo,
+    onSwitch: DASHBOARD_WINDOW ? undefined : switchTo,
+    onOpenWindow: openWindow,
     alert: inShell
       ? brandAlert({
           phase: status.phase,
@@ -432,7 +444,9 @@ export function App() {
   return (
     <div className="app">
       <TitleBar {...brand} bare={inShell} />
-      {status.phase === 'locked' ? (
+      {DASHBOARD_WINDOW && !inShell ? (
+        <DashboardWindowAway url={DASHBOARD_WINDOW} />
+      ) : status.phase === 'locked' ? (
         <LockedScreen />
       ) : editing ? (
         <SignIn editing={editing} onCancel={() => setEditing(null)} onDone={() => setEditing(null)} />
@@ -5269,5 +5283,18 @@ function Settings({
         <SettingsSearchResults results={results} query={query} unavailable={unavailable} onOpen={openFound} onClear={() => setQuery('')} field={searchField} list={resultList} />
       </>
     ) : null
+  )
+}
+
+/**
+ * A dashboard window whose Hermes isn't signed in or can't connect: it signs in, and is repaired, from the main window,
+ * which keeps the sign-ins (the dashboard window stays on its own Hermes).
+ */
+function DashboardWindowAway({ url }: { url: string }) {
+  return (
+    <div className="dashboard-window-away">
+      <p>{t('Sign in to {name} in Conduit’s main window, then open it here again.', { name: hostName(url) })}</p>
+      <button onClick={() => window.conduit.window.close()}>{t('Close')}</button>
+    </div>
   )
 }

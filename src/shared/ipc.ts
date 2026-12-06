@@ -508,6 +508,11 @@ export interface ConduitApi {
   /** Moves a chat to a window of its own, or brings its window to the front; false when the limit is open. */
   openChatWindow(chat: ChatWindowRequest): Promise<boolean>
   /**
+   * The whole app on a saved Hermes in a window of its own (shared/dashboardWindows.ts), or its window to the front:
+   * the main window for the one on screen there; false for one that isn't saved or past the kept cap.
+   */
+  openDashboardWindow?(url: string): Promise<boolean>
+  /**
    * The chat window that opened this session: 'watching' when it's in front
    * (a notification would only repeat it), 'open' when it's behind; with
    * `show`, it comes to the front. null when no chat window has it.
@@ -717,6 +722,7 @@ export const IPC = {
   setBadge: 'conduit:set-badge',
   openChat: 'conduit:open-chat',
   openChatWindow: 'conduit:open-chat-window',
+  openDashboardWindow: 'conduit:open-dashboard-window',
   closeChatWindows: 'conduit:close-chat-windows',
   chatWindows: 'conduit:chat-windows',
   chatWindowOnTop: 'conduit:chat-window-on-top',

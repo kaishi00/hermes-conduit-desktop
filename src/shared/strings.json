@@ -57928,5 +57928,35 @@
     "tr": "Hermes, Conduit’in bu sürümünün anlamadığı bir yanıt verdi. Conduit’i güncelleyip yeniden deneyin.",
     "zh-Hans": "Hermes 的回应这个版本的 Conduit 无法理解。请更新 Conduit 后再试。",
     "zh-Hant": "Hermes 的回應這個版本的 Conduit 無法理解。請更新 Conduit 後再試。"
+  },
+  "Sign in to {name} in Conduit’s main window, then open it here again.": {
+    "de": "Melde dich im Hauptfenster von Conduit bei {name} an und öffne es dann hier erneut.",
+    "es": "Inicia sesión en {name} en la ventana principal de Conduit y vuelve a abrirlo aquí.",
+    "fr": "Connectez-vous à {name} dans la fenêtre principale de Conduit, puis rouvrez-le ici.",
+    "id": "Masuk ke {name} di jendela utama Conduit, lalu buka lagi di sini.",
+    "it": "Accedi a {name} nella finestra principale di Conduit, poi riaprilo qui.",
+    "ja": "Conduit のメインウインドウで {name} にサインインしてから、ここでもう一度開いてください。",
+    "ko": "Conduit 기본 창에서 {name}에 로그인한 다음 여기에서 다시 여세요.",
+    "pl": "Zaloguj się do {name} w głównym oknie Conduit, a potem otwórz go tu ponownie.",
+    "pt-BR": "Entre em {name} na janela principal do Conduit e depois abra-o aqui de novo.",
+    "ru": "Войдите в {name} в главном окне Conduit, затем снова откройте его здесь.",
+    "tr": "Conduit ana penceresinde {name} için oturum açın, sonra burada yeniden açın.",
+    "zh-Hans": "请在 Conduit 主窗口中登录 {name}，然后在这里重新打开。",
+    "zh-Hant": "請在 Conduit 主視窗中登入 {name}，然後在這裡重新開啟。"
+  },
+  "Open {name} in New Window": {
+    "de": "{name} in neuem Fenster öffnen",
+    "es": "Abrir {name} en una ventana nueva",
+    "fr": "Ouvrir {name} dans une nouvelle fenêtre",
+    "id": "Buka {name} di Jendela Baru",
+    "it": "Apri {name} in una nuova finestra",
+    "ja": "{name} を新規ウインドウで開く",
+    "ko": "{name}을(를) 새 창에서 열기",
+    "pl": "Otwórz {name} w nowym oknie",
+    "pt-BR": "Abrir {name} em nova janela",
+    "ru": "Открыть {name} в новом окне",
+    "tr": "{name} öğesini yeni pencerede aç",
+    "zh-Hans": "在新窗口中打开 {name}",
+    "zh-Hant": "在新視窗中開啟 {name}"
   }
 }

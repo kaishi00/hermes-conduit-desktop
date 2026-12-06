@@ -74,6 +74,8 @@ export interface KeptHostsDeps {
   store: ConnectionStore
   createSocket: SocketFactory
   onChange: (hosts: KeptHost[]) => void
+  /** The hosts with a dashboard window of their own (main/dashboardWindows.ts), kept whether combined or not. */
+  windowed?: () => readonly string[]
   onHermesName?: (url: string, name: string) => void
   /** A kept host's status, events and requests, for the chat windows open on it. */
   onStatus?: (url: string, status: ConnectionStatus) => void
@@ -122,11 +124,16 @@ export class KeptHosts {
     if (changed) this.deps.onChange(this.list())
   }
 
-  /** The combined hosts kept beside this one on screen, whether connected yet or not. */
+  /**
+   * The hosts kept beside this one on screen, whether connected yet or not: each with a dashboard window of its own
+   * first (still saved), then the combined group's others.
+   */
   wanted(active: string): string[] {
-    const group = (this.deps.store.list?.() ?? []).filter(h => h.combined)
-    if (group.length < 2) return []
-    return group.filter(h => h.url !== active).slice(0, MAX_KEPT).map(h => h.url)
+    const saved = this.deps.store.list?.() ?? []
+    const windowed = (this.deps.windowed?.() ?? []).filter(url => url !== active && saved.some(h => h.url === url))
+    const group = saved.filter(h => h.combined)
+    const combined = group.length < 2 ? [] : group.filter(h => h.url !== active && !windowed.includes(h.url)).map(h => h.url)
+    return [...windowed, ...combined].slice(0, MAX_KEPT)
   }
 
   /** A kept host's connection whole, for a chat window open on it; null when it isn't kept. */

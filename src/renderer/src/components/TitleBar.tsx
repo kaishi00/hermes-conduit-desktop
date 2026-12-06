@@ -16,6 +16,8 @@ interface BrandProps {
   hosts?: HostSummary[]
   currentUrl?: string
   onSwitch?: (url: string) => void
+  /** Open in New Window beside each other Hermes: the whole app on it in a window of its own (dashboard windows). */
+  onOpenWindow?: (url: string) => void
   /** Connection, only when something's wrong; null draws nothing. */
   alert?: BrandAlert | null
 }
@@ -43,7 +45,7 @@ interface RailBrandProps {
   onPicture?: () => void
 }
 
-export function Brand({ subtitle, hosts = [], currentUrl, onSwitch, inRail = false, picture, badge, onPicture, alert }: BrandProps & RailBrandProps) {
+export function Brand({ subtitle, hosts = [], currentUrl, onSwitch, onOpenWindow, inRail = false, picture, badge, onPicture, alert }: BrandProps & RailBrandProps) {
   const [open, setOpen] = useState(false)
   const switchable = hosts.length > 1 && !!onSwitch
   // In the rail, the list also holds Your Picture, so it opens with one Hermes too.
@@ -134,7 +136,7 @@ export function Brand({ subtitle, hosts = [], currentUrl, onSwitch, inRail = fal
         const keptState = host.url === currentUrl ? null : kept.find(k => k.url === host.url)?.state
         const state = host.url === currentUrl ? (alert?.here ?? null) : keptState ? keptStateLabel(keptState) : null
         const badge = hostBadge(hosts, host.url, hostName)
-        return (
+        const row = (
           <button
             key={host.url}
             role="menuitemradio"
@@ -151,6 +153,26 @@ export function Brand({ subtitle, hosts = [], currentUrl, onSwitch, inRail = fal
               {state ? <span className="meta">{state}</span> : null}
             </span>
           </button>
+        )
+        if (!onOpenWindow || host.url === currentUrl) return row
+        // Each other Hermes can open in a window of its own, beside switching to it here (Eric, 2026-12-06).
+        const label = t('Open {name} in New Window', { name: hostName(host.url) })
+        return (
+          <div key={host.url} className="host-row">
+            {row}
+            <button
+              className="host-window"
+              role="menuitem"
+              aria-label={label}
+              title={label}
+              onClick={() => {
+                setOpen(false)
+                onOpenWindow(host.url)
+              }}
+            >
+              <Icon name="window" />
+            </button>
+          </div>
         )
       })}
       {inRail && onPicture ? (

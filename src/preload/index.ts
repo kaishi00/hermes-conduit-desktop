@@ -212,6 +212,7 @@ const api: ConduitApi = {
   openChat: chat => ipcRenderer.send(IPC.openChat, chat),
   onOpenChat: listener => listen<OpenChatRequest>(IPC.openChat, listener),
   openChatWindow: chat => ipcRenderer.invoke(IPC.openChatWindow, chat),
+  openDashboardWindow: url => ipcRenderer.invoke(IPC.openDashboardWindow, url),
   pageWatched: () => ipcRenderer.invoke(IPC.pageWatched),
   computerInUse: () => ipcRenderer.invoke(IPC.computerInUse),
   dockedToPane: message => ipcRenderer.sendToHost(IPC.dockedToPane, message),

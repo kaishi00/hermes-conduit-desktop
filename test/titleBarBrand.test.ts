@@ -108,6 +108,26 @@ describe('brand in the rail (floating glass shell)', () => {
     }
   })
 
+  it('offers Open in New Window beside each other Hermes, not the one you are on (dashboard windows)', async () => {
+    const { Brand } = await load()
+    const onSwitch = vi.fn()
+    const onOpenWindow = vi.fn()
+    const host = mount(Brand, { inRail: true, hosts, currentUrl: hosts[0].url, onSwitch, onOpenWindow })
+    act(() => host.querySelector<HTMLButtonElement>('.rail-brand-button')!.click())
+    const windows = [...host.querySelectorAll<HTMLButtonElement>('.host-menu button.host-window')]
+    expect(windows.map(b => b.getAttribute('aria-label'))).toEqual(['Open b.example in New Window'])
+    act(() => windows[0].click())
+    expect(onOpenWindow).toHaveBeenCalledWith('https://b.example')
+    expect(onSwitch).not.toHaveBeenCalled()
+    expect(host.querySelector('.host-menu')).toBeNull()
+  })
+
+  it('a dashboard window lists only its own Hermes, with no switch or window buttons', async () => {
+    const { Brand } = await load()
+    const host = mount(Brand, { inRail: true, hosts: hosts.slice(1), currentUrl: hosts[1].url })
+    expect(host.querySelector('.rail-brand button')).toBeNull()
+  })
+
   it('with one Hermes the rail brand is a mark, not a button', async () => {
     const { Brand } = await load()
     const host = mount(Brand, { inRail: true, hosts: hosts.slice(0, 1), currentUrl: hosts[0].url, onSwitch: () => {} })

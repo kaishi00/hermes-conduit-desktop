@@ -1,3 +1,4 @@
+import { dashboardWindowHost } from '@shared/dashboardWindows'
 import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
@@ -57,6 +58,8 @@ const screenWindow = screenWindowRequest(window.location.hash)
 if (screenWindow) document.documentElement.dataset.window = 'screen'
 const browserWindow = browserWindowRequest(window.location.hash)
 if (browserWindow) document.documentElement.dataset.window = 'browser'
+// A dashboard window is the whole app on one Hermes; its page is the main window's (App reads its Hermes from the hash).
+if (dashboardWindowHost(window.location.hash)) document.documentElement.dataset.window = 'dashboard'
 
 /** A chat window's page; a docked one is pointed at another chat of its dashboard by its hash, with no reload. */
 function ChatPage({ first }: { first: ChatWindowRequest }) {

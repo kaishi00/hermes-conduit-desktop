@@ -77,7 +77,7 @@ async function until(done: () => boolean) {
 const host = (url: string, extra: Partial<SavedConnection> = {}): SavedConnection => ({ url, method: 'token', token: 't', combined: true, ...extra })
 const open = (url: string): ConnectionStatus => ({ phase: 'open', url })
 
-function harness(hosts: SavedConnection[], opts: { refuse?: string[]; down?: string[]; beforeStop?: (url: string) => Promise<unknown> | void } = {}) {
+function harness(hosts: SavedConnection[], opts: { refuse?: string[]; down?: string[]; beforeStop?: (url: string) => Promise<unknown> | void; windowed?: () => string[] } = {}) {
   const written: SavedConnection[][] = []
   const store = createHostList(list => written.push(list), { hosts, active: hosts[0]?.url ?? null })
   const sockets: FakeSocket[] = []
@@ -109,6 +109,7 @@ function harness(hosts: SavedConnection[], opts: { refuse?: string[]; down?: str
       return socket as unknown as WebSocketLike
     },
     onChange: list => changes.push(list),
+    windowed: opts.windowed,
     onHermesName: (url, name) => hermesNames.push([url, name]),
     onStatus: (url, status) => statuses.push([url, status.phase]),
     onEvent: (url, event) => events.push([url, event.type]),
@@ -174,7 +175,36 @@ describe('combined dashboards in the main process', () => {
     const urls = 'abcdefghijklmn'.split('').map(n => `https://${n}.example`)
     const many = harness([host('https://z.example', { combined: undefined }), ...urls.map(u => host(u))])
     many.kept.sync(open('https://z.example'))
+    expect(MAX_KEPT).toBe(11)
     expect(many.kept.list().map(k => k.url)).toEqual(urls.slice(0, MAX_KEPT))
+  })
+
+  it('keeps a host with a dashboard window of its own, combined or not, first, and lets it go when the window closes', async () => {
+    let windowed: string[] = ['https://c.example']
+    const h = harness(
+      [host('https://a.example', { combined: undefined }), host('https://b.example', { combined: undefined }), host('https://c.example', { combined: undefined })],
+      { windowed: () => windowed }
+    )
+    h.kept.sync(open('https://a.example'))
+    expect(h.kept.wanted('https://a.example')).toEqual(['https://c.example'])
+    expect(h.kept.list().map(k => k.url)).toEqual(['https://c.example'])
+    // The one on screen, and one no longer saved, are never kept for a window.
+    windowed = ['https://a.example', 'https://gone.example', 'https://c.example']
+    expect(h.kept.wanted('https://a.example')).toEqual(['https://c.example'])
+    windowed = []
+    h.kept.sync(open('https://a.example'))
+    expect(h.kept.list()).toEqual([])
+  })
+
+  it('puts dashboard windows before the combined group, inside the cap', () => {
+    const urls = 'abcdefghijklmn'.split('').map(n => `https://${n}.example`)
+    const h = harness([host('https://z.example', { combined: undefined }), ...urls.map(u => host(u)), host('https://w.example', { combined: undefined })], {
+      windowed: () => ['https://w.example', 'https://c.example']
+    })
+    const wanted = h.kept.wanted('https://z.example')
+    expect(wanted.length).toBe(MAX_KEPT)
+    expect(wanted.slice(0, 3)).toEqual(['https://w.example', 'https://c.example', 'https://a.example'])
+    expect(wanted.filter(u => u === 'https://c.example')).toHaveLength(1)
   })
 
   it("hands a kept host's connection, status and events to the chat windows open on it, until it's let go", async () => {

@@ -3172,6 +3172,43 @@ html[data-window='quick'] body {
   background: var(--surface-hover);
 }
 
+/* Another Hermes' row with its Open in New Window beside it (dashboard windows). */
+.host-menu .host-row {
+  display: flex;
+  align-items: stretch;
+}
+
+.host-menu .host-row > button:first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.host-menu button.host-window {
+  flex: none;
+  justify-content: center;
+  padding: 7px 8px;
+  color: var(--text-2);
+  opacity: 0.7;
+}
+
+.host-menu .host-row:hover button.host-window,
+.host-menu button.host-window:focus-visible {
+  opacity: 1;
+}
+
+/* A dashboard window whose Hermes isn't signed in: it signs in from the main window. */
+.dashboard-window-away {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 32px;
+  text-align: center;
+  color: var(--text-2);
+}
+
 .host-check {
   width: 14px;
   color: var(--accent);
