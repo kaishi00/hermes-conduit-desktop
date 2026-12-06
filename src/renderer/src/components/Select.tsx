@@ -101,9 +101,12 @@ function placeFor(rect: { left: number; top: number; bottom: number; width: numb
     : { left, top: rect.bottom + GAP, width, maxHeight: Math.min(MENU_MAX, below) }
 }
 
-/** Whether a field has scrolled out of the window, taking its menu with it. */
+/**
+ * Whether a field has left the window since its menu opened: scrolled out of it, or drawn no box at all (a pane put
+ * away with `display: none`), which would otherwise re-anchor the menu in the corner on the next scroll.
+ */
 function goneFromWindow(rect: { top: number; bottom: number; left: number; right: number; width: number; height: number }): boolean {
-  if (rect.width + rect.height === 0) return false
+  if (rect.width + rect.height === 0) return true
   return rect.bottom <= 0 || rect.top >= window.innerHeight || rect.right <= 0 || rect.left >= window.innerWidth
 }
 
