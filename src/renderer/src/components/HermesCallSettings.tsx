@@ -36,7 +36,7 @@ export function HermesCallSettings({ profile, onNewChat }: { profile?: string; o
   const [rules, setRules] = useState('')
   // The host rings a test call itself (plugin 0.239+), and says where it went.
   const [ringsTest, setRingsTest] = useState(false)
-  const [test, setTest] = useState<{ state: 'idle' | 'ringing' | 'failed' } | { state: 'done'; result: TestCallResult }>({ state: 'idle' })
+  const [test, setTest] = useState<{ state: 'idle' | 'ringing' | 'failed' | 'unreadable' } | { state: 'done'; result: TestCallResult }>({ state: 'idle' })
   const saving = useRef<{ timer: number | null; chain: Promise<void> }>({ timer: null, chain: Promise.resolve() })
 
   useEffect(() => {
@@ -67,9 +67,13 @@ export function HermesCallSettings({ profile, onNewChat }: { profile?: string; o
   const ringTest = async () => {
     const asked = profile
     setTest({ state: 'ringing' })
-    const result = await gateway.http('POST', withProfile(TEST_CALL_PATH, asked), {}, 30_000).then(parseTestCall, () => null)
+    // An answer this build can't read (a newer plugin's outcome) did go out: only a failed request is the connection's.
+    const result = await gateway.http('POST', withProfile(TEST_CALL_PATH, asked), {}, 30_000).then(
+      raw => parseTestCall(raw) ?? ('unreadable' as const),
+      () => null
+    )
     if (asked !== profileRef.current) return
-    setTest(result ? { state: 'done', result } : { state: 'failed' })
+    setTest(result === null ? { state: 'failed' } : result === 'unreadable' ? { state: 'unreadable' } : { state: 'done', result })
   }
   const profileRef = useRef(profile)
   profileRef.current = profile
@@ -162,12 +166,16 @@ export function HermesCallSettings({ profile, onNewChat }: { profile?: string; o
               </div>
               <p className="meta settings-caption">{t('Rings the device calls go to right away, with no chat. Answer it to hear that calls work.')}</p>
               {test.state === 'done' ? (
-                <p className={`meta settings-caption ${testCallRang(test.result) ? 'call-test-rang' : 'call-test-stopped'}`} role="status" data-test-outcome={test.result.outcome}>
+                <p className="meta settings-caption" role="status" data-test-outcome={test.result.outcome} data-test-rang={testCallRang(test.result) || undefined}>
                   {testCallMessage(test.result)}
                 </p>
               ) : test.state === 'failed' ? (
-                <p className="meta settings-caption call-test-stopped" role="status">
+                <p className="meta settings-caption" role="status">
                   {t("Couldn't reach Hermes to ring. Check your connection and try again.")}
+                </p>
+              ) : test.state === 'unreadable' ? (
+                <p className="meta settings-caption" role="status">
+                  {t("Hermes answered in a way this version of Conduit doesn't understand. Update Conduit and try again.")}
                 </p>
               ) : null}
             </>

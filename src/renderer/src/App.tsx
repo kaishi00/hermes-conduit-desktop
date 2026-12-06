@@ -3253,7 +3253,13 @@ function Shell({
     rings.dismiss(call.id)
     // Settings' Try a test call: no chat to open, nothing for Hermes to hear. It says calls ring here.
     if (isTestRing(call.sessionIds)) {
-      if (computerCanSpeak()) void speakOnComputer(testCallSpokenLine(call.name || 'Hermes')).done.catch(() => undefined)
+      // Said aloud, or shown when this computer has no voice to say it with: an answered test always confirms itself.
+      const line = testCallSpokenLine(call.name || 'Hermes')
+      const show = () => {
+        if (typeof Notification !== 'undefined') new Notification(t('Try a test call'), { body: line, tag: `test-${call.id}` })
+      }
+      if (computerCanSpeak()) void speakOnComputer(line).done.catch(show)
+      else show()
       return
     }
     window.conduit.window.show()

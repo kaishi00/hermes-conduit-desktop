@@ -112,7 +112,7 @@ export interface TestCallResult {
   outcome: TestCallOutcome
   /** The device calls ring, as it named itself when it paired. */
   deviceName?: string
-  /** Why it didn't ring: `no_ring_token`, or Apple's reason (BadDeviceToken for a development build's token). */
+  /** Why it didn't ring: `no_ring_token`, `no_call`, `apns_unreachable`, or Apple's reason (BadDeviceToken for a development build's token). */
   ringRefused?: string
   /** Apple's reason for refusing it outright. */
   reason?: string
@@ -145,7 +145,7 @@ export function testCallMessage(result: TestCallResult): string {
     case 'not_rung': {
       const lead = t('{name} got a notification instead of a ring.', { name })
       if (result.ringRefused === 'no_ring_token')
-        return `${lead} ${t('It gave the relay no call token. Turn on Ring like a phone call in Settings > Notifications on that device.')}`
+        return `${lead} ${t('It gave the relay no call token. Turn on Ring like a phone call in Settings > Calls from Hermes on that device.')}`
       if (result.ringRefused === 'BadDeviceToken') return `${lead} ${devHint}`
       if (result.ringRefused) return `${lead} ${t('Apple refused its call token ({reason}).', { reason: result.ringRefused })}`
       return lead

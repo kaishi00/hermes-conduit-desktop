@@ -57,7 +57,7 @@ describe('Calls from Hermes settings', () => {
     expect(testCallRang(dev)).toBe(false)
     expect(testCallMessage(dev)).toContain('Gridania got a notification instead of a ring.')
     expect(testCallMessage(dev)).toContain('TestFlight')
-    expect(testCallMessage({ outcome: 'not_rung', ringRefused: 'no_ring_token' })).toContain('Ring like a phone call')
+    expect(testCallMessage({ outcome: 'not_rung', ringRefused: 'no_ring_token' })).toContain('Settings > Calls from Hermes')
     expect(testCallMessage({ outcome: 'apple_refused', reason: 'Unregistered' })).toBe('Nothing reached The paired device: Apple refused it (Unregistered).')
     expect(testCallMessage({ outcome: 'nowhere' })).toContain('no device is paired')
     expect(parseTestCall({ ok: true, test: { outcome: 'surprise' } })).toBeNull()

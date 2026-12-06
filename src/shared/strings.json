@@ -57614,21 +57614,6 @@
     "zh-Hans": "{name} 收到的是通知，而不是来电。",
     "zh-Hant": "{name} 收到的是通知，而不是來電。"
   },
-  "It gave the relay no call token. Turn on Ring like a phone call in Settings > Notifications on that device.": {
-    "de": "Es hat dem Relay keinen Anruf-Token gegeben. Aktiviere auf diesem Gerät „Wie ein Telefonanruf klingeln“ unter Einstellungen > Mitteilungen.",
-    "es": "No dio al relé ningún token de llamada. Activa «Sonar como una llamada telefónica» en Ajustes > Notificaciones en ese dispositivo.",
-    "fr": "Il n’a donné aucun jeton d’appel au relais. Activez « Sonner comme un appel téléphonique » dans Réglages > Notifications sur cet appareil.",
-    "id": "Perangkat itu tidak memberi relay token panggilan. Nyalakan Berdering seperti panggilan telepon di Pengaturan > Pemberitahuan di perangkat itu.",
-    "it": "Non ha dato al relay alcun token di chiamata. Attiva «Squilla come una telefonata» in Impostazioni > Notifiche su quel dispositivo.",
-    "ja": "そのデバイスはリレーに通話用トークンを渡していません。そのデバイスの「設定」>「通知」で「通常の電話のように着信」をオンにしてください。",
-    "ko": "그 기기가 릴레이에 전화 토큰을 주지 않았습니다. 그 기기의 설정 > 알림에서 ‘일반 전화처럼 울리기’를 켜세요.",
-    "pl": "Nie przekazało przekaźnikowi tokenu połączeń. Włącz „Dzwoń jak zwykłe połączenie” w Ustawieniach > Powiadomieniach na tym urządzeniu.",
-    "pt-BR": "Ele não deu ao relay nenhum token de chamada. Ative Tocar como uma ligação telefônica em Ajustes > Notificações nesse dispositivo.",
-    "ru": "Оно не передало ретранслятору токен звонков. Включите «Звонить как обычный телефон» в Настройках > Уведомлениях на этом устройстве.",
-    "tr": "Aktarıcıya arama belirteci vermedi. O cihazda Ayarlar > Bildirimler’de Telefon araması gibi çalsın’ı açın.",
-    "zh-Hans": "它没有向中继提供来电令牌。请在那台设备的“设置”>“通知”中打开“像普通来电一样响铃”。",
-    "zh-Hant": "它沒有向中繼提供來電權杖。請在那台裝置的「設定」>「通知」中開啟「像一般來電一樣響鈴」。"
-  },
   "Apple refused its call token ({reason}).": {
     "de": "Apple hat seinen Anruf-Token abgelehnt ({reason}).",
     "es": "Apple rechazó su token de llamada ({reason}).",
@@ -57913,5 +57898,35 @@
     "tr": "Oturum açılışında aç, sohbet pencereleri, kilit, grafik",
     "zh-Hans": "登录时打开、聊天窗口、锁定、图形",
     "zh-Hant": "登入時開啟、聊天視窗、鎖定、圖形"
+  },
+  "It gave the relay no call token. Turn on Ring like a phone call in Settings > Calls from Hermes on that device.": {
+    "de": "Es hat dem Relay keinen Anruf-Token gegeben. Aktiviere auf diesem Gerät „Wie ein Telefonanruf klingeln“ unter Einstellungen > Anrufe von Hermes.",
+    "es": "No dio al relé ningún token de llamada. Activa «Sonar como una llamada telefónica» en Ajustes > Llamadas de Hermes en ese dispositivo.",
+    "fr": "Il n’a donné aucun jeton d’appel au relais. Activez « Sonner comme un appel téléphonique » dans Réglages > Appels d'Hermes sur cet appareil.",
+    "id": "Perangkat itu tidak memberi relay token panggilan. Nyalakan Berdering seperti panggilan telepon di Pengaturan > Panggilan dari Hermes di perangkat itu.",
+    "it": "Non ha dato al relay alcun token di chiamata. Attiva «Squilla come una telefonata» in Impostazioni > Chiamate da Hermes su quel dispositivo.",
+    "ja": "そのデバイスはリレーに通話用トークンを渡していません。そのデバイスの「設定」>「Hermesからの通話」で「通常の電話のように着信」をオンにしてください。",
+    "ko": "그 기기가 릴레이에 전화 토큰을 주지 않았습니다. 그 기기의 설정 > Hermes의 전화에서 ‘일반 전화처럼 울리기’를 켜세요.",
+    "pl": "Nie przekazało przekaźnikowi tokenu połączeń. Włącz „Dzwoń jak zwykłe połączenie” w Ustawieniach > Połączenia od Hermesa na tym urządzeniu.",
+    "pt-BR": "Ele não deu ao relay nenhum token de chamada. Ative Tocar como uma ligação telefônica em Ajustes > Chamadas do Hermes nesse dispositivo.",
+    "ru": "Оно не передало ретранслятору токен звонков. Включите «Звонить как обычный телефон» в Настройках > Звонки от Hermes на этом устройстве.",
+    "tr": "Aktarıcıya arama belirteci vermedi. O cihazda Ayarlar > Hermes'ten aramalar bölümünde Telefon araması gibi çalsın’ı açın.",
+    "zh-Hans": "它没有向中继提供来电令牌。请在那台设备的“设置”>“Hermes 来电”中打开“像普通来电一样响铃”。",
+    "zh-Hant": "它沒有向中繼提供來電權杖。請在那台裝置的「設定」>「Hermes 來電」中開啟「像一般來電一樣響鈴」。"
+  },
+  "Hermes answered in a way this version of Conduit doesn't understand. Update Conduit and try again.": {
+    "de": "Hermes hat so geantwortet, dass diese Version von Conduit es nicht versteht. Aktualisiere Conduit und versuche es noch einmal.",
+    "es": "Hermes respondió de una forma que esta versión de Conduit no entiende. Actualiza Conduit y vuelve a intentarlo.",
+    "fr": "Hermes a répondu d’une façon que cette version de Conduit ne comprend pas. Mettez Conduit à jour et réessayez.",
+    "id": "Hermes menjawab dengan cara yang tidak dipahami versi Conduit ini. Perbarui Conduit lalu coba lagi.",
+    "it": "Hermes ha risposto in un modo che questa versione di Conduit non capisce. Aggiorna Conduit e riprova.",
+    "ja": "Hermes の応答をこのバージョンの Conduit では理解できません。Conduit をアップデートしてもう一度お試しください。",
+    "ko": "Hermes의 응답을 이 버전의 Conduit가 이해하지 못했습니다. Conduit를 업데이트하고 다시 시도하세요.",
+    "pl": "Hermes odpowiedział w sposób, którego ta wersja Conduit nie rozumie. Zaktualizuj Conduit i spróbuj ponownie.",
+    "pt-BR": "O Hermes respondeu de um jeito que esta versão do Conduit não entende. Atualize o Conduit e tente de novo.",
+    "ru": "Hermes ответил так, что эта версия Conduit не может это понять. Обновите Conduit и попробуйте снова.",
+    "tr": "Hermes, Conduit’in bu sürümünün anlamadığı bir yanıt verdi. Conduit’i güncelleyip yeniden deneyin.",
+    "zh-Hans": "Hermes 的回应这个版本的 Conduit 无法理解。请更新 Conduit 后再试。",
+    "zh-Hant": "Hermes 的回應這個版本的 Conduit 無法理解。請更新 Conduit 後再試。"
   }
 }
