@@ -60,7 +60,7 @@ describe('the scheduled-job editor’s Advanced section (desktop#1406)', () => {
     const { host, close } = await draw(watch, true)
     const fold = host.querySelector<HTMLDetailsElement>('details.job-advanced')!
     expect(fold.open).toBe(true)
-    expect(fold.querySelector('summary')!.textContent).toBe('AdvancedScript · Skills')
+    expect(fold.querySelector('summary')!.textContent).toBe('AdvancedScript · Skills · Monitor · Continuity')
     expect(picks(host)[0]).toBe('RunAgent with a pre-run script')
     expect(picks(host)[2]).toBe('Change monitorScript')
     expect(scripts(host)).toEqual(['pre.sh', 'changes.sh'])
@@ -111,6 +111,13 @@ describe('the scheduled-job editor’s Advanced section (desktop#1406)', () => {
     // The script and the skills stay.
     expect(scripts(host)).toEqual(['pre.sh'])
     expect(host.querySelectorAll('.job-skills label').length).toBe(3)
+    close()
+  })
+
+  it('owes a script-only job no word about monitors on an older Hermes', async () => {
+    const { host, close } = await draw({ id: 'run', enabled: true, name: 'Run', noAgent: true, script: 'run.sh', schedule: { kind: 'cron', expr: '0 8 * * *' } }, false)
+    expect(text(host)).not.toContain('Change monitors and using')
+    expect(scripts(host)).toEqual(['run.sh'])
     close()
   })
 

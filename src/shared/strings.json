@@ -2129,6 +2129,36 @@
     "zh-Hans": "每次运行都能看到上次报告的内容，从而避免重复。",
     "zh-Hant": "每次執行都能看到上次回報的內容，從而避免重複。"
   },
+  "Monitor": {
+    "de": "Monitor",
+    "es": "Monitor",
+    "fr": "Moniteur",
+    "id": "Pemantau",
+    "it": "Monitor",
+    "ja": "モニター",
+    "ko": "모니터",
+    "pl": "Monitor",
+    "pt-BR": "Monitor",
+    "ru": "Монитор",
+    "tr": "İzleyici",
+    "zh-Hans": "监控",
+    "zh-Hant": "監控"
+  },
+  "Continuity": {
+    "de": "Kontinuität",
+    "es": "Continuidad",
+    "fr": "Continuité",
+    "id": "Kontinuitas",
+    "it": "Continuità",
+    "ja": "継続",
+    "ko": "연속성",
+    "pl": "Ciągłość",
+    "pt-BR": "Continuidade",
+    "ru": "Непрерывность",
+    "tr": "Süreklilik",
+    "zh-Hans": "连续性",
+    "zh-Hant": "連續性"
+  },
   "Needs you on its screen: {summary}": {
     "de": "Braucht dich auf seinem Bildschirm: {summary}",
     "es": "Te necesita en su pantalla: {summary}",

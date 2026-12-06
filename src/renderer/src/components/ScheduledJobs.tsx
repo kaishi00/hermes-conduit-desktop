@@ -565,7 +565,15 @@ export function JobEditor({
   const skillChoices = useMemo(() => [...new Set([...(installed ?? []), ...draft.skills])], [installed, draft.skills])
   const advancedSummary = !draft.runsAgent
     ? t('Script only')
-    : [draft.script.trim() ? t('Script') : null, draft.skills.length ? t('Skills') : null].filter(Boolean).join(' · ')
+    // What can hold the job back or carry into it is named, even folded.
+    : [
+        draft.script.trim() ? t('Script') : null,
+        draft.skills.length ? t('Skills') : null,
+        draft.monitorMode !== 'none' ? t('Monitor') : null,
+        draft.continuity ? t('Continuity') : null
+      ]
+        .filter(Boolean)
+        .join(' · ')
 
   const catalog = useModelCatalog(useMemo(() => ({ profile: owner, explicit_only: true }), [owner]), { host })
   const modelValue = draft.provider || draft.model ? `${draft.provider}\n${draft.model}` : ''
@@ -755,7 +763,7 @@ export function JobEditor({
             <input value={draft.script} placeholder="check.py" spellCheck={false} onChange={e => setDraft(d => ({ ...d, script: e.target.value }))} />
           </label>
           <span className="meta">{t("A file in Hermes' scripts folder. Its output is added to the prompt, or sent as the message when there's no agent.")}</span>
-          {advancedRun === false ? (
+          {advancedRun === false && draft.runsAgent ? (
             <span className="meta">{t("Change monitors and using the previous run's output need Hermes 0.21.6 or later.")}</span>
           ) : advancedRun && draft.runsAgent ? (
             <>
