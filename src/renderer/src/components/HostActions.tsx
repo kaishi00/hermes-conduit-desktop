@@ -155,12 +155,20 @@ function restartRow(state: RestartState): Row | null {
   }
 }
 
+/** What the Available row says: the version Hermes would move to, "Up to date", or a dash when that isn't known. */
+function availableVersion(check: UpdateCheck | null): string {
+  if (!check) return '—'
+  if (check.updateAvailable) return check.sourceVersion || '—'
+  return check.behind === 0 ? t('Up to date') : '—'
+}
+
 /**
- * Settings' Hermes version and Restart Gateway, after the phone's Settings >
- * Connection: the host's version, whether it's behind and what's new, Update
- * Hermes, Check for Updates, and Restart Gateway with each step as it lands.
+ * Hermes' version rows (Settings > Updates: what is installed, what is
+ * available and what's new, Update Hermes, Check for Updates) and Restart
+ * Gateway (Settings > Connection) with each step as it lands. `part` draws
+ * one of the two; none draws both.
  */
-export function HostActions({ host, connected }: { host: string; connected: boolean }) {
+export function HostActions({ host, connected, part }: { host: string; connected: boolean; part?: 'update' | 'gateway' }) {
   const { update, restart, version } = useHostActions(host)
   const busy = updateInProgress(update) || restartInProgress(restart) || !connected
 
@@ -219,51 +227,64 @@ export function HostActions({ host, connected }: { host: string; connected: bool
 
   return (
     <>
-      <dt data-setting="connection.version">{t('Version')}</dt>
-      <dd className="host-actions">
-        {(check?.currentVersion ?? version) ? <div>{check?.currentVersion ?? version}</div> : null}
-        {row ? <Status row={row} onDismiss={update.kind === 'checked' || update.kind === 'checking' ? undefined : () => dismissUpdate(host)} /> : null}
-        {check && canUpdateHere(check) && check.commits.length ? (
-          <div className="host-news">
-            <div className="meta">{t("What's new")}</div>
-            <ul>
-              {check.commits.slice(0, 6).map(commit => (
-                <li key={commit.sha} className="meta">
-                  {commit.summary}
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
-        <div className="pset-actions">
-          {check && canUpdateHere(check) ? (
-            <button className="primary" disabled={busy} onClick={confirmUpdate}>
-              {t('Update Hermes')}
-            </button>
-          ) : null}
-          {/* Updated outside the dashboard: there's nothing to check or run from here. */}
-          {elsewhere ? null : (
-            <button className="secondary" disabled={busy} onClick={() => void startCheck(host, request, true)}>
-              {t('Check for Updates')}
-            </button>
-          )}
-        </div>
-        {elsewhere ? null : (
-          <p className="meta settings-caption">
-            {t("Update Hermes runs hermes update on your host. Hermes restarts on the new version, and Conduit reconnects when it's back.")}
-          </p>
-        )}
-      </dd>
-      <dt data-setting="connection.gateway">{t('Gateway')}</dt>
-      <dd className="host-actions">
-        {restartShown ? <Status row={restartShown} onDismiss={() => dismissRestart(host)} /> : null}
-        {restart.kind === 'restarting' && restart.stage === 'draining' ? <GatewayWait /> : null}
-        <div className="pset-actions">
-          <button className="secondary" disabled={busy} onClick={confirmRestart}>
-            {t('Restart Gateway')}
-          </button>
-        </div>
-      </dd>
+      {part === 'gateway' ? null : (
+        <>
+          <dt data-setting="updates.hermes">Hermes</dt>
+          <dd className="host-actions">
+            <dl className="updates-versions">
+              <dt>{t('Installed')}</dt>
+              <dd>{check?.currentVersion ?? version ?? '—'}</dd>
+              <dt>{t('Available')}</dt>
+              <dd>{availableVersion(check)}</dd>
+            </dl>
+            {row ? <Status row={row} onDismiss={update.kind === 'checked' || update.kind === 'checking' ? undefined : () => dismissUpdate(host)} /> : null}
+            {check && canUpdateHere(check) && check.commits.length ? (
+              <div className="host-news">
+                <div className="meta">{t("What's new")}</div>
+                <ul>
+                  {check.commits.slice(0, 6).map(commit => (
+                    <li key={commit.sha} className="meta">
+                      {commit.summary}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+            <div className="pset-actions">
+              {check && canUpdateHere(check) ? (
+                <button className="primary" disabled={busy} onClick={confirmUpdate}>
+                  {t('Update Hermes')}
+                </button>
+              ) : null}
+              {/* Updated outside the dashboard: there's nothing to check or run from here. */}
+              {elsewhere ? null : (
+                <button className="secondary" disabled={busy} onClick={() => void startCheck(host, request, true)}>
+                  {t('Check for Updates')}
+                </button>
+              )}
+            </div>
+            {elsewhere ? null : (
+              <p className="meta settings-caption">
+                {t("Update Hermes runs hermes update on your host. Hermes restarts on the new version, and Conduit reconnects when it's back.")}
+              </p>
+            )}
+          </dd>
+        </>
+      )}
+      {part === 'update' ? null : (
+        <>
+          <dt data-setting="connection.gateway">{t('Gateway')}</dt>
+          <dd className="host-actions">
+            {restartShown ? <Status row={restartShown} onDismiss={() => dismissRestart(host)} /> : null}
+            {restart.kind === 'restarting' && restart.stage === 'draining' ? <GatewayWait /> : null}
+            <div className="pset-actions">
+              <button className="secondary" disabled={busy} onClick={confirmRestart}>
+                {t('Restart Gateway')}
+              </button>
+            </div>
+          </dd>
+        </>
+      )}
     </>
   )
 }

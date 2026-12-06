@@ -18,7 +18,7 @@ export interface UpdateState {
   /** This copy's version (package.json's). */
   current: string
   off: UpdatesOff | null
-  /** Settings > App > Updates: download and install by themselves (on by default). */
+  /** Settings > Updates: download and install by themselves (on by default). */
   auto: boolean
   phase: UpdatePhase
   /** The newer version, from available on. */

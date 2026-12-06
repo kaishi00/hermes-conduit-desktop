@@ -100,6 +100,17 @@ await check('Settings opens', async () => {
   await rail('Settings')
   await see('Connection')
 })
+await check('Settings > Updates shows Conduit and Hermes, and Windows & startup and Connection link to it', async () => {
+  const open = name => page.getByRole('button', { name }).first().click()
+  await open('Windows & startup')
+  await page.getByRole('button', { name: 'Open Updates' }).click()
+  await see('Conduit for desktop')
+  await see('Up to date')
+  await open('Connection')
+  await see('Hermes updates are on the Updates page.')
+  await page.getByRole('button', { name: 'Open Updates' }).click()
+  await see('Installed')
+})
 await check('a call hears the made-up caller and answers', async () => {
   await rail('Bots')
   await page.locator('button[aria-label^="Voice call"]').first().click()

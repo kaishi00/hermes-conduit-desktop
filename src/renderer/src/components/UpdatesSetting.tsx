@@ -3,17 +3,46 @@ import { t } from '@shared/i18n'
 import { releaseUrl, type UpdateState } from '@shared/updates'
 
 /**
- * Settings > Windows & startup > Updates: this copy's version, where the update stands,
- * Check for Updates, Restart to Update once one is downloaded, and Install
- * updates automatically. The Store's copy and a Linux package only say who
- * updates them.
+ * Conduit's own update, as the main process reports it: read once, then kept
+ * current as it moves (Settings > Updates, and the dot on the rail's Settings).
  */
-export function UpdatesSetting() {
+export function useAppUpdate() {
   const [state, setState] = useState<UpdateState | null>(null)
   useEffect(() => {
     void window.conduit.updates.state().then(setState, () => undefined)
     return window.conduit.updates.onState(setState)
   }, [])
+  return [state, setState] as const
+}
+
+/**
+ * One line on Windows & startup and on Connection: the update rows moved to
+ * Settings > Updates, and the link opens it.
+ */
+export function UpdatesNotice({ text, onOpen }: { text: string; onOpen: () => void }) {
+  return (
+    <>
+      <dt>{t('Updates')}</dt>
+      <dd>
+        <p className="meta updates-notice">
+          {text}{' '}
+          <button className="link" onClick={onOpen}>
+            {t('Open Updates')}
+          </button>
+        </p>
+      </dd>
+    </>
+  )
+}
+
+/**
+ * Settings > Updates > Conduit for desktop: this copy's version and the one
+ * available, Check for Updates, Restart to Update once one is downloaded, and
+ * Install updates automatically. The Store's copy and a Linux package only say
+ * who updates them.
+ */
+export function UpdatesSetting() {
+  const [state, setState] = useAppUpdate()
   if (!state) return null
   const version = state.version ?? ''
   const status =
@@ -34,12 +63,17 @@ export function UpdatesSetting() {
                   : null
   return (
     <>
-      <dt data-setting="windows.updates">{t('Updates')}</dt>
+      <dt data-setting="updates.app">{t('Conduit for desktop')}</dt>
       <dd className="updates-setting">
-        <p>
-          {t('Version {version}', { version: state.current })}
-          {status && !state.off ? <span className="meta"> · {status}</span> : null}
-        </p>
+        <dl className="updates-versions">
+          <dt>{t('Installed')}</dt>
+          <dd>{state.current}</dd>
+          <dt>{t('Available')}</dt>
+          <dd>
+            {state.off ? '—' : version && ['available', 'downloading', 'ready', 'download-failed'].includes(state.phase) ? version : state.phase === 'none' ? t('Up to date') : '—'}
+          </dd>
+        </dl>
+        {status && !state.off ? <p className="meta">{status}</p> : null}
         {state.off === 'store' ? (
           <p className="meta">{t('The Microsoft Store keeps this copy up to date.')}</p>
         ) : state.off === 'linux-package' ? (
@@ -56,7 +90,7 @@ export function UpdatesSetting() {
                   {state.phase === 'download-failed' ? t('Try Again') : t('Download')}
                 </button>
               ) : (
-                <button disabled={state.phase === 'checking' || state.phase === 'downloading'} onClick={() => void window.conduit.updates.check().then(setState, () => undefined)}>
+                <button className="secondary" disabled={state.phase === 'checking' || state.phase === 'downloading'} onClick={() => void window.conduit.updates.check().then(setState, () => undefined)}>
                   {state.phase === 'error' ? t('Try Again') : t('Check for Updates')}
                 </button>
               )}

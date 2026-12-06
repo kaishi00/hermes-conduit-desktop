@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { FunctionComponent } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { configSettingId, searchSettings, settingsIndex, SETTINGS_PAGES, type IndexedSetting } from '../src/renderer/src/state/settingsIndex'
+import { configSettingId, searchSettings, settingsIndex, SETTINGS_GROUPS, SETTINGS_PAGES, type IndexedSetting } from '../src/renderer/src/state/settingsIndex'
 import { revealSetting } from '../src/renderer/src/state/revealSetting'
 
 const renderer = join(__dirname, '../src/renderer/src')
@@ -153,6 +153,34 @@ describe('Settings search index', () => {
     const personality = index.find(e => e.id === configSettingId('display.personality'))
     expect(personality).toMatchObject({ page: 'chat', label: 'Personality', needs: 'connected' })
     expect(personality?.terms).toContain('Default response style for new conversations.')
+  })
+})
+
+describe('the update rows, moved to the Updates page (#1236)', () => {
+  const index = settingsIndex()
+  const land = (query: string) => searchSettings(index, query).map(e => `${e.page}/${e.id}`)
+
+  it('has no entry for the two ids that lived on Windows & startup and Connection', () => {
+    const ids = index.map(e => e.id)
+    expect(ids).not.toContain('windows.updates')
+    expect(ids).not.toContain('connection.version')
+  })
+
+  it('lands a search for what the old rows said on the Updates page', () => {
+    expect(land('update hermes')).toContain('updates/updates.hermes')
+    expect(land('version')).toContain('updates/updates.hermes')
+    expect(land('install updates automatically')).toEqual(['updates/updates.app'])
+    expect(land('restart to update')).toEqual(['updates/updates.app'])
+    expect(land('check for updates').filter(r => r.startsWith('connection/') || r.startsWith('windows/'))).toEqual([])
+  })
+
+  it('offers Hermes’ rows only with a host, and names the page in This app after Windows & startup', () => {
+    expect(index.find(e => e.id === 'updates.hermes')?.needs).toBe('host')
+    expect(index.find(e => e.id === 'updates.app')?.needs).toBeUndefined()
+    const group = SETTINGS_GROUPS.find(g => g.title() === 'This app')!
+    expect(group.pages).toEqual(['appearance', 'notifications', 'windows', 'updates'])
+    expect(SETTINGS_PAGES.updates.title()).toBe('Updates')
+    expect(SETTINGS_PAGES.windows.detail()).not.toMatch(/update/i)
   })
 })
 

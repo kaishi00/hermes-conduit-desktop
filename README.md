@@ -147,9 +147,11 @@ covers Tailscale, Docker and setting up a dashboard by hand.
 Conduit updates itself. It checks for a new version when it opens and every
 few hours, downloads it in the background and installs it the next time you
 quit. To install it right away, choose **Restart to Update** in Settings >
-Windows & startup > Updates or in the tray menu. That row also shows your
-version and has **Check for Updates**; turn off **Install updates
-automatically** to download each update yourself.
+Updates or in the tray menu. A dot on the Settings button in the left rail
+shows while an update waits for that restart. Settings > Updates also shows
+the version you have and the one available, for Conduit and for Hermes, and
+has **Check for Updates**; turn off **Install updates automatically** to
+download each update yourself.
 
 The Microsoft Store's copy is updated by the Store.
 
