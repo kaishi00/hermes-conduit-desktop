@@ -8,16 +8,36 @@
  * start), and a computer's ask (Control from Hermes: Allow or Don't Allow),
  * shown here only for another computer: this one asks in its own dialog.
  *
- * The desktop reports only the ask features: it draws no cards from the
- * exchange, so it never counts among the Conduits whose features decide
- * which cards Hermes draws.
+ * The desktop reports the ask features and the card features it has in a
+ * chat (boards.ts), so the host offers conduit_show on a host no phone is
+ * paired with: a Conduit signed in to the dashboard is enough, since cards
+ * go through the dashboard and this app can't pair with the push relay
+ * (notifier#1352). A card it draws itself or shows as its Markdown goes in
+ * the tool's answer; one whose feature it leaves out the host drops, and
+ * Hermes gives it in the reply. It leaves out "show-cards" (no call screen
+ * here), "review-cards" (no marks come back), "room-boards" and the
+ * phone's text drafts. A live name replaces no earlier board here: the
+ * later one shows under its own reply.
  */
 
 import { t } from '../../../shared/i18n'
 
 export const PRESENT_CAPABILITY = 'present-v1'
 export const PRESENT_PATH = '/api/plugins/conduit_push/present/exchange'
-export const PRESENT_FEATURES = ['room-asks', 'link-asks', 'room-work', 'pc-asks']
+export const PRESENT_FEATURES = [
+  'room-asks',
+  'link-asks',
+  'room-work',
+  'pc-asks',
+  'chat-cards',
+  'info-cards',
+  'media-cards',
+  'live-cards',
+  'board-cards',
+  'diff-cards',
+  'composed-cards',
+  'placed-boards'
+]
 /** The longest Say instead the host keeps. */
 export const MAX_EDIT_TEXT = 2000
 export const RESULTS_KEY = 'conduit.presentedScreens.results.v1'
