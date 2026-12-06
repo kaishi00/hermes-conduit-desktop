@@ -9743,21 +9743,67 @@ button.cap-row-text {
 }
 .control-row {
   display: flex;
-  gap: 10px;
-  align-items: flex-start;
+  gap: 8px;
+  align-items: center;
   border: 1px solid var(--line);
   border-radius: 14px;
   background: var(--surface);
-  padding: 8px 12px;
+  padding: 3px 8px 3px 4px;
   font-size: 13px;
+}
+.control-row.open {
+  align-items: flex-start;
+  padding-top: 7px;
+  padding-bottom: 7px;
 }
 .control-text {
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
   overflow-wrap: anywhere;
+}
+.control-toggle {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px;
+  background: none;
+  border: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.control-row.open .control-toggle {
+  align-items: flex-start;
+}
+.control-toggle .ico {
+  transform: rotate(-90deg);
+  transition: transform 0.15s;
+}
+.control-row.open .control-toggle .ico {
+  transform: rotate(90deg);
+}
+.control-toggle .meta {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.control-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+.control-row.open .control-title {
+  white-space: normal;
+}
+.control-detail {
+  padding-left: 24px;
 }
 .control-actions {
   display: flex;
@@ -9770,7 +9816,9 @@ button.cap-row-text {
 .control-criteria {
   list-style: none;
   margin: 4px 0 0;
-  padding: 0;
+  padding: 0 0 0 24px;
+  max-height: 30vh;
+  overflow-y: auto;
 }
 .control-criteria li {
   display: flex;
