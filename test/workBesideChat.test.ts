@@ -17,7 +17,15 @@ const chatState = vi.hoisted(() => ({
   planAlert: null as null | { tone: 'low' | 'out'; text: string },
   bots: null as null | { name: string; title?: string }[],
   command: null as null | ((...args: unknown[]) => Promise<unknown>),
-  editQueued: null as null | ((...args: unknown[]) => Promise<void>)
+  editQueued: null as null | ((...args: unknown[]) => Promise<void>),
+  replies: [] as string[],
+  predictedFor: [] as (string | undefined)[]
+}))
+vi.mock('../src/renderer/src/state/usePredictions', () => ({
+  usePredictions: (_store: unknown, sessionId: string | undefined) => {
+    chatState.predictedFor.push(sessionId)
+    return { replies: chatState.replies }
+  }
 }))
 vi.mock('../src/renderer/src/state/useBots', () => ({ useBots: () => ({ bots: chatState.bots }) }))
 vi.mock('../src/renderer/src/state/useChat', () => ({
@@ -63,6 +71,8 @@ beforeEach(() => {
   chatState.bots = null
   chatState.command = vi.fn(async () => ({ kind: 'unsent' }))
   chatState.editQueued = vi.fn(async () => undefined)
+  chatState.replies = []
+  chatState.predictedFor = []
 })
 
 afterEach(() => {
@@ -196,6 +206,34 @@ describe('the pane’s composer is the chat’s own (Eric 2026-12-05)', () => {
     expect(chatState.command).toHaveBeenCalledOnce()
     const field = host.querySelector<HTMLTextAreaElement>('#beside-composer-input')!
     expect(field.value).toBe('ask @raiden')
+    act(() => root.unmount())
+  })
+
+  it('offers its chat’s suggested replies, and a click sends one to that chat', async () => {
+    chatState.replies = ['Ship it', 'Not yet']
+    let now = 0
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => now)
+    try {
+      // A chat of its own: an earlier test's words may still sit in s1's draft.
+      const { host, root } = await draw({ onBack: vi.fn(), onOpenChat: vi.fn(), chat: { id: 's2', profile: 'carl' } })
+      expect(chatState.predictedFor.at(-1)).toBe('r1')
+      const chips = [...host.querySelectorAll<HTMLButtonElement>('.suggested-replies .suggested-reply')]
+      expect(chips.map(c => c.textContent)).toEqual(['Ship it', 'Not yet'])
+      now = 10_000
+      act(() => chips[0].click())
+      await settle()
+      expect((chatState.send as ReturnType<typeof vi.fn>).mock.calls[0][0]).toBe('Ship it')
+      act(() => root.unmount())
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
+  it('asks nothing while it can’t send', async () => {
+    chatState.replies = ['Ship it']
+    const { host, root } = await draw({ onBack: vi.fn(), onOpenChat: vi.fn(), connected: false })
+    expect(chatState.predictedFor.at(-1)).toBeUndefined()
+    expect(host.querySelector('.suggested-replies')).toBeNull()
     act(() => root.unmount())
   })
 
