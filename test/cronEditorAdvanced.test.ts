@@ -69,7 +69,7 @@ describe('the scheduled-job editor’s Advanced section (desktop#1406)', () => {
     expect(monitorToggle(host).checked).toBe(true)
     // The profile's skills, with the job's own that the list doesn't have kept.
     expect([...host.querySelectorAll('.job-skills label')].map(label => label.textContent)).toEqual(['email', 'docs', 'gone'])
-    expect([...host.querySelectorAll('.job-skills input')].map(input => input.checked)).toEqual([true, false, true])
+    expect([...host.querySelectorAll<HTMLInputElement>('.job-skills input')].map(input => input.checked)).toEqual([true, false, true])
     expect(text(host)).not.toContain('need Hermes 0.21.6')
     close()
   })
