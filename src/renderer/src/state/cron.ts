@@ -30,6 +30,13 @@ export interface CronJob {
   lastError?: string
   noAgent?: boolean
   script?: string
+  /** The skills loaded before the prompt runs, in Hermes' order. */
+  skills?: string[]
+  /** Other jobs whose latest output joins each run; "self" is continuity, the job's own. */
+  contextFrom?: string[]
+  /** A change monitor: a script or a URL whose output decides whether the agent runs. Only one is set. */
+  monitorScript?: string
+  monitorURL?: string
   model?: string
   provider?: string
   reasoningEffort?: string
@@ -79,6 +86,18 @@ const integer = (value: unknown): number | undefined => {
   return Number.isFinite(number) ? Math.trunc(number) : undefined
 }
 
+/** A list of names: blanks, repeats and other types dropped; undefined when it is no list. */
+const names = (value: unknown): string[] | undefined => {
+  if (!Array.isArray(value)) return undefined
+  const kept: string[] = []
+  for (const item of value) {
+    if (typeof item !== 'string') continue
+    const name = item.trim()
+    if (name && !kept.includes(name)) kept.push(name)
+  }
+  return kept
+}
+
 /** Lenient: a field of an unexpected type is dropped rather than the whole job. */
 export function parseJob(raw: unknown): CronJob | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
@@ -111,6 +130,10 @@ export function parseJob(raw: unknown): CronJob | null {
     lastError: text(row.last_error),
     noAgent: row.no_agent === undefined || row.no_agent === null ? undefined : bool(row.no_agent),
     script: text(row.script),
+    skills: names(row.skills),
+    contextFrom: names(row.context_from),
+    monitorScript: text(row.monitor_script),
+    monitorURL: text(row.monitor_url),
     model: text(row.model),
     provider: text(row.provider),
     reasoningEffort: row.reasoning_effort === false ? 'none' : text(row.reasoning_effort)?.toLowerCase(),
@@ -477,15 +500,27 @@ export function previewSchedule(draft: ScheduleDraft): string | null {
   }
 }
 
+/** The editor's change monitor: none, a script under Hermes' scripts folder, or a URL. */
+export type MonitorMode = 'none' | 'script' | 'url'
+
 export interface JobDraft {
   name: string
   prompt: string
   schedule: ScheduleDraft
   deliver: string
-  /** A job that runs a script or no agent can do without a prompt. */
-  promptOptional: boolean
-  /** A job that runs no agent has no model to pin. */
+  /** A pre-run script under Hermes' scripts folder. Its output joins the prompt, or with `no_agent` is the whole message. */
+  script: string
+  /** A job that runs no agent has no prompt or model to pin. */
   runsAgent: boolean
+  /** The skills loaded before the prompt runs. */
+  skills: string[]
+  /** Each run sees the job's own previous output (`context_from`'s "self"). */
+  continuity: boolean
+  /** Other jobs whose latest output joins this run; "self" is the continuity toggle above, never a ref of its own here. */
+  contextFrom: string[]
+  monitorMode: MonitorMode
+  monitorScript: string
+  monitorURL: string
   /** The job's own model and provider, both empty for the profile's. */
   model: string
   provider: string
@@ -499,8 +534,14 @@ export function newJobDraft(now = Date.now()): JobDraft {
     prompt: '',
     schedule: newScheduleDraft(now),
     deliver: 'local',
-    promptOptional: false,
+    script: '',
     runsAgent: true,
+    skills: [],
+    continuity: false,
+    contextFrom: [],
+    monitorMode: 'none',
+    monitorScript: '',
+    monitorURL: '',
     model: '',
     provider: '',
     reasoning: ''
@@ -508,13 +549,23 @@ export function newJobDraft(now = Date.now()): JobDraft {
 }
 
 export function jobDraftFrom(job: CronJob, now = Date.now()): JobDraft {
+  const runsAgent = job.noAgent !== true
+  const refs = job.contextFrom ?? []
+  const monitorScript = job.monitorScript ?? ''
+  const monitorURL = job.monitorURL ?? ''
   return {
     name: job.name ?? '',
     prompt: job.prompt ?? '',
     schedule: scheduleDraftFrom(job.schedule, job.scheduleDisplay, now),
     deliver: job.deliver || 'local',
-    promptOptional: job.noAgent === true || !!job.script,
-    runsAgent: job.noAgent !== true,
+    script: job.script ?? '',
+    runsAgent,
+    skills: job.skills ?? [],
+    continuity: refs.some(ref => ref.toLowerCase() === 'self'),
+    contextFrom: refs.filter(ref => ref.toLowerCase() !== 'self'),
+    monitorMode: !runsAgent ? 'none' : monitorScript ? 'script' : monitorURL ? 'url' : 'none',
+    monitorScript,
+    monitorURL,
     model: job.model ?? '',
     provider: job.provider ?? '',
     reasoning: job.reasoningEffort ?? ''
@@ -546,8 +597,32 @@ function modelFields(draft: JobDraft): Record<string, unknown> {
 
 const sameModel = (a: JobDraft, b: JobDraft) => a.model === b.model && a.provider === b.provider
 
+/** A job that runs a script or no agent can do without a prompt. */
+export const promptOptional = (draft: JobDraft): boolean => !draft.runsAgent || !!draft.script.trim() || draft.skills.length > 0
+
 export function canSave(draft: JobDraft): boolean {
-  return scheduleString(draft.schedule) !== null && (draft.promptOptional || draft.prompt.trim() !== '')
+  if (scheduleString(draft.schedule) === null) return false
+  // A script-only job takes a script and no prompt; Hermes requires it.
+  if (!draft.runsAgent) return !!draft.script.trim()
+  return !!draft.prompt.trim() || promptOptional(draft)
+}
+
+const sameNames = (a: string[], b: string[]) => a.length === b.length && a.every((name, i) => name === b[i])
+
+/** What the continuity toggle turns into: Hermes stores it as the reserved "self" entry, besides any job whose output already joins. */
+const savedContextFrom = (draft: JobDraft): string[] => (draft.continuity ? [...draft.contextFrom, 'self'] : draft.contextFrom)
+
+/** The monitor as Hermes stores it: one source, empty when off, and none for a script-only job (Hermes refuses that pairing). */
+const savedMonitor = (draft: JobDraft): { script: string; url: string } => {
+  if (!draft.runsAgent) return { script: '', url: '' }
+  switch (draft.monitorMode) {
+    case 'script':
+      return { script: draft.monitorScript.trim(), url: '' }
+    case 'url':
+      return { script: '', url: draft.monitorURL.trim() }
+    default:
+      return { script: '', url: '' }
+  }
 }
 
 /** POST /api/cron/jobs. */
@@ -555,12 +630,22 @@ export function createBody(draft: JobDraft): Record<string, unknown> | null {
   const schedule = scheduleString(draft.schedule)
   if (!canSave(draft) || !schedule) return null
   const body: Record<string, unknown> = { name: draft.name.trim(), prompt: draft.prompt.trim(), schedule, deliver: draft.deliver }
+  if (draft.script.trim()) body.script = draft.script.trim()
+  if (!draft.runsAgent) body.no_agent = true
+  if (draft.skills.length) body.skills = draft.skills
+  const refs = savedContextFrom(draft)
+  if (refs.length) body.context_from = refs
   return draft.runsAgent && (draft.model || draft.provider) ? { ...body, ...modelFields(draft) } : body
 }
 
-/** Hermes' create takes a model but no reasoning, so a new job's reasoning follows as an edit once it exists. */
-export function createReasoningUpdate(draft: JobDraft): Record<string, unknown> | null {
-  return draft.runsAgent && draft.reasoning ? { reasoning_effort: draft.reasoning } : null
+/** Hermes' create takes a model but no reasoning or monitor, so a new job's follow as one edit once it exists. */
+export function createFollowUpUpdates(draft: JobDraft): Record<string, unknown> | null {
+  const updates: Record<string, unknown> = {}
+  if (draft.runsAgent && draft.reasoning) updates.reasoning_effort = draft.reasoning
+  const monitor = savedMonitor(draft)
+  if (monitor.script) updates.monitor_script = monitor.script
+  if (monitor.url) updates.monitor_url = monitor.url
+  return Object.keys(updates).length ? updates : null
 }
 
 /** PUT /api/cron/jobs/{id}'s `updates`: only what changed, so what the form doesn't show stays as it is. */
@@ -574,7 +659,46 @@ export function jobUpdates(draft: JobDraft, original: JobDraft): Record<string, 
   if (draft.runsAgent && !sameModel(draft, original)) Object.assign(updates, modelFields(draft))
   // Empty clears it: the profile's reasoning again.
   if (draft.runsAgent && draft.reasoning !== original.reasoning) updates.reasoning_effort = draft.reasoning
+  if (draft.script.trim() !== original.script.trim()) updates.script = draft.script.trim()
+  if (draft.runsAgent !== original.runsAgent) updates.no_agent = !draft.runsAgent
+  if (!sameNames(draft.skills, original.skills)) updates.skills = draft.skills
+  if (!sameNames(savedContextFrom(draft), savedContextFrom(original))) updates.context_from = savedContextFrom(draft)
+  const monitor = savedMonitor(draft)
+  const before = savedMonitor(original)
+  if (monitor.script !== before.script || monitor.url !== before.url) {
+    updates.monitor_script = monitor.script
+    updates.monitor_url = monitor.url
+  }
   return updates
+}
+
+/** The version `/api/health` answers, or undefined. */
+export function healthVersion(raw: unknown): string | undefined {
+  const row = (raw ?? {}) as Record<string, unknown>
+  return text(row.version) ?? text(row.displayVersion)
+}
+
+/**
+ * Whether a Hermes keeps change monitors and continuity (`monitor_script`/`monitor_url`, and
+ * "self" in `context_from`): its version is 0.21.6 or later. Unreadable counts as no; a `-` or
+ * `+` suffix (a canary build of a release) is ignored.
+ */
+export function supportsAdvancedRun(version: string | undefined, minimum = '0.21.6'): boolean {
+  const parts = (value: string): number[] | null => {
+    const pieces = value.split(/[-+]/, 1)[0]!.split('.')
+    if (!pieces.every(piece => /^\d+$/.test(piece))) return null
+    return pieces.map(Number)
+  }
+  const have = version ? parts(version) : null
+  const need = parts(minimum)
+  if (!have || !need) return false
+  const width = Math.max(have.length, need.length)
+  for (let i = 0; i < width; i++) {
+    const mine = have[i] ?? 0
+    const theirs = need[i] ?? 0
+    if (mine !== theirs) return mine > theirs
+  }
+  return true
 }
 
 /** Where a job's output goes: `local` (saved only) or a connected platform's home channel. */

@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import {
+  canSave,
   createBody,
-  createReasoningUpdate,
+  createFollowUpUpdates,
   modelSummary,
   pinsModel,
   cronPath,
   deliveryChoices,
   describeExpression,
   describeInterval,
+  healthVersion,
   jobDraftFrom,
   jobUpdates,
   newJobDraft,
@@ -19,6 +21,7 @@ import {
   scheduleString,
   scheduleText,
   statusLabel,
+  supportsAdvancedRun,
   timeText,
   type CronJob
 } from '../src/renderer/src/state/cron'
@@ -130,7 +133,96 @@ describe('the scheduled-job editor', () => {
     expect(jobUpdates(original, original)).toEqual({})
     expect(jobUpdates({ ...original, prompt: 'New', schedule: { ...original.schedule, hour: 9 } }, original)).toEqual({ prompt: 'New', schedule: '0 9 * * *' })
     // A script job can do without a prompt.
-    expect(jobDraftFrom(job({ script: 'check.py' })).promptOptional).toBe(true)
+    expect(canSave(jobDraftFrom(job({ script: 'check.py', schedule: { kind: 'cron', expr: '0 8 * * *' } })))).toBe(true)
+  })
+
+  it('reads a job’s script, run mode, monitor, skills and continuity leniently', () => {
+    const [full] = parseJobs([
+      {
+        id: 'watch',
+        enabled: true,
+        script: 'pre.sh',
+        skills: ['email', ' email ', '', 7, 'email'],
+        context_from: ['other-job', 'SELF'],
+        monitor_script: 'changes.sh',
+        monitor_state: { hash: 'abc' }
+      }
+    ])
+    expect(full).toMatchObject({ skills: ['email'], contextFrom: ['other-job', 'SELF'], monitorScript: 'changes.sh', monitorURL: undefined })
+    const draft = jobDraftFrom(full!)
+    expect(draft).toMatchObject({
+      script: 'pre.sh',
+      runsAgent: true,
+      skills: ['email'],
+      continuity: true,
+      contextFrom: ['other-job'],
+      monitorMode: 'script',
+      monitorScript: 'changes.sh'
+    })
+    expect(jobDraftFrom(job({ noAgent: true, monitorURL: 'https://example.com/x', contextFrom: ['self'] }))).toMatchObject({
+      runsAgent: false,
+      continuity: true,
+      monitorMode: 'none'
+    })
+    expect(jobDraftFrom(job({ monitorURL: 'https://example.com/x' })).monitorMode).toBe('url')
+  })
+
+  it('sends a new job’s script, skills and continuity, and its monitor as the edit after', () => {
+    const base = newJobDraft(0)
+    // A script-only job takes a script, and no prompt.
+    expect(createBody({ ...base, runsAgent: false })).toBeNull()
+    const only = createBody({ ...base, name: 'Ping', runsAgent: false, script: ' ping.sh ' })
+    expect(only).toEqual({ name: 'Ping', prompt: '', schedule: '0 8 * * *', deliver: 'local', script: 'ping.sh', no_agent: true })
+    expect(createFollowUpUpdates({ ...base, runsAgent: false, script: 'ping.sh', monitorMode: 'script' as const, monitorScript: 'x.sh' })).toBeNull()
+
+    const watched = { ...base, name: 'Watch', prompt: 'Go', script: 'pre.sh', skills: ['email'], continuity: true, contextFrom: ['other-job'], monitorMode: 'url' as const, monitorURL: 'https://example.com/x', reasoning: 'high' }
+    expect(createBody(watched)).toEqual({ name: 'Watch', prompt: 'Go', schedule: '0 8 * * *', deliver: 'local', script: 'pre.sh', skills: ['email'], context_from: ['other-job', 'self'] })
+    // Hermes’ create takes no monitor or reasoning: both follow as one edit.
+    expect(createFollowUpUpdates(watched)).toEqual({ reasoning_effort: 'high', monitor_url: 'https://example.com/x' })
+    expect(createFollowUpUpdates({ ...base, prompt: 'Go' })).toBeNull()
+    expect(createBody({ ...base, prompt: 'Go', skills: ['email'] })).toMatchObject({ skills: ['email'] })
+  })
+
+  it('sends only the advanced fields that changed, and keeps the rest a prompt-only edit leaves alone', () => {
+    const saved = job({
+      name: 'Watch',
+      prompt: 'Go',
+      script: 'pre.sh',
+      skills: ['email', 'docs'],
+      contextFrom: ['other-job', 'self'],
+      monitorScript: 'changes.sh'
+    })
+    const original = jobDraftFrom(saved)
+    expect(jobUpdates(original, original)).toEqual({})
+    expect(jobUpdates({ ...original, prompt: 'New' }, original)).toEqual({ prompt: 'New' })
+
+    expect(jobUpdates({ ...original, script: ' other.sh ' }, original)).toEqual({ script: 'other.sh' })
+    expect(jobUpdates({ ...original, skills: ['docs'] }, original)).toEqual({ skills: ['docs'] })
+    // Continuity turns the reserved "self" entry on and off, and keeps the job's other refs.
+    expect(jobUpdates({ ...original, continuity: false }, original)).toEqual({ context_from: ['other-job'] })
+    const plain = jobDraftFrom(job({ prompt: 'Go' }))
+    expect(jobUpdates({ ...plain, continuity: true }, plain)).toEqual({ context_from: ['self'] })
+    expect(jobUpdates({ ...original, monitorMode: 'url', monitorScript: '', monitorURL: 'https://example.com/x' }, original)).toEqual({
+      monitor_script: '',
+      monitor_url: 'https://example.com/x'
+    })
+    // Switching to script-only clears the monitor in the same edit: Hermes refuses that pairing.
+    expect(jobUpdates({ ...original, runsAgent: false }, original)).toEqual({ no_agent: true, monitor_script: '', monitor_url: '' })
+    expect(jobUpdates({ ...plain, runsAgent: false, script: 'run.sh' }, plain)).toEqual({ script: 'run.sh', no_agent: true })
+  })
+
+  it('shows change monitors and continuity on Hermes 0.21.6 or later', () => {
+    expect(healthVersion({ ok: true, version: '0.23.6' })).toBe('0.23.6')
+    expect(healthVersion({ version: ' ' })).toBeUndefined()
+    expect(healthVersion(null)).toBeUndefined()
+    expect(supportsAdvancedRun(undefined)).toBe(false)
+    expect(supportsAdvancedRun('soon')).toBe(false)
+    expect(supportsAdvancedRun('0.19.1')).toBe(false)
+    expect(supportsAdvancedRun('0.21.5')).toBe(false)
+    expect(supportsAdvancedRun('0.21.6')).toBe(true)
+    expect(supportsAdvancedRun('0.21.6-rc1')).toBe(true)
+    expect(supportsAdvancedRun('0.22')).toBe(true)
+    expect(supportsAdvancedRun('1.0')).toBe(true)
   })
 
   it('pins a job’s model and reasoning, sends only what changed, and clears both for the profile’s', () => {
@@ -138,9 +230,9 @@ describe('the scheduled-job editor', () => {
     // Hermes' create takes the model; the reasoning follows as an edit.
     expect(createBody(draft)).toMatchObject({ model: 'claude-sonnet', provider: 'anthropic', base_url: '' })
     expect(createBody(draft)).not.toHaveProperty('reasoning_effort')
-    expect(createReasoningUpdate(draft)).toEqual({ reasoning_effort: 'high' })
+    expect(createFollowUpUpdates(draft)).toEqual({ reasoning_effort: 'high' })
     expect(createBody({ ...draft, provider: '', model: '' })).not.toHaveProperty('model')
-    expect(createReasoningUpdate({ ...draft, reasoning: '' })).toBeNull()
+    expect(createFollowUpUpdates({ ...draft, reasoning: '' })).toBeNull()
 
     const pinned = job({ prompt: 'Go', model: 'claude-sonnet', provider: 'anthropic', reasoningEffort: 'high' })
     const original = jobDraftFrom(pinned)

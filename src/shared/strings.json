@@ -284,6 +284,21 @@
     "zh-Hans": "即使工具集被缩小，委派代理仍会保留你连接器中的工具。",
     "zh-Hant": "即使工具集被縮小，委派代理程式仍會保留你連接器中的工具。"
   },
+  "A file in Hermes' scripts folder. Its output is added to the prompt, or sent as the message when there's no agent.": {
+    "de": "Eine Datei im Skriptordner von Hermes. Ihre Ausgabe wird dem Prompt hinzugefügt oder als Nachricht gesendet, wenn kein Agent läuft.",
+    "es": "Un archivo en la carpeta de scripts de Hermes. Su salida se añade al prompt o se envía como mensaje cuando no hay agente.",
+    "fr": "Un fichier dans le dossier scripts de Hermes. Sa sortie est ajoutée au prompt ou envoyée comme message sans agent.",
+    "id": "File di folder skrip Hermes. Outputnya ditambahkan ke prompt, atau dikirim sebagai pesan saat tidak ada agen.",
+    "it": "Un file nella cartella script di Hermes. Il suo output viene aggiunto al prompt o inviato come messaggio quando non c'è un agente.",
+    "ja": "Hermesのスクリプトフォルダー内のファイルです。出力はプロンプトに追加され、エージェントなしの場合はメッセージとして送信されます。",
+    "ko": "Hermes 스크립트 폴더의 파일입니다. 출력은 프롬프트에 추가되며, 에이전트가 없으면 메시지로 전송됩니다.",
+    "pl": "Plik w folderze skryptów Hermesa. Jego wynik jest dodawany do promptu lub wysyłany jako wiadomość, gdy nie ma agenta.",
+    "pt-BR": "Um arquivo na pasta de scripts do Hermes. A saída é adicionada ao prompt ou enviada como mensagem quando não há agente.",
+    "ru": "Файл в папке скриптов Hermes. Его вывод добавляется к запросу или отправляется как сообщение, когда агент не запускается.",
+    "tr": "Hermes'in betik klasöründeki bir dosya. Çıktısı isteme eklenir veya ajan yokken ileti olarak gönderilir.",
+    "zh-Hans": "Hermes 脚本文件夹中的文件。其输出会加入提示词；没有智能体时则作为消息发送。",
+    "zh-Hant": "Hermes 指令碼資料夾中的檔案。其輸出會加入提示詞；沒有代理時則作為訊息傳送。"
+  },
   "A fresh profile starts with Hermes' bundled skills and default tools. Edit the bot afterwards to change them.": {
     "de": "Ein neues Profil startet mit den mitgelieferten Skills und Standard-Tools von Hermes. Bearbeite den Bot danach, um sie zu ändern.",
     "es": "Un perfil nuevo empieza con las habilidades incluidas y las herramientas predeterminadas de Hermes. Edita el bot después para cambiarlas.",
@@ -628,6 +643,21 @@
     "tr": "Hermes yeniden başlatıldığında duran bir iş akışı kaldığı yerden devam etmez, yarıda kalır; çünkü eklenti bu Hermes'in turlarını nasıl durdurduğunu bulamadı.",
     "zh-Hans": "被 Hermes 重启停下的工作流会保持中断，不会自动接着做，因为插件没找到这个 Hermes 停止回合的方式。",
     "zh-Hant": "被 Hermes 重新啟動停下的工作流程會維持中斷，不會自動接著做，因為外掛找不到這個 Hermes 停止回合的方式。"
+  },
+  "Agent with a pre-run script": {
+    "de": "Agent mit vorausgeführtem Skript",
+    "es": "Agente con script previo",
+    "fr": "Agent avec script préalable",
+    "id": "Agen dengan skrip awal",
+    "it": "Agente con script preliminare",
+    "ja": "事前スクリプト付きエージェント",
+    "ko": "사전 스크립트가 있는 에이전트",
+    "pl": "Agent ze skryptem wstępnym",
+    "pt-BR": "Agente com script prévio",
+    "ru": "Агент с предварительным скриптом",
+    "tr": "Ön betikli ajan",
+    "zh-Hans": "带预运行脚本的智能体",
+    "zh-Hant": "帶預執行指令碼的代理"
   },
   "All done": {
     "de": "Alle erledigten",
@@ -2024,6 +2054,36 @@
     "zh-Hans": "头像形状",
     "zh-Hant": "頭像形狀"
   },
+  "Change monitor": {
+    "de": "Änderungsmonitor",
+    "es": "Monitor de cambios",
+    "fr": "Moniteur de changement",
+    "id": "Pemantau perubahan",
+    "it": "Monitor dei cambiamenti",
+    "ja": "変更モニター",
+    "ko": "변경 모니터",
+    "pl": "Monitor zmian",
+    "pt-BR": "Monitor de alterações",
+    "ru": "Монитор изменений",
+    "tr": "Değişiklik izleyicisi",
+    "zh-Hans": "更改监控",
+    "zh-Hant": "變更監控"
+  },
+  "Change monitors and using the previous run's output need Hermes 0.21.6 or later.": {
+    "de": "Änderungsmonitore und die Ausgabe des letzten Laufs erfordern Hermes 0.21.6 oder neuer.",
+    "es": "Los monitores de cambios y el uso de la salida anterior requieren Hermes 0.21.6 o posterior.",
+    "fr": "Les moniteurs de changement et la sortie de l'exécution précédente nécessitent Hermes 0.21.6 ou ultérieur.",
+    "id": "Pemantau perubahan dan output proses sebelumnya memerlukan Hermes 0.21.6 atau lebih baru.",
+    "it": "I monitor dei cambiamenti e l'output dell'esecuzione precedente richiedono Hermes 0.21.6 o successivo.",
+    "ja": "変更モニターと前回出力の使用には Hermes 0.21.6 以降が必要です。",
+    "ko": "변경 모니터와 이전 실행 출력 사용은 Hermes 0.21.6 이상이 필요합니다.",
+    "pl": "Monitory zmian i wynik poprzedniego uruchomienia wymagają Hermesa 0.21.6 lub nowszego.",
+    "pt-BR": "Monitores de alteração e o uso da saída anterior exigem o Hermes 0.21.6 ou mais recente.",
+    "ru": "Мониторы изменений и вывод предыдущего запуска требуют Hermes 0.21.6 или новее.",
+    "tr": "Değişiklik izleyicileri ve önceki çıktının kullanımı Hermes 0.21.6 veya üstünü gerektirir.",
+    "zh-Hans": "更改监控和使用上次运行的输出需要 Hermes 0.21.6 或更高版本。",
+    "zh-Hant": "變更監控和使用上次執行的輸出需要 Hermes 0.21.6 或更新版本。"
+  },
   "Choose the shape of bot and profile pictures and group chat icons. People’s own pictures stay round.": {
     "de": "Wähle die Form von Bot- und Profilbildern und Gruppenchat-Symbolen. Bilder von Personen bleiben rund.",
     "es": "Elige la forma de las imágenes de bots y perfiles y de los iconos de chats de grupo. Las fotos de las personas siguen siendo redondas.",
@@ -2053,6 +2113,21 @@
     "tr": "Daire",
     "zh-Hans": "圆形",
     "zh-Hant": "圓形"
+  },
+  "Each run sees what the last one reported, so it can avoid repeats.": {
+    "de": "Jeder Lauf sieht, was der letzte gemeldet hat, und kann Wiederholungen vermeiden.",
+    "es": "Cada ejecución ve lo que informó la anterior, así puede evitar repeticiones.",
+    "fr": "Chaque exécution voit ce que la précédente a signalé et peut éviter les répétitions.",
+    "id": "Setiap proses melihat laporan sebelumnya, sehingga bisa menghindari pengulangan.",
+    "it": "Ogni esecuzione vede ciò che ha riportato la precedente e può evitare ripetizioni.",
+    "ja": "各実行は前回の報告を参照するため、重複を避けられます。",
+    "ko": "각 실행은 이전 실행이 보고한 내용을 보므로 반복을 피할 수 있습니다.",
+    "pl": "Każde uruchomienie widzi poprzedni raport, więc może unikać powtórzeń.",
+    "pt-BR": "Cada execução vê o que a anterior relatou, então pode evitar repetições.",
+    "ru": "Каждый запуск видит отчёт предыдущего и может избегать повторов.",
+    "tr": "Her çalıştırma öncekinin bildirdiklerini görür, böylece tekrarlardan kaçınabilir.",
+    "zh-Hans": "每次运行都能看到上次报告的内容，从而避免重复。",
+    "zh-Hant": "每次執行都能看到上次回報的內容，從而避免重複。"
   },
   "Needs you on its screen: {summary}": {
     "de": "Braucht dich auf seinem Bildschirm: {summary}",
@@ -4769,6 +4844,36 @@
     "zh-Hans": "与“起始于”相同",
     "zh-Hant": "與「起始於」相同"
   },
+  "Script": {
+    "de": "Skript",
+    "es": "Script",
+    "fr": "Script",
+    "id": "Skrip",
+    "it": "Script",
+    "ja": "スクリプト",
+    "ko": "스크립트",
+    "pl": "Skrypt",
+    "pt-BR": "Script",
+    "ru": "Скрипт",
+    "tr": "Betik",
+    "zh-Hans": "脚本",
+    "zh-Hant": "指令碼"
+  },
+  "Script only": {
+    "de": "Nur Skript",
+    "es": "Solo script",
+    "fr": "Script uniquement",
+    "id": "Hanya skrip",
+    "it": "Solo script",
+    "ja": "スクリプトのみ",
+    "ko": "스크립트만",
+    "pl": "Tylko skrypt",
+    "pt-BR": "Somente script",
+    "ru": "Только скрипт",
+    "tr": "Yalnızca betik",
+    "zh-Hans": "仅脚本",
+    "zh-Hant": "僅指令碼"
+  },
   "Scroll down": {
     "de": "Nach unten scrollen",
     "es": "Desplazar hacia abajo",
@@ -4858,6 +4963,36 @@
     "tr": "Görev kimliği",
     "zh-Hans": "任务 ID",
     "zh-Hant": "任務 ID"
+  },
+  "The job is saved, but not its advanced settings: {reason}": {
+    "de": "Der Job ist gespeichert, aber nicht seine erweiterten Einstellungen: {reason}",
+    "es": "El trabajo se guardó, pero no su configuración avanzada: {reason}",
+    "fr": "La tâche est enregistrée, mais pas ses réglages avancés : {reason}",
+    "id": "Tugas tersimpan, tetapi pengaturan lanjutannya tidak: {reason}",
+    "it": "Il job è salvato, ma non le sue impostazioni avanzate: {reason}",
+    "ja": "ジョブは保存されましたが、詳細設定は保存されていません: {reason}",
+    "ko": "작업은 저장되었지만 고급 설정은 저장되지 않았습니다: {reason}",
+    "pl": "Zadanie zapisano, ale nie jego ustawienia zaawansowane: {reason}",
+    "pt-BR": "O trabalho foi salvo, mas não suas configurações avançadas: {reason}",
+    "ru": "Задание сохранено, но не его дополнительные настройки: {reason}",
+    "tr": "Görev kaydedildi, ancak gelişmiş ayarları kaydedilmedi: {reason}",
+    "zh-Hans": "任务已保存，但其高级设置未保存：{reason}",
+    "zh-Hant": "工作已儲存，但其進階設定未儲存：{reason}"
+  },
+  "The monitor runs first, and the bot runs only when its output changes.": {
+    "de": "Der Monitor läuft zuerst, und der Bot läuft nur, wenn sich seine Ausgabe ändert.",
+    "es": "El monitor se ejecuta primero y el bot solo cuando cambia su salida.",
+    "fr": "Le moniteur s'exécute d'abord, et le bot seulement si sa sortie change.",
+    "id": "Pemantau berjalan lebih dulu, dan bot hanya berjalan saat outputnya berubah.",
+    "it": "Il monitor viene eseguito prima, e il bot solo quando il suo output cambia.",
+    "ja": "モニターが先に実行され、出力が変わったときだけボットが実行されます。",
+    "ko": "모니터가 먼저 실행되고, 출력이 바뀔 때만 봇이 실행됩니다.",
+    "pl": "Monitor uruchamia się pierwszy, a bot tylko wtedy, gdy zmieni się jego wynik.",
+    "pt-BR": "O monitor é executado primeiro, e o bot só quando a saída muda.",
+    "ru": "Сначала запускается монитор, а бот — только когда его вывод изменился.",
+    "tr": "Önce izleyici çalışır; bot yalnızca çıktısı değiştiğinde çalışır.",
+    "zh-Hans": "先运行监控，只有输出发生变化时才运行机器人。",
+    "zh-Hant": "先執行監控，只有輸出發生變化時才執行機器人。"
   },
   "The reasoning was not saved.": {
     "de": "Das Denkniveau wurde nicht gespeichert.",
@@ -5023,6 +5158,21 @@
     "tr": "Bu görev Engellendi olarak oluşturuldu. Kimse bir şey sormadı: Engeli kaldır onu Hazır'a taşır.",
     "zh-Hans": "此任务创建时即为阻塞。没有人提问：解除阻塞会把它移到就绪。",
     "zh-Hant": "此任務建立時即為封鎖。沒有人提問：解除封鎖會把它移到就緒。"
+  },
+  "Use the previous run's output": {
+    "de": "Ausgabe des letzten Laufs verwenden",
+    "es": "Usar la salida de la ejecución anterior",
+    "fr": "Utiliser la sortie de l'exécution précédente",
+    "id": "Gunakan output proses sebelumnya",
+    "it": "Usa l'output dell'esecuzione precedente",
+    "ja": "前回の実行の出力を使用",
+    "ko": "이전 실행의 출력 사용",
+    "pl": "Użyj wyniku poprzedniego uruchomienia",
+    "pt-BR": "Usar a saída da execução anterior",
+    "ru": "Использовать вывод предыдущего запуска",
+    "tr": "Önceki çalıştırmanın çıktısını kullan",
+    "zh-Hans": "使用上次运行的输出",
+    "zh-Hant": "使用上次執行的輸出"
   },
   "Waiting on": {
     "de": "Wartet auf",
@@ -32983,21 +33133,6 @@
     "tr": "Herkes yanıt vermeden davetlerin süresi doldu",
     "zh-Hans": "邀请在所有人回复前已过期",
     "zh-Hant": "邀請在所有人回覆前已到期"
-  },
-  "The job is saved, but not its reasoning: {reason}": {
-    "de": "Der Job ist gespeichert, aber nicht seine Denkstufe: {reason}",
-    "es": "El trabajo está guardado, pero no su razonamiento: {reason}",
-    "fr": "La tâche est enregistrée, mais pas son raisonnement : {reason}",
-    "id": "Tugas tersimpan, tapi penalarannya belum: {reason}",
-    "it": "Il job è salvato, ma non il suo ragionamento: {reason}",
-    "ja": "ジョブは保存されましたが、推論レベルは保存されていません: {reason}",
-    "ko": "작업은 저장됐지만 추론 수준은 저장되지 않았습니다: {reason}",
-    "pl": "Zadanie zapisano, ale nie jego poziom rozumowania: {reason}",
-    "pt-BR": "A tarefa foi salva, mas não o raciocínio: {reason}",
-    "ru": "Задание сохранено, но не уровень рассуждений: {reason}",
-    "tr": "İş kaydedildi ama akıl yürütme düzeyi kaydedilmedi: {reason}",
-    "zh-Hans": "任务已保存，但未保存推理级别：{reason}",
-    "zh-Hant": "任務已儲存，但未儲存推理等級：{reason}"
   },
   "The keys were saved, but the other settings weren't: {reason}": {
     "de": "Die Schlüssel wurden gespeichert, die anderen Einstellungen aber nicht: {reason}",

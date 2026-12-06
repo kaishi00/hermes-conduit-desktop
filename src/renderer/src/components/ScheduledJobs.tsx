@@ -8,7 +8,7 @@ import {
   absoluteDateText,
   canSave,
   createBody,
-  createReasoningUpdate,
+  createFollowUpUpdates,
   deliveryChoices,
   deliveryTitle,
   displayName,
@@ -17,6 +17,7 @@ import {
   jobDraftFrom,
   jobUpdates,
   modelSummary,
+  type MonitorMode,
   newJobDraft,
   nextRunLine,
   pinsModel,
@@ -320,6 +321,8 @@ export function ScheduledJobs({ bots, connected, profile, onProfile, tiles = [],
               profile={shownFar ? shownFar.name : profile}
               host={pane.job ? (pane.job.host ?? null) : (shownFar?.host ?? null)}
               loadTargets={cron.deliveryTargets}
+              loadSkills={cron.skillNames}
+              supportsAdvanced={cron.supportsAdvanced}
               onCancel={() => setPane(pane.job ? { kind: 'job', key: jobKey(pane.job) } : null)}
               onSave={async (draft, original, owner) => {
                 if (pane.job) {
@@ -330,14 +333,14 @@ export function ScheduledJobs({ bots, connected, profile, onProfile, tiles = [],
                   if (!body) return
                   const made = await cron.create(body, owner, shownFar?.host ?? null)
                   setPane(made ? { kind: 'job', key: jobKey(made) } : null)
-                  // Hermes' create takes no reasoning; the new job gets it as an edit.
-                  const reasoning = createReasoningUpdate(draft)
-                  if (reasoning) {
+                  // Hermes' create takes no reasoning or monitor; the new job gets both as one edit.
+                  const followUp = createFollowUpUpdates(draft)
+                  if (followUp) {
                     try {
                       if (!made) throw new Error(t("Hermes sent a reply Conduit didn't understand. Updating Hermes and Conduit usually fixes this."))
-                      await cron.update(made, reasoning)
+                      await cron.update(made, followUp)
                     } catch (e) {
-                      setNote(t('The job is saved, but not its reasoning: {reason}', { reason: e instanceof Error ? e.message : String(e) }))
+                      setNote(t('The job is saved, but not its advanced settings: {reason}', { reason: e instanceof Error ? e.message : String(e) }))
                     }
                   }
                 }
@@ -501,6 +504,11 @@ function RunTop({ run, title }: { run: CronRun; title: string }) {
   )
 }
 
+/** Whether a job runs with more than its prompt: folded away under Advanced, and shown there when it does. */
+function hasAdvanced(draft: JobDraft): boolean {
+  return !draft.runsAgent || !!draft.script.trim() || draft.skills.length > 0 || draft.continuity || draft.monitorMode !== 'none'
+}
+
 const MODES: { mode: ScheduleMode; label: () => string }[] = [
   { mode: 'time', label: () => t('At a time') },
   { mode: 'interval', label: () => t('Every…') },
@@ -508,21 +516,26 @@ const MODES: { mode: ScheduleMode; label: () => string }[] = [
   { mode: 'custom', label: () => t('Custom') }
 ]
 
-function JobEditor({
+export function JobEditor({
   job,
   bots,
   profile,
   host,
   loadTargets,
+  loadSkills,
+  supportsAdvanced,
   onCancel,
   onSave
 }: {
   job: CronJob | null
   bots: Bot[] | null
   profile: string | null
-  /** Another combined dashboard the job is on (its models and delivery targets are read there); null for this one. */
+  /** Another combined dashboard the job is on (its models, delivery targets and skills are read there); null for this one. */
   host: string | null
   loadTargets: (owner: string | undefined, host: string | null) => Promise<DeliveryTarget[]>
+  loadSkills: (owner: string | undefined, host: string | null) => Promise<string[]>
+  /** Whether that dashboard keeps change monitors and continuity. */
+  supportsAdvanced: (host: string | null) => Promise<boolean>
   onCancel: () => void
   onSave: (draft: JobDraft, original: JobDraft, owner: string | undefined) => Promise<void>
 }) {
@@ -532,14 +545,27 @@ function JobEditor({
   const [targets, setTargets] = useState<DeliveryTarget[]>([])
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Null until that dashboard has said whether it keeps change monitors and continuity.
+  const [advancedRun, setAdvancedRun] = useState<boolean | null>(null)
+  const [installed, setInstalled] = useState<string[] | null>(null)
+  // Open on a job that already has one of these, so nothing it runs with is hidden.
+  const [advancedOpen, setAdvancedOpen] = useState(hasAdvanced(original))
 
   useEffect(() => {
     let live = true
     void loadTargets(owner, host).then(list => live && setTargets(list))
+    void loadSkills(owner, host).then(list => live && setInstalled(list))
+    void supportsAdvanced(host).then(answer => live && setAdvancedRun(answer))
     return () => {
       live = false
     }
-  }, [owner, host, loadTargets])
+  }, [owner, host, loadTargets, loadSkills, supportsAdvanced])
+
+  // The profile's installed skills, with any the job names that the list doesn't (a skill since removed) kept.
+  const skillChoices = useMemo(() => [...new Set([...(installed ?? []), ...draft.skills])], [installed, draft.skills])
+  const advancedSummary = !draft.runsAgent
+    ? t('Script only')
+    : [draft.script.trim() ? t('Script') : null, draft.skills.length ? t('Skills') : null].filter(Boolean).join(' · ')
 
   const catalog = useModelCatalog(useMemo(() => ({ profile: owner, explicit_only: true }), [owner]), { host })
   const modelValue = draft.provider || draft.model ? `${draft.provider}\n${draft.model}` : ''
@@ -710,6 +736,79 @@ function JobEditor({
           <span className="meta">{t("Each run uses this model and reasoning. Profile default follows the profile's, so a change there reaches this job too.")}</span>
         </div>
       ) : null}
+      <details className="job-advanced" open={advancedOpen} onToggle={e => setAdvancedOpen(e.currentTarget.open)}>
+        <summary>
+          <span>{t('Advanced')}</span>
+          {advancedSummary ? <span className="meta">{advancedSummary}</span> : null}
+          <Icon name={advancedOpen ? 'chevronDown' : 'chevron'} />
+        </summary>
+        <div className="job-advanced-body">
+          <label className="field">
+            {t('Run')}
+            <Select value={draft.runsAgent ? 'agent' : 'script'} onChange={picked => setDraft(d => ({ ...d, runsAgent: picked === 'agent' }))}>
+              <option value="agent">{t('Agent with a pre-run script')}</option>
+              <option value="script">{t('Script only')}</option>
+            </Select>
+          </label>
+          <label className="field">
+            {t('Script')}
+            <input value={draft.script} placeholder="check.py" spellCheck={false} onChange={e => setDraft(d => ({ ...d, script: e.target.value }))} />
+          </label>
+          <span className="meta">{t("A file in Hermes' scripts folder. Its output is added to the prompt, or sent as the message when there's no agent.")}</span>
+          {advancedRun === false ? (
+            <span className="meta">{t("Change monitors and using the previous run's output need Hermes 0.21.6 or later.")}</span>
+          ) : advancedRun && draft.runsAgent ? (
+            <>
+              <label className="field">
+                {t('Change monitor')}
+                <Select value={draft.monitorMode} onChange={picked => setDraft(d => ({ ...d, monitorMode: picked as MonitorMode }))}>
+                  <option value="none">{t('None')}</option>
+                  <option value="script">{t('Script')}</option>
+                  <option value="url">URL</option>
+                </Select>
+              </label>
+              {draft.monitorMode === 'script' ? (
+                <label className="field">
+                  {t('Script')}
+                  <input value={draft.monitorScript} placeholder="check.py" spellCheck={false} onChange={e => setDraft(d => ({ ...d, monitorScript: e.target.value }))} />
+                </label>
+              ) : draft.monitorMode === 'url' ? (
+                <label className="field">
+                  URL
+                  <input type="url" value={draft.monitorURL} placeholder="https://" spellCheck={false} onChange={e => setDraft(d => ({ ...d, monitorURL: e.target.value }))} />
+                </label>
+              ) : null}
+              {draft.monitorMode !== 'none' ? <span className="meta">{t('The monitor runs first, and the bot runs only when its output changes.')}</span> : null}
+              <label className="toggle">
+                <input type="checkbox" role="switch" checked={draft.continuity} onChange={e => setDraft(d => ({ ...d, continuity: e.target.checked }))} />
+                {t("Use the previous run's output")}
+              </label>
+              <span className="meta">{t('Each run sees what the last one reported, so it can avoid repeats.')}</span>
+            </>
+          ) : null}
+          {draft.runsAgent ? (
+            <div className="field">
+              <span>{t('Skills')}</span>
+              {skillChoices.length ? (
+                <div className="job-skills">
+                  {skillChoices.map(name => (
+                    <label key={name} className="toggle">
+                      <input
+                        type="checkbox"
+                        checked={draft.skills.includes(name)}
+                        onChange={e => setDraft(d => ({ ...d, skills: e.target.checked ? [...d.skills, name] : d.skills.filter(skill => skill !== name) }))}
+                      />
+                      {name}
+                    </label>
+                  ))}
+                </div>
+              ) : installed ? (
+                <span className="meta">{t('No skills yet')}</span>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      </details>
       {error ? <div className="error-text">{error}</div> : null}
       <div className="job-actions">
         <button type="submit" className="primary" disabled={saving || !canSave(draft)}>

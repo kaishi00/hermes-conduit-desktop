@@ -147,6 +147,8 @@ export class DemoHermes {
       const events = task.status === 'blocked' && str(task.block_reason) ? [{ id: 1, kind: 'blocked', created_at: secs(now()) - 3600, payload: { reason: task.block_reason, kind: task.block_kind } }] : []
       return { task: { ...task, comment_count: task.comments?.length ?? 0 }, comments: task.comments ?? [], events, runs: [], attachments: [] }
     }
+    // A Hermes new enough for the job editor's change monitors and continuity.
+    if (route === '/api/health') return { ok: true, version: '0.23.6' }
     // Scheduled jobs.
     if (route === '/api/cron/jobs' && method === 'GET') {
       const profile = q.get('profile')

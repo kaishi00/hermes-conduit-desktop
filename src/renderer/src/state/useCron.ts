@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { dashboardHttp } from '../gateway'
 import { t } from '../../../shared/i18n'
-import { cronPath, parseDeliveryTargets, parseJob, parseJobs, parseRuns, type CronJob, type CronRun, type DeliveryTarget } from './cron'
+import { cronPath, healthVersion, parseDeliveryTargets, parseJob, parseJobs, parseRuns, supportsAdvancedRun, type CronJob, type CronRun, type DeliveryTarget } from './cron'
+import { parseSkills } from './capabilities'
 
 export type CronAction = 'pause' | 'resume' | 'trigger'
 
@@ -205,5 +206,26 @@ export function useCron(sources: readonly CronSource[], connected: boolean) {
     }
   }, [])
 
-  return { jobs, error, busy, reload: load, act, remove, create, update, runs, deliveryTargets, jobProfile: ownerOf }
+  /** The profile's installed skills by name, for the editor's picker; a read that fails leaves none. */
+  const skillNames = useCallback(
+    async (owner: string | undefined, host: string | null = null): Promise<string[]> => {
+      try {
+        return parseSkills(await dashboardHttp(host)('GET', cronPath('/api/skills', owner))).map(skill => skill.name)
+      } catch {
+        return []
+      }
+    },
+    []
+  )
+
+  /** Whether the dashboard keeps change monitors and continuity; a read that fails counts as no. */
+  const supportsAdvanced = useCallback(async (host: string | null = null): Promise<boolean> => {
+    try {
+      return supportsAdvancedRun(healthVersion(await dashboardHttp(host)('GET', '/api/health')))
+    } catch {
+      return false
+    }
+  }, [])
+
+  return { jobs, error, busy, reload: load, act, remove, create, update, runs, deliveryTargets, skillNames, supportsAdvanced, jobProfile: ownerOf }
 }

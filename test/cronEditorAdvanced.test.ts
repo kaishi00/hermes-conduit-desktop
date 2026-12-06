@@ -1,0 +1,127 @@
+// @vitest-environment happy-dom
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
+import { beforeAll, describe, expect, it } from 'vitest'
+import { settle } from './hookHarness'
+import type { CronJob } from '../src/renderer/src/state/cron'
+
+beforeAll(() => {
+  const anything: unknown = new Proxy(() => new Promise(() => undefined), { get: () => anything })
+  Object.assign(window, { conduit: new Proxy({ platform: 'linux' } as Record<string, unknown>, { get: (t, k: string) => (k in t ? t[k] : anything) }) })
+})
+
+const watch: CronJob = {
+  id: 'watch',
+  enabled: true,
+  name: 'Watch',
+  prompt: 'Go',
+  schedule: { kind: 'cron', expr: '0 8 * * *' },
+  script: 'pre.sh',
+  skills: ['email', 'gone'],
+  contextFrom: ['other-job', 'self'],
+  monitorScript: 'changes.sh'
+}
+
+async function draw(job: CronJob | null, keepsMonitors: boolean) {
+  const path = '../src/renderer/src/components/ScheduledJobs.tsx'
+  const { JobEditor } = (await import(/* @vite-ignore */ path)) as { JobEditor: unknown }
+  const host = document.createElement('div')
+  document.body.append(host)
+  const saves: unknown[][] = []
+  const root = createRoot(host)
+  act(() =>
+    root.render(
+      createElement(JobEditor as never, {
+        job,
+        bots: null,
+        profile: null,
+        host: null,
+        loadTargets: async () => [],
+        loadSkills: async () => ['email', 'docs'],
+        supportsAdvanced: async () => keepsMonitors,
+        onCancel: () => undefined,
+        onSave: async (...args: unknown[]) => void saves.push(args)
+      } as never)
+    )
+  )
+  await settle()
+  return { host, saves, close: () => act(() => root.unmount()) }
+}
+
+const text = (host: HTMLElement) => host.textContent ?? ''
+/** The run and change-monitor pickers show their pick; their other choices open only in the menu. */
+/** Run, Script and Change monitor show their pick; their other choices open only in the menu. */
+const picks = (host: HTMLElement) => [...host.querySelectorAll('.job-advanced > .job-advanced-body label')].map(label => label.textContent ?? '')
+const scripts = (host: HTMLElement) => [...host.querySelectorAll<HTMLInputElement>('.job-advanced input[placeholder="check.py"]')].map(input => input.value)
+const monitorToggle = (host: HTMLElement) => host.querySelector<HTMLInputElement>('.job-advanced input[role="switch"]')!
+
+describe('the scheduled-job editor’s Advanced section (desktop#1406)', () => {
+  it('is open on a job that has advanced settings, with its script, monitor, continuity and skills', async () => {
+    const { host, close } = await draw(watch, true)
+    const fold = host.querySelector<HTMLDetailsElement>('details.job-advanced')!
+    expect(fold.open).toBe(true)
+    expect(fold.querySelector('summary')!.textContent).toBe('AdvancedScript · Skills')
+    expect(picks(host)[0]).toBe('RunAgent with a pre-run script')
+    expect(picks(host)[2]).toBe('Change monitorScript')
+    expect(scripts(host)).toEqual(['pre.sh', 'changes.sh'])
+    expect(host.querySelector<HTMLInputElement>('.job-advanced input[placeholder="https://"]')).toBeNull()
+    expect(text(host)).toContain('The monitor runs first, and the bot runs only when its output changes.')
+    expect(monitorToggle(host).checked).toBe(true)
+    // The profile's skills, with the job's own that the list doesn't have kept.
+    expect([...host.querySelectorAll('.job-skills label')].map(label => label.textContent)).toEqual(['email', 'docs', 'gone'])
+    expect([...host.querySelectorAll('.job-skills input')].map(input => input.checked)).toEqual([true, false, true])
+    expect(text(host)).not.toContain('need Hermes 0.21.6')
+    close()
+  })
+
+  it('saves a changed toggle with the rest untouched', async () => {
+    const { host, saves, close } = await draw(watch, true)
+    // A person's click flips the box under React, past the value it tracks itself.
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'checked')!.set!.call(monitorToggle(host), false)
+      monitorToggle(host).dispatchEvent(new Event('click', { bubbles: true }))
+    })
+    await settle()
+    expect(monitorToggle(host).checked).toBe(false)
+    act(() => host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    await settle()
+    expect(saves).toHaveLength(1)
+    const draft = saves[0]![0] as { continuity: boolean; script: string; skills: string[] }
+    expect(draft).toMatchObject({ continuity: false, script: 'pre.sh', skills: ['email', 'gone'] })
+    expect(saves[0]![2]).toBe('default')
+    close()
+  })
+
+  it('folds a plain new job, and names the run modes', async () => {
+    const { host, close } = await draw(null, true)
+    const fold = host.querySelector<HTMLDetailsElement>('details.job-advanced')!
+    expect(fold.open).toBe(false)
+    expect(fold.querySelector('summary')!.textContent).toBe('Advanced')
+    expect(picks(host)[0]).toBe('RunAgent with a pre-run script')
+    expect(picks(host)[2]).toBe('Change monitorNone')
+    expect(host.querySelectorAll('.job-skills label').length).toBe(2)
+    close()
+  })
+
+  it('keeps change monitors and continuity off an older Hermes, and says why', async () => {
+    const { host, close } = await draw(watch, false)
+    expect(picks(host).slice(0, 2)).toEqual(['RunAgent with a pre-run script', 'Script'])
+    expect(text(host)).not.toContain("Use the previous run's output")
+    expect(text(host)).toContain("Change monitors and using the previous run's output need Hermes 0.21.6 or later.")
+    // The script and the skills stay.
+    expect(scripts(host)).toEqual(['pre.sh'])
+    expect(host.querySelectorAll('.job-skills label').length).toBe(3)
+    close()
+  })
+
+  it('shows a script-only job with no monitor, skills or model', async () => {
+    const { host, close } = await draw({ id: 'ping', enabled: true, name: 'Ping', noAgent: true, script: 'run.sh', schedule: { kind: 'cron', expr: '0 8 * * *' }, monitorURL: 'https://example.com/x' }, true)
+    expect(host.querySelector<HTMLDetailsElement>('details.job-advanced')!.open).toBe(true)
+    expect(host.querySelector('summary')!.textContent).toBe('AdvancedScript only')
+    expect(picks(host)).toEqual(['RunScript only', 'Script'])
+    expect(host.querySelector('.job-skills')).toBeNull()
+    expect(host.querySelector('.job-advanced input[role="switch"]')).toBeNull()
+    expect(host.querySelector('.job-model-field')).toBeNull()
+    close()
+  })
+})

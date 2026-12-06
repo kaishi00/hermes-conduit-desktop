@@ -5641,6 +5641,58 @@ html[data-window='quick'] body {
   font-weight: 400;
 }
 
+/* The editor's Advanced section: folded, and open on a job that has one of its settings. */
+.job-advanced {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  padding: 12px 14px;
+}
+
+.job-advanced > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  list-style: none;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.job-advanced > summary::-webkit-details-marker {
+  display: none;
+}
+
+/* At the row's end, whether or not a summary sits between it and the title. */
+.job-advanced > summary > svg {
+  flex: none;
+  margin-left: auto;
+  color: var(--text-3);
+}
+
+.job-advanced > summary .meta {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.job-advanced-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 14px;
+}
+
+.job-skills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  font-weight: 400;
+  color: var(--text);
+}
+
 /* Tasks: the board ---------------------------------------------------- */
 
 .tasks-segment button {
