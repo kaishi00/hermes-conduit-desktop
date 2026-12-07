@@ -38,24 +38,61 @@ export function keptRpcWritable(method: string, params: Record<string, unknown>)
 /**
  * What another dashboard takes besides reads: its scheduled jobs and its task board, which Tasks
  * shows and changes in place, with no switch (Eric, 2026-11-22: Scheduled's faces and Board's
- * dropdown reach every combined dashboard), and its Conduit plugin's update, which Settings >
- * Conduit plugin starts there (Eric, 2026-11-28).
+ * dropdown reach every combined dashboard), its Conduit plugin's update, which Settings >
+ * Conduit plugin starts there (Eric, 2026-11-28), and a chat's pin flag or synced pinned order
+ * (`keptPinWritable`, issue 1427).
  */
 export const KEPT_WRITE_PATHS: readonly string[] = ['/api/cron/jobs', '/api/plugins/kanban/', '/api/plugins/conduit_push/self/update']
 const KEPT_WRITE_METHODS: readonly string[] = ['POST', 'PUT', 'PATCH', 'DELETE']
+const KEPT_PIN_SESSION_KEYS = new Set(['pinned', 'profile', 'request_id', 'expected_revision', 'expected_generation'])
+const KEPT_PIN_PREFS_KEYS = new Set(['installation_id', 'device', 'changes'])
+const KEPT_PIN_SYNC_KEY = 'chats.pinned_order'
+const KEPT_PREFS_PATH = '/api/plugins/conduit_push/conduit-prefs'
+
+function resolveKeptPath(path: string): string | null {
+  if (/\.\.|%2e/i.test(path)) return null
+  try {
+    return new URL(path, 'http://kept.invalid').pathname
+  } catch {
+    return null
+  }
+}
+
 /**
  * Whether a change may go to `path` on another dashboard: under KEPT_WRITE_PATHS once the URL
  * parser has resolved it, and with no dot segment, plain or percent-encoded, that it would resolve.
  */
 export function keptWritable(path: string): boolean {
-  if (/\.\.|%2e/i.test(path)) return false
-  let resolved: string
-  try {
-    resolved = new URL(path, 'http://kept.invalid').pathname
-  } catch {
-    return false
-  }
+  const resolved = resolveKeptPath(path)
+  if (!resolved) return false
   return KEPT_WRITE_PATHS.some(prefix => (prefix.endsWith('/') ? resolved.startsWith(prefix) : resolved === prefix || resolved.startsWith(`${prefix}/`)))
+}
+
+/**
+ * Narrow write rule for pinning a chat on another combined dashboard and syncing its pinned order
+ * back to that host (issue 1427): only `PATCH /api/sessions/<id>` carrying `pinned` (and mutation
+ * identity/profile fields), or `PUT /api/plugins/conduit_push/conduit-prefs` changing only
+ * `chats.pinned_order`. Rename, archive, delete, and other preferences stay blocked.
+ */
+export function keptPinWritable(method: string, path: string, body: unknown): boolean {
+  const resolved = resolveKeptPath(path)
+  if (!resolved || !body || typeof body !== 'object' || Array.isArray(body)) return false
+  const record = body as Record<string, unknown>
+  if (method === 'PATCH') {
+    if (!/^\/api\/sessions\/[^/]+$/.test(resolved)) return false
+    if (typeof record.pinned !== 'boolean') return false
+    return Object.keys(record).every(key => KEPT_PIN_SESSION_KEYS.has(key))
+  }
+  if (method === 'PUT' && resolved === KEPT_PREFS_PATH) {
+    if (!Object.keys(record).every(key => KEPT_PIN_PREFS_KEYS.has(key))) return false
+    const changes = record.changes
+    if (!changes || typeof changes !== 'object' || Array.isArray(changes)) return false
+    const changeKeys = Object.keys(changes as Record<string, unknown>)
+    if (changeKeys.length !== 1 || changeKeys[0] !== KEPT_PIN_SYNC_KEY) return false
+    const value = (changes as Record<string, unknown>)[KEPT_PIN_SYNC_KEY]
+    return value === null || (Array.isArray(value) && value.every(item => typeof item === 'string'))
+  }
+  return false
 }
 /**
  * Whether a window's request pinned to `asked` (a host's URL) may go through the connection that now serves
@@ -167,7 +204,8 @@ export class KeptHosts {
    * what Tasks changes in place there (KEPT_WRITE_PATHS); the rest opens through a switch.
    */
   async http<T>(url: string, path: string, method = 'GET', body?: unknown): Promise<T> {
-    if (method !== 'GET' && !(KEPT_WRITE_METHODS.includes(method) && keptWritable(path))) throw new Error('Only reads can go to another dashboard.')
+    if (method !== 'GET' && !(KEPT_WRITE_METHODS.includes(method) && keptWritable(path)) && !keptPinWritable(method, path, body))
+      throw new Error('Only reads can go to another dashboard.')
     const kept = this.kept.get(url)
     if (!kept || kept.state !== 'live') throw notConnected()
     return method === 'GET' ? kept.connection.http<T>('GET', path, undefined, 6_000) : kept.connection.http<T>(method, path, body)

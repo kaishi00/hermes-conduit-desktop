@@ -3,17 +3,21 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act } from 'react'
 import { renderHook } from './hookHarness'
 import {
+  arrangeCombinedPinned,
   arrangePinned,
+  combinedMixedKey,
   dropFromSavedOrder,
   EDGE_MAX_STEP,
   EDGE_ZONE,
   edgeScrollStep,
   hostOrder,
+  loadCombinedOrder,
   loadOrders,
   moved,
   ordered,
   pinIdOf,
   prefsPath,
+  saveCombinedOrder,
   saveOrders,
   SYNC_KEY,
   usePinnedOrder,
@@ -138,5 +142,79 @@ describe("a chat unpinned or archived from the open chat's menu (desktop#503)", 
     })
     expect(list.result().orders.byProfile.furina).toEqual(['f2'])
     list.unmount()
+  })
+})
+
+describe('combined dashboards pinned chats order (issue 1427)', () => {
+  const hostA = 'https://a.example'
+  const hostB = 'https://b.example'
+  const otherRow = (host: string, id: string, profile?: string, lineageRoot?: string) => ({ ...row(id, profile, lineageRoot), host })
+  beforeEach(() => localStorage.clear())
+
+  it('arranges pinned rows across hosts using each host’s synced order and the shared combined order', () => {
+    const a1 = row('a1')
+    const a2 = row('a2')
+    const b1 = otherRow(hostB, 'b1', 'mira')
+    const b2 = otherRow(hostB, 'b2', 'mira')
+    const ordersByHost: Record<string, PinnedOrders> = {
+      [hostA]: { byProfile: { default: ['a2', 'a1'] }, mixed: [] },
+      [hostB]: { byProfile: { mira: ['b2', 'b1'] }, mixed: [] }
+    }
+    const combined = [
+      combinedMixedKey(b1, hostA),
+      combinedMixedKey(a1, hostA),
+      combinedMixedKey(b2, hostA),
+      combinedMixedKey(a2, hostA)
+    ]
+    // Each (host, profile) slot fills in that host's own synced order, while slots keep the combined order.
+    expect(ids(arrangeCombinedPinned([a1, b1, a2, b2], hostA, ordersByHost, combined))).toEqual(['b2', 'a2', 'b1', 'a1'])
+    // Switching active host to B keeps the exact same combined order.
+    const fromB = [otherRow(hostA, 'a1'), row('b1', 'mira'), otherRow(hostA, 'a2'), row('b2', 'mira')]
+    expect(ids(arrangeCombinedPinned(fromB, hostB, ordersByHost, combined))).toEqual(['b2', 'a2', 'b1', 'a1'])
+  })
+
+  it('syncs reordered and unpinned other-host chats back to their owning host', async () => {
+    const a1 = row('a1')
+    const b1 = otherRow(hostB, 'b1', 'Mira')
+    const b2 = otherRow(hostB, 'b2', 'Mira')
+    const localHttp = vi.fn(async (_method: 'GET' | 'PUT', _path: string, _body?: unknown) => ({ values: {} }))
+    const otherHttp = vi.fn(async (_host: string, method: 'GET' | 'PUT', _path: string, _body?: unknown) =>
+      method === 'GET' ? { values: { [SYNC_KEY]: { value: ['b2', 'b1'] } } } : {}
+    )
+    const hook = renderHook(() => usePinnedOrder(hostA, [a1], localHttp, [b1, b2], otherHttp, true), undefined)
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(otherHttp).toHaveBeenCalledWith(hostB, 'GET', prefsPath('Mira'))
+    expect(ids(hook.result().arrange([a1, b1, b2]))).toEqual(['a1', 'b2', 'b1'])
+
+    localHttp.mockClear()
+    otherHttp.mockClear()
+    // Reorder across hosts: [b1, a1, b2] changes B's mira order and saves the combined order.
+    act(() => hook.result().reorder([b1, a1, b2], true))
+    expect(ids(hook.result().arrange([a1, b1, b2]))).toEqual(['b1', 'a1', 'b2'])
+    expect(loadCombinedOrder()).toEqual([
+      combinedMixedKey(b1, hostA),
+      combinedMixedKey(a1, hostA),
+      combinedMixedKey(b2, hostA)
+    ])
+    expect(otherHttp).toHaveBeenCalledWith(hostB, 'PUT', prefsPath('Mira'), expect.objectContaining({ changes: { [SYNC_KEY]: ['b1', 'b2'] } }))
+    expect(loadOrders(hostB).byProfile.mira).toEqual(['b1', 'b2'])
+
+    // Unpinning b1 drops it from host B's synced order and from the combined order.
+    otherHttp.mockClear()
+    act(() => hook.result().drop(b1))
+    expect(otherHttp).toHaveBeenCalledWith(hostB, 'PUT', prefsPath('Mira'), expect.objectContaining({ changes: { [SYNC_KEY]: ['b2'] } }))
+    expect(loadCombinedOrder()).toEqual([combinedMixedKey(a1, hostA), combinedMixedKey(b2, hostA)])
+
+    // Dropping the combined group below two forgets the local combined interleaving.
+    saveCombinedOrder([combinedMixedKey(a1, hostA), combinedMixedKey(b2, hostA)])
+    hook.unmount()
+    const solo = renderHook(() => usePinnedOrder(hostA, [a1], localHttp, [], otherHttp, false), undefined)
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(loadCombinedOrder()).toEqual([])
+    solo.unmount()
   })
 })

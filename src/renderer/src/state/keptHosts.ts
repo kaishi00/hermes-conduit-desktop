@@ -246,7 +246,7 @@ export const KEPT_CHATS_PER_PROFILE = 50
 export const keptChatsPath = (profile: string): string =>
   `${CHAT_LIST_PATH.replace(`limit=${CHAT_LIST_PAGE}`, `limit=${KEPT_CHATS_PER_PROFILE}`)}&profile=${encodeURIComponent(profile)}`
 
-/** Rows read per profile as one list, each chat once (a Hermes that ignores `profile` answers every profile each time). */
+/** Rows read per profile as one list, each chat once (a Hermes that ignores `profile` answers every profile each time). Keeps each host's own `pinned` flag so combined dashboards show one Pinned section (issue 1427). */
 export function mergeKeptChats(host: string, pages: readonly unknown[]): OtherChatRow[] {
   const seen = new Set<string>()
   const rows: OtherChatRow[] = []
@@ -254,10 +254,23 @@ export function mergeKeptChats(host: string, pages: readonly unknown[]): OtherCh
     for (const row of rowsFromResponse(page)) {
       if (seen.has(row.id)) continue
       seen.add(row.id)
-      rows.push({ ...row, pinned: false, host })
+      rows.push({ ...row, host })
     }
   }
   return rows.sort((a, b) => (b.activeAt ?? 0) - (a.activeAt ?? 0))
+}
+
+const keptChatPatchListeners = new Set<(host: string, id: string, patch: Partial<Pick<ChatRow, 'pinned'>>) => void>()
+const keptChatRefreshListeners = new Set<(host: string) => void>()
+
+/** Optimistically updates a kept host's chat row in place (e.g. Pin / Unpin) until that host's refresh lands. */
+export function patchKeptChat(host: string, id: string, patch: Partial<Pick<ChatRow, 'pinned'>>): void {
+  for (const listener of keptChatPatchListeners) listener(host, id, patch)
+}
+
+/** Triggers an immediate chat-list read of one kept host (after pinning/unpinning there, or to revert a refusal). */
+export function refreshKeptHostChats(host: string): void {
+  for (const listener of keptChatRefreshListeners) listener(host)
 }
 
 /**
@@ -331,11 +344,38 @@ export function useKeptChats(kept: readonly KeptHost[], on: boolean): OtherChatR
         }, KEPT_CHATS_CHANGE_WAIT_MS)
       )
     })
+    const onPatch = (host: string, id: string, patch: Partial<Pick<ChatRow, 'pinned'>>) => {
+      if (!urls.includes(host)) return
+      const existing = byHost.current.get(host)
+      if (!existing) return
+      let touched = false
+      const next = existing.map(row => {
+        if (row.id !== id) return row
+        touched = true
+        return { ...row, ...patch }
+      })
+      if (!touched) return
+      byHost.current.set(host, next)
+      if (!stopped) show()
+    }
+    const onRefresh = (host: string) => {
+      if (!urls.includes(host)) return
+      const wait = changed.get(host)
+      if (wait) {
+        clearTimeout(wait)
+        changed.delete(host)
+      }
+      if (!stopped) void read(host)
+    }
+    keptChatPatchListeners.add(onPatch)
+    keptChatRefreshListeners.add(onRefresh)
     return () => {
       stopped = true
       clearInterval(timer)
       document.removeEventListener('visibilitychange', onVisible)
       offChanged()
+      keptChatPatchListeners.delete(onPatch)
+      keptChatRefreshListeners.delete(onRefresh)
       for (const wait of changed.values()) clearTimeout(wait)
       // Its rows go with this hook (a switch remounts it), so what it read does too: the next one reads again first.
       for (const url of urls) keptChatsRead.delete(url)

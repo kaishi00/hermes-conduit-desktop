@@ -26,6 +26,17 @@ export const PREFS_PATH = '/api/plugins/conduit_push/conduit-prefs'
 export const pinIdOf = (row: ChatRow) => row.lineageRoot || row.id
 export const profileOf = (row: ChatRow) => (row.profile || 'default').toLowerCase()
 export const mixedKey = (row: ChatRow) => `${profileOf(row)}\u001f${pinIdOf(row)}`
+export const rowHostOf = (row: ChatRow, activeHost: string): string => {
+  const other = (row as ChatRow & { host?: unknown }).host
+  return typeof other === 'string' && other ? other : activeHost
+}
+export const combinedMixedKey = (row: ChatRow, activeHost: string) => `${rowHostOf(row, activeHost)}\u001f${profileOf(row)}\u001f${pinIdOf(row)}`
+const combinedSlotOf = (row: ChatRow, activeHost: string) => `${rowHostOf(row, activeHost)}\u001f${profileOf(row)}`
+
+const EMPTY_ORDERS: PinnedOrders = { byProfile: {}, mixed: [] }
+
+const sameIds = (a: readonly string[] | undefined, b: readonly string[] | undefined): boolean =>
+  (a?.length ?? 0) === (b?.length ?? 0) && (a ?? []).every((id, i) => id === b?.[i])
 
 /** `rows` (in activity order) with those `order` names after the ones it doesn't, in its order. */
 function byOrder<T>(rows: T[], order: string[], id: (row: T) => string): T[] {
@@ -61,6 +72,40 @@ export function arrangePinned(rows: ChatRow[], orders: PinnedOrders): ChatRow[] 
     const at = next.get(p)!
     next.set(p, at + 1)
     return own.get(p)![at]!
+  })
+}
+
+/**
+ * The pinned rows across one or more combined dashboards (issue 1427), given
+ * in activity order. When every row belongs to one host, follows that host's
+ * own `arrangePinned` order; across several hosts, takes the places the local
+ * combined mixed order gives each `(host, profile)` slot and fills each slot
+ * in that `(host, profile)`'s own synced order.
+ */
+export function arrangeCombinedPinned(
+  rows: ChatRow[],
+  activeHost: string,
+  ordersByHost: Readonly<Record<string, PinnedOrders>>,
+  combinedMixed: readonly string[]
+): ChatRow[] {
+  if (!rows.length) return []
+  const hosts = [...new Set(rows.map(r => rowHostOf(r, activeHost)))]
+  if (hosts.length < 2) return arrangePinned(rows, ordersByHost[hosts[0]!] ?? EMPTY_ORDERS)
+  const slots = [...new Set(rows.map(r => combinedSlotOf(r, activeHost)))]
+  const own = new Map(
+    slots.map(slot => {
+      const slotRows = rows.filter(r => combinedSlotOf(r, activeHost) === slot)
+      const h = rowHostOf(slotRows[0]!, activeHost)
+      const p = profileOf(slotRows[0]!)
+      return [slot, byOrder(slotRows, ordersByHost[h]?.byProfile[p] ?? [], pinIdOf)]
+    })
+  )
+  const places = byOrder(rows, [...combinedMixed], r => combinedMixedKey(r, activeHost)).map(r => combinedSlotOf(r, activeHost))
+  const next = new Map(slots.map(s => [s, 0]))
+  return places.map(slot => {
+    const at = next.get(slot)!
+    next.set(slot, at + 1)
+    return own.get(slot)![at]!
   })
 }
 
@@ -109,6 +154,7 @@ export function without(orders: PinnedOrders, row: ChatRow): PinnedOrders {
 export const prefsPath = (profile: string) => (profile && profile !== 'default' ? `${PREFS_PATH}?profile=${encodeURIComponent(profile)}` : PREFS_PATH)
 
 const storageKey = (host: string) => `conduit.pinnedChatOrder.${host}`
+const COMBINED_ORDER_KEY = 'conduit.combinedPinnedChatOrder'
 
 export function loadOrders(host: string): PinnedOrders {
   try {
@@ -130,6 +176,25 @@ export function saveOrders(host: string, orders: PinnedOrders): void {
   }
 }
 
+/** The combined group's mixed Pinned order (`host\u001fprofile\u001fpinId`), kept on this computer only. */
+export function loadCombinedOrder(): string[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(COMBINED_ORDER_KEY) ?? '[]') as unknown
+    return Array.isArray(raw) ? raw.filter((k): k is string => typeof k === 'string' && k.includes('\u001f')) : []
+  } catch {
+    return []
+  }
+}
+
+export function saveCombinedOrder(order: readonly string[]): void {
+  try {
+    if (order.length) localStorage.setItem(COMBINED_ORDER_KEY, JSON.stringify(order))
+    else localStorage.removeItem(COMBINED_ORDER_KEY)
+  } catch {
+    // Kept for this window only.
+  }
+}
+
 const INSTALLATION_KEY = 'conduit.installationId'
 
 /** This computer's id for the host's synced preferences, made once. */
@@ -146,6 +211,7 @@ export function installationId(): string {
 }
 
 type Http = (method: 'GET' | 'PUT', path: string, body?: unknown) => Promise<unknown>
+type OtherHttp = (host: string, method: 'GET' | 'PUT', path: string, body?: unknown) => Promise<unknown>
 
 export const DEVICE_NAME = 'Conduit for desktop'
 
@@ -168,32 +234,65 @@ const sendOrder = (http: Http, name: string, ids: string[] | undefined) =>
 export function dropFromSavedOrder(host: string, row: ChatRow, http: Http): void {
   const orders = loadOrders(host)
   const next = without(orders, row)
-  if (next === orders) return
-  saveOrders(host, next)
+  const combined = loadCombinedOrder()
+  const cKey = combinedMixedKey(row, host)
+  const nextCombined = combined.filter(k => k !== cKey)
+  const combinedChanged = nextCombined.length !== combined.length
+  if (next === orders && !combinedChanged) return
+  if (next !== orders) saveOrders(host, next)
+  if (combinedChanged) saveCombinedOrder(nextCombined)
   const profile = profileOf(row)
   if ((orders.byProfile[profile] ?? []).length !== (next.byProfile[profile] ?? []).length) sendOrder(http, row.profile || profile, next.byProfile[profile])
   window.dispatchEvent(new CustomEvent(ORDERS_CHANGED, { detail: host }))
 }
 
 /**
- * The host's orders for the list: read from this computer, then each
- * profile with pinned chats takes the host's synced copy once per launch,
- * where it has one. A move or an unpin saves here and sends the profiles
- * it changed to the host. A host without the route keeps the order here.
+ * The host's orders for the list — plus each live kept host's when combined
+ * dashboards are on (issue 1427): read from this computer, then each
+ * `(host, profile)` with pinned chats takes its host's synced copy once per
+ * launch, where it has one. A move or an unpin saves here and sends the
+ * profiles it changed to each owning host. A host without the route keeps the
+ * order here.
  */
-export function usePinnedOrder(host: string, rows: ChatRow[] | null, http: Http) {
+export function usePinnedOrder(
+  host: string,
+  rows: ChatRow[] | null,
+  http: Http,
+  otherRows?: readonly (ChatRow & { host: string })[],
+  otherHttp?: OtherHttp,
+  combinedGroup?: boolean | null
+) {
   const [orders, setOrders] = useState<PinnedOrders>(() => loadOrders(host))
+  const [otherOrders, setOtherOrders] = useState<Record<string, PinnedOrders>>({})
+  const [combinedOrder, setCombinedOrder] = useState<string[]>(loadCombinedOrder)
   const asked = useRef(new Set<string>())
+  const otherAsked = useRef(new Set<string>())
+  // Forget the combined interleaving when the combined group falls below two dashboards.
+  useEffect(() => {
+    if (combinedGroup !== false || !combinedOrder.length) return
+    setCombinedOrder([])
+    saveCombinedOrder([])
+  }, [combinedGroup, combinedOrder.length])
   useEffect(() => {
     setOrders(loadOrders(host))
+    setCombinedOrder(loadCombinedOrder())
     asked.current = new Set()
     // The open chat's header menu changed what's saved (dropFromSavedOrder).
     const changed = (event: Event) => {
-      if ((event as CustomEvent<string>).detail === host) setOrders(loadOrders(host))
+      const detail = (event as CustomEvent<string>).detail
+      if (detail === host) setOrders(loadOrders(host))
+      else if (typeof detail === 'string')
+        setOtherOrders(current => (detail in current ? { ...current, [detail]: loadOrders(detail) } : current))
+      setCombinedOrder(loadCombinedOrder())
     }
     // Another window saved them (a pop-out filing its chat): its event doesn't reach this window.
     const stored = (event: StorageEvent) => {
       if (event.key === storageKey(host)) setOrders(loadOrders(host))
+      else if (event.key === COMBINED_ORDER_KEY) setCombinedOrder(loadCombinedOrder())
+      else if (event.key?.startsWith('conduit.pinnedChatOrder.')) {
+        const storedHost = event.key.slice('conduit.pinnedChatOrder.'.length)
+        setOtherOrders(current => (storedHost in current ? { ...current, [storedHost]: loadOrders(storedHost) } : current))
+      }
     }
     window.addEventListener(ORDERS_CHANGED, changed)
     window.addEventListener('storage', stored)
@@ -204,8 +303,9 @@ export function usePinnedOrder(host: string, rows: ChatRow[] | null, http: Http)
   }, [host])
   // Each profile's name as Hermes lists it, for its synced copy's address; orders are kept by its lowercase.
   const names = useRef(new Map<string, string>())
-  for (const r of rows ?? []) if (r.profile) names.current.set(profileOf(r), r.profile)
-  const nameOf = (profile: string) => names.current.get(profile) ?? profile
+  for (const r of rows ?? []) if (r.profile) names.current.set(`${host}\u001f${profileOf(r)}`, r.profile)
+  for (const r of otherRows ?? []) if (r.profile) names.current.set(`${r.host}\u001f${profileOf(r)}`, r.profile)
+  const nameOf = (targetHost: string, profile: string) => names.current.get(`${targetHost}\u001f${profile}`) ?? profile
   const profiles = [...new Set((rows ?? []).filter(r => r.pinned).map(profileOf))].sort().join('\n')
   useEffect(() => {
     if (!host || !profiles) return
@@ -213,13 +313,13 @@ export function usePinnedOrder(host: string, rows: ChatRow[] | null, http: Http)
     for (const profile of profiles.split('\n')) {
       if (asked.current.has(profile)) continue
       asked.current.add(profile)
-      http('GET', prefsPath(nameOf(profile))).then(
+      http('GET', prefsPath(nameOf(host, profile))).then(
         response => {
           const ids = hostOrder(response)
           if (!live || !ids) return
           setOrders(current => {
             const mine = current.byProfile[profile] ?? []
-            if (mine.length === ids.length && mine.every((id, i) => id === ids[i])) return current
+            if (sameIds(mine, ids)) return current
             const next = { ...current, byProfile: { ...current.byProfile, [profile]: ids } }
             saveOrders(host, next)
             return next
@@ -232,35 +332,116 @@ export function usePinnedOrder(host: string, rows: ChatRow[] | null, http: Http)
       live = false
     }
   }, [host, profiles, http])
-  const send = useCallback(
-    (next: PinnedOrders, changed: string[]) => {
-      for (const profile of changed) sendOrder(http, nameOf(profile), next.byProfile[profile])
+  // Kept hosts with pinned chats: load their saved local orders and read each `(host, profile)`'s synced copy once.
+  const otherSlots = [...new Set((otherRows ?? []).filter(r => r.pinned).map(r => `${r.host}\u001f${profileOf(r)}`))].sort().join('\n')
+  useEffect(() => {
+    if (!otherSlots) return
+    const entries = otherSlots.split('\n').map(slot => {
+      const sep = slot.indexOf('\u001f')
+      return { host: slot.slice(0, sep), profile: slot.slice(sep + 1), slot }
+    })
+    const otherHostList = [...new Set(entries.map(e => e.host))]
+    setOtherOrders(current => {
+      let changed = false
+      const next = { ...current }
+      for (const h of otherHostList) {
+        if (!(h in next)) {
+          next[h] = loadOrders(h)
+          changed = true
+        }
+      }
+      return changed ? next : current
+    })
+    if (!otherHttp) return
+    let live = true
+    for (const { host: otherHost, profile, slot } of entries) {
+      if (otherAsked.current.has(slot)) continue
+      otherAsked.current.add(slot)
+      otherHttp(otherHost, 'GET', prefsPath(nameOf(otherHost, profile))).then(
+        response => {
+          const ids = hostOrder(response)
+          if (!live || !ids) return
+          setOtherOrders(current => {
+            const existing = current[otherHost] ?? loadOrders(otherHost)
+            const mine = existing.byProfile[profile] ?? []
+            if (sameIds(mine, ids)) return current
+            const nextHost = { ...existing, byProfile: { ...existing.byProfile, [profile]: ids } }
+            saveOrders(otherHost, nextHost)
+            return { ...current, [otherHost]: nextHost }
+          })
+        },
+        () => undefined
+      )
+    }
+    return () => {
+      live = false
+    }
+  }, [otherSlots, otherHttp])
+  const httpFor = useCallback(
+    (targetHost: string): Http | null => {
+      if (targetHost === host) return http
+      if (!otherHttp) return null
+      return (method, path, body) => otherHttp(targetHost, method, path, body)
     },
-    [http]
+    [host, http, otherHttp]
   )
-  /** The Pinned section after a move, top first. */
+  const ordersByHost = { ...otherOrders, [host]: orders }
+  /** Arranges pinned rows across one or more hosts using each host's synced order and the local combined order. */
+  const arrange = useCallback(
+    (pinnedRows: ChatRow[]) => arrangeCombinedPinned(pinnedRows, host, ordersByHost, combinedOrder),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [host, orders, otherOrders, combinedOrder]
+  )
+  /** The Pinned section after a move, top first. `combinedSection` is true only for the unified All Pinned section. */
   const reorder = useCallback(
-    (section: ChatRow[]) => {
-      const next = ordered(orders, section)
-      setOrders(next)
-      saveOrders(host, next)
-      send(next, [...new Set(section.map(profileOf))])
+    (section: ChatRow[], combinedSection = false) => {
+      const hostsInSection = [...new Set(section.map(r => rowHostOf(r, host)))]
+      for (const targetHost of hostsInSection) {
+        const hostRows = section.filter(r => rowHostOf(r, host) === targetHost)
+        const prev = targetHost === host ? orders : (otherOrders[targetHost] ?? loadOrders(targetHost))
+        const next = ordered(prev, hostRows)
+        if (targetHost === host) setOrders(next)
+        else setOtherOrders(current => ({ ...current, [targetHost]: next }))
+        saveOrders(targetHost, next)
+        const targetHttp = httpFor(targetHost)
+        if (!targetHttp) continue
+        const changedProfiles = [...new Set(hostRows.map(profileOf))].filter(p => !sameIds(prev.byProfile[p], next.byProfile[p]))
+        // When reordering a single host's own section (e.g. first reorder of an unordered profile), always sync its listed profiles.
+        const toSend = hostsInSection.length === 1 ? [...new Set(hostRows.map(profileOf))] : changedProfiles
+        for (const profile of toSend) sendOrder(targetHttp, nameOf(targetHost, profile), next.byProfile[profile])
+      }
+      if (combinedSection && (hostsInSection.length > 1 || combinedOrder.length > 0)) {
+        const nextCombined = section.map(r => combinedMixedKey(r, host))
+        setCombinedOrder(nextCombined)
+        saveCombinedOrder(nextCombined)
+      }
     },
-    [orders, host, send]
+    [orders, otherOrders, combinedOrder.length, host, httpFor]
   )
   /** An unpinned chat leaves the order, so pinning it again puts it on top. */
   const drop = useCallback(
     (row: ChatRow) => {
-      const next = without(orders, row)
-      if (next === orders) return
-      const profile = profileOf(row)
-      setOrders(next)
-      saveOrders(host, next)
-      if ((orders.byProfile[profile] ?? []).includes(pinIdOf(row))) send(next, [profile])
+      const targetHost = rowHostOf(row, host)
+      const prev = targetHost === host ? orders : (otherOrders[targetHost] ?? loadOrders(targetHost))
+      const next = without(prev, row)
+      if (next !== prev) {
+        const profile = profileOf(row)
+        if (targetHost === host) setOrders(next)
+        else setOtherOrders(current => ({ ...current, [targetHost]: next }))
+        saveOrders(targetHost, next)
+        const targetHttp = httpFor(targetHost)
+        if (targetHttp && (prev.byProfile[profile] ?? []).includes(pinIdOf(row))) sendOrder(targetHttp, nameOf(targetHost, profile), next.byProfile[profile])
+      }
+      const cKey = combinedMixedKey(row, host)
+      if (combinedOrder.includes(cKey)) {
+        const nextCombined = combinedOrder.filter(k => k !== cKey)
+        setCombinedOrder(nextCombined)
+        saveCombinedOrder(nextCombined)
+      }
     },
-    [orders, host, send]
+    [orders, otherOrders, combinedOrder, host, httpFor]
   )
-  return { orders, reorder, drop }
+  return { orders, arrange, reorder, drop }
 }
 
 /** How close to the list's top or bottom edge (px) a dragged row starts scrolling it. */

@@ -93,4 +93,72 @@ describe('dragging a pinned chat', () => {
     act(() => root.unmount())
     host.remove()
   })
+
+  it('shows pinned chats from other combined hosts in one Pinned section, drags across hosts, and pins/unpins on the owning host (issue 1427)', async () => {
+    localStorage.clear()
+    const keptPuts: [string, string, unknown][] = []
+    ;(window as unknown as { conduit: unknown }).conduit = {
+      platform: 'linux',
+      httpOutcome: async () => ({ ok: true, result: {} }),
+      keptHttp: async (url: string, path: string, method?: string, body?: unknown) => {
+        if (method === 'PUT') keptPuts.push([url, path, body])
+        return { ok: true, result: { values: {} } }
+      }
+    }
+    const path = '../src/renderer/src/components/ChatList.tsx'
+    const { ChatList } = (await import(/* @vite-ignore */ path)) as { ChatList: unknown }
+    const host = document.createElement('div')
+    document.body.append(host)
+    const root = createRoot(host)
+    const onPinOther = vi.fn(async () => true)
+    const farHost = 'https://studio.example'
+    const otherRows = [
+      { id: 'far-pin', title: 'Far Pinned', activeAt: now - 5, pinned: true, profile: 'mira', host: farHost },
+      { id: 'far-loose', title: 'Far Regular', activeAt: now - 10, pinned: false, profile: 'mira', host: farHost }
+    ]
+    act(() =>
+      root.render(
+        createElement(ChatList as never, {
+          rows: [pin('local-a', 0), loose],
+          otherRows,
+          badgeFor: (url: string) => (url === farHost ? { letter: 'S', color: '#bf4d8c', name: 'Studio' } : null),
+          searchScope: 'https://home.example',
+          error: null,
+          selectedId: null,
+          runningIds: new Set(),
+          onSelect: () => {},
+          onOpenOther: () => {},
+          onPinOther,
+          onNewChat: () => {}
+        } as never)
+      )
+    )
+    await settle()
+    const pinnedGroup = host.querySelector<HTMLElement>('[role="group"][aria-label="Pinned"]')!
+    expect(pinnedGroup).toBeTruthy()
+    const pinnedTitles = () => [...pinnedGroup.querySelectorAll('.row-title')].map(el => el.textContent)
+    // Both the local pin and the other host's pin (with its host badge) appear in Pinned.
+    expect(pinnedTitles()).toEqual(['Chat local-a', 'SFar Pinned'])
+    expect(pinnedGroup.querySelectorAll('.row-pin')).toHaveLength(2)
+
+    // Drag Far Pinned above Chat local-a.
+    const pinnedRows = [...pinnedGroup.querySelectorAll<HTMLElement>('.row-wrap')]
+    pinnedRows.forEach((row, at) => place(row, { left: 0, top: at * 50, width: 260, height: 48 }))
+    await drag(pinnedRows[1]!, 130, 10)
+    await settle()
+    expect(pinnedTitles()).toEqual(['SFar Pinned', 'Chat local-a'])
+
+    // Open the other-host pinned row's menu via its ⋯ button and click Unpin.
+    const moreBtn = pinnedGroup.querySelector<HTMLButtonElement>('.row-wrap .row-more')!
+    act(() => moreBtn.click())
+    await settle()
+    const unpinBtn = [...host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(btn => btn.textContent === 'Unpin')!
+    expect(unpinBtn).toBeTruthy()
+    act(() => unpinBtn.click())
+    await settle()
+    expect(onPinOther).toHaveBeenCalledWith(expect.objectContaining({ id: 'far-pin', host: farHost, pinned: true }))
+
+    act(() => root.unmount())
+    host.remove()
+  })
 })

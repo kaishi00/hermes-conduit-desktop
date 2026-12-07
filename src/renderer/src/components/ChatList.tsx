@@ -20,7 +20,7 @@ import { facetOf, isSourceKey, isStarred, isUnread, parseSelection, selectRows, 
 import { sourceName, sourcesIn, type ChatSource } from '../state/chatSources'
 import { contentRows, useContentSearch } from '../state/contentSearch'
 import { arrangePinned, edgeScrollStep, moved, usePinnedOrder } from '../state/pinnedOrder'
-import { gateway } from '../gateway'
+import { gateway, keptGateway } from '../gateway'
 import type { HostBadge, OtherChatRow } from '../state/keptHosts'
 import { HostBadgeMark } from './CombinedDashboards'
 import { EMPTY_NESTING, ancestorsOf, descendants, nestRows, nestSummary, nestedUnderDrawn } from '../state/chatNesting'
@@ -200,6 +200,10 @@ interface Props {
   otherRows?: OtherChatRow[]
   badgeFor?: (url: string) => HostBadge | null
   onOpenOther?: (row: OtherChatRow) => void
+  /** Pin or unpin another combined dashboard's chat on its owning host (issue 1427). */
+  onPinOther?: (row: OtherChatRow) => Promise<boolean>
+  /** Whether two or more dashboards are combined (null while hosts are loading); clears local combined pin order when false. */
+  combinedGroup?: boolean | null
   /** Opens Manage Categories from Category › (desktop#1287); omitted in standalone lists, which open their own sheet. */
   onManageCategories?: () => void
 }
@@ -218,8 +222,10 @@ const NO_ROWS: OtherChatRow[] = []
 /** Grouped by profile, another host's section shows its newest five until Show more. */
 const OTHER_HOST_ROWS = 5
 const isOther = (row: ChatRow): row is OtherChatRow => typeof (row as Partial<OtherChatRow>).host === 'string'
+const rowKey = (row: ChatRow) => (isOther(row) ? `${row.host}\n${row.id}` : row.id)
 const searchHttp = (path: string) => gateway.http('GET', path)
 const prefsHttp = (method: 'GET' | 'PUT', path: string, body?: unknown) => gateway.http(method, path, body)
+const otherPrefsHttp = (host: string, method: 'GET' | 'PUT', path: string, body?: unknown) => keptGateway(host).http(method, path, body)
 
 /** A row's words for the search, folded once per row object (rows keep theirs across refreshes: keepSameRows). */
 const searchTexts = new WeakMap<ChatRow, string>()
@@ -286,6 +292,8 @@ export function ChatList({
   otherRows = NO_ROWS,
   badgeFor,
   onOpenOther,
+  onPinOther,
+  combinedGroup,
   onHide,
   categories,
   onManageCategories,
@@ -425,7 +433,7 @@ export function ChatList({
     setRenaming(null)
     if (save && row && title && title !== row.title) onRename?.(row, title)
   }
-  const pinOrder = usePinnedOrder(searchScope, rows, prefsHttp)
+  const pinOrder = usePinnedOrder(searchScope, rows, prefsHttp, otherRows, otherPrefsHttp, combinedGroup)
   // All profiles, grouped by profile: a section per profile with its pinned chats and five newest (issue 1560, #1571).
   // Offered under All with two or more profiles, as the profile strip is.
   const canGroup = !profile && !otherProfile && (bots?.length ?? 0) > 1
@@ -593,9 +601,14 @@ export function ChatList({
         ? otherRows.filter(r => (q ? searchText(r).includes(q) || searchFold(badgeFor?.(r.host)?.name ?? '').includes(q) : !sourceHides(r, r.host)))
         : []
     const sections = sectionRows(grouped ? filtered : [...filtered, ...others])
-    // The Pinned section in the person's order, arranged from every pinned chat the profile shown has.
-    const pinned = arrangePinned(sectionRows(inProfile.filter(r => r.pinned))[0]?.rows ?? [], pinOrder.orders)
-    const shown = new Set(filtered.map(r => r.id))
+    // The Pinned section in the person's order, arranged from every pinned chat the view holds (including other combined hosts in All or their profile).
+    const otherPinnedBase = otherProfile
+      ? otherRows.filter(r => r.host === otherProfile.host && sameProfile(r, otherProfile.name) && r.pinned)
+      : !profile && !active.length
+        ? otherRows.filter(r => r.pinned)
+        : []
+    const pinned = pinOrder.arrange(sectionRows([...inProfile.filter(r => r.pinned), ...otherPinnedBase])[0]?.rows ?? [])
+    const shown = new Set([...filtered, ...others].map(rowKey))
     const arranged: ListSection[] = grouped
       ? profileGroups(
           filtered,
@@ -608,24 +621,33 @@ export function ChatList({
             pinnedOrder: list => arrangePinned(list, pinOrder.orders)
           }
         ).map(group => ({ title: profileTitle(group.profile), rows: group.rows, key: group.profile, profile: group.profile, hidden: group.hidden, extra: group.extra }))
-      : sections.map(section => (section.rows[0]?.pinned ? { ...section, rows: pinned.filter(r => shown.has(r.id)) } : section))
+      : sections.map(section => (section.rows[0]?.pinned ? { ...section, rows: pinned.filter(r => shown.has(rowKey(r))) } : section))
     const categorized: ListSection[] =
       categorizes && filedCategories
         ? withCategoryHeadings(arranged, filedCategories, { fileable: r => !isOther(r), showsAll: key => showingAll.has(key), openId: categoryOpenId, pinnedKey: 'date:pinned', freshKey: 'date:today' })
         : arranged
     if (grouped) {
-      // A section per other host, after this host's profiles.
+      // A section per other host, after this host's profiles: pinned chats first (uncapped), then its newest five until Show more.
       for (const host of [...new Set(others.map(r => r.host))]) {
         const key = `host:${host}`
-        const all = others.filter(r => r.host === host).sort((a, b) => (b.activeAt ?? 0) - (a.activeAt ?? 0))
-        const capped = !q && !showingAll.has(key) && all.length > OTHER_HOST_ROWS
+        const hostRows = others.filter(r => r.host === host)
+        const hostPinned = pinOrder.arrange(hostRows.filter(r => r.pinned).sort((a, b) => (b.activeAt ?? 0) - (a.activeAt ?? 0)))
+        const hostRest = hostRows.filter(r => !r.pinned).sort((a, b) => (b.activeAt ?? 0) - (a.activeAt ?? 0))
+        const all = [...hostPinned, ...hostRest]
+        if (q || looksUp) {
+          arranged.push({ title: badgeFor?.(host)?.name ?? host, rows: all, key, profile: key, hidden: 0, extra: 0 })
+          continue
+        }
+        const kept = new Set(hostRest.slice(0, OTHER_HOST_ROWS).map(r => r.id))
+        const shownHost = all.filter(r => r.pinned || kept.has(r.id) || r.id === groupOpenId)
+        const capHides = all.length - shownHost.length
         arranged.push({
           title: badgeFor?.(host)?.name ?? host,
-          rows: capped ? all.slice(0, OTHER_HOST_ROWS) : all,
+          rows: showingAll.has(key) ? all : shownHost,
           key,
           profile: key,
-          hidden: capped ? all.length - OTHER_HOST_ROWS : 0,
-          extra: !capped && !q && all.length > OTHER_HOST_ROWS ? all.length - OTHER_HOST_ROWS : 0
+          hidden: showingAll.has(key) ? 0 : capHides,
+          extra: showingAll.has(key) ? capHides : 0
         })
       }
     }
@@ -645,7 +667,7 @@ export function ChatList({
       nesting,
       hidesEverything: !filtered.length && selected.length > 0 && !q
     }
-  }, [rows, query, profile, marks, active, looksUp, filterContext, pinOrder.orders, grouped, showingAll, groupOpenId, bots, botNames, allLeftOut, otherRows, otherProfile, badgeFor, hiddenProjects, projectsIndex, waitingIds, readSources, searchScope, categorizes, filedCategories, categoryOpenId])
+  }, [rows, query, profile, marks, active, looksUp, filterContext, pinOrder.orders, pinOrder.arrange, grouped, showingAll, groupOpenId, bots, botNames, allLeftOut, otherRows, otherProfile, badgeFor, hiddenProjects, projectsIndex, waitingIds, readSources, searchScope, categorizes, filedCategories, categoryOpenId])
   /**
    * The pins a pinned row moves among: the Pinned section, or grouped by
    * profile its own section's, so a move there orders only that profile's
@@ -653,15 +675,15 @@ export function ChatList({
    */
   const pinsBeside = (row: ChatRow): ChatRow[] => {
     if (!grouped) return pinnedSection
-    return sections.find(section => section.profile !== undefined && section.rows.some(r => r.id === row.id))?.rows.filter(r => r.pinned) ?? []
+    return sections.find(section => section.profile !== undefined && section.rows.some(r => rowKey(r) === rowKey(row)))?.rows.filter(r => r.pinned) ?? []
   }
   const movePinned = (row: ChatRow, to: number) => {
     const pins = pinsBeside(row)
-    const from = pins.findIndex(r => r.id === row.id)
+    const from = pins.findIndex(r => rowKey(r) === rowKey(row))
     const next = moved(pins, from, to)
-    if (next !== pins) pinOrder.reorder(next)
+    if (next !== pins) pinOrder.reorder(next, !grouped && !profile && !otherProfile)
   }
-  const rowsById = useMemo(() => new Map(sections.flatMap(section => section.rows).map(row => [row.id, row] as const)), [sections])
+  const rowsByKey = useMemo(() => new Map(sections.flatMap(section => section.rows).map(row => [rowKey(row), row] as const)), [sections])
   const [expandedNests, setExpandedNests] = useState<Set<string>>(readExpandedNests)
   // A nested chat shows under its top-level parent, so it is out of the list only while a section draws that parent:
   // a folded section draws nothing, and the chat's own category heading then has to count it (desktop#1352).
@@ -1079,15 +1101,15 @@ export function ChatList({
           }}
           onDragEnd={({ active, over }) => {
             setDragging(null)
-            const row = rowsById.get(String(active.id))
+            const row = rowsByKey.get(String(active.id))
             if (!row || !over) return
-            const order = reorderedIds(pinsBeside(row).map(r => r.id), active.id, over.id)
-            if (order) movePinned(row, order.indexOf(row.id))
+            const order = reorderedIds(pinsBeside(row).map(rowKey), active.id, over.id)
+            if (order) movePinned(row, order.indexOf(rowKey(row)))
           }}
           onDragCancel={() => setDragging(null)}
         >
         {sections.map(section => (
-          <SortableContext key={sectionKey(section)} items={canReorder ? section.rows.filter(r => r.pinned && !isOther(r)).map(r => r.id) : []} strategy={verticalListSortingStrategy}>
+          <SortableContext key={sectionKey(section)} items={canReorder ? section.rows.filter(r => r.pinned).map(rowKey) : []} strategy={verticalListSortingStrategy}>
           <div role="group" aria-label={section.title}>
             {(() => {
               const closed = sectionClosed(section)
@@ -1175,47 +1197,30 @@ export function ChatList({
               if (isOther(row)) {
                 const badge = badgeFor?.(row.host) ?? null
                 const otherFace = rowBot(row)
+                const hasPinActions = !!(onPinOther || (canReorder && row.pinned && pinsBeside(row).length > 1))
+                const hasMenu = !!(onOpenInWindow || hasPinActions)
+                const OtherItem = canReorder && row.pinned ? SortableOtherChatRow : OtherChatRowItem
                 return (
-                  <div
-                    key={`${row.host}\n${row.id}`}
-                    data-motion-key={`${row.host}\n${row.id}`}
-                    className="row-wrap"
-                    onContextMenu={
-                      onOpenInWindow
-                        ? e => {
-                            e.preventDefault()
-                            setMenu({ row, x: e.clientX, y: e.clientY })
-                          }
-                        : undefined
-                    }
-                  >
-                    {/* Open in place (docked in the chat pane), it's marked as this dashboard's open chat is. */}
-                    <button className={otherFace ? 'row has-face' : 'row'} aria-current={row.id === selectedId ? 'true' : undefined} onClick={() => onOpenOther?.(row)}>
-                      {otherFace ? (
-                        <span className="row-face" role="img" aria-label={otherFace.title}>
-                          <BotAvatar bot={otherFace} size={30} host={row.host} />
-                        </span>
-                      ) : null}
-                      <span className="row-top">
-                        <span className="row-title">
-                          {badge ? <HostBadgeMark badge={badge} /> : null}
-                          {windowIds?.includes(row.id) ? (
-                            <span role="img" aria-label={t('Open in its own window')} title={t('Open in its own window')}>
-                              <Icon name="window" className="row-pin row-windowed" />
-                            </span>
-                          ) : null}
-                          {row.title}
-                        </span>
-                        <span className="meta row-time">{timeLabel(row.activeAt, today)}</span>
-                      </span>
-                      {row.preview || (!otherFace && row.profile && row.profile !== 'default') ? (
-                        <span className="meta">
-                          {!otherFace && row.profile && row.profile !== 'default' ? `${row.profile} · ` : ''}
-                          {row.preview ?? ''}
-                        </span>
-                      ) : null}
-                    </button>
-                  </div>
+                  <OtherItem
+                    key={rowKey(row)}
+                    row={row}
+                    badge={badge}
+                    face={otherFace}
+                    today={today}
+                    selected={row.id === selectedId}
+                    windowed={!!windowIds?.includes(row.id)}
+                    hasMenu={hasMenu}
+                    hasMore={hasPinActions}
+                    onOpen={() => onOpenOther?.(row)}
+                    onMenu={(x, y) => {
+                      setHeadingMenu(null)
+                      setMenu({ row, x, y })
+                    }}
+                    onToggleMenu={(x, y) => {
+                      setHeadingMenu(null)
+                      setMenu(m => (m && rowKey(m.row) === rowKey(row) ? null : { row, x, y }))
+                    }}
+                  />
                 )
               }
               const waits = waitingIds.has(row.id)
@@ -1362,10 +1367,61 @@ export function ChatList({
           }}
         >
           {isOther(menu.row) ? (
-            // Another dashboard's chat: its window, with no switch; everything else opens through a switch.
-            <button role="menuitem" onClick={() => onOpenInWindow?.(menu.row)}>
-              {windowIds?.includes(menu.row.id) ? t('Show Window') : t('Open in New Window')}
-            </button>
+            // Another dashboard's chat: open in its own window, Pin/Unpin on its owning host, and reorder among Pinned (issue 1427).
+            <>
+              {onOpenInWindow ? (
+                <button role="menuitem" onClick={() => onOpenInWindow(menu.row)}>
+                  {windowIds?.includes(menu.row.id) ? t('Show Window') : t('Open in New Window')}
+                </button>
+              ) : null}
+              {onPinOther ? (
+                <button
+                  role="menuitem"
+                  onClick={() => {
+                    const row = menu.row as OtherChatRow
+                    setMenu(null)
+                    void onPinOther(row).then(
+                      ok => {
+                        if (ok && row.pinned) latest.current.dropPin(row)
+                      },
+                      () => undefined
+                    )
+                  }}
+                >
+                  {menu.row.pinned ? t('Unpin') : t('Pin')}
+                </button>
+              ) : null}
+              {canReorder && menu.row.pinned && pinsBeside(menu.row).length > 1
+                ? (() => {
+                    const pins = pinsBeside(menu.row)
+                    const at = pins.findIndex(r => rowKey(r) === rowKey(menu.row))
+                    return (
+                      <>
+                        {at > 1 ? (
+                          <button role="menuitem" onClick={() => movePinned(menu.row, 0)}>
+                            {t('Move to Top')}
+                          </button>
+                        ) : null}
+                        {at > 0 ? (
+                          <button role="menuitem" onClick={() => movePinned(menu.row, at - 1)}>
+                            {t('Move Earlier')}
+                          </button>
+                        ) : null}
+                        {at >= 0 && at < pins.length - 1 ? (
+                          <button role="menuitem" onClick={() => movePinned(menu.row, at + 1)}>
+                            {t('Move Later')}
+                          </button>
+                        ) : null}
+                        {at >= 0 && at < pins.length - 2 ? (
+                          <button role="menuitem" onClick={() => movePinned(menu.row, pins.length - 1)}>
+                            {t('Move to Bottom')}
+                          </button>
+                        ) : null}
+                      </>
+                    )
+                  })()
+                : null}
+            </>
           ) : muting && onMute ? (
             <>
               <button
@@ -1514,7 +1570,7 @@ export function ChatList({
               {canReorder && menu.row.pinned && pinsBeside(menu.row).length > 1
                 ? (() => {
                     const pins = pinsBeside(menu.row)
-                    const at = pins.findIndex(r => r.id === menu.row.id)
+                    const at = pins.findIndex(r => rowKey(r) === rowKey(menu.row))
                     return (
                       <>
                         {at > 1 ? (
@@ -1913,4 +1969,99 @@ const ChatRowItem = memo(function ChatRowItem({
 function SortableChatRow(props: Omit<ComponentProps<typeof ChatRowItem>, 'drag'>) {
   const drag = useSortableItem(props.row.id)
   return <ChatRowItem {...props} drag={drag} />
+}
+
+function OtherChatRowItem({
+  row,
+  badge,
+  face,
+  today,
+  selected,
+  windowed,
+  hasMenu,
+  hasMore,
+  drag,
+  onOpen,
+  onMenu,
+  onToggleMenu
+}: {
+  row: OtherChatRow
+  badge: HostBadge | null
+  face: Bot | null
+  today: number
+  selected: boolean
+  windowed: boolean
+  hasMenu: boolean
+  hasMore: boolean
+  drag?: ReturnType<typeof useSortableItem>
+  onOpen: () => void
+  onMenu: (x: number, y: number) => void
+  onToggleMenu: (x: number, y: number) => void
+}) {
+  return (
+    <div
+      ref={drag?.ref}
+      data-motion-key={rowKey(row)}
+      style={drag?.style}
+      className={`row-wrap${drag?.isDragging ? ' dragging' : ''}`}
+      {...drag?.listeners}
+      onContextMenu={
+        hasMenu
+          ? e => {
+              e.preventDefault()
+              onMenu(e.clientX, e.clientY)
+            }
+          : undefined
+      }
+    >
+      {/* Open in place (docked in the chat pane), it's marked as this dashboard's open chat is. */}
+      <button className={face ? 'row has-face' : 'row'} aria-current={selected ? 'true' : undefined} onClick={onOpen}>
+        {face ? (
+          <span className="row-face" role="img" aria-label={face.title}>
+            <BotAvatar bot={face} size={30} host={row.host} />
+          </span>
+        ) : null}
+        <span className="row-top">
+          <span className="row-title">
+            {badge ? <HostBadgeMark badge={badge} /> : null}
+            {row.pinned ? <Icon name="pin" className="row-pin" /> : null}
+            {windowed ? (
+              <span role="img" aria-label={t('Open in its own window')} title={t('Open in its own window')}>
+                <Icon name="window" className="row-pin row-windowed" />
+              </span>
+            ) : null}
+            {row.title}
+          </span>
+          <span className="meta row-time">{timeLabel(row.activeAt, today)}</span>
+        </span>
+        {row.preview || (!face && row.profile && row.profile !== 'default') ? (
+          <span className="meta">
+            {!face && row.profile && row.profile !== 'default' ? `${row.profile} · ` : ''}
+            {row.preview ?? ''}
+          </span>
+        ) : null}
+      </button>
+      {hasMore ? (
+        <button
+          className="row-more"
+          aria-label={t('More')}
+          title={t('More')}
+          aria-haspopup="menu"
+          onClick={e => {
+            e.stopPropagation()
+            const box = e.currentTarget.getBoundingClientRect()
+            onToggleMenu(box.right, box.bottom)
+          }}
+        >
+          <Icon name="more" />
+        </button>
+      ) : null}
+    </div>
+  )
+}
+
+/** A pinned other-host row the list reorders by dragging among the combined Pinned section. */
+function SortableOtherChatRow(props: Omit<ComponentProps<typeof OtherChatRowItem>, 'drag'>) {
+  const drag = useSortableItem(rowKey(props.row))
+  return <OtherChatRowItem {...props} drag={drag} />
 }

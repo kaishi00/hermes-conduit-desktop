@@ -3,7 +3,7 @@ import { act, createElement, useLayoutEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderHook, settle } from './hookHarness'
-import { KEPT_CHATS_CHANGE_WAIT_MS, keptChatsRead, keptWorkKey, useKeptChats, useKeptRooms, useKeptWork, type OtherBot } from '../src/renderer/src/state/keptHosts'
+import { KEPT_CHATS_CHANGE_WAIT_MS, keptChatsRead, keptWorkKey, patchKeptChat, refreshKeptHostChats, useKeptChats, useKeptRooms, useKeptWork, type OtherBot } from '../src/renderer/src/state/keptHosts'
 import { COPIES_PATH } from '../src/renderer/src/state/roomCopies'
 import { PREFS_PATH } from '../src/renderer/src/state/pinnedOrder'
 import { useShownAgain } from '../src/renderer/src/state/keptScroll'
@@ -185,5 +185,34 @@ describe("a kept host's chats read", () => {
     // A switch remounts the hook, whose rows start empty: nothing reads as read until it reads again.
     hook.unmount()
     expect(keptChatsRead.has(HOST)).toBe(false)
+  })
+
+  it('optimistically patches a kept chat pin flag and refreshes that host on demand (issue 1427)', async () => {
+    const conduit = (window as unknown as { conduit: Record<string, unknown> }).conduit
+    let serverPinned = false
+    let reads = 0
+    conduit.onKeptChatsChanged = () => () => {}
+    conduit.keptHttp = async (_url: string, path: string): Promise<Outcome> => {
+      if (path === '/api/profiles') return { ok: true, result: { profiles: [{ name: 'default' }] } }
+      if (path.includes('/api/profiles/sessions')) {
+        reads++
+        return { ok: true, result: { sessions: [{ id: 'c1', title: 'Chat 1', message_count: 1, last_active: 10, pinned: serverPinned }] } }
+      }
+      return { ok: false, error: 'not served' }
+    }
+    const hook = renderHook(({ kept }: { kept: KeptHost[] }) => useKeptChats(kept, true), { kept: live })
+    await settle()
+    expect(reads).toBe(1)
+    expect(hook.result()[0]?.pinned).toBe(false)
+
+    act(() => patchKeptChat(HOST, 'c1', { pinned: true }))
+    expect(hook.result()[0]?.pinned).toBe(true)
+
+    serverPinned = true
+    act(() => refreshKeptHostChats(HOST))
+    await settle()
+    expect(reads).toBe(2)
+    expect(hook.result()[0]?.pinned).toBe(true)
+    hook.unmount()
   })
 })

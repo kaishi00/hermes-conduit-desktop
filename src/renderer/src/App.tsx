@@ -5,7 +5,7 @@ import { ROOM_LEAVE_CAPABILITY } from './state/roomCopies'
 import { isPanePick, notificationTitleFor } from './state/notifications'
 import { ROOM_FILES_CAPABILITY, ROOM_FILES_LINKED_CAPABILITY, ROOM_FILE_PICTURES_CAPABILITY } from './state/roomFiles'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type ComponentProps, type RefObject } from 'react'
-import { gateway, shownHostHttp } from './gateway'
+import { gateway, keptGateway, shownHostHttp } from './gateway'
 import { liveCallTarget } from './state/liveCallTarget'
 import { draftAgents, type OwnHermesBot } from './state/roomDrafts'
 import { arrange, farBotFor, mixedTiles, orderedBots, useBotOrder, useMixedBotOrder, useSyncedOrder, type MixedTile } from './state/botOrder'
@@ -206,6 +206,8 @@ import {
   type NewBotCarry,
   otherHostsChats,
   otherHostsWaiting,
+  patchKeptChat,
+  refreshKeptHostChats,
   takeBotAfterSwitch,
   takeProfileAfterSwitch,
   keptWorkKey,
@@ -1985,6 +1987,20 @@ function Shell({
     },
     [list, selected.id, chat.storedId, newChat, updatePins, status.url, categoriesHttp]
   )
+  /** Pin or unpin another combined dashboard's chat on its owning host (issue 1427). */
+  const pinOtherChat = useCallback(async (row: OtherChatRow): Promise<boolean> => {
+    const nextPinned = !row.pinned
+    patchKeptChat(row.host, row.id, { pinned: nextPinned })
+    try {
+      await mutateSession(keptGateway(row.host).http, row.id, row.profile, { pinned: nextPinned })
+    } catch (e) {
+      void tell(t('Couldn’t change “{title}”: {reason}', { title: row.title, reason: e instanceof Error ? e.message : String(e) }))
+      refreshKeptHostChats(row.host)
+      return false
+    }
+    refreshKeptHostChats(row.host)
+    return true
+  }, [])
   // A chat's own window can rename or delete it (its header's menu), and closes on a delete: the list reads again.
   const windowsOpen = chatWindowIds.length
   const windowsSeen = useRef(windowsOpen)
@@ -3772,6 +3788,8 @@ function Shell({
                   otherRows={otherChats}
                   badgeFor={badgeFor}
                   onOpenOther={selectOtherRow}
+                  onPinOther={pinOtherChat}
+                  combinedGroup={combinedCount === null ? null : combinedCount > 1}
                   onHide={() => hideList(true)}
                   categories={chatCategories}
                   onManageCategories={() => setManagingChatCategories(true)}
