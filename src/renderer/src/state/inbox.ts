@@ -25,6 +25,8 @@ export interface InboxState {
   scope: string
   /** True once this host answered `inbox.list`; false on `-32601` (older server). */
   available: boolean
+  /** True once this host explicitly answered `-32601` for `inbox.list`. */
+  unsupported: boolean
   /** True once the current scope's first list landed. */
   loaded: boolean
   /** Non-null when the current scope's first list failed. */
@@ -41,6 +43,7 @@ export function initialInboxState(): InboxState {
   return {
     scope: '',
     available: false,
+    unsupported: false,
     loaded: false,
     loadError: null,
     items: [],
@@ -100,6 +103,7 @@ export function enterInboxScope(state: InboxState, nextScope: string, resetAvail
   return {
     scope: nextScope,
     available: resetAvailability ? false : state.available,
+    unsupported: resetAvailability ? false : state.unsupported,
     loaded: false,
     loadError: null,
     items: [],
@@ -125,6 +129,7 @@ export function applyInboxList(state: InboxState, response: InboxListResponse, t
   return {
     ...state,
     available: true,
+    unsupported: false,
     loaded: true,
     loadError: null,
     items: merged,
@@ -138,6 +143,7 @@ export function applyInboxUnsupported(state: InboxState, targetScope: string): I
   return {
     ...state,
     available: false,
+    unsupported: true,
     loaded: false,
     loadError: null,
     items: [],
@@ -178,10 +184,19 @@ export function beginOptimisticInboxRead(
 
 export function confirmOptimisticInboxRead(state: InboxState, sessionId: string, unread: boolean, targetScope: string): InboxState {
   if (state.scope !== targetScope) return state
-  if (state.pendingWrites[sessionId] !== unread) return state
   const nextPending = { ...state.pendingWrites }
   delete nextPending[sessionId]
-  return { ...state, pendingWrites: nextPending }
+  const index = state.items.findIndex(item => item.sessionId === sessionId)
+  if (index < 0 || state.items[index]!.unread === unread) {
+    return { ...state, pendingWrites: nextPending }
+  }
+  const items = state.items.map((item, i) => (i === index ? { ...item, unread } : item))
+  return {
+    ...state,
+    items,
+    unreadCount: Math.max(0, state.unreadCount + (unread ? 1 : -1)),
+    pendingWrites: nextPending
+  }
 }
 
 export function rollbackOptimisticInboxRead(state: InboxState, sessionId: string, read: boolean, targetScope: string): InboxState {

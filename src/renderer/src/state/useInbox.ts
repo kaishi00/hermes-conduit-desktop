@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { t } from '@shared/i18n'
+import { t } from '../../../shared/i18n'
 import { gateway } from '../gateway'
 import {
   INBOX_LIST_LIMIT,
@@ -24,6 +24,7 @@ const BACKSTOP_POLL_MS = 60_000
 
 export interface InboxHandle {
   available: boolean
+  unsupported: boolean
   loaded: boolean
   loadError: string | null
   items: InboxItem[]
@@ -44,6 +45,14 @@ export function useInbox(connected: boolean, host: string | null | undefined, pr
   const [state, setState] = useState<InboxState>(() => enterInboxScope(initialInboxState(), scope, true))
   const [refreshing, setRefreshing] = useState(false)
 
+  const stateRef = useRef(state)
+  const updateState = useCallback((fn: (prev: InboxState) => InboxState) => {
+    const next = fn(stateRef.current)
+    stateRef.current = next
+    setState(next)
+    return next
+  }, [])
+
   const scopeRef = useRef(scope)
   scopeRef.current = scope
   const hostRef = useRef(host ?? '')
@@ -59,8 +68,8 @@ export function useInbox(connected: boolean, host: string | null | undefined, pr
   useEffect(() => {
     const hostChanged = hostRef.current !== (host ?? '')
     hostRef.current = host ?? ''
-    setState(prev => enterInboxScope(prev, scope, hostChanged))
-  }, [host, scope])
+    updateState(prev => enterInboxScope(prev, scope, hostChanged))
+  }, [host, scope, updateState])
 
   const fetchOnce = useCallback(async () => {
     const targetScope = scopeRef.current
@@ -76,16 +85,16 @@ export function useInbox(connected: boolean, host: string | null | undefined, pr
       const raw = await gateway.rpc('inbox.list', params)
       if (scopeRef.current !== targetScope) return
       const response = decodeInboxList(raw)
-      setState(prev => applyInboxList(prev, response, targetScope))
+      updateState(prev => applyInboxList(prev, response, targetScope))
     } catch (error) {
       if (scopeRef.current !== targetScope) return
       if (isMissingInboxRpc(error)) {
-        setState(prev => applyInboxUnsupported(prev, targetScope))
+        updateState(prev => applyInboxUnsupported(prev, targetScope))
       } else {
-        setState(prev => applyInboxError(prev, t('Could not load Inbox.'), targetScope))
+        updateState(prev => applyInboxError(prev, t('Could not load Inbox.'), targetScope))
       }
     }
-  }, [])
+  }, [updateState])
 
   const refresh = useCallback(async () => {
     if (inFlightRef.current) {
@@ -137,13 +146,10 @@ export function useInbox(connected: boolean, host: string | null | undefined, pr
   const markRead = useCallback(async (sessionId: string, read = true) => {
     const targetScope = scopeRef.current
     const targetProfile = profileRef.current
-    let didChange = false
-    setState(prev => {
-      const result = beginOptimisticInboxRead(prev, sessionId, read, targetScope)
-      didChange = result.changed
-      return result.state
-    })
-    if (!didChange) return
+    const result = beginOptimisticInboxRead(stateRef.current, sessionId, read, targetScope)
+    if (!result.changed) return
+    stateRef.current = result.state
+    setState(result.state)
 
     const params: Record<string, unknown> = { session_id: sessionId, read }
     if (targetProfile && targetProfile !== 'default') {
@@ -153,16 +159,17 @@ export function useInbox(connected: boolean, host: string | null | undefined, pr
     try {
       const raw = (await gateway.rpc('inbox.read', params)) as { unread?: unknown } | null
       const serverUnread = typeof raw?.unread === 'boolean' ? raw.unread : !read
-      setState(prev => confirmOptimisticInboxRead(prev, sessionId, serverUnread, targetScope))
+      updateState(prev => confirmOptimisticInboxRead(prev, sessionId, serverUnread, targetScope))
     } catch {
-      setState(prev => rollbackOptimisticInboxRead(prev, sessionId, read, targetScope))
+      updateState(prev => rollbackOptimisticInboxRead(prev, sessionId, read, targetScope))
     }
-  }, [])
+  }, [updateState])
 
   const isRunningSession = useCallback((sessionId: string | null | undefined) => isRunningInboxSession(state, sessionId), [state])
 
   return {
     available: state.available,
+    unsupported: state.unsupported,
     loaded: state.loaded,
     loadError: state.loadError,
     items: state.items,

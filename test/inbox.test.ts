@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest'
+// @vitest-environment happy-dom
+import { act, createElement, useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   applyInboxError,
   applyInboxList,
@@ -13,6 +16,11 @@ import {
   isRunningInboxSession,
   rollbackOptimisticInboxRead
 } from '../src/renderer/src/state/inbox'
+import { useInbox, type InboxHandle } from '../src/renderer/src/state/useInbox'
+
+afterEach(() => {
+  document.body.innerHTML = ''
+})
 
 describe('Hermes scheduled-job Inbox state', () => {
   it('decodes inbox.list payloads and falls back when job_name is blank', () => {
@@ -55,7 +63,7 @@ describe('Hermes scheduled-job Inbox state', () => {
     expect(decoded.items[1]?.running).toBe(true)
   })
 
-  it('preserves optimistic read toggles across stale list responses and rolls back on failure', () => {
+  it('preserves optimistic read toggles across stale list responses, rolls back on failure, and adopts serverUnread on confirm', () => {
     const scope = inboxScopeKey('https://hermes.local', 'default')
     let state = enterInboxScope(initialInboxState(), scope, true)
     const list = {
@@ -68,6 +76,7 @@ describe('Hermes scheduled-job Inbox state', () => {
 
     state = applyInboxList(state, list, scope)
     expect(state.available).toBe(true)
+    expect(state.unsupported).toBe(false)
     expect(state.loaded).toBe(true)
     expect(state.unreadCount).toBe(2)
     expect(isRunningInboxSession(state, 's2')).toBe(true)
@@ -89,13 +98,15 @@ describe('Hermes scheduled-job Inbox state', () => {
     expect(state.unreadCount).toBe(2)
     expect(state.items[0]?.unread).toBe(true)
 
-    // Confirm clears pending write.
+    // Confirm clears pending write and adopts serverUnread even if it differs from requested.
     state = beginOptimisticInboxRead(state, 's1', true, scope).state
-    state = confirmOptimisticInboxRead(state, 's1', false, scope)
+    state = confirmOptimisticInboxRead(state, 's1', true, scope)
     expect(state.pendingWrites).toEqual({})
+    expect(state.items[0]?.unread).toBe(true)
+    expect(state.unreadCount).toBe(2)
   })
 
-  it('isolates scopes, keeps items on transient errors, and hides on -32601', () => {
+  it('isolates scopes, keeps items on transient errors, and marks unsupported on -32601', () => {
     const scopeA = inboxScopeKey('https://a.local', 'default')
     const scopeA2 = inboxScopeKey('https://a.local', 'ops')
     const scopeB = inboxScopeKey('https://b.local', 'default')
@@ -117,9 +128,10 @@ describe('Hermes scheduled-job Inbox state', () => {
     state = applyInboxList(state, list, scopeA)
     expect(state.items).toHaveLength(0)
 
-    // Host switch resets availability.
+    // Host switch resets availability and unsupported flag.
     state = enterInboxScope(state, scopeB, true)
     expect(state.available).toBe(false)
+    expect(state.unsupported).toBe(false)
 
     state = applyInboxError(state, 'Could not load Inbox.', scopeB)
     expect(state.loadError).toBe('Could not load Inbox.')
@@ -132,11 +144,87 @@ describe('Hermes scheduled-job Inbox state', () => {
 
     state = applyInboxUnsupported(state, scopeB)
     expect(state.available).toBe(false)
+    expect(state.unsupported).toBe(true)
     expect(state.items).toHaveLength(0)
     expect(state.unreadCount).toBe(0)
 
     expect(isMissingInboxRpc({ code: -32601, message: 'Method not found' })).toBe(true)
     expect(isMissingInboxRpc(new Error('unknown method: inbox.list'))).toBe(true)
     expect(isMissingInboxRpc(new Error('timeout'))).toBe(false)
+  })
+})
+
+describe('useInbox hook', () => {
+  it('sends inbox.read when markRead is called in the same batched handler as sibling setState calls', async () => {
+    const rpcOutcome = vi.fn(async (method: string) => {
+      if (method === 'inbox.list') {
+        return {
+          ok: true,
+          result: {
+            items: [
+              {
+                session_id: 's1',
+                job_id: 'j1',
+                job_name: 'Morning Brief',
+                delivered_at: 1765000000,
+                preview: 'All green',
+                unread: true,
+                running: false
+              }
+            ],
+            unread_count: 1
+          }
+        }
+      }
+      if (method === 'inbox.read') {
+        return { ok: true, result: { session_id: 's1', unread: false } }
+      }
+      return { ok: true, result: {} }
+    })
+    ;(window as unknown as { conduit: unknown }).conduit = {
+      rpcOutcome,
+      onEvent: () => () => {}
+    }
+
+    let handle!: InboxHandle
+    let triggerOpen!: () => void
+
+    function Harness() {
+      const [, setSection] = useState('inbox')
+      const [, setSelected] = useState<string | null>(null)
+      handle = useInbox(true, 'https://hermes.local', 'default')
+      triggerOpen = () => {
+        // Mirrors App.tsx onOpenItem: queues sibling state updates on the same fiber before markRead.
+        setSelected('s1')
+        setSection('chats')
+        void handle.markRead('s1', true)
+      }
+      return null
+    }
+
+    const host = document.createElement('div')
+    document.body.append(host)
+    const root = createRoot(host)
+
+    await act(async () => {
+      root.render(createElement(Harness))
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(handle.items).toHaveLength(1)
+    expect(handle.unreadCount).toBe(1)
+
+    await act(async () => {
+      triggerOpen()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(rpcOutcome).toHaveBeenCalledWith('inbox.read', { session_id: 's1', read: true })
+    expect(handle.unreadCount).toBe(0)
+    expect(handle.items[0]?.unread).toBe(false)
+
+    act(() => root.unmount())
   })
 })

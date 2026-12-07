@@ -566,10 +566,6 @@ function Shell({
   const clearTaskFocus = useCallback(() => setTaskFocus(null), [])
   const pinnedRail = useMemo(() => pinnedSections(railLayout), [railLayout])
   const pinnedRailRef = useRef(pinnedRail)
-  pinnedRailRef.current = pinnedRail
-  useEffect(() => {
-    window.conduit.setRailSections?.(pinnedRail)
-  }, [pinnedRail])
   const selectRailSection = useCallback((target: RailSection) => {
     if (target === 'chats') setBotsSide(false)
     setSection(target)
@@ -954,6 +950,14 @@ function Shell({
   }, [section])
   const pulse = usePulse(connected, section === 'pulse')
   const inbox = useInbox(connected, status.url, chatProfile)
+  const visiblePinnedRail = useMemo(
+    () => (inbox.available ? pinnedRail : pinnedRail.filter(s => s !== 'inbox')),
+    [pinnedRail, inbox.available]
+  )
+  pinnedRailRef.current = visiblePinnedRail
+  useEffect(() => {
+    window.conduit.setRailSections?.(visiblePinnedRail)
+  }, [visiblePinnedRail])
   // The Folder beside the chat: open until closed, for whichever chat has a folder.
   const [filesOpen, setFilesOpen] = useState(() => {
     try {
@@ -4265,6 +4269,7 @@ function Shell({
           <Inbox
             connected={connected}
             available={inbox.available}
+            unsupported={inbox.unsupported}
             loaded={inbox.loaded}
             loadError={inbox.loadError}
             items={inbox.items}

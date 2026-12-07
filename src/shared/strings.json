@@ -58483,5 +58483,20 @@
     "tr": "Gelen Kutusu yüklenemedi.",
     "zh-Hans": "无法加载收件箱。",
     "zh-Hant": "無法載入收件匣。"
+  },
+  "This Hermes doesn’t have an Inbox.": {
+    "de": "Dieses Hermes hat keinen Posteingang.",
+    "es": "Este Hermes no tiene bandeja de entrada.",
+    "fr": "Ce Hermes n’a pas de boîte de réception.",
+    "id": "Hermes ini tidak memiliki Kotak Masuk.",
+    "it": "Questo Hermes non ha una posta in arrivo.",
+    "ja": "このHermesには受信トレイがありません。",
+    "ko": "이 Hermes에는 받은편지함이 없습니다.",
+    "pl": "Ten Hermes nie ma skrzynki odbiorczej.",
+    "pt-BR": "Este Hermes não tem caixa de entrada.",
+    "ru": "У этого Hermes нет входящих.",
+    "tr": "Bu Hermes’in Gelen Kutusu yok.",
+    "zh-Hans": "此 Hermes 没有收件箱。",
+    "zh-Hant": "此 Hermes 沒有收件匣。"
   }
 }

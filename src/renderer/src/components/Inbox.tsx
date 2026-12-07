@@ -7,6 +7,7 @@ import { PageLoading } from './PageLoading'
 interface InboxProps {
   connected: boolean
   available: boolean
+  unsupported: boolean
   loaded: boolean
   loadError: string | null
   items: InboxItem[]
@@ -16,20 +17,22 @@ interface InboxProps {
   onToggleRead: (item: InboxItem) => void
 }
 
+const relativeTimeFormatter = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' })
+
 function formatRelativeTime(unixSeconds: number, nowMs: number): string {
   if (!unixSeconds || unixSeconds <= 0) return ''
   const diffSec = Math.round((unixSeconds * 1000 - nowMs) / 1000)
   const abs = Math.abs(diffSec)
-  const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' })
-  if (abs < 60) return rtf.format(0, 'minute')
-  if (abs < 3600) return rtf.format(Math.round(diffSec / 60), 'minute')
-  if (abs < 86400) return rtf.format(Math.round(diffSec / 3600), 'hour')
-  return rtf.format(Math.round(diffSec / 86400), 'day')
+  if (abs < 60) return relativeTimeFormatter.format(0, 'minute')
+  if (abs < 3600) return relativeTimeFormatter.format(Math.round(diffSec / 60), 'minute')
+  if (abs < 86400) return relativeTimeFormatter.format(Math.round(diffSec / 3600), 'hour')
+  return relativeTimeFormatter.format(Math.round(diffSec / 86400), 'day')
 }
 
 export function Inbox({
   connected,
   available,
+  unsupported,
   loaded,
   loadError,
   items,
@@ -44,11 +47,6 @@ export function Inbox({
     const timer = window.setInterval(() => setNow(Date.now()), 60_000)
     return () => window.clearInterval(timer)
   }, [])
-
-  useEffect(() => {
-    if (connected) onRefresh()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [connected])
 
   return (
     <main className="needs inbox-section">
@@ -69,6 +67,8 @@ export function Inbox({
 
         {!connected && !loaded ? (
           <div className="empty">{t('Connect to Hermes to view your Inbox.')}</div>
+        ) : unsupported ? (
+          <div className="empty">{t('This Hermes doesn’t have an Inbox.')}</div>
         ) : !available && !loaded && !loadError ? (
           <PageLoading />
         ) : !loaded && loadError ? (
