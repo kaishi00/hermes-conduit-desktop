@@ -27,6 +27,7 @@ vi.mock('../src/renderer/src/state/voiceSave', async original => ({
 }))
 
 const saves: string[] = []
+let gptChannel: { onmessage?: (event: { data: string }) => void }
 let sessions = 0
 let peers = 0
 let closedPeers = 0
@@ -75,7 +76,9 @@ beforeEach(() => {
     }
     addTrack() {}
     createDataChannel() {
-      return { addEventListener() {}, close() {}, send() {}, readyState: 'connecting' }
+      const channel = { addEventListener() {}, close() {}, send() {}, readyState: 'open' }
+      gptChannel = channel as typeof channel & typeof gptChannel
+      return channel
     }
     async createOffer() {
       return { type: 'offer', sdp: 'v=0' }
@@ -136,6 +139,30 @@ describe('a live call in a dev build (desktop#669)', () => {
     // Teardown closes the surviving socket, too.
     expect(closed).toEqual(liveIds)
     expect(saves.length).toBe(before + 1)
+  })
+
+  it('delivers a GPT Live request queued behind a turn that the call did not start', async () => {
+    const path = '../src/renderer/src/components/GptLiveCall.tsx'
+    const { GptLiveCall } = (await import(/* @vite-ignore */ path)) as Record<string, (props: unknown) => null>
+    const root = createRoot(document.createElement('div'))
+    const onSay = vi.fn(async () => true)
+    const draw = (running: boolean, turnsDone: number) => createElement(GptLiveCall as never, {
+      profile: 'default', chatId: 'c1', items: [], onSay, running, turnsDone, lastReply: '', onEnd: () => {}
+    })
+    try {
+      act(() => root.render(draw(true, 0)))
+      for (let i = 0; i < 6; i++) await settle()
+      act(() => gptChannel.onmessage!({ data: JSON.stringify({ type: 'delegation.created', item: {
+        id: 'd1', type: 'delegation', target: 'client', content: [{ type: 'input_text', text: 'Check the calendar' }]
+      } }) }))
+      expect(onSay).not.toHaveBeenCalled()
+      act(() => root.render(draw(false, 1)))
+      expect(onSay).toHaveBeenCalledExactlyOnceWith('Check the calendar')
+      act(() => root.render(draw(false, 2)))
+      expect(onSay).toHaveBeenCalledOnce()
+    } finally {
+      act(() => root.unmount())
+    }
   })
 
   // Desktop issue 736: GPT-Live starts through WebRTC and a host session, not the relay socket.
