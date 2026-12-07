@@ -437,9 +437,10 @@ async function localWebappToken(
   cookies: CookieJar = {}
 ): Promise<{ token: string | null; jar: CookieJar }> {
   let jar = cookies
-  const cookie = cookieHeader(cookies)
   for (const token of tokens) {
     const headers: Record<string, string> = { Accept: 'application/json', [SESSION_TOKEN_HEADER]: token }
+    // The jar as the last answer left it: a refusal may renew the gate's cookie for the next token file.
+    const cookie = cookieHeader(jar)
     if (cookie) headers.Cookie = cookie
     // Never followed: a redirect would carry this computer's credential wherever the server points.
     const answer = await timedFetch(fetchImpl, endpoint(baseUrl, '/api/config'), {

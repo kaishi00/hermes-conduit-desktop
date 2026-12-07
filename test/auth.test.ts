@@ -300,6 +300,24 @@ describe('open dashboards', () => {
     await expect(browserSession('http://127.0.0.1:9119', {}, fetchImpl, () => [])).rejects.toThrow('webapp/session-token')
   })
 
+  it('probes with the cookie the last probe answer renewed, for the next token file', async () => {
+    let probes = 0
+    const { fetchImpl, calls } = dashboard({
+      '/api/status': () => json({ auth_required: false }),
+      '/': () => new Response('<head></head>'),
+      '/api/config': (_url, init) => {
+        probes++
+        // The gate renews its cookie on the first token's refusal, and takes the second only with the new one.
+        if (probes === 1) return json({ detail: 'not yours' }, { status: 401, headers: { 'Set-Cookie': '_proxy=second; Path=/' } })
+        return new Response('{}', { status: new Headers(init.headers).get('cookie') === '_proxy=second' ? 200 : 302 })
+      }
+    })
+    const session = await browserSession('http://127.0.0.1:9119', { _proxy: 'first' }, fetchImpl, () => [tokenA, tokenB])
+    expect(session).toEqual({ query: { token: tokenB }, jar: { _proxy: 'second' }, token: tokenB })
+    const sent = calls.filter(call => call.url.endsWith('/api/config')).map(call => new Headers(call.init.headers).get('cookie'))
+    expect(sent).toEqual(['_proxy=first', '_proxy=second'])
+  })
+
   it('never send this computer’s token to another address', async () => {
     const { fetchImpl, calls } = webapp(tokenA)
     for (const address of ['http://192.168.1.20:9119', 'http://127.0.0.1.example.com', 'http://127.attacker.example:9119']) {
