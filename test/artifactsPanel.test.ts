@@ -1136,7 +1136,7 @@ describe('the Artifacts page: Videos and Audios wait for the host groups', () =>
       path.includes('/capabilities') ? caps(['artifacts', 'artifact-video-audio']) : { ok: true, items: [], next_before: null }
     )
     const { host, root } = await draw()
-    const videos = [...host.querySelectorAll('.artifact-chips button')].find(button => button.textContent === 'Videos')!
+    const videos = [...host.querySelectorAll<HTMLButtonElement>('.artifact-chips button')].find(button => button.textContent === 'Videos')!
     act(() => videos.click())
     expect(videos.getAttribute('aria-pressed')).toBe('true')
 
