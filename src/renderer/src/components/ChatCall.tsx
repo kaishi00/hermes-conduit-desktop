@@ -152,8 +152,8 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
   sideNow.current = { side, id: sideId }
   // Asked as the call starts, and answered once the call's own chat is drawn: a call started in another
   // chat sets its target in the same click, so this render's options may still be the last call's.
-  const [sideAsk, setSideAsk] = useState<{ token: object; mode: VoiceMode; ring?: string | null; answer: (on: boolean) => void } | null>(null)
-  const decideSideChat = (mode: VoiceMode, ring?: string | null) => {
+  const [sideAsk, setSideAsk] = useState<{ token: object; mode: VoiceMode; ring?: string | null; resume: boolean; answer: (on: boolean) => void } | null>(null)
+  const decideSideChat = (mode: VoiceMode, ring?: string | null, resume = false) => {
     setSide(null)
     setSideId(null)
     setSideData(null)
@@ -181,16 +181,18 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
     // A request waits for the answer, so none goes to the chat before it.
     sideDecision.current = { token, decided }
     setDeciding(true)
-    setSideAsk({ token, mode, ring, answer })
+    setSideAsk({ token, mode, ring, resume, answer })
   }
   useEffect(() => {
     if (!sideAsk) return
-    const { token, mode, ring, answer } = sideAsk
+    const { token, mode, ring, resume, answer } = sideAsk
     if (sideDecision.current?.token !== token) return answer(false)
     if (!isLive(mode) || ring || !chatId) return answer(false)
     sideContext.current = homeLines(turnsOf(store.get().items))
     sideTitle.current = title ?? ''
-    void callWantsSideChat(profile, chatId, context).then(answer, () => answer(false))
+    // A resumed call asks for the capability that recaps its new turns to its
+    // home; a host without it keeps the call in the chat.
+    void callWantsSideChat(profile, chatId, context, undefined, resume).then(answer, () => answer(false))
   }, [sideAsk])
   const start = (ring?: string) => {
     const mode = voiceMode()
@@ -216,7 +218,7 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
     // The call continues in its chat, which is long maybe: its new requests
     // then run in a side chat, as a new call from that chat's would
     // (hermes-conduit issue 3916), which the host recaps to the chat.
-    decideSideChat(mode)
+    decideSideChat(mode, null, true)
     setCalling(true)
   }
   // What the ended call left, as soon as it hands it over (before the next draw shows it).

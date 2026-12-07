@@ -5,7 +5,7 @@ vi.mock('../src/renderer/src/gateway', () => ({
   gateway: { http: (...args: unknown[]) => http(...args) }
 }))
 
-import { callWantsSideChat, homeLines, isLongChat, sideChatContextBlock, sideChatWords, SIDE_CHAT_CAPABILITY } from '../src/renderer/src/state/callSideChat'
+import { callWantsSideChat, homeLines, isLongChat, RESUME_SIDE_CHAT_CAPABILITY, sideChatContextBlock, sideChatWords, SIDE_CHAT_CAPABILITY } from '../src/renderer/src/state/callSideChat'
 import { saveBody } from '../src/renderer/src/state/voiceSave'
 
 const ring = (used: number, max: number) => ({ used, max, percent: Math.round((used / max) * 100) })
@@ -43,6 +43,16 @@ describe('callWantsSideChat', () => {
     expect(await callWantsSideChat('work', 's1', ring(10, 100))).toBe(false)
     answer({ capabilities: [SIDE_CHAT_CAPABILITY] }, { compressions: 2 })
     expect(await callWantsSideChat('work', 's1', ring(10, 100))).toBe(true)
+  })
+
+  it('asks a resumed call for the capability that recaps its new turns to its home', async () => {
+    answer({ capabilities: [SIDE_CHAT_CAPABILITY] }, { compressions: 2 })
+    expect(await callWantsSideChat(undefined, 's1', ring(10, 100), 20, true)).toBe(false)
+    answer({ capabilities: [RESUME_SIDE_CHAT_CAPABILITY] }, { compressions: 2 })
+    expect(await callWantsSideChat(undefined, 's1', ring(10, 100), 20, true)).toBe(true)
+    // A new call keeps asking for the older capability on its own.
+    answer({ capabilities: [SIDE_CHAT_CAPABILITY] }, { compressions: 2 })
+    expect(await callWantsSideChat(undefined, 's1', ring(10, 100), 20)).toBe(true)
   })
 
   it('stays in the chat when the usage read fails or is slow', async () => {

@@ -14,6 +14,8 @@ import { dashboardProfilePath } from './dashboardProfile'
 
 /** The plugin recaps a side chat call to its chat (notifier#1275); without it the call stays in the chat. */
 export const SIDE_CHAT_CAPABILITY = 'voice-side-chat-recap'
+/** The plugin also recaps a resumed call's new side chat turns to its home (hermes-conduit#3916, notifier#1366). */
+export const RESUME_SIDE_CHAT_CAPABILITY = 'voice-resume-side-chat-recap'
 /** A chat this full is long: half of Hermes' default compression point (half the model's window). */
 export const CONTEXT_SHARE = 0.25
 /** The most a call's start waits to learn whether the chat compressed. */
@@ -29,16 +31,18 @@ export function isLongChat(context: ContextWindow | null | undefined, compressio
 /**
  * Whether a live call in the chat `chatId` runs its requests in a side chat: the host can recap it, and the chat is
  * long by its context reading or, failing that, its compressions (waited for briefly). A call from Hermes answered
- * in its chat and a new chat never do; a resumed call asks as a new one would, since its chat is still its home
- * (hermes-conduit issue 3916).
+ * in its chat and a new chat never do; a resumed call asks as a new one would, but for the capability that recaps a
+ * resumed call's new turns (its chat is still its home; hermes-conduit issue 3916).
  */
 export async function callWantsSideChat(
   profile: string | undefined,
   chatId: string | null | undefined,
   context: ContextWindow | null | undefined,
-  wait = USAGE_WAIT_MS
+  wait = USAGE_WAIT_MS,
+  resume = false
 ): Promise<boolean> {
   if (!chatId) return false
+  const capability = resume ? RESUME_SIDE_CHAT_CAPABILITY : SIDE_CHAT_CAPABILITY
   const timeout = <T>(promise: Promise<T>): Promise<T | null> =>
     Promise.race([promise.catch(() => null), new Promise<null>(resolve => setTimeout(() => resolve(null), wait))])
   const [status, usage] = await Promise.all([
@@ -46,7 +50,7 @@ export async function callWantsSideChat(
     isLongChat(context, null) ? Promise.resolve(null) : timeout(gateway.http('GET', sessionUsagePath(chatId, profile), undefined, wait))
   ])
   const reported = pluginStatus(status)
-  if (reported.state !== 'reported' || !reported.capabilities.includes(SIDE_CHAT_CAPABILITY)) return false
+  if (reported.state !== 'reported' || !reported.capabilities.includes(capability)) return false
   return isLongChat(context, usage ? parseSessionUsage(usage).compressions : null)
 }
 
