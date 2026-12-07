@@ -207,6 +207,11 @@ export function pinBody(item: ArtifactItem, note?: string): Row {
   return cleaned ? { item: row, note: cleaned } : { item: row }
 }
 
+/**
+ * The feed's and Saved's kind chips. Images and Files keep the host's own
+ * groups (its `images` lists videos and its `files` audio) on every plugin,
+ * as the older Conduits see them; Videos and Audios narrow those groups.
+ */
 export function includes(filter: ArtifactFilter, kind: ArtifactKind): boolean {
   switch (filter) {
     case 'images':

@@ -25,7 +25,7 @@ import {
   type ArtifactItem,
   type FeedStore
 } from '../state/artifacts'
-import { STATUS_PATH, askPluginStatus, pluginStatus, serves } from '../state/plugin'
+import { STATUS_PATH, askAgainMs, askPluginStatus, pluginStatus, serves } from '../state/plugin'
 import { dayLabel } from '../state/groups'
 import { dataUrlPath, parsePreview, readTextPath, sizeText } from '../state/workspace'
 import { Markdown } from './Markdown'
@@ -217,22 +217,38 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
   // Other profiles and bots' Bot Chats, on the page: by value, so a roster read that changes nothing reads nothing again.
   const others = page ? JSON.stringify(otherStores ?? []) : '[]'
 
-  // This host's plugin, for the two kind groups it may not offer yet.
+  // This host's plugin, for the two kind groups it may not offer yet. An ask
+  // that couldn't tell (a timeout, a restart just after an update) is asked
+  // again rather than read as an old plugin; Refresh asks again too.
   useEffect(() => {
     let alive = true
+    let timer = 0
     const path =
       profile && profile !== 'default' ? `${STATUS_PATH}?profile=${encodeURIComponent(profile)}` : STATUS_PATH
-    void askPluginStatus(() => gateway.http('GET', path, undefined, 8_000)).then(status => {
-      if (alive) setOwnVideoAudio(status !== null && serves(status, [VIDEO_AUDIO_CAPABILITY]))
-    })
+    const ask = (attempt: number) =>
+      void askPluginStatus(() => gateway.http('GET', path, undefined, 8_000)).then(status => {
+        if (!alive) return
+        if (status === null) {
+          timer = window.setTimeout(() => ask(attempt + 1), askAgainMs(attempt))
+          return
+        }
+        setOwnVideoAudio(serves(status, [VIDEO_AUDIO_CAPABILITY]))
+      })
+    ask(0)
     return () => {
       alive = false
+      window.clearTimeout(timer)
     }
-  }, [profile, gateway])
+  }, [profile, gateway, reload])
 
-  // The other combined hosts', each asked once and kept by value.
+  // The other combined hosts', each asked once and kept by value. A host that
+  // left the group takes its answer with it.
   useEffect(() => {
     const urls = live ? live.split('\n') : []
+    setFarVideoAudioOn(current => {
+      const kept = Object.fromEntries(Object.entries(current).filter(([url]) => urls.includes(url)))
+      return Object.keys(kept).length === Object.keys(current).length ? current : kept
+    })
     if (!urls.length) return
     let alive = true
     for (const url of urls) {
