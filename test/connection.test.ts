@@ -1217,7 +1217,6 @@ describe('a dashboard signed in through the sign-in window', () => {
       await until(() => h.connection.current().phase === 'open')
       // The token is on disk, but the Webapp errors on the probe that would take it.
       h.state.token = ''
-      h.state.refused.add('/api/x')
       h.state.answers.set('/api/config', () => new Response('unavailable', { status: 503 }))
       await expect(h.connection.http('GET', '/api/x')).rejects.toThrow()
       const status = h.connection.current()
