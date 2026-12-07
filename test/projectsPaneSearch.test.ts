@@ -2,6 +2,7 @@
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { hold, letGo, place } from './pointerDrag'
 
 vi.mock('../src/renderer/src/gateway', () => ({
   gateway: {
@@ -63,6 +64,14 @@ const titles = (host: HTMLElement) => [...host.querySelectorAll('.project-row .r
 const rightClick = (el: Element) =>
   act(() => void el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 40, clientY: 40 })))
 const labels = () => [...document.querySelectorAll('[role="menuitem"]')].map(b => b.textContent)
+/** Lays the rows out one under the other, as happy-dom lays nothing out: 40 px rows, 4 px apart. */
+const placeRows = (host: HTMLElement) => {
+  let top = 0
+  for (const el of host.querySelectorAll<HTMLElement>('.project-row')) {
+    place(el, { left: 0, top, width: 300, height: 40 })
+    top += 44
+  }
+}
 
 async function mount() {
   const path = '../src/renderer/src/components/ProjectsPane.tsx'
@@ -139,5 +148,32 @@ describe('the Projects search field (issue 1424)', () => {
     rightClick(host.querySelectorAll('.project-row')[1]!)
     // A project it can neither rename (Hermes made it from a folder) nor move shows no menu at all.
     expect(labels()).toEqual([])
+  })
+
+  it('stops a drag while it searches, so a lookup never writes an order', async () => {
+    const host = await mount()
+    placeRows(host)
+    // Without a query a press lifts the row and a drop moves it: the guard below is the search's, not a broken drag.
+    const second = host.querySelectorAll<HTMLElement>('.project-row')[1]!
+    await hold(second, 150, 20)
+    expect(host.querySelectorAll('.project-row.dragging')).toHaveLength(1)
+    await letGo(second, 150, 20)
+    await settle()
+    expect(titles(host)).toEqual(['Projet André', 'Site'])
+
+    const input = host.querySelector('.chatlist-search input') as HTMLInputElement
+    // A query both rows answer, so a drop would have somewhere to put the dragged one.
+    type(input, 'e')
+    expect(titles(host)).toEqual(['Projet André', 'Site'])
+
+    placeRows(host)
+    const row = host.querySelectorAll<HTMLElement>('.project-row')[1]!
+    await hold(row, 150, 20)
+    // A search's rows are a lookup: the press never lifts one...
+    expect(host.querySelectorAll('.project-row.dragging')).toHaveLength(0)
+    await letGo(row, 150, 20)
+    await settle()
+    // ...and a drop writes no order from a subset.
+    expect(titles(host)).toEqual(['Projet André', 'Site'])
   })
 })
