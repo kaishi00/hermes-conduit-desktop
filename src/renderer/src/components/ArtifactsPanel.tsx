@@ -161,6 +161,87 @@ const put = (stores: Store[], store: Store) =>
 const inside = (path: string, folder?: string | null) =>
   !!folder && (path === folder || path.startsWith(folder.replace(/[\\/]+$/, '') + '/') || path.startsWith(folder.replace(/[\\/]+$/, '') + '\\'))
 
+/** Frames already drawn in this launch, by artifact id: scrolling back doesn't decode the video again. */
+const videoFrames = new Map<string, string>()
+const VIDEO_FRAMES_MAX = 40
+/** The most a preview reads: `/api/fs/read-data-url` stops at 16 MB. */
+const VIDEO_PREVIEW_LIMIT = 16 * 1024 * 1024
+
+/** A video's first frame in a row's thumb, read from the host; the video glyph when it can't be read. */
+function VideoThumb({ item, load }: { item: ArtifactItem; load: () => Promise<unknown> }) {
+  const [src, setSrc] = useState<string | null>(() => videoFrames.get(item.id) ?? null)
+  const loadRef = useRef(load)
+  loadRef.current = load
+
+  useEffect(() => {
+    const kept = videoFrames.get(item.id)
+    if (kept) {
+      setSrc(kept)
+      return
+    }
+    if (item.size !== undefined && item.size > VIDEO_PREVIEW_LIMIT) return
+    let live = true
+    void loadRef
+      .current()
+      .then(raw => {
+        if (!live) return
+        const r = (raw ?? {}) as { data_url?: unknown; dataUrl?: unknown }
+        const url = typeof r.data_url === 'string' ? r.data_url : typeof r.dataUrl === 'string' ? r.dataUrl : null
+        if (!url) return
+        const video = document.createElement('video')
+        video.preload = 'metadata'
+        video.muted = true
+        video.playsInline = true
+        video.src = url
+        const draw = () => {
+          try {
+            const edge = Math.max(video.videoWidth, video.videoHeight)
+            if (!edge) return
+            const scale = Math.min(1, 96 / edge)
+            const canvas = document.createElement('canvas')
+            canvas.width = Math.max(1, Math.round(video.videoWidth * scale))
+            canvas.height = Math.max(1, Math.round(video.videoHeight * scale))
+            const context = canvas.getContext('2d')
+            if (!context) return
+            context.drawImage(video, 0, 0, canvas.width, canvas.height)
+            const frame = canvas.toDataURL('image/png')
+            if (videoFrames.size >= VIDEO_FRAMES_MAX) videoFrames.delete(videoFrames.keys().next().value as string)
+            videoFrames.set(item.id, frame)
+            if (live) setSrc(frame)
+            video.removeAttribute('src')
+            video.load()
+          } catch {
+            // A codec Chromium can't draw keeps the video glyph.
+          }
+        }
+        // A moment in, so a clip fading in from black still shows something.
+        const seek = () => {
+          try {
+            video.currentTime = Math.min(0.1, video.duration || 0)
+          } catch {
+            draw()
+          }
+        }
+        video.onloadedmetadata = seek
+        video.onloadeddata = seek
+        video.onseeked = draw
+      })
+      .catch(() => undefined)
+    return () => {
+      live = false
+    }
+  }, [item.id, item.size])
+
+  return src ? (
+    <span className="artifact-video-frame">
+      <img src={src} alt={item.name} />
+      <span className="artifact-video-mark" aria-hidden="true" />
+    </span>
+  ) : (
+    <Icon name="video" />
+  )
+}
+
 /** Artifacts beside a chat, or every chat's on a page, after the phone's In This Chat sheet and Artifacts screen. */
 export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShowInFolder, onOpenChat, onClose, page, kept, dashboards, onOpenOtherChat, tabs, otherStores }: Props) {
   // The kind chips and Saved combine: Saved narrows the list to what's kept, the kind to its type.
@@ -672,6 +753,8 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
               />
             ) : item.kind === 'image' && item.url ? (
               <PictureImage src={item.url} name={item.name} className="artifact-picture" still />
+            ) : item.kind === 'video' && path ? (
+              <VideoThumb item={item} load={() => fileData(item, path)} />
             ) : dashboardOf(item)?.badge ? (
               <HostBadgeMark badge={dashboardOf(item)!.badge!} />
             ) : (
