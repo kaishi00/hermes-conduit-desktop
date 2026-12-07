@@ -1,6 +1,6 @@
 /**
  * Conduit's keyboard shortcuts, after the phone's catalog: ⌘N New Chat, ⌘F
- * Search, ⌘⇧N New Window, ⌘. Stop, ⌘, Settings, ⌘1 to ⌘6 the sections, ⌘+ ⌘− ⌘0 (and Ctrl with the scroll wheel) the chat's
+ * Search, ⌘⇧N New Window, ⌘. Stop, ⌘, Settings, ⌘1 to ⌘7 the sections, ⌘+ ⌘− ⌘0 (and Ctrl with the scroll wheel) the chat's
  * text size, ⌘\ the chat list, ⌘B the workbench, ⌘⇧R Record (⌘↩ while recording sends the voice message)
  * and ⌘/ or ⌘K this list. The Mac's menu bar holds them there; Windows
  * has no menu bar, so the window reads Ctrl and the same key.
@@ -11,7 +11,7 @@ import { drawChatScale } from './chatScale'
 import { DEFAULT_RAIL_SECTIONS, type MenuAction, type RailSection } from '../../../shared/ipc'
 
 export type GoTo = RailSection
-/** ⌘1 to ⌘6, in the rail's default order. */
+/** ⌘1 to ⌘7, in the rail's default order. */
 export const GO_TO: GoTo[] = [...DEFAULT_RAIL_SECTIONS]
 
 /** The key a shortcut takes, as KeyboardEvent.key; the first is the one shown. */

@@ -49,7 +49,7 @@ interface MenuState {
 /**
  * The window's leading section rail: right-clicking anywhere on the rail opens
  * an Activity Bar–style checklist to pin or unpin sections (Chats and Settings
- * stay anchored), and dragging icons rearranges their order and ⌘1–⌘6 keys.
+ * stay anchored), and dragging icons rearranges their order and ⌘1–⌘7 keys.
  * A button's own menu has Move up and Move down, so the keyboard reorders too.
  */
 export function SectionRail({
@@ -346,7 +346,7 @@ function RailSectionButton({
   section: RailSection
   label: string
   title: string
-  /** Its ⌘1 to ⌘6 (Ctrl+1 to Ctrl+6), shown in its tooltip; none for a section past the sixth. */
+  /** Its ⌘1 to ⌘7 (Ctrl+1 to Ctrl+7), shown in its tooltip; none for a section past the seventh. */
   keys: string | null
   current: boolean
   onSelect: () => void

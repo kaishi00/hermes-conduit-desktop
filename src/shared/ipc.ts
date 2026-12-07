@@ -611,7 +611,7 @@ export interface ConduitApi {
    * default), which decides the sign of a two-finger swipe's wheel deltas (mouseBack.ts). True off a Mac.
    */
   naturalScroll(): Promise<boolean>
-  /** Updates the sections the Mac's View menu binds to ⌘1–⌘6, in rail order. */
+  /** Updates the sections the Mac's View menu binds to ⌘1–⌘7, in rail order. */
   setRailSections(sections: readonly RailSection[]): void
   /** A Link invite opened from another app before the window could take it, taken once. */
   takeLinkUrl(): Promise<string | null>

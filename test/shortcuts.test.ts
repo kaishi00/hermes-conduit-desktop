@@ -114,6 +114,21 @@ describe('glyphs and groups', () => {
     expect(shortcutForSection('pulse', ['chats', 'tasks', 'needs'], true)).toBeNull()
   })
 
+  it('leaves an unsupported Inbox out of Go to and renumbers what follows', () => {
+    // The rail the shell shows after a host answers -32601.
+    const filtered = ['bots', 'chats', 'tasks', 'pulse', 'artifacts', 'needs'] as const
+    const go = shortcutGroups(true, filtered)[1]
+    expect(go.rows.map(r => [r.title, r.keys[0]])).toEqual([
+      ['Bots', '⌘1'],
+      ['Chats', '⌘2'],
+      ['Tasks', '⌘3'],
+      ['Pulse', '⌘4'],
+      ['Artifacts', '⌘5'],
+      ['Needs you', '⌘6'],
+      ['Settings', '⌘,']
+    ])
+  })
+
   it('lists Quick Ask with its keys, and leaves it out without any', () => {
     expect(shortcutGroups(true, undefined, '⌥Space')[0].rows.at(-1)?.keys).toEqual(['⌥Space'])
     expect(shortcutGroups(true)[0].rows).toHaveLength(12)

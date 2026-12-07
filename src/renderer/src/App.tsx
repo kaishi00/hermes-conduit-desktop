@@ -4473,7 +4473,7 @@ function Shell({
           />
         )}
       </div>
-      <PanelPresence edge="pop">{shortcutsOpen ? <ShortcutsSheet sections={pinnedRail} onClose={closeShortcuts} /> : null}</PanelPresence>
+      <PanelPresence edge="pop">{shortcutsOpen ? <ShortcutsSheet sections={visiblePinnedRail} onClose={closeShortcuts} /> : null}</PanelPresence>
       {archivedOpen && section === 'chats' && connected ? (
         <ArchivedChats
           host={status.url ?? ''}
