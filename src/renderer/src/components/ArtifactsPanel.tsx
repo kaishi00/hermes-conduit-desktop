@@ -141,17 +141,16 @@ async function farProfiles(url: string): Promise<{ names: string[]; error: strin
   return { names: read ?? last?.names ?? ['default'], error: listed.ok ? null : listed.error }
 }
 
-/** Whether another combined host lists videos and audio on their own, asked once per host (artifact-video-audio). */
-const farVideoAudio = new Map<string, Promise<boolean>>()
+/** Whether another combined host lists videos and audio on their own, asked again after KEPT_PROFILES_MAX_AGE_MS as farProfiles does (artifact-video-audio). */
+const farVideoAudio = new Map<string, { read: Promise<boolean>; at: number }>()
 function hostListsVideoAndAudio(url: string): Promise<boolean> {
-  let read = farVideoAudio.get(url)
-  if (!read) {
-    read = window.conduit
-      .keptHttp(url, STATUS_PATH)
-      .then(outcome => outcome.ok && serves(pluginStatus(outcome.result), [VIDEO_AUDIO_CAPABILITY]))
-      .catch(() => false)
-    farVideoAudio.set(url, read)
-  }
+  const last = farVideoAudio.get(url)
+  if (last && Date.now() - last.at <= KEPT_PROFILES_MAX_AGE_MS) return last.read
+  const read = window.conduit
+    .keptHttp(url, STATUS_PATH)
+    .then(outcome => outcome.ok && serves(pluginStatus(outcome.result), [VIDEO_AUDIO_CAPABILITY]))
+    .catch(() => false)
+  farVideoAudio.set(url, { read, at: Date.now() })
   return read
 }
 
