@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { settle } from './hookHarness'
 import { setPictureHost } from '../src/renderer/src/state/gatewayPictures'
 
@@ -1157,6 +1157,9 @@ describe('the Artifacts page: Videos and Audios wait for the host groups', () =>
 
 describe('the Artifacts page: video previews', () => {
   const PANEL = '../src/renderer/src/components/ArtifactsPanel.tsx'
+  // happy-dom's IntersectionObserver never fires; with none, useSeen reads at once.
+  beforeEach(() => vi.stubGlobal('IntersectionObserver', undefined))
+  afterEach(() => vi.unstubAllGlobals())
   const video = (path: string, size: number) => ({ ...row(path, 5_000), kind: 'video', size })
   const renderPage = async () => {
     const { ArtifactsPanel } = (await import(/* @vite-ignore */ PANEL)) as { ArtifactsPanel: unknown }
