@@ -878,10 +878,62 @@ describe('Needs you requests', () => {
     })
     await first
     expect(h.connection.requests()).toEqual([expect.objectContaining({ id: 'clr-4', method: 'clarify', sessionId: 'live-1', authority: true })])
+    await tick()
     const second = h.connection.rpc('session.resume', { session_id: 'live-1' })
     await replyTo(socket, 'session.resume', { session_id: 'live-1', running: false, execution_generation: 7, prompts: [] })
     await second
     expect(h.connection.requests()).toEqual([])
+  })
+
+  it("lets go of the authority's prompt the running turn's snapshot no longer lists", async () => {
+    const h = await open()
+    const socket = h.sockets[0]!
+    socket.serverSends(event('clarify.request', { kind: 'clarify', prompt_id: 'clr-5', execution_generation: 7, question: 'Which?', choices: ['A'] }))
+    expect(h.connection.requests()).toHaveLength(1)
+    await tick()
+    const opened = h.connection.rpc('session.resume', { session_id: 'live-1' })
+    await replyTo(socket, 'session.resume', { session_id: 'live-1', running: true, execution_generation: 7, prompts: [] })
+    await opened
+    expect(h.connection.requests()).toEqual([])
+  })
+
+  it("keeps the authority's prompt a later turn asked while the snapshot was on its way", async () => {
+    const h = await open()
+    const socket = h.sockets[0]!
+    socket.serverSends(event('clarify.request', { kind: 'clarify', prompt_id: 'clr-6', execution_generation: 8, question: 'Which?', choices: ['A'] }))
+    await tick()
+    const opened = h.connection.rpc('session.resume', { session_id: 'live-1' })
+    await replyTo(socket, 'session.resume', { session_id: 'live-1', running: true, execution_generation: 7, prompts: [] })
+    await opened
+    expect(h.connection.requests().map(r => r.id)).toEqual(['clr-6'])
+  })
+
+  it("lets go of a server request a chat's snapshot no longer lists, and keeps the ones it does", async () => {
+    const h = await open()
+    const socket = h.sockets[0]!
+    socket.serverSends({ jsonrpc: '2.0', id: 'srq-10', method: 'clarify', params: { session_id: 'live-1', questions: [{ qid: 'q1', question: 'Which?', choices: ['A'] }] } })
+    socket.serverSends({ jsonrpc: '2.0', id: 'srq-11', method: 'approval', params: { session_id: 'live-1', command: 'ls' } })
+    expect(h.connection.requests()).toHaveLength(2)
+    await tick()
+    const opened = h.connection.rpc('session.resume', { session_id: 'live-1' })
+    await replyTo(socket, 'session.resume', {
+      session_id: 'live-1',
+      running: true,
+      execution_generation: 3,
+      prompts: [],
+      open_requests: [{ id: 'srq-11', method: 'approval', params: { session_id: 'live-1', command: 'ls' } }]
+    })
+    await opened
+    expect(h.connection.requests()).toEqual([expect.objectContaining({ id: 'srq-11', method: 'approval', sessionId: 'live-1' })])
+  })
+
+  it('forgets requests when the socket drops for a retry, so the next one replays only what is open', async () => {
+    const h = await open()
+    h.sockets[0]!.serverSends({ jsonrpc: '2.0', id: 'srq-12', method: 'approval', params: { session_id: 'live-1' } })
+    expect(h.connection.requests()).toHaveLength(1)
+    h.sockets[0]!.serverDrops()
+    expect(h.connection.requests()).toEqual([])
+    expect(h.requests.at(-1)).toEqual([])
   })
 
   it('forgets requests when the socket goes', async () => {

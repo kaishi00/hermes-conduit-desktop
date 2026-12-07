@@ -306,22 +306,45 @@ export class Connection {
     if (this.profiles.size > MOST_PROFILES) this.profiles.delete(this.profiles.keys().next().value!)
   }
 
-  /** What a call tells of a chat: the profile it named, and a snapshot's open prompts. */
-  private noteChat(params: Record<string, unknown>, result: unknown): void {
+  /** What a call tells of a chat: its profile, the server requests still open, and the authority's prompts. */
+  private noteChat(params: Record<string, unknown>, result: unknown, askedAt: number): void {
     const row = result && typeof result === 'object' && !Array.isArray(result) ? (result as Record<string, unknown>) : null
     const ids = new Set(
       [params.session_id, row?.session_id, row?.stored_session_id].filter((id): id is string => typeof id === 'string' && id !== '')
     )
     if (typeof params.profile === 'string' && params.profile) for (const id of ids) this.noteProfile(id, params.profile)
-    if (!row || !Array.isArray(row.prompts) || !this.status.sessionAuthority) return
-    const sessionId = typeof row.session_id === 'string' && row.session_id ? row.session_id : typeof params.session_id === 'string' ? params.session_id : ''
-    const kept = [...this.pending.values()].flatMap(w => (w.prompt ? [{ id: w.entry.id, sessionId: w.entry.sessionId, prompt: w.prompt }] : []))
-    let changed = false
-    for (const id of promptsGone(kept, row, ids)) changed = this.pending.delete(id) || changed
-    // A listed prompt is the running turn's when it names none.
-    const asking = row.running === true && typeof row.execution_generation === 'number' ? row.execution_generation : undefined
-    for (const prompt of row.prompts) changed = this.notePrompt(sessionId, prompt, undefined, asking) || changed
+    if (!row) return
+    let changed = this.reconcileOpenRequests(row, ids, askedAt)
+    if (Array.isArray(row.prompts) && this.status.sessionAuthority) {
+      const sessionId = typeof row.session_id === 'string' && row.session_id ? row.session_id : typeof params.session_id === 'string' ? params.session_id : ''
+      // A prompt that arrived while the snapshot was on its way is newer than the snapshot: it stays until the next one.
+      const kept = [...this.pending.values()].flatMap(w =>
+        w.prompt && w.entry.receivedAt < askedAt ? [{ id: w.entry.id, sessionId: w.entry.sessionId, prompt: w.prompt }] : []
+      )
+      for (const id of promptsGone(kept, row, ids)) changed = this.pending.delete(id) || changed
+      // A listed prompt is the running turn's when it names none.
+      const asking = row.running === true && typeof row.execution_generation === 'number' ? row.execution_generation : undefined
+      for (const prompt of row.prompts) changed = this.notePrompt(sessionId, prompt, undefined, asking) || changed
+    }
     if (changed) this.deps.onRequests?.(this.requests())
+  }
+
+  /**
+   * Server requests a chat's snapshot no longer lists are no longer waiting: another viewer answered them, or their turn
+   * ended. Only a snapshot that carries `open_requests` says anything; an older gateway leaves it out, and its kept cards
+   * stay as they were. A request that arrived while the snapshot was on its way is newer than it, so it stays.
+   */
+  private reconcileOpenRequests(row: Record<string, unknown>, sessionIds: ReadonlySet<string>, askedAt: number): boolean {
+    if (!Array.isArray(row.open_requests)) return false
+    const open = new Set(
+      row.open_requests.map(entry => (entry && typeof entry === 'object' ? (entry as { id?: unknown }).id : undefined)).filter((id): id is string => typeof id === 'string')
+    )
+    let changed = false
+    for (const [id, waiting] of [...this.pending]) {
+      if (waiting.prompt || waiting.entry.receivedAt >= askedAt || !sessionIds.has(waiting.entry.sessionId) || open.has(id)) continue
+      changed = this.pending.delete(id) || changed
+    }
+    return changed
   }
 
   dropRequest(id: string): void {
@@ -711,8 +734,10 @@ export class Connection {
   async rpc<T>(method: string, params: Record<string, unknown> = {}): Promise<T> {
     // Never sent: a caller can tell it from a request that may have reached Hermes.
     if (!this.client || this.status.phase !== 'open') throw Object.assign(new Error(t('Not connected to Hermes.')), { data: { reason: 'not_connected' } })
+    // A card that arrives while the snapshot is on its way is newer than the snapshot: it stays until the next one.
+    const askedAt = Date.now()
     const result = await this.client.request<T>(method, params, rpcTimeoutMs(method, params))
-    this.noteChat(params, result)
+    this.noteChat(params, result, askedAt)
     return result
   }
 
@@ -1067,6 +1092,8 @@ export class Connection {
 
   private scheduleRetry(generation: number, error: string): void {
     if (generation !== this.generation) return
+    // A request belongs to the socket it came on; the next one replays what's still open.
+    this.clearRequests()
     this.client?.close()
     this.client = null
     const delay = reconnectBackoffDelayMs(this.attempt++, this.deps.backoff ?? { baseDelayMs: 1_000, capMs: 30_000 })

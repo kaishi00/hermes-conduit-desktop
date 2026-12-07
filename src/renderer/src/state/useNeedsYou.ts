@@ -18,10 +18,18 @@ export function useRequests(all = false): PendingRequest[] {
     const offCancel = window.conduit.onEvent(event => {
       if (event.type === 'request.cancel') takeCancel(event.payload)
     })
+    // A suspended window can miss the list's changes; when it comes back, the main process's copy is the truth.
+    const resync = () => {
+      if (!document.hidden) void window.conduit.requests().then(take)
+    }
+    document.addEventListener('visibilitychange', resync)
+    window.addEventListener('focus', resync)
     void window.conduit.requests().then(take)
     return () => {
       off()
       offCancel()
+      document.removeEventListener('visibilitychange', resync)
+      window.removeEventListener('focus', resync)
     }
   }, [all])
   return requests

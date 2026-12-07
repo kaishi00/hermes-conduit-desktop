@@ -67,9 +67,10 @@ export function clarifyAnswer(result: Row): string {
 
 /**
  * Which kept prompts of a chat a snapshot says are gone: the ones it could
- * have listed and doesn't, as the phone reads a resume (issue 3276). A prompt
- * a later turn asked while the snapshot was on its way stays, and so does one
- * the snapshot's own running turn asked, whose event can land after it.
+ * have listed and doesn't, as the phone reads a resume (issue 3276). The
+ * snapshot lists every prompt its running turn still waits on, so one of that
+ * generation it doesn't list was answered elsewhere or withdrawn; a prompt a
+ * later turn asked while the snapshot was on its way stays.
  */
 export function promptsGone(
   kept: readonly { id: string; sessionId: string; prompt: AuthorityPrompt }[],
@@ -80,9 +81,8 @@ export function promptsGone(
   const listed = new Set(snapshot.prompts.map(p => (p && typeof p === 'object' ? (p as Row).prompt_id : undefined)).filter((id): id is string => typeof id === 'string'))
   const generation = int(snapshot.execution_generation)
   if (generation === undefined) return []
-  const running = snapshot.running === true
   return kept
     .filter(k => sessionIds.has(k.sessionId) && !listed.has(k.id))
-    .filter(k => k.prompt.generation < generation || (k.prompt.generation === generation && !running))
+    .filter(k => k.prompt.generation <= generation)
     .map(k => k.id)
 }
