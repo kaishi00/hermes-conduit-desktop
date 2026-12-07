@@ -317,41 +317,41 @@ export function ProjectsPane({ host = '', profile, profiles, connected, selected
               projectOrder.change(current => droppingProject(current, projectKey(moved), projectKey(target), shown))
             }}
           >
-        {shown.map(project => {
-          // The dot while any chat the tree lists for it is unread, and the Running line beside it (issue 1496).
-          const unread = !!isUnread && project.previews.some(chat => isUnread(chat))
-          const running = !!runningIds && project.previews.some(chat => runningIds.has(chat.id))
-          return (
-            <SortableButton
-              id={rowKey(project)}
-              key={rowKey(project)}
-              disabled={project.isHome || searching}
-              className="row project-row"
-              onClick={() => setOpen(project)}
-              onContextMenu={e => {
-                // Home, or a lone folder project with nothing to offer, keeps no menu.
-                if (project.isHome || projectMenuItems(project).length === 0) return
-                e.preventDefault()
-                setMenuProject(project)
-                projectMenu.setOpen({ x: e.clientX, y: e.clientY })
-              }}
-            >
-              <span className="row-top">
-                <span className="row-title">
-                  <span className="project-icon">
-                    <Icon name={project.isHome ? 'house' : 'folder'} className="row-pin" />
-                    {unread ? <span className="unread-dot project-dot" role="img" aria-label={t('Unread')} /> : null}
+            {shown.map(project => {
+              // The dot while any chat the tree lists for it is unread, and the Running line beside it (issue 1496).
+              const unread = !!isUnread && project.previews.some(chat => isUnread(chat))
+              const running = !!runningIds && project.previews.some(chat => runningIds.has(chat.id))
+              return (
+                <SortableButton
+                  id={rowKey(project)}
+                  key={rowKey(project)}
+                  disabled={project.isHome || searching}
+                  className="row project-row"
+                  onClick={() => setOpen(project)}
+                  onContextMenu={e => {
+                    // Home, or a lone folder project with nothing to offer, keeps no menu.
+                    if (project.isHome || projectMenuItems(project).length === 0) return
+                    e.preventDefault()
+                    setMenuProject(project)
+                    projectMenu.setOpen({ x: e.clientX, y: e.clientY })
+                  }}
+                >
+                  <span className="row-top">
+                    <span className="row-title">
+                      <span className="project-icon">
+                        <Icon name={project.isHome ? 'house' : 'folder'} className="row-pin" />
+                        {unread ? <span className="unread-dot project-dot" role="img" aria-label={t('Unread')} /> : null}
+                      </span>
+                      {project.title}
+                    </span>
+                    <span className="meta row-time">{project.count}</span>
                   </span>
-                  {project.title}
-                </span>
-                <span className="meta row-time">{project.count}</span>
-              </span>
-              {project.profileTitle ? <span className="meta project-row-profile">{project.profileTitle}</span> : null}
-              {running ? <span className="running">{t('Running')}</span> : null}
-              {project.path ? <span className="meta project-path">{project.path}</span> : null}
-            </SortableButton>
-          )
-        })}
+                  {project.profileTitle ? <span className="meta project-row-profile">{project.profileTitle}</span> : null}
+                  {running ? <span className="running">{t('Running')}</span> : null}
+                  {project.path ? <span className="meta project-path">{project.path}</span> : null}
+                </SortableButton>
+              )
+            })}
           </SortableList>
         ) : null}
       </div>
