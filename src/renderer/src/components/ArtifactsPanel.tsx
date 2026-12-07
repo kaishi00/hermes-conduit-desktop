@@ -185,6 +185,9 @@ function VideoThumb({ item, cacheKey, load }: { item: ArtifactItem; cacheKey: st
       setSrc(kept)
       return
     }
+    // The key can change under a kept row (another profile's file at the
+    // same path): never show the last key's frame while this one loads.
+    setSrc(null)
     if (item.size !== undefined && item.size > VIDEO_PREVIEW_LIMIT) return
     let live = true
     const stop = new AbortController()
