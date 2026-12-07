@@ -5,14 +5,40 @@ import { noteRequests, takeCancel } from './expiredQuestions'
 import { WAITING_CHANGED } from './lockAnswer'
 import { WAITING_POLL_MS, noteChatGone, rowAnsweredHere, rowGone, rowSettled, settlementRevision, waitingFromResponse, waitingPath, waitingPollDelay, type WaitingRow } from './needsYou'
 
+/** The same requests, as each IPC read brings fresh objects: keep the array already drawn when nothing changed. */
+const sameRequests = (a: readonly PendingRequest[], b: readonly PendingRequest[]): boolean =>
+  a === b || (a.length === b.length && JSON.stringify(a) === JSON.stringify(b))
+
 /** The approvals and questions waiting on this window, as the main process holds them; `all` adds the screen install's sudo asks. */
 export function useRequests(all = false): PendingRequest[] {
   const [requests, setRequests] = useState<PendingRequest[]>([])
   useEffect(() => {
-    const take = (list: PendingRequest[]) => {
+    let stopped = false
+    /** The latest state's token: a read that started before a push is older news and is dropped. */
+    let revision = 0
+    /** Which read started last: only the newest read may publish, so an older answer can't overwrite it. */
+    let readSeq = 0
+    const publish = (list: PendingRequest[]) => {
       // Remembered, so a question whose wait runs out keeps its card (expiredQuestions.ts).
       noteRequests(list)
-      setRequests(all ? list : list.filter(isNeedsYouRequest))
+      const next = all ? list : list.filter(isNeedsYouRequest)
+      setRequests(previous => (sameRequests(previous, next) ? previous : next))
+    }
+    const take = (list: PendingRequest[]) => {
+      revision++
+      publish(list)
+    }
+    const read = () => {
+      const seq = ++readSeq
+      const started = revision
+      void window.conduit
+        .requests()
+        .then(list => {
+          // A push landed or a newer read started while this one was out: its answer is older news.
+          if (stopped || started !== revision || seq !== readSeq) return
+          publish(list)
+        })
+        .catch(() => undefined)
     }
     const off = window.conduit.onRequests(take)
     const offCancel = window.conduit.onEvent(event => {
@@ -20,12 +46,13 @@ export function useRequests(all = false): PendingRequest[] {
     })
     // A suspended window can miss the list's changes; when it comes back, the main process's copy is the truth.
     const resync = () => {
-      if (!document.hidden) void window.conduit.requests().then(take)
+      if (!document.hidden) read()
     }
     document.addEventListener('visibilitychange', resync)
     window.addEventListener('focus', resync)
-    void window.conduit.requests().then(take)
+    read()
     return () => {
+      stopped = true
       off()
       offCancel()
       document.removeEventListener('visibilitychange', resync)

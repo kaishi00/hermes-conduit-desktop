@@ -11,17 +11,29 @@ const ask = (id: string): PendingRequest => ({ id, method: 'clarify', sessionId:
 describe("the window's requests", () => {
   let list: PendingRequest[]
   let reads: number
+  let push: ((list: PendingRequest[]) => void) | null
+  /** When false, a read waits until the test resolves it: the order of reads and pushes can be controlled. */
+  let auto: boolean
+  let pendingReads: ((list: PendingRequest[]) => void)[]
 
   beforeEach(() => {
     resetExpiredQuestions()
     list = []
     reads = 0
+    push = null
+    auto = true
+    pendingReads = []
     ;(window as unknown as { conduit: unknown }).conduit = {
       requests: () => {
         reads++
-        return Promise.resolve(list)
+        return auto ? Promise.resolve(list) : new Promise<PendingRequest[]>(resolve => pendingReads.push(resolve))
       },
-      onRequests: () => () => undefined,
+      onRequests: (listener: (list: PendingRequest[]) => void) => {
+        push = listener
+        return () => {
+          if (push === listener) push = null
+        }
+      },
       onEvent: () => () => undefined
     }
   })
@@ -58,6 +70,48 @@ describe("the window's requests", () => {
     await act(async () => void document.dispatchEvent(new Event('visibilitychange')))
     await settle()
     expect(reads).toBe(1)
+    hook.unmount()
+  })
+
+  it('keeps the list already drawn when a read brings the same requests', async () => {
+    list = [ask('same')]
+    const hook = renderHook(() => useRequests(), undefined)
+    await settle()
+    const drawn = hook.result()
+    await act(async () => void window.dispatchEvent(new Event('focus')))
+    await settle()
+    expect(hook.result()).toBe(drawn)
+    hook.unmount()
+  })
+
+  it('drops a read that started before a push, so an older answer cannot overwrite the newer list', async () => {
+    auto = false
+    const hook = renderHook(() => useRequests(), undefined)
+    await settle()
+    expect(pendingReads).toHaveLength(1)
+    await act(async () => push!([ask('live')]))
+    await settle()
+    expect(hook.result().map(r => r.id)).toEqual(['live'])
+    // The mount's read finally answers with the list from before the push.
+    await act(async () => pendingReads.shift()!([]))
+    await settle()
+    expect(hook.result().map(r => r.id)).toEqual(['live'])
+    hook.unmount()
+  })
+
+  it('lets only the newest read publish when an older one answers after it', async () => {
+    auto = false
+    const hook = renderHook(() => useRequests(), undefined)
+    await settle()
+    await act(async () => void window.dispatchEvent(new Event('focus')))
+    await settle()
+    expect(pendingReads).toHaveLength(2)
+    await act(async () => pendingReads[1]!([ask('newer')]))
+    await settle()
+    expect(hook.result().map(r => r.id)).toEqual(['newer'])
+    await act(async () => pendingReads[0]!([ask('older')]))
+    await settle()
+    expect(hook.result().map(r => r.id)).toEqual(['newer'])
     hook.unmount()
   })
 })
