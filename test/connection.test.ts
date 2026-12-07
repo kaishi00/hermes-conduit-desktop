@@ -1199,14 +1199,18 @@ describe('a dashboard signed in through the sign-in window', () => {
       const h = proxied({ url: 'http://127.0.0.1:9120' })
       await h.signIn()
       await until(() => h.connection.current().phase === 'open')
-      // The Webapp started again without printing its token: the file's has to be read through the gate.
+      // The Webapp started again without printing its token: the file's has to be read through the gate,
+      // which renews the proxy's cookie on the way.
       h.state.token = ''
+      h.state.answers.set('/api/config', () => json({ ok: true }, 200, { 'Set-Cookie': '_proxy=probe; Path=/' }))
       await expect(h.connection.http('GET', '/api/x')).rejects.toThrow()
       // The probe carried the window's cookies, so the gate answered it instead of bouncing it to its login page.
       expect(h.seen.filter(s => s.path === '/api/config').at(-1)!.headers.get('cookie') ?? '').toContain('_proxy=')
       expect(h.connection.current().phase).toBe('open')
-      // And the file's token went out on the request again.
-      expect(h.seen.at(-1)!.headers.get('x-hermes-session-token')).toBe(token)
+      // And the file's token went out on the request again, with the cookie the probe's answer renewed.
+      const again = h.seen.at(-1)!
+      expect(again.headers.get('x-hermes-session-token')).toBe(token)
+      expect(again.headers.get('cookie')).toBe('_proxy=probe')
     })
   })
 
