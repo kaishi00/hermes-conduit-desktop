@@ -126,8 +126,8 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
   }, [calling])
   // The mode is set with the call, never a render later: a Classic call drawn first would open the microphone.
   // A long chat's call runs its requests in a side chat, the chat staying its home (notifier issue 1247): asked
-  // as the call starts, and its requests wait for the answer. A call from Hermes, a resumed call, Classic and a
-  // new chat stay in the chat.
+  // as the call starts, and its requests wait for the answer. A resumed call asks too (hermes-conduit issue 3916),
+  // the chat it continues still its home; a call from Hermes, Classic and a new chat stay in the chat.
   const [side, setSide] = useState<object | null>(null)
   // What a live call left unsent at hang-up goes once the chat is free (hermes-conduit issue 3185):
   // its side chat's, for a long chat's call.
@@ -152,8 +152,8 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
   sideNow.current = { side, id: sideId }
   // Asked as the call starts, and answered once the call's own chat is drawn: a call started in another
   // chat sets its target in the same click, so this render's options may still be the last call's.
-  const [sideAsk, setSideAsk] = useState<{ token: object; mode: VoiceMode; ring?: string | null; resumed: boolean; answer: (on: boolean) => void } | null>(null)
-  const decideSideChat = (mode: VoiceMode, ring?: string | null, resumed = false) => {
+  const [sideAsk, setSideAsk] = useState<{ token: object; mode: VoiceMode; ring?: string | null; answer: (on: boolean) => void } | null>(null)
+  const decideSideChat = (mode: VoiceMode, ring?: string | null) => {
     setSide(null)
     setSideId(null)
     setSideData(null)
@@ -181,13 +181,13 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
     // A request waits for the answer, so none goes to the chat before it.
     sideDecision.current = { token, decided }
     setDeciding(true)
-    setSideAsk({ token, mode, ring, resumed, answer })
+    setSideAsk({ token, mode, ring, answer })
   }
   useEffect(() => {
     if (!sideAsk) return
-    const { token, mode, ring, resumed, answer } = sideAsk
+    const { token, mode, ring, answer } = sideAsk
     if (sideDecision.current?.token !== token) return answer(false)
-    if (!isLive(mode) || ring || resumed || !chatId) return answer(false)
+    if (!isLive(mode) || ring || !chatId) return answer(false)
     sideContext.current = homeLines(turnsOf(store.get().items))
     sideTitle.current = title ?? ''
     void callWantsSideChat(profile, chatId, context).then(answer, () => answer(false))
@@ -210,9 +210,13 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
     setCalling(!calling)
   }
   const resumeCall = (callId: string, call: CallTranscript) => {
+    const mode = voiceMode()
     setResume({ callId, turns: call.turns, from: call.count })
-    setCallMode(voiceMode())
-    decideSideChat('classic', null, true)
+    setCallMode(mode)
+    // The call continues in its chat, which is long maybe: its new requests
+    // then run in a side chat, as a new call from that chat's would
+    // (hermes-conduit issue 3916), which the host recaps to the chat.
+    decideSideChat(mode)
     setCalling(true)
   }
   // What the ended call left, as soon as it hands it over (before the next draw shows it).
@@ -269,12 +273,11 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
   const switchMode = (mode: VoiceMode) => {
     setVoiceMode(mode)
     if (!calling || mode === callMode) return
-    const resumed = resume !== null
     setResume(null)
     setCallMode(mode)
-    // Classic stays in the chat; another live mode asks afresh, with a side chat of its own (a ring's or a
-    // resumed call's stays in the chat as it started).
-    decideSideChat(mode, ringId, resumed)
+    // Classic stays in the chat; another live mode asks afresh, with a side chat of its own (a ring's stays in
+    // the chat).
+    decideSideChat(mode, ringId)
   }
   const choices = useVoiceModeChoices(connected && options.showVoiceModePicker !== false ? host : undefined, profile)
   const modeMenu = <VoiceModeCapsule mode={callMode} choices={choices} onPick={switchMode} />

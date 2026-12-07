@@ -27,9 +27,10 @@ export function isLongChat(context: ContextWindow | null | undefined, compressio
 }
 
 /**
- * Whether a new live call from the chat `chatId` runs its requests in a side chat: the host can recap it, and the
- * chat is long by its context reading or, failing that, its compressions (waited for briefly). A call from Hermes
- * answered in its chat, a resumed call and a new chat never do.
+ * Whether a live call in the chat `chatId` runs its requests in a side chat: the host can recap it, and the chat is
+ * long by its context reading or, failing that, its compressions (waited for briefly). A call from Hermes answered
+ * in its chat and a new chat never do; a resumed call asks as a new one would, since its chat is still its home
+ * (hermes-conduit issue 3916).
  */
 export async function callWantsSideChat(
   profile: string | undefined,

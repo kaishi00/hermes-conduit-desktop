@@ -23,7 +23,14 @@ vi.mock('../src/renderer/src/state/callSideChat', async original => ({
   }
 }))
 // The live call's props as it was last drawn.
-type Drawn = { chatId?: string | null; requestChatId?: string | null; sideChatId?: string | null; onSay: (words: string) => void; onLeft?: (requests: string[]) => void }
+type Drawn = {
+  chatId?: string | null
+  requestChatId?: string | null
+  sideChatId?: string | null
+  resume?: { callId: string; from: number }
+  onSay: (words: string) => void
+  onLeft?: (requests: string[]) => void
+}
 let drawn: Drawn | null = null
 // What the call still holds for the chat when it ends: handed over as it unmounts, as a live call does.
 const pending: string[] = []
@@ -89,6 +96,7 @@ interface ChatCallState {
   calling: boolean
   start: (ringId?: string) => void
   end: () => void
+  resume: (callId: string, call: { engine: string | null; turns: { role: 'user' | 'assistant'; text: string }[]; count: number }) => void
   view: (late: { requests: unknown[]; onSend: (text: string) => Promise<boolean | string> }) => unknown
 }
 let useChatCall: (options: Record<string, unknown>) => ChatCallState
@@ -399,6 +407,40 @@ describe("a long chat's call runs its requests in a side chat (notifier issue 12
     expect(sideSends).toEqual([])
     expect(bridgeMounts).toBe(0)
     expect(asked).toEqual(['chat-1'])
+    view.unmount()
+  })
+})
+
+describe("a resumed call from a long chat runs its requests in a side chat (issue 3916)", () => {
+  it('asks about the chat it continues and sends there, the chat staying its home', async () => {
+    localStorage.setItem('conduit.voiceMode', 'gpt')
+    localStorage.setItem(consentKey('gpt'), 'true')
+    const view = mount()
+    act(() => view.call().resume('desktop-call', {
+      engine: 'gpt-live', turns: [{ role: 'user', text: 'Before' }], count: 1
+    }))
+    await settle()
+    expect(asked).toEqual(['chat-1'])
+    act(() => drawn?.onSay('After'))
+    await settle()
+    expect(sideSends[0]).toContain('After')
+    expect(homeSends).toEqual([])
+    expect(drawn).toMatchObject({ requestChatId: 'side-1', sideChatId: 'side-1', chatId: 'chat-1' })
+    expect(drawn?.resume).toMatchObject({ callId: 'desktop-call', from: 1 })
+    view.unmount()
+  })
+
+  it("keeps a short chat's resumed call in the chat", async () => {
+    localStorage.setItem('conduit.voiceMode', 'gpt')
+    localStorage.setItem(consentKey('gpt'), 'true')
+    long = false
+    const view = mount()
+    act(() => view.call().resume('desktop-call', {
+      engine: 'gpt-live', turns: [{ role: 'user', text: 'Before' }], count: 1
+    }))
+    await settle()
+    expect(asked).toEqual(['chat-1'])
+    expect(drawn?.requestChatId).toBe('chat-1')
     view.unmount()
   })
 })
