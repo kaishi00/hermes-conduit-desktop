@@ -163,6 +163,8 @@ const inside = (path: string, folder?: string | null) =>
 
 /** Frames already drawn in this launch, by artifact id: scrolling back doesn't decode the video again. */
 const videoFrames = new Map<string, string>()
+/** Reads already under way, so a StrictMode remount joins the first instead of reading up to 16 MB twice. */
+const videoLoads = new Map<string, Promise<unknown>>()
 const VIDEO_FRAMES_MAX = 40
 /** The most a preview reads: `/api/fs/read-data-url` stops at 16 MB. */
 const VIDEO_PREVIEW_LIMIT = 16 * 1024 * 1024
@@ -172,6 +174,7 @@ function VideoThumb({ item, load }: { item: ArtifactItem; load: () => Promise<un
   const [src, setSrc] = useState<string | null>(() => videoFrames.get(item.id) ?? null)
   const loadRef = useRef(load)
   loadRef.current = load
+  const videoRef = useRef<HTMLVideoElement | null>(null)
 
   useEffect(() => {
     const kept = videoFrames.get(item.id)
@@ -181,19 +184,30 @@ function VideoThumb({ item, load }: { item: ArtifactItem; load: () => Promise<un
     }
     if (item.size !== undefined && item.size > VIDEO_PREVIEW_LIMIT) return
     let live = true
-    void loadRef
-      .current()
+    let pending = videoLoads.get(item.id)
+    if (!pending) {
+      pending = loadRef.current().finally(() => videoLoads.delete(item.id))
+      videoLoads.set(item.id, pending)
+    }
+    void pending
       .then(raw => {
         if (!live) return
+        const already = videoFrames.get(item.id)
+        if (already) {
+          setSrc(already)
+          return
+        }
         const r = (raw ?? {}) as { data_url?: unknown; dataUrl?: unknown }
         const url = typeof r.data_url === 'string' ? r.data_url : typeof r.dataUrl === 'string' ? r.dataUrl : null
         if (!url) return
         const video = document.createElement('video')
+        videoRef.current = video
         video.preload = 'metadata'
         video.muted = true
         video.playsInline = true
         video.src = url
         const draw = () => {
+          if (!live) return
           try {
             const edge = Math.max(video.videoWidth, video.videoHeight)
             if (!edge) return
@@ -207,9 +221,8 @@ function VideoThumb({ item, load }: { item: ArtifactItem; load: () => Promise<un
             const frame = canvas.toDataURL('image/png')
             if (videoFrames.size >= VIDEO_FRAMES_MAX) videoFrames.delete(videoFrames.keys().next().value as string)
             videoFrames.set(item.id, frame)
-            if (live) setSrc(frame)
-            video.removeAttribute('src')
-            video.load()
+            setSrc(frame)
+            release(video)
           } catch {
             // A codec Chromium can't draw keeps the video glyph.
           }
@@ -229,6 +242,7 @@ function VideoThumb({ item, load }: { item: ArtifactItem; load: () => Promise<un
       .catch(() => undefined)
     return () => {
       live = false
+      if (videoRef.current) release(videoRef.current)
     }
   }, [item.id, item.size])
 
@@ -240,6 +254,16 @@ function VideoThumb({ item, load }: { item: ArtifactItem; load: () => Promise<un
   ) : (
     <Icon name="video" />
   )
+}
+
+/** Let a decoded element go, and with it the data URL it held. */
+function release(video: HTMLVideoElement) {
+  video.onloadedmetadata = null
+  video.onloadeddata = null
+  video.onseeked = null
+  video.onerror = null
+  video.removeAttribute('src')
+  video.load()
 }
 
 /** Artifacts beside a chat, or every chat's on a page, after the phone's In This Chat sheet and Artifacts screen. */
@@ -1000,6 +1024,8 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
       title={t('Refresh')}
       onClick={() => {
         forgetPageCache()
+        // A file rewritten at the same path gets a new first frame.
+        videoFrames.clear()
         // A page open in the viewer keeps its old URL otherwise: read it again now, even if it refused before.
         if (viewer?.item.kind === 'page') void open(viewer.item)
         setFeed({ stores: [], pending: 1, error: null })
