@@ -176,6 +176,13 @@ function done(result: ToolResult, fallback: string): PcResult {
 export class Executor {
   private targets = new Map<string, Target>()
 
+  /**
+   * Runs a whole-screen capture. Linux's bar can't be marked out of one (Electron's
+   * setContentProtection is Windows and Mac only), so pcControl steps it aside for
+   * the capture (desktop issue 1394); the Windows and Mac captures leave it alone.
+   */
+  aroundScreenCapture: <T>(capture: () => Promise<T>) => Promise<T> = capture => capture()
+
   constructor(
     private readonly client: DriverClient,
     private readonly platform: NodeJS.Platform = process.platform
@@ -339,7 +346,7 @@ export class Executor {
 
   private async capture(session: string, mode: string, app: string): Promise<PcResult> {
     if (app.trim().toLowerCase() === 'screen') {
-      const result = await this.client.callTool('get_desktop_state', { max_image_dimension: MAX_IMAGE })
+      const result = await this.aroundScreenCapture(() => this.client.callTool('get_desktop_state', { max_image_dimension: MAX_IMAGE }))
       if (result.isError) return done(result, '')
       const image = imageOf(result)
       const sc = result.structuredContent ?? {}

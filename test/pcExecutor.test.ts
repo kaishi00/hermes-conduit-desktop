@@ -226,24 +226,29 @@ describe('pcControl', () => {
   })
 
   // Each pinned archive's real layout (desktop issue 725: the Mac archive has a
-  // top-level folder, so the old path found nothing after unpacking). Checked
-  // against the pinned downloads; a new pin updates this list after listing it.
+  // top-level folder, so the old path found nothing after unpacking; issue 1394:
+  // the Linux tarballs keep the binary at the top, beside the SDK's libraries).
+  // Checked against the pinned downloads; a new pin updates this list after listing it.
   it('points at the executable where each pinned archive keeps it', () => {
     const layouts: Record<string, string> = {
       'cua-driver-rs-0.52.0-windows-x86_64-binary.zip': 'cua-driver.exe',
       'cua-driver-rs-0.52.0-windows-arm64-binary.zip': 'cua-driver.exe',
-      'cua-driver-rs-0.52.0-darwin-universal.tar.gz': 'cua-driver-rs-0.52.0-darwin-universal/CuaDriver.app/Contents/MacOS/cua-driver'
+      'cua-driver-rs-0.52.0-darwin-universal.tar.gz': 'cua-driver-rs-0.52.0-darwin-universal/CuaDriver.app/Contents/MacOS/cua-driver',
+      'cua-driver-rs-0.52.0-linux-x86_64-binary.tar.gz': 'cua-driver',
+      'cua-driver-rs-0.52.0-linux-arm64-binary.tar.gz': 'cua-driver'
     }
-    for (const [platform, arch] of [['win32', 'x64'], ['win32', 'arm64'], ['darwin', 'arm64'], ['darwin', 'x64']]) {
+    for (const [platform, arch] of [['win32', 'x64'], ['win32', 'arm64'], ['darwin', 'arm64'], ['darwin', 'x64'], ['linux', 'x64'], ['linux', 'arm64']]) {
       const artifact = artifactFor(platform as NodeJS.Platform, arch as NodeJS.Architecture)!
       expect(layouts[artifact.file], artifact.file).toBe(artifact.binary)
     }
   })
 
-  it('pins a driver build for Windows and the Mac', () => {
+  it('pins a driver build for Windows, the Mac and Linux', () => {
     expect(artifactFor('win32', 'x64')?.sha256).toMatch(/^[0-9a-f]{64}$/)
     expect(artifactFor('darwin', 'arm64')?.binary).toContain('cua-driver')
-    expect(artifactFor('linux', 'x64')).toBeNull()
+    expect(artifactFor('linux', 'x64')?.sha256).toBe('55c99ec4177170b1a440a5efd41e55bacae1e9fe257c96dcd9e5b81ef9085036')
+    expect(artifactFor('linux', 'arm64')?.sha256).toBe('5c7d0a36c0e368fb2847f226ca1435c60bfb79ac3968d9b08a94d82c97da880a')
+    expect(artifactFor('linux', 'arm64')?.binary).toBe('cua-driver')
     expect(sha256(new TextEncoder().encode('abc'))).toBe('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad')
   })
 })

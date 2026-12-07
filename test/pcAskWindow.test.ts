@@ -70,6 +70,9 @@ const electron = vi.hoisted(() => {
   return {
     BrowserWindow,
     globalShortcut: { register: vi.fn(), isRegistered: vi.fn(() => false), unregister: vi.fn() },
+    // The ask's window takes the card's colour on Linux; the test's platform is not Linux,
+    // but the option is read either way.
+    nativeTheme: { shouldUseDarkColors: true },
     screen: {
       getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1920, height: 1080 } }),
       getCursorScreenPoint: () => ({ x: 2500, y: 300 }),

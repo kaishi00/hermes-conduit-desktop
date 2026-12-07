@@ -10,7 +10,7 @@
 import { app, net } from 'electron'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
@@ -50,6 +50,19 @@ export const ARTIFACTS: Record<string, Artifact> = {
     sha256: '19e5e652db83cc0324e7a3898ee875b87b265ad7e1c09fd862ef78869480f61d',
     // The Mac archive holds one top-level folder (desktop issue 725); the Windows zips don't.
     binary: `cua-driver-rs-${DRIVER_VERSION}-darwin-universal/CuaDriver.app/Contents/MacOS/cua-driver`
+  },
+  // Linux builds drive X11 and XWayland windows with AT-SPI; native Wayland is the
+  // driver's own opt-in backend (desktop issue 1394). The archive keeps the binary at
+  // its top level, beside the SDK's libraries and helper folders, which unpack with it.
+  'linux-x64': {
+    file: `cua-driver-rs-${DRIVER_VERSION}-linux-x86_64-binary.tar.gz`,
+    sha256: '55c99ec4177170b1a440a5efd41e55bacae1e9fe257c96dcd9e5b81ef9085036',
+    binary: 'cua-driver'
+  },
+  'linux-arm64': {
+    file: `cua-driver-rs-${DRIVER_VERSION}-linux-arm64-binary.tar.gz`,
+    sha256: '5c7d0a36c0e368fb2847f226ca1435c60bfb79ac3968d9b08a94d82c97da880a',
+    binary: 'cua-driver'
   }
 }
 
@@ -116,6 +129,9 @@ export function installDriver(onProgress?: (fraction: number) => void): Promise<
     rmSync(archive, { force: true })
     const path = driverPath()
     if (!path) throw new Error('unpack')
+    // bsdtar keeps the archive's modes, but a tar repacked without the execute bit
+    // would leave the Linux driver unrunnable; make sure it runs (issue 1394).
+    if (process.platform === 'linux') chmodSync(path, 0o755)
     return path
   })().finally(() => {
     installing = null

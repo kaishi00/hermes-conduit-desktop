@@ -22649,6 +22649,21 @@
     "zh-Hans": "开启",
     "zh-Hant": "開啟"
   },
+  "On Linux, bots see X11 and XWayland windows; an app that draws only through Wayland isn’t visible. The driver needs AT-SPI, and libxi6 on a minimal install.": {
+    "de": "Unter Linux sehen Bots X11- und XWayland-Fenster; eine App, die nur über Wayland zeichnet, ist nicht sichtbar. Der Treiber braucht AT-SPI und auf einer minimalen Installation libxi6.",
+    "es": "En Linux, los bots ven ventanas de X11 y XWayland; una app que solo dibuja por Wayland no es visible. El controlador necesita AT-SPI y, en una instalación mínima, libxi6.",
+    "fr": "Sous Linux, les bots voient les fenêtres X11 et XWayland ; une app qui ne dessine que via Wayland n’est pas visible. Le pilote a besoin d’AT-SPI et, sur une installation minimale, de libxi6.",
+    "id": "Di Linux, bot melihat jendela X11 dan XWayland; aplikasi yang hanya menggambar lewat Wayland tidak terlihat. Driver membutuhkan AT-SPI dan, pada instalasi minimal, libxi6.",
+    "it": "Su Linux i bot vedono le finestre X11 e XWayland; un’app che disegna solo tramite Wayland non è visibile. Il driver richiede AT-SPI e, su un’installazione minima, libxi6.",
+    "ja": "Linux では、ボットには X11 と XWayland のウィンドウが見えます（Wayland のみで描画するアプリは見えません）。ドライバには AT-SPI と、最小構成の場合は libxi6 が必要です。",
+    "ko": "Linux에서 봇은 X11 및 XWayland 창을 봅니다. Wayland로만 그리는 앱은 보이지 않습니다. 드라이버에는 AT-SPI와 최소 설치의 경우 libxi6가 필요합니다.",
+    "pl": "W Linuksie boty widzą okna X11 i XWayland; aplikacja rysująca tylko przez Wayland nie jest widoczna. Sterownik wymaga AT-SPI, a w minimalnej instalacji libxi6.",
+    "pt-BR": "No Linux, os bots veem janelas X11 e XWayland; um app que desenha apenas pelo Wayland não é visível. O driver precisa de AT-SPI e, numa instalação mínima, libxi6.",
+    "ru": "В Linux боты видят окна X11 и XWayland; приложение, которое рисует только через Wayland, не видно. Драйверу нужны AT-SPI и, при минимальной установке, libxi6.",
+    "tr": "Linux'ta botlar X11 ve XWayland pencerelerini görür; yalnızca Wayland ile çizen bir uygulama görünmez. Sürücü AT-SPI ve asgari bir kurulumda libxi6 gerektirir.",
+    "zh-Hans": "在 Linux 上，机器人能看到 X11 和 XWayland 窗口；只通过 Wayland 绘制的应用不可见。驱动程序需要 AT-SPI，精简安装还需要 libxi6。",
+    "zh-Hant": "在 Linux 上，機器人能看到 X11 和 XWayland 視窗；只透過 Wayland 繪製的應用程式不可見。驅動程式需要 AT-SPI，精簡安裝還需要 libxi6。"
+  },
   "On quiet days and on vacation, Pulse sends nothing on its own: no report and no morning brief, and follow-ups wait for the first brief after. It keeps remembering, and Do it still checks.": {
     "de": "An Ruhetagen und im Urlaub sendet Pulse nichts von sich aus: keinen Bericht und kein Morgenbriefing, und Nachfassen wartet auf das erste Briefing danach. Pulse merkt sich weiter alles, und „Erledigen“ prüft weiterhin.",
     "es": "En los días de silencio y en vacaciones, Pulse no envía nada por su cuenta: ni informes ni resumen matutino, y los seguimientos esperan al primer resumen después. Sigue recordando, y «Hacerlo» sigue comprobando.",
@@ -49468,6 +49483,21 @@
     "tr": "Hermes'ten kontrol",
     "zh-Hans": "由 Hermes 控制",
     "zh-Hant": "由 Hermes 控制"
+  },
+  "Control from Hermes isn’t available on this computer.": {
+    "de": "Steuerung durch Hermes ist auf diesem Computer nicht verfügbar.",
+    "es": "Control desde Hermes no está disponible en este equipo.",
+    "fr": "Contrôle par Hermes n’est pas disponible sur cet ordinateur.",
+    "id": "Kendali dari Hermes tidak tersedia di komputer ini.",
+    "it": "Controllo da Hermes non è disponibile su questo computer.",
+    "ja": "Hermes からの操作はこのコンピューターでは利用できません。",
+    "ko": "이 컴퓨터에서는 Hermes에서 제어를 사용할 수 없습니다.",
+    "pl": "Sterowanie z Hermes nie jest dostępne na tym komputerze.",
+    "pt-BR": "Controle pelo Hermes não está disponível neste computador.",
+    "ru": "Управление из Hermes недоступно на этом компьютере.",
+    "tr": "Hermes'ten kontrol bu bilgisayarda kullanılamıyor.",
+    "zh-Hans": "此电脑不支持由 Hermes 控制。",
+    "zh-Hant": "此電腦不支援由 Hermes 控制。"
   },
   "Delete It": {
     "de": "Löschen",

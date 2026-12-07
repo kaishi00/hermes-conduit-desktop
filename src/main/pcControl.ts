@@ -10,9 +10,11 @@
  * The user stays in charge (Eric 2026-11-27): off until turned on, only the
  * bots picked in Settings, one ask per chat, and while a bot drives, a bar
  * on top of every window says who, with Stop and a hotkey. The bar is kept
- * out of screenshots, so the bot never sees it or clicks it.
+ * out of screenshots (content protection on Windows and the Mac; on Linux,
+ * where Electron has none, it steps aside while the bot captures the screen),
+ * so the bot never sees it or clicks it.
  */
-import { BrowserWindow, globalShortcut, screen } from 'electron'
+import { BrowserWindow, globalShortcut, nativeTheme, screen } from 'electron'
 import { hostname } from 'node:os'
 import { randomBytes } from 'node:crypto'
 import { t } from '../shared/i18n'
@@ -213,7 +215,10 @@ function askWindow(
     x: left + cascade,
     y: top + cascade,
     frame: false,
-    transparent: true,
+    // Linux draws transparent windows unreliably (Quick Ask stays opaque there too), so
+    // the window takes the card's own colour instead (desktop issue 1394).
+    transparent: process.platform !== 'linux',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#16181f' : '#ffffff',
     resizable: false,
     minimizable: false,
     maximizable: false,
@@ -317,6 +322,8 @@ export async function runPcRequest(request: PcRequest): Promise<Record<string, u
       return { ok: false, ...(grant ? { grant } : {}), code: 'failed', message: 'Conduit couldn’t show its control bar.' }
     }
     executor ??= new Executor(await driver())
+    // Linux can't keep the bar out of a whole-screen capture, so it steps aside for one (issue 1394).
+    if (process.platform === 'linux') executor.aroundScreenCapture = barOutOfCapture
     const result = await executor.run(request.session, { action: request.action, args: request.args ?? {} })
     return { ...result, ...(grant ? { grant } : {}) }
   } catch (error) {
@@ -376,7 +383,9 @@ function showBar(botName: string, host: string, chat: string) {
       x: Math.round(area.x + (area.width - width) / 2),
       y: area.y + 8,
       frame: false,
-      transparent: true,
+      // Opaque on Linux for the same reason as the ask: the bar's own red fills it.
+      transparent: process.platform !== 'linux',
+      backgroundColor: '#b3261e',
       resizable: false,
       movable: true,
       minimizable: false,
@@ -405,6 +414,24 @@ function showBar(botName: string, host: string, chat: string) {
   void bar.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(barPage(botName, host, chat, hotkey))).catch(() => undefined)
   bar.showInactive()
   changed()
+}
+
+/**
+ * Hides the bar for a whole-screen capture. Linux can't keep it out of one (Electron's
+ * setContentProtection is Windows and Mac only), so it goes while the driver reads the
+ * screen and comes back after (desktop issue 1394). Stop or the bar's timer may take it
+ * meanwhile, so only a bar still alive comes back.
+ */
+function barOutOfCapture<T>(capture: () => Promise<T>): Promise<T> {
+  const shown = bar && !bar.isDestroyed() && bar.isVisible() ? bar : null
+  if (!shown) return capture()
+  shown.hide()
+  // A moment for the screen to be drawn without it before the capture reads it.
+  return new Promise<void>(resolve => setTimeout(resolve, 100))
+    .then(capture)
+    .finally(() => {
+      if (!shown.isDestroyed()) shown.showInactive()
+    })
 }
 
 function holdBar() {

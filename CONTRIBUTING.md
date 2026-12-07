@@ -1,7 +1,7 @@
 # Contributing to Conduit for desktop
 
-Conduit for desktop is the Windows and Mac client for Hermes Agent. The
-iPhone app is [hermes-conduit](https://github.com/kaishi00/hermes-conduit),
+Conduit for desktop is the Windows, Mac and Linux client for Hermes Agent.
+The iPhone app is [hermes-conduit](https://github.com/kaishi00/hermes-conduit),
 and its plugin and push relay are
 [hermes-conduit-notifier](https://github.com/kaishi00/hermes-conduit-notifier).
 This app follows the phone: logic both apps need goes in the plugin, and

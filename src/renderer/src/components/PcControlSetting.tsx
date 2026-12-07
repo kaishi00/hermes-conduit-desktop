@@ -10,7 +10,22 @@ import { pcAllowed } from '@shared/pcControl'
  * here. Turning it off can delete the driver too.
  */
 export function PcControlSetting({ state, bots, host }: { state: PcControlState | null; bots: readonly { name: string; title: string }[]; host: string }) {
-  if (!state || state.driver === 'unsupported') return null
+  if (!state) return null
+  // Where cua-driver has no build, the section still shows and says so, rather than
+  // vanishing from under the Settings search that finds its rows (desktop issue 1394).
+  if (state.driver === 'unsupported') {
+    return (
+      <section className="settings-group">
+        <h2>{t('Control from Hermes')}</h2>
+        <dl className="settings-card pc-control-setting">
+          <dt data-setting="browser.pcControl">{t('Let bots control this computer')}</dt>
+          <dd>
+            <p className="meta">{t('Control from Hermes isn’t available on this computer.')}</p>
+          </dd>
+        </dl>
+      </section>
+    )
+  }
   const set = (change: Partial<PcControlState> & { bot?: { name: string; host: string; on: boolean } }) =>
     void window.conduit.pcControl.set(change).catch(() => undefined)
   // Ticks are kept per dashboard (desktop issue 729): this dashboard's bots, not same-named ones elsewhere.
@@ -27,6 +42,11 @@ export function PcControlSetting({ state, bots, host }: { state: PcControlState 
             {t('Bots you pick can see this screen, click and type, wherever their Hermes runs')}
           </label>
           <p className="meta">{t('Each chat asks you here first. A bar on top of your screen shows while a bot is in control, with Stop ({keys}).', { keys: state.platform === 'mac' ? '⌘⌥⇧S' : 'Ctrl+Alt+Shift+S' })}</p>
+          {state.platform === 'linux' && (
+            <p className="meta">
+              {t('On Linux, bots see X11 and XWayland windows; an app that draws only through Wayland isn’t visible. The driver needs AT-SPI, and libxi6 on a minimal install.')}
+            </p>
+          )}
           {state.on && state.driver === 'downloading' && <p className="meta">{t('Downloading the driver… {percent}%', { percent: Math.round(state.progress * 100) })}</p>}
           {state.on && (state.driver === 'failed' || state.driver === 'missing') && (
             <p className="meta">
