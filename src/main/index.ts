@@ -1008,7 +1008,7 @@ function registerIpc(): void {
   ipcMain.on(IPC.setRailSections, (_event, value: unknown) => {
     if (!Array.isArray(value)) return
     const valid = value.filter((s): s is RailSection => typeof s === 'string' && (DEFAULT_RAIL_SECTIONS as readonly string[]).includes(s))
-    const next: RailSection[] = [...new Set<RailSection>(valid.includes('chats') ? valid : [...valid, 'chats'])].slice(0, 6)
+    const next: RailSection[] = [...new Set<RailSection>(valid.includes('chats') ? valid : [...valid, 'chats'])].slice(0, DEFAULT_RAIL_SECTIONS.length)
     if (next.length === currentRailSections.length && next.every((s, i) => s === currentRailSections[i])) return
     currentRailSections = next
     // Not while Settings listens for Quick Ask's keys: the menu stays aside, and comes back in this order when that ends.
@@ -2099,6 +2099,8 @@ function railSectionLabel(section: RailSection): string {
       return t('Pulse')
     case 'artifacts':
       return t('Artifacts')
+    case 'inbox':
+      return t('Inbox')
     default:
       return t('Needs you')
   }
@@ -2131,7 +2133,7 @@ function macMenu(): Menu {
     if (front && !front.isDestroyed() && (chatBrowserWindows.has(front) || quickAsk.owns(front))) front.webContents.send(IPC.menu, action)
     else command(action)()
   }
-  const go = currentRailSections.slice(0, 6).map((section, i) => ({
+  const go = currentRailSections.slice(0, DEFAULT_RAIL_SECTIONS.length).map((section, i) => ({
     label: railSectionLabel(section),
     accelerator: `Cmd+${i + 1}`,
     click: command(`go-${i + 1}` as MenuAction)

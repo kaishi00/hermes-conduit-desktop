@@ -627,9 +627,9 @@ export interface ConduitApi {
 }
 
 /** The sections in the window's leading rail. */
-export type RailSection = 'bots' | 'chats' | 'tasks' | 'pulse' | 'artifacts' | 'needs'
+export type RailSection = 'bots' | 'chats' | 'tasks' | 'pulse' | 'artifacts' | 'inbox' | 'needs'
 
-export const DEFAULT_RAIL_SECTIONS: readonly RailSection[] = ['bots', 'chats', 'tasks', 'pulse', 'artifacts', 'needs']
+export const DEFAULT_RAIL_SECTIONS: readonly RailSection[] = ['bots', 'chats', 'tasks', 'pulse', 'artifacts', 'inbox', 'needs']
 
 /** Commands the menu bar sends the window. */
 export type MenuAction =
@@ -654,6 +654,7 @@ export type MenuAction =
   | 'go-4'
   | 'go-5'
   | 'go-6'
+  | 'go-7'
   /** The Live call shortcut or the tray's Start Live Call: a call in a small window of its own. */
   | 'live-call'
   /** The Call in This Chat shortcut: a call in the chat on screen, as its Call pill starts one, else in the small window. */

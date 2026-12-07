@@ -26,6 +26,8 @@ export interface SectionRailProps {
   showSidebarButton: boolean
   onShowSidebar: () => void
   pulseUnseen: number
+  inboxUnread?: number
+  inboxAvailable?: boolean
   needsCount: number
   onSelect: (section: RailSection) => void
   onSettings: () => void
@@ -57,6 +59,8 @@ export function SectionRail({
   showSidebarButton,
   onShowSidebar,
   pulseUnseen,
+  inboxUnread = 0,
+  inboxAvailable = true,
   needsCount,
   onSelect,
   onSettings,
@@ -66,8 +70,8 @@ export function SectionRail({
   faces
 }: SectionRailProps) {
   const mac = window.conduit.platform === 'darwin'
-  const pinned = pinnedSections(layout)
-  const shown = shownRailSections(layout, activeSection)
+  const pinned = pinnedSections(layout).filter(section => inboxAvailable || section !== 'inbox')
+  const shown = shownRailSections(layout, activeSection).filter(section => inboxAvailable || section !== 'inbox' || activeSection === 'inbox')
 
   const [menu, setMenu] = useState<MenuState | null>(null)
   const [menuPos, setMenuPos] = useState<{ left: number; top: number } | null>(null)
@@ -126,6 +130,7 @@ export function SectionRail({
 
   const ariaLabelFor = (section: RailSection): string => {
     if (section === 'pulse' && pulseUnseen) return t('Pulse, new cards')
+    if (section === 'inbox' && inboxUnread) return t('Inbox, {count}', { count: inboxUnread })
     if (section === 'needs' && needsCount) return t('Needs you, {count}', { count: needsCount })
     return sectionTitle(section)
   }
@@ -186,6 +191,9 @@ export function SectionRail({
                 <NavGlyph name={section} />
                 {section === 'pulse' && pulseUnseen > 0 && activeSection !== 'pulse' ? (
                   <span className="badge">{pulseUnseen > 99 ? '99+' : pulseUnseen}</span>
+                ) : null}
+                {section === 'inbox' && inboxUnread > 0 ? (
+                  <span className="badge">{inboxUnread > 99 ? '99+' : inboxUnread}</span>
                 ) : null}
                 {section === 'needs' && needsCount > 0 ? (
                   <span className="badge">{needsCount > 99 ? '99+' : needsCount}</span>

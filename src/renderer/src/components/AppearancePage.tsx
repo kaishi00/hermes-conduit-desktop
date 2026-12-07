@@ -37,7 +37,17 @@ import { BackgroundSetting, type BackgroundBot } from './BackgroundSetting'
 import { SettingsBack } from './SettingsBack'
 
 const pageTitle = (page: LaunchPage) =>
-  page === 'bots' ? t('Bots') : page === 'chats' ? t('Chats') : page === 'tasks' ? t('Tasks') : page === 'pulse' ? t('Pulse') : t('Artifacts')
+  page === 'bots'
+    ? t('Bots')
+    : page === 'chats'
+      ? t('Chats')
+      : page === 'tasks'
+        ? t('Tasks')
+        : page === 'pulse'
+          ? t('Pulse')
+          : page === 'inbox'
+            ? t('Inbox')
+            : t('Artifacts')
 
 const THEMES: ThemeChoice[] = ['dark', 'light', 'system']
 const themeTitle = (theme: ThemeChoice) => (theme === 'dark' ? t('Dark') : theme === 'light' ? t('Light') : t('System'))

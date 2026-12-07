@@ -19124,3 +19124,129 @@ button.rail-brand-button:hover {
     animation: none;
   }
 }
+
+/* Hermes scheduled-job Inbox */
+.inbox-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.inbox-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  border-radius: 10px;
+  transition: background 120ms ease;
+}
+
+.inbox-row:hover {
+  background: var(--surface-hover, rgba(255, 255, 255, 0.05));
+}
+
+.inbox-row-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  background: none;
+  border: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+
+.inbox-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin-top: 6px;
+  flex-shrink: 0;
+  background: transparent;
+}
+
+.inbox-row.unread .inbox-dot {
+  background: var(--accent, #e36140);
+}
+
+.inbox-row-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.inbox-row-top {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.inbox-row-title {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--text-muted, var(--muted));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inbox-row.unread .inbox-row-title {
+  font-weight: 650;
+  color: var(--text, var(--fg));
+}
+
+.inbox-running-badge {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.16);
+  color: #f59e0b;
+}
+
+.inbox-row-time {
+  margin-left: auto;
+  flex-shrink: 0;
+  font-size: 11.5px;
+  color: var(--text-dim, var(--muted));
+  font-variant-numeric: tabular-nums;
+}
+
+.inbox-row-preview {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-dim, var(--muted));
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.inbox-read-toggle {
+  margin: 6px 6px 0 0;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.inbox-row:hover .inbox-read-toggle,
+.inbox-row:focus-within .inbox-read-toggle {
+  opacity: 1;
+}
+
+.inbox-unread-glyph {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}

@@ -20,7 +20,8 @@ describe('shortcutFor', () => {
   it('maps the sections, text size, Stop, Search and the list', () => {
     expect(shortcutFor(key('1', { ctrl: true }), false)).toBe('go-1')
     expect(shortcutFor(key('6', { ctrl: true }), false)).toBe('go-6')
-    expect(shortcutFor(key('7', { ctrl: true }), false)).toBeNull()
+    expect(shortcutFor(key('7', { ctrl: true }), false)).toBe('go-7')
+    expect(shortcutFor(key('8', { ctrl: true }), false)).toBeNull()
     expect(shortcutFor(key('=', { ctrl: true }), false)).toBe('text-bigger')
     expect(shortcutFor(key('+', { ctrl: true }), false)).toBe('text-bigger')
     expect(shortcutFor(key('-', { ctrl: true }), false)).toBe('text-smaller')
@@ -97,7 +98,8 @@ describe('glyphs and groups', () => {
       ['Tasks', '⌘3'],
       ['Pulse', '⌘4'],
       ['Artifacts', '⌘5'],
-      ['Needs you', '⌘6'],
+      ['Inbox', '⌘6'],
+      ['Needs you', '⌘7'],
       ['Settings', '⌘,']
     ])
 

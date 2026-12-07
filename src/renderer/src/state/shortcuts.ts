@@ -32,7 +32,8 @@ const KEYS: Partial<Record<MenuAction, string[]>> = {
   'go-3': ['3'],
   'go-4': ['4'],
   'go-5': ['5'],
-  'go-6': ['6']
+  'go-6': ['6'],
+  'go-7': ['7']
 }
 
 /**
@@ -100,15 +101,17 @@ export function sectionTitle(section: GoTo): string {
       return t('Pulse')
     case 'artifacts':
       return t('Artifacts')
+    case 'inbox':
+      return t('Inbox')
     default:
       return t('Needs you')
   }
 }
 
-/** The shortcut glyph for `section` among `pinned` (⌘1–⌘6 or Ctrl+1–Ctrl+6), or null when unpinned. */
+/** The shortcut glyph for `section` among `pinned` (⌘1–⌘7 or Ctrl+1–Ctrl+7), or null when unpinned. */
 export function shortcutForSection(section: GoTo, pinned: readonly GoTo[], mac: boolean): string | null {
   const index = pinned.indexOf(section)
-  if (index < 0 || index >= 6) return null
+  if (index < 0 || index >= 7) return null
   return glyphs(`go-${index + 1}` as MenuAction, mac)
 }
 
@@ -153,7 +156,7 @@ export function shortcutGroups(
     },
     {
       title: t('Go to'),
-      rows: [...sections.slice(0, 6).map((section, i) => row(sectionTitle(section), `go-${i + 1}` as MenuAction)), row(t('Settings'), 'settings')]
+      rows: [...sections.slice(0, 7).map((section, i) => row(sectionTitle(section), `go-${i + 1}` as MenuAction)), row(t('Settings'), 'settings')]
     },
     {
       title: t('Chat text size'),
