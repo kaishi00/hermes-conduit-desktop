@@ -2039,6 +2039,21 @@
     "zh-Hans": "所有聊天中等你处理的审批、问题和工作流。",
     "zh-Hant": "所有聊天中等你處理的核准、問題和工作流。"
   },
+  "Audios": {
+    "de": "Audios",
+    "es": "Audios",
+    "fr": "Audios",
+    "id": "Audio",
+    "it": "Audio",
+    "ja": "オーディオ",
+    "ko": "오디오",
+    "pl": "Audio",
+    "pt-BR": "Áudios",
+    "ru": "Аудио",
+    "tr": "Sesler",
+    "zh-Hans": "音频",
+    "zh-Hant": "音訊"
+  },
   "Avatar shape": {
     "de": "Bildform",
     "es": "Forma del avatar",
@@ -5203,6 +5218,21 @@
     "tr": "Önceki çalıştırmanın çıktısını kullan",
     "zh-Hans": "使用上次运行的输出",
     "zh-Hant": "使用上次執行的輸出"
+  },
+  "Videos": {
+    "de": "Videos",
+    "es": "Vídeos",
+    "fr": "Vidéos",
+    "id": "Video",
+    "it": "Video",
+    "ja": "動画",
+    "ko": "동영상",
+    "pl": "Wideo",
+    "pt-BR": "Vídeos",
+    "ru": "Видео",
+    "tr": "Videolar",
+    "zh-Hans": "视频",
+    "zh-Hant": "影片"
   },
   "Waiting on": {
     "de": "Wartet auf",

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cleanNote, days, feedItems, includes, listPath, matches, merged, nextStore, parseItem, parsePage, parsePins, pinBody, unpinPath } from '../src/renderer/src/state/artifacts'
+import { cleanNote, days, feedItems, filtersFor, includes, listPath, matches, merged, nextStore, parseItem, parsePage, parsePins, pinBody, unpinPath } from '../src/renderer/src/state/artifacts'
 
 const row = (over: Record<string, unknown> = {}) => ({
   kind: 'image',
@@ -65,6 +65,17 @@ describe('artifacts', () => {
     expect(includes('images', 'video')).toBe(true)
     expect(includes('files', 'audio')).toBe(true)
     expect(includes('pages', 'file')).toBe(false)
+    expect(includes('videos', 'video')).toBe(true)
+    expect(includes('videos', 'image')).toBe(false)
+    expect(includes('audios', 'audio')).toBe(true)
+    expect(includes('audios', 'document')).toBe(false)
+  })
+
+  it('offers Videos and Audios only where the host lists them', () => {
+    expect(filtersFor(false)).toEqual(['all', 'images', 'pages', 'files', 'links'])
+    expect(filtersFor(true)).toEqual(['all', 'images', 'videos', 'audios', 'pages', 'files', 'links'])
+    expect(listPath({ filter: 'videos' })).toBe('/api/plugins/conduit_push/artifacts?limit=60&kind=videos')
+    expect(listPath({ filter: 'audios' })).toBe('/api/plugins/conduit_push/artifacts?limit=60&kind=audios')
   })
 
   describe('feed', () => {
