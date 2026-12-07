@@ -12,6 +12,8 @@ import {
   NOTHING_TO_READ,
   NOTHING_TO_SEND,
   NO_REPLY,
+  GPT_LIVE_UNCONFIRMED,
+  reportGptLiveAdmission,
   SENT_TO_CHAT,
   SESSION_PATH,
   SESSION_TIMEOUT_MS,
@@ -71,7 +73,7 @@ interface Props {
   /** The chat's turns so far, which the call starts knowing. */
   items: TranscriptItem[]
   /** Sends a request as the chat's next message. */
-  onSay: (text: string) => void
+  onSay: (text: string) => Promise<boolean>
   /** A reply is running in the chat. */
   running: boolean
   /** Counts the chat's finished turns: the next one after a send is its reply. */
@@ -291,11 +293,26 @@ export function GptLiveCall({
     if (active.current || live.current.running || ending.current) return
     const next = queue.current.shift()
     if (!next) return
-    active.current = { id: next.id, from: live.current.turnsDone, at: Date.now(), started: false }
-    live.current.onSay(next.request)
-    chatRequest.current = chatWork(live.current.chatId, next.request, active.current.at)
+    const request = { id: next.id, from: live.current.turnsDone, at: Date.now(), started: false }
+    active.current = request
+    chatRequest.current = chatWork(live.current.chatId, next.request, request.at)
     syncWork()
-    append(SENT_TO_CHAT, 'speakable', next.id)
+    const current = () => active.current === request && !ended.current && !ending.current
+    const unconfirmed = () => {
+      active.current = null
+      chatRequest.current = null
+      syncWork()
+      append(GPT_LIVE_UNCONFIRMED, 'speakable', next.id)
+      pump()
+    }
+    // Start the watchdog at dispatch, even if no chat state changes at all.
+    window.setTimeout(() => {
+      if (current() && !request.started) unconfirmed()
+    }, SEND_STALL_MS)
+    void reportGptLiveAdmission(
+      () => live.current.onSay(next.request), current,
+      () => append(SENT_TO_CHAT, 'speakable', next.id), unconfirmed
+    )
   }
 
   // An API-key call is billed by the minute: at the limit set, it says goodbye and ends.
@@ -667,8 +684,13 @@ export function GptLiveCall({
 
   // A request's reply: told on its delegation once its turn ends, then the next request goes.
   useEffect(() => {
+    if (ended.current) return
     const current = active.current
-    if (!current || ended.current) return
+    if (!current) {
+      // A turn started outside this call can leave a request queued without an active delegation.
+      pump()
+      return
+    }
     if (running) {
       current.started = true
       return
@@ -682,16 +704,6 @@ export function GptLiveCall({
       return
     }
     // Never started (the chat refused it): let it go, so the call isn't stuck.
-    const timer = window.setTimeout(() => {
-      if (active.current === current && !current.started) {
-        active.current = null
-        chatRequest.current = null
-        syncWork()
-        append(NO_REPLY, 'speakable', current.id)
-        pump()
-      }
-    }, SEND_STALL_MS)
-    return () => window.clearTimeout(timer)
   }, [running, turnsDone, lastReply])
 
   const toggleMute = () => {
