@@ -79,6 +79,13 @@ describe('the suggestions', () => {
     expect(names.some(n => n === 'mute' || n === 'backup' || n === 'snapshot')).toBe(false)
   })
 
+  it('hide /mcp, which Hermes refuses for an app chat (issue 4156)', () => {
+    const names = normalizeCatalog({
+      categories: [{ name: 'Tools & Skills', pairs: [['/mcp', 'Manage MCP servers and tools interactively']] }]
+    }).map(c => c.name)
+    expect(names).not.toContain('mcp')
+  })
+
   it('put names that start with what’s typed first, then aliases, then the rest', () => {
     const names = suggestCommands(catalog, '/re').map(c => c.name)
     expect(names.slice(0, 3)).toEqual(['reload-mcp', 'reload-skills', 'retry'])

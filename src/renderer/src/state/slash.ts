@@ -47,7 +47,7 @@ const USER_COMMANDS = 'User commands'
  */
 export const HIDDEN_COMMANDS = new Set([
   'backup', 'battery', 'browser', 'config', 'copy', 'discard', 'export', 'focus', 'handoff', 'hatch', 'generate-pet',
-  'history', 'image', 'import', 'indicator', 'journey', 'learning', 'memory-graph', 'mute', 'palette', 'paste', 'pet',
+  'history', 'image', 'import', 'indicator', 'journey', 'learning', 'mcp', 'memory-graph', 'mute', 'palette', 'paste', 'pet',
   'platform', 'plugins', 'prompt', 'compose', 'quit', 'exit', 'redraw', 'reload', 'restart', 'resume', 'rewind', 'save',
   'sessions', 'sethome', 'set-home', 'skin', 'snapshot', 'snap', 'start', 'statusbar', 'sb', 'subscription', 'upgrade',
   'timestamps', 'ts', 'tools', 'topic', 'update', 'wake', 'worktree',
