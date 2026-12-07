@@ -165,7 +165,7 @@ const inside = (path: string, folder?: string | null) =>
 /** Frames already drawn in this launch, by artifact id: scrolling back doesn't decode the video again. */
 const videoFrames = new Map<string, string>()
 /** Reads already under way, so a StrictMode remount joins the first instead of reading up to 16 MB twice. */
-const videoLoads = new Map<string, Promise<unknown>>()
+const videoLoads = new Map<string, { promise: Promise<unknown>; signal: AbortSignal }>()
 const VIDEO_FRAMES_MAX = 40
 /** The most a preview reads: `/api/fs/read-data-url` stops at 16 MB. */
 const VIDEO_PREVIEW_LIMIT = 16 * 1024 * 1024
@@ -188,10 +188,16 @@ function VideoThumb({ item, cacheKey, load }: { item: ArtifactItem; cacheKey: st
     if (item.size !== undefined && item.size > VIDEO_PREVIEW_LIMIT) return
     let live = true
     const stop = new AbortController()
-    let pending = videoLoads.get(cacheKey)
-    if (!pending) {
-      pending = loadRef.current(stop.signal).finally(() => videoLoads.delete(cacheKey))
-      videoLoads.set(cacheKey, pending)
+    const running = videoLoads.get(cacheKey)
+    let pending: Promise<unknown>
+    if (running && !running.signal.aborted) {
+      pending = running.promise
+    } else {
+      if (running) videoLoads.delete(cacheKey)
+      pending = loadRef.current(stop.signal).finally(() => {
+        if (videoLoads.get(cacheKey)?.promise === pending) videoLoads.delete(cacheKey)
+      })
+      videoLoads.set(cacheKey, { promise: pending, signal: stop.signal })
     }
     void pending
       .then(raw => {
@@ -798,7 +804,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
             ) : item.kind === 'video' && path ? (
               <VideoThumb
                 item={item}
-                cacheKey={`${elsewhere(item)?.dashboard ?? pictureHost() ?? ''}\u0000${elsewhere(item)?.dashboardProfile ?? item.storeProfile ?? ''}\u0000${item.id}`}
+                cacheKey={`${elsewhere(item)?.dashboard ?? pictureHost() ?? ''}\u0000${elsewhere(item)?.dashboardProfile ?? item.storeProfile ?? profile ?? ''}\u0000${item.id}`}
                 load={signal => fileData(item, path, signal)}
               />
             ) : dashboardOf(item)?.badge ? (
