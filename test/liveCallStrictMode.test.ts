@@ -43,6 +43,21 @@ beforeEach(() => {
   opens = 0
   liveIds = []
   closed = []
+  // Vitest 4 + Node can leave localStorage undefined even under happy-dom.
+  if (typeof localStorage === 'undefined' || !localStorage) {
+    const store = new Map<string, string>()
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: {
+        clear: () => store.clear(),
+        getItem: (key: string) => store.get(key) ?? null,
+        setItem: (key: string, value: string) => { store.set(key, String(value)) },
+        removeItem: (key: string) => { store.delete(key) },
+        get length() { return store.size },
+        key: (index: number) => [...store.keys()][index] ?? null
+      }
+    })
+  }
   localStorage.clear()
   const track = { stop() {}, getSettings: () => ({}), label: 'mic' }
   ;(navigator as unknown as { mediaDevices: unknown }).mediaDevices = {
