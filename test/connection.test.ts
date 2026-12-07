@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, basename } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { Connection, type SavedConnection } from '../src/main/connection'
 import type { Fetch } from '../src/main/auth'
@@ -1036,6 +1036,32 @@ describe('a dashboard signed in through the sign-in window', () => {
   const url = 'https://hermes.example.com'
   const redirect = (location: string) => new Response(null, { status: 302, headers: { Location: location } })
 
+  /**
+   * Runs `body` against a Hermes home of its own, and a suffix that keeps the
+   * real `~/.hermes` out of the lookup, so a case's outcome doesn't change with
+   * the machine running the suite. `token` is what the fixture home's Webapp
+   * token file holds, when it holds one.
+   */
+  async function inHermesHome(token: string | null, body: () => Promise<void>): Promise<void> {
+    const home = mkdtempSync(join(tmpdir(), 'conduit-webapp-'))
+    if (token) {
+      mkdirSync(join(home, 'webapp'))
+      writeFileSync(join(home, 'webapp', 'session-token'), token)
+    }
+    const before = { home: process.env.HERMES_HOME, suffix: process.env.HERMES_DATA_DIR_SUFFIX }
+    process.env.HERMES_HOME = home
+    process.env.HERMES_DATA_DIR_SUFFIX = `-${basename(home)}`
+    try {
+      await body()
+    } finally {
+      if (before.home === undefined) delete process.env.HERMES_HOME
+      else process.env.HERMES_HOME = before.home
+      if (before.suffix === undefined) delete process.env.HERMES_DATA_DIR_SUFFIX
+      else process.env.HERMES_DATA_DIR_SUFFIX = before.suffix
+      rmSync(home, { recursive: true, force: true })
+    }
+  }
+
   /** A Hermes behind a login proxy: `passes` says whether the proxy's cookie is still good, `gated` whether Hermes asks for its own session. */
   function proxied(opts: { gated?: boolean; heldSockets?: boolean; url?: string } = {}) {
     const state = { passes: true, down: false, token: 'open-1', refused: new Set<string>(), answers: new Map<string, () => Response>(), hold: null as PromiseWithResolvers<void> | null }
@@ -1156,23 +1182,36 @@ describe('a dashboard signed in through the sign-in window', () => {
   })
 
   it('names the token file when the loopback Webapp stops printing its token and the file can’t be read', async () => {
-    const h = proxied({ url: 'http://127.0.0.1:9120' })
-    await h.signIn()
-    await until(() => h.connection.current().phase === 'open')
-    // The gateway started again as another user: no token in the page, and none on disk it takes.
-    h.state.token = ''
-    h.state.refused.add('/api/config')
-    await expect(h.connection.http('GET', '/api/x')).rejects.toThrow()
-    expect(h.connection.current()).toMatchObject({ phase: 'failed', error: expect.stringContaining('webapp/session-token') })
+    await inHermesHome(null, async () => {
+      const h = proxied({ url: 'http://127.0.0.1:9120' })
+      await h.signIn()
+      await until(() => h.connection.current().phase === 'open')
+      // The gateway started again as another user: no token in the page, and no token file to probe with.
+      h.state.token = ''
+      await expect(h.connection.http('GET', '/api/x')).rejects.toThrow()
+      expect(h.connection.current()).toMatchObject({ phase: 'failed', error: expect.stringContaining('webapp/session-token') })
+    })
+  })
+
+  it('probes the loopback Webapp’s token file with the sign-in window’s cookies, so a gated host answers the probe itself', async () => {
+    const token = 'b'.repeat(43)
+    await inHermesHome(token, async () => {
+      const h = proxied({ url: 'http://127.0.0.1:9120' })
+      await h.signIn()
+      await until(() => h.connection.current().phase === 'open')
+      // The Webapp started again without printing its token: the file's has to be read through the gate.
+      h.state.token = ''
+      await expect(h.connection.http('GET', '/api/x')).rejects.toThrow()
+      // The probe carried the window's cookies, so the gate answered it instead of bouncing it to its login page.
+      expect(h.seen.filter(s => s.path === '/api/config').at(-1)!.headers.get('cookie') ?? '').toContain('_proxy=')
+      expect(h.connection.current().phase).toBe('open')
+      // And the file's token went out on the request again.
+      expect(h.seen.at(-1)!.headers.get('x-hermes-session-token')).toBe(token)
+    })
   })
 
   it('says the loopback Webapp didn’t answer when its /api/config probe fails, not the token file', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'conduit-webapp-'))
-    mkdirSync(join(home, 'webapp'))
-    writeFileSync(join(home, 'webapp', 'session-token'), 'a'.repeat(43))
-    const before = process.env.HERMES_HOME
-    process.env.HERMES_HOME = home
-    try {
+    await inHermesHome('a'.repeat(43), async () => {
       const h = proxied({ url: 'http://127.0.0.1:9120' })
       await h.signIn()
       await until(() => h.connection.current().phase === 'open')
@@ -1184,11 +1223,7 @@ describe('a dashboard signed in through the sign-in window', () => {
       const status = h.connection.current()
       expect(status).toMatchObject({ phase: 'failed', error: expect.stringContaining('didn’t answer') })
       expect(status.error).not.toContain('webapp/session-token')
-    } finally {
-      if (before === undefined) delete process.env.HERMES_HOME
-      else process.env.HERMES_HOME = before
-      rmSync(home, { recursive: true, force: true })
-    }
+    })
   })
 
   it('answers a request after a failed sign-in with its 401 at once, without checking the sign-in again', async () => {
