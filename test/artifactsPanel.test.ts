@@ -41,9 +41,11 @@ describe('the Artifacts page across combined dashboards', () => {
   it("pages this host past a page with none of the chip's before another host's older rows, and hides gone files", async () => {
     // This host's newest page of a long history holds no images; its next one does.
     http.mockImplementation(async (_method: string, path: string) =>
-      path.includes('before=30')
-        ? { ok: true, items: [row('/here/new.png', 5_000)], next_before: null }
-        : { ok: true, items: [], next_before: 30 }
+      path.includes('/capabilities')
+        ? { ok: true, version: '0.241.2', capabilities: ['artifacts'] }
+        : path.includes('before=30')
+          ? { ok: true, items: [row('/here/new.png', 5_000)], next_before: null }
+          : { ok: true, items: [], next_before: 30 }
     )
     const path = '../src/renderer/src/components/ArtifactsPanel.tsx'
     const { ArtifactsPanel } = (await import(/* @vite-ignore */ path)) as { ArtifactsPanel: unknown }
@@ -64,7 +66,7 @@ describe('the Artifacts page across combined dashboards', () => {
     )
     await settle()
     // Gone files are left out by default, on both hosts.
-    expect(http.mock.calls[0]![1]).toContain('missing=hide')
+    expect(http.mock.calls.some(c => String(c[1]).includes('/artifacts') && String(c[1]).includes('missing=hide'))).toBe(true)
     expect(farPaths.some(p => p.includes('missing=hide'))).toBe(true)
     // The far host's old row waits: this host may hold newer ones.
     expect(host.textContent).not.toContain('old.png')
