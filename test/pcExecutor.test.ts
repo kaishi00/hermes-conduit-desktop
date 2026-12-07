@@ -70,6 +70,24 @@ describe('pcExecutor', () => {
     expect(fake.calls.at(-1)).toEqual({ name: 'press_key', args: { pid: 3, window_id: 30, key: 's', modifiers: ['ctrl'], delivery_mode: 'background' } })
   })
 
+  // Desktop issue 1394: pcControl sets the hook on Linux, where the bar can't be kept out
+  // of a desktop capture by content protection and steps aside for the read instead.
+  it('runs a whole-screen capture through the hook, so a Linux bar can step aside', async () => {
+    const fake = new FakeDriver()
+    const run = new Executor(fake, 'linux')
+    const order: string[] = []
+    run.aroundScreenCapture = async capture => {
+      order.push('hide')
+      const result = await capture()
+      order.push('show')
+      return result
+    }
+    const screen = await run.run('chat-1', { action: 'capture', args: { app: 'screen' } })
+    expect(order).toEqual(['hide', 'show'])
+    expect(fake.calls.map(call => call.name)).toEqual(['get_desktop_state'])
+    expect(screen).toMatchObject({ ok: true, message: 'The main screen. No element numbers here: capture one app to act by element.' })
+  })
+
   it('types nothing when the window can’t come to the front', async () => {
     const fake = new FakeDriver()
     const real = fake.callTool.bind(fake)

@@ -216,9 +216,10 @@ function askWindow(
     y: top + cascade,
     frame: false,
     // Linux draws transparent windows unreliably (Quick Ask stays opaque there too), so
-    // the window takes the card's own colour instead (desktop issue 1394).
+    // the window takes the card's own colour instead (desktop issue 1394). Elsewhere the
+    // see-through margin needs a transparent background, as Quick Ask's does.
     transparent: process.platform !== 'linux',
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#16181f' : '#ffffff',
+    backgroundColor: process.platform === 'linux' ? (nativeTheme.shouldUseDarkColors ? '#16181f' : '#ffffff') : '#00000000',
     resizable: false,
     minimizable: false,
     maximizable: false,
@@ -385,7 +386,7 @@ function showBar(botName: string, host: string, chat: string) {
       frame: false,
       // Opaque on Linux for the same reason as the ask: the bar's own red fills it.
       transparent: process.platform !== 'linux',
-      backgroundColor: '#b3261e',
+      backgroundColor: process.platform === 'linux' ? '#b3261e' : '#00000000',
       resizable: false,
       movable: true,
       minimizable: false,
@@ -416,21 +417,34 @@ function showBar(botName: string, host: string, chat: string) {
   changed()
 }
 
+/** Whole-screen captures in flight, and the bar the first of them hid. */
+let capturing = 0
+let hiddenForCaptures: BrowserWindow | null = null
+
 /**
  * Hides the bar for a whole-screen capture. Linux can't keep it out of one (Electron's
  * setContentProtection is Windows and Mac only), so it goes while the driver reads the
  * screen and comes back after (desktop issue 1394). Stop or the bar's timer may take it
- * meanwhile, so only a bar still alive comes back.
+ * meanwhile, so only a bar still alive comes back; and a capture that starts while another
+ * is in flight finds the bar already down, so the last one back brings it up.
  */
-function barOutOfCapture<T>(capture: () => Promise<T>): Promise<T> {
-  const shown = bar && !bar.isDestroyed() && bar.isVisible() ? bar : null
-  if (!shown) return capture()
-  shown.hide()
+export function barOutOfCapture<T>(capture: () => Promise<T>): Promise<T> {
+  const shown = capturing === 0 && bar && !bar.isDestroyed() && bar.isVisible() ? bar : null
+  if (shown) {
+    shown.hide()
+    hiddenForCaptures = shown
+  }
+  capturing++
   // A moment for the screen to be drawn without it before the capture reads it.
-  return new Promise<void>(resolve => setTimeout(resolve, 100))
+  return new Promise<void>(resolve => setTimeout(resolve, hiddenForCaptures ? 100 : 0))
     .then(capture)
     .finally(() => {
-      if (!shown.isDestroyed()) shown.showInactive()
+      capturing--
+      if (capturing) return
+      // The bar may have gone for good meanwhile (Stop, the timer): then nothing comes back.
+      const back = hiddenForCaptures
+      hiddenForCaptures = null
+      if (back && !back.isDestroyed()) back.showInactive()
     })
 }
 

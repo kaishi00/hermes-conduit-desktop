@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 
 type Handler = (...args: unknown[]) => void
 
@@ -7,10 +7,14 @@ interface FakeWindow {
   options: Record<string, unknown>
   url: string
   destroyed: boolean
+  visible: boolean
   handlers: Record<string, Handler[]>
   navigate: (url: string) => boolean
   key: (key: string) => boolean
   emit: (name: string) => void
+  hide: Mock
+  showInactive: Mock
+  isVisible: () => boolean
 }
 
 const electron = vi.hoisted(() => {
@@ -50,8 +54,16 @@ const electron = vi.hoisted(() => {
     setAlwaysOnTop = vi.fn()
     setContentProtection = vi.fn()
     show = vi.fn()
-    showInactive = vi.fn()
-    hide = vi.fn()
+    visible = true
+    showInactive = vi.fn(() => {
+      this.visible = true
+    })
+    hide = vi.fn(() => {
+      this.visible = false
+    })
+    isVisible() {
+      return this.visible && !this.destroyed
+    }
     close = vi.fn()
     focus = vi.fn()
     flashFrame = vi.fn()
@@ -104,7 +116,7 @@ vi.mock('../src/main/settings', () => ({
   pcControlSettings: () => ({ on: true, name: '', bots: ['https://a.example\ndefault'], id: 'computer-1' })
 }))
 
-import { askPage, askPc, barPage, closePcAsk, pcControlState, runPcRequest, setPcControl, stopControl } from '../src/main/pcControl'
+import { askPage, askPc, barOutOfCapture, barPage, closePcAsk, pcControlState, runPcRequest, setPcControl, stopControl } from '../src/main/pcControl'
 import type { PcRequest } from '../src/shared/ipc'
 
 const request = (session: string, extra: Partial<PcRequest> = {}): PcRequest => ({
@@ -305,6 +317,71 @@ describe('more than one ask', () => {
     windows[0].navigate('conduit-ask://deny')
     await ask
     await expect(run).resolves.toMatchObject({ ok: false, code: 'unavailable' })
+  })
+})
+
+describe('barOutOfCapture', () => {
+  // A bar left by an earlier test is the module's, not this file's windows: take it away first.
+  const shownBar = async (session: string) => {
+    stopControl(false)
+    drive.path = '/driver'
+    const run = runPcRequest(request(session, { needs_ok: false, action: 'capture', args: { app: 'screen' } }))
+    await tick()
+    drive.runs[0].done()
+    await expect(run).resolves.toMatchObject({ ok: true })
+    const bar = windows.find(w => w.options.height === 40 && w.options.title === 'Conduit control')!
+    // The creation's own showInactive isn't the restore the capture does.
+    bar.showInactive.mockClear()
+    bar.hide.mockClear()
+    return bar
+  }
+
+  // Desktop issue 1394: Linux can't keep the bar out of a whole-screen capture, so it
+  // goes for the capture and comes back after.
+  it('hides the bar for a whole-screen capture and brings it back after', async () => {
+    const bar = await shownBar('c1')
+    expect(bar.visible).toBe(true)
+    let finish: (value: string) => void = () => undefined
+    const capture = barOutOfCapture(() => new Promise<string>(resolve => (finish = resolve)))
+    await new Promise(resolve => setTimeout(resolve, 120))
+    expect(bar.hide).toHaveBeenCalledTimes(1)
+    expect(bar.visible).toBe(false)
+    finish('screen')
+    await expect(capture).resolves.toBe('screen')
+    expect(bar.showInactive).toHaveBeenCalledTimes(1)
+    expect(bar.visible).toBe(true)
+    stopControl(false)
+  })
+
+  it('keeps the bar down until the last of two captures is done', async () => {
+    const bar = await shownBar('c2')
+    let finishA: (value: string) => void = () => undefined
+    let finishB: (value: string) => void = () => undefined
+    const a = barOutOfCapture(() => new Promise<string>(resolve => (finishA = resolve)))
+    await new Promise(resolve => setTimeout(resolve, 120))
+    const b = barOutOfCapture(() => new Promise<string>(resolve => (finishB = resolve)))
+    await new Promise(resolve => setTimeout(resolve, 120))
+    finishA('a')
+    await a
+    // The bar stays down while the other capture still reads the screen.
+    expect(bar.showInactive).not.toHaveBeenCalled()
+    expect(bar.visible).toBe(false)
+    finishB('b')
+    await b
+    expect(bar.showInactive).toHaveBeenCalledTimes(1)
+    expect(bar.visible).toBe(true)
+    stopControl(false)
+  })
+
+  it('leaves a bar Stop took away down when the capture ends', async () => {
+    const bar = await shownBar('c3')
+    let finish: (value: string) => void = () => undefined
+    const capture = barOutOfCapture(() => new Promise<string>(resolve => (finish = resolve)))
+    await new Promise(resolve => setTimeout(resolve, 120))
+    stopControl(false)
+    finish('screen')
+    await capture
+    expect(bar.showInactive).not.toHaveBeenCalled()
   })
 })
 
