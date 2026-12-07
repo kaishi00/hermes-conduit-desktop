@@ -383,6 +383,49 @@ describe('barOutOfCapture', () => {
     await capture
     expect(bar.showInactive).not.toHaveBeenCalled()
   })
+
+  // A second chat's action shows the bar while the first chat's capture is still reading.
+  it('keeps a bar another chat shows down until the capture ends', async () => {
+    const bar = await shownBar('c4')
+    let finish: (value: string) => void = () => undefined
+    const capture = barOutOfCapture(() => new Promise<string>(resolve => (finish = resolve)))
+    await new Promise(resolve => setTimeout(resolve, 120))
+    expect(bar.visible).toBe(false)
+    bar.showInactive.mockClear()
+    const action = runPcRequest(request('c5', { needs_ok: false, action: 'capture', args: { app: 'screen' } }))
+    await tick()
+    expect(bar.showInactive).not.toHaveBeenCalled()
+    expect(bar.visible).toBe(false)
+    finish('screen')
+    await capture
+    expect(bar.showInactive).toHaveBeenCalledTimes(1)
+    expect(bar.visible).toBe(true)
+    drive.runs.at(-1)!.done()
+    await action
+    stopControl(false)
+  })
+
+  // Stop can take the hidden bar away mid-capture; the one built after it waits for the restore too.
+  it('brings back a bar re-created mid-capture, and never shows it early', async () => {
+    const bar = await shownBar('c6')
+    let finish: (value: string) => void = () => undefined
+    const capture = barOutOfCapture(() => new Promise<string>(resolve => (finish = resolve)))
+    await new Promise(resolve => setTimeout(resolve, 120))
+    stopControl(false)
+    expect(bar.destroyed).toBe(true)
+    const action = runPcRequest(request('c7', { needs_ok: false, action: 'capture', args: { app: 'screen' } }))
+    await tick()
+    const fresh = windows.at(-1)!
+    expect(fresh.options.height).toBe(40)
+    expect(fresh.visible).toBe(false)
+    finish('screen')
+    await capture
+    expect(fresh.showInactive).toHaveBeenCalledTimes(1)
+    expect(fresh.visible).toBe(true)
+    drive.runs.at(-1)!.done()
+    await action
+    stopControl(false)
+  })
 })
 
 describe('askPage', () => {

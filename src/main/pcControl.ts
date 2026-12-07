@@ -413,7 +413,14 @@ function showBar(botName: string, host: string, chat: string) {
   ownKeys = claimStopKeys(globalShortcut, ownKeys, () => stopControl())
   const hotkey = ownKeys
   void bar.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(barPage(botName, host, chat, hotkey))).catch(() => undefined)
-  bar.showInactive()
+  if (capturing) {
+    // A capture is reading the screen: this bar stays down too, and the last capture
+    // back brings up whichever bar waited (the old window may have gone with Stop).
+    bar.hide()
+    if (!hiddenForCaptures || hiddenForCaptures.isDestroyed()) hiddenForCaptures = bar
+  } else {
+    bar.showInactive()
+  }
   changed()
 }
 
