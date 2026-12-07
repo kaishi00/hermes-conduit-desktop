@@ -8,7 +8,7 @@ import { Orb } from './Orb'
 /** What a reply's links to chats and work reach: the chat's column, and the open bot's work. */
 export interface WorkLinkActions {
   /** Opens a chat (a workstream's, or one Hermes referred to). */
-  open: (sessionId: string, profile?: string) => void
+  open: (sessionId: string, profile?: string, options?: { workstream?: boolean; title?: string }) => void
   /** The open bot's workstream by its ref, for its card. */
   item: (ref: string) => WorkItem | undefined
   /** Asks for the bot's resolved work, when a card names work its open list doesn't. */
@@ -55,7 +55,7 @@ export function WorkLinkCard({ link }: { link: WorkLink }) {
       disabled={!actions}
       onPointerEnter={readAhead}
       onFocus={readAhead}
-      onClick={() => actions?.open(target.sessionId, target.profile)}
+      onClick={() => actions?.open(target.sessionId, target.profile, { workstream: true, title: item ? shownTitle(item) : link.ref })}
     >
       <span className={`status-mark${tone ? ` tone-${tone}` : ' tone-link'}`} aria-hidden="true">
         {mark === 'orb' ? <Orb state="working" /> : <Icon name={mark} />}

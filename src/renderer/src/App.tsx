@@ -249,7 +249,7 @@ import { CallChatBridge, type CallChatData, type CallChatTarget } from './compon
 import { screenKey } from '@shared/screenWindows'
 import { useWork, useWorkSessions, type BotWork } from './state/useWork'
 import { shownTitle, type WorkItem } from './state/work'
-import { landsWithBots } from './state/workLinks'
+import { landsWithBots, opensInWorkPanel } from './state/workLinks'
 import { HermesCallSettings } from './components/HermesCallSettings'
 import { WakePhraseSettings } from './components/WakePhraseSettings'
 import { IncomingCall } from './components/IncomingCall'
@@ -1434,12 +1434,15 @@ function Shell({
   useLayoutEffect(() => {
     setWorkBeside(besideKey ? (besideByChat.current.get(besideKey) ?? null) : null)
   }, [besideKey])
-  const keepWorkBeside = (next: BesideChat | null) => {
-    setWorkBeside(next)
-    if (!besideKey) return
-    if (next) besideByChat.current.set(besideKey, next)
-    else besideByChat.current.delete(besideKey)
-  }
+  const keepWorkBeside = useCallback(
+    (next: BesideChat | null) => {
+      setWorkBeside(next)
+      if (!besideKey) return
+      if (next) besideByChat.current.set(besideKey, next)
+      else besideByChat.current.delete(besideKey)
+    },
+    [besideKey]
+  )
   // The bot's browser: its own tabs and sign-ins, per dashboard and profile, the same in every chat with it.
   const browserBot = useMemo(
     () => (section === 'chats' && status.url ? { host: status.url, profile: selected.profile ?? 'default', botName: workBot?.title ?? 'Hermes' } : null),
@@ -1469,14 +1472,25 @@ function Shell({
     const workstream = (ref: string) => known.find(item => item.kind === 'workstream' && item.ref === ref && !!item.sessionId)
     const ofSession = (sessionId: string) => known.find(i => i.sessionId === sessionId)
     return {
-      open: (sessionId, profile) => {
+      open: (sessionId, profile, options) => {
         const item = ofSession(sessionId)
         const row = listRows?.find(r => r.id === sessionId)
+        const targetProfile = profile ?? selected.profile
+        const isWorkstream =
+          options?.workstream === true || item?.kind === 'workstream' || !!workSnapshot?.sessionIds.includes(sessionId) || workSessions.has(sessionId)
+        const title = item ? shownTitle(item) : (row?.title ?? options?.title)
+        // Beside its Bot Chat, a workstream link opens live in the right Work panel (as clicking it in the
+        // Work list does), keeping the Bot Chat open beside it with Back to the work list.
+        if (opensInWorkPanel({ inBotChat, isWorkstream, sessionId, currentSessionId: selected.id, targetProfile, currentProfile: selected.profile })) {
+          keepWorkBeside({ id: sessionId, profile: selected.profile, title })
+          openTabRef.current('work')
+          return
+        }
         // A workstream's chat lives with its bot: opening one from a reply's card or link keeps the bots
         // beside it (the side panel's behavior), wherever the click came from — a workstream opened from an
         // ordinary chat's reference doesn't land in the sessions list.
-        if (item?.kind === 'workstream' || workSessions.has(sessionId)) setBotsSide(true)
-        setSelected({ id: sessionId, profile: profile ?? selected.profile, title: item ? shownTitle(item) : row?.title })
+        if (isWorkstream) setBotsSide(true)
+        setSelected({ id: sessionId, profile: targetProfile, title })
         setSection('chats')
       },
       item: workstream,
@@ -1493,7 +1507,7 @@ function Shell({
       },
       readAhead: (sessionId, profile) => readChatAhead(sessionId, profile ?? selected.profile, statusHost)
     }
-  }, [workSnapshot, workResolved, readResolvedWork, listRows, inBotChat, selected.profile, workSessions, statusHost])
+  }, [workSnapshot, workResolved, readResolvedWork, listRows, inBotChat, selected.id, selected.profile, workSessions, statusHost, keepWorkBeside])
   // The bot's screen (Hermes' Bot Screen), offered only where the host can have one, as the phone checks.
   const screenProfile = selected.profile ?? 'default'
   // It opens in a window of its own, so the chat's text and tool output stay in view (Eric, 2026-11-21).
@@ -1521,12 +1535,12 @@ function Shell({
   const [artifactsOpen, setArtifactsOpen] = useState(false)
   // The side panel's tabs (Eric, 2026-11-20, option C, softer): the bot's Work, In This Chat and the chat's Files, where the chat has them, one open at a time.
   const panelTabs: PanelTab[] = [
-    ...(workHere && (work.snapshot || work.error) ? (['work'] as const) : []),
+    ...(workHere && (work.snapshot || work.error || workBeside) ? (['work'] as const) : []),
     ...(selected.id ? (['chat'] as const) : []),
     ...(chat.cwd ? (['files'] as const) : []),
     ...(browserBot ? (['browser'] as const) : [])
   ]
-  const shownTab: PanelTab | null = artifactsOpen && selected.id ? 'chat' : showWork ? 'work' : filesOpen && chat.cwd ? 'files' : browserOpen && browserBot ? 'browser' : null
+  const shownTab: PanelTab | null = artifactsOpen && selected.id ? 'chat' : workPanelUp ? 'work' : filesOpen && chat.cwd ? 'files' : browserOpen && browserBot ? 'browser' : null
   const lastTab = useRef<PanelTab>('work')
   // Set by an explicit pick, so a pick made with the move to another bot (a Needs you row opening its Work) is that bot's.
   const panelPicked = useRef(false)

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { landsWithBots, linkNamedRefs, linkSessionRefs, sessionInLink, splitWorkLinks, workLinkTarget } from '../src/renderer/src/state/workLinks'
+import { landsWithBots, linkNamedRefs, linkSessionRefs, opensInWorkPanel, sessionInLink, splitWorkLinks, workLinkTarget } from '../src/renderer/src/state/workLinks'
 
 const W19 = 'conduit://session/20261120_165155_a24bea?profile=zhongli'
 
@@ -122,5 +122,19 @@ describe("a chat window's request to open a chat in the main window (#428)", () 
     // An ordinary chat keeps the list it was opened from.
     expect(landsWithBots({ storedId: 's1' }, new Set(['s2']))).toBe(false)
     expect(landsWithBots({ storedId: 's1', workstream: false }, new Set())).toBe(false)
+  })
+})
+
+describe('a workstream link clicked in chat', () => {
+  it('opens in the right Work panel from its own Bot Chat, not from another bot or chat', () => {
+    expect(opensInWorkPanel({ inBotChat: true, isWorkstream: true, sessionId: 'w3', currentSessionId: 'bot-1', targetProfile: 'carl', currentProfile: 'carl' })).toBe(true)
+    // Default profile (undefined vs "default") and case-insensitive names match.
+    expect(opensInWorkPanel({ inBotChat: true, isWorkstream: true, sessionId: 'w3', currentSessionId: 'bot-1', targetProfile: 'default', currentProfile: undefined })).toBe(true)
+    expect(opensInWorkPanel({ inBotChat: true, isWorkstream: true, sessionId: 'w3', currentSessionId: 'bot-1', targetProfile: 'Carl', currentProfile: 'carl' })).toBe(true)
+    // A different bot's workstream, an ordinary chat reference, the open chat itself, or a non-Bot Chat opens in the main pane.
+    expect(opensInWorkPanel({ inBotChat: true, isWorkstream: true, sessionId: 'w3', currentSessionId: 'bot-1', targetProfile: 'raiden', currentProfile: 'carl' })).toBe(false)
+    expect(opensInWorkPanel({ inBotChat: true, isWorkstream: false, sessionId: 'c1', currentSessionId: 'bot-1', targetProfile: 'carl', currentProfile: 'carl' })).toBe(false)
+    expect(opensInWorkPanel({ inBotChat: true, isWorkstream: true, sessionId: 'bot-1', currentSessionId: 'bot-1', targetProfile: 'carl', currentProfile: 'carl' })).toBe(false)
+    expect(opensInWorkPanel({ inBotChat: false, isWorkstream: true, sessionId: 'w3', currentSessionId: 'w1', targetProfile: 'carl', currentProfile: 'carl' })).toBe(false)
   })
 })

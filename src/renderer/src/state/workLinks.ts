@@ -238,3 +238,22 @@ export function linkNamedRefs(text: string, chatOf: (ref: string) => { sessionId
 export function landsWithBots(request: { storedId: string; workstream?: boolean }, workSessions: ReadonlySet<string>): boolean {
   return request.workstream === true || workSessions.has(request.storedId)
 }
+
+/**
+ * Whether a workstream link or card clicked in chat opens live in the right
+ * Work panel (keeping the Bot Chat open beside it, with Back to the work list)
+ * instead of replacing the chat on screen: only inside a Bot Chat, for another
+ * session that is a workstream of the same bot.
+ */
+export function opensInWorkPanel(args: {
+  inBotChat: boolean
+  isWorkstream: boolean
+  sessionId: string
+  currentSessionId?: string | null
+  targetProfile?: string
+  currentProfile?: string
+}): boolean {
+  if (!args.inBotChat || !args.isWorkstream) return false
+  if (args.currentSessionId && args.sessionId === args.currentSessionId) return false
+  return (args.targetProfile ?? 'default').toLowerCase() === (args.currentProfile ?? 'default').toLowerCase()
+}
