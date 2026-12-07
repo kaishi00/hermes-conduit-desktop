@@ -7,6 +7,7 @@
  */
 import { t } from '../../../shared/i18n'
 import { toMillis } from './chats'
+import { searchFold } from './searchFold'
 
 export interface ProjectChat {
   id: string
@@ -50,6 +51,20 @@ export interface Project {
 export function gatherProjects(read: { profile: string; title: string; projects: Project[] }[]): Project[] {
   const all = read.flatMap(({ profile, title, projects }) => projects.map(project => ({ ...project, profile, profileTitle: title })))
   return [...all.filter(p => p.isHome), ...all.filter(p => !p.isHome)]
+}
+
+/**
+ * The projects a search keeps, as the phone's Projects search does: one whose
+ * title matches, or one with a chat its previews list whose title does. The
+ * words fold as every search here does, case and accents both ways
+ * (desktop#399), so "andre" finds "André". No query keeps them all.
+ */
+export function matchingProjects(projects: readonly Project[], query: string): Project[] {
+  const needle = searchFold(query.trim())
+  if (!needle) return [...projects]
+  return projects.filter(
+    project => searchFold(project.title).includes(needle) || project.previews.some(chat => searchFold(chat.title).includes(needle))
+  )
 }
 
 export interface ProjectLane {

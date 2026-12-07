@@ -3,7 +3,7 @@ import { KeptScroll } from '../state/keptScroll'
 import { t } from '@shared/i18n'
 import { gateway } from '../gateway'
 import { timeLabel } from '../state/chats'
-import { gatherProjects, parseProjectChats, parseProjects, type Project, type ProjectChat, type ProjectDetail } from '../state/projects'
+import { gatherProjects, matchingProjects, parseProjectChats, parseProjects, type Project, type ProjectChat, type ProjectDetail } from '../state/projects'
 import { HideListButton } from './HideListButton'
 import { ProjectForm } from './NewProjectForm'
 import { folderStart } from '../state/projectFolders'
@@ -71,7 +71,12 @@ export function ProjectsPane({ host = '', profile, profiles, connected, selected
   // Recent, Name or Custom, from the heading's sort button (Reinhard's request, Eric 2026-12-05), synced as projects.order.
   const projectOrder = useProjectOrder(host, connected, prefsHttp)
   const sortMenu = useHeaderMenu()
-  const shown = useMemo(() => (projects ? arrangedProjects(projects, projectOrder.order) : null), [projects, projectOrder.order])
+  // The search field filters the rows; while it does, the order is a lookup and nothing moves (the phone's Projects search).
+  const [query, setQuery] = useState('')
+  const searchRef = useRef<HTMLInputElement>(null)
+  const searching = query.trim() !== ''
+  const arranged = useMemo(() => (projects ? arrangedProjects(projects, projectOrder.order) : null), [projects, projectOrder.order])
+  const shown = useMemo(() => (arranged && searching ? matchingProjects(arranged, query) : arranged), [arranged, searching, query])
   // The open project's own profile under All, the list's otherwise.
   const scope = open?.profile ?? profile
   const withProfile = useCallback((params: Record<string, unknown>) => (scope ? { ...params, profile: scope } : params), [scope])
@@ -143,11 +148,11 @@ export function ProjectsPane({ host = '', profile, profiles, connected, selected
   }
   const projectMenuItems = (project: Project): HeaderMenuItem[] => {
     const items: HeaderMenuItem[] = []
-    // Any project but Home moves; a move picks Custom from the order on screen.
+    // Any project but Home moves; a move picks Custom from the order on screen. A search's rows are a lookup, so they don't move.
     const list = shown ?? []
-    if (canMoveProject(project, -1, list))
+    if (!searching && canMoveProject(project, -1, list))
       items.push({ key: 'earlier', label: t('Move Earlier'), onClick: () => projectOrder.change(current => movingProject(current, project, -1, list)) })
-    if (canMoveProject(project, 1, list))
+    if (!searching && canMoveProject(project, 1, list))
       items.push({ key: 'later', label: t('Move Later'), onClick: () => projectOrder.change(current => movingProject(current, project, 1, list)) })
     // As on the phone: only a project made in Hermes has Rename and Delete.
     if (project.isAuto || project.isHome) return items
@@ -229,6 +234,40 @@ export function ProjectsPane({ host = '', profile, profiles, connected, selected
         </button>
         {onHide ? <HideListButton onHide={onHide} /> : null}
       </div>
+      <div className="chatlist-searchrow">
+        <div
+          className="chatlist-search"
+          onMouseDown={e => {
+            const target = e.target as HTMLElement
+            if (target === searchRef.current || target.closest('button')) return
+            e.preventDefault()
+            searchRef.current?.focus()
+          }}
+        >
+          <Icon name="search" />
+          <input
+            ref={searchRef}
+            aria-label={t('Search projects')}
+            value={query}
+            onChange={e => setQuery(e.target.value)}
+            placeholder={t('Search projects')}
+          />
+          {query ? (
+            <button
+              className="chatlist-search-clear"
+              aria-label={t('Clear search')}
+              title={t('Clear search')}
+              // Clearing unmounts this button, which would drop focus to the body: keep it in the field.
+              onClick={() => {
+                setQuery('')
+                searchRef.current?.focus()
+              }}
+            >
+              <Icon name="close" />
+            </button>
+          ) : null}
+        </div>
+      </div>
       {creating ? (
         <ProjectForm
           withProfile={withProfile}
@@ -253,13 +292,24 @@ export function ProjectsPane({ host = '', profile, profiles, connected, selected
       >
         {projects === null && !error ? <div className="empty">{t('Loading projects…')}</div> : null}
         {error ? <div className="empty">{`${t('Couldn’t Load Projects')} ${error}`}</div> : null}
-        {shown && !shown.some(p => !p.isHome) && !creating ? <div className="empty">{t('Projects you make here or in Hermes Desktop show here.')}</div> : null}
+        {shown && !searching && !shown.some(p => !p.isHome) && !creating ? (
+          <div className="empty">{t('Projects you make here or in Hermes Desktop show here.')}</div>
+        ) : null}
+        {shown && searching && !shown.length ? (
+          <div className="empty">
+            {t('No Matching Projects')}
+            <br />
+            {t('Try a different search.')}
+          </div>
+        ) : null}
         {shown ? (
           <SortableList
             ids={shown.map(rowKey)}
             modifiers={[onlyVertical]}
             onStart={() => projectMenu.setOpen(null)}
             onMove={({ active, over }) => {
+              // A search's rows are a lookup: dropping one there would write an order from a subset.
+              if (searching) return
               const moved = shown.find(p => rowKey(p) === active.id)
               const target = shown.find(p => rowKey(p) === over?.id)
               // Home leads every order, so nothing lands above it.
@@ -275,7 +325,7 @@ export function ProjectsPane({ host = '', profile, profiles, connected, selected
             <SortableButton
               id={rowKey(project)}
               key={rowKey(project)}
-              disabled={project.isHome}
+              disabled={project.isHome || searching}
               className="row project-row"
               onClick={() => setOpen(project)}
               onContextMenu={e => {

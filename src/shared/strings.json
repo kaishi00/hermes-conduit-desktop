@@ -20984,6 +20984,21 @@
     "zh-Hans": "已不在主机上",
     "zh-Hant": "已不在主機上"
   },
+  "No Matching Projects": {
+    "de": "Keine passenden Projekte",
+    "es": "No hay proyectos que coincidan",
+    "fr": "Aucun projet correspondant",
+    "id": "Tidak Ada Proyek yang Cocok",
+    "it": "Nessun progetto corrispondente",
+    "ja": "一致するプロジェクトがありません",
+    "ko": "일치하는 프로젝트 없음",
+    "pl": "Brak pasujących projektów",
+    "pt-BR": "Nenhum Projeto Correspondente",
+    "ru": "Нет подходящих проектов",
+    "tr": "Eşleşen Proje Yok",
+    "zh-Hans": "没有匹配的项目",
+    "zh-Hant": "沒有符合的專案"
+  },
   "No matching connectors": {
     "de": "Keine passenden Konnektoren",
     "es": "No hay conectores que coincidan",
@@ -28603,6 +28618,21 @@
     "tr": "Sağlayıcı veya model ara",
     "zh-Hans": "搜索提供方或模型",
     "zh-Hant": "搜尋供應商或模型"
+  },
+  "Search projects": {
+    "de": "Projekte durchsuchen",
+    "es": "Buscar proyectos",
+    "fr": "Rechercher des projets",
+    "id": "Cari proyek",
+    "it": "Cerca progetti",
+    "ja": "プロジェクトを検索",
+    "ko": "프로젝트 검색",
+    "pl": "Szukaj projektów",
+    "pt-BR": "Buscar projetos",
+    "ru": "Поиск проектов",
+    "tr": "Projelerde ara",
+    "zh-Hans": "搜索项目",
+    "zh-Hant": "搜尋專案"
   },
   "Search skills": {
     "de": "Skills durchsuchen",
@@ -43723,6 +43753,21 @@
     "tr": "Yanıtları, Local Live’ın da konuştuğu kendi ses sunucunuz okur (Local Live altında kurulur). Okuyamadığı bir yanıt bilgisayarınızın sesiyle okunur. Classic ses de onunla konuşur; canlı modlar kendi seslerini kullanır.",
     "zh-Hans": "回复由你自己的语音服务器朗读，也就是 Local Live 所用的那台（在 Local Live 中设置）。它读不了的回复会用电脑的声音朗读。Classic 语音也用它说话；实时模式使用各自的声音。",
     "zh-Hant": "回覆由你自己的語音伺服器朗讀，也就是 Local Live 所用的那台（在 Local Live 中設定）。它讀不了的回覆會用電腦的聲音朗讀。Classic 語音也用它說話；即時模式使用各自的聲音。"
+  },
+  "Try a different search.": {
+    "de": "Versuche es mit einer anderen Suche.",
+    "es": "Prueba con otra búsqueda.",
+    "fr": "Essayez une autre recherche.",
+    "id": "Coba pencarian lain.",
+    "it": "Prova con un'altra ricerca.",
+    "ja": "別の検索語句をお試しください。",
+    "ko": "다른 검색어를 사용해 보세요.",
+    "pl": "Spróbuj wyszukać coś innego.",
+    "pt-BR": "Tente outra busca.",
+    "ru": "Попробуйте другой запрос.",
+    "tr": "Farklı bir arama deneyin.",
+    "zh-Hans": "试试其他搜索词。",
+    "zh-Hant": "試試其他搜尋字詞。"
   },
   "Try a test call": {
     "de": "Testanruf ausprobieren",
