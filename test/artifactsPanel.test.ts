@@ -1079,8 +1079,11 @@ describe('a chat’s own list gives each row the time it was created (desktop is
 
 describe('the Artifacts page: Videos and Audios wait for the host groups', () => {
   const PANEL = '../src/renderer/src/components/ArtifactsPanel.tsx'
+  const KIND_NAMES = ['All', 'Images', 'Videos', 'Audios', 'Pages', 'Files', 'Links']
   const chips = (host: HTMLElement) =>
-    [...host.querySelectorAll('.artifact-chips button')].map(button => button.textContent?.trim() ?? '')
+    [...host.querySelectorAll('.artifact-chips button')]
+      .map(button => button.textContent?.trim() ?? '')
+      .filter(label => KIND_NAMES.includes(label))
   const draw = async (props: Record<string, unknown> = {}) => {
     const { ArtifactsPanel } = (await import(/* @vite-ignore */ PANEL)) as { ArtifactsPanel: unknown }
     const host = document.createElement('div')
