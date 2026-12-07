@@ -68,7 +68,7 @@ export function usePicture(source: PictureSource, wanted = true): string | null 
  * Whether an element has come near the screen inside its scrolling strip or
  * grid; once seen it stays seen. Without IntersectionObserver every element counts as seen.
  */
-function useSeen<T extends Element>(): [React.RefCallback<T>, boolean] {
+export function useSeen<T extends Element>(): [React.RefCallback<T>, boolean] {
   const [seen, setSeen] = useState(() => typeof IntersectionObserver === 'undefined')
   const observer = useRef<IntersectionObserver | null>(null)
   useEffect(() => () => observer.current?.disconnect(), [])

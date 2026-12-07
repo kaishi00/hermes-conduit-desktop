@@ -33,7 +33,8 @@ import { viewerKind } from './FileViewer'
 import { forgetPageCache, PageFrame, PageFull, pageAddress } from './PagePreview'
 import { openPageInBrowser } from '../state/saveMedia'
 import { isPagePath } from '@shared/viewFileRules'
-import { GatewayPicture, PictureImage, PictureProfile } from './Picture'
+import { pictureHost } from '../state/gatewayPictures'
+import { GatewayPicture, PictureImage, PictureProfile, useSeen } from './Picture'
 import { Icon, type IconName } from './icons'
 import { KEPT_PROFILES_MAX_AGE_MS, keptArtifactKey, profileNames, type HostBadge, type KeptArtifact } from '../state/keptHosts'
 import type { KeptHost } from '@shared/ipc'
@@ -170,29 +171,32 @@ const VIDEO_FRAMES_MAX = 40
 const VIDEO_PREVIEW_LIMIT = 16 * 1024 * 1024
 
 /** A video's first frame in a row's thumb, read from the host; the video glyph when it can't be read. */
-function VideoThumb({ item, load }: { item: ArtifactItem; load: () => Promise<unknown> }) {
-  const [src, setSrc] = useState<string | null>(() => videoFrames.get(item.id) ?? null)
+function VideoThumb({ item, cacheKey, load }: { item: ArtifactItem; cacheKey: string; load: (signal?: AbortSignal) => Promise<unknown> }) {
+  const [seenRef, seen] = useSeen<HTMLSpanElement>()
+  const [src, setSrc] = useState<string | null>(() => videoFrames.get(cacheKey) ?? null)
   const loadRef = useRef(load)
   loadRef.current = load
   const videoRef = useRef<HTMLVideoElement | null>(null)
 
   useEffect(() => {
-    const kept = videoFrames.get(item.id)
+    if (!seen) return
+    const kept = videoFrames.get(cacheKey)
     if (kept) {
       setSrc(kept)
       return
     }
     if (item.size !== undefined && item.size > VIDEO_PREVIEW_LIMIT) return
     let live = true
-    let pending = videoLoads.get(item.id)
+    const stop = new AbortController()
+    let pending = videoLoads.get(cacheKey)
     if (!pending) {
-      pending = loadRef.current().finally(() => videoLoads.delete(item.id))
-      videoLoads.set(item.id, pending)
+      pending = loadRef.current(stop.signal).finally(() => videoLoads.delete(cacheKey))
+      videoLoads.set(cacheKey, pending)
     }
     void pending
       .then(raw => {
         if (!live) return
-        const already = videoFrames.get(item.id)
+        const already = videoFrames.get(cacheKey)
         if (already) {
           setSrc(already)
           return
@@ -220,7 +224,7 @@ function VideoThumb({ item, load }: { item: ArtifactItem; load: () => Promise<un
             context.drawImage(video, 0, 0, canvas.width, canvas.height)
             const frame = canvas.toDataURL('image/png')
             if (videoFrames.size >= VIDEO_FRAMES_MAX) videoFrames.delete(videoFrames.keys().next().value as string)
-            videoFrames.set(item.id, frame)
+            videoFrames.set(cacheKey, frame)
             setSrc(frame)
             release(video)
           } catch {
@@ -229,8 +233,13 @@ function VideoThumb({ item, load }: { item: ArtifactItem; load: () => Promise<un
         }
         // A moment in, so a clip fading in from black still shows something.
         const seek = () => {
+          const duration = video.duration
+          if (!Number.isFinite(duration) || duration <= 0) {
+            draw()
+            return
+          }
           try {
-            video.currentTime = Math.min(0.1, video.duration || 0)
+            video.currentTime = Math.min(0.1, duration)
           } catch {
             draw()
           }
@@ -238,21 +247,30 @@ function VideoThumb({ item, load }: { item: ArtifactItem; load: () => Promise<un
         video.onloadedmetadata = seek
         video.onloadeddata = seek
         video.onseeked = draw
+        video.onerror = () => {
+          videoRef.current = null
+          release(video)
+        }
       })
       .catch(() => undefined)
     return () => {
       live = false
+      stop.abort()
       if (videoRef.current) release(videoRef.current)
     }
-  }, [item.id, item.size])
+  }, [cacheKey, item.size, seen])
 
-  return src ? (
-    <span className="artifact-video-frame">
-      <img src={src} alt={item.name} />
-      <span className="artifact-video-mark" aria-hidden="true" />
+  return (
+    <span className="artifact-video-frame" ref={seenRef}>
+      {src ? (
+        <>
+          <img src={src} alt={item.name} />
+          <span className="artifact-video-mark" aria-hidden="true" />
+        </>
+      ) : (
+        <Icon name="video" />
+      )}
     </span>
-  ) : (
-    <Icon name="video" />
   )
 }
 
@@ -545,9 +563,9 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
   const dashboardOf = (item: ArtifactItem) => dashboards?.find(d => d.url === elsewhere(item)?.dashboard)
 
   /** A file's data, from the host it's on. */
-  const fileData = async (item: ArtifactItem, path: string): Promise<unknown> => {
+  const fileData = async (item: ArtifactItem, path: string, signal?: AbortSignal): Promise<unknown> => {
     const other = elsewhere(item)
-    if (!other) return gateway.http('GET', dataUrlPath(path, item.storeProfile ?? profile), undefined, 60_000)
+    if (!other) return gateway.http('GET', dataUrlPath(path, item.storeProfile ?? profile), undefined, 60_000, signal)
     const outcome = await window.conduit.keptHttp(other.dashboard, dataUrlPath(path, other.dashboardProfile))
     if (!outcome.ok) throw new Error(outcome.error)
     return outcome.result
@@ -778,7 +796,11 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
             ) : item.kind === 'image' && item.url ? (
               <PictureImage src={item.url} name={item.name} className="artifact-picture" still />
             ) : item.kind === 'video' && path ? (
-              <VideoThumb item={item} load={() => fileData(item, path)} />
+              <VideoThumb
+                item={item}
+                cacheKey={`${elsewhere(item)?.dashboard ?? pictureHost() ?? ''}\u0000${elsewhere(item)?.dashboardProfile ?? item.storeProfile ?? ''}\u0000${item.id}`}
+                load={signal => fileData(item, path, signal)}
+              />
             ) : dashboardOf(item)?.badge ? (
               <HostBadgeMark badge={dashboardOf(item)!.badge!} />
             ) : (
@@ -1026,6 +1048,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
         forgetPageCache()
         // A file rewritten at the same path gets a new first frame.
         videoFrames.clear()
+        videoLoads.clear()
         // A page open in the viewer keeps its old URL otherwise: read it again now, even if it refused before.
         if (viewer?.item.kind === 'page') void open(viewer.item)
         setFeed({ stores: [], pending: 1, error: null })
