@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect } from 'react'
+import type { SendOpts } from '../state/classicDelivery'
 import type { StagedAttachment } from '../state/attachments'
 import { useChat } from '../state/useChat'
 import { useTranscriptValue, type TranscriptStore } from '../state/transcriptStore'
@@ -23,7 +24,7 @@ export interface CallChatData {
   /** The chat's stored id, once a call's first message has made it. */
   storedId: string | null
   running: boolean
-  send: (text: string, attachments: StagedAttachment[], options: { takeOver?: boolean; spoken?: boolean }) => Promise<boolean | string | void>
+  send: (text: string, attachments: StagedAttachment[], options: SendOpts) => Promise<boolean | string | void>
   stop: () => void
   noteCorrection: (text: string, redirected?: boolean) => void
 }
@@ -65,7 +66,7 @@ export function CallChatBridge({
   const liveId = chat.liveId
   const storedId = chat.storedId
   const callSend = useCallback(
-    async (text: string, attachments: StagedAttachment[], options: { takeOver?: boolean; spoken?: boolean }) => {
+    async (text: string, attachments: StagedAttachment[], options: SendOpts) => {
       const created = await send(text, attachments, undefined, options)
       if (created === false) return false
       if (typeof created === 'string') {

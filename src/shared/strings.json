@@ -53533,5 +53533,35 @@
     "tr": "Bu Hermes sohbetleri dışa aktaramıyor. Hermes’i güncelleyip tekrar deneyin.",
     "zh-Hans": "此 Hermes 无法导出聊天。请更新 Hermes 后再试。",
     "zh-Hant": "此 Hermes 無法匯出聊天。請更新 Hermes 後再試。"
+  },
+  "That didn’t reach the chat. Nothing was sent; say it again.": {
+    "de": "Das hat den Chat nicht erreicht. Es wurde nichts gesendet; sag es noch einmal.",
+    "es": "Eso no llegó al chat. No se envió nada; dilo otra vez.",
+    "fr": "Ce message n’est pas arrivé dans la discussion. Rien n’a été envoyé ; redites-le.",
+    "id": "Itu tidak sampai ke chat. Tidak ada yang terkirim; ucapkan lagi.",
+    "it": "Non è arrivato nella chat. Non è stato inviato nulla; ripetilo.",
+    "ja": "チャットに届きませんでした。何も送信されていません。もう一度話してください。",
+    "ko": "채팅에 전달되지 않았습니다. 아무것도 전송되지 않았으니 다시 말씀해 주세요.",
+    "pl": "To nie dotarło do czatu. Nic nie wysłano; powiedz to jeszcze raz.",
+    "pt-BR": "Isso não chegou ao chat. Nada foi enviado; diga de novo.",
+    "ru": "Это не дошло до чата. Ничего не отправлено; скажите ещё раз.",
+    "tr": "Bu sohbete ulaşmadı. Hiçbir şey gönderilmedi; tekrar söyle.",
+    "zh-Hans": "这没有送达聊天。未发送任何内容；请再说一次。",
+    "zh-Hant": "這沒有送達聊天。未傳送任何內容；請再說一次。"
+  },
+  "Not sure that reached the chat. Check the chat before saying it again.": {
+    "de": "Unklar, ob das den Chat erreicht hat. Prüfe den Chat, bevor du es noch einmal sagst.",
+    "es": "No se sabe si llegó al chat. Revisa el chat antes de repetirlo.",
+    "fr": "Impossible de savoir si le message est arrivé. Vérifiez la discussion avant de le redire.",
+    "id": "Tidak pasti apakah itu sampai ke chat. Periksa chat sebelum mengucapkannya lagi.",
+    "it": "Non è certo che sia arrivato nella chat. Controlla la chat prima di ripeterlo.",
+    "ja": "チャットに届いたか不明です。もう一度話す前にチャットを確認してください。",
+    "ko": "채팅에 전달되었는지 확실하지 않습니다. 다시 말하기 전에 채팅을 확인해 주세요.",
+    "pl": "Nie wiadomo, czy to dotarło do czatu. Sprawdź czat, zanim powiesz to ponownie.",
+    "pt-BR": "Não há certeza de que chegou ao chat. Confira o chat antes de repetir.",
+    "ru": "Неизвестно, дошло ли это до чата. Проверьте чат, прежде чем повторять.",
+    "tr": "Bunun sohbete ulaşıp ulaşmadığı belli değil. Tekrar söylemeden önce sohbeti kontrol et.",
+    "zh-Hans": "不确定是否已送达聊天。再说一次之前，请先查看聊天。",
+    "zh-Hant": "不確定是否已送達聊天。再說一次之前，請先查看聊天。"
   }
 }

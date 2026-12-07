@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { newDeliveryId, receiptLog, sameBinding, type DeliveryReceipt } from '../state/classicDelivery'
+import type { SendOpts } from '../state/classicDelivery'
 import { t } from '@shared/i18n'
 import type { PendingRequest } from '@shared/ipc'
 import { VOICE_MODE_EVENT, VOICE_MODE_STORAGE_KEY, setVoiceMode, voiceMode, type VoiceMode } from '../state/gptLive'
@@ -48,7 +50,7 @@ export interface ChatCallOptions {
 export interface ChatCallView {
   requests: PendingRequest[]
   /** The chat's send: a call's words go as the user's, spoken, taking the chat over. */
-  onSend: (text: string, attachments: StagedAttachment[], options: { takeOver?: boolean; spoken?: boolean }) => Promise<boolean | string | void>
+  onSend: (text: string, attachments: StagedAttachment[], options: SendOpts) => Promise<boolean | string | void>
 }
 
 export interface ChatCallState {
@@ -189,7 +191,7 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
     setPictureNote({ id: ++pictureIds.current, kind: picture.kind, change: 'removed', frame: null })
   }
   /** A call's request to Hermes: the waiting picture goes with it, once. */
-  const sayToChat = async (words: string, fromCall: object): Promise<boolean> => {
+  const sayToChat = async (words: string, fromCall: object, once?: SendOpts['once']): Promise<boolean> => {
     const picture = waitingPicture.current
     if (picture) {
       waitingPicture.current = null
@@ -204,12 +206,14 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
     }
     const send = late.current?.onSend
     if (!send) {
+      once?.onReceipt({ kind: 'refused', id: once.id, reason: 'no_send' })
       restorePicture()
       return false
     }
-    const sent = await send(words, picture ? [picture.attachment] : [], { takeOver: true, spoken: true }).catch(() => false as const)
+    const sent = await send(words, picture ? [picture.attachment] : [], { takeOver: true, spoken: true, ...(once ? { once } : {}) }).catch(() => false as const)
     // A refusal already told the person what happened: no second dialog, and the picture is put back.
     if (sent === SEND_REFUSED) {
+      once?.onReceipt({ kind: 'refused', id: once.id, reason: 'send_refused' })
       restorePicture()
       return false
     }
@@ -221,9 +225,11 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
       setCreatedByCall(sent)
     }
     // The chat didn't open, or was left while it opened: the call says the words didn't go.
+    // Classic once already owns recovery in VoiceCall (refused / unknown); a "Try again"
+    // toast would invite blind resend and a second durable row. Non-once keeps the toast.
     if (sent === false) {
       restorePicture()
-      tell(t('That didn’t reach the chat. Try again.'))
+      if (!once) tell(t('That didn’t reach the chat. Try again.'))
     }
     return sent !== false
   }
@@ -235,6 +241,35 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
   // the chat can open before it does (desktop#529: a send still in flight never claims another chat).
   const [createdByCall, setCreatedByCall] = useState<string | null>(null)
   const callSay = (words: string) => void sayToChat(words, callSent.current)
+  /** Classic voice only: freeze binding at end-of-speech (before STT); one submit; resolves with what is proven. */
+  const bindingNow = () => ({ profile, chatId: callChat.current.chatId, liveId: liveIdRef.current ?? null, generation: callGeneration.current })
+  const liveIdRef = useRef(liveId)
+  liveIdRef.current = liveId
+  const callGeneration = useRef(0)
+  useEffect(() => {
+    callGeneration.current++
+  }, [calling, callMode])
+  /** Call at end-of-speech: freezes profile/chat/liveId/generation before transcription or upload. */
+  const beginSayOnce = (): ((words: string) => Promise<DeliveryReceipt>) => {
+    const id = newDeliveryId()
+    const bound = bindingNow()
+    const fromCall = callSent.current
+    return (words: string) =>
+      new Promise(resolve => {
+        let done = false
+        const report = (r: DeliveryReceipt) => {
+          if (done) return
+          done = true
+          console.info(receiptLog(r, Date.now()))
+          resolve(r)
+        }
+        void sayToChat(words, fromCall, {
+          id,
+          stillBound: () => callSent.current === fromCall && callChat.current.calling && sameBinding(bound, bindingNow()),
+          onReceipt: report
+        }).then(() => report({ kind: 'unknown', id }))
+      })
+  }
   const pictureControls = (
     <CallPictureControls
       waiting={callPicture}
@@ -356,6 +391,7 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
         pictureControls={pictureControls}
         profile={profile}
         onSay={callSay}
+        onBeginSayOnce={beginSayOnce}
         running={running}
         turnsDone={turnsDone}
         lastReply={lastReply}

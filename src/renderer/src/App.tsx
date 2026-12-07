@@ -1,4 +1,5 @@
 import { ROOM_RULES_CAPABILITY } from './state/roomChoices'
+import type { SendOpts } from './state/classicDelivery'
 import { ROOM_LEAVE_CAPABILITY } from './state/roomCopies'
 import { isPanePick, notificationTitleFor } from './state/notifications'
 import { ROOM_FILES_CAPABILITY, ROOM_FILES_LINKED_CAPABILITY, ROOM_FILE_PICTURES_CAPABILITY } from './state/roomFiles'
@@ -941,7 +942,7 @@ function Shell({
     (callTarget.profile ?? 'default') === (selected.profile ?? 'default') &&
     (callTarget.id ? callTarget.id === selected.id : !selected.id && callTarget.draft === selected.draft)
   const mainCallSend = useCallback(
-    async (text: string, attachments: StagedAttachment[], options: { takeOver?: boolean; spoken?: boolean }) => {
+    async (text: string, attachments: StagedAttachment[], options: SendOpts) => {
       const created = await send(text, attachments, undefined, options)
       return created === false ? false : created ?? true
     },
@@ -971,7 +972,7 @@ function Shell({
   // The call's sends while its chat is off screen keep what the composer's add: a tagged bot's note, and a bot
   // chat's refusal to reset with attachments. A slash command is refused with a line saying where it works:
   // its new chat, model sheet and prefill are the chat on screen's, never the call's (desktop#804).
-  const offScreenCallSend = async (text: string, attachments: StagedAttachment[], options: { takeOver?: boolean; spoken?: boolean }) => {
+  const offScreenCallSend = async (text: string, attachments: StagedAttachment[], options: SendOpts) => {
     // The roster may load after the call starts: decide from today's bots, not the start's snapshot.
     const botChat = callTarget?.botChat === true || !!callTarget?.id && !!roster.bots?.some(bot => bot.botChatId === callTarget.id)
     const refusal = offScreenCallRefusal(botChat, attachments, text)
@@ -1990,7 +1991,7 @@ function Shell({
   const [sendNow, setSendNow] = useState(0)
   const commands = useCommands(selected.profile ?? chatProfile ?? undefined, connected)
   const onSend = useCallback(
-    async (text: string, attachments: StagedAttachment[] = [], options: { takeOver?: boolean; spoken?: boolean } = {}) => {
+    async (text: string, attachments: StagedAttachment[] = [], options: SendOpts = {}) => {
       let created: string | null | false
       // The draft the send started in: if another chat opens before the RPC returns, its id lands there instead.
       const startedDraft = selected.draft

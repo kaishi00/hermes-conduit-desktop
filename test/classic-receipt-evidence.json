@@ -1,0 +1,38 @@
+{
+  "submit": {
+    "result": {
+      "admission_id": "f9bff804c14e430b866f9016e3b68424",
+      "ref": {
+        "profile_id": "/private/var/folders/8_/c768qd_167d67f269f_qkkvr0000gn/T/pytest-of-randy/pytest-573/test_classic_attempt_id_round_0/state",
+        "session_id": "local-57d6ea1c67b24e22b57cebd9e53dd7c9c6732354393e41ef403248cf80875b29"
+      },
+      "sequence": 1,
+      "status": "queued",
+      "outcome": null,
+      "authority_epoch": 1,
+      "execution_generation": null
+    }
+  },
+  "admission_id": "f9bff804c14e430b866f9016e3b68424",
+  "session_id": "local-57d6ea1c67b24e22b57cebd9e53dd7c9c6732354393e41ef403248cf80875b29",
+  "tables_present": [
+    "messages",
+    "session_admissions"
+  ],
+  "admissions": [
+    {
+      "admission_id": "f9bff804c14e430b866f9016e3b68424",
+      "request_id": "cv-test-classic-receipt-001",
+      "status": "terminal",
+      "target_session_id": "local-57d6ea1c67b24e22b57cebd9e53dd7c9c6732354393e41ef403248cf80875b29"
+    }
+  ],
+  "user_rows": [
+    {
+      "id": 1,
+      "role": "user",
+      "content_len": 21,
+      "has_probe_text": true
+    }
+  ]
+}
