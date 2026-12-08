@@ -132,7 +132,11 @@ export function PageFrame({
       if (storage && call && typeof call === 'object' && typeof call.id === 'number') {
         const id = call.id
         // The page's origin is opaque (a sandboxed frame), so the answer is addressed to its window, not an origin.
-        void storage.answer(call).then(answer => from.postMessage({ conduitPageStorageReply: { id, ...answer } }, '*'))
+        void storage
+          .answer(call)
+          .then(answer => from.postMessage({ conduitPageStorageReply: { id, ...answer } }, '*'))
+          // The frame went while its call was answered: nobody is left to tell.
+          .catch(() => undefined)
       }
     }
     window.addEventListener('message', listen)

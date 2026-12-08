@@ -205,7 +205,8 @@ export function splitReply(text: string, boards?: ReadonlySet<string>): ReplyBlo
   }
   let fence: string | null = null
   const lines = text.split('\n')
-  const table = left ? tableLines(lines) : null
+  const pagesNamed = text.includes('::page{')
+  const table = left || pagesNamed ? tableLines(lines) : null
   for (let index = 0; index < lines.length; index++) {
     const rawLine = lines[index]!
     const fenceMatch = /^\s*(```+|~~~+)/.exec(rawLine)
@@ -249,7 +250,7 @@ export function splitReply(text: string, boards?: ReadonlySet<string>): ReplyBlo
       if (after) run.push(after)
       continue
     }
-    const live = trimmed.startsWith('>') || !trimmed.includes('::page{') ? [] : pageDirectives(trimmed)
+    const live = trimmed.startsWith('>') || !trimmed.includes('::page{') || table?.has(index) ? [] : pageDirectives(trimmed)
     if (live.length) {
       // The words around a Live Page stay around it; each of them may deliver files of its own.
       let cursor = 0

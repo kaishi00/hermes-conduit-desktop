@@ -131,6 +131,8 @@ function usePageAddress(store: PageStore, id: string, version: number | null, re
       try {
         const html = parseHtml(await httpFor(store)('GET', pagesPath(store.profile, id, 'html', undefined, version)))
         if (!html) throw new Error(t('Update the Conduit plugin'))
+        // A read that Reload or another version overtook takes none of the 40 addresses the main process keeps.
+        if (!live) return
         const url = await window.conduit.pageUrl(html, true)
         if (!live) return
         setLoaded(url ? { url, version } : { failed: t('This page is too large to show here.') })
@@ -149,8 +151,9 @@ function usePageAddress(store: PageStore, id: string, version: number | null, re
 }
 
 /** One storage per page shown, kept while its view lives, so a redraw doesn't hand the frame a new one. */
-function usePageStorage(store: PageStore, id: string, readOnly: boolean): PageStorage {
-  const key = `${storeKey(store)}\u0000${id}\u0000${readOnly ? 'r' : 'w'}`
+function usePageStorage(store: PageStore, id: string, readOnly: boolean, epoch = 0): PageStorage {
+  // `epoch`: a card's count of full screen visits, so it reads again what the page saved there.
+  const key = `${storeKey(store)}\u0000${id}\u0000${readOnly ? 'r' : 'w'}\u0000${epoch}`
   // eslint-disable-next-line react-hooks/exhaustive-deps
   return useMemo(() => new PageStorage(id, store.profile, httpFor(store), readOnly), [key])
 }
@@ -187,19 +190,27 @@ export function LivePageFull({
   const [version, setVersion] = useState<number | null>(first)
   const [reads, setReads] = useState(0)
   const [meta, setMeta] = useState<PageMeta | null>(null)
+  const [metaFailed, setMetaFailed] = useState(false)
   const loaded = usePageAddress(store, id, version, reads)
   useEffect(() => {
     let live = true
+    setMetaFailed(false)
     void httpFor(store)('GET', pagesPath(store.profile, id))
-      .then(response => live && setMeta(parseMeta(response)))
-      .catch(() => undefined)
+      .then(response => {
+        if (!live) return
+        const read = parseMeta(response)
+        setMeta(read)
+        setMetaFailed(!read)
+      })
+      .catch(() => live && setMetaFailed(true))
     return () => {
       live = false
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [storeKey(store), id, reads])
   // An older version than the current one only reads its data; until the versions are read, a named one is older.
-  const older = version !== null && (meta ? version < meta.current : true)
+  // When they can't be read, the page isn't held read-only for it: the version a reply names is most often the current one.
+  const older = version !== null && (meta ? version < meta.current : !metaFailed)
   const storage = usePageStorage(store, id, older)
   const versions = meta?.versions ?? []
   const shown = version ?? meta?.current ?? null
@@ -284,7 +295,9 @@ export function LivePageCard({ page }: { page: PageDirective }) {
   const profile = useContext(PictureProfile)
   const store = useMemo<PageStore>(() => ({ host: null, profile: profile ?? 'default' }), [profile])
   const loaded = usePageAddress(store, page.id, page.version, 0)
-  const storage = usePageStorage(store, page.id, page.version !== null)
+  // Back from full screen, the card's frame loads again: with a new storage, so it shows what was saved there.
+  const [visits, setVisits] = useState(0)
+  const storage = usePageStorage(store, page.id, page.version !== null, visits)
   const [title, setTitle] = useState<string | null>(null)
   useEffect(() => {
     let live = true
@@ -310,10 +323,14 @@ export function LivePageCard({ page }: { page: PageDirective }) {
           id={page.id}
           title={name}
           first={page.version}
-          onClose={close}
+          onClose={() => {
+            setVisits(count => count + 1)
+            close()
+          }}
           onAll={
             here.onAll
               ? () => {
+                  setVisits(count => count + 1)
                   close()
                   here.onAll!()
                 }

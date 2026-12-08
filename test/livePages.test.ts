@@ -96,6 +96,9 @@ describe('::page in a reply', () => {
     expect(splitReply('> ::page{id="habits"}')).toEqual([{ kind: 'markdown', text: '> ::page{id="habits"}' }])
     expect(splitReply('```\n::page{id="habits"}\n```')).toEqual([{ kind: 'markdown', text: '```\n::page{id="habits"}\n```' }])
     expect(splitReply('::page{id="NOPE"}')).toEqual([{ kind: 'markdown', text: '::page{id="NOPE"}' }])
+    // A table's row keeps its cells: the directive stays text there, as a board's line does.
+    const table = '| Page | Card |\n| --- | --- |\n| Habits | ::page{id="habits"} |'
+    expect(splitReply(table)).toEqual([{ kind: 'markdown', text: table }])
   })
 })
 
