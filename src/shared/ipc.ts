@@ -51,6 +51,8 @@ export interface WakeModelsState {
   /** Null until Vosk's list is read, or when it couldn't be. */
   choices: WakeModelChoice[] | null
   installed: { lang: string; name: string; label: string } | null
+  /** The folder the listener's engine keeps the installed model in (IndexedDB), or null without one: every other folder there is deleted (issue 1462). */
+  copy: string | null
   downloading: { lang: string; received: number; total?: number } | null
   error?: string
   /** The listener as it last reported. */
@@ -277,6 +279,8 @@ export interface ConduitApi {
   /** The wake phrase: its offline model and the listener (hidden window, on this computer only). */
   wake: {
     models(): Promise<WakeModelsState>
+    /** WakeModelsState's `copy`, without reading Vosk's list: asked when Conduit opens, to delete the copies an earlier version left. */
+    modelCopy(): Promise<string | null>
     download(lang: string): Promise<void>
     cancelDownload(): void
     remove(): Promise<void>
@@ -422,7 +426,8 @@ export interface ConduitApi {
    * 'saved', 'cancelled', or what went wrong.
    */
   saveChatExport(id: string, profile: string | undefined, title: string): Promise<string>
-  signIn(request: SignInRequest): Promise<{ ok: true } | { ok: false; error: string }>
+  /** `movedFrom`: the saved host that signed in again in its place, its address on the other scheme before (shared/hostAddress.ts). */
+  signIn(request: SignInRequest): Promise<{ ok: true; movedFrom?: string } | { ok: false; error: string }>
   cancelSignIn(): Promise<void>
   /** Edit Connection: the open host signs in again at a new address or with a new sign-in, in its place. */
   editHost(from: string, request: SignInRequest): Promise<{ ok: true; url: string } | { ok: false; error: string; savedAs?: string }>
@@ -877,7 +882,8 @@ export const IPC = {
   wakeHeard: 'conduit:wake-heard',
   wakeListener: 'conduit:wake-listener',
   /** The listener window's own: its model, its phrases, and what it hears. */
-  wakeModelBytes: 'conduit:wake-model-bytes',
+  wakeModelCopy: 'conduit:wake-model-copy',
+  wakeModelUrl: 'conduit:wake-model-url',
   wakePhrases: 'conduit:wake-phrases',
   wakeReport: 'conduit:wake-report',
   deviceReports: 'conduit:device-reports',
