@@ -110,6 +110,7 @@ import { useChat } from './state/useChat'
 import { useChatList } from './state/useChatList'
 import { askedInChat, chatIdsOf, rowCards, unmatchedWaiting, type WaitingRow } from './state/needsYou'
 import { useRequests, useWaiting } from './state/useNeedsYou'
+import { waitingProfileNames } from './state/needsYou'
 import { clearExpired, useExpiredQuestions } from './state/expiredQuestions'
 import {
   askNotification,
@@ -2345,7 +2346,8 @@ function Shell({
 
   // Needs you: the requests this window holds, and every profile's waiting list.
   const requests = useRequests()
-  const profiles = useMemo(() => [...new Set((list.rows ?? []).map(r => r.profile ?? ''))].sort(), [list.rows])
+  // Every bot is read, not only those with a listed chat: a bot whose chats are all archived still has asks.
+  const profiles = useMemo(() => waitingProfileNames(list.rows ?? [], roster.bots, roster.hidden), [list.rows, roster.bots, roster.hidden])
   const waiting = useWaiting(connected, profiles)
   const waitingRows = useMemo(() => unmatchedWaiting(waiting.rows, requests), [waiting.rows, requests])
   // The open chat's questions that wait past their turn, drawn over its transcript.

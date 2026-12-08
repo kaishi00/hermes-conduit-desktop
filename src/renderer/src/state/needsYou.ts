@@ -358,3 +358,14 @@ export function chatIdsOf(sessionId: string, storedId: string | null | undefined
   for (const row of rows) if (row.sessionIds.includes(sessionId)) for (const id of row.sessionIds) if (id && id !== sessionId) ids.add(id)
   return [...ids]
 }
+
+/** The profiles whose waiting lists are read: every bot (hidden ones too) and every profile a listed chat names. */
+export function waitingProfileNames(
+  rows: readonly { profile?: string }[],
+  bots: readonly { name: string; isDefault: boolean }[] | null,
+  hidden: readonly { name: string; isDefault: boolean }[] = []
+): string[] {
+  const names = new Set<string>(rows.map(r => r.profile ?? ''))
+  for (const bot of [...(bots ?? []), ...hidden]) names.add(bot.isDefault ? '' : bot.name)
+  return [...names].sort()
+}

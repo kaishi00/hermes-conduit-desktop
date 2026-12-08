@@ -175,3 +175,12 @@ describe('one profile failing', () => {
     expect(listAvailable(['a', 'b'], new Set(['a', 'b']))).toBe(false)
   })
 })
+
+describe('an archived chat does not hide an open ask', () => {
+  it('reads a bot whose chats are all archived (no listed row)', async () => {
+    const { waitingProfileNames } = await import('../src/renderer/src/state/needsYou')
+    const bots = [{ name: 'default', isDefault: true }, { name: 'op', isDefault: false }]
+    expect(waitingProfileNames([{ profile: '' }], bots)).toEqual(['', 'op'])
+    expect(waitingProfileNames([], null)).toEqual([])
+  })
+})
