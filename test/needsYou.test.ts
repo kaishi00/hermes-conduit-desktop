@@ -165,3 +165,13 @@ describe('the waiting list', () => {
     expect(block).toContain('- P6: «Timed» A yes or no.')
   })
 })
+
+describe('one profile failing', () => {
+  it('keeps the list available while any profile still answers', async () => {
+    const { listAvailable, isMissingList } = await import('../src/renderer/src/state/needsYou')
+    expect(isMissingList('HTTP 404 Not Found')).toBe(true)
+    expect(isMissingList('timeout')).toBe(false)
+    expect(listAvailable(['a', 'op', 'b'], new Set(['b']))).toBe(true)
+    expect(listAvailable(['a', 'b'], new Set(['a', 'b']))).toBe(false)
+  })
+})

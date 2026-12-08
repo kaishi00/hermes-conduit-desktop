@@ -50,6 +50,14 @@ export interface WaitingRow {
   decision?: { requestId: string; questions: ClarifyQuestion[] }
 }
 
+/** Whether a failed read means the profile has no waiting list (404), not a passing fault. */
+export const isMissingList = (message: string) => /\b404\b|Not Found/i.test(message)
+
+/** The list is unavailable only when every profile it reads answered 404; one failing profile never hides the rest. */
+export function listAvailable(names: readonly string[], missing: ReadonlySet<string>): boolean {
+  return names.length === 0 || names.some(name => !missing.has(name))
+}
+
 export function waitingPath(profile?: string): string {
   return profile ? `${WAITING_PATH}?profile=${encodeURIComponent(profile)}` : WAITING_PATH
 }

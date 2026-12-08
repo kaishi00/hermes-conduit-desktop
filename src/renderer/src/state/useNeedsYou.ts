@@ -3,7 +3,7 @@ import { gateway } from '../gateway'
 import { isNeedsYouRequest, type PendingRequest } from '../../../shared/ipc'
 import { noteRequests, takeCancel } from './expiredQuestions'
 import { WAITING_CHANGED } from './lockAnswer'
-import { WAITING_POLL_MS, waitingFromResponse, waitingPath, type WaitingRow } from './needsYou'
+import { WAITING_POLL_MS, isMissingList, listAvailable, waitingFromResponse, waitingPath, type WaitingRow } from './needsYou'
 
 /** The approvals and questions waiting on this window, as the main process holds them; `all` adds the screen install's sudo asks. */
 export function useRequests(all = false): PendingRequest[] {
@@ -29,29 +29,31 @@ export function useRequests(all = false): PendingRequest[] {
 
 /**
  * Every profile's waiting list from the Conduit plugin, read every 20 s
- * while the window is on screen and when a turn ends. A host without the
- * plugin (or one too old for the list) answers 404 once and isn't asked again.
+ * while the window is on screen and when a turn ends. A profile that answers 404 shows nothing
+ * of its own and is asked again each read; the list is unavailable only when every profile 404s.
  */
 export function useWaiting(connected: boolean, profiles: readonly string[]) {
   const [rows, setRows] = useState<WaitingRow[]>([])
   const [available, setAvailable] = useState(true)
-  const unavailable = useRef(false)
+  const missing = useRef(new Set<string>())
   const byProfile = useRef(new Map<string, WaitingRow[]>())
   const profileKey = profiles.join('\n')
 
   const read = useCallback(async () => {
-    if (unavailable.current || document.hidden) return
+    if (document.hidden) return
     const names = profileKey ? profileKey.split('\n') : ['']
     await Promise.all(
       names.map(async name => {
         try {
           const body = await gateway.http('GET', waitingPath(name || undefined))
           byProfile.current.set(name, waitingFromResponse(body, name || undefined))
+          missing.current.delete(name)
         } catch (e) {
           const message = e instanceof Error ? e.message : String(e)
-          if (/\b404\b|Not Found/i.test(message)) {
-            unavailable.current = true
-            setAvailable(false)
+          // One profile's 404 hides only that profile, and it is asked again on the next read.
+          if (isMissingList(message)) {
+            missing.current.add(name)
+            byProfile.current.delete(name)
           }
           // Otherwise quiet: the profile keeps what it showed.
         }
@@ -59,6 +61,7 @@ export function useWaiting(connected: boolean, profiles: readonly string[]) {
     )
     for (const name of [...byProfile.current.keys()]) if (!names.includes(name)) byProfile.current.delete(name)
     const all = [...byProfile.current.values()].flat().sort((a, b) => b.at - a.at)
+    setAvailable(listAvailable(names, missing.current))
     setRows(all)
   }, [profileKey])
 
@@ -88,5 +91,5 @@ export function useWaiting(connected: boolean, profiles: readonly string[]) {
     }
   }, [connected, read])
 
-  return { rows: available ? rows : [], available, refresh: read }
+  return { rows, available, refresh: read }
 }
