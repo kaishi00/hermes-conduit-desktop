@@ -226,6 +226,20 @@ const sendOrder = (http: Http, name: string, ids: string[] | undefined) =>
   }).catch(() => undefined)
 
 /**
+ * Drops seen per `(host, profile)` in this window. A drop of a chat the saved
+ * order does not hold yet writes nothing (`without` hands the same orders back),
+ * so the launch read compares this count as well as the order: an unpin made
+ * while the read is in flight is kept even then (issue 1444).
+ */
+const dropCounts = new Map<string, number>()
+const dropSlot = (targetHost: string, profile: string) => `${targetHost}\u001f${profile}`
+function noteDrop(targetHost: string, profile: string): void {
+  const key = dropSlot(targetHost, profile)
+  dropCounts.set(key, (dropCounts.get(key) ?? 0) + 1)
+}
+const dropsOf = (targetHost: string, profile: string): number => dropCounts.get(dropSlot(targetHost, profile)) ?? 0
+
+/**
  * A chat unpinned or archived from outside the list (the open chat's header
  * menu) leaves the saved order as one unpinned from its row does, so pinning
  * it again puts it on top (desktop#503): saved here, sent to the host when
@@ -233,6 +247,8 @@ const sendOrder = (http: Http, name: string, ids: string[] | undefined) =>
  */
 export function dropFromSavedOrder(host: string, row: ChatRow, http: Http): void {
   const orders = loadOrders(host)
+  const profile = profileOf(row)
+  noteDrop(host, profile)
   const next = without(orders, row)
   const combined = loadCombinedOrder()
   const cKey = combinedMixedKey(row, host)
@@ -241,7 +257,6 @@ export function dropFromSavedOrder(host: string, row: ChatRow, http: Http): void
   if (next === orders && !combinedChanged) return
   if (next !== orders) saveOrders(host, next)
   if (combinedChanged) saveCombinedOrder(nextCombined)
-  const profile = profileOf(row)
   if ((orders.byProfile[profile] ?? []).length !== (next.byProfile[profile] ?? []).length) sendOrder(http, row.profile || profile, next.byProfile[profile])
   window.dispatchEvent(new CustomEvent(ORDERS_CHANGED, { detail: host }))
 }
@@ -317,10 +332,12 @@ export function usePinnedOrder(
       // unpin while it is in flight makes the answer older than that copy, so it is
       // dropped rather than reverted to (issue 1444).
       const askedAt = loadOrders(host).byProfile[profile]
+      const askedDrops = dropsOf(host, profile)
       http('GET', prefsPath(nameOf(host, profile))).then(
         response => {
           const ids = hostOrder(response)
           if (!live || !ids) return
+          if (askedDrops !== dropsOf(host, profile)) return
           if (!sameIds(askedAt, loadOrders(host).byProfile[profile])) return
           setOrders(current => {
             const mine = current.byProfile[profile] ?? []
@@ -364,10 +381,12 @@ export function usePinnedOrder(
       otherAsked.current.add(slot)
       // Same fence as the active host: an answer that predates a local write is dropped (issue 1444).
       const askedAt = loadOrders(otherHost).byProfile[profile]
+      const askedDrops = dropsOf(otherHost, profile)
       otherHttp(otherHost, 'GET', prefsPath(nameOf(otherHost, profile))).then(
         response => {
           const ids = hostOrder(response)
           if (!live || !ids) return
+          if (askedDrops !== dropsOf(otherHost, profile)) return
           if (!sameIds(askedAt, loadOrders(otherHost).byProfile[profile])) return
           setOtherOrders(current => {
             const existing = current[otherHost] ?? loadOrders(otherHost)
@@ -430,6 +449,9 @@ export function usePinnedOrder(
   const drop = useCallback(
     (row: ChatRow) => {
       const targetHost = rowHostOf(row, host)
+      // Counted even when the order does not hold the chat: a launch read in flight
+      // must not put it back (issue 1444).
+      noteDrop(targetHost, profileOf(row))
       const prev = targetHost === host ? orders : (otherOrders[targetHost] ?? loadOrders(targetHost))
       const next = without(prev, row)
       if (next !== prev) {
