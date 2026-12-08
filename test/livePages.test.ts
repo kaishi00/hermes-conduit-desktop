@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from 'vitest'
 import {
+  PageData,
   PageStorage,
   matchingRows,
   ownStores,
@@ -193,6 +194,29 @@ describe('a Live Page’s storage', () => {
     expect(await live.answer({ op: 'set', key: 'count', value: 'not json' })).toEqual({ ok: false, error: 'bad_request' })
     expect(await live.answer({ op: 'set', key: 'big', value: JSON.stringify('x'.repeat(256 * 1024)) })).toEqual({ ok: false, error: 'too_large' })
     expect(calls.filter(call => !call.startsWith('GET'))).toEqual([])
+  })
+
+  it('shares a page’s data between its views, a read waiting for a change still on its way', async () => {
+    let saved: (() => void) | undefined
+    const kept: Record<string, unknown> = { count: 1 }
+    const http: PageHttp = async (method, _path, body) => {
+      if (method === 'GET') return { ok: true, data: { ...kept } }
+      await new Promise<void>(resolve => (saved = resolve))
+      kept.count = (body as { value: unknown }).value
+      return { ok: true }
+    }
+    const data = new PageData('habits', undefined, http)
+    const full = new PageStorage(data)
+    const card = new PageStorage(data, true)
+    expect(await card.answer({ op: 'get', key: 'count' })).toEqual({ ok: true, value: '1' })
+    const writing = full.answer({ op: 'set', key: 'count', value: '2' })
+    // The card's frame loads again while the save is still on its way.
+    const read = card.answer({ op: 'get', key: 'count' })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    saved!()
+    expect(await writing).toEqual({ ok: true, value: null })
+    expect(await read).toEqual({ ok: true, value: '2' })
+    expect(await card.answer({ op: 'set', key: 'count', value: '3' })).toEqual({ ok: false, error: 'read_only' })
   })
 
   it('tells a page the host no longer has that it is gone', async () => {

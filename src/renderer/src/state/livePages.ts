@@ -220,20 +220,86 @@ const refusalOf = (error: unknown): StorageRefusal => {
 }
 
 /**
- * One open page's storage: its data read from the host once, answered from
- * here, and changed on the host first, so what shows is what the host took.
- * An older version reads the page's data but can't change it.
+ * A page's data as its views share it: read from the host once, changed on the
+ * host first, so what it holds is what the host took. A reply's card and its
+ * full screen view hold the same one, so the card shows what was saved full
+ * screen; a read waits for the changes still on their way.
  */
-export class PageStorage {
+export class PageData {
   private data: Record<string, unknown> | null = null
   private reading: Promise<Record<string, unknown>> | null = null
+  private changes: Promise<unknown> = Promise.resolve()
 
   constructor(
     readonly pageId: string,
     private readonly profile: string | undefined,
-    private readonly http: PageHttp,
-    readonly readOnly = false
+    private readonly http: PageHttp
   ) {}
+
+  /** The data, once every change asked before this has landed or failed. */
+  async read(): Promise<Record<string, unknown>> {
+    await this.changes.catch(() => undefined)
+    return this.loaded()
+  }
+
+  /** One change, after the ones before it: the host first, then the copy here. */
+  change(key: string, value?: { value: unknown }): Promise<void> {
+    const done = this.changes
+      .catch(() => undefined)
+      .then(async () => {
+        const data = await this.loaded()
+        if (value) {
+          await this.http('PUT', pagesPath(this.profile, this.pageId, 'data', key), value)
+          data[key] = value.value
+        } else {
+          await this.http('DELETE', pagesPath(this.profile, this.pageId, 'data', key))
+          delete data[key]
+        }
+      })
+    this.changes = done
+    return done
+  }
+
+  /** Read from the host the first time it's asked for; calls that ask together share the read. */
+  private loaded(): Promise<Record<string, unknown>> {
+    if (this.data) return Promise.resolve(this.data)
+    this.reading ??= this.http('GET', pagesPath(this.profile, this.pageId, 'data'))
+      .then(response => {
+        const data = isRow(response) && isRow(response.data) ? { ...response.data } : {}
+        this.data = data
+        return data
+      })
+      .finally(() => {
+        this.reading = null
+      })
+    return this.reading
+  }
+}
+
+/**
+ * One view's storage over a page's data. An older version, or the version a
+ * reply named, reads the data but can't change it.
+ */
+export class PageStorage {
+  private readonly data: PageData
+
+  constructor(pageId: string, profile: string | undefined, http: PageHttp, readOnly?: boolean)
+  constructor(data: PageData, readOnly?: boolean)
+  constructor(first: string | PageData, second?: string | boolean, http?: PageHttp, third = false) {
+    if (first instanceof PageData) {
+      this.data = first
+      this.readOnly = second === true
+    } else {
+      this.data = new PageData(first, second as string | undefined, http!)
+      this.readOnly = third
+    }
+  }
+
+  readonly readOnly: boolean
+
+  get pageId(): string {
+    return this.data.pageId
+  }
 
   /** One call from the page: the JSON text its promise resolves with (null for nothing), or the code it rejects with. */
   async answer(message: unknown): Promise<StorageAnswer> {
@@ -249,10 +315,10 @@ export class PageStorage {
     const key = message.key
     switch (message.op) {
       case 'keys':
-        return JSON.stringify(Object.keys(await this.loaded()).sort())
+        return JSON.stringify(Object.keys(await this.data.read()).sort())
       case 'get': {
         if (!isDataKey(key)) throw new Refused('bad_key')
-        const data = await this.loaded()
+        const data = await this.data.read()
         return Object.prototype.hasOwnProperty.call(data, key) ? JSON.stringify(data[key]) : null
       }
       case 'set': {
@@ -266,36 +332,17 @@ export class PageStorage {
         } catch {
           throw new Refused('bad_request')
         }
-        const data = await this.loaded()
-        await this.http('PUT', pagesPath(this.profile, this.pageId, 'data', key), { value })
-        data[key] = value
+        await this.data.change(key, { value })
         return null
       }
       case 'remove': {
         if (!isDataKey(key)) throw new Refused('bad_key')
         if (this.readOnly) throw new Refused('read_only')
-        const data = await this.loaded()
-        await this.http('DELETE', pagesPath(this.profile, this.pageId, 'data', key))
-        delete data[key]
+        await this.data.change(key)
         return null
       }
       default:
         throw new Refused('bad_request')
     }
-  }
-
-  /** The page's data, read from the host the first time it's asked for; calls that ask together share the read. */
-  private loaded(): Promise<Record<string, unknown>> {
-    if (this.data) return Promise.resolve(this.data)
-    this.reading ??= this.http('GET', pagesPath(this.profile, this.pageId, 'data'))
-      .then(response => {
-        const data = isRow(response) && isRow(response.data) ? { ...response.data } : {}
-        this.data = data
-        return data
-      })
-      .finally(() => {
-        this.reading = null
-      })
-    return this.reading
   }
 }

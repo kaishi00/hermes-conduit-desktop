@@ -17,6 +17,7 @@ import { hostName } from '../state/hostNames'
 import { KEPT_PROFILES_MAX_AGE_MS, profileNames } from '../state/keptHosts'
 import {
   PAGES_CAPABILITY,
+  PageData,
   PageStorage,
   matchingRows,
   pageRows,
@@ -151,11 +152,15 @@ function usePageAddress(store: PageStore, id: string, version: number | null, re
 }
 
 /** One storage per page shown, kept while its view lives, so a redraw doesn't hand the frame a new one. */
-function usePageStorage(store: PageStore, id: string, readOnly: boolean, epoch = 0): PageStorage {
-  // `epoch`: a card's count of full screen visits, so it reads again what the page saved there.
-  const key = `${storeKey(store)}\u0000${id}\u0000${readOnly ? 'r' : 'w'}\u0000${epoch}`
+function usePageStorage(data: PageData, readOnly: boolean): PageStorage {
+  return useMemo(() => new PageStorage(data, readOnly), [data, readOnly])
+}
+
+/** A page's data for the views of one card or one opened row: they share it, so each shows what the other saved. */
+function usePageData(store: PageStore, id: string): PageData {
+  const key = `${storeKey(store)}\u0000${id}`
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  return useMemo(() => new PageStorage(id, store.profile, httpFor(store), readOnly), [key])
+  return useMemo(() => new PageData(id, store.profile, httpFor(store)), [key])
 }
 
 // --- A page over the window ---------------------------------------------------------
@@ -177,6 +182,7 @@ export function LivePageFull({
   id,
   title,
   first = null,
+  data: given,
   onClose,
   onAll
 }: {
@@ -184,9 +190,13 @@ export function LivePageFull({
   id: string
   title: string
   first?: number | null
+  /** A reply's card's data, so the card shows what the page saves here. */
+  data?: PageData
   onClose: () => void
   onAll?: () => void
 }) {
+  const own = usePageData(store, id)
+  const data = given ?? own
   const [version, setVersion] = useState<number | null>(first)
   // The version a reply named is shown as it was, read-only even when it's the current one, as the reply's
   // card shows it (the phone's rule); picking a version in the menu ends that.
@@ -214,7 +224,7 @@ export function LivePageFull({
   // An older version than the current one only reads its data; until the versions are read, a named one is older.
   // When they can't be read, the page isn't held read-only for it: the version a reply names is most often the current one.
   const older = named || (version !== null && (meta ? version < meta.current : !metaFailed))
-  const storage = usePageStorage(store, id, older)
+  const storage = usePageStorage(data, older)
   const versions = meta?.versions ?? []
   const shown = version ?? meta?.current ?? null
   const url = loaded && 'url' in loaded ? loaded.url : undefined
@@ -301,9 +311,9 @@ export function LivePageCard({ page }: { page: PageDirective }) {
   const profile = useContext(PictureProfile)
   const store = useMemo<PageStore>(() => ({ host: null, profile: profile ?? 'default' }), [profile])
   const loaded = usePageAddress(store, page.id, page.version, 0)
-  // Back from full screen, the card's frame loads again: with a new storage, so it shows what was saved there.
-  const [visits, setVisits] = useState(0)
-  const storage = usePageStorage(store, page.id, page.version !== null, visits)
+  // Its full screen view shares the data: back from there, the card's frame loads again and shows what was saved.
+  const data = usePageData(store, page.id)
+  const storage = usePageStorage(data, page.version !== null)
   const [title, setTitle] = useState<string | null>(null)
   useEffect(() => {
     let live = true
@@ -329,14 +339,11 @@ export function LivePageCard({ page }: { page: PageDirective }) {
           id={page.id}
           title={name}
           first={page.version}
-          onClose={() => {
-            setVisits(count => count + 1)
-            close()
-          }}
+          data={data}
+          onClose={close}
           onAll={
             here.onAll
               ? () => {
-                  setVisits(count => count + 1)
                   close()
                   here.onAll!()
                 }
