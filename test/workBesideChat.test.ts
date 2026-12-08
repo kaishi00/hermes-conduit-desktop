@@ -118,7 +118,7 @@ async function draw(props: Record<string, unknown>) {
   await act(async () => {
     root.render(createElement(BesideChatPane, { chat: { id: 's1', profile: 'carl' }, host: 'h', sessionAuthority: false, connected: true, author: 'Carl', ...props }))
   })
-  return { host, root }
+  return { host, root, BesideChatPane }
 }
 
 describe('a workstream in its Bot Chat’s Work panel (issue 3771)', () => {
@@ -329,6 +329,41 @@ describe('the pane’s composer chips', () => {
     act(() => host.querySelector<HTMLButtonElement>('.composer button.send')!.click())
     await settle()
     expect(host.querySelector('[data-testid="model-picker"]')).not.toBeNull()
+    act(() => root.unmount())
+  })
+
+  it('keeps the context ring as a disabled button while disconnected, as the column does', async () => {
+    const { host, root } = await draw({ onBack: vi.fn(), onOpenChat: vi.fn(), connected: false })
+    const chip = host.querySelector<HTMLButtonElement>('.composer .context-chip')
+    expect(chip).not.toBeNull()
+    expect(chip?.tagName).toBe('BUTTON')
+    expect(chip?.disabled).toBe(true)
+    act(() => root.unmount())
+  })
+
+  it('closes its panels when the pane’s chat changes', async () => {
+    const { host, root, BesideChatPane } = await draw({ onBack: vi.fn(), onOpenChat: vi.fn() })
+    const pane = (id: string) =>
+      createElement(BesideChatPane, {
+        chat: { id, profile: 'carl' },
+        host: 'h',
+        sessionAuthority: false,
+        connected: true,
+        author: 'Carl',
+        onBack: vi.fn(),
+        onOpenChat: vi.fn()
+      })
+    act(() => host.querySelector<HTMLButtonElement>('.composer .model-chip')!.click())
+    expect(host.querySelector('[data-testid="model-picker"]')).not.toBeNull()
+    // Swap or open another chat in the pane: the panel was the old chat's.
+    await act(async () => root.render(pane('s2')))
+    expect(host.querySelector('[data-testid="model-picker"]')).toBeNull()
+    expect(host.querySelector('[data-testid="context-panel"]')).toBeNull()
+    act(() => host.querySelector<HTMLButtonElement>('.composer .context-chip')!.click())
+    expect(host.querySelector('[data-testid="context-panel"]')).not.toBeNull()
+    await act(async () => root.render(pane('s3')))
+    expect(host.querySelector('[data-testid="model-picker"]')).toBeNull()
+    expect(host.querySelector('[data-testid="context-panel"]')).toBeNull()
     act(() => root.unmount())
   })
 

@@ -268,14 +268,10 @@ export function BesideChatPane({
               }
             : undefined
         }
-        onContext={
-          connected
-            ? () => {
-                setModelOpen(false)
-                setContextOpen(open => !open)
-              }
-            : undefined
-        }
+        onContext={() => {
+          setModelOpen(false)
+          setContextOpen(open => !open)
+        }}
         onSend={onSend}
         replies={predictions.replies}
         onDraftPause={predictions.askDraft}
