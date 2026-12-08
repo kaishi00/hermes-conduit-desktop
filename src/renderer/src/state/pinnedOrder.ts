@@ -313,10 +313,15 @@ export function usePinnedOrder(
     for (const profile of profiles.split('\n')) {
       if (asked.current.has(profile)) continue
       asked.current.add(profile)
+      // The copy this computer holds as the read goes out. A drag, a menu move or an
+      // unpin while it is in flight makes the answer older than that copy, so it is
+      // dropped rather than reverted to (issue 1444).
+      const askedAt = loadOrders(host).byProfile[profile]
       http('GET', prefsPath(nameOf(host, profile))).then(
         response => {
           const ids = hostOrder(response)
           if (!live || !ids) return
+          if (!sameIds(askedAt, loadOrders(host).byProfile[profile])) return
           setOrders(current => {
             const mine = current.byProfile[profile] ?? []
             if (sameIds(mine, ids)) return current
@@ -357,10 +362,13 @@ export function usePinnedOrder(
     for (const { host: otherHost, profile, slot } of entries) {
       if (otherAsked.current.has(slot)) continue
       otherAsked.current.add(slot)
+      // Same fence as the active host: an answer that predates a local write is dropped (issue 1444).
+      const askedAt = loadOrders(otherHost).byProfile[profile]
       otherHttp(otherHost, 'GET', prefsPath(nameOf(otherHost, profile))).then(
         response => {
           const ids = hostOrder(response)
           if (!live || !ids) return
+          if (!sameIds(askedAt, loadOrders(otherHost).byProfile[profile])) return
           setOtherOrders(current => {
             const existing = current[otherHost] ?? loadOrders(otherHost)
             const mine = existing.byProfile[profile] ?? []
