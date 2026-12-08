@@ -310,7 +310,10 @@ export function LivePageCard({ page }: { page: PageDirective }) {
   const here = useContext(LivePagesContext)
   const profile = useContext(PictureProfile)
   const store = useMemo<PageStore>(() => ({ host: null, profile: profile ?? 'default' }), [profile])
-  const loaded = usePageAddress(store, page.id, page.version, 0)
+  // Read again each time its full screen view closes: the main process keeps only the newest 40 addresses, so
+  // the one this card had may be gone by then, and the page may have been published again meanwhile.
+  const [reads, setReads] = useState(0)
+  const loaded = usePageAddress(store, page.id, page.version, reads)
   // Its full screen view shares the data: back from there, the card's frame loads again and shows what was saved.
   const data = usePageData(store, page.id)
   const storage = usePageStorage(data, page.version !== null)
@@ -340,7 +343,10 @@ export function LivePageCard({ page }: { page: PageDirective }) {
           title={name}
           first={page.version}
           data={data}
-          onClose={close}
+          onClose={() => {
+            setReads(count => count + 1)
+            close()
+          }}
           onAll={
             here.onAll
               ? () => {
