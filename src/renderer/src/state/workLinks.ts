@@ -268,14 +268,23 @@ export function opensInWorkPanel(args: {
 export function openWorkLink(
   args: Parameters<typeof opensInWorkPanel>[0] & {
     reload?: () => Promise<{ sessionIds: readonly string[] } | null>
+    /** Whether the chat the link was clicked in is still the one shown: a read that lands after it changed opens nothing. */
+    stillShown?: () => boolean
     inPanel: () => void
     elsewhere: (isWorkstream: boolean) => void
   }
 ): void {
   if (opensInWorkPanel(args)) return args.inPanel()
   if (args.isWorkstream || !args.reload || !opensInWorkPanel({ ...args, isWorkstream: true })) return args.elsewhere(args.isWorkstream)
+  const shown = args.stillShown ?? (() => true)
   void args.reload().then(
-    fresh => (fresh?.sessionIds.includes(args.sessionId) ? args.inPanel() : args.elsewhere(false)),
-    () => args.elsewhere(false)
+    fresh => {
+      if (!shown()) return
+      if (fresh?.sessionIds.includes(args.sessionId)) args.inPanel()
+      else args.elsewhere(false)
+    },
+    () => {
+      if (shown()) args.elsewhere(false)
+    }
   )
 }

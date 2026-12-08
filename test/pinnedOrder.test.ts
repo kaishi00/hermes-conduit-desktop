@@ -246,5 +246,13 @@ describe('combined dashboards pinned chats order (issue 1427)', () => {
       k('A', '1'),
       k('B', 'y')
     ])
+    // A profile left out of All on a shown host keeps its places the same way.
+    const kp = (profile: string, id: string) => `A\u001f${profile}\u001f${id}`
+    expect(mergedCombinedOrder([kp('mira', 'x'), kp('default', '1'), kp('mira', 'y'), kp('default', '2')], [kp('default', '2'), kp('default', '1')])).toEqual([
+      kp('mira', 'x'),
+      kp('default', '2'),
+      kp('default', '1'),
+      kp('mira', 'y')
+    ])
   })
 })

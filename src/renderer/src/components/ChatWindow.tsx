@@ -563,6 +563,9 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
   const workSnapshot = work.snapshot
   const workResolved = work.resolved
   const reloadWork = work.reload
+  // The chat this window shows, for a work link's read that lands after it changed.
+  const shownChatRef = useRef('')
+  shownChatRef.current = `${host ?? ''}\n${chatId ?? ''}\n${profile ?? ''}`
   const workLinkActions = useMemo<WorkLinkActions>(() => {
     // The open list first, then the Resolved page, as the phone's cards read them.
     const known = [...(workSnapshot?.items ?? []), ...(workResolved ?? [])]
@@ -574,6 +577,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
         const targetProfile = linkProfile ?? profile
         const isWorkstream = options?.workstream === true || item?.kind === 'workstream' || !!workSnapshot?.sessionIds.includes(sessionId)
         const title = item ? shownTitle(item) : options?.title
+        const clickedIn = shownChatRef.current
         openWorkLink({
           inBotChat: botChat,
           isWorkstream,
@@ -582,6 +586,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
           targetProfile,
           currentProfile: profile,
           reload: reloadWork,
+          stillShown: () => shownChatRef.current === clickedIn,
           inPanel: () => {
             keepWorkBeside({ id: sessionId, profile, title })
             openTab('work')

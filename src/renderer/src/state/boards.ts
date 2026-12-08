@@ -213,7 +213,15 @@ export function withCurrentLiveCards<T extends { kind: string; key: string; boar
     const live = board.live.filter(name => !stale(name, item.key))
     return {
       ...item,
-      board: { ...board, cards, tabs: board.tabs && cards.length > 1, next: cards.length ? board.next : [], ...(live.some(Boolean) ? { live } : { live: undefined }) }
+      // A board left with no cards draws nothing: its Markdown was the whole board's, the stale cards' too.
+      board: {
+        ...board,
+        cards,
+        tabs: board.tabs && cards.length > 1,
+        next: cards.length ? board.next : [],
+        markdown: cards.length ? board.markdown : undefined,
+        ...(live.some(Boolean) ? { live } : { live: undefined })
+      }
     }
   })
 }

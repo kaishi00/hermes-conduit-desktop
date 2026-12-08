@@ -1457,6 +1457,9 @@ function Shell({
   const workResolved = work.resolved
   const readResolvedWork = work.readResolved
   const reloadWork = work.reload
+  // The chat on screen, by dashboard and id, for a work link's read that lands after it changed.
+  const shownChatRef = useRef('')
+  shownChatRef.current = `${status.url ?? ''}\n${selected.id ?? ''}\n${selected.profile ?? ''}`
   const inBotChat = !!openBotChat || selected.botChat === true
   // A Bot Chat names resolved work too: its Resolved page gives those refs their chats.
   useEffect(() => {
@@ -1478,6 +1481,7 @@ function Shell({
         const title = item ? shownTitle(item) : (row?.title ?? options?.title)
         // Beside its Bot Chat, a workstream link opens live in the right Work panel (as clicking it in the
         // Work list does), keeping the Bot Chat open beside it with Back to the work list.
+        const clickedIn = shownChatRef.current
         openWorkLink({
           inBotChat,
           isWorkstream,
@@ -1486,6 +1490,7 @@ function Shell({
           targetProfile,
           currentProfile: selected.profile,
           reload: reloadWork,
+          stillShown: () => shownChatRef.current === clickedIn,
           inPanel: () => {
             keepWorkBeside({ id: sessionId, profile: selected.profile, title })
             openTabRef.current('work')

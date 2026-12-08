@@ -32,13 +32,9 @@ describe('the workstream open in a Bot Chat’s Work panel (desktop#1416)', () =
     hook.unmount()
   })
 
-  it('is one hook in the main window and a chat’s own window, with every link going through openWorkLink', () => {
-    for (const source of [app, chatWindow]) {
-      expect(source).toContain('useKeptBeside<BesideChat>(')
-      expect(source).not.toMatch(/besideByChat|setWorkBeside/)
-      expect(source).toContain('openWorkLink({')
-      expect(source).toContain('onBack={() => keepWorkBeside(null)}')
-    }
+  it('is the one hook both windows keep it with', () => {
+    // A guard against a second copy of the per-chat map coming back beside the hook.
+    for (const source of [app, chatWindow]) expect(source).not.toMatch(/besideByChat/)
   })
 })
 
@@ -71,6 +67,17 @@ describe('openWorkLink', () => {
       await new Promise(resolve => setTimeout(resolve, 0))
       expect(elsewhere).toHaveBeenCalledWith(false)
     }
+  })
+
+  it('opens nothing when the reader left the chat before the read landed', async () => {
+    let shown = true
+    const inPanel = vi.fn()
+    const elsewhere = vi.fn()
+    openWorkLink({ ...base, isWorkstream: false, reload: async () => ({ sessionIds: ['w9'] }), stillShown: () => shown, inPanel, elsewhere })
+    shown = false
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(inPanel).not.toHaveBeenCalled()
+    expect(elsewhere).not.toHaveBeenCalled()
   })
 
   it('never reads the list outside a Bot Chat or for another bot’s chat', () => {

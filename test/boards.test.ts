@@ -279,6 +279,13 @@ describe('a card shown again under a live name (desktop#1405)', () => {
     expect(first!.board).toMatchObject({ cards: [], next: [], markdown: undefined })
   })
 
+  it('draws nothing, not its old Markdown, for a drawable board whose every card was brought up to date', () => {
+    const withMarkdown = shown('t1', [status('Building')], { markdown: '**Deploy** Building' })
+    expect(withMarkdown.board.cards).toHaveLength(1)
+    const [first] = withCurrentLiveCards([withMarkdown, shown('t2', [status('Done')])])
+    expect(first!.board).toMatchObject({ cards: [], next: [], markdown: undefined })
+  })
+
   it('never cuts a board shown as its Markdown, and lets it go only when every card in it is stale', () => {
     const md = (key: string, cards: object[]) => shown(key, cards, { markdown: '**Deploy**' })
     const mixed = withCurrentLiveCards([md('t1', [map, status('Building')]), shown('t2', [status('Done')])])

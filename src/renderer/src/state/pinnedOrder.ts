@@ -120,20 +120,20 @@ export function moved<T>(list: T[], from: number, to: number): T[] {
 
 /**
  * The combined order after the unified section became `section` (its
- * `combinedMixedKey`s, top first). A host the section doesn't show (offline,
- * or not read yet) keeps its saved places: each of its keys stays after the
- * shown key it followed, so it lands back where it was when it returns
- * (desktop#1438).
+ * `combinedMixedKey`s, top first). A `(host, profile)` the section doesn't
+ * show (a host offline or not read yet, a profile left out of All) keeps its
+ * saved places: each of its keys stays after the shown key it followed, so it
+ * lands back where it was when it returns (desktop#1438).
  */
 export function mergedCombinedOrder(saved: readonly string[], section: readonly string[]): string[] {
-  const hostOfKey = (key: string) => key.slice(0, key.indexOf('\u001f'))
-  const shownHosts = new Set(section.map(hostOfKey))
+  const slotOfKey = (key: string) => key.slice(0, key.lastIndexOf('\u001f'))
+  const shownSlots = new Set(section.map(slotOfKey))
   const shownKeys = new Set(section)
   const leading: string[] = []
   const after = new Map<string, string[]>()
   let anchor: string | null = null
   for (const key of saved) {
-    if (shownHosts.has(hostOfKey(key))) {
+    if (shownSlots.has(slotOfKey(key))) {
       if (shownKeys.has(key)) anchor = key
       continue
     }
