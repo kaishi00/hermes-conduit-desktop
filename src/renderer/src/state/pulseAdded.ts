@@ -72,7 +72,7 @@ export function isPulseAddedLine(line: string): boolean {
   const body = PULSE_LINE.exec(line)?.[1]
   if (!body) return false
   const attributes: Record<string, string> = {}
-  for (const [, key, value] of body.matchAll(PULSE_ATTRIBUTE)) attributes[key!.toLowerCase()] = value!
+  for (const [, key, value] of body.matchAll(PULSE_ATTRIBUTE)) attributes[key!] = value!
   return pulseAdded(attributes) !== null
 }
 
