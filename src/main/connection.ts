@@ -42,6 +42,7 @@ import { cleanHeaders, httpsIssue, proxyFetch, withProxyHeaders, type ProxyHeade
 import { t } from '../shared/i18n'
 import { isDownloadPath, isMissingRoutePage } from './hostFiles'
 import { addressNamesNothing } from '../shared/hostNames'
+import { hostOnOtherScheme } from '../shared/hostAddress'
 import { describeConnectionFailure } from './connectionFailure'
 import { OidcError, oidcLogin, refreshOidc, revokeOidc, type OidcGrant } from './oidc'
 
@@ -439,10 +440,23 @@ export class Connection {
     this.browserSignIn = null
   }
 
-  async signIn(request: SignInRequest): Promise<{ ok: true } | { ok: false; error: string }> {
+  /**
+   * A saved host whose address this is on the other scheme (its Hermes began answering on https)
+   * signs in again in its place, keeping its group, its name and its place in the list: a second
+   * host beside it would leave the first unreachable. `movedFrom` is the address it had, so the
+   * window moves what it keeps for the host.
+   */
+  async signIn(request: SignInRequest): Promise<{ ok: true; movedFrom?: string } | { ok: false; error: string }> {
     if (this.locked) return { ok: false, error: t('Unlock Conduit first.') }
     const previous = this.saved
-    const result = await this.trySignIn(request)
+    let moving: string | null = null
+    try {
+      moving = hostOnOtherScheme(this.hosts().map(host => host.url), normalizeBaseUrl(request.url))
+    } catch {
+      // Not an address: the sign-in says so.
+    }
+    const result: { ok: true; movedFrom?: string } | { ok: false; error: string } = await this.trySignIn(request, moving ?? undefined)
+    if (result.ok && moving) result.movedFrom = moving
     // A failed sign-in to another host goes back to the one that was open. One cancelled while
     // its browser was out left that host saved but closed its socket; it opens again too, unless a
     // newer sign-in has taken over, whose own end decides.
