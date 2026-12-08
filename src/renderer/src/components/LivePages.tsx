@@ -188,6 +188,9 @@ export function LivePageFull({
   onAll?: () => void
 }) {
   const [version, setVersion] = useState<number | null>(first)
+  // The version a reply named is shown as it was, read-only even when it's the current one, as the reply's
+  // card shows it (the phone's rule); picking a version in the menu ends that.
+  const [named, setNamed] = useState(first !== null)
   const [reads, setReads] = useState(0)
   const [meta, setMeta] = useState<PageMeta | null>(null)
   const [metaFailed, setMetaFailed] = useState(false)
@@ -210,7 +213,7 @@ export function LivePageFull({
   }, [storeKey(store), id, reads])
   // An older version than the current one only reads its data; until the versions are read, a named one is older.
   // When they can't be read, the page isn't held read-only for it: the version a reply names is most often the current one.
-  const older = version !== null && (meta ? version < meta.current : !metaFailed)
+  const older = named || (version !== null && (meta ? version < meta.current : !metaFailed))
   const storage = usePageStorage(store, id, older)
   const versions = meta?.versions ?? []
   const shown = version ?? meta?.current ?? null
@@ -245,7 +248,10 @@ export function LivePageFull({
         <Select
           aria-label={t('Version')}
           value={String(shown)}
-          onChange={picked => setVersion(Number(picked) === meta!.current ? null : Number(picked))}
+          onChange={picked => {
+            setNamed(false)
+            setVersion(Number(picked) === meta!.current ? null : Number(picked))
+          }}
         >
           {versions.map(entry => (
             <option key={entry.number} value={String(entry.number)}>
