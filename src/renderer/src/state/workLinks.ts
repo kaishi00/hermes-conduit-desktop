@@ -257,3 +257,25 @@ export function opensInWorkPanel(args: {
   if (args.currentSessionId && args.sessionId === args.currentSessionId) return false
   return (args.targetProfile ?? 'default').toLowerCase() === (args.currentProfile ?? 'default').toLowerCase()
 }
+
+/**
+ * Opens a work link: in the Work panel where `opensInWorkPanel` says so,
+ * else `elsewhere`. A link from a Bot Chat to one of its bot's chats that the
+ * work list doesn't name yet (a bare `@session:` ref to a workstream just
+ * started, before the list was read again) reads the list once first, and
+ * opens in the panel if it now names the chat (desktop#1416).
+ */
+export function openWorkLink(
+  args: Parameters<typeof opensInWorkPanel>[0] & {
+    reload?: () => Promise<{ sessionIds: readonly string[] } | null>
+    inPanel: () => void
+    elsewhere: (isWorkstream: boolean) => void
+  }
+): void {
+  if (opensInWorkPanel(args)) return args.inPanel()
+  if (args.isWorkstream || !args.reload || !opensInWorkPanel({ ...args, isWorkstream: true })) return args.elsewhere(args.isWorkstream)
+  void args.reload().then(
+    fresh => (fresh?.sessionIds.includes(args.sessionId) ? args.inPanel() : args.elsewhere(false)),
+    () => args.elsewhere(false)
+  )
+}
