@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
 import { useChat } from '../state/useChat'
 import { useTranscript } from '../state/transcriptStore'
@@ -22,6 +22,9 @@ import { mentionCandidates, withMentionNote, withoutMentionNote } from '../state
 import { orderedBots, useSavedBotOrder } from '../state/botOrder'
 import type { QuoteRequest } from '../state/quote'
 import type { StagedAttachment } from '../state/attachments'
+import { ModelPicker } from './ModelPicker'
+import { ContextPanel } from './ContextPanel'
+import { useChatFolder } from './ChatFolder'
 
 /** The chat kept beside the open one. */
 export interface BesideChat {
@@ -42,8 +45,10 @@ export const BESIDE_ROWS = 60
  * files, slash commands, Stop, the @ list of its dashboard's bots (its own bot
  * left out, the tag's note sent as its column sends it), and a send into a running turn that follows the
  * profile's busy mode, queued with Send now or steered (Eric 2026-12-05; it was
- * a plain box that sent words between turns only). Its rows take no actions,
- * and a question or an approval it waits on is answered after Swap.
+ * a plain box that sent words between turns only). Its model, context and
+ * folder chips open the chat's own Model and Context panels and folder menu,
+ * as its column's do. Its rows take no actions, and a question or an approval
+ * it waits on is answered after Swap.
  */
 export function BesideChatPane({
   chat,
@@ -95,13 +100,50 @@ export function BesideChatPane({
     discardLost,
     resendLost,
     applyLiveWork,
-    compressing
+    compressing,
+    setModel,
+    setReasoning,
+    setSpeed,
+    setYolo,
+    setApprovalMode,
+    setFolder
   } = useChat(chat.id, chat.profile, sessionAuthority, connected, false, undefined, host)
   const transcript = useTranscript(transcriptStore)
   const replySpeeds = useReplySpeeds(open.storedId ?? open.liveId, chat.profile, connected, transcript.running)
   const commands = useCommands(chat.profile, connected)
   // The ring's provider dot and line, as the chat's own column has (hermes-conduit issue 3847).
   const planLimits = usePlanLimits(chat.profile, open.provider, transcript.running, RING_FRESH_MS, connected)
+  // The chat's own Model and Context panels, opened from its composer's chips.
+  const [modelOpen, setModelOpen] = useState(false)
+  const [contextOpen, setContextOpen] = useState(false)
+  // A model pick needs the live session, as the chat's column checks before it offers the Model panel.
+  const canPickModel = connected && (!!open.liveId || !open.storedId)
+  useEffect(() => {
+    setModelOpen(false)
+    setContextOpen(false)
+  }, [chat.id, chat.profile])
+  // The chat's folder menu, as the main column's chip opens it.
+  const folderChip = useChatFolder({
+    on: connected && !!open.storedId,
+    connected,
+    host,
+    profile: open.profile ?? chat.profile,
+    cwd: open.cwd,
+    title: open.title ?? chat.title,
+    setFolder
+  })
+  // The folder menu closes the Model and Context panels it would open over, as the chips do to each other.
+  const chip = folderChip.chip
+  const projectChip = chip
+    ? {
+        ...chip,
+        onPick: (rect: DOMRect) => {
+          setModelOpen(false)
+          setContextOpen(false)
+          chip.onPick(rect)
+        }
+      }
+    : undefined
   // A turn running in the gateway, on hermes dashboard, and the gateway's queue, which the dock's forwarded rows follow (liveWork.ts).
   const liveWork = useLiveWork(open.storedId ?? null, chat.profile, connected && !sessionAuthority, transcript.running, queue.some(row => row.readOnly), applyLiveWork)
   const [quote, setQuote] = useState<QuoteRequest | null>(null)
@@ -120,9 +162,13 @@ export function BesideChatPane({
       if (looksLikeSlashCommand(text) && !attachments.length) {
         const outcome = await command(text, commands)
         if (outcome.kind === 'unsent') return false
-        // A new chat, or the Model panel, is the chat's own column's: this pane keeps its chat.
+        // A new chat is the chat column's: this pane keeps its chat.
         if (outcome.kind === 'new') notice(t('Start a new chat from the chat list. This chat stays open.'), 'info')
-        if (outcome.kind === 'model') notice(t('Open the chat to change its model.'), 'info')
+        // The Model panel opens over this pane, as the model chip's does.
+        if (outcome.kind === 'model') {
+          setContextOpen(false)
+          setModelOpen(true)
+        }
         if (outcome.kind === 'prefill') setQuote(prefillRequest(withoutMentionNote(outcome.text), author))
         return true
       }
@@ -205,7 +251,6 @@ export function BesideChatPane({
         commands={commands}
         approval={approvalMark(open)}
         context={open.context}
-        contextShown
         planAlert={planLimits.alert}
         speed={replySpeeds.composer}
         promptCache={open.cacheWarmUntil}
@@ -214,6 +259,23 @@ export function BesideChatPane({
         model={open.model}
         reasoning={open.reasoning}
         cwd={open.cwd}
+        project={projectChip}
+        onModel={
+          canPickModel
+            ? () => {
+                setContextOpen(false)
+                setModelOpen(open => !open)
+              }
+            : undefined
+        }
+        onContext={
+          connected
+            ? () => {
+                setModelOpen(false)
+                setContextOpen(open => !open)
+              }
+            : undefined
+        }
         onSend={onSend}
         replies={predictions.replies}
         onDraftPause={predictions.askDraft}
@@ -227,6 +289,29 @@ export function BesideChatPane({
         voice={{ profile: chat.profile }}
         mentionBots={mentionBots}
       />
+      {contextOpen ? (
+        <ContextPanel
+          chat={open}
+          profile={chat.profile}
+          running={transcript.running}
+          onClose={() => setContextOpen(false)}
+          onCompress={() => void onSend('/compress')}
+          compressing={compressing}
+        />
+      ) : null}
+      {modelOpen && canPickModel ? (
+        <ModelPicker
+          chat={open}
+          profile={chat.profile}
+          onClose={() => setModelOpen(false)}
+          setModel={setModel}
+          setReasoning={setReasoning}
+          setSpeed={setSpeed}
+          setYolo={setYolo}
+          setApprovalMode={setApprovalMode}
+        />
+      ) : null}
+      {folderChip.menus}
     </aside>
   )
 }

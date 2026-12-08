@@ -12470,6 +12470,8 @@ a.ask-btn[aria-disabled='true'] {
   /* The chat's own composer, fitted to the pane: its full width, with the pane's edges. */
   --composer-max-width: 100%;
   --composer-inline-padding: 10px;
+  /* The Model and Context panels open over this chat, not the window. */
+  position: relative;
 }
 .beside-chat .composer-wrap {
   padding-bottom: 10px;

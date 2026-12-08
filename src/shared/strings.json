@@ -57764,21 +57764,6 @@
     "zh-Hans": "无法检查部分实时语音模式。",
     "zh-Hant": "無法檢查部分即時語音模式。"
   },
-  "Open the chat to change its model.": {
-    "de": "Öffne den Chat, um sein Modell zu ändern.",
-    "es": "Abre el chat para cambiar su modelo.",
-    "fr": "Ouvrez la conversation pour changer son modèle.",
-    "id": "Buka obrolan untuk mengganti modelnya.",
-    "it": "Apri la chat per cambiarne il modello.",
-    "ja": "モデルを変更するにはチャットを開いてください。",
-    "ko": "모델을 바꾸려면 채팅을 여세요.",
-    "pl": "Otwórz czat, aby zmienić jego model.",
-    "pt-BR": "Abra o chat para trocar o modelo dele.",
-    "ru": "Откройте чат, чтобы сменить его модель.",
-    "tr": "Modelini değiştirmek için sohbeti açın.",
-    "zh-Hans": "打开聊天以更改它的模型。",
-    "zh-Hant": "打開聊天以更改它的模型。"
-  },
   "Sort Projects": {
     "de": "Projekte sortieren",
     "es": "Ordenar proyectos",
