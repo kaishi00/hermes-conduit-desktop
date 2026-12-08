@@ -6,7 +6,7 @@
 import { inbound } from './teammateMessages'
 import { t } from '../../../shared/i18n'
 import { withPagesSaid, withoutTags } from './htmlInReplies'
-import { withoutPulseAddedLines } from './pulseAdded'
+import { withPulseAddedSaid, withoutPulseAddedLines } from './pulseAdded'
 
 /** The brief a Conduit voice conversation puts before a background job's instructions. */
 // A list preview can end inside it, before its closing bracket.
@@ -294,7 +294,8 @@ export function previewText(raw: string): string {
   // A folded preview has the stored context on the same line as the words.
   // It can be cut off anywhere, even inside the marker.
   if (attachments.length || CONTEXT_REFERENCE.test(raw)) text = text.replace(/\s*---(?:\s[\s\S]*)?$/, '')
-  const said = withoutTags(withPagesSaid(plainReferences(text, true), `🗂 ${t('Page')}`)).replace(/\s+/g, ' ').trim()
+  // The plugin's Pulse line reads as what it says, as the phone's preview does (pulseAdded.ts).
+  const said = withoutTags(withPagesSaid(plainReferences(withPulseAddedSaid(text), true), `🗂 ${t('Page')}`)).replace(/\s+/g, ' ').trim()
   // A teammate's delivery previews as "Atlas: what it said".
   const teammate = inbound(said)
   const words = teammate ? `${teammate.sender}: ${teammate.body}` : said

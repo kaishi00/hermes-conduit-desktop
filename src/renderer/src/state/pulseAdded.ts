@@ -84,3 +84,15 @@ export const withoutPulseAddedLines = (text: string) =>
         .filter(line => !isPulseAddedLine(line))
         .join('\n')
     : text
+
+/** The plugin's line wherever a folded preview has it: after the reply's words on one line, or cut off before its end. */
+const PULSE_SAID = /(^|\s)::conduit-pulse\{([^{}\n]*)(?:\}|$)/g
+
+/**
+ * A chat list's preview with the plugin's line as the phone's preview reads it: "Added to Pulse.", or "Not added
+ * to Pulse." for a refusal. The dashboard folds a reply onto one line and may cut it, so the line isn't alone here.
+ */
+export const withPulseAddedSaid = (text: string) =>
+  text.includes('::conduit-pulse{')
+    ? text.replace(PULSE_SAID, (_, before: string, body: string) => `${before}${/\berror=/.test(body) ? t('Not added to Pulse.') : t('Added to Pulse.')}`)
+    : text
