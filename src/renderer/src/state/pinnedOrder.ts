@@ -282,10 +282,10 @@ export function dropFromSavedOrder(host: string, row: ChatRow, http: Http): void
 
 /**
  * Where one `(host, profile)` slot's launch read stands. `done` keeps that
- * answer and never asks again this launch; `failed` and `dropped` ask again
- * with a backoff, so a read that failed, or whose answer left with a changed
- * pinned set, does not leave the local order in charge until the next launch
- * (issue 1454).
+ * answer and never asks again this launch; `failed` asks again after a
+ * backoff, so a read that failed does not leave the local order in charge
+ * until the next launch; `dropped` asks again at once, when the profile left
+ * the pinned set while its read was still out and came back (issue 1454).
  */
 interface LaunchRead {
   state: 'asked' | 'done' | 'failed' | 'dropped'
@@ -307,8 +307,9 @@ export const LAUNCH_RETRY_MS = 1500
  * The host's orders for the list — plus each live kept host's when combined
  * dashboards are on (issue 1427): read from this computer, then each
  * `(host, profile)` with pinned chats takes its host's synced copy once per
- * launch, where it has one, asked again after a failed read or one whose
- * answer left with a changed pinned set (issue 1454). A move or an unpin saves
+ * launch, where it has one, asked again after a failed read (with a backoff) or
+ * after the profile left the pinned set and came back while its read was out
+ * (issue 1454). A move or an unpin saves
  * here and sends the profiles it changed to each owning host. A host without
  * the route keeps the order here.
  */
@@ -327,6 +328,14 @@ export function usePinnedOrder(
   // for a kept host; and the wait before a slot's next read, so a failed one is asked again.
   const reads = useRef(new Map<string, LaunchRead>())
   const retryTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>())
+  // The slots each arm asked in its last run, so the next run can drop the ones whose profile left
+  // the pinned set: a read that answers after the list changed is kept or dropped by the list as it
+  // is now, not as it was when the read went out.
+  const hostAsking = useRef(new Set<string>())
+  const keptAsking = useRef(new Set<string>())
+  // Slots whose backoff has elapsed. Only such a slot is asked again when the effect re-runs, so
+  // one slot's wake-up does not re-ask every other failing profile in the same list.
+  const dueReads = useRef(new Set<string>())
   const [retryTick, setRetryTick] = useState(0)
   /** Asks a slot again after its backoff: the next render runs the effect that reads it. */
   const retryLaunchRead = useCallback((key: string, failures: number) => {
@@ -337,12 +346,14 @@ export function usePinnedOrder(
     if (kept !== undefined) clearTimeout(kept)
     const id = setTimeout(() => {
       retryTimers.current.delete(key)
+      dueReads.current.add(key)
       setRetryTick(tick => tick + 1)
     }, LAUNCH_RETRY_MS * failures)
     retryTimers.current.set(key, id)
   }, [])
-  /** A slot's answer arrived: no wait of its own is needed any more. */
+  /** A slot's answer arrived, or it is asked again now: no wait of its own is needed any more. */
   const settleLaunchRead = useCallback((key: string) => {
+    dueReads.current.delete(key)
     const kept = retryTimers.current.get(key)
     if (kept === undefined) return
     clearTimeout(kept)
@@ -358,6 +369,7 @@ export function usePinnedOrder(
     setOrders(loadOrders(host))
     setCombinedOrder(loadCombinedOrder())
     reads.current = new Map()
+    dueReads.current.clear()
     // The open chat's header menu changed what's saved (dropFromSavedOrder).
     const changed = (event: Event) => {
       const detail = (event as CustomEvent<string>).detail
@@ -392,28 +404,40 @@ export function usePinnedOrder(
   const nameOf = (targetHost: string, profile: string) => names.current.get(`${targetHost}\u001f${profile}`) ?? profile
   const profiles = [...new Set((rows ?? []).filter(r => r.pinned).map(profileOf))].sort().join('\n')
   useEffect(() => {
+    // A read whose profile left the pinned set is dropped here, where the new set is known; pinning
+    // it again asks it once more instead of leaving it unread (issue 1454).
+    const pinned = new Set(profiles ? profiles.split('\n') : [])
+    for (const key of hostAsking.current) {
+      const read = reads.current.get(key)
+      if (!pinned.has(key) && read?.state === 'asked') reads.current.set(key, { ...read, state: 'dropped' })
+    }
+    hostAsking.current = new Set()
     if (!host || !profiles) return
-    let live = true
-    const asking: string[] = []
     for (const profile of profiles.split('\n')) {
       const seen = reads.current.get(profile)
       if (seen?.state === 'done' || (seen?.failures ?? 0) >= LAUNCH_READ_ATTEMPTS) continue
+      // Still out: its own answer is taken below, or the next run drops it when the profile left the
+      // pinned set. Asking again while it is out would spend a read and throw the answer away.
+      if (seen?.state === 'asked') continue
+      // A failed read waits out its own backoff; another slot's wake-up must not ask it early.
+      if (seen?.state === 'failed' && !dueReads.current.has(profile)) continue
       // The copy this computer holds as the slot's first read goes out, kept for a retry too. A drag,
       // a menu move or an unpin while it is in flight, or while a failed read waits, makes the answer
       // older than that copy, so it is dropped rather than reverted to (issue 1444, issue 1454).
-      const read: LaunchRead = seen ?? {
+      const read: LaunchRead = {
         state: 'asked',
-        failures: 0,
-        askedAt: loadOrders(host).byProfile[profile],
-        askedDrops: dropsOf(host, profile)
+        failures: seen?.failures ?? 0,
+        askedAt: seen ? seen.askedAt : loadOrders(host).byProfile[profile],
+        askedDrops: seen ? seen.askedDrops : dropsOf(host, profile)
       }
-      read.state = 'asked'
+      settleLaunchRead(profile)
       reads.current.set(profile, read)
-      asking.push(profile)
+      hostAsking.current.add(profile)
       const { askedAt, askedDrops, failures } = read
       http('GET', prefsPath(nameOf(host, profile))).then(
         response => {
-          if (!live) return
+          // Superseded: the profile left the pinned set, or the host changed.
+          if (reads.current.get(profile) !== read) return
           const ids = hostOrder(response)
           // Taken or not, this slot is answered: a newer local copy is never asked again.
           reads.current.set(profile, { ...read, state: 'done' })
@@ -430,7 +454,7 @@ export function usePinnedOrder(
           })
         },
         () => {
-          if (!live) return
+          if (reads.current.get(profile) !== read) return
           // A transient failure is asked again after a backoff, so the local order does not
           // silently stand in for the rest of the launch and go out in the next PUT (issue 1454).
           const failed = failures + 1
@@ -439,19 +463,17 @@ export function usePinnedOrder(
         }
       )
     }
-    return () => {
-      live = false
-      // A still-pending answer leaves with this effect (the pinned set changed while it was
-      // in flight); the next run asks that profile again instead of leaving it unread (issue 1454).
-      for (const profile of asking) {
-        const read = reads.current.get(profile)
-        if (read?.state === 'asked') reads.current.set(profile, { ...read, state: 'dropped' })
-      }
-    }
   }, [host, profiles, http, retryTick, retryLaunchRead, settleLaunchRead])
   // Kept hosts with pinned chats: load their saved local orders and read each `(host, profile)`'s synced copy once.
   const otherSlots = [...new Set((otherRows ?? []).filter(r => r.pinned).map(r => `${r.host}\u001f${profileOf(r)}`))].sort().join('\n')
   useEffect(() => {
+    // Same sweep as the active host: a kept host's read whose slot left the pinned set is dropped.
+    const keptSlots = new Set(otherSlots ? otherSlots.split('\n') : [])
+    for (const key of keptAsking.current) {
+      const read = reads.current.get(key)
+      if (!keptSlots.has(key) && read?.state === 'asked') reads.current.set(key, { ...read, state: 'dropped' })
+    }
+    keptAsking.current = new Set()
     if (!otherSlots) return
     const entries = otherSlots.split('\n').map(slot => {
       const sep = slot.indexOf('\u001f')
@@ -470,26 +492,28 @@ export function usePinnedOrder(
       return changed ? next : current
     })
     if (!otherHttp) return
-    let live = true
-    const asking: string[] = []
     for (const { host: otherHost, profile, slot } of entries) {
       const seen = reads.current.get(slot)
       if (seen?.state === 'done' || (seen?.failures ?? 0) >= LAUNCH_READ_ATTEMPTS) continue
+      // Same as the active host: a read that is still out keeps its answer instead of being asked
+      // again, and a failed one waits its own backoff.
+      if (seen?.state === 'asked') continue
+      if (seen?.state === 'failed' && !dueReads.current.has(slot)) continue
       // Same fence and the same once-per-launch snapshot as the active host: an answer that
       // predates a local write, before the first read or while a retry waits, is dropped (issue 1444).
-      const read: LaunchRead = seen ?? {
+      const read: LaunchRead = {
         state: 'asked',
-        failures: 0,
-        askedAt: loadOrders(otherHost).byProfile[profile],
-        askedDrops: dropsOf(otherHost, profile)
+        failures: seen?.failures ?? 0,
+        askedAt: seen ? seen.askedAt : loadOrders(otherHost).byProfile[profile],
+        askedDrops: seen ? seen.askedDrops : dropsOf(otherHost, profile)
       }
-      read.state = 'asked'
+      settleLaunchRead(slot)
       reads.current.set(slot, read)
-      asking.push(slot)
+      keptAsking.current.add(slot)
       const { askedAt, askedDrops, failures } = read
       otherHttp(otherHost, 'GET', prefsPath(nameOf(otherHost, profile))).then(
         response => {
-          if (!live) return
+          if (reads.current.get(slot) !== read) return
           const ids = hostOrder(response)
           reads.current.set(slot, { ...read, state: 'done' })
           settleLaunchRead(slot)
@@ -506,7 +530,7 @@ export function usePinnedOrder(
           })
         },
         () => {
-          if (!live) return
+          if (reads.current.get(slot) !== read) return
           // The kept host's read is asked again after a backoff too, so one dropped answer
           // does not leave this host's local order in charge (issue 1454).
           const failed = failures + 1
@@ -514,13 +538,6 @@ export function usePinnedOrder(
           retryLaunchRead(slot, failed)
         }
       )
-    }
-    return () => {
-      live = false
-      for (const slot of asking) {
-        const read = reads.current.get(slot)
-        if (read?.state === 'asked') reads.current.set(slot, { ...read, state: 'dropped' })
-      }
     }
   }, [otherSlots, otherHttp, retryTick, retryLaunchRead, settleLaunchRead])
   const httpFor = useCallback(

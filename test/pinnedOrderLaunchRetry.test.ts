@@ -110,36 +110,130 @@ describe('a launch read that fails or is dropped (issue 1454)', () => {
     list.unmount()
   })
 
-  it('asks a profile again when its pending answer left with a changed pinned set', async () => {
+  it('keeps a pending answer when a second profile is pinned mid-read', async () => {
     const c1 = pin('c1')
     const c2 = pin('c2')
     const m1 = pin('m1', 'mira')
-    const reads = [held<unknown>(), held<unknown>(), held<unknown>()]
+    const reads = [held<unknown>(), held<unknown>()]
     let gets = 0
     const http = vi.fn((method: 'GET' | 'PUT', _path: string, _body?: unknown) =>
       method !== 'GET' ? Promise.resolve({}) : reads[gets++].promise
     )
     const list = renderHook(({ rows }: { rows: ChatRow[] }) => usePinnedOrder(host, rows, http), { rows: [c1, c2] })
     expect(gets).toBe(1)
-    expect(http).toHaveBeenCalledWith('GET', prefsPath('coder'))
 
-    // A chat in a second profile is pinned while coder's read is still in flight.
+    // A chat in a second profile is pinned while coder's read is still in flight; coder's profile
+    // is still in the list, so its read stays out and is not asked a second time.
     list.rerender({ rows: [c1, c2, m1] })
-    expect(gets).toBe(3)
+    expect(gets).toBe(2)
     expect(http).toHaveBeenLastCalledWith('GET', prefsPath('mira'))
 
-    // coder's first answer left with the effect, so it is not taken.
-    reads[0].resolve(answer(['c1', 'c2']))
-    await settle()
-    expect(list.result().orders.byProfile.coder).toBeUndefined()
-
-    // The re-asked read is taken, and the second profile's too.
-    reads[1].resolve(answer(['c2', 'c1']))
-    reads[2].resolve(answer(['m1']))
+    reads[0].resolve(answer(['c2', 'c1']))
+    reads[1].resolve(answer(['m1']))
     await settle()
     expect(list.result().orders.byProfile.coder).toEqual(['c2', 'c1'])
     expect(list.result().orders.byProfile.mira).toEqual(['m1'])
     expect(loadOrders(host).byProfile.coder).toEqual(['c2', 'c1'])
+    list.unmount()
+  })
+
+  it('asks a profile again after its pinned chats left while its read was out', async () => {
+    const c1 = pin('c1')
+    const m1 = pin('m1', 'mira')
+    const reads = [held<unknown>(), held<unknown>(), held<unknown>()]
+    let gets = 0
+    const http = vi.fn((method: 'GET' | 'PUT', _path: string, _body?: unknown) =>
+      method !== 'GET' ? Promise.resolve({}) : reads[gets++].promise
+    )
+    const list = renderHook(({ rows }: { rows: ChatRow[] }) => usePinnedOrder(host, rows, http), { rows: [c1] })
+    expect(gets).toBe(1)
+
+    // coder's pinned chat leaves the list while its read is still out.
+    list.rerender({ rows: [m1] })
+    expect(gets).toBe(2)
+
+    // The answer that left with the set is not taken.
+    reads[0].resolve(answer(['c1']))
+    await settle()
+    expect(list.result().orders.byProfile.coder).toBeUndefined()
+
+    // Pinning coder again asks it once more, instead of leaving it unread for the launch.
+    list.rerender({ rows: [c1, m1] })
+    expect(gets).toBe(3)
+    reads[1].resolve(answer(['m1']))
+    reads[2].resolve(answer(['c1']))
+    await settle()
+    expect(list.result().orders.byProfile.coder).toEqual(['c1'])
+    expect(list.result().orders.byProfile.mira).toEqual(['m1'])
+    list.unmount()
+  })
+
+  it('does not re-ask one failing profile when another one retries', async () => {
+    vi.useFakeTimers()
+    const c1 = pin('c1')
+    const m1 = pin('m1', 'mira')
+    const gets: Record<string, number> = { coder: 0, mira: 0 }
+    // mira's read fails at once, coder's answers late, so mira's backoff runs out while coder's
+    // first read is still out. Each slot walks its own three attempts, never more.
+    const http = vi.fn((method: 'GET' | 'PUT', path: string, _body?: unknown) => {
+      if (method !== 'GET') return Promise.resolve({})
+      const who = path === prefsPath('coder') ? 'coder' : 'mira'
+      gets[who]++
+      const delay = who === 'coder' ? 2000 : 10
+      return new Promise((_resolve, reject) => {
+        setTimeout(() => reject(new Error('offline')), delay)
+      })
+    })
+    const list = renderHook(() => usePinnedOrder(host, [c1, m1], http), undefined)
+    expect(gets).toEqual({ coder: 1, mira: 1 })
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(LAUNCH_RETRY_MS + 100)
+    })
+    // mira asked again after its backoff; coder's first read was still out, so it was left alone.
+    expect(gets).toEqual({ coder: 1, mira: 2 })
+
+    // Each slot then walks its own backoff. Renders land at each act boundary, so step the clock.
+    for (let step = 0; step < 6; step++) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(LAUNCH_RETRY_MS * 2)
+      })
+    }
+    expect(gets).toEqual({ coder: LAUNCH_READ_ATTEMPTS, mira: LAUNCH_READ_ATTEMPTS })
+    list.unmount()
+  })
+
+  it('waits out a slot\'s own backoff when another slot retries first', async () => {
+    vi.useFakeTimers()
+    const c1 = pin('c1')
+    const m1 = pin('m1', 'mira')
+    const gets: Record<string, number> = { coder: 0, mira: 0 }
+    // coder fails after 10 ms, mira after 1200 ms, so coder's backoff runs out first while mira is
+    // already failed and waiting: mira must not be asked again by coder's wake-up.
+    const http = vi.fn((method: 'GET' | 'PUT', path: string, _body?: unknown) => {
+      if (method !== 'GET') return Promise.resolve({})
+      const who = path === prefsPath('coder') ? 'coder' : 'mira'
+      gets[who]++
+      const delay = who === 'coder' ? 10 : 1200
+      return new Promise((_resolve, reject) => {
+        setTimeout(() => reject(new Error('offline')), delay)
+      })
+    })
+    const list = renderHook(() => usePinnedOrder(host, [c1, m1], http), undefined)
+    expect(gets).toEqual({ coder: 1, mira: 1 })
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(LAUNCH_RETRY_MS + 100)
+    })
+    // coder asked again; mira's own backoff has not run out yet, so it keeps waiting.
+    expect(gets).toEqual({ coder: 2, mira: 1 })
+
+    for (let step = 0; step < 6; step++) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(LAUNCH_RETRY_MS * 2)
+      })
+    }
+    expect(gets).toEqual({ coder: LAUNCH_READ_ATTEMPTS, mira: LAUNCH_READ_ATTEMPTS })
     list.unmount()
   })
 
