@@ -221,8 +221,8 @@ export function LivePageFull({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [storeKey(store), id, reads])
-  // An older version than the current one only reads its data; until the versions are read, a named one is older.
-  // When they can't be read, the page isn't held read-only for it: the version a reply names is most often the current one.
+  // The version a reply named only reads its data, whatever the versions read says, until one is picked in the
+  // menu. A version picked there is read-only when it's older than the current one.
   const older = named || (version !== null && (meta ? version < meta.current : !metaFailed))
   const storage = usePageStorage(data, older)
   const versions = meta?.versions ?? []
