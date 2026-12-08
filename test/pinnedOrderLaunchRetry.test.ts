@@ -80,6 +80,36 @@ describe('a launch read that fails or is dropped (issue 1454)', () => {
     list.unmount()
   })
 
+  it('keeps a drag made while a failed read waits, when the retry answers', async () => {
+    vi.useFakeTimers()
+    const a = pin('a')
+    const b = pin('b')
+    const c = pin('c')
+    const second = held<unknown>()
+    let gets = 0
+    const http = vi.fn((method: 'GET' | 'PUT', _path: string, _body?: unknown) =>
+      method !== 'GET' ? Promise.resolve({}) : ++gets === 1 ? Promise.reject(new Error('offline')) : second.promise
+    )
+    const list = renderHook(() => usePinnedOrder(host, [a, b, c], http), undefined)
+    await settle()
+
+    // The read failed and the network is down, so the drag's PUT goes nowhere either.
+    act(() => list.result().reorder([c, a, b]))
+    expect(loadOrders(host).byProfile.coder).toEqual(['c', 'a', 'b'])
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(LAUNCH_RETRY_MS)
+    })
+    expect(gets).toBe(2)
+
+    // The retry's answer predates the drag: the fence still compares against the slot's first read.
+    second.resolve(answer(['a', 'b', 'c']))
+    await settle()
+    expect(list.result().orders.byProfile.coder).toEqual(['c', 'a', 'b'])
+    expect(loadOrders(host).byProfile.coder).toEqual(['c', 'a', 'b'])
+    list.unmount()
+  })
+
   it('asks a profile again when its pending answer left with a changed pinned set', async () => {
     const c1 = pin('c1')
     const c2 = pin('c2')
