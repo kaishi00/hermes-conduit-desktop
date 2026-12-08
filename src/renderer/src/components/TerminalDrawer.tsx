@@ -25,9 +25,11 @@ import type { TimelineStep } from '../state/benchTimeline'
 import { BotCommands } from './BenchTimeline'
 import { TabStrip } from './TabStrip'
 import { Icon } from './icons'
+import { ExistingSession } from './ExistingSession'
 
 /** The bot's command terminal's tab, first in the drawer and never closed. */
 const BOT_TAB = 'bot'
+const ATTACH_TAB = 'attach'
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
@@ -51,7 +53,9 @@ export function TerminalDrawer({
   shells,
   steps,
   at,
-  botTurn
+  botTurn,
+  attach = false,
+  host = ''
 }: {
   root: string
   profile?: string
@@ -65,6 +69,8 @@ export function TerminalDrawer({
   at: string | null
   /** Changes when the timeline lands on a command: the bot's tab comes forward. */
   botTurn: number
+  attach?: boolean
+  host?: string
 }) {
   const [listed, setListed] = useState<Listed>(shells ? 'loading' : { available: false, reason: null, terminals: [] })
   const [active, setActive] = useState<string | null>(null)
@@ -78,7 +84,7 @@ export function TerminalDrawer({
       const list = parseList(await gateway.http('GET', listPath(root, profile)))
       setListed(list)
       setReadFailed(null)
-      setActive(current => (current === BOT_TAB || (current && list.terminals.some(row => row.id === current)) ? current : (list.terminals.at(-1)?.id ?? null)))
+      setActive(current => (current === BOT_TAB || current === ATTACH_TAB || (current && list.terminals.some(row => row.id === current)) ? current : (list.terminals.at(-1)?.id ?? null)))
     } catch (e) {
       // An older plugin has no terminals route: that stays until the plugin is updated.
       if ((e as { code?: unknown }).code === 404) {
@@ -143,43 +149,53 @@ export function TerminalDrawer({
     setListed(current => (current !== 'loading' && !('error' in current) ? { ...current, terminals: current.terminals.filter(r => r.id !== id) } : current))
 
   const terminals = listed !== 'loading' && !('error' in listed) ? listed.terminals : []
-  const shownId = active === BOT_TAB || terminals.some(r => r.id === active) ? active : (terminals.at(-1)?.id ?? BOT_TAB)
+  const shownId = (attach && active === ATTACH_TAB) || active === BOT_TAB || terminals.some(r => r.id === active) ? active : (terminals.at(-1)?.id ?? BOT_TAB)
   const available = listed !== 'loading' && !('error' in listed) && listed.available
   const onBot = shownId === BOT_TAB
 
   return (
     <section className={`bench-drawer${folded ? ' folded' : ''}`} aria-label={t('Terminals')}>
-      <TabStrip<typeof BOT_TAB | TerminalRow>
-        tabs={[BOT_TAB, ...terminals]}
-        keyOf={row => (row === BOT_TAB ? BOT_TAB : row.id)}
+      <TabStrip<typeof BOT_TAB | typeof ATTACH_TAB | TerminalRow>
+        tabs={[BOT_TAB, ...terminals, ...(attach && active === ATTACH_TAB ? [ATTACH_TAB as typeof ATTACH_TAB] : [])]}
+        keyOf={row => (typeof row === 'string' ? row : row.id)}
         active={shownId}
         label={row =>
           row === BOT_TAB
             ? { title: t('Bot’s Commands'), icon: <Icon name="bots" />, fixed: true, hint: t('What the bot ran in this chat, read-only') }
+            : row === ATTACH_TAB ? { title: t('Existing session'), icon: <Icon name="terminal" />, hint: t('Detach') }
             : { title: row.title, icon: <Icon name="terminal" />, ended: row.exited, hint: row.exited ? t('Ended') : undefined }
         }
         onPick={row => {
-          setActive(row === BOT_TAB ? BOT_TAB : row.id)
+          setActive(typeof row === 'string' ? row : row.id)
           if (folded) onFold()
         }}
         onClose={row => {
-          if (row !== BOT_TAB) void close(row)
+          if (row === ATTACH_TAB) setActive(BOT_TAB)
+          else if (row !== BOT_TAB) void close(row)
         }}
         onNewTab={available ? () => void start() : undefined}
         newTabLabel={t('New Terminal')}
         ariaLabel={t('Terminals')}
         className="bench-drawer-tabs"
         trailing={
+          <>
+          {attach ? <details className="bench-cocode-menu"><summary>{t('Co-code')}</summary><button className="secondary small" onClick={event => {
+            event.currentTarget.closest('details')?.removeAttribute('open')
+            setActive(ATTACH_TAB)
+            if (folded) onFold()
+          }}>{t('Existing session')}</button></details> : null}
           <button className="git-icon" title={folded ? t('Show Terminals') : t('Hide Terminals')} aria-label={folded ? t('Show Terminals') : t('Hide Terminals')} onClick={onFold}>
             <Icon name={folded ? 'chevronUp' : 'chevronDown'} />
           </button>
+          </>
         }
       />
       {/* Folded, the views stay mounted, so their shells keep their sockets and screens. */}
       <div className="bench-drawer-body" hidden={folded}>
+        {attach && active === ATTACH_TAB && !folded ? <ExistingSession key={`${host}\t${profile ?? ''}`} host={host} profile={profile} /> : null}
         <BotCommands steps={steps} at={at} shown={onBot && !folded} />
         {/* A failed read with no terminals yet says so on the Bot's Commands tab too, the only one there is. */}
-        {onBot && !(listed !== 'loading' && 'error' in listed && !terminals.length) ? null : listed === 'loading' ? (
+        {shownId === ATTACH_TAB || (onBot && !(listed !== 'loading' && 'error' in listed && !terminals.length)) ? null : listed === 'loading' ? (
           <div className="bench-note">{t('Loading…')}</div>
         ) : 'error' in listed ? (
           <div className="bench-note">

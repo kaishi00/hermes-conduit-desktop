@@ -71,6 +71,35 @@ It works on its own: you don't need the iPhone app. Your chats live in your
 Hermes, so they're the same on the phone, the desktop and Hermes' own
 dashboard.
 
+## Co-code with an existing terminal
+
+On a paired host, open a chat with a working folder, then its coding workspace
+(⌘B on macOS, Ctrl+B elsewhere). In the terminal drawer choose **Co-code →
+Existing session**. This lists the host OS user's existing sessions on its
+default tmux server; it does not start a shell or discover arbitrary SSH hosts.
+The host needs tmux, **Settings → Approvals & safety → Allow terminals**, and
+a Conduit plugin advertising `terminal-attach-v1`. Older plugins hide Co-code
+and keep their existing terminals unchanged. Hosted installs, SSH profiles and
+Windows hosts do not offer attach.
+
+Pick a session to watch its live ANSI terminal screen read-only. The drawer
+shows the paired host, session, connection state and input mode. **Take keyboard
+control** is separate, and input stays disabled until the host grants it. If
+another Conduit client controls the session, an additional confirmation is
+required to take over; **Release keyboard control** returns to viewing.
+
+**Detach**, closing/folding the drawer, switching tabs or sessions, backgrounding
+the app or leaving its window releases control and closes only this attach
+client, never the user's session or other native tmux clients. A disconnect or
+expired sign-in never restores control automatically: detach, refresh discovery
+and select the session again to reconnect read-only with a fresh screen. Refresh
+also replaces IDs invalidated by a host restart or session exit. Terminal output
+and keystrokes are ephemeral, not saved to chat, analytics or disk. Input is
+limited to 16 KiB UTF-8 per frame; malformed/slow streams stop and ask you to
+reconnect. No agent-driven input, public links, Watch, CarPlay or voice controls
+are provided by this desktop feature. Existing **New Terminal** tabs still own
+their shells: closing those tabs ends those shells, unlike attached sessions.
+
 ## Download
 
 | | |

@@ -477,7 +477,7 @@ export interface ConduitApi {
    * A live call's socket to a plugin route (`/api/plugins/...`), opened by the
    * main process with this sign-in's credential; its events come on `onLive`.
    */
-  liveOpen(path: string, query?: Record<string, string>): Promise<{ ok: true; id: string } | { ok: false; error: string }>
+  liveOpen(path: string, query?: Record<string, string>, host?: string): Promise<{ ok: true; id: string } | { ok: false; error: string }>
   /** A live call's socket opened with a single-use token the host mints at `path` (Gemini Live); the token stays in the main process. */
   /** A page Hermes drew, served on its own scheme for a sandboxed frame; null when it's too large. */
   pageUrl(html: string): Promise<string | null>

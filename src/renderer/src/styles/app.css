@@ -17463,6 +17463,17 @@ button.rail-brand-button:hover {
   padding: 6px 10px;
 }
 
+.bench-cocode-menu { position: relative; flex-shrink: 0; }
+.bench-cocode-menu summary { cursor: pointer; padding: 5px 8px; }
+.bench-cocode-menu[open] > button { position: absolute; right: 0; top: 100%; z-index: 5; white-space: nowrap; background: var(--surface); }
+.bench-attach { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.bench-attach-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 6px 10px; }
+.bench-attach-bar strong, .bench-attach-bar span { overflow-wrap: anywhere; }
+.bench-attach-picker { overflow-y: auto; padding: 10px; }
+.bench-attach-picker ul { list-style: none; padding: 0; display: flex; gap: 8px; flex-wrap: wrap; }
+.bench-attach-terminal { flex: 1; min-height: 0; overflow: hidden; padding: 6px 0 0 10px; }
+.bench-attach-terminal .xterm { height: 100%; }
+
 .bench-drawer.folded .bench-drawer-tabs {
   padding-bottom: 6px;
 }

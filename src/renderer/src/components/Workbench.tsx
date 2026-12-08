@@ -6,6 +6,8 @@ import { gateway } from '../gateway'
 import { STATUS_PATH, askAgainMs, askPluginStatus, serves } from '../state/plugin'
 import { GIT_CAPABILITY, lists, type GitStatus } from '../state/sourceControl'
 import { TERMINALS_CAPABILITY } from '../state/terminals'
+import { ATTACH_CAPABILITY } from '../state/terminalAttach'
+import { dashboardHost } from '../state/dashboardProfile'
 
 /** The plugin's /workspace/preview route: a Browser tab's pages from the host. */
 const PREVIEW_CAPABILITY = 'workspace-preview'
@@ -57,7 +59,8 @@ export function Workbench({
   // 'changes', 'files', or a Browser tab's key (pageKey).
   const [view, setView] = useState<string>('changes')
   const [git, setGit] = useState<GitStatus | null>(null)
-  const [plugin, setPlugin] = useState<{ git: boolean; terminals: boolean; preview: boolean } | null>(null)
+  const host = dashboardHost()
+  const [plugin, setPlugin] = useState<{ git: boolean; terminals: boolean; preview: boolean; attach: boolean } | null>(null)
   const [pages, setPages] = useState<BenchPage[]>(() => readPages(root))
   const [hostKey, setHostKey] = useState<string | null>(null)
   const [drawer, setDrawer] = useState<DrawerState>(readDrawer)
@@ -116,7 +119,7 @@ export function Workbench({
           timer = window.setTimeout(() => ask(attempt + 1), askAgainMs(attempt))
           return
         }
-        setPlugin({ git: serves(status, [GIT_CAPABILITY]), terminals: serves(status, [TERMINALS_CAPABILITY]), preview: serves(status, [PREVIEW_CAPABILITY]) })
+        setPlugin({ git: serves(status, [GIT_CAPABILITY]), terminals: serves(status, [TERMINALS_CAPABILITY]), preview: serves(status, [PREVIEW_CAPABILITY]), attach: serves(status, [ATTACH_CAPABILITY]) })
       })
     setPlugin(null)
     ask(0)
@@ -124,7 +127,7 @@ export function Workbench({
       live = false
       window.clearTimeout(timer)
     }
-  }, [root, profile])
+  }, [root, profile, host])
   useEffect(() => setGit(null), [root, profile])
   // Another folder's Browser tabs (the first render read this one's).
   const pagesRoot = useRef(root)
@@ -326,7 +329,9 @@ export function Workbench({
           {drawer.folded ? null : <div className="bench-drawer-line" role="separator" aria-orientation="horizontal" aria-label={t('Terminal height')} onPointerDown={startDrag} />}
           <div className="bench-drawer-frame" style={drawer.folded ? undefined : { height: drawer.height }}>
             <TerminalDrawer
-              key={`${profile ?? ''}\t${root}`}
+              key={`${host}\t${profile ?? ''}\t${root}`}
+              attach={plugin.attach}
+              host={host}
               root={root}
               profile={profile}
               folded={drawer.folded}

@@ -1917,15 +1917,21 @@ function registerIpc(): void {
     })
     return id
   }
-  ipcMain.handle(IPC.liveOpen, async (event, path: unknown, query: unknown) => {
+  ipcMain.handle(IPC.liveOpen, async (event, path: unknown, query: unknown, host?: unknown) => {
     if (typeof path !== 'string') return { ok: false, error: 'No socket path.' }
     const params: Record<string, string> = {}
     if (query && typeof query === 'object') for (const [name, value] of Object.entries(query)) if (typeof value === 'string') params[name] = value
     try {
       // A docked far chat's call opens its sockets on its own dashboard.
+      if (!pinnedHostMatches(host, farHost(event.sender.id) ?? shownHost)) throw new Error('That Hermes is no longer shown.')
       const through = connectionOf(event.sender.id)
       if (!through) throw new Error('Not connected to that Hermes.')
-      return { ok: true, id: keepLive(event.sender, await through.openSocket(path, params)) }
+      const socket = await through.openSocket(path, params)
+      if (!pinnedHostMatches(host, farHost(event.sender.id) ?? shownHost) || event.sender.isDestroyed()) {
+        endSocket(socket, PAGE_CLOSED)
+        throw new Error('That Hermes is no longer shown.')
+      }
+      return { ok: true, id: keepLive(event.sender, socket) }
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) }
     }
