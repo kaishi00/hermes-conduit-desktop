@@ -29,6 +29,11 @@ import {
   layout,
   packColumns,
   sideBrief,
+  briefFoldKey,
+  foldBrief,
+  foldsAway,
+  isPutAwayByCalendar,
+  readFoldedBriefs,
   lookedText,
   reasonTitle,
   refusalText,
@@ -89,6 +94,8 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
   const [fresh, setFresh] = useState<Set<number> | null>(null)
   const [why, setWhy] = useState<Set<number>>(new Set())
   const [showCleared, setShowCleared] = useState(false)
+  // Morning briefs folded to their heading, kept on this computer (phone issue 4139).
+  const [foldedBriefs, setFoldedBriefs] = useState<readonly string[]>(() => readFoldedBriefs())
   const [busy, setBusy] = useState<Set<number>>(new Set())
   /** Cards Do it was tapped on here, and when: in progress until the feed says so itself (notifier issue 1234). */
   const [actedHere, setActedHere] = useState<Map<number, number>>(new Map())
@@ -264,6 +271,23 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
     const extras = extraActions(look).filter(
       a => a.does !== 'open' || window.conduit.platform === 'darwin' || !/^(maps:|calshow:|x-apple-reminderkit:)/i.test(a.value)
     )
+    if (foldsAway(card) && !cleared && foldedBriefs.includes(briefFoldKey(card)))
+      // Read it, folded it: one row until it's opened again, here and after a relaunch.
+      return (
+        <article key={card.id} className="pulse-card folded">
+          <div className="pulse-topic">
+            <span className="pulse-dot" style={{ background: tint(card) }} />
+            <span className="pulse-heading" style={{ color: tint(card) }}>
+              {heading(card)}
+            </span>
+            {card.createdAt ? <span className="meta">· {stamp(card.createdAt, Date.now(), language)}</span> : null}
+            <span className="spacer" />
+            <button className="link-button" aria-expanded={false} onClick={() => setFoldedBriefs(foldBrief(briefFoldKey(card), false))}>
+              {t('Show')}
+            </button>
+          </div>
+        </article>
+      )
     const article = (
       <article
         key={card.id}
@@ -350,8 +374,8 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
           proposalRow(card)
         ) : cleared ? (
           <div className="pulse-actions">
-            <span className={`pulse-cleared${isResting(card) ? '' : ' done'}`}>
-              <Icon name={isResting(card) ? 'clock' : 'check'} />
+            <span className={`pulse-cleared${isResting(card) || isPutAwayByCalendar(card) ? '' : ' done'}`}>
+              <Icon name={isResting(card) || isPutAwayByCalendar(card) ? 'clock' : 'check'} />
               {replaced ? t('Replaced by a newer brief') : clearedTitle(card, Date.now(), language)}
             </span>
             <span className="spacer" />
@@ -361,7 +385,7 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
               </button>
             ) : card.doneAt && canBeDone(card) ? (
               <button className="secondary" disabled={isBusy} onClick={() => void act(card, () => pulse.done(card.id, false))}>
-                {t('Undo Done')}
+                {isPutAwayByCalendar(card) ? t('Put back') : t('Undo Done')}
               </button>
             ) : null}
           </div>
@@ -392,9 +416,16 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
                 {extra.label}
               </button>
             ))}
-            <button className="secondary" disabled={isBusy} onClick={e => setMenu({ kind: 'later', card, x: e.clientX, y: e.clientY })}>
-              {t('Not now')}
-            </button>
+            {foldsAway(card) ? (
+              // The brief folds, as on the phone: a rest only hid it until the next brief replaced it (phone issue 4139).
+              <button className="secondary" title={t('Fold the morning brief')} aria-expanded onClick={() => setFoldedBriefs(foldBrief(briefFoldKey(card), true))}>
+                {t('Fold')}
+              </button>
+            ) : (
+              <button className="secondary" disabled={isBusy} onClick={e => setMenu({ kind: 'later', card, x: e.clientX, y: e.clientY })}>
+                {t('Not now')}
+              </button>
+            )}
             <span className="spacer" />
             {isRatable(card) ? (
               <>

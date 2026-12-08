@@ -1,0 +1,65 @@
+/**
+ * The line that ends a reply whose turn added something to Pulse, after the
+ * phone's PulseAddedLine (phone issue 4193). "@pulse" in a chat used to land
+ * or vanish with nothing said either way; the plugin (0.244.0) ends the reply
+ * with `::conduit-pulse{id="…" at="…"}`, or `{error="…"}` when Pulse couldn't
+ * take it, for a Conduit that reports `pulse-added`, and the chat draws that
+ * as one quiet line: what happened, and when it comes up.
+ */
+import { t } from '../../../shared/i18n'
+
+export const PULSE_ADDED = 'conduit-pulse'
+
+export interface PulseAdded {
+  /** When it comes up (ms); undefined for a refusal. */
+  at?: number
+  /** Why it wasn't added (the plugin's code); undefined once added. */
+  error?: string
+}
+
+/** The directive's meaning, or null for one that isn't the plugin's: no code, and no id with a time. */
+export function pulseAdded(attributes: Record<string, string>): PulseAdded | null {
+  const error = attributes.error?.trim()
+  if (error) return { error }
+  const seconds = Number(attributes.at)
+  if (!/^\d+$/.test(attributes.id ?? '') || !Number.isFinite(seconds) || seconds <= 0) return null
+  return { at: seconds * 1000 }
+}
+
+const dayStart = (ms: number) => {
+  const day = new Date(ms)
+  day.setHours(0, 0, 0, 0)
+  return day.getTime()
+}
+
+/** The line's words: when it comes up (the day, with its date past this week, and the time), or why Pulse didn't take it. */
+export function pulseAddedText(added: PulseAdded, now = Date.now(), language?: string): string {
+  if (added.error) {
+    switch (added.error) {
+      case 'pulse_off':
+        return t('Not added to Pulse: Pulse is off.')
+      case 'reminders_off':
+        return t('Not added to Pulse: its memory or follow-ups are off.')
+      case 'past':
+        return t('Not added to Pulse: that time has passed.')
+      case 'too_far':
+        return t('Not added to Pulse: that’s more than a year away.')
+      default:
+        return t('Not added to Pulse.')
+    }
+  }
+  // Read again after its time: it came up already, so only that it was added.
+  if (!added.at || added.at <= now) return t('Added to Pulse.')
+  const days = Math.round((dayStart(added.at) - dayStart(now)) / 86_400_000)
+  const when = new Date(added.at).toLocaleString(
+    language,
+    days < 7 ? { weekday: 'long', hour: 'numeric', minute: '2-digit' } : { weekday: 'long', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' }
+  )
+  return t('Added to Pulse. It comes up {when}.', { when })
+}
+
+/** A line that is only the plugin's Pulse line, as it writes it. */
+const PULSE_LINE = /^\s*::conduit-pulse\{(?:\s*[A-Za-z_][\w-]*="[^"\n]*")+\s*\}\s*$/
+
+/** Whether `line` is the plugin's Pulse line and nothing else (never one in a quote, which starts with `>`). */
+export const isPulseAddedLine = (line: string) => line.includes('::conduit-pulse{') && PULSE_LINE.test(line)
