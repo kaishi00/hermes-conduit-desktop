@@ -483,8 +483,10 @@ export class Connection {
     } catch (error) {
       return { ok: false, error: (error as Error).message }
     }
-    if (url !== from && this.deps.store.get?.(url)) {
-      return { ok: false, error: t('That address is already saved as another dashboard, so the connection was not changed. Switch to it, or sign out of it first.'), savedAs: url }
+    // Another host's address on the other scheme is that host's too (shared/hostAddress.ts).
+    const owner = url === from ? null : this.deps.store.get?.(url) ? url : hostOnOtherScheme(this.hosts().map(host => host.url).filter(saved => saved !== from), url)
+    if (owner) {
+      return { ok: false, error: t('That address is already saved as another dashboard, so the connection was not changed. Switch to it, or sign out of it first.'), savedAs: owner }
     }
     const keepHeaders = request.headers === undefined && previous.headers && new URL(url).origin === new URL(from).origin
     const result = await this.trySignIn({ ...request, url, headers: keepHeaders ? previous.headers : request.headers }, from)

@@ -92,6 +92,17 @@ describe('A host that changed scheme', () => {
     expect(h.hostList.load()).toMatchObject({ url: 'http://foo.lan:9119', password: 'pw' })
   })
 
+  it('refuses Edit Connection on another host to that address', async () => {
+    const h = harness()
+    await h.connection.signIn({ url: 'http://foo.lan:9119', method: 'password', username: 'eric', password: 'pw' })
+    await h.connection.signIn({ url: 'https://bar.example', method: 'password', username: 'eric', password: 'pw' })
+    const result = await h.connection.editHost('https://bar.example', { url: 'https://foo.lan:9119', method: 'password', username: 'eric', password: 'pw' })
+    expect(result).toMatchObject({ ok: false, savedAs: 'http://foo.lan:9119' })
+    expect(h.hostList.list!().map(host => host.url)).toEqual(['http://foo.lan:9119', 'https://bar.example'])
+    // The host itself moves there.
+    expect(await h.connection.editHost('http://foo.lan:9119', { url: 'https://foo.lan:9119', method: 'password', username: 'eric', password: 'pw' })).toEqual({ ok: true, url: 'https://foo.lan:9119' })
+  })
+
   it('keeps another port, and an address saved on both schemes, as hosts of their own', async () => {
     const h = harness()
     await h.connection.signIn({ url: 'http://foo.lan:9119', method: 'password', username: 'eric', password: 'pw' })
