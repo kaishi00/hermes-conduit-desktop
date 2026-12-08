@@ -72,6 +72,25 @@ describe("a call's system notification", () => {
     expect(made[1]!.close).toHaveBeenCalledOnce()
   })
 
+  it('tells the page when it goes away unanswered, and takes no other index for an answer', () => {
+    const { made, make } = fake()
+    const notices = new CallNotices(make, 'darwin')
+    const tell = vi.fn()
+    notices.show(notice, tell)
+    made[0]!.listeners.action!({}, 2)
+    made[0]!.listeners.action!({}, undefined)
+    expect(tell).not.toHaveBeenCalled()
+    made[0]!.listeners.close!()
+    expect(tell.mock.calls).toEqual([[{ id: 'ring-1', what: 'gone' }]])
+    // Gone, so the same ring can have another.
+    notices.show(notice, tell)
+    expect(made).toHaveLength(2)
+    // One taken down by the page tells nothing when the system then reports it closed.
+    notices.close('ring-1')
+    made[1]!.listeners.close!()
+    expect(tell).toHaveBeenCalledOnce()
+  })
+
   it('shows nothing where the system has no notifications', () => {
     const notices = new CallNotices(() => null, 'linux')
     const tell = vi.fn()

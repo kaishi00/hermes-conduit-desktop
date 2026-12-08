@@ -6,7 +6,8 @@
  *
  * The page asks for it while its ring isn't in front and takes it down when
  * the ring settles; a button or a click comes back to the page that asked,
- * which answers or declines as its banner does. The buttons are the Mac's
+ * which answers or declines as its banner does. One the system puts away
+ * unanswered is told too, so the page can ask again. The buttons are the Mac's
  * and Windows'; elsewhere a click still opens the window on the banner.
  */
 import type { CallNotice, CallNoticeAction } from '../shared/ipc'
@@ -22,7 +23,7 @@ export interface NoticeOptions {
 }
 
 export interface SystemNotice {
-  on(event: 'click', listener: () => void): unknown
+  on(event: 'click' | 'close', listener: () => void): unknown
   on(event: 'action', listener: (event: unknown, index: number) => void): unknown
   show(): void
   close(): void
@@ -69,16 +70,21 @@ export class CallNotices {
     const made = this.make(noticeOptions(notice, this.platform))
     if (!made) return
     this.shown.set(notice.id, made)
-    let told = false
+    // Being the one shown under its id is what makes it tell once: the first word takes it out.
     const once = (what: CallNoticeAction['what']) => {
-      if (told || this.shown.get(notice.id) !== made) return
-      told = true
+      if (this.shown.get(notice.id) !== made) return
       this.shown.delete(notice.id)
       tell({ id: notice.id, what })
     }
-    made.on('action', (_event, index) => once(index === 0 ? 'answer' : 'decline'))
+    // Only its two buttons answer: any other index is no answer at all, never a decline.
+    made.on('action', (_event, index) => {
+      if (index === 0) once('answer')
+      else if (index === 1) once('decline')
+    })
     made.on('click', () => once('open'))
-    // Swept away without an answer, it tells nothing: the banner rings on in the window.
+    // Swept away, or put away by the system, without an answer: the page hears it is gone, so the ring, still
+    // ringing in the window, can ask for another the next time the window is left.
+    made.on('close', () => once('gone'))
     made.show()
   }
 

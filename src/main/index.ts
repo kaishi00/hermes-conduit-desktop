@@ -1071,6 +1071,8 @@ function registerIpc(): void {
     callNotices.show(notice, action => {
       if (!sender.isDestroyed()) sender.send(IPC.callNoticeAction, action)
     })
+    // A window closed while its call rings runs no cleanup: its notification goes with it, never left with dead buttons.
+    sender.once('destroyed', () => callNotices.close(notice.id))
   })
   ipcMain.on(IPC.callNoticeClose, (_event, id: unknown) => {
     if (typeof id === 'string') callNotices.close(id)
