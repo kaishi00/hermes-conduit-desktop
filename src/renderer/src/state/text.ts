@@ -6,6 +6,7 @@
 import { inbound } from './teammateMessages'
 import { t } from '../../../shared/i18n'
 import { withPagesSaid, withoutTags } from './htmlInReplies'
+import { withoutPulseAddedLines } from './pulseAdded'
 
 /** The brief a Conduit voice conversation puts before a background job's instructions. */
 // A list preview can end inside it, before its closing bracket.
@@ -314,7 +315,8 @@ export function cleanTitle(title: string): string {
 
 /** Markdown down to a line a notification can show. */
 export function plainLine(text: string, max = 180): string {
-  const plain = withoutTags(withPagesSaid(text, `🗂 ${t('Page')}`))
+  // The plugin's Pulse line is the chat's to draw (pulseAdded.ts): a notification says the reply's own words.
+  const plain = withoutTags(withPagesSaid(withoutPulseAddedLines(text), `🗂 ${t('Page')}`))
     .replace(/```[\s\S]*?```/g, ' ')
     .replace(/^\s*(?:MEDIA:|\[\[(?:audio_as_voice|as_document)\]\]).*$/gim, ' ')
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')

@@ -236,10 +236,11 @@ export const isPutAwayByCalendar = (card: PulseCard) => !isResting(card) && (car
 /**
  * The morning brief's own card folds, as the phone's does, where other cards have Not now (phone issue 4139):
  * resting a brief only hid it until the next one replaced it. A fold is kept on this computer for that brief,
- * by its id and when it came, so another host's brief with the same id stays open.
+ * by its host, its id and when it came, so another host's brief with the same id (two briefs made the same
+ * second) stays open.
  */
 export const foldsAway = (card: PulseCard) => card.kind === 'brief'
-export const briefFoldKey = (card: PulseCard) => `${card.id}:${card.createdAt ?? 0}`
+export const briefFoldKey = (card: PulseCard, host = '') => `${host ? `${host}\u001f` : ''}${card.id}:${card.createdAt ?? 0}`
 export const FOLDED_BRIEFS_KEY = 'conduit.pulse.foldedBriefs.v1'
 const FOLDED_BRIEFS_MAX = 30
 

@@ -59,7 +59,28 @@ export function pulseAddedText(added: PulseAdded, now = Date.now(), language?: s
 }
 
 /** A line that is only the plugin's Pulse line, as it writes it. */
-const PULSE_LINE = /^\s*::conduit-pulse\{(?:\s*[A-Za-z_][\w-]*="[^"\n]*")+\s*\}\s*$/
+const PULSE_LINE = /^ {0,3}::conduit-pulse\{((?:\s*[A-Za-z_][\w-]*="[^"\n]*")+)\s*\}\s*$/
+const PULSE_ATTRIBUTE = /([A-Za-z_][\w-]*)="([^"\n]*)"/g
 
-/** Whether `line` is the plugin's Pulse line and nothing else (never one in a quote, which starts with `>`). */
-export const isPulseAddedLine = (line: string) => line.includes('::conduit-pulse{') && PULSE_LINE.test(line)
+/**
+ * Whether `line` is the plugin's Pulse line and nothing else: never one in a quote, which starts with `>`, one
+ * indented into a code block, or one this app wouldn't draw as the line (no code, and no id with a time), which
+ * stays in what's copied as it stays in the chat.
+ */
+export function isPulseAddedLine(line: string): boolean {
+  if (!line.includes('::conduit-pulse{')) return false
+  const body = PULSE_LINE.exec(line)?.[1]
+  if (!body) return false
+  const attributes: Record<string, string> = {}
+  for (const [, key, value] of body.matchAll(PULSE_ATTRIBUTE)) attributes[key!.toLowerCase()] = value!
+  return pulseAdded(attributes) !== null
+}
+
+/** `text` without the plugin's Pulse line, for a line of plain words (a notification, a chat list's preview). */
+export const withoutPulseAddedLines = (text: string) =>
+  text.includes('::conduit-pulse{')
+    ? text
+        .split('\n')
+        .filter(line => !isPulseAddedLine(line))
+        .join('\n')
+    : text

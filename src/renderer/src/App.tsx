@@ -4341,6 +4341,7 @@ function Shell({
             bots={roster.bots === null ? null : glowBots}
             onReloadBots={() => void roster.refresh()}
             connected={connected}
+            host={status.url}
           />
         ) : section === 'room' && shownCopy && shownCopyRoom ? (
           <RoomView

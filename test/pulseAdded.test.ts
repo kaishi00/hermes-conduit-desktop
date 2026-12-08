@@ -5,6 +5,7 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { remarkDesktopCards, withSpokenCards } from '../src/renderer/src/state/desktopCards'
 import { withoutBoardLines } from '../src/renderer/src/state/media'
+import { plainLine } from '../src/renderer/src/state/text'
 import { isPulseAddedLine, pulseAdded, pulseAddedText } from '../src/renderer/src/state/pulseAdded'
 import { briefFoldKey, clearedTitle, foldBrief, foldsAway, isPutAwayByCalendar, readFoldedBriefs, type PulseCard } from '../src/renderer/src/state/pulse'
 
@@ -55,6 +56,12 @@ describe('the line for something added to Pulse (phone issue 4193)', () => {
     expect(withoutBoardLines('```\n::conduit-pulse{error="past"}\n```')).toBe('```\n::conduit-pulse{error="past"}\n```')
     expect(isPulseAddedLine('> ::conduit-pulse{error="past"}')).toBe(false)
     expect(isPulseAddedLine('Write ::conduit-pulse{error="past"} to say so')).toBe(false)
+    // One drawn as a card (no id with a time) or as code (indented) stays in what's copied, as the chat shows it.
+    expect(withoutBoardLines('::conduit-pulse{id="x" at="1"}')).toBe('::conduit-pulse{id="x" at="1"}')
+    expect(isPulseAddedLine('    ::conduit-pulse{error="past"}')).toBe(false)
+    // A notification says the reply's words, not the line.
+    expect(plainLine('On it.\n\n::conduit-pulse{id="12" at="1796720400"}')).toBe('On it.')
+    expect(plainLine('::conduit-pulse{error="past"}')).toBe('')
     expect(withSpokenCards('On it. ::conduit-pulse{id="12" at="1796720400"}')).toBe('On it. ')
   })
 })
@@ -83,6 +90,11 @@ describe('the morning brief folds (phone issue 4139)', () => {
     expect(readFoldedBriefs(store)).toEqual(['7:1000'])
     // The same id come at another time (another host's, or back as new) is open.
     expect(readFoldedBriefs(store)).not.toContain(briefFoldKey({ ...brief, createdAt: 2000 }))
+    // Another host's brief with the same id, made the same second, is open too.
+    expect(briefFoldKey(brief, 'https://a.example')).not.toBe(briefFoldKey(brief, 'https://b.example'))
+    expect(foldBrief(briefFoldKey(brief, 'https://a.example'), true, store)).toHaveLength(2)
+    expect(readFoldedBriefs(store)).not.toContain(briefFoldKey(brief, 'https://b.example'))
+    expect(foldBrief(briefFoldKey(brief, 'https://a.example'), false, store)).toEqual(['7:1000'])
     expect(foldBrief(briefFoldKey(brief), false, store)).toEqual([])
     kept.set('conduit.pulse.foldedBriefs.v1', 'not json')
     expect(readFoldedBriefs(store)).toEqual([])

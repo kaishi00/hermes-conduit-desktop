@@ -78,6 +78,8 @@ interface Props {
   /** Reads the bots again, when Do it needs the saved bot and the last read failed. */
   onReloadBots?: () => void
   connected?: boolean
+  /** The dashboard whose feed this is (its address), for what's kept per dashboard on this computer: a folded brief. */
+  host?: string
 }
 
 type Menu = { kind: 'down' | 'later' | 'doit'; card: PulseCard; x: number; y: number; ask?: LookAction }
@@ -87,7 +89,7 @@ type Menu = { kind: 'down' | 'later' | 'doit'; card: PulseCard; x: number; y: nu
  * earlier cards, and Done and cleared, each card with its Why?, Do it, Done,
  * Not now and thumbs. Opening it marks every card seen.
  */
-export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHost, bots, onReloadBots, connected }: Props) {
+export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHost, bots, onReloadBots, connected, host }: Props) {
   const { feed, error, availability } = pulse
   const language = locale()
   // The cards unseen when the screen opened stay New until it's left.
@@ -271,7 +273,7 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
     const extras = extraActions(look).filter(
       a => a.does !== 'open' || window.conduit.platform === 'darwin' || !/^(maps:|calshow:|x-apple-reminderkit:)/i.test(a.value)
     )
-    if (foldsAway(card) && !cleared && foldedBriefs.includes(briefFoldKey(card)))
+    if (foldsAway(card) && !cleared && foldedBriefs.includes(briefFoldKey(card, host)))
       // Read it, folded it: one row until it's opened again, here and after a relaunch.
       return (
         <article key={card.id} className="pulse-card folded">
@@ -282,7 +284,7 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
             </span>
             {card.createdAt ? <span className="meta">· {stamp(card.createdAt, Date.now(), language)}</span> : null}
             <span className="spacer" />
-            <button className="link-button" aria-expanded={false} onClick={() => setFoldedBriefs(foldBrief(briefFoldKey(card), false))}>
+            <button className="link-button" aria-expanded={false} onClick={() => setFoldedBriefs(foldBrief(briefFoldKey(card, host), false))}>
               {t('Show')}
             </button>
           </div>
@@ -418,7 +420,7 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
             ))}
             {foldsAway(card) ? (
               // The brief folds, as on the phone: a rest only hid it until the next brief replaced it (phone issue 4139).
-              <button className="secondary" title={t('Fold the morning brief')} aria-expanded onClick={() => setFoldedBriefs(foldBrief(briefFoldKey(card), true))}>
+              <button className="secondary" title={t('Fold the morning brief')} aria-expanded onClick={() => setFoldedBriefs(foldBrief(briefFoldKey(card, host), true))}>
                 {t('Fold')}
               </button>
             ) : (
