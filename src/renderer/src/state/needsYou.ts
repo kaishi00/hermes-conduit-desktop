@@ -502,6 +502,71 @@ export function chatIdsOf(sessionId: string, storedId: string | null | undefined
   return [...ids]
 }
 
+/**
+ * The waiting list is missing on this profile (plugin not installed, or
+ * the route is gone): only a 404 / Not Found. Other errors keep the last
+ * list and are retried.
+ */
+export function isMissingList(message: string | undefined): boolean {
+  const text = message ?? ''
+  return /\b404\b/i.test(text) || /not found/i.test(text)
+}
+
+/**
+ * Whether the waiting list is usable: true unless every profile we read is
+ * missing the list. One profile's 404 must not blank the others (parity
+ * with iOS Needs you).
+ */
+export function listAvailable(names: readonly string[], missing: ReadonlySet<string>): boolean {
+  if (!names.length) return true
+  return names.some(name => !missing.has(name))
+}
+
+/**
+ * Profiles whose waiting lists to poll: every bot on the roster (including
+ * hidden ones and the default profile as ''), plus any profile a listed
+ * chat already names. A bot whose chats are all archived still has open
+ * asks; iOS reads every strip profile the same way.
+ */
+export function waitingProfileNames(
+  rows: readonly { profile?: string }[],
+  bots: readonly { name: string }[],
+  hidden: readonly { name: string }[] | readonly string[] = []
+): string[] {
+  const names = new Set<string>()
+  const add = (raw: string | undefined): void => {
+    const name = (raw ?? '').trim()
+    names.add(!name || name.toLowerCase() === 'default' ? '' : name)
+  }
+  for (const bot of bots) add(bot.name)
+  for (const entry of hidden) add(typeof entry === 'string' ? entry : entry.name)
+  for (const row of rows) add(row.profile)
+  return [...names].sort()
+}
+
+/**
+ * Apply one profile's waiting read into the per-profile maps. A missing
+ * list (404) drops that profile's rows and marks it missing; other
+ * failures leave prior rows alone. Success clears missing and replaces
+ * rows. Pure so mixed 404/success can be unit-tested without the hook.
+ */
+export function applyWaitingProfileRead(
+  name: string,
+  outcome: { ok: true; rows: WaitingRow[] } | { ok: false; message?: string },
+  byProfile: Map<string, WaitingRow[]>,
+  missing: Set<string>
+): void {
+  if (outcome.ok) {
+    byProfile.set(name, outcome.rows)
+    missing.delete(name)
+    return
+  }
+  if (isMissingList(outcome.message)) {
+    missing.add(name)
+    byProfile.delete(name)
+  }
+}
+
 /** For tests. */
 export function resetNeedsYou(): void {
   answeredHere.clear()
