@@ -44,6 +44,8 @@ export function useRequests(all = false): PendingRequest[] {
     }
     const off = window.conduit.onRequests(take)
     const offCancel = window.conduit.onEvent(event => {
+      // The same in-flight rule as `take`: an event dispatched as the window unmounts changes nothing.
+      if (stopped) return
       if (event.type === 'request.cancel') takeCancel(event.payload)
     })
     // A suspended window can miss the list's changes; when it comes back, the main process's copy is the truth.
