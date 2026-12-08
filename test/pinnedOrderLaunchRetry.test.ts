@@ -87,13 +87,13 @@ describe('a launch read that fails or is dropped (issue 1454)', () => {
     const c = pin('c')
     const second = held<unknown>()
     let gets = 0
+    // The network is down: the GET fails and the drag's PUT goes nowhere.
     const http = vi.fn((method: 'GET' | 'PUT', _path: string, _body?: unknown) =>
-      method !== 'GET' ? Promise.resolve({}) : ++gets === 1 ? Promise.reject(new Error('offline')) : second.promise
+      method !== 'GET' ? Promise.reject(new Error('offline')) : ++gets === 1 ? Promise.reject(new Error('offline')) : second.promise
     )
     const list = renderHook(() => usePinnedOrder(host, [a, b, c], http), undefined)
     await settle()
 
-    // The read failed and the network is down, so the drag's PUT goes nowhere either.
     act(() => list.result().reorder([c, a, b]))
     expect(loadOrders(host).byProfile.coder).toEqual(['c', 'a', 'b'])
 
