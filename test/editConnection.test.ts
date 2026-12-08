@@ -165,6 +165,73 @@ describe('A host that changed scheme', () => {
     // The http address often no longer answers on a scheme move: the grant goes at the one that does.
     await vi.waitFor(() => expect(revokes).toEqual(['https://foo.lan:9119']), { timeout: 5_000, interval: 20 })
   })
+
+  it('leaves the displaced sign-in alone when the store saves beside instead of replacing', async () => {
+    const grant = { access_token: 'a', refresh_token: 'old-refresh', expires_at: 1, provider: 'self-hosted' }
+    const hostList = createHostList(() => undefined, { hosts: [{ url: 'http://foo.lan:9119', method: 'oidc', oidc: grant }], active: 'http://foo.lan:9119' })
+    delete hostList.replace
+    const revokes: string[] = []
+    const fetchImpl: Fetch = async input => {
+      const url = new URL(String(input))
+      if (url.pathname === '/auth/password-login') return json({ ok: true }, 200, { 'Set-Cookie': 'hermes_session=s; Path=/' })
+      if (url.pathname === '/api/auth/ws-ticket') return json({ ticket: 'T' })
+      if (url.pathname === '/auth/logout') {
+        revokes.push(url.origin)
+        return new Response(null, { status: 302, headers: { Location: '/login' } })
+      }
+      return json({ detail: 'Not Found' }, 404)
+    }
+    const connection = new Connection({
+      fetch: fetchImpl,
+      store: hostList,
+      createSocket: url => new FakeSocket(url) as unknown as WebSocketLike,
+      onStatus: () => undefined,
+      onEvent: () => undefined,
+      onRequests: () => undefined,
+      setTimeout: () => undefined,
+      clearTimeout: () => undefined
+    })
+
+    const result = await connection.signIn({ url: 'https://foo.lan:9119', method: 'password', username: 'eric', password: 'pw' })
+
+    // The old host is still saved and still answers: nothing of it was displaced, so its sign-in stays.
+    expect(result).toEqual({ ok: true })
+    expect(hostList.list!().map(host => host.url)).toEqual(['http://foo.lan:9119', 'https://foo.lan:9119'])
+    await new Promise(resolve => setTimeout(resolve, 100))
+    expect(revokes).toEqual([])
+  })
+
+  it('keeps the address that answers for the revoke when the move ends on plain http', async () => {
+    const grant = { access_token: 'a', refresh_token: 'old-refresh', expires_at: 1, provider: 'self-hosted' }
+    const hostList = createHostList(() => undefined, { hosts: [{ url: 'https://foo.lan:9119', method: 'oidc', oidc: grant }], active: 'https://foo.lan:9119' })
+    const revokes: string[] = []
+    const fetchImpl: Fetch = async input => {
+      const url = new URL(String(input))
+      if (url.pathname === '/auth/password-login') return json({ ok: true }, 200, { 'Set-Cookie': 'hermes_session=s; Path=/' })
+      if (url.pathname === '/api/auth/ws-ticket') return json({ ticket: 'T' })
+      if (url.pathname === '/auth/logout') {
+        revokes.push(url.origin)
+        return new Response(null, { status: 302, headers: { Location: '/login' } })
+      }
+      return json({ detail: 'Not Found' }, 404)
+    }
+    const connection = new Connection({
+      fetch: fetchImpl,
+      store: hostList,
+      createSocket: url => new FakeSocket(url) as unknown as WebSocketLike,
+      onStatus: () => undefined,
+      onEvent: () => undefined,
+      onRequests: () => undefined,
+      setTimeout: () => undefined,
+      clearTimeout: () => undefined
+    })
+
+    const result = await connection.signIn({ url: 'http://foo.lan:9119', method: 'password', username: 'eric', password: 'pw' })
+
+    expect(result).toEqual({ ok: true, movedFrom: 'https://foo.lan:9119' })
+    // `revokeOidc` only reaches https or this computer, so a move to plain http keeps the old address.
+    await vi.waitFor(() => expect(revokes).toEqual(['https://foo.lan:9119']), { timeout: 5_000, interval: 20 })
+  })
 })
 
 describe('Edit Connection', () => {
