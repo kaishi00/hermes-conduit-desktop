@@ -226,18 +226,34 @@ const sendOrder = (http: Http, name: string, ids: string[] | undefined) =>
   }).catch(() => undefined)
 
 /**
- * Drops seen per `(host, profile)` in this window. A drop of a chat the saved
- * order does not hold yet writes nothing (`without` hands the same orders back),
- * so the launch read compares this count as well as the order: an unpin made
- * while the read is in flight is kept even then (issue 1444).
+ * Drops seen per `(host, profile)`, kept in this computer's storage so a drop in
+ * another window (a pop-out's unpin, `useWindowChatMenu`) is seen by the window
+ * holding the launch read. A drop of a chat the saved order does not hold yet
+ * writes nothing (`without` hands the same orders back), so the launch read
+ * compares this count as well as the order: an unpin made while the read is in
+ * flight is kept even then (issue 1444).
  */
 const dropCounts = new Map<string, number>()
+const dropEpochKey = (targetHost: string, profile: string) => `conduit.pinnedDropEpoch.${targetHost}.${profile}`
 const dropSlot = (targetHost: string, profile: string) => `${targetHost}\u001f${profile}`
-function noteDrop(targetHost: string, profile: string): void {
-  const key = dropSlot(targetHost, profile)
-  dropCounts.set(key, (dropCounts.get(key) ?? 0) + 1)
+function dropsOf(targetHost: string, profile: string): number {
+  try {
+    const stored = Number(localStorage.getItem(dropEpochKey(targetHost, profile)))
+    if (Number.isFinite(stored)) return stored
+  } catch {
+    // Kept in this window only.
+  }
+  return dropCounts.get(dropSlot(targetHost, profile)) ?? 0
 }
-const dropsOf = (targetHost: string, profile: string): number => dropCounts.get(dropSlot(targetHost, profile)) ?? 0
+function noteDrop(targetHost: string, profile: string): void {
+  const next = dropsOf(targetHost, profile) + 1
+  dropCounts.set(dropSlot(targetHost, profile), next)
+  try {
+    localStorage.setItem(dropEpochKey(targetHost, profile), String(next))
+  } catch {
+    // Kept in this window only.
+  }
+}
 
 /**
  * A chat unpinned or archived from outside the list (the open chat's header

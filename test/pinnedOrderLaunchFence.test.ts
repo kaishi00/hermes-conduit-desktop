@@ -103,6 +103,53 @@ describe('a pinned-order drag while the launch read is in flight (issue 1444)', 
     list.unmount()
   })
 
+  it('drops the answer when another window unpinned while the read was in flight', async () => {
+    const a = pin('a')
+    const b = pin('b')
+    const c = pin('c')
+    // This computer already holds the host's order, so nothing here changes.
+    saveOrders(host, { byProfile: { coder: ['a', 'b', 'c'] }, mixed: [] })
+    const read = held<unknown>()
+    const http = vi.fn((method: 'GET' | 'PUT', _path: string, _body?: unknown) =>
+      method === 'GET' ? read.promise : Promise.resolve({})
+    )
+    const list = renderHook(() => usePinnedOrder(host, [a, b, c], http), undefined)
+    // A pop-out unpinned a chat the order does not hold: it writes no order, only its drop count.
+    localStorage.setItem(`conduit.pinnedDropEpoch.${host}.coder`, '1')
+    read.resolve(answer(['c', 'b', 'a']))
+    await settle()
+    expect(list.result().orders.byProfile.coder).toEqual(['a', 'b', 'c'])
+    expect(loadOrders(host).byProfile.coder).toEqual(['a', 'b', 'c'])
+    list.unmount()
+  })
+
+  it('keeps a kept host’s unpin made while that host’s read is in flight', async () => {
+    const hostA = 'https://a.example'
+    const hostB = 'https://b.example'
+    const a1 = pin('a1', 'default')
+    const b1 = { ...pin('b1', 'mira'), host: hostB }
+    const b2 = { ...pin('b2', 'mira'), host: hostB }
+    const read = held<unknown>()
+    const localHttp = vi.fn(async () => ({ values: {} }))
+    const otherHttp = vi.fn((_h: string, method: 'GET' | 'PUT', _path: string, _body?: unknown) =>
+      method === 'GET' ? read.promise : Promise.resolve({})
+    )
+    const list = renderHook(
+      () => usePinnedOrder(hostA, [a1], localHttp as never, [b1, b2], otherHttp as never, true),
+      undefined
+    )
+    expect(otherHttp).toHaveBeenCalledWith(hostB, 'GET', prefsPath('mira'))
+    // No order saved for B here yet, so unpinning b1 writes nothing.
+    expect(loadOrders(hostB).byProfile.mira).toBeUndefined()
+    act(() => list.result().drop(b1))
+    expect(otherHttp).not.toHaveBeenCalledWith(hostB, 'PUT', prefsPath('mira'), expect.anything())
+
+    read.resolve(answer(['b1', 'b2']))
+    await settle()
+    expect(loadOrders(hostB).byProfile.mira).toBeUndefined()
+    list.unmount()
+  })
+
   it('drops a kept host’s pre-drag answer after that host’s pins were rearranged here', async () => {
     const hostA = 'https://a.example'
     const hostB = 'https://b.example'
