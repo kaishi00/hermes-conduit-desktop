@@ -234,16 +234,19 @@ const sendOrder = (http: Http, name: string, ids: string[] | undefined) =>
  * flight is kept even then (issue 1444).
  */
 const dropCounts = new Map<string, number>()
-const dropEpochKey = (targetHost: string, profile: string) => `conduit.pinnedDropEpoch.${targetHost}.${profile}`
-const dropSlot = (targetHost: string, profile: string) => `${targetHost}\u001f${profile}`
+// One separator that a host or a profile name cannot hold, so two `(host, profile)` pairs never share a key.
+const dropSlot = (targetHost: string, profile: string) => `${targetHost}|${profile}`
+const dropEpochKey = (targetHost: string, profile: string) => `conduit.pinnedDropEpoch.${dropSlot(targetHost, profile)}`
 function dropsOf(targetHost: string, profile: string): number {
+  const seen = dropCounts.get(dropSlot(targetHost, profile)) ?? 0
   try {
     const stored = Number(localStorage.getItem(dropEpochKey(targetHost, profile)))
-    if (Number.isFinite(stored)) return stored
+    // Never lower than a bump this window saw: a failed write leaves storage behind.
+    if (Number.isFinite(stored)) return Math.max(stored, seen)
   } catch {
     // Kept in this window only.
   }
-  return dropCounts.get(dropSlot(targetHost, profile)) ?? 0
+  return seen
 }
 function noteDrop(targetHost: string, profile: string): void {
   const next = dropsOf(targetHost, profile) + 1

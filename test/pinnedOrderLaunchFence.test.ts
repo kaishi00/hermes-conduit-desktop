@@ -115,7 +115,8 @@ describe('a pinned-order drag while the launch read is in flight (issue 1444)', 
     )
     const list = renderHook(() => usePinnedOrder(host, [a, b, c], http), undefined)
     // A pop-out unpinned a chat the order does not hold: it writes no order, only its drop count.
-    localStorage.setItem(`conduit.pinnedDropEpoch.${host}.coder`, '1')
+    // Above this window's own count, since only the change since the read went out matters.
+    localStorage.setItem('conduit.pinnedDropEpoch.' + host + '|coder', '9')
     read.resolve(answer(['c', 'b', 'a']))
     await settle()
     expect(list.result().orders.byProfile.coder).toEqual(['a', 'b', 'c'])
