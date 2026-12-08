@@ -328,11 +328,10 @@ export function usePinnedOrder(
   // for a kept host; and the wait before a slot's next read, so a failed one is asked again.
   const reads = useRef(new Map<string, LaunchRead>())
   const retryTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>())
-  // The slots each arm asked in its last run, so the next run can drop the ones whose profile left
-  // the pinned set: a read that answers after the list changed is kept or dropped by the list as it
-  // is now, not as it was when the read went out.
-  const hostAsking = useRef(new Set<string>())
-  const keptAsking = useRef(new Set<string>())
+  // A read that answers after the list changed is kept or dropped by the list as it is now, not as
+  // it was when the read went out. A kept host's slot carries `host\u001fprofile` as its key, a
+  // profile of this host is the bare name.
+  const keptSlot = (key: string) => key.includes('\u001f')
   // Slots whose backoff has elapsed. Only such a slot is asked again when the effect re-runs, so
   // one slot's wake-up does not re-ask every other failing profile in the same list.
   const dueReads = useRef(new Set<string>())
@@ -405,13 +404,13 @@ export function usePinnedOrder(
   const profiles = [...new Set((rows ?? []).filter(r => r.pinned).map(profileOf))].sort().join('\n')
   useEffect(() => {
     // A read whose profile left the pinned set is dropped here, where the new set is known; pinning
-    // it again asks it once more instead of leaving it unread (issue 1454).
+    // it again asks it once more instead of leaving it unread (issue 1454). Every read that is still
+    // out is looked at, not only those of the previous run, so one that left a run later is caught.
     const pinned = new Set(profiles ? profiles.split('\n') : [])
-    for (const key of hostAsking.current) {
-      const read = reads.current.get(key)
-      if (!pinned.has(key) && read?.state === 'asked') reads.current.set(key, { ...read, state: 'dropped' })
+    for (const [key, read] of reads.current) {
+      if (read.state === 'asked' && !keptSlot(key) && !pinned.has(key))
+        reads.current.set(key, { ...read, state: 'dropped' })
     }
-    hostAsking.current = new Set()
     if (!host || !profiles) return
     for (const profile of profiles.split('\n')) {
       const seen = reads.current.get(profile)
@@ -432,7 +431,6 @@ export function usePinnedOrder(
       }
       settleLaunchRead(profile)
       reads.current.set(profile, read)
-      hostAsking.current.add(profile)
       const { askedAt, askedDrops, failures } = read
       http('GET', prefsPath(nameOf(host, profile))).then(
         response => {
@@ -469,11 +467,10 @@ export function usePinnedOrder(
   useEffect(() => {
     // Same sweep as the active host: a kept host's read whose slot left the pinned set is dropped.
     const keptSlots = new Set(otherSlots ? otherSlots.split('\n') : [])
-    for (const key of keptAsking.current) {
-      const read = reads.current.get(key)
-      if (!keptSlots.has(key) && read?.state === 'asked') reads.current.set(key, { ...read, state: 'dropped' })
+    for (const [key, read] of reads.current) {
+      if (read.state === 'asked' && keptSlot(key) && !keptSlots.has(key))
+        reads.current.set(key, { ...read, state: 'dropped' })
     }
-    keptAsking.current = new Set()
     if (!otherSlots) return
     const entries = otherSlots.split('\n').map(slot => {
       const sep = slot.indexOf('\u001f')
@@ -509,7 +506,6 @@ export function usePinnedOrder(
       }
       settleLaunchRead(slot)
       reads.current.set(slot, read)
-      keptAsking.current.add(slot)
       const { askedAt, askedDrops, failures } = read
       otherHttp(otherHost, 'GET', prefsPath(nameOf(otherHost, profile))).then(
         response => {

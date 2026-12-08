@@ -168,6 +168,40 @@ describe('a launch read that fails or is dropped (issue 1454)', () => {
     list.unmount()
   })
 
+  it('drops a read that left one run after it was asked', async () => {
+    const c1 = pin('c1')
+    const m1 = pin('m1', 'mira')
+    const reads = [held<unknown>(), held<unknown>(), held<unknown>()]
+    let gets = 0
+    const http = vi.fn((method: 'GET' | 'PUT', _path: string, _body?: unknown) =>
+      method !== 'GET' ? Promise.resolve({}) : reads[gets++].promise
+    )
+    const list = renderHook(({ rows }: { rows: ChatRow[] }) => usePinnedOrder(host, rows, http), { rows: [c1] })
+    expect(gets).toBe(1)
+
+    // A run in between asks only mira's read; coder's first read is still out and not asked again.
+    list.rerender({ rows: [c1, m1] })
+    expect(gets).toBe(2)
+
+    // coder leaves the pinned set in a later run, not the one right after its read went out.
+    list.rerender({ rows: [m1] })
+
+    // Pinning coder again asks it once more, so the stale read is not left in charge for the launch.
+    list.rerender({ rows: [c1, m1] })
+    expect(gets).toBe(3)
+
+    reads[0].resolve(answer(['c1']))
+    await settle()
+    expect(list.result().orders.byProfile.coder).toBeUndefined()
+
+    reads[1].resolve(answer(['m1']))
+    reads[2].resolve(answer(['c1']))
+    await settle()
+    expect(list.result().orders.byProfile.coder).toEqual(['c1'])
+    expect(list.result().orders.byProfile.mira).toEqual(['m1'])
+    list.unmount()
+  })
+
   it('does not re-ask one failing profile when another one retries', async () => {
     vi.useFakeTimers()
     const c1 = pin('c1')
