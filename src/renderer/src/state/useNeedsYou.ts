@@ -25,6 +25,8 @@ export function useRequests(all = false): PendingRequest[] {
       setRequests(previous => (sameRequests(previous, next) ? previous : next))
     }
     const take = (list: PendingRequest[]) => {
+      // A push already being dispatched as the window unmounts must not reach the gone component or its stores.
+      if (stopped) return
       revision++
       publish(list)
     }
