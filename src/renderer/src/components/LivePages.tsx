@@ -314,6 +314,7 @@ export function LivePageCard({ page }: { page: PageDirective }) {
   // the one this card had may be gone by then, and the page may have been published again meanwhile.
   const [reads, setReads] = useState(0)
   const loaded = usePageAddress(store, page.id, page.version, reads)
+  const lastUrl = useRef<string | undefined>(undefined)
   // Its full screen view shares the data: back from there, the card's frame loads again and shows what was saved.
   const data = usePageData(store, page.id)
   const storage = usePageStorage(data, page.version !== null)
@@ -330,9 +331,12 @@ export function LivePageCard({ page }: { page: PageDirective }) {
   if (here.served === false) return <LivePageUnavailable reason="unserved" />
   if (loaded && 'gone' in loaded) return <LivePageUnavailable reason="gone" />
   const name = title ?? t('Live Page')
+  // A read again that failed (the host didn't answer for a moment) keeps the frame the card had.
+  if (loaded && 'url' in loaded) lastUrl.current = loaded.url
+  const url = loaded && 'url' in loaded ? loaded.url : loaded && 'failed' in loaded ? lastUrl.current : undefined
   return (
     <PageCard
-      url={loaded && 'url' in loaded ? loaded.url : undefined}
+      url={url}
       name={name}
       title={name}
       storage={storage}
