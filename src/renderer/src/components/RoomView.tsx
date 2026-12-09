@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Bot } from "../state/bots";
 import {
   addressing,
@@ -36,8 +36,9 @@ import { Icon } from "./icons";
 import { PictureGallery, PictureImage, PictureMosaic, PictureProfile, gatewaySource, pictureFrom, usePicture, type PictureSource } from "./Picture";
 import { markdownPictures, replyPictures } from "../state/chatPictures";
 import { displayName, roomUploadProblem } from "../state/attachments";
-import { keptPictures, keptStoredPicture, readRoomPicture, readStoredPicture } from "../state/roomPictures";
-import { isStoredRoomFile, linkedRoomFilesProblem } from "../state/roomFiles";
+import { keptPictures, keptStoredPicture, readRoomPicture, readStoredPicture, roomFileReader } from "../state/roomPictures";
+import { isStoredRoomFile, linkedRoomFilesProblem, type RoomFileBytes } from "../state/roomFiles";
+import { BytesViewer } from "./FileViewer";
 import { t } from "@shared/i18n";
 import { JumpToLatest } from "./JumpToLatest"
 import { atEnd, keepEndInView } from "../state/scrollEnd";
@@ -148,6 +149,40 @@ interface ShownFile {
   dataUrl?: string;
   /** Where the plugin stored it, for one an `@file:` line names. */
   path?: string;
+  /** A file's bytes already here (the sender's own, while it sends), so its chip opens it. */
+  staged?: RoomFileBytes;
+}
+
+/**
+ * A room message's file, by its name (a long paste as "Pasted text"). A click
+ * opens it in the viewer, as the phone's chip opens it in Quick Look: from the
+ * bytes still here while it sends, otherwise read back from Hermes or the
+ * plugin's store. One with nothing to read stays a name.
+ */
+function RoomFileChip({ file, roomId, eventId, readsStored }: { file: ShownFile; roomId: string; eventId?: string; readsStored?: boolean }) {
+  const [viewing, setViewing] = useState(false);
+  const closeViewer = useCallback(() => setViewing(false), []);
+  const name = displayName(file.name);
+  const staged = file.staged;
+  const read = staged ? () => Promise.resolve(staged) : roomFileReader(file, roomId, eventId, readsStored);
+  if (!read) {
+    return (
+      <span className="chip" title={file.path ?? file.name}>
+        <Icon name="file" />
+        <span>{name}</span>
+      </span>
+    );
+  }
+  return (
+    <>
+      <button className="chip" title={t("Open {name}", { name })} onClick={() => setViewing(true)}>
+        <Icon name="file" />
+        <span>{name}</span>
+      </button>
+      {/* BytesViewer portals itself (OverWindow). */}
+      {viewing ? <BytesViewer read={read} name={name} onClose={closeViewer} /> : null}
+    </>
+  );
 }
 
 /**
@@ -195,10 +230,7 @@ function FileChips({ files, roomId, eventId, readsStored }: { files: ShownFile[]
       )}
       {mosaic && rest.length ? <span className="attachments-break" /> : null}
       {rest.map((f, i) => (
-        <span key={i} className="chip" title={f.path ?? f.name}>
-          <Icon name="file" />
-          <span>{displayName(f.name)}</span>
-        </span>
+        <RoomFileChip key={i} file={f} roomId={roomId} eventId={eventId} readsStored={readsStored} />
       ))}
     </div>
   );
@@ -723,6 +755,7 @@ export function RoomView({ room: givenRoom, storesFiles = false, readsStoredFile
                     kind: a.kind,
                     name: a.name,
                     dataUrl: a.kind === "image" ? `data:${a.mime};base64,${a.base64}` : undefined,
+                    staged: a.kind === "image" ? undefined : { name: a.name, mime: a.mime, base64: a.base64 },
                   }))}
                 />
               ) : null}
