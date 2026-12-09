@@ -315,6 +315,10 @@ export function LivePageCard({ page }: { page: PageDirective }) {
   const [reads, setReads] = useState(0)
   const loaded = usePageAddress(store, page.id, page.version, reads)
   const lastUrl = useRef<string | undefined>(undefined)
+  // Another profile's page, or another page: the frame kept for the last one isn't this one's.
+  useEffect(() => {
+    lastUrl.current = undefined
+  }, [store, page.id])
   useEffect(() => {
     if (loaded && 'url' in loaded) lastUrl.current = loaded.url
   }, [loaded])
