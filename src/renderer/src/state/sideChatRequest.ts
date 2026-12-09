@@ -33,3 +33,19 @@ export function rebaseSideChatRequest(
   drawn.current = after
   if (before === null && after !== null && request && !request.started) request.from = turnsDone
 }
+
+/**
+ * The switch as the reply effects see it (issue 1501): when the side chat is decided, `ChatCall` draws it in one
+ * commit (`setSide`) while the side chat's id only lands once the request's send resolves, so at that commit
+ * `requestChatId` is still `null` and the effect that watches it does not run — but `turnsDone` is already the side
+ * chat's own count, which starts at 0. A finished turn only ever raises a chat's count, so a count below a waiting
+ * request's baseline cannot be that request's turn: it is the freshly decided side chat's. Re-bases `from` to it and
+ * says so, so the reply effect keeps waiting for the real turn instead of telling `NO_REPLY`.
+ *
+ * The request's own turn is never moved: `started` requests and counts at or above the baseline are left alone.
+ */
+export function rebaseRequestCount(request: WaitingRequest, turnsDone: number): boolean {
+  if (request.started || turnsDone >= request.from) return false
+  request.from = turnsDone
+  return true
+}

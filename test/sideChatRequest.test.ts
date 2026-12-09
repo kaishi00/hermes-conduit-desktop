@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { rebaseSideChatRequest, type WaitingRequest } from '../src/renderer/src/state/sideChatRequest'
+import { rebaseRequestCount, rebaseSideChatRequest, type WaitingRequest } from '../src/renderer/src/state/sideChatRequest'
 
 // Issue 1501: a call that draws the home chat while its side chat is still being decided dispatches a request with
 // the home chat's finished-turn count, while its reply is matched against the chat it went into. Every live call
@@ -51,5 +51,26 @@ describe('re-basing a request on the chat it went into (issue 1501)', () => {
     const drawn = { current: null as string | null | undefined }
     rebaseSideChatRequest(drawn, 'side-1', null, 0)
     expect(drawn.current).toBe('side-1')
+  })
+})
+
+describe('the switch as a reply effect sees it (issue 1501)', () => {
+  it('re-bases a waiting request when the drawn count falls below its baseline', () => {
+    const request: WaitingRequest = { from: 5, started: false }
+    expect(rebaseRequestCount(request, 0)).toBe(true)
+    expect(request.from).toBe(0)
+  })
+
+  it('leaves the baseline alone at the same count, and at the count of a finished turn', () => {
+    const request: WaitingRequest = { from: 5, started: false }
+    expect(rebaseRequestCount(request, 5)).toBe(false)
+    expect(rebaseRequestCount(request, 6)).toBe(false)
+    expect(request.from).toBe(5)
+  })
+
+  it('never moves a request the earlier chat already began answering', () => {
+    const request: WaitingRequest = { from: 5, started: true }
+    expect(rebaseRequestCount(request, 0)).toBe(false)
+    expect(request.from).toBe(5)
   })
 })

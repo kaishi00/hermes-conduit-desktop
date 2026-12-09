@@ -8,7 +8,7 @@ import { stopReading } from '../state/readAloud'
 import type { TranscriptItem } from '../state/transcript'
 import { gateway } from '../gateway'
 import { askedQuestionsForCall } from '../state/askedForCalls'
-import { rebaseSideChatRequest } from '../state/sideChatRequest'
+import { rebaseRequestCount, rebaseSideChatRequest } from '../state/sideChatRequest'
 import { PERSONALITY_PATH, NO_REPLY, personaText, replyPrompt, withProfile } from '../state/gptLive'
 import { FUNCTION_TOOLS, audioAppend, decode, pcmSamples, responseCreate, textTurn } from '../state/grokLive'
 import { CallGap, gapNote, playDropCue } from '../state/callGap'
@@ -1071,6 +1071,8 @@ export function LocalLiveCall({
       current.started = true
       return
     }
+    // The side chat was decided in this commit while its id is still to come: its own count is the request's to keep.
+    if (rebaseRequestCount(current, turnsDone)) return
     if (turnsDone !== current.from) {
       active.current = null
       chatRequest.current = null

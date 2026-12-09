@@ -156,7 +156,13 @@ describe('a request sent while the side chat is being decided (issue 1501)', () 
     expect(asked).toHaveLength(1)
     expect(asked[0]).toContain('Book a table for two.')
 
-    // The side chat is decided: its own turn count starts at 0, so the home's 5 is no longer the request's baseline.
+    // The side chat is decided as ChatCall draws it: one commit with the side chat on and its id still to come, so the
+    // call hears the side chat's own count (0) while requestChatId is still null. The request keeps waiting.
+    draw({ requestChatId: null, sideChatId: null, turnsDone: 0 })
+    for (let i = 0; i < 6; i++) await settle()
+    expect(said(channels[0]!).join('\n')).not.toContain(NO_REPLY)
+
+    // The request's own send resolves, and the side chat's id lands.
     draw({ requestChatId: 'side-1', sideChatId: 'side-1', turnsDone: 0 })
     for (let i = 0; i < 6; i++) await settle()
     expect(said(channels[0]!).join('\n')).not.toContain(NO_REPLY)

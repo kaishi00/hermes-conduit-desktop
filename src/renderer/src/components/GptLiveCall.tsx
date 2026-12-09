@@ -6,7 +6,7 @@ import { language, t } from '@shared/i18n'
 import { GatewayError, gateway } from '../gateway'
 import { askedQuestionsForCall } from '../state/askedForCalls'
 import { stopReading } from '../state/readAloud'
-import { rebaseSideChatRequest } from '../state/sideChatRequest'
+import { rebaseRequestCount, rebaseSideChatRequest } from '../state/sideChatRequest'
 import type { TranscriptItem } from '../state/transcript'
 import {
   DATA_CHANNEL,
@@ -920,6 +920,8 @@ export function GptLiveCall({
       current.started = true
       return
     }
+    // The side chat was decided in this commit while its id is still to come: its own count is the request's to keep.
+    if (rebaseRequestCount(current, turnsDone)) return
     if (turnsDone !== current.from) {
       active.current = null
       chatRequest.current = null

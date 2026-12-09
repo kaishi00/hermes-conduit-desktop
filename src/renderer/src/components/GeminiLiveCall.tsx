@@ -5,7 +5,7 @@ import { CALL_ME_WHEN_DONE, CallBacks, callbackScope, chatWork, jobWork, withSes
 import { language, t } from '@shared/i18n'
 import { gateway } from '../gateway'
 import { stopReading } from '../state/readAloud'
-import { rebaseSideChatRequest } from '../state/sideChatRequest'
+import { rebaseRequestCount, rebaseSideChatRequest } from '../state/sideChatRequest'
 import type { TranscriptItem } from '../state/transcript'
 import { MEMORY_PATH, NO_REPLY, PERSONALITY_PATH, memoryText, personaText, replyPrompt, withProfile } from '../state/gptLive'
 import {
@@ -978,6 +978,8 @@ export function GeminiLiveCall({
       current.started = true
       return
     }
+    // The side chat was decided in this commit while its id is still to come: its own count is the request's to keep.
+    if (rebaseRequestCount(current, turnsDone)) return
     if (turnsDone !== current.from) {
       active.current = null
       chatRequest.current = null
