@@ -1,7 +1,7 @@
 /**
  * The line that ends a reply whose turn added something to Pulse, after the
  * phone's PulseAddedLine (phone issue 4193). "@pulse" in a chat used to land
- * or vanish with nothing said either way; the plugin (0.244.0) ends the reply
+ * or vanish with nothing said either way; the plugin (0.245.0) ends the reply
  * with `::conduit-pulse{id="…" at="…"}`, or `{error="…"}` when Pulse couldn't
  * take it, for a Conduit that reports `pulse-added`, and the chat draws that
  * as one quiet line: what happened, and when it comes up.
@@ -86,13 +86,52 @@ export const withoutPulseAddedLines = (text: string) =>
     : text
 
 /** The plugin's line wherever a folded preview has it: after the reply's words on one line, or cut off before its end. */
-const PULSE_SAID = /(^|\s)::conduit-pulse\{([^{}\n]*)(?:\}|$)/g
+const PULSE_SAID = /(^|\s)::conduit-pulse\{([^{}\n]*)(\}|$)/g
+/** A preview cut exactly at the directive, before its brace. */
+const PULSE_CUT = /(^|\s)::conduit-pulse$/
+/** A closed directive's body as the chat's own parser reads it (desktopCards.ts's `DIRECTIVE`): whole `key="value"` pairs only. */
+const CLOSED_BODY = /^(?:\s*[A-Za-z_][\w-]*="[^"\n]*")+\s*$/
+
+/** The text on the directive's own line, before it. */
+const lineBefore = (text: string, index: number) => text.slice(text.lastIndexOf('\n', index - 1) + 1, index)
+
+/** An open code fence above this line: the reply draws it as code, and so does a preview. */
+const inFence = (text: string, index: number) => {
+  let fenced = false
+  for (const line of text.slice(0, text.lastIndexOf('\n', index - 1) + 1).split('\n')) if (/^\s*(```+|~~~+)/.test(line)) fenced = !fenced
+  return fenced
+}
+
+/**
+ * Whether the reply keeps a directive here as text: an open code fence, an indented code line, a quote, a table cell,
+ * or an open inline code span, none of which the chat draws as the line (desktopCards.ts's `KEEPS_TEXT` and code).
+ */
+const keepsAsText = (text: string, index: number) => {
+  const before = lineBefore(text, index)
+  return inFence(text, index) || /^\s{0,3}>/.test(before) || /^ {4,}/.test(before) || /^\t/.test(before) || before.includes('|') || (before.match(/`/g) ?? []).length % 2 === 1
+}
+
+/** The attribute map of the line's body, as `isPulseAddedLine` reads it. */
+const attributesOf = (body: string) => {
+  const attributes: Record<string, string> = {}
+  for (const [, key, value] of body.matchAll(PULSE_ATTRIBUTE)) attributes[key!] = value!
+  return attributes
+}
 
 /**
  * A chat list's preview with the plugin's line as the phone's preview reads it: "Added to Pulse.", or "Not added
  * to Pulse." for a refusal. The dashboard folds a reply onto one line and may cut it, so the line isn't alone here.
+ * Only a directive this app draws as the line is said: one the chat draws as a card (no code, and no id with a
+ * time, or a body its parser doesn't read) or as code stays as it reads, so does one in a quote, a table cell or an
+ * indented line, and a preview cut at the bare name drops it.
  */
-export const withPulseAddedSaid = (text: string) =>
-  text.includes('::conduit-pulse{')
-    ? text.replace(PULSE_SAID, (_, before: string, body: string) => `${before}${/\berror=/.test(body) ? t('Not added to Pulse.') : t('Added to Pulse.')}`)
-    : text
+export const withPulseAddedSaid = (text: string) => {
+  if (!text.includes('::conduit-pulse')) return text
+  const said = text.replace(PULSE_SAID, (match, before: string, body: string, end: string, offset: number, whole: string) => {
+    if (keepsAsText(whole, offset)) return match
+    // A closed directive goes through `pulseAdded` first: one the chat draws as a card isn't the line.
+    if (end === '}' && (!CLOSED_BODY.test(body) || pulseAdded(attributesOf(body)) === null)) return match
+    return `${before}${/\berror=/.test(body) ? t('Not added to Pulse.') : t('Added to Pulse.')}`
+  })
+  return said.replace(PULSE_CUT, (match, before: string, offset: number, whole: string) => (keepsAsText(whole, offset) ? match : before))
+}

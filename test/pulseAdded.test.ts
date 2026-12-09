@@ -70,6 +70,21 @@ describe('the line for something added to Pulse (phone issue 4193)', () => {
     expect(isPulseAddedLine('::conduit-pulse{ID="12" AT="1796720400"}')).toBe(false)
     expect(withSpokenCards('On it. ::conduit-pulse{id="12" at="1796720400"}')).toBe('On it. ')
   })
+
+  it('says the line only where the chat draws it in a preview', () => {
+    // A closed directive drawn as a card (no code, and no id with a time) isn't the line: the preview keeps it as it reads.
+    expect(previewText('On it. ::conduit-pulse{id="x" at="1"}')).toBe('On it. ::conduit-pulse{id="x" at="1"}')
+    // A body the chat's parser doesn't read (whole `key="value"` pairs only) is a card too, not the line.
+    expect(previewText('On it. ::conduit-pulse{error="past" oops}')).toBe('On it. ::conduit-pulse{error="past" oops}')
+    // One in a code span is an example there, as in the reply.
+    expect(previewText('Example: `a ::conduit-pulse{id="12" at="1796720400"}` there')).toBe('Example: `a ::conduit-pulse{id="12" at="1796720400"}` there')
+    // So is one in a quote, which the reply keeps as text.
+    expect(previewText('> ::conduit-pulse{error="past"}')).toBe('> ::conduit-pulse{error="past"}')
+    // A preview cut exactly at the directive, before its brace, leaves no fragment in the list line.
+    expect(previewText('On it. ::conduit-pulse')).toBe('On it.')
+    // A tail cut inside the body keeps the loose reading, as before.
+    expect(previewText('On it. ::conduit-pulse{error="pa')).toBe('On it. Not added to Pulse.')
+  })
 })
 
 const base = { id: 7, kind: 'followup', doneBy: '', createdAt: 1000 } as unknown as PulseCard
