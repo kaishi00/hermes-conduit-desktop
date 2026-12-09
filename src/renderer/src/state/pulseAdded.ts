@@ -71,9 +71,7 @@ export function isPulseAddedLine(line: string): boolean {
   if (!line.includes('::conduit-pulse{')) return false
   const body = PULSE_LINE.exec(line)?.[1]
   if (!body) return false
-  const attributes: Record<string, string> = {}
-  for (const [, key, value] of body.matchAll(PULSE_ATTRIBUTE)) attributes[key!] = value!
-  return pulseAdded(attributes) !== null
+  return pulseAdded(attributesIn(body)) !== null
 }
 
 /** `text` without the plugin's Pulse line, for a line of plain words (a notification, a chat list's preview). */
@@ -85,6 +83,28 @@ export const withoutPulseAddedLines = (text: string) =>
         .join('\n')
     : text
 
+/** The plugin's line among a line's words, as the reply's renderer reads a directive (desktopCards.ts DIRECTIVE). */
+const PULSE_AMONG_WORDS = /(^|\s)::conduit-pulse\{((?:\s*[A-Za-z_][\w-]*="[^"\n]*")+\s*)\}/g
+
+const attributesIn = (body: string) => {
+  const attributes: Record<string, string> = {}
+  for (const [, key, value] of body.matchAll(PULSE_ATTRIBUTE)) attributes[key!] = value!
+  return attributes
+}
+
+/**
+ * `line` without a Pulse line written among its words, which the reply draws as the line too (issue 1485): one
+ * in a code span, on a line indented into a code block, or one this app wouldn't draw as the line, stays.
+ */
+export function withoutPulseAddedAmongWords(line: string): string {
+  if (!line.includes('::conduit-pulse{') || /^(?: {4}|\t)/.test(line)) return line
+  return line.replace(PULSE_AMONG_WORDS, (whole: string, before: string, body: string, index: number) => {
+    const ticks = (line.slice(0, index).match(/`/g) ?? []).length
+    if (ticks % 2 === 1 && line.indexOf('`', index) >= 0) return whole
+    return pulseAdded(attributesIn(body)) ? before : whole
+  })
+}
+
 /** The plugin's line wherever a folded preview has it: after the reply's words on one line, or cut off before its end. */
 const PULSE_SAID = /(^|\s)::conduit-pulse\{([^{}\n]*)(\}|$)/g
 /**
@@ -93,6 +113,8 @@ const PULSE_SAID = /(^|\s)::conduit-pulse\{([^{}\n]*)(\}|$)/g
  * trade-off as a cut inside the name.
  */
 const PULSE_CUT = /(^|\s)::conduit-pulse\s*$/
+/** A preview cut inside the line's name, before its brace. */
+const PULSE_NAME_CUT = /(^|\s)::conduit-(?:p(?:u(?:l(?:s(?:e)?)?)?)?)?…?\s*$/
 /** A closed directive's body as the chat's own parser reads it (desktopCards.ts's `DIRECTIVE`): whole `key="value"` pairs only. */
 const CLOSED_BODY = /^(?:\s*[A-Za-z_][\w-]*="[^"\n]*")+\s*$/
 /** A Markdown table's rule line, as media.ts's `TABLE_RULE`: a table's header only counts with one under it. */
@@ -182,17 +204,21 @@ const attributesOf = (body: string) => {
  * to Pulse." for a refusal. The dashboard folds a reply onto one line and may cut it, so the line isn't alone here.
  * Only a directive this app draws as the line is said: one the chat draws as a card (no code, and no id with a
  * time, or a body its parser doesn't read) or as code stays as it reads, so does one in a quote, a real table's
- * cell, an indented line, or a code span or fence that opened above it, and a preview cut at the bare name drops it.
+ * cell, an indented line, or a code span or fence that opened above it, and a preview cut at the bare name, or
+ * inside its name, drops it.
  */
 export const withPulseAddedSaid = (text: string) => {
-  if (!text.includes('::conduit-pulse')) return text
+  if (!text.includes('::conduit-')) return text
   const said = text.replace(PULSE_SAID, (match, before: string, body: string, end: string, offset: number, whole: string) => {
     if (keepsAsText(whole, offset + before.length)) return match
     // A closed directive goes through `pulseAdded` first: one the chat draws as a card isn't the line.
     if (end === '}' && (!CLOSED_BODY.test(body) || pulseAdded(attributesOf(body)) === null)) return match
     return `${before}${/\berror=/.test(body) ? t('Not added to Pulse.') : t('Added to Pulse.')}`
   })
-  return said.replace(PULSE_CUT, (match, before: string, offset: number, whole: string) =>
+  const cutAtDirective = said.replace(PULSE_CUT, (match, before: string, offset: number, whole: string) =>
+    keepsAsText(whole, offset + before.length) ? match : before
+  )
+  return cutAtDirective.replace(PULSE_NAME_CUT, (match, before: string, offset: number, whole: string) =>
     keepsAsText(whole, offset + before.length) ? match : before
   )
 }

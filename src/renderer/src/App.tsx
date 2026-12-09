@@ -3,7 +3,7 @@ import { approvalMark } from './state/approvalMode'
 import { profileFollowingOpenChat } from './state/openChatProfile'
 import { ROOM_LEAVE_CAPABILITY } from './state/roomCopies'
 import { isPanePick, notificationTitleFor } from './state/notifications'
-import { ROOM_FILES_CAPABILITY, ROOM_FILES_LINKED_CAPABILITY, ROOM_FILE_PICTURES_CAPABILITY } from './state/roomFiles'
+import { ROOM_FILES_CAPABILITY, ROOM_FILES_LINKED_CAPABILITY, ROOM_FILE_PICTURES_CAPABILITY, ROOM_FILE_READS_CAPABILITY } from './state/roomFiles'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type ComponentProps, type RefObject } from 'react'
 import { gateway, keptGateway, shownHostHttp } from './gateway'
 import { liveCallTarget } from './state/liveCallTarget'
@@ -93,7 +93,7 @@ import { LiveTranscript, prefillRequest, quoteRequest, revealLatest, revealMessa
 import { TranscriptStore, useTranscriptValue } from './state/transcriptStore'
 import { useChatOnScreen } from './state/chatOnScreen'
 import { useComputerInUse } from './state/computerInUse'
-import { emptyTranscript } from './state/transcript'
+import { awaitingResponse, emptyTranscript } from './state/transcript'
 import { liveDoing, stepTitle } from './state/liveDoing'
 import { lastReplyOf } from './state/transcriptReads'
 import { useRevealRow } from './state/revealRow'
@@ -122,7 +122,7 @@ import { disbandWarning, type Room } from './state/groups'
 import { readRoomChatsKept, useRooms } from './state/useGroups'
 import { sessionCreate, useChat } from './state/useChat'
 import { useChatList } from './state/useChatList'
-import { askedInChat, chatIdsOf, opensWork, profileWaits, rowCards, unmatchedWaiting, type WaitingRow } from './state/needsYou'
+import { askedInChat, chatIdsOf, opensWork, profileWaits, rowCards, unmatchedWaiting, waitingProfileNames, type WaitingRow } from './state/needsYou'
 import { useRequests, useWaiting } from './state/useNeedsYou'
 import { clearExpired, useExpiredQuestions } from './state/expiredQuestions'
 import {
@@ -305,6 +305,10 @@ import { GraphicsSetting } from './components/GraphicsSetting'
 import { AttachmentLimitSetting } from './components/AttachmentLimitSetting'
 import { TerminalSettings } from './components/TerminalSettings'
 import { SectionRail } from './components/SectionRail'
+import { HermesPluginPage } from './components/HermesPluginPage'
+import { $contributions, pluginNavItems, routeFor } from './plugins/contributions'
+import { refreshPlugins, unloadAllPlugins } from './plugins/manager'
+import { hostState, setNavigator, useValue } from './plugins/sdk'
 import { fallbackAfterUnpin, launchInstead, pinnedSections, readRailLayout, resolveInitialSection, setSectionPinned, writeRailLayout, type RailLayout, type RailSection } from './state/railSections'
 import { CallTranscriptSheet } from './components/CallTranscriptSheet'
 import { loadChatCalls, type CallTranscript, type ChatCall } from './state/voiceCalls'
@@ -503,7 +507,7 @@ export function App() {
   )
 }
 
-type Section = 'bots' | 'room' | 'chats' | 'tasks' | 'pulse' | 'artifacts' | 'inbox' | 'pages' | 'needs' | 'settings'
+type Section = 'bots' | 'room' | 'chats' | 'tasks' | 'pulse' | 'artifacts' | 'inbox' | 'pages' | 'needs' | 'settings' | 'plugin'
 
 const REOPEN_SECTION = 'conduit.reopen-section'
 
@@ -572,6 +576,25 @@ function Shell({
   const clearTaskFocus = useCallback(() => setTaskFocus(null), [])
   const pinnedRail = useMemo(() => pinnedSections(railLayout), [railLayout])
   const pinnedRailRef = useRef(pinnedRail)
+  // A Hermes Desktop plugin's page (plugins/manager.ts): which one is on screen while `section` is 'plugin'.
+  const [pluginPath, setPluginPath] = useState('')
+  const pluginContributions = useValue($contributions)
+  const pluginPages = useMemo(() => pluginNavItems(pluginContributions), [pluginContributions])
+  useEffect(() => {
+    // `host.navigate`: a plugin's own route opens its page; any other path is Hermes Desktop's and goes nowhere here yet.
+    setNavigator(path => {
+      if (!routeFor($contributions.get(), path)) return
+      setPluginPath(path)
+      setSection('plugin')
+    })
+    return () => setNavigator(() => {})
+  }, [])
+  useEffect(() => {
+    hostState.connectionId.set(status.url ?? '')
+    hostState.gateway.set(connected ? 'open' : 'closed')
+    if (connected && status.url) void refreshPlugins(status.url)
+  }, [connected, status.url])
+  useEffect(() => () => unloadAllPlugins(), [])
   const selectRailSection = useCallback((target: RailSection) => {
     if (target === 'chats') setBotsSide(false)
     setSection(target)
@@ -674,6 +697,8 @@ function Shell({
   // What this window shows of the transcript; the transcript itself is drawn by LiveTranscript, so a streaming
   // reply runs that, not App, once a frame (desktop#212).
   const running = useTranscriptValue(transcriptStore, state => state.running)
+  // Hermes Desktop's `awaitingResponse`: true from a send until the turn's first reply payload.
+  const awaitingFirstReply = useTranscriptValue(transcriptStore, awaitingResponse)
   // The ring's dot: the chat's provider's plan limits, read again as a reply starts and ends (hermes-conduit issue 3847).
   const planLimits = usePlanLimits(selected.profile, chat.provider, running, RING_FRESH_MS, connected)
   const runningStatus = useTranscriptValue(transcriptStore, state => state.status)
@@ -965,6 +990,7 @@ function Shell({
     () => ownStores(chatProfile, includedInAll((roster.bots ?? []).map(bot => bot.name), readLeftOut()), roster.bots ?? []),
     [chatProfile, roster.bots]
   )
+  const pageSearch = useMemo(() => ({ connected, stores: pageStores, served: livePages.own, farHosts: livePages.far }), [connected, pageStores, livePages.own, livePages.far])
   const livePagesHere = useMemo(() => ({ served: livePages.own, onAll: () => setSection('pages') }), [livePages.own])
   const visiblePinnedRail = useMemo(
     () => pinnedRail.filter(s => (s === 'inbox' ? inbox.available : s === 'pages' ? pagesAvailable : true)),
@@ -1025,6 +1051,25 @@ function Shell({
   const [reveal, setReveal] = useState<{ path: string; id: number; chat: string } | null>(null)
   const shownReveal = revealInChat(reveal, revealChat)
   const cwd = chat.cwd
+  // What Hermes Desktop plugins read of the chat on screen (plugins/sdk's host.state).
+  const pluginProfile = selected.profile ?? chatProfile ?? 'default'
+  const pluginStoredId = chat.storedId ?? selected.id
+  const pluginModel = chat.model ?? null
+  useEffect(() => {
+    const live = chat.liveId ?? null
+    hostState.profile.set(chatProfile ?? 'default')
+    hostState.activeSessionId.set(live)
+    hostState.focusedSessionId.set(live)
+    hostState.focusedStoredSessionId.set(pluginStoredId ?? null)
+    hostState.focusedSessionProfile.set(pluginStoredId ? pluginProfile : null)
+    hostState.focusedSessionOwner.set(pluginStoredId ? { connectionId: status.url ?? '', profile: pluginProfile } : null)
+    hostState.cwd.set(cwd ?? null)
+    hostState.model.set(pluginModel)
+    hostState.busy.set(running)
+    hostState.busyBySession.set(live && running ? { [live]: true } : {})
+    hostState.awaitingResponse.set(awaitingFirstReply)
+    hostState.focusedUsage.set(chat.usage ?? null)
+  }, [chat.liveId, chatProfile, pluginStoredId, pluginProfile, status.url, cwd, pluginModel, running, awaitingFirstReply, chat.usage])
   // Looked up for the chat first, as the phone does: a name the host doesn't have says so (desktop issue 686).
   const fileLinks = useLinkOpener({
     cwd,
@@ -1416,7 +1461,7 @@ function Shell({
   // Wherever the bots list shows: beside a bot's chat, a group chat, or New Bot and Edit Bot.
   const botsListShown = section === 'bots' || section === 'room' || (section === 'chats' && botsSideShown)
   const activeRailSection: RailSection | null =
-    section === 'settings'
+    section === 'settings' || section === 'plugin'
       ? null
       : section === 'bots' || section === 'room' || (section === 'chats' && botsSideShown)
         ? 'bots'
@@ -2651,10 +2696,17 @@ function Shell({
     return names
   }, [answering, running, selected.profile])
 
-  // Needs you: the requests this window holds, and every profile's waiting list.
+  // Needs you: the requests this window holds, and every bot's waiting list
+  // (including bots whose chats are all archived — same as iOS strip profiles).
   const requests = useRequests()
   const profiles = useMemo(() => [...new Set((list.rows ?? []).map(r => r.profile ?? ''))].sort(), [list.rows])
-  const waiting = useWaiting(connected, profiles)
+  // The waiting lists alone are read for every bot: the live registry and the rings below stay with the listed
+  // chats' profiles, whose first eight the registry reads.
+  const waitingProfiles = useMemo(
+    () => waitingProfileNames(list.rows ?? [], roster.bots ?? [], roster.hidden ?? []),
+    [list.rows, roster.bots, roster.hidden]
+  )
+  const waiting = useWaiting(connected, waitingProfiles)
   const waitingRows = useMemo(() => unmatchedWaiting(waiting.rows, requests), [waiting.rows, requests])
   // The open chat's questions that wait past their turn, drawn over its transcript.
   const askedHere = useMemo(
@@ -3455,6 +3507,8 @@ function Shell({
   // Files in rooms with other people's agents go through the plugin, which reads their pictures back.
   const roomFilesStored = roomInvites.capabilities.includes(ROOM_FILES_CAPABILITY)
   const roomFilePictures = roomInvites.capabilities.includes(ROOM_FILE_PICTURES_CAPABILITY)
+  /** The plugin reads back a stored room file of any type (`room-file-reads`), so a sent file's chip opens it. */
+  const roomFileReads = roomInvites.capabilities.includes(ROOM_FILE_READS_CAPABILITY)
   const roomChoicesServed = roomInvites.capabilities.includes(ROOM_RULES_CAPABILITY)
   // What Hermes waits on in each bot's profile: its confirmations, and rooms' and linked people's asks.
   const presentProfiles = useMemo(() => (roster.bots?.length ? roster.bots.map(b => b.name) : ['default']), [roster.bots])
@@ -3741,6 +3795,12 @@ function Shell({
           onSettings={() => setSection('settings')}
           settingsDot={appUpdate?.phase === 'ready'}
           onChangeLayout={changeRailLayout}
+          pluginPages={pluginPages}
+          activePluginPath={section === 'plugin' ? pluginPath : null}
+          onPluginPage={path => {
+            setPluginPath(path)
+            setSection('plugin')
+          }}
           brand={
             <Brand
               {...brand}
@@ -3810,6 +3870,7 @@ function Shell({
               ) : (
                 <ChatList
                   rows={listedRows}
+                  pageSearch={pagesAvailable ? pageSearch : undefined}
                   error={list.error}
                   updating={list.updating}
                   ownProfileOnly={list.ownProfileOnly}
@@ -4351,6 +4412,8 @@ function Shell({
             }}
             onToggleRead={item => void inbox.markRead(item.sessionId, item.unread)}
           />
+        ) : section === 'plugin' ? (
+          <HermesPluginPage path={pluginPath} />
         ) : section === 'pages' ? (
           <LivePages connected={connected} stores={pageStores} served={livePages.own} farHosts={livePages.far} />
         ) : section === 'artifacts' ? (
@@ -4416,6 +4479,7 @@ function Shell({
             key={shownCopy.id}
             room={shownCopyRoom}
             readsStoredFiles={roomFilePictures && roomInvites.capabilities.includes(ROOM_FILES_LINKED_CAPABILITY)}
+            opensStoredFiles={roomFileReads && roomInvites.capabilities.includes(ROOM_FILES_LINKED_CAPABILITY)}
             people={{ canSetChoices: roomChoicesServed, freeBusy: roomInvites.freeBusy, canLeave: roomCopies.canLeave, onChanged: () => void roomCopies.refresh() }}
             looks={roomLooks.looks[shownCopy.roomId]}
             onOpenRoomChat={roomChatsServed ? (agent, wrapUp) => openRoomChatWith(shownCopyRoom, agent, wrapUp) : undefined}
@@ -4467,6 +4531,7 @@ function Shell({
               onChanged: () => void groupRooms.refresh()
             }}
             readsStoredFiles={roomFilePictures}
+            opensStoredFiles={roomFileReads}
             looks={roomLooks.looks[openRoom.roomId]}
             onOpenRoomChat={roomChatsServed ? (agent, wrapUp) => openRoomChatWith(openRoom, agent, wrapUp) : undefined}
             bots={roster.bots ?? []}

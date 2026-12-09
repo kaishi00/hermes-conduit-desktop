@@ -32,6 +32,7 @@ import { notificationsEnabled, placedNotification, requestNotification, turnNoti
 import { readMuted } from '../state/chatMute'
 import { turnDecision } from '../state/quietTurns'
 import { gateway, shownHostHttp } from '../gateway'
+import { popOutRequest } from '../state/chatLineage'
 
 import type { StagedAttachment } from '../state/attachments'
 import { CHAT_WINDOW_LIMIT, chatWindowTitle } from '@shared/chatWindows'
@@ -688,7 +689,11 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
   const windowId = chatId
   const openInWindow = useCallback(async () => {
     if (!windowId) return
-    const opened = await window.conduit.openChatWindow({ id: windowId, profile, title, author: botTitle, host, ...(botChat ? { botChat: true } : {}), ...(request.lineageRoot ? { lineageRoot: request.lineageRoot } : {}) })
+    // Opened from Artifacts, a Tasks run or a waiting row off the list's page, the pane has no lineage root: its
+    // host's list has it, so the window can still unfile a compacted chat deleted there (issue 1483).
+    const opened = await window.conduit.openChatWindow(
+      await popOutRequest(gateway.http, { id: windowId, profile, title, author: botTitle, host, ...(botChat ? { botChat: true } : {}), ...(request.lineageRoot ? { lineageRoot: request.lineageRoot } : {}) })
+    )
     // The window may go by an id the pane wasn't opened with (a new chat's stored id), so the pane is told.
     if (opened && docked) window.conduit.dockedToPane('moved')
     if (opened) return
@@ -699,7 +704,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
         : t('The chat didn’t open. Try again.'),
       'error'
     )
-  }, [windowId, profile, title, botTitle, host, botChat, notice, docked])
+  }, [windowId, profile, title, botTitle, host, botChat, notice, docked, request.lineageRoot])
   // A window's pin keeps it in front of every other window, other apps' too, remembered for its chat (issue 608).
   // Null until the window says, so a click before then (a window that opened kept on top) can't ask for what it already is.
   const [onTop, setOnTop] = useState<boolean | null>(null)

@@ -7,6 +7,8 @@
  * (capability `pages`); a reply shows one with `::page{id="…"}`.
  */
 
+import { searchFold } from './searchFold'
+
 export const PAGES_PATH = '/api/plugins/conduit_push/pages'
 export const PAGES_CAPABILITY = 'pages'
 /** The host's limit on a page's data, which a single value can't pass. */
@@ -16,7 +18,8 @@ const PAGE_ID = /^[a-z0-9-]{3,64}$/
 const DATA_KEY = /^[A-Za-z0-9._-]{1,128}$/
 
 export const isPageId = (id: unknown): id is string => typeof id === 'string' && PAGE_ID.test(id)
-export const isDataKey = (key: unknown): key is string => typeof key === 'string' && DATA_KEY.test(key)
+// Not '.' or '..': the URL reads those as path steps, so `data/..` would be the page's own route (a remove would delete the page).
+export const isDataKey = (key: unknown): key is string => typeof key === 'string' && key !== '.' && key !== '..' && DATA_KEY.test(key)
 
 export interface PageSummary {
   id: string
@@ -178,6 +181,13 @@ export function matchingRows(rows: readonly PageRow[], query: string): PageRow[]
   const words = query.trim().toLowerCase()
   if (!words) return [...rows]
   return rows.filter(row => [row.page.title, row.page.description, row.store.label ?? ''].some(value => value.toLowerCase().includes(words)))
+}
+
+/** The Chats search's Live Pages: by title alone, accents and case folded as its chats are (`searchFold`). */
+export function titledRows(rows: readonly PageRow[], query: string): PageRow[] {
+  const words = searchFold(query.trim())
+  if (!words) return []
+  return rows.filter(row => searchFold(row.page.title).includes(words))
 }
 
 /**
