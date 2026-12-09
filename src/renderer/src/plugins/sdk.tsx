@@ -122,7 +122,7 @@ function onEvent(type: string, listener: GatewayListener): () => void {
   return () => {
     set.delete(listener)
     if (!set.size) listeners.delete(type)
-    // The last listener gone, the window's own subscription goes with it.
+    // Nothing is listening any more: the window's own subscription goes with the last plugin's.
     if (!listeners.size) {
       listening?.()
       listening = null

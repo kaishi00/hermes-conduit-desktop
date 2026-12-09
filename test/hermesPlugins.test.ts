@@ -135,10 +135,9 @@ describe('Tailwind for what plugins draw', () => {
     expect(css).toMatch(/--animate-pulse:\s*hp-tw-pulse\b/)
     expect(css).toMatch(/animation:\s*hp-tw-pulse 1s infinite/)
     expect(css).toMatch(/animation-name:\s*hp-tw-pulse\b/)
-    // Two in one declaration: both follow.
+    // A declaration may name more than one keyframe: the second is prefixed too.
     expect(css).toMatch(/animation:\s*hp-tw-pulse 1s,\s*hp-tw-spin 2s/)
-    expect(css).not.toMatch(/[\s,:](pulse|spin) \ds/)
-    expect(css).not.toMatch(/(?:animation|animation-name|--animate-[\w-]+):\s*(pulse|spin)\b/)
+    expect(css).not.toMatch(/(?:animation|animation-name|--animate-[\w-]+):[^;{}]*?(?<![\w-])(pulse|spin)\b/)
   })
 })
 
