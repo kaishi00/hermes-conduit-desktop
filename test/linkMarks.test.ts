@@ -195,4 +195,18 @@ describe('a link that names a file on the host', () => {
     expect(link.className).toBe('')
     expect(link.getAttribute('target')).toBe('_blank')
   })
+
+  it('draws a picture beside a file link’s words as its icon, not full size', async () => {
+    await render('[![T3](https://example.com/favicon.png) Open the design](docs/design.md)', () => undefined)
+    const link = host.querySelector('a.file-link')!
+    expect(link.querySelector('img.link-icon')?.getAttribute('alt')).toBe('T3')
+    expect(link.textContent).toBe(' Open the design')
+  })
+
+  it('reads a picture at a path on the host as its alt text, never from disk (issue 1809)', async () => {
+    await render('![the shot](file:///Users/me/shot.png) and ![a web picture](https://example.com/a.png)')
+    expect(host.querySelector('img')?.getAttribute('src')).toBe('https://example.com/a.png')
+    expect(host.querySelector('.reply-picture img')?.getAttribute('src')).toBe('https://example.com/a.png')
+    expect(host.textContent).toContain('the shot')
+  })
 })

@@ -217,7 +217,8 @@ export function replyFilePath(href: string | null | undefined): string | null {
     // Another machine's file stays a link of its own: only this computer's is a path the Folder opens (as on the phone).
     const host = file[1] ?? ''
     if (host && host.toLowerCase() !== 'localhost') return null
-    const path = decoded(file[2] ?? '')
+    // A fragment or a query names no file (`#page=3`), and is cut before the escapes are undone, so a `%23` stays one.
+    const path = decoded((file[2] ?? '').split(/[?#]/)[0] ?? '')
     // A Windows file URL keeps its drive after a leading slash: `file:///C:/a.png` is `C:\a.png`.
     const local = /^\/[A-Za-z]:[\\/]/.test(path) ? path.slice(1) : path
     return local && local !== '/' ? local : null

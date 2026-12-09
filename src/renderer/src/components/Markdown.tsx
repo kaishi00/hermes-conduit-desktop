@@ -372,7 +372,7 @@ function ReplyLink({ href, children, node }: { href?: string; children?: ReactNo
           }
         }}
       >
-        <InLink.Provider value="picture">{children}</InLink.Provider>
+        <InLink.Provider value={icons ? 'icon' : 'picture'}>{children}</InLink.Provider>
       </a>
     )
   }
@@ -413,9 +413,20 @@ const components: Components = {
       <CodeOrSvg>{children}</CodeOrSvg>
     ),
   code: ({ className, children }) => <Code className={className}>{children}</Code>,
-  // A Markdown picture draws as a reply's picture: never wider than its column, a click opens it larger.
+  // A Markdown picture draws as a reply's picture: never wider than its column, a click opens it larger. One at a path
+  // on the host has no bytes here to draw, so it reads as its alt text, and a link naming it opens the file (issue 1809).
   img: ({ src, alt, title }) =>
-    typeof src === 'string' && src ? <MarkdownPicture src={src} name={alt || t('Image')} title={title} /> : alt ? <>{alt}</> : null,
+    typeof src === 'string' && src ? (
+      replyFilePath(src) ? (
+        alt ? (
+          <>{alt}</>
+        ) : null
+      ) : (
+        <MarkdownPicture src={src} name={alt || t('Image')} title={title} />
+      )
+    ) : alt ? (
+      <>{alt}</>
+    ) : null,
   // A directive only Hermes Desktop draws: its card (remarkDesktopCards).
   ...({
     'desktop-card': ({ node }: { node?: { properties?: Record<string, unknown> } }) => {

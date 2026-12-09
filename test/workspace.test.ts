@@ -68,6 +68,9 @@ describe('file paths in replies', () => {
     expect(replyFilePath('file://localhost/Users/me/design.md')).toBe('/Users/me/design.md')
     expect(replyFilePath('file:///Users/me/a%20b.png')).toBe('/Users/me/a b.png')
     expect(replyFilePath('file:///C:/site/index.html')).toBe('C:/site/index.html')
+    // A fragment or a query names no file, and an escaped `#` is still one.
+    expect(replyFilePath('file:///Users/me/report.xlsx#page=3')).toBe('/Users/me/report.xlsx')
+    expect(replyFilePath('file:///Users/me/a%23b.png')).toBe('/Users/me/a#b.png')
     // A web or mail link, an anchor, an owner/repo name, another machine's file and an empty address name no file.
     for (const link of [
       'https://example.com/a.md',
