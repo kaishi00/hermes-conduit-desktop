@@ -1049,6 +1049,23 @@ function Shell({
   const [reveal, setReveal] = useState<{ path: string; id: number; chat: string } | null>(null)
   const shownReveal = revealInChat(reveal, revealChat)
   const cwd = chat.cwd
+  // What Hermes Desktop plugins read of the chat on screen (plugins/sdk's host.state).
+  const pluginProfile = selected.profile ?? chatProfile ?? 'default'
+  const pluginStoredId = chat.storedId ?? selected.id
+  const pluginModel = chat.model ?? null
+  useEffect(() => {
+    const live = chat.liveId ?? null
+    hostState.profile.set(chatProfile ?? 'default')
+    hostState.activeSessionId.set(live)
+    hostState.focusedSessionId.set(live)
+    hostState.focusedStoredSessionId.set(pluginStoredId ?? null)
+    hostState.focusedSessionProfile.set(pluginStoredId ? pluginProfile : null)
+    hostState.focusedSessionOwner.set(pluginStoredId ? { connectionId: status.url ?? '', profile: pluginProfile } : null)
+    hostState.cwd.set(cwd ?? null)
+    hostState.model.set(pluginModel)
+    hostState.busy.set(running)
+    hostState.busyBySession.set(live && running ? { [live]: true } : {})
+  }, [chat.liveId, chatProfile, pluginStoredId, pluginProfile, status.url, cwd, pluginModel, running])
   // Looked up for the chat first, as the phone does: a name the host doesn't have says so (desktop issue 686).
   const fileLinks = useLinkOpener({
     cwd,

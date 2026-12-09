@@ -19,6 +19,7 @@ import {
   type ReactNode,
   type TextareaHTMLAttributes
 } from 'react'
+import '@vscode/codicons/dist/codicon.css'
 import { gateway } from '../gateway'
 import { ROUTES_AREA, SIDEBAR_NAV_AREA } from './contributions'
 
@@ -315,13 +316,9 @@ export function Tip({ label, content, children }: { label?: string; content?: st
   return <span title={label ?? content}>{children}</span>
 }
 
-/** A VS Code codicon by name. Conduit ships no codicon font yet, so the glyph is the name's first letter in a ring. */
-export function Codicon({ name, className }: { name?: string; className?: string }) {
-  return (
-    <span className={cn('hp-codicon', className)} aria-hidden="true">
-      {(name ?? '?').slice(0, 1).toUpperCase()}
-    </span>
-  )
+/** A VS Code codicon by name, from the font Hermes Desktop uses (@vscode/codicons). */
+export function Codicon({ name, className, style }: { name?: string; className?: string; style?: CSSProperties }) {
+  return <span className={cn('codicon', name && /^[a-z0-9-]+$/.test(name) ? `codicon-${name}` : 'codicon-circle-outline', className)} style={style} aria-hidden="true" />
 }
 
 /** A name Hermes' kit has and this one doesn't yet: a component that draws nothing, a hook that answers nothing. */

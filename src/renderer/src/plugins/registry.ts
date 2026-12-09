@@ -95,6 +95,13 @@ export function createPluginContext({ id, host }: PluginContextOptions): { ctx: 
   }
 
   const unavailable = async () => false
+  // Doors Conduit hasn't built yet answer as Hermes' do when a capability is missing, so a plugin that
+  // asks carries on without them: a refusal, never a throw.
+  const NOT_YET = 'Not available in Conduit yet'
+  const refusing = <T extends object>(known: T): T =>
+    new Proxy(known, {
+      get: (target, name) => (name in target ? (target as Record<string | symbol, unknown>)[name] : async () => ({ ok: false, error: NOT_YET }))
+    })
   const ctx: Record<string, unknown> = {
     source,
     register,
@@ -139,7 +146,10 @@ export function createPluginContext({ id, host }: PluginContextOptions): { ctx: 
         () => false
       )
     },
-    runAction: async () => ({ ok: false, reason: 'unavailable', error: 'Not available in Conduit yet' }),
+    files: refusing({ dataFolder: () => 'data' }),
+    pet: { visible: false, say: () => () => {}, clear: () => {} },
+    preview: refusing({}),
+    runAction: async () => ({ ok: false, reason: 'unavailable', error: NOT_YET }),
     listActions: () => []
   }
 

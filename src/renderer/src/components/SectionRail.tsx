@@ -228,9 +228,13 @@ export function SectionRail({
                   aria-current={current ? 'page' : undefined}
                   onClick={() => onPluginPage?.(page.path)}
                 >
-                  <span className="rail-plugin-glyph" aria-hidden="true">
-                    {page.label.slice(0, 1).toUpperCase()}
-                  </span>
+                  {/^[a-z0-9-]+$/.test(page.codicon) ? (
+                    <span className={`codicon codicon-${page.codicon} rail-plugin-icon`} aria-hidden="true" />
+                  ) : (
+                    <span className="rail-plugin-glyph" aria-hidden="true">
+                      {page.label.slice(0, 1).toUpperCase()}
+                    </span>
+                  )}
                 </button>
               )
             })}

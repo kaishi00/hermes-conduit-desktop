@@ -145,8 +145,10 @@ export function namedImports(source: string, specifier: string): string[] {
 
 /**
  * The source with each allowed specifier replaced by its address in `map`.
- * Throws, naming the specifier, for an import of anything else: a plugin
- * can't pull a second stage from a URL or reach the app's own modules.
+ * Throws, naming the specifier, for an import of anything else, so a plugin
+ * doesn't import a second stage from a URL or the app's own modules. It is a
+ * tripwire for honest plugins, as in Hermes Desktop, and no sandbox: code
+ * that is on can still build a module of its own and import that.
  */
 export function rewriteImports(source: string, map: Readonly<Record<string, string>>): string {
   const found = findImports(source)

@@ -58,6 +58,9 @@
   padding-top: 8px;
   border-top: 1px solid var(--glass-line);
 }
+.rail-plugin .rail-plugin-icon {
+  font-size: 22px;
+}
 .rail-plugin-glyph {
   display: grid;
   place-items: center;
@@ -252,14 +255,6 @@
 }
 .hp-scroll {
   overflow: auto;
-}
-.hp-codicon {
-  display: inline-grid;
-  place-items: center;
-  width: 16px;
-  height: 16px;
-  font-size: 10px;
-  font-weight: 700;
 }
 .hp-notices {
   position: sticky;

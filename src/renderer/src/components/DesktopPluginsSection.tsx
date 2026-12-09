@@ -6,7 +6,7 @@
 import { useEffect } from 'react'
 import { t } from '@shared/i18n'
 import { $plugins, $pluginsServed, refreshPlugins, setPluginEnabled, type PluginRecord } from '../plugins/manager'
-import { useValue } from '../plugins/sdk'
+import { hostState, useValue } from '../plugins/sdk'
 
 function note(plugin: PluginRecord): string | null {
   if (plugin.state === 'failed') return t('Did not load: {error}', { error: plugin.error ?? '' })
@@ -22,7 +22,8 @@ export function DesktopPluginsSection({ host }: { host?: string }) {
   const plugins = useValue($plugins)
   const served = useValue($pluginsServed)
   useEffect(() => {
-    if (host) void refreshPlugins(host)
+    // While the connection is down the list on screen stands; the window reads again once it is back.
+    if (host && hostState.gateway.get() === 'open') void refreshPlugins(host)
   }, [host])
   if (!host || served === false) return null
   const shown = plugins.filter(plugin => plugin.host === host)
