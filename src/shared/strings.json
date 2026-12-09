@@ -59008,5 +59008,20 @@
     "tr": "Yapıştırılan metin: {preview}",
     "zh-Hans": "粘贴的文本：{preview}",
     "zh-Hant": "貼上的文字：{preview}"
+  },
+  "Click to read the pasted text": {
+    "de": "Klicken, um den eingefügten Text zu lesen",
+    "es": "Haz clic para leer el texto pegado",
+    "fr": "Cliquez pour lire le texte collé",
+    "id": "Klik untuk membaca teks yang ditempel",
+    "it": "Fai clic per leggere il testo incollato",
+    "ja": "クリックするとペーストしたテキストを表示できます",
+    "ko": "클릭하면 붙여넣은 텍스트를 읽을 수 있어요",
+    "pl": "Kliknij, aby przeczytać wklejony tekst",
+    "pt-BR": "Clique para ler o texto colado",
+    "ru": "Нажмите, чтобы прочитать вставленный текст",
+    "tr": "Yapıştırılan metni okumak için tıklayın",
+    "zh-Hans": "点按可阅读粘贴的文本",
+    "zh-Hant": "按一下即可閱讀貼上的文字"
   }
 }

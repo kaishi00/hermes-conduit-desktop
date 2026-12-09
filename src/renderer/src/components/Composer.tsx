@@ -519,6 +519,7 @@ export function Composer({
   /** Paste as text: the paste's words, as its editor has them, go back in the field after what was typed. */
   function unpaste(item: StagedAttachment, words: string) {
     setViewingId(null)
+    setNotice(null)
     setAttachments(current => current.filter(a => a.id !== item.id))
     setText(current => joinedWithPaste(current, words))
     area.current?.focus()
@@ -530,6 +531,7 @@ export function Composer({
     area.current?.focus()
     if (words === item.pastedText) return
     if (!words.trim()) {
+      setNotice(null)
       setAttachments(current => current.filter(a => a.id !== item.id))
       return
     }
@@ -1084,7 +1086,7 @@ export function Composer({
               </span>
             ))}
             {attachments.map(a => (
-              <span key={a.id} className="staged-chip" title={a.pastedText !== undefined ? t('Click to read or edit the pasted text') : t('Preview {name}', { name: a.name })}>
+              <span key={a.id} className="staged-chip" title={a.pastedText !== undefined ? (disabled ? t('Click to read the pasted text') : t('Click to read or edit the pasted text')) : t('Preview {name}', { name: a.name })}>
                 {a.pastedText !== undefined ? (
                   // A long paste's chip shows its first words and opens it to read or edit, as on the phone.
                   <button className="staged-open" aria-label={t('Pasted text: {preview}', { preview: pastePreview(a.pastedText) })} onClick={() => setViewingId(a.id)}>

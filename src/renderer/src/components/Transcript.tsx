@@ -487,7 +487,7 @@ function FileCard({ path, label, link }: { path: string; label?: string; link?: 
  * host, with Download. A folder, a picture that wouldn't load and a bare name
  * with nothing to read stay a name.
  */
-function FileChip({ attachment: a }: { attachment: Attachment }) {
+export function FileChip({ attachment: a }: { attachment: Attachment }) {
   const profile = useContext(PictureProfile)
   const [viewing, setViewing] = useState(false)
   const [saving, setSaving] = useState(false)

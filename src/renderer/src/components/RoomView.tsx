@@ -51,6 +51,8 @@ interface Props {
   storesFiles?: boolean;
   /** The plugin reads back the pictures it stored (and, in a copy, your host's copies of them). */
   readsStoredFiles?: boolean;
+  /** The plugin reads back a stored room file of any type (`room-file-reads`), so a sent file's chip opens it. */
+  opensStoredFiles?: boolean;
   /** Group Info's people in a room with other people's agents: your agents' choices (room-rules), Use my data's free/busy, and Take Out (room-leave). */
   people?: { canSetChoices: boolean; freeBusy: boolean; canLeave: boolean; onChanged: () => void };
   bots: Bot[];
@@ -159,12 +161,12 @@ interface ShownFile {
  * bytes still here while it sends, otherwise read back from Hermes or the
  * plugin's store. One with nothing to read stays a name.
  */
-function RoomFileChip({ file, roomId, eventId, readsStored }: { file: ShownFile; roomId: string; eventId?: string; readsStored?: boolean }) {
+function RoomFileChip({ file, roomId, eventId, opensStored }: { file: ShownFile; roomId: string; eventId?: string; opensStored?: boolean }) {
   const [viewing, setViewing] = useState(false);
   const closeViewer = useCallback(() => setViewing(false), []);
   const name = displayName(file.name);
   const staged = file.staged;
-  const read = staged ? () => Promise.resolve(staged) : roomFileReader(file, roomId, eventId, readsStored);
+  const read = staged ? () => Promise.resolve(staged) : roomFileReader(file, roomId, eventId, opensStored);
   if (!read) {
     return (
       <span className="chip" title={file.path ?? file.name}>
@@ -217,7 +219,7 @@ function RoomPicture({ roomId, eventId, file, readsStored }: { roomId: string; e
 }
 
 /** A room message's files: pictures as themselves (two or more as one mosaic, desktop#1161), the rest by name. */
-function FileChips({ files, roomId, eventId, readsStored }: { files: ShownFile[]; roomId: string; eventId?: string; readsStored?: boolean }) {
+function FileChips({ files, roomId, eventId, readsStored, opensStored }: { files: ShownFile[]; roomId: string; eventId?: string; readsStored?: boolean; opensStored?: boolean }) {
   const pictures = files.filter((f) => f.kind === "image");
   const rest = files.filter((f) => f.kind !== "image");
   const mosaic = pictures.length > 1;
@@ -230,14 +232,14 @@ function FileChips({ files, roomId, eventId, readsStored }: { files: ShownFile[]
       )}
       {mosaic && rest.length ? <span className="attachments-break" /> : null}
       {rest.map((f, i) => (
-        <RoomFileChip key={i} file={f} roomId={roomId} eventId={eventId} readsStored={readsStored} />
+        <RoomFileChip key={i} file={f} roomId={roomId} eventId={eventId} opensStored={opensStored} />
       ))}
     </div>
   );
 }
 
 /** A group chat: the user's messages and each bot's under its face and name, read from the room's log. */
-export function RoomView({ room: givenRoom, storesFiles = false, readsStoredFiles = false, people, bots, connected, canStop, canAttach, canEditSettings, openSettingsRequest, onSettingsRequestHandled, canContinueDiscussions, canApprove, copy, onRefreshCopies, onDeleteCopy, canPostInCopy = false, copyApprovals = [], copyAnswers = {}, onAnswerCopyApproval, onLeaveCopy, looks, onOpenRoomChat }: Props) {
+export function RoomView({ room: givenRoom, storesFiles = false, readsStoredFiles = false, opensStoredFiles = false, people, bots, connected, canStop, canAttach, canEditSettings, openSettingsRequest, onSettingsRequestHandled, canContinueDiscussions, canApprove, copy, onRefreshCopies, onDeleteCopy, canPostInCopy = false, copyApprovals = [], copyAnswers = {}, onAnswerCopyApproval, onLeaveCopy, looks, onOpenRoomChat }: Props) {
   // Who's who in a room this Hermes hosts with linked people: owners, and who left or was taken out.
   const [whosWho, setWhosWho] = useState<{ roomId: string; people: Map<string, RoomPerson> } | null>(null);
   const [peopleRead, setPeopleRead] = useState(0);
@@ -628,7 +630,7 @@ export function RoomView({ room: givenRoom, storesFiles = false, readsStoredFile
                         onJump={jump(replies.get(item.key)!.quote)}
                       />
                     ) : null}
-                    {item.files ? <FileChips files={shownFiles(item.files)} roomId={room.roomId} eventId={item.key} readsStored={readsStoredFiles} /> : null}
+                    {item.files ? <FileChips files={shownFiles(item.files)} roomId={room.roomId} eventId={item.key} readsStored={readsStoredFiles} opensStored={opensStoredFiles} /> : null}
                     {ownWords(item).trim() ? (
                       <div className="bubble md-bubble">
                         <Markdown text={ownWords(item)} />
@@ -656,7 +658,7 @@ export function RoomView({ room: givenRoom, storesFiles = false, readsStoredFile
                         {item.name}
                         <span className="time">{clock(item.at)}</span>
                       </div>
-                      {item.files ? <FileChips files={shownFiles(item.files)} roomId={room.roomId} eventId={item.key} readsStored={readsStoredFiles} /> : null}
+                      {item.files ? <FileChips files={shownFiles(item.files)} roomId={room.roomId} eventId={item.key} readsStored={readsStoredFiles} opensStored={opensStoredFiles} /> : null}
                       {ownWords(item).trim() ? (
                         <div className="assistant">
                           <div className="bubble person-bubble md-bubble">
