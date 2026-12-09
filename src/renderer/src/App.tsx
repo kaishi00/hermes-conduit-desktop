@@ -305,6 +305,10 @@ import { GraphicsSetting } from './components/GraphicsSetting'
 import { AttachmentLimitSetting } from './components/AttachmentLimitSetting'
 import { TerminalSettings } from './components/TerminalSettings'
 import { SectionRail } from './components/SectionRail'
+import { HermesPluginPage } from './components/HermesPluginPage'
+import { $contributions, pluginNavItems, routeFor } from './plugins/contributions'
+import { refreshPlugins, unloadAllPlugins } from './plugins/manager'
+import { hostState, setNavigator, useValue } from './plugins/sdk'
 import { fallbackAfterUnpin, launchInstead, pinnedSections, readRailLayout, resolveInitialSection, setSectionPinned, writeRailLayout, type RailLayout, type RailSection } from './state/railSections'
 import { CallTranscriptSheet } from './components/CallTranscriptSheet'
 import { loadChatCalls, type CallTranscript, type ChatCall } from './state/voiceCalls'
@@ -503,7 +507,7 @@ export function App() {
   )
 }
 
-type Section = 'bots' | 'room' | 'chats' | 'tasks' | 'pulse' | 'artifacts' | 'inbox' | 'pages' | 'needs' | 'settings'
+type Section = 'bots' | 'room' | 'chats' | 'tasks' | 'pulse' | 'artifacts' | 'inbox' | 'pages' | 'needs' | 'settings' | 'plugin'
 
 const REOPEN_SECTION = 'conduit.reopen-section'
 
@@ -572,6 +576,25 @@ function Shell({
   const clearTaskFocus = useCallback(() => setTaskFocus(null), [])
   const pinnedRail = useMemo(() => pinnedSections(railLayout), [railLayout])
   const pinnedRailRef = useRef(pinnedRail)
+  // A Hermes Desktop plugin's page (plugins/manager.ts): which one is on screen while `section` is 'plugin'.
+  const [pluginPath, setPluginPath] = useState('')
+  const pluginContributions = useValue($contributions)
+  const pluginPages = useMemo(() => pluginNavItems(pluginContributions), [pluginContributions])
+  useEffect(() => {
+    // `host.navigate`: a plugin's own route opens its page; any other path is Hermes Desktop's and goes nowhere here yet.
+    setNavigator(path => {
+      if (!routeFor($contributions.get(), path)) return
+      setPluginPath(path)
+      setSection('plugin')
+    })
+    return () => setNavigator(() => {})
+  }, [])
+  useEffect(() => {
+    hostState.connectionId.set(status.url ?? '')
+    hostState.gateway.set(connected ? 'open' : 'closed')
+    if (connected && status.url) void refreshPlugins(status.url)
+  }, [connected, status.url])
+  useEffect(() => () => unloadAllPlugins(), [])
   const selectRailSection = useCallback((target: RailSection) => {
     if (target === 'chats') setBotsSide(false)
     setSection(target)
@@ -1417,7 +1440,7 @@ function Shell({
   // Wherever the bots list shows: beside a bot's chat, a group chat, or New Bot and Edit Bot.
   const botsListShown = section === 'bots' || section === 'room' || (section === 'chats' && botsSideShown)
   const activeRailSection: RailSection | null =
-    section === 'settings'
+    section === 'settings' || section === 'plugin'
       ? null
       : section === 'bots' || section === 'room' || (section === 'chats' && botsSideShown)
         ? 'bots'
@@ -3749,6 +3772,12 @@ function Shell({
           onSettings={() => setSection('settings')}
           settingsDot={appUpdate?.phase === 'ready'}
           onChangeLayout={changeRailLayout}
+          pluginPages={pluginPages}
+          activePluginPath={section === 'plugin' ? pluginPath : null}
+          onPluginPage={path => {
+            setPluginPath(path)
+            setSection('plugin')
+          }}
           brand={
             <Brand
               {...brand}
@@ -4360,6 +4389,8 @@ function Shell({
             }}
             onToggleRead={item => void inbox.markRead(item.sessionId, item.unread)}
           />
+        ) : section === 'plugin' ? (
+          <HermesPluginPage path={pluginPath} />
         ) : section === 'pages' ? (
           <LivePages connected={connected} stores={pageStores} served={livePages.own} farHosts={livePages.far} />
         ) : section === 'artifacts' ? (
