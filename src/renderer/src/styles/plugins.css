@@ -38,6 +38,15 @@
   color: var(--text);
 }
 
+/*
+ * Hermes Desktop gives every element the theme's border colour, so a
+ * plugin's bare `border` class draws a hairline there, not a line in the
+ * text colour. No weight of its own: any rule that names a colour wins.
+ */
+:where(.hp-surface, .hp-page) :where(*, ::before, ::after) {
+  border-color: var(--line-strong);
+}
+
 .hp-page {
   position: relative;
   flex: 1;
