@@ -159,7 +159,7 @@ describe('a request sent while the side chat is being decided (issue 1501)', () 
     // The side chat is decided: its own turn count starts at 0, so the home's 5 is no longer the request's baseline.
     draw({ requestChatId: 'side-1', sideChatId: 'side-1', turnsDone: 0 })
     for (let i = 0; i < 6; i++) await settle()
-    expect(said(channels[0]!).join('\n')).not.toContain(JSON.stringify(NO_REPLY).slice(1, 40))
+    expect(said(channels[0]!).join('\n')).not.toContain(NO_REPLY)
 
     // The request's own turn in the side chat: it runs, then finishes as the side chat's first turn, with a reply.
     draw({ requestChatId: 'side-1', sideChatId: 'side-1', running: true, turnsDone: 0 })
@@ -169,7 +169,7 @@ describe('a request sent while the side chat is being decided (issue 1501)', () 
 
     const sent = said(channels[0]!).join('\n')
     expect(sent).toContain('Booked for eight, a table for two.')
-    expect(sent).not.toContain('finished without a written reply')
+    expect(sent).not.toContain(NO_REPLY)
     act(() => root.unmount())
   })
 })
