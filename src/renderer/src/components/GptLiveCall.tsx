@@ -125,6 +125,8 @@ const END_TIMEOUT_MS = 8000
 const OPENING_FALLBACK_MS = 4000
 /** A request Hermes never started on (the chat refused it) is let go after this. */
 const SEND_STALL_MS = 20_000
+/** How long a queued request waits for the chat to count a finished turn the call didn't start. */
+const UNCOUNTED_TURN_MS = 1_500
 /** Words that end a GA call, whose delegations carry no "End call:" marker. */
 const GOODBYE =
   /^(?:(?:ok(?:ay)?|alright|thanks?|thank you)[,.! ]*)*(?:good ?bye|bye(?: bye)?|hang up|end (?:the |this )?call)[,.! ]*(?:(?:thanks?|thank you)[.! ]*)?$/i
@@ -224,6 +226,10 @@ export function GptLiveCall({
   // Requests for Hermes, one at a time in the chat.
   const queue = useRef<{ id: string; request: string }[]>([])
   const active = useRef<{ id: string; from: number; at: number; started: boolean } | null>(null)
+  /** The finished-turn count while a turn the call didn't start was running: until the count moves past it, that turn's end is still to be counted. */
+  const uncounted = useRef<number | null>(null)
+  /** The watchdog of the request last sent. */
+  const stall = useRef<number | null>(null)
   // The latest props, for the data channel's handlers.
   const live = useRef({ running, turnsDone, lastReply, onSay, chatId, sideChatId, requestChatId, requests })
   live.current = { running, turnsDone, lastReply, onSay, chatId, sideChatId, requestChatId, requests }
@@ -286,6 +292,8 @@ export function GptLiveCall({
     held.current = []
     save()
     if (quiet.current) window.clearTimeout(quiet.current)
+    if (stall.current) window.clearTimeout(stall.current)
+    stall.current = null
     try {
       if (channel.current?.readyState === 'open') channel.current.send(JSON.stringify(closeMessage()))
     } catch {
@@ -342,6 +350,9 @@ export function GptLiveCall({
   // The next request goes once the chat is free.
   const pump = () => {
     if (active.current || live.current.running || ending.current) return
+    // A turn the call didn't start has ended but isn't counted yet (the chat counts it a render after `running`
+    // falls): a request sent now would take that count for its own turn's end, and be told the other turn's reply.
+    if (uncounted.current !== null && live.current.turnsDone === uncounted.current) return
     const next = queue.current.shift()
     if (!next) return
     const request = { id: next.id, from: live.current.turnsDone, at: Date.now(), started: false }
@@ -357,7 +368,9 @@ export function GptLiveCall({
       pump()
     }
     // Start the watchdog at dispatch, even if no chat state changes at all.
-    window.setTimeout(() => {
+    if (stall.current) window.clearTimeout(stall.current)
+    stall.current = window.setTimeout(() => {
+      stall.current = null
       if (current() && !request.started) unconfirmed()
     }, SEND_STALL_MS)
     void reportGptLiveAdmission(
@@ -880,9 +893,20 @@ export function GptLiveCall({
     if (ended.current) return
     const current = active.current
     if (!current) {
-      // A turn started outside this call can leave a request queued without an active delegation.
+      // A turn started outside this call can leave a request queued without an active delegation: it goes once
+      // that turn's end is counted, or shortly after if the chat never counts it.
+      if (running) {
+        uncounted.current = turnsDone
+        return
+      }
+      if (uncounted.current !== null && turnsDone !== uncounted.current) uncounted.current = null
       pump()
-      return
+      if (uncounted.current === null) return
+      const timer = window.setTimeout(() => {
+        uncounted.current = null
+        pump()
+      }, UNCOUNTED_TURN_MS)
+      return () => window.clearTimeout(timer)
     }
     if (running) {
       current.started = true
