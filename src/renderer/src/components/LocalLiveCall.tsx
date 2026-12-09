@@ -1072,7 +1072,8 @@ export function LocalLiveCall({
       return
     }
     // The side chat was decided in this commit while its id is still to come: its own count is the request's to keep.
-    if (rebaseRequestCount(current, turnsDone)) return
+    // No early return: the count now matches the baseline, and the never-started watchdog below stays armed.
+    rebaseRequestCount(current, turnsDone)
     if (turnsDone !== current.from) {
       active.current = null
       chatRequest.current = null

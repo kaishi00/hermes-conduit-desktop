@@ -921,7 +921,8 @@ export function GptLiveCall({
       return
     }
     // The side chat was decided in this commit while its id is still to come: its own count is the request's to keep.
-    if (rebaseRequestCount(current, turnsDone)) return
+    // No early return: the count now matches the baseline, so the check below leaves the request waiting.
+    rebaseRequestCount(current, turnsDone)
     if (turnsDone !== current.from) {
       active.current = null
       chatRequest.current = null
