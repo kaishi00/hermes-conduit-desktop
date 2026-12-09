@@ -235,7 +235,17 @@ export function GptLiveCall({
   const live = useRef({ running, turnsDone, lastReply, onSay, chatId, sideChatId, requestChatId, requests })
   live.current = { running, turnsDone, lastReply, onSay, chatId, sideChatId, requestChatId, requests }
   // A side chat's first request makes its session: its watch, if the call asked for one, starts then.
-  useEffect(() => void syncWork(), [requestChatId])
+  // The chat the requests run in, as it was last drawn: a request sent before the side chat was decided took the
+  // home chat's turn count, while the chat it went into is the one its reply is matched against (issue 1501).
+  const requestChatDrawn = useRef(requestChatId)
+  useEffect(() => {
+    const before = requestChatDrawn.current
+    requestChatDrawn.current = requestChatId
+    const current = active.current
+    // Decided into a chat while the request is still its reply's to take: its baseline is that chat's count.
+    if (before === null && requestChatId !== null && current && !current.started) current.from = live.current.turnsDone
+    void syncWork()
+  }, [requestChatId])
   // Requests the model was told about, so each is told once.
   const told = useRef(new Set<string>())
   // The call's finished turns, kept with the chat when it ends.
