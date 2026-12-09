@@ -240,6 +240,24 @@ await check("its pane is a tab of the side panel beside a chat", async () => {
   await panel.getByRole('button', { name: 'Close' }).click()
   await panel.waitFor({ state: 'detached' })
 })
+await check("its pieces sit around the message box and on the chat list's rows", async () => {
+  // Under the composer, and a mark on every chat row.
+  await page.locator('[data-plugin-composer="underside"] [data-tide-hint]').first().waitFor()
+  if (!(await page.locator('[data-plugin-row="trailing"] [data-tide-tag]').count())) throw new Error('no chat row carries the plugin\'s mark')
+  // Its attach entry is a button beside Attach, and puts words in the draft.
+  const box = page.locator('textarea').first()
+  await page.getByRole('button', { name: 'Insert the next tide' }).first().click()
+  if ((await box.inputValue()) !== 'Next high tide: 10:31, 3.1 m.') throw new Error(`the draft is "${await box.inputValue()}" after the plugin's insert`)
+  // Its middleware stops one draft, which stays in the box, and rewrites another on its way out.
+  await box.fill('!hold')
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(400)
+  if ((await box.inputValue()) !== '!hold') throw new Error('a draft the plugin stopped left the box')
+  await box.fill('tide?')
+  await page.keyboard.press('Enter')
+  await see('When is the next high tide?')
+  if ((await box.inputValue()) !== '') throw new Error('the sent draft stayed in the box')
+})
 
 await browser.close()
 server.close()

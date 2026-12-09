@@ -2,6 +2,9 @@ import type { PlanAlert } from '../state/planLimits'
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ClipboardEvent, type DragEvent, type KeyboardEvent, type RefObject } from 'react'
 import type { ContextWindow } from '../state/context'
 import { Icon } from './icons'
+import { $contributions } from '../plugins/contributions'
+import { hasComposerMiddleware, runComposerMiddleware } from '../plugins/composerPieces'
+import { PluginAttachButtons, PluginComposerSlot } from './PluginSlots'
 import { reasoningLabel } from '../state/models'
 import { APPROVAL_ICONS, approvalModeTitle, type ApprovalMode } from '../state/approvalMode'
 import { Orb } from './Orb'
@@ -722,6 +725,10 @@ export function Composer({
   const dictating = recorder.recording || transcribing
   const canSend = !disabled && hasContent && staging === 0 && !dictating
 
+  // What the composer holds now, for a send that waited on a plugin (below).
+  const held = useRef({ text, storeKey })
+  held.current = { text, storeKey }
+  const pluginsReading = useRef(false)
   function send() {
     if (!canSend) return
     const problem = attachments.length ? (checkAttachments?.(attachments) ?? null) : null
@@ -729,12 +736,28 @@ export function Composer({
       setNotice(problem)
       return
     }
+    // A Hermes Desktop plugin's `composer.middleware` reads the words first: it may rewrite them, or stop the send, and
+    // then the draft stays. Nothing goes if the draft or the chat changed while it was reading.
+    const contributions = $contributions.get()
+    if (!hasComposerMiddleware(contributions)) return sendWords(text)
+    if (pluginsReading.current) return
+    pluginsReading.current = true
+    const asked = { text, storeKey }
+    void runComposerMiddleware(contributions, { text }).then(next => {
+      pluginsReading.current = false
+      if (!next || held.current.text !== asked.text || held.current.storeKey !== asked.storeKey) return
+      sendWords(next.text)
+    })
+  }
+
+  /** Sends the draft as `outgoing`: the draft's own words, or a plugin's rewrite of them. */
+  function sendWords(outgoing: string) {
     const replying = replyTo && carriesReply(text, attachments.length > 0)
     // With an attachment, a slash-prefixed draft goes as a message. Only a dispatched command leaves references staged.
     const sendingReferences = attachments.length || !looksLikeSlashCommand(text) ? references : []
     const sent: ComposerDraft = { text, attachments, references: sendingReferences, replyTo }
     const sentKey = storeKey
-    const message = appendWorkspacePaths(text, sendingReferences)
+    const message = appendWorkspacePaths(outgoing, sendingReferences)
     const words = address ? address(message) : message
     const noted = noteSent(sentKey, text)
     const outcome = onSend(replying ? wrapReply(replyTo, words.trim()) : words, attachments)
@@ -1205,6 +1228,7 @@ export function Composer({
           </div>
         ) : null}
         {notice ? <div className="composer-notice">{notice}</div> : null}
+        <PluginComposerSlot slot="top" />
         <label className="sr-only" htmlFor={fieldId}>
           {t('Message')}
         </label>
@@ -1296,6 +1320,8 @@ export function Composer({
               ) : null}
             </>
           ) : null}
+          <PluginAttachButtons disabled={disabled} onInsert={words => fill(text && !/\s$/.test(text) ? `${text} ${words}` : text + words)} />
+          <PluginComposerSlot slot="leading" />
           {mentionBots?.length ? (
             <span className="message-more composer-mention">
               <button
@@ -1478,6 +1504,7 @@ export function Composer({
               ) : null}
             </span>
           ) : null}
+          <PluginComposerSlot slot="actions" />
           <span className="hint">{running ? t('Esc stops') : enterSends ? t('Enter sends · Shift Enter new line') : onMac() ? t('⌘ Enter sends · Enter new line') : t('Ctrl Enter sends · Enter new line')}</span>
           {running && !hasContent && !dictating ? (
             <button className="send stop" aria-label={t('Stop')} title={t('Stop')} data-tip-keys={stopKeys(onMac()).join(' ')} onClick={onStop}>
@@ -1489,7 +1516,9 @@ export function Composer({
             </button>
           )}
         </div>
+        <PluginComposerSlot slot="bottom" />
       </div>
+      <PluginComposerSlot slot="underside" />
     </div>
   )
 }
