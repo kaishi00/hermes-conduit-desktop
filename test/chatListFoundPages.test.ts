@@ -37,7 +37,7 @@ const type = (input: HTMLInputElement, text: string) => {
 }
 const settle = () => act(async () => void (await new Promise(resolve => setTimeout(resolve, 0))))
 
-const summary = (id: string, title: string, description = ''): PageSummary => ({ id, title, description, createdAt: 1, updatedAt: 1, current: 1, versionCount: 1 })
+const summary = (id: string, title: string, description = ''): PageSummary => ({ id, title, description, updatedAt: 1, current: 1, versionCount: 1 })
 
 describe('Live Pages in the Chats search', () => {
   it('matches a title alone, accents and case folded', () => {
