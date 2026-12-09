@@ -194,6 +194,40 @@ export function looksLikePath(code: string): boolean {
   return FILE_TYPE.test(text) && !/^\d+(\.\d+)+$/.test(text) && !/^v?\d/.test(text)
 }
 
+/** Percent escapes undone, or the text as written when they make no sense. */
+function decoded(text: string): string {
+  if (!text.includes('%')) return text
+  try {
+    return decodeURIComponent(text)
+  } catch {
+    return text
+  }
+}
+
+/**
+ * The path on the host a reply's link names, as the phone reads its Markdown links (issue 1809, #1814): a path
+ * looksLikePath names, or a `file://` URL of this computer (`file:///…`, `file://localhost/…`, a Windows
+ * `file:///C:/…`); anything else, such as a web or mail link, an anchor, or another machine's `file://`, is no file.
+ */
+export function replyFilePath(href: string | null | undefined): string | null {
+  const text = (href ?? '').trim()
+  if (!text) return null
+  const file = /^file:\/\/([^/]*)(\/.*)?$/i.exec(text)
+  if (file) {
+    // Another machine's file stays a link of its own: only this computer's is a path the Folder opens (as on the phone).
+    const host = file[1] ?? ''
+    if (host && host.toLowerCase() !== 'localhost') return null
+    const path = decoded(file[2] ?? '')
+    // A Windows file URL keeps its drive after a leading slash: `file:///C:/a.png` is `C:\a.png`.
+    const local = /^\/[A-Za-z]:[\\/]/.test(path) ? path.slice(1) : path
+    return local && local !== '/' ? local : null
+  }
+  const path = decoded(text)
+  // A scheme is no path (`mailto:`, `node:`), though a drive letter is not one.
+  if (/^[a-z][a-z0-9+.-]*:/i.test(path) && !/^[A-Za-z]:[\\/]/.test(path)) return null
+  return looksLikePath(path) ? path : null
+}
+
 /** A path from a reply as the host has it: a relative one is in the chat's folder. */
 export function absolutePath(path: string, folder: string): string {
   const text = path.trim()

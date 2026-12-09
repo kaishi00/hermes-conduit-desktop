@@ -51,4 +51,36 @@ describe('file paths in replies', () => {
     expect(absolutePath('./a.ts', 'C:\\w')).toBe('C:\\w\\a.ts')
     expect(absolutePath('/etc/hosts', '/w')).toBe('/etc/hosts')
   })
+
+  it('reads a link a reply makes as the path it names, and leaves every other link alone (issue 1809)', async () => {
+    const { replyFilePath } = await import('../src/renderer/src/state/workspace')
+    for (const path of [
+      'docs/design.md',
+      '~/notes.md',
+      './build.sh',
+      '/Users/me/design.md',
+      '/home/me/a b.png',
+      'C:\\site\\index.html'
+    ])
+      expect([path, replyFilePath(path)]).toEqual([path, path])
+    // A `file://` URL of this computer is the path it holds, its escapes undone and its drive freed of the leading slash.
+    expect(replyFilePath('file:///Users/me/design.md')).toBe('/Users/me/design.md')
+    expect(replyFilePath('file://localhost/Users/me/design.md')).toBe('/Users/me/design.md')
+    expect(replyFilePath('file:///Users/me/a%20b.png')).toBe('/Users/me/a b.png')
+    expect(replyFilePath('file:///C:/site/index.html')).toBe('C:/site/index.html')
+    // A web or mail link, an anchor, an owner/repo name, another machine's file and an empty address name no file.
+    for (const link of [
+      'https://example.com/a.md',
+      'http://example.com',
+      'mailto:a@example.com',
+      '#a-heading',
+      'owner/repo',
+      'github.com/a/b',
+      'file://nas/share/a.md',
+      'file:///',
+      ''
+    ])
+      expect([link, replyFilePath(link)]).toEqual([link, null])
+    expect(replyFilePath(undefined)).toBeNull()
+  })
 })
