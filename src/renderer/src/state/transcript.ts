@@ -117,6 +117,10 @@ export interface ThinkingItem {
   key: string
   text: string
   streaming: boolean
+  /** When its first token came, for a live thought: history's thoughts carry no time. */
+  at?: number
+  /** From its first token until it settled, in seconds, as the phone times a thought. */
+  durationS?: number
 }
 
 export interface ToolItem {
@@ -440,6 +444,11 @@ export interface TranscriptState {
    */
   turnFrom?: number
   /**
+   * When the running turn's `message.start` came, which the status line's timer counts from. A turn already
+   * running when the chat was opened has none, and counts from your message that started it (runs.ts turnStart).
+   */
+  turnAt?: number
+  /**
    * The last turn ended without drawing a reply (a hidden one): Hermes' newest
    * reply row may be that turn's, so the newest drawn reply without a row id
    * can't be named as "the newest reply" (desktop#701). Set when a turn ends
@@ -653,6 +662,14 @@ export function fromHistory(rows: HistoryRow[]): TranscriptItem[] {
   return items
 }
 
+/** How long a call ran by this clock, for one that ends with no duration of Hermes' own (a stop, an older host). */
+function ranFor(item: ToolItem): number | undefined {
+  if (item.at == null) return undefined
+  const seconds = (Date.now() - item.at) / 1000
+  // Under a second the card never counted, so there is no count to land.
+  return seconds >= 1 ? seconds : undefined
+}
+
 /** Stops whatever is still streaming: a tool line or the turn's end comes next. */
 function seal(items: TranscriptItem[]): TranscriptItem[] {
   let changed = false
@@ -666,7 +683,7 @@ function seal(items: TranscriptItem[]): TranscriptItem[] {
     }
     if (item.kind === 'thinking' && item.streaming) {
       changed = true
-      return [{ ...item, streaming: false }]
+      return [{ ...item, streaming: false, ...(item.at != null ? { durationS: Math.max(0, (Date.now() - item.at) / 1000) } : {}) }]
     }
     return [item]
   })
@@ -714,7 +731,7 @@ function appendStreaming(items: TranscriptItem[], kind: 'assistant' | 'thinking'
   const item: TranscriptItem =
     kind === 'assistant'
       ? { kind: 'assistant', key: nextKey('a'), raw: text, text: streamShown(text), at: Date.now(), streaming: true }
-      : { kind: 'thinking', key: nextKey('t'), text, streaming: true }
+      : { kind: 'thinking', key: nextKey('t'), text, streaming: true, at: Date.now() }
   return [...base, item]
 }
 
@@ -757,7 +774,7 @@ export function applyEvent(state: TranscriptState, event: { type: string; payloa
       // rows before it is confirmed, so its own row never sits between a board and the
       // reply that named it (issue 550).
       const items = promotePending(state.items)
-      const started = { ...state, running: true, status: undefined, items, turnFrom: items.length }
+      const started = { ...state, running: true, status: undefined, items, turnFrom: items.length, turnAt: Date.now() }
       const admission = event.admission_id ?? str(payload.admission_id)
       if (admission) return releaseHeld(started, admission)
       // `hermes dashboard` relays a forwarded message's own turn without naming it: the oldest held one
@@ -842,7 +859,8 @@ export function applyEvent(state: TranscriptState, event: { type: string; payloa
               board: boardFrom(item.name, payload.result, payload.args) ?? item.board,
               args: toolDetail(payload.args) ?? item.args,
               result: toolDetail(payload.result) ?? item.result,
-              durationS: typeof payload.duration_s === 'number' ? payload.duration_s : item.durationS
+              // No duration from Hermes: the time it ran here, so the card's count lands on a time instead of vanishing.
+              durationS: typeof payload.duration_s === 'number' ? payload.duration_s : (item.durationS ?? ranFor(item))
             }
           : item
       )
@@ -880,7 +898,7 @@ export function applyEvent(state: TranscriptState, event: { type: string; payloa
         if (at > lastUser && at >= (state.turnFrom ?? 0) && last?.kind === 'assistant' && !last.rowId) items = items.map((item, i) => (i === at ? { ...last, rowId: finalRow } : item))
       }
       // Tools the turn ended without finishing (a stop) aren't running any more.
-      items = items.map(item => (item.kind === 'tool' && item.status === 'running' ? { ...item, status: 'done' as const } : item))
+      items = items.map(item => (item.kind === 'tool' && item.status === 'running' ? { ...item, status: 'done' as const, durationS: item.durationS ?? ranFor(item) } : item))
       const status = str(payload.status)
       if (status === 'error') {
         const error = str(payload.error) ?? str(payload.failure_reason) ?? t('The turn failed.')
@@ -888,7 +906,7 @@ export function applyEvent(state: TranscriptState, event: { type: string; payloa
       } else if (status === 'interrupted') {
         items = [...items, { kind: 'notice', key: nextKey('n'), text: t('Stopped'), tone: 'info' }]
       }
-      return { ...state, items, running: false, status: undefined, turnFrom: undefined, newestUndrawn: drew ? undefined : true }
+      return { ...state, items, running: false, status: undefined, turnFrom: undefined, turnAt: undefined, newestUndrawn: drew ? undefined : true }
     }
     case 'message.reaction': {
       // The agent reacted (or a reaction changed elsewhere): the row's whole list. A live reply
@@ -942,8 +960,9 @@ export function applyEvent(state: TranscriptState, event: { type: string; payloa
         ...state,
         running: false,
         status: undefined,
+        turnAt: undefined,
         newestUndrawn: stopped ? (drew ? undefined : true) : state.newestUndrawn,
-        items: items.map(item => (item.kind === 'tool' && item.status === 'running' ? { ...item, status: 'done' as const } : item))
+        items: items.map(item => (item.kind === 'tool' && item.status === 'running' ? { ...item, status: 'done' as const, durationS: item.durationS ?? ranFor(item) } : item))
       }
     }
     case 'error': {

@@ -4,6 +4,7 @@ import {
   BrowserWindow,
   ClipboardItem,
   Menu,
+  Notification,
   app,
   clipboard,
   dialog,
@@ -84,6 +85,7 @@ import type { WindowPlace } from '../shared/windowPlaces'
 import { parseScreenKey, releaseScreen } from '../shared/screenWindows'
 import { ConduitTray } from './tray'
 import { DockPresence } from './dockPresence'
+import { CallNotices, callNoticeFrom } from './callNotice'
 import { applyAppIcon, watchNewWindows } from './appIcon'
 import { rebuildMenu } from './menuGate'
 import { browserChoiceTemplate, editMenuOpensLinks, watchEditMenu } from './editMenu'
@@ -276,6 +278,9 @@ const showHotkeys = () => tray.setHotkeys(hotkeys.quickAsk.held, hotkeys.liveCal
 let recordingIn: Electron.WebContents | null = null
 
 /** The Mac's Hide from the Dock (desktop#586): the Dock icon only while a window of Conduit's own is open. */
+const callNotices = new CallNotices(options => (Notification.isSupported() ? new Notification(options) : null))
+/** The pages already watched for their call notifications: one pair of listeners per page, however many calls ring. */
+const callNoticePages = new Set<number>()
 const dockPresence = isMac && app.dock
   ? new DockPresence(
       { hide: () => app.dock!.hide(), show: () => app.dock!.show(), isVisible: () => app.dock!.isVisible() },
@@ -1060,6 +1065,35 @@ function registerIpc(): void {
     own.show()
     own.focus()
   })
+  // A ringing call's system notification (issue 1391): its buttons answer the page that showed it.
+  ipcMain.on(IPC.callNoticeShow, (event, raw: unknown) => {
+    const notice = callNoticeFrom(raw)
+    const sender = event.sender
+    if (!notice) return
+    const made = callNotices.show(
+      notice,
+      action => {
+        if (!sender.isDestroyed()) sender.send(IPC.callNoticeAction, action)
+      },
+      sender.id
+    )
+    // A window closed or reloaded while its call rings runs no cleanup: its notifications go with the page, never
+    // left with dead buttons (a reloaded page whose call still rings asks again). Only the page whose ask made
+    // them: another window ringing the same call leaves them alone. Watched once per page, so listeners don't stack up.
+    if (!made || callNoticePages.has(sender.id)) return
+    const owner = sender.id
+    callNoticePages.add(owner)
+    sender.on('did-start-navigation', navigation => {
+      if (replacesPage(navigation)) callNotices.closeOwned(owner)
+    })
+    sender.once('destroyed', () => {
+      callNoticePages.delete(owner)
+      callNotices.closeOwned(owner)
+    })
+  })
+  ipcMain.on(IPC.callNoticeClose, (event, id: unknown) => {
+    if (typeof id === 'string') callNotices.close(id, event.sender.id)
+  })
   ipcMain.on(IPC.language, event => {
     const choice = languageChoice()
     event.returnValue = { choice, resolved: resolvedLanguage(choice) }
@@ -1100,7 +1134,7 @@ function registerIpc(): void {
   })
   ipcMain.handle(IPC.appLock, async () => ({ kind: await lockKind(), on: lockOnLaunch() }))
   const ids = (value: unknown) => (Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : [])
-  isWakeListener = registerWake(() => mainWindow).isListener
+  isWakeListener = registerWake().isListener
   ipcMain.handle(IPC.deviceReports, () => deviceReports())
   ipcMain.handle(IPC.updateState, () => updateState())
   ipcMain.handle(IPC.loginItem, () => loginItemState())
@@ -2021,6 +2055,7 @@ if (!app.requestSingleInstanceLock()) {
   })
   app.on('before-quit', () => {
     quitting = true
+    callNotices.closeAll()
     flushStorageBackup()
     // Before the windows close, so each chat window is kept with its place (issue 931).
     keepChatWindowsForNextLaunch()
