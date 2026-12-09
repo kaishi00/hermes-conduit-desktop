@@ -4982,21 +4982,25 @@ function Settings({
       live = false
     }
   }, [status.phase, status.url])
+  // Each of these asks for one of Settings' own pages, so it closes a plugin's page that is open.
   // The apps card's ask, taken once: Capabilities opens on Browse Apps with its picks.
   const [apps, setApps] = useState<AppsRequest | null>(null)
   useEffect(() => {
     if (!appsRequest) return
     setApps(appsRequest)
+    setPluginPage(null)
     setPage('capabilities')
     onAppsRequestTaken()
   }, [appsRequest, onAppsRequestTaken])
   useEffect(() => {
     if (appearanceRequest === null) return
+    setPluginPage(null)
     setPage('appearance')
     onAppearanceRequestTaken()
   }, [appearanceRequest, onAppearanceRequestTaken])
   useEffect(() => {
     if (usageRequest === null) return
+    setPluginPage(null)
     setPage('usage')
     onUsageRequestTaken()
   }, [usageRequest, onUsageRequestTaken])
@@ -5005,6 +5009,7 @@ function Settings({
   useEffect(() => {
     if (!modelsRequest) return
     setModelsProfile(modelsRequest)
+    setPluginPage(null)
     setPage('models')
     onModelsRequestTaken()
   }, [modelsRequest, onModelsRequestTaken])
@@ -5013,6 +5018,7 @@ function Settings({
   useEffect(() => {
     if (!linkRequest) return
     setLinkInvite(linkRequest)
+    setPluginPage(null)
     setPage('multiplayer')
     onLinkRequestTaken()
   }, [linkRequest, onLinkRequestTaken])
