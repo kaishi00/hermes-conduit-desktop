@@ -287,6 +287,11 @@ describe('the commands a plugin brings', () => {
     // A key with no Ctrl, ⌘ or Alt would be typed text: never bound.
     expect(comboName(parseCombo('shift+j')!, false)).toBeNull()
     expect(comboName(parseCombo('j')!, true)).toBeNull()
+    // A shifted key and the character Shift types are one press, so one name: Ctrl+Shift+8 arrives as `*`.
+    expect(comboName(parseCombo('mod+shift+*')!, false)).toBe('mod+shift+8')
+    expect(comboName(parseCombo('mod+shift+:')!, false)).toBe('mod+shift+;')
+    // Without Shift the character is a key of its own.
+    expect(comboName(parseCombo('mod+*')!, false)).toBe('mod+*')
     expect(comboLabel(parseCombo('mod+shift+r')!, true)).toBe('⇧⌘R')
     expect(comboLabel(parseCombo('mod+shift+r')!, false)).toBe('Ctrl+Shift+R')
     expect(comboLabel(parseCombo('alt+up')!, false)).toBe('Alt+Up')
@@ -386,6 +391,20 @@ describe('the commands a plugin brings', () => {
     // On a Mac the same stored shortcut is another combo, and the row loses it there too.
     const [mac] = pluginCommands([bind('a', 'ask', ['alt+space'])], reservedCombos(true, ['Alt+Space']), true)
     expect(mac.taken && comboLabel(mac.taken, true)).toBe('⌥Space')
+    // A keybind that spells the hotkey's key with the character Shift types is the same press: it takes its next default.
+    const [shifted] = pluginCommands([bind('a', 'zoom', ['mod+shift+*', 'mod+alt+z'])], reservedCombos(false, ['Ctrl+Shift+8']), false)
+    expect(shifted.combo && comboLabel(shifted.combo, false)).toBe('Ctrl+Alt+Z')
+    expect(shifted.taken).toBeUndefined()
+    const [shiftedLost] = pluginCommands([bind('a', 'zoom', ['mod+shift+*'])], reservedCombos(false, ['Ctrl+Shift+8']), false)
+    expect(shiftedLost.combo).toBeUndefined()
+    expect(shiftedLost.taken && comboLabel(shiftedLost.taken, false)).toBe('Ctrl+Shift+*')
+    // With no hotkey holding the key, the symbol spelling still gets the shortcut and runs on the press.
+    const ran: string[] = []
+    const zoom = bind('a', 'zoom', ['mod+shift+*'], () => ran.push('zoom'))
+    const [symbol] = pluginCommands([zoom], reservedCombos(false), false)
+    expect(symbol.combo && comboLabel(symbol.combo, false)).toBe('Ctrl+Shift+*')
+    commandFor({ key: '*', code: 'Digit8', ctrlKey: true, metaKey: false, altKey: false, shiftKey: true }, [zoom], reservedCombos(false), false)?.()
+    expect(ran).toEqual(['zoom'])
   })
 
   it('leaves out a command or a theme whose own `when` says no, or throws', () => {

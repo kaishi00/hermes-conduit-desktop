@@ -65,15 +65,50 @@ export function parseCombo(text: unknown): Combo | null {
 const commanded = (combo: Combo, mac: boolean) => combo.mod || (!mac && combo.ctrl)
 
 /**
+ * The character Shift types for a key of the number or punctuation row (a US
+ * layout), as `KeyboardEvent.key` reports it: Ctrl+Shift+8 arrives as `*`.
+ * `inputMatchesAccelerator` (main/hotkey.ts) reads those keys by their place,
+ * so a stored shortcut always holds the base key and a plugin may spell
+ * either one.
+ */
+const SHIFTED_SYMBOLS: Record<string, string> = {
+  '1': '!',
+  '2': '@',
+  '3': '#',
+  '4': '$',
+  '5': '%',
+  '6': '^',
+  '7': '&',
+  '8': '*',
+  '9': '(',
+  '0': ')',
+  '-': '_',
+  '=': '+',
+  '[': '{',
+  ']': '}',
+  '\\': '|',
+  ';': ':',
+  "'": '"',
+  ',': '<',
+  '.': '>',
+  '/': '?',
+  '`': '~'
+}
+const BASE_OF_SHIFTED = new Map(Object.entries(SHIFTED_SYMBOLS).map(([base, symbol]) => [symbol, base]))
+
+/**
  * The name a combo is taken under, the same for two combos one key press
- * would both answer: `ctrl+shift+r`. Null for one Conduit won't bind: a key
+ * would both answer: `ctrl+shift+r`, and `mod+shift+*` by the name of the key
+ * Shift types it (`mod+shift+8`). Null for one Conduit won't bind: a key
  * with no Ctrl, ⌘ or Alt would be typed text.
  */
 export function comboName(combo: Combo, mac: boolean): string | null {
   const command = commanded(combo, mac)
   const control = mac && combo.ctrl
   if (!command && !control && !combo.alt) return null
-  return [command ? 'mod' : '', control ? 'ctrl' : '', combo.alt ? 'alt' : '', combo.shift ? 'shift' : '', combo.key].filter(Boolean).join('+')
+  // One press, one name: a plugin's `mod+shift+*` is the user's `mod+shift+8`.
+  const key = combo.shift ? (BASE_OF_SHIFTED.get(combo.key) ?? combo.key) : combo.key
+  return [command ? 'mod' : '', control ? 'ctrl' : '', combo.alt ? 'alt' : '', combo.shift ? 'shift' : '', key].filter(Boolean).join('+')
 }
 
 /** "⌘⇧R" on a Mac, "Ctrl+Shift+R" elsewhere. */
