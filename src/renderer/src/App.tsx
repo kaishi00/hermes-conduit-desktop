@@ -4886,7 +4886,7 @@ function Settings({
   const pluginRequest = useValue($pluginSettingsRequest)
   useEffect(() => {
     if (!pluginRequest) return
-    const asked = takePluginSettingsRequest(pluginSettingsPages($contributions.get()))
+    const asked = takePluginSettingsRequest(pluginEntries)
     if (asked) setPluginPage(asked)
   }, [pluginRequest])
   const pluginEntry = pluginPage ? (pluginEntries.find(each => each.key === pluginPage.key) ?? null) : null
