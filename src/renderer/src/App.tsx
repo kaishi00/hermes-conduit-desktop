@@ -4855,12 +4855,12 @@ function Settings({
   const pluginEntries = pluginSettingsPages(useValue($contributions))
   const [pluginPage, setPluginPage] = useState<{ key: string; sub: string } | null>(null)
   const pluginRequest = useValue($pluginSettingsRequest)
-  const pluginRequestTaken = useRef(0)
   useEffect(() => {
-    if (!pluginRequest || pluginRequestTaken.current === pluginRequest.n) return
+    if (!pluginRequest) return
     const entry = entryFor(pluginSettingsPages($contributions.get()), pluginRequest)
     if (!entry) return
-    pluginRequestTaken.current = pluginRequest.n
+    // Taken once: Settings is drawn afresh on every return to it, and must not open the plugin's page again.
+    $pluginSettingsRequest.set(null)
     setPluginPage({ key: entry.key, sub: pluginRequest.page })
   }, [pluginRequest, pluginEntries.length])
   const pluginEntry = pluginPage ? (pluginEntries.find(each => each.key === pluginPage.key) ?? null) : null
