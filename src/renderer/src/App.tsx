@@ -2654,11 +2654,14 @@ function Shell({
   // Needs you: the requests this window holds, and every bot's waiting list
   // (including bots whose chats are all archived — same as iOS strip profiles).
   const requests = useRequests()
-  const profiles = useMemo(
+  const profiles = useMemo(() => [...new Set((list.rows ?? []).map(r => r.profile ?? ''))].sort(), [list.rows])
+  // The waiting lists alone are read for every bot: the live registry and the rings below stay with the listed
+  // chats' profiles, whose first eight the registry reads.
+  const waitingProfiles = useMemo(
     () => waitingProfileNames(list.rows ?? [], roster.bots ?? [], roster.hidden ?? []),
     [list.rows, roster.bots, roster.hidden]
   )
-  const waiting = useWaiting(connected, profiles)
+  const waiting = useWaiting(connected, waitingProfiles)
   const waitingRows = useMemo(() => unmatchedWaiting(waiting.rows, requests), [waiting.rows, requests])
   // The open chat's questions that wait past their turn, drawn over its transcript.
   const askedHere = useMemo(

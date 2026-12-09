@@ -3,7 +3,7 @@ import { gateway } from '../gateway'
 import { isNeedsYouRequest, type PendingRequest } from '../../../shared/ipc'
 import { noteRequests, takeCancel } from './expiredQuestions'
 import { WAITING_CHANGED } from './lockAnswer'
-import { WAITING_POLL_MS, applyWaitingProfileRead, listAvailable, missingPollDelay, noteChatGone, rowAnsweredHere, rowGone, rowSettled, settlementRevision, waitingFromResponse, waitingPath, waitingPollDelay, type WaitingRow } from './needsYou'
+import { WAITING_POLL_MS, applyWaitingProfileRead, isMissingList, listAvailable, missingPollDelay, noteChatGone, rowAnsweredHere, rowGone, rowSettled, settlementRevision, waitingFromResponse, waitingPath, waitingPollDelay, type WaitingRow } from './needsYou'
 
 /** The same requests, as each IPC read brings fresh objects: keep the array already drawn when nothing changed. */
 const sameRequests = (a: readonly PendingRequest[], b: readonly PendingRequest[]): boolean =>
@@ -82,6 +82,8 @@ export function useWaiting(connected: boolean, profiles: readonly string[]) {
   const byProfile = useRef(new Map<string, WaitingRow[]>())
   /** Per profile: reads in a row that failed, when it is next due, and which read last landed. */
   const failedReads = useRef(new Map<string, number>())
+  /** Per profile: 404s in a row, which pace a missing list's next read. */
+  const missedReads = useRef(new Map<string, number>())
   const dueAt = useRef(new Map<string, number>())
   const landed = useRef(new Map<string, number>())
   const started = useRef(0)
@@ -131,10 +133,16 @@ export function useWaiting(connected: boolean, profiles: readonly string[]) {
             applyWaitingProfileRead(name, { ok: false, message: errorMessage }, byProfile.current, missing.current)
           }
           failedReads.current.set(name, failed ? (failedReads.current.get(name) ?? 0) + 1 : 0)
-          const misses = failedReads.current.get(name) ?? 0
+          // Only a 404 lengthens a missing list's pace: an outage's other failures leave it where it was, so a
+          // plugin installed meanwhile isn't kept waiting ten minutes once the network is back.
+          if (!failed) missedReads.current.delete(name)
+          else if (isMissingList(errorMessage)) missedReads.current.set(name, (missedReads.current.get(name) ?? 0) + 1)
           dueAt.current.set(
             name,
-            Date.now() + (missing.current.has(name) ? missingPollDelay(misses) : waitingPollDelay(byProfile.current.get(name) ?? [], misses))
+            Date.now() +
+              (missing.current.has(name)
+                ? missingPollDelay(missedReads.current.get(name) ?? 1)
+                : waitingPollDelay(byProfile.current.get(name) ?? [], failedReads.current.get(name) ?? 0))
           )
         })
       )
@@ -148,6 +156,7 @@ export function useWaiting(connected: boolean, profiles: readonly string[]) {
           dueAt.current.delete(name)
           landed.current.delete(name)
           missing.current.delete(name)
+          missedReads.current.delete(name)
         }
         for (const name of [...missing.current]) {
           if (!names.includes(name)) missing.current.delete(name)
@@ -167,7 +176,9 @@ export function useWaiting(connected: boolean, profiles: readonly string[]) {
       const unchanged = revision === publishedRevision.current
       publishedRevision.current = revision
       setRows(prev => (unchanged && JSON.stringify(prev) === JSON.stringify(merged) ? prev : merged))
-      setAvailable(listAvailable(names, missing.current))
+      // From the list as it is now: a read that started before a bot was added must not say the list is missing
+      // on the strength of the bots it knew.
+      setAvailable(listAvailable(currentNames.current, missing.current))
     },
     [profileKey]
   )

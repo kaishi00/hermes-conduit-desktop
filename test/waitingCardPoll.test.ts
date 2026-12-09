@@ -334,6 +334,21 @@ describe('one profile without the list (desktop PR 1461)', () => {
     hook.unmount()
   })
 
+  it("leaves a missing list's pace alone through failures that aren't a 404", async () => {
+    let answer: 'missing' | 'down' = 'missing'
+    http.mockImplementation(async (_method: string, url: string) => {
+      if (named(url) !== 'broken') return without
+      throw new Error(answer === 'missing' ? 'HTTP 404 Not Found' : '503')
+    })
+    const hook = renderHook(() => useWaiting(true, ['broken', 'furina']), undefined)
+    await settle()
+    answer = 'down'
+    // The outage's failures keep it at the first miss's 20 s, where 404s would have doubled it.
+    await advance(WAITING_POLL_MS * 3)
+    expect(calls('broken')).toBe(4)
+    hook.unmount()
+  })
+
   it('says the list is unavailable only when every profile is missing', async () => {
     http.mockRejectedValue(new Error('HTTP 404 Not Found'))
     const hook = renderHook(() => useWaiting(true, ['broken', 'furina']), undefined)
