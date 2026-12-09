@@ -88,9 +88,6 @@ function shimUrl(namespace: Record<string, unknown>): { url: string; release: ()
   const store = ((globalThis as Record<string, unknown>)[NAMESPACES] ??= {}) as Record<string, unknown>
   const slot = `n${++shimCount}`
   store[slot] = namespace
-  const forget = () => {
-    delete store[slot]
-  }
   const names = Object.keys(namespace).filter(name => name !== 'default' && /^[A-Za-z_$][\w$]*$/.test(name))
   const source =
     `const m = globalThis.${NAMESPACES}.${slot};\n` +
@@ -303,9 +300,7 @@ async function readPlugins(host: string): Promise<void> {
     $pluginsServed.set(null)
   }
   for (const each of $plugins.get()) if (each.host !== host) unload(each.host, each.folder)
-  // Another dashboard's answer says nothing of this one, whether or not it listed any plugin.
-  if (host !== readHost) {
-    readHost = host
+  if ($plugins.get().some(each => each.host !== host)) {
     $plugins.set($plugins.get().filter(each => each.host === host))
   }
   if (!host) return
