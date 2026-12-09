@@ -8,6 +8,9 @@ import { t } from '@shared/i18n'
 import { $plugins, $pluginsServed, refreshPlugins, setPluginEnabled, type PluginRecord } from '../plugins/manager'
 import { hostState, useValue } from '../plugins/sdk'
 
+/** How often the list is asked for again while none has been read. */
+const LIST_RETRY_MS = 5000
+
 function note(plugin: PluginRecord): string | null {
   if (plugin.state === 'failed') return t('Did not load: {error}', { error: plugin.error ?? '' })
   if (plugin.state === 'loading') return t('Loading…')
@@ -25,6 +28,14 @@ export function DesktopPluginsSection({ host }: { host?: string }) {
     // While the connection is down the list on screen stands; the window reads again once it is back.
     if (host && hostState.gateway.get() === 'open') void refreshPlugins(host)
   }, [host])
+  useEffect(() => {
+    // A first read that failed (a timeout, a drop) leaves nothing to show, so it is asked again until one answers.
+    if (!host || served !== null) return
+    const timer = setInterval(() => {
+      if (hostState.gateway.get() === 'open') void refreshPlugins(host)
+    }, LIST_RETRY_MS)
+    return () => clearInterval(timer)
+  }, [host, served])
   if (!host || served === false) return null
   const shown = plugins.filter(plugin => plugin.host === host)
   return (

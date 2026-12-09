@@ -120,4 +120,17 @@ describe('Tailwind for what plugins draw', () => {
     // The variables a utility leans on are registered where `@property` is allowed.
     expect(css.slice(0, scopeAt)).toContain('@property --tw-space-y-reverse')
   })
+
+  it("names Tailwind's keyframes its own way, so Conduit's pulse keeps its own", async () => {
+    const { createCompiler, stylesFor } = await import('../src/renderer/src/plugins/tailwind')
+    const theme = readFileSync(resolve(import.meta.dirname, '../node_modules/tailwindcss/theme.css'), 'utf8')
+    const css = await stylesFor(['animate-pulse', 'animate-spin', 'animate-[pulse_1s_infinite]'], createCompiler(theme))
+    expect(css).toContain('@keyframes hp-tw-pulse')
+    expect(css).toContain('@keyframes hp-tw-spin')
+    expect(css).not.toMatch(/@keyframes (pulse|spin)\b/)
+    // Every place an animation is named points at the renamed one.
+    expect(css).toMatch(/--animate-pulse:\s*hp-tw-pulse\b/)
+    expect(css).toMatch(/animation:\s*hp-tw-pulse 1s infinite/)
+    expect(css).not.toMatch(/(?:animation|--animate-[\w-]+):\s*(pulse|spin)\b/)
+  })
 })
