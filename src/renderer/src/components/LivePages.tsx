@@ -116,9 +116,9 @@ async function farProfiles(url: string): Promise<string[]> {
 
 // --- A page's address ---------------------------------------------------------------
 
-type PageFound = { url: string; version: number | null } | { gone: true } | { failed: string }
-/** What a page's read found, the page (`page`) it found it for, and the read (`key`): a card handed another page never reads this as its own. */
-type Loaded = PageFound & { page: string; key: string }
+type PageFound = { url: string } | { gone: true } | { failed: string }
+/** What a page's read found, and the page (`page`) it found it for: a card handed another page never reads this as its own. */
+type Loaded = PageFound & { page: string }
 
 /**
  * A version's HTML read from its store and handed to the page scheme with
@@ -139,11 +139,11 @@ function usePageAddress(store: PageStore, id: string, version: number | null, re
         if (!live) return
         const url = await window.conduit.pageUrl(html, true)
         if (!live) return
-        setLoaded(url ? { page, key, url, version } : { page, key, failed: t('This page is too large to show here.') })
+        setLoaded(url ? { page, url } : { page, failed: t('This page is too large to show here.') })
       } catch (error) {
         if (!live) return
         const status = code(error)
-        setLoaded({ page, key, ...(status === 404 || status === 410 ? { gone: true as const } : { failed: error instanceof Error ? error.message : String(error) }) })
+        setLoaded({ page, ...(status === 404 || status === 410 ? { gone: true as const } : { failed: error instanceof Error ? error.message : String(error) }) })
       }
     })()
     return () => {
