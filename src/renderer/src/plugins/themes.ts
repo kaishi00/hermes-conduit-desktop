@@ -249,6 +249,10 @@ export function choosePluginTheme(theme: PluginTheme | null): boolean {
 export function previewPluginTheme(theme: PluginTheme): void {
   if (isValidTheme(theme)) paint(kept(theme))
 }
+/** Paints Conduit's own look without keeping it: a plugin previews the default, not the theme it has picked. */
+export function previewOwnLook(): void {
+  paint(null)
+}
 export function clearThemePreview(): void {
   paint($pluginTheme.get())
 }
