@@ -3,7 +3,7 @@ import { t } from '@shared/i18n'
 import type { ThemeChoice } from '@shared/ipc'
 import { $contributions } from '../plugins/contributions'
 import { useValue } from '../plugins/sdk'
-import { $pluginTheme, choosePluginTheme, listedThemes } from '../plugins/themes'
+import { $pluginTheme, $themeChoice, chooseThemeMode, choosePluginTheme, listedThemes } from '../plugins/themes'
 import {
   ACCENTS,
   CHAT_FONTS,
@@ -128,7 +128,7 @@ export function AppearancePage({
       .http('PUT', PREFS_PATH, { installation_id: installationId(), device: DEVICE_NAME, changes: { [TABS_SYNC_KEY]: tabs } })
       .catch(() => setOpenFailed(true))
   }
-  const [theme, setTheme] = useState<ThemeChoice>(window.conduit.theme)
+  const theme = useValue($themeChoice)
   // The themes Hermes Desktop plugins bring (plugins/themes.ts), and the one in use.
   const pluginTheme = useValue($pluginTheme)
   const themes = listedThemes(useValue($contributions), pluginTheme)
@@ -178,8 +178,7 @@ export function AppearancePage({
               key={choice}
               aria-pressed={theme === choice}
               onClick={() => {
-                setTheme(choice)
-                window.conduit.setTheme(choice)
+                chooseThemeMode(choice)
               }}
             >
               {themeTitle(choice)}

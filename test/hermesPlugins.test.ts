@@ -6,6 +6,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
+import { catalogKeys, reservedCombos, shortcutFor } from '../src/renderer/src/state/shortcuts'
 import { commandFor, comboLabel, comboName, parseCombo, pluginCommands } from '../src/renderer/src/plugins/commands'
 import { isDarkColor, isValidTheme, listedThemes, safeValue, themeStyle, themeVariables, type PluginTheme } from '../src/renderer/src/plugins/themes'
 import { codeOnly, findImports, namedImports, rewriteImports } from '../src/renderer/src/plugins/imports'
@@ -325,5 +326,31 @@ describe('the commands a plugin brings', () => {
     expect(commandFor(press('r', { ctrlKey: true, altKey: true }), all, taken, true)).toBeNull()
     commandFor(press('r', { metaKey: true, altKey: true }), all, taken, true)?.()
     expect(ran).toEqual(['refresh', 'refresh'])
+  })
+
+  it('holds every key Conduit answers, shifted too, since its plain keys don’t look at Shift', () => {
+    for (const mac of [false, true]) {
+      const held = reservedCombos(mac)
+      for (const { key } of catalogKeys()) {
+        const plain = key.replace(/^shift\+/, '')
+        const press = (shiftKey: boolean) => ({ key: plain, ctrlKey: !mac, metaKey: mac, altKey: false, shiftKey })
+        for (const shiftKey of [false, true]) {
+          if (shortcutFor(press(shiftKey), mac)) expect(held.has(`mod+${shiftKey ? 'shift+' : ''}${plain}`), `${mac ? 'mac' : 'pc'} ${shiftKey ? 'shift+' : ''}${plain}`).toBe(true)
+        }
+      }
+    }
+    // So a plugin that wants Ctrl+Shift+F (Conduit's Search, with Shift held) gets its next default.
+    const [command] = pluginCommands([bind('a', 'find', ['mod+shift+f', 'mod+alt+f'])], reservedCombos(false), false)
+    expect(command.combo && comboLabel(command.combo, false)).toBe('Ctrl+Alt+F')
+  })
+
+  it('leaves out a command or a theme whose own `when` says no, or throws', () => {
+    const off = { ...bind('a', 'off', ['mod+alt+o']), when: () => false }
+    const broken = { ...row('a', 'broken'), when: () => { throw new Error('no') } }
+    expect(pluginCommands([off, broken, bind('a', 'on', ['mod+alt+o'])], taken, false).map(each => each.key)).toEqual(['a:on'])
+    const press = { key: 'o', ctrlKey: true, metaKey: false, altKey: true, shiftKey: false }
+    expect(commandFor(press, [off], taken, false)).toBeNull()
+    const theme = { name: 'noir', label: 'Noir', colors: { background: '#000', foreground: '#fff', primary: '#f00' } }
+    expect(listedThemes([{ area: 'themes', pluginId: 'a', data: theme, when: () => false }], null)).toEqual([])
   })
 })

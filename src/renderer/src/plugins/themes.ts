@@ -11,6 +11,7 @@
  * No React here, so the tests read it directly.
  */
 import { atom } from 'nanostores'
+import { isLive } from './contributions'
 
 export const THEMES_AREA = 'themes'
 
@@ -270,13 +271,35 @@ export interface ListedTheme {
 }
 
 /** The themes to offer: those loaded plugins bring, one per name, then the kept one if its plugin isn't loaded. */
-export function listedThemes(contributions: readonly { area: string; pluginId: string; data?: unknown; enabled?: boolean }[], keptTheme: PluginTheme | null): ListedTheme[] {
+export function listedThemes(contributions: readonly { area: string; pluginId: string; data?: unknown; enabled?: boolean; when?: () => boolean }[], keptTheme: PluginTheme | null): ListedTheme[] {
   const listed: ListedTheme[] = []
   for (const each of contributions) {
-    if (each.area !== THEMES_AREA || each.enabled === false || !isValidTheme(each.data)) continue
+    if (each.area !== THEMES_AREA || !isLive(each) || !isValidTheme(each.data)) continue
     const name = each.data.name
     if (!listed.some(other => other.theme.name === name)) listed.push({ theme: each.data, pluginId: each.pluginId })
   }
   if (keptTheme && !listed.some(each => each.theme.name === keptTheme.name)) listed.push({ theme: keptTheme, pluginId: null })
   return listed
+}
+
+/**
+ * The kept theme follows its plugin: when a loaded plugin offers a theme of
+ * the kept one's name with other colors (the plugin was updated), the new
+ * colors are painted and kept.
+ */
+export function refreshKeptTheme(contributions: Parameters<typeof listedThemes>[0]): void {
+  const now = $pluginTheme.get()
+  if (!now) return
+  const offered = listedThemes(contributions, null).find(each => each.theme.name === now.name)
+  if (offered && JSON.stringify(kept(offered.theme)) !== JSON.stringify(now)) choosePluginTheme(offered.theme)
+}
+
+/**
+ * Light, Dark or System as chosen now. The main process keeps the choice and
+ * the preload reads it once at launch, so whoever changes it says so here.
+ */
+export const $themeChoice = atom<'light' | 'dark' | 'system'>((typeof window !== 'undefined' && window.conduit?.theme) || 'system')
+export function chooseThemeMode(choice: 'light' | 'dark' | 'system'): void {
+  $themeChoice.set(choice)
+  window.conduit.setTheme(choice)
 }

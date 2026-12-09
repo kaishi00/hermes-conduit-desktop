@@ -26,7 +26,7 @@ import { gateway } from '../gateway'
 import { ACCENT_CHANGED, applyAccent, isHex, readAccent } from '../state/appearance'
 import { KEYBINDS_AREA, PALETTE_AREA } from './commands'
 import { $contributions, ROUTES_AREA, SIDEBAR_NAV_AREA } from './contributions'
-import { $pluginTheme, choosePluginTheme, clearThemePreview, isDarkColor, listedThemes, previewPluginTheme, THEMES_AREA, type PluginTheme } from './themes'
+import { $pluginTheme, $themeChoice, chooseThemeMode, choosePluginTheme, clearThemePreview, isDarkColor, listedThemes, previewPluginTheme, THEMES_AREA, type PluginTheme } from './themes'
 
 // --- areas ---------------------------------------------------------------------
 
@@ -248,7 +248,7 @@ export function requestTheme(name: string): boolean {
 }
 
 const setMode = (mode: ThemeChoice): void => {
-  if (mode === 'light' || mode === 'dark' || mode === 'system') window.conduit.setTheme(mode)
+  if (mode === 'light' || mode === 'dark' || mode === 'system') chooseThemeMode(mode)
 }
 export const requestMode = setMode
 
@@ -257,13 +257,14 @@ export function useTheme() {
   const kept = useValue($pluginTheme)
   useValue($contributions)
   const resolvedMode = useValue($mode)
+  const mode = useValue($themeChoice)
   const theme = kept ?? ownLook()
   const colors = resolvedMode === 'dark' ? (theme.darkColors ?? theme.colors) : theme.colors
   return {
     theme,
     themeName: theme.name,
     defaultThemeName: OWN_LOOK,
-    mode: window.conduit.theme as ThemeChoice,
+    mode,
     resolvedMode,
     renderedMode: (isDarkColor(colors.background) ? 'dark' : 'light') as Mode,
     availableThemes: offered().map(({ name, label, description }) => ({ name, label, description: description ?? '' })),

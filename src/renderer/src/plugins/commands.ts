@@ -7,7 +7,7 @@
  *
  * No React here, so the tests read it directly.
  */
-import type { Contribution } from './contributions'
+import { isLive, type Contribution } from './contributions'
 
 export const PALETTE_AREA = 'palette'
 export const KEYBINDS_AREA = 'keybinds'
@@ -135,7 +135,7 @@ export function pluginCommands(contributions: readonly Contribution[], taken: Re
   const held = new Set(taken)
   const binds = new Map<string, { combo?: Combo; taken?: Combo; row: PluginCommand }>()
   for (const each of contributions) {
-    if (each.area !== KEYBINDS_AREA || each.enabled === false) continue
+    if (each.area !== KEYBINDS_AREA || !isLive(each)) continue
     const data = (each.data ?? {}) as KeybindData
     const id = text(data.id)
     const label = text(data.label)
@@ -161,7 +161,7 @@ export function pluginCommands(contributions: readonly Contribution[], taken: Re
   const rows: PluginCommand[] = []
   const shown = new Set<string>()
   for (const each of contributions) {
-    if (each.area !== PALETTE_AREA || each.enabled === false) continue
+    if (each.area !== PALETTE_AREA || !isLive(each)) continue
     const data = (each.data ?? {}) as PaletteData
     const id = text(data.id)
     const label = text(data.label)
@@ -188,7 +188,7 @@ export function pluginCommands(contributions: readonly Contribution[], taken: Re
 export function commandFor(event: KeyPress, contributions: readonly Contribution[], taken: ReadonlySet<string>, mac: boolean): (() => void) | null {
   const held = new Set(taken)
   for (const each of contributions) {
-    if (each.area !== KEYBINDS_AREA || each.enabled === false) continue
+    if (each.area !== KEYBINDS_AREA || !isLive(each)) continue
     const data = (each.data ?? {}) as KeybindData
     if (!text(data.id) || !text(data.label) || typeof data.run !== 'function') continue
     for (const wanted of Array.isArray(data.defaults) ? data.defaults : []) {

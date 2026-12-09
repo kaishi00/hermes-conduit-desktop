@@ -310,6 +310,7 @@ import { $contributions, pluginNavItems, routeFor } from './plugins/contribution
 import { refreshPlugins, unloadAllPlugins } from './plugins/manager'
 import { hostState, setActionRunner, setNavigator, useValue } from './plugins/sdk'
 import { commandFor } from './plugins/commands'
+import { refreshKeptTheme } from './plugins/themes'
 import { fallbackAfterUnpin, launchInstead, pinnedSections, readRailLayout, resolveInitialSection, setSectionPinned, writeRailLayout, type RailLayout, type RailSection } from './state/railSections'
 import { CallTranscriptSheet } from './components/CallTranscriptSheet'
 import { loadChatCalls, type CallTranscript, type ChatCall } from './state/voiceCalls'
@@ -927,6 +928,7 @@ function Shell({
   // A Hermes Desktop plugin's shortcuts, and the app actions it may run (plugins/commands.ts, the kit's runAction).
   useEffect(() => {
     setActionRunner(action => runShortcut.current(action))
+    const forgetThemes = $contributions.subscribe(all => refreshKeptTheme(all))
     const mac = window.conduit.platform === 'darwin'
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.repeat) return
@@ -944,6 +946,7 @@ function Shell({
     window.addEventListener('keydown', onKey)
     return () => {
       setActionRunner(null)
+      forgetThemes()
       window.removeEventListener('keydown', onKey)
     }
   }, [])

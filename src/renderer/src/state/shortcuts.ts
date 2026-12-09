@@ -60,6 +60,8 @@ export function catalogKeys(): { action: MenuAction; key: string }[] {
  */
 export function reservedCombos(mac: boolean): Set<string> {
   const names = new Set(catalogKeys().map(({ key }) => `mod+${key}`))
+  // `shortcutFor` doesn't look at Shift for the catalog's plain keys: Ctrl+Shift+F is Search too.
+  for (const { key } of catalogKeys()) if (!key.startsWith('shift+')) names.add(`mod+shift+${key}`)
   // Typing and the window: copy, cut, paste, select all, undo, redo, close, quit, minimise, hide, reload, print.
   for (const key of ['c', 'x', 'v', 'a', 'z', 'shift+z', 'y', 'w', 'q', 'm', 'h', 'r', 'p', 'shift+i']) names.add(`mod+${key}`)
   // Terminals, the composer's send keys, and the chat column's tabs (Ctrl on a Mac too).

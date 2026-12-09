@@ -362,7 +362,8 @@ function drawnSettings(): IndexedSetting[] {
       id: 'appearance.pluginTheme',
       label: t('Theme from a plugin'),
       page: 'appearance',
-      terms: [t('Hermes Desktop plugins'), t('Plugins')]
+      terms: [t('Hermes Desktop plugins'), t('Plugins')],
+      fallback: 'appearance.theme'
     },
     {
       id: 'appearance.background',
