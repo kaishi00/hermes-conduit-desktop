@@ -317,6 +317,7 @@ import { EnterSendsSetting } from './components/EnterSendsSetting'
 import { KeptPane } from './components/KeptPane'
 import { PanelPresence } from './components/PanelMotion'
 import { usePanelPresence } from './state/panelMotion'
+import { farChatWindow } from './state/farChatWindow'
 import { DockedChatPane, tellDockedLiveCall, tellDockedRecord, tellDockedShown, type DockedChat, type DockedFrame } from './components/DockedChat'
 import { DockedPulseFrame } from './components/DockedPulse'
 import { keepsBotChatPlace } from './state/chatPlaces'
@@ -1272,14 +1273,22 @@ function Shell({
   // The open chat's saved voice calls, read again once a call here ends (its save lands a moment later).
   const [chatCallList, setChatCallList] = useState<ChatCall[]>([])
   const [openCall, setOpenCall] = useState<string | null>(null)
+  const chatCallsOf = useRef('')
   useEffect(() => {
-    setChatCallList([])
-    setOpenCall(null)
+    // Another chat, or a call starting: the cards and an open transcript go. The same chat
+    // learning its stored id (a resume landing, a compression) only reads again and keeps them.
+    const shown = `${selected.profile}\n${selected.id ?? ''}\n${calling}`
+    if (chatCallsOf.current !== shown) {
+      chatCallsOf.current = shown
+      setChatCallList([])
+      setOpenCall(null)
+    }
     const id = selected.id
     if (!id || calling) return
     let live = true
+    // By the id its resume stored too: a compressed chat can be picked by one id and stored under another.
     const read = () =>
-      void loadChatCalls(selected.profile, id).then(calls => {
+      void loadChatCalls(selected.profile, [id, chat.storedId]).then(calls => {
         if (live) setChatCallList(calls)
       })
     read()
@@ -1288,7 +1297,7 @@ function Shell({
       live = false
       window.clearTimeout(later)
     }
-  }, [selected.id, selected.profile, calling])
+  }, [selected.id, chat.storedId, selected.profile, calling])
   /** Edit Bot, open over Bots home. */
   const [editingBot, setEditingBot] = useState<Bot | null>(null)
   const [newBot, setNewBot] = useState(false)
@@ -1854,9 +1863,10 @@ function Shell({
    * Open in New Window moves its chat the same way, and the pane closes.
    */
   const popOut = useCallback(
-    async (target: { id: string; profile?: string; title?: string; botChat?: boolean; host?: string }) => {
+    async (target: { id: string; profile?: string; title?: string; botChat?: boolean; host?: string; lineageRoot?: string }) => {
       const far = !!target.host && target.host !== status.url
-      const lineageRoot = far ? undefined : list.rows?.find(row => row.id === target.id && sameProfileAs(row.profile, target.profile))?.lineageRoot
+      // Another dashboard's row brings its own: its window keys the chat's saved Pinned place and category by it (desktop#1467 review).
+      const lineageRoot = far ? target.lineageRoot : list.rows?.find(row => row.id === target.id && sameProfileAs(row.profile, target.profile))?.lineageRoot
       const bot = far ? undefined : roster.bots?.find(b => sameProfileAs(b.name, target.profile))
       const onScreen = !far && (target.id === selected.id || target.id === chat.storedId)
       // A call in the chat on screen would end with it: the header says so, and a row's menu does the same.
@@ -3116,13 +3126,13 @@ function Shell({
   openDockedRef.current = openDocked
   const statusUrl = status.url ?? ''
   const openOtherChat = useCallback(
-    (row: OtherChatRow) => openDocked({ host: row.host, id: row.id, profile: row.profile, title: row.title }),
+    (row: OtherChatRow) => openDocked(farChatWindow(row)),
     [openDocked]
   )
   /** Another dashboard's row whose chat has a window of its own brings the window to the front, with no switch. */
   const selectOtherRow = useCallback(
     (row: OtherChatRow) => {
-      if (chatWindowIds.includes(row.id)) void window.conduit.openChatWindow({ id: row.id, profile: row.profile, title: row.title, host: row.host })
+      if (chatWindowIds.includes(row.id)) void window.conduit.openChatWindow(farChatWindow(row))
       else openOtherChat(row)
     },
     [chatWindowIds, openOtherChat]
@@ -3173,7 +3183,7 @@ function Shell({
       const bot = !id && opensWork(row) ? otherBots.find(o => o.host === row.host && sameProfileAs(o.bot.name, row.profile)) : undefined
       if (bot) return openOtherBot(bot)
       if (!id) return
-      openDocked({ host: row.host, id, profile: known?.profile ?? row.profile, title: known?.title ?? row.title })
+      openDocked(known ? farChatWindow(known) : { host: row.host, id, profile: row.profile, title: row.title })
     },
     [otherChats, openDocked, groupChats.before, groupChats.after, otherBots, openOtherBot]
   )
@@ -3192,7 +3202,7 @@ function Shell({
       setChatProfile(null)
       setOtherProfile({ host: tile.host, name: tile.bot.name })
       const newest = otherChats.filter(r => r.host === tile.host && same(r.profile)).sort((a, b) => (b.activeAt ?? 0) - (a.activeAt ?? 0))[0]
-      if (newest) openDocked({ host: newest.host, id: newest.id, profile: newest.profile, title: newest.title })
+      if (newest) openDocked(farChatWindow(newest))
       // A bot with no chats there yet starts a new chat in place, as this dashboard's faces do; not before that
       // dashboard's chats are first read, when it may have some.
       else if (keptChatsRead.has(tile.host)) {
@@ -3685,7 +3695,16 @@ function Shell({
           }
         />
       ) : null}
-      {ring ? <IncomingCall key={ring.id} ring={ring} onAnswer={() => answerRing(ring)} onDecline={missed => declineRing(ring, missed)} /> : null}
+      {ring ? (
+        <IncomingCall
+          key={ring.id}
+          ring={ring}
+          bot={roster.bots?.find(b => sameProfileAs(b.name, ring.profile))}
+          chat={isTestRing(ring.sessionIds) ? '' : ((list.rows ?? []).find(r => ring.sessionIds.includes(r.id))?.title ?? ring.title)}
+          onAnswer={() => answerRing(ring)}
+          onDecline={missed => declineRing(ring, missed)}
+        />
+      ) : null}
       {/* Only an update started here has a banner while Hermes is away; otherwise the dashboard button says so. */}
       {status.phase !== 'open' && updateAway ? (
         <div className="banner" role="status">
@@ -3802,7 +3821,7 @@ function Shell({
                   onSelect={selectRow}
                   onOpenBeside={besideFits ? openBeside : undefined}
                   onOpenInTab={openRowInTab}
-                  onOpenInWindow={row => void popOut({ id: row.id, profile: row.profile, title: row.title, host: (row as Partial<OtherChatRow>).host })}
+                  onOpenInWindow={row => void popOut({ id: row.id, profile: row.profile, title: row.title, host: (row as Partial<OtherChatRow>).host, lineageRoot: row.lineageRoot })}
                   windowIds={chatWindowIds}
                   canOpenBeside={row => row.id !== selected.id && row.id !== beside?.id && sameProfileAs(row.profile, selected.profile)}
                   onNewChat={newChat}
@@ -3990,7 +4009,7 @@ function Shell({
                 {openCall && selected.id ? (
                   <CallTranscriptSheet
                     profile={selected.profile}
-                    chatId={selected.id}
+                    chatId={chatCallList.find(call => call.callId === openCall)?.chatId ?? selected.id}
                     callId={openCall}
                     onResume={!calling && connected && nextMode !== 'classic' ? call => resumeCall(openCall, call) : undefined}
                     onClose={() => setOpenCall(null)}
@@ -4390,6 +4409,7 @@ function Shell({
             bots={roster.bots === null ? null : glowBots}
             onReloadBots={() => void roster.refresh()}
             connected={connected}
+            host={status.url}
           />
         ) : section === 'room' && shownCopy && shownCopyRoom ? (
           <RoomView
