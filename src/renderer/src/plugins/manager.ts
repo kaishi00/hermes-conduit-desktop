@@ -82,15 +82,23 @@ let shimCount = 0
 
 /** An ESM module at a blob address that re-exports `namespace`'s members by name, as Hermes Desktop's shims do. */
 function shimUrl(namespace: Record<string, unknown>): string {
+  return shim(namespace).url
+}
+
+/** The shim and the slot its module reads `namespace` from once, as it is first run: after that the slot can go. */
+function shim(namespace: Record<string, unknown>): { url: string; forget: () => void } {
   const store = ((globalThis as Record<string, unknown>)[NAMESPACES] ??= {}) as Record<string, unknown>
   const slot = `n${++shimCount}`
   store[slot] = namespace
+  const forget = () => {
+    delete store[slot]
+  }
   const names = Object.keys(namespace).filter(name => name !== 'default' && /^[A-Za-z_$][\w$]*$/.test(name))
   const source =
     `const m = globalThis.${NAMESPACES}.${slot};\n` +
     `export default m.default ?? m;\n` +
     (names.length ? `export const { ${names.join(', ')} } = m;\n` : '')
-  return URL.createObjectURL(new Blob([source], { type: 'text/javascript' }))
+  return { url: URL.createObjectURL(new Blob([source], { type: 'text/javascript' })), forget }
 }
 
 let reactShims: Record<string, string> | null = null
@@ -110,7 +118,7 @@ async function importPlugin(source: string): Promise<{ plugin: unknown; missing:
     'react/jsx-dev-runtime': shimUrl(jsxDevRuntime as unknown as Record<string, unknown>)
   }
   const { kit, missing } = kitFor(source)
-  const kitUrl = shimUrl(kit)
+  const { url: kitUrl, forget: forgetKit } = shim(kit)
   const url = URL.createObjectURL(new Blob([rewriteImports(source, { ...reactShims, '@hermes/plugin-sdk': kitUrl })], { type: 'text/javascript' }))
   let timer = 0
   try {
@@ -125,6 +133,8 @@ async function importPlugin(source: string): Promise<{ plugin: unknown; missing:
     window.clearTimeout(timer)
     URL.revokeObjectURL(url)
     URL.revokeObjectURL(kitUrl)
+    // The plugin's module has taken the kit's names by now (or never will): the slot would only hold the kit for good.
+    forgetKit()
   }
 }
 
@@ -258,11 +268,15 @@ export function refreshPlugins(host: string): Promise<void> {
 }
 
 let reading: { host: string; read: Promise<void> } | null = null
+/** The dashboard `$pluginsServed` speaks of. */
+let readHost = ''
 
 async function readPlugins(host: string): Promise<void> {
   const mine = ++refreshCount
   for (const each of $plugins.get()) if (each.host !== host) unload(each.host, each.folder)
-  if ($plugins.get().some(each => each.host !== host)) {
+  // Another dashboard's answer says nothing of this one, whether or not it listed any plugin.
+  if (host !== readHost) {
+    readHost = host
     $plugins.set($plugins.get().filter(each => each.host === host))
     $pluginsServed.set(null)
   }

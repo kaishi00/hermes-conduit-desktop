@@ -95,14 +95,17 @@ export function scopeToSurfaces(css: string, surfaces = SURFACES): string {
   const inside: string[] = []
   const rules = topLevelRules(css)
   const frames = rules.map(rule => /^@keyframes\s+([\w-]+)/.exec(rule)?.[1]).filter((name): name is string => !!name)
-  // Where an animation is named: `animation`, `animation-name`, and the theme's `--animate-*` values.
-  const named = frames.length ? new RegExp(`((?:animation(?:-name)?|--animate-[\\w-]+)\\s*:[^;{}]*?(?<![\\w-]))(${frames.join('|')})(?![\\w-])`, 'g') : null
+  // Where animations are named: `animation`, `animation-name` and the theme's `--animate-*` values, each of which
+  // may name several ("pulse 1s, spin 2s"), so every name in the value is given the prefix.
+  const declared = /((?:animation(?:-name)?|--animate-[\w-]+)\s*:)([^;{}]*)/g
+  const name = frames.length ? new RegExp(`(?<![\\w-])(${frames.join('|')})(?![\\w-])`, 'g') : null
+  const renamed = (rule: string) => (name ? rule.replace(declared, (_all, property: string, value: string) => property + value.replace(name, `${KEYFRAMES_PREFIX}$1`)) : rule)
   for (const rule of rules) {
     if (/^@keyframes\b/.test(rule)) top.push(rule.replace(/^@keyframes\s+/, `$&${KEYFRAMES_PREFIX}`))
     else if (/^@(property|font-face)\b/.test(rule) || /^@layer\s+[\w\s,.-]+;$/.test(rule)) top.push(rule)
     else {
       const scoped = rule.replace(/:root,\s*:host/g, ':scope').replace(/(^|[\s,{])(?::root|:host)(?=[\s,{])/g, '$1:scope')
-      inside.push(named ? scoped.replace(named, `$1${KEYFRAMES_PREFIX}$2`) : scoped)
+      inside.push(renamed(scoped))
     }
   }
   return `${top.join('\n')}\n@scope (${surfaces.split(',').map(each => each.trim()).join(', ')}) {\n${inside.join('\n')}\n}\n`
