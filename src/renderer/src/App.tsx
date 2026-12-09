@@ -942,7 +942,7 @@ function Shell({
           const name = accelerator && registered ? acceleratorComboName(accelerator, mac) : null
           if (name) reserved.add(name)
         }
-      })
+      }).catch(() => undefined)
     }
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.repeat) return

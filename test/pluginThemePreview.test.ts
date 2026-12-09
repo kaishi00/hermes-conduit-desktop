@@ -7,7 +7,7 @@
  */
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { $contributions } from '../src/renderer/src/plugins/contributions'
-import { choosePluginTheme, clearThemePreview, type PluginTheme } from '../src/renderer/src/plugins/themes'
+import { choosePluginTheme, clearThemePreview, THEME_CHANGED, type PluginTheme } from '../src/renderer/src/plugins/themes'
 
 interface Kit {
   previewTheme(name: string): void
@@ -55,5 +55,27 @@ describe('a plugin’s theme preview', () => {
     // Clearing a preview drops back to Conduit's look when no theme is picked.
     clearThemePreview()
     expect(sheet()).toBeNull()
+  })
+
+  it('tells Conduit’s color readers only when the look it paints is another one', () => {
+    let said = 0
+    const count = () => said++
+    window.addEventListener(THEME_CHANGED, count)
+    try {
+      // Nothing picked, nothing painted: previewing the default changes nothing.
+      kit.previewTheme('default')
+      expect(said).toBe(0)
+      expect(choosePluginTheme(noir)).toBe(true)
+      expect(said).toBe(1)
+      // Removing the picked theme's sheet is a change; clearing it again is not.
+      kit.previewTheme('default')
+      expect(said).toBe(2)
+      kit.previewTheme('default')
+      expect(said).toBe(2)
+      clearThemePreview()
+      expect(said).toBe(3)
+    } finally {
+      window.removeEventListener(THEME_CHANGED, count)
+    }
   })
 })
