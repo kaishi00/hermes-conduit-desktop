@@ -13,6 +13,9 @@ import {
   opensWork,
   profileWaits,
   isMissingList,
+  missingPollDelay,
+  WAITING_MISSING_POLL_MS,
+  WAITING_POLL_MS,
   listAvailable,
   waitingProfileNames,
   applyWaitingProfileRead,
@@ -219,6 +222,14 @@ describe('one profile failing must not blank the list', () => {
     expect(isMissingList('Not Found')).toBe(true)
     expect(isMissingList('timeout')).toBe(false)
     expect(isMissingList('500')).toBe(false)
+  })
+
+  it('asks a missing list again at a pace that doubles, up to ten minutes', () => {
+    expect(missingPollDelay(1)).toBe(WAITING_POLL_MS)
+    expect(missingPollDelay(2)).toBe(2 * WAITING_POLL_MS)
+    expect(missingPollDelay(3)).toBe(4 * WAITING_POLL_MS)
+    expect(missingPollDelay(40)).toBe(WAITING_MISSING_POLL_MS)
+    expect(missingPollDelay(0)).toBe(WAITING_POLL_MS)
   })
 
   it('counts the list available unless every profile is missing', () => {

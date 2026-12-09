@@ -3,7 +3,7 @@ import { gateway } from '../gateway'
 import { isNeedsYouRequest, type PendingRequest } from '../../../shared/ipc'
 import { noteRequests, takeCancel } from './expiredQuestions'
 import { WAITING_CHANGED } from './lockAnswer'
-import { WAITING_POLL_MS, applyWaitingProfileRead, listAvailable, noteChatGone, rowAnsweredHere, rowGone, rowSettled, settlementRevision, waitingFromResponse, waitingPath, waitingPollDelay, type WaitingRow } from './needsYou'
+import { WAITING_POLL_MS, applyWaitingProfileRead, listAvailable, missingPollDelay, noteChatGone, rowAnsweredHere, rowGone, rowSettled, settlementRevision, waitingFromResponse, waitingPath, waitingPollDelay, type WaitingRow } from './needsYou'
 
 /** The same requests, as each IPC read brings fresh objects: keep the array already drawn when nothing changed. */
 const sameRequests = (a: readonly PendingRequest[], b: readonly PendingRequest[]): boolean =>
@@ -71,7 +71,7 @@ export function useRequests(all = false): PendingRequest[] {
  * while the window is on screen (every 4 s while a relayed question's card
  * shows, so an answer from another device clears it, issue 1011) and when a
  * turn ends. A 404 on one profile drops only that profile's rows and is
- * retried every poll (parity with iOS); the list is unavailable only when
+ * retried at a slower pace (doubling up to ten minutes); the list is unavailable only when
  * every profile is missing. Other errors keep what that profile last showed.
  */
 export function useWaiting(connected: boolean, profiles: readonly string[]) {
@@ -99,10 +99,12 @@ export function useWaiting(connected: boolean, profiles: readonly string[]) {
     async (all = true) => {
       const names = profileKey ? profileKey.split('\n') : ['']
       const now = Date.now()
-      const due = all ? names : names.filter(name => (dueAt.current.get(name) ?? 0) <= now)
+      // A profile whose list is missing waits out its own, longer pace even when everything else is read (a turn
+      // ending, the window shown again): asking it each time would send a host without the plugin a 404 per bot.
+      const due = names.filter(name => (all && !missing.current.has(name)) || (dueAt.current.get(name) ?? 0) <= now)
       if (document.hidden) {
         // Nothing is read now, so the timer has no reason to wake sooner than the slow poll (a shown window reads on visibilitychange).
-        for (const name of due) dueAt.current.set(name, now + WAITING_POLL_MS)
+        for (const name of due) dueAt.current.set(name, Math.max(dueAt.current.get(name) ?? 0, now + WAITING_POLL_MS))
         return
       }
       const seq = ++started.current
@@ -129,7 +131,11 @@ export function useWaiting(connected: boolean, profiles: readonly string[]) {
             applyWaitingProfileRead(name, { ok: false, message: errorMessage }, byProfile.current, missing.current)
           }
           failedReads.current.set(name, failed ? (failedReads.current.get(name) ?? 0) + 1 : 0)
-          dueAt.current.set(name, Date.now() + waitingPollDelay(byProfile.current.get(name) ?? [], failedReads.current.get(name) ?? 0))
+          const misses = failedReads.current.get(name) ?? 0
+          dueAt.current.set(
+            name,
+            Date.now() + (missing.current.has(name) ? missingPollDelay(misses) : waitingPollDelay(byProfile.current.get(name) ?? [], misses))
+          )
         })
       )
       // Only the newest read prunes, with its own profile list (an older read would drop a profile added since). Every read

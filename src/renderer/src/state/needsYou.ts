@@ -43,6 +43,18 @@ export function waitingPollDelay(rows: readonly WaitingRow[], failedReads: numbe
   return Math.min(WAITING_CARD_POLL_MS * 2 ** Math.min(failedReads, 8), WAITING_POLL_MS)
 }
 
+/** The longest a profile whose list is missing waits between reads. */
+export const WAITING_MISSING_POLL_MS = 10 * 60_000
+
+/**
+ * The wait before a profile whose list answered 404 is asked again: the usual poll doubled after each miss in a row,
+ * up to ten minutes. A host without the plugin is asked for every bot, so the usual poll would send it a 404 per bot
+ * every 20 s for as long as the window shows; a plugin installed later is still found without a relaunch.
+ */
+export function missingPollDelay(misses: number): number {
+  return Math.min(WAITING_POLL_MS * 2 ** Math.min(Math.max(misses, 1) - 1, 8), WAITING_MISSING_POLL_MS)
+}
+
 export interface WaitingRow {
   id: string
   kind: 'approval' | 'question' | 'workstream'
