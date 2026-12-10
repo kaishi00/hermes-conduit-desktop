@@ -419,3 +419,42 @@ describe('WorkPanel behind a workstream open in its place (hermes-conduit#3771)'
     expect(cardByRef('W38')).toBeTruthy()
   })
 })
+
+describe('WorkPanel empty state with background processes (hermes-conduit-desktop#1553)', () => {
+  const empty = (background: number, policy = 'on') =>
+    parseWork({
+      policy,
+      counts: { working: 0, needs_you: 0, ready: 0, background },
+      resolved_count: 0,
+      workstream_sessions: [],
+      work: []
+    })
+  const bodyText = () => host.querySelector('.work-body')?.textContent ?? ''
+
+  it('shows the Background chip and not "No work yet" while processes run with no workstream', async () => {
+    await renderPanel({ snapshot: empty(2) })
+    const chip = host.querySelector<HTMLElement>('.work-chip.tone-background')!
+    expect(chip.textContent).toContain('Background')
+    expect(chip.textContent).toContain('2')
+    expect(bodyText()).not.toContain('No work yet')
+  })
+
+  it('shows "No work yet" when nothing runs', async () => {
+    await renderPanel({ snapshot: empty(0) })
+    expect(bodyText()).toContain('No work yet')
+    expect(host.querySelector('.work-chip.tone-background')).toBeNull()
+  })
+
+  it('keeps the policy-off line when nothing runs', async () => {
+    await renderPanel({ snapshot: empty(0, 'off') })
+    expect(bodyText()).toContain('Infra does everything in its Bot Chat itself. Work that’s already running carries on.')
+    expect(host.querySelector('.work-chip.tone-background')).toBeNull()
+  })
+
+  it('leaves the policy-off line out while background processes run', async () => {
+    await renderPanel({ snapshot: empty(1, 'off') })
+    expect(bodyText()).not.toContain('does everything in its Bot Chat itself')
+    expect(bodyText()).not.toContain('No work yet')
+    expect(host.querySelector('.work-chip.tone-background')?.textContent).toContain('1')
+  })
+})
