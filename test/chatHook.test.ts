@@ -942,6 +942,17 @@ describe("model and run settings before a new chat's first message", () => {
     expect(calls).not.toContain('session.create')
   })
 
+  it('/restart is Restart Gateway, asked in Conduit, never sent to Hermes (hermes-conduit issue 4292)', async () => {
+    const hook = mount(chatInApp, { storedId: null, connected: true, url: 'h1' })
+    let outcome: unknown
+    await act(async () => {
+      outcome = await hook.result().command('/restart', [])
+    })
+    expect(outcome).toEqual({ kind: 'restart' })
+    expect(calls).not.toContain('slash.exec')
+    expect(calls).not.toContain('session.create')
+  })
+
   it('reverts draft yolo and emits a notice if config.set fails, without aborting the first send', async () => {
     const sentRpc: string[] = []
     const conduit = (window as unknown as { conduit: { rpcOutcome: (m: string, p: Record<string, unknown>) => Promise<unknown> } }).conduit

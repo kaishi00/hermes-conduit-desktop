@@ -244,6 +244,8 @@ export interface HotkeyState {
 
 export interface ConduitApi {
   platform: Platform
+  /** The OS's own version ("27.0.0" on macOS 27): its window buttons' size follows it. */
+  systemVersion?: string
   /** What the user picked in Settings, and the language that gives. */
   language: { choice: LanguageChoice; resolved: Language }
   /** Saves a new choice; every window reloads in it. */

@@ -503,6 +503,21 @@ export function dismissUpdate(host: string) {
   if (current.host === host && !updateInProgress(current.update)) set({ update: { kind: 'idle' } })
 }
 
+const restartAsks = new Set<(host: string) => void>()
+
+/**
+ * `/restart` typed in a chat of this window (hermes-conduit issue 4292): the window shows Settings > Connection,
+ * where Restart Gateway asks first and then shows how the restart goes, as the phone opens its Gateway sheet.
+ */
+export function askRestart(host: string): void {
+  for (const listener of restartAsks) listener(host)
+}
+
+export function onRestartAsked(listener: (host: string) => void): () => void {
+  restartAsks.add(listener)
+  return () => restartAsks.delete(listener)
+}
+
 /** Clears a finished restart's outcome. */
 export function dismissRestart(host: string) {
   if (current.host === host && !restartInProgress(current.restart)) set({ restart: { kind: 'idle' } })

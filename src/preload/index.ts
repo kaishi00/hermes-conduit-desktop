@@ -73,6 +73,7 @@ class RpcError extends Error {
 
 const api: ConduitApi = {
   platform: process.platform as Platform,
+  systemVersion: process.getSystemVersion(),
   language: ipcRenderer.sendSync(IPC.language) as ConduitApi['language'],
   setLanguage: choice => ipcRenderer.send(IPC.setLanguage, choice),
   theme: ipcRenderer.sendSync(IPC.theme) as ConduitApi['theme'],

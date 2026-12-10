@@ -27,6 +27,17 @@ import { Spinner } from './Spinner'
 const request = (method: 'GET' | 'POST', path: string) =>
   gateway.http(method, path, method === 'POST' ? {} : undefined, path.startsWith(CHECK_PATH) ? 90_000 : 30_000)
 
+/**
+ * Restart Gateway's question, then the restart: Settings > Connection's button, and `/restart` typed in a chat
+ * (hermes-conduit issue 4292). `confirm` is the asker's own, so a page's question dies with the page.
+ */
+export async function confirmGatewayRestart(host: string, confirm: (text: string, options: { confirm?: string }) => Promise<boolean> = ask) {
+  const text = `${t('Restart the gateway?')}\n\n${t(
+    "Hermes restarts its gateway process. Messaging channels, running sessions and any profiles that share this gateway reconnect once it's back."
+  )}`
+  if (await confirm(text, { confirm: t('Restart Gateway') })) void startRestart(host, request)
+}
+
 interface Row {
   title: string
   detail?: string
@@ -218,12 +229,7 @@ export function HostActions({ host, connected, part }: { host: string; connected
     void startUpdate(host, request, t("Hermes can't update itself here."), () => void window.conduit.reconnect())
   }
 
-  const confirmRestart = async () => {
-    const text = `${t('Restart the gateway?')}\n\n${t(
-      "Hermes restarts its gateway process. Messaging channels, running sessions and any profiles that share this gateway reconnect once it's back."
-    )}`
-    if (await confirm(text, { confirm: t('Restart Gateway') })) void startRestart(host, request)
-  }
+  const confirmRestart = () => confirmGatewayRestart(host, confirm)
 
   return (
     <>

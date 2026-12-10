@@ -1,3 +1,4 @@
+import { confirmGatewayRestart } from './HostActions'
 import { showBackgroundOf } from '../state/background'
 import type { SendExtras } from '../state/voice'
 import { drawChatScale } from '../state/chatScale'
@@ -746,6 +747,8 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
           return true
         }
         if (outcome.kind === 'model') setModelOpen(true)
+        // This window has no Settings: Restart Gateway asks here, and the window reconnects once it's back (hermes-conduit issue 4292).
+        if (outcome.kind === 'restart') void confirmGatewayRestart(host)
         if (outcome.kind === 'prefill') setQuote(prefillRequest(withoutMentionNote(outcome.text), botTitle))
         return true
       }

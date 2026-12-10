@@ -7827,8 +7827,49 @@ a.file-link:hover {
   font-weight: 600;
 }
 
+/*
+ * A table wider than its card fades at the edge with columns past it, so it reads as one to scroll rather than one cut
+ * off (hermes-conduit issue 4315). The fades follow the scroll; a table that fits has no scroll timeline, so none.
+ */
+@property --shown-table-lead {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --shown-table-trail {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+@keyframes shown-table-edges {
+  0% {
+    --shown-table-lead: 0px;
+    --shown-table-trail: 24px;
+  }
+  8%,
+  92% {
+    --shown-table-lead: 24px;
+    --shown-table-trail: 24px;
+  }
+  100% {
+    --shown-table-lead: 24px;
+    --shown-table-trail: 0px;
+  }
+}
+
 .shown-table {
   overflow-x: auto;
+  mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    #000 var(--shown-table-lead),
+    #000 calc(100% - var(--shown-table-trail)),
+    transparent 100%
+  );
+  animation: shown-table-edges linear both;
+  animation-timeline: scroll(self inline);
 }
 
 .shown-table table {
@@ -16784,11 +16825,15 @@ button.rail-brand-button:hover {
 
 /* The traffic lights sit at the island's top corner on a Mac: the brand starts below them. */
 [data-platform='darwin'] .app:has(> .titlebar.bare):not(:has(> .banner)) > .body > .rail {
-  /* 38px to the mark's top edge once the brand's -15px margin is taken: under the lights (which end at y 30), not level with All. */
+  /* 38px to the mark's top edge once the brand's -15px margin is taken: under the lights (centred at y 30, ending near y 36), not level with All. */
   padding-top: 40px;
 }
 [data-platform='darwin'] .app:has(> .titlebar.bare):not(:has(> .banner)) > .body > .rail > .rail-brand {
   margin-top: -17px;
+}
+/* macOS 27's traffic lights reach y 37: the rail starts 8px lower, so its first face and badge clear them (desktop issue 1576). */
+[data-platform='darwin'][data-window-buttons='large'] .app:has(> .titlebar.bare):not(:has(> .banner)) > .body > .rail {
+  padding-top: 48px;
 }
 
 /*
