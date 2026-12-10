@@ -33,8 +33,9 @@ async function flush() {
   for (let i = 0; i < 6; i++) await settle()
 }
 
+const HOST = 'http://a.test'
 const hook = (props: Props) =>
-  renderHook((p: Props) => useChatOnScreen('atlas', ['rt-1'], p.running, p.shown ?? true, true, p.watched), props)
+  renderHook((p: Props) => useChatOnScreen('atlas', ['rt-1'], p.running, p.shown ?? true, true, HOST, p.watched), props)
 
 describe('chat on screen in a window', () => {
   it("holds a docked chat only while the main window says it's watched, and starts each turn from a fresh answer", async () => {
@@ -206,5 +207,80 @@ describe('chat on screen in a window', () => {
     await flush()
     expect(calls).toBe(3)
     h.unmount()
+  })
+})
+
+type Routed = { host: string; method: string; path: string; body?: Record<string, unknown> }
+
+/**
+ * main's ipcMain.handle(IPC.http): a call pinned to a host is refused once another dashboard is shown (pinnedHostMatches,
+ * issue 1024); an unpinned one goes to whatever is shown when it dispatches. The first `hold 90` is left in flight so a
+ * test can switch dashboards while it hangs.
+ */
+function routeTo(shown: () => string, log: Routed[]) {
+  let stalled: (() => void) | null = null
+  const httpOutcome = (method: string, path: string, body?: Record<string, unknown>, _timeout?: unknown, pinned?: unknown) => {
+    if (typeof pinned === 'string' && pinned !== shown()) return Promise.resolve({ ok: false, error: 'That Hermes is no longer shown.' })
+    log.push({ host: shown(), method, path, body })
+    if (method === 'GET') return Promise.resolve({ ok: true, result: { version: '1', capabilities: [CHAT_ON_SCREEN_CAPABILITY] } })
+    if (method === 'PUT' && body?.hold_s === 90 && !stalled)
+      return new Promise(resolve => {
+        stalled = () => resolve({ ok: true, result: {} })
+      })
+    return Promise.resolve({ ok: true, result: {} })
+  }
+  return { httpOutcome, unstall: () => stalled!() }
+}
+
+describe('chat on screen across a dashboard switch', () => {
+  const HOST_A = 'http://a.test'
+  const HOST_B = 'http://b.test'
+
+  it("refuses the departed host's release instead of landing it on the newly shown host", async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] })
+    let shown = HOST_A
+    const log: Routed[] = []
+    const { httpOutcome, unstall } = routeTo(() => shown, log)
+    ;(window as unknown as { conduit: unknown }).conduit = { platform: 'darwin', httpOutcome }
+    window.dispatchEvent(new KeyboardEvent('keydown'))
+    // A turn runs in the chat on screen on dashboard A: its holder's first hold stalls in flight.
+    const a = renderHook((p: { running: boolean }) => useChatOnScreen('atlas', ['rt-A'], p.running, true, true, HOST_A), { running: false })
+    window.dispatchEvent(new KeyboardEvent('keydown'))
+    a.rerender({ running: true })
+    await flush()
+    expect(log.map(c => [c.host, c.method, c.body?.hold_s])).toEqual([[HOST_A, 'GET', undefined], [HOST_A, 'PUT', 90]])
+    // The user switches the shown dashboard to B; A's window goes, so its release queues behind the stalled hold.
+    shown = HOST_B
+    a.unmount()
+    // B's own window holds the chat now on screen there.
+    const b = renderHook((p: { running: boolean }) => useChatOnScreen('atlas', ['rt-B'], p.running, true, true, HOST_B), { running: false })
+    window.dispatchEvent(new KeyboardEvent('keydown'))
+    b.rerender({ running: true })
+    await flush()
+    expect(log.filter(c => c.method === 'PUT').map(c => [c.host, c.body?.hold_s])).toEqual([[HOST_A, 90], [HOST_B, 90]])
+    // A's stalled hold ends; its queued release dispatches while B is shown.
+    unstall()
+    await flush()
+    // Pinned to A, main refuses it: B's hold is left alone, and the departed host's suppression runs out by itself.
+    expect(log.filter(c => c.method === 'PUT').map(c => [c.host, c.body?.hold_s])).toEqual([[HOST_A, 90], [HOST_B, 90]])
+    expect(log.some(c => c.body?.hold_s === 0)).toBe(false)
+    b.unmount()
+  })
+
+  it('CONTROL: with no switch, the release reaches the host it was meant for', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] })
+    const shown = HOST_A
+    const log: Routed[] = []
+    const { httpOutcome, unstall } = routeTo(() => shown, log)
+    ;(window as unknown as { conduit: unknown }).conduit = { platform: 'darwin', httpOutcome }
+    window.dispatchEvent(new KeyboardEvent('keydown'))
+    const a = renderHook((p: { running: boolean }) => useChatOnScreen('atlas', ['rt-A'], p.running, true, true, HOST_A), { running: false })
+    window.dispatchEvent(new KeyboardEvent('keydown'))
+    a.rerender({ running: true })
+    await flush()
+    a.unmount()
+    unstall()
+    await flush()
+    expect(log.filter(c => c.method === 'PUT').map(c => [c.host, c.body?.hold_s])).toEqual([[HOST_A, 90], [HOST_A, 0]])
   })
 })

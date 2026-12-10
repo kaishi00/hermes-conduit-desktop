@@ -20,7 +20,7 @@
  * one that refuses a report just lets the reply push, as before.
  */
 import { useEffect, useRef, useState } from 'react'
-import { gateway } from '../gateway'
+import { shownHostHttp } from '../gateway'
 import { STATUS_PATH, askPluginStatus, serves } from './plugin'
 
 export const CHAT_ON_SCREEN_CAPABILITY = 'chat-on-screen'
@@ -300,6 +300,7 @@ export function useChatOnScreen(
   running: boolean,
   shown: boolean,
   connected: boolean,
+  host: string,
   watched?: () => Promise<boolean>
 ): void {
   const ownFront = useWindowInFront()
@@ -307,34 +308,44 @@ export function useChatOnScreen(
   const inFront = watched ? dockedFront : ownFront
   const holder = useRef<ChatOnScreenHolder | null>(null)
   const device = deviceFor(window.conduit.platform)
-  if (!holder.current && device) {
-    // The plugin's answer per profile: a yes is kept for this window's life, a no for ASK_AGAIN_MS, and one that
+  const claim = connected && shown && inFront ? claimOf(profile, ids) : null
+  const key = claim ? `${claim.profile ?? ''}\n${claim.sessionIds.join('\n')}` : ''
+  // Pinned to this host: after a switch, main refuses a late report or release instead of sending it to the next
+  // dashboard (issue 1024's hazard), so a departed host's queued `hold 0` can't delete the newly shown host's hold.
+  // Its last hold then runs out on its own, within HOLD_S. A new host rebuilds the holder, so this window's holds
+  // always name the dashboard they're for.
+  useEffect(() => {
+    if (!device || !host) return
+    const http = shownHostHttp(host)
+    // The plugin's answer per profile: a yes is kept for this holder's life, a no for ASK_AGAIN_MS, and one that
     // couldn't tell is asked again next time.
     const takes = new Map<string, { answer: boolean; at: number }>()
-    holder.current = new ChatOnScreenHolder({
+    const made = new ChatOnScreenHolder({
       device,
       engaged: () => usedWithin(ENGAGED_MS),
-      send: (p, b) => gateway.http('PUT', withProfile(CHAT_ON_SCREEN_PATH, p), b, 5_000),
+      send: (p, b) => http('PUT', withProfile(CHAT_ON_SCREEN_PATH, p), b, 5_000),
       takes: async p => {
         const key = p ?? ''
         const known = takes.get(key)
         if (known && (known.answer || Date.now() - known.at < ASK_AGAIN_MS)) return known.answer
-        const status = await askPluginStatus(() => gateway.http('GET', withProfile(STATUS_PATH, p), undefined, 10_000))
+        const status = await askPluginStatus(() => http('GET', withProfile(STATUS_PATH, p), undefined, 10_000))
         if (!status) return false
         const answer = serves(status, [CHAT_ON_SCREEN_CAPABILITY])
         takes.set(key, { answer, at: Date.now() })
         return answer
       }
     })
-  }
-  const claim = connected && shown && inFront ? claimOf(profile, ids) : null
-  const key = claim ? `${claim.profile ?? ''}\n${claim.sessionIds.join('\n')}` : ''
+    holder.current = made
+    return () => {
+      made.dispose()
+      if (holder.current === made) holder.current = null
+    }
+  }, [device, host])
   useEffect(() => {
     holder.current?.update(claim, running)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the claim is its key
-  }, [key, running])
+  }, [key, running, device, host])
   useEffect(() => {
     watchUse()
-    return () => holder.current?.dispose()
   }, [])
 }
