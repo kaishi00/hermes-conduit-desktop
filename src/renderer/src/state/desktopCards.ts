@@ -16,7 +16,7 @@
 import { gateway } from '../gateway'
 import { t } from '../../../shared/i18n'
 import { PULSE_ADDED, pulseAdded } from './pulseAdded'
-import { hermesDirectives } from '../plugins/directives'
+import { $directiveClaims, hermesDirectives } from '../plugins/directives'
 
 export interface Directive {
   name: string
@@ -107,23 +107,33 @@ export function readRichUiCard(id: string): Promise<CardContent | null> {
   return content
 }
 
-/** What speech says for a directive, and what it leaves out: a card is said, the board line isn't. */
+/**
+ * What speech says for a directive, and what it leaves out: a card is said, the board line isn't. A card a plugin that
+ * is on draws here (plugins/directives.ts) is said as a card here, in any of the shapes Hermes reads.
+ */
 export function withSpokenCards(markdown: string): string {
-  return replaceOutsideCode(markdown, d => (d.name === BOARD || isPulseLine(d) ? '' : t('(There’s a card here for Hermes Desktop.)')))
+  const claims = $directiveClaims.get()
+  const said = t('(There’s a card here.)')
+  return replaceOutsideCode(
+    markdown,
+    d => (d.name === BOARD || isPulseLine(d) ? '' : claims.has(d.name.toLowerCase()) ? said : t('(There’s a card here for Hermes Desktop.)')),
+    (text, glued) =>
+      (hermesDirectives(text, glued) ?? [text]).map(part => (typeof part === 'string' ? part : claims.has(part.name) ? said : part.source)).join('')
+  )
 }
 
 /** The plugin's Pulse line, well formed: drawn as a line, never as a card or said. */
 const isPulseLine = (d: Directive) => d.name === PULSE_ADDED && !!pulseAdded(d.attributes)
 
-/** Every directive outside fences and code spans, replaced. */
-function replaceOutsideCode(markdown: string, replace: (d: Directive) => string): string {
+/** Every directive outside fences and code spans, replaced; `text` gets the words between them (glued: right after one). */
+function replaceOutsideCode(markdown: string, replace: (d: Directive) => string, text: (words: string, glued: boolean) => string = words => words): string {
   return markdown
     .split(/(```[\s\S]*?```|`[^`\n]*`)/)
     .map((part, i) =>
       i % 2
         ? part
         : segments(part)
-            .map(s => (typeof s === 'string' ? s : replace(s)))
+            .map((s, at, all) => (typeof s === 'string' ? text(s, at > 0 && typeof all[at - 1] !== 'string') : replace(s)))
             .join('')
     )
     .join('')
@@ -138,8 +148,8 @@ const KEEPS_TEXT = new Set(['blockquote', 'tableCell', 'link', 'linkReference'])
  * Text with the other shapes Hermes Desktop reads as a directive (`::name` alone, empty or single-quoted braces) as
  * `plugin-directive` elements: drawn by the plugin that claims the name, else as the text they are.
  */
-function pluginDirectives(text: string): Node[] {
-  const parts = hermesDirectives(text)
+function pluginDirectives(text: string, glued: boolean): Node[] {
+  const parts = hermesDirectives(text, glued)
   if (!parts) return [{ type: 'text', value: text }]
   return parts.map(part =>
     typeof part === 'string'
@@ -159,8 +169,10 @@ export function remarkDesktopCards() {
         next.push(child)
         continue
       }
-      for (const part of segments(child.value)) {
-        if (typeof part === 'string') next.push(...pluginDirectives(part))
+      const parts = segments(child.value)
+      for (const [at, part] of parts.entries()) {
+        // Words right after a directive don't start a word, so a `::name` glued to it stays text.
+        if (typeof part === 'string') next.push(...pluginDirectives(part, at > 0 && typeof parts[at - 1] !== 'string'))
         else if (isPulseLine(part)) {
           const added = pulseAdded(part.attributes)!
           next.push({ type: 'pulseAdded', data: { hName: 'pulse-added', hProperties: { dataAt: added.at ? String(added.at) : '', dataError: added.error ?? '' } } })

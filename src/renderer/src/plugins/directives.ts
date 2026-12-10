@@ -73,12 +73,14 @@ export function directiveAttributes(body: string | undefined): Record<string, st
  * The directives in a run of text, Hermes' way, with the text between them, in order; null when there is none. A name
  * whose brace never closes (or runs past the cap) is no directive: half of one would drop its attributes unseen.
  */
-export function hermesDirectives(text: string): (string | ParsedDirective)[] | null {
+export function hermesDirectives(text: string, glued = false): (string | ParsedDirective)[] | null {
   if (!text.includes('::') || text.length > 4800) return null
   const out: (string | ParsedDirective)[] = []
   let at = 0
   for (const match of text.matchAll(DIRECTIVE)) {
     const start = match.index!
+    // `glued`: the text follows something else on its line (another directive), so its start is no word start.
+    if (glued && start === 0) continue
     if (match[2] === undefined && text[start + match[0].length] === '{') continue
     if (start > at) out.push(text.slice(at, start))
     out.push({ name: match[1]!, attrs: directiveAttributes(match[2]), source: match[0] })

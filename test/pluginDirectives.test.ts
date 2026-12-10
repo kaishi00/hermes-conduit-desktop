@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { settle } from './hookHarness'
 import { $contributions, type Contribution } from '../src/renderer/src/plugins/contributions'
 import { directiveClaims, hermesDirectives, TRANSCRIPT_DIRECTIVE_AREA } from '../src/renderer/src/plugins/directives'
+import { withSpokenCards } from '../src/renderer/src/state/desktopCards'
 
 // Hermes Desktop's transcript directives: a plugin's card drawn inline in a reply where the agent addressed it.
 const claim = (id: string, name: unknown, render: unknown = () => null): Contribution => ({ id, pluginId: id.split(':')[0]!, source: 'plugin:x', area: TRANSCRIPT_DIRECTIVE_AREA, data: { name, render } })
@@ -41,6 +42,10 @@ describe("Hermes' directive shapes", () => {
       { name: 'task', attrs: { id: 'BB-12', title: 'x' }, source: "::task{id='BB-12' Title=\"x\"}" },
       ' now'
     ])
+  })
+
+  it('skip a name glued to the text before it', () => {
+    expect(hermesDirectives('::c and ::d', true)).toEqual(['::c and ', { name: 'd', attrs: {}, source: '::d' }])
   })
 
   it('leave std::vector, an unclosed brace and plain text alone', () => {
@@ -116,5 +121,61 @@ describe('a directive in a reply', () => {
     await show('Write `::task{id="1"}` to show it')
     expect(element.querySelector('[data-plugin-directive]')).toBeNull()
     expect(element.querySelector('code')?.textContent).toBe('::task{id="1"}')
+  })
+})
+
+describe('a directive read aloud', () => {
+  afterEach(() => $contributions.set([]))
+
+  it('is a card here when a plugin claims it, in any shape, and a card for Hermes Desktop otherwise', () => {
+    expect(withSpokenCards('A ::task{id="1"} and ::clock.')).toBe('A (There’s a card here for Hermes Desktop.) and ::clock.')
+    $contributions.set([claim('cards:task', 'task'), claim('time:clock', 'clock')])
+    expect(withSpokenCards('A ::task{id="1"} and ::clock.')).toBe('A (There’s a card here.) and (There’s a card here.).')
+    expect(withSpokenCards('Write `::clock` here')).toBe('Write `::clock` here')
+  })
+})
+
+describe('a directive drawn, once more', () => {
+  let root: Root
+  let element: HTMLElement
+  beforeEach(async () => {
+    ;(window as unknown as { conduit: unknown }).conduit = {}
+    element = document.createElement('div')
+    document.body.append(element)
+    root = createRoot(element)
+  })
+  afterEach(() => {
+    act(() => root.unmount())
+    element.remove()
+    act(() => $contributions.set([]))
+  })
+  const draw = async (text: string) => {
+    const markdown = '../src/renderer/src/components/Markdown'
+    const { Markdown: Shown } = (await import(/* @vite-ignore */ markdown)) as { Markdown: typeof Markdown }
+    act(() => root.render(createElement(Shown, { text })))
+    await settle()
+  }
+
+  it('hands a quoted brace in a value as written, and keeps a name glued to another directive as text', async () => {
+    const seen: unknown[] = []
+    act(() => $contributions.set([claim('cards:t', 't', (props: { attrs: unknown }) => (seen.push(props.attrs), createElement('b', null, 'T'))), claim('cards:c', 'c', () => createElement('i', null, 'C'))]))
+    await draw('x ::t{a="}"}::c')
+    expect(seen.at(-1)).toEqual({ a: '}' })
+    expect(element.querySelector('[data-plugin-directive="cards:c"]')).toBeNull()
+    expect(element.textContent).toContain('::c')
+  })
+
+  it('tries again when another directive takes the place of one that threw', async () => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {})
+    act(() => $contributions.set([claim('cards:task', 'task', (props: { attrs: { id?: string } }) => {
+      if (props.attrs.id === 'bad') throw new Error('no such task')
+      return createElement('b', { className: 'task' }, props.attrs.id)
+    })]))
+    await draw('::task{id="bad"}')
+    expect(element.querySelector('.hp-state-inline')).not.toBeNull()
+    await draw('::task{id="BB-1"}')
+    expect(element.querySelector('.hp-state-inline')).toBeNull()
+    expect(element.querySelector('.task')?.textContent).toBe('BB-1')
+    quiet.mockRestore()
   })
 })
