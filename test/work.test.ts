@@ -43,6 +43,19 @@ describe('workstreams', () => {
     expect(snapshot.sessionIds).toEqual(['s1', 's2', 's9'])
   })
 
+  it('counts background processes the bot’s chats left running, none from an older plugin (app issue 4125)', () => {
+    expect(snapshot.background).toBe(0)
+    expect(snapshot.items.map(i => i.processes)).toEqual([0, 0, 0, 0, 0])
+    const later = parseWork({
+      ...answer,
+      counts: { ...answer.counts, background: 3 },
+      work: [{ ...answer.work[0], processes: 1 }, { ...answer.work[2], processes: 2 }, { ...answer.work[3], processes: 4 }]
+    })
+    expect(later.background).toBe(3)
+    // A finished workstream can leave one running; an ask out has no chat of its own here.
+    expect(later.items.map(i => i.processes)).toEqual([1, 2, 0])
+  })
+
   it('says what it is doing and where it stands', () => {
     expect(doing(snapshot.items[0]!)).toBe('Patch')
     expect(statusText(snapshot.items[1]!)).toBe('Needs you')

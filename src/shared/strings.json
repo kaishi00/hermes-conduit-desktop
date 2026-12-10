@@ -59323,5 +59323,20 @@
     "tr": "Eklenti öğeleri",
     "zh-Hans": "插件项目",
     "zh-Hant": "外掛項目"
+  },
+  "Background processes running: {count}": {
+    "de": "Laufende Hintergrundprozesse: {count}",
+    "es": "Procesos en segundo plano en ejecución: {count}",
+    "fr": "Processus en arrière-plan en cours : {count}",
+    "id": "Proses latar yang berjalan: {count}",
+    "it": "Processi in background in esecuzione: {count}",
+    "ja": "実行中のバックグラウンドプロセス: {count}",
+    "ko": "실행 중인 백그라운드 프로세스: {count}",
+    "pl": "Uruchomione procesy w tle: {count}",
+    "pt-BR": "Processos em segundo plano em execução: {count}",
+    "ru": "Запущенные фоновые процессы: {count}",
+    "tr": "Çalışan arka plan işlemleri: {count}",
+    "zh-Hans": "正在运行的后台进程：{count}",
+    "zh-Hant": "正在執行的背景程序：{count}"
   }
 }

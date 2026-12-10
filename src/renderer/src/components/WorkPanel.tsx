@@ -199,6 +199,7 @@ function WorkCard({
         ) : null}
       </div>
       {item.model ? <div className="meta work-model">{t('Runs on {model}', { model: item.model })}</div> : null}
+      {item.processes > 0 ? <div className="meta work-processes">{t('Background processes running: {count}', { count: item.processes })}</div> : null}
       {item.checklist.length ? (
         <div className="work-progress" aria-label={t('{done} of {all}', { done: String(doneCount(item)), all: String(item.checklist.length) })}>
           <span className="usage-meter">
@@ -675,6 +676,12 @@ export function WorkPanel({ profile, hidden, botName, snapshot, error, onReload,
               <span className="work-chip tone-ready">
                 {t('Ready')} <strong>{snapshot.ready}</strong>
               </span>
+              {snapshot.background > 0 ? (
+                // Processes the bot's chats left running (app issue 4125): only while some run.
+                <span className="work-chip tone-background">
+                  {t('Background')} <strong>{snapshot.background}</strong>
+                </span>
+              ) : null}
             </div>
             {!snapshot.items.length && !snapshot.questions.length ? (
               <p className="meta">

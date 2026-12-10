@@ -1168,6 +1168,18 @@ const Item = memo(function Item({
         </details>
       )
     case 'notice':
+      if (item.hermes) {
+        // A notice Hermes showed (hermes-conduit issue 4222): a muted line among the steps, its detail opened under it.
+        const level = `hermes-notice ${item.hermes.level}`
+        return item.hermes.detail ? (
+          <details className={level}>
+            <summary>{item.text}</summary>
+            <div className="hermes-notice-detail">{item.hermes.detail}</div>
+          </details>
+        ) : (
+          <div className={level}>{item.text}</div>
+        )
+      }
       return <div className={`notice${item.tone === 'error' ? ' error' : ''}`}>{item.text}</div>
     case 'connection':
       return <ConnectionCardView card={item.card} />
