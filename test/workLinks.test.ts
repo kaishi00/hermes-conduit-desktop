@@ -20,6 +20,7 @@ describe('work links', () => {
 
   it('lifts a work link and its own @session reference out of the reply', () => {
     const text = `PR #14 is merged and deployed. Open W19 [Open W19](${W19}) @session:zhongli/20261120_165155_a24bea`
+    // Without the words "Open W19", which would name W19 elsewhere in the reply and so keep the link card only anyway.
     const split = splitWorkLinks(text.replace('Open W19 [', '['))
     expect(split).toEqual({
       text: 'PR #14 is merged and deployed.',
@@ -44,6 +45,7 @@ describe('work links', () => {
     expect(splitWorkLinks(`Handed off ([Open W53](${W19})).`)?.text).toBe('Handed off.')
     expect(splitWorkLinks(`Handed off ( [Open W53](${W19}) ).`)?.text).toBe('Handed off.')
     expect(splitWorkLinks(`**Handed off.** [Open W53](${W19})`)?.text).toBe('**Handed off.**')
+    expect(splitWorkLinks(`He said "Done." [Open W53](${W19})`)?.text).toBe('He said "Done."')
     expect(splitWorkLinks(`W53 has the fix: [Open W53](${W19})`)?.text).toBe('W53 has the fix:')
     // Two links on one line read as a list of cards, not a sentence.
     expect(splitWorkLinks(`[Open W1](${W19}) [Open W2](conduit://session/b)`)?.text).toBe('')
