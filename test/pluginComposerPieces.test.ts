@@ -75,6 +75,14 @@ describe("plugins' composer middleware", () => {
     quiet.mockRestore()
   })
 
+  it('passes over a handler that never answers, after its limit, and carries on with the rest', async () => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const all = [middleware('a:hangs', () => new Promise(() => {}), { order: 1 }), middleware('a:keeps', (draft: { text: string }) => ({ text: `${draft.text}, kept` }), { order: 2 })]
+    expect(await runComposerMiddleware(all, { text: 'tide' }, 20)).toEqual({ text: 'tide, kept' })
+    expect(quiet).toHaveBeenCalledTimes(1)
+    quiet.mockRestore()
+  })
+
   it("hands each handler its own copy, so one that edits what it was given changes nothing by that alone", async () => {
     const draft = { text: 'tide' }
     await runComposerMiddleware([middleware('a:edits', (given: { text: string }) => void (given.text = 'changed'))], draft)
@@ -86,7 +94,7 @@ describe("plugins' marks on chat rows", () => {
   it("asks every plugin's piece per row, by the row's id", () => {
     const all = [
       piece('a:star', 'sessionRow.trailing', {}, { render: ({ sessionId }: { sessionId: string }) => (sessionId === 'mine' ? '★' : null) }),
-      piece('b:dot', 'sessionRow.trailing', { render: (() => '•') as Contribution['render'] }),
+      piece('b:dot', 'sessionRow.trailing', { render: (() => '•') as Contribution['render'] }, { render: 'not a function' }),
       piece('a:lead', 'sessionRow.leading', {}, { render: () => 'lead' }),
       piece('a:none', 'sessionRow.trailing')
     ]

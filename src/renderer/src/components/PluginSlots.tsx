@@ -10,8 +10,11 @@ import { $contributions } from '../plugins/contributions'
 import { attachmentSources, composerPieces, sessionRowPieces, type ComposerSlot, type SessionRowSlot } from '../plugins/composerPieces'
 import { useValue } from '../plugins/sdk'
 
-class Quiet extends Component<{ name: string; what: string; children: ReactNode }, { failed: boolean }> {
+class Quiet extends Component<{ name: string; what: string; /** The piece's render: another one in its place gets a fresh try. */ of: unknown; children: ReactNode }, { failed: boolean }> {
   state = { failed: false }
+  componentDidUpdate(before: { of: unknown }) {
+    if (this.state.failed && before.of !== this.props.of) this.setState({ failed: false })
+  }
   static getDerivedStateFromError() {
     return { failed: true }
   }
@@ -35,7 +38,7 @@ export function PluginComposerSlot({ slot }: { slot: ComposerSlot }) {
   return (
     <Tag className={`hp-surface plugin-composer-slot plugin-composer-${slot}`} data-plugin-composer={slot}>
       {pieces.map(piece => (
-        <Quiet key={piece.key} name={piece.pluginId} what={`its composer piece (${slot})`}>
+        <Quiet key={piece.key} name={piece.pluginId} what={`its composer piece (${slot})`} of={piece.render}>
           <Drawn render={piece.render} />
         </Quiet>
       ))}
@@ -78,7 +81,7 @@ export function PluginRowSlot({ slot, sessionId }: { slot: SessionRowSlot; sessi
   return (
     <span className={`hp-surface plugin-row-slot plugin-row-${slot}`} data-plugin-row={slot}>
       {pieces.map(piece => (
-        <Quiet key={piece.key} name={piece.pluginId} what="its chat row piece">
+        <Quiet key={piece.key} name={piece.pluginId} what="its chat row piece" of={piece.render}>
           <Drawn render={() => piece.render({ sessionId })} />
         </Quiet>
       ))}

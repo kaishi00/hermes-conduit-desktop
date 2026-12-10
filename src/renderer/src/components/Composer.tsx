@@ -726,8 +726,14 @@ export function Composer({
   const canSend = !disabled && hasContent && staging === 0 && !dictating
 
   // What the composer holds now, for a send that waited on a plugin (below).
-  const held = useRef({ text, storeKey })
-  held.current = { text, storeKey }
+  const held = useRef({ text, storeKey, attachments, references, replyTo, mounted: true })
+  held.current = { text, storeKey, attachments, references, replyTo, mounted: held.current.mounted }
+  useEffect(() => {
+    held.current.mounted = true
+    return () => {
+      held.current.mounted = false
+    }
+  }, [])
   const pluginsReading = useRef(false)
   function send() {
     if (!canSend) return
@@ -737,17 +743,24 @@ export function Composer({
       return
     }
     // A Hermes Desktop plugin's `composer.middleware` reads the words first: it may rewrite them, or stop the send, and
-    // then the draft stays. Nothing goes if the draft or the chat changed while it was reading.
+    // then the draft stays. Nothing goes if the draft (its words, files, references or reply) or the chat changed while
+    // it was reading, or the composer closed. A handler that never answers is passed over after a few seconds
+    // (plugins/composerPieces.ts), so the wait always ends.
     const contributions = $contributions.get()
     if (!hasComposerMiddleware(contributions)) return sendWords(text)
     if (pluginsReading.current) return
     pluginsReading.current = true
-    const asked = { text, storeKey }
-    void runComposerMiddleware(contributions, { text }).then(next => {
-      pluginsReading.current = false
-      if (!next || held.current.text !== asked.text || held.current.storeKey !== asked.storeKey) return
-      sendWords(next.text)
-    })
+    // What this call saw, not what the composer holds by now: the two must still agree when the plugins have answered.
+    const asked = { text, storeKey, attachments, references, replyTo }
+    void runComposerMiddleware(contributions, { text })
+      .catch(() => ({ text }))
+      .then(next => {
+        pluginsReading.current = false
+        const now = held.current
+        if (!next || !now.mounted) return
+        if (now.text !== asked.text || now.storeKey !== asked.storeKey || now.attachments !== asked.attachments || now.references !== asked.references || now.replyTo !== asked.replyTo) return
+        sendWords(next.text)
+      })
   }
 
   /** Sends the draft as `outgoing`: the draft's own words, or a plugin's rewrite of them. */

@@ -36,18 +36,30 @@ export interface PluginDraft {
   attachments?: unknown[]
 }
 
+/** How long one handler may take before it is passed over: a plugin waiting on a host that never answers holds one send this long, no longer. */
+export const MIDDLEWARE_LIMIT_MS = 5_000
+const TOOK_TOO_LONG = Symbol('took too long')
+
 /**
  * Every plugin's `composer.middleware` over a draft, in order, as Hermes Desktop runs them: a handler may rewrite the
- * draft, pass it through, or stop the send by answering null. One that throws, or answers something that is no draft,
- * is passed over, so a faulty plugin never eats a message.
+ * draft, pass it through, or stop the send by answering null. One that throws, never answers, or answers something
+ * that is no draft is passed over, so a faulty plugin never eats a message.
  */
-export async function runComposerMiddleware(all: readonly Contribution[], draft: PluginDraft): Promise<PluginDraft | null> {
+export async function runComposerMiddleware(all: readonly Contribution[], draft: PluginDraft, limitMs = MIDDLEWARE_LIMIT_MS): Promise<PluginDraft | null> {
   let current = draft
   for (const each of contributionsIn(all, COMPOSER_MIDDLEWARE_AREA)) {
     const handler = record(each.data).handler
     if (typeof handler !== 'function') continue
     try {
-      const next: unknown = await (handler as (draft: PluginDraft) => unknown)({ ...current })
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const next: unknown = await Promise.race([
+        Promise.resolve((handler as (draft: PluginDraft) => unknown)({ ...current })),
+        new Promise(done => (timer = setTimeout(() => done(TOOK_TOO_LONG), limitMs)))
+      ]).finally(() => clearTimeout(timer))
+      if (next === TOOK_TOO_LONG) {
+        console.error(`[plugin ${each.pluginId}] its composer middleware did not answer in ${limitMs} ms and was passed over`)
+        continue
+      }
       if (next === null) return null
       if (next && typeof next === 'object' && typeof (next as PluginDraft).text === 'string') current = { ...current, text: (next as PluginDraft).text }
     } catch (error) {
@@ -93,7 +105,8 @@ export interface PluginRowPiece {
 /** The decorations plugins put on a chat list row: every plugin's, each asked per row and free to answer nothing. */
 export function sessionRowPieces(all: readonly Contribution[], slot: SessionRowSlot): PluginRowPiece[] {
   return contributionsIn(all, `sessionRow.${slot}`).flatMap(each => {
-    const render = record(each.data).render ?? each.render
+    // The contribution's own `render` first, then its data's, as the composer's pieces are read.
+    const render = typeof each.render === 'function' ? each.render : record(each.data).render
     return typeof render === 'function' ? [{ key: each.id, pluginId: each.pluginId, render: render as PluginRowPiece['render'] }] : []
   })
 }
