@@ -119,6 +119,52 @@ describe('a thought under Open thinking (issue 4257)', () => {
   })
 })
 
+describe('the running turn under Open thinking (issue 4257 follow-up)', () => {
+  it('begins at its message.start, so a turn with no message of yours counts, and falls back to the last prompt', async () => {
+    const { runningTurnStart } = await import('../src/renderer/src/state/transcript')
+    const user = { kind: 'user', key: 'u1', text: 'Hi' }
+    const reply = { kind: 'assistant', key: 'a1', text: 'Hello', streaming: false }
+    const thought = { kind: 'thinking', key: 'r1', text: 'A cron of its own', streaming: false }
+    expect(runningTurnStart({ items: [user, reply, thought] as never, turnFrom: 2, turnAt: 1 })).toBe(2)
+    expect(runningTurnStart({ items: [user, reply, thought] as never })).toBe(1)
+    // A chat opened mid-turn: the resume's turnFrom is past the turn's stored rows, and has no turnAt.
+    expect(runningTurnStart({ items: [user, reply, thought] as never, turnFrom: 3 })).toBe(1)
+    const steer = { kind: 'user', key: 'u2', text: 'Also this', steer: true }
+    const queued = { kind: 'user', key: 'u3', text: 'Then that', pending: true }
+    expect(runningTurnStart({ items: [user, thought, steer, queued] as never })).toBe(1)
+    expect(runningTurnStart({ items: [thought] as never })).toBe(0)
+  })
+
+  it('opens a turn\'s thought with no prompt of yours, keeps the earlier turn\'s folded, and opens a run the reply has passed', async () => {
+    const path = '../src/renderer/src/components/Transcript.tsx'
+    const { Transcript } = (await import(/* @vite-ignore */ path)) as { Transcript: unknown }
+    const { DEFAULT_DISPLAY } = await import('../src/renderer/src/state/display')
+    const folds = await import('../src/renderer/src/state/foldChoices')
+    folds.forgetFolds()
+    const draw = (state: unknown) =>
+      renderToStaticMarkup(
+        createElement(Transcript as never, { state, loading: false, error: null, chatId: 'c2', display: { ...DEFAULT_DISPLAY, openThinking: 'running', openRunningSteps: false } } as never)
+      )
+    const user = { kind: 'user', key: 'u1', text: 'Look it up' }
+    const earlier = { kind: 'thinking', key: 'r0', text: 'Earlier turn thought', streaming: false }
+    const hidden = { kind: 'thinking', key: 'r1', text: 'A cron turn thought', streaming: false }
+    // No prompt of yours between them: only message.start's place tells the two turns apart.
+    const markup = draw({ items: [user, earlier, hidden], running: true, turnFrom: 2, turnAt: 1 })
+    expect(markup.match(/<details class="thinking" open/g)?.length, 'only the running turn\'s thought').toBe(1)
+    expect(markup.indexOf('A cron turn thought')).toBeGreaterThan(markup.lastIndexOf('<details class="thinking" open'))
+    // A run the reply streaming below has passed is no longer the last row, yet its turn still runs.
+    const thought = { kind: 'thinking', key: 'r2', text: 'Run thought', streaming: false }
+    const tool = { kind: 'tool', key: 't1', toolId: 't1', name: 'run', status: 'done', at: 0 }
+    const streaming = { kind: 'assistant', key: 'a2', text: 'Writing it up', streaming: true }
+    const passed = draw({ items: [user, thought, tool, streaming], running: true, turnFrom: 1, turnAt: 1 })
+    expect(passed).toContain('class="step-run open"')
+    // Opened mid-turn: the resume's turnFrom sits past the stored run, which still opens.
+    const resumed = draw({ items: [user, thought, tool, streaming], running: true, turnFrom: 3 })
+    expect(resumed).toContain('class="step-run open"')
+    expect(draw({ items: [user, thought, tool], running: false })).not.toContain('class="step-run open"')
+  })
+})
+
 describe('a run or card folded by hand (foldChoices)', () => {
   beforeEach(async () => {
     const folds = await import('../src/renderer/src/state/foldChoices')

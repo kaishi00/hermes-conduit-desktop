@@ -780,6 +780,17 @@ function payloadOf(event: { payload?: unknown }): Record<string, unknown> {
 const str = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined)
 
 /**
+ * Where the running turn's rows begin: its `message.start` (turnFrom, with turnAt beside it), so a
+ * turn with no message of the user's counts too. A turn already running when the chat opened has
+ * only the resume's turnFrom, past the rows it already stored, so it begins just after the user's
+ * last prompt (a steer is part of the turn it steers, a queued prompt begins none yet).
+ */
+export function runningTurnStart(state: Pick<TranscriptState, 'items' | 'turnFrom' | 'turnAt'>): number {
+  if (state.turnFrom !== undefined && state.turnAt !== undefined) return state.turnFrom
+  return state.items.findLastIndex(i => i.kind === 'user' && !i.steer && !i.pending) + 1
+}
+
+/**
  * Whether the turn beginning at `turnFrom` drew a reply of its own — any reply at or after the turn's start.
  * With no start, the turn after the user's last message. A steer or a send queued during the turn joins it as a
  * user row placed after replies already drawn, so it never moves this turn's start (desktop#1097 review).
