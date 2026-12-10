@@ -21,6 +21,8 @@ export function useCommands(profile: string | undefined, connected: boolean, cha
   /** The profile and catalog change the last read was for, while connected. */
   const readFor = useRef<string | null>(null)
   const mounted = useRef(true)
+  /** The profile whose catalog `commands` holds, or null for the built-in few. */
+  const shownFor = useRef<string | null>(null)
   useEffect(() => {
     mounted.current = true
     const again = () => setReads(n => n + 1)
@@ -35,6 +37,11 @@ export function useCommands(profile: string | undefined, connected: boolean, cha
       readFor.current = null
       return
     }
+    // Another profile's commands aren't this chat's: the built-in few stand in until its own catalog is read.
+    if (shownFor.current !== null && shownFor.current !== (profile ?? '')) {
+      shownFor.current = null
+      setCommands(builtInCommands())
+    }
     const key = `${profile ?? ''}\n${reads}`
     if (readFor.current === key) return
     if (chatOpening) {
@@ -47,10 +54,15 @@ export function useCommands(profile: string | undefined, connected: boolean, cha
     const current = () => mounted.current && readFor.current === key
     gateway
       .rpc('commands.catalog', profile ? { profile } : {})
-      .then(raw => current() && setCommands(normalizeCatalog(raw)))
+      .then(raw => {
+        if (!current()) return
+        setCommands(normalizeCatalog(raw))
+        shownFor.current = profile ?? ''
+      })
       .catch(() => {
         if (!current()) return
         setCommands(builtInCommands())
+        shownFor.current = null
         // Read again on the next chance (an open settling, a reconnect), not only on a profile or catalog change.
         readFor.current = null
       })

@@ -37,6 +37,17 @@ describe('useCommands (hermes-conduit issue 4264)', () => {
     hook.unmount()
   })
 
+  it("shows the built-in commands, not the last profile's, while the next profile's chat opens", async () => {
+    const hook = renderHook((p: Props) => useCommands(p.profile, p.connected, p.opening), { profile: 'furina', connected: true, opening: false })
+    answers[0]!.answer(catalog('furinaonly'))
+    await settle()
+    expect(names(hook.result())).toContain('furinaonly')
+    hook.rerender({ profile: 'zhongli', connected: true, opening: true })
+    await settle()
+    expect(names(hook.result())).not.toContain('furinaonly')
+    hook.unmount()
+  })
+
   it('reads again at the next chance after a failed read', async () => {
     const hook = renderHook((p: Props) => useCommands(p.profile, p.connected, p.opening), { profile: 'furina', connected: true, opening: false })
     answers[0]!.answer({ ok: false, error: 'busy', code: 500 })
