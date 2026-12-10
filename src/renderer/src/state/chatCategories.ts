@@ -1,8 +1,9 @@
 /**
  * Chat categories, after the phone's ChatCategories (issue 3658): folders the person makes for their chats, such
  * as Home and Work, across every profile on a host. With no chat filed the chat list is as before, newest first by
- * day; once one is, each category is a heading under Pinned, its chats newest first, and the chats in none keep
- * their day sections under it (Eric, 2026-12-01).
+ * day; once one is, the list reads Pinned, then every chat active today, filed or not, then a heading per category
+ * with its older chats, newest first, then the older chats in none by day (Eric, 2026-12-01; 2026-12-10 for
+ * today's). A filed chat listed in a day section names its category before its preview.
  *
  * A category is its name, matched in any case, as bot categories are, and exists while a chat is in it. Hermes
  * keeps no field for it on a chat, so the filing is kept per host under each chat's profile and pin id (its lineage

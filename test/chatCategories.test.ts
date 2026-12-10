@@ -281,6 +281,36 @@ describe('chat categories (issue 3658)', () => {
     expect(filedAlpha.querySelector('.meta:not(.row-time)')?.textContent).toBe('Work')
     act(() => root.unmount())
   })
+  it('names a filed match in a search, which draws no headings', async () => {
+    const path = '../src/renderer/src/components/ChatList.tsx'
+    const { ChatList } = (await import(/* @vite-ignore */ path)) as { ChatList: unknown }
+    const earlier = Date.now() - 2 * 86_400_000
+    const rows = [
+      { id: 'a', title: 'Alpha plan', activeAt: earlier, pinned: false, preview: 'the draft' },
+      { id: 'b', title: 'Beta plan', activeAt: earlier - 1000, pinned: false }
+    ]
+    const categories: ChatCategories = { order: ['Work'], chats: { default: { a: 'Work' } } }
+    const control = () => ({ categories, set: vi.fn(), file: vi.fn(), rename: vi.fn(), remove: vi.fn(), move: vi.fn() })
+    const props = { rows, error: null, selectedId: null, runningIds: new Set<string>(), onSelect: () => {}, onNewChat: () => {}, onPin: async () => true, categories: control() }
+    const host = document.createElement('div')
+    document.body.append(host)
+    const root = createRoot(host)
+    act(() => root.render(createElement(ChatList as never, props as never)))
+    expect([...host.querySelectorAll('button.sect')].map(b => b.textContent)).toEqual(['Work', 'Previous 7 days'])
+    const input = host.querySelector('input[aria-label="Search chats"]') as HTMLInputElement
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+    act(() => {
+      set.call(input, 'plan')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(host.querySelectorAll('.sect-head')).toHaveLength(0)
+    const meta = (title: string) =>
+      [...host.querySelectorAll('.row-wrap')].find(el => el.textContent?.includes(title))?.querySelector('.meta:not(.row-time)')?.textContent ?? null
+    expect(meta('Alpha')).toBe('Work · the draft')
+    expect(meta('Beta')).toBeNull()
+    act(() => root.unmount())
+  })
+
   it('marks the approvals waiting in the chats a heading hides', async () => {
     const path = '../src/renderer/src/components/ChatList.tsx'
     const { ChatList } = (await import(/* @vite-ignore */ path)) as { ChatList: unknown }
