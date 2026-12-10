@@ -974,6 +974,15 @@ const Item = memo(function Item({
 }: ItemProps) {
   // A thought or a tool card opened or closed by hand stays so for the chat (foldChoices).
   const foldChat = useFoldChat()
+  // A pick made while a thought streamed is kept under its words at the time: once it settles, keep it
+  // under its final words too, so history (whose row keys differ) finds it and Open thinking doesn't
+  // reopen a thought the reader closed.
+  const settledThought = item.kind === 'thinking' && !item.streaming
+  useEffect(() => {
+    if (item.kind !== 'thinking' || item.streaming) return
+    const pick = foldChoice(foldChat, item.key)
+    if (pick !== undefined) rememberFold(foldChat, thoughtFoldKeys(item.key, item.text), pick)
+  }, [settledThought])
   switch (item.kind) {
     case 'user': {
       // A teammate's delivery: a note with its name, what it said one click away.
@@ -1209,6 +1218,7 @@ export function StepRun({
   expandTools,
   openWhileRunning = true,
   openThinking = 'never',
+  thinkingLive = live,
   summaries,
   children
 }: {
@@ -1219,6 +1229,8 @@ export function StepRun({
   openWhileRunning?: boolean
   /** Settings > Chat's Open thinking: a run with a thought opens when it opens the thought. */
   openThinking?: ThinkingOpen
+  /** The run is in the turn Hermes is on, its reply streaming below included (While running's thoughts stay open). */
+  thinkingLive?: boolean
   summaries: StepSummaries
   children: React.ReactNode
 }) {
@@ -1235,7 +1247,7 @@ export function StepRun({
     if (choice !== null) rememberFold(foldChat, foldKey, choice)
   }, [foldKeyText])
   const thoughts = row.items.some(i => i.kind === 'thinking')
-  const open = choice ?? ((live && openWhileRunning) || expandTools || (thoughts && opensThought(openThinking, live)))
+  const open = choice ?? ((live && openWhileRunning) || expandTools || (thoughts && opensThought(openThinking, thinkingLive)))
   const count = t('{count} steps', { count: String(row.items.length) })
   const time = live ? null : spanText(span(row.items), locale())
   const started = live ? runStart(row.items) : null
@@ -1869,7 +1881,11 @@ export function Transcript({
   const drawKey = drawKeys()
   // An item's key tells chats apart as well as rows, so a card opened in one chat never opens a
   // same-key card in the chat that opens next (issue 1013).
-  const renderItem = (item: TranscriptItem, live = false) => (
+  // The running turn's rows: Open thinking's While running keeps its thoughts open until the turn is
+  // done, not only while they're the last row (the reply streaming below folded them early).
+  const lastUserAt = state.running ? state.items.findLastIndex(i => i.kind === 'user') : -1
+  const runningTurnKeys = new Set(state.running ? state.items.slice(lastUserAt + 1).map(i => i.key) : [])
+  const renderItem = (item: TranscriptItem) => (
     <Item
       key={drawKey(chatItemKey(item.key))}
       item={item}
@@ -1886,7 +1902,7 @@ export function Transcript({
       thinkingToggle={item.kind === 'assistant' ? thinkingToggle : undefined}
       expandTools={display.expandTools}
       openThinking={item.kind === 'thinking' ? display.openThinking : undefined}
-      live={item.kind === 'thinking' ? live : undefined}
+      live={item.kind === 'thinking' ? runningTurnKeys.has(item.key) : undefined}
       onOpenCall={onOpenCall ? stable.openCall : undefined}
       teammates={teammates}
       followedUp={followedUpKeySet.has(item.key)}
@@ -1976,19 +1992,19 @@ export function Transcript({
           ) : null}
           {drawn.map(row =>
             row.type === 'steps' ? (
-              <StepRun key={drawKey(chatItemKey(row.id))} row={row} live={row.trailing && state.running} expandTools={display.expandTools} openWhileRunning={display.openRunningSteps} openThinking={display.openThinking} summaries={summaries}>
-                {row.items.map(item => renderItem(item, row.trailing && state.running))}
+              <StepRun key={drawKey(chatItemKey(row.id))} row={row} live={row.trailing && state.running} expandTools={display.expandTools} openWhileRunning={display.openRunningSteps} openThinking={display.openThinking} thinkingLive={row.items.some(item => runningTurnKeys.has(item.key))} summaries={summaries}>
+                {row.items.map(renderItem)}
               </StepRun>
             ) : row.type === 'reviews' ? (
               <ReviewRun key={drawKey(chatItemKey(row.id))} count={row.items.length}>
-                {row.items.map(item => renderItem(item))}
+                {row.items.map(renderItem)}
               </ReviewRun>
             ) : row.item.kind === 'tool' && isStep(row.item) ? (
               <LoneStep key={drawKey(`lone-${chatItemKey(row.item.key)}`)} step={row.item} live={state.running && row === rows[rows.length - 1]} summaries={summaries}>
                 {renderItem(row.item)}
               </LoneStep>
             ) : (
-              renderItem(row.item, state.running && row === rows[rows.length - 1])
+              renderItem(row.item)
             )
           )}
           {expired
