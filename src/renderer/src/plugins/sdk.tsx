@@ -415,10 +415,34 @@ export function WorkspacePageHeaderControl({ children }: { id?: string; children
   return <>{children}</>
 }
 
-/** A name Hermes' kit has and this one doesn't yet: a component that draws nothing, a hook that answers nothing. */
+/** A component that draws nothing, named so a page's error output says which part stood in. */
+function drawsNothing(name: string) {
+  const blank = () => null
+  Object.defineProperty(blank, 'name', { value: `Unsupported(${name})` })
+  return blank
+}
+
+/**
+ * A name Hermes' kit has and this one doesn't yet: a component that draws nothing, a hook that answers nothing.
+ *
+ * A lowercase name is also read as a namespace, as Hermes' `icons` is (its Tabler icon set): a plugin
+ * draws `icons.Zap` as an element, and an undefined member is React's "element type is invalid" — the
+ * plugin's page then shows its crash instead of opening. Each member of such a name is therefore a
+ * component that draws nothing too, kept per name so a plugin that takes one in a render keeps one type.
+ */
 export function stubFor(name: string): unknown {
   if (/^[A-Z][A-Z0-9_]*$/.test(name)) return `unsupported.${name}`
   const stub = (props?: { children?: ReactNode }) => (/^[A-Z]/.test(name) ? (props?.children ?? null) : undefined)
   Object.defineProperty(stub, 'name', { value: `Unsupported(${name})` })
-  return stub
+  if (/^[A-Z]/.test(name)) return stub
+  const members = new Map<PropertyKey, unknown>()
+  return new Proxy(stub, {
+    get(target, key, receiver) {
+      if (typeof key === 'symbol' || key in target) return Reflect.get(target, key, receiver)
+      // Never a thenable: a stand-in handed to a promise must not be taken for one.
+      if (key === 'then') return undefined
+      if (!members.has(key)) members.set(key, drawsNothing(`${name}.${String(key)}`))
+      return members.get(key)
+    }
+  })
 }
