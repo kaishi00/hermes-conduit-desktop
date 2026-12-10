@@ -1,4 +1,5 @@
 import { ROOM_RULES_CAPABILITY } from './state/roomChoices'
+import type { SendExtras } from './state/voice'
 import { approvalMark } from './state/approvalMode'
 import { profileFollowingOpenChat } from './state/openChatProfile'
 import { ROOM_LEAVE_CAPABILITY } from './state/roomCopies'
@@ -2372,7 +2373,7 @@ function Shell({
   const [sendNow, setSendNow] = useState(0)
   const commands = useCommands(selected.profile ?? chatProfile ?? undefined, connected, chatOpening)
   const onSend = useCallback(
-    async (text: string, attachments: StagedAttachment[] = [], options: { takeOver?: boolean; spoken?: boolean } = {}) => {
+    async (text: string, attachments: StagedAttachment[] = [], options: { takeOver?: boolean; spoken?: boolean } & SendExtras = {}) => {
       let created: string | null | false
       // The draft the send started in: if another chat opens before the RPC returns, its id lands there instead.
       const startedDraft = selected.draft

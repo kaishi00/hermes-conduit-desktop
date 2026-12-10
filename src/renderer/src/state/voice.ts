@@ -36,6 +36,22 @@ export function voicePromptText(seconds: number, transcript: string): string {
   return words ? `[Voice message, ${length}. Transcript:]\n${words}` : `[Voice message, ${length}. No transcript: listen to the attached audio file if you can.]`
 }
 
+/**
+ * A voice message's words still on their way (Hermes transcribing it), sent with the message so it goes to the chat
+ * Send was clicked in, whichever chat is shown by the time the words come back. Its prompt is made once they do.
+ */
+export interface VoiceWords {
+  /** Seconds. */
+  seconds: number
+  words: Promise<string>
+}
+
+/** What a send takes besides its words and files. */
+export interface SendExtras {
+  /** A voice message's words, still being transcribed: the text sent stands in until they come. */
+  voiceWords?: VoiceWords
+}
+
 /** A sent voice message's length and words, or null for any other message. */
 export function parseVoiceMessage(text: string): { duration: string; transcript: string } | null {
   const match = /^\[Voice message, (\d+:\d{2}(?::\d{2})?)(?:\.[^\]\n]*)?\][ \t]*(?:\r?\n|$)/.exec(text)

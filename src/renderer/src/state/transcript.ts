@@ -1157,6 +1157,18 @@ export function addPendingUser(state: TranscriptState, text: string, attachments
   return { ...state, items: [...state.items, { ...item, ...(all.length ? { attachments: all } : {}), pending: true }] }
 }
 
+/**
+ * A pending message's words, once they are known: a voice message goes to its chat as Send is clicked, and what Hermes
+ * heard joins its bubble when the transcription comes back. Only the message `key`, still pending; anything else stands.
+ */
+export function retextPendingUser(state: TranscriptState, key: string, text: string): TranscriptState {
+  const index = state.items.findIndex(i => i.kind === 'user' && i.key === key && i.pending)
+  if (index < 0) return state
+  const items = [...state.items]
+  items[index] = { ...(items[index] as UserItem), text: cleanUserText(text).text }
+  return { ...state, items }
+}
+
 /** A pending message taken back whole: its words went back to the composer, so it leaves the transcript. */
 export function withdrawPendingUser(state: TranscriptState): TranscriptState {
   const index = state.items.map(i => i.kind === 'user' && i.pending).lastIndexOf(true)

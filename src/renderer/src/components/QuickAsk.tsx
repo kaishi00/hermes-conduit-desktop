@@ -286,8 +286,8 @@ function QuickChat({ status, onNew }: { status: ConnectionStatus; onNew: () => v
         disabled={!connected}
         model={chat.model}
         project={started ? undefined : { label: chipLabel, open: !!menu.open, onPick: openPicker }}
-        onSend={(text, attachments) => {
-          if (!looksLikeSlashCommand(text) || attachments.length) return send(text, attachments).then(went => went !== false)
+        onSend={(text, attachments, extras) => {
+          if (!looksLikeSlashCommand(text) || attachments.length) return send(text, attachments, undefined, extras).then(went => went !== false)
           // A command that never ran gives its words back to the field.
           return command(text, commands).then(outcome => {
             if (outcome.kind === 'new') onNew()

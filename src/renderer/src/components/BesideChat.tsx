@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { SendExtras } from '../state/voice'
 import { t } from '@shared/i18n'
 import { useChat } from '../state/useChat'
 import { useTranscript } from '../state/transcriptStore'
@@ -164,7 +165,7 @@ export function BesideChatPane({
 
   // The chat's own send: into a running turn it follows the busy mode (useChat's send); a queued one shows in the dock.
   const onSend = useCallback(
-    async (text: string, attachments: StagedAttachment[] = []) => {
+    async (text: string, attachments: StagedAttachment[] = [], extras: SendExtras = {}) => {
       if (looksLikeSlashCommand(text) && !attachments.length) {
         const outcome = await command(text, commands)
         if (outcome.kind === 'unsent') return false
@@ -178,7 +179,7 @@ export function BesideChatPane({
         if (outcome.kind === 'prefill') setQuote(prefillRequest(withoutMentionNote(outcome.text), author))
         return true
       }
-      const sent = await send(withMentionNote(text, roster.bots, profile), attachments)
+      const sent = await send(withMentionNote(text, roster.bots, profile), attachments, undefined, extras)
       return sent !== false
     },
     [command, commands, notice, send, author, roster.bots, profile]

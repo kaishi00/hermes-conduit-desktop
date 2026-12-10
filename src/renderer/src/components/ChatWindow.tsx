@@ -1,4 +1,5 @@
 import { showBackgroundOf } from '../state/background'
+import type { SendExtras } from '../state/voice'
 import { drawChatScale } from '../state/chatScale'
 import { RING_FRESH_MS, usePlanLimits } from '../state/planLimits'
 import { setKeptAnswersHost } from '../state/keptAnswers'
@@ -730,7 +731,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
   }, [chat.storedId, request.id, title, profile, botChat, host])
 
   const onSend = useCallback(
-    async (text: string, attachments: StagedAttachment[] = [], options: { takeOver?: boolean; spoken?: boolean } = {}) => {
+    async (text: string, attachments: StagedAttachment[] = [], options: { takeOver?: boolean; spoken?: boolean } & SendExtras = {}) => {
       // A bot's one chat never resets: /new compacts it, and a compaction carries no attachments.
       if (botChatResetRefused(botChat, attachments, text)) {
         notice(t('This bot chat never resets. Remove the attachments to compact it instead.'), 'error')
