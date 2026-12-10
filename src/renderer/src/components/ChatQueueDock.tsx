@@ -60,8 +60,13 @@ export function ChatQueueDock({
     setOpened(new Set())
   }, [chatKey])
   const waitingCount = waitingRows(rows).length
+  // Closing the sheet, however it closes, drops an edit begun in it.
+  const closeSheet = () => {
+    setManaging(false)
+    setEditing(null)
+  }
   useEffect(() => {
-    if (!waitingCount) setManaging(false)
+    if (!waitingCount) closeSheet()
   }, [waitingCount])
   useEffect(() => {
     if (!managing) return
@@ -69,7 +74,7 @@ export function ChatQueueDock({
       if (event.key === 'Escape') {
         event.preventDefault()
         event.stopPropagation()
-        setManaging(false)
+        closeSheet()
       }
     }
     // Bubbling: an edit's own Escape (stopped at its field) cancels only the edit.
@@ -255,7 +260,8 @@ export function ChatQueueDock({
         )
       })}
       {waiting.length === 1 ? (
-        renderRows()
+        // While the sheet is open it alone draws the rows.
+        managing ? null : renderRows()
       ) : waiting.length ? (
         <>
           <div className="queue-summary">
@@ -265,7 +271,7 @@ export function ChatQueueDock({
               <span className="spacer" />
               <Icon name={expanded ? 'chevronDown' : 'chevronUp'} />
             </button>
-            <button className="link" title={t('Opens the whole queue.')} onClick={() => setManaging(true)}>
+            <button className="link" title={t('Opens the waiting messages.')} onClick={() => setManaging(true)}>
               {t('Manage')}
             </button>
           </div>
@@ -273,12 +279,12 @@ export function ChatQueueDock({
         </>
       ) : null}
       {managing ? createPortal(
-        <div className="shortcuts-backdrop" onClick={() => setManaging(false)}>
+        <div className="shortcuts-backdrop" onClick={closeSheet}>
           <div className="shortcuts-sheet queue-sheet" role="dialog" aria-modal="true" aria-label={t('Queued Messages')} onClick={e => e.stopPropagation()}>
             <header>
               <h2>{t('Queued Messages')}</h2>
               <span className="spacer" />
-              <button className="link" autoFocus onClick={() => setManaging(false)}>
+              <button className="link" autoFocus onClick={closeSheet}>
                 {t('Done')}
               </button>
             </header>
