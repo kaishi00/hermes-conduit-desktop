@@ -1090,9 +1090,11 @@ export class Production extends EventEmitter {
       notes: this.s.notes.slice(0, 60),
       changes: this.s.changes,
       shelf: this.s.shelf,
-      agents: Object.values(this.s.agents).map(({ token: _t, ...a }) => {
-        const c = this.deps.reach.capabilities({ ...a } as Agent)
-        return { ...a, state: this.agentState(this.s.agents[a.id]), live: c.live, why: c.why }
+      agents: Object.values(this.s.agents).map(full => {
+        // reachability needs the inbox key; the view never carries it
+        const c = this.deps.reach.capabilities(full)
+        const { token: _t, ...a } = full
+        return { ...a, state: this.agentState(full), live: c.live, why: c.why }
       }),
       log: this.s.log.slice(0, 30),
       queue: [...this.queue],

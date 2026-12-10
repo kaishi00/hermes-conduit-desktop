@@ -241,6 +241,15 @@ describe('what a production keeps on disk', () => {
     expect(disk).toContain('abcdef123456')
     expect(p.view('', null).agents[0]).not.toHaveProperty('token')
   })
+
+  it('shows an agent reachable by the key it holds in memory, without showing the key', () => {
+    const { p, reach } = production()
+    reach.capabilities = a => (a.token ? { live: true, why: '' } : { live: false, why: 'no inbox' })
+    p.join({ kind: 'claude-code', sessionId: 'abcdef123456', socket: '/tmp/sock', token: 'secret-token' })
+    const a = p.view('', null).agents[0]
+    expect(a.live).toBe(true)
+    expect(a).not.toHaveProperty('token')
+  })
 })
 
 describe('the shelf', () => {
