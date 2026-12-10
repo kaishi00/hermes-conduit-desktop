@@ -1075,8 +1075,8 @@ const Item = memo(function Item({
       return (
         <details
           className="thinking"
-          open={foldChoice(foldChat, thoughtFoldKeys(item.key, item.text)) ?? false}
-          onToggle={e => noteFoldToggle(foldChat, thoughtFoldKeys(item.key, item.text), e.currentTarget.open, false)}
+          open={foldChoice(foldChat, thoughtFoldKeys(item.key, item.streaming ? "" : item.text)) ?? false}
+          onToggle={e => noteFoldToggle(foldChat, thoughtFoldKeys(item.key, item.streaming ? "" : item.text), e.currentTarget.open, false)}
         >
           <summary>
             <Icon name="chats" />
