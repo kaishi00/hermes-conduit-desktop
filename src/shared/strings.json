@@ -59369,6 +59369,21 @@
     "zh-Hans": "正在运行的后台进程：{count}",
     "zh-Hant": "正在執行的背景程序：{count}"
   },
+  "(There’s a card here.)": {
+    "de": "(Hier ist eine Karte.)",
+    "es": "(Aquí hay una tarjeta.)",
+    "fr": "(Il y a une carte ici.)",
+    "id": "(Ada kartu di sini.)",
+    "it": "(Qui c’è una scheda.)",
+    "ja": "（ここにカードがあります。）",
+    "ko": "(여기에 카드가 있어요.)",
+    "pl": "(Tutaj jest karta.)",
+    "pt-BR": "(Há um cartão aqui.)",
+    "ru": "(Здесь карточка.)",
+    "tr": "(Burada bir kart var.)",
+    "zh-Hans": "（这里有一张卡片。）",
+    "zh-Hant": "（這裡有一張卡片。）"
+  },
   "Focus the Message Box": {
     "de": "Nachrichtenfeld fokussieren",
     "es": "Ir al cuadro de mensaje",
