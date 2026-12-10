@@ -12,6 +12,7 @@ import {
   applyingReaction,
   emptyTranscript,
   failPendingUser,
+  retextPendingUser,
   fromHistory,
   reactionTarget,
   reactionsFrom,
@@ -298,6 +299,36 @@ describe('sending', () => {
       { kind: 'user', text: 'hello', pending: false },
       { kind: 'notice', tone: 'error', text: 'Not sent: Not connected to Hermes.' }
     ])
+  })
+
+  // A voice message's bubble stays up through its transcription; a typed message sent meanwhile starts a turn that
+  // confirms the oldest pending row, the voice one, while the typed one waits.
+  const voiceThenTyped = () => {
+    const both = addPendingUser(addPendingUser(emptyTranscript, '[Voice message, 4 s]', [], 'u-voice'), 'and the wine', [], 'u-typed')
+    return { ...both, items: both.items.map(i => (i.kind === 'user' && i.key === 'u-voice' ? { ...i, pending: false } : i)) }
+  }
+
+  it('puts a voice message words in its own bubble once another turn has confirmed it', () => {
+    const state = retextPendingUser(voiceThenTyped(), 'u-voice', 'book the table for eight')
+    expect(state.items).toMatchObject([
+      { kind: 'user', key: 'u-voice', text: 'book the table for eight' },
+      { kind: 'user', key: 'u-typed', text: 'and the wine', pending: true }
+    ])
+  })
+
+  it('marks the voice message not sent, not the typed one, when its send fails after another turn confirmed it', () => {
+    const state = failPendingUser(voiceThenTyped(), 'Not connected to Hermes.', 'u-voice')
+    expect(state.items).toMatchObject([
+      { kind: 'user', key: 'u-voice' },
+      { kind: 'notice', tone: 'error', text: 'Not sent: Not connected to Hermes.' },
+      { kind: 'user', key: 'u-typed', pending: true }
+    ])
+  })
+
+  it('takes back the voice message, not the typed one, when its send is withdrawn after another turn confirmed it', () => {
+    const state = withdrawPendingUser(voiceThenTyped(), 'u-voice')
+    expect(state.items).toMatchObject([{ kind: 'user', key: 'u-typed', pending: true }])
+    expect(state.items).toHaveLength(1)
   })
 })
 

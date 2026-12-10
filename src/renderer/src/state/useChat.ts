@@ -114,8 +114,8 @@ type Action =
   | { type: 'queuedStarted'; admission: string; text: string }
   | { type: 'released' | 'dropped' | 'started'; admission: string }
   | { type: 'edited'; admission: string; edited: string; text: string }
-  | { type: 'failed'; error: string }
-  | { type: 'withdrawn' }
+  | { type: 'failed'; error: string; key?: string }
+  | { type: 'withdrawn'; key?: string }
   /** A send the running turn took by the busy mode: a steer joins the reply, a redirect turns the reply to it. */
   | { type: 'corrected'; key: string; steer: boolean }
   /** A reply's reactions, painted at once and then as Hermes saved them. */
@@ -345,9 +345,9 @@ function reducer(state: TranscriptState, action: Action): TranscriptState {
     case 'edited':
       return reholdEdited(state, action.admission, action.edited, action.text)
     case 'failed':
-      return failPendingUser(state, action.error)
+      return failPendingUser(state, action.error, action.key)
     case 'withdrawn':
-      return withdrawPendingUser(state)
+      return withdrawPendingUser(state, action.key)
     case 'corrected':
       return {
         ...state,
@@ -1504,7 +1504,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
             setTakeover({ surface, busy: false })
             discardTurnSurface(reportedFor, reportedText, e, surfaceSend)
             if (held.length) await releaseHeldImages((method, params) => gateway.rpc(method, params), sid, profile, held)
-            dispatch({ type: 'withdrawn' })
+            dispatch({ type: 'withdrawn', key })
             return false
           }
           const forChat = sid
@@ -1537,7 +1537,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
         if (reported) discardTurnSurface(reported.sid, reported.text, e, reported.send)
         // Pictures held for this message would ride on the next one.
         if (sid && held.length) await releaseHeldImages((method, params) => gateway.rpc(method, params), sid, profile, held)
-        dispatch({ type: 'failed', error: e instanceof Error ? e.message : String(e) })
+        dispatch({ type: 'failed', error: e instanceof Error ? e.message : String(e), key })
         return false
       }
     },

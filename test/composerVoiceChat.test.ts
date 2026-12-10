@@ -3,6 +3,8 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { settle } from './hookHarness'
+import { clearComposerHistory, recallStep } from '../src/renderer/src/state/composerHistory'
+import { draftStoreKey } from '../src/renderer/src/state/composerDrafts'
 
 // A voice message goes to the chat Send was clicked in (Darren Mitchell's report, 2026-12-10): it was handed to the
 // composer's chat only once Hermes had transcribed it, by when another chat could be shown in the same composer.
@@ -28,6 +30,7 @@ vi.mock('../src/renderer/src/state/voice', async original => ({
 let roots: Root[] = []
 beforeEach(() => {
   localStorage.clear()
+  clearComposerHistory()
   ;(window as unknown as { conduit: unknown }).conduit = { platform: 'linux' }
 })
 afterEach(() => {
@@ -37,7 +40,53 @@ afterEach(() => {
   delete (window as unknown as { conduit?: unknown }).conduit
 })
 
+async function sendVoiceIn(chat: string, onSend: (...args: unknown[]) => unknown) {
+  const path = '../src/renderer/src/components/Composer'
+  const { Composer } = (await import(/* @vite-ignore */ path)) as { Composer: unknown }
+  const host = document.createElement('div')
+  document.body.append(host)
+  const root = createRoot(host)
+  roots.push(root)
+  act(() =>
+    root.render(
+      createElement(Composer as never, {
+        placeholder: 'Message',
+        running: false,
+        disabled: false,
+        onSend,
+        onStop: () => undefined,
+        focusKey: chat,
+        canAttach: true,
+        voice: {}
+      } as never)
+    )
+  )
+  await settle()
+  act(() => {
+    host.querySelector('textarea')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true }))
+  })
+  await settle()
+  await new Promise(resolve => setTimeout(resolve, 20))
+  await settle()
+}
+
+const recalled = (chat: string) => recallStep(draftStoreKey('', chat), '', -1, { start: 0, end: 0 })
+
 describe('a voice message sent', () => {
+  it('is offered again by Up once its words are heard, unless its send did not go', async () => {
+    await sendVoiceIn('chat-a', () => undefined)
+    hear('meet at noon')
+    await new Promise(resolve => setTimeout(resolve, 0))
+    await settle()
+    expect(recalled('chat-a')).toBe('meet at noon')
+
+    await sendVoiceIn('chat-b', async () => false)
+    hear('cancel the order')
+    await new Promise(resolve => setTimeout(resolve, 0))
+    await settle()
+    expect(recalled('chat-b')).toBeNull()
+  })
+
   it('is handed to its chat as Send is clicked, with its words following, never to a chat shown after', async () => {
     const path = '../src/renderer/src/components/Composer'
     const { Composer } = (await import(/* @vite-ignore */ path)) as { Composer: unknown }
