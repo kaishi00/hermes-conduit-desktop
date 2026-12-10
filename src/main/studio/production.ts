@@ -542,6 +542,9 @@ export class Production extends EventEmitter {
     const tools = this.deps.tools()
     if (!tools) return
     const id = this.queue.shift()!
+    // checked again here: a clip queued before its file was swapped would otherwise render the new footage under
+    // the old version; the read of the new file queues it again with its own version
+    if (!this.s.scenes[id]?.hash || (this.isClip(id) && this.clipNow(id) !== this.s.scenes[id].hash)) return void this.kick()
     const job = (this.job = { id, progress: 0 })
     const sc = this.s.scenes[id]
     const hash = sc.hash
