@@ -16,6 +16,8 @@
 import { gateway } from '../gateway'
 import { t } from '../../../shared/i18n'
 import { PULSE_ADDED, pulseAdded } from './pulseAdded'
+import { foldTagLines } from './htmlInReplies'
+import { replyMarkdownAsWritten } from './replyMarkdown'
 import { $directiveClaims, hermesDirectives } from '../plugins/directives'
 
 export interface Directive {
@@ -110,49 +112,94 @@ export function readRichUiCard(id: string): Promise<CardContent | null> {
 /**
  * What speech says for a directive, and what it leaves out: a card is said, the board line isn't. A card a plugin that
  * is on draws here (plugins/directives.ts) is said as a card here, in any of the shapes Hermes reads.
+ *
+ * The reply's own tree decides which words are said (issue 1564): a directive the drawing turns into a card is said,
+ * and one it draws as text — code, a quote, a table cell, a link's label, a fence still open at the reply's end — stays
+ * as written, whatever its shape.
  */
 export function withSpokenCards(markdown: string): string {
   const claims = $directiveClaims.get()
   const said = t('(There’s a card here.)')
-  return replaceOutsideCode(
-    markdown,
-    d => (d.name === BOARD || isPulseLine(d) ? '' : claims.has(d.name.toLowerCase()) ? said : t('(There’s a card here for Hermes Desktop.)')),
-    (text, glued) =>
-      (hermesDirectives(text, glued) ?? [text]).map(part => (typeof part === 'string' ? part : claims.has(part.name.toLowerCase()) ? said : part.source)).join('')
-  )
+  const replace = (d: Directive) =>
+    d.name === BOARD || isPulseLine(d) ? '' : claims.has(d.name.toLowerCase()) ? said : t('(There’s a card here for Hermes Desktop.)')
+  const words = (text: string, glued: boolean) =>
+    (hermesDirectives(text, glued) ?? [text]).map(part => (typeof part === 'string' ? part : claims.has(part.name.toLowerCase()) ? said : part.source)).join('')
+  // One text node, read as the drawing reads it: the reply's line breaks split it into words and directives.
+  const say = (source: string) =>
+    source
+      .split('\n')
+      .map(line =>
+        segments(line)
+          .map((part, at, all) => (typeof part === 'string' ? words(part, at > 0 && typeof all[at - 1] !== 'string') : replace(part)))
+          .join('')
+      )
+      .join('\n')
+  let out = ''
+  let at = 0
+  for (const [start, end] of spokenWords(markdown)) {
+    if (start < at) continue
+    out += `${markdown.slice(at, start)}${say(markdown.slice(start, end))}`
+    at = end
+  }
+  return out + markdown.slice(at)
+}
+
+/** A node of the reply's parsed tree, as far as speech needs it: its source range and its children. */
+type SpokenNode = { type: string; value?: string; children?: SpokenNode[]; position?: { start: { offset?: number | undefined }; end: { offset?: number | undefined } } }
+
+/**
+ * A fold's own words: `withFoldsApart` puts a blank line around a fold's tag lines before the drawing parses the reply,
+ * so a line between them — or after the closing one in the same HTML block — is Markdown there and a directive on it is
+ * a card. Read from the block's own lines at the node's range (an HTML node's `value` drops a container's prefix from
+ * its continuation lines, while its position still counts them), with every HTML tag blanked at the same length, so
+ * every offset still counts and the block's own code and quotes count as the drawing counts them. A block the rewrite
+ * sets no line apart in — a `<div>` page that merely mentions `<details>` in its prose — stays raw HTML in the
+ * drawing, which keeps the directive as its text, so it is read as written here too.
+ */
+function foldWords(node: SpokenNode, source: string, apart: Set<number>, found: [number, number][], depth: number): void {
+  const start = node.position?.start.offset
+  const end = node.position?.end.offset
+  if (typeof start !== 'number' || typeof end !== 'number') return
+  const block = source.slice(start, end)
+  const first = source.slice(0, start).split('\n').length - 1
+  const lines = block.split('\n').length
+  let changed = false
+  for (let line = first; line < first + lines && !changed; line++) changed = apart.has(line)
+  if (!changed) return
+  const words = block.replace(/<[^>\n]*>/g, tag => ' '.repeat(tag.length))
+  for (const [from, to] of spokenWords(words, depth + 1)) found.push([from + start, to + start])
+}
+
+/** Where the reply's text sits in the source: every text node the drawing reads, outside what KEEPS_TEXT holds back. */
+function spokenWords(markdown: string, depth = 0): [number, number][] {
+  // Only a reply with a directive in it has anything to say as a card: most replies parse nothing here.
+  if (!markdown.includes('::') || depth > 3) return []
+  const apart = foldTagLines(markdown)
+  const found: [number, number][] = []
+  const walk = (node: SpokenNode) => {
+    if (!node.children || KEEPS_TEXT.has(node.type)) return
+    for (const child of node.children) {
+      if (child.type === 'html') {
+        foldWords(child, markdown, apart, found, depth)
+        continue
+      }
+      if (child.type !== 'text') {
+        walk(child)
+        continue
+      }
+      const start = child.position?.start.offset
+      const end = child.position?.end.offset
+      if (typeof start !== 'number' || typeof end !== 'number' || !child.value?.includes('::')) continue
+      found.push([start, end])
+    }
+  }
+  // Read as the reply was written: the drawing rewrites math and folds before parsing, which moves every offset after them.
+  walk(replyMarkdownAsWritten(markdown) as unknown as SpokenNode)
+  return found
 }
 
 /** The plugin's Pulse line, well formed: drawn as a line, never as a card or said. */
 const isPulseLine = (d: Directive) => d.name === PULSE_ADDED && !!pulseAdded(d.attributes)
-
-/** Fences (backticks or tildes) and code spans of any width: what speech leaves as written, as the drawing does. */
-const CODE = /(`{3,}[\s\S]*?`{3,}|~{3,}[\s\S]*?~{3,}|``[\s\S]*?``|`[^`\n]*`)/
-/** Lines the drawing keeps as text (KEEPS_TEXT): a quote, a table row, indented code. */
-const TEXT_LINE = /^(?: {4}|\t|\s*>|\s*\|)/
-
-/**
- * Every directive outside code, quotes, table rows and indented code, replaced; `text` gets the words between them
- * (glued: right after one).
- */
-function replaceOutsideCode(markdown: string, replace: (d: Directive) => string, text: (words: string, glued: boolean) => string = words => words): string {
-  return markdown
-    .split(CODE)
-    .map((part, i) =>
-      i % 2
-        ? part
-        : part
-            .split('\n')
-            .map(line =>
-              TEXT_LINE.test(line)
-                ? line
-                : segments(line)
-                    .map((s, at, all) => (typeof s === 'string' ? text(s, at > 0 && typeof all[at - 1] !== 'string') : replace(s)))
-                    .join('')
-            )
-            .join('\n')
-    )
-    .join('')
-}
 
 type Node = { type: string; value?: string; children?: Node[]; data?: Record<string, unknown> }
 

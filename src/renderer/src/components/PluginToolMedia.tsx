@@ -3,7 +3,7 @@
  * (plugins/toolMedia.ts). Every other file, and a renderer that throws or
  * draws nothing, keeps `fallback`, Conduit's own card or picture.
  */
-import { Component, createContext, useContext, useMemo, useSyncExternalStore, type ReactNode } from 'react'
+import { Component, createContext, Fragment, isValidElement, useContext, useMemo, useSyncExternalStore, type ReactNode } from 'react'
 import { gateway } from '../gateway'
 import { readDataUrlPath } from '../state/gatewayPictures'
 import { mediaKind } from '../state/media'
@@ -42,6 +42,15 @@ class FallBack extends Component<{ name: string; fallback: ReactNode; resetOn: u
   }
 }
 
+/** A renderer that draws nothing: no node, `0`, an empty list, a lone fragment with nothing in it. */
+function drawsNothing(value: ReactNode): boolean {
+  if (value === null || value === undefined || value === false || value === true || value === '') return true
+  if (typeof value === 'number') return value === 0
+  if (Array.isArray(value)) return value.every(drawsNothing)
+  if (isValidElement(value) && value.type === Fragment) return drawsNothing((value.props as { children?: ReactNode }).children)
+  return false
+}
+
 function Drawn({ claim, call, path, profile, sessionId, fallback }: { claim: ToolMediaClaim; call: ProducingCall; path: string; profile?: string; sessionId: string | null; fallback: ReactNode }) {
   // One file object per path, so a renderer's effects on it don't run again on every render.
   const file = useMemo(
@@ -59,22 +68,32 @@ function Drawn({ claim, call, path, profile, sessionId, fallback }: { claim: Too
     [path, profile]
   )
   const drawn = claim.render({ file, toolName: call.toolName, toolCallId: call.toolCallId, args: call.args, result: call.result, sessionId, fallback }) as ReactNode
-  // Nothing drawn (null, undefined, false, an empty string) keeps the card.
-  return <>{drawn === null || drawn === undefined || drawn === false || drawn === '' ? fallback : drawn}</>
+  // Nothing drawn (no node, `0`, an empty list, an empty fragment) keeps the card.
+  return <>{drawsNothing(drawn) ? fallback : drawn}</>
 }
 
 export interface ToolMediaScope {
   claims: readonly ToolMediaClaim[]
   chat: MediaChat | null
   key: string | null
+  /** The tool owners read so far: a claim turns into a renderer once the package's owners arrive. */
+  owned: number
+}
+
+/**
+ * The parts of a chat a media lookup reads, in the order its memo keys them: one place that names them, so a new part
+ * reaches every lookup and its keys together (issue 1564's review).
+ */
+export function mediaChatParts(chat: MediaChat | null): [readonly TranscriptItem[] | undefined, string | undefined, string | null] {
+  return [chat?.items, chat?.profile, chat?.sessionId ?? null]
 }
 
 /** What deciding a reply's files takes: the renderers, the chat and the reply. It draws again when either changes. */
 export function useToolMediaScope(): ToolMediaScope {
   const claims = useSyncExternalStore(listenClaims, claimsNow, claimsNow)
-  useSyncExternalStore(listenRead, readNow, readNow)
+  const owned = useSyncExternalStore(listenRead, readNow, readNow)
   const place = useContext(MediaPlace)
-  return { claims, chat: place?.current ?? null, key: useContext(ReplyItemKey) }
+  return { claims, chat: place?.current ?? null, key: useContext(ReplyItemKey), owned }
 }
 
 /** The claim and call that draw `path`, or null for the built-in card. */
@@ -93,7 +112,10 @@ export function toolMediaFor({ claims, chat, key }: ToolMediaScope, path: string
 
 /** `fallback` (Conduit's card or picture), or the owning plugin's renderer in its place. */
 export function PluginToolMedia({ path, fallback }: { path: string; fallback: ReactNode }) {
-  const media = toolMediaFor(useToolMediaScope(), path)
+  const { claims, chat, key, owned } = useToolMediaScope()
+  // The call behind the file is looked for once per reply and file, not on every draw of the same chat (a nit in #1564).
+  const [items, profile, sessionId] = mediaChatParts(chat)
+  const media = useMemo(() => toolMediaFor({ claims, chat: chat && { items: chat.items, profile, sessionId }, key, owned }, path), [claims, items, profile, sessionId, key, owned, path])
   // A renderer that threw tries again for another file or a new render.
   const tryKey = useMemo(() => ({}), [path, media?.claim.render])
   if (!media) return <>{fallback}</>

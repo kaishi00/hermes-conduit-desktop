@@ -51,7 +51,7 @@ import { barOrder, pinFor, pinForPassage, pinnedWhole, refreshed, resolved } fro
 import { delivery, inbound, teammateName, teammateReplies } from '../state/teammateMessages'
 import { ask } from '../state/dialogs'
 import { Orb } from './Orb'
-import { MediaPlace, PluginToolMedia, ReplyItemKey, toolMediaFor, useToolMediaScope, type MediaChat } from './PluginToolMedia'
+import { MediaPlace, mediaChatParts, PluginToolMedia, ReplyItemKey, toolMediaFor, useToolMediaScope, type MediaChat } from './PluginToolMedia'
 import { $toolMediaClaims } from '../plugins/toolMedia'
 import { DirectivePlace } from './PluginDirective'
 import { FoldChat, foldChatKey, foldChoice, foldKeys, noteFoldToggle, rememberFold, runFoldKeys, thoughtFoldKeys, useFoldChat } from '../state/foldChoices'
@@ -598,8 +598,13 @@ const toolMediaClaimsNow = () => $toolMediaClaims.get()
 
 /** The run with each picture a plugin claims drawn on its own, the pictures between them as mosaics. */
 function ClaimedPictures({ paths }: { paths: { path: string; name: string }[] }) {
-  const scope = useToolMediaScope()
-  const claimed = paths.map(each => !!toolMediaFor(scope, each.path))
+  const { claims, chat, key, owned } = useToolMediaScope()
+  // Each picture's claim is looked for once per run and chat, not again on every draw of the same reply (a nit in #1564).
+  const [items, profile, sessionId] = mediaChatParts(chat)
+  const claimed = useMemo(
+    () => paths.map(each => !!toolMediaFor({ claims, chat: chat && { items: chat.items, profile, sessionId }, key, owned }, each.path)),
+    [claims, items, profile, sessionId, key, owned, paths]
+  )
   if (!claimed.some(Boolean)) return <Mosaic paths={paths} />
   const runs: { claimed: boolean; paths: { path: string; name: string }[] }[] = []
   paths.forEach((each, i) => {
@@ -1615,10 +1620,11 @@ export function Transcript({
   const repliesToTeammates = useMemo(() => teammateReplies(state.items), [state.items])
   const summaries = useStepSummaries(state, sessionId, profile)
   // What a plugin's media renderer looks through: the chat as it stands, on one object kept across renders.
-  // A new object only when older rows are read in above (a file's tool call may sit there): every file looks again then.
+  // A new object when older rows are read in above (a file's tool call may sit there), or when the chat's session or
+  // profile changes (a stored chat's live id arriving): every file looks again then (issue 1564).
   const mediaChatNow: MediaChat = { items: state.items, profile, sessionId: sessionId ?? null }
   const oldestRow = state.items[0]?.key
-  const mediaChat = useMemo(() => ({ current: mediaChatNow }), [oldestRow])
+  const mediaChat = useMemo(() => ({ current: mediaChatNow }), [oldestRow, sessionId, profile])
   mediaChat.current = mediaChatNow
   const directivePlace = useMemo(() => ({ sessionId: sessionId ?? null, streaming: false }), [sessionId])
 

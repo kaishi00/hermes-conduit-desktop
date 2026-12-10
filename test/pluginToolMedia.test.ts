@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, createElement } from 'react'
+import { act, createElement, Fragment } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { settle } from './hookHarness'
@@ -73,6 +73,8 @@ describe('a claim on a tool', () => {
 })
 
 describe('a reply’s file drawn by its plugin', () => {
+  // The media chat's memo keys (session and profile, Transcript.tsx) have no test here on purpose: this harness redraws
+  // the reply row on every render, so a stale chat object is not observable; the keys matter for a reply that memo-skips.
   let root: Root
   let element: HTMLElement
   beforeEach(() => {
@@ -136,6 +138,34 @@ describe('a reply’s file drawn by its plugin', () => {
     expect(element.querySelector('[data-plugin-tool-media]')).toBeNull()
     quiet.mockRestore()
     warn.mockRestore()
+  })
+
+  it('keeps the card when the renderer draws nothing at all, a zero, an empty list or an empty fragment (issue 1564)', async () => {
+    act(() => $contributions.set([renderer('sound:card', ['sound_fx_generate'], () => 0)]))
+    await show([tool('t1', 'sound_fx_generate', '/out/rain.wav'), reply('r1', '')], 'MEDIA:/out/rain.wav')
+    expect(element.querySelector('.file-card')).not.toBeNull()
+    expect(element.querySelector('[data-plugin-tool-media]')?.textContent).not.toBe('0')
+    act(() => $contributions.set([renderer('sound:card', ['sound_fx_generate'], () => [])]))
+    await settle()
+    expect(element.querySelector('.file-card')).not.toBeNull()
+    act(() => $contributions.set([renderer('sound:card', ['sound_fx_generate'], () => createElement(Fragment, null))]))
+    await settle()
+    expect(element.querySelector('.file-card')).not.toBeNull()
+    // A drawn node still stands in the card's place.
+    act(() => $contributions.set([renderer('sound:card', ['sound_fx_generate'], () => createElement(Fragment, null, createElement('b', { className: 'spectrum' }, 'Rain')))]))
+    await settle()
+    expect(element.querySelector('[data-plugin-tool-media="sound:card"] .spectrum')?.textContent).toBe('Rain')
+    expect(element.querySelector('.file-card')).toBeNull()
+  })
+
+  it('looks again for the call behind a file when the chat’s rows change (issue 1564)', async () => {
+    const seen: Record<string, unknown>[] = []
+    act(() => $contributions.set([renderer('sound:card', ['sound_fx_generate'], (props: Record<string, unknown>) => (seen.push(props), createElement('b', { className: 'sound-card' }, 'Rain')))]))
+    await show([tool('t1', 'sound_fx_generate', '{"path":"/out/rain.wav","seconds":3}'), reply('r1', 'One.')], 'One.\n\nMEDIA:/out/rain.wav')
+    expect(seen.at(-1)?.result).toMatchObject({ seconds: 3 })
+    // The reply's words and a newer call both arrive: the producer is looked for again, not held from the first draw.
+    await show([tool('t1', 'sound_fx_generate', '{"path":"/out/rain.wav","seconds":4}'), reply('r1', 'Two.')], 'Two.\n\nMEDIA:/out/rain.wav')
+    expect(seen.at(-1)?.result).toMatchObject({ seconds: 4 })
   })
 
   it('draws a claimed picture on its own, the pictures before it still one mosaic', async () => {

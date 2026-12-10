@@ -135,9 +135,10 @@ describe('a directive read aloud', () => {
 
   it('stays as written where the reply draws it as text: a quote, a table row, indented or fenced code, wide code spans', () => {
     $contributions.set([claim('time:clock', 'clock')])
-    for (const text of ['> ::clock', '| ::clock | b |', '    ::clock', '~~~\n::clock\n~~~', 'Write ``::clock`` here'])
+    for (const text of ['> ::clock', '| ::clock | b |\n| - | - |', '    ::clock', '~~~\n::clock\n~~~', 'Write ``::clock`` here'])
       expect(withSpokenCards(text)).toBe(text)
-    expect(withSpokenCards('> a quote\n::clock')).toBe('> a quote\n(There’s a card here.)')
+    // A line right under a quote continues the quote's paragraph, so it stays as written too (the drawing agrees).
+    expect(withSpokenCards('> a quote\n::clock')).toBe('> a quote\n::clock')
   })
 })
 
