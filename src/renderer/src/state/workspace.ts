@@ -245,15 +245,17 @@ export function replyFilePath(href: string | null | undefined): string | null {
     const local = /^\/[A-Za-z]:[\\/]/.test(path) ? path.slice(1) : path
     return local && local !== '/' ? local : null
   }
-  // A `#L12` or a `?` after the file isn't part of its name; a `#`, a `?` or a `//` on its own names no file.
+  // A `#L12` or a `?` after the file isn't part of its name; a `//` on its own names no file.
   const raw = text.split(/[?#]/)[0] ?? ''
-  if (!raw || raw.startsWith('//')) return null
+  if (!raw) return null
   const path = decoded(raw)
+  if (path.startsWith('//')) return null
   // A scheme is no path (`mailto:`, `node:`), though a drive letter is not one.
   if (/^[a-z][a-z0-9+.-]*:/i.test(path) && !/^[A-Za-z]:[\\/]/.test(path)) return null
-  if (path.length > 512 || path.includes('://') || /[\r\n]/.test(path) || !/[A-Za-z]/.test(path)) return null
+  if (path.length > 512 || path.includes('://') || /[\r\n]/.test(path)) return null
   // A rooted path is a file as written, whatever it ends in.
-  if (/^(\/|~\/|\.{1,2}\/|[A-Za-z]:[\\/])/.test(path)) return path
+  if (/^(\/|~\/|\.{1,2}\/|[A-Za-z]:[\\/])/.test(path)) return path === '/' ? null : path
+  if (!/[A-Za-z]/.test(path)) return null
   // A relative one needs a file type the app knows, so `[guide](guide)` and `[site](example.com)` stay links of their own.
   const name = path.split(/[\\/]/).pop() ?? ''
   const type = /\.([A-Za-z][A-Za-z0-9]{0,9})$/.exec(name)?.[1]?.toLowerCase() ?? ''
@@ -261,6 +263,18 @@ export function replyFilePath(href: string | null | undefined): string | null {
   // `example.com/a.html` is a site written without its scheme, as on the phone.
   if (path.includes('/') && startsWithWebHost(path)) return null
   return path
+}
+
+/**
+ * The path on the host a reply's Markdown picture names: a path the link rule reads, or one `looksLikePath` reads
+ * without a type the app knows (`shot.bmp`, `scans/a.tiff`). A picture here is never drawn from disk, so its gate
+ * stays as wide as a link's was before a destination needed a known file type (issue 1809).
+ */
+export function replyPicturePath(src: string | null | undefined): string | null {
+  const path = replyFilePath(src)
+  if (path) return path
+  const text = (src ?? '').trim()
+  return text && looksLikePath(text) ? text : null
 }
 
 /** A path from a reply as the host has it: a relative one is in the chat's folder. */

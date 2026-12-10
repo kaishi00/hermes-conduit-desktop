@@ -2,7 +2,7 @@ import { createContext, isValidElement, memo, useContext, useEffect, useRef, use
 import ReactMarkdown, { defaultUrlTransform, type Components, type Options } from 'react-markdown'
 import rehypeKatex from 'rehype-katex'
 import 'katex/dist/katex.min.css'
-import { looksLikePath, replyFilePath } from '../state/workspace'
+import { looksLikePath, replyFilePath, replyPicturePath } from '../state/workspace'
 import type { FileLinkActions } from '../state/linkOpener'
 import { faviconFailed, faviconUrl, fileType } from '../state/linkMarks'
 import { remarkDesktopCards } from '../state/desktopCards'
@@ -417,7 +417,7 @@ const components: Components = {
   // on the host has no bytes here to draw, so it reads as its alt text, and a link naming it opens the file (issue 1809).
   img: ({ src, alt, title }) =>
     typeof src === 'string' && src ? (
-      replyFilePath(src) ? (
+      replyPicturePath(src) ? (
         alt ? (
           <>{alt}</>
         ) : null

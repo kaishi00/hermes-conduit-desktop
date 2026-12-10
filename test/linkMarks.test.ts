@@ -209,4 +209,11 @@ describe('a link that names a file on the host', () => {
     expect(host.querySelector('.reply-picture img')?.getAttribute('src')).toBe('https://example.com/a.png')
     expect(host.textContent).toContain('the shot')
   })
+
+  it('reads a relative picture with an unlisted type as its alt text too, never an image from this computer', async () => {
+    await render('![the scan](scans/scan.bmp) and ![the other](shot.tiff)')
+    expect(host.querySelector('img')).toBeNull()
+    expect(host.textContent).toContain('the scan')
+    expect(host.textContent).toContain('the other')
+  })
 })
