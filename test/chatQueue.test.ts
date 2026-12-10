@@ -28,13 +28,15 @@ describe('a chat’s queue on the Webapp', () => {
       { admission_id: 'c2', text: goal, status: 'queued', sequence: 3, automation: true },
       { admission_id: 'u1', text: 'again', status: 'queued', sequence: 4 },
       { admission_id: 'u2', text: 'again', status: 'queued', sequence: 5 },
-      { admission_id: 'p', text: 'pulse', status: 'queued', sequence: 6, display_kind: 'hidden' }
+      { admission_id: 'p', text: 'pulse', status: 'queued', sequence: 6, display_kind: 'hidden' },
+      // Hermes says it's the user's: pasted goal words stay theirs.
+      { admission_id: 'm', text: goal, status: 'queued', sequence: 7, automation: false }
     ])!
-    expect(rows.map(isAutomated)).toEqual([true, true, true, false, false, true])
+    expect(rows.map(isAutomated)).toEqual([true, true, true, false, false, true, false])
     const groups = groupQueue(rows)
-    expect(groups.map(g => g.map(r => r.admissionId))).toEqual([['b'], ['c1', 'c2'], ['u1'], ['u2'], ['p']])
-    expect(queueCounts(rows)).toBe('Yours: 2 · Automated: 4')
-    expect(queueCounts(rows.filter(r => !isAutomated(r)))).toBe('2')
+    expect(groups.map(g => g.map(r => r.admissionId))).toEqual([['b'], ['c1', 'c2'], ['u1'], ['u2'], ['p'], ['m']])
+    expect(queueCounts(rows)).toBe('Yours: 3 · Automated: 4')
+    expect(queueCounts(rows.filter(r => !isAutomated(r)))).toBe('3')
     const forwarded: QueuedPrompt = { admissionId: 'f', inputId: '', text: goal, status: 'queued', sequence: 1, canSendNow: false, canEdit: false, steering: false }
     expect(queueCounts([forwarded])).toBe('Automated: 1')
   })

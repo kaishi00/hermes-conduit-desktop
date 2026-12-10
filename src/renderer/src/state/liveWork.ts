@@ -85,7 +85,7 @@ export function parseLiveWork(raw: unknown): LiveWork {
       steering: false,
       readOnly: true,
       // Hermes queued it itself (plugin 0.249.3+); older plugins leave it to the goal's prefix (isAutomated).
-      ...(row.automation === true ? { automated: true } : {})
+      ...(typeof row.automation === 'boolean' ? { automated: row.automation } : {})
     })
   }
   queued.sort((a, b) => a.sequence - b.sequence)
@@ -99,5 +99,5 @@ export const liveWorkActive = (work: LiveWork) => work.running || work.queued.le
 /** A send the dashboard forwarded to the gateway's queue: its row in the dock until the plugin's next read. */
 export function forwardedRow(admissionId: string, text: string, after: QueuedPrompt[]): QueuedPrompt {
   const sequence = after.reduce((most, row) => Math.max(most, row.sequence), 0) + 1
-  return { admissionId, inputId: '', text, status: 'queued', sequence, canSendNow: false, canEdit: false, steering: false, readOnly: true }
+  return { admissionId, inputId: '', text, status: 'queued', sequence, canSendNow: false, canEdit: false, steering: false, readOnly: true, automated: false }
 }

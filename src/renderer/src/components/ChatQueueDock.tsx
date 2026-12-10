@@ -72,27 +72,27 @@ export function ChatQueueDock({
         setManaging(false)
       }
     }
-    window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
+    // Bubbling: an edit's own Escape (stopped at its field) cancels only the edit.
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
   }, [managing])
   const toggle = () => {
-    setExpanded(was => {
-      try {
-        localStorage.setItem(EXPANDED_KEY, was ? '0' : '1')
-      } catch {
-        // Not remembered: it still toggles.
-      }
-      return !was
-    })
+    const next = !expanded
+    setExpanded(next)
+    try {
+      localStorage.setItem(EXPANDED_KEY, next ? '1' : '0')
+    } catch {
+      // Not remembered: it still toggles.
+    }
   }
 
   const waiting = waitingRows(rows)
   const lost = lostRows(rows)
   if (!waiting.length && !lost.length) return null
 
-  const act = async (row: QueuedPrompt, action: () => Promise<void>) => {
+  const act = async (row: QueuedPrompt, action: () => Promise<void>, clearsNotice = true) => {
     if (working.has(row.admissionId)) return
-    setNotice(null)
+    if (clearsNotice) setNotice(null)
     setWorking(current => new Set(current).add(row.admissionId))
     try {
       await action()
@@ -206,7 +206,9 @@ export function ChatQueueDock({
   }
 
   const removeAll = async (group: QueuedPrompt[]) => {
-    for (const row of group) await act(row, () => onCancel(row))
+    // Cleared once: a later row's success never hides an earlier one's refusal.
+    setNotice(null)
+    for (const row of group) await act(row, () => onCancel(row), false)
   }
 
   const renderRows = () =>
@@ -267,7 +269,7 @@ export function ChatQueueDock({
               {t('Manage')}
             </button>
           </div>
-          {expanded ? <div className="queue-rows">{renderRows()}</div> : null}
+          {expanded && !managing ? <div className="queue-rows">{renderRows()}</div> : null}
         </>
       ) : null}
       {managing ? createPortal(

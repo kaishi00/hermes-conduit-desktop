@@ -71,7 +71,8 @@ export function queueFrom(value: unknown): QueuedPrompt[] | null {
       canSendNow: controls.includes('steer'),
       canEdit: controls.includes('replace'),
       steering: row.steering === true,
-      ...(row.automation === true || row.display_kind === 'hidden' ? { automated: true } : {})
+      // Hermes' own word wins, false included; the goal's prefix only speaks for a Hermes that says nothing.
+      ...(row.display_kind === 'hidden' ? { automated: true } : typeof row.automation === 'boolean' ? { automated: row.automation } : {})
     })
   }
   return rows.sort((a, b) => a.sequence - b.sequence)
