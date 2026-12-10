@@ -28,6 +28,7 @@ interface StoredSettings {
   pcControl?: unknown
   linksOpenIn?: unknown
   reopenChats?: unknown
+  studio?: unknown
 }
 
 function read(): StoredSettings {
@@ -115,6 +116,18 @@ export const askHostAtLaunch = (): boolean => read().askHost === true
 export function chooseAskHost(on: boolean): boolean {
   try {
     writeFileAtomic(path(), JSON.stringify({ ...read(), askHost: on }, null, 2))
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** Conduit Studio (Eric 2026-12-10): a mode, on unless turned off; off, none of its services start. */
+export const studioOn = (): boolean => read().studio !== false
+
+export function chooseStudio(on: boolean): boolean {
+  try {
+    writeFileAtomic(path(), JSON.stringify({ ...read(), studio: on }, null, 2))
     return true
   } catch {
     return false

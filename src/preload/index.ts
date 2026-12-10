@@ -85,6 +85,8 @@ const api: ConduitApi = {
   setAppLock: on => ipcRenderer.invoke(IPC.setAppLock, on),
   askHostAtLaunch: () => ipcRenderer.invoke(IPC.askHost),
   setAskHostAtLaunch: on => ipcRenderer.invoke(IPC.setAskHost, on),
+  studioOn: () => ipcRenderer.invoke(IPC.studioOn),
+  setStudioOn: on => ipcRenderer.invoke(IPC.setStudioOn, on),
   hideDock: () => ipcRenderer.invoke(IPC.hideDock),
   setHideDock: on => ipcRenderer.invoke(IPC.setHideDock, on),
   graphics: () => ipcRenderer.invoke(IPC.graphics),
@@ -283,6 +285,7 @@ const api: ConduitApi = {
   onNavigateBack: listener => listen<void>(IPC.navigateBack, () => listener()),
   naturalScroll: () => ipcRenderer.invoke(IPC.naturalScroll),
   setRailSections: sections => ipcRenderer.send(IPC.setRailSections, [...sections]),
+  openStudio: () => ipcRenderer.send(IPC.openStudio),
   takeLinkUrl: () => ipcRenderer.invoke(IPC.takeLinkUrl),
   onLinkUrl: listener => listen<string>(IPC.linkUrl, listener),
   callNotice: {

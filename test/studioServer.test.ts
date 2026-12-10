@@ -1,0 +1,422 @@
+// Conduit Studio's engine without Electron or FFmpeg: a production with a fake
+// renderer and a fake way to reach agents, its MCP tools through the local
+// server, and the window's file addresses.
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync, mkdirSync } from 'node:fs'
+import { request } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { execFileSync } from 'node:child_process'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { Production, type AgentReach, type SceneRenderer } from '../src/main/studio/production'
+import { StudioServer, STUDIO_TOOLS, type AgentInfo, type StudioHub } from '../src/main/studio/server'
+import { KIT_FILE } from '../src/main/studio/kit'
+import { studioFileUrl, type Agent } from '../src/shared/studio'
+
+const PNG = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000', 'hex')
+
+let dirs: string[] = []
+let alive: Production[] = []
+const tmp = () => {
+  const d = mkdtempSync(join(tmpdir(), 'studio-'))
+  dirs.push(d)
+  return d
+}
+
+function fakes() {
+  const pokes: { agent: string; text: string }[] = []
+  const live = new Map<string, boolean>()
+  const gone = new Set<string>()
+  const renderer: SceneRenderer = {
+    async render() {
+      return { frames: 1 }
+    },
+    async frames(_url, times) {
+      return times.map(() => PNG)
+    }
+  }
+  const reach: AgentReach = {
+    capabilities: (a: Agent) => (gone.has(a.id) ? { live: false, why: 'ended', gone: true } : { live: live.get(a.id) ?? true, why: live.get(a.id) === false ? 'it checks on its next turn' : '' }),
+    async poke(a, text) {
+      pokes.push({ agent: a.id, text })
+      return { ok: true }
+    }
+  }
+  return { renderer, reach, pokes, live, gone }
+}
+
+function production(folder = tmp(), o: { tools?: boolean } = {}) {
+  const f = fakes()
+  let t = 1_000_000
+  const p = new Production({
+    folder,
+    tools: () => (o.tools ? { ffmpeg: 'ffmpeg', ffprobe: 'ffprobe' } : null),
+    renderer: f.renderer,
+    reach: f.reach,
+    watch: false,
+    now: () => (t += 1000),
+    person: 'Eric',
+    clipPage: (id, scene) => `http://127.0.0.1:1/p/${id}/clip/${scene}?k=key`
+  })
+  alive.push(p)
+  return { p, ...f }
+}
+
+const settle = () => new Promise(r => setTimeout(r, 60))
+
+afterEach(async () => {
+  await settle()
+  for (const p of alive) p.close()
+  alive = []
+  for (const d of dirs) rmSync(d, { recursive: true, force: true })
+  dirs = []
+})
+
+describe('changes are collected and sent together', () => {
+  it('sends drafts as one batch with one poke, and keeps pins out of it', async () => {
+    const { p, pokes } = production()
+    const a = p.join({ kind: 'claude-code', sessionId: 'abcdef123456', name: 'Claude' })
+    await p.addChange({ where: 'stage', t: 1.5, text: 'Make the title larger', box: [10, 10, 100, 40] })
+    await p.addChange({ where: 'stage', t: 2, text: 'Slower fade here' })
+    await p.addChange({ where: 'stage', t: 3, kind: 'keep', text: 'This logo move is perfect' })
+    await p.addChange({ where: 'stage', t: 4, kind: 'look' })
+    const batch = await p.submit(null, a.id)
+    expect(batch).toBe('B-1')
+    expect(pokes).toHaveLength(1)
+    expect(pokes[0].text).toContain('2 changes together')
+    const open = p.openNotes(a.id)
+    expect(open.notes.map(n => n.text)).toEqual(['Make the title larger', 'Slower fade here'])
+    expect(open.notes.every(n => n.batch === 'B-1')).toBe(true)
+    expect(open.read_first).toMatch(/one set/)
+    expect(open.keep).toHaveLength(1)
+    expect(open.keep[0].why).toBe('This logo move is perfect')
+    // a frame for each note plus the pin's
+    expect(open.images).toHaveLength(3)
+    // nothing left to send: the pin and the look stay out of batches
+    expect(await p.submit(null, a.id)).toBeNull()
+  })
+
+  it('queues for an agent a poke cannot reach, saying why', async () => {
+    const { p, pokes, live } = production()
+    const a = p.join({ kind: 'mcp', name: 'Desktop chat' })
+    live.set(a.id, false)
+    await p.addChange({ where: 'stage', t: 1, text: 'Brighter', now: true, to: a.id })
+    expect(pokes).toHaveLength(0)
+    const note = p.view('', null).notes[0]
+    expect(note.delivery).toBe('queued: it checks on its next turn')
+  })
+
+  it('moves open notes from an ended session to the same agent joining again', async () => {
+    const { p, gone, pokes } = production()
+    const old = p.join({ kind: 'claude-code', sessionId: '11111111aaaa', name: 'Claude' })
+    await p.addChange({ where: 'stage', t: 1, text: 'Tighter', now: true, to: old.id })
+    gone.add(old.id)
+    const next = p.join({ kind: 'claude-code', sessionId: '22222222bbbb', name: 'Claude' })
+    await settle()
+    expect(p.openNotes(next.id).notes.map(n => n.text)).toEqual(['Tighter'])
+    expect(pokes.at(-1)?.agent).toBe(next.id)
+  })
+
+  it('closes a note once and answers with the frames as they look now', async () => {
+    const { p } = production()
+    p.setStage({ scene: 'intro', dur: 5 })
+    const a = p.join({ kind: 'claude-code', sessionId: 'abcdef123456' })
+    await p.addChange({ where: 'stage', t: 1, text: 'Move it left', now: true, to: a.id })
+    const id = p.openNotes(a.id).notes[0].id
+    const r = await p.ack(a.id, id, 'moved 40 px left')
+    expect(r?.ok).toBe(true)
+    expect(r?.images.some(i => i.caption.startsWith('before:'))).toBe(true)
+    expect(r?.images.some(i => i.caption.includes('= the frame of the note'))).toBe(true)
+    expect((await p.ack(a.id, id, 'again'))?.already).toBe(true)
+    expect(await p.ack('someone-else', id, 'x')).toBeNull()
+  })
+
+  it('edits and removes drafts but never a sent change', async () => {
+    const { p } = production()
+    const a = p.join({ kind: 'mcp', name: 'A' })
+    const c = await p.addChange({ where: 'stage', t: 1, text: 'one' })
+    expect(p.editChange(c.id, { kind: 'keep' })?.status).toBe('kept')
+    expect(p.editChange(c.id, { kind: 'change', text: 'two' })?.status).toBe('draft')
+    await p.submit([c.id], a.id)
+    expect(p.editChange(c.id, { text: 'three' })).toBeNull()
+    p.removeChange(c.id)
+    expect(p.view('', null).changes.some(x => x.id === c.id)).toBe(true)
+  })
+})
+
+const hasFfmpeg = (() => {
+  try {
+    execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' })
+    return true
+  } catch {
+    return false
+  }
+})()
+
+describe('clip scenes', () => {
+  it('adds clips in order with ids from their names, and music', () => {
+    const folder = tmp()
+    const { p } = production(folder)
+    mkdirSync(join(folder, 'clips'))
+    for (const n of ['clip13_1_prob4.mp4', 'clip14 final.mov', 'notes.txt']) writeFileSync(join(folder, 'clips', n), n)
+    const outside = join(tmp(), 'clip13_1_prob4.mp4')
+    writeFileSync(outside, 'x')
+    expect(p.addClips([join(folder, 'clips', 'clip13_1_prob4.mp4'), join(folder, 'clips', 'clip14 final.mov'), join(folder, 'clips', 'notes.txt'), outside])).toEqual(['clip13_1_prob4', 'clip14-final', 'clip13_1_prob4-2'])
+    const plan = p.plan()
+    expect(plan.scenes.map(x => x.file)).toEqual(['clips/clip13_1_prob4.mp4', 'clips/clip14 final.mov', outside])
+    writeFileSync(join(folder, 'song.mp3'), 'la')
+    p.setMusic(join(folder, 'song.mp3'))
+    expect(p.plan().music).toBe('song.mp3')
+  })
+
+  it('gives a regenerated clip a new version, plays it from its own page, and leaves code scenes alone', async () => {
+    const folder = tmp()
+    const { p } = production(folder)
+    // a clip is read in chunks; its version comes when the read ends
+    const read = async (h?: string) => {
+      for (let i = 0; i < 50 && (!p.view('', null).scenes.shot?.hash || p.view('', null).scenes.shot.hash === h); i++) await new Promise(r => setTimeout(r, 20))
+    }
+    mkdirSync(join(folder, 'scenes'))
+    writeFileSync(join(folder, 'scenes', 'intro.tsx'), 'code')
+    writeFileSync(join(folder, 'a.mp4'), 'take 1')
+    p.setPlan({ page: 'http://127.0.0.1:5173/', scenes: [{ id: 'intro' }, { id: 'shot', file: 'a.mp4' }], music: null })
+    await read()
+    const before = structuredClone(p.view('', null).scenes)
+    expect(before.shot.version).toBe(1)
+    writeFileSync(join(folder, 'b.mp4'), 'take 2')
+    p.setPlan({ ...p.plan(), scenes: [{ id: 'intro' }, { id: 'shot', file: 'b.mp4' }] })
+    p.setStage({ scene: 'shot' })
+    await read(before.shot.hash)
+    // the first version was never rendered, so it takes the new file; the next change is version 2
+    const second = p.view('', null).scenes.shot.hash
+    writeFileSync(join(folder, 'b.mp4'), 'take 3!')
+    p.rescan()
+    await read(second)
+    const after = p.view('', null)
+    expect(after.scenes.intro.hash).toBe(before.intro.hash)
+    expect(after.scenes.shot.hash).not.toBe(before.shot.hash)
+    expect(after.scenes.shot.hash).not.toBe(second)
+    expect(after.sceneUrl).toBe(`http://127.0.0.1:1/p/${p.id}/clip/shot?k=key&v=${after.scenes.shot.hash}`)
+    expect(after.page).toContain('5173')
+  })
+
+  it('keeps the plan\'s scene page when the first scene is a clip', async () => {
+    const folder = tmp()
+    const { p } = production(folder)
+    writeFileSync(join(folder, 'a.mp4'), 'take 1')
+    p.setPlan({ page: 'http://127.0.0.1:5173/', scenes: [{ id: 'shot', file: 'a.mp4' }], music: null })
+    expect(p.view('', null).page).toBe('http://127.0.0.1:5173/')
+    p.setMusic(join(folder, 'song.wav'))
+    expect(p.plan().music).toBeTruthy()
+    p.setMusic(null)
+    expect(p.plan().music).toBeNull()
+  })
+
+  it.skipIf(!hasFfmpeg)('prepares a clip for the Cut and points notes at the clip itself', async () => {
+    const folder = tmp()
+    const { p } = production(folder, { tools: true })
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=320x180:r=24', '-t', '1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(folder, 'shot.mp4')])
+    p.setPlan({ page: null, scenes: [{ id: 'shot', file: 'shot.mp4' }], music: null })
+    for (let i = 0; i < 100 && !p.view('', null).scenes.shot?.renders.length; i++) await new Promise(r => setTimeout(r, 100))
+    expect(p.view('', null).scenes.shot.renders[0].frames).toBe(30)
+    p.setStage({ scene: 'shot', dur: 1 })
+    const a = p.join({ kind: 'mcp', name: 'Tester' })
+    await p.addChange({ where: 'stage', t: 0.5, text: 'Warmer light', box: [10, 10, 100, 100], now: true, to: a.id })
+    const n = p.openNotes(a.id).notes[0] as Record<string, unknown>
+    expect(n.clip_file).toBe(join(folder, 'shot.mp4'))
+    expect(n.clip_time_s).toBe(0.5)
+    expect(n.scene_url).toBeUndefined()
+    const r = await p.ack(a.id, n.id as string, 'graded warmer')
+    expect(r?.images.some(i => i.caption.startsWith('now,'))).toBe(true)
+  }, 30_000)
+})
+
+describe('what a production keeps on disk', () => {
+  it('never writes an agent’s inbox key into the production folder', async () => {
+    const folder = tmp()
+    const { p } = production(folder)
+    p.join({ kind: 'claude-code', sessionId: 'abcdef123456', socket: '/tmp/sock', token: 'secret-token' })
+    p.close()
+    const disk = readFileSync(join(folder, '.conduit-studio', 'state.json'), 'utf8')
+    expect(disk).not.toContain('secret-token')
+    expect(disk).toContain('abcdef123456')
+    expect(p.view('', null).agents[0]).not.toHaveProperty('token')
+  })
+
+  it('shows an agent reachable by the key it holds in memory, without showing the key', () => {
+    const { p, reach } = production()
+    reach.capabilities = a => (a.token ? { live: true, why: '' } : { live: false, why: 'no inbox' })
+    p.join({ kind: 'claude-code', sessionId: 'abcdef123456', socket: '/tmp/sock', token: 'secret-token' })
+    const a = p.view('', null).agents[0]
+    expect(a.live).toBe(true)
+    expect(a).not.toHaveProperty('token')
+  })
+})
+
+describe('the shelf', () => {
+  it('never replaces an approved version and knows a repeat publish', () => {
+    const { p } = production()
+    const src = tmp()
+    writeFileSync(join(src, 'a.png'), 'one')
+    writeFileSync(join(src, 'b.png'), 'two')
+    const v1 = p.publish('Nahida', join(src, 'a.png'), { title: 'Card', slot: 'Closing card' })
+    p.approveAsset(v1.id)
+    const v2 = p.publish('Nahida', join(src, 'b.png'), { title: 'Card', slot: 'Closing card' })
+    expect(v2.version).toBe(2)
+    expect(p.pickAsset('Closing card')?.version).toBe(1)
+    expect(p.pickAsset('Closing card', 2)?.version).toBe(2)
+    expect(p.publish('Nahida', join(src, 'a.png'), { title: 'Card', slot: 'Closing card' }).unchanged).toBe(true)
+    expect(p.shelfItems()).toHaveLength(2)
+  })
+})
+
+describe('the MCP server', () => {
+  let p: Production
+  let server: StudioServer
+  let cwd: string
+  let started: Production[]
+
+  beforeEach(async () => {
+    cwd = tmp()
+    p = production(cwd).p
+    started = []
+    const hub: StudioHub = {
+      byId: id => [p, ...started].find(x => x.id === id),
+      forAgent: info => [p, ...started].find(x => info.cwd?.startsWith(x.folder)),
+      start: folder => {
+        const s = production(folder).p
+        started.push(s)
+        return s
+      }
+    }
+    server = new StudioServer(hub)
+    await server.start()
+  })
+  afterEach(() => server.stop())
+
+  const info = (o: Partial<AgentInfo> = {}): AgentInfo => ({ kind: 'mcp', name: 'Tester', pid: 1, cwd, ...o })
+  const call = async (name: string, args: Record<string, unknown> = {}, who = info()) => {
+    const r = (await server.rpc({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, who)) as { result: { isError?: boolean; content: { type: string; text?: string }[] } }
+    return { error: r.result.isError, json: r.result.isError ? null : JSON.parse(r.result.content[0].text!), text: r.result.content[0].text!, content: r.result.content }
+  }
+
+  it('answers initialize, lists its tools and ignores notifications', async () => {
+    const init = (await server.rpc({ jsonrpc: '2.0', id: 0, method: 'initialize', params: { protocolVersion: '2025-03-26' } }, {})) as { result: { protocolVersion: string; serverInfo: { name: string } } }
+    expect(init.result.protocolVersion).toBe('2025-03-26')
+    expect(init.result.serverInfo.name).toBe('conduit-studio')
+    const list = (await server.rpc({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, {})) as { result: { tools: { name: string }[] } }
+    expect(list.result.tools.map(t => t.name)).toEqual(STUDIO_TOOLS.map(t => t.name))
+    expect(await server.rpc({ jsonrpc: '2.0', method: 'notifications/initialized' }, {})).toBeNull()
+  })
+
+  it('joins the agent on its first call and hands it its notes with pictures', async () => {
+    const join1 = await call('studio_join')
+    expect(join1.json.brief).toContain('Conduit Studio')
+    const agentId = join1.json.you as string
+    await p.addChange({ where: 'stage', t: 1, text: 'Bigger', now: true, to: agentId })
+    const notes = await call('studio_notes')
+    expect(notes.json.notes[0].text).toBe('Bigger')
+    expect(notes.content.some(c => c.type === 'image')).toBe(true)
+    const ack = await call('studio_ack', { id: notes.json.notes[0].id, summary: 'done' })
+    expect(ack.error).toBeFalsy()
+  })
+
+  it('starts a production in the agent folder only when asked', async () => {
+    const elsewhere = tmp()
+    expect((await call('studio_notes', {}, info({ cwd: elsewhere }))).error).toBe(true)
+    const r = await call('studio_join', { start: true, title: 'Promo' }, info({ cwd: elsewhere }))
+    expect(r.error).toBeFalsy()
+    expect(started).toHaveLength(1)
+    expect(started[0].folder).toBe(elsewhere)
+  })
+
+  it('writes the kit and fetched assets only inside the project', async () => {
+    const kit = await call('studio_kit')
+    expect(kit.json.wrote).toBe(join(cwd, 'src', KIT_FILE))
+    expect(readFileSync(kit.json.wrote, 'utf8')).toContain('attachStudio')
+    expect((await call('studio_kit', { dest: '../outside.ts' })).error).toBe(true)
+
+    mkdirSync(join(cwd, 'art'))
+    writeFileSync(join(cwd, 'art', 'bg.png'), 'pixels')
+    const pub = await call('studio_publish', { path: 'art/bg.png', title: 'Background', slot: 'Closing card' })
+    expect(pub.json.version).toBe(1)
+    expect((await call('studio_find', { query: 'closing' })).json.assets).toHaveLength(1)
+    expect((await call('studio_fetch', { slot: 'Closing card', dest: '../../x.png' })).error).toBe(true)
+    const got = await call('studio_fetch', { slot: 'Closing card', dest: 'public/card.png' })
+    expect(readFileSync(got.json.wrote, 'utf8')).toBe('pixels')
+  })
+
+  const http = (path: string, o: { method?: string; headers?: Record<string, string>; body?: string } = {}) =>
+    new Promise<{ status: number; body: string; headers: Record<string, unknown> }>((ok, fail) => {
+      const req = request({ host: '127.0.0.1', port: server.port, path, method: o.method ?? 'GET', headers: o.headers }, res => {
+        let b = ''
+        res.on('data', c => (b += c))
+        res.on('end', () => ok({ status: res.statusCode!, body: b, headers: res.headers }))
+      })
+      req.on('error', fail)
+      req.end(o.body)
+    })
+
+  it('needs its key and refuses requests from web pages', async () => {
+    const rpc = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' })
+    expect((await http('/mcp', { method: 'POST', body: rpc })).status).toBe(401)
+    expect((await http('/mcp', { method: 'POST', body: rpc, headers: { authorization: `Bearer ${server.key}`, origin: 'https://example.com' } })).status).toBe(403)
+    const r = await http('/mcp', { method: 'POST', body: rpc, headers: { authorization: `Bearer ${server.key}` } })
+    expect(r.status).toBe(200)
+    expect(JSON.parse(r.body).result).toEqual({})
+  })
+
+  it('serves a clip scene as a player page and its file, and nothing that is not a clip in the plan', async () => {
+    writeFileSync(join(cwd, 'shot.mp4'), 'video bytes')
+    writeFileSync(join(cwd, 'secret.txt'), 'no')
+    p.setPlan({ page: null, scenes: [{ id: 'shot', file: 'shot.mp4' }, { id: 'odd', file: 'secret.txt' }], music: null })
+    const page = await http(`/p/${p.id}/clip/shot?k=${server.key}&v=1`)
+    expect(page.status).toBe(200)
+    expect(page.body).toContain(`/p/${p.id}/src/shot?k=${server.key}&v=1`)
+    expect(page.headers['content-security-policy']).toContain("default-src 'none'")
+    const src = await http(`/p/${p.id}/src/shot?k=${server.key}`, { headers: { range: 'bytes=0-4' } })
+    expect(src.body).toBe('video')
+    expect((await http(`/p/${p.id}/src/odd?k=${server.key}`)).status).toBe(404)
+    expect((await http(`/p/${p.id}/src/shot`)).status).toBe(401)
+  })
+
+  it('serves production files with byte ranges and nothing outside them', async () => {
+    writeFileSync(join(p.data, 'renders', 'clip.mp4'), '0123456789')
+    const base = `/p/${p.id}/file`
+    const whole = await http(`${base}/renders/clip.mp4?k=${server.key}`)
+    expect(whole.status).toBe(200)
+    expect(whole.headers['content-type']).toBe('video/mp4')
+    const part = await http(`${base}/renders/clip.mp4?k=${server.key}`, { headers: { range: 'bytes=2-4' } })
+    expect(part.status).toBe(206)
+    expect(part.body).toBe('234')
+    expect((await http(`${base}/..%2Fstate.json?k=${server.key}`)).status).toBe(404)
+    expect((await http(`${base}/../../etc/passwd?k=${server.key}`)).status).toBe(404)
+  })
+})
+
+describe('studioFileUrl', () => {
+  const v = { folder: 'C:\\films\\promo', files: 'http://127.0.0.1:9/p/x/file?k=abc' }
+  it('maps files under the production data folder and nothing else', () => {
+    expect(studioFileUrl(v, 'C:\\films\\promo\\.conduit-studio\\cuts\\a b.mp4')).toBe('http://127.0.0.1:9/p/x/file/cuts/a%20b.mp4?k=abc')
+    expect(studioFileUrl(v, 'C:\\films\\promo\\src\\main.ts')).toBeNull()
+    expect(studioFileUrl(v, null)).toBeNull()
+  })
+})
+
+describe('the Studio window preload', () => {
+  it('names the same channels as the main process', () => {
+    const channels = (file: string, start: RegExp) => {
+      const src = readFileSync(join(__dirname, '..', file), 'utf8')
+      const block = src.slice(src.search(start)).split('}')[0]
+      return Object.fromEntries([...block.matchAll(/(\w+): '([^']+)'/g)].map(m => [m[1], m[2]]))
+    }
+    const main = channels('src/main/studio/index.ts', /export const STUDIO_IPC = \{/)
+    const preload = channels('src/preload/studio.ts', /const IPC = \{/)
+    expect(Object.keys(main).length).toBeGreaterThan(5)
+    expect(preload).toEqual(main)
+  })
+})
+
+it('keeps the bridge script in the packaged resources', () => {
+  expect(existsSync(join(__dirname, '..', 'resources', 'studio-mcp.js'))).toBe(true)
+  expect(readFileSync(join(__dirname, '..', 'electron-builder.yml'), 'utf8')).toContain('studio-mcp.js')
+})

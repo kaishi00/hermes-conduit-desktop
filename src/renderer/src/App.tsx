@@ -302,6 +302,7 @@ import { HotkeySetting } from './components/HotkeySetting'
 import { LoginItemSetting } from './components/LoginItemSetting'
 import { ReopenChatWindowsSetting } from './components/ReopenChatWindowsSetting'
 import { PcControlSetting } from './components/PcControlSetting'
+import { StudioSetting } from './components/StudioSetting'
 import { SharedBrowserSetting } from './components/SharedBrowserSetting'
 import { usePcControl, usePcControlState } from './state/pcControl'
 import { HideDockSetting } from './components/HideDockSetting'
@@ -580,7 +581,11 @@ function Shell({
   useState(() => setAvatarHost(status.url ?? ''))
   const connected = status.phase === 'open'
   const [railLayout, setRailLayout] = useState<RailLayout>(() => readRailLayout())
-  const [section, setSection] = useState<Section>(() => resolveInitialSection(reopenedSection(status.url ?? ''), railLayout))
+  const [section, setSection] = useState<Section>(() => {
+    const first = resolveInitialSection(reopenedSection(status.url ?? ''), railLayout)
+    // Studio opens a window, never a section of this one
+    return first === 'studio' ? 'chats' : first
+  })
   // A chat's Kanban task opened from its line: Tasks > Board opens it on its board.
   const [taskFocus, setTaskFocus] = useState<TaskFocus | null>(null)
   const clearTaskFocus = useCallback(() => setTaskFocus(null), [])
@@ -613,6 +618,8 @@ function Shell({
   }, [connected, status.url])
   useEffect(() => () => unloadAllPlugins(), [])
   const selectRailSection = useCallback((target: RailSection) => {
+    // Studio is a window of its own, beside the chats
+    if (target === 'studio') return window.conduit.openStudio()
     if (target === 'chats') setBotsSide(false)
     setSection(target)
   }, [])
@@ -766,6 +773,13 @@ function Shell({
   const [appsRequest, setAppsRequest] = useState<AppsRequest | null>(null)
   // The rail brand's Your Picture: Settings opens on Appearance, where it's chosen.
   const [appearanceRequest, setAppearanceRequest] = useState<number | null>(null)
+  // Conduit Studio's mode (on unless turned off), and an ask to show its switch in Settings (Studio asked for while off)
+  // starts on, as the setting does, so the rail doesn't drop Studio while the answer comes
+  const [studioOn, setStudioOn] = useState(true)
+  const [studioRequest, setStudioRequest] = useState<number | null>(null)
+  useEffect(() => {
+    void window.conduit.studioOn?.().then(setStudioOn, () => undefined)
+  }, [])
   // The Context panel's All usage: Settings opens on Usage.
   const [usageRequest, setUsageRequest] = useState<number | null>(null)
   useEffect(
@@ -860,6 +874,10 @@ function Shell({
         void tell(t('To open a Hermes in a new window, add another one in Settings > Connection.'))
     } else if (action === 'needs-you') setSection('needs')
     else if (action === 'settings') setSection('settings')
+    else if (action === 'studio-settings') {
+      setSection('settings')
+      setStudioRequest(Date.now())
+    }
     else if (action === 'shortcuts') setShortcutsOpen(open => !open)
     else if (action === 'record') {
       // The chat on screen records: a docked chat's in its own page, else this page's composer (issue 1173).
@@ -1049,8 +1067,8 @@ function Shell({
   const pageSearch = useMemo(() => ({ connected, stores: pageStores, served: livePages.own, farHosts: livePages.far }), [connected, pageStores, livePages.own, livePages.far])
   const livePagesHere = useMemo(() => ({ served: livePages.own, onAll: () => setSection('pages') }), [livePages.own])
   const visiblePinnedRail = useMemo(
-    () => pinnedRail.filter(s => (s === 'inbox' ? inbox.available : s === 'pages' ? pagesAvailable : true)),
-    [pinnedRail, inbox.available, pagesAvailable]
+    () => pinnedRail.filter(s => (s === 'inbox' ? inbox.available : s === 'pages' ? pagesAvailable : s === 'studio' ? studioOn : true)),
+    [pinnedRail, inbox.available, pagesAvailable, studioOn]
   )
   pinnedRailRef.current = visiblePinnedRail
   useEffect(() => {
@@ -1536,7 +1554,7 @@ function Shell({
       if (unpinned) {
         const fallback = fallbackAfterUnpin(section, botsSideShown, unpinned, next)
         if (fallback.botsSide !== botsSideShown) setBotsSide(fallback.botsSide)
-        if (fallback.section !== section) setSection(fallback.section)
+        if (fallback.section !== section && fallback.section !== 'studio') setSection(fallback.section)
       }
     },
     [railLayout, section, botsSideShown]
@@ -3906,6 +3924,7 @@ function Shell({
           inboxUnread={inbox.unreadCount}
           inboxAvailable={inbox.available}
           pagesAvailable={pagesAvailable}
+          studioOn={studioOn}
           needsCount={needsCount}
           onSelect={selectRailSection}
           onSettings={() => setSection('settings')}
@@ -4714,6 +4733,10 @@ function Shell({
             personPicture={personPicture}
             appearanceRequest={appearanceRequest}
             onAppearanceRequestTaken={() => setAppearanceRequest(null)}
+            studioOn={studioOn}
+            onStudioOn={setStudioOn}
+            studioRequest={studioRequest}
+            onStudioRequestTaken={() => setStudioRequest(null)}
             usageRequest={usageRequest}
             onUsageRequestTaken={() => setUsageRequest(null)}
             onNewChatWith={
@@ -4882,6 +4905,10 @@ function Settings({
   personPicture,
   appearanceRequest,
   onAppearanceRequestTaken,
+  studioOn,
+  onStudioOn,
+  studioRequest,
+  onStudioRequestTaken,
   usageRequest,
   onUsageRequestTaken,
   onNewChatWith,
@@ -4921,6 +4948,10 @@ function Settings({
   /** The rail brand's Your Picture asked for Appearance. */
   appearanceRequest: number | null
   onAppearanceRequestTaken: () => void
+  studioOn: boolean
+  onStudioOn: (on: boolean) => void
+  studioRequest: number | null
+  onStudioRequestTaken: () => void
   /** The Context panel's All usage asked for Usage (hermes-conduit issue 3847). */
   usageRequest: number | null
   onUsageRequestTaken: () => void
@@ -5073,6 +5104,15 @@ function Settings({
     setPage('capabilities')
     onAppsRequestTaken()
   }, [appsRequest, onAppsRequestTaken])
+  // Studio asked for while it is off: Browser & this computer, on its switch.
+  useEffect(() => {
+    if (studioRequest === null) return
+    setPluginPage(null)
+    opened.current = 'browser.studio'
+    setPage('browser')
+    setFound({ ids: ['browser.studio'], n: Date.now() })
+    onStudioRequestTaken()
+  }, [studioRequest, onStudioRequestTaken])
   useEffect(() => {
     if (appearanceRequest === null) return
     setPluginPage(null)
@@ -5593,6 +5633,7 @@ function Settings({
       frame(<>
         <SettingsSubpage title={t('Browser & this computer')} onBack={() => setPage('main')}>
           <PcControlSetting state={pcControlState} bots={bots} host={status.url ?? ''} />
+          <StudioSetting on={studioOn} onChange={onStudioOn} />
           <SharedBrowserSetting bots={bots} host={status.url ?? ''} />
         </SettingsSubpage>
       </>)

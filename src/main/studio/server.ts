@@ -1,0 +1,394 @@
+/**
+ * Studio's local server, on 127.0.0.1 only, behind a key written to a file
+ * only this user can read (endpoint.json in Conduit's data folder):
+ *
+ * - POST /mcp: the Studio MCP tools, as JSON-RPC. Agents reach it through
+ *   resources/studio-mcp.js, a stdio bridge any MCP client can start with
+ *   Conduit's own executable (no Node install). The bridge says who the
+ *   agent is in the x-studio-agent header; Studio joins it to the
+ *   production its folder is in.
+ * - GET /p/<id>/file/<path>: a production's renders, Cuts, frames and shelf
+ *   files, for the Studio window's players (with byte ranges, for seeking).
+ *
+ * Everything an agent can do goes through the tools: get the person's
+ * changes, close them, publish to the shelf and fetch from it, write the
+ * scene hook into its project.
+ */
+import { randomBytes, timingSafeEqual } from 'node:crypto'
+import { copyFileSync, createReadStream, existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import type { AgentKind } from '../../shared/studio'
+import { KIT_FILE, KIT_SOURCE } from './kit'
+import type { Image, Production } from './production'
+
+export interface AgentInfo {
+  kind?: AgentKind
+  name?: string
+  sessionId?: string
+  pid?: number
+  socket?: string
+  token?: string
+  version?: string
+  cwd?: string
+  machine?: string
+  /** A production id named in the agent's MCP config. */
+  production?: string
+}
+
+export interface StudioHub {
+  byId(id: string): Production | undefined
+  /** The open production whose folder holds `cwd`, else the one the person used last. */
+  forAgent(info: AgentInfo): Production | undefined
+  /** Starts a production in the agent's folder, which shows in the person's Studio at once. */
+  start(folder: string, title?: string): Production
+}
+
+const PROTOCOL = '2025-06-18'
+const MIME: Record<string, string> = {
+  '.mp4': 'video/mp4',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
+  '.m4a': 'audio/mp4',
+  '.ogg': 'audio/ogg',
+  '.flac': 'audio/flac',
+  '.json': 'application/json',
+  '.mov': 'video/quicktime',
+  '.m4v': 'video/mp4',
+  '.webm': 'video/webm',
+  '.mkv': 'video/x-matroska',
+  '.avi': 'video/x-msvideo'
+}
+
+export const STUDIO_INSTRUCTIONS =
+  'Conduit Studio: the person directing watches your scene live and sends changes on exact frames, often several at once. When told Studio changes are waiting, call studio_notes. Close each with studio_ack. Use studio_kit once to add the scene hook, studio_publish and studio_fetch for the shared shelf.'
+
+export const STUDIO_TOOLS = [
+  {
+    name: 'studio_join',
+    description:
+      'Join the Conduit Studio production this folder belongs to (done by the first Studio call; call again after a restart). Returns the brief: what the production is, how the person sees your work, and the rules. When the person asks you to make a video here and no production is open for this folder, call it with start=true to start one; it shows in their Studio at once.',
+    inputSchema: { type: 'object', properties: { start: { type: 'boolean', description: 'start a production in your working folder if there is none' }, title: { type: 'string', description: 'the production’s name, when starting one' } } }
+  },
+  {
+    name: 'studio_notes',
+    description:
+      "Get the person's open changes for you, oldest first, plus what they pinned (keep: never undo these). Notes that share a batch were decided together: read them all and work out how they affect each other before changing anything. Each has the exact time and frame, the text, the scene ranges or music range it covers, the object pointed at (a CSS selector, with the times the timeline moves it) or a pixel region, and the picture of that frame (inline, region outlined in red).",
+    inputSchema: { type: 'object', properties: {} }
+  },
+  {
+    name: 'studio_ack',
+    description:
+      'Close a note after handling it, with one line on what you changed. Studio answers with the frames around the change as they look now next to the frame the person saw: check them. done=false says you are still on it, or reopens a note the frames show is not fixed.',
+    inputSchema: { type: 'object', properties: { id: { type: 'string' }, summary: { type: 'string' }, done: { type: 'boolean' } }, required: ['id', 'summary'] }
+  },
+  {
+    name: 'studio_publish',
+    description: 'Put a finished asset (image, clip, audio) on the production shelf so the person and the other agents can find it. A new version in the same slot never replaces an approved one.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'the file, absolute or relative to your working folder' },
+        title: { type: 'string' },
+        slot: { type: 'string', description: 'what it is for, e.g. "Closing card background"; versions share a slot' },
+        note: { type: 'string' }
+      },
+      required: ['path', 'title']
+    }
+  },
+  { name: 'studio_find', description: "Look for assets on the shelf (anyone's): title, slot, version, whether the person approved it, who made it.", inputSchema: { type: 'object', properties: { query: { type: 'string' } } } },
+  {
+    name: 'studio_fetch',
+    description: 'Copy a shelf asset into your project. Defaults to the approved version, else the newest. Returns the path written.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        slot: { type: 'string', description: 'the slot or title from studio_find' },
+        version: { type: 'number' },
+        dest: { type: 'string', description: 'where in your project, e.g. public/card.png (default: public/<file> when there is a public folder)' }
+      },
+      required: ['slot']
+    }
+  },
+  { name: 'studio_status', description: 'Tell the person in one line what you are doing now.', inputSchema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] } },
+  {
+    name: 'studio_kit',
+    description: `Write the Studio scene hook (${KIT_FILE}) into your project, so the Stage can play, seek and point at your scene and Studio can render it. Call attachStudio({ dur, seek, tl }) once the timeline exists; seek(t) must draw exactly the frame at t seconds.`,
+    inputSchema: { type: 'object', properties: { dest: { type: 'string', description: `default: src/${KIT_FILE}` } } }
+  }
+] as const
+
+type Out = Record<string, unknown> & { images?: Image[] }
+
+export class StudioServer {
+  readonly key = randomBytes(24).toString('hex')
+  private server: Server | null = null
+  port = 0
+  private joined = new Map<string, string>()
+
+  constructor(private hub: StudioHub) {}
+
+  async start(endpointFile?: string): Promise<number> {
+    const server = createServer((req, res) => void this.handle(req, res).catch(e => send(res, 500, { error: String((e as Error).message) })))
+    await new Promise<void>((ok, fail) => {
+      server.once('error', fail)
+      server.listen(0, '127.0.0.1', () => ok())
+    })
+    this.server = server
+    this.port = (server.address() as { port: number }).port
+    if (endpointFile) {
+      mkdirSync(dirname(endpointFile), { recursive: true })
+      writeFileSync(endpointFile, JSON.stringify({ url: `http://127.0.0.1:${this.port}`, key: this.key, pid: process.pid }), { mode: 0o600 })
+    }
+    return this.port
+  }
+
+  stop(): void {
+    this.server?.close()
+    this.server = null
+  }
+
+  /** The base address of a production's files, key included, for the window's players. */
+  filesBase(id: string): string {
+    return `http://127.0.0.1:${this.port}/p/${encodeURIComponent(id)}/file?k=${this.key}`
+  }
+
+  private authorized(req: IncomingMessage, url: URL): boolean {
+    const given = (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '') || url.searchParams.get('k') || ''
+    const a = Buffer.from(given)
+    const b = Buffer.from(this.key)
+    return a.length === b.length && timingSafeEqual(a, b)
+  }
+
+  private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1')
+    // a page in a browser on this computer must not reach Studio: no CORS, and no request that names another origin
+    if (req.headers.origin && req.headers.origin !== 'null') return send(res, 403, { error: 'no' })
+    if (!this.authorized(req, url)) return send(res, 401, { error: 'Studio needs its key' })
+    const file = /^\/p\/([^/]+)\/file\/(.+)$/.exec(url.pathname)
+    if (req.method === 'GET' && file) return this.serveFile(req, res, decodeURIComponent(file[1]), file[2].split('/').map(decodeURIComponent).join('/'))
+    const clip = /^\/p\/([^/]+)\/(clip|src)\/([^/]+)$/.exec(url.pathname)
+    if (req.method === 'GET' && clip) {
+      const p = this.hub.byId(decodeURIComponent(clip[1]))
+      const scene = decodeURIComponent(clip[3])
+      const f = p?.clipFile(scene)
+      if (!p || !f) return send(res, 404, { error: 'no such clip' })
+      if (clip[2] === 'src') return this.serveAbs(req, res, f)
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': "default-src 'none'; media-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" })
+      res.end(clipPage(`/p/${encodeURIComponent(p.id)}/src/${encodeURIComponent(scene)}?k=${this.key}&v=${encodeURIComponent(url.searchParams.get('v') ?? '')}`, p.stageSize()))
+      return
+    }
+    if (req.method === 'POST' && url.pathname === '/mcp') {
+      const msg = JSON.parse((await body(req)) || '{}')
+      let info: AgentInfo = {}
+      try {
+        info = JSON.parse(String(req.headers['x-studio-agent'] ?? '{}')) as AgentInfo
+      } catch {
+        /* an agent that says nothing about itself is a plain MCP client */
+      }
+      const reply = await this.rpc(msg, info)
+      if (reply === null) {
+        res.writeHead(202).end()
+        return
+      }
+      return send(res, 200, reply)
+    }
+    send(res, 404, { error: 'not found' })
+  }
+
+  /** The Stage's player page for a clip scene: a production's address with the key. */
+  clipPage(id: string, scene: string): string {
+    return `http://127.0.0.1:${this.port}/p/${encodeURIComponent(id)}/clip/${encodeURIComponent(scene)}?k=${this.key}`
+  }
+
+  private serveFile(req: IncomingMessage, res: ServerResponse, id: string, rel: string): void {
+    const f = this.hub.byId(id)?.fileFor(rel)
+    if (!f) return send(res, 404, { error: 'no such file' })
+    this.serveAbs(req, res, f)
+  }
+
+  private serveAbs(req: IncomingMessage, res: ServerResponse, f: string): void {
+    const size = statSync(f).size
+    const type = MIME[extname(f).toLowerCase()] ?? 'application/octet-stream'
+    const range = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range ?? ''))
+    if (range && (range[1] || range[2])) {
+      const a = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]))
+      const b = range[1] && range[2] ? Math.min(size - 1, Number(range[2])) : size - 1
+      if (a > b || a >= size) {
+        res.writeHead(416, { 'content-range': `bytes */${size}` }).end()
+        return
+      }
+      res.writeHead(206, { 'content-type': type, 'content-length': b - a + 1, 'content-range': `bytes ${a}-${b}/${size}`, 'accept-ranges': 'bytes', 'cache-control': 'no-cache' })
+      createReadStream(f, { start: a, end: b }).pipe(res)
+      return
+    }
+    res.writeHead(200, { 'content-type': type, 'content-length': size, 'accept-ranges': 'bytes', 'cache-control': 'no-cache' })
+    createReadStream(f).pipe(res)
+  }
+
+  /** One JSON-RPC message; null for a notification. */
+  async rpc(m: { jsonrpc?: string; id?: number | string; method?: string; params?: { name?: string; arguments?: Record<string, unknown>; protocolVersion?: string } }, info: AgentInfo): Promise<object | null> {
+    const ok = (result: object) => ({ jsonrpc: '2.0', id: m.id, result })
+    if (m.id === undefined) return null
+    switch (m.method) {
+      case 'initialize':
+        return ok({ protocolVersion: m.params?.protocolVersion || PROTOCOL, capabilities: { tools: {} }, serverInfo: { name: 'conduit-studio', version: '1' }, instructions: STUDIO_INSTRUCTIONS })
+      case 'ping':
+        return ok({})
+      case 'tools/list':
+        return ok({ tools: STUDIO_TOOLS })
+      case 'tools/call': {
+        const name = m.params?.name ?? ''
+        try {
+          const out = await this.call(name, m.params?.arguments ?? {}, info)
+          const images = out.images ?? []
+          const { images: _i, ...rest } = out
+          return ok({
+            content: [{ type: 'text', text: JSON.stringify(rest, null, 1) }, ...images.flatMap(i => [{ type: 'text', text: i.caption }, { type: 'image', data: i.b64, mimeType: i.mime }])]
+          })
+        } catch (e) {
+          return ok({ isError: true, content: [{ type: 'text', text: String((e as Error).message) }] })
+        }
+      }
+      default:
+        return { jsonrpc: '2.0', id: m.id, error: { code: -32601, message: `unknown method ${m.method}` } }
+    }
+  }
+
+  private agentKey(p: Production, info: AgentInfo): string {
+    return `${p.id}:${info.sessionId ?? `${info.pid ?? ''}:${info.cwd ?? ''}:${info.name ?? ''}`}`
+  }
+
+  /** Joins the agent on its first call, and after Conduit restarted. */
+  private ensure(p: Production, info: AgentInfo, force = false): string {
+    const k = this.agentKey(p, info)
+    let id = this.joined.get(k)
+    if (force || !id || !p.touch(id)) {
+      const kind: AgentKind = info.kind ?? (info.socket || info.sessionId ? 'claude-code' : 'mcp')
+      id = p.join({ ...info, kind, name: info.name || (kind === 'claude-code' ? 'Claude' : 'Agent') }).id
+      this.joined.set(k, id)
+    }
+    return id
+  }
+
+  async call(name: string, a: Record<string, unknown>, info: AgentInfo): Promise<Out> {
+    const cwd0 = info.cwd && isAbsolute(info.cwd) ? info.cwd : null
+    let p = info.production ? this.hub.byId(info.production) : this.hub.forAgent(info)
+    const near = p && cwd0 && !relative(p.folder, cwd0).startsWith('..')
+    if (name === 'studio_join' && a.start === true && cwd0 && !near) p = this.hub.start(cwd0, typeof a.title === 'string' ? a.title : undefined)
+    if (!p) throw new Error('No Conduit Studio production is open for this folder. Call studio_join with start=true to start one here, or ask the person to open the folder in Conduit Studio.')
+    const agent = this.ensure(p, info, name === 'studio_join')
+    const cwd = info.cwd && isAbsolute(info.cwd) ? info.cwd : p.folder
+    const str = (k: string) => (typeof a[k] === 'string' ? (a[k] as string) : undefined)
+    switch (name) {
+      case 'studio_join':
+        return { production: p.title, folder: p.folder, you: agent, brief: p.brief() }
+      case 'studio_notes':
+        return p.openNotes(agent) as unknown as Out
+      case 'studio_ack': {
+        const r = await p.ack(agent, str('id') ?? '', str('summary') ?? '', a.done !== false)
+        if (!r) throw new Error(`no open note ${str('id')} for you; studio_notes lists yours`)
+        return r as unknown as Out
+      }
+      case 'studio_publish': {
+        const f = resolve(cwd, str('path') ?? '')
+        if (!existsSync(f) || !statSync(f).isFile()) throw new Error(`no such file: ${f}`)
+        const by = p.touch(agent)?.name ?? 'an agent'
+        const e = p.publish(by, f, { title: str('title') || basename(f), slot: str('slot'), note: str('note') })
+        return { id: e.id, slot: e.slot, title: e.title, version: e.version, unchanged: e.unchanged ?? false, approved: e.approved }
+      }
+      case 'studio_find': {
+        const q = (str('query') ?? '').toLowerCase()
+        return {
+          assets: p
+            .shelfItems()
+            .filter(e => !q || `${e.title} ${e.slot} ${e.note} ${e.by}`.toLowerCase().includes(q))
+            .map(e => ({ title: e.title, slot: e.slot, version: e.version, approved: e.approved, by: e.by, kind: e.kind, note: e.note || undefined }))
+        }
+      }
+      case 'studio_fetch': {
+        const e = p.pickAsset(str('slot') ?? '', typeof a.version === 'number' ? a.version : undefined)
+        if (!e) throw new Error(`nothing on the shelf called ${str('slot')}; studio_find lists what is there`)
+        const fileName = `${(e.slot || e.title).replace(/[^\w.-]+/g, '-').toLowerCase()}${extname(e.file)}`
+        const dest = resolve(cwd, str('dest') ?? (existsSync(join(cwd, 'public')) ? join('public', fileName) : fileName))
+        const inside = relative(cwd, dest)
+        if (inside.startsWith('..') || isAbsolute(inside)) throw new Error('dest must be inside your project folder')
+        mkdirSync(dirname(dest), { recursive: true })
+        copyFileSync(e.file, dest)
+        return { wrote: dest, title: e.title, version: e.version, approved: e.approved }
+      }
+      case 'studio_status':
+        p.setStatus(agent, (str('text') ?? '').slice(0, 200))
+        return { ok: true }
+      case 'studio_kit': {
+        const dest = resolve(cwd, str('dest') ?? join('src', KIT_FILE))
+        const inside = relative(cwd, dest)
+        if (inside.startsWith('..') || isAbsolute(inside)) throw new Error('dest must be inside your project folder')
+        mkdirSync(dirname(dest), { recursive: true })
+        writeFileSync(dest, KIT_SOURCE)
+        return {
+          wrote: dest,
+          next: `Import attachStudio from it in the scene's entry and call it once the timeline exists, e.g. attachStudio({ dur: tl.duration(), seek: t => { tl.pause().time(t, false) }, tl, w: 1920, h: 1080 }) (w and h: the frame's size). Give each scene its own file under a scenes${sep} folder and read the scene id from the page's ?s= parameter, so Studio can show and render each scene by itself. List the scenes in .conduit-studio${sep}cut.json, with the dev server's address: { "page": "http://127.0.0.1:5173/", "scenes": [{ "id": "intro" }], "music": null }.`
+        }
+      }
+      default:
+        throw new Error(`unknown tool ${name}`)
+    }
+  }
+}
+
+/**
+ * A clip on the Stage: a video that answers the Stage's messages as a scene
+ * page with the Studio hook does (ready, time, seek, play, pause; no objects),
+ * shown in the production's frame, letterboxed.
+ */
+function clipPage(src: string, size: { w: number; h: number }): string {
+  return `<!doctype html><meta charset="utf-8"><style>html,body{margin:0;height:100%;background:#000;overflow:hidden}video{width:100vw;height:100vh;object-fit:contain;display:block}</style>
+<video id="v" src="${src}" preload="auto" playsinline muted></video>
+<script>
+const v = document.getElementById('v'), W = ${size.w}, H = ${size.h}
+const say = m => parent.postMessage(Object.assign({ studio: '' }, m), '*')
+const time = () => say({ studio: 'time', t: v.currentTime, playing: !v.paused, ended: v.ended })
+v.addEventListener('loadedmetadata', () => say({ studio: 'ready', w: W, h: H, dur: v.duration }))
+v.addEventListener('seeked', time)
+v.addEventListener('pause', time)
+v.addEventListener('ended', time)
+v.addEventListener('error', () => say({ studio: 'error', message: 'This clip doesn’t play here (' + ((v.error && v.error.message) || 'unsupported format') + ').' }))
+const tick = () => { if (!v.paused) { time(); requestAnimationFrame(tick) } }
+v.addEventListener('play', () => requestAnimationFrame(tick))
+addEventListener('message', e => {
+  if (e.source !== parent) return
+  const m = e.data || {}
+  if (m.studioCmd === 'seek') { v.pause(); v.currentTime = Math.max(0, Math.min(v.duration || 0, +m.t || 0)) }
+  if (m.studioCmd === 'play') v.play().catch(() => {})
+  if (m.studioCmd === 'pause') v.pause()
+  if (m.studioCmd === 'objects') say({ studio: 'objects', list: [] })
+})
+</script>`
+}
+
+function send(res: ServerResponse, status: number, b: object): void {
+  if (res.headersSent) return void res.end()
+  res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(b))
+}
+
+function body(req: IncomingMessage): Promise<string> {
+  return new Promise((ok, fail) => {
+    const chunks: Buffer[] = []
+    let n = 0
+    req.on('data', (c: Buffer) => {
+      n += c.length
+      if (n > 4 << 20) {
+        fail(new Error('too big'))
+        req.destroy()
+      } else chunks.push(c)
+    })
+    req.on('end', () => ok(Buffer.concat(chunks).toString('utf8')))
+    req.on('error', fail)
+  })
+}

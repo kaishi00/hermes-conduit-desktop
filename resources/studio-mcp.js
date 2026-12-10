@@ -1,0 +1,96 @@
+// Conduit Studio's MCP server for agents on this computer: a stdio bridge to
+// Studio's local server in the running Conduit app. No dependencies; start it
+// with Conduit's own executable and ELECTRON_RUN_AS_NODE=1 (Conduit's Studio
+// page copies the whole config), or with any Node 18+.
+//
+// It tells Studio who the agent is: the Claude Code session that started it
+// (whose inbox lets Studio say "changes are waiting" at once), or a plain MCP
+// client, and the folder it works in, which picks the production.
+'use strict'
+const fs = require('node:fs')
+const os = require('node:os')
+const path = require('node:path')
+const readline = require('node:readline')
+
+const ENDPOINT = process.env.STUDIO_ENDPOINT
+const NAME = process.env.STUDIO_AGENT_NAME || ''
+const PRODUCTION = process.env.STUDIO_PRODUCTION || undefined
+
+function endpoint() {
+  try {
+    return JSON.parse(fs.readFileSync(ENDPOINT, 'utf8'))
+  } catch {
+    return null
+  }
+}
+
+function claudeSession() {
+  const dir = path.join(os.homedir(), '.claude', 'sessions')
+  const sock = process.env.CLAUDE_CODE_MESSAGING_SOCKET
+  try {
+    return { pid: process.ppid, ...JSON.parse(fs.readFileSync(path.join(dir, `${process.ppid}.json`), 'utf8')) }
+  } catch {}
+  if (sock)
+    try {
+      for (const f of fs.readdirSync(dir)) {
+        if (!f.endsWith('.json')) continue
+        const j = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'))
+        if (j.messagingSocketPath === sock) return { pid: Number(f.split('.')[0]), ...j }
+      }
+    } catch {}
+  return null
+}
+
+// the session file can appear after its MCP servers start: look again until it is found
+let found = null
+function who() {
+  const s = found || (found = claudeSession())
+  return JSON.stringify({
+    kind: process.env.STUDIO_AGENT_KIND || (s || process.env.CLAUDE_CODE_MESSAGING_SOCKET ? 'claude-code' : 'mcp'),
+    name: NAME || undefined,
+    sessionId: (s && (s.sessionId || s.id)) || undefined,
+    pid: (s && s.pid) || process.ppid,
+    version: (s && s.version) || undefined,
+    socket: process.env.CLAUDE_CODE_MESSAGING_SOCKET || undefined,
+    token: process.env.CLAUDE_CODE_MESSAGING_TOKEN || undefined,
+    cwd: process.cwd(),
+    machine: os.hostname(),
+    production: PRODUCTION
+  })
+}
+
+const send = m => process.stdout.write(JSON.stringify(m) + '\n')
+const down = 'Conduit is not running, or its Studio is off. Ask the person to open Conduit; your changes wait until then.'
+
+async function forward(m) {
+  const e = endpoint()
+  if (!e) throw new Error(down)
+  const r = await fetch(e.url + '/mcp', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${e.key}`, 'x-studio-agent': who() },
+    body: JSON.stringify(m)
+  })
+  if (r.status === 202) return null
+  if (!r.ok) throw new Error(`Studio answered ${r.status}`)
+  return r.json()
+}
+
+readline.createInterface({ input: process.stdin }).on('line', async line => {
+  let m
+  try {
+    m = JSON.parse(line)
+  } catch {
+    return
+  }
+  try {
+    const reply = await forward(m)
+    if (reply) send(reply)
+  } catch (err) {
+    if (m.id === undefined) return
+    // Conduit closed: still start, so the agent can carry on and call again later
+    if (m.method === 'initialize') send({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: (m.params && m.params.protocolVersion) || '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'conduit-studio', version: '1' }, instructions: down } })
+    else if (m.method === 'tools/list') send({ jsonrpc: '2.0', id: m.id, result: { tools: [{ name: 'studio_join', description: 'Join the Conduit Studio production (Conduit is not running right now).', inputSchema: { type: 'object', properties: {} } }] } })
+    else if (m.method === 'tools/call') send({ jsonrpc: '2.0', id: m.id, result: { isError: true, content: [{ type: 'text', text: String(err.message || err) }] } })
+    else send({ jsonrpc: '2.0', id: m.id, error: { code: -32000, message: String(err.message || err) } })
+  }
+})

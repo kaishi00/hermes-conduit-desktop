@@ -34,6 +34,8 @@ export interface SectionRailProps {
   inboxAvailable?: boolean
   /** Whether a dashboard in reach keeps Live Pages; the section stands in the rail only then. */
   pagesAvailable?: boolean
+  /** Conduit Studio's opt-in: off, Studio leaves the rail and its line in this menu points to Settings. */
+  studioOn?: boolean
   needsCount: number
   onSelect: (section: RailSection) => void
   onSettings: () => void
@@ -74,6 +76,7 @@ export function SectionRail({
   inboxUnread = 0,
   inboxAvailable = true,
   pagesAvailable = true,
+  studioOn = true,
   needsCount,
   onSelect,
   onSettings,
@@ -86,7 +89,7 @@ export function SectionRail({
   faces
 }: SectionRailProps) {
   const mac = window.conduit.platform === 'darwin'
-  const offered = (section: RailSection) => (section === 'inbox' ? inboxAvailable : section === 'pages' ? pagesAvailable : true)
+  const offered = (section: RailSection) => (section === 'inbox' ? inboxAvailable : section === 'pages' ? pagesAvailable : section === 'studio' ? studioOn : true)
   const pinned = pinnedSections(layout).filter(offered)
   const shown = shownRailSections(layout, activeSection).filter(section => offered(section) || activeSection === section)
   // Plugin pages sort among themselves under the sections, and pin and unpin like them (plugins/railOrder.ts).
@@ -353,6 +356,23 @@ export function SectionRail({
             : null}
           {menu.target ? <div className="rail-menu-sep" role="separator" /> : null}
           {layout.order.map(section => {
+            // Studio while its mode is off: the line says so and opens Settings on its switch
+            if (section === 'studio' && !studioOn)
+              return (
+                <button
+                  key={section}
+                  role="menuitem"
+                  className="rail-menu-item"
+                  onClick={() => {
+                    onSelect('studio')
+                    finishMenu()
+                  }}
+                >
+                  <span className="host-check" aria-hidden="true" />
+                  <span className="rail-menu-label">{sectionTitle(section)}</span>
+                  <span className="rail-menu-key">{t('Off · Settings')}</span>
+                </button>
+              )
             const isPinned = !layout.hidden.has(section)
             const locked = !canUnpinSection(section)
             const key = shortcutForSection(section, pinned, mac)

@@ -1,0 +1,362 @@
+/**
+ * Conduit Studio in the main process: the productions the person opened
+ * (registry.json in Conduit's data folder), FFmpeg, the local server agents
+ * reach through the MCP bridge, and the Studio window.
+ *
+ * A production is any folder with a scene project in it; Studio keeps its own
+ * files in the folder's `.conduit-studio`, so the production moves with the
+ * folder and nothing is uploaded anywhere.
+ */
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell, type IpcMainInvokeEvent } from 'electron'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { delimiter, join } from 'node:path'
+import { t } from '../../shared/i18n'
+import type { ChangeKind, Plan, ProductionEntry, StudioView, Track } from '../../shared/studio'
+import { resolvedLanguage } from '../settings'
+import { keepWindowPlace, openingPlace } from '../windowPlaces'
+import { toolVersion, type Tools } from './media'
+import { DATA_DIR, Production } from './production'
+import { localReach } from './reach'
+import { electronSceneRenderer } from './render'
+import { StudioServer, type AgentInfo } from './server'
+
+/** IPC channels of the Studio window, written out again in its sandboxed preload (src/preload/studio.ts). */
+export const STUDIO_IPC = {
+  list: 'conduit:studio-list',
+  openFolder: 'conduit:studio-open-folder',
+  open: 'conduit:studio-open',
+  forget: 'conduit:studio-forget',
+  view: 'conduit:studio-view',
+  act: 'conduit:studio-act',
+  mcpConfig: 'conduit:studio-mcp-config',
+  language: 'conduit:studio-language',
+  changed: 'conduit:studio-changed',
+  settings: 'conduit:studio-settings'
+} as const
+
+const dataDir = () => join(app.getPath('userData'), 'studio')
+const registryFile = () => join(dataDir(), 'registry.json')
+export const endpointFile = () => join(dataDir(), 'endpoint.json')
+
+// ---- FFmpeg: Conduit doesn't ship it; it finds the one on this computer
+
+let tools: Tools | null = null
+let toolsProblem: string | null = 'Looking for FFmpeg…'
+
+function candidates(name: string): string[] {
+  const exe = process.platform === 'win32' ? `${name}.exe` : name
+  const out = (process.env.PATH ?? '').split(delimiter).filter(Boolean).map(d => join(d, exe))
+  if (process.platform === 'win32') {
+    const local = process.env.LOCALAPPDATA ?? join(homedir(), 'AppData', 'Local')
+    out.push(join(local, 'Microsoft', 'WinGet', 'Links', exe))
+    const pkgs = join(local, 'Microsoft', 'WinGet', 'Packages')
+    try {
+      for (const p of readdirSync(pkgs).filter(d => /ffmpeg/i.test(d)))
+        for (const v of readdirSync(join(pkgs, p))) out.push(join(pkgs, p, v, 'bin', exe))
+    } catch {
+      /* no winget packages */
+    }
+    out.push(join('C:', 'ffmpeg', 'bin', exe), join(process.env.ProgramFiles ?? 'C:\\Program Files', 'ffmpeg', 'bin', exe))
+  } else out.push(join('/opt/homebrew/bin', exe), join('/usr/local/bin', exe), join('/usr/bin', exe))
+  return [...new Set(out)].filter(f => existsSync(f))
+}
+
+export async function findTools(): Promise<void> {
+  for (const ffmpeg of candidates('ffmpeg')) {
+    const ffprobe = ffmpeg.replace(/ffmpeg(\.exe)?$/i, m => m.replace(/ffmpeg/i, 'ffprobe'))
+    if ((await toolVersion(ffmpeg)) && (await toolVersion(ffprobe))) {
+      tools = { ffmpeg, ffprobe }
+      toolsProblem = null
+      for (const p of productions.values()) p.start()
+      return
+    }
+  }
+  tools = null
+  toolsProblem =
+    process.platform === 'win32'
+      ? 'Studio needs FFmpeg to render. Install it (winget install Gyan.FFmpeg), then reopen Studio.'
+      : process.platform === 'darwin'
+        ? 'Studio needs FFmpeg to render. Install it (brew install ffmpeg), then reopen Studio.'
+        : 'Studio needs FFmpeg to render. Install it with your package manager, then reopen Studio.'
+}
+
+// ---- productions
+
+const productions = new Map<string, Production>()
+let lastUsed: string | null = null
+let server: StudioServer | null = null
+let studioWindow: BrowserWindow | null = null
+
+function readRegistry(): ProductionEntry[] {
+  try {
+    const r = JSON.parse(readFileSync(registryFile(), 'utf8')) as ProductionEntry[]
+    return Array.isArray(r) ? r : []
+  } catch {
+    return []
+  }
+}
+
+function writeRegistry(list: ProductionEntry[]): void {
+  mkdirSync(dataDir(), { recursive: true })
+  writeFileSync(registryFile(), JSON.stringify(list, null, 1))
+}
+
+function remember(p: Production): void {
+  const list = readRegistry().filter(e => e.id !== p.id && e.folder !== p.folder)
+  writeRegistry([{ id: p.id, title: p.title, folder: p.folder, opened: Date.now() }, ...list].slice(0, 50))
+}
+
+function openProduction(folder: string): Production {
+  for (const p of productions.values()) if (p.folder === folder) return p
+  const p = new Production({ folder, tools: () => tools, renderer: electronSceneRenderer(), reach: localReach, clipPage: (id, scene) => server?.clipPage(id, scene) ?? 'about:blank' })
+  p.on('change', () => studioWindow?.webContents.send(STUDIO_IPC.changed, p.id))
+  productions.set(p.id, p)
+  remember(p)
+  if (tools) p.start()
+  return p
+}
+
+function byId(id: string): Production | undefined {
+  if (productions.has(id)) return productions.get(id)
+  const e = readRegistry().find(x => x.id === id)
+  return e && existsSync(join(e.folder, DATA_DIR)) ? openProduction(e.folder) : undefined
+}
+
+function forAgent(info: AgentInfo): Production | undefined {
+  const norm = (f: string) => (process.platform === 'win32' ? f.toLowerCase() : f).replace(/[\\/]+$/, '')
+  const cwd = info.cwd ? norm(info.cwd) : null
+  if (cwd) {
+    const open = [...productions.values()].find(p => cwd === norm(p.folder) || cwd.startsWith(norm(p.folder) + (process.platform === 'win32' ? '\\' : '/')))
+    if (open) return open
+    const known = readRegistry().find(e => cwd === norm(e.folder) || cwd.startsWith(norm(e.folder) + (process.platform === 'win32' ? '\\' : '/')))
+    if (known) return byId(known.id)
+  }
+  return lastUsed ? productions.get(lastUsed) : undefined
+}
+
+/** The MCP config an agent on this computer adds to reach Studio. */
+export function mcpConfig(productionId?: string): object {
+  const bridge = app.isPackaged ? join(process.resourcesPath, 'studio-mcp.js') : join(app.getAppPath(), 'resources', 'studio-mcp.js')
+  return {
+    mcpServers: {
+      'conduit-studio': {
+        command: process.execPath,
+        args: [bridge],
+        env: { ELECTRON_RUN_AS_NODE: '1', STUDIO_ENDPOINT: endpointFile(), ...(productionId ? { STUDIO_PRODUCTION: productionId } : {}) }
+      }
+    }
+  }
+}
+
+// ---- the window
+
+export function openStudioWindow(): void {
+  if (!server) return
+  if (studioWindow && !studioWindow.isDestroyed()) {
+    if (studioWindow.isMinimized()) studioWindow.restore()
+    studioWindow.show()
+    studioWindow.focus()
+    return
+  }
+  const place = openingPlace('studio', { width: 1440, height: 900 }, { width: 960, height: 600 })
+  const win = new BrowserWindow({
+    ...place.bounds,
+    minWidth: 960,
+    minHeight: 600,
+    show: false,
+    title: 'Conduit Studio',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#0b0d12' : '#f5f5f7',
+    autoHideMenuBar: true,
+    webPreferences: { preload: join(__dirname, '../preload/studio.js'), contextIsolation: true, sandbox: true, nodeIntegration: false }
+  })
+  studioWindow = win
+  keepWindowPlace(win, 'studio', place)
+  win.on('ready-to-show', () => (place.maximized ? win.maximize() : win.show()))
+  win.on('closed', () => (studioWindow = null))
+  // the window stays on its own page; the Stage's frame shows the scene's page; links open in the browser
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:/i.test(url)) void shell.openExternal(url)
+    return { action: 'deny' }
+  })
+  win.webContents.on('will-navigate', (ev, url) => {
+    if (url !== win.webContents.getURL()) ev.preventDefault()
+  })
+  win.webContents.on('will-frame-navigate', ev => {
+    if (!ev.isMainFrame && !/^https?:/i.test(ev.url)) ev.preventDefault()
+  })
+  if (process.env.ELECTRON_RENDERER_URL) void win.loadURL(`${process.env.ELECTRON_RENDERER_URL}/studio.html`)
+  else void win.loadFile(join(__dirname, '../renderer/studio.html'))
+}
+
+const fromStudio = (e: IpcMainInvokeEvent) => !!studioWindow && e.sender === studioWindow.webContents
+
+function view(id: string): StudioView | null {
+  const p = byId(id)
+  if (!p || !server) return null
+  lastUsed = id
+  return p.view(server.filesBase(id), toolsProblem)
+}
+
+type Act =
+  | { op: 'configure'; title?: string; sceneUrl?: string }
+  | { op: 'plan'; plan: Plan }
+  | { op: 'stage'; scene?: string; w?: number; h?: number; dur?: number }
+  | { op: 'change'; where: 'stage' | 'cut' | 'shelf'; kind?: ChangeKind; text?: string; t?: number; box?: number[] | null; object?: string | null; moves?: number[][] | null; inside?: { object: string; moves: number[][] }[] | null; cut?: string; frame?: number; range?: [number, number] | null; track?: Track; asset?: string; now?: boolean; to?: string }
+  | { op: 'change-edit'; id: string; text?: string; kind?: ChangeKind }
+  | { op: 'change-remove'; id: string }
+  | { op: 'submit'; ids: string[] | null; to: string | null }
+  | { op: 'approve-scene'; id: string; hash: string }
+  | { op: 'save-pass'; name: string }
+  | { op: 'approve-asset'; id: string }
+  | { op: 'reassign'; note: string; to: string }
+  | { op: 'forget-agent'; agent: string }
+  | { op: 'peaks'; cut: string }
+  | { op: 'hold'; t: number }
+  | { op: 'reveal' }
+  | { op: 'add-clips' }
+  | { op: 'music' }
+  | { op: 'no-music' }
+
+async function act(id: string, a: Act): Promise<unknown> {
+  const p = byId(id)
+  if (!p) throw new Error('That production is no longer open.')
+  lastUsed = id
+  switch (a.op) {
+    case 'configure':
+      return p.configure(a)
+    case 'plan':
+      return p.setPlan(a.plan)
+    case 'stage':
+      return p.setStage(a)
+    case 'change': {
+      const { op: _op, ...b } = a
+      return p.addChange(b)
+    }
+    case 'change-edit':
+      return p.editChange(a.id, a)
+    case 'change-remove':
+      return p.removeChange(a.id)
+    case 'submit':
+      return p.submit(a.ids, a.to)
+    case 'approve-scene':
+      return p.approveScene(a.id, a.hash)
+    case 'save-pass':
+      return p.savePass(a.name)
+    case 'approve-asset':
+      return p.approveAsset(a.id)
+    case 'reassign':
+      return p.reassign(a.note, a.to)
+    case 'forget-agent':
+      return p.forget(a.agent)
+    case 'peaks':
+      return p.peaksOf(a.cut)
+    case 'hold':
+      return p.holdFrame(a.t)
+    case 'reveal':
+      return shell.openPath(p.folder)
+    case 'add-clips': {
+      if (!studioWindow) return null
+      const r = await dialog.showOpenDialog(studioWindow, { defaultPath: p.folder, properties: ['openFile', 'multiSelections'], filters: [{ name: t('Video clips'), extensions: ['mp4', 'mov', 'm4v', 'webm', 'mkv', 'avi'] }] })
+      return r.canceled ? null : p.addClips(r.filePaths)
+    }
+    case 'music': {
+      if (!studioWindow) return null
+      const r = await dialog.showOpenDialog(studioWindow, { defaultPath: p.folder, properties: ['openFile'], filters: [{ name: t('Music'), extensions: ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'flac'] }] })
+      return r.canceled ? null : p.setMusic(r.filePaths[0])
+    }
+    case 'no-music':
+      return p.setMusic(null)
+  }
+}
+
+let starting: Promise<void> | null = null
+let repokeTimer: ReturnType<typeof setInterval> | null = null
+let ipcReady = false
+
+/** Starts Studio's server and services; only while the opt-in is on (Settings › Browser & this computer). */
+export function startStudio(): Promise<void> {
+  return (starting ??= (async () => {
+    const s = new StudioServer({
+      byId,
+      forAgent,
+      start: (folder, title) => {
+        const p = openProduction(folder)
+        if (title) p.configure({ title })
+        remember(p)
+        lastUsed = p.id
+        studioWindow?.webContents.send(STUDIO_IPC.changed, p.id)
+        return p
+      }
+    })
+    await s.start(endpointFile())
+    server = s
+    void findTools()
+    // a note nobody opened in two minutes gets one more poke while its agent sits idle
+    repokeTimer = setInterval(() => {
+      for (const p of productions.values()) void p.repoke().catch(() => {})
+    }, 30_000)
+    repokeTimer.unref()
+    registerStudioIpc()
+  })().catch(e => {
+    starting = null
+    throw e
+  }))
+}
+
+/** Turns Studio off: its window closes, productions save, the server stops and agents' bridges find Conduit away. */
+export async function stopStudio(): Promise<void> {
+  await starting?.catch(() => {})
+  starting = null
+  if (studioWindow && !studioWindow.isDestroyed()) studioWindow.close()
+  for (const p of productions.values()) p.close()
+  productions.clear()
+  if (repokeTimer) clearInterval(repokeTimer)
+  repokeTimer = null
+  server?.stop()
+  server = null
+  rmSync(endpointFile(), { force: true })
+}
+
+/** The Studio window's tip asks for Settings, on the switch that turns Studio off. */
+export function onStudioAsksSettings(go: () => void): void {
+  ipcMain.on(STUDIO_IPC.settings, e => {
+    if (studioWindow && e.sender === studioWindow.webContents) go()
+  })
+}
+
+function registerStudioIpc(): void {
+  if (ipcReady) return
+  ipcReady = true
+  // registered once; while Studio is off there is no window to ask, and each answers nothing
+  const live = (e: IpcMainInvokeEvent) => !!server && fromStudio(e)
+  ipcMain.handle(STUDIO_IPC.list, e => (live(e) ? readRegistry().map(r => ({ ...r, open: productions.has(r.id), missing: !existsSync(r.folder) })) : []))
+  ipcMain.handle(STUDIO_IPC.openFolder, async e => {
+    if (!live(e) || !studioWindow) return null
+    const r = await dialog.showOpenDialog(studioWindow, { properties: ['openDirectory', 'createDirectory'] })
+    if (r.canceled || !r.filePaths[0]) return null
+    return openProduction(r.filePaths[0]).id
+  })
+  ipcMain.handle(STUDIO_IPC.open, (e, id: string) => (live(e) ? (byId(id)?.id ?? null) : null))
+  ipcMain.handle(STUDIO_IPC.forget, (e, id: string) => {
+    if (!live(e)) return
+    productions.get(id)?.close()
+    productions.delete(id)
+    writeRegistry(readRegistry().filter(x => x.id !== id))
+  })
+  ipcMain.handle(STUDIO_IPC.view, (e, id: string) => (live(e) ? view(id) : null))
+  ipcMain.handle(STUDIO_IPC.act, async (e, id: string, a: Act) => {
+    if (!live(e)) return { error: 'no' }
+    try {
+      return { ok: (await act(id, a)) ?? null }
+    } catch (err) {
+      return { error: String((err as Error).message) }
+    }
+  })
+  ipcMain.handle(STUDIO_IPC.language, e => (live(e) ? resolvedLanguage() : 'en'))
+  ipcMain.handle(STUDIO_IPC.mcpConfig, (e, id?: string) => (live(e) ? JSON.stringify(mcpConfig(id), null, 2) : null))
+  app.on('before-quit', () => {
+    for (const p of productions.values()) p.close()
+    server?.stop()
+  })
+}

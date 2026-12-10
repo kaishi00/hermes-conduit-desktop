@@ -1,0 +1,50 @@
+/** What the Studio window's preload offers (src/preload/studio.ts), and small helpers its parts share. */
+import type { ChangeKind, CutState, Pass, Plan, ProductionEntry, StudioView, Track } from '@shared/studio'
+
+export type Act =
+  | { op: 'configure'; title?: string; sceneUrl?: string }
+  | { op: 'plan'; plan: Plan }
+  | { op: 'stage'; scene?: string; w?: number; h?: number; dur?: number }
+  | { op: 'change'; where: 'stage' | 'cut' | 'shelf'; kind?: ChangeKind; text?: string; t?: number; box?: number[] | null; object?: string | null; moves?: number[][] | null; inside?: { object: string; moves: number[][] }[] | null; cut?: string; frame?: number; range?: [number, number] | null; track?: Track; asset?: string; now?: boolean; to?: string }
+  | { op: 'change-edit'; id: string; text?: string; kind?: ChangeKind }
+  | { op: 'change-remove'; id: string }
+  | { op: 'submit'; ids: string[] | null; to: string | null }
+  | { op: 'approve-scene'; id: string; hash: string }
+  | { op: 'save-pass'; name: string }
+  | { op: 'approve-asset'; id: string }
+  | { op: 'reassign'; note: string; to: string }
+  | { op: 'forget-agent'; agent: string }
+  | { op: 'peaks'; cut: string }
+  | { op: 'hold'; t: number }
+  | { op: 'reveal' }
+  | { op: 'add-clips' }
+  | { op: 'music' }
+  | { op: 'no-music' }
+
+export interface StudioHost {
+  list(): Promise<(ProductionEntry & { open: boolean; missing: boolean })[]>
+  openFolder(): Promise<string | null>
+  open(id: string): Promise<string | null>
+  forget(id: string): Promise<void>
+  view(id: string): Promise<StudioView | null>
+  act(id: string, a: Act): Promise<{ ok?: unknown; error?: string }>
+  mcpConfig(id?: string): Promise<string | null>
+  language(): Promise<string>
+  /** Settings in Conduit's main window, on the switch that turns Studio off. */
+  openSettings(): void
+  onChanged(listener: (id: string) => void): () => void
+}
+
+declare global {
+  interface Window {
+    studio: StudioHost
+  }
+}
+
+export const host = (): StudioHost => window.studio
+
+/** A Cut by id: the Working or Approved Cut, or a saved pass. */
+export function cutOf(v: StudioView | null, id: string): CutState | Pass | undefined {
+  if (!v) return undefined
+  return id === 'working' || id === 'approved' ? v.cuts[id] : v.passes.find(p => p.id === id)
+}

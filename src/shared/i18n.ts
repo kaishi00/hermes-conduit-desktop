@@ -81,9 +81,14 @@ export function formatDate(at: number | Date, options: Intl.DateTimeFormatOption
   return format.format(at)
 }
 
-/** `key` in the current language, with each {name} filled from `vars`. */
+/**
+ * `key` in the current language, with each {name} filled from `vars`. A key may end in `@@context` when
+ * the same English word means something else elsewhere (Studio's `Cut@@studio`, the film, beside the
+ * Edit menu's Cut): English shows the word without it.
+ */
 export function t(key: string, vars?: Record<string, string | number>): string {
-  const text = current === 'en' ? key : (strings[key]?.[current] ?? key)
+  const english = key.includes('@@') ? key.slice(0, key.indexOf('@@')) : key
+  const text = current === 'en' ? english : (strings[key]?.[current] ?? english)
   if (!vars) return text
   return text.replace(/\{(\w+)\}/g, (whole, name: string) => (name in vars ? String(vars[name]) : whole))
 }

@@ -266,6 +266,9 @@ export interface ConduitApi {
   setAppLock(on: boolean): Promise<boolean>
   askHostAtLaunch(): Promise<boolean>
   setAskHostAtLaunch(on: boolean): Promise<boolean>
+  /** Conduit Studio's opt-in (Settings › Browser & this computer): off, its window, server and FFmpeg search don't start. */
+  studioOn(): Promise<boolean>
+  setStudioOn(on: boolean): Promise<boolean>
   /** The Mac's Hide from the Dock while every window is closed (main/dockPresence.ts); null off the Mac. */
   hideDock(): Promise<boolean | null>
   setHideDock(on: boolean): Promise<boolean | null>
@@ -618,6 +621,8 @@ export interface ConduitApi {
   naturalScroll(): Promise<boolean>
   /** Updates the sections the Mac's View menu binds to ⌘1–⌘7, in rail order. */
   setRailSections(sections: readonly RailSection[]): void
+  /** Opens Conduit Studio's window (Studio in the rail; src/main/studio). */
+  openStudio(): void
   /** A Link invite opened from another app before the window could take it, taken once. */
   takeLinkUrl(): Promise<string | null>
   /** A Link invite opened from another app while Conduit runs. */
@@ -640,9 +645,9 @@ export interface ConduitApi {
 }
 
 /** The sections in the window's leading rail. */
-export type RailSection = 'bots' | 'chats' | 'tasks' | 'pulse' | 'artifacts' | 'inbox' | 'pages' | 'needs'
+export type RailSection = 'bots' | 'chats' | 'tasks' | 'pulse' | 'artifacts' | 'inbox' | 'pages' | 'needs' | 'studio'
 
-export const DEFAULT_RAIL_SECTIONS: readonly RailSection[] = ['bots', 'chats', 'tasks', 'pulse', 'artifacts', 'inbox', 'needs', 'pages']
+export const DEFAULT_RAIL_SECTIONS: readonly RailSection[] = ['bots', 'chats', 'tasks', 'pulse', 'artifacts', 'inbox', 'needs', 'pages', 'studio']
 
 /** Commands the menu bar sends the window. */
 export type MenuAction =
@@ -674,6 +679,8 @@ export type MenuAction =
   | 'live-call-here'
   /** To a call window: the main window started a call, which takes the microphone. */
   | 'end-call'
+  /** Conduit Studio asked for while it is off: Settings, on its switch. */
+  | 'studio-settings'
 
 export interface OpenChatRequest {
   storedId: string
@@ -736,6 +743,7 @@ export const IPC = {
   navigateBack: 'conduit:navigate-back',
   naturalScroll: 'conduit:natural-scroll',
   setRailSections: 'conduit:set-rail-sections',
+  openStudio: 'conduit:open-studio',
   takeLinkUrl: 'conduit:take-link-url',
   linkUrl: 'conduit:link-url',
   callNoticeShow: 'conduit:call-notice-show',
@@ -876,6 +884,8 @@ export const IPC = {
   setAppLock: 'conduit:set-app-lock',
   askHost: 'conduit:ask-host',
   setAskHost: 'conduit:set-ask-host',
+  studioOn: 'conduit:studio-on',
+  setStudioOn: 'conduit:set-studio-on',
   linksOpenIn: 'conduit:links-open-in',
   setLinksOpenIn: 'conduit:set-links-open-in',
   hideDock: 'conduit:hide-dock',

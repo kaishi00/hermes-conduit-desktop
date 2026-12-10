@@ -85,7 +85,7 @@ export const SETTINGS_PAGES: Record<Exclude<SettingsPage, 'main'>, PageInfo> = {
   advanced: { title: () => t('Advanced'), detail: () => t('Turn limits, terminal, and tool output'), needs: 'connected' },
   // What Hermes can see & do.
   pulse: { title: () => t('Pulse'), detail: () => t('When Pulse speaks up'), needs: 'connected' },
-  browser: { title: () => t('Browser & this computer'), detail: () => t('The browser bots share with you, and control of this computer') },
+  browser: { title: () => t('Browser & this computer'), detail: () => t('The browser bots share with you, control of this computer, and Conduit Studio') },
   // People.
   multiplayer: { title: () => t('Multiplayer'), detail: () => t("Rooms with other people's agents"), needs: 'links' },
   directory: { title: () => t('Bot directory'), detail: () => t('Who can find what your bots have'), needs: 'directory' },
@@ -161,6 +161,13 @@ function drawnSettings(): IndexedSetting[] {
       page: 'browser',
       section: t('Control from Hermes'),
       terms: [t('Bots you pick can see this screen, click and type, wherever their Hermes runs')]
+    },
+    {
+      id: 'browser.studio',
+      label: t('Direct videos your agents make'),
+      page: 'browser',
+      section: t('Conduit Studio'),
+      terms: [t('Use Conduit Studio'), t('Turn off'), t('Studio'), t('Video')]
     },
     { id: 'browser.pcName', label: t('This computer’s name'), page: 'browser', section: t('Control from Hermes') },
     { id: 'browser.pcBots', label: t('Bots allowed'), page: 'browser', section: t('Control from Hermes') },

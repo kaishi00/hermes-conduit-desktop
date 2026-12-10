@@ -1,0 +1,273 @@
+/**
+ * Conduit Studio's shapes, shared by the engine (src/main/studio) and the
+ * Studio window (src/renderer/src/studio). Studio is where a person and
+ * their agents make a video together: the person watches the work live on
+ * the Stage, reviews it in the Cut, and says what they want as changes; the
+ * agents do the editing (hermes-conduit's feature map entry "Conduit Studio").
+ *
+ * The person's words are decisions, never editing operations (Eric,
+ * 2026-12-10): a selection on the Cut, the music or the Stage composes a
+ * change, collected with the others and sent together, or at once.
+ */
+
+export const STUDIO_FPS = 30
+
+/** A scene in the Cut's plan, in the scene's own frames. */
+export interface PlanScene {
+  id: string
+  /** A video clip (under the production's folder, or an absolute path) for a scene that is footage or a generated shot; none for a scene written in code. */
+  file?: string
+  in?: number
+  out?: number
+  /** Frames this scene crossfades over the one before it. */
+  xfadeIn?: number
+}
+
+export interface Plan {
+  /** The scene page's address (a dev server); Studio adds ?s=<scene id> to show one scene. */
+  page?: string | null
+  scenes: PlanScene[]
+  /** A music file under the production's folder (or an absolute path), started on the Cut's first frame. */
+  music?: string | null
+}
+
+export interface Render {
+  /** The content hash of the scene's files this render shows. */
+  hash: string
+  version: number
+  file: string
+  frames: number
+  at: number
+}
+
+export interface SceneState {
+  id: string
+  /** The scene's files now. */
+  hash: string
+  /** Counts distinct contents seen, starting at 1. */
+  version: number
+  renders: Render[]
+  /** The approved render's hash. */
+  approved: string | null
+  error: string | null
+  versionAt: number
+}
+
+export interface CutItem {
+  id: string
+  hash: string
+  version: number
+  in: number
+  out: number
+  xfadeIn: number
+  /** Working Cut only: the scene's files are newer than this render. */
+  behind?: boolean
+  broken?: boolean
+}
+
+export interface CutState {
+  key?: string
+  file?: string
+  frames?: number
+  starts?: number[]
+  items: CutItem[]
+  missing: string[]
+  at: number
+}
+
+export interface Pass extends CutState {
+  id: string
+  name: string
+}
+
+export type ChangeKind = 'change' | 'keep' | 'look'
+export type Track = 'picture' | 'music' | 'sound'
+
+/** Where a change points: what the person had selected, as they saw it. */
+export interface Anchor {
+  seenIn?: string
+  scene?: string
+  sceneVersion?: number
+  /** The scene's content hash when the change was made. */
+  sceneHash?: string
+  /** Seconds in the scene. */
+  t?: number
+  box?: number[] | null
+  object?: string | null
+  moves?: number[][] | null
+  inside?: { object: string; moves: number[][] }[] | null
+  /** Which Cut ('working', 'approved' or a pass id) and its key then. */
+  cut?: string
+  cutKey?: string
+  /** First and last frame selected in that Cut. */
+  cutFrames?: [number, number]
+  sceneParts?: ScenePart[]
+  track?: Track
+  musicRange?: [number, number]
+  musicFile?: string | null
+  asset?: { id: string; slot: string; title: string; version: number; kind: string; by: string }
+  /** The frame the person saw (a file in the production), and the last frame of a range. */
+  frame?: string | null
+  frame2?: string | null
+}
+
+export interface ScenePart {
+  scene: string
+  version: number
+  render: string
+  from_frame: number
+  to_frame: number
+}
+
+export interface Change extends Anchor {
+  id: string
+  kind: ChangeKind
+  text: string
+  created: number
+  /** draft (a change not sent yet), kept (a pin in force), parked (just looking), sent. */
+  status: 'draft' | 'kept' | 'parked' | 'sent'
+  note?: string
+  batch?: string
+}
+
+export interface Note extends Anchor {
+  id: string
+  batch?: string
+  change?: string
+  text: string
+  to: string | null
+  created: number
+  status: 'sent' | 'opened' | 'done'
+  opened?: number
+  closed?: number
+  reply?: string
+  delivery?: string
+  pokes?: number
+}
+
+export interface ShelfItem {
+  id: string
+  sha: string
+  slot: string
+  title: string
+  kind: string
+  note: string
+  by: string
+  version: number
+  approved: boolean
+  created: number
+  file: string
+  bytes: number
+}
+
+export type AgentKind = 'claude-code' | 'hermes' | 'mcp' | 'codex'
+
+export interface Agent {
+  id: string
+  name: string
+  kind: AgentKind
+  sessionId?: string
+  pid?: number
+  socket?: string
+  token?: string
+  version?: string
+  cwd?: string
+  machine?: string
+  joined: number
+  lastCall: number
+  status?: string | null
+}
+
+export interface AgentView extends Omit<Agent, 'token'> {
+  state: 'working' | 'idle' | 'waiting' | 'gone'
+  /** Whether a note reaches it at once, and why not. */
+  live: boolean
+  why: string
+}
+
+/** What the Studio window draws. Files are addresses on Studio's local server. */
+export interface StudioView {
+  id: string
+  title: string
+  folder: string
+  /** What the Stage loads now: the scene page, or a clip's player. */
+  sceneUrl: string
+  /** The scene page address code scenes are served from. */
+  page: string
+  stageScene: string | null
+  scenes: Record<string, SceneState>
+  plan: Plan
+  cuts: { working?: CutState; approved?: CutState }
+  passes: Pass[]
+  notes: Note[]
+  changes: Change[]
+  shelf: ShelfItem[]
+  agents: AgentView[]
+  log: { t: number; m: string }[]
+  queue: string[]
+  rendering: { id: string; progress: number } | null
+  /** Base address of the production's files on Studio's server, with its key. */
+  files: string
+  /** FFmpeg missing, or what else stops renders. */
+  problem: string | null
+}
+
+export interface ProductionEntry {
+  id: string
+  title: string
+  folder: string
+  opened: number
+}
+
+/** Seconds as the Studio shows them. */
+export const secs = (frame: number): string => (frame / STUDIO_FPS).toFixed(2)
+
+/** Which scene a Cut frame falls in: the last item that starts at or before it. */
+export function itemAt(cut: Pick<CutState, 'starts' | 'items'>, frame: number): { i: number; item: CutItem; offset: number } | null {
+  const starts = cut.starts ?? []
+  if (!starts.length || !cut.items.length) return null
+  let i = starts.length - 1
+  while (i > 0 && starts[i] > frame) i--
+  return { i, item: cut.items[i], offset: frame - starts[i] }
+}
+
+/** The scenes and scene frames a range of Cut frames covers (both ends included). */
+export function scenePartsOf(cut: Pick<CutState, 'starts' | 'items'>, f0: number, f1: number): ScenePart[] {
+  if (f1 < f0) [f0, f1] = [f1, f0]
+  const parts: ScenePart[] = []
+  cut.items.forEach((it, i) => {
+    const s = cut.starts?.[i] ?? 0
+    const e = s + (it.out - it.in)
+    const a = Math.max(f0, s)
+    const b = Math.min(f1, e - 1)
+    if (b >= a) parts.push({ scene: it.id, version: it.version, render: it.hash, from_frame: a - s + it.in, to_frame: b - s + it.in })
+  })
+  return parts
+}
+
+/** One line on what a change or note points at, for people and agents alike. */
+export function describeAnchor(c: Anchor): string {
+  if (c.asset) return `${c.asset.title} v${c.asset.version} from the shelf`
+  if (c.cutFrames) {
+    const [a, b] = c.cutFrames
+    const track = c.track === 'music' ? 'the music at ' : c.track === 'sound' ? 'the sound at ' : ''
+    const when = a === b ? `${secs(a)} s` : `${secs(a)}–${secs(b + 1)} s`
+    const parts = (c.sceneParts ?? []).map(p => `${p.scene} v${p.version} frames ${p.from_frame}${p.to_frame > p.from_frame ? '–' + p.to_frame : ''}`).join(', ')
+    return `${track}${when} of ${c.seenIn ?? 'the Cut'}${parts ? ` (${parts})` : ''}`
+  }
+  return `${c.object || (c.box ? 'a region' : 'the frame')} at ${(c.t ?? 0).toFixed(2)} s of ${c.scene} v${c.sceneVersion} on the Stage`
+}
+
+/** A change's status for its kind: a pin is in force at once, a look is parked, a change waits to be sent. */
+export const statusFor = (kind: ChangeKind): Change['status'] => (kind === 'keep' ? 'kept' : kind === 'look' ? 'parked' : 'draft')
+
+/** The address of one of the production's own files (a render, a Cut, a frame, a shelf asset) on Studio's server. */
+export function studioFileUrl(v: Pick<StudioView, 'folder' | 'files'>, abs: string | null | undefined): string | null {
+  if (!abs) return null
+  const norm = (p: string) => p.replace(/\\/g, '/')
+  const root = norm(v.folder).replace(/\/$/, '') + '/.conduit-studio/'
+  const f = norm(abs)
+  if (!f.startsWith(root)) return null
+  const [base, query] = v.files.split('?')
+  return `${base}/${f.slice(root.length).split('/').map(encodeURIComponent).join('/')}${query ? '?' + query : ''}`
+}
