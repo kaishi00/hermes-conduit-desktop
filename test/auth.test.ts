@@ -47,6 +47,13 @@ describe('dashboard addresses', () => {
     expect(normalizeBaseUrl('192.168.1.20:9119/')).toBe('http://192.168.1.20:9119')
     expect(normalizeBaseUrl('localhost:9119')).toBe('http://localhost:9119')
     expect(normalizeBaseUrl('100.101.5.6:9119')).toBe('http://100.101.5.6:9119')
+    expect(normalizeBaseUrl('[fd00::5]:9119')).toBe('http://[fd00::5]:9119')
+    expect(normalizeBaseUrl('[fd7a:115c:a1e0::1234]')).toBe('http://[fd7a:115c:a1e0::1234]')
+    expect(normalizeBaseUrl('[FE80::1]:9119/')).toBe('http://[fe80::1]:9119')
+    expect(normalizeBaseUrl('[::1]:9119')).toBe('http://[::1]:9119')
+    expect(normalizeBaseUrl('[2001:db8::5]:9119')).toBe('https://[2001:db8::5]:9119')
+    expect(normalizeBaseUrl('[fc::1]')).toBe('https://[fc::1]') // 00fc::, not fc00::/7
+    expect(normalizeBaseUrl('http://[2001:db8::5]:9119')).toBe('http://[2001:db8::5]:9119')
     expect(normalizeBaseUrl('https://me:pw@example.com/hermes/?x=1#y')).toBe('https://example.com/hermes')
     expect(() => normalizeBaseUrl('ftp://example.com')).toThrow(AuthError)
     expect(() => normalizeBaseUrl('  ')).toThrow('Enter your dashboard address.')
