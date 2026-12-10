@@ -2,7 +2,7 @@
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { $pluginRail, arrangePluginPages, movePluginPage, nudgePluginPage, setPluginPagePinned, setPluginRail, shownPluginPages } from '../src/renderer/src/plugins/railOrder'
+import { $pluginRail, arrangePluginPages, loadPluginRail, movePluginPage, nudgePluginPage, setPluginPagePinned, setPluginRail, shownPluginPages } from '../src/renderer/src/plugins/railOrder'
 import { parseRailLayout } from '../src/renderer/src/state/railSections'
 import { drag, place } from './pointerDrag'
 
@@ -24,15 +24,22 @@ describe("the rail's plugin buttons, in the user's order", () => {
     const rail = { order: ['p:gone', 'p:audit'], hidden: [] }
     expect(ids(arrangePluginPages(pages, rail))).toEqual(['p:audit', 'p:wiki', 'p:tides'])
     const moved = movePluginPage(rail, ['p:audit', 'p:wiki', 'p:tides'], 'p:tides', 'p:audit', 'before')
-    expect(moved.order).toEqual(['p:tides', 'p:audit', 'p:wiki', 'p:gone'])
+    expect(moved.order).toEqual(['p:gone', 'p:tides', 'p:audit', 'p:wiki'])
+  })
+
+  it('keeps an unpinned page in its slot when the others move', () => {
+    const rail = { order: ['p:wiki', 'p:tides', 'p:audit'], hidden: ['p:tides'] }
+    const moved = movePluginPage(rail, ['p:wiki', 'p:tides', 'p:audit'], 'p:wiki', 'p:audit', 'after')
+    expect(moved.order).toEqual(['p:tides', 'p:audit', 'p:wiki'])
+    expect(ids(arrangePluginPages(pages, setPluginPagePinned(moved, 'p:tides', true)))).toEqual(['p:tides', 'p:audit', 'p:wiki'])
   })
 
   it('moves one step with Move up and Move down, and not past either end', () => {
     const rail = { order: [], hidden: [] }
     const shown = ids(pages)
-    expect(ids(arrangePluginPages(pages, nudgePluginPage(rail, shown, 'p:tides', -1)))).toEqual(['p:tides', 'p:wiki', 'p:audit'])
-    expect(nudgePluginPage(rail, shown, 'p:wiki', -1)).toBe(rail)
-    expect(nudgePluginPage(rail, shown, 'p:audit', 1)).toBe(rail)
+    expect(ids(arrangePluginPages(pages, nudgePluginPage(rail, shown, shown, 'p:tides', -1)))).toEqual(['p:tides', 'p:wiki', 'p:audit'])
+    expect(nudgePluginPage(rail, shown, shown, 'p:wiki', -1)).toBe(rail)
+    expect(nudgePluginPage(rail, shown, shown, 'p:audit', 1)).toBe(rail)
   })
 
   it('hides an unpinned page, unless it is open, and pins it back', () => {
@@ -45,6 +52,12 @@ describe("the rail's plugin buttons, in the user's order", () => {
   it('keeps the order and the unpinned pages across a restart', () => {
     setPluginRail({ order: ['p:audit'], hidden: ['p:wiki'] })
     expect(JSON.parse(localStorage.getItem('conduit.pluginRail')!)).toEqual({ order: ['p:audit'], hidden: ['p:wiki'] })
+    localStorage.setItem('conduit.pluginRail', JSON.stringify({ order: ['p:audit'], hidden: ['p:wiki'] }))
+    expect(loadPluginRail()).toEqual({ order: ['p:audit'], hidden: ['p:wiki'] })
+    localStorage.setItem('conduit.pluginRail', JSON.stringify({ order: ['p:audit', 7, null], hidden: 'p:wiki' }))
+    expect(loadPluginRail()).toEqual({ order: ['p:audit'], hidden: [] })
+    localStorage.setItem('conduit.pluginRail', '{not json')
+    expect(loadPluginRail()).toEqual({ order: [], hidden: [] })
     setPluginRail({ order: [], hidden: [] })
     expect(localStorage.getItem('conduit.pluginRail')).toBeNull()
   })

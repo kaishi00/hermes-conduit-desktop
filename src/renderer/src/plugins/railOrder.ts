@@ -21,7 +21,8 @@ const EMPTY: PluginRail = { order: [], hidden: [] }
 
 const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((each): each is string => typeof each === 'string') : [])
 
-function load(): PluginRail {
+/** The kept order, read at launch; anything unreadable is an empty one. */
+export function loadPluginRail(): PluginRail {
   try {
     const kept = JSON.parse(globalThis.localStorage?.getItem(KEY) ?? 'null') as { order?: unknown; hidden?: unknown } | null
     return kept && typeof kept === 'object' ? { order: strings(kept.order), hidden: strings(kept.hidden) } : EMPTY
@@ -30,7 +31,7 @@ function load(): PluginRail {
   }
 }
 
-export const $pluginRail = atom<PluginRail>(load())
+export const $pluginRail = atom<PluginRail>(loadPluginRail())
 
 export function setPluginRail(next: PluginRail): void {
   $pluginRail.set(next)
@@ -57,22 +58,24 @@ export function shownPluginPages(pages: readonly PluginNavItem[], rail: PluginRa
   return arrangePluginPages(pages, rail).filter(page => !hidden.has(page.id) || isOpen(page))
 }
 
-/** `ids` (the shown buttons, in order) with `from` moved before or after `target`, written over the kept order. */
-export function movePluginPage(rail: PluginRail, ids: readonly string[], from: string, target: string, position: 'before' | 'after'): PluginRail {
-  if (from === target || !ids.includes(from) || !ids.includes(target)) return rail
-  const rest = ids.filter(id => id !== from)
-  const index = rest.indexOf(target) + (position === 'after' ? 1 : 0)
-  const placed = [...rest.slice(0, index), from, ...rest.slice(index)]
-  // Ids not shown now (an unpinned page, a plugin turned off) keep their place after the shown ones.
-  return { ...rail, order: [...placed, ...rail.order.filter(id => !placed.includes(id))] }
+/**
+ * `from` moved before or after `target`, both pages there now (`present`, every current page's id). The kept order
+ * takes in the present pages not placed yet, so an unpinned page, or one whose plugin is off, keeps its own slot.
+ */
+export function movePluginPage(rail: PluginRail, present: readonly string[], from: string, target: string, position: 'before' | 'after'): PluginRail {
+  if (from === target || !present.includes(from) || !present.includes(target)) return rail
+  const full = [...rail.order, ...present.filter(id => !rail.order.includes(id))]
+  const without = full.filter(id => id !== from)
+  const index = without.indexOf(target) + (position === 'after' ? 1 : 0)
+  return { ...rail, order: [...without.slice(0, index), from, ...without.slice(index)] }
 }
 
-/** One step up (-1) or down (1) among the shown buttons; the same rail when it can't move. */
-export function nudgePluginPage(rail: PluginRail, ids: readonly string[], id: string, by: -1 | 1): PluginRail {
-  const index = ids.indexOf(id)
-  const target = ids[index + by]
+/** One step up (-1) or down (1) past its neighbour among the shown buttons; the same rail when it can't move. */
+export function nudgePluginPage(rail: PluginRail, shown: readonly string[], present: readonly string[], id: string, by: -1 | 1): PluginRail {
+  const index = shown.indexOf(id)
+  const target = shown[index + by]
   if (index < 0 || target === undefined) return rail
-  return movePluginPage(rail, ids, id, target, by < 0 ? 'before' : 'after')
+  return movePluginPage(rail, present, id, target, by < 0 ? 'before' : 'after')
 }
 
 export function setPluginPagePinned(rail: PluginRail, id: string, pinned: boolean): PluginRail {
