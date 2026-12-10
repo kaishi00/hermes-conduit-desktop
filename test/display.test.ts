@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { chatDisplay, thinkingMode, toolCardsOpen, withThinking, withToolCardsOpen } from '../src/renderer/src/state/display'
+import { chatDisplay, opensThought, thinkingMode, thinkingOpen, toolCardsOpen, withThinking, withToolCardsOpen } from '../src/renderer/src/state/display'
 import { fieldValue, chatSections, withValue } from '../src/renderer/src/state/profileConfig'
 
 describe('chat display', () => {
@@ -447,5 +447,26 @@ describe('cron reports in a Bot Chat', () => {
     expect(
       fromHistory([{ role: 'user', content: turn, display_kind: 'internal_notification' }, { role: 'assistant', content: 'Want me to draft them?' }])
     ).toMatchObject([{ kind: 'cron', job: 'Proposals', acted: true }, { kind: 'assistant' }])
+  })
+})
+
+describe('Open thinking (issue 4257)', () => {
+  it('reads Conduit’s own key as the phone does: unset or unknown is When I open them', () => {
+    expect(thinkingOpen({})).toBe('never')
+    expect(thinkingOpen({ display: { conduit_open_thinking: 'sometimes' } })).toBe('never')
+    expect(thinkingOpen({ display: { conduit_open_thinking: ' Running ' } })).toBe('running')
+    expect(chatDisplay({ display: { conduit_open_thinking: 'always' } }).openThinking).toBe('always')
+  })
+  it('opens a thought on Always, or While running while its turn goes on', () => {
+    expect(opensThought('always', false)).toBe(true)
+    expect(opensThought('running', true)).toBe(true)
+    expect(opensThought('running', false)).toBe(false)
+    expect(opensThought('never', true)).toBe(false)
+  })
+  it('the Chat row reads and saves the key itself', () => {
+    const row = chatSections({})[0].fields.find(f => f.key === 'display.conduit_open_thinking')!
+    expect(fieldValue({}, row)).toBe('never')
+    expect(fieldValue({ display: { conduit_open_thinking: 'running' } }, row)).toBe('running')
+    expect(withValue({ display: { x: 1 } }, 'display.conduit_open_thinking', 'always')).toEqual({ display: { x: 1, conduit_open_thinking: 'always' } })
   })
 })

@@ -66,6 +66,59 @@ describe('a running run of steps (issue 1114)', () => {
   })
 })
 
+describe('Open thinking (issue 4257)', () => {
+  it('opens a run with a thought while its tool cards keep Open tool cards', async () => {
+    const path = '../src/renderer/src/components/Transcript.tsx'
+    const { StepRun } = (await import(/* @vite-ignore */ path)) as { StepRun: unknown }
+    const tool = (key: string) => ({ kind: 'tool', key, toolId: key, name: 'run', status: 'running', at: 0 })
+    const thought = { kind: 'thinking', key: 'r1', text: 'Look it up', streaming: true }
+    const draw = (items: unknown[], live: boolean, openThinking: string) =>
+      renderToStaticMarkup(
+        createElement(StepRun as never, {
+          row: { type: 'steps', id: 'k1', items, trailing: true },
+          live,
+          expandTools: false,
+          openWhileRunning: false,
+          openThinking,
+          summaries,
+          children: null
+        } as never)
+      )
+    expect(draw([thought, tool('t1')], true, 'running')).toContain('class="step-run open"')
+    expect(draw([thought, tool('t1')], false, 'running')).not.toContain('class="step-run open"')
+    expect(draw([thought, tool('t1')], false, 'always')).toContain('class="step-run open"')
+    expect(draw([tool('t1'), tool('t2')], true, 'always')).not.toContain('class="step-run open"')
+    expect(draw([thought, tool('t1')], true, 'never')).not.toContain('class="step-run open"')
+  })
+})
+
+describe('a thought under Open thinking (issue 4257)', () => {
+  it('opens per the choice, stays open while its turn runs with the reply streaming, and keeps a hand-made pick', async () => {
+    const path = '../src/renderer/src/components/Transcript.tsx'
+    const { Transcript } = (await import(/* @vite-ignore */ path)) as { Transcript: unknown }
+    const { DEFAULT_DISPLAY } = await import('../src/renderer/src/state/display')
+    const folds = await import('../src/renderer/src/state/foldChoices')
+    folds.forgetFolds()
+    const user = { kind: 'user', key: 'u1', text: 'Look it up' }
+    const thought = { kind: 'thinking', key: 'r1', text: 'Searching first', streaming: false }
+    const reply = { kind: 'assistant', key: 'a1', text: 'Here it is', streaming: true }
+    const draw = (items: unknown[], running: boolean, openThinking: string) =>
+      renderToStaticMarkup(
+        createElement(Transcript as never, { state: { items, running }, loading: false, error: null, chatId: 'c1', display: { ...DEFAULT_DISPLAY, openThinking } } as never)
+      )
+    const opened = (markup: string) => /<details class="thinking" open/.test(markup)
+    expect(opened(draw([user, thought], false, 'always'))).toBe(true)
+    expect(opened(draw([user, thought], false, 'never'))).toBe(false)
+    expect(opened(draw([user, thought, reply], true, 'running')), 'the reply streaming below keeps it open').toBe(true)
+    const steer = { kind: 'user', key: 'u2', text: 'Check the docs too', steer: true }
+    const queued = { kind: 'user', key: 'u3', text: 'And then this', pending: true }
+    expect(opened(draw([user, thought, steer, queued, reply], true, 'running')), 'a steer or a queued prompt is still the same turn').toBe(true)
+    expect(opened(draw([user, thought], false, 'running')), 'folds once the turn is done').toBe(false)
+    folds.rememberFold(folds.foldChatKey(undefined, 'c1'), folds.thoughtFoldKeys({ key: 'r1', text: 'Searching first' }), false)
+    expect(opened(draw([user, thought], false, 'always')), 'the reader closed it').toBe(false)
+  })
+})
+
 describe('a run or card folded by hand (foldChoices)', () => {
   beforeEach(async () => {
     const folds = await import('../src/renderer/src/state/foldChoices')
