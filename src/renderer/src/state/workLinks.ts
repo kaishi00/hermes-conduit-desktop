@@ -145,12 +145,21 @@ const LINE_MARKS = /^\s*(?:>\s?)*(?:[-*+]\s+|\d+[.)]\s+)?/
 function readsThrough(text: string, start: number, ref: string, wrapped: boolean): boolean {
   if (wrapped || namesRef(text, ref)) return false
   const before = text.slice(text.lastIndexOf('\n', start - 1) + 1, start).replace(WORK_LINK, '').replace(LINE_MARKS, '').trim()
-  return before !== '' && !/[.!?]$/.test(before)
+  // Closing emphasis after a full stop ("**Handed off.**") still ends the sentence.
+  const words = before.replace(/[*_~`]+$/, '')
+  return words !== '' && !/[.!?]$/.test(words)
+}
+
+/** Whether the link from `start` to `end` sits in a "(…)" of its own, spaces inside it allowed. */
+function wrappedAt(text: string, start: number, end: number): boolean {
+  while (text[start - 1] === ' ') start--
+  while (text[end] === ' ') end++
+  return text[start - 1] === '(' && text[end] === ')'
 }
 
 /**
  * The reply's words without its work links (and Desktop's references to them),
- * or with a link's ref where a sentence reads through it, and the links in
+ * or with the link's ref as its words where a sentence reads through it, and the links in
  * order, each workstream once; null when it has none.
  */
 export function splitWorkLinks(original: string): { text: string; links: WorkLink[] } | null {
@@ -174,17 +183,19 @@ export function splitWorkLinks(original: string): { text: string; links: WorkLin
     if (!links.some(link => link.ref === ref)) links.push({ ref, ...session })
     let start = match.index!
     let end = start + match[0].length
-    const wrapped = text[start - 1] === '(' && text[end] === ')'
-    if (readsThrough(text, start, ref, wrapped)) {
-      kept += text.slice(cursor, start) + ref
+    if (readsThrough(text, start, ref, wrappedAt(text, start, end))) {
+      // Still a link to the chat it was written for, so the words and the card open the same one.
+      kept += text.slice(cursor, start) + `[${ref}](${match[2]})`
       cursor = end
       continue
     }
     // The spaces before it go too, and the "(…)" around it once it's empty.
     while (start > cursor && text[start - 1] === ' ') start--
-    if (start > cursor && text[start - 1] === '(' && text[end] === ')') {
+    let close = end
+    while (text[close] === ' ') close++
+    if (start > cursor && text[start - 1] === '(' && text[close] === ')') {
       start--
-      end++
+      end = close + 1
       while (start > cursor && text[start - 1] === ' ') start--
     }
     kept += text.slice(cursor, start)
