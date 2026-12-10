@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import hermesNames from '../src/vendor/hermes-ui/sdk-exports.json'
 import { valueExports } from '../scripts/hermes-sdk-exports.mjs'
 
@@ -138,6 +140,26 @@ describe("Conduit's kit beside Hermes Desktop's plugin SDK", () => {
     // A name neither has is stood in for, and reported.
     expect(missing).toEqual(['Wordmark'])
     expect(kit.Wordmark).toBeTypeOf('function')
+  })
+
+  it('gives a missing namespace’s members a component that draws nothing, so its page opens', async () => {
+    const controls = (await load('controls')) as Names
+    const { kitFor } = (await load('manager')) as { kitFor: (source: string, more?: Names) => { kit: Names; missing: string[] } }
+    // Hermes' `icons` is its Tabler set (`export * as icons`); a plugin draws `icons.Zap` as an element,
+    // and an undefined member is React's "element type is invalid" instead of an open page (#1568).
+    const { kit, missing } = kitFor('import { icons } from "@hermes/plugin-sdk"', controls)
+    expect(missing).toEqual(['icons'])
+    const icons = kit.icons as () => unknown
+    const Zap = (icons as unknown as Record<string, unknown>).Zap
+    expect(Zap).toBeTypeOf('function')
+    expect(renderToStaticMarkup(createElement(Zap as () => null, { size: 14, className: 'size-4' }))).toBe('')
+    // One component per name, so a page that reads it again draws the same type.
+    expect((icons as unknown as Record<string, unknown>).Zap).toBe(Zap)
+    // Called as a function, the stand-in itself still answers nothing (a hook, a formatter).
+    expect(icons()).toBeUndefined()
+    // Never a thenable: a stand-in handed to a promise resolves to itself, not to a wait.
+    expect((icons as unknown as Record<string, unknown>).then).toBeUndefined()
+    expect(await Promise.resolve(icons)).toBe(icons)
   })
 
   it("reads a module's value exports, and leaves its types out", () => {
