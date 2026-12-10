@@ -286,6 +286,9 @@ import { loadPins, newPin, pinsOfChat, savePins, withoutChat, type PinnedReply }
 import { PinnedRepliesSheet, type PinControls } from './components/PinnedReplies'
 import { loadMarks, saveMarksSoon, toggleStar, isStarred, isUnread as isRowUnread, showsUnread, projectChatUnread as projectChatUnreadIn, type ChatMarks } from './state/chatMarks'
 import { BADGE_MODE_EVENT, badgeCount, badgeImage, badgeWaitingIds, loadBadgeMode, type BadgeMode } from './state/appBadge'
+import { LIST_HIDING_EVENT, unreadListedIds } from './state/listedChats'
+import { hiddenNow, projectIndex, readHiddenProjects } from './state/hiddenProjects'
+import { hiddenSourcesReader } from './state/hiddenSources'
 import { AppBadgeSetting } from './components/AppBadgeSetting'
 import { readRowFor, useOpenChatRead } from './state/openChatRead'
 import { isDone, useChatDone } from './state/chatDone'
@@ -3096,14 +3099,32 @@ function Shell({
     window.addEventListener(BADGE_MODE_EVENT, follow)
     return () => window.removeEventListener(BADGE_MODE_EVENT, follow)
   }, [])
+  const [listHiding, setListHiding] = useState(0)
+  useEffect(() => {
+    const follow = () => setListHiding(n => n + 1)
+    window.addEventListener(LIST_HIDING_EVENT, follow)
+    return () => window.removeEventListener(LIST_HIDING_EVENT, follow)
+  }, [])
   const badge = useMemo(() => {
     // A live request's stored id: the chat on screen's, a chat this window opened (chats), else a waiting row's.
     const storedOf = (id: string) => (id === chat.liveId ? chat.storedId : chats.current.get(id)?.storedId)
     const requestIds = requests.flatMap(r => (r.sessionId ? [r.sessionId] : []))
     const badgeWaiting = badgeWaitingIds(waitingIds, requestIds, storedOf, waiting.rows, otherWaiting)
-    const unreadIds = (listedRows ?? []).filter(row => showsUnread(marks, row, row.id === readRow?.id)).map(row => row.id)
+    // Only what the list's Unread shows (state/listedChats, issue 4295): its scope, less what Show in All, Filter ›
+    // Projects and Filter › Sources leave out, so the number never counts a chat the list doesn't show.
+    // Another dashboard's profile on screen is a look elsewhere: this dashboard's list still counts as it stands.
+    const scope = { profile: chatProfile, botNames, leftOut: readLeftOut() }
+    const projects = projectFilter?.list
+    const hiding = {
+      projects: projectFilter ? hiddenNow(readHiddenProjects(markHost, projectFilter.profile), projects) : new Set<string>(),
+      projectsIndex: projectIndex(projects),
+      sources: hiddenSourcesReader(),
+      host: markHost
+    }
+    const unreadIds = unreadListedIds(listedRows, scope, hiding, row => showsUnread(marks, row, row.id === readRow?.id))
     return badgeCount(badgeMode, needsCount, badgeWaiting, unreadIds)
-  }, [badgeMode, needsCount, waitingIds, requests, chat.liveId, chat.storedId, waiting.rows, otherWaiting, listedRows, marks, readRow])
+    // listHiding: read Show in All and the filters' choices again once the list changes one.
+  }, [badgeMode, needsCount, waitingIds, requests, chat.liveId, chat.storedId, waiting.rows, otherWaiting, listedRows, marks, readRow, chatProfile, botNames, projectFilter, markHost, listHiding])
   // The dashboard windows' own Hermes' share (a window per Hermes, stage 2b), which the main window draws with its own.
   const [windowsBadge, setWindowsBadge] = useState(0)
   useEffect(() => (DASHBOARD_WINDOW ? undefined : window.conduit.onWindowsBadge?.(setWindowsBadge)), [])
