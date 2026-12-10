@@ -234,11 +234,35 @@ describe('clip scenes', () => {
     expect(n.scene_ranges[1].clip_from_s).toBe(+(n.scene_ranges[1].from_frame / 30).toFixed(3))
   }, 30_000)
 
+  it('says once when a clip can\'t be read yet, then gives it a version once it can', async () => {
+    const folder = tmp()
+    const { p } = production(folder)
+    // a folder named like a video: it exists, but reading it fails
+    mkdirSync(join(folder, 'busy.mp4'))
+    p.setPlan({ page: null, scenes: [{ id: 'shot', file: 'busy.mp4' }], music: null })
+    for (let i = 0; i < 50 && !p.view('', null).log.some(l => l.m.includes("can't read busy.mp4 yet")); i++) await new Promise(r => setTimeout(r, 20))
+    p.rescan()
+    p.rescan()
+    await settle()
+    expect(p.view('', null).log.filter(l => l.m.includes("can't read busy.mp4 yet"))).toHaveLength(1)
+    expect(p.view('', null).scenes.shot?.hash).toBeFalsy()
+    // the generator finishes: the file is there now, and changed, so it's read without waiting out the retry
+    rmSync(join(folder, 'busy.mp4'), { recursive: true })
+    writeFileSync(join(folder, 'busy.mp4'), 'done')
+    p.rescan()
+    for (let i = 0; i < 50 && !p.view('', null).scenes.shot?.hash; i++) await new Promise(r => setTimeout(r, 20))
+    expect(p.view('', null).scenes.shot.hash).toBeTruthy()
+  })
+
   it('says when a clip scene names a file that isn\'t there', () => {
     const { p } = production()
     p.setPlan({ page: null, scenes: [{ id: 'shot', file: 'gone.mp4' }], music: null })
     p.rescan()
     expect(p.view('', null).log.filter(l => l.m.includes('no video file at gone.mp4'))).toHaveLength(1)
+    // taken out of the plan and put back, still missing: said again
+    p.setPlan({ page: null, scenes: [], music: null })
+    p.setPlan({ page: null, scenes: [{ id: 'shot', file: 'gone.mp4' }], music: null })
+    expect(p.view('', null).log.filter(l => l.m.includes('no video file at gone.mp4'))).toHaveLength(2)
   })
 
   it('keeps the plan\'s scene page when the first scene is a clip', async () => {

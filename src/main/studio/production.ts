@@ -111,7 +111,10 @@ export class Production extends EventEmitter {
   private watcher: FSWatcher | null = null
   private fileHash = new Map<string, [number, number, string]>()
   private hashing = new Set<string>()
-  private unreadable = new Set<string>()
+  /** Clip files whose read failed: how many times, and when to try again (sooner if the file changes). */
+  private unreadable = new Map<string, { n: number; at: number; mtime: number }>()
+  /** Clip scenes whose plan names no video file there, said once each. */
+  private missingClips = new Set<string>()
   private queue: string[] = []
   private job: { id: string; progress: number } | null = null
   private building: Record<string, { run: Promise<void> | null; again: boolean }> = {}
@@ -386,17 +389,22 @@ export class Production extends EventEmitter {
     const c = this.fileHash.get(f)
     if (c && c[0] === st.mtimeMs && c[1] === st.size) return c[2]
     if (this.hashing.has(f)) return null
+    const u = this.unreadable.get(f)
+    if (u && u.mtime === st.mtimeMs && Date.now() < u.at) return null
     this.hashing.add(f)
     const h = createHash('sha1')
     createReadStream(f)
       .on('data', b => h.update(b))
       .on('error', e => {
-        // a clip still being written (busy on Windows) or briefly unreadable: say so and read it again shortly
+        // a clip still being written (busy on Windows) or briefly unreadable: say so once and read it again,
+        // 3 s later, then less and less often (up to a minute) for a file that stays unreadable; at once if it changes
         this.hashing.delete(f)
         if (this.closed) return
-        if (!this.unreadable.has(f)) this.log(`can't read ${basename(f)} yet: ${e.message}`)
-        this.unreadable.add(f)
-        setTimeout(() => !this.closed && this.rescan(), 3000).unref?.()
+        const n = (this.unreadable.get(f)?.n ?? 0) + 1
+        if (n === 1) this.log(`can't read ${basename(f)} yet: ${e.message}`)
+        const wait = Math.min(60_000, 3000 * 2 ** (n - 1))
+        this.unreadable.set(f, { n, at: Date.now() + wait, mtime: st.mtimeMs })
+        setTimeout(() => !this.closed && this.rescan(), wait).unref?.()
       })
       .on('end', () => {
         this.hashing.delete(f)
@@ -430,12 +438,14 @@ export class Production extends EventEmitter {
     const all = [...new Set([...this.plan().scenes.map(s => s.id), this.s.stage.scene].filter((x): x is string => !!x))]
     const out: Record<string, string> = {}
     // a clip scene is its file at the production's frame size; its picture is the whole of it
+    // a scene taken out of the plan says so again if it comes back still missing
+    for (const id of this.missingClips) if (!all.includes(id) || !this.isClip(id)) this.missingClips.delete(id)
     for (const id of all.filter(x => this.isClip(x))) {
       const f = this.clipFile(id)
       // a plan naming a file that isn't there (or isn't a video) says so once, rather than the scene just never appearing
-      if (!f && !this.unreadable.has(id)) this.log(`${id}: no video file at ${this.plan().scenes.find(x => x.id === id)?.file}`)
-      if (!f) this.unreadable.add(id)
-      else this.unreadable.delete(id)
+      if (!f && !this.missingClips.has(id)) this.log(`${id}: no video file at ${this.plan().scenes.find(x => x.id === id)?.file}`)
+      if (!f) this.missingClips.add(id)
+      else this.missingClips.delete(id)
       const h = f && this.clipSum(f)
       if (h) out[id] = this.clipVersion(h)
     }
