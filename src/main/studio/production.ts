@@ -110,6 +110,7 @@ export class Production extends EventEmitter {
   private watcher: FSWatcher | null = null
   private fileHash = new Map<string, [number, number, string]>()
   private hashing = new Set<string>()
+  private unreadable = new Set<string>()
   private queue: string[] = []
   private job: { id: string; progress: number } | null = null
   private building: Record<string, { run: Promise<void> | null; again: boolean }> = {}
@@ -388,9 +389,17 @@ export class Production extends EventEmitter {
     const h = createHash('sha1')
     createReadStream(f)
       .on('data', b => h.update(b))
-      .on('error', () => this.hashing.delete(f))
+      .on('error', e => {
+        // a clip still being written (busy on Windows) or briefly unreadable: say so and read it again shortly
+        this.hashing.delete(f)
+        if (this.closed) return
+        if (!this.unreadable.has(f)) this.log(`can't read ${basename(f)} yet: ${e.message}`)
+        this.unreadable.add(f)
+        setTimeout(() => !this.closed && this.rescan(), 3000).unref?.()
+      })
       .on('end', () => {
         this.hashing.delete(f)
+        this.unreadable.delete(f)
         if (this.closed) return
         this.fileHash.set(f, [st.mtimeMs, st.size, h.digest('hex')])
         this.rescan()
