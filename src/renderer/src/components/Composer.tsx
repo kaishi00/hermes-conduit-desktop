@@ -856,8 +856,9 @@ export function Composer({
 
   // `host.composer` reaches this box while it shows the main window's chat or the one beside it (plugins/composerBus.ts).
   const busSessions = pluginSessions?.filter(Boolean).join('\n')
-  const bus = useRef({ text, disabled, submitFromPlugin, setText, setCaret })
-  bus.current = { text, disabled, submitFromPlugin, setText, setCaret }
+  // The ids live with the send, so an address and the chat it sends from never come from different renders.
+  const bus = useRef({ text, disabled, submitFromPlugin, setText, setCaret, sessions: busSessions })
+  bus.current = { text, disabled, submitFromPlugin, setText, setCaret, sessions: busSessions }
   const surfaceRef = useRef<ComposerSurface | null>(null)
   useEffect(() => {
     if (busSessions === undefined) return
@@ -870,11 +871,12 @@ export function Composer({
       })
     }
     const surface: ComposerSurface = {
-      sessions: () => (busSessions ? busSessions.split('\n') : []),
+      sessions: () => (bus.current.sessions ? bus.current.sessions.split('\n') : []),
       primary: pluginPrimary,
       visible: () => {
         const el = area.current
-        return !!el && el.isConnected && !el.closest('[hidden], [inert]')
+        // A chat covered by a docked one is display:none, not hidden: checkVisibility sees both.
+        return !!el && el.isConnected && !el.closest('[hidden], [inert]') && (typeof el.checkVisibility !== 'function' || el.checkVisibility())
       },
       getDraft: () => bus.current.text,
       setDraft: words => place(words, words.length),
@@ -890,6 +892,8 @@ export function Composer({
     }
     surfaceRef.current = surface
     const leave = joinComposerBus(surface)
+    // Rebuilt while the caret is in it (a resumed chat's id landing): still the box last typed in.
+    if (area.current && document.activeElement === area.current) noteComposerFocus(surface)
     return () => {
       leave()
       surfaceRef.current = null

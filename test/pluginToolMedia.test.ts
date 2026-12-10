@@ -55,6 +55,18 @@ describe('a claim on a tool', () => {
     warn.mockRestore()
   })
 
+  it('warns once for a claim on a tool no package registered, but only once the owners are read', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const claims = toolMediaClaims([renderer('core:r', ['web_search'])])
+    expect(claimFor(claims, 'web_search', [], packageOf, false)).toBeNull()
+    expect(warn).not.toHaveBeenCalled()
+    expect(claimFor(claims, 'web_search', owners, packageOf)).toBeNull()
+    expect(claimFor(claims, 'web_search', owners, packageOf)).toBeNull()
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('no package registered'))
+    warn.mockRestore()
+  })
+
   it('skips renderers with no render or no tools', () => {
     expect(toolMediaClaims([renderer('a:r', 'sound_fx_generate'), renderer('b:r', ['x'], 'no'), renderer('c:r', [7])])).toEqual([])
   })
@@ -114,6 +126,9 @@ describe('a reply’s file drawn by its plugin', () => {
     act(() => $contributions.set([renderer('sound:card', ['sound_fx_generate'], () => null)]))
     await settle()
     expect(element.querySelector('.file-card')).not.toBeNull()
+    act(() => $contributions.set([renderer('sound:card', ['sound_fx_generate'], () => false)]))
+    await settle()
+    expect(element.querySelector('.file-card')).not.toBeNull()
     act(() => $contributions.set([renderer('sound:card', ['sound_fx_generate'], () => { throw new Error('nope') })]))
     await settle()
     expect(element.querySelector('.file-card')).not.toBeNull()
@@ -121,5 +136,18 @@ describe('a reply’s file drawn by its plugin', () => {
     expect(element.querySelector('[data-plugin-tool-media]')).toBeNull()
     quiet.mockRestore()
     warn.mockRestore()
+  })
+
+  it('draws a claimed picture on its own, the pictures before it still one mosaic', async () => {
+    const items = [tool('t1', 'terminal', '/out/a.png /out/b.png /out/d.png'), tool('t2', 'sound_fx_generate', '/out/c.png'), reply('r1', '')]
+    const text = 'MEDIA:/out/a.png\nMEDIA:/out/b.png\nMEDIA:/out/c.png\nMEDIA:/out/d.png'
+    await show(items, text)
+    expect(element.querySelectorAll('.reply-mosaic')).toHaveLength(1)
+    act(() => $contributions.set([renderer('sound:card', ['sound_fx_generate'], () => createElement('b', { className: 'spectrum' }, 'c'))]))
+    await show(items, text)
+    expect(element.querySelector('[data-plugin-tool-media="sound:card"] .spectrum')).not.toBeNull()
+    const mosaics = element.querySelectorAll('.reply-mosaic')
+    expect(mosaics).toHaveLength(1)
+    expect(mosaics[0]!.compareDocumentPosition(element.querySelector('[data-plugin-tool-media]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 })

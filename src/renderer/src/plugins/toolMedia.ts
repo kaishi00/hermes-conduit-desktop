@@ -184,18 +184,19 @@ const warned = new Set<string>()
 
 /**
  * The first claim on `tool` whose plugin is the desktop half of the package that owns it. A matching claim from any
- * other plugin (a core tool, another package's, a standalone desktop plugin) is refused, with one warning.
+ * other plugin (a core tool, another package's, a standalone desktop plugin) is refused, with one warning once the
+ * owners are known (`known`: read at least once).
  */
-export function claimFor(claims: readonly ToolMediaClaim[], tool: string, owners: readonly ToolOwner[], packageOf: (pluginId: string) => string | null): ToolMediaClaim | null {
+export function claimFor(claims: readonly ToolMediaClaim[], tool: string, owners: readonly ToolOwner[], packageOf: (pluginId: string) => string | null, known = true): ToolMediaClaim | null {
   const owner = owners.find(each => each.tools.has(tool)) ?? null
   for (const claim of claims) {
     if (!claim.tools.some(pattern => claimMatches(pattern, tool))) continue
     const pkg = packageOf(claim.pluginId)
     if (owner && pkg && owner.names.has(pkg)) return claim
     const note = `${claim.key}\n${tool}`
-    if (owner && !warned.has(note)) {
+    if ((owner || known) && !warned.has(note)) {
       warned.add(note)
-      console.warn(`[plugin ${claim.pluginId}] its media renderer claims ${tool}, a tool its package didn't register: refused`)
+      console.warn(`[plugin ${claim.pluginId}] its media renderer claims ${tool}, a tool ${owner ? 'its package didn’t register' : 'no package registered'}: refused`)
     }
   }
   return null
@@ -254,6 +255,11 @@ export function toolOwners(profile = 'default'): ToolOwner[] {
     load(profile)
   }
   return entry.list ?? []
+}
+
+/** The profile's owners have been read at least once. */
+export function toolOwnersKnown(profile = 'default'): boolean {
+  return !!owners.get(profile)?.list
 }
 
 /** A claimed tool has no owner yet: read again later. */

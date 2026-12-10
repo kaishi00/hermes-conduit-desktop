@@ -118,23 +118,38 @@ export function withSpokenCards(markdown: string): string {
     markdown,
     d => (d.name === BOARD || isPulseLine(d) ? '' : claims.has(d.name.toLowerCase()) ? said : t('(There’s a card here for Hermes Desktop.)')),
     (text, glued) =>
-      (hermesDirectives(text, glued) ?? [text]).map(part => (typeof part === 'string' ? part : claims.has(part.name) ? said : part.source)).join('')
+      (hermesDirectives(text, glued) ?? [text]).map(part => (typeof part === 'string' ? part : claims.has(part.name.toLowerCase()) ? said : part.source)).join('')
   )
 }
 
 /** The plugin's Pulse line, well formed: drawn as a line, never as a card or said. */
 const isPulseLine = (d: Directive) => d.name === PULSE_ADDED && !!pulseAdded(d.attributes)
 
-/** Every directive outside fences and code spans, replaced; `text` gets the words between them (glued: right after one). */
+/** Fences (backticks or tildes) and code spans of any width: what speech leaves as written, as the drawing does. */
+const CODE = /(`{3,}[\s\S]*?`{3,}|~{3,}[\s\S]*?~{3,}|``[\s\S]*?``|`[^`\n]*`)/
+/** Lines the drawing keeps as text (KEEPS_TEXT): a quote, a table row, indented code. */
+const TEXT_LINE = /^(?: {4}|\t|\s*>|\s*\|)/
+
+/**
+ * Every directive outside code, quotes, table rows and indented code, replaced; `text` gets the words between them
+ * (glued: right after one).
+ */
 function replaceOutsideCode(markdown: string, replace: (d: Directive) => string, text: (words: string, glued: boolean) => string = words => words): string {
   return markdown
-    .split(/(```[\s\S]*?```|`[^`\n]*`)/)
+    .split(CODE)
     .map((part, i) =>
       i % 2
         ? part
-        : segments(part)
-            .map((s, at, all) => (typeof s === 'string' ? text(s, at > 0 && typeof all[at - 1] !== 'string') : replace(s)))
-            .join('')
+        : part
+            .split('\n')
+            .map(line =>
+              TEXT_LINE.test(line)
+                ? line
+                : segments(line)
+                    .map((s, at, all) => (typeof s === 'string' ? text(s, at > 0 && typeof all[at - 1] !== 'string') : replace(s)))
+                    .join('')
+            )
+            .join('\n')
     )
     .join('')
 }

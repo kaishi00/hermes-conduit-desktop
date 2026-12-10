@@ -9,7 +9,7 @@ import { readDataUrlPath } from '../state/gatewayPictures'
 import { mediaKind } from '../state/media'
 import { baseName } from '../state/text'
 import type { TranscriptItem } from '../state/transcript'
-import { $toolMediaClaims, $toolOwnersRead, claimFor, claimMatches, effectiveCall, mimeOf, noteUnownedTool, packageOf, producingCall, toolOwners, type ProducingCall, type ToolMediaClaim } from '../plugins/toolMedia'
+import { $toolMediaClaims, $toolOwnersRead, claimFor, claimMatches, effectiveCall, mimeOf, noteUnownedTool, packageOf, producingCall, toolOwners, toolOwnersKnown, type ProducingCall, type ToolMediaClaim } from '../plugins/toolMedia'
 
 /** The chat a reply sits in, kept current on the one object so a delta doesn't draw every reply again. */
 export interface MediaChat {
@@ -59,7 +59,8 @@ function Drawn({ claim, call, path, profile, sessionId, fallback }: { claim: Too
     [path, profile]
   )
   const drawn = claim.render({ file, toolName: call.toolName, toolCallId: call.toolCallId, args: call.args, result: call.result, sessionId, fallback }) as ReactNode
-  return <>{drawn ?? fallback}</>
+  // Nothing drawn (null, undefined, false, an empty string) keeps the card.
+  return <>{drawn === null || drawn === undefined || drawn === false || drawn === '' ? fallback : drawn}</>
 }
 
 export interface ToolMediaScope {
@@ -84,7 +85,7 @@ export function toolMediaFor({ claims, chat, key }: ToolMediaScope, path: string
   const call = effectiveCall(found)
   if (!claims.some(claim => claim.tools.some(pattern => claimMatches(pattern, call.toolName)))) return null
   const owners = toolOwners(chat.profile)
-  const claim = claimFor(claims, call.toolName, owners, packageOf)
+  const claim = claimFor(claims, call.toolName, owners, packageOf, toolOwnersKnown(chat.profile))
   // A claimed tool nobody owns yet (an MCP server still connecting): ownership is read again in a while.
   if (!claim && !owners.some(owner => owner.tools.has(call.toolName))) noteUnownedTool(chat.profile)
   return claim ? { claim, call, chat } : null
@@ -93,10 +94,12 @@ export function toolMediaFor({ claims, chat, key }: ToolMediaScope, path: string
 /** `fallback` (Conduit's card or picture), or the owning plugin's renderer in its place. */
 export function PluginToolMedia({ path, fallback }: { path: string; fallback: ReactNode }) {
   const media = toolMediaFor(useToolMediaScope(), path)
+  // A renderer that threw tries again for another file or a new render.
+  const tryKey = useMemo(() => ({}), [path, media?.claim.render])
   if (!media) return <>{fallback}</>
   return (
     <div className="hp-surface plugin-tool-media" data-plugin-tool-media={media.claim.key}>
-      <FallBack name={media.claim.pluginId} fallback={fallback} resetOn={media.claim.render}>
+      <FallBack name={media.claim.pluginId} fallback={fallback} resetOn={tryKey}>
         <Drawn claim={media.claim} call={media.call} path={path} profile={media.chat.profile} sessionId={media.chat.sessionId} fallback={fallback} />
       </FallBack>
     </div>
