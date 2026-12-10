@@ -51,7 +51,7 @@ import { barOrder, pinFor, pinForPassage, pinnedWhole, refreshed, resolved } fro
 import { delivery, inbound, teammateName, teammateReplies } from '../state/teammateMessages'
 import { ask } from '../state/dialogs'
 import { Orb } from './Orb'
-import { FoldChat, foldChatKey, foldChoice, noteFoldToggle, rememberFold, useFoldChat } from '../state/foldChoices'
+import { FoldChat, foldChatKey, foldChoice, foldKeys, noteFoldToggle, rememberFold, runFoldKeys, useFoldChat } from '../state/foldChoices'
 
 export interface MessageMenuItem {
   label: string
@@ -1110,8 +1110,8 @@ const Item = memo(function Item({
       return (
         <details
           className="card-details"
-          open={foldChoice(foldChat, item.key) ?? !!expandTools}
-          onToggle={e => noteFoldToggle(foldChat, item.key, e.currentTarget.open, !!expandTools)}
+          open={foldChoice(foldChat, foldKeys(item.key, item.toolId)) ?? !!expandTools}
+          onToggle={e => noteFoldToggle(foldChat, foldKeys(item.key, item.toolId), e.currentTarget.open, !!expandTools)}
         >
           <summary className="card">{head}</summary>
           {item.args ? (
@@ -1200,8 +1200,13 @@ export function StepRun({
   const explain = live ? undefined : summaries.explain(row.items)
   // The reader's pick, kept for the chat (foldChoices), else Settings > Chat's Open tool cards.
   const foldChat = useFoldChat()
-  const foldKey = `steps:${row.id}`
+  const foldKey = runFoldKeys(row.id, row.items)
   const [choice, setChoice] = useState<boolean | null>(() => foldChoice(foldChat, foldKey) ?? null)
+  // A run that began with thoughts gets its tool call's key once a call joins: keep the pick under it too.
+  const foldKeyText = foldKey.join(' ')
+  useEffect(() => {
+    if (choice !== null) rememberFold(foldChat, foldKey, choice)
+  }, [foldKeyText])
   const open = choice ?? ((live && openWhileRunning) || expandTools)
   const count = t('{count} steps', { count: String(row.items.length) })
   const time = live ? null : spanText(span(row.items), locale())

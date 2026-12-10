@@ -110,6 +110,48 @@ describe('a run or card folded by hand (foldChoices)', () => {
     expect(folds.foldChoice(chat, 'row-1')).toBe(true)
   })
 
+  it("finds a live run's pick under its history row key, by its tool call's id", async () => {
+    const path = '../src/renderer/src/components/Transcript.tsx'
+    const { StepRun } = (await import(/* @vite-ignore */ path)) as { StepRun: unknown }
+    const folds = await import('../src/renderer/src/state/foldChoices')
+    folds.forgetFolds()
+    const step = (key: string, toolId: string) => ({ kind: 'tool', key, toolId, name: 'run', status: 'running', at: 0 })
+    const chat = folds.foldChatKey('default', 'chat-a')
+    const draw = (rowId: string, ids: [string, string]) =>
+      renderToStaticMarkup(
+        createElement(
+          folds.FoldChat.Provider,
+          { value: chat },
+          createElement(StepRun as never, {
+            row: { type: 'steps', id: rowId, items: [step(rowId, ids[0]), step(`${rowId}-2`, ids[1])], trailing: true },
+            live: true,
+            expandTools: false,
+            openWhileRunning: true,
+            summaries,
+            children: null
+          } as never)
+        )
+      )
+    // Folded live, under the stream's key.
+    folds.rememberFold(chat, folds.runFoldKeys('tool-live-1', [step('tool-live-1', 'call_abcdef123456') as never]), false)
+    // The chat opened again draws the run from history, under another key.
+    expect(draw('row-7', ['call_abcdef123456', 'call_zyxwvu654321'])).toContain('class="step-run"')
+    // A numbered id repeats across turns, so it never carries a pick.
+    folds.rememberFold(chat, folds.runFoldKeys('tool-live-2', [step('tool-live-2', 'functions.run:0') as never]), false)
+    expect(draw('row-9', ['functions.run:0', 'functions.run:1'])).toContain('class="step-run open"')
+  })
+
+  it('a chat read again stays among those kept', async () => {
+    const folds = await import('../src/renderer/src/state/foldChoices')
+    folds.forgetFolds()
+    folds.rememberFold('first', 'k', false)
+    for (let i = 0; i < folds.FOLD_CHAT_LIMIT - 1; i++) folds.rememberFold(`chat-${i}`, 'k', false)
+    expect(folds.foldChoice('first', 'k')).toBe(false)
+    folds.rememberFold('newest', 'k', false)
+    expect(folds.foldChoice('first', 'k')).toBe(false)
+    expect(folds.foldChoice('chat-0', 'k')).toBeUndefined()
+  })
+
   it('keeps only the most recent chats', async () => {
     const folds = await import('../src/renderer/src/state/foldChoices')
     folds.forgetFolds()
