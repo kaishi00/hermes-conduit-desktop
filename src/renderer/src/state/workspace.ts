@@ -249,7 +249,7 @@ export function replyFilePath(href: string | null | undefined): string | null {
   const raw = text.split(/[?#]/)[0] ?? ''
   if (!raw) return null
   const path = decoded(raw)
-  if (path.startsWith('//')) return null
+  if (path.startsWith('//') || path.startsWith('\\')) return null
   // A scheme is no path (`mailto:`, `node:`), though a drive letter is not one.
   if (/^[a-z][a-z0-9+.-]*:/i.test(path) && !/^[A-Za-z]:[\\/]/.test(path)) return null
   if (path.length > 512 || path.includes('://') || /[\r\n]/.test(path)) return null
@@ -273,7 +273,8 @@ export function replyFilePath(href: string | null | undefined): string | null {
 export function replyPicturePath(src: string | null | undefined): string | null {
   const path = replyFilePath(src)
   if (path) return path
-  const text = (src ?? '').trim()
+  // The picture's gate cuts a `#` or a `?` as the link rule does, then reads the name as looksLikePath reads it.
+  const text = (src ?? '').trim().split(/[?#]/)[0]?.trim() ?? ''
   return text && looksLikePath(text) ? text : null
 }
 

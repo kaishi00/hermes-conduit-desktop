@@ -98,11 +98,15 @@ describe('file paths in replies', () => {
     // A rooted path needs no letters and no file type (`/2024/12/25`), and an escaped `//` is still no file.
     expect(replyFilePath('/2024/12/25')).toBe('/2024/12/25')
     expect(replyFilePath('%2F%2Fexample.com%2Fa.md')).toBeNull()
+    expect(replyFilePath(String.raw`\\nas\share\a.md`)).toBeNull()
     // A picture's gate stays as wide as a link's was before its destination needed a known type (issue 1809).
     const { replyPicturePath } = await import('../src/renderer/src/state/workspace')
     for (const picture of ['shots/shot.bmp', 'shot.tiff', 'docs/design.md'])
       expect([picture, replyPicturePath(picture)]).toEqual([picture, picture])
     expect(replyPicturePath('file:///Users/me/shot.png')).toBe('/Users/me/shot.png')
+    // A `#` or a `?` after the name isn't part of it here either.
+    expect(replyPicturePath('scans/scan.bmp?v=2')).toBe('scans/scan.bmp')
+    expect(replyPicturePath('docs/diagram.tiff#page=2')).toBe('docs/diagram.tiff')
     for (const picture of ['https://example.com/a.png', '', undefined])
       expect([picture, replyPicturePath(picture)]).toEqual([picture, null])
   })

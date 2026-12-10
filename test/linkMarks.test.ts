@@ -211,9 +211,10 @@ describe('a link that names a file on the host', () => {
   })
 
   it('reads a relative picture with an unlisted type as its alt text too, never an image from this computer', async () => {
-    await render('![the scan](scans/scan.bmp) and ![the other](shot.tiff)')
+    await render('![the scan](scans/scan.bmp) and ![the other](shot.tiff) and ![decorated](scans/scan.bmp?v=2)')
     expect(host.querySelector('img')).toBeNull()
     expect(host.textContent).toContain('the scan')
     expect(host.textContent).toContain('the other')
+    expect(host.textContent).toContain('decorated')
   })
 })
