@@ -11,8 +11,14 @@ import { t } from '@shared/i18n'
  * `inline` is for a piece drawn inside a control (a bar item's label or icon): its notice is a mark with the message as
  * its tooltip, since a Try again button can't sit inside another button.
  */
-export class PluginBoundary extends Component<{ name: string; what?: string; inline?: boolean; children: ReactNode }, { error: Error | null }> {
+export class PluginBoundary extends Component<
+  { name: string; what?: string; inline?: boolean; /** Another value here (a new render from the plugin) gets a fresh try: an inline mark has no Try again. */ resetOn?: unknown; children: ReactNode },
+  { error: Error | null }
+> {
   state = { error: null as Error | null }
+  componentDidUpdate(before: { resetOn?: unknown }) {
+    if (this.state.error && before.resetOn !== this.props.resetOn) this.setState({ error: null })
+  }
   static getDerivedStateFromError(error: Error) {
     return { error }
   }
@@ -23,7 +29,12 @@ export class PluginBoundary extends Component<{ name: string; what?: string; inl
     if (!this.state.error) return this.props.children
     if (this.props.inline)
       return (
-        <span className="hp-state-inline codicon codicon-warning" title={`${t('This part of the {name} plugin stopped working', { name: this.props.name })}: ${this.state.error.message}`} />
+        <span
+          className="hp-state-inline codicon codicon-warning"
+          role="img"
+          aria-label={t('This part of the {name} plugin stopped working', { name: this.props.name })}
+          title={`${t('This part of the {name} plugin stopped working', { name: this.props.name })}: ${this.state.error.message}`}
+        />
       )
     return (
       <div className="hp-state hp-state-error" role="alert">
