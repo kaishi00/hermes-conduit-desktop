@@ -111,6 +111,26 @@ const SECOND_OF_SILENCE = () => (secondOfSilence ||= btoa('\0'.repeat(32_000)))
 export class QwenLiveError extends Error {}
 
 /**
+ * Qwen ended a quiet session (issue 4307): DashScope closes one after 300 s
+ * in which nothing it counts as activity happened (error
+ * `response_idle_timeout`, then close 1007). A new session is what fixes
+ * it, so the call reconnects instead of failing.
+ */
+export class QwenIdleClose extends Error {}
+
+/** Qwen's idle close, from its `error` event (issue 4307). */
+export const isIdleTimeoutEvent = (event: Row) => ((event.error ?? {}) as Row).code === 'response_idle_timeout'
+
+/**
+ * How long a call may go without a reply or a settings update before the
+ * adapter sends its settings again: DashScope ends a session after 300 s of
+ * that (issue 4307), and neither microphone audio nor silence counts. The
+ * reporter measured a repeated `session.update` keeping one open; a
+ * `response.create` would make the model speak.
+ */
+export const KEEPALIVE_MS = 120_000
+
+/**
  * Turns the Gemini call's frames into Qwen events (`send`) and Qwen's events
  * into Gemini frames (`receive`). A reply is asked for (`response.create`)
  * only when none is running and no function call waits on its answer.
@@ -122,12 +142,23 @@ export class QwenAdapter {
   private pendingTools = new Set<string>()
   private toolNames = new Map<string, string>()
   private deliveredTools = new Set<string>()
+  /** The session.update sent at setup, sent again to keep a quiet call open. */
+  private settings: Row | null = null
+  private setUp = false
+  private userSpeaking = false
+  /** The last reply or settings update, by `now`. */
+  private lastActivity: number
+  /** Keepalive session.updates whose `session.updated` hasn't come: theirs isn't a new setup. */
+  private keepaliveAcks = 0
 
   constructor(
     private readonly voice: string,
     private readonly emit: (event: Row) => void,
-    private readonly eventId: () => string = () => crypto.randomUUID()
-  ) {}
+    private readonly eventId: () => string = () => crypto.randomUUID(),
+    private readonly now: () => number = Date.now
+  ) {
+    this.lastActivity = now()
+  }
 
   private out(event: Row) {
     this.emit({ ...event, event_id: this.eventId() })
@@ -142,12 +173,32 @@ export class QwenAdapter {
     if (!this.wantsResponse || this.activeResponse || this.pendingTools.size) return
     this.wantsResponse = false
     this.activeResponse = true
+    this.lastActivity = this.now()
     this.out({ type: 'response.create' })
+  }
+
+  /**
+   * Sends the call's settings again when it has gone `KEEPALIVE_MS` without a
+   * reply or settings update, so Qwen doesn't end it as idle (issue 4307):
+   * a quiet user, a muted microphone or a long Hermes job. Never while a
+   * reply runs or the user is speaking. True when it sent them.
+   */
+  keepAlive(): boolean {
+    const now = this.now()
+    if (!this.settings || !this.setUp || this.activeResponse || this.userSpeaking || now - this.lastActivity < KEEPALIVE_MS) return false
+    this.lastActivity = now
+    this.keepaliveAcks += 1
+    this.out(this.settings)
+    return true
   }
 
   /** One frame the Gemini call would send. */
   send(frame: Row): void {
-    if (frame.setup && typeof frame.setup === 'object') return this.out(sessionUpdate(frame.setup as Row, this.voice))
+    if (frame.setup && typeof frame.setup === 'object') {
+      this.settings = sessionUpdate(frame.setup as Row, this.voice)
+      this.lastActivity = this.now()
+      return this.out(this.settings)
+    }
     const input = frame.realtimeInput as Row | undefined
     if (input && typeof input === 'object') {
       const audio = str((input.audio as Row | undefined)?.data)
@@ -209,10 +260,17 @@ export class QwenAdapter {
     let mapped: Row | null = null
     switch (event.type) {
       case 'session.updated':
+        // A keepalive's answer: the session was set up already.
+        if (this.keepaliveAcks > 0) {
+          this.keepaliveAcks -= 1
+          break
+        }
+        this.setUp = true
         mapped = { setupComplete: {} }
         break
       case 'response.created':
         this.activeResponse = true
+        this.lastActivity = this.now()
         break
       case 'response.audio.delta': {
         const audio = str(event.delta)
@@ -232,7 +290,11 @@ export class QwenAdapter {
       }
       case 'input_audio_buffer.speech_started':
         this.wantsResponse = false
+        this.userSpeaking = true
         mapped = { serverContent: { interrupted: true } }
+        break
+      case 'input_audio_buffer.speech_stopped':
+        this.userSpeaking = false
         break
       case 'response.output_item.added': {
         const item = (event.item ?? {}) as Row
@@ -265,6 +327,7 @@ export class QwenAdapter {
       }
       case 'response.done': {
         this.activeResponse = false
+        this.lastActivity = this.now()
         // A cancelled response can end before a call's arguments arrive: no one can answer that call.
         for (const id of [...this.pendingTools]) if (!this.deliveredTools.has(id)) this.pendingTools.delete(id)
         for (const id of [...this.toolNames.keys()]) if (!this.deliveredTools.has(id)) this.toolNames.delete(id)
@@ -274,6 +337,7 @@ export class QwenAdapter {
         break
       }
       case 'error':
+        if (isIdleTimeoutEvent(event)) throw new QwenIdleClose('Qwen ended a quiet session')
         throw new QwenLiveError('Qwen Live request failed. Check the model, workspace and quota.')
     }
     return mapped ? JSON.stringify(mapped) : null
