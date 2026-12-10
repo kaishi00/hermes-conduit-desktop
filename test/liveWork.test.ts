@@ -49,7 +49,7 @@ describe('a chat’s turn running in the gateway, on hermes dashboard', () => {
 
   it('puts a forwarded send at the back of the line until the next read', () => {
     const row = forwardedRow('adm-9', 'did you start them?', parseLiveWork({ queued: [{ admission_id: 'a', status: 'queued', sequence: 4 }] }).queued)
-    expect(row).toMatchObject({ admissionId: 'adm-9', text: 'did you start them?', status: 'queued', sequence: 5, readOnly: true })
+    expect(row).toMatchObject({ admissionId: 'adm-9', text: 'did you start them?', status: 'queued', sequence: 5, readOnly: true, automated: false })
   })
 
   it('brings the oldest forwarded message back at the turn the dashboard relays without naming it', () => {

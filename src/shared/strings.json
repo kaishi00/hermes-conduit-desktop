@@ -59489,20 +59489,20 @@
     "zh-Hans": "管理",
     "zh-Hant": "管理"
   },
-  "Opens the whole queue.": {
-    "de": "Öffnet die ganze Warteschlange.",
-    "es": "Abre toda la cola.",
-    "fr": "Ouvre toute la file d’attente.",
-    "id": "Membuka seluruh antrean.",
-    "it": "Apre tutta la coda.",
-    "ja": "キュー全体を開きます。",
-    "ko": "대기열 전체를 엽니다.",
-    "pl": "Otwiera całą kolejkę.",
-    "pt-BR": "Abre a fila inteira.",
-    "ru": "Открывает всю очередь.",
-    "tr": "Kuyruğun tamamını açar.",
-    "zh-Hans": "打开整个队列。",
-    "zh-Hant": "打開整個佇列。"
+  "Opens the waiting messages.": {
+    "de": "Öffnet die wartenden Nachrichten.",
+    "es": "Abre los mensajes en espera.",
+    "fr": "Ouvre les messages en attente.",
+    "id": "Membuka pesan yang menunggu.",
+    "it": "Apre i messaggi in attesa.",
+    "ja": "待機中のメッセージを開きます。",
+    "ko": "대기 중인 메시지를 엽니다.",
+    "pl": "Otwiera oczekujące wiadomości.",
+    "pt-BR": "Abre as mensagens em espera.",
+    "ru": "Открывает ожидающие сообщения.",
+    "tr": "Bekleyen mesajları açar.",
+    "zh-Hans": "打开等待中的消息。",
+    "zh-Hant": "打開等待中的訊息。"
   },
   "Queued Messages": {
     "de": "Wartende Nachrichten",
