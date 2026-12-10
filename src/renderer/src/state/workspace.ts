@@ -204,10 +204,32 @@ function decoded(text: string): string {
   }
 }
 
+/** File types a link's destination may name, as the phone's list (`WorkspaceFiles.fileTypes`): a relative link needs one. */
+const KNOWN_FILE_TYPES = new Set([
+  'md', 'markdown', 'txt', 'rtf', 'pdf', 'csv', 'tsv', 'json', 'jsonl', 'yaml', 'yml', 'toml', 'ini', 'xml',
+  'html', 'htm', 'css', 'scss', 'js', 'mjs', 'cjs', 'ts', 'tsx', 'jsx', 'py', 'rb', 'go', 'rs', 'swift', 'kt',
+  'java', 'c', 'h', 'cpp', 'hpp', 'cs', 'php', 'sh', 'zsh', 'bash', 'sql', 'lua', 'r', 'ipynb', 'log',
+  'png', 'jpg', 'jpeg', 'gif', 'webp', 'heic', 'svg', 'mp3', 'm4a', 'wav', 'mp4', 'mov', 'zip', 'tar', 'gz',
+  'docx', 'xlsx', 'pptx', 'key', 'pages', 'numbers', 'env', 'conf', 'cfg', 'lock', 'vue', 'svelte', 'dart'
+])
+
+/** Endings that make a link's first part a web host (`example.com/…`), not a folder, as the phone reads them. */
+const WEB_SUFFIXES = new Set(['com', 'org', 'net', 'io', 'dev', 'app', 'ai', 'co', 'edu', 'gov', 'me', 'info', 'uk', 'de'])
+
+/** Whether a path's first part is a web host (`example.com/a.html` is a site written without its scheme). */
+function startsWithWebHost(path: string): boolean {
+  const first = path.split('/')[0] ?? ''
+  if (!first.includes('.') || first.startsWith('.')) return false
+  const ending = first.slice(first.lastIndexOf('.') + 1).toLowerCase()
+  return WEB_SUFFIXES.has(ending)
+}
+
 /**
- * The path on the host a reply's link names, as the phone reads its Markdown links (issue 1809, #1814): a path
- * looksLikePath names, or a `file://` URL of this computer (`file:///…`, `file://localhost/…`, a Windows
- * `file:///C:/…`); anything else, such as a web or mail link, an anchor, or another machine's `file://`, is no file.
+ * The path on the host a reply's link names, as the phone reads its Markdown links (issue 1809, #1814): a `file://`
+ * URL of this computer (`file:///…`, `file://localhost/…`, a Windows `file:///C:/…`), or a destination without a
+ * scheme that reads as a path on the host — rooted (a leading `/`, `~/`, `./`, `../` or a drive), or relative with a
+ * file type the app knows and a first part that isn't a web host (`example.com/a.html`). Anything else, such as a
+ * web or mail link, an anchor, or another machine's `file://`, is no file.
  */
 export function replyFilePath(href: string | null | undefined): string | null {
   const text = (href ?? '').trim()
@@ -223,10 +245,22 @@ export function replyFilePath(href: string | null | undefined): string | null {
     const local = /^\/[A-Za-z]:[\\/]/.test(path) ? path.slice(1) : path
     return local && local !== '/' ? local : null
   }
-  const path = decoded(text)
+  // A `#L12` or a `?` after the file isn't part of its name; a `#`, a `?` or a `//` on its own names no file.
+  const raw = text.split(/[?#]/)[0] ?? ''
+  if (!raw || raw.startsWith('//')) return null
+  const path = decoded(raw)
   // A scheme is no path (`mailto:`, `node:`), though a drive letter is not one.
   if (/^[a-z][a-z0-9+.-]*:/i.test(path) && !/^[A-Za-z]:[\\/]/.test(path)) return null
-  return looksLikePath(path) ? path : null
+  if (path.length > 512 || path.includes('://') || /[\r\n]/.test(path) || !/[A-Za-z]/.test(path)) return null
+  // A rooted path is a file as written, whatever it ends in.
+  if (/^(\/|~\/|\.{1,2}\/|[A-Za-z]:[\\/])/.test(path)) return path
+  // A relative one needs a file type the app knows, so `[guide](guide)` and `[site](example.com)` stay links of their own.
+  const name = path.split(/[\\/]/).pop() ?? ''
+  const type = /\.([A-Za-z][A-Za-z0-9]{0,9})$/.exec(name)?.[1]?.toLowerCase() ?? ''
+  if (!type || !KNOWN_FILE_TYPES.has(type) || name.length <= type.length + 1) return null
+  // `example.com/a.html` is a site written without its scheme, as on the phone.
+  if (path.includes('/') && startsWithWebHost(path)) return null
+  return path
 }
 
 /** A path from a reply as the host has it: a relative one is in the chat's folder. */

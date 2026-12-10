@@ -56,6 +56,7 @@ describe('file paths in replies', () => {
     const { replyFilePath } = await import('../src/renderer/src/state/workspace')
     for (const path of [
       'docs/design.md',
+      'report.xlsx',
       '~/notes.md',
       './build.sh',
       '/Users/me/design.md',
@@ -63,6 +64,8 @@ describe('file paths in replies', () => {
       'C:\\site\\index.html'
     ])
       expect([path, replyFilePath(path)]).toEqual([path, path])
+    // A `#L12` after the file isn't part of its name.
+    expect(replyFilePath('docs/design.md#L10')).toBe('docs/design.md')
     // A `file://` URL of this computer is the path it holds, its escapes undone and its drive freed of the leading slash.
     expect(replyFilePath('file:///Users/me/design.md')).toBe('/Users/me/design.md')
     expect(replyFilePath('file://localhost/Users/me/design.md')).toBe('/Users/me/design.md')
@@ -71,7 +74,8 @@ describe('file paths in replies', () => {
     // A fragment or a query names no file, and an escaped `#` is still one.
     expect(replyFilePath('file:///Users/me/report.xlsx#page=3')).toBe('/Users/me/report.xlsx')
     expect(replyFilePath('file:///Users/me/a%23b.png')).toBe('/Users/me/a#b.png')
-    // A web or mail link, an anchor, an owner/repo name, another machine's file and an empty address name no file.
+    // A web or mail link, an anchor, an owner/repo name, another machine's file and an empty address name no file;
+    // nor does a bare domain, a site written without its scheme, a relative name with no known file type or a folder.
     for (const link of [
       'https://example.com/a.md',
       'http://example.com',
@@ -79,6 +83,12 @@ describe('file paths in replies', () => {
       '#a-heading',
       'owner/repo',
       'github.com/a/b',
+      'example.com',
+      'example.com/a.html',
+      '//example.com/a.md',
+      'guide',
+      'docs/',
+      'a/b/c',
       'file://nas/share/a.md',
       'file:///',
       ''
