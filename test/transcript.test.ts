@@ -338,14 +338,10 @@ describe('sending', () => {
     expect(state.items[state.turnFrom ?? -1]).toMatchObject({ kind: 'user', key: 'u-typed' })
   })
 
-  it('marks no other bubble when the failed send has left the transcript', () => {
-    const state = failPendingUser(voiceThenTyped(), 'Not connected to Hermes.', 'u-gone')
-    expect(state.items).toMatchObject([
-      { kind: 'user', key: 'u-voice' },
-      { kind: 'user', key: 'u-typed', pending: true },
-      { kind: 'notice', tone: 'error', text: 'Not sent: Not connected to Hermes.' }
-    ])
-    expect(withdrawPendingUser(voiceThenTyped(), 'u-gone').items).toHaveLength(2)
+  it('changes nothing when the failed send is not in this transcript (another chat is shown)', () => {
+    const shown = voiceThenTyped()
+    expect(failPendingUser(shown, 'Not connected to Hermes.', 'u-gone')).toBe(shown)
+    expect(withdrawPendingUser(shown, 'u-gone')).toBe(shown)
   })
 })
 

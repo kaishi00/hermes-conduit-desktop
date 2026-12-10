@@ -1180,25 +1180,27 @@ function sentUserIndex(state: TranscriptState, key?: string): number {
   return state.items.map(i => i.kind === 'user' && i.pending).lastIndexOf(true)
 }
 
-/** A pending message taken back whole: its words went back to the composer, so it leaves the transcript. */
+/**
+ * A sent message taken back whole: its words went back to the composer, so its bubble (pending, or confirmed by an
+ * earlier turn's start) leaves the transcript.
+ */
 export function withdrawPendingUser(state: TranscriptState, key?: string): TranscriptState {
   const index = sentUserIndex(state, key)
   if (index < 0) return state
-  // A pending row taken back above the turn boundary moves the boundary up with it.
+  // A row taken back above the turn boundary moves the boundary up with it.
   const turnFrom = state.turnFrom === undefined || state.turnFrom <= index ? state.turnFrom : state.turnFrom - 1
   return { ...state, items: state.items.filter((_, i) => i !== index), turnFrom }
 }
 
 /**
- * A send that failed: the reason goes under its bubble. Its bubble gone, the reason still shows, at the end,
- * marking no other send's bubble.
+ * A send that failed: the reason goes under its bubble. Its bubble not here (another chat is shown now: the
+ * transcript is the one on screen), nothing changes, so neither another send's bubble nor another chat gets it.
  */
 export function failPendingUser(state: TranscriptState, error: string, key?: string): TranscriptState {
-  const notice: TranscriptItem = { kind: 'notice', key: nextKey('n'), text: `Not sent: ${error}`, tone: 'error' }
   const index = sentUserIndex(state, key)
-  if (index < 0) return key === undefined ? state : { ...state, items: [...state.items, notice] }
+  if (index < 0) return state
   const items = [...state.items]
-  items.splice(index + 1, 0, notice)
+  items.splice(index + 1, 0, { kind: 'notice', key: nextKey('n'), text: `Not sent: ${error}`, tone: 'error' })
   items[index] = { ...(items[index] as UserItem), pending: false }
   // A notice put in above the turn boundary (a bubble an earlier turn's start confirmed) moves the boundary down.
   const turnFrom = state.turnFrom === undefined || state.turnFrom <= index ? state.turnFrom : state.turnFrom + 1
