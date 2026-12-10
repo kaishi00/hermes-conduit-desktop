@@ -284,6 +284,17 @@ export function Composer({
   const outSends = useRef(new Set<{ key: string }>())
   // The claim already taken, by its key: a later return to this chat never carries another chat's draft into it.
   const takenClaim = useRef<string | null>(null)
+  // Where a draft went when its key changed (a New Chat's send made the chat, or a roster read named its bot), so what
+  // answers later for the old key finds it.
+  const movedKeys = useRef(new Map<string, string>())
+  const followKey = (key: string) => {
+    let at = key
+    for (let hops = 0; movedKeys.current.has(at) && hops < 8; hops++) at = movedKeys.current.get(at)!
+    return at
+  }
+  // The chats whose send is waiting on the plugins: one such send per chat, and another chat shown in this composer
+  // can still send.
+  const pluginsReading = useRef(new Set<string>())
   useEffect(() => {
     recorder.cancel()
     // A send from a New Chat made the chat: what waits here, and the sends still out, belong to the chat now, and the
@@ -301,6 +312,9 @@ export function Composer({
       carried = composerDrafts.carry(from, storeKey)
       carryHistory(from, storeKey)
       for (const out of outSends.current) if (out.key === from) out.key = storeKey
+      // A send waiting on the plugins, or an attach entry still answering, follows the draft too.
+      movedKeys.current.set(from, storeKey)
+      if (pluginsReading.current.delete(from)) pluginsReading.current.add(storeKey)
     }
     if (taking) takenClaim.current = draftClaim.key
     const kept = carried ?? composerDrafts.peek(storeKey)
@@ -734,9 +748,6 @@ export function Composer({
       held.current.mounted = false
     }
   }, [])
-  // The chats whose send is waiting on the plugins: one such send per chat, and another chat shown in this composer
-  // can still send.
-  const pluginsReading = useRef(new Set<string>())
   function send() {
     if (!canSend) return
     const problem = attachments.length ? (checkAttachments?.(attachments) ?? null) : null
@@ -757,8 +768,9 @@ export function Composer({
     void runComposerMiddleware(contributions, { text })
       .catch(() => ({ text }))
       .then(next => {
-        pluginsReading.current.delete(asked.storeKey)
-        if (next && stillTheDraftAsked(asked, held.current)) sendWords(next.text)
+        const key = followKey(asked.storeKey)
+        pluginsReading.current.delete(key)
+        if (next && stillTheDraftAsked({ ...asked, storeKey: key }, held.current)) sendWords(next.text)
       })
       .catch(error => console.error('[composer] a send after the plugins read it failed', error))
   }
@@ -785,6 +797,10 @@ export function Composer({
         // The words are back in the box, so their note goes (the next line is pinned by offScreenCallRefusal.test.ts).
         if (noted && sendDidNotGo(went)) forgetSent(out.key, text)
         if (sendDidNotGo(went)) composerDrafts.giveBack(out.key, sent)
+      }, () => {
+        // A send that threw on its way gave nothing back: its words go back to its chat, as a refused one's do.
+        outSends.current.delete(out)
+        composerDrafts.giveBack(out.key, sent)
       })
     }
     setText('')
@@ -1344,7 +1360,7 @@ export function Composer({
               // An entry may answer after a wait: its words join the draft as it is by then, and only in the chat it was
               // clicked from.
               const now = held.current
-              if (!now.mounted || now.storeKey !== storeKey) return
+              if (!now.mounted || now.storeKey !== followKey(storeKey)) return
               fill(now.text && !/\s$/.test(now.text) ? `${now.text} ${words}` : now.text + words)
             }}
           />
