@@ -3125,7 +3125,7 @@ function Shell({
   // The chat on screen isn't watched while another dashboard's chat is docked over it.
   watching.current = { liveId: chat.liveId, onChats: section === 'chats' && !dockedChat }
   // A reply in the chat on screen sends the phone no push while a turn runs in it here (chatOnScreen.ts).
-  useChatOnScreen(selected.profile, [chat.liveId, chat.storedId], running, section === 'chats' && !dockedChat, connected)
+  useChatOnScreen(selected.profile, [chat.liveId, chat.storedId], running, section === 'chats' && !dockedChat, connected, status.url ?? '')
   const notify = useCallback(async (spec: NotificationSpec, sessionId: string) => {
     if (!notificationsEnabled() || typeof Notification === 'undefined') return
     // A chat in a window of its own notifies from that window. One still opening its session can't yet, so this
