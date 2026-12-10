@@ -10,7 +10,7 @@ import { isCompressing } from '../src/renderer/src/state/compress'
 import { forgetChatLengths, noteChatLength } from '../src/renderer/src/state/chatLength'
 import { settleRunning } from '../src/renderer/src/state/longChat'
 import { useTranscript, useTranscriptValue } from '../src/renderer/src/state/transcriptStore'
-import { catalogChanged } from '../src/renderer/src/state/useCommands'
+import { catalogChanged, useCommands } from '../src/renderer/src/state/useCommands'
 
 // The composers' catalog refresh, counted (hermes-conduit issue 3695).
 vi.mock('../src/renderer/src/state/useCommands', async importOriginal => {
@@ -1228,6 +1228,27 @@ describe('a send from a connection that never opened the chat (notifier#1433)', 
     // The chat's open, then the resume on this connection by its live id.
     expect(resumedIds.at(-1)).toBe('live-a')
     expect(hook.result().transcript.items.some(item => item.kind === 'notice')).toBe(false)
+  })
+})
+
+describe('the command catalog read (hermes-conduit issue 4264)', () => {
+  it("waits for the chat's resume, then goes once", async () => {
+    holdResumes = true
+    mount(
+      (props: Props) => {
+        const chat = chatInApp(props)
+        useCommands(props.profile, props.connected, chat.chatOpening)
+        return chat
+      },
+      { storedId: 'a', connected: true, url: 'h1', sessionAuthority: true }
+    )
+    await settle()
+    expect(calls).toContain('session.resume')
+    expect(calls).not.toContain('commands.catalog')
+    await act(async () => pendingResumes.splice(0).forEach(release => release()))
+    await settle()
+    expect(calls.filter(call => call === 'commands.catalog')).toHaveLength(1)
+    expect(calls.indexOf('commands.catalog')).toBeGreaterThan(calls.indexOf('session.resume'))
   })
 })
 

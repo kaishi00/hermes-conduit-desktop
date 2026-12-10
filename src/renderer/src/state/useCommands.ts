@@ -36,14 +36,24 @@ export function useCommands(profile: string | undefined, connected: boolean, cha
       return
     }
     const key = `${profile ?? ''}\n${reads}`
-    if (chatOpening || readFor.current === key) return
+    if (readFor.current === key) return
+    if (chatOpening) {
+      // A read for another profile still out is no longer this composer's: its answer mustn't land here.
+      readFor.current = null
+      return
+    }
     readFor.current = key
     // Only the newest read answers: a profile switched meanwhile has a read of its own.
     const current = () => mounted.current && readFor.current === key
     gateway
       .rpc('commands.catalog', profile ? { profile } : {})
       .then(raw => current() && setCommands(normalizeCatalog(raw)))
-      .catch(() => current() && setCommands(builtInCommands()))
+      .catch(() => {
+        if (!current()) return
+        setCommands(builtInCommands())
+        // Read again on the next chance (an open settling, a reconnect), not only on a profile or catalog change.
+        readFor.current = null
+      })
   }, [profile, connected, reads, chatOpening])
   return commands
 }
