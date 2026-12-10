@@ -297,6 +297,8 @@ export function Composer({
   const pluginsReading = useRef(new Set<string>())
   useEffect(() => {
     recorder.cancel()
+    // A key shown again is a draft of its own again (a tab's next New Chat), not the chat it once became.
+    movedKeys.current.delete(storeKey)
     // A send from a New Chat made the chat: what waits here, and the sends still out, belong to the chat now, and the
     // tab's New Chat draft stays empty for the next one (desktop#1130).
     const from = previousKey.current
@@ -770,18 +772,20 @@ export function Composer({
       .then(next => {
         const key = followKey(asked.storeKey)
         pluginsReading.current.delete(key)
-        if (next && stillTheDraftAsked({ ...asked, storeKey: key }, held.current)) sendWords(next.text)
+        if (next && stillTheDraftAsked({ ...asked, storeKey: key }, held.current)) sendWords(next.text, key)
       })
       .catch(error => console.error('[composer] a send after the plugins read it failed', error))
   }
 
-  /** Sends the draft as `outgoing`: the draft's own words, or a plugin's rewrite of them. */
-  function sendWords(outgoing: string) {
+  /**
+   * Sends the draft as `outgoing`: the draft's own words, or a plugin's rewrite of them. `sentKey` is the draft's key now,
+   * which a send that waited on the plugins passes, since this render's may have moved.
+   */
+  function sendWords(outgoing: string, sentKey = storeKey) {
     const replying = replyTo && carriesReply(text, attachments.length > 0)
     // With an attachment, a slash-prefixed draft goes as a message. Only a dispatched command leaves references staged.
     const sendingReferences = attachments.length || !looksLikeSlashCommand(text) ? references : []
     const sent: ComposerDraft = { text, attachments, references: sendingReferences, replyTo }
-    const sentKey = storeKey
     const message = appendWorkspacePaths(outgoing, sendingReferences)
     const words = address ? address(message) : message
     const noted = noteSent(sentKey, text)
@@ -800,6 +804,7 @@ export function Composer({
       }, () => {
         // A send that threw on its way gave nothing back: its words go back to its chat, as a refused one's do.
         outSends.current.delete(out)
+        if (noted) forgetSent(out.key, text)
         composerDrafts.giveBack(out.key, sent)
       })
     }

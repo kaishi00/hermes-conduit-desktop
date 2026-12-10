@@ -40,9 +40,9 @@ export function returnedBridgeCalls(source: string): string[] {
     ts.forEachChild(node, returns)
   }
   const visit = (node: ts.Node) => {
-    if (ts.isCallExpression(node) && node.expression.getText() === 'useEffect') {
+    if (ts.isCallExpression(node) && /^(React\.)?use(Layout|Insertion)?Effect$/.test(node.expression.getText())) {
       const effect = node.arguments[0]
-      if (effect && ts.isArrowFunction(effect)) {
+      if (effect && (ts.isArrowFunction(effect) || ts.isFunctionExpression(effect))) {
         if (ts.isBlock(effect.body)) ts.forEachChild(effect.body, returns)
         else {
           const chain = bridgeCall(effect.body)
@@ -64,6 +64,7 @@ describe('effects that call the bridge', () => {
     expect(returnedBridgeCalls('useEffect(() => {\n  if (ready) return window.conduit.setWaiting(n)\n}, [ready])')).toEqual(['setWaiting'])
     expect(returnedBridgeCalls('useEffect(() => (window.conduit.setBadge(n, null)), [n])')).toEqual(['setBadge'])
     expect(returnedBridgeCalls('useEffect(() => window.conduit.wake.onModels(set), [])')).toEqual([])
+    expect(returnedBridgeCalls('useLayoutEffect(function () {\n  return window.conduit.setBadge(n, null)\n}, [n])')).toEqual(['setBadge'])
     expect(returnedBridgeCalls('useEffect(() => {\n  if (!on) return\n  window.conduit.noteWindowCall(true)\n  return () => window.conduit.noteWindowCall(false)\n}, [on])')).toEqual([])
     expect(returnedBridgeCalls('useEffect(() => {\n  window.conduit.setWaiting(n)\n}, [n])')).toEqual([])
   })

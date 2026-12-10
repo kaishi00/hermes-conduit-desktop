@@ -30,7 +30,7 @@ function middleware(): Reading[] {
   return readings
 }
 
-async function render(root: Root, draftKey: string, sent: string[], claim: { key: string } | null = null) {
+async function render(root: Root, draftKey: string, sent: string[], claim: { key: string } | null = null, goes = true) {
   const path = '../src/renderer/src/components/Composer'
   const { Composer } = (await import(/* @vite-ignore */ path)) as { Composer: unknown }
   act(() =>
@@ -41,7 +41,8 @@ async function render(root: Root, draftKey: string, sent: string[], claim: { key
         disabled: false,
         onSend: (words: string) => {
           sent.push(words)
-          return Promise.resolve(true)
+          // An answer from the host comes later than the composer's own clearing of the box.
+          return new Promise<boolean>(done => setTimeout(() => done(goes), 5))
         },
         onStop: () => undefined,
         focusKey: 'new',
@@ -120,6 +121,42 @@ describe('a send waiting on a plugin', () => {
     await render(root, chatDraft('nahida', 'new\u0000tab9'), sent)
     await answer(readings[0]!, { text: 'first' })
     expect(sent).toEqual(['first'])
+    act(() => root.unmount())
+  })
+
+  it("lets a tab's next New Chat send once the last one became a chat", async () => {
+    const readings = middleware()
+    const { element, root, sent } = setUp()
+    const fresh = chatDraft('default', 'new\u0000tab7')
+    const chat = chatDraft('default', 's-tab7')
+    await render(root, fresh, sent)
+    await type(element, 'first')
+    await send(element)
+    await answer(readings[0]!, { text: 'first' })
+    await render(root, chat, sent, { key: chat })
+    await render(root, fresh, sent)
+    await type(element, 'second')
+    await send(element)
+    expect(readings.map(each => each.text)).toEqual(['first', 'second'])
+    await answer(readings[1]!, { text: 'second' })
+    expect(sent).toEqual(['first', 'second'])
+    act(() => root.unmount())
+  })
+
+  it("gives a refused send's words back to the draft it followed", async () => {
+    const readings = middleware()
+    const { element, root, sent } = setUp()
+    await render(root, chatDraft('', 'new\u0000tab8'), sent, null, false)
+    await type(element, 'refused')
+    await send(element)
+    await render(root, chatDraft('nahida', 'new\u0000tab8'), sent, null, false)
+    await answer(readings[0]!, { text: 'refused' })
+    expect(sent).toEqual(['refused'])
+    await act(async () => {
+      await new Promise(done => setTimeout(done, 20))
+    })
+    await settle()
+    expect(element.querySelector<HTMLTextAreaElement>('#composer-input')!.value).toBe('refused')
     act(() => root.unmount())
   })
 })
