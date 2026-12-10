@@ -174,6 +174,62 @@ describe('the composer on the bus', () => {
     expect(sent).toEqual([])
   })
 
+  it('does not answer while a docked chat covers it with display:none', async () => {
+    await render({ pluginSessions: ['live-1'], pluginPrimary: true })
+    element.style.display = 'none'
+    expect(composerHost.submit('live-1', 'go')).toBe(false)
+    expect(composerHost.submit(null, 'go')).toBe(false)
+    element.style.display = ''
+    expect(composerHost.submit('live-1', 'go')).toBe(true)
+  })
+
+  it('answers for the chat it shows from the very render it shows it', async () => {
+    const path = '../src/renderer/src/components/Composer'
+    const { Composer } = (await import(/* @vite-ignore */ path)) as { Composer: unknown }
+    let during: readonly string[] | null = null
+    // Reads the bus during the render that switched chats, before that render's effects run.
+    const Probe = () => {
+      during = composerFor('live-1')?.sessions() ?? null
+      return null
+    }
+    const show = (chat: string) =>
+      act(() =>
+        root.render(
+          createElement(
+            'div',
+            null,
+            createElement(Composer as never, { placeholder: 'Message', running: false, disabled: false, onSend: (w: string) => void sent.push(w), onStop: () => undefined, focusKey: chat, draftKey: chat, pluginSessions: [chat], pluginPrimary: true } as never),
+            createElement(Probe)
+          )
+        )
+      )
+    show('live-1')
+    expect(composerFor('live-1')?.sessions()).toEqual(['live-1'])
+    show('live-2')
+    // The surface still from the old effect speaks for the chat now shown: live-1 finds no box, so its words land nowhere.
+    expect(during).toBeNull()
+  })
+
+  it('stays the box last typed in when it is rebuilt with the caret in it', async () => {
+    const other = surface(['live-9'], true)
+    join(other)
+    await render({ pluginSessions: [''], pluginPrimary: false })
+    act(() => field().focus())
+    expect(composerFor(null)).not.toBe(other)
+    await render({ pluginSessions: ['live-2'], pluginPrimary: false })
+    expect(document.activeElement).toBe(field())
+    expect(composerFor(null)?.sessions()).toEqual(['live-2'])
+  })
+
+  it('focus as an app action reaches the box on screen, and is unavailable without one', async () => {
+    const path = '../src/renderer/src/plugins/sdk'
+    const { runAppAction } = (await import(/* @vite-ignore */ path)) as { runAppAction: (id: string) => { ok: boolean; reason?: string } }
+    expect(runAppAction('composer.focus')).toMatchObject({ ok: false, reason: 'unavailable' })
+    await render({ pluginSessions: ['live-1'], pluginPrimary: true })
+    expect(runAppAction('composer.focus')).toEqual({ ok: true })
+    expect(document.activeElement).toBe(field())
+  })
+
   it('refuses a send while the box is disabled', async () => {
     await render({ pluginSessions: ['live-1'], pluginPrimary: true, disabled: true })
     expect(composerHost.submit('live-1', 'go')).toBe(false)

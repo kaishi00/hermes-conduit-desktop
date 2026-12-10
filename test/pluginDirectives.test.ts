@@ -125,13 +125,19 @@ describe('a directive in a reply', () => {
 })
 
 describe('a directive read aloud', () => {
-  afterEach(() => $contributions.set([]))
-
   it('is a card here when a plugin claims it, in any shape, and a card for Hermes Desktop otherwise', () => {
     expect(withSpokenCards('A ::task{id="1"} and ::clock.')).toBe('A (There’s a card here for Hermes Desktop.) and ::clock.')
     $contributions.set([claim('cards:task', 'task'), claim('time:clock', 'clock')])
     expect(withSpokenCards('A ::task{id="1"} and ::clock.')).toBe('A (There’s a card here.) and (There’s a card here.).')
     expect(withSpokenCards('Write `::clock` here')).toBe('Write `::clock` here')
+    expect(withSpokenCards("See ::task{id='1'} now")).toBe('See (There’s a card here.) now')
+  })
+
+  it('stays as written where the reply draws it as text: a quote, a table row, indented or fenced code, wide code spans', () => {
+    $contributions.set([claim('time:clock', 'clock')])
+    for (const text of ['> ::clock', '| ::clock | b |', '    ::clock', '~~~\n::clock\n~~~', 'Write ``::clock`` here'])
+      expect(withSpokenCards(text)).toBe(text)
+    expect(withSpokenCards('> a quote\n::clock')).toBe('> a quote\n(There’s a card here.)')
   })
 })
 
