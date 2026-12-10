@@ -172,6 +172,44 @@ export interface NoticeItem {
   key: string
   text: string
   tone: 'error' | 'info'
+  /** A notice Hermes showed (`notification.show`, hermes-conduit issue 4222): a muted line where it came, by level. */
+  hermes?: HermesNotice
+}
+
+/** What `notification.show` carries: credit and plan warnings, a plugin's in-chat messages, startup warnings. */
+export interface HermesNotice {
+  level: 'info' | 'warn' | 'error' | 'success'
+  /** Hermes' key for a notice it updates in place or clears; none for a one-off. */
+  key?: string
+  /** The longer explanation some notices carry, opened under the line. */
+  detail?: string
+}
+
+const NOTICE_LEVELS = ['info', 'warn', 'error', 'success'] as const
+
+/**
+ * A notice Hermes shows in the chat, after what's there: a notice with a key
+ * Hermes already showed updates that line in place (credits at 50%, then
+ * 90%; a plugin message edited). Display only, never sent to the agent.
+ */
+export function showHermesNotice(state: TranscriptState, payload: Record<string, unknown>): TranscriptState {
+  const text = str(payload.text)?.trim()
+  if (!text) return state
+  const raw = str(payload.level)?.toLowerCase()
+  const level = (NOTICE_LEVELS as readonly string[]).includes(raw ?? '') ? (raw as HermesNotice['level']) : 'info'
+  const key = str(payload.key)?.trim() || undefined
+  const detail = str(payload.detail)?.trim() || undefined
+  const hermes: HermesNotice = { level, ...(key ? { key } : {}), ...(detail ? { detail } : {}) }
+  const tone = level === 'error' ? 'error' : 'info'
+  const at = key ? state.items.findIndex(item => item.kind === 'notice' && item.hermes?.key === key) : -1
+  if (at >= 0) return { ...state, items: state.items.map((item, i) => (i === at ? { ...(item as NoticeItem), text, tone, hermes } : item)) }
+  return { ...state, items: [...state.items, { kind: 'notice', key: nextKey('n'), text, tone, hermes }] }
+}
+
+/** `notification.clear`: the notice under the key is over (the agent started, credit access came back). */
+export function clearHermesNotice(state: TranscriptState, key: string): TranscriptState {
+  const items = state.items.filter(item => !(item.kind === 'notice' && item.hermes?.key === key))
+  return items.length === state.items.length ? state : { ...state, items }
 }
 
 /** The card Hermes waits on while the model connects something: Hermes' latest snapshot of the operation. */
@@ -980,6 +1018,12 @@ export function applyEvent(state: TranscriptState, event: { type: string; payloa
       const text = str(payload.message)
       if (!text) return state
       return { ...state, items: [...state.items, { kind: 'notice', key: nextKey('n'), text, tone: 'error' }] }
+    }
+    case 'notification.show':
+      return showHermesNotice(state, payload)
+    case 'notification.clear': {
+      const key = str(payload.key)?.trim()
+      return key ? clearHermesNotice(state, key) : state
     }
     default:
       return state

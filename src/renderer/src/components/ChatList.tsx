@@ -44,6 +44,8 @@ import { CHAT_CATEGORY_RENAMED, CHAT_CATEGORY_RENAMED_STORAGE, ManageCategoriesS
 import { sessionReference } from '../state/sessionRef'
 
 const EXPANDED_NESTS = 'conduit.expanded-nests'
+/** The Pinned section's key (sectionRows'): filed pins stay there and name no category. */
+const PINNED_KEY = 'date:pinned'
 function readExpandedNests(): Set<string> {
   try {
     const saved = JSON.parse(localStorage.getItem(EXPANDED_NESTS) ?? '[]') as unknown
@@ -570,8 +572,9 @@ export function ChatList({
   const canReorder = !query.trim() && !active.length
   // Only grouped by profile does the open chat change what's listed (its section keeps it past the cap), so a click elsewhere doesn't list again.
   const groupOpenId = grouped ? selectedId : null
-  // Chat categories (issue 3658): once a chat is filed, a heading per category under Pinned, the rest by day; a
-  // search or a lookup lists every match by day.
+  // Chat categories (issue 3658): once a chat is filed, Pinned, then today's chats (filed or not), then a heading per
+  // category with its older chats, then the older days; a search or a lookup lists every match by day, a filed one
+  // naming its category.
   const filedCategories = categories?.categories
   const categorizes = !grouped && !!filedCategories && Object.keys(filedCategories.chats).length > 0 && !query.trim() && !looksUp
   const categoryOpenId = categorizes ? selectedId : null
@@ -632,7 +635,7 @@ export function ChatList({
       : sections.map(section => (section.rows[0]?.pinned ? { ...section, rows: pinned.filter(r => shown.has(rowKey(r))) } : section))
     const categorized: ListSection[] =
       categorizes && filedCategories
-        ? withCategoryHeadings(arranged, filedCategories, { fileable: r => !isOther(r), showsAll: key => showingAll.has(key), openId: categoryOpenId, pinnedKey: 'date:pinned', freshKey: 'date:today' })
+        ? withCategoryHeadings(arranged, filedCategories, { fileable: r => !isOther(r), showsAll: key => showingAll.has(key), openId: categoryOpenId, pinnedKey: PINNED_KEY, freshKey: 'date:today' })
         : arranged
     if (grouped) {
       // A section per other host, after this host's profiles: pinned chats first (uncapped), then its newest five until Show more.
@@ -1254,6 +1257,8 @@ export function ChatList({
                   windowed={!!windowIds?.includes(row.id)}
                   botName={face ? null : botName(row)}
                   bot={face}
+                  // A filed chat in a day section (one active today, over the headings) says where it's filed (Eric, 2026-12-10).
+                  category={!grouped && filedCategories && !section.category && section.key !== PINNED_KEY ? chatCategoryOf(filedCategories, row) : null}
                   renameTitle={renaming?.id === row.id ? renaming.title : null}
                   hasActions={hasActions}
                   on={rowHandlers}
@@ -1865,6 +1870,7 @@ const ChatRowItem = memo(function ChatRowItem({
   windowed,
   botName,
   bot,
+  category,
   drag,
   renameTitle,
   hasActions,
@@ -1887,6 +1893,8 @@ const ChatRowItem = memo(function ChatRowItem({
   botName: string | null
   /** In All (not grouped by profile), the bot whose chat this is: its face leads the row, as on the phone. */
   bot: Bot | null
+  /** The category a filed chat listed in a day section is in, named before its preview, as the phone does. */
+  category?: string | null
   /** A pinned row the list can reorder: dnd kit's ref, slide and pointer listener (SortableChatRow). */
   drag?: ReturnType<typeof useSortableItem>
   renameTitle: string | null
@@ -1966,10 +1974,9 @@ const ChatRowItem = memo(function ChatRowItem({
               {t('Running')}
               {status ? ` · ${status}` : ''}
             </span>
-          ) : row.preview || botName ? (
+          ) : row.preview || botName || category ? (
             <span className="meta">
-              {botName ? `${botName} · ` : ''}
-              {row.preview ?? ''}
+              {[botName, category, row.preview].filter(Boolean).join(' · ')}
             </span>
           ) : null}
         </button>

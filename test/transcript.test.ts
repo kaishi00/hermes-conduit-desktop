@@ -622,3 +622,23 @@ describe('what the kit calls awaitingResponse (host.state)', () => {
     expect(awaitingResponse(emptyTranscript)).toBe(false)
   })
 })
+
+describe("Hermes' notices (hermes-conduit issue 4222)", () => {
+  it('shows a notice as a line, updates it in place by its key, and clears it', () => {
+    const show = (payload: Record<string, unknown>) => ({ type: 'notification.show', payload })
+    let state = play([
+      { type: 'message.start' },
+      show({ text: "• You've used $10.00 of your $20.00 cap", level: 'info', kind: 'sticky', key: 'credits.usage' })
+    ])
+    expect(state.items.at(-1)).toMatchObject({ kind: 'notice', text: "• You've used $10.00 of your $20.00 cap", hermes: { level: 'info', key: 'credits.usage' } })
+    state = play([show({ text: "⚠ You've used $18.00 of your $20.00 cap", level: 'warn', key: 'credits.usage', detail: 'Resets Thursday' })], state)
+    const notices = state.items.filter(i => i.kind === 'notice')
+    expect(notices).toHaveLength(1)
+    expect(notices[0]).toMatchObject({ text: "⚠ You've used $18.00 of your $20.00 cap", hermes: { level: 'warn', detail: 'Resets Thursday' } })
+    // A one-off without a key is a line of its own; an unknown level reads as info; no text shows nothing.
+    state = play([show({ text: 'Fusion drafted with Claude Opus 5.5 · 17s', level: 'loud' }), show({ text: '  ' })], state)
+    expect(state.items.filter(i => i.kind === 'notice').map(i => (i.kind === 'notice' ? i.hermes?.level : null))).toEqual(['warn', 'info'])
+    state = play([{ type: 'notification.clear', payload: { key: 'credits.usage' } }], state)
+    expect(state.items.filter(i => i.kind === 'notice').map(i => (i.kind === 'notice' ? i.text : ''))).toEqual(['Fusion drafted with Claude Opus 5.5 · 17s'])
+  })
+})

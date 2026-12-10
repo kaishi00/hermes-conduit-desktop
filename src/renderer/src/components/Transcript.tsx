@@ -974,19 +974,6 @@ const Item = memo(function Item({
 }: ItemProps) {
   // A thought or a tool card opened or closed by hand stays so for the chat (foldChoices).
   const foldChat = useFoldChat()
-  // A pick made while a thought streamed is kept under its words at the time: once it settles, keep it
-  // under its final words too, so history (whose row keys differ) finds it and Open thinking doesn't
-  // reopen a thought the reader closed.
-  // Only a thought this row saw stream: history's positional row keys can hold another thought's pick.
-  const streamed = useRef(false)
-  const streamingThought = item.kind === 'thinking' && !!item.streaming
-  if (streamingThought) streamed.current = true
-  useEffect(() => {
-    if (item.kind !== 'thinking' || item.streaming || !streamed.current) return
-    streamed.current = false
-    const pick = foldChoice(foldChat, item.key)
-    if (pick !== undefined) rememberFold(foldChat, thoughtFoldKeys(item.key, item.text), pick)
-  }, [streamingThought])
   switch (item.kind) {
     case 'user': {
       // A teammate's delivery: a note with its name, what it said one click away.
@@ -1097,8 +1084,8 @@ const Item = memo(function Item({
       return (
         <details
           className="thinking"
-          open={foldChoice(foldChat, thoughtFoldKeys(item.key, item.text)) ?? opens}
-          onToggle={e => noteFoldToggle(foldChat, thoughtFoldKeys(item.key, item.text), e.currentTarget.open, opens)}
+          open={foldChoice(foldChat, thoughtFoldKeys(item.key, item.streaming ? '' : item.text)) ?? opens}
+          onToggle={e => noteFoldToggle(foldChat, thoughtFoldKeys(item.key, item.streaming ? '' : item.text), e.currentTarget.open, opens)}
         >
           <summary>
             <Icon name="chats" />
@@ -1191,6 +1178,18 @@ const Item = memo(function Item({
         </details>
       )
     case 'notice':
+      if (item.hermes) {
+        // A notice Hermes showed (hermes-conduit issue 4222): a muted line among the steps, its detail opened under it.
+        const level = `hermes-notice ${item.hermes.level}`
+        return item.hermes.detail ? (
+          <details className={level}>
+            <summary>{item.text}</summary>
+            <div className="hermes-notice-detail">{item.hermes.detail}</div>
+          </details>
+        ) : (
+          <div className={level}>{item.text}</div>
+        )
+      }
       return <div className={`notice${item.tone === 'error' ? ' error' : ''}`}>{item.text}</div>
     case 'connection':
       return <ConnectionCardView card={item.card} />
@@ -1245,11 +1244,19 @@ export function StepRun({
   const foldChat = useFoldChat()
   const foldKey = runFoldKeys(row.id, row.items)
   const [choice, setChoice] = useState<boolean | null>(() => foldChoice(foldChat, foldKey) ?? null)
-  // A run that began with thoughts gets its tool call's key once a call joins: keep the pick under it too.
+  // A run that began with thoughts gets its tool call's key once a call joins: the pick kept under its
+  // old key moves to the new one. Only a kept pick moves, never a jump's open (revealMessage).
   const foldKeyText = foldKey.join(' ')
+  const keptKeys = useRef(foldKey)
   useEffect(() => {
-    if (choice !== null) rememberFold(foldChat, foldKey, choice)
+    const kept = foldChoice(foldChat, keptKeys.current)
+    if (kept !== undefined) rememberFold(foldChat, foldKey, kept)
+    keptKeys.current = foldKey
+    // Runs when the keys change, not on every render's new array.
   }, [foldKeyText])
+  // A thought opened while it streamed is kept by its row key alone; settled in a folded run its card
+  // isn't drawn to move the pick to its words, so the run does.
+  for (const item of row.items) if (item.kind === 'thinking') foldChoice(foldChat, thoughtFoldKeys(item.key, item.streaming ? '' : item.text))
   const thoughts = row.items.some(i => i.kind === 'thinking')
   const open = choice ?? ((live && openWhileRunning) || expandTools || (thoughts && opensThought(openThinking, thinkingLive)))
   const count = t('{count} steps', { count: String(row.items.length) })

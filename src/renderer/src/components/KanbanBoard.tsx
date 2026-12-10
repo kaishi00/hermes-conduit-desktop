@@ -711,7 +711,7 @@ export function TaskPanel({
   load: (id: string) => Promise<KanbanTaskDetail | null>
   /** The board the task is on, for its attachments' download link. */
   board: string | null
-  /** The live stream's last batch: the task reads again when it touched this task or one of its children (a child's result). */
+  /** The live stream's last batch: the task reads again when it touched this task or a linked task (a child's result, a blocker finishing). */
   touched: { revision: number; ids: ReadonlySet<string> }
   onClose: () => void
   onPatch: (fields: Record<string, unknown>) => Promise<void>
@@ -758,9 +758,9 @@ export function TaskPanel({
     }
   }
   const shown = task ?? detail?.task ?? null
-  // The last live batch that touched this task or a child; an unrelated batch keeps it, so it reads nothing again.
+  // The last live batch that touched this task or a linked task (a child or a parent); an unrelated batch keeps it, so it reads nothing again.
   const lastTouched = useRef(0)
-  // Tasks a batch touched before the first read came back, when the children weren't known yet.
+  // Tasks a batch touched before the first read came back, when the linked tasks weren't known yet.
   const touchedBeforeRead = useRef(new Set<string>())
   const touchedSeen = useRef(0)
   const missedReads = useRef(0)
@@ -769,12 +769,12 @@ export function TaskPanel({
     if (!detail) touched.ids.forEach(touchedId => touchedBeforeRead.current.add(touchedId))
   }
   if (detail && touchedBeforeRead.current.size) {
-    const missed = detail.children.some(child => touchedBeforeRead.current.has(child.id))
+    const missed = [...detail.children, ...detail.parents].some(link => touchedBeforeRead.current.has(link.id))
     touchedBeforeRead.current.clear()
-    // A child changed while the first read was out: read once more.
+    // A linked task changed while the first read was out: read once more.
     if (missed) missedReads.current += 1
   }
-  if (touched.revision !== lastTouched.current && (touched.ids.has(id) || Boolean(detail?.children.some(child => touched.ids.has(child.id))))) {
+  if (touched.revision !== lastTouched.current && (touched.ids.has(id) || Boolean(detail && [...detail.children, ...detail.parents].some(link => touched.ids.has(link.id))))) {
     lastTouched.current = touched.revision
   }
   const touchedHere = `${lastTouched.current}:${missedReads.current}`
@@ -884,8 +884,8 @@ export function TaskPanel({
   const group = blocked ? blockGroupOf(shown) : null
   const wait = blocked && detail ? blockedWait(detail) : null
   const question = wait && typeof wait === 'object' ? wait.question : null
-  // A dependency block waits on its unfinished parents.
-  const waitingOn = detail?.parents.filter(parent => parent.status !== 'done') ?? []
+  // A dependency block waits on its unfinished parents (done or archived ones are finished, as blockersFinished counts them).
+  const waitingOn = detail?.parents.filter(parent => parent.status !== 'done' && parent.status !== 'archived') ?? []
   const summary = detail?.task.latestSummary ?? shown.latestSummary
   const latestSummary = summary && summary !== question ? summary : undefined
   const pill = blocked && group !== 'other' ? `${columnTitle(shown.status)} · ${blockGroupTitle(group!)}` : columnTitle(shown.status)

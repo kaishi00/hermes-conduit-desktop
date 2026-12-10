@@ -98,3 +98,54 @@ describe("a Kanban task's attachments", () => {
     act(() => root.unmount())
   })
 })
+
+describe('a Blocked task whose blockers finish', () => {
+  it('reads again when a blocker changes, then says the block outlasted it', async () => {
+    Object.assign(window, { conduit: {} })
+    const path = '../src/renderer/src/components/KanbanBoard.tsx'
+    const { TaskPanel } = (await import(/* @vite-ignore */ path)) as { TaskPanel: (p: Record<string, unknown>) => null }
+    const host = document.createElement('div')
+    const root = createRoot(host)
+    const blocked = { ...task, status: 'blocked', blockKind: 'dependency' }
+    let parentStatus = 'running'
+    const props = (revision: number, ids: string[]) => ({
+      id: 't1',
+      task: blocked,
+      assignees: [],
+      botTitle: (name?: string) => name ?? '',
+      load: async () => ({ ...detail, task: blocked, events: [{ id: 'e', kind: 'blocked', createdAt: 1 }], parents: [{ id: 'p1', title: 'Proxy', status: parentStatus }] }),
+      board: null,
+      touched: { revision, ids: new Set(ids) },
+      onClose: () => {},
+      onPatch: async () => {},
+      onComment: async () => {},
+      onDelete: async () => {}
+    })
+    const note = 'Everything it was blocked by is done'
+    act(() => root.render(createElement(TaskPanel, props(0, []))))
+    await settle()
+    expect(host.textContent).not.toContain(note)
+
+    // The blocker finishes: the live stream names the parent, not this task.
+    parentStatus = 'done'
+    act(() => root.render(createElement(TaskPanel, props(1, ['p1']))))
+    await settle()
+    expect(host.textContent).toContain(note)
+
+    // An archived blocker counts as finished too, and isn't listed as still waited on.
+    parentStatus = 'archived'
+    act(() => root.render(createElement(TaskPanel, props(2, ['p1']))))
+    await settle()
+    expect(host.textContent).toContain(note)
+    const waitingOn = () => [...host.querySelectorAll('.task-asks h3')].some(h => h.textContent === 'Waiting on')
+    expect(waitingOn()).toBe(false)
+
+    // A blocker still running is listed under Waiting on, and the note stays away.
+    parentStatus = 'running'
+    act(() => root.render(createElement(TaskPanel, props(3, ['p1']))))
+    await settle()
+    expect(waitingOn()).toBe(true)
+    expect(host.textContent).not.toContain(note)
+    act(() => root.unmount())
+  })
+})

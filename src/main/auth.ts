@@ -66,14 +66,15 @@ export class AuthError extends Error {
 
 /**
  * Turns what someone typed into a dashboard base address: a scheme (http for
- * this machine and private addresses, https otherwise), no trailing slash,
+ * this machine and private addresses, IPv6 ones included, https otherwise), no trailing slash,
  * query or fragment. A path prefix (a reverse proxy's `/hermes`) is kept.
  */
 export function normalizeBaseUrl(input: string): string {
   let text = input.trim()
   if (!text) throw new AuthError(t('Enter your dashboard address.'))
   if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) {
-    const host = text.split(/[/:]/)[0]?.toLowerCase() ?? ''
+    // An IPv6 address comes in brackets ([fd00::5]:9119).
+    const host = (text.startsWith('[') ? text.slice(1, Math.max(text.indexOf(']'), 1)) : text.split(/[/:]/)[0] ?? '').toLowerCase()
     text = `${isLocalHost(host) ? 'http' : 'https'}://${text}`
   }
   let url: URL
@@ -100,7 +101,11 @@ function isLocalHost(host: string): boolean {
     /^10\./.test(host) ||
     /^192\.168\./.test(host) ||
     /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
-    /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host) // Tailscale
+    /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host) || // Tailscale
+    // IPv6: loopback, unique local fc00::/7 (Tailscale's fd7a:115c:a1e0::/48 too) and link-local fe80::/10, as the phone takes them (issue 4269).
+    host === '::1' ||
+    /^f[cd][0-9a-f]{2}:/.test(host) ||
+    /^fe[89ab][0-9a-f]:/.test(host)
   )
 }
 

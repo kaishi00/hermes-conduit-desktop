@@ -47,6 +47,8 @@ export interface WorkItem {
   checklist: WorkStep[]
   step: string
   agents: number
+  /** Background processes its chat started that still run, whatever its status (plugin 0.248.0+, app issue 4125). */
+  processes: number
   branch: string
   /** The model the bot named for this workstream at its start, as the user's words asked (app issue 2788),
    *  with its reasoning ("claude-opus-5-5 · xhigh"); "" when it runs on the Workstream Model. */
@@ -66,6 +68,8 @@ export interface WorkSnapshot {
   working: number
   needsYou: number
   ready: number
+  /** Background processes the Bot Chat and its open workstreams started that still run (plugin 0.248.0+; 0 before). */
+  background: number
   resolvedCount: number
   /** Every workstream's chat, listed or not, kept out of the chat lists. */
   sessionIds: string[]
@@ -137,6 +141,7 @@ export function parseItem(row: Row): WorkItem | null {
       .filter(step => step.text),
     step: str(row.step),
     agents: Math.max(0, Math.round(num(row.agents))),
+    processes: row.kind === 'ask_out' || row.kind === 'ask_in' ? 0 : Math.max(0, Math.round(num(row.processes))),
     branch: str(row.branch),
     model: modelLabel(row.model),
     bot: str(row.bot),
@@ -251,6 +256,7 @@ export function parseWork(raw: unknown): WorkSnapshot {
     working: num(counts.working),
     needsYou: num(counts.needs_you),
     ready: num(counts.ready),
+    background: Math.max(0, num(counts.background)),
     resolvedCount: num(o.resolved_count),
     sessionIds: (Array.isArray(o.workstream_sessions) ? o.workstream_sessions : []).filter((id): id is string => typeof id === 'string' && !!id),
     questions: parseQuestions(o.coordination && typeof o.coordination === 'object' ? (o.coordination as Row).items : undefined)
