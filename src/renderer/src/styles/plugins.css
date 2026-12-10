@@ -191,6 +191,9 @@
   padding: 36px 16px;
   text-align: center;
 }
+.hp-state-inline {
+  color: var(--danger);
+}
 .hp-state-title {
   font-size: 17px;
   font-weight: 620;
