@@ -129,8 +129,24 @@ export class ClipInbox {
     this.changed()
   }
 
+  /**
+   * Clips minimized above the composer: one short line with Retry, the recording kept as before (Abdullah's report,
+   * 2026-12-10, after the phone's). Until Conduit quits; a new recording comes in full.
+   */
+  private minimizedIds = new Set<string>()
+  isMinimized(id: string): boolean {
+    return this.minimizedIds.has(id)
+  }
+  setMinimized(id: string, minimized: boolean): void {
+    if (minimized === this.minimizedIds.has(id)) return
+    if (minimized) this.minimizedIds.add(id)
+    else this.minimizedIds.delete(id)
+    this.changed()
+  }
+
   /** Its words reached a draft, or it was deleted. */
   async release(id: string): Promise<void> {
+    this.minimizedIds.delete(id)
     this.clips = this.clips.filter(c => c.id !== id)
     await this.store.remove(id).catch(() => undefined)
     this.changed()

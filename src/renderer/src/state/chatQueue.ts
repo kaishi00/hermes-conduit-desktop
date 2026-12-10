@@ -34,7 +34,18 @@ export interface QueuedPrompt {
    * none of the queue's verbs: the row shows, with nothing to do on it.
    */
   readOnly?: boolean
+  /**
+   * The gateway queued it, not a person: a standing goal's next turn, a background process's results, a plugin's or
+   * bot's wake. Hermes says so (`automation`, or a `hidden` row, v0.23.6+); without it, `isAutomated` reads a goal's
+   * continuation from its words.
+   */
+  automated?: boolean
 }
+
+/** The words Hermes opens a standing goal's next turn with (hermes_cli/goals.py, CONTINUATION_PROMPT_TEMPLATE and its kin). */
+export const GOAL_CONTINUATION_PREFIX = '[Continuing toward your standing goal'
+
+export const isAutomated = (row: QueuedPrompt) => row.automated ?? row.text.startsWith(GOAL_CONTINUATION_PREFIX)
 
 const STATUSES: QueueStatus[] = ['queued', 'started', 'unknown', 'terminal']
 const int = (value: unknown) => (typeof value === 'number' && Number.isInteger(value) ? value : undefined)
@@ -59,7 +70,9 @@ export function queueFrom(value: unknown): QueuedPrompt[] | null {
       sequence: int(row.sequence) ?? 0,
       canSendNow: controls.includes('steer'),
       canEdit: controls.includes('replace'),
-      steering: row.steering === true
+      steering: row.steering === true,
+      // Hermes' own word wins, false included; the goal's prefix only speaks for a Hermes that says nothing.
+      ...(row.display_kind === 'hidden' ? { automated: true } : typeof row.automation === 'boolean' ? { automated: row.automation } : {})
     })
   }
   return rows.sort((a, b) => a.sequence - b.sequence)
@@ -69,6 +82,30 @@ export function queueFrom(value: unknown): QueuedPrompt[] | null {
 export const waitingRows = (rows: QueuedPrompt[]) => rows.filter(row => row.status === 'queued' && !row.steering)
 /** Turns a restart cut off. */
 export const lostRows = (rows: QueuedPrompt[]) => rows.filter(row => row.status === 'unknown')
+
+/**
+ * The queue as the dock draws it, after the phone's QueuedPromptGroup: in line order, a run of automated rows with the
+ * same words folds into one entry with its count, every row kept in it and in its place. The user's own rows never
+ * fold, even when they repeat.
+ */
+export function groupQueue(rows: QueuedPrompt[]): QueuedPrompt[][] {
+  const groups: QueuedPrompt[][] = []
+  for (const row of rows) {
+    const last = groups[groups.length - 1]?.at(-1)
+    if (last && isAutomated(row) && isAutomated(last) && last.text === row.text) groups[groups.length - 1].push(row)
+    else groups.push([row])
+  }
+  return groups
+}
+
+/** How the dock's one line counts the waiting messages: all of them, or the user's and the gateway's apart. */
+export function queueCounts(rows: QueuedPrompt[]): string {
+  const automated = rows.filter(isAutomated).length
+  const yours = rows.length - automated
+  if (!automated) return String(rows.length)
+  if (!yours) return t('Automated: {count}', { count: String(automated) })
+  return t('Yours: {yours} · Automated: {automated}', { yours: String(yours), automated: String(automated) })
+}
 
 /** The words a cut-off turn's Resend sends again: the typed text, without its `@file:` lines and pictures. */
 export const resendWords = (text: string) => cleanUserText(text).text.trim()

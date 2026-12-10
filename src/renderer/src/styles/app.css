@@ -3579,9 +3579,23 @@ html[data-window='quick'] body {
   color: var(--text-2);
 }
 
-.dictation-clip > span {
+.dictation-clip > span,
+.dictation-clip-expand {
   flex: 1;
   min-width: 0;
+}
+/* A minimized notice: one short line that opens it again, Retry still in reach. */
+.dictation-clip-expand {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .dictation-clip .secondary {
@@ -12589,6 +12603,54 @@ a.ask-btn[aria-disabled='true'] {
   margin: 0;
   color: var(--danger);
   font-size: 13px;
+}
+/* Past one waiting message: one line, Queued with its counts, and Manage. */
+.queue-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--composer);
+  padding: 4px 8px 4px 12px;
+}
+.queue-summary-toggle {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: none;
+  border: 0;
+  padding: 4px 0;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.queue-summary-toggle .meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.queue-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.queue-row.automated .queue-text {
+  color: var(--text-2);
+}
+.queue-count {
+  margin-inline-start: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+/* The whole queue, in a sheet of its own that scrolls apart from the chat. */
+.queue-sheet .queue-rows {
+  overflow-y: auto;
 }
 
 /* A chat beside the open one. */

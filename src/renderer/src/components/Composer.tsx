@@ -1326,7 +1326,22 @@ export function Composer({
             </button>
           </div>
         ) : null}
-        {offeredClips.map(clip => (
+        {offeredClips.map(clip =>
+          dictationClips.isMinimized(clip.id) ? (
+            <div key={clip.id} className="composer-notice dictation-clip minimized" role="status">
+              <button
+                className="dictation-clip-expand"
+                title={t('Shows the whole notice.')}
+                aria-label={t("Your {duration} dictation wasn't transcribed. Its recording is saved.", { duration: durationLabel(clip.duration) })}
+                onClick={() => dictationClips.setMinimized(clip.id, false)}
+              >
+                {t('Dictation saved · {duration}', { duration: durationLabel(clip.duration) })}
+              </button>
+              <button className="secondary" disabled={uploading.size > 0 || transcribing} onClick={() => void deliver(clip, false)}>
+                {t('Retry')}
+              </button>
+            </div>
+          ) : (
           <div key={clip.id} className="composer-notice dictation-clip" role="status">
             <span>{t("Your {duration} dictation wasn't transcribed. Its recording is saved.", { duration: durationLabel(clip.duration) })}</span>
             <button className="secondary" disabled={uploading.size > 0 || transcribing} onClick={() => void deliver(clip, false)}>
@@ -1342,8 +1357,17 @@ export function Composer({
             >
               <Icon name="close" />
             </button>
+            <button
+              className="staged-remove"
+              aria-label={t('Minimize')}
+              title={t('Keeps the recording and Retry on one short line.')}
+              onClick={() => dictationClips.setMinimized(clip.id, true)}
+            >
+              <Icon name="chevronDown" />
+            </button>
           </div>
-        ))}
+          )
+        )}
         {compressing ? (
           <div className="composer-notice composer-compressing" role="status">
             <Spinner />

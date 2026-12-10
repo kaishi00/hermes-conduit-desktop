@@ -31,6 +31,17 @@ describe('a chat’s turn running in the gateway, on hermes dashboard', () => {
     expect(parseLiveWork(null)).toEqual(noLiveWork)
   })
 
+  it('marks the rows Hermes queued itself', () => {
+    const work = parseLiveWork({
+      running: true,
+      queued: [
+        { admission_id: 'adm-1', text: '[IMPORTANT: background results]', status: 'queued', sequence: 1, automation: true },
+        { admission_id: 'adm-2', text: 'mine', status: 'queued', sequence: 2, automation: false }
+      ]
+    })
+    expect(work.queued.map((row) => row.automated === true)).toEqual([true, false])
+  })
+
   it('names the chat and its profile', () => {
     expect(liveWorkPath('api 1')).toBe('/api/plugins/conduit_push/sessions/live-work?session_id=api%201')
     expect(liveWorkPath('api-1', 'nahida')).toContain('nahida')
