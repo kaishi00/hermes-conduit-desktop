@@ -1170,9 +1170,21 @@ export function retextPendingUser(state: TranscriptState, key: string, text: str
   return { ...state, items }
 }
 
+/**
+ * The send's own bubble: by its `key` when given, pending or not (a voice message's bubble stays up through its
+ * transcription, and another turn's start may confirm it meanwhile), else the last pending one.
+ */
+function sentUserIndex(state: TranscriptState, key?: string): number {
+  if (key !== undefined) {
+    const index = state.items.findIndex(i => i.kind === 'user' && i.key === key)
+    if (index >= 0) return index
+  }
+  return state.items.map(i => i.kind === 'user' && i.pending).lastIndexOf(true)
+}
+
 /** A pending message taken back whole: its words went back to the composer, so it leaves the transcript. */
-export function withdrawPendingUser(state: TranscriptState): TranscriptState {
-  const index = state.items.map(i => i.kind === 'user' && i.pending).lastIndexOf(true)
+export function withdrawPendingUser(state: TranscriptState, key?: string): TranscriptState {
+  const index = sentUserIndex(state, key)
   if (index < 0) return state
   // A pending row taken back above the turn boundary moves the boundary up with it.
   const turnFrom = state.turnFrom === undefined || state.turnFrom <= index ? state.turnFrom : state.turnFrom - 1
@@ -1180,8 +1192,8 @@ export function withdrawPendingUser(state: TranscriptState): TranscriptState {
 }
 
 /** A send that failed: its bubble goes, with the reason in its place. */
-export function failPendingUser(state: TranscriptState, error: string): TranscriptState {
-  const index = state.items.map(i => i.kind === 'user' && i.pending).lastIndexOf(true)
+export function failPendingUser(state: TranscriptState, error: string, key?: string): TranscriptState {
+  const index = sentUserIndex(state, key)
   if (index < 0) return state
   const items = [...state.items]
   items.splice(index + 1, 0, { kind: 'notice', key: nextKey('n'), text: `Not sent: ${error}`, tone: 'error' })
