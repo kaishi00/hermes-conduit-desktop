@@ -58,6 +58,18 @@ describe('drafts kept across a quit (issue 4311)', () => {
     expect(second.draft.attachments[0]!.base64).toBeUndefined()
   })
 
+  it('sends nothing for a draft put back as it was', () => {
+    const sent: DraftChange[][] = []
+    const store = new DraftStore(12, { read: () => [], send: changes => sent.push(changes) })
+    const draft = { text: 'kept', attachments: [picture], replyTo: null }
+    store.save(key, draft)
+    store.flush()
+    store.save(key, { ...draft })
+    store.save(other, { text: '', attachments: [], replyTo: null })
+    store.flush()
+    expect(sent).toHaveLength(1)
+  })
+
   it('waits a second after the last change, and sends at once when the window goes', () => {
     const sent: DraftChange[][] = []
     const store = new DraftStore(12, { read: () => [], send: changes => sent.push(changes) })
@@ -121,9 +133,9 @@ describe('drafts kept across a quit (issue 4311)', () => {
     expect(main.composerDraftsForWindow().find(e => e.key === key)).toBeUndefined()
   })
 
-  it('sets a torn list aside and starts with none', async () => {
+  it('sets a torn list aside and starts with none, keeping the files it names', async () => {
     const store = windowStore()
-    store.save(key, { text: 'x', attachments: [], replyTo: null })
+    store.save(key, { text: 'x', attachments: [picture], replyTo: null })
     store.flush()
     main.flushComposerDrafts()
     const { writeFileSync } = await import('node:fs')
@@ -132,5 +144,6 @@ describe('drafts kept across a quit (issue 4311)', () => {
     main = await import('../src/main/composerDrafts')
     expect(main.composerDraftsForWindow()).toEqual([])
     expect(readFileSync(`${list}.corrupt`, 'utf8')).toBe('{"drafts":')
+    expect(readdirSync(files)).toHaveLength(1)
   })
 })

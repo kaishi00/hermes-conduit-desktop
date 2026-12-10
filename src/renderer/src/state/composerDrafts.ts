@@ -62,6 +62,13 @@ export interface ShownComposer {
   typeIn: (words: string) => void
 }
 
+/** The same words, files, references and reply: files and references by identity, as the composer keeps them. */
+function sameDraft(kept: ComposerDraft | undefined, draft: ComposerDraft): boolean {
+  if (!kept) return isEmptyDraft(draft)
+  const same = <T>(a: readonly T[] = [], b: readonly T[] = []) => a.length === b.length && a.every((item, at) => item === b[at])
+  return kept.text === draft.text && kept.replyTo === draft.replyTo && same(kept.attachments, draft.attachments) && same(kept.references, draft.references)
+}
+
 /** Where drafts outlive a quit: the main process's list (main/composerDrafts.ts). */
 export interface DraftDisk {
   read(): StoredDraftEntry[]
@@ -196,8 +203,9 @@ export class DraftStore {
 
   /** Keeps a draft (an empty one drops what was kept). */
   save(key: string, draft: ComposerDraft): void {
+    // A chat opened again puts its kept draft back as it was: nothing for the disk to write.
+    if (!sameDraft(this.drafts.get(key), draft)) this.changed(key)
     this.drafts.delete(key)
-    this.changed(key)
     if (isEmptyDraft(draft) || this.capacity <= 0) return
     this.drafts.set(key, {
       ...draft,

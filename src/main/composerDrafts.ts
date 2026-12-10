@@ -57,6 +57,9 @@ function load(): Map<string, StoredDraft> {
   } catch {
     keepUnreadable(listPath())
     drafts.clear()
+    // The copy kept aside still names its files: they stay, and later launches start from a list of their own.
+    sweepWanted = false
+    return drafts
   }
   sweep()
   return drafts
