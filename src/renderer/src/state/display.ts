@@ -7,7 +7,10 @@
  * Always is Hermes' `display.expand_tools` on; while it's off, Conduit's
  * `display.conduit_open_running_steps` tells While running (the run Hermes
  * is working on opens, then folds) from When I open them. Unset reads as
- * While running.
+ * While running. Open thinking (issue 4257) is Conduit's own
+ * `display.conduit_open_thinking`, Always, While running (the thoughts of
+ * the turn Hermes is on open, then fold) or When I open them; unset or
+ * anything else reads as When I open them.
  */
 import { useEffect, useState } from 'react'
 import { gateway } from '../gateway'
@@ -20,6 +23,11 @@ export type ToolCardsOpen = 'always' | 'running' | 'never'
 
 export const TOOL_CARDS_OPEN_KEY = 'conduit.tool_cards_open'
 
+export type ThinkingOpen = 'always' | 'running' | 'never'
+
+/** The settings row's key, the config value itself. */
+export const THINKING_OPEN_KEY = 'display.conduit_open_thinking'
+
 export interface ChatDisplay {
   thinking: ThinkingMode
   /** `display.tool_progress` other than "off". */
@@ -28,6 +36,8 @@ export interface ChatDisplay {
   expandTools: boolean
   /** The run Hermes is working on opens by itself (Tool cards open isn't When I open them). */
   openRunningSteps: boolean
+  /** Settings > Chat's Open thinking: when a thought's text opens by itself. */
+  openThinking: ThinkingOpen
   /** `display.memory_notifications` other than off: self-improvement reviews show in chats. */
   showReviews: boolean
 }
@@ -35,7 +45,7 @@ export interface ChatDisplay {
 type Row = Record<string, unknown>
 const object = (v: unknown): Row | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Row) : null)
 
-export const DEFAULT_DISPLAY: ChatDisplay = { thinking: 'show', toolCards: true, expandTools: false, openRunningSteps: true, showReviews: true }
+export const DEFAULT_DISPLAY: ChatDisplay = { thinking: 'show', toolCards: true, expandTools: false, openRunningSteps: true, openThinking: 'never', showReviews: true }
 
 export function thinkingMode(config: unknown): ThinkingMode {
   const display = object(object(config)?.display) ?? {}
@@ -48,6 +58,15 @@ export function toolCardsOpen(config: unknown): ToolCardsOpen {
   if (display.expand_tools === true) return 'always'
   return display.conduit_open_running_steps === false ? 'never' : 'running'
 }
+
+export function thinkingOpen(config: unknown): ThinkingOpen {
+  const raw = object(object(config)?.display)?.conduit_open_thinking
+  const value = typeof raw === 'string' ? raw.trim().toLowerCase() : ''
+  return value === 'always' || value === 'running' ? value : 'never'
+}
+
+/** Whether a thought's text opens before the reader picks: Always, or While running while its turn goes on. */
+export const opensThought = (choice: ThinkingOpen, live: boolean) => choice === 'always' || (live && choice === 'running')
 
 /** The config with the Tool cards open choice written; Always leaves Conduit's own key as it is. */
 export function withToolCardsOpen(config: Row, choice: ToolCardsOpen): Row {
@@ -70,6 +89,7 @@ export function chatDisplay(config: unknown): ChatDisplay {
     toolCards: display.tool_progress !== 'off',
     expandTools: display.expand_tools === true,
     openRunningSteps: toolCardsOpen(config) !== 'never',
+    openThinking: thinkingOpen(config),
     showReviews: showsReviews(display.memory_notifications)
   }
 }

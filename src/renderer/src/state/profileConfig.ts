@@ -8,7 +8,7 @@
  * would ignore.
  */
 import { t } from '../../../shared/i18n'
-import { THINKING_KEY, TOOL_CARDS_OPEN_KEY, thinkingMode, toolCardsOpen, withThinking, withToolCardsOpen, type ThinkingMode, type ToolCardsOpen } from './display'
+import { THINKING_KEY, THINKING_OPEN_KEY, TOOL_CARDS_OPEN_KEY, thinkingMode, thinkingOpen, toolCardsOpen, withThinking, withToolCardsOpen, type ThinkingMode, type ToolCardsOpen } from './display'
 
 type Row = Record<string, unknown>
 const object = (v: unknown): Row | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Row) : null)
@@ -112,6 +112,22 @@ export function chatSections(config: Row): Section[] {
               ['off', t('Off')]
             ]),
             defaultValue: 'show'
+          }
+        },
+        {
+          key: THINKING_OPEN_KEY,
+          label: t('Open thinking'),
+          help: t(
+            "Always keeps Hermes' thinking open. While running opens it as Hermes thinks, then folds it when the reply is done. When I open them keeps it folded until you open it. Tool cards follow Open tool cards."
+          ),
+          control: {
+            kind: 'options',
+            options: opts([
+              ['always', t('Always')],
+              ['running', t('While running')],
+              ['never', t('When I open them')]
+            ]),
+            defaultValue: 'never'
           }
         },
         {
@@ -653,6 +669,7 @@ export function fieldValue(config: unknown, field: Field): boolean | number | st
   const raw = valueAt(config, field.key)
   if (field.key === THINKING_KEY) return thinkingMode(config)
   if (field.key === TOOL_CARDS_OPEN_KEY) return toolCardsOpen(config)
+  if (field.key === THINKING_OPEN_KEY) return thinkingOpen(config)
   switch (field.control.kind) {
     case 'toggle':
       return typeof raw === 'boolean' ? raw : field.control.defaultValue

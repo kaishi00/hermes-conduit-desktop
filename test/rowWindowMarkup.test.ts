@@ -66,6 +66,32 @@ describe('a running run of steps (issue 1114)', () => {
   })
 })
 
+describe('Open thinking (issue 4257)', () => {
+  it('opens a run with a thought while its tool cards keep Open tool cards', async () => {
+    const path = '../src/renderer/src/components/Transcript.tsx'
+    const { StepRun } = (await import(/* @vite-ignore */ path)) as { StepRun: unknown }
+    const tool = (key: string) => ({ kind: 'tool', key, toolId: key, name: 'run', status: 'running', at: 0 })
+    const thought = { kind: 'thinking', key: 'r1', text: 'Look it up', streaming: true }
+    const draw = (items: unknown[], live: boolean, openThinking: string) =>
+      renderToStaticMarkup(
+        createElement(StepRun as never, {
+          row: { type: 'steps', id: 'k1', items, trailing: true },
+          live,
+          expandTools: false,
+          openWhileRunning: false,
+          openThinking,
+          summaries,
+          children: null
+        } as never)
+      )
+    expect(draw([thought, tool('t1')], true, 'running')).toContain('class="step-run open"')
+    expect(draw([thought, tool('t1')], false, 'running')).not.toContain('class="step-run open"')
+    expect(draw([thought, tool('t1')], false, 'always')).toContain('class="step-run open"')
+    expect(draw([tool('t1'), tool('t2')], true, 'always')).not.toContain('class="step-run open"')
+    expect(draw([thought, tool('t1')], true, 'never')).not.toContain('class="step-run open"')
+  })
+})
+
 describe('a run or card folded by hand (foldChoices)', () => {
   beforeEach(async () => {
     const folds = await import('../src/renderer/src/state/foldChoices')

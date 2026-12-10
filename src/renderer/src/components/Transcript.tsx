@@ -35,7 +35,7 @@ import { blockquote, copyableReply, excerpt, parseReplyEnvelope, sameQuotedText,
 import { BoardFollowUps, BoardView } from './BoardView'
 import { LivePageCard } from './LivePages'
 import { placeBoards, sameBoards, withCurrentLiveCards, type PlacedBoard } from '../state/boards'
-import { DEFAULT_DISPLAY, type ChatDisplay } from '../state/display'
+import { DEFAULT_DISPLAY, opensThought, type ChatDisplay, type ThinkingOpen } from '../state/display'
 import { liveDoing, orbForDoing, orbForTool, toolItemTitle } from '../state/liveDoing'
 import { readAloud, stopReading, useReadingKey } from '../state/readAloud'
 import { VOICE_FILE_PREFIX, parseVoiceMessage } from '../state/voice'
@@ -698,6 +698,9 @@ interface ItemProps {
   thinkingToggle?: { label: string; onSelect: () => void }
   /** Settings > Chat > Open tool cards is Always. */
   expandTools?: boolean
+  /** Settings > Chat > Open thinking, and whether the item's turn is still going (While running opens it). */
+  openThinking?: ThinkingOpen
+  live?: boolean
   /** A saved call's card opens its transcript. */
   onOpenCall?: (callId: string) => void
   /** ⋯'s Pin reply or Unpin reply. */
@@ -920,6 +923,8 @@ function sameItemProps(a: ItemProps, b: ItemProps): boolean {
     a.author === b.author &&
     a.followedUp === b.followedUp &&
     a.expandTools === b.expandTools &&
+    a.openThinking === b.openThinking &&
+    a.live === b.live &&
     a.repliedTo === b.repliedTo &&
     a.jump === b.jump &&
     a.face === b.face &&
@@ -956,6 +961,8 @@ const Item = memo(function Item({
   followUps,
   thinkingToggle,
   expandTools,
+  openThinking,
+  live,
   onOpenCall,
   followedUp,
   pinToggle,
@@ -1071,12 +1078,14 @@ const Item = memo(function Item({
         )
       return reply
     }
-    case 'thinking':
+    case 'thinking': {
+      // Settings > Chat's Open thinking opens it until the reader picks (issue 4257).
+      const opens = opensThought(openThinking ?? 'never', !!live)
       return (
         <details
           className="thinking"
-          open={foldChoice(foldChat, thoughtFoldKeys(item.key, item.text)) ?? false}
-          onToggle={e => noteFoldToggle(foldChat, thoughtFoldKeys(item.key, item.text), e.currentTarget.open, false)}
+          open={foldChoice(foldChat, thoughtFoldKeys(item.key, item.text)) ?? opens}
+          onToggle={e => noteFoldToggle(foldChat, thoughtFoldKeys(item.key, item.text), e.currentTarget.open, opens)}
         >
           <summary>
             <Icon name="chats" />
@@ -1091,6 +1100,7 @@ const Item = memo(function Item({
           <div className="thinking-text">{item.text}</div>
         </details>
       )
+    }
     case 'tool': {
       const done = item.status === 'done'
       if (item.board) return <BoardView board={item.board} onFollowUp={onFollowUp} />
@@ -1198,6 +1208,7 @@ export function StepRun({
   live,
   expandTools,
   openWhileRunning = true,
+  openThinking = 'never',
   summaries,
   children
 }: {
@@ -1206,6 +1217,8 @@ export function StepRun({
   expandTools: boolean
   /** Open while it runs (Open tool cards isn't When I open them). */
   openWhileRunning?: boolean
+  /** Settings > Chat's Open thinking: a run with a thought opens when it opens the thought. */
+  openThinking?: ThinkingOpen
   summaries: StepSummaries
   children: React.ReactNode
 }) {
@@ -1221,11 +1234,11 @@ export function StepRun({
   useEffect(() => {
     if (choice !== null) rememberFold(foldChat, foldKey, choice)
   }, [foldKeyText])
-  const open = choice ?? ((live && openWhileRunning) || expandTools)
+  const thoughts = row.items.some(i => i.kind === 'thinking')
+  const open = choice ?? ((live && openWhileRunning) || expandTools || (thoughts && opensThought(openThinking, live)))
   const count = t('{count} steps', { count: String(row.items.length) })
   const time = live ? null : spanText(span(row.items), locale())
   const started = live ? runStart(row.items) : null
-  const thoughts = row.items.some(i => i.kind === 'thinking')
   const tools = row.items.some(i => i.kind === 'tool')
   return (
     <div className={open ? 'step-run open' : 'step-run'} data-key={row.id} data-step-keys={row.items.map(item => item.key).join(' ')}>
@@ -1856,7 +1869,7 @@ export function Transcript({
   const drawKey = drawKeys()
   // An item's key tells chats apart as well as rows, so a card opened in one chat never opens a
   // same-key card in the chat that opens next (issue 1013).
-  const renderItem = (item: TranscriptItem) => (
+  const renderItem = (item: TranscriptItem, live = false) => (
     <Item
       key={drawKey(chatItemKey(item.key))}
       item={item}
@@ -1872,6 +1885,8 @@ export function Transcript({
       followUps={placedFollowUp?.reply === item.key ? placedFollowUp.next : undefined}
       thinkingToggle={item.kind === 'assistant' ? thinkingToggle : undefined}
       expandTools={display.expandTools}
+      openThinking={item.kind === 'thinking' ? display.openThinking : undefined}
+      live={item.kind === 'thinking' ? live : undefined}
       onOpenCall={onOpenCall ? stable.openCall : undefined}
       teammates={teammates}
       followedUp={followedUpKeySet.has(item.key)}
@@ -1961,19 +1976,19 @@ export function Transcript({
           ) : null}
           {drawn.map(row =>
             row.type === 'steps' ? (
-              <StepRun key={drawKey(chatItemKey(row.id))} row={row} live={row.trailing && state.running} expandTools={display.expandTools} openWhileRunning={display.openRunningSteps} summaries={summaries}>
-                {row.items.map(renderItem)}
+              <StepRun key={drawKey(chatItemKey(row.id))} row={row} live={row.trailing && state.running} expandTools={display.expandTools} openWhileRunning={display.openRunningSteps} openThinking={display.openThinking} summaries={summaries}>
+                {row.items.map(item => renderItem(item, row.trailing && state.running))}
               </StepRun>
             ) : row.type === 'reviews' ? (
               <ReviewRun key={drawKey(chatItemKey(row.id))} count={row.items.length}>
-                {row.items.map(renderItem)}
+                {row.items.map(item => renderItem(item))}
               </ReviewRun>
             ) : row.item.kind === 'tool' && isStep(row.item) ? (
               <LoneStep key={drawKey(`lone-${chatItemKey(row.item.key)}`)} step={row.item} live={state.running && row === rows[rows.length - 1]} summaries={summaries}>
                 {renderItem(row.item)}
               </LoneStep>
             ) : (
-              renderItem(row.item)
+              renderItem(row.item, state.running && row === rows[rows.length - 1])
             )
           )}
           {expired
