@@ -1194,6 +1194,70 @@ describe("a refused send's turn-surface report (#899)", () => {
   })
 })
 
+describe('a send from a connection that never opened the chat (notifier#1433)', () => {
+  it('resumes the chat on this connection and sends the same message once more', async () => {
+    const conduit = (window as unknown as { conduit: Record<string, unknown> }).conduit
+    const base = conduit.rpcOutcome as (method: string, params: Record<string, unknown>) => Promise<unknown>
+    const submitted: Record<string, unknown>[] = []
+    const resumedIds: unknown[] = []
+    conduit.rpcOutcome = (method: string, params: Record<string, unknown>) => {
+      if (method === 'prompt.submit') {
+        submitted.push({ ...params })
+        // Hermes 0.23.6, from a socket that hasn't resumed the chat since the reconnect.
+        return Promise.resolve(
+          submitted.length === 1
+            ? { ok: false, error: 'permission_denied', code: 4001, reason: 'permission_denied', detail: 'resume required' }
+            : { ok: true, result: { status: 'queued' } }
+        )
+      }
+      if (method === 'session.resume') resumedIds.push(params.session_id)
+      return base(method, params)
+    }
+    const hook = mount(chatInApp, { storedId: 'a', connected: true, url: 'h1', sessionAuthority: true })
+    await settle()
+    expect(hook.result().chat.liveId).toBe('live-a')
+    let outcome: unknown
+    await act(async () => {
+      outcome = await hook.result().send('still there?')
+    })
+    await settle()
+    expect(outcome).not.toBe(false)
+    expect(submitted).toHaveLength(2)
+    // Under the same submission id: Hermes admitted nothing, and can't admit it twice.
+    expect(submitted[1]!.submission_id).toBe(submitted[0]!.submission_id)
+    // The chat's open, then the resume on this connection by its live id.
+    expect(resumedIds.at(-1)).toBe('live-a')
+    expect(hook.result().transcript.items.some(item => item.kind === 'notice')).toBe(false)
+  })
+})
+
+describe('chatOpening (hermes-conduit issue 4264)', () => {
+  it('is true from the render that starts an open, through a reconnect, and false once the chat is open', async () => {
+    const renders: boolean[] = []
+    const hook = mount(
+      (props: Props) => {
+        const chat = chatInApp(props)
+        renders.push(chat.chatOpening)
+        return chat
+      },
+      { storedId: 'a', connected: true, url: 'h1', sessionAuthority: true }
+    )
+    // The first render, whose effects start the open, already says so: `loading` isn't set yet there.
+    expect(renders[0]).toBe(true)
+    await settle()
+    expect(hook.result().chat.liveId).toBe('live-a')
+    expect(hook.result().chatOpening).toBe(false)
+    hook.rerender({ storedId: 'a', connected: false, url: 'h1', sessionAuthority: true })
+    await settle()
+    expect(hook.result().chatOpening).toBe(false)
+    renders.length = 0
+    hook.rerender({ storedId: 'a', connected: true, url: 'h1', sessionAuthority: true })
+    expect(renders[0]).toBe(true)
+    await settle()
+    expect(hook.result().chatOpening).toBe(false)
+  })
+})
+
 describe("a refused send's turn-surface report when its takeover fails (#899)", () => {
   it("is forgotten with Hermes' refusal, though the takeover's own words end the send", async () => {
     const discarded: unknown[] = []

@@ -11,7 +11,7 @@ import {
 } from './chatTakeover'
 import { noteChatSession } from './expiredQuestions'
 import { connectionFrom, connectionOwner, type ConnectionCard } from './connections'
-import { chatGoneLine, isRuntimeGone } from './runtimeGone'
+import { asksForResume, chatGoneLine, isRuntimeGone } from './runtimeGone'
 import { noteChatGone } from './needsYou'
 import { WAITING_CHANGED } from './lockAnswer'
 import { gateway, GatewayError } from '../gateway'
@@ -555,6 +555,8 @@ export function useChat(storedId: string | null, profile: string | undefined, se
   // send), a question dismissed beside another chat finds its card by it (expiredQuestions).
   useEffect(() => noteChatSession(chat.storedId, chat.liveId), [chat.storedId, chat.liveId])
   const [loading, setLoading] = useState(false)
+  /** The chat, profile and connection the open effect last ran for (chatOpening). */
+  const openedFor = useRef<string | null>(null)
   /** Failed opens being read again (reloadHistory with no live id): a jump waits for them (desktop#520). */
   const [reopening, setReopening] = useState(0)
   const [error, setError] = useState<string | null>(null)
@@ -650,6 +652,8 @@ export function useChat(storedId: string | null, profile: string | undefined, se
 
   // Resume when the chat (or the connection) changes.
   useEffect(() => {
+    // From here on `loading` says whether this chat is opening (a chat made here opens nothing).
+    openedFor.current = `${storedId ?? ''}\n${profile ?? ''}\n${connected}`
     // A dropped connection clears what was kept, whatever is open, before any return below
     // (desktop#201). It also drops what this re-run's cleanup just kept: React runs that first.
     if (!connected) forgetTranscripts(host)
@@ -1447,9 +1451,30 @@ export function useChat(storedId: string | null, profile: string | undefined, se
           setChat(c => ({ ...c, liveId: result.session_id, profile, storedId: result.stored_session_id ?? c.storedId, ...usageOf(result.info), cacheWarmUntil: applyPromptCache(c.cacheWarmUntil, cache) }))
           return true
         }
+        /** This connection never opened the chat (a reconnect since): resumed on it, the same message goes once more (notifier#1433). */
+        const resumedOnThisConnection = async (e: unknown): Promise<boolean> => {
+          if (!sessionAuthority || !asksForResume(e) || liveId.current !== sid) return false
+          const resume: Record<string, unknown> = { session_id: sid, cols: 96, source: 'desktop', omit_messages: true }
+          if (profile) resume.profile = profile
+          const result = await gateway.rpc<ResumeResult>('session.resume', resume).catch(() => null)
+          if (!result?.session_id || liveId.current !== sid) return false
+          if (result.session_id !== sid) {
+            // Answered under another live id: the message goes to that one.
+            liveId.current = result.session_id
+            sid = result.session_id
+            params.session_id = result.session_id
+            setChat(c => ({ ...c, liveId: result.session_id }))
+          }
+          return true
+        }
         try {
           await submit()
         } catch (e) {
+          if (await resumedOnThisConnection(e)) {
+            await submit()
+            setTakeover(null)
+            return createdStoredId
+          }
           if (await resumedAfterReap(e)) {
             await submit()
             setTakeover(null)
@@ -2172,6 +2197,12 @@ export function useChat(storedId: string | null, profile: string | undefined, se
   )
 
   return {
+    /**
+     * A stored chat is being opened on this connection. True from the render that starts the open, which
+     * `loading` (set inside the open's effect) is not yet: a request sent in that render's effects would
+     * reach Hermes ahead of the chat's resume (useCommands). A chat made here opens nothing.
+     */
+    chatOpening: connected && !!storedId && storedId !== created.current && (loading || openedFor.current !== `${storedId}\n${profile ?? ''}\n${connected}`),
     liveSession,
     removeNote,
     /** The chat compresses now (compress.ts): the composer says so, and Compress Now waits. */
