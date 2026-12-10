@@ -14,6 +14,8 @@ import {
 } from '../state/railSections'
 import { glyphs, sectionTitle, shortcutForSection } from '../state/shortcuts'
 import type { PluginNavItem } from '../plugins/contributions'
+import { $pluginRail, arrangePluginPages, movePluginPage, nudgePluginPage, setPluginPagePinned, setPluginRail, shownPluginPages } from '../plugins/railOrder'
+import { useValue } from '../plugins/sdk'
 import { PluginBarButton } from './PluginBarButton'
 import { Icon } from './icons'
 import { NavGlyph } from './navGlyphs'
@@ -52,6 +54,8 @@ interface MenuState {
   x: number
   y: number
   target: RailSection | null
+  /** A plugin page's button the menu was opened on: its item id. */
+  plugin: string | null
 }
 
 /**
@@ -85,6 +89,13 @@ export function SectionRail({
   const offered = (section: RailSection) => (section === 'inbox' ? inboxAvailable : section === 'pages' ? pagesAvailable : true)
   const pinned = pinnedSections(layout).filter(offered)
   const shown = shownRailSections(layout, activeSection).filter(section => offered(section) || activeSection === section)
+  // Plugin pages sort among themselves under the sections, and pin and unpin like them (plugins/railOrder.ts).
+  const pluginRail = useValue($pluginRail)
+  const pageOpen = (page: PluginNavItem) => activePluginPath === page.path || !!activePluginPath?.startsWith(`${page.path}/`)
+  const allPluginPages = arrangePluginPages(pluginPages, pluginRail)
+  const shownPlugins = shownPluginPages(pluginPages, pluginRail, pageOpen)
+  const shownPluginIds = shownPlugins.map(page => page.id)
+  const pluginHidden = new Set(pluginRail.hidden)
 
   const [menu, setMenu] = useState<MenuState | null>(null)
   const [menuPos, setMenuPos] = useState<{ left: number; top: number } | null>(null)
@@ -133,7 +144,7 @@ export function SectionRail({
   const openMenu = (element: HTMLElement, x?: number, y?: number) => {
     const rect = element.getBoundingClientRect()
     opener.current = element.closest('button') ?? railRef.current?.querySelector('button[aria-current="page"]') ?? null
-    setMenu({ x: x ?? rect.right + 4, y: y ?? rect.top, target: (element.dataset.section as RailSection) || null })
+    setMenu({ x: x ?? rect.right + 4, y: y ?? rect.top, target: (element.dataset.section as RailSection) || null, plugin: element.closest<HTMLElement>('[data-plugin-id]')?.dataset.pluginId ?? null })
   }
 
   const finishMenu = () => {
@@ -150,7 +161,7 @@ export function SectionRail({
 
 
   const settingsKey = glyphs('settings', mac)
-  const customized = !isDefaultRailLayout(layout)
+  const customized = !isDefaultRailLayout(layout) || pluginRail.order.length > 0 || pluginRail.hidden.length > 0
 
   return (
     <>
@@ -215,31 +226,17 @@ export function SectionRail({
             ))}
           </div>
         </SortableList>
-        {pluginPages.length ? (
-          <div className="rail-sections rail-plugins" role="group" aria-label={t('Plugin pages')}>
-            {pluginPages.map(page => {
-              const current = activePluginPath === page.path || !!activePluginPath?.startsWith(`${page.path}/`)
-              return (
-                <button
-                  key={page.id}
-                  className="railbtn rail-plugin"
-                  data-plugin-nav={page.path}
-                  aria-label={page.label}
-                  title={page.label}
-                  aria-current={current ? 'page' : undefined}
-                  onClick={() => onPluginPage?.(page.path)}
-                >
-                  {/^[a-z0-9-]+$/.test(page.codicon) ? (
-                    <span className={`codicon codicon-${page.codicon} rail-plugin-icon`} aria-hidden="true" />
-                  ) : (
-                    <span className="rail-plugin-glyph" aria-hidden="true">
-                      {page.label.slice(0, 1).toUpperCase()}
-                    </span>
-                  )}
-                </button>
-              )
-            })}
-          </div>
+        {shownPlugins.length ? (
+          <SortableList ids={shownPluginIds} modifiers={[onlyVertical]} onStart={() => setMenu(null)} onMove={event => {
+            const drop = droppedBeside(shownPluginIds, event)
+            if (drop) setPluginRail(movePluginPage(pluginRail, shownPluginIds, drop.from, drop.target, drop.position))
+          }}>
+            <div className="rail-sections rail-plugins" role="group" aria-label={t('Plugin pages')}>
+              {shownPlugins.map(page => (
+                <PluginRailButton key={page.id} page={page} current={pageOpen(page)} onSelect={() => onPluginPage?.(page.path)} />
+              ))}
+            </div>
+          </SortableList>
         ) : null}
         {faces}
         <span className="spacer" />
@@ -286,6 +283,39 @@ export function SectionRail({
             top: menuPos?.top ?? Math.max(8, Math.min(menu.y, window.innerHeight - 288))
           }}
         >
+          {menu.plugin && allPluginPages.some(page => page.id === menu.plugin) ? (
+            <>
+              <button
+                role="menuitem"
+                onClick={() => {
+                  setPluginRail(setPluginPagePinned(pluginRail, menu.plugin!, pluginHidden.has(menu.plugin!)))
+                  finishMenu()
+                }}
+              >
+                {pluginHidden.has(menu.plugin)
+                  ? t('Pin {name}', { name: allPluginPages.find(page => page.id === menu.plugin)?.label ?? '' })
+                  : t('Unpin {name}', { name: allPluginPages.find(page => page.id === menu.plugin)?.label ?? '' })}
+              </button>
+              {([-1, 1] as const).map(by => {
+                const next = nudgePluginPage(pluginRail, shownPluginIds, menu.plugin!, by)
+                return (
+                  <button
+                    key={by}
+                    role="menuitem"
+                    disabled={next === pluginRail}
+                    className="rail-menu-item"
+                    onClick={() => {
+                      setPluginRail(next)
+                      finishMenu()
+                    }}
+                  >
+                    {by < 0 ? t('Move up') : t('Move down')}
+                  </button>
+                )
+              })}
+              <div className="rail-menu-sep" role="separator" />
+            </>
+          ) : null}
           {menu.target && canUnpinSection(menu.target) ? (
             <button
               role="menuitem"
@@ -345,6 +375,27 @@ export function SectionRail({
               </button>
             )
           })}
+          {allPluginPages.length ? <div className="rail-menu-sep" role="separator" /> : null}
+          {allPluginPages.map(page => {
+            const isPinned = !pluginHidden.has(page.id)
+            return (
+              <button
+                key={page.id}
+                role="menuitemcheckbox"
+                aria-checked={isPinned}
+                className="rail-menu-item"
+                onClick={() => {
+                  setPluginRail(setPluginPagePinned(pluginRail, page.id, !isPinned))
+                  finishMenu()
+                }}
+              >
+                <span className="host-check" aria-hidden="true">
+                  {isPinned ? <Icon name="check" /> : null}
+                </span>
+                <span className="rail-menu-label">{page.label}</span>
+              </button>
+            )
+          })}
           <div className="rail-menu-sep" role="separator" />
           <button role="menuitemcheckbox" aria-checked={true} disabled className="rail-menu-item">
             <span className="host-check" aria-hidden="true">
@@ -360,6 +411,7 @@ export function SectionRail({
                 role="menuitem"
                 onClick={() => {
                   onChangeLayout(resetRailLayout())
+                  setPluginRail({ order: [], hidden: [] })
                   finishMenu()
                 }}
               >
@@ -370,6 +422,33 @@ export function SectionRail({
         </div>
       ) : null}
     </>
+  )
+}
+
+/** A plugin page's button: a press opens its page, a drag sorts it among the other plugin pages. */
+function PluginRailButton({ page, current, onSelect }: { page: PluginNavItem; current: boolean; onSelect: () => void }) {
+  const { ref, listeners, style, isDragging } = useSortableItem(page.id)
+  return (
+    <button
+      ref={ref}
+      style={style}
+      className={isDragging ? 'railbtn rail-plugin dragging' : 'railbtn rail-plugin'}
+      data-plugin-nav={page.path}
+      data-plugin-id={page.id}
+      aria-label={page.label}
+      title={page.label}
+      aria-current={current ? 'page' : undefined}
+      onClick={onSelect}
+      {...listeners}
+    >
+      {/^[a-z0-9-]+$/.test(page.codicon) ? (
+        <span className={`codicon codicon-${page.codicon} rail-plugin-icon`} aria-hidden="true" />
+      ) : (
+        <span className="rail-plugin-glyph" aria-hidden="true">
+          {page.label.slice(0, 1).toUpperCase()}
+        </span>
+      )}
+    </button>
   )
 }
 
