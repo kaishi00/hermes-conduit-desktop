@@ -458,6 +458,20 @@ export function commentLines(lines: readonly string[]): boolean[] {
 }
 
 /**
+ * Whether `withFoldsApart` sets one of a block's own lines apart: a line starting with `<details>` that `opensFold`
+ * accepts — with `closedLater`, whether a `</details>` closing a fold follows it in the reply, which is what the
+ * drawing asks over the whole reply — or a fold's own tag line. A block whose lines it leaves alone stays raw HTML in
+ * the drawing, so a directive in it is its text, not a card.
+ */
+export function setsFoldApart(block: string, closedLater: boolean): boolean {
+  return block.split('\n').some(line => {
+    const opening = FOLD_OPENING_START.exec(line)
+    if (opening && opensFold(opening, closedLater)) return true
+    return FOLD_LINE.test(line)
+  })
+}
+
+/**
  * Whether `text` ends in a `</details>` that closes a fold: one ending the line, outside a comment still streaming
  * in (`Body <!-- </details>` waits for its `-->`, hermes-conduit#3388). A `</details>` ending the line can't be in a
  * code span, which would end after it, and one after a finished comment still closes.

@@ -16,7 +16,7 @@
 import { gateway } from '../gateway'
 import { t } from '../../../shared/i18n'
 import { PULSE_ADDED, pulseAdded } from './pulseAdded'
-import { withFoldsApart } from './htmlInReplies'
+import { setsFoldApart } from './htmlInReplies'
 import { replyMarkdownAsWritten } from './replyMarkdown'
 import { $directiveClaims, hermesDirectives } from '../plugins/directives'
 
@@ -154,14 +154,15 @@ type SpokenNode = { type: string; value?: string; children?: SpokenNode[]; posit
  * its continuation lines, while its position still counts them), with every HTML tag blanked at the same length, so
  * every offset still counts and the block's own code and quotes count as the drawing counts them. A block the rewrite
  * leaves alone — a `<div>` page that merely mentions `<details>` in its prose — stays raw HTML in the drawing, which
- * keeps the directive as its text, so it is read as written here too.
+ * keeps the directive as its text, so it is read as written here too. The rewrite decides a fold over the whole reply,
+ * so a `</details>` ending a line after the block can make a prose-bodied opening on its first line a fold.
  */
 function foldWords(node: SpokenNode, source: string, found: [number, number][], depth: number): void {
   const start = node.position?.start.offset
   const end = node.position?.end.offset
   if (typeof start !== 'number' || typeof end !== 'number') return
   const block = source.slice(start, end)
-  if (withFoldsApart(block) === block) return
+  if (!setsFoldApart(block, /<\/details[ \t]*>[ \t]*$/im.test(source.slice(end)))) return
   const words = block.replace(/<[^>\n]*>/g, tag => ' '.repeat(tag.length))
   for (const [from, to] of spokenWords(words, depth + 1)) found.push([from + start, to + start])
 }

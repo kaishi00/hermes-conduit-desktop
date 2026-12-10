@@ -111,5 +111,10 @@ describe('cards made for Hermes Desktop', () => {
     const page = '<div>\nThe <details> tag folds content\n::richui{id="x"}\n</div>'
     expect(html(page)).not.toContain('desktop-card')
     expect(withSpokenCards(page)).toBe(page)
+    // A prose-bodied opening on the block's first line is a fold when a `</details>` closes one later in the reply: the
+    // drawing decides over the whole reply, sets that tag line apart and draws the card, so speech says it too.
+    const prose = '<details>Click\n::richui{id="x"}\n\n</details>'
+    expect(html(prose)).toContain('desktop-card')
+    expect(withSpokenCards(prose)).toBe('<details>Click\n(There’s a card here for Hermes Desktop.)\n\n</details>')
   })
 })
