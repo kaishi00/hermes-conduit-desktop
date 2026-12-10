@@ -39,8 +39,9 @@ export function foldKeys(rowKey: string, toolId?: string | null): string[] {
  * A thought still streaming passes no words: a key for every passing frame would pile up and could
  * match another thought passing through the same words. Settled, its pick moves to its finished words.
  */
-export function thoughtFoldKeys(rowKey: string, text: string): string[] {
-  const words = text.trim()
+export function thoughtFoldKeys(thought: { key: string; text: string; streaming?: boolean }): string[] {
+  const rowKey = thought.key
+  const words = thought.streaming ? '' : thought.text.trim()
   if (!words) return [rowKey]
   let hash = 5381
   for (let i = 0; i < words.length; i++) hash = ((hash << 5) + hash + words.charCodeAt(i)) | 0

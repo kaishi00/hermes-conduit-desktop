@@ -161,9 +161,9 @@ describe('a run or card folded by hand (foldChoices)', () => {
     const folds = await import('../src/renderer/src/state/foldChoices')
     const chat = folds.foldChatKey('default', 'chat-a')
     // Opened live as t-3; history reads it back as row-41-r, its words trimmed.
-    folds.noteFoldToggle(chat, folds.thoughtFoldKeys('t-3', 'Check the config first.\n'), true, false)
-    expect(folds.foldChoice(chat, folds.thoughtFoldKeys('row-41-r', 'Check the config first.'))).toBe(true)
-    expect(folds.foldChoice(chat, folds.thoughtFoldKeys('row-42-r', 'Something else.'))).toBeUndefined()
+    folds.noteFoldToggle(chat, folds.thoughtFoldKeys({ key: 't-3', text: 'Check the config first.\n' }), true, false)
+    expect(folds.foldChoice(chat, folds.thoughtFoldKeys({ key: 'row-41-r', text: 'Check the config first.' }))).toBe(true)
+    expect(folds.foldChoice(chat, folds.thoughtFoldKeys({ key: 'row-42-r', text: 'Something else.' }))).toBeUndefined()
     // After /undo a new card can take an old card's row key: a card with its own call id never reads it.
     folds.rememberFold(chat, folds.foldKeys('row-7', 'functions.run:0'), false)
     expect(folds.foldChoice(chat, folds.foldKeys('row-7', 'call_newcall123456'))).toBeUndefined()
