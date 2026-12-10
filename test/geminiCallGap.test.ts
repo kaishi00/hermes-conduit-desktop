@@ -227,3 +227,33 @@ describe('a Qwen Live call that drops (desktop#1230)', () => {
     })
   })
 })
+
+describe("a Qwen Live call Qwen ends as idle (hermes-conduit#4307)", () => {
+  it('closes that socket and opens a new session instead of failing', async () => {
+    await withRecorder(async () => {
+      const closed: string[] = []
+      const conduit = (window as unknown as { conduit: { liveClose: (id: string) => void } }).conduit
+      const before = conduit.liveClose
+      conduit.liveClose = id => void closed.push(id)
+      try {
+        const { root } = await mount('qwen')
+        await hear({ type: 'open', id: 'live-1' })
+        await hear(frame({ type: 'session.updated' }, 'live-1'))
+        await hear(
+          frame({ type: 'error', error: { type: 'invalid_request_error', code: 'response_idle_timeout', message: 'Your session was closed because no response was generated for 300 seconds.' } }, 'live-1')
+        )
+        expect(closed).toContain('live-1')
+        // The new connection is set up as any reconnect's.
+        await hear({ type: 'open', id: 'live-2' })
+        expect(sentTo('live-2')).toContain('session.update')
+        // The old socket's close, landing late, opens nothing more.
+        await hear({ type: 'close', id: 'live-1', code: 1007, reason: '' })
+        await hear(frame({ type: 'session.updated' }, 'live-2'))
+        expect(sentTo('live-3')).toBe('')
+        act(() => root.unmount())
+      } finally {
+        conduit.liveClose = before
+      }
+    })
+  })
+})

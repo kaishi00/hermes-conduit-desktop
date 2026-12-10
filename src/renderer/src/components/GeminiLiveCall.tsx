@@ -652,7 +652,7 @@ export function GeminiLiveCall({
     const timer = window.setInterval(() => {
       if (ended.current || !ready.current) return
       // Qwen ends a session that goes 300 s without activity (issue 4307).
-      if (adapter.current?.keepAlive()) trace.current?.step('Settings sent again to keep the quiet call open')
+      if (!ending.current && adapter.current?.keepAlive()) trace.current?.step('Settings sent again to keep the quiet call open')
       const speaking = playing() || gate.current.replying
       if (!ending.current) setPhase(current => (current === 'failed' ? current : speaking ? 'speaking' : 'listening'))
       const quiet = !modelTurn.current && !working.current && !speaking && Date.now() - userSpokeAt.current > USER_QUIET_MS

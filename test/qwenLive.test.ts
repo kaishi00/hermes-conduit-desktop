@@ -203,5 +203,7 @@ describe('Qwen Live keepalive and idle close (issue 4307)', () => {
     expect(isRefusalClose(1007, 'Your session was closed because no response was generated for 300 seconds.')).toBe(false)
     expect(isRefusalClose(1007, 'response_idle_timeout')).toBe(false)
     expect(isRefusalClose(1007, 'invalid frame')).toBe(true)
+    // Only Qwen's 1007 is its idle close: another provider's refusal with those words still ends the call.
+    expect(isRefusalClose(1008, 'no response was generated')).toBe(true)
   })
 })
