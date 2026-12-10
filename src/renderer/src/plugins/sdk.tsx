@@ -61,7 +61,7 @@ export const SESSION_ROW_AREAS = { leading: 'sessionRow.leading', trailing: 'ses
 export const KANBAN_CARD_AREAS = { badges: 'kanban.card.badges' } as const
 
 /** The areas Conduit draws today; a contribution to any other is kept and listed as not shown yet. */
-export const DRAWN_AREAS: ReadonlySet<string> = new Set([ROUTES_AREA, SIDEBAR_NAV_AREA, THEMES_AREA, PALETTE_AREA, KEYBINDS_AREA, SETTINGS_PLUGINS_AREA, APPEARANCE_AREAS.extra, ...Object.values(STATUSBAR_AREAS), ...Object.values(TITLEBAR_AREAS), PANES_AREA, ...COMPOSER_SLOTS.map(composerArea), COMPOSER_MIDDLEWARE_AREA, COMPOSER_ATTACHMENTS_AREA, ...Object.values(SESSION_ROW_AREAS), TRANSCRIPT_DIRECTIVE_AREA])
+export const DRAWN_AREAS: ReadonlySet<string> = new Set([ROUTES_AREA, SIDEBAR_NAV_AREA, THEMES_AREA, PALETTE_AREA, KEYBINDS_AREA, SETTINGS_PLUGINS_AREA, APPEARANCE_AREAS.extra, ...Object.values(STATUSBAR_AREAS), ...Object.values(TITLEBAR_AREAS), PANES_AREA, ...COMPOSER_SLOTS.map(composerArea), COMPOSER_MIDDLEWARE_AREA, COMPOSER_ATTACHMENTS_AREA, ...Object.values(SESSION_ROW_AREAS), TOOL_MEDIA_RENDERER_AREA, TRANSCRIPT_DIRECTIVE_AREA])
 
 // --- state -----------------------------------------------------------------------
 
