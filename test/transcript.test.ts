@@ -330,6 +330,19 @@ describe('sending', () => {
     expect(state.items).toMatchObject([{ kind: 'user', key: 'u-typed', pending: true }])
     expect(state.items).toHaveLength(1)
   })
+
+  it('moves the running turn down with a notice put in above it', () => {
+    // The typed message's turn is running from row 1; the voice bubble above it fails.
+    const running = { ...voiceThenTyped(), turnFrom: 1 }
+    const state = failPendingUser(running, 'Not connected to Hermes.', 'u-voice')
+    expect(state.items[state.turnFrom ?? -1]).toMatchObject({ kind: 'user', key: 'u-typed' })
+  })
+
+  it('changes nothing when the failed send is not in this transcript (another chat is shown)', () => {
+    const shown = voiceThenTyped()
+    expect(failPendingUser(shown, 'Not connected to Hermes.', 'u-gone')).toBe(shown)
+    expect(withdrawPendingUser(shown, 'u-gone')).toBe(shown)
+  })
 })
 
 describe('a user row with pictures', () => {
