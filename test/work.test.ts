@@ -54,6 +54,9 @@ describe('workstreams', () => {
     expect(later.background).toBe(3)
     // A finished workstream can leave one running; an ask out has no chat of its own here.
     expect(later.items.map(i => i.processes)).toEqual([1, 2, 0])
+    // A kind this app doesn't know yet is drawn as a workstream, so its processes count.
+    const unknown = parseWork({ ...answer, work: [{ ...answer.work[0], kind: 'routine', processes: 2 }] })
+    expect(unknown.items.map(i => i.processes)).toEqual([2])
   })
 
   it('says what it is doing and where it stands', () => {

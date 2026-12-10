@@ -48,6 +48,9 @@ describe('work links', () => {
     expect(splitWorkLinks(`He said "Done." [Open W53](${W19})`)?.text).toBe('He said "Done."')
     expect(splitWorkLinks(`Handed off (\t[Open W53](${W19})).`)?.text).toBe('Handed off.')
     expect(splitWorkLinks(`送りました。[Open W53](${W19})`)?.text).toBe('送りました。')
+    expect(splitWorkLinks(`できた！[Open W53](${W19})`)?.text).toBe('できた！')
+    expect(splitWorkLinks(`できた？[Open W53](${W19})`)?.text).toBe('できた？')
+    expect(splitWorkLinks(`هل انتهى؟ [Open W53](${W19})`)?.text).toBe('هل انتهى؟')
     expect(splitWorkLinks(`Handed off (all done.) [Open W53](${W19})`)?.text).toBe('Handed off (all done.)')
     // A miscopied id is mended in the words as its card is, from the listed workstream.
     const mended = splitWorkLinks('I sent the fix to [Open W32](conduit://session/trunc?profile=furina).', link =>
