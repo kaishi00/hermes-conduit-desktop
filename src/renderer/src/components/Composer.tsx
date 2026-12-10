@@ -843,11 +843,14 @@ export function Composer({
       go(words)
       return true
     }
+    // The chat it was asked in: if the box shows another chat when the plugins answer, nothing goes.
+    const asked = storeKey
     void runComposerMiddleware(contributions, { text: words })
       .catch(() => ({ text: words }))
       .then(next => {
-        if (next && held.current.mounted) go(next.text)
+        if (next && held.current.mounted && held.current.storeKey === followKey(asked)) go(next.text)
       })
+      .catch(error => console.error('[composer] a plugin’s send after the plugins read it failed', error))
     return true
   }
 

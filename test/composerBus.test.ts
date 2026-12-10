@@ -161,6 +161,19 @@ describe('the composer on the bus', () => {
     expect(composerHost.submit(null, 'go')).toBe(false)
   })
 
+  it('sends nothing when the box shows another chat by the time the middleware answers', async () => {
+    let answer: (draft: { text: string }) => void = () => undefined
+    $contributions.set([{ id: 'tide:mw', pluginId: 'tide', source: 'plugin:tide', area: 'composer.middleware', data: { handler: () => new Promise(done => (answer = done)) } }])
+    await render({ pluginSessions: ['live-1'], pluginPrimary: true })
+    expect(composerHost.submit('live-1', 'for chat one')).toBe(true)
+    await render({ pluginSessions: ['live-2'], pluginPrimary: true, focusKey: 'chat-2', draftKey: 'chat-2' })
+    await act(async () => {
+      answer({ text: 'for chat one' })
+      await new Promise(done => setTimeout(done, 0))
+    })
+    expect(sent).toEqual([])
+  })
+
   it('refuses a send while the box is disabled', async () => {
     await render({ pluginSessions: ['live-1'], pluginPrimary: true, disabled: true })
     expect(composerHost.submit('live-1', 'go')).toBe(false)
