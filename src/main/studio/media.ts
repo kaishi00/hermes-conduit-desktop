@@ -145,14 +145,6 @@ export async function clipFrames(tools: Tools, src: string, times: number[], o: 
   return out
 }
 
-/** A clip's length in seconds. */
-export async function duration(tools: Tools, file: string): Promise<number> {
-  const out = await capture(tools.ffprobe, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file])
-  const d = parseFloat(String(out))
-  if (!(d > 0)) throw new Error('FFprobe could not read the clip’s length')
-  return d
-}
-
 // ---- assembly
 
 async function gops(tools: Tools, dir: string, src: string): Promise<string> {

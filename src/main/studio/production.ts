@@ -13,7 +13,7 @@
  */
 import { createHash } from 'node:crypto'
 import { EventEmitter } from 'node:events'
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, watch, writeFileSync, type FSWatcher } from 'node:fs'
+import { copyFileSync, createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, watch, writeFileSync, type FSWatcher } from 'node:fs'
 import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import {
   STUDIO_FPS,
@@ -109,6 +109,7 @@ export class Production extends EventEmitter {
   private now: () => number
   private watcher: FSWatcher | null = null
   private fileHash = new Map<string, [number, number, string]>()
+  private hashing = new Set<string>()
   private queue: string[] = []
   private job: { id: string; progress: number } | null = null
   private building: Record<string, { run: Promise<void> | null; again: boolean }> = {}
@@ -213,11 +214,12 @@ export class Production extends EventEmitter {
     if (plan.page && plan.page !== this.pageOf(this.s.sceneUrl)) {
       const first = this.s.stage.scene ?? plan.scenes[0]?.id ?? null
       this.s.sceneUrl = plan.page
-      if (first) this.s.sceneUrl = this.sceneUrl(first)
+      // a clip plays on its own player page; the scene page stays the plan's
+      if (first && !this.isClip(first)) this.s.sceneUrl = this.sceneUrl(first)
       this.s.stage.scene = first
     } else if (!this.s.stage.scene && plan.scenes[0]) {
       this.s.stage.scene = plan.scenes[0].id
-      this.s.sceneUrl = this.sceneUrl(plan.scenes[0].id)
+      if (!this.isClip(plan.scenes[0].id)) this.s.sceneUrl = this.sceneUrl(plan.scenes[0].id)
     }
     this.rescan()
     for (const p of plan.scenes) this.enqueue(p.id)
@@ -368,13 +370,41 @@ export class Production extends EventEmitter {
     }
   }
 
+  /**
+   * A clip's content hash, read in chunks off the main thread's way: a generated shot or footage file can be
+   * hundreds of MB. Null until it's read; the read finishing scans again, and that gives the clip its version.
+   */
+  private clipSum(f: string): string | null {
+    let st
+    try {
+      st = statSync(f)
+    } catch {
+      return null
+    }
+    const c = this.fileHash.get(f)
+    if (c && c[0] === st.mtimeMs && c[1] === st.size) return c[2]
+    if (this.hashing.has(f)) return null
+    this.hashing.add(f)
+    const h = createHash('sha1')
+    createReadStream(f)
+      .on('data', b => h.update(b))
+      .on('error', () => this.hashing.delete(f))
+      .on('end', () => {
+        this.hashing.delete(f)
+        if (this.closed) return
+        this.fileHash.set(f, [st.mtimeMs, st.size, h.digest('hex')])
+        this.rescan()
+      })
+    return null
+  }
+
   private hashes(): Record<string, string> {
     const all = [...new Set([...this.plan().scenes.map(s => s.id), this.s.stage.scene].filter((x): x is string => !!x))]
     const out: Record<string, string> = {}
     // a clip scene is its file at the production's frame size; its picture is the whole of it
     for (const id of all.filter(x => this.isClip(x))) {
       const f = this.clipFile(id)
-      const h = f && this.sum(f)
+      const h = f && this.clipSum(f)
       if (h) out[id] = createHash('sha1').update(`${this.s.stage.w}x${this.s.stage.h} clip ${h}`).digest('hex').slice(0, 12)
     }
     const ids = all.filter(x => !this.isClip(x))
@@ -449,6 +479,8 @@ export class Production extends EventEmitter {
 
   enqueue(id: string): void {
     if (!this.plan().scenes.some(s => s.id === id)) return
+    // a clip still being read has no version yet; the scan that gives it one queues it
+    if (!this.s.scenes[id]?.hash) return
     if (!this.queue.includes(id)) this.queue.push(id)
     const st = this.s.stage.scene
     this.queue.sort((a, b) => Number(b === st) - Number(a === st))

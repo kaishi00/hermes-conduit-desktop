@@ -770,8 +770,9 @@ function Shell({
   const [appsRequest, setAppsRequest] = useState<AppsRequest | null>(null)
   // The rail brand's Your Picture: Settings opens on Appearance, where it's chosen.
   const [appearanceRequest, setAppearanceRequest] = useState<number | null>(null)
-  // Conduit Studio's opt-in, and an ask to show its switch in Settings (Studio asked for while off)
-  const [studioOn, setStudioOn] = useState(false)
+  // Conduit Studio's mode (on unless turned off), and an ask to show its switch in Settings (Studio asked for while off)
+  // starts on, as the setting does, so the rail doesn't drop Studio while the answer comes
+  const [studioOn, setStudioOn] = useState(true)
   const [studioRequest, setStudioRequest] = useState<number | null>(null)
   useEffect(() => {
     void window.conduit.studioOn?.().then(setStudioOn, () => undefined)

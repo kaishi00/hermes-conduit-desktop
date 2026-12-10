@@ -61499,6 +61499,21 @@
     "zh-Hans": "使用 Conduit Studio",
     "zh-Hant": "使用 Conduit Studio"
   },
+  "Take the music out of the Cut": {
+    "de": "Die Musik aus dem Schnitt nehmen",
+    "es": "Quitar la música del montaje",
+    "fr": "Retirer la musique du montage",
+    "id": "Keluarkan musik dari potongan",
+    "it": "Togli la musica dal montaggio",
+    "ja": "カットから音楽を外す",
+    "ko": "컷에서 음악 빼기",
+    "pl": "Usuń muzykę z montażu",
+    "pt-BR": "Tirar a música do corte",
+    "ru": "Убрать музыку из монтажа",
+    "tr": "Müziği kurgudan çıkar",
+    "zh-Hans": "从剪辑中去掉音乐",
+    "zh-Hant": "從剪輯中拿掉音樂"
+  },
   "Hide this tip": {
     "de": "Diesen Tipp ausblenden",
     "es": "Ocultar este consejo",

@@ -19,6 +19,7 @@ export type Act =
   | { op: 'reveal' }
   | { op: 'add-clips' }
   | { op: 'music' }
+  | { op: 'no-music' }
 
 export interface StudioHost {
   list(): Promise<(ProductionEntry & { open: boolean; missing: boolean })[]>

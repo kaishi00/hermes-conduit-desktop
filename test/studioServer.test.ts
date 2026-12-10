@@ -168,26 +168,47 @@ describe('clip scenes', () => {
     expect(p.plan().music).toBe('song.mp3')
   })
 
-  it('gives a regenerated clip a new version, plays it from its own page, and leaves code scenes alone', () => {
+  it('gives a regenerated clip a new version, plays it from its own page, and leaves code scenes alone', async () => {
     const folder = tmp()
     const { p } = production(folder)
+    // a clip is read in chunks; its version comes when the read ends
+    const read = async (h?: string) => {
+      for (let i = 0; i < 50 && (!p.view('', null).scenes.shot?.hash || p.view('', null).scenes.shot.hash === h); i++) await new Promise(r => setTimeout(r, 20))
+    }
     mkdirSync(join(folder, 'scenes'))
     writeFileSync(join(folder, 'scenes', 'intro.tsx'), 'code')
     writeFileSync(join(folder, 'a.mp4'), 'take 1')
     p.setPlan({ page: 'http://127.0.0.1:5173/', scenes: [{ id: 'intro' }, { id: 'shot', file: 'a.mp4' }], music: null })
+    await read()
     const before = structuredClone(p.view('', null).scenes)
     expect(before.shot.version).toBe(1)
     writeFileSync(join(folder, 'b.mp4'), 'take 2')
     p.setPlan({ ...p.plan(), scenes: [{ id: 'intro' }, { id: 'shot', file: 'b.mp4' }] })
     p.setStage({ scene: 'shot' })
+    await read(before.shot.hash)
     // the first version was never rendered, so it takes the new file; the next change is version 2
-    writeFileSync(join(folder, 'b.mp4'), 'take 3')
+    const second = p.view('', null).scenes.shot.hash
+    writeFileSync(join(folder, 'b.mp4'), 'take 3!')
     p.rescan()
+    await read(second)
     const after = p.view('', null)
     expect(after.scenes.intro.hash).toBe(before.intro.hash)
     expect(after.scenes.shot.hash).not.toBe(before.shot.hash)
+    expect(after.scenes.shot.hash).not.toBe(second)
     expect(after.sceneUrl).toBe(`http://127.0.0.1:1/p/${p.id}/clip/shot?k=key&v=${after.scenes.shot.hash}`)
     expect(after.page).toContain('5173')
+  })
+
+  it('keeps the plan\'s scene page when the first scene is a clip', async () => {
+    const folder = tmp()
+    const { p } = production(folder)
+    writeFileSync(join(folder, 'a.mp4'), 'take 1')
+    p.setPlan({ page: 'http://127.0.0.1:5173/', scenes: [{ id: 'shot', file: 'a.mp4' }], music: null })
+    expect(p.view('', null).page).toBe('http://127.0.0.1:5173/')
+    p.setMusic(join(folder, 'song.wav'))
+    expect(p.plan().music).toBeTruthy()
+    p.setMusic(null)
+    expect(p.plan().music).toBeNull()
   })
 
   it.skipIf(!hasFfmpeg)('prepares a clip for the Cut and points notes at the clip itself', async () => {

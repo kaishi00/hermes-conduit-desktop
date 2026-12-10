@@ -235,6 +235,11 @@ function SceneSetup({ v }: { v: StudioView }) {
       <div className="row">
         <button onClick={() => void host().act(v.id, { op: 'add-clips' })}>{t('Add clips…')}</button>
         <button onClick={() => void host().act(v.id, { op: 'music' })}>{music ? t('Music: {name}', { name: music.split(/[\\/]/).pop() ?? music }) : t('Music…')}</button>
+        {music && (
+          <button className="x" title={t('Take the music out of the Cut')} onClick={() => void host().act(v.id, { op: 'no-music' })}>
+            ×
+          </button>
+        )}
       </div>
     </div>
   )

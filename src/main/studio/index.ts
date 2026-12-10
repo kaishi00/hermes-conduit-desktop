@@ -216,6 +216,7 @@ type Act =
   | { op: 'reveal' }
   | { op: 'add-clips' }
   | { op: 'music' }
+  | { op: 'no-music' }
 
 async function act(id: string, a: Act): Promise<unknown> {
   const p = byId(id)
@@ -264,6 +265,8 @@ async function act(id: string, a: Act): Promise<unknown> {
       const r = await dialog.showOpenDialog(studioWindow, { defaultPath: p.folder, properties: ['openFile'], filters: [{ name: t('Music'), extensions: ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'flac'] }] })
       return r.canceled ? null : p.setMusic(r.filePaths[0])
     }
+    case 'no-music':
+      return p.setMusic(null)
   }
 }
 
@@ -314,8 +317,6 @@ export async function stopStudio(): Promise<void> {
   server = null
   rmSync(endpointFile(), { force: true })
 }
-
-export const studioRunning = (): boolean => !!server
 
 /** The Studio window's tip asks for Settings, on the switch that turns Studio off. */
 export function onStudioAsksSettings(go: () => void): void {
