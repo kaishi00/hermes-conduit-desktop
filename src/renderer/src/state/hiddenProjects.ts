@@ -10,6 +10,7 @@ import type { Project } from './projects'
 /** The chats in no project, Home's. */
 export const NO_PROJECT = '__no_project__'
 const KEY = 'conduit.hiddenChatProjects'
+export const HIDDEN_PROJECTS_KEY = KEY
 
 type Stored = Record<string, string[]>
 /** Where a dashboard's profile keeps its choice. */

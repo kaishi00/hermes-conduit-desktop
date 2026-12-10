@@ -286,7 +286,7 @@ import { loadPins, newPin, pinsOfChat, savePins, withoutChat, type PinnedReply }
 import { PinnedRepliesSheet, type PinControls } from './components/PinnedReplies'
 import { loadMarks, saveMarksSoon, toggleStar, isStarred, isUnread as isRowUnread, showsUnread, projectChatUnread as projectChatUnreadIn, type ChatMarks } from './state/chatMarks'
 import { BADGE_MODE_EVENT, badgeCount, badgeImage, badgeWaitingIds, loadBadgeMode, type BadgeMode } from './state/appBadge'
-import { LIST_HIDING_EVENT, unreadListedIds } from './state/listedChats'
+import { LIST_HIDING_EVENT, LIST_HIDING_KEYS, unreadListedIds } from './state/listedChats'
 import { hiddenNow, projectIndex, readHiddenProjects } from './state/hiddenProjects'
 import { hiddenSourcesReader } from './state/hiddenSources'
 import { AppBadgeSetting } from './components/AppBadgeSetting'
@@ -3102,8 +3102,16 @@ function Shell({
   const [listHiding, setListHiding] = useState(0)
   useEffect(() => {
     const follow = () => setListHiding(n => n + 1)
+    // Another window's change arrives as a storage event on the key it wrote.
+    const fromOtherWindow = (event: StorageEvent) => {
+      if (event.key === null || LIST_HIDING_KEYS.includes(event.key)) follow()
+    }
     window.addEventListener(LIST_HIDING_EVENT, follow)
-    return () => window.removeEventListener(LIST_HIDING_EVENT, follow)
+    window.addEventListener('storage', fromOtherWindow)
+    return () => {
+      window.removeEventListener(LIST_HIDING_EVENT, follow)
+      window.removeEventListener('storage', fromOtherWindow)
+    }
   }, [])
   const badge = useMemo(() => {
     // A live request's stored id: the chat on screen's, a chat this window opened (chats), else a waiting row's.

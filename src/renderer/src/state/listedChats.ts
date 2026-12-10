@@ -6,12 +6,15 @@
  */
 import type { ChatRow } from './chats'
 import type { ChatSource } from './chatSources'
-import { hidesChat, projectOf } from './hiddenProjects'
-import { hidesSource } from './hiddenSources'
-import { includedInAll } from './profileGroups'
+import { HIDDEN_PROJECTS_KEY, hidesChat, projectOf } from './hiddenProjects'
+import { HIDDEN_SOURCES_KEY, hidesSource } from './hiddenSources'
+import { LEFT_OUT_KEY, includedInAll } from './profileGroups'
 
 /** Sent on the window when Show in All, Filter › Projects or Filter › Sources changes, for the number to follow. */
 export const LIST_HIDING_EVENT = 'conduit:list-hiding'
+
+/** Where those choices are kept: another window's change to one arrives as a storage event. */
+export const LIST_HIDING_KEYS: readonly string[] = [LEFT_OUT_KEY, HIDDEN_PROJECTS_KEY, HIDDEN_SOURCES_KEY]
 
 export function noteListHidingChanged(): void {
   if (typeof window !== 'undefined') window.dispatchEvent(new Event(LIST_HIDING_EVENT))
@@ -35,7 +38,7 @@ export function inListScope<R extends ChatRow>(rows: readonly R[] | null | undef
   if (scope.otherProfile) return []
   const list = rows ?? []
   const profile = scope.profile
-  if (profile) return list.filter(r => (r.profile ?? 'default').toLowerCase() === profile.toLowerCase())
+  if (profile) return list.filter(r => (r.profile || 'default').toLowerCase() === profile.toLowerCase())
   const leftOut = allLeftOut(scope)
   if (!leftOut.length) return [...list]
   const included = new Set(includedInAll([...scope.botNames], leftOut).map(p => p.toLowerCase()))
