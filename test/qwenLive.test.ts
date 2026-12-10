@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { mintedSocket } from '../src/shared/ipc'
-import { QwenAdapter, QwenLiveError, availability, searchAnswer, sessionUpdate, validVoice } from '../src/renderer/src/state/qwenLive'
+import { KEEPALIVE_MS, QwenAdapter, QwenIdleClose, QwenLiveError, availability, searchAnswer, sessionUpdate, validVoice } from '../src/renderer/src/state/qwenLive'
+import { isRefusalClose } from '../src/shared/liveReconnect'
 import { decode, instructions, setupMessage, toolResponse } from '../src/renderer/src/state/geminiLive'
 
 const QWEN_TOKEN = {
@@ -147,5 +148,60 @@ describe('Qwen Live session', () => {
     qwen.receive(JSON.stringify({ type: 'response.done', response: { status: 'cancelled' } }))
     qwen.send({ clientContent: { turns: [{ role: 'user', parts: [{ text: 'hi' }] }], turnComplete: true } })
     expect(sent.map(e => e.type)).toEqual(['conversation.item.create', 'response.create'])
+  })
+})
+
+describe('Qwen Live keepalive and idle close (issue 4307)', () => {
+  const setup = { setup: { systemInstruction: { parts: [{ text: 'Be brief.' }] }, tools: [] } }
+
+  it('sends its settings again after two quiet minutes, and takes the answer as no new setup', () => {
+    let clock = 0
+    const sent: Record<string, unknown>[] = []
+    const qwen = new QwenAdapter('Tina', e => sent.push(e), () => 'id', () => clock)
+    qwen.send(setup)
+    expect(qwen.receive('{"type":"session.updated"}')).toBe(JSON.stringify({ setupComplete: {} }))
+    clock = KEEPALIVE_MS - 1
+    expect(qwen.keepAlive()).toBe(false)
+    clock = KEEPALIVE_MS
+    expect(qwen.keepAlive()).toBe(true)
+    expect(sent).toHaveLength(2)
+    expect(sent[1]).toEqual(sent[0])
+    expect(sent[1].type).toBe('session.update')
+    // Its answer isn't a new setup; a later one would be.
+    expect(qwen.receive('{"type":"session.updated"}')).toBeNull()
+    expect(qwen.keepAlive()).toBe(false)
+  })
+
+  it('waits while a reply runs or the user speaks, and counts a reply as activity', () => {
+    let clock = 0
+    const sent: Record<string, unknown>[] = []
+    const qwen = new QwenAdapter('Tina', e => sent.push(e), () => 'id', () => clock)
+    expect(qwen.keepAlive()).toBe(false)
+    qwen.send(setup)
+    qwen.receive('{"type":"session.updated"}')
+    clock = 60_000
+    qwen.receive('{"type":"response.created"}')
+    clock = 60_000 + KEEPALIVE_MS
+    expect(qwen.keepAlive()).toBe(false)
+    qwen.receive('{"type":"response.done"}')
+    clock += KEEPALIVE_MS
+    qwen.receive('{"type":"input_audio_buffer.speech_started"}')
+    expect(qwen.keepAlive()).toBe(false)
+    qwen.receive('{"type":"input_audio_buffer.speech_stopped"}')
+    expect(qwen.keepAlive()).toBe(true)
+    expect(sent.filter(e => e.type === 'session.update')).toHaveLength(2)
+  })
+
+  it("reconnects on Qwen's idle close instead of blaming the model or quota", () => {
+    const qwen = new QwenAdapter('Tina', () => {})
+    const idle = {
+      type: 'error',
+      error: { type: 'invalid_request_error', code: 'response_idle_timeout', message: 'Your session was closed because no response was generated for 300 seconds.' }
+    }
+    expect(() => qwen.receive(JSON.stringify(idle))).toThrow(QwenIdleClose)
+    expect(() => qwen.receive(JSON.stringify(idle))).not.toThrow(QwenLiveError)
+    expect(isRefusalClose(1007, 'Your session was closed because no response was generated for 300 seconds.')).toBe(false)
+    expect(isRefusalClose(1007, 'response_idle_timeout')).toBe(false)
+    expect(isRefusalClose(1007, 'invalid frame')).toBe(true)
   })
 })

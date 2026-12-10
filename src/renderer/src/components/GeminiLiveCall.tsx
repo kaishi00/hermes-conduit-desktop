@@ -60,6 +60,7 @@ import {
   DEFAULT_MODEL as QWEN_MODEL,
   DEFAULT_VOICE as QWEN_VOICE,
   QwenAdapter,
+  QwenIdleClose,
   QwenLiveError,
   TOKEN_PATH as QWEN_TOKEN_PATH,
   WEB_SEARCH,
@@ -650,6 +651,8 @@ export function GeminiLiveCall({
   useEffect(() => {
     const timer = window.setInterval(() => {
       if (ended.current || !ready.current) return
+      // Qwen ends a session that goes 300 s without activity (issue 4307).
+      if (adapter.current?.keepAlive()) trace.current?.step('Settings sent again to keep the quiet call open')
       const speaking = playing() || gate.current.replying
       if (!ending.current) setPhase(current => (current === 'failed' ? current : speaking ? 'speaking' : 'listening'))
       const quiet = !modelTurn.current && !working.current && !speaking && Date.now() - userSpokeAt.current > USER_QUIET_MS
@@ -827,6 +830,13 @@ export function GeminiLiveCall({
           try {
             frame = adapter.current.receive(event.data)
           } catch (e) {
+            if (e instanceof QwenIdleClose) {
+              // Qwen ended a quiet session (issue 4307): the call goes on, on a new one.
+              trace.current?.step('Qwen ended the session after 300 s without activity')
+              socket.current = null
+              window.conduit.liveClose(event.id)
+              return reconnect(0)
+            }
             return fail(e instanceof QwenLiveError ? t('Qwen Live request failed. Check the model, workspace and quota.') : copy.couldNot())
           }
           if (frame === null) return
