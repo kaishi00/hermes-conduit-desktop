@@ -84,22 +84,33 @@ describe('a run folded by hand (foldChoices)', () => {
 
 describe('a thought opened as it streamed, then folded into its run', () => {
   it('is found by its words once the folded run is drawn', () => {
-    folds.noteFoldToggle(chat, folds.thoughtFoldKeys('t-1', ''), true, false)
+    folds.noteFoldToggle(chat, folds.thoughtFoldKeys({ key: 't-1', text: 'Look', streaming: true }), true, false)
     // The turn settled and the run folded: only its head is drawn.
     draw([other, thought, call], false)
     expect(isOpen()).toBe(false)
-    expect(folds.foldChoice(chat, folds.thoughtFoldKeys('row-41-r', 'Look first.'))).toBe(true)
+    expect(folds.foldChoice(chat, folds.thoughtFoldKeys({ key: 'row-41-r', text: 'Look first.' }))).toBe(true)
   })
 })
 
 describe('a thought opened as it streamed', () => {
-  it('is found by its finished words', () => {
-    // Streaming, it passes no words (Transcript), so it's kept by its row key alone.
-    const live = folds.thoughtFoldKeys('t-5', '')
+  it('is kept by its row key alone, then found by its finished words', () => {
+    const live = folds.thoughtFoldKeys({ key: 't-5', text: 'Check the', streaming: true })
+    expect(live).toEqual(['t-5'])
     folds.noteFoldToggle(chat, live, true, false)
-    expect(folds.foldChoice(chat, folds.thoughtFoldKeys('t-6', 'Check the'))).toBeUndefined()
+    // No key for the words passing by: another thought passing through them isn't opened.
+    expect(folds.foldChoice(chat, folds.thoughtFoldKeys({ key: 't-6', text: 'Check the' }))).toBeUndefined()
     // Drawn again finished: read under its row key, kept under its final words too.
-    expect(folds.foldChoice(chat, folds.thoughtFoldKeys('t-5', 'Check the config first.'))).toBe(true)
-    expect(folds.foldChoice(chat, folds.thoughtFoldKeys('row-41-r', 'Check the config first.'))).toBe(true)
+    expect(folds.foldChoice(chat, folds.thoughtFoldKeys({ key: 't-5', text: 'Check the config first.' }))).toBe(true)
+    expect(folds.foldChoice(chat, folds.thoughtFoldKeys({ key: 'row-41-r', text: 'Check the config first.' }))).toBe(true)
+  })
+
+  it('has no words key while blank', () => {
+    expect(folds.thoughtFoldKeys({ key: 't-7', text: '  ' })).toEqual(['t-7'])
+  })
+
+  it('adds no words key while its run is drawn', () => {
+    folds.noteFoldToggle(chat, ['t-1'], true, false)
+    draw([other, { ...thought, text: 'Look', streaming: true }], true)
+    expect(folds.foldChoice(chat, folds.thoughtFoldKeys({ key: 't-9', text: 'Look' }))).toBeUndefined()
   })
 })
