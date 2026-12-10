@@ -216,6 +216,24 @@ describe('clip scenes', () => {
     expect(p.view('', null).scenes.shot.hash).not.toBe(a)
   })
 
+  it.skipIf(!hasFfmpeg)('names a Cut range by the clip it is mostly in, with each clip\'s file and seconds', async () => {
+    const folder = tmp()
+    const { p } = production(folder, { tools: true })
+    for (const [f, c] of [['a.mp4', 'red'], ['b.mp4', 'blue']]) execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', `color=c=${c}:s=320x180:r=24`, '-t', '1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(folder, f)])
+    p.setPlan({ page: null, scenes: [{ id: 'a', file: 'a.mp4' }, { id: 'b', file: 'b.mp4', xfadeIn: 6 }], music: null })
+    for (let i = 0; i < 150 && !(p.view('', null).cuts.working?.items.length === 2 && p.view('', null).cuts.working?.file); i++) await new Promise(r => setTimeout(r, 100))
+    const w = p.view('', null).cuts.working!
+    const b0 = w.starts![1]
+    const a = p.join({ kind: 'mcp', name: 'Tester' })
+    // two frames of a's tail, then well into b
+    await p.addChange({ where: 'cut', cut: 'working', range: [b0 - 2, b0 + 20], text: 'Longer here', now: true, to: a.id })
+    const n = p.openNotes(a.id).notes[0] as Record<string, any>
+    expect(n.scene).toBe('b')
+    expect(n.clip_file).toBe(join(folder, 'b.mp4'))
+    expect(n.scene_ranges.map((r: any) => r.clip_file)).toEqual([join(folder, 'a.mp4'), join(folder, 'b.mp4')])
+    expect(n.scene_ranges[1].clip_from_s).toBe(+(n.scene_ranges[1].from_frame / 30).toFixed(3))
+  }, 30_000)
+
   it('says when a clip scene names a file that isn\'t there', () => {
     const { p } = production()
     p.setPlan({ page: null, scenes: [{ id: 'shot', file: 'gone.mp4' }], music: null })

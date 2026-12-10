@@ -31,6 +31,7 @@ import {
   type Note,
   type Pass,
   type Plan,
+  type ScenePart,
   type SceneState,
   type ShelfItem,
   type StudioView,
@@ -584,8 +585,10 @@ export class Production extends EventEmitter {
     }
     this.job = null
     this.push()
-    await this.rebuild('working').catch(e => this.log('Working Cut failed: ' + (e as Error).message))
+    // the next render starts at once; Cut rebuilds run beside it and fold together (one at a time, the newest wins),
+    // so a production of many clips isn't held up by a growing Cut being assembled after each one
     void this.kick()
+    void this.rebuild('working').catch(e => this.log('Working Cut failed: ' + (e as Error).message))
   }
 
   /** Keeps the last four renders of a scene, its approved one and any a saved pass uses. */
@@ -785,7 +788,8 @@ export class Production extends EventEmitter {
       let f1 = b.range?.[1] ?? f0
       if (f1 < f0) [f0, f1] = [f1, f0]
       const parts = scenePartsOf(c, f0, f1)
-      const first = parts[0]
+      // the scene the range is mostly in names the change: a crossfade's few frames of the shot before shouldn't
+      const first = parts.reduce<(typeof parts)[number] | undefined>((m, p) => (!m || p.to_frame - p.from_frame > m.to_frame - m.from_frame ? p : m), undefined)
       Object.assign(ch, {
         seenIn: this.cutName(b.cut!),
         cut: b.cut,
@@ -1011,6 +1015,15 @@ export class Production extends EventEmitter {
   }
 
   /** The notes an agent has open, oldest first, with what is pinned and the pictures of both. */
+  /** A Cut range's scene parts, each clip's with the file and the seconds of it the range uses (Studio's frames are 30 fps; a clip's own may not be). */
+  private withClips(parts: ScenePart[] | undefined): (ScenePart & { clip_file?: string; clip_from_s?: number; clip_to_s?: number })[] | undefined {
+    return parts?.map(p =>
+      this.isClip(p.scene)
+        ? { ...p, clip_file: this.clipFile(p.scene) ?? this.plan().scenes.find(x => x.id === p.scene)?.file, clip_from_s: +(p.from_frame / STUDIO_FPS).toFixed(3), clip_to_s: +((p.to_frame + 1) / STUDIO_FPS).toFixed(3) }
+        : p
+    )
+  }
+
   openNotes(agentId: string) {
     const mine = this.s.notes.filter(n => n.to === agentId && n.status !== 'done').reverse()
     for (const n of mine)
@@ -1036,7 +1049,7 @@ export class Production extends EventEmitter {
         frame: n.t != null ? Math.round(n.t * STUDIO_FPS) : undefined,
         track: n.track,
         cut_frames: n.cutFrames,
-        scene_ranges: n.sceneParts,
+        scene_ranges: this.withClips(n.sceneParts),
         music_range_s: n.musicRange,
         music_file: n.musicFile ?? undefined,
         asset: n.asset ? { ...n.asset, file: this.s.shelf.find(e => e.id === n.asset!.id)?.file } : undefined,
@@ -1048,7 +1061,7 @@ export class Production extends EventEmitter {
           ? { clip_file: this.clipFile(n.scene!) ?? this.plan().scenes.find(x => x.id === n.scene)?.file, clip_time_s: n.t }
           : { scene_url: n.scene ? this.sceneUrl(n.scene) : this.s.sceneUrl })
       })),
-      keep: pins.map(c => ({ id: c.id, what: describeAnchor(c), why: c.text || undefined, scene_ranges: c.sceneParts, track: c.track, object: c.object ?? undefined, region_px: c.box ?? undefined, asset: c.asset })),
+      keep: pins.map(c => ({ id: c.id, what: describeAnchor(c), why: c.text || undefined, scene_ranges: this.withClips(c.sceneParts), track: c.track, object: c.object ?? undefined, region_px: c.box ?? undefined, asset: c.asset })),
       images: [
         ...mine.flatMap(n => this.noteImages(n)),
         ...pins.flatMap(c => this.image(c.frame, `${c.id} (keep, do not change): ${describeAnchor(c)}${c.box ? ', the part to keep outlined in red' : ''}`))

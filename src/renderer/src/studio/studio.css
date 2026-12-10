@@ -424,7 +424,7 @@ header {
   position: relative;
   height: 100%;
   border-right: 2px solid var(--backdrop);
-  padding: 5px 7px;
+  padding: 5px 5px;
   font-size: 12px;
   overflow: hidden;
   background: color-mix(in srgb, var(--aura) 14%, transparent);
@@ -453,6 +453,10 @@ header {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* a scene's name is clipped, never shortened to "c1…": with many scenes, c1 and c13 must still read apart */
+.sc b {
+  text-overflow: clip;
 }
 .head {
   position: absolute;
