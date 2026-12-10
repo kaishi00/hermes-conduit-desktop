@@ -34,6 +34,11 @@ describe("the rail's plugin buttons, in the user's order", () => {
     expect(ids(arrangePluginPages(pages, setPluginPagePinned(moved, 'p:tides', true)))).toEqual(['p:tides', 'p:audit', 'p:wiki'])
   })
 
+  it('keeps the same rail for a move that changes nothing, so nothing is stored again', () => {
+    const rail = { order: ['p:wiki', 'p:tides', 'p:audit'], hidden: [] }
+    expect(movePluginPage(rail, ids(pages), 'p:wiki', 'p:tides', 'before')).toBe(rail)
+  })
+
   it('moves one step with Move up and Move down, and not past either end', () => {
     const rail = { order: [], hidden: [] }
     const shown = ids(pages)
@@ -64,7 +69,7 @@ describe("the rail's plugin buttons, in the user's order", () => {
 })
 
 describe('the rail drawing them', () => {
-  async function rail(activePluginPath: string | null = null) {
+  async function rail(activePluginPath: string | null = null, pluginPages = pages) {
     const path = '../src/renderer/src/components/SectionRail.tsx'
     const { SectionRail } = (await import(/* @vite-ignore */ path)) as { SectionRail: unknown }
     const host = document.createElement('div')
@@ -84,7 +89,7 @@ describe('the rail drawing them', () => {
             onSelect: () => {},
             onSettings: () => {},
             onChangeLayout: () => {},
-            pluginPages: pages,
+            pluginPages,
             activePluginPath
           } as never)
         )
@@ -122,6 +127,14 @@ describe('the rail drawing them', () => {
     buttons().forEach((button, at) => place(button, { left: 0, top: 500 + at * 54, width: 44, height: 44 }))
     await drag(buttons()[2]!, 22, 510)
     expect(buttons().map(each => each.title)).toEqual(['Audit', 'Tides', 'Wiki'])
+    act(() => root.unmount())
+  })
+
+  it('marks only the closest page open when paths nest, and an unpinned outer page stays off the rail', async () => {
+    setPluginRail({ order: [], hidden: ['p:wiki'] })
+    const { root, buttons } = await rail('/wiki/page/2', [page('wiki'), page('wikipage', '/wiki/page')])
+    expect(buttons().map(each => each.title)).toEqual(['Wikipage'])
+    expect(buttons()[0]!.getAttribute('aria-current')).toBe('page')
     act(() => root.unmount())
   })
 
