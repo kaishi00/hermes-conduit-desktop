@@ -23,7 +23,9 @@ export default defineConfig({
           index: resolve(__dirname, 'src/preload/index.ts'),
           wake: resolve(__dirname, 'src/preload/wake.ts'),
           googleSignIn: resolve(__dirname, 'src/preload/googleSignIn.ts'),
-          benchPage: resolve(__dirname, 'src/preload/benchPage.ts')
+          benchPage: resolve(__dirname, 'src/preload/benchPage.ts'),
+          // the Studio window's own: the Stage frames an agent's scene page beside it (src/main/studio/index.ts)
+          studio: resolve(__dirname, 'src/preload/studio.ts')
         }
       }
     }
@@ -39,7 +41,11 @@ export default defineConfig({
     define: { __APP_VERSION__: JSON.stringify(version) },
     build: {
       rollupOptions: {
-        input: { index: resolve(__dirname, 'src/renderer/index.html'), wake: resolve(__dirname, 'src/renderer/wake.html') }
+        input: {
+          index: resolve(__dirname, 'src/renderer/index.html'),
+          wake: resolve(__dirname, 'src/renderer/wake.html'),
+          studio: resolve(__dirname, 'src/renderer/studio.html')
+        }
       }
     }
   }

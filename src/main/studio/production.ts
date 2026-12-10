@@ -1,0 +1,986 @@
+/**
+ * One Conduit Studio production: a folder with a scene project in it, and
+ * Studio's own files in its `.conduit-studio` folder. Watches the scene
+ * files and counts each distinct content as a version, renders every version
+ * in the Cut's plan (one at a time, the Stage's scene first), assembles the
+ * three Cuts (Working: the newest render of each scene; Approved: each
+ * scene's approved render; saved passes: fixed snapshots), and keeps the
+ * person's changes and the notes agents get from them.
+ *
+ * Kept free of Electron: rendering and grabbing frames come in as a
+ * SceneRenderer, and reaching an agent as an AgentReach, so this is tested
+ * on its own (test/studioProduction.test.ts).
+ */
+import { createHash } from 'node:crypto'
+import { EventEmitter } from 'node:events'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, watch, writeFileSync, type FSWatcher } from 'node:fs'
+import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import {
+  STUDIO_FPS,
+  describeAnchor,
+  scenePartsOf,
+  statusFor,
+  type Agent,
+  type AgentKind,
+  type AgentView,
+  type Anchor,
+  type Change,
+  type ChangeKind,
+  type CutItem,
+  type CutState,
+  type Note,
+  type Pass,
+  type Plan,
+  type SceneState,
+  type ShelfItem,
+  type StudioView,
+  type Track
+} from '../../shared/studio'
+import { assemble, frameOf, peaks, probeFrames, type Tools } from './media'
+
+export const DATA_DIR = '.conduit-studio'
+
+export interface RenderResult {
+  frames: number
+  stale?: false
+}
+export interface SceneRenderer {
+  /** Renders every frame of the scene at `url` into `out`; `stale` when isStale() turned true meanwhile. */
+  render(url: string, out: string, opts: { tools: Tools; size: { w: number; h: number }; isStale: () => boolean; onProgress: (p: number) => void }): Promise<RenderResult | { stale: true } | { size: { w: number; h: number } }>
+  /** PNG (or JPEG when `jpeg`) frames of the live scene page at exact times, `box` outlined in red. */
+  frames(url: string, times: number[], opts: { box?: number[] | null; scale?: number; jpeg?: boolean; size: { w: number; h: number } }): Promise<Buffer[]>
+}
+
+export interface AgentReach {
+  /** Whether a poke reaches this agent at once, and why not. */
+  capabilities(agent: Agent): { live: boolean; why: string; gone?: boolean }
+  poke(agent: Agent, text: string): Promise<{ ok: boolean; why?: string }>
+}
+
+export interface Image {
+  caption: string
+  b64: string
+  mime: string
+}
+
+interface State {
+  v: 1
+  id: string
+  title: string
+  sceneUrl: string
+  stage: { w: number; h: number; dur: number; scene: string | null }
+  scenes: Record<string, SceneState>
+  passes: Pass[]
+  cuts: { working?: CutState; approved?: CutState }
+  notes: Note[]
+  changes: Change[]
+  shelf: ShelfItem[]
+  agents: Record<string, Agent>
+  seq: { note: number; change: number; batch: number; pass: number }
+  log: { t: number; m: string }[]
+}
+
+const IGNORED_DIR = /^(node_modules|dist|out|renders?|\.git|\.vite|\.conduit-studio|\.next|\.cache)$/
+const IGNORED_FILE = /\.(orig|log|jsonl|tmp|part\.mp4)$|\.bak|~$/
+const AUDIO = /^(mp3|wav|m4a|aac|ogg|flac)$/
+const PICTURE = /\.(png|jpe?g|webp|gif)$/i
+
+export interface ProductionDeps {
+  folder: string
+  tools: () => Tools | null
+  renderer: SceneRenderer
+  reach: AgentReach
+  now?: () => number
+  /** Off in tests: no fs.watch, scans run when asked. */
+  watch?: boolean
+  /** Who the person is in the words agents read. */
+  person?: string
+}
+
+export class Production extends EventEmitter {
+  readonly folder: string
+  readonly data: string
+  private s: State
+  private deps: ProductionDeps
+  private now: () => number
+  private watcher: FSWatcher | null = null
+  private fileHash = new Map<string, [number, number, string]>()
+  private queue: string[] = []
+  private job: { id: string; progress: number } | null = null
+  private building: Record<string, { run: Promise<void> | null; again: boolean }> = {}
+  private peakCache = new Map<string, Promise<number[]>>()
+  private pushTimer: ReturnType<typeof setTimeout> | null = null
+  private closed = false
+
+  constructor(deps: ProductionDeps) {
+    super()
+    this.deps = deps
+    this.now = deps.now ?? Date.now
+    this.folder = resolve(deps.folder)
+    this.data = join(this.folder, DATA_DIR)
+    for (const d of ['renders', 'frames', 'parts', 'cuts', 'shelf']) mkdirSync(join(this.data, d), { recursive: true })
+    this.s = this.load()
+    if (deps.watch !== false) this.startWatch()
+  }
+
+  get id(): string {
+    return this.s.id
+  }
+  get title(): string {
+    return this.s.title
+  }
+  private get person(): string {
+    return this.deps.person || 'the person directing'
+  }
+
+  // ---- state on disk
+
+  private load(): State {
+    const f = join(this.data, 'state.json')
+    const fresh: State = {
+      v: 1,
+      id: createHash('sha1').update(this.folder + this.now()).digest('hex').slice(0, 10),
+      title: basename(this.folder),
+      sceneUrl: 'http://127.0.0.1:5173/',
+      stage: { w: 1920, h: 1080, dur: 0, scene: null },
+      scenes: {},
+      passes: [],
+      cuts: {},
+      notes: [],
+      changes: [],
+      shelf: [],
+      agents: {},
+      seq: { note: 0, change: 0, batch: 0, pass: 0 },
+      log: []
+    }
+    try {
+      return { ...fresh, ...JSON.parse(readFileSync(f, 'utf8')) }
+    } catch {
+      return fresh
+    }
+  }
+
+  private save(): void {
+    const f = join(this.data, 'state.json')
+    writeFileSync(f + '.tmp', JSON.stringify(this.s, null, 1))
+    renameSync(f + '.tmp', f)
+  }
+
+  /** Saves and tells the window, at most every 30 ms. */
+  private push(): void {
+    if (this.closed) return
+    if (this.pushTimer) clearTimeout(this.pushTimer)
+    this.pushTimer = setTimeout(() => {
+      this.pushTimer = null
+      this.save()
+      this.emit('change')
+    }, 30)
+  }
+
+  log(m: string): void {
+    this.s.log.unshift({ t: this.now(), m })
+    this.s.log = this.s.log.slice(0, 120)
+  }
+
+  plan(): Plan {
+    try {
+      const p = JSON.parse(readFileSync(join(this.data, 'cut.json'), 'utf8')) as Plan
+      return { page: typeof p.page === 'string' ? p.page : null, scenes: Array.isArray(p.scenes) ? p.scenes.filter(x => x && typeof x.id === 'string') : [], music: p.music ?? null }
+    } catch {
+      return { page: null, scenes: [], music: null }
+    }
+  }
+
+  setPlan(plan: Plan): void {
+    writeFileSync(join(this.data, 'cut.json'), JSON.stringify(plan, null, 1))
+    this.planChanged()
+  }
+
+  /** The plan changed (here, or an agent edited cut.json): follow its page, render what it lists, reassemble. */
+  private planChanged(): void {
+    const plan = this.plan()
+    if (plan.page && plan.page !== this.pageOf(this.s.sceneUrl)) {
+      const first = this.s.stage.scene ?? plan.scenes[0]?.id ?? null
+      this.s.sceneUrl = plan.page
+      if (first) this.s.sceneUrl = this.sceneUrl(first)
+      this.s.stage.scene = first
+    } else if (!this.s.stage.scene && plan.scenes[0]) {
+      this.s.stage.scene = plan.scenes[0].id
+      this.s.sceneUrl = this.sceneUrl(plan.scenes[0].id)
+    }
+    this.rescan()
+    for (const p of plan.scenes) this.enqueue(p.id)
+    void this.rebuild('working').catch(e => this.log('Working Cut failed: ' + e.message))
+    this.push()
+  }
+
+  private pageOf(url: string): string {
+    try {
+      const u = new URL(url)
+      u.searchParams.delete('s')
+      u.searchParams.delete('scene')
+      return u.toString()
+    } catch {
+      return url
+    }
+  }
+
+  private musicFile(): string | null {
+    const m = this.plan().music
+    if (!m) return null
+    const f = isAbsolute(m) ? m : join(this.folder, m)
+    return existsSync(f) ? f : null
+  }
+
+  configure(o: { title?: string; sceneUrl?: string }): void {
+    if (o.title) this.s.title = o.title
+    if (o.sceneUrl) {
+      this.s.sceneUrl = o.sceneUrl
+      this.s.stage.scene = sceneOf(o.sceneUrl) ?? this.s.stage.scene
+    }
+    this.rescan()
+    this.push()
+  }
+
+  close(): void {
+    this.closed = true
+    this.watcher?.close()
+    if (this.pushTimer) {
+      clearTimeout(this.pushTimer)
+      this.save()
+    }
+  }
+
+  // ---- scene versions: a version is a distinct content of the scene's own file plus every file the scenes share
+
+  sceneUrl(id: string): string {
+    try {
+      const u = new URL(this.s.sceneUrl)
+      if (u.searchParams.has('scene') && !u.searchParams.has('s')) u.searchParams.set('scene', id)
+      else u.searchParams.set('s', id)
+      return u.toString()
+    } catch {
+      return this.s.sceneUrl
+    }
+  }
+
+  private walk(dir: string, out: string[] = []): string[] {
+    let entries
+    try {
+      entries = readdirSync(dir, { withFileTypes: true })
+    } catch {
+      return out
+    }
+    for (const e of entries) {
+      if (e.isDirectory() ? IGNORED_DIR.test(e.name) : IGNORED_FILE.test(e.name)) continue
+      const p = join(dir, e.name)
+      if (e.isDirectory()) this.walk(p, out)
+      else if (e.isFile()) out.push(p)
+    }
+    return out
+  }
+
+  private hashes(): Record<string, string> {
+    const files = this.walk(this.folder).sort()
+    const sums: Record<string, string> = {}
+    for (const f of files) {
+      try {
+        const st = statSync(f)
+        const c = this.fileHash.get(f)
+        if (c && c[0] === st.mtimeMs && c[1] === st.size) sums[f] = c[2]
+        else {
+          const h = createHash('sha1').update(readFileSync(f)).digest('hex')
+          this.fileHash.set(f, [st.mtimeMs, st.size, h])
+          sums[f] = h
+        }
+      } catch {
+        /* gone while scanning */
+      }
+    }
+    const ids = [...new Set([...this.plan().scenes.map(s => s.id), this.s.stage.scene].filter((x): x is string => !!x))]
+    const own = (id: string) => files.find(f => (f.includes(`${sep}scenes${sep}`) || f.includes('/scenes/')) && basename(f).replace(/\.[jt]sx?$/, '') === id)
+    const owned = new Set(ids.map(own).filter(Boolean))
+    const out: Record<string, string> = {}
+    for (const id of ids) {
+      // the frame size is part of what a render shows
+      const h = createHash('sha1').update(`${this.s.stage.w}x${this.s.stage.h}`)
+      for (const f of files) if (sums[f] && (!owned.has(f) || f === own(id))) h.update(relative(this.folder, f) + sums[f])
+      out[id] = h.digest('hex').slice(0, 12)
+    }
+    return out
+  }
+
+  rescan(): void {
+    let changed = false
+    for (const [id, h] of Object.entries(this.hashes())) {
+      const sc = (this.s.scenes[id] ||= { id, hash: '', version: 0, renders: [], approved: null, error: null, versionAt: 0 })
+      if (sc.hash !== h) {
+        // a first version nobody has seen rendered yet just takes the newer files
+        const unseen = sc.version === 1 && !sc.renders.length
+        sc.hash = h
+        if (!unseen) sc.version++
+        sc.error = null
+        sc.versionAt = this.now()
+        changed = true
+        if (sc.version > 1 && !unseen) this.log(`${id}: version ${sc.version}`)
+        this.enqueue(id)
+      }
+    }
+    if (changed) this.push()
+  }
+
+  private startWatch(): void {
+    let t: ReturnType<typeof setTimeout> | null = null
+    try {
+      let p: ReturnType<typeof setTimeout> | null = null
+      this.watcher = watch(this.folder, { recursive: true }, (_ev, f) => {
+        const name = String(f ?? '')
+        if (name.replace(/\\/g, '/') === `${DATA_DIR}/cut.json`) {
+          if (p) clearTimeout(p)
+          p = setTimeout(() => this.planChanged(), 150)
+          return
+        }
+        if (/node_modules|[\\/]\.git|\.vite|\.conduit-studio|\.(log|jsonl|tmp)$/.test(name) || name.startsWith(DATA_DIR)) return
+        if (t) clearTimeout(t)
+        t = setTimeout(() => this.rescan(), 150)
+      })
+    } catch (e) {
+      this.log(`can't watch the folder: ${(e as Error).message}`)
+    }
+  }
+
+  // ---- renders: one at a time, the Stage's scene first; a render made stale by a newer save is dropped and redone
+
+  enqueue(id: string): void {
+    if (!this.plan().scenes.some(s => s.id === id)) return
+    if (!this.queue.includes(id)) this.queue.push(id)
+    const st = this.s.stage.scene
+    this.queue.sort((a, b) => Number(b === st) - Number(a === st))
+    void this.kick()
+  }
+
+  /** Starts rendering everything in the plan that has no render of its current files. */
+  start(): void {
+    this.planChanged()
+    void this.rebuild('approved').catch(() => {})
+  }
+
+  private async kick(): Promise<void> {
+    if (this.job || !this.queue.length || this.closed) return
+    const tools = this.deps.tools()
+    if (!tools) return
+    const id = this.queue.shift()!
+    const job = (this.job = { id, progress: 0 })
+    const sc = this.s.scenes[id]
+    const hash = sc.hash
+    const t0 = this.now()
+    const out = join(this.data, 'renders', `${id}-${hash}.mp4`)
+    const url = this.sceneUrl(id)
+    this.push()
+    try {
+      const had = sc.renders.find(r => r.hash === hash)
+      if (had && had === sc.renders.at(-1)) had.version = sc.version
+      else if (had) {
+        sc.renders = [...sc.renders.filter(r => r !== had), { ...had, version: sc.version }]
+        sc.error = null
+        this.log(`${id} v${sc.version} is the same as an earlier render, reused`)
+      } else {
+        const r = existsSync(out)
+          ? { frames: await probeFrames(tools, out) }
+          : await this.deps.renderer.render(url, out, {
+              tools,
+              size: this.s.stage,
+              isStale: () => this.s.scenes[id].hash !== hash || this.sceneUrl(id) !== url || this.closed,
+              onProgress: p => {
+                job.progress = p
+                this.push()
+              }
+            })
+        if ('size' in r) {
+          // the scene says its frame is another size: that changes every render, this one included
+          this.setStage(r.size)
+          this.enqueue(id)
+        } else if ('stale' in r && r.stale) {
+          this.log(`${id}: newer save while rendering, starting again`)
+          this.enqueue(id)
+        } else {
+          sc.renders.push({ hash, version: sc.version, file: out, frames: (r as { frames: number }).frames, at: this.now() })
+          sc.error = null
+          this.log(`${id} v${sc.version} rendered in ${((this.now() - t0) / 1000).toFixed(1)} s`)
+          this.prune(sc)
+        }
+      }
+    } catch (e) {
+      if (this.sceneUrl(id) !== url) this.enqueue(id)
+      else if (this.s.scenes[id].hash === hash) {
+        sc.error = String((e as Error).message || e).slice(0, 300)
+        this.log(`${id} v${sc.version} did not render: ${sc.error}`)
+      }
+    }
+    this.job = null
+    this.push()
+    await this.rebuild('working').catch(e => this.log('Working Cut failed: ' + (e as Error).message))
+    void this.kick()
+  }
+
+  /** Keeps the last four renders of a scene, its approved one and any a saved pass uses. */
+  private prune(sc: SceneState): void {
+    const keep = new Set([sc.approved, ...this.s.passes.flatMap(p => p.items.filter(i => i.id === sc.id).map(i => i.hash))])
+    const drop = sc.renders.slice(0, -4).filter(r => !keep.has(r.hash))
+    sc.renders = sc.renders.filter(r => !drop.includes(r))
+    for (const r of drop) rmSync(r.file, { force: true })
+  }
+
+  // ---- the three Cuts
+
+  private items(kind: 'working' | 'approved'): { out: (CutItem & { file: string })[]; missing: string[] } {
+    const out: (CutItem & { file: string })[] = []
+    const missing: string[] = []
+    for (const p of this.plan().scenes) {
+      const sc = this.s.scenes[p.id]
+      const r = kind === 'working' ? sc?.renders.at(-1) : sc?.renders.find(x => x.hash === sc.approved)
+      if (!r) {
+        missing.push(p.id)
+        continue
+      }
+      const a = Math.max(0, p.in || 0)
+      const b = Math.min(r.frames, p.out ?? r.frames)
+      const behind = kind === 'working' && sc.hash !== r.hash
+      out.push({ id: p.id, hash: r.hash, version: r.version, file: r.file, in: a, out: b, xfadeIn: out.length ? p.xfadeIn || 0 : 0, behind, broken: behind && !!sc.error })
+    }
+    return { out, missing }
+  }
+
+  /** One rebuild per Cut at a time; a request while one runs reruns it after, so the newest state always wins. */
+  rebuild(kind: 'working' | 'approved'): Promise<void> {
+    const b = (this.building[kind] ||= { run: null, again: false })
+    if (b.run) {
+      b.again = true
+      return b.run
+    }
+    b.run = (async () => {
+      try {
+        do {
+          b.again = false
+          await this.rebuildOnce(kind)
+        } while (b.again)
+      } finally {
+        b.run = null
+      }
+    })()
+    return b.run
+  }
+
+  private async rebuildOnce(kind: 'working' | 'approved'): Promise<void> {
+    const tools = this.deps.tools()
+    const { out, missing } = this.items(kind)
+    if (!out.length || !tools) {
+      this.s.cuts[kind] = { items: [], missing, at: this.now() }
+      return this.push()
+    }
+    const t0 = this.now()
+    const a = await assemble(tools, join(this.data, 'parts'), join(this.data, 'cuts'), out, this.musicFile())
+    const prev = this.s.cuts[kind]
+    this.s.cuts[kind] = {
+      key: a.key,
+      file: a.file,
+      frames: a.frames,
+      starts: a.starts,
+      items: out.map(({ file: _f, ...i }) => i),
+      missing,
+      at: prev?.key === a.key ? prev.at : this.now()
+    }
+    if (!a.reused) this.log(`${kind === 'working' ? 'Working' : 'Approved'} Cut assembled in ${((this.now() - t0) / 1000).toFixed(1)} s (${a.reencoded} of ${a.parts} pieces re-encoded)`)
+    this.push()
+  }
+
+  cutById(id: string | undefined): CutState | Pass | undefined {
+    return id === 'working' || id === 'approved' ? this.s.cuts[id] : this.s.passes.find(p => p.id === id)
+  }
+
+  private cutName(id: string): string {
+    return id === 'working' ? 'the Working Cut' : id === 'approved' ? 'the Approved Cut' : (this.s.passes.find(p => p.id === id)?.name ?? id)
+  }
+
+  approveScene(id: string, hash: string): boolean {
+    const sc = this.s.scenes[id]
+    const r = sc?.renders.find(x => x.hash === hash)
+    if (!r) return false
+    sc.approved = hash
+    this.log(`approved ${id} v${r.version}`)
+    this.push()
+    void this.rebuild('approved').catch(e => this.log('Approved Cut failed: ' + (e as Error).message))
+    return true
+  }
+
+  savePass(name: string): Pass | null {
+    const w = this.s.cuts.working
+    if (!w?.items?.length) return null
+    const id = `P-${++this.s.seq.pass}`
+    const p: Pass = { ...w, id, name: name || `Pass ${this.s.seq.pass}`, at: this.now() }
+    this.s.passes.push(p)
+    this.log(`saved ${p.name}`)
+    this.push()
+    return p
+  }
+
+  async peaksOf(cutId: string): Promise<number[]> {
+    const c = this.cutById(cutId)
+    const tools = this.deps.tools()
+    if (!c?.file || !c.key || !tools) return []
+    if (!this.peakCache.has(c.key)) this.peakCache.set(c.key, peaks(tools, c.file, c.frames ?? 0).catch(() => []))
+    return this.peakCache.get(c.key)!
+  }
+
+  // ---- frames
+
+  private keepFrame(buf: Buffer, ext = '.png'): string {
+    const sha = createHash('sha1').update(buf).digest('hex').slice(0, 12)
+    const f = join(this.data, 'frames', sha + ext)
+    if (!existsSync(f)) writeFileSync(f, buf)
+    return f
+  }
+
+  async holdFrame(t: number): Promise<{ frame: string; version: number | undefined }> {
+    const [buf] = await this.deps.renderer.frames(this.s.sceneUrl, [t], { size: this.s.stage })
+    return { frame: this.keepFrame(buf), version: this.s.scenes[this.s.stage.scene ?? '']?.version }
+  }
+
+  private async cutFrame(c: CutState, f: number, tag: string): Promise<string> {
+    const tools = this.deps.tools()
+    if (!tools || !c.file) throw new Error('that Cut is not ready')
+    const tmp = join(this.data, 'frames', `tmp-${tag}.png`)
+    const file = this.keepFrame(readFileSync(await frameOf(tools, c.file, f, tmp)))
+    rmSync(tmp, { force: true })
+    return file
+  }
+
+  /** After a fix: the note's moment, the edges of the tweens near it and a few frames either side, as they look now. */
+  private async checkFrames(n: Note): Promise<Image[]> {
+    if (n.t == null || !n.scene) return []
+    const dur = this.s.stage.dur || 1e9
+    const snap = (x: number) => Math.max(0, Math.min(dur - 1 / STUDIO_FPS, Math.round(x * STUDIO_FPS) / STUDIO_FPS))
+    const ts = [n.t]
+    for (const [a, b] of n.moves || n.inside?.flatMap(i => i.moves) || []) if (b >= n.t - 1.5 && a <= n.t + 1.5) ts.push(a, b)
+    ts.push(n.t - 10 / STUDIO_FPS, n.t + 10 / STUDIO_FPS)
+    const uniq = [...new Set(ts.map(snap))].sort((x, y) => x - y).slice(0, 5)
+    const shots = await this.deps.renderer.frames(this.sceneUrl(n.scene), uniq, { box: n.box, scale: 0.5, jpeg: true, size: this.s.stage })
+    return uniq.map((t, i) => ({
+      caption: `now, ${t.toFixed(2)} s (frame ${Math.round(t * STUDIO_FPS)})${t === snap(n.t!) ? ' = the frame of the note' : ''}`,
+      b64: shots[i].toString('base64'),
+      mime: 'image/jpeg'
+    }))
+  }
+
+  private image(file: string | null | undefined, caption: string): Image[] {
+    if (!file) return []
+    try {
+      return [{ caption, b64: readFileSync(file).toString('base64'), mime: /\.jpe?g$/i.test(file) ? 'image/jpeg' : 'image/png' }]
+    } catch {
+      return []
+    }
+  }
+
+  private noteImages(n: Note): Image[] {
+    return [
+      ...this.image(n.frame, `${n.id}: the frame ${this.person} saw (${describeAnchor(n)})${n.frame2 ? ', first frame of the range' : ''}${n.box ? ', the region outlined in red' : ''}`),
+      ...this.image(n.frame2, `${n.id}: last frame of the range`)
+    ]
+  }
+
+  // ---- changes: decisions collected anywhere in the production and sent together, or at once
+
+  pins(): Change[] {
+    return this.s.changes.filter(c => c.kind === 'keep' && c.status === 'kept')
+  }
+
+  async addChange(b: {
+    where: 'stage' | 'cut' | 'shelf'
+    kind?: ChangeKind
+    text?: string
+    t?: number
+    box?: number[] | null
+    object?: string | null
+    moves?: number[][] | null
+    inside?: Anchor['inside']
+    cut?: string
+    frame?: number
+    range?: [number, number] | null
+    track?: Track
+    asset?: string
+    now?: boolean
+    to?: string
+  }): Promise<Change> {
+    const kind = b.kind ?? 'change'
+    const ch: Change = { id: `C-${++this.s.seq.change}`, kind, text: (b.text ?? '').trim(), created: this.now(), status: statusFor(kind), track: b.track ?? 'picture' }
+    if (b.where === 'cut') {
+      const c = this.cutById(b.cut)
+      if (!c?.starts || !c.file) throw new Error('that Cut is not ready')
+      let f0 = b.range?.[0] ?? b.frame ?? 0
+      let f1 = b.range?.[1] ?? f0
+      if (f1 < f0) [f0, f1] = [f1, f0]
+      const parts = scenePartsOf(c, f0, f1)
+      const first = parts[0]
+      Object.assign(ch, {
+        seenIn: this.cutName(b.cut!),
+        cut: b.cut,
+        cutKey: c.key,
+        cutFrames: [f0, f1],
+        sceneParts: parts,
+        scene: first?.scene,
+        sceneVersion: first?.version,
+        t: (first?.from_frame ?? 0) / STUDIO_FPS
+      })
+      ch.frame = await this.cutFrame(c, f0, ch.id + 'a')
+      if (f1 > f0) ch.frame2 = await this.cutFrame(c, f1, ch.id + 'b')
+      if (ch.track === 'music') {
+        ch.musicRange = [+(f0 / STUDIO_FPS).toFixed(3), +((f1 + 1) / STUDIO_FPS).toFixed(3)]
+        ch.musicFile = this.musicFile()
+      }
+    } else if (b.where === 'shelf') {
+      const e = this.s.shelf.find(x => x.id === b.asset)
+      if (!e) throw new Error('no such asset on the shelf')
+      Object.assign(ch, {
+        seenIn: 'the shelf',
+        track: b.track ?? (AUDIO.test(e.kind) ? 'music' : 'picture'),
+        asset: { id: e.id, slot: e.slot, title: e.title, version: e.version, kind: e.kind, by: e.by },
+        frame: PICTURE.test(e.file) ? e.file : null
+      })
+    } else {
+      const sc = this.s.stage.scene ?? undefined
+      const [buf] = await this.deps.renderer.frames(this.s.sceneUrl, [b.t ?? 0], { box: b.box, size: this.s.stage })
+      Object.assign(ch, {
+        seenIn: 'the live Stage',
+        scene: sc,
+        sceneVersion: sc ? this.s.scenes[sc]?.version : undefined,
+        sceneHash: sc ? this.s.scenes[sc]?.hash : undefined,
+        t: b.t ?? 0,
+        box: b.box ?? null,
+        object: b.object ?? null,
+        moves: b.moves ?? null,
+        inside: b.inside ?? null,
+        frame: this.keepFrame(buf)
+      })
+    }
+    this.s.changes.unshift(ch)
+    this.log(ch.kind === 'keep' ? `pinned ${describeAnchor(ch)}` : ch.kind === 'look' ? `parked ${describeAnchor(ch)}` : `change ${ch.id} added: ${describeAnchor(ch)}`)
+    if (b.now && ch.kind === 'change' && ch.text) await this.submit([ch.id], b.to ?? null)
+    this.push()
+    return ch
+  }
+
+  editChange(id: string, o: { text?: string; kind?: ChangeKind }): Change | null {
+    const c = this.s.changes.find(x => x.id === id)
+    if (!c || c.status === 'sent') return null
+    if (o.text !== undefined) c.text = o.text
+    if (o.kind) {
+      c.kind = o.kind
+      c.status = statusFor(o.kind)
+    }
+    this.push()
+    return c
+  }
+
+  removeChange(id: string): void {
+    const c = this.s.changes.find(x => x.id === id)
+    if (!c || c.status === 'sent') return
+    this.s.changes = this.s.changes.filter(x => x !== c)
+    if (c.kind === 'keep') this.log(`unpinned ${describeAnchor(c)}`)
+    this.push()
+  }
+
+  /** Sends the given drafts (default: all with words) as one batch: one note each, one poke for all. */
+  async submit(ids: string[] | null, to: string | null): Promise<string | null> {
+    const list = this.s.changes.filter(c => (!ids || ids.includes(c.id)) && c.kind === 'change' && c.status === 'draft' && c.text.trim())
+    if (!list.length) return null
+    const batch = `B-${++this.s.seq.batch}`
+    const notes: Note[] = []
+    for (const ch of [...list].reverse()) {
+      const { id, kind: _k, status: _s, created: _c, text, note: _n, batch: _b, ...anchor } = ch
+      const n: Note = { ...anchor, id: `N-${++this.s.seq.note}`, batch, change: id, text, to, created: this.now(), status: 'sent' }
+      this.s.notes.unshift(n)
+      ch.status = 'sent'
+      ch.note = n.id
+      ch.batch = batch
+      notes.push(n)
+    }
+    this.log(`${batch} sent: ${notes.length} change${notes.length > 1 ? 's' : ''}`)
+    await this.deliver(notes)
+    this.push()
+    return batch
+  }
+
+  private async deliver(ns: Note[]): Promise<void> {
+    const n = ns[0]
+    if (!n) return
+    const set = (d: string) => ns.forEach(x => (x.delivery = d))
+    const a = n.to ? this.s.agents[n.to] : undefined
+    if (!a) return set('waiting for an agent to be picked')
+    const caps = this.deps.reach.capabilities(a)
+    if (caps.gone) return set(`waiting: ${a.name}'s session ended; it goes to the next ${a.name} that joins`)
+    const text = `Conduit Studio: ${this.person} sent ${ns.length} change${ns.length > 1 ? 's' : ''} together on "${this.s.title}" (${n.batch}): ${ns
+      .map(x => `${x.id} "${x.text.slice(0, 90)}"`)
+      .join('; ')}. Call studio_notes to get them with their frames, exact ranges and what is pinned. Treat them as one set: work out how they affect each other first, then make them, keep everything pinned, and close each with studio_ack.`
+    if (caps.live) {
+      const r = await this.deps.reach.poke(a, text)
+      ns.forEach(x => (x.pokes = (x.pokes || 0) + 1))
+      set(r.ok ? 'sent to the session' : `queued (${r.why}); the agent gets it when it next checks`)
+    } else set(`queued: ${caps.why || `${a.name} gets it when it next checks`}`)
+    this.log(`${n.batch} to ${a.name}: ${n.delivery}`)
+  }
+
+  /** One more poke for a batch nobody opened in two minutes while its agent sat idle. */
+  async repoke(): Promise<void> {
+    const seen = new Set<string>()
+    for (const n of this.s.notes) {
+      if (n.status !== 'sent' || n.opened || (n.pokes || 0) >= 2 || this.now() - n.created < 120_000 || !n.batch || seen.has(n.batch)) continue
+      seen.add(n.batch)
+      const a = n.to ? this.s.agents[n.to] : undefined
+      if (!a || this.agentState(a) !== 'waiting') continue
+      await this.deliver(this.s.notes.filter(x => x.batch === n.batch && !x.opened))
+      this.push()
+    }
+  }
+
+  reassign(noteId: string, to: string): void {
+    const n = this.s.notes.find(x => x.id === noteId)
+    if (!n || n.status === 'done') return
+    const group = n.batch ? this.s.notes.filter(x => x.batch === n.batch && x.status !== 'done') : [n]
+    for (const x of group) x.to = to
+    void this.deliver(group).then(() => this.push())
+  }
+
+  // ---- shelf
+
+  approveAsset(id: string): void {
+    const e = this.s.shelf.find(x => x.id === id)
+    if (!e) return
+    for (const x of this.s.shelf) if (x.slot === e.slot) x.approved = false
+    e.approved = true
+    this.log(`approved ${e.title} v${e.version}`)
+    this.push()
+  }
+
+  /** Puts a file on the shelf; the same bytes again in a slot are no new version. */
+  publish(by: string, file: string, o: { title: string; slot?: string; note?: string }): ShelfItem & { unchanged?: boolean } {
+    const buf = readFileSync(file)
+    const sha = createHash('sha1').update(buf).digest('hex').slice(0, 12)
+    const ext = extname(file).toLowerCase() || '.bin'
+    const slot = o.slot || o.title
+    const same = this.s.shelf.filter(x => x.slot === slot)
+    const dup = same.find(x => x.sha === sha)
+    if (dup) {
+      this.log(`${by} published ${o.title} again: same file as v${dup.version}`)
+      return { ...dup, unchanged: true }
+    }
+    const dest = join(this.data, 'shelf', sha + ext)
+    if (!existsSync(dest)) copyFileSync(file, dest)
+    const e: ShelfItem = { id: `A-${sha}`, sha, slot, title: o.title, kind: ext.slice(1), note: o.note ?? '', by, version: same.length + 1, approved: false, created: this.now(), file: dest, bytes: buf.length }
+    this.s.shelf.unshift(e)
+    this.log(`${by} published ${o.title} v${e.version}`)
+    this.push()
+    return e
+  }
+
+  shelfItems(): ShelfItem[] {
+    return this.s.shelf
+  }
+
+  pickAsset(slot: string, version?: number): ShelfItem | undefined {
+    const all = this.s.shelf.filter(e => e.slot === slot || e.title === slot)
+    return version ? all.find(e => e.version === version) : (all.find(e => e.approved) ?? [...all].sort((a, b) => b.version - a.version)[0])
+  }
+
+  // ---- agents
+
+  agentState(a: Agent): AgentView['state'] {
+    if (this.deps.reach.capabilities(a).gone) return 'gone'
+    if (this.now() - (a.lastCall || 0) < 8000) return 'working'
+    return this.s.notes.some(n => n.to === a.id && n.status !== 'done') ? 'waiting' : 'idle'
+  }
+
+  join(b: { kind: AgentKind; name?: string; sessionId?: string; pid?: number; socket?: string; token?: string; version?: string; cwd?: string; machine?: string }): Agent {
+    const name = b.name || 'Claude'
+    const id = b.kind === 'claude-code' && b.sessionId ? `cc-${b.sessionId.slice(0, 8)}` : `${b.kind}-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
+    const prev = this.s.agents[id]
+    const a: Agent = { ...prev, id, name, kind: b.kind, sessionId: b.sessionId, pid: b.pid, socket: b.socket, token: b.token, version: b.version, cwd: b.cwd, machine: b.machine ?? prev?.machine, joined: prev?.joined ?? this.now(), lastCall: this.now() }
+    this.s.agents[id] = a
+    // open notes of an ended session of the same agent move to this one; nothing else is reassigned
+    const moved: Note[] = []
+    for (const [oid, o] of Object.entries(this.s.agents)) {
+      if (oid === id || o.name !== name || o.kind !== b.kind || !this.deps.reach.capabilities(o).gone) continue
+      for (const n of this.s.notes) if (n.to === oid && n.status !== 'done') (n.to = id), moved.push(n)
+      delete this.s.agents[oid]
+    }
+    if (!prev) this.log(`${name} joined (${b.kind}${b.version ? ' ' + b.version : ''}; ${this.deps.reach.capabilities(a).live ? 'changes reach it at once' : 'changes wait until it checks'})`)
+    const batches = new Map<string, Note[]>()
+    for (const n of moved) batches.set(n.batch ?? n.id, [...(batches.get(n.batch ?? n.id) ?? []), n])
+    for (const g of batches.values()) void this.deliver(g)
+    this.push()
+    return a
+  }
+
+  forget(agentId: string): void {
+    delete this.s.agents[agentId]
+    this.push()
+  }
+
+  touch(agentId: string): Agent | undefined {
+    const a = this.s.agents[agentId]
+    if (a) a.lastCall = this.now()
+    return a
+  }
+
+  brief(): string {
+    const pins = this.pins()
+    return [
+      `You are working on "${this.s.title}" in Conduit Studio, in the folder ${this.folder}.`,
+      `${cap(this.person)} watches your scene live on the Stage (${this.s.sceneUrl}); every save shows within a second, and Studio renders each saved version into the Working Cut by itself. The Cut's plan is ${join(DATA_DIR, 'cut.json')}: { "page": the scene page's address (your dev server; Studio adds ?s=<scene id>), "scenes": [{ "id", "in", "out" (frames), "xfadeIn" (frames) }] in order, "music": a file in this folder or null }. Edit it to change the Cut.`,
+      `A scene shows on the Stage once its page calls the Studio hook: copy it into the project with studio_kit and call attachStudio({ tl, dur, seek }) after the timeline is built.`,
+      `${cap(this.person)} sends changes, often several at once (a batch): call studio_notes when told changes are waiting, or after finishing a task. Treat a batch as one set of decisions, resolve how they interact yourself, never undo anything under "keep", and close each note with studio_ack and one line on what you changed.`,
+      `Put finished assets on the shelf with studio_publish; find other agents' work with studio_find and copy it into your project with studio_fetch.`,
+      pins.length ? `Pinned now: ${pins.map(describeAnchor).join('; ')}.` : ''
+    ]
+      .filter(Boolean)
+      .join(' ')
+  }
+
+  /** The notes an agent has open, oldest first, with what is pinned and the pictures of both. */
+  openNotes(agentId: string) {
+    const mine = this.s.notes.filter(n => n.to === agentId && n.status !== 'done').reverse()
+    for (const n of mine)
+      if (!n.opened) {
+        n.opened = this.now()
+        n.status = 'opened'
+      }
+    this.push()
+    const pins = this.pins()
+    return {
+      read_first: mine.some(n => n.batch)
+        ? `Notes that share a batch were sent together: ${this.person} decided them as one set. Work out how they affect each other (new music can change where cuts belong; taking out a range moves everything after it) before you change anything, then make them all. Never undo anything under keep.`
+        : undefined,
+      notes: mine.map(n => ({
+        id: n.id,
+        batch: n.batch,
+        what: describeAnchor(n),
+        text: n.text,
+        seen_in: n.seenIn ?? 'the live Stage',
+        scene: n.scene,
+        scene_version_seen: n.sceneVersion,
+        time_s: n.t,
+        frame: n.t != null ? Math.round(n.t * STUDIO_FPS) : undefined,
+        track: n.track,
+        cut_frames: n.cutFrames,
+        scene_ranges: n.sceneParts,
+        music_range_s: n.musicRange,
+        music_file: n.musicFile ?? undefined,
+        asset: n.asset ? { ...n.asset, file: this.s.shelf.find(e => e.id === n.asset!.id)?.file } : undefined,
+        object: n.object ?? undefined,
+        object_moves_at_s: n.moves ?? undefined,
+        region_px: n.box ?? undefined,
+        objects_in_region: n.inside ?? undefined,
+        scene_url: n.scene ? this.sceneUrl(n.scene) : this.s.sceneUrl
+      })),
+      keep: pins.map(c => ({ id: c.id, what: describeAnchor(c), why: c.text || undefined, scene_ranges: c.sceneParts, track: c.track, object: c.object ?? undefined, region_px: c.box ?? undefined, asset: c.asset })),
+      images: [
+        ...mine.flatMap(n => this.noteImages(n)),
+        ...pins.flatMap(c => this.image(c.frame, `${c.id} (keep, do not change): ${describeAnchor(c)}${c.box ? ', the part to keep outlined in red' : ''}`))
+      ]
+    }
+  }
+
+  /** Closes (or with done=false keeps open) a note, and answers with the frames around the change as they look now. */
+  async ack(agentId: string, id: string, summary: string, done = true): Promise<{ ok: boolean; already?: boolean; look?: string; images: Image[] } | null> {
+    const n = this.s.notes.find(x => x.id === id && x.to === agentId)
+    if (!n) return null
+    if (n.status === 'done' && done) return { ok: true, already: true, images: [] }
+    n.status = done ? 'done' : 'opened'
+    n.reply = summary
+    n.closed = this.now()
+    const a = this.s.agents[agentId]
+    if (a && done) a.lastCall = 0
+    this.log(`${a?.name ?? 'agent'} answered ${n.id}: ${summary}`)
+    this.push()
+    let images: Image[] = []
+    try {
+      images = [...this.noteImages(n).map(i => ({ ...i, caption: 'before: ' + i.caption })), ...(await this.checkFrames(n))]
+    } catch (e) {
+      this.log(`could not grab check frames for ${n.id}: ${(e as Error).message}`)
+    }
+    return {
+      ok: true,
+      look: images.length ? `Compare the frames below with the note. If they don't show the change asked for, say so with studio_ack done=false and fix it; the note reopens.` : undefined,
+      images
+    }
+  }
+
+  setStatus(agentId: string, text: string): void {
+    const a = this.s.agents[agentId]
+    if (a) a.status = text
+    this.push()
+  }
+
+  // ---- the Stage
+
+  setStage(o: { scene?: string; w?: number; h?: number; dur?: number }): void {
+    if (o.scene && o.scene !== this.s.stage.scene) {
+      this.s.stage.scene = o.scene
+      this.s.sceneUrl = this.sceneUrl(o.scene)
+      this.rescan()
+    }
+    const resized = (!!o.w && o.w !== this.s.stage.w) || (!!o.h && o.h !== this.s.stage.h)
+    if (o.w) this.s.stage.w = o.w
+    if (o.h) this.s.stage.h = o.h
+    if (o.dur) this.s.stage.dur = o.dur
+    if (resized) {
+      this.log(`frame size ${this.s.stage.w}×${this.s.stage.h}`)
+      this.rescan()
+    }
+    this.push()
+  }
+
+  // ---- what the window draws
+
+  view(files: string, problem: string | null): StudioView {
+    return {
+      id: this.s.id,
+      title: this.s.title,
+      folder: this.folder,
+      sceneUrl: this.s.sceneUrl,
+      stageScene: this.s.stage.scene,
+      scenes: this.s.scenes,
+      plan: this.plan(),
+      cuts: this.s.cuts,
+      passes: this.s.passes,
+      notes: this.s.notes.slice(0, 60),
+      changes: this.s.changes,
+      shelf: this.s.shelf,
+      agents: Object.values(this.s.agents).map(({ token: _t, ...a }) => {
+        const c = this.deps.reach.capabilities({ ...a } as Agent)
+        return { ...a, state: this.agentState(this.s.agents[a.id]), live: c.live, why: c.why }
+      }),
+      log: this.s.log.slice(0, 30),
+      queue: [...this.queue],
+      rendering: this.job ? { ...this.job } : null,
+      files,
+      problem
+    }
+  }
+
+  /** A file of this production the window may load: only under `.conduit-studio`. */
+  fileFor(rel: string): string | null {
+    const f = resolve(this.data, rel)
+    return f.startsWith(this.data + sep) && existsSync(f) ? f : null
+  }
+}
+
+export const sceneOf = (url: string): string | null => {
+  try {
+    const u = new URL(url)
+    return u.searchParams.get('s') || u.searchParams.get('scene')
+  } catch {
+    return null
+  }
+}
+
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)

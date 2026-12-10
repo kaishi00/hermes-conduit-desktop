@@ -1,0 +1,35 @@
+/**
+ * The Studio window's preload: its productions and what it asks of them,
+ * nothing else of Conduit's. The Stage shows an agent's scene page in a
+ * frame of this window, so the window gets no more than Studio needs.
+ */
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+
+// Studio's channels, written out: a sandboxed preload can't load a chunk it would share (src/main/studio/index.ts, test/studioServer.test.ts).
+const IPC = {
+  list: 'conduit:studio-list',
+  openFolder: 'conduit:studio-open-folder',
+  open: 'conduit:studio-open',
+  forget: 'conduit:studio-forget',
+  view: 'conduit:studio-view',
+  act: 'conduit:studio-act',
+  mcpConfig: 'conduit:studio-mcp-config',
+  language: 'conduit:studio-language',
+  changed: 'conduit:studio-changed'
+}
+
+contextBridge.exposeInMainWorld('studio', {
+  list: () => ipcRenderer.invoke(IPC.list),
+  openFolder: () => ipcRenderer.invoke(IPC.openFolder),
+  open: (id: string) => ipcRenderer.invoke(IPC.open, id),
+  forget: (id: string) => ipcRenderer.invoke(IPC.forget, id),
+  view: (id: string) => ipcRenderer.invoke(IPC.view, id),
+  act: (id: string, a: unknown) => ipcRenderer.invoke(IPC.act, id, a),
+  mcpConfig: (id?: string) => ipcRenderer.invoke(IPC.mcpConfig, id),
+  language: () => ipcRenderer.invoke(IPC.language),
+  onChanged: (listener: (id: string) => void) => {
+    const handler = (_e: IpcRendererEvent, id: string) => listener(id)
+    ipcRenderer.on(IPC.changed, handler)
+    return () => ipcRenderer.removeListener(IPC.changed, handler)
+  }
+})

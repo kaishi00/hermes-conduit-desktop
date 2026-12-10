@@ -21,14 +21,14 @@ let saveTimer: ReturnType<typeof setTimeout> | null = null
 /** A place changed since the file was last written. */
 let dirty = false
 /** The windows of each kind open now, which a new one opens beside. */
-const open: Record<WindowKind, Set<BrowserWindow>> = { main: new Set(), chat: new Set(), screen: new Set(), call: new Set(), browser: new Set(), dashboard: new Set() }
+const open: Record<WindowKind, Set<BrowserWindow>> = { main: new Set(), chat: new Set(), screen: new Set(), call: new Set(), browser: new Set(), dashboard: new Set(), studio: new Set() }
 
 function load(): Partial<Record<WindowKind, WindowPlace>> {
   if (places) return places
   places = {}
   try {
     const stored = JSON.parse(readFileSync(path(), 'utf8')) as Record<string, unknown>
-    for (const kind of ['main', 'chat', 'screen', 'call', 'browser', 'dashboard'] as const) {
+    for (const kind of ['main', 'chat', 'screen', 'call', 'browser', 'dashboard', 'studio'] as const) {
       const place = readPlace(stored?.[kind])
       if (place) places[kind] = place
     }

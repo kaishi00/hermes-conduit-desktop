@@ -1,0 +1,60 @@
+// The Cut's assembly is frame-exact: cuts and crossfades land on the frames
+// the plan names, whatever the GOP boundaries (Eric, 2026-12-10: preview may
+// differ from export in quality, never in editorial timing). Needs FFmpeg.
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, describe, expect, it } from 'vitest'
+import { assemble, ENCODE, FPS, layout, probeFrames, type Tools } from '../src/main/studio/media'
+
+const has = (cmd: string) => {
+  try {
+    execFileSync(cmd, ['-version'], { stdio: 'ignore' })
+    return true
+  } catch {
+    return false
+  }
+}
+const tools: Tools = { ffmpeg: 'ffmpeg', ffprobe: 'ffprobe' }
+const dir = mkdtempSync(join(tmpdir(), 'studio-media-'))
+afterAll(() => rmSync(dir, { recursive: true, force: true }))
+
+const clip = (name: string, color: string, frames: number) => {
+  const f = join(dir, name)
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', `color=c=${color}:s=64x36:r=${FPS}`, '-frames:v', String(frames), ...ENCODE, '-y', f])
+  return f
+}
+const rgbAt = (file: string, n: number) => {
+  const raw = execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-vf', `select=eq(n\\,${n})`, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'])
+  const mid = (18 * 64 + 32) * 3
+  return [raw[mid], raw[mid + 1], raw[mid + 2]]
+}
+
+describe.skipIf(!has('ffmpeg') || !has('ffprobe'))('Cut assembly', () => {
+  it('cuts and crossfades on the exact frames of the plan', async () => {
+    const red = clip('red.mp4', 'red', 60)
+    const blue = clip('blue.mp4', 'blue', 60)
+    const items = [
+      { file: red, in: 7, out: 52 },
+      { file: blue, in: 3, out: 40, xfadeIn: 6 }
+    ]
+    const { starts, frames } = layout(items)
+    expect(starts).toEqual([0, 39])
+    expect(frames).toBe(45 + 37 - 6)
+    const a = await assemble(tools, join(dir, 'parts'), join(dir, 'cuts'), items, null)
+    expect(a.frames).toBe(frames)
+    expect(await probeFrames(tools, a.file)).toBe(frames)
+    const [r1, , b1] = rgbAt(a.file, 38)
+    expect(r1).toBeGreaterThan(200)
+    expect(b1).toBeLessThan(60)
+    const [r2, , b2] = rgbAt(a.file, 39 + 6)
+    expect(r2).toBeLessThan(60)
+    expect(b2).toBeGreaterThan(200)
+    // halfway through the crossfade it is neither
+    const [r3, , b3] = rgbAt(a.file, 39 + 3)
+    expect(r3).toBeGreaterThan(60)
+    expect(b3).toBeGreaterThan(60)
+    expect((await assemble(tools, join(dir, 'parts'), join(dir, 'cuts'), items, null)).reused).toBe(true)
+  }, 60_000)
+})

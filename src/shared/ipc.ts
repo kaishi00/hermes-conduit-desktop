@@ -618,6 +618,8 @@ export interface ConduitApi {
   naturalScroll(): Promise<boolean>
   /** Updates the sections the Mac's View menu binds to ⌘1–⌘7, in rail order. */
   setRailSections(sections: readonly RailSection[]): void
+  /** Opens Conduit Studio's window (Studio in the rail; src/main/studio). */
+  openStudio(): void
   /** A Link invite opened from another app before the window could take it, taken once. */
   takeLinkUrl(): Promise<string | null>
   /** A Link invite opened from another app while Conduit runs. */
@@ -640,9 +642,9 @@ export interface ConduitApi {
 }
 
 /** The sections in the window's leading rail. */
-export type RailSection = 'bots' | 'chats' | 'tasks' | 'pulse' | 'artifacts' | 'inbox' | 'pages' | 'needs'
+export type RailSection = 'bots' | 'chats' | 'tasks' | 'pulse' | 'artifacts' | 'inbox' | 'pages' | 'needs' | 'studio'
 
-export const DEFAULT_RAIL_SECTIONS: readonly RailSection[] = ['bots', 'chats', 'tasks', 'pulse', 'artifacts', 'inbox', 'needs', 'pages']
+export const DEFAULT_RAIL_SECTIONS: readonly RailSection[] = ['bots', 'chats', 'tasks', 'pulse', 'artifacts', 'inbox', 'needs', 'pages', 'studio']
 
 /** Commands the menu bar sends the window. */
 export type MenuAction =
@@ -736,6 +738,7 @@ export const IPC = {
   navigateBack: 'conduit:navigate-back',
   naturalScroll: 'conduit:natural-scroll',
   setRailSections: 'conduit:set-rail-sections',
+  openStudio: 'conduit:open-studio',
   takeLinkUrl: 'conduit:take-link-url',
   linkUrl: 'conduit:link-url',
   callNoticeShow: 'conduit:call-notice-show',

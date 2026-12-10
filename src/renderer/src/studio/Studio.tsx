@@ -1,0 +1,214 @@
+/**
+ * The Studio window: the productions the person opened, and one production
+ * with its Stage, its Cut and the person's changes beside them.
+ */
+import { useCallback, useEffect, useState } from 'react'
+import type { Change, ProductionEntry, StudioView } from '@shared/studio'
+import { t } from '@shared/i18n'
+import { host } from './api'
+import { Cut, type CutFocus } from './Cut'
+import { Side } from './Side'
+import { Stage, type StageFocus } from './Stage'
+
+const LAST = 'conduit.studio.last'
+
+export function StudioApp() {
+  const [id, setId] = useState<string | null>(() => localStorage.getItem(LAST))
+  const open = (next: string | null) => {
+    if (next) localStorage.setItem(LAST, next)
+    else localStorage.removeItem(LAST)
+    setId(next)
+  }
+  return id ? <Production id={id} onHome={() => open(null)} /> : <Home onOpen={open} />
+}
+
+function ConnectAgent({ id }: { id?: string }) {
+  const [config, setConfig] = useState<string | null>(null)
+  const [copied, setCopied] = useState(false)
+  useEffect(() => {
+    void host().mcpConfig(id).then(setConfig)
+  }, [id])
+  return (
+    <div className="connect">
+      <p>{t('Agents on this computer join through Conduit Studio’s MCP server. Add this to the agent’s MCP settings (for Claude Code, a .mcp.json in the production’s folder), then ask it to join Conduit Studio.')}</p>
+      <pre>{config ?? ''}</pre>
+      <button
+        className="on"
+        onClick={() => {
+          if (!config) return
+          void navigator.clipboard.writeText(config)
+          setCopied(true)
+          setTimeout(() => setCopied(false), 1500)
+        }}
+      >
+        {copied ? t('Copied') : t('Copy')}
+      </button>
+      <p className="dim">{t('Claude Code gets your changes the moment you send them. Other agents get them when they next check.')}</p>
+    </div>
+  )
+}
+
+function Home({ onOpen }: { onOpen: (id: string) => void }) {
+  const [list, setList] = useState<(ProductionEntry & { missing: boolean })[]>([])
+  const [connect, setConnect] = useState(false)
+  const load = useCallback(() => void host().list().then(setList), [])
+  useEffect(() => {
+    load()
+    return host().onChanged(load)
+  }, [load])
+  return (
+    <div className="home">
+      <header>
+        <b>{t('Conduit Studio')}</b>
+        <span className="grow" />
+        <button onClick={() => setConnect(!connect)}>{t('Connect an agent')}</button>
+        <button className="on" onClick={() => void host().openFolder().then(id => id && onOpen(id))}>
+          {t('Open folder…')}
+        </button>
+      </header>
+      <main>
+        <p className="intro">{t('Make a video with your agents: watch their work live on the Stage, review the whole film in the Cut, and tell them what you want on exact frames. A production is a folder with the scene project in it.')}</p>
+        {connect ? <ConnectAgent /> : null}
+        {list.length ? (
+          list.map(p => (
+            <div className="card row" key={p.id}>
+              <div className="grow">
+                <b>{p.title}</b>
+                <div className="dim">
+                  {p.folder}
+                  {p.missing ? ` · ${t('folder not found')}` : ''}
+                </div>
+              </div>
+              <button disabled={p.missing} onClick={() => void host().open(p.id).then(id => id && onOpen(id))}>
+                {t('Open')}
+              </button>
+              <button className="x" title={t('Remove from this list (the folder stays)')} onClick={() => void host().forget(p.id).then(load)}>
+                ×
+              </button>
+            </div>
+          ))
+        ) : (
+          <div className="dim empty">{t('No productions yet. Open the folder your agent builds the video in.')}</div>
+        )}
+      </main>
+    </div>
+  )
+}
+
+function Production({ id, onHome }: { id: string; onHome: () => void }) {
+  const [v, setV] = useState<StudioView | null>(null)
+  const [missing, setMissing] = useState(false)
+  const [tab, setTab] = useState<'stage' | 'cut'>('stage')
+  const [to, setTo] = useState<string | undefined>()
+  const [connect, setConnect] = useState(false)
+  const [setup, setSetup] = useState(false)
+  const [stageFocus, setStageFocus] = useState<StageFocus | null>(null)
+  const [cutFocus, setCutFocus] = useState<CutFocus | null>(null)
+
+  useEffect(() => {
+    let frame = 0
+    const load = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() =>
+        void host()
+          .view(id)
+          .then(next => (next ? setV(next) : setMissing(true)))
+      )
+    }
+    load()
+    const off = host().onChanged(changed => changed === id && load())
+    return () => (off(), cancelAnimationFrame(frame))
+  }, [id])
+
+  const live = v?.agents.filter(a => a.state !== 'gone') ?? []
+  useEffect(() => {
+    if (!to || !live.some(a => a.id === to)) setTo(live[0]?.id)
+  }, [live, to])
+
+  if (missing)
+    return (
+      <div className="home">
+        <main>
+          <div className="dim empty">{t('That production is no longer open.')}</div>
+          <button onClick={onHome}>{t('All productions')}</button>
+        </main>
+      </div>
+    )
+  if (!v) return <div className="home" />
+
+  const jump = (ch: Change) => {
+    if (ch.cutFrames && ch.cut) {
+      setTab('cut')
+      setCutFocus({ seq: Date.now(), cut: ch.cut, frames: ch.cutFrames as [number, number], track: ch.track ?? 'picture' })
+    } else if (ch.scene) {
+      setTab('stage')
+      if (v.stageScene !== ch.scene) void host().act(v.id, { op: 'stage', scene: ch.scene })
+      setStageFocus({ seq: Date.now(), t: ch.t ?? 0 })
+    }
+  }
+  const empty = !v.plan.scenes.length && !v.stageScene
+
+  return (
+    <div className="studio">
+      <header>
+        <button className="x" title={t('All productions')} onClick={onHome}>
+          ‹
+        </button>
+        <b>{v.title}</b>
+        <div className="tabs">
+          <button className={tab === 'stage' ? 'on' : ''} onClick={() => setTab('stage')}>
+            {t('Stage@@studio')}
+          </button>
+          <button className={tab === 'cut' ? 'on' : ''} onClick={() => setTab('cut')}>
+            {t('Cut@@studio')}
+          </button>
+        </div>
+        <span className="grow" />
+        {live.map(a => (
+          <span key={a.id} className="chip" title={a.status ?? ''}>
+            <span className={`dot ${a.state}`} /> {a.name}
+          </span>
+        ))}
+        <button onClick={() => setSetup(!setup)}>{t('Scene page…')}</button>
+        <button onClick={() => setConnect(!connect)}>{t('Connect an agent')}</button>
+        <button onClick={() => void host().act(v.id, { op: 'reveal' })}>{t('Show folder')}</button>
+      </header>
+      {v.problem ? <div className="problem">{v.problem}</div> : null}
+      {connect ? <ConnectAgent id={v.id} /> : null}
+      {setup || empty ? <SceneSetup v={v} /> : null}
+      <main>
+        {tab === 'stage' ? (
+          <Stage v={v} to={to} focus={stageFocus} />
+        ) : (
+          <Cut
+            v={v}
+            to={to}
+            focus={cutFocus}
+            onStage={(scene, at) => {
+              if (v.stageScene !== scene) void host().act(v.id, { op: 'stage', scene })
+              setTab('stage')
+              setStageFocus({ seq: Date.now(), t: at })
+            }}
+          />
+        )}
+        <Side v={v} to={to} onTo={setTo} onJump={jump} />
+      </main>
+    </div>
+  )
+}
+
+function SceneSetup({ v }: { v: StudioView }) {
+  const [url, setUrl] = useState(v.sceneUrl)
+  return (
+    <div className="setup">
+      <p>{t('Studio shows the scene page your agent serves (a dev server such as Vite) and renders each saved version into the Cut. Ask your agent to join Conduit Studio: it adds the Studio hook to the scene and lists the scenes in the Cut’s plan.')}</p>
+      <div className="row">
+        <span className="dim">{t('Scene page address')}</span>
+        <input className="grow" value={url} onChange={e => setUrl(e.target.value)} onKeyDown={e => e.key === 'Enter' && void host().act(v.id, { op: 'configure', sceneUrl: url })} />
+        <button className="on" disabled={url === v.sceneUrl} onClick={() => void host().act(v.id, { op: 'configure', sceneUrl: url })}>
+          {t('Save')}
+        </button>
+      </div>
+    </div>
+  )
+}

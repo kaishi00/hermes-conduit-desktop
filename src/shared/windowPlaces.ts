@@ -20,7 +20,7 @@ export interface WindowPlace extends Rect {
  * The call window is the Live call shortcut's small one, kept apart from the chat windows' size. A dashboard window is
  * the whole app on another Hermes (main/dashboardWindows.ts).
  */
-export type WindowKind = 'main' | 'chat' | 'screen' | 'call' | 'browser' | 'dashboard'
+export type WindowKind = 'main' | 'chat' | 'screen' | 'call' | 'browser' | 'dashboard' | 'studio'
 
 /** How much of the window's top strip must be on a screen to keep it where it was: enough to grab and drag. */
 const GRAB_WIDTH = 120

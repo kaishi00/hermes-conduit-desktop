@@ -577,7 +577,11 @@ function Shell({
   useState(() => setAvatarHost(status.url ?? ''))
   const connected = status.phase === 'open'
   const [railLayout, setRailLayout] = useState<RailLayout>(() => readRailLayout())
-  const [section, setSection] = useState<Section>(() => resolveInitialSection(reopenedSection(status.url ?? ''), railLayout))
+  const [section, setSection] = useState<Section>(() => {
+    const first = resolveInitialSection(reopenedSection(status.url ?? ''), railLayout)
+    // Studio opens a window, never a section of this one
+    return first === 'studio' ? 'chats' : first
+  })
   // A chat's Kanban task opened from its line: Tasks > Board opens it on its board.
   const [taskFocus, setTaskFocus] = useState<TaskFocus | null>(null)
   const clearTaskFocus = useCallback(() => setTaskFocus(null), [])
@@ -610,6 +614,8 @@ function Shell({
   }, [connected, status.url])
   useEffect(() => () => unloadAllPlugins(), [])
   const selectRailSection = useCallback((target: RailSection) => {
+    // Studio is a window of its own, beside the chats
+    if (target === 'studio') return window.conduit.openStudio()
     if (target === 'chats') setBotsSide(false)
     setSection(target)
   }, [])
@@ -1533,7 +1539,7 @@ function Shell({
       if (unpinned) {
         const fallback = fallbackAfterUnpin(section, botsSideShown, unpinned, next)
         if (fallback.botsSide !== botsSideShown) setBotsSide(fallback.botsSide)
-        if (fallback.section !== section) setSection(fallback.section)
+        if (fallback.section !== section && fallback.section !== 'studio') setSection(fallback.section)
       }
     },
     [railLayout, section, botsSideShown]

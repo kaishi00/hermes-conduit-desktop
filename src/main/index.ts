@@ -75,6 +75,7 @@ import { createChatWindow } from './chatWindows'
 import { LIVE_CALL_WINDOW_ID, dockedFrameHost, onTopKey, openedChatWindow } from '../shared/chatWindows'
 import { keepOnTop } from './chatWindowsOnTop'
 import { ScreenWindowSet } from './screenWindowSet'
+import { openStudioWindow, startStudio } from './studio'
 import { createScreenWindow } from './screenWindows'
 import { installSharedBrowser } from './sharedBrowserApp'
 import { keepWindowPlace, openingPlace, placeNow, saveWindowPlaces } from './windowPlaces'
@@ -1010,6 +1011,7 @@ function saveFailure(error: unknown): string {
 function registerIpc(): void {
   // Elsewhere Electron's default menu would take Ctrl+0 and Ctrl+Plus for zoom: the window reads them for the chat's text size.
   Menu.setApplicationMenu(process.platform === 'darwin' ? macMenu() : null)
+  ipcMain.on(IPC.openStudio, () => openStudioWindow())
   ipcMain.on(IPC.setRailSections, (_event, value: unknown) => {
     if (!Array.isArray(value)) return
     const valid = value.filter((s): s is RailSection => typeof s === 'string' && (DEFAULT_RAIL_SECTIONS as readonly string[]).includes(s))
@@ -2094,6 +2096,7 @@ if (!app.requestSingleInstanceLock()) {
       })
     })
     registerIpc()
+    void startStudio().catch(e => console.error('Conduit Studio did not start:', e))
     watchDeviceReports(() => send(IPC.deviceReportsChanged, null))
     createWindow()
     applyAppIcon(appIconChoice())
@@ -2138,6 +2141,8 @@ function railSectionLabel(section: RailSection): string {
       return t('Inbox')
     case 'pages':
       return t('Live Pages')
+    case 'studio':
+      return t('Studio')
     default:
       return t('Needs you')
   }
@@ -2198,6 +2203,8 @@ function macMenu(): Menu {
         { label: t('New Chat'), accelerator: 'Cmd+N', click: command('new-chat') },
         { label: t('New Window'), accelerator: 'Cmd+Shift+N', click: command('new-window') },
         { label: t('Search'), accelerator: 'Cmd+F', click: command('search') },
+        { type: 'separator' },
+        { label: t('Conduit Studio'), click: () => openStudioWindow() },
         { type: 'separator' },
         { role: 'close' }
       ]

@@ -1,0 +1,600 @@
+/* The Studio window, in Conduit's colors (theme.css). */
+* {
+  box-sizing: border-box;
+}
+html,
+body,
+#root {
+  margin: 0;
+  height: 100%;
+}
+body {
+  background: var(--backdrop);
+  color: var(--text);
+  font: 14px/1.4 var(--font);
+  overflow: hidden;
+}
+button,
+select,
+input,
+textarea {
+  font: inherit;
+  color: var(--text);
+}
+button,
+select {
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  padding: 5px 11px;
+  cursor: pointer;
+}
+select option {
+  background: var(--menu);
+}
+button:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+button.on {
+  background: var(--accent-fill);
+  border-color: var(--accent-fill);
+  color: var(--accent-ink);
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+button.x {
+  background: none;
+  border: 0;
+  color: var(--text-3);
+  padding: 0 6px;
+  font-size: 18px;
+  line-height: 1;
+}
+button.link {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--text-3);
+  text-decoration: underline;
+}
+input,
+textarea {
+  background: var(--field);
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  padding: 7px 10px;
+}
+.grow {
+  flex: 1;
+  min-width: 0;
+}
+.row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.row.top {
+  align-items: flex-start;
+}
+.col {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.dim {
+  color: var(--text-3);
+  font-size: 12px;
+}
+.empty {
+  margin-bottom: 8px;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 99px;
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.chip.live {
+  color: var(--success);
+}
+.chip.bad {
+  color: var(--danger);
+}
+
+.home,
+.studio {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.home > main,
+.studio > main {
+  flex: 1;
+  min-height: 0;
+}
+header {
+  flex: none;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bar);
+}
+.home main {
+  overflow: auto;
+  padding: 18px 22px;
+  max-width: 880px;
+}
+.intro {
+  color: var(--text-2);
+  margin-top: 0;
+}
+.studio main {
+  display: grid;
+  grid-template-columns: 1fr 360px;
+  min-height: 0;
+}
+.problem {
+  padding: 8px 14px;
+  background: color-mix(in srgb, var(--warning) 16%, transparent);
+  color: var(--text);
+}
+.connect,
+.setup {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--glass);
+}
+.connect p,
+.setup p {
+  margin: 0 0 8px;
+  color: var(--text-2);
+}
+.connect pre {
+  background: var(--code-bg);
+  border-radius: 8px;
+  padding: 10px;
+  font: 12px var(--mono);
+  overflow: auto;
+  max-height: 200px;
+  user-select: text;
+}
+.tabs {
+  display: flex;
+  gap: 4px;
+}
+.tabs button {
+  border: 0;
+  background: none;
+  color: var(--text-3);
+}
+.tabs button.on {
+  color: var(--text);
+  background: var(--surface-hover);
+}
+
+.studio-view {
+  display: flex;
+  flex-direction: column;
+  padding: 12px;
+  gap: 10px;
+  min-width: 0;
+  min-height: 0;
+}
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.seg {
+  display: flex;
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  overflow: hidden;
+}
+.seg button {
+  border: 0;
+  border-radius: 0;
+}
+.scrub {
+  flex: 1;
+  accent-color: var(--accent);
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.tc {
+  font: 13px var(--mono);
+  color: var(--text-3);
+  min-width: 150px;
+  text-align: right;
+}
+.tc.left {
+  text-align: left;
+}
+
+.stage-wrap,
+.cut-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+.stage {
+  position: relative;
+  background: #000;
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 0 0 1px var(--line-strong);
+}
+.stage iframe {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border: 0;
+  transform-origin: 0 0;
+  background: #000;
+}
+.held,
+.over {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.over {
+  cursor: crosshair;
+}
+.obj {
+  position: absolute;
+  border: 1.5px dashed color-mix(in srgb, var(--aura) 70%, transparent);
+  border-radius: 4px;
+  cursor: pointer;
+}
+.obj:hover,
+.obj.sel {
+  border: 2px solid var(--aura);
+  background: color-mix(in srgb, var(--aura) 12%, transparent);
+}
+.obj span {
+  position: absolute;
+  top: -20px;
+  left: 0;
+  font: 11px var(--mono);
+  background: var(--aura);
+  color: #fff;
+  padding: 1px 5px;
+  border-radius: 4px;
+  display: none;
+  white-space: nowrap;
+}
+.obj:hover span,
+.obj.sel span {
+  display: block;
+}
+.region {
+  position: absolute;
+  border: 2.5px solid #ff3b6b;
+  background: rgba(255, 59, 107, 0.12);
+}
+.banner {
+  position: absolute;
+  left: 12px;
+  top: 12px;
+  right: 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(58, 24, 32, 0.92);
+  color: #ffd6de;
+  font-size: 13px;
+  z-index: 5;
+}
+.newer {
+  position: absolute;
+  right: 12px;
+  top: 12px;
+  z-index: 6;
+}
+.stage-wait,
+.cut-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-3);
+  padding: 20px;
+  text-align: center;
+}
+
+.compose {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  background: var(--glass-strong);
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  padding: 8px;
+}
+.compose input {
+  flex: 1;
+}
+.what {
+  color: var(--text-3);
+  font-size: 12px;
+  white-space: nowrap;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.kind {
+  display: flex;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  overflow: hidden;
+  flex: none;
+}
+.kind button {
+  border: 0;
+  border-radius: 0;
+  padding: 4px 9px;
+  font-size: 12px;
+}
+.kind button.on.k-change {
+  background: var(--accent-fill);
+  color: var(--accent-ink);
+}
+.kind button.on.k-keep {
+  background: var(--success);
+  color: #06210f;
+}
+.kind button.on.k-look {
+  background: var(--surface-hover);
+}
+
+.player {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.player video {
+  max-width: 100%;
+  max-height: calc(100% - 28px);
+  background: #000;
+  border-radius: 10px;
+  box-shadow: 0 0 0 1px var(--line-strong);
+}
+.lbl {
+  font-size: 12px;
+  color: var(--text-3);
+}
+.strip,
+.music {
+  position: relative;
+  display: flex;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--line);
+  user-select: none;
+  touch-action: none;
+}
+.strip {
+  height: 58px;
+  cursor: ew-resize;
+}
+.music {
+  height: 40px;
+  cursor: text;
+  color: var(--accent);
+}
+.music canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.music .lab {
+  position: absolute;
+  left: 8px;
+  top: 3px;
+  font-size: 11px;
+  color: var(--text-3);
+  pointer-events: none;
+}
+.sc {
+  position: relative;
+  height: 100%;
+  border-right: 2px solid var(--backdrop);
+  padding: 5px 7px;
+  font-size: 12px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--aura) 14%, transparent);
+  min-width: 0;
+}
+.sc.sel {
+  box-shadow: inset 0 0 0 2px var(--aura);
+}
+.sc.behind {
+  background: repeating-linear-gradient(135deg, rgba(255, 168, 61, 0.18), rgba(255, 168, 61, 0.18) 8px, rgba(255, 168, 61, 0.08) 8px, rgba(255, 168, 61, 0.08) 16px);
+}
+.sc.broken {
+  background: repeating-linear-gradient(135deg, rgba(255, 107, 107, 0.22), rgba(255, 107, 107, 0.22) 8px, rgba(255, 107, 107, 0.1) 8px, rgba(255, 107, 107, 0.1) 16px);
+}
+.sc.changed::after {
+  content: '•';
+  position: absolute;
+  right: 6px;
+  top: 2px;
+  color: var(--aura);
+  font-size: 18px;
+}
+.sc b,
+.sc .dim {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.head {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--text);
+  pointer-events: none;
+  z-index: 2;
+}
+.rng {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: color-mix(in srgb, var(--aura) 22%, transparent);
+  border-left: 2px solid var(--aura);
+  border-right: 2px solid var(--aura);
+  pointer-events: none;
+  z-index: 3;
+}
+.mark {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+.mark.change {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border-bottom: 3px solid var(--accent);
+}
+.mark.keep {
+  background: color-mix(in srgb, var(--success) 12%, transparent);
+  border-bottom: 3px solid var(--success);
+}
+.hint {
+  margin-top: -4px;
+}
+.missing {
+  color: var(--warning);
+  font-size: 12px;
+}
+
+.side {
+  border-left: 1px solid var(--line);
+  overflow: auto;
+  padding: 10px 14px;
+  background: var(--list);
+}
+.side h3 {
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  margin: 14px 0 8px;
+  font-weight: 600;
+}
+.card {
+  background: var(--glass);
+  border: 1px solid var(--glass-line);
+  border-radius: 10px;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+}
+.ch img,
+.note img {
+  width: 84px;
+  border-radius: 6px;
+  display: block;
+  cursor: pointer;
+}
+.ch textarea {
+  width: 100%;
+  margin-top: 6px;
+  resize: vertical;
+  min-height: 34px;
+  font-size: 13px;
+}
+.where {
+  margin: 4px 0;
+}
+.stale {
+  color: var(--warning);
+  font-size: 11px;
+  margin-top: 4px;
+}
+.group {
+  margin: 8px 0 4px;
+}
+.send {
+  margin: 2px 0 8px;
+}
+.st {
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 99px;
+  background: var(--surface);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.st.done {
+  color: var(--success);
+}
+.st.opened {
+  color: var(--warning);
+}
+.st.sent {
+  color: var(--working);
+}
+.reply {
+  color: var(--success);
+  font-size: 12px;
+}
+.dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text-4);
+  flex: none;
+}
+.dot.working {
+  background: var(--success);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--success) 22%, transparent);
+}
+.dot.waiting {
+  background: var(--warning);
+}
+.dot.gone {
+  background: var(--danger);
+}
+.shelf img,
+.shelf video {
+  width: 64px;
+  height: 40px;
+  object-fit: cover;
+  border-radius: 5px;
+  background: #000;
+}
+.log {
+  font: 11px var(--mono);
+  color: var(--text-3);
+  white-space: pre-wrap;
+}

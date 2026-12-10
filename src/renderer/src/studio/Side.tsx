@@ -1,0 +1,231 @@
+/**
+ * Beside the Stage and the Cut: the person's changes, collected anywhere in
+ * the production and sent together (or kept as pins agents preserve, or
+ * parked as "just looking"); the agents in the production and whether a
+ * change reaches them at once; the notes sent and what came back; the shelf;
+ * what happened.
+ */
+import { useState } from 'react'
+import { STUDIO_FPS, studioFileUrl, type Change, type StudioView } from '@shared/studio'
+import { t } from '@shared/i18n'
+import { host } from './api'
+import { kindWord } from './KindSwitch'
+
+const AUDIO = /^(mp3|wav|m4a|aac|ogg|flac)$/
+const PICTURE = /^(png|jpe?g|webp|gif)$/
+
+function where(ch: Change): string {
+  if (ch.asset) return t('{title} v{v} · shelf', { title: ch.asset.title, v: ch.asset.version })
+  if (ch.cutFrames) {
+    const [a, b] = ch.cutFrames
+    const span = a === b ? `${(a / STUDIO_FPS).toFixed(2)} s` : `${(a / STUDIO_FPS).toFixed(2)}–${((b + 1) / STUDIO_FPS).toFixed(2)} s`
+    return `${ch.track === 'music' ? t('Music') + ' · ' : ''}${span} · ${(ch.seenIn ?? '').replace(/^the /, '')} · ${(ch.sceneParts ?? []).map(p => `${p.scene} v${p.version}`).join(', ')}`
+  }
+  return `${ch.object || (ch.box ? t('region') : t('frame'))} · ${(ch.t ?? 0).toFixed(2)} s · ${ch.scene ?? ''} v${ch.sceneVersion ?? ''} · ${t('Stage@@studio')}`
+}
+
+/** The change stays tied to what the person saw; say so when the work has moved on. */
+function moved(v: StudioView, ch: Change): string | null {
+  const parts = ch.sceneParts?.map(p => ({ scene: p.scene, version: p.version })) ?? (ch.scene ? [{ scene: ch.scene, version: ch.sceneVersion }] : [])
+  const m = parts.filter(p => v.scenes[p.scene] && v.scenes[p.scene].version !== p.version)
+  return m.length ? t('Seen on {then} · now {now}. The picture is what you saw.', { then: m.map(p => `${p.scene} v${p.version}`).join(', '), now: m.map(p => `v${v.scenes[p.scene].version}`).join(', ') }) : null
+}
+
+const ago = (ms: number) => {
+  const s = Math.round((Date.now() - ms) / 1000)
+  return s < 60 ? t('{n} s ago', { n: s }) : s < 3600 ? t('{n} min ago', { n: Math.round(s / 60) }) : t('{n} h ago', { n: Math.round(s / 3600) })
+}
+
+export function Side({ v, to, onTo, onJump }: { v: StudioView; to: string | undefined; onTo: (id: string) => void; onJump: (ch: Change) => void }) {
+  const act = (a: Parameters<ReturnType<typeof host>['act']>[1]) => void host().act(v.id, a)
+  const open = v.changes.filter(c => c.status !== 'sent')
+  const drafts = open.filter(c => c.kind === 'change')
+  const kept = open.filter(c => c.kind === 'keep')
+  const looks = open.filter(c => c.kind === 'look')
+  const ready = drafts.filter(c => c.text.trim()).length
+  const live = v.agents.filter(a => a.state !== 'gone')
+  const gone = v.agents.filter(a => a.state === 'gone')
+  const [error, setError] = useState('')
+
+  const card = (ch: Change) => (
+    <div className="card ch" key={ch.id}>
+      <div className="row top">
+        {ch.frame ? <img src={studioFileUrl(v, ch.frame) ?? ''} alt="" title={t('Go there')} onClick={() => onJump(ch)} /> : null}
+        <div className="grow">
+          <div className="row">
+            <div className="kind">
+              {(['change', 'keep', 'look'] as const).map(k => (
+                <button key={k} className={`k-${k}${ch.kind === k ? ' on' : ''}`} onClick={() => act({ op: 'change-edit', id: ch.id, kind: k })}>
+                  {kindWord(k)}
+                </button>
+              ))}
+            </div>
+            <span className="grow" />
+            <button className="x" title={t('Remove')} onClick={() => act({ op: 'change-remove', id: ch.id })}>
+              ×
+            </button>
+          </div>
+          <div className="dim where">{where(ch)}</div>
+        </div>
+      </div>
+      <textarea
+        defaultValue={ch.text}
+        placeholder={ch.kind === 'change' ? t('What should change?') : ch.kind === 'keep' ? t('Why keep it (optional)') : t('A note to yourself (not sent)')}
+        onBlur={e => e.target.value !== ch.text && act({ op: 'change-edit', id: ch.id, text: e.target.value })}
+      />
+      {moved(v, ch) ? <div className="stale">{moved(v, ch)}</div> : null}
+    </div>
+  )
+
+  const agentLine = (a: StudioView['agents'][number]) =>
+    `${a.kind === 'claude-code' ? 'Claude Code' + (a.version ? ' ' + a.version : '') : a.kind === 'hermes' ? t('Hermes bot') : a.kind === 'codex' ? 'Codex' : t('MCP client')} · ${a.live ? t('changes reach it at once') : a.why}`
+  const stateWord = (s: string) => (s === 'working' ? t('working') : s === 'waiting' ? t('has open changes') : s === 'idle' ? t('idle') : t('session ended'))
+
+  return (
+    <aside className="side">
+      <h3>{t('Your changes')}</h3>
+      {drafts.length ? (
+        <>
+          {drafts.map(card)}
+          <div className="row send">
+            <select value={to ?? ''} onChange={e => onTo(e.target.value)}>
+              {live.map(a => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                </option>
+              ))}
+            </select>
+            <button
+              className="on grow"
+              disabled={!ready || !to}
+              onClick={async () => {
+                const r = await host().act(v.id, { op: 'submit', ids: null, to: to ?? null })
+                setError(r.error ?? '')
+              }}
+            >
+              {ready === 1 ? t('Send 1 change') : t('Send {n} changes together', { n: ready })}
+            </button>
+          </div>
+          {ready < drafts.length ? <div className="dim">{t('{n} still need a line on what to do.', { n: drafts.length - ready })}</div> : null}
+          {!live.length ? <div className="dim">{t('No agent has joined yet: connect one from the top bar.')}</div> : null}
+          {error ? <div className="stale">{error}</div> : null}
+        </>
+      ) : (
+        <div className="dim empty">{t('Nothing waiting. Hold a frame on the Stage, select a range on the Cut or the music, or use something on the shelf, and choose Add.')}</div>
+      )}
+      {kept.length ? <div className="dim group">{t('Pinned · agents keep these')}</div> : null}
+      {kept.map(card)}
+      {looks.length ? <div className="dim group">{t('Just looking · not sent')}</div> : null}
+      {looks.map(card)}
+
+      <h3>{t('Agents')}</h3>
+      {live.length ? (
+        live.map(a => (
+          <div className="card" key={a.id}>
+            <div className="row">
+              <span className={`dot ${a.state}`} />
+              <b className="grow">{a.name}</b>
+              <span className="dim">{stateWord(a.state)}</span>
+            </div>
+            <div className="dim">
+              {agentLine(a)}
+              {a.status ? (
+                <>
+                  <br />
+                  {a.status}
+                </>
+              ) : null}
+            </div>
+          </div>
+        ))
+      ) : (
+        <div className="dim empty">{t('No agent is here yet. Choose Connect an agent at the top, then ask it to join Conduit Studio.')}</div>
+      )}
+      {gone.length ? (
+        <div className="dim">
+          {t('Ended:')}{' '}
+          {gone.map(a => (
+            <span key={a.id}>
+              {a.name}{' '}
+              <button className="link" onClick={() => act({ op: 'forget-agent', agent: a.id })}>
+                {t('forget')}
+              </button>{' '}
+            </span>
+          ))}
+        </div>
+      ) : null}
+
+      <h3>{t('Sent')}</h3>
+      {v.notes.length ? (
+        v.notes.slice(0, 30).map(n => (
+          <div className="card note row top" key={n.id}>
+            {n.frame ? <img src={studioFileUrl(v, n.frame) ?? ''} alt="" /> : null}
+            <div className="grow">
+              <div className="row">
+                <b>{n.id}</b>
+                <span className="dim grow">
+                  {n.scene ?? ''} {n.t != null ? `${n.t.toFixed(2)} s` : ''}
+                  {n.batch ? ` · ${n.batch}` : ''}
+                </span>
+                <span className={`st ${n.status}`}>{n.status === 'done' ? t('done') : n.status === 'opened' ? t('agent is on it') : t('sent')}</span>
+              </div>
+              <div>{n.text}</div>
+              {n.reply ? (
+                <div className="reply">↳ {n.reply}</div>
+              ) : (
+                <div className="dim">
+                  {n.delivery ?? ''}
+                  {n.status !== 'done' && (!n.to || !live.some(a => a.id === n.to)) && live.length ? (
+                    <select defaultValue="" onChange={e => act({ op: 'reassign', note: n.id, to: e.target.value })}>
+                      <option value="" disabled>
+                        {t('send to…')}
+                      </option>
+                      {live.map(a => (
+                        <option key={a.id} value={a.id}>
+                          {a.name}
+                        </option>
+                      ))}
+                    </select>
+                  ) : null}
+                </div>
+              )}
+            </div>
+          </div>
+        ))
+      ) : (
+        <div className="dim empty">{t('Nothing sent yet.')}</div>
+      )}
+
+      <h3>{t('Shelf')}</h3>
+      {v.shelf.length ? (
+        v.shelf.map(e => (
+          <div className="card shelf row" key={e.id}>
+            {PICTURE.test(e.kind) ? <img src={studioFileUrl(v, e.file) ?? ''} alt="" /> : e.kind === 'mp4' ? <video src={studioFileUrl(v, e.file) ?? ''} muted /> : <span className="chip">{e.kind}</span>}
+            <div className="grow">
+              <b>{e.title}</b> <span className="dim">v{e.version}</span>
+              <div className="dim">
+                {e.by} · {ago(e.created)}
+                {e.note ? ` · ${e.note}` : ''}
+              </div>
+            </div>
+            <div className="col">
+              {e.approved ? (
+                <span className="st done">{t('approved')}</span>
+              ) : (
+                <button onClick={() => act({ op: 'approve-asset', id: e.id })}>{t('Approve')}</button>
+              )}
+              <button title={t('Add a change that uses this')} onClick={() => act({ op: 'change', where: 'shelf', asset: e.id, text: AUDIO.test(e.kind) ? t('Use this as the music instead') : t('Use this') })}>
+                {t('Use it…')}
+              </button>
+            </div>
+          </div>
+        ))
+      ) : (
+        <div className="dim empty">{t('Nothing published yet.')}</div>
+      )}
+
+      <h3>{t('Activity')}</h3>
+      <div className="log">{v.log.slice(0, 16).map(l => `${new Date(l.t).toLocaleTimeString()}  ${l.m}`).join('\n')}</div>
+    </aside>
+  )
+}

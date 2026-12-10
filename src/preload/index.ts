@@ -283,6 +283,7 @@ const api: ConduitApi = {
   onNavigateBack: listener => listen<void>(IPC.navigateBack, () => listener()),
   naturalScroll: () => ipcRenderer.invoke(IPC.naturalScroll),
   setRailSections: sections => ipcRenderer.send(IPC.setRailSections, [...sections]),
+  openStudio: () => ipcRenderer.send(IPC.openStudio),
   takeLinkUrl: () => ipcRenderer.invoke(IPC.takeLinkUrl),
   onLinkUrl: listener => listen<string>(IPC.linkUrl, listener),
   callNotice: {

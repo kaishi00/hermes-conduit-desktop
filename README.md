@@ -73,6 +73,26 @@ Hermes' vault (Settings > Passwords & logins): the bot fills one in without
 ever seeing it, and the key button in the browser's bar fills yours. A fill
 never signs in for you.
 
+**Conduit Studio** (the clapperboard on the rail) is where you direct a
+video your agents make in code: a React, HTML or canvas scene they build in
+a folder of yours. The **Stage** plays the scene live and shows each save
+within a second; pause on a frame, click a thing or drag around a region,
+and say what should change. The **Cut** is the whole film, rendered by
+Studio from each saved version: the Working Cut (newest of every scene), the
+Approved Cut and passes you save to compare. Mark a range on the Cut or the
+music, pin what must stay as it is, or park a moment to look at later.
+Changes gather in **Your changes** and go to the agent together, as one set
+it works out as a whole, or one at a time with Send now. Agents put
+finished pictures, clips and sounds on the production's **shelf**, and a
+newer version never replaces one you approved.
+
+Any agent that speaks MCP joins: Studio's home screen copies an MCP server
+entry to paste into Claude Code, Claude Desktop or another client (it runs
+Conduit's own executable; no Node needed). Claude Code sessions hear your
+changes the moment you send them; other clients pick them up on their next
+turn. Renders need FFmpeg on the computer (`winget install Gyan.FFmpeg`,
+`brew install ffmpeg`, or your package manager).
+
 Right-click a chat to archive it; open **Filter > Archived** to search,
 restore or permanently delete archived chats.
 
@@ -299,6 +319,13 @@ releases; a release only releases.
   which that kit hands a plugin, copied unchanged under its MIT license (see
   `UPSTREAM.md` there). `test/hermesKit.test.ts` lists what Hermes' kit has
   and Conduit's doesn't yet.
+- `src/main/studio`: Conduit Studio. A production is a folder with a
+  `.conduit-studio` folder in it (`production.ts`); scenes render in an
+  offscreen window (`render.ts`) and FFmpeg assembles the Cut on exact frames
+  (`media.ts`). Agents reach it through a local MCP server on 127.0.0.1
+  behind a key (`server.ts`) and the stdio bridge `resources/studio-mcp.js`.
+  Its window is `src/renderer/src/studio`, with its own preload
+  (`src/preload/studio.ts`).
 
 As in the phone app, logic that both apps need goes in the Conduit plugin,
 and this app draws what it sends.
