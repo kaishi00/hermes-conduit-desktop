@@ -9,6 +9,7 @@ import type { GraphicsState } from './graphics'
 import type { UpdateState } from './updates'
 import type { SharedBrowserApi } from './sharedBrowser'
 import type { StorageBackup } from './storageBackup'
+import type { DraftChange, StoredDraftEntry } from './composerDrafts'
 import type { BackgroundPick } from './backgroundRules'
 
 /** How a dashboard lets us in, from its public sign-in discovery and status. */
@@ -252,6 +253,10 @@ export interface ConduitApi {
   setLanguage(choice: LanguageChoice): void
   /** Sends the whole local storage to the copy the main process keeps (shared/storageBackup.ts). */
   saveStorage(backup: StorageBackup): void
+  /** The composer's drafts kept across a quit, as the main process holds them now (shared/composerDrafts.ts). */
+  composerDrafts?(): StoredDraftEntry[]
+  /** Sends this window's draft changes to that list. */
+  changeComposerDrafts?(changes: DraftChange[]): void
   /** Light or dark, as picked in Settings > Appearance when the window opened. */
   theme: ThemeChoice
   /** Saves a new choice; the window follows it at once. */
@@ -871,6 +876,8 @@ export const IPC = {
   theme: 'conduit:theme',
   storageBackup: 'conduit:storage-backup',
   saveStorage: 'conduit:save-storage',
+  composerDrafts: 'conduit:composer-drafts',
+  changeComposerDrafts: 'conduit:change-composer-drafts',
   setTheme: 'conduit:set-theme',
   appIcon: 'conduit:app-icon',
   setAppIcon: 'conduit:set-app-icon',

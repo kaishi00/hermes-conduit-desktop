@@ -1,6 +1,7 @@
 import type { StagedAttachment } from './attachments'
 import type { ReplyReference } from './quote'
 import type { WorkspaceReference } from './workspaceReferences'
+import type { DraftChange, StoredDraft, StoredDraftEntry } from '../../../shared/composerDrafts'
 
 /** Unsent words, files and a quoted reply, kept for the chat they were typed in. */
 export interface ComposerDraft {
@@ -61,12 +62,87 @@ export interface ShownComposer {
   typeIn: (words: string) => void
 }
 
-/** The phone's ComposerDraftStore: the 12 most recently left drafts, in memory, newest last. */
+/** Where drafts outlive a quit: the main process's list (main/composerDrafts.ts). */
+export interface DraftDisk {
+  read(): StoredDraftEntry[]
+  send(changes: DraftChange[]): void
+}
+
+/** A second after the last keystroke, as the phone's store writes. */
+const DISK_DELAY_MS = 1000
+
+/**
+ * The phone's ComposerDraftStore: the 12 most recently left drafts, newest last. With a disk they outlive a quit
+ * (issue 4311): the store starts with the drafts kept there, and sends each change a second after the last one, a
+ * file's bytes only the first time.
+ */
 export class DraftStore {
   private drafts = new Map<string, ComposerDraft>()
   /** The composers showing each draft now, newest last: words on their way back go to the one on screen, not the one they left. */
   private shown = new Map<string, ShownComposer[]>()
-  constructor(private capacity = 12) {}
+  /** Drafts changed since the last send to the disk. */
+  private unsent = new Set<string>()
+  /** Files whose bytes the disk has: a draft names them by id from then on. */
+  private onDisk = new WeakSet<StagedAttachment>()
+  private timer: ReturnType<typeof setTimeout> | null = null
+  constructor(
+    private capacity = 12,
+    private disk: DraftDisk | null = null
+  ) {
+    let kept: StoredDraftEntry[] = []
+    try {
+      const read: unknown = disk?.read()
+      if (Array.isArray(read)) kept = read
+    } catch {
+      // Nothing kept to read: the store starts empty.
+    }
+    for (const { key, draft } of kept.slice(-Math.max(capacity, 0))) {
+      const attachments = draft.attachments.flatMap((a): StagedAttachment[] => (a.base64 === undefined ? [] : [{ ...a, base64: a.base64 }]))
+      for (const attachment of attachments) this.onDisk.add(attachment)
+      const restored: ComposerDraft = { text: draft.text, attachments, ...(draft.references?.length ? { references: draft.references } : {}), replyTo: draft.replyTo }
+      if (!isEmptyDraft(restored)) this.drafts.set(key, restored)
+    }
+  }
+
+  private changed(key: string): void {
+    if (!this.disk) return
+    this.unsent.add(key)
+    if (this.timer) clearTimeout(this.timer)
+    this.timer = setTimeout(() => this.flush(), DISK_DELAY_MS)
+  }
+
+  private stored(draft: ComposerDraft): StoredDraft {
+    return {
+      text: draft.text,
+      attachments: draft.attachments.map(attachment => {
+        const { base64, ...rest } = attachment
+        if (this.onDisk.has(attachment)) return rest
+        this.onDisk.add(attachment)
+        return { ...rest, base64 }
+      }),
+      ...(draft.references?.length ? { references: draft.references } : {}),
+      replyTo: draft.replyTo
+    }
+  }
+
+  /** Sends what changed now: a window closing, a sign-out, or a second after the last change. */
+  flush(then: DraftChange[] = []): void {
+    if (this.timer) clearTimeout(this.timer)
+    this.timer = null
+    if (!this.disk) return
+    const changes = [...this.unsent].map((key): DraftChange => {
+      const draft = this.drafts.get(key)
+      return draft ? { kind: 'set', key, draft: this.stored(draft) } : { kind: 'drop', key }
+    })
+    this.unsent.clear()
+    changes.push(...then)
+    if (!changes.length) return
+    try {
+      this.disk.send(changes)
+    } catch {
+      // The main process is gone (the window is closing): nothing more to keep.
+    }
+  }
 
   /**
    * A composer shows this draft until the returned call. Words coming back to it (a failed send, a dictation's
@@ -104,6 +180,7 @@ export class DraftStore {
     if (from === to) return this.peek(to)
     const moved = this.drafts.get(from)
     this.drafts.delete(from)
+    this.changed(from)
     if (moved) this.save(to, joinDrafts(moved, this.drafts.get(to) ?? { text: '', attachments: [], replyTo: null }))
     return this.peek(to)
   }
@@ -120,6 +197,7 @@ export class DraftStore {
   /** Keeps a draft (an empty one drops what was kept). */
   save(key: string, draft: ComposerDraft): void {
     this.drafts.delete(key)
+    this.changed(key)
     if (isEmptyDraft(draft) || this.capacity <= 0) return
     this.drafts.set(key, {
       ...draft,
@@ -136,11 +214,16 @@ export class DraftStore {
   /** A host signed out: its drafts go. */
   dropHost(host: string): void {
     for (const key of [...this.drafts.keys()]) if (key.startsWith(`${host}\u0000`)) this.drafts.delete(key)
+    for (const key of [...this.unsent]) if (key.startsWith(`${host}\u0000`)) this.unsent.delete(key)
+    // Every window's drafts for it go, the ones only another window kept included.
+    this.flush([{ kind: 'dropHost', host }])
   }
 
   /** Edit Connection moved a host to a new address: its drafts go with it. */
   moveHost(from: string, to: string): void {
     if (from === to) return
+    // What this window changed goes under the old address first, so the move carries it.
+    this.flush([{ kind: 'moveHost', from, to }])
     for (const [key, draft] of [...this.drafts]) {
       if (!key.startsWith(`${from}\u0000`)) continue
       this.drafts.delete(key)
@@ -153,4 +236,19 @@ export class DraftStore {
   }
 }
 
-export const composerDrafts = new DraftStore()
+/** The main process's list, when this window has one (not in tests, not in the website's demo). */
+function mainProcessDisk(): DraftDisk | null {
+  const api = (globalThis as { conduit?: { composerDrafts?: () => StoredDraftEntry[]; changeComposerDrafts?: (changes: DraftChange[]) => void } }).conduit
+  if (!api?.composerDrafts || !api.changeComposerDrafts) return null
+  const read = api.composerDrafts
+  const send = api.changeComposerDrafts
+  return { read: () => read(), send: changes => send(changes) }
+}
+
+export const composerDrafts = new DraftStore(12, mainProcessDisk())
+
+// A window closing or reloading sends its last keystrokes rather than wait out the second.
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('pagehide', () => composerDrafts.flush())
+  window.addEventListener('beforeunload', () => composerDrafts.flush())
+}

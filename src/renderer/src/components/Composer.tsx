@@ -360,6 +360,18 @@ export function Composer({
       composerDrafts.save(storeKey, shownDraft.current)
     }
   }, [storeKey])
+  // The draft on screen is kept as it changes, not only once the chat changes, so a quit keeps it too (issue 4311).
+  // After the effect above and keyed by the fields alone: a chat change keeps the words it leaves under the chat they
+  // were typed in, and the chat it opens is kept once its own draft is in the fields.
+  // Only a change is kept: the first run (and React's dev rerun) has nothing new to keep.
+  const keptFields = useRef<unknown[] | null>(null)
+  useEffect(() => {
+    const fields = [text, attachments, references, replyTo]
+    const before = keptFields.current
+    keptFields.current = fields
+    if (!before || fields.every((field, at) => field === before[at])) return
+    composerDrafts.save(storeKey, shownDraft.current)
+  }, [text, attachments, references, replyTo])
 
   // A quote lands once per request.
   const quoted = useRef<number | null>(null)
