@@ -205,20 +205,23 @@ describe('chat categories (issue 3658)', () => {
     expect(withCategoryHeadings(sections, categories, { ...options, showsAll: () => true })[1]).toMatchObject({ hidden: 0, extra: 1 })
   })
 
-  it("puts today's unfiled chats above the headings and older days below them", () => {
-    const categories: ChatCategories = { order: [], chats: { default: { f: 'Work' } } }
+  it("puts every chat active today above the headings, filed or not, and older days below them", () => {
+    const categories: ChatCategories = { order: [], chats: { default: { f: 'Work', y: 'Work' } } }
     const sections = [
       { title: 'Pinned', key: 'date:pinned', rows: [{ id: 'p' }] },
       { title: 'Today', key: 'date:today', rows: [{ id: 'f' }, { id: 'new' }] },
-      { title: 'Yesterday', key: 'date:yesterday', rows: [{ id: 'old' }] }
+      { title: 'Yesterday', key: 'date:yesterday', rows: [{ id: 'y' }, { id: 'old' }] }
     ]
     const options = { fileable: () => true, showsAll: () => false, openId: null, pinnedKey: 'date:pinned', freshKey: 'date:today' }
     const out = withCategoryHeadings(sections, categories, options)
     expect(out.map(s => s.key)).toEqual(['date:pinned', 'date:today', 'cat:work', 'date:yesterday'])
-    expect(out[1]!.rows.map(r => r.id)).toEqual(['new'])
-    // Every chat of today filed: no Today section, the headings come straight after Pinned.
-    const allFiled: ChatCategories = { order: [], chats: { default: { f: 'Work', new: 'Work' } } }
-    expect(withCategoryHeadings(sections, allFiled, options).map(s => s.key)).toEqual(['date:pinned', 'cat:work', 'date:yesterday'])
+    // The filed chat with a reply today stays in Today (Eric, 2026-12-10); its heading lists the older one.
+    expect(out[1]!.rows.map(r => r.id)).toEqual(['f', 'new'])
+    expect(out[2]!.rows.map(r => r.id)).toEqual(['y'])
+    expect(out[3]!.rows.map(r => r.id)).toEqual(['old'])
+    // Only today's chats filed: no heading yet, the sections as they were.
+    const todayOnly: ChatCategories = { order: [], chats: { default: { f: 'Work' } } }
+    expect(withCategoryHeadings(sections, todayOnly, options)).toEqual(sections)
   })
 
   it("counts the unread and waiting chats a heading hides, folded or past Show more", () => {
@@ -243,7 +246,8 @@ describe('chat categories (issue 3658)', () => {
     const now = Date.now()
     const rows = [
       { id: 'a', title: 'Alpha', activeAt: now, pinned: false },
-      { id: 'b', title: 'Beta', activeAt: now - 1000, pinned: false, profile: 'coder' }
+      // Older than yesterday: a filed chat active today lists over the headings (Eric, 2026-12-10).
+      { id: 'b', title: 'Beta', activeAt: now - 2 * 86_400_000, pinned: false, profile: 'coder' }
     ]
     let categories: ChatCategories = NO_CHAT_CATEGORIES
     const file = vi.fn((row: { id: string; profile?: string }, name: string | null) => {
@@ -255,7 +259,7 @@ describe('chat categories (issue 3658)', () => {
     document.body.append(host)
     const root = createRoot(host)
     act(() => root.render(createElement(ChatList as never, props() as never)))
-    expect([...host.querySelectorAll('button.sect')].map(b => b.textContent)).toEqual(['Today'])
+    expect([...host.querySelectorAll('button.sect')].map(b => b.textContent)).toEqual(['Today', 'Previous 7 days'])
 
     categories = { order: [], chats: { coder: { b: 'Work' } } }
     act(() => root.render(createElement(ChatList as never, props() as never)))
@@ -271,13 +275,16 @@ describe('chat categories (issue 3658)', () => {
     act(() => (work as HTMLButtonElement).click())
     expect(file).toHaveBeenCalledWith(expect.objectContaining({ id: 'a' }), 'Work')
     act(() => root.render(createElement(ChatList as never, props() as never)))
-    expect([...host.querySelectorAll('button.sect')].map(b => b.textContent)).toEqual(['Work'])
+    // Active today, the filed chat stays over the headings and names its category.
+    expect([...host.querySelectorAll('button.sect')].map(b => b.textContent)).toEqual(['Today', 'Work'])
+    const filedAlpha = [...host.querySelectorAll('.row-wrap')].find(el => el.textContent?.includes('Alpha'))!
+    expect(filedAlpha.querySelector('.meta:not(.row-time)')?.textContent).toBe('Work')
     act(() => root.unmount())
   })
   it('marks the approvals waiting in the chats a heading hides', async () => {
     const path = '../src/renderer/src/components/ChatList.tsx'
     const { ChatList } = (await import(/* @vite-ignore */ path)) as { ChatList: unknown }
-    const now = Date.now()
+    const now = Date.now() - 2 * 86_400_000 // older than today: filed chats active today list over the headings
     const rows = Array.from({ length: 7 }, (_, i) => ({ id: `c${i}`, title: `Chat ${i}`, activeAt: now - i * 1000, pinned: false }))
     const categories: ChatCategories = { order: ['Work'], chats: { default: Object.fromEntries(rows.map(r => [r.id, 'Work'])) } }
     const control = () => ({ categories, set: vi.fn(), file: vi.fn(), rename: vi.fn(), remove: vi.fn(), move: vi.fn() })
@@ -304,8 +311,9 @@ describe('chat categories (issue 3658)', () => {
     const now = Date.now()
     const rows = [
       { id: 'parent', title: 'Parent', activeAt: now, pinned: false },
-      { id: 'child', title: 'Child', activeAt: now - 1000, pinned: false, nestUnder: 'parent' },
-      { id: 'solo', title: 'Solo', activeAt: now - 2000, pinned: false }
+      // The filed ones older than today, so their heading lists them (Eric, 2026-12-10).
+      { id: 'child', title: 'Child', activeAt: now - 2 * 86_400_000, pinned: false, nestUnder: 'parent' },
+      { id: 'solo', title: 'Solo', activeAt: now - 2 * 86_400_000 - 1000, pinned: false }
     ]
     const categories: ChatCategories = { order: ['Work'], chats: { default: { child: 'Work', solo: 'Work' } } }
     const control = () => ({ categories, set: vi.fn(), file: vi.fn(), rename: vi.fn(), remove: vi.fn(), move: vi.fn() })
@@ -328,7 +336,7 @@ describe('chat categories (issue 3658)', () => {
   it('keeps a heading showing all its chats when it is renamed', async () => {
     const path = '../src/renderer/src/components/ChatList.tsx'
     const { ChatList } = (await import(/* @vite-ignore */ path)) as { ChatList: unknown }
-    const now = Date.now()
+    const now = Date.now() - 2 * 86_400_000 // older than today: filed chats active today list over the headings
     const rows = Array.from({ length: 7 }, (_, i) => ({ id: `c${i}`, title: `Chat ${i}`, activeAt: now - i * 1000, pinned: false }))
     let categories: ChatCategories = { order: ['Work'], chats: { default: Object.fromEntries(rows.map(r => [r.id, 'Work'])) } }
     const rename = vi.fn((old: string, to: string) => {

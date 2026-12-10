@@ -1254,6 +1254,8 @@ export function ChatList({
                   windowed={!!windowIds?.includes(row.id)}
                   botName={face ? null : botName(row)}
                   bot={face}
+                  // A filed chat in a day section (one active today, over the headings) says where it's filed (Eric, 2026-12-10).
+                  category={!grouped && filedCategories && !section.category && section.key !== 'date:pinned' ? chatCategoryOf(filedCategories, row) : null}
                   renameTitle={renaming?.id === row.id ? renaming.title : null}
                   hasActions={hasActions}
                   on={rowHandlers}
@@ -1865,6 +1867,7 @@ const ChatRowItem = memo(function ChatRowItem({
   windowed,
   botName,
   bot,
+  category,
   drag,
   renameTitle,
   hasActions,
@@ -1887,6 +1890,8 @@ const ChatRowItem = memo(function ChatRowItem({
   botName: string | null
   /** In All (not grouped by profile), the bot whose chat this is: its face leads the row, as on the phone. */
   bot: Bot | null
+  /** The category a filed chat listed in a day section is in, named before its preview, as the phone does. */
+  category?: string | null
   /** A pinned row the list can reorder: dnd kit's ref, slide and pointer listener (SortableChatRow). */
   drag?: ReturnType<typeof useSortableItem>
   renameTitle: string | null
@@ -1966,10 +1971,9 @@ const ChatRowItem = memo(function ChatRowItem({
               {t('Running')}
               {status ? ` · ${status}` : ''}
             </span>
-          ) : row.preview || botName ? (
+          ) : row.preview || botName || category ? (
             <span className="meta">
-              {botName ? `${botName} · ` : ''}
-              {row.preview ?? ''}
+              {[botName, category, row.preview].filter(Boolean).join(' · ')}
             </span>
           ) : null}
         </button>
