@@ -194,6 +194,90 @@ export function looksLikePath(code: string): boolean {
   return FILE_TYPE.test(text) && !/^\d+(\.\d+)+$/.test(text) && !/^v?\d/.test(text)
 }
 
+/** Percent escapes undone, or the text as written when they make no sense. */
+function decoded(text: string): string {
+  if (!text.includes('%')) return text
+  try {
+    return decodeURIComponent(text)
+  } catch {
+    return text
+  }
+}
+
+/** File types a link's destination may name, as the phone's list (`WorkspaceFiles.fileTypes`): a relative link needs one. */
+const KNOWN_FILE_TYPES = new Set([
+  'md', 'markdown', 'txt', 'rtf', 'pdf', 'csv', 'tsv', 'json', 'jsonl', 'yaml', 'yml', 'toml', 'ini', 'xml',
+  'html', 'htm', 'css', 'scss', 'js', 'mjs', 'cjs', 'ts', 'tsx', 'jsx', 'py', 'rb', 'go', 'rs', 'swift', 'kt',
+  'java', 'c', 'h', 'cpp', 'hpp', 'cs', 'php', 'sh', 'zsh', 'bash', 'sql', 'lua', 'r', 'ipynb', 'log',
+  'png', 'jpg', 'jpeg', 'gif', 'webp', 'heic', 'svg', 'mp3', 'm4a', 'wav', 'mp4', 'mov', 'zip', 'tar', 'gz',
+  'docx', 'xlsx', 'pptx', 'key', 'pages', 'numbers', 'env', 'conf', 'cfg', 'lock', 'vue', 'svelte', 'dart'
+])
+
+/** Endings that make a link's first part a web host (`example.com/…`), not a folder, as the phone reads them. */
+const WEB_SUFFIXES = new Set(['com', 'org', 'net', 'io', 'dev', 'app', 'ai', 'co', 'edu', 'gov', 'me', 'info', 'uk', 'de'])
+
+/** Whether a path's first part is a web host (`example.com/a.html` is a site written without its scheme). */
+function startsWithWebHost(path: string): boolean {
+  const first = path.split('/')[0] ?? ''
+  if (!first.includes('.') || first.startsWith('.')) return false
+  const ending = first.slice(first.lastIndexOf('.') + 1).toLowerCase()
+  return WEB_SUFFIXES.has(ending)
+}
+
+/**
+ * The path on the host a reply's link names, as the phone reads its Markdown links (issue 1809, #1814): a `file://`
+ * URL of this computer (`file:///…`, `file://localhost/…`, a Windows `file:///C:/…`), or a destination without a
+ * scheme that reads as a path on the host — rooted (a leading `/`, `~/`, `./`, `../` or a drive), or relative with a
+ * file type the app knows and a first part that isn't a web host (`example.com/a.html`). Anything else, such as a
+ * web or mail link, an anchor, or another machine's `file://`, is no file.
+ */
+export function replyFilePath(href: string | null | undefined): string | null {
+  const text = (href ?? '').trim()
+  if (!text) return null
+  const file = /^file:\/\/([^/]*)(\/.*)?$/i.exec(text)
+  if (file) {
+    // Another machine's file stays a link of its own: only this computer's is a path the Folder opens (as on the phone).
+    const host = file[1] ?? ''
+    if (host && host.toLowerCase() !== 'localhost') return null
+    // A fragment or a query names no file (`#page=3`), and is cut before the escapes are undone, so a `%23` stays one.
+    const path = decoded((file[2] ?? '').split(/[?#]/)[0] ?? '')
+    // A Windows file URL keeps its drive after a leading slash: `file:///C:/a.png` is `C:\a.png`.
+    const local = /^\/[A-Za-z]:[\\/]/.test(path) ? path.slice(1) : path
+    return local && local !== '/' ? local : null
+  }
+  // A `#L12` or a `?` after the file isn't part of its name; a `//` on its own names no file.
+  const raw = text.split(/[?#]/)[0] ?? ''
+  if (!raw) return null
+  const path = decoded(raw)
+  if (path.startsWith('//') || path.startsWith('\\')) return null
+  // A scheme is no path (`mailto:`, `node:`), though a drive letter is not one.
+  if (/^[a-z][a-z0-9+.-]*:/i.test(path) && !/^[A-Za-z]:[\\/]/.test(path)) return null
+  if (path.length > 512 || path.includes('://') || /[\r\n]/.test(path)) return null
+  // A rooted path is a file as written, whatever it ends in.
+  if (/^(\/|~\/|\.{1,2}\/|[A-Za-z]:[\\/])/.test(path)) return path === '/' ? null : path
+  if (!/[A-Za-z]/.test(path)) return null
+  // A relative one needs a file type the app knows, so `[guide](guide)` and `[site](example.com)` stay links of their own.
+  const name = path.split(/[\\/]/).pop() ?? ''
+  const type = /\.([A-Za-z][A-Za-z0-9]{0,9})$/.exec(name)?.[1]?.toLowerCase() ?? ''
+  if (!type || !KNOWN_FILE_TYPES.has(type) || name.length <= type.length + 1) return null
+  // `example.com/a.html` is a site written without its scheme, as on the phone.
+  if (path.includes('/') && startsWithWebHost(path)) return null
+  return path
+}
+
+/**
+ * The path on the host a reply's Markdown picture names: a path the link rule reads, or one `looksLikePath` reads
+ * without a type the app knows (`shot.bmp`, `scans/a.tiff`). A picture here is never drawn from disk, so its gate
+ * stays as wide as a link's was before a destination needed a known file type (issue 1809).
+ */
+export function replyPicturePath(src: string | null | undefined): string | null {
+  const path = replyFilePath(src)
+  if (path) return path
+  // The picture's gate cuts a `#` or a `?` as the link rule does, then reads the name as looksLikePath reads it.
+  const text = (src ?? '').trim().split(/[?#]/)[0]?.trim() ?? ''
+  return text && looksLikePath(text) ? text : null
+}
+
 /** A path from a reply as the host has it: a relative one is in the chat's folder. */
 export function absolutePath(path: string, folder: string): string {
   const text = path.trim()

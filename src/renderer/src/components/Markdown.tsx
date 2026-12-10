@@ -2,7 +2,7 @@ import { createContext, isValidElement, memo, useContext, useEffect, useRef, use
 import ReactMarkdown, { defaultUrlTransform, type Components, type Options } from 'react-markdown'
 import rehypeKatex from 'rehype-katex'
 import 'katex/dist/katex.min.css'
-import { looksLikePath } from '../state/workspace'
+import { looksLikePath, replyFilePath, replyPicturePath } from '../state/workspace'
 import type { FileLinkActions } from '../state/linkOpener'
 import { faviconFailed, faviconUrl, fileType } from '../state/linkMarks'
 import { remarkDesktopCards } from '../state/desktopCards'
@@ -334,26 +334,68 @@ function MarkdownPicture({ src, name, title }: { src: string; name: string; titl
   )
 }
 
-// Links to chats stay links; anything else as react-markdown allows it.
-const urlTransform = (url: string) => (url.startsWith(SESSION_LINK) ? url : defaultUrlTransform(url))
+/** A link in a reply: its workstream's chat, a file on the host opened as a path the reply names (issue 1809, #1814), or the web. */
+function ReplyLink({ href, children, node }: { href?: string; children?: ReactNode; node?: HastNode }) {
+  const links = useContext(FileLinks)
+  // A link with its own icon beside its words (issue 3485) shows that, not its site's.
+  const icons = pictureBesideWords(node)
+  if (href?.startsWith(SESSION_LINK)) {
+    return (
+      <ChatLink href={href} icons={icons}>
+        {children}
+      </ChatLink>
+    )
+  }
+  const path = replyFilePath(href)
+  // A link naming a file on the host opens the Folder at it, as a path in code does, and never a browser looking
+  // for it here (the phone's ruling, 2026-11-05); without a folder to open there is nothing to do with it.
+  if (links && path) {
+    return (
+      <a
+        href={href}
+        className="file-link"
+        title={path}
+        onClick={e => {
+          e.preventDefault()
+          links.open(path)
+        }}
+        onContextMenu={e => {
+          // Show in Folder, Show in Finder or Explorer when Hermes is this computer, Copy Path (desktop issue 686).
+          e.preventDefault()
+          e.stopPropagation()
+          links.menu(path)
+        }}
+        onKeyDown={e => {
+          if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+            e.preventDefault()
+            const box = e.currentTarget.getBoundingClientRect()
+            links.menu(path, { x: box.left, y: box.bottom })
+          }
+        }}
+      >
+        <InLink.Provider value={icons ? 'icon' : 'picture'}>{children}</InLink.Provider>
+      </a>
+    )
+  }
+  return (
+    <a href={href} target="_blank" rel="noreferrer">
+      {icons ? null : <Favicon href={href} />}
+      <InLink.Provider value={icons ? 'icon' : 'picture'}>{children}</InLink.Provider>
+    </a>
+  )
+}
+
+// Links to chats stay links, a file on the host keeps its address (`file:///…`), anything else as react-markdown allows it.
+const urlTransform = (url: string) => (url.startsWith(SESSION_LINK) || replyFilePath(url) !== null ? url : defaultUrlTransform(url))
 
 // Made once, so each element keeps its component across renders: a streaming
 // reply redraws its last block, and a fresh renderer would remount its Copy button.
 const components: Components = {
-  // A link with its own icon beside its words (issue 3485) shows that, not its site's.
-  a: ({ href, children, node }) => {
-    const icons = pictureBesideWords(node as HastNode | undefined)
-    return href?.startsWith(SESSION_LINK) ? (
-      <ChatLink href={href} icons={icons}>
-        {children}
-      </ChatLink>
-    ) : (
-      <a href={href} target="_blank" rel="noreferrer">
-        {icons ? null : <Favicon href={href} />}
-        <InLink.Provider value={icons ? 'icon' : 'picture'}>{children}</InLink.Provider>
-      </a>
-    )
-  },
+  a: ({ href, children, node }) => (
+    <ReplyLink href={href} node={node as HastNode | undefined}>
+      {children}
+    </ReplyLink>
+  ),
   // A paragraph of pictures alone, two or more, is one mosaic (desktop#1161).
   p: ({ node, children, ...props }) => {
     const pictures = paragraphPictures(node as HastNode | undefined)
@@ -372,9 +414,20 @@ const components: Components = {
       <CodeOrSvg>{children}</CodeOrSvg>
     ),
   code: ({ className, children }) => <Code className={className}>{children}</Code>,
-  // A Markdown picture draws as a reply's picture: never wider than its column, a click opens it larger.
+  // A Markdown picture draws as a reply's picture: never wider than its column, a click opens it larger. One at a path
+  // on the host has no bytes here to draw, so it reads as its alt text, and a link naming it opens the file (issue 1809).
   img: ({ src, alt, title }) =>
-    typeof src === 'string' && src ? <MarkdownPicture src={src} name={alt || t('Image')} title={title} /> : alt ? <>{alt}</> : null,
+    typeof src === 'string' && src ? (
+      replyPicturePath(src) ? (
+        alt ? (
+          <>{alt}</>
+        ) : null
+      ) : (
+        <MarkdownPicture src={src} name={alt || t('Image')} title={title} />
+      )
+    ) : alt ? (
+      <>{alt}</>
+    ) : null,
   // A directive only Hermes Desktop draws: its card (remarkDesktopCards).
   ...({
     'desktop-card': ({ node }: { node?: { properties?: Record<string, unknown> } }) => {

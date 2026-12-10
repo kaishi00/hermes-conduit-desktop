@@ -148,3 +148,73 @@ describe('a reply’s marks', () => {
     expect(host.querySelector('.file-type')).toBeNull()
   })
 })
+
+describe('a link that names a file on the host', () => {
+  it('opens the Folder at it, as a path in code does, never the browser (issue 1809)', async () => {
+    const opened: string[] = []
+    await render('See [the design](docs/design.md) and [the site](https://example.com/docs).', path => opened.push(path))
+    const links = [...host.querySelectorAll('a')]
+    expect(links.map(a => a.getAttribute('target'))).toEqual([null, '_blank'])
+    expect(links[0]!.className).toBe('file-link')
+    expect(links[0]!.getAttribute('href')).toBe('docs/design.md')
+    expect(links[0]!.getAttribute('title')).toBe('docs/design.md')
+    expect(links[0]!.textContent).toBe('the design')
+    act(() => links[0]!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })))
+    expect(opened).toEqual(['docs/design.md'])
+    // The site beside it keeps its own icon and opens as before.
+    expect(links[1]!.querySelector('img.link-favicon')?.getAttribute('src')).toBe('https://example.com/favicon.ico')
+  })
+
+  it('reads a file:// URL of this computer as the path it holds', async () => {
+    const opened: string[] = []
+    await render('[the report](file:///Users/me/report.xlsx)', path => opened.push(path))
+    const link = host.querySelector<HTMLElement>('a.file-link')!
+    expect(link.getAttribute('href')).toBe('file:///Users/me/report.xlsx')
+    expect(link.getAttribute('title')).toBe('/Users/me/report.xlsx')
+    act(() => link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })))
+    expect(opened).toEqual(['/Users/me/report.xlsx'])
+  })
+
+  it('offers the path’s menu on a right-click and from the keyboard', async () => {
+    const menus: { path: string; at?: { x: number; y: number } }[] = []
+    await render('See [the design](docs/design.md).', () => undefined, (path, at) => menus.push({ path, at }))
+    const link = host.querySelector<HTMLElement>('a.file-link')!
+    const right = new MouseEvent('contextmenu', { bubbles: true, cancelable: true })
+    act(() => link.dispatchEvent(right))
+    expect(right.defaultPrevented).toBe(true)
+    act(() => link.dispatchEvent(new KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true })))
+    expect(menus.map(m => [m.path, m.at === undefined])).toEqual([
+      ['docs/design.md', true],
+      ['docs/design.md', false]
+    ])
+  })
+
+  it('stays the link it was where there is no Folder to open it in', async () => {
+    await render('See [the design](docs/design.md).')
+    const link = host.querySelector('a')!
+    expect(link.className).toBe('')
+    expect(link.getAttribute('target')).toBe('_blank')
+  })
+
+  it('draws a picture beside a file link’s words as its icon, not full size', async () => {
+    await render('[![T3](https://example.com/favicon.png) Open the design](docs/design.md)', () => undefined)
+    const link = host.querySelector('a.file-link')!
+    expect(link.querySelector('img.link-icon')?.getAttribute('alt')).toBe('T3')
+    expect(link.textContent).toBe(' Open the design')
+  })
+
+  it('reads a picture at a path on the host as its alt text, never from disk (issue 1809)', async () => {
+    await render('![the shot](file:///Users/me/shot.png) and ![a web picture](https://example.com/a.png)')
+    expect(host.querySelector('img')?.getAttribute('src')).toBe('https://example.com/a.png')
+    expect(host.querySelector('.reply-picture img')?.getAttribute('src')).toBe('https://example.com/a.png')
+    expect(host.textContent).toContain('the shot')
+  })
+
+  it('reads a relative picture with an unlisted type as its alt text too, never an image from this computer', async () => {
+    await render('![the scan](scans/scan.bmp) and ![the other](shot.tiff) and ![decorated](scans/scan.bmp?v=2)')
+    expect(host.querySelector('img')).toBeNull()
+    expect(host.textContent).toContain('the scan')
+    expect(host.textContent).toContain('the other')
+    expect(host.textContent).toContain('decorated')
+  })
+})

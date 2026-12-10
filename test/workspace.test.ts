@@ -51,4 +51,63 @@ describe('file paths in replies', () => {
     expect(absolutePath('./a.ts', 'C:\\w')).toBe('C:\\w\\a.ts')
     expect(absolutePath('/etc/hosts', '/w')).toBe('/etc/hosts')
   })
+
+  it('reads a link a reply makes as the path it names, and leaves every other link alone (issue 1809)', async () => {
+    const { replyFilePath } = await import('../src/renderer/src/state/workspace')
+    for (const path of [
+      'docs/design.md',
+      'report.xlsx',
+      '~/notes.md',
+      './build.sh',
+      '/Users/me/design.md',
+      '/home/me/a b.png',
+      'C:\\site\\index.html'
+    ])
+      expect([path, replyFilePath(path)]).toEqual([path, path])
+    // A `#L12` after the file isn't part of its name.
+    expect(replyFilePath('docs/design.md#L10')).toBe('docs/design.md')
+    // A `file://` URL of this computer is the path it holds, its escapes undone and its drive freed of the leading slash.
+    expect(replyFilePath('file:///Users/me/design.md')).toBe('/Users/me/design.md')
+    expect(replyFilePath('file://localhost/Users/me/design.md')).toBe('/Users/me/design.md')
+    expect(replyFilePath('file:///Users/me/a%20b.png')).toBe('/Users/me/a b.png')
+    expect(replyFilePath('file:///C:/site/index.html')).toBe('C:/site/index.html')
+    // A fragment or a query names no file, and an escaped `#` is still one.
+    expect(replyFilePath('file:///Users/me/report.xlsx#page=3')).toBe('/Users/me/report.xlsx')
+    expect(replyFilePath('file:///Users/me/a%23b.png')).toBe('/Users/me/a#b.png')
+    // A web or mail link, an anchor, an owner/repo name, another machine's file and an empty address name no file;
+    // nor does a bare domain, a site written without its scheme, a relative name with no known file type or a folder.
+    for (const link of [
+      'https://example.com/a.md',
+      'http://example.com',
+      'mailto:a@example.com',
+      '#a-heading',
+      'owner/repo',
+      'github.com/a/b',
+      'example.com',
+      'example.com/a.html',
+      '//example.com/a.md',
+      'guide',
+      'docs/',
+      'a/b/c',
+      'file://nas/share/a.md',
+      'file:///',
+      ''
+    ])
+      expect([link, replyFilePath(link)]).toEqual([link, null])
+    expect(replyFilePath(undefined)).toBeNull()
+    // A rooted path needs no letters and no file type (`/2024/12/25`), and an escaped `//` is still no file.
+    expect(replyFilePath('/2024/12/25')).toBe('/2024/12/25')
+    expect(replyFilePath('%2F%2Fexample.com%2Fa.md')).toBeNull()
+    expect(replyFilePath(String.raw`\\nas\share\a.md`)).toBeNull()
+    // A picture's gate stays as wide as a link's was before its destination needed a known type (issue 1809).
+    const { replyPicturePath } = await import('../src/renderer/src/state/workspace')
+    for (const picture of ['shots/shot.bmp', 'shot.tiff', 'docs/design.md'])
+      expect([picture, replyPicturePath(picture)]).toEqual([picture, picture])
+    expect(replyPicturePath('file:///Users/me/shot.png')).toBe('/Users/me/shot.png')
+    // A `#` or a `?` after the name isn't part of it here either.
+    expect(replyPicturePath('scans/scan.bmp?v=2')).toBe('scans/scan.bmp')
+    expect(replyPicturePath('docs/diagram.tiff#page=2')).toBe('docs/diagram.tiff')
+    for (const picture of ['https://example.com/a.png', '', undefined])
+      expect([picture, replyPicturePath(picture)]).toEqual([picture, null])
+  })
 })

@@ -7716,15 +7716,17 @@ html[data-window='quick'] body {
   border-radius: 8px;
 }
 
-/* A file a reply names, opened in the Folder */
-code.file-link {
+/* A file a reply names, opened in the Folder: a path in code, or a link that names one (issue 1809) */
+code.file-link,
+a.file-link {
   cursor: pointer;
   text-decoration: underline;
   text-decoration-color: var(--accent-line);
   text-underline-offset: 2px;
 }
 
-code.file-link:hover {
+code.file-link:hover,
+a.file-link:hover {
   color: var(--accent);
 }
 
