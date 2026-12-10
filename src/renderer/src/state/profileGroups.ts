@@ -121,7 +121,7 @@ export function renameClosedSection(oldKey: string, newKey: string): string[] | 
   return next
 }
 
-const LEFT_OUT_KEY = 'conduit.allProfiles.leftOut'
+export const LEFT_OUT_KEY = 'conduit.allProfiles.leftOut'
 
 /**
  * The profiles All lists, after the phone's Show in All: every profile but

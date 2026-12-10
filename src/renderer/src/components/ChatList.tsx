@@ -29,8 +29,9 @@ import { HostBadgeMark } from './CombinedDashboards'
 import { EMPTY_NESTING, ancestorsOf, descendants, nestRows, nestSummary, nestedUnderDrawn } from '../state/chatNesting'
 import { ChatFilterMenu, type FilterChoice } from './ChatFilterMenu'
 import { MUTE_CHOICES, muteEnd } from '../state/chatMute'
-import { filterProjects, hiddenNow, hiddenProjectsSlot, hidesChat, projectIndex, projectOf, readHiddenProjects, writeHiddenProjects, NO_PROJECT } from '../state/hiddenProjects'
-import { hiddenSourcesReader, hidesSource, offeredSources, writeHiddenSources } from '../state/hiddenSources'
+import { filterProjects, hiddenNow, hiddenProjectsSlot, projectIndex, readHiddenProjects, writeHiddenProjects, NO_PROJECT } from '../state/hiddenProjects'
+import { hiddenSourcesReader, offeredSources, writeHiddenSources } from '../state/hiddenSources'
+import { inListScope, listHides, noteListHidingChanged } from '../state/listedChats'
 import type { Project } from '../state/projects'
 import { ProfileColumn } from './ProfileColumn'
 import type { MixedTile } from '../state/botOrder'
@@ -385,6 +386,7 @@ export function ChatList({
     if (!keptKey) return
     setKeptHidden({ slot: keptKey, ids })
     writeHiddenProjects(searchScope, projectsSlot!, ids)
+    noteListHidingChanged()
   }
   const projectsIndex = useMemo(() => projectIndex(projects), [projects])
   const homeTitle = projects?.find(p => p.isHome)?.title
@@ -516,6 +518,7 @@ export function ChatList({
   const setHiddenSources = (sources: ChatSource[]) => {
     if (!sourcesProfile) return
     writeHiddenSources(searchScope, sourcesProfile, sources)
+    noteListHidingChanged()
     setSourcesVersion(v => v + 1)
   }
 
@@ -537,20 +540,17 @@ export function ChatList({
     const next = on ? leftOut.filter(p => p.toLowerCase() !== name.toLowerCase()) : [...leftOut, name]
     setLeftOut(next)
     writeLeftOut(next)
+    noteListHidingChanged()
   }
   const filterContext = useMemo(
     () => (marks ? { marks, running: runningIds, waiting: waitingIds, done: isDone ?? (() => false), underSource } : null),
     [marks, runningIds, waitingIds, isDone]
   )
-  // The chats the list shows before any filter: the profile chosen's, or All's.
+  // The chats the list shows before any filter: the profile chosen's, or All's (state/listedChats, which the app
+  // icon's number reads too).
   const inShown = useMemo(
-    () =>
-      otherProfile
-        ? []
-        : profile
-          ? (rows ?? []).filter(r => sameProfile(r, profile))
-          : (rows ?? []).filter(r => shownInAll(r.profile, botNames, allLeftOut)),
-    [rows, profile, otherProfile, botNames, allLeftOut]
+    () => inListScope(rows, { profile, otherProfile: !!otherProfile, botNames, leftOut }),
+    [rows, profile, otherProfile, botNames, leftOut]
   )
   // The Sources the menu offers: the ones the chats shown come from, so none lists nothing.
   const shownSources = useMemo(() => sourcesIn(inShown), [inShown])
@@ -580,36 +580,22 @@ export function ChatList({
   const categoryOpenId = categorizes ? selectedId : null
   const { sections, listed, allowed, pinnedSection, nesting, hidesEverything } = useMemo(() => {
     const q = searchFold(query.trim())
-    const inProfile = otherProfile
-      ? []
-      : profile
-      ? (rows ?? []).filter(r => sameProfile(r, profile))
-      : allLeftOut.length
-        ? (rows ?? []).filter(r => shownInAll(r.profile, botNames, allLeftOut))
-        : (rows ?? [])
+    const inProfile = inShown
     const selected = marks && active.length ? selectRows(inProfile, active, filterContext!) : inProfile
     // A search looks through every chat, a hidden project's or source's too; Needs approval keeps every wait, as the
     // amber dot counts them, and a source the filter chose lists its chats.
     const listsWaits = active.includes('waiting')
     const chosenSources = new Set(active.filter(isSourceKey).map(k => k.slice(7)))
-    const sourceHides = (r: ChatRow, host: string) => {
-      const kind = r.sourceKind ?? 'chat'
-      // Voice lists a chat a call was kept with whatever its source.
-      const chosen = chosenSources.has(kind) || (chosenSources.has('voice') && !!r.hasVoiceCalls)
-      return hidesSource(kind, r.pinned, listsWaits && waitingIds.has(r.id), chosen, readSources(host, r.profile || 'default'))
-    }
-    const sourced = q
-      ? selected
-      : selected.filter(
-          r => !(hiddenProjects.size && hidesChat(projectOf(projectsIndex, r), r.pinned, listsWaits && waitingIds.has(r.id), hiddenProjects)) && !sourceHides(r, searchScope)
-        )
+    // What Filter › Projects and Filter › Sources leave out, as the app icon's number reads it (state/listedChats).
+    const hiding = { projects: hiddenProjects, projectsIndex, sources: readSources, host: searchScope }
+    const sourced = q ? selected : selected.filter(r => !listHides(r, hiding, listsWaits && waitingIds.has(r.id), chosenSources))
     const filtered = q ? sourced.filter(r => searchText(r).includes(q)) : sourced
-    // Another combined host's chats, only in All with no filter: found by title or by the host's name. Another
-    // dashboard's face shows only its profile's, and none of this dashboard's.
+    // Another combined host's chats, only in All with no filter: found by title or by the host's name, and left out
+    // by their own host's source choices. Another dashboard's face shows only its profile's, and none of this dashboard's.
     const others = otherProfile
       ? otherRows.filter(r => r.host === otherProfile.host && sameProfile(r, otherProfile.name) && (!q || searchText(r).includes(q)))
       : !profile && !active.length
-        ? otherRows.filter(r => (q ? searchText(r).includes(q) || searchFold(badgeFor?.(r.host)?.name ?? '').includes(q) : !sourceHides(r, r.host)))
+        ? otherRows.filter(r => (q ? searchText(r).includes(q) || searchFold(badgeFor?.(r.host)?.name ?? '').includes(q) : !listHides(r, { ...hiding, projects: new Set<string>(), host: r.host })))
         : []
     const sections = sectionRows(grouped ? filtered : [...filtered, ...others])
     // The Pinned section in the person's order, arranged from every pinned chat the view holds (including other combined hosts in All or their profile).
@@ -678,7 +664,7 @@ export function ChatList({
       nesting,
       hidesEverything: !filtered.length && selected.length > 0 && !q
     }
-  }, [rows, query, profile, marks, active, looksUp, filterContext, pinOrder.orders, pinOrder.arrange, grouped, showingAll, groupOpenId, bots, botNames, allLeftOut, otherRows, otherProfile, badgeFor, hiddenProjects, projectsIndex, waitingIds, readSources, searchScope, categorizes, filedCategories, categoryOpenId])
+  }, [rows, inShown, query, profile, marks, active, looksUp, filterContext, pinOrder.orders, pinOrder.arrange, grouped, showingAll, groupOpenId, bots, botNames, allLeftOut, otherRows, otherProfile, badgeFor, hiddenProjects, projectsIndex, waitingIds, readSources, searchScope, categorizes, filedCategories, categoryOpenId])
   /**
    * The pins a pinned row moves among: the Pinned section, or grouped by
    * profile its own section's, so a move there orders only that profile's

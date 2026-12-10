@@ -10,6 +10,7 @@ import { SOURCE_ORDER, type ChatSource } from './chatSources'
 import { hiddenProjectsSlot } from './hiddenProjects'
 
 const KEY = 'conduit.hiddenChatSources'
+export const HIDDEN_SOURCES_KEY = KEY
 
 type Stored = Record<string, string[]>
 
