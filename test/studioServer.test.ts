@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync, mkdirSync
 import { request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { execFileSync } from 'node:child_process'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Production, type AgentReach, type SceneRenderer } from '../src/main/studio/production'
 import { StudioServer, STUDIO_TOOLS, type AgentInfo, type StudioHub } from '../src/main/studio/server'
@@ -43,10 +44,19 @@ function fakes() {
   return { renderer, reach, pokes, live, gone }
 }
 
-function production(folder = tmp()) {
+function production(folder = tmp(), o: { tools?: boolean } = {}) {
   const f = fakes()
   let t = 1_000_000
-  const p = new Production({ folder, tools: () => null, renderer: f.renderer, reach: f.reach, watch: false, now: () => (t += 1000), person: 'Eric' })
+  const p = new Production({
+    folder,
+    tools: () => (o.tools ? { ffmpeg: 'ffmpeg', ffprobe: 'ffprobe' } : null),
+    renderer: f.renderer,
+    reach: f.reach,
+    watch: false,
+    now: () => (t += 1000),
+    person: 'Eric',
+    clipPage: (id, scene) => `http://127.0.0.1:1/p/${id}/clip/${scene}?k=key`
+  })
   alive.push(p)
   return { p, ...f }
 }
@@ -131,6 +141,72 @@ describe('changes are collected and sent together', () => {
     p.removeChange(c.id)
     expect(p.view('', null).changes.some(x => x.id === c.id)).toBe(true)
   })
+})
+
+const hasFfmpeg = (() => {
+  try {
+    execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' })
+    return true
+  } catch {
+    return false
+  }
+})()
+
+describe('clip scenes', () => {
+  it('adds clips in order with ids from their names, and music', () => {
+    const folder = tmp()
+    const { p } = production(folder)
+    mkdirSync(join(folder, 'clips'))
+    for (const n of ['clip13_1_prob4.mp4', 'clip14 final.mov', 'notes.txt']) writeFileSync(join(folder, 'clips', n), n)
+    const outside = join(tmp(), 'clip13_1_prob4.mp4')
+    writeFileSync(outside, 'x')
+    expect(p.addClips([join(folder, 'clips', 'clip13_1_prob4.mp4'), join(folder, 'clips', 'clip14 final.mov'), join(folder, 'clips', 'notes.txt'), outside])).toEqual(['clip13_1_prob4', 'clip14-final', 'clip13_1_prob4-2'])
+    const plan = p.plan()
+    expect(plan.scenes.map(x => x.file)).toEqual(['clips/clip13_1_prob4.mp4', 'clips/clip14 final.mov', outside])
+    writeFileSync(join(folder, 'song.mp3'), 'la')
+    p.setMusic(join(folder, 'song.mp3'))
+    expect(p.plan().music).toBe('song.mp3')
+  })
+
+  it('gives a regenerated clip a new version, plays it from its own page, and leaves code scenes alone', () => {
+    const folder = tmp()
+    const { p } = production(folder)
+    mkdirSync(join(folder, 'scenes'))
+    writeFileSync(join(folder, 'scenes', 'intro.tsx'), 'code')
+    writeFileSync(join(folder, 'a.mp4'), 'take 1')
+    p.setPlan({ page: 'http://127.0.0.1:5173/', scenes: [{ id: 'intro' }, { id: 'shot', file: 'a.mp4' }], music: null })
+    const before = structuredClone(p.view('', null).scenes)
+    expect(before.shot.version).toBe(1)
+    writeFileSync(join(folder, 'b.mp4'), 'take 2')
+    p.setPlan({ ...p.plan(), scenes: [{ id: 'intro' }, { id: 'shot', file: 'b.mp4' }] })
+    p.setStage({ scene: 'shot' })
+    // the first version was never rendered, so it takes the new file; the next change is version 2
+    writeFileSync(join(folder, 'b.mp4'), 'take 3')
+    p.rescan()
+    const after = p.view('', null)
+    expect(after.scenes.intro.hash).toBe(before.intro.hash)
+    expect(after.scenes.shot.hash).not.toBe(before.shot.hash)
+    expect(after.sceneUrl).toBe(`http://127.0.0.1:1/p/${p.id}/clip/shot?k=key&v=${after.scenes.shot.hash}`)
+    expect(after.page).toContain('5173')
+  })
+
+  it.skipIf(!hasFfmpeg)('prepares a clip for the Cut and points notes at the clip itself', async () => {
+    const folder = tmp()
+    const { p } = production(folder, { tools: true })
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=320x180:r=24', '-t', '1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(folder, 'shot.mp4')])
+    p.setPlan({ page: null, scenes: [{ id: 'shot', file: 'shot.mp4' }], music: null })
+    for (let i = 0; i < 100 && !p.view('', null).scenes.shot?.renders.length; i++) await new Promise(r => setTimeout(r, 100))
+    expect(p.view('', null).scenes.shot.renders[0].frames).toBe(30)
+    p.setStage({ scene: 'shot', dur: 1 })
+    const a = p.join({ kind: 'mcp', name: 'Tester' })
+    await p.addChange({ where: 'stage', t: 0.5, text: 'Warmer light', box: [10, 10, 100, 100], now: true, to: a.id })
+    const n = p.openNotes(a.id).notes[0] as Record<string, unknown>
+    expect(n.clip_file).toBe(join(folder, 'shot.mp4'))
+    expect(n.clip_time_s).toBe(0.5)
+    expect(n.scene_url).toBeUndefined()
+    const r = await p.ack(a.id, n.id as string, 'graded warmer')
+    expect(r?.images.some(i => i.caption.startsWith('now,'))).toBe(true)
+  }, 30_000)
 })
 
 describe('the shelf', () => {
@@ -244,6 +320,20 @@ describe('the MCP server', () => {
     const r = await http('/mcp', { method: 'POST', body: rpc, headers: { authorization: `Bearer ${server.key}` } })
     expect(r.status).toBe(200)
     expect(JSON.parse(r.body).result).toEqual({})
+  })
+
+  it('serves a clip scene as a player page and its file, and nothing that is not a clip in the plan', async () => {
+    writeFileSync(join(cwd, 'shot.mp4'), 'video bytes')
+    writeFileSync(join(cwd, 'secret.txt'), 'no')
+    p.setPlan({ page: null, scenes: [{ id: 'shot', file: 'shot.mp4' }, { id: 'odd', file: 'secret.txt' }], music: null })
+    const page = await http(`/p/${p.id}/clip/shot?k=${server.key}&v=1`)
+    expect(page.status).toBe(200)
+    expect(page.body).toContain(`/p/${p.id}/src/shot?k=${server.key}&v=1`)
+    expect(page.headers['content-security-policy']).toContain("default-src 'none'")
+    const src = await http(`/p/${p.id}/src/shot?k=${server.key}`, { headers: { range: 'bytes=0-4' } })
+    expect(src.body).toBe('video')
+    expect((await http(`/p/${p.id}/src/odd?k=${server.key}`)).status).toBe(404)
+    expect((await http(`/p/${p.id}/src/shot`)).status).toBe(401)
   })
 
   it('serves production files with byte ranges and nothing outside them', async () => {

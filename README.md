@@ -74,9 +74,10 @@ ever seeing it, and the key button in the browser's bar fills yours. A fill
 never signs in for you.
 
 **Conduit Studio** (the clapperboard on the rail) is where you direct a
-video your agents make in code: a React, HTML or canvas scene they build in
-a folder of yours. The **Stage** plays the scene live and shows each save
-within a second; pause on a frame, click a thing or drag around a region,
+video your agents make: scenes in code (React, HTML or canvas, in a folder
+of yours) and video clips (footage, or shots you or they generate; Scenes…
+adds clips and the music). The **Stage** plays a scene live and shows each
+save, or each regenerated clip, within a second; pause on a frame, click a thing or drag around a region,
 and say what should change. The **Cut** is the whole film, rendered by
 Studio from each saved version: the Working Cut (newest of every scene), the
 Approved Cut and passes you save to compare. Mark a range on the Cut or the

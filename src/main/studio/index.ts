@@ -11,6 +11,7 @@ import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell, type IpcMainIn
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, join } from 'node:path'
+import { t } from '../../shared/i18n'
 import type { ChangeKind, Plan, ProductionEntry, StudioView, Track } from '../../shared/studio'
 import { resolvedLanguage } from '../settings'
 import { keepWindowPlace, openingPlace } from '../windowPlaces'
@@ -107,7 +108,7 @@ function remember(p: Production): void {
 
 function openProduction(folder: string): Production {
   for (const p of productions.values()) if (p.folder === folder) return p
-  const p = new Production({ folder, tools: () => tools, renderer: electronSceneRenderer(), reach: localReach })
+  const p = new Production({ folder, tools: () => tools, renderer: electronSceneRenderer(), reach: localReach, clipPage: (id, scene) => server?.clipPage(id, scene) ?? 'about:blank' })
   p.on('change', () => studioWindow?.webContents.send(STUDIO_IPC.changed, p.id))
   productions.set(p.id, p)
   remember(p)
@@ -211,6 +212,8 @@ type Act =
   | { op: 'peaks'; cut: string }
   | { op: 'hold'; t: number }
   | { op: 'reveal' }
+  | { op: 'add-clips' }
+  | { op: 'music' }
 
 async function act(id: string, a: Act): Promise<unknown> {
   const p = byId(id)
@@ -249,6 +252,16 @@ async function act(id: string, a: Act): Promise<unknown> {
       return p.holdFrame(a.t)
     case 'reveal':
       return shell.openPath(p.folder)
+    case 'add-clips': {
+      if (!studioWindow) return null
+      const r = await dialog.showOpenDialog(studioWindow, { defaultPath: p.folder, properties: ['openFile', 'multiSelections'], filters: [{ name: t('Video clips'), extensions: ['mp4', 'mov', 'm4v', 'webm', 'mkv', 'avi'] }] })
+      return r.canceled ? null : p.addClips(r.filePaths)
+    }
+    case 'music': {
+      if (!studioWindow) return null
+      const r = await dialog.showOpenDialog(studioWindow, { defaultPath: p.folder, properties: ['openFile'], filters: [{ name: t('Music'), extensions: ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'flac'] }] })
+      return r.canceled ? null : p.setMusic(r.filePaths[0])
+    }
   }
 }
 

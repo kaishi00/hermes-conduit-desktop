@@ -99,6 +99,60 @@ export function encoder(tools: Tools, out: string, size: { w: number; h: number 
   }
 }
 
+/** Preview renders are at most this wide; the Cut may differ from export in size, never in timing. */
+export const PREVIEW_W = 960
+
+/** The size a preview render of a `size` frame is encoded at. */
+export function previewSize(size: { w: number; h: number }): { w: number; h: number } {
+  const w = Math.min(PREVIEW_W, size.w) & ~1
+  return { w, h: Math.round((size.h * w) / size.w) & ~1 }
+}
+
+/** Fits any picture into a w×h frame, letterboxed, keeping its own timing. */
+const fit = (w: number, h: number) => `scale=${w}:${h}:force_original_aspect_ratio=decrease:out_color_matrix=bt709,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2,setsar=1`
+
+/**
+ * A clip as a Cut can use it: Studio's frame rate and GOP, the preview size,
+ * no sound. The fps filter keeps the clip's timing (a 24 fps shot stays as
+ * long), so a second on the Stage is a second on the Cut.
+ */
+export async function conform(tools: Tools, src: string, out: string, size: { w: number; h: number }): Promise<number> {
+  const p = previewSize(size)
+  const tmp = out + '.part.mp4'
+  try {
+    await ff(tools, ['-i', src, '-map', '0:v:0', '-vf', `${fit(p.w, p.h)},fps=${FPS}`, ...ENCODE, '-an', '-movflags', '+faststart', tmp])
+    renameSync(tmp, out)
+  } catch (e) {
+    rmSync(tmp, { force: true })
+    throw e
+  }
+  return probeFrames(tools, out)
+}
+
+/** Pictures of a clip at exact times (seconds), at the production's frame size, a region outlined in red. */
+export async function clipFrames(tools: Tools, src: string, times: number[], o: { size: { w: number; h: number }; box?: number[] | null; scale?: number; jpeg?: boolean }): Promise<Buffer[]> {
+  const w = Math.round(o.size.w * (o.scale ?? 1)) & ~1
+  const h = Math.round(o.size.h * (o.scale ?? 1)) & ~1
+  const k = w / o.size.w
+  const b = o.box?.map(x => Math.round(x * k))
+  const mark = b ? `,drawbox=x=${b[0]}:y=${b[1]}:w=${b[2]}:h=${b[3]}:color=0xff3b6b:t=${Math.max(2, Math.round(4 * k))}` : ''
+  const out: Buffer[] = []
+  for (const t of times) {
+    out.push(
+      await capture(tools.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-ss', Math.max(0, t).toFixed(6), '-i', src, '-frames:v', '1', '-vf', fit(w, h) + mark, '-f', 'image2pipe', '-c:v', o.jpeg ? 'mjpeg' : 'png', ...(o.jpeg ? ['-q:v', '3'] : []), '-'])
+    )
+  }
+  return out
+}
+
+/** A clip's length in seconds. */
+export async function duration(tools: Tools, file: string): Promise<number> {
+  const out = await capture(tools.ffprobe, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file])
+  const d = parseFloat(String(out))
+  if (!(d > 0)) throw new Error('FFprobe could not read the clip’s length')
+  return d
+}
+
 // ---- assembly
 
 async function gops(tools: Tools, dir: string, src: string): Promise<string> {

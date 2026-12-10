@@ -15,6 +15,8 @@ export const STUDIO_FPS = 30
 /** A scene in the Cut's plan, in the scene's own frames. */
 export interface PlanScene {
   id: string
+  /** A video clip (under the production's folder, or an absolute path) for a scene that is footage or a generated shot; none for a scene written in code. */
+  file?: string
   in?: number
   out?: number
   /** Frames this scene crossfades over the one before it. */
@@ -188,7 +190,10 @@ export interface StudioView {
   id: string
   title: string
   folder: string
+  /** What the Stage loads now: the scene page, or a clip's player. */
   sceneUrl: string
+  /** The scene page address code scenes are served from. */
+  page: string
   stageScene: string | null
   scenes: Record<string, SceneState>
   plan: Plan

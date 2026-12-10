@@ -11,14 +11,12 @@
  */
 import { BrowserWindow, session } from 'electron'
 import { rmSync, renameSync } from 'node:fs'
-import { FPS, encoder } from './media'
+import { FPS, encoder, previewSize } from './media'
 import type { SceneRenderer } from './production'
 
 const PARTITION = 'studio-render'
 const READY_MS = 15_000
 const SEEK_MS = 10_000
-/** Preview renders are at most this wide; the Cut may differ from export in size, never in timing. */
-const PREVIEW_W = 960
 
 interface Page {
   win: BrowserWindow
@@ -100,8 +98,7 @@ export function electronSceneRenderer(): SceneRenderer {
         const dur = Number(await p.win.webContents.executeJavaScript('window.__studio.dur', true))
         const frames = Math.round(dur * FPS)
         if (!(frames > 0)) throw new Error('the scene reports no duration')
-        const w = Math.min(PREVIEW_W, size.w) & ~1
-        const enc = encoder(tools, tmp, { w, h: Math.round((size.h * w) / size.w) & ~1 })
+        const enc = encoder(tools, tmp, previewSize(size))
         for (let i = 0; i < frames; i++) {
           if (isStale() || p.win.isDestroyed()) {
             await enc.abort()

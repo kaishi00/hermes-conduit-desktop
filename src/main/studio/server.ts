@@ -57,7 +57,12 @@ const MIME: Record<string, string> = {
   '.m4a': 'audio/mp4',
   '.ogg': 'audio/ogg',
   '.flac': 'audio/flac',
-  '.json': 'application/json'
+  '.json': 'application/json',
+  '.mov': 'video/quicktime',
+  '.m4v': 'video/mp4',
+  '.webm': 'video/webm',
+  '.mkv': 'video/x-matroska',
+  '.avi': 'video/x-msvideo'
 }
 
 export const STUDIO_INSTRUCTIONS =
@@ -167,6 +172,17 @@ export class StudioServer {
     if (!this.authorized(req, url)) return send(res, 401, { error: 'Studio needs its key' })
     const file = /^\/p\/([^/]+)\/file\/(.+)$/.exec(url.pathname)
     if (req.method === 'GET' && file) return this.serveFile(req, res, decodeURIComponent(file[1]), file[2].split('/').map(decodeURIComponent).join('/'))
+    const clip = /^\/p\/([^/]+)\/(clip|src)\/([^/]+)$/.exec(url.pathname)
+    if (req.method === 'GET' && clip) {
+      const p = this.hub.byId(decodeURIComponent(clip[1]))
+      const scene = decodeURIComponent(clip[3])
+      const f = p?.clipFile(scene)
+      if (!p || !f) return send(res, 404, { error: 'no such clip' })
+      if (clip[2] === 'src') return this.serveAbs(req, res, f)
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': "default-src 'none'; media-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" })
+      res.end(clipPage(`/p/${encodeURIComponent(p.id)}/src/${encodeURIComponent(scene)}?k=${this.key}&v=${encodeURIComponent(url.searchParams.get('v') ?? '')}`, p.stageSize()))
+      return
+    }
     if (req.method === 'POST' && url.pathname === '/mcp') {
       const msg = JSON.parse((await body(req)) || '{}')
       let info: AgentInfo = {}
@@ -185,9 +201,18 @@ export class StudioServer {
     send(res, 404, { error: 'not found' })
   }
 
+  /** The Stage's player page for a clip scene: a production's address with the key. */
+  clipPage(id: string, scene: string): string {
+    return `http://127.0.0.1:${this.port}/p/${encodeURIComponent(id)}/clip/${encodeURIComponent(scene)}?k=${this.key}`
+  }
+
   private serveFile(req: IncomingMessage, res: ServerResponse, id: string, rel: string): void {
     const f = this.hub.byId(id)?.fileFor(rel)
     if (!f) return send(res, 404, { error: 'no such file' })
+    this.serveAbs(req, res, f)
+  }
+
+  private serveAbs(req: IncomingMessage, res: ServerResponse, f: string): void {
     const size = statSync(f).size
     const type = MIME[extname(f).toLowerCase()] ?? 'application/octet-stream'
     const range = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range ?? ''))
@@ -315,6 +340,36 @@ export class StudioServer {
         throw new Error(`unknown tool ${name}`)
     }
   }
+}
+
+/**
+ * A clip on the Stage: a video that answers the Stage's messages as a scene
+ * page with the Studio hook does (ready, time, seek, play, pause; no objects),
+ * shown in the production's frame, letterboxed.
+ */
+function clipPage(src: string, size: { w: number; h: number }): string {
+  return `<!doctype html><meta charset="utf-8"><style>html,body{margin:0;height:100%;background:#000;overflow:hidden}video{width:100vw;height:100vh;object-fit:contain;display:block}</style>
+<video id="v" src="${src}" preload="auto" playsinline muted></video>
+<script>
+const v = document.getElementById('v'), W = ${size.w}, H = ${size.h}
+const say = m => parent.postMessage(Object.assign({ studio: '' }, m), '*')
+const time = () => say({ studio: 'time', t: v.currentTime, playing: !v.paused, ended: v.ended })
+v.addEventListener('loadedmetadata', () => say({ studio: 'ready', w: W, h: H, dur: v.duration }))
+v.addEventListener('seeked', time)
+v.addEventListener('pause', time)
+v.addEventListener('ended', time)
+v.addEventListener('error', () => say({ studio: 'error', message: 'This clip doesn’t play here (' + ((v.error && v.error.message) || 'unsupported format') + ').' }))
+const tick = () => { if (!v.paused) { time(); requestAnimationFrame(tick) } }
+v.addEventListener('play', () => requestAnimationFrame(tick))
+addEventListener('message', e => {
+  if (e.source !== parent) return
+  const m = e.data || {}
+  if (m.studioCmd === 'seek') { v.pause(); v.currentTime = Math.max(0, Math.min(v.duration || 0, +m.t || 0)) }
+  if (m.studioCmd === 'play') v.play().catch(() => {})
+  if (m.studioCmd === 'pause') v.pause()
+  if (m.studioCmd === 'objects') say({ studio: 'objects', list: [] })
+})
+</script>`
 }
 
 function send(res: ServerResponse, status: number, b: object): void {

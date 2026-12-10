@@ -169,7 +169,7 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
             <span className={`dot ${a.state}`} /> {a.name}
           </span>
         ))}
-        <button onClick={() => setSetup(!setup)}>{t('Scene page…')}</button>
+        <button onClick={() => setSetup(!setup)}>{t('Scenes…')}</button>
         <button onClick={() => setConnect(!connect)}>{t('Connect an agent')}</button>
         <button onClick={() => void host().act(v.id, { op: 'reveal' })}>{t('Show folder')}</button>
       </header>
@@ -198,16 +198,21 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
 }
 
 function SceneSetup({ v }: { v: StudioView }) {
-  const [url, setUrl] = useState(v.sceneUrl)
+  const [url, setUrl] = useState(v.page)
+  const music = v.plan.music
   return (
     <div className="setup">
-      <p>{t('Studio shows the scene page your agent serves (a dev server such as Vite) and renders each saved version into the Cut. Ask your agent to join Conduit Studio: it adds the Studio hook to the scene and lists the scenes in the Cut’s plan.')}</p>
+      <p>{t('A scene is a page your agent serves (a dev server such as Vite), or a video clip: footage or a generated shot. Ask your agent to join Conduit Studio and it sets up the scenes, or add clips yourself.')}</p>
       <div className="row">
         <span className="dim">{t('Scene page address')}</span>
         <input className="grow" value={url} onChange={e => setUrl(e.target.value)} onKeyDown={e => e.key === 'Enter' && void host().act(v.id, { op: 'configure', sceneUrl: url })} />
-        <button className="on" disabled={url === v.sceneUrl} onClick={() => void host().act(v.id, { op: 'configure', sceneUrl: url })}>
+        <button className="on" disabled={url === v.page} onClick={() => void host().act(v.id, { op: 'configure', sceneUrl: url })}>
           {t('Save')}
         </button>
+      </div>
+      <div className="row">
+        <button onClick={() => void host().act(v.id, { op: 'add-clips' })}>{t('Add clips…')}</button>
+        <button onClick={() => void host().act(v.id, { op: 'music' })}>{music ? t('Music: {name}', { name: music.split(/[\\/]/).pop() ?? music }) : t('Music…')}</button>
       </div>
     </div>
   )
