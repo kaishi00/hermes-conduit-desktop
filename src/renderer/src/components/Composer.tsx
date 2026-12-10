@@ -1044,11 +1044,20 @@ export function Composer({
         .catch(() => '')
         .then(heard => heard.trim())
       wordsOut = true
-      void words.then(heard => {
-        noteSent(out.key, heard)
+      const went = Promise.resolve(onSend(voicePromptText(recording.duration, ''), [file], { voiceWords: { seconds: recording.duration, words } })).then(
+        outcome => !sendDidNotGo(outcome),
+        error => {
+          console.error('[composer] a voice message’s send failed', error)
+          return false
+        }
+      )
+      // Its words are noted for recall once heard, and forgotten again if it didn't go, as a typed send's are.
+      void words.then(async heard => {
+        const noted = noteSent(out.key, heard)
+        const sent = await went
+        if (noted && !sent) forgetSent(out.key, heard)
         outSends.current.delete(out)
       })
-      onSend(voicePromptText(recording.duration, ''), [file], { voiceWords: { seconds: recording.duration, words } })
       setNotice(null)
     } finally {
       if (!wordsOut) outSends.current.delete(out)

@@ -1366,7 +1366,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
         return false
       }
       // Hermes' receipt says `queued` for every send; only one into a running turn, or behind a turn a restart cut off, waits.
-      const joinsRunningTurn = transcriptRef.current.running || lostRows(queueRef.current).length > 0
+      let joinsRunningTurn = transcriptRef.current.running || lostRows(queueRef.current).length > 0
       dispatch({ type: 'pending', text: trimmed, attachments: shown, key })
       let sid = liveId.current
       let held: string[] = []
@@ -1392,6 +1392,8 @@ export function useChat(storedId: string | null, profile: string | undefined, se
           const heard = await options.voiceWords.words.catch(() => '')
           words = voicePromptText(options.voiceWords.seconds, heard)
           dispatch({ type: 'retext', key, text: words })
+          // A turn may have started there while Hermes transcribed it: Hermes queues it behind that turn.
+          joinsRunningTurn = transcriptRef.current.running || lostRows(queueRef.current).length > 0
         }
         const params: Record<string, unknown> = { session_id: sid, text: promptText(words, uploaded?.references ?? []) }
         if (profile) params.profile = profile
