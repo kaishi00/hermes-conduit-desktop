@@ -683,7 +683,8 @@ export function WorkPanel({ profile, hidden, botName, snapshot, error, onReload,
                 </span>
               ) : null}
             </div>
-            {!snapshot.items.length && !snapshot.questions.length ? (
+            {!snapshot.items.length && !snapshot.questions.length && !snapshot.background ? (
+              // Processes still running with no workstream (a Bot Chat can start one itself) aren't "No work yet".
               <p className="meta">
                 {snapshot.policy === 'off'
                   ? t('{bot} does everything in its Bot Chat itself. Work that’s already running carries on.', { bot: botName })

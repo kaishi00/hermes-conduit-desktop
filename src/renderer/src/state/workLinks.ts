@@ -146,7 +146,7 @@ function readsThrough(text: string, start: number, ref: string, wrapped: boolean
   if (wrapped || namesRef(text, ref)) return false
   const before = text.slice(text.lastIndexOf('\n', start - 1) + 1, start).replace(WORK_LINK, '').replace(LINE_MARKS, '').trim()
   // Closing emphasis after a full stop ("**Handed off.**") still ends the sentence.
-  const words = before.replace(/[*_~`"'”’]+$/, '')
+  const words = before.replace(/[*_~`"'”’)\]]+$/, '')
   return words !== '' && !/[.!?。！？؟]$/.test(words)
 }
 
