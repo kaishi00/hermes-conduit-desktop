@@ -2,14 +2,14 @@ import { describe, expect, it } from 'vitest'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import ReactMarkdown from 'react-markdown'
-import remarkGfm from 'remark-gfm'
 import { pluginName, remarkDesktopCards, richUiContent, richUiId, segments, withSpokenCards } from '../src/renderer/src/state/desktopCards'
+import { replySyntaxPlugins } from '../src/renderer/src/state/replyMarkdown'
 
 // The reply's Markdown as Markdown.tsx draws it, a card standing in for DesktopCard.
 const card = ({ node }: { node?: { properties?: Record<string, unknown> } }) =>
   createElement('span', { className: 'desktop-card' }, `${node?.properties?.dataName}:${node?.properties?.dataId}`)
 const html = (text: string) =>
-  renderToStaticMarkup(createElement(ReactMarkdown, { remarkPlugins: [remarkGfm, remarkDesktopCards], components: { 'desktop-card': card } as object }, text))
+  renderToStaticMarkup(createElement(ReactMarkdown, { remarkPlugins: [...replySyntaxPlugins, remarkDesktopCards], components: { 'desktop-card': card } as object }, text))
 
 describe('cards made for Hermes Desktop', () => {
   it('reads a directive only at a word’s start, with key="value" attributes', () => {
@@ -56,5 +56,27 @@ describe('cards made for Hermes Desktop', () => {
   it('says a card aloud and leaves the board line out', () => {
     expect(withSpokenCards('See ::richui{id="x"} now. ::conduit-board{id="b"}')).toBe('See (There’s a card here for Hermes Desktop.) now. ')
     expect(withSpokenCards('```\n::richui{id="x"}\n```')).toBe('```\n::richui{id="x"}\n```')
+  })
+
+  it('reads the reply’s tree, so speech says what the drawing draws (issue 1564)', () => {
+    // A continuation line inside a list item is the item's own words, said as the drawing draws them.
+    expect(html('- item\n    ::richui{id="x"}')).toContain('desktop-card')
+    expect(withSpokenCards('- item\n    ::richui{id="x"}')).toBe('- item\n    (There’s a card here for Hermes Desktop.)')
+    // A `|` line with no delimiter row is a paragraph, not a table row: the drawing draws the card.
+    expect(html('a | b\n| ::richui{id="x"} |')).toContain('desktop-card')
+    expect(withSpokenCards('a | b\n| ::richui{id="x"} |')).toBe('a | b\n| (There’s a card here for Hermes Desktop.) |')
+    // A real table row stays text on both sides.
+    const row = '| a | b |\n| - | - |\n| ::richui{id="x"} | y |'
+    expect(html(row)).not.toContain('desktop-card')
+    expect(withSpokenCards(row)).toBe(row)
+    // A fence still open at the reply's end draws code, and the directive stays as written.
+    expect(html('```\n::richui{id="x"}')).not.toContain('desktop-card')
+    expect(withSpokenCards('```\n::richui{id="x"}')).toBe('```\n::richui{id="x"}')
+    // Braces across a line break are text in the drawing too: the line break ends what a card can be.
+    expect(html('::richui{\n id="x"\n}')).not.toContain('desktop-card')
+    expect(withSpokenCards('::richui{\n id="x"\n}')).toBe('::richui{\n id="x"\n}')
+    // A link's label is the link's text, never a card.
+    expect(html('[::richui{id="x"}](https://example.com)')).not.toContain('desktop-card')
+    expect(withSpokenCards('[::richui{id="x"}](https://example.com)')).toBe('[::richui{id="x"}](https://example.com)')
   })
 })

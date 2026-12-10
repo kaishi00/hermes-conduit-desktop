@@ -1615,10 +1615,11 @@ export function Transcript({
   const repliesToTeammates = useMemo(() => teammateReplies(state.items), [state.items])
   const summaries = useStepSummaries(state, sessionId, profile)
   // What a plugin's media renderer looks through: the chat as it stands, on one object kept across renders.
-  // A new object only when older rows are read in above (a file's tool call may sit there): every file looks again then.
+  // A new object when older rows are read in above (a file's tool call may sit there), or when the chat's session or
+  // profile changes (a stored chat's live id arriving): every file looks again then (issue 1564).
   const mediaChatNow: MediaChat = { items: state.items, profile, sessionId: sessionId ?? null }
   const oldestRow = state.items[0]?.key
-  const mediaChat = useMemo(() => ({ current: mediaChatNow }), [oldestRow])
+  const mediaChat = useMemo(() => ({ current: mediaChatNow }), [oldestRow, sessionId, profile])
   mediaChat.current = mediaChatNow
   const directivePlace = useMemo(() => ({ sessionId: sessionId ?? null, streaming: false }), [sessionId])
 
