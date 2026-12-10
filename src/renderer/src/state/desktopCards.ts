@@ -16,6 +16,7 @@
 import { gateway } from '../gateway'
 import { t } from '../../../shared/i18n'
 import { PULSE_ADDED, pulseAdded } from './pulseAdded'
+import { withFoldsApart } from './htmlInReplies'
 import { replyMarkdownAsWritten } from './replyMarkdown'
 import { $directiveClaims, hermesDirectives } from '../plugins/directives'
 
@@ -146,22 +147,21 @@ export function withSpokenCards(markdown: string): string {
 /** A node of the reply's parsed tree, as far as speech needs it: its source range and its children. */
 type SpokenNode = { type: string; value?: string; children?: SpokenNode[]; position?: { start: { offset?: number | undefined }; end: { offset?: number | undefined } } }
 
-/** A `<details>` fold: the drawing sets its tag lines apart before parsing, so what lies between them is Markdown there. */
-const DETAILS = /<\/?details\b/i
-
 /**
  * A fold's own words: `withFoldsApart` puts a blank line around a fold's tag lines before the drawing parses the reply,
  * so a line between them — or after the closing one in the same HTML block — is Markdown there and a directive on it is
  * a card. Read from the block's own lines at the node's range (an HTML node's `value` drops a container's prefix from
  * its continuation lines, while its position still counts them), with every HTML tag blanked at the same length, so
- * every offset still counts and the block's own code and quotes count as the drawing counts them.
+ * every offset still counts and the block's own code and quotes count as the drawing counts them. A block the rewrite
+ * leaves alone — a `<div>` page that merely mentions `<details>` in its prose — stays raw HTML in the drawing, which
+ * keeps the directive as its text, so it is read as written here too.
  */
 function foldWords(node: SpokenNode, source: string, found: [number, number][], depth: number): void {
   const start = node.position?.start.offset
   const end = node.position?.end.offset
   if (typeof start !== 'number' || typeof end !== 'number') return
   const block = source.slice(start, end)
-  if (!DETAILS.test(block)) return
+  if (withFoldsApart(block) === block) return
   const words = block.replace(/<[^>\n]*>/g, tag => ' '.repeat(tag.length))
   for (const [from, to] of spokenWords(words, depth + 1)) found.push([from + start, to + start])
 }

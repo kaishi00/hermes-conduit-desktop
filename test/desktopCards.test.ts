@@ -106,5 +106,10 @@ describe('cards made for Hermes Desktop', () => {
     const after = '<details>\n<summary>More</summary>\n::richui{id="x"}\n</details>\n::richui{id="y"}'
     expect(html(after).match(/desktop-card/g)).toHaveLength(2)
     expect(withSpokenCards(after)).toBe('<details>\n<summary>More</summary>\n(There’s a card here for Hermes Desktop.)\n</details>\n(There’s a card here for Hermes Desktop.)')
+    // A page block that only mentions the tag in its prose is no fold: the drawing keeps it raw HTML, so the directive
+    // stays its text and speech reads it as written.
+    const page = '<div>\nThe <details> tag folds content\n::richui{id="x"}\n</div>'
+    expect(html(page)).not.toContain('desktop-card')
+    expect(withSpokenCards(page)).toBe(page)
   })
 })
