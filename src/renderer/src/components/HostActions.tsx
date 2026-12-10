@@ -6,6 +6,7 @@ import {
   canUpdateHere,
   dismissRestart,
   dismissUpdate,
+  hostBusy,
   restartInProgress,
   startCheck,
   startRestart,
@@ -28,10 +29,12 @@ const request = (method: 'GET' | 'POST', path: string) =>
   gateway.http(method, path, method === 'POST' ? {} : undefined, path.startsWith(CHECK_PATH) ? 90_000 : 30_000)
 
 /**
- * Restart Gateway's question, then the restart: Settings > Connection's button, and `/restart` typed in a chat
- * (hermes-conduit issue 4292). `confirm` is the asker's own, so a page's question dies with the page.
+ * Restart Gateway's question, then the restart: Settings > Connection's button, and `/restart` typed in a chat or in
+ * Quick Ask (hermes-conduit issue 4292). `confirm` is the asker's own, so a page's question dies with the page.
  */
 export async function confirmGatewayRestart(host: string, confirm: (text: string, options: { confirm?: string }) => Promise<boolean> = ask) {
+  // A restart or an update already under way: nothing to ask, as Settings' button is off then.
+  if (hostBusy(host)) return
   const text = `${t('Restart the gateway?')}\n\n${t(
     "Hermes restarts its gateway process. Messaging channels, running sessions and any profiles that share this gateway reconnect once it's back."
   )}`
