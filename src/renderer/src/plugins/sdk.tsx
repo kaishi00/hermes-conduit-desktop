@@ -24,6 +24,7 @@ import { ACCENT_CHANGED, applyAccent, isHex, readAccent } from '../state/appeara
 import { KEYBINDS_AREA, PALETTE_AREA } from './commands'
 import { $contributions, ROUTES_AREA, SIDEBAR_NAV_AREA, type Contribution } from './contributions'
 import { paneVisibility } from './panes'
+import { composerFor, composerHost } from './composerBus'
 import { COMPOSER_ATTACHMENTS_AREA, COMPOSER_MIDDLEWARE_AREA, COMPOSER_SLOTS, composerArea } from './composerPieces'
 import { SETTINGS_PLUGINS_AREA, pluginSettingsHref } from './settingsPages'
 import { TRANSCRIPT_DIRECTIVE_AREA } from './directives'
@@ -185,7 +186,9 @@ export const host = {
   request: <T = unknown,>(method: string, params?: Record<string, unknown>) => gateway.rpc<T>(method, params),
   status: () => ({ gateway: hostState.gateway.get() }),
   /** True while that pane is the side panel's shown tab (plugins/panes.ts). */
-  paneVisibility
+  paneVisibility,
+  /** A chat's draft by its address, from the composer that shows it (plugins/composerBus.ts). */
+  composer: composerHost
 }
 
 export function haptic(): void {}
@@ -201,7 +204,7 @@ const APP_ACTIONS: Record<string, { action: MenuAction | null; label: () => stri
   'view.toggleReview': { action: null, label: () => '' },
   'view.toggleStatusbar': { action: null, label: () => '' },
   'view.findInPage': { action: null, label: () => '' },
-  'composer.focus': { action: null, label: () => '' },
+  'composer.focus': { action: null, label: () => t('Focus the Message Box') },
   'session.new': { action: 'new-chat', label: () => t('New Chat') },
   'session.focusSearch': { action: 'search', label: () => t('Search') },
   'conversation.scrollPageUp': { action: null, label: () => '' },
@@ -230,13 +233,19 @@ export type RunActionResult = { ok: true } | { ok: false; reason: 'unknown' | 'd
 export function runAppAction(id: string): RunActionResult {
   const known = Object.hasOwn(APP_ACTIONS, id) ? APP_ACTIONS[id] : undefined
   if (!known) return { ok: false, reason: 'unknown', error: `"${id}" is not an app action` }
+  // The message box is the composer bus's: the one the user typed in last, as `host.composer.focus(null)`.
+  if (id === 'composer.focus') {
+    if (!composerFor(null)) return { ok: false, reason: 'unavailable', error: 'No message box is on screen' }
+    composerHost.focus(null)
+    return { ok: true }
+  }
   if (!known.action || !runMenuAction) return { ok: false, reason: 'unavailable', error: 'Not available in Conduit' }
   runMenuAction(known.action)
   return { ok: true }
 }
 
 export function listAppActions(): { id: string; label: string; category: string }[] {
-  return Object.entries(APP_ACTIONS).flatMap(([id, { action, label }]) => (action ? [{ id, label: label(), category: 'Conduit' }] : []))
+  return Object.entries(APP_ACTIONS).flatMap(([id, { action, label }]) => (action || id === 'composer.focus' ? [{ id, label: label(), category: 'Conduit' }] : []))
 }
 
 // --- look ----------------------------------------------------------------------------

@@ -59368,5 +59368,20 @@
     "tr": "Çalışan arka plan işlemleri: {count}",
     "zh-Hans": "正在运行的后台进程：{count}",
     "zh-Hant": "正在執行的背景程序：{count}"
+  },
+  "Focus the Message Box": {
+    "de": "Nachrichtenfeld fokussieren",
+    "es": "Ir al cuadro de mensaje",
+    "fr": "Aller au champ de message",
+    "id": "Fokus ke kotak pesan",
+    "it": "Vai alla casella del messaggio",
+    "ja": "メッセージ欄にフォーカス",
+    "ko": "메시지 입력란으로 이동",
+    "pl": "Przejdź do pola wiadomości",
+    "pt-BR": "Ir para a caixa de mensagem",
+    "ru": "Перейти к полю сообщения",
+    "tr": "Mesaj kutusuna odaklan",
+    "zh-Hans": "聚焦到消息框",
+    "zh-Hant": "聚焦到訊息框"
   }
 }
