@@ -85,3 +85,18 @@ export function unreadListedIds<R extends ChatRow>(
     .filter(row => isUnread(row) && !listHides(row, hiding))
     .map(row => row.id)
 }
+
+/**
+ * Whether the project tree is read for `profile`: in Chats, its Filter › Projects; on any page, the app icon's Unread
+ * (`badgeCountsChats`) when Filter › Projects hides something there, since the number leaves those projects out too.
+ * With nothing hidden the number needs no tree.
+ */
+export function wantsProjectTree(
+  onChats: boolean,
+  badgeCountsChats: boolean,
+  profile: string | null,
+  hiddenIn: (profile: string) => readonly string[]
+): boolean {
+  if (!profile) return false
+  return onChats || (badgeCountsChats && hiddenIn(profile).length > 0)
+}

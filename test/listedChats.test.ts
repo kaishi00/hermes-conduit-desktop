@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { inListScope, listHides, unreadListedIds, type ListHiding } from '../src/renderer/src/state/listedChats'
+import { inListScope, listHides, unreadListedIds, wantsProjectTree, type ListHiding } from '../src/renderer/src/state/listedChats'
 import type { ChatRow } from '../src/renderer/src/state/chats'
 import type { ChatSource } from '../src/renderer/src/state/chatSources'
 
@@ -38,5 +38,14 @@ describe('what the chat list holds, shared with the app icon badge (hermes-condu
     expect(unreadListedIds(rows, { botNames, leftOut: ['nyx'] }, nothingHidden, r => unread.has(r.id))).toEqual(['a', 'b'])
     const hiding = { ...nothingHidden, projects: new Set(['p1']), projectsIndex: new Map([['b', 'p1']]) }
     expect(unreadListedIds(rows, { botNames, leftOut: ['nyx'] }, hiding, r => unread.has(r.id))).toEqual(['a'])
+  })
+
+  it('reads the project tree off Chats only when the badge counts Unread and Filter › Projects hides some', () => {
+    const hiddenIn = (profile: string) => (profile === 'atlas' ? ['p1'] : [])
+    expect(wantsProjectTree(true, false, 'nyx', hiddenIn)).toBe(true)
+    expect(wantsProjectTree(false, true, 'atlas', hiddenIn)).toBe(true)
+    expect(wantsProjectTree(false, true, 'nyx', hiddenIn)).toBe(false)
+    expect(wantsProjectTree(false, false, 'atlas', hiddenIn)).toBe(false)
+    expect(wantsProjectTree(true, true, null, hiddenIn)).toBe(false)
   })
 })

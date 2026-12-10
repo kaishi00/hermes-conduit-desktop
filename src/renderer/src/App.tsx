@@ -286,7 +286,7 @@ import { loadPins, newPin, pinsOfChat, savePins, withoutChat, type PinnedReply }
 import { PinnedRepliesSheet, type PinControls } from './components/PinnedReplies'
 import { loadMarks, saveMarksSoon, toggleStar, isStarred, isUnread as isRowUnread, showsUnread, projectChatUnread as projectChatUnreadIn, type ChatMarks } from './state/chatMarks'
 import { BADGE_MODE_EVENT, badgeCount, badgeImage, badgeWaitingIds, loadBadgeMode, type BadgeMode } from './state/appBadge'
-import { LIST_HIDING_EVENT, LIST_HIDING_KEYS, unreadListedIds } from './state/listedChats'
+import { LIST_HIDING_EVENT, LIST_HIDING_KEYS, unreadListedIds, wantsProjectTree } from './state/listedChats'
 import { hiddenNow, projectIndex, readHiddenProjects } from './state/hiddenProjects'
 import { hiddenSourcesReader } from './state/hiddenSources'
 import { AppBadgeSetting } from './components/AppBadgeSetting'
@@ -2222,14 +2222,13 @@ function Shell({
   const filterProfile = chatProfile ?? (roster.bots?.length === 1 ? roster.bots[0].name : null)
   const [filterTree, setFilterTree] = useState<{ key: string; list: Project[] } | null>(null)
   const filterTreeKey = filterProfile && connected && status.url ? `${status.url}\t${filterProfile}` : null
-  // The app icon's Unread leaves out the projects Filter › Projects hides, which takes the tree on every page, not only
-  // in Chats; with none hidden it needs no tree, so other pages read it only then.
-  const badgeWantsTree = useMemo(
-    () => badgeMode === 'chats' && !!filterProfile && readHiddenProjects(status.url ?? '', filterProfile).length > 0,
-    [badgeMode, filterProfile, status.url, listHiding]
+  // The app icon's Unread leaves out what Filter › Projects hides, so the tree is read off Chats too when it hides any.
+  const treeWanted = useMemo(
+    () => wantsProjectTree(section === 'chats', badgeMode === 'chats', filterProfile, p => readHiddenProjects(status.url ?? '', p)),
+    [section, badgeMode, filterProfile, status.url, listHiding]
   )
   useEffect(() => {
-    if (!filterTreeKey || (section !== 'chats' && !badgeWantsTree)) return
+    if (!filterTreeKey || !treeWanted) return
     let live = true
     const profile = filterProfile && filterProfile !== 'default' ? filterProfile : undefined
     gateway
@@ -2240,7 +2239,7 @@ function Shell({
     return () => {
       live = false
     }
-  }, [filterTreeKey, filterProfile, section, badgeWantsTree, turnsDone, projectsOpen, projectsChanged])
+  }, [filterTreeKey, filterProfile, section, treeWanted, turnsDone, projectsOpen, projectsChanged])
   const projectFilter = useMemo(
     () => (filterProfile && filterTreeKey ? { profile: filterProfile, list: filterTree?.key === filterTreeKey ? filterTree.list : null } : undefined),
     [filterProfile, filterTreeKey, filterTree]
