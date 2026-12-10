@@ -110,6 +110,9 @@ describe('a thought under Open thinking (issue 4257)', () => {
     expect(opened(draw([user, thought], false, 'always'))).toBe(true)
     expect(opened(draw([user, thought], false, 'never'))).toBe(false)
     expect(opened(draw([user, thought, reply], true, 'running')), 'the reply streaming below keeps it open').toBe(true)
+    const steer = { kind: 'user', key: 'u2', text: 'Check the docs too', steer: true }
+    const queued = { kind: 'user', key: 'u3', text: 'And then this', pending: true }
+    expect(opened(draw([user, thought, steer, queued, reply], true, 'running')), 'a steer or a queued prompt is still the same turn').toBe(true)
     expect(opened(draw([user, thought], false, 'running')), 'folds once the turn is done').toBe(false)
     folds.rememberFold(folds.foldChatKey(undefined, 'c1'), folds.thoughtFoldKeys('r1', 'Searching first'), false)
     expect(opened(draw([user, thought], false, 'always')), 'the reader closed it').toBe(false)

@@ -977,12 +977,16 @@ const Item = memo(function Item({
   // A pick made while a thought streamed is kept under its words at the time: once it settles, keep it
   // under its final words too, so history (whose row keys differ) finds it and Open thinking doesn't
   // reopen a thought the reader closed.
-  const settledThought = item.kind === 'thinking' && !item.streaming
+  // Only a thought this row saw stream: history's positional row keys can hold another thought's pick.
+  const streamed = useRef(false)
+  const streamingThought = item.kind === 'thinking' && !!item.streaming
+  if (streamingThought) streamed.current = true
   useEffect(() => {
-    if (item.kind !== 'thinking' || item.streaming) return
+    if (item.kind !== 'thinking' || item.streaming || !streamed.current) return
+    streamed.current = false
     const pick = foldChoice(foldChat, item.key)
     if (pick !== undefined) rememberFold(foldChat, thoughtFoldKeys(item.key, item.text), pick)
-  }, [settledThought])
+  }, [streamingThought])
   switch (item.kind) {
     case 'user': {
       // A teammate's delivery: a note with its name, what it said one click away.
@@ -1089,7 +1093,7 @@ const Item = memo(function Item({
     }
     case 'thinking': {
       // Settings > Chat's Open thinking opens it until the reader picks (issue 4257).
-      const opens = opensThought(openThinking ?? 'never', !!live)
+      const opens = opensThought(openThinking ?? 'never', !!live) // The prop is optional: unset keeps today's fold.
       return (
         <details
           className="thinking"
@@ -1883,7 +1887,8 @@ export function Transcript({
   // same-key card in the chat that opens next (issue 1013).
   // The running turn's rows: Open thinking's While running keeps its thoughts open until the turn is
   // done, not only while they're the last row (the reply streaming below folded them early).
-  const lastUserAt = state.running ? state.items.findLastIndex(i => i.kind === 'user') : -1
+  // A steer is part of the turn it steers, and a queued prompt doesn't begin one yet (as boards.ts reads it).
+  const lastUserAt = state.running ? state.items.findLastIndex(i => i.kind === 'user' && !i.steer && !i.pending) : -1
   const runningTurnKeys = new Set(state.running ? state.items.slice(lastUserAt + 1).map(i => i.key) : [])
   const renderItem = (item: TranscriptItem) => (
     <Item
