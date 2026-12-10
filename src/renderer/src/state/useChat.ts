@@ -11,7 +11,7 @@ import {
 } from './chatTakeover'
 import { noteChatSession } from './expiredQuestions'
 import { connectionFrom, connectionOwner, type ConnectionCard } from './connections'
-import { chatGoneLine, isRuntimeGone } from './runtimeGone'
+import { asksForResume, chatGoneLine, isRuntimeGone } from './runtimeGone'
 import { noteChatGone } from './needsYou'
 import { WAITING_CHANGED } from './lockAnswer'
 import { gateway, GatewayError } from '../gateway'
@@ -1447,9 +1447,22 @@ export function useChat(storedId: string | null, profile: string | undefined, se
           setChat(c => ({ ...c, liveId: result.session_id, profile, storedId: result.stored_session_id ?? c.storedId, ...usageOf(result.info), cacheWarmUntil: applyPromptCache(c.cacheWarmUntil, cache) }))
           return true
         }
+        /** This connection never opened the chat (a reconnect since): resumed on it, the same message goes once more (notifier#1433). */
+        const resumedOnThisConnection = async (e: unknown): Promise<boolean> => {
+          if (!sessionAuthority || !asksForResume(e) || liveId.current !== sid) return false
+          const resume: Record<string, unknown> = { session_id: sid, cols: 96, source: 'desktop', omit_messages: true }
+          if (profile) resume.profile = profile
+          const result = await gateway.rpc<ResumeResult>('session.resume', resume).catch(() => null)
+          return !!result?.session_id && liveId.current === sid
+        }
         try {
           await submit()
         } catch (e) {
+          if (await resumedOnThisConnection(e)) {
+            await submit()
+            setTakeover(null)
+            return createdStoredId
+          }
           if (await resumedAfterReap(e)) {
             await submit()
             setTakeover(null)

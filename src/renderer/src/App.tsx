@@ -2369,7 +2369,7 @@ function Shell({
   )
   /** Bumped when a tapped takeover makes the chat Conduit's: the composer sends what's in it. */
   const [sendNow, setSendNow] = useState(0)
-  const commands = useCommands(selected.profile ?? chatProfile ?? undefined, connected)
+  const commands = useCommands(selected.profile ?? chatProfile ?? undefined, connected, loading)
   const onSend = useCallback(
     async (text: string, attachments: StagedAttachment[] = [], options: { takeOver?: boolean; spoken?: boolean } = {}) => {
       let created: string | null | false
