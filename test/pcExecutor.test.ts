@@ -11,6 +11,7 @@ const WINDOWS: ToolResult = {
       { app_name: 'claude.exe', title: 'Claude', pid: 2, window_id: 20, z_index: 17 },
       { app_name: 'Notepad.exe', title: 'notes.txt - Notepad', pid: 3, window_id: 30, z_index: 5 },
       { app_name: 'Conduit.exe', title: 'Conduit control', pid: 1, window_id: 10, z_index: 99 },
+      { app_name: 'Firefox.exe', title: 'Firefox', pid: 5, window_id: 50, z_index: 3 },
       { app_name: 'Discord.exe', title: 'Discord', pid: 4, window_id: 40, z_index: 50, minimized: true }
     ]
   }
@@ -68,6 +69,46 @@ describe('pcExecutor', () => {
     ])
     await run.run('chat-1', { action: 'key', args: { keys: 'ctrl+s' } })
     expect(fake.calls.at(-1)).toEqual({ name: 'press_key', args: { pid: 3, window_id: 30, key: 's', modifiers: ['ctrl'], delivery_mode: 'background' } })
+  })
+
+  it.each([
+    { label: 'default left', action: 'click', args: {} },
+    { label: 'explicit middle', action: 'click', args: { button: 'middle' } },
+    { label: 'middle_click', action: 'middle_click', args: {} }
+  ])('refuses a $label pixel click on Windows Firefox', async ({ action, args }) => {
+    const fake = new FakeDriver()
+    const run = new Executor(fake, 'win32')
+    expect(await run.run('chat-1', { action: 'capture', args: { app: 'firefox' } })).toMatchObject({ ok: true, app: 'Firefox.exe' })
+    const calls = fake.calls.length
+    expect(await run.run('chat-1', { action, args: { ...args, coordinate: [80, 60] } })).toMatchObject({
+      ok: false, code: 'unsafe_firefox_pixel_click'
+    })
+    expect(fake.calls.slice(calls)).toEqual([])
+  })
+
+  it('still sends element, right and double clicks to Windows Firefox', async () => {
+    const fake = new FakeDriver()
+    const run = new Executor(fake, 'win32')
+    await run.run('chat-1', { action: 'capture', args: { app: 'firefox' } })
+    await run.run('chat-1', { action: 'click', args: { element: 1 } })
+    await run.run('chat-1', { action: 'right_click', args: { coordinate: [80, 60] } })
+    await run.run('chat-1', { action: 'double_click', args: { coordinate: [80, 60] } })
+    expect(fake.calls.slice(2)).toEqual([
+      { name: 'click', args: { element_token: 's00000007:1', button: 'left' } },
+      { name: 'click', args: { pid: 5, window_id: 50, x: 80, y: 60, button: 'right' } },
+      { name: 'double_click', args: { pid: 5, window_id: 50, x: 80, y: 60 } }
+    ])
+  })
+
+  it.each([
+    { platform: 'win32' as const, app: 'notepad', pid: 3, window_id: 30 },
+    { platform: 'darwin' as const, app: 'firefox', pid: 5, window_id: 50 }
+  ])('still sends a $platform $app left pixel click', async ({ platform, app, pid, window_id }) => {
+    const fake = new FakeDriver()
+    const run = new Executor(fake, platform)
+    await run.run('chat-1', { action: 'capture', args: { app } })
+    expect(await run.run('chat-1', { action: 'click', args: { coordinate: [80, 60] } })).toMatchObject({ ok: true })
+    expect(fake.calls.at(-1)).toEqual({ name: 'click', args: { pid, window_id, x: 80, y: 60, button: 'left' } })
   })
 
   // Desktop issue 1394: pcControl sets the hook on Linux, where the bar can't be kept out

@@ -258,6 +258,12 @@ export class Executor {
         const at = pointer(target, a.element, a.coordinate)
         if ('ok' in at) return at as PcResult
         const button = request.action === 'right_click' ? 'right' : request.action === 'middle_click' ? 'middle' : str(a.button) || 'left'
+        // On Windows a single left/middle pixel click can invoke a control
+        // from Firefox's window-wide UIA tree, not the visible tab at that point.
+        if (this.platform === 'win32' && /^(?:mozilla )?firefox(?:\.exe)?$/i.test(target.app.trim()) &&
+            'x' in at && request.action !== 'double_click' && button !== 'right') {
+          return fail('Windows Firefox coordinate click refused: it can activate a different tab. Capture with mode som and use a verified visible element, or use the shared browser for page content.', 'unsafe_firefox_pixel_click')
+        }
         result = await this.client.callTool(request.action === 'double_click' ? 'double_click' : 'click', {
           ...at,
           ...(request.action === 'double_click' ? {} : { button }),
