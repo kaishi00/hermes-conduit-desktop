@@ -147,7 +147,7 @@ function readsThrough(text: string, start: number, ref: string, wrapped: boolean
   const before = text.slice(text.lastIndexOf('\n', start - 1) + 1, start).replace(WORK_LINK, '').replace(LINE_MARKS, '').trim()
   // Closing emphasis after a full stop ("**Handed off.**") still ends the sentence.
   const words = before.replace(/[*_~`"'”’]+$/, '')
-  return words !== '' && !/[.!?]$/.test(words)
+  return words !== '' && !/[.!?。！？؟]$/.test(words)
 }
 
 /** Whether the link from `start` to `end` sits in a "(…)" of its own, spaces inside it allowed. */
