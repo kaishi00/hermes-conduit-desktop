@@ -146,33 +146,24 @@ export function withSpokenCards(markdown: string): string {
 /** A node of the reply's parsed tree, as far as speech needs it: its source range and its children. */
 type SpokenNode = { type: string; value?: string; children?: SpokenNode[]; position?: { start: { offset?: number | undefined }; end: { offset?: number | undefined } } }
 
-/** A `<details>` fold opened and closed in one HTML block: the drawing sets its tag lines apart and reads what's between. */
-const FOLD_OPEN = /^ {0,3}<details\b[^>\n]*>[ \t]*(?:\r?\n)?/i
-const FOLD_CLOSE = /<\/details[ \t]*>[ \t]*$/i
+/** A `<details>` fold: the drawing sets its tag lines apart before parsing, so what lies between them is Markdown there. */
+const DETAILS = /<\/?details\b/i
 
 /**
- * A fold's own words: `withFoldsApart` puts a blank line around its tag lines before the drawing parses the reply, so a
- * line between them is Markdown there and a directive on it is a card. Read again here from the reply's own lines (a
- * list item's continuation keeps the prefix it has there), with its tag lines blanked at the same length, so every
- * offset still counts and its own code and quotes count as the drawing counts them.
+ * A fold's own words: `withFoldsApart` puts a blank line around a fold's tag lines before the drawing parses the reply,
+ * so a line between them — or after the closing one in the same HTML block — is Markdown there and a directive on it is
+ * a card. Read from the block's own lines at the node's range (an HTML node's `value` drops a container's prefix from
+ * its continuation lines, while its position still counts them), with every HTML tag blanked at the same length, so
+ * every offset still counts and the block's own code and quotes count as the drawing counts them.
  */
 function foldWords(node: SpokenNode, source: string, found: [number, number][], depth: number): void {
   const start = node.position?.start.offset
   const end = node.position?.end.offset
   if (typeof start !== 'number' || typeof end !== 'number') return
-  // The block as the reply has it: an HTML node's `value` drops a container's prefix from its continuation lines.
   const block = source.slice(start, end)
-  const open = FOLD_OPEN.exec(block)
-  const close = FOLD_CLOSE.exec(block)
-  if (!open || !close || close.index < open[0].length) return
-  const inner = block.slice(open[0].length, close.index)
-  const innerAt = start + open[0].length
-  // A tag line (`<summary>…`) starts an HTML block that would swallow the lines after it: blank it, keeping every offset.
-  const words = inner
-    .split('\n')
-    .map(line => (/^\s*</.test(line) ? ' '.repeat(line.length) : line))
-    .join('\n')
-  for (const [from, to] of spokenWords(words, depth + 1)) found.push([from + innerAt, to + innerAt])
+  if (!DETAILS.test(block)) return
+  const words = block.replace(/<[^>\n]*>/g, tag => ' '.repeat(tag.length))
+  for (const [from, to] of spokenWords(words, depth + 1)) found.push([from + start, to + start])
 }
 
 /** Where the reply's text sits in the source: every text node the drawing reads, outside what KEEPS_TEXT holds back. */

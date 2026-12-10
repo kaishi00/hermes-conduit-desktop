@@ -102,5 +102,9 @@ describe('cards made for Hermes Desktop', () => {
     const listed = '- item\n  <details>\n  ::richui{id="x"}\n  </details>'
     expect(html(listed)).toContain('desktop-card')
     expect(withSpokenCards(listed)).toBe('- item\n  <details>\n  (There’s a card here for Hermes Desktop.)\n  </details>')
+    // A line after the fold's closing tag in the same HTML block is Markdown for the drawing, and said too.
+    const after = '<details>\n<summary>More</summary>\n::richui{id="x"}\n</details>\n::richui{id="y"}'
+    expect(html(after).match(/desktop-card/g)).toHaveLength(2)
+    expect(withSpokenCards(after)).toBe('<details>\n<summary>More</summary>\n(There’s a card here for Hermes Desktop.)\n</details>\n(There’s a card here for Hermes Desktop.)')
   })
 })
