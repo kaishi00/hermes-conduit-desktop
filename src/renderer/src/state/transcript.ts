@@ -780,12 +780,14 @@ function payloadOf(event: { payload?: unknown }): Record<string, unknown> {
 const str = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined)
 
 /**
- * Where the running turn's rows begin: its `message.start` (turnFrom), so a turn with no message of
- * the user's counts too; for a turn already running when the chat opened, just after the user's last
- * prompt (a steer is part of the turn it steers, a queued prompt begins none yet).
+ * Where the running turn's rows begin: its `message.start` (turnFrom, with turnAt beside it), so a
+ * turn with no message of the user's counts too. A turn already running when the chat opened has
+ * only the resume's turnFrom, past the rows it already stored, so it begins just after the user's
+ * last prompt (a steer is part of the turn it steers, a queued prompt begins none yet).
  */
-export function runningTurnStart(state: Pick<TranscriptState, 'items' | 'turnFrom'>): number {
-  return state.turnFrom ?? state.items.findLastIndex(i => i.kind === 'user' && !i.steer && !i.pending) + 1
+export function runningTurnStart(state: Pick<TranscriptState, 'items' | 'turnFrom' | 'turnAt'>): number {
+  if (state.turnFrom !== undefined && state.turnAt !== undefined) return state.turnFrom
+  return state.items.findLastIndex(i => i.kind === 'user' && !i.steer && !i.pending) + 1
 }
 
 /**

@@ -1894,10 +1894,9 @@ export function Transcript({
   // same-key card in the chat that opens next (issue 1013).
   // The running turn's rows: Open thinking's While running keeps its thoughts open until the turn is
   // done, not only while they're the last row (the reply streaming below folded them early).
-  // They begin where its `message.start` came (turnFrom), so a turn Hermes starts with no message of
-  // yours (a cron's, a hidden one) counts too. A turn already running when the chat opened has none:
-  // then they follow your last prompt; a steer is part of the turn it steers, and a queued prompt
-  // doesn't begin one yet (as boards.ts reads it).
+  // They begin where its `message.start` came, so a turn Hermes starts with no message of yours (a
+  // cron's, a hidden one) counts too. A turn already running when the chat opened follows your last
+  // prompt instead, its stored thoughts included (runningTurnStart).
   const runningTurnKeys = new Set(state.running ? state.items.slice(runningTurnStart(state)).map(i => i.key) : [])
   const renderItem = (item: TranscriptItem) => (
     <Item
