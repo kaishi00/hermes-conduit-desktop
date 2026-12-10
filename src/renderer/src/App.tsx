@@ -2198,11 +2198,38 @@ function Shell({
     window.addEventListener('storage', stored)
     return () => window.removeEventListener('storage', stored)
   }, [])
+  // The app icon's number (state/appBadge): Needs you, and each unread chat that isn't already in it.
+  const [badgeMode, setBadgeMode] = useState<BadgeMode>(loadBadgeMode)
+  useEffect(() => {
+    const follow = (event: Event) => setBadgeMode((event as CustomEvent<BadgeMode>).detail)
+    window.addEventListener(BADGE_MODE_EVENT, follow)
+    return () => window.removeEventListener(BADGE_MODE_EVENT, follow)
+  }, [])
+  const [listHiding, setListHiding] = useState(0)
+  useEffect(() => {
+    const follow = () => setListHiding(n => n + 1)
+    // Another window's change arrives as a storage event on the key it wrote.
+    const fromOtherWindow = (event: StorageEvent) => {
+      if (event.key === null || LIST_HIDING_KEYS.includes(event.key)) follow()
+    }
+    window.addEventListener(LIST_HIDING_EVENT, follow)
+    window.addEventListener('storage', fromOtherWindow)
+    return () => {
+      window.removeEventListener(LIST_HIDING_EVENT, follow)
+      window.removeEventListener('storage', fromOtherWindow)
+    }
+  }, [])
   const filterProfile = chatProfile ?? (roster.bots?.length === 1 ? roster.bots[0].name : null)
   const [filterTree, setFilterTree] = useState<{ key: string; list: Project[] } | null>(null)
   const filterTreeKey = filterProfile && connected && status.url ? `${status.url}\t${filterProfile}` : null
+  // The app icon's Unread leaves out the projects Filter › Projects hides, which takes the tree on every page, not only
+  // in Chats; with none hidden it needs no tree, so other pages read it only then.
+  const badgeWantsTree = useMemo(
+    () => badgeMode === 'chats' && !!filterProfile && readHiddenProjects(status.url ?? '', filterProfile).length > 0,
+    [badgeMode, filterProfile, status.url, listHiding]
+  )
   useEffect(() => {
-    if (!filterTreeKey || section !== 'chats') return
+    if (!filterTreeKey || (section !== 'chats' && !badgeWantsTree)) return
     let live = true
     const profile = filterProfile && filterProfile !== 'default' ? filterProfile : undefined
     gateway
@@ -2213,7 +2240,7 @@ function Shell({
     return () => {
       live = false
     }
-  }, [filterTreeKey, filterProfile, section, turnsDone, projectsOpen, projectsChanged])
+  }, [filterTreeKey, filterProfile, section, badgeWantsTree, turnsDone, projectsOpen, projectsChanged])
   const projectFilter = useMemo(
     () => (filterProfile && filterTreeKey ? { profile: filterProfile, list: filterTree?.key === filterTreeKey ? filterTree.list : null } : undefined),
     [filterProfile, filterTreeKey, filterTree]
@@ -3092,27 +3119,6 @@ function Shell({
   useEffect(() => {
     window.conduit.setWaiting(needsCount)
   }, [needsCount])
-  // The app icon's number (state/appBadge): Needs you, and each unread chat that isn't already in it.
-  const [badgeMode, setBadgeMode] = useState<BadgeMode>(loadBadgeMode)
-  useEffect(() => {
-    const follow = (event: Event) => setBadgeMode((event as CustomEvent<BadgeMode>).detail)
-    window.addEventListener(BADGE_MODE_EVENT, follow)
-    return () => window.removeEventListener(BADGE_MODE_EVENT, follow)
-  }, [])
-  const [listHiding, setListHiding] = useState(0)
-  useEffect(() => {
-    const follow = () => setListHiding(n => n + 1)
-    // Another window's change arrives as a storage event on the key it wrote.
-    const fromOtherWindow = (event: StorageEvent) => {
-      if (event.key === null || LIST_HIDING_KEYS.includes(event.key)) follow()
-    }
-    window.addEventListener(LIST_HIDING_EVENT, follow)
-    window.addEventListener('storage', fromOtherWindow)
-    return () => {
-      window.removeEventListener(LIST_HIDING_EVENT, follow)
-      window.removeEventListener('storage', fromOtherWindow)
-    }
-  }, [])
   const badge = useMemo(() => {
     // A live request's stored id: the chat on screen's, a chat this window opened (chats), else a waiting row's.
     const storedOf = (id: string) => (id === chat.liveId ? chat.storedId : chats.current.get(id)?.storedId)
