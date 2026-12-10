@@ -4253,6 +4253,8 @@ function Shell({
                 }}
               />
               <Composer
+                pluginSessions={[chat.liveId ?? '', pluginStoredId ?? '']}
+                pluginPrimary
                 compressing={compressing}
                 browserPage={chatBrowser.viewing}
                 sendNow={sendNow}

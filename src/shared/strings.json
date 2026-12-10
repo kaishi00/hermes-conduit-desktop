@@ -59383,5 +59383,20 @@
     "tr": "(Burada bir kart var.)",
     "zh-Hans": "（这里有一张卡片。）",
     "zh-Hant": "（這裡有一張卡片。）"
+  },
+  "Focus the Message Box": {
+    "de": "Nachrichtenfeld fokussieren",
+    "es": "Ir al cuadro de mensaje",
+    "fr": "Aller au champ de message",
+    "id": "Fokus ke kotak pesan",
+    "it": "Vai alla casella del messaggio",
+    "ja": "メッセージ欄にフォーカス",
+    "ko": "메시지 입력란으로 이동",
+    "pl": "Przejdź do pola wiadomości",
+    "pt-BR": "Ir para a caixa de mensagem",
+    "ru": "Перейти к полю сообщения",
+    "tr": "Mesaj kutusuna odaklan",
+    "zh-Hans": "聚焦到消息框",
+    "zh-Hant": "聚焦到訊息框"
   }
 }
