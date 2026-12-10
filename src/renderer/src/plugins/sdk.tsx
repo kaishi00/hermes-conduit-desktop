@@ -429,6 +429,9 @@ function drawsNothing(name: string) {
  * draws `icons.Zap` as an element, and an undefined member is React's "element type is invalid" — the
  * plugin's page then shows its crash instead of opening. Each member of such a name is therefore a
  * component that draws nothing too, kept per name so a plugin that takes one in a render keeps one type.
+ *
+ * Only a direct read stands in (`icons.Zap`): `'Zap' in icons`, `Object.keys(icons)` and a spread still
+ * see nothing, since this is a placeholder rather than the set Hermes hands out.
  */
 export function stubFor(name: string): unknown {
   if (/^[A-Z][A-Z0-9_]*$/.test(name)) return `unsupported.${name}`

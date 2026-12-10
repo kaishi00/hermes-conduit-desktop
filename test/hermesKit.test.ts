@@ -157,6 +157,9 @@ describe("Conduit's kit beside Hermes Desktop's plugin SDK", () => {
     expect((icons as unknown as Record<string, unknown>).Zap).toBe(Zap)
     // Called as a function, the stand-in itself still answers nothing (a hook, a formatter).
     expect(icons()).toBeUndefined()
+    // Never a thenable: a stand-in handed to a promise resolves to itself, not to a wait.
+    expect((icons as unknown as Record<string, unknown>).then).toBeUndefined()
+    expect(await Promise.resolve(icons)).toBe(icons)
   })
 
   it("reads a module's value exports, and leaves its types out", () => {
