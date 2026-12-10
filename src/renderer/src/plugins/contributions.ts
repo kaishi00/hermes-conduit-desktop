@@ -68,13 +68,23 @@ export interface PluginNavItem {
 
 const routePath = (each: Contribution): string => String((each.data as { path?: unknown } | undefined)?.path ?? '')
 
+/** Of `items`, the one whose path `path` is or sits under most closely (`/wiki/page/2` under `/wiki/page`, not `/wiki`). */
+export function closestPathMatch<T>(items: readonly T[], path: string, pathOf: (item: T) => string): T | null {
+  let best: T | null = null
+  let length = -1
+  for (const item of items) {
+    const own = pathOf(item)
+    if (own && (path === own || path.startsWith(`${own}/`)) && own.length > length) {
+      best = item
+      length = own.length
+    }
+  }
+  return best
+}
+
 /** The route that answers `path`: its own, or the longest one it sits under (`/wiki/page` under `/wiki`). */
 export function routeFor(all: readonly Contribution[], path: string): Contribution | null {
-  const routes = contributionsIn(all, ROUTES_AREA).filter(each => {
-    const own = routePath(each)
-    return own && (path === own || path.startsWith(`${own}/`))
-  })
-  return routes.sort((a, b) => routePath(b).length - routePath(a).length)[0] ?? null
+  return closestPathMatch(contributionsIn(all, ROUTES_AREA), path, routePath)
 }
 
 /** The rows plugins put in Hermes Desktop's sidebar, which Conduit shows as rail buttons. */
