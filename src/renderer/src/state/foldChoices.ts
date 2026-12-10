@@ -34,7 +34,11 @@ export function foldKeys(rowKey: string, toolId?: string | null): string[] {
   return id && isDistinct(id) ? [`call:${id}`] : [rowKey]
 }
 
-/** A thought's keys: its row key, then its words, the same live and in history (whose row keys differ). */
+/**
+ * A thought's keys: its row key, then its words, the same live and in history (whose row keys differ).
+ * A thought still streaming passes no words: a key for every passing frame would pile up and could
+ * match another thought passing through the same words. Settled, its pick moves to its finished words.
+ */
 export function thoughtFoldKeys(rowKey: string, text: string): string[] {
   const words = text.trim()
   if (!words) return [rowKey]

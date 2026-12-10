@@ -82,10 +82,22 @@ describe('a run folded by hand (foldChoices)', () => {
   })
 })
 
+describe('a thought opened as it streamed, then folded into its run', () => {
+  it('is found by its words once the folded run is drawn', () => {
+    folds.noteFoldToggle(chat, folds.thoughtFoldKeys('t-1', ''), true, false)
+    // The turn settled and the run folded: only its head is drawn.
+    draw([other, thought, call], false)
+    expect(isOpen()).toBe(false)
+    expect(folds.foldChoice(chat, folds.thoughtFoldKeys('row-41-r', 'Look first.'))).toBe(true)
+  })
+})
+
 describe('a thought opened as it streamed', () => {
   it('is found by its finished words', () => {
-    const live = folds.thoughtFoldKeys('t-5', 'Check the')
+    // Streaming, it passes no words (Transcript), so it's kept by its row key alone.
+    const live = folds.thoughtFoldKeys('t-5', '')
     folds.noteFoldToggle(chat, live, true, false)
+    expect(folds.foldChoice(chat, folds.thoughtFoldKeys('t-6', 'Check the'))).toBeUndefined()
     // Drawn again finished: read under its row key, kept under its final words too.
     expect(folds.foldChoice(chat, folds.thoughtFoldKeys('t-5', 'Check the config first.'))).toBe(true)
     expect(folds.foldChoice(chat, folds.thoughtFoldKeys('row-41-r', 'Check the config first.'))).toBe(true)

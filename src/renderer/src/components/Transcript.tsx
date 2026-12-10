@@ -1075,8 +1075,8 @@ const Item = memo(function Item({
       return (
         <details
           className="thinking"
-          open={foldChoice(foldChat, thoughtFoldKeys(item.key, item.text)) ?? false}
-          onToggle={e => noteFoldToggle(foldChat, thoughtFoldKeys(item.key, item.text), e.currentTarget.open, false)}
+          open={foldChoice(foldChat, thoughtFoldKeys(item.key, item.streaming ? "" : item.text)) ?? false}
+          onToggle={e => noteFoldToggle(foldChat, thoughtFoldKeys(item.key, item.streaming ? "" : item.text), e.currentTarget.open, false)}
         >
           <summary>
             <Icon name="chats" />
@@ -1226,6 +1226,9 @@ export function StepRun({
     keptKeys.current = foldKey
     // Runs when the keys change, not on every render's new array.
   }, [foldKeyText])
+  // A thought opened while it streamed is kept by its row key alone; settled in a folded run its card
+  // isn't drawn to move the pick to its words, so the run does.
+  for (const item of row.items) if (item.kind === 'thinking') foldChoice(foldChat, thoughtFoldKeys(item.key, item.streaming ? '' : item.text))
   const open = choice ?? ((live && openWhileRunning) || expandTools)
   const count = t('{count} steps', { count: String(row.items.length) })
   const time = live ? null : spanText(span(row.items), locale())
