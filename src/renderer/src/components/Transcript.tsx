@@ -8,7 +8,7 @@ import { PagePreview, ReplyPage } from './PagePreview'
 import { baseName, namesHostFile, type Attachment } from '../state/text'
 import { displayName } from '../state/attachments'
 import type { PendingRequest } from '@shared/ipc'
-import { TAPBACKS, type Reaction, type ToolItem, type TranscriptItem, type TranscriptState } from '../state/transcript'
+import { TAPBACKS, runningTurnStart, type Reaction, type ToolItem, type TranscriptItem, type TranscriptState } from '../state/transcript'
 import { useTranscript, type TranscriptStore } from '../state/transcriptStore'
 import type { DelegationEntry } from '../state/timeline'
 import { ExpiredClarifyCard, RequestCard } from './RequestCard'
@@ -1894,9 +1894,11 @@ export function Transcript({
   // same-key card in the chat that opens next (issue 1013).
   // The running turn's rows: Open thinking's While running keeps its thoughts open until the turn is
   // done, not only while they're the last row (the reply streaming below folded them early).
-  // A steer is part of the turn it steers, and a queued prompt doesn't begin one yet (as boards.ts reads it).
-  const lastUserAt = state.running ? state.items.findLastIndex(i => i.kind === 'user' && !i.steer && !i.pending) : -1
-  const runningTurnKeys = new Set(state.running ? state.items.slice(lastUserAt + 1).map(i => i.key) : [])
+  // They begin where its `message.start` came (turnFrom), so a turn Hermes starts with no message of
+  // yours (a cron's, a hidden one) counts too. A turn already running when the chat opened has none:
+  // then they follow your last prompt; a steer is part of the turn it steers, and a queued prompt
+  // doesn't begin one yet (as boards.ts reads it).
+  const runningTurnKeys = new Set(state.running ? state.items.slice(runningTurnStart(state)).map(i => i.key) : [])
   const renderItem = (item: TranscriptItem) => (
     <Item
       key={drawKey(chatItemKey(item.key))}
