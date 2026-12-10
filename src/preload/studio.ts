@@ -15,7 +15,8 @@ const IPC = {
   act: 'conduit:studio-act',
   mcpConfig: 'conduit:studio-mcp-config',
   language: 'conduit:studio-language',
-  changed: 'conduit:studio-changed'
+  changed: 'conduit:studio-changed',
+  settings: 'conduit:studio-settings'
 }
 
 contextBridge.exposeInMainWorld('studio', {
@@ -27,6 +28,7 @@ contextBridge.exposeInMainWorld('studio', {
   act: (id: string, a: unknown) => ipcRenderer.invoke(IPC.act, id, a),
   mcpConfig: (id?: string) => ipcRenderer.invoke(IPC.mcpConfig, id),
   language: () => ipcRenderer.invoke(IPC.language),
+  openSettings: () => ipcRenderer.send(IPC.settings),
   onChanged: (listener: (id: string) => void) => {
     const handler = (_e: IpcRendererEvent, id: string) => listener(id)
     ipcRenderer.on(IPC.changed, handler)

@@ -31,7 +31,8 @@ export const STUDIO_IPC = {
   act: 'conduit:studio-act',
   mcpConfig: 'conduit:studio-mcp-config',
   language: 'conduit:studio-language',
-  changed: 'conduit:studio-changed'
+  changed: 'conduit:studio-changed',
+  settings: 'conduit:studio-settings'
 } as const
 
 const dataDir = () => join(app.getPath('userData'), 'studio')
@@ -315,6 +316,13 @@ export async function stopStudio(): Promise<void> {
 }
 
 export const studioRunning = (): boolean => !!server
+
+/** The Studio window's tip asks for Settings, on the switch that turns Studio off. */
+export function onStudioAsksSettings(go: () => void): void {
+  ipcMain.on(STUDIO_IPC.settings, e => {
+    if (studioWindow && e.sender === studioWindow.webContents) go()
+  })
+}
 
 function registerStudioIpc(): void {
   if (ipcReady) return

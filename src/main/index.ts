@@ -75,7 +75,7 @@ import { createChatWindow } from './chatWindows'
 import { LIVE_CALL_WINDOW_ID, dockedFrameHost, onTopKey, openedChatWindow } from '../shared/chatWindows'
 import { keepOnTop } from './chatWindowsOnTop'
 import { ScreenWindowSet } from './screenWindowSet'
-import { openStudioWindow, startStudio, stopStudio } from './studio'
+import { onStudioAsksSettings, openStudioWindow, startStudio, stopStudio } from './studio'
 import { createScreenWindow } from './screenWindows'
 import { installSharedBrowser } from './sharedBrowserApp'
 import { keepWindowPlace, openingPlace, placeNow, saveWindowPlaces } from './windowPlaces'
@@ -1014,6 +1014,10 @@ function registerIpc(): void {
   // Elsewhere Electron's default menu would take Ctrl+0 and Ctrl+Plus for zoom: the window reads them for the chat's text size.
   Menu.setApplicationMenu(process.platform === 'darwin' ? macMenu() : null)
   ipcMain.on(IPC.openStudio, () => openStudio())
+  onStudioAsksSettings(() => {
+    showWindow()
+    sendCommand('studio-settings')
+  })
   ipcMain.handle(IPC.studioOn, () => studioOn())
   ipcMain.handle(IPC.setStudioOn, async (_event, on: unknown) => {
     if (typeof on !== 'boolean' || !chooseStudio(on)) return studioOn()

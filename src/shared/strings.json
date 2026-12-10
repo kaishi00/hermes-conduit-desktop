@@ -61469,21 +61469,6 @@
     "zh-Hans": "与机器人共享的浏览器、对这台电脑的控制,以及 Conduit Studio",
     "zh-Hant": "與機器人共用的瀏覽器、對這台電腦的控制,以及 Conduit Studio"
   },
-  "Turn on Conduit Studio": {
-    "de": "Conduit Studio einschalten",
-    "es": "Activar Conduit Studio",
-    "fr": "Activer Conduit Studio",
-    "id": "Nyalakan Conduit Studio",
-    "it": "Attiva Conduit Studio",
-    "ja": "Conduit Studio をオンにする",
-    "ko": "Conduit Studio 켜기",
-    "pl": "Włącz Conduit Studio",
-    "pt-BR": "Ativar o Conduit Studio",
-    "ru": "Включить Conduit Studio",
-    "tr": "Conduit Studio’yu aç",
-    "zh-Hans": "开启 Conduit Studio",
-    "zh-Hant": "開啟 Conduit Studio"
-  },
   "Watch an agent’s scenes and clips live, point at a frame, and send changes together. Agents on this computer join it over MCP. Off, nothing of it runs.": {
     "de": "Sieh die Szenen und Clips eines Agenten live, zeige auf ein Bild und schicke Änderungen gesammelt. Agenten auf diesem Computer treten über MCP bei. Ausgeschaltet läuft nichts davon.",
     "es": "Mira en directo las escenas y clips de un agente, señala un fotograma y envía los cambios juntos. Los agentes de este ordenador se unen por MCP. Desactivado, no se ejecuta nada de ello.",
@@ -61498,5 +61483,65 @@
     "tr": "Bir ajanın sahnelerini ve kliplerini canlı izle, bir kareyi göster ve değişiklikleri birlikte gönder. Bu bilgisayardaki ajanlar MCP ile katılır. Kapalıyken hiçbiri çalışmaz.",
     "zh-Hans": "实时观看智能体的场景和片段,指着某一帧,把修改一起发送。这台电脑上的智能体通过 MCP 加入。关闭时,它的任何部分都不会运行。",
     "zh-Hant": "即時觀看智慧體的場景和片段,指著某一格,把修改一起送出。這台電腦上的智慧體透過 MCP 加入。關閉時,它的任何部分都不會執行。"
+  },
+  "Use Conduit Studio": {
+    "de": "Conduit Studio verwenden",
+    "es": "Usar Conduit Studio",
+    "fr": "Utiliser Conduit Studio",
+    "id": "Gunakan Conduit Studio",
+    "it": "Usa Conduit Studio",
+    "ja": "Conduit Studio を使う",
+    "ko": "Conduit Studio 사용",
+    "pl": "Używaj Conduit Studio",
+    "pt-BR": "Usar o Conduit Studio",
+    "ru": "Использовать Conduit Studio",
+    "tr": "Conduit Studio’yu kullan",
+    "zh-Hans": "使用 Conduit Studio",
+    "zh-Hant": "使用 Conduit Studio"
+  },
+  "Hide this tip": {
+    "de": "Diesen Tipp ausblenden",
+    "es": "Ocultar este consejo",
+    "fr": "Masquer cette astuce",
+    "id": "Sembunyikan tips ini",
+    "it": "Nascondi questo suggerimento",
+    "ja": "このヒントを隠す",
+    "ko": "이 팁 숨기기",
+    "pl": "Ukryj tę wskazówkę",
+    "pt-BR": "Ocultar esta dica",
+    "ru": "Скрыть подсказку",
+    "tr": "Bu ipucunu gizle",
+    "zh-Hans": "隐藏此提示",
+    "zh-Hant": "隱藏此提示"
+  },
+  "Not making videos? Turn Studio off in {place}, and none of it runs.": {
+    "de": "Machst du keine Videos? Schalte Studio unter {place} aus, dann läuft nichts davon.",
+    "es": "¿No haces vídeos? Desactiva Studio en {place} y no se ejecutará nada de él.",
+    "fr": "Tu ne fais pas de vidéos ? Désactive Studio dans {place}, et rien n’en tourne.",
+    "id": "Tidak membuat video? Matikan Studio di {place}, dan tidak ada yang berjalan.",
+    "it": "Non fai video? Disattiva Studio in {place}, e non ne gira nulla.",
+    "ja": "動画を作らないなら、{place} で Studio をオフにすれば何も動きません。",
+    "ko": "영상을 만들지 않나요? {place}에서 Studio를 끄면 아무것도 실행되지 않습니다.",
+    "pl": "Nie robisz filmów? Wyłącz Studio w {place}, a nic z niego nie będzie działać.",
+    "pt-BR": "Não faz vídeos? Desative o Studio em {place}, e nada dele roda.",
+    "ru": "Не делаете видео? Выключите Studio в разделе {place}, и ничего из него не будет работать.",
+    "tr": "Video yapmıyor musun? Studio’yu {place} bölümünden kapat, hiçbiri çalışmaz.",
+    "zh-Hans": "不做视频?在 {place} 中关闭 Studio,它就什么都不会运行。",
+    "zh-Hant": "不做影片?在 {place} 中關閉 Studio,它就什麼都不會執行。"
+  },
+  "Open Settings": {
+    "de": "Einstellungen öffnen",
+    "es": "Abrir Ajustes",
+    "fr": "Ouvrir les réglages",
+    "id": "Buka Pengaturan",
+    "it": "Apri Impostazioni",
+    "ja": "設定を開く",
+    "ko": "설정 열기",
+    "pl": "Otwórz ustawienia",
+    "pt-BR": "Abrir Ajustes",
+    "ru": "Открыть настройки",
+    "tr": "Ayarları aç",
+    "zh-Hans": "打开设置",
+    "zh-Hant": "打開設定"
   }
 }

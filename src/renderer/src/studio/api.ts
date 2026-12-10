@@ -29,6 +29,8 @@ export interface StudioHost {
   act(id: string, a: Act): Promise<{ ok?: unknown; error?: string }>
   mcpConfig(id?: string): Promise<string | null>
   language(): Promise<string>
+  /** Settings in Conduit's main window, on the switch that turns Studio off. */
+  openSettings(): void
   onChanged(listener: (id: string) => void): () => void
 }
 

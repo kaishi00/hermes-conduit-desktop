@@ -48,6 +48,27 @@ function ConnectAgent({ id }: { id?: string }) {
   )
 }
 
+const TIP_KEY = 'conduit.studio.offTipSeen'
+
+/** Studio is on by default (Eric, 2026-12-10): the home says once how to turn it off, so nothing of it runs. */
+function OffTip() {
+  const [seen, setSeen] = useState(() => localStorage.getItem(TIP_KEY) === '1')
+  if (seen) return null
+  const dismiss = () => {
+    localStorage.setItem(TIP_KEY, '1')
+    setSeen(true)
+  }
+  return (
+    <div className="card row tip">
+      <div className="grow dim">{t('Not making videos? Turn Studio off in {place}, and none of it runs.', { place: `${t('Settings')} > ${t('Browser & this computer')}` })}</div>
+      <button onClick={() => host().openSettings()}>{t('Open Settings')}</button>
+      <button className="x" title={t('Hide this tip')} onClick={dismiss}>
+        ×
+      </button>
+    </div>
+  )
+}
+
 function Home({ onOpen }: { onOpen: (id: string) => void }) {
   const [list, setList] = useState<(ProductionEntry & { missing: boolean })[]>([])
   const [connect, setConnect] = useState(false)
@@ -68,6 +89,7 @@ function Home({ onOpen }: { onOpen: (id: string) => void }) {
       </header>
       <main>
         <p className="intro">{t('Make a video with your agents: watch their work live on the Stage, review the whole film in the Cut, and tell them what you want on exact frames. A production is a folder with the scene project in it.')}</p>
+        <OffTip />
         {connect ? <ConnectAgent /> : null}
         {list.length ? (
           list.map(p => (

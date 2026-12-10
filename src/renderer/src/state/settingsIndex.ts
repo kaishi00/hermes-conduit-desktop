@@ -167,7 +167,7 @@ function drawnSettings(): IndexedSetting[] {
       label: t('Direct videos your agents make'),
       page: 'browser',
       section: t('Conduit Studio'),
-      terms: [t('Turn on Conduit Studio'), t('Studio'), t('Video')]
+      terms: [t('Use Conduit Studio'), t('Turn off'), t('Studio'), t('Video')]
     },
     { id: 'browser.pcName', label: t('This computer’s name'), page: 'browser', section: t('Control from Hermes') },
     { id: 'browser.pcBots', label: t('Bots allowed'), page: 'browser', section: t('Control from Hermes') },

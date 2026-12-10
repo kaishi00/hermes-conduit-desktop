@@ -122,8 +122,8 @@ export function chooseAskHost(on: boolean): boolean {
   }
 }
 
-/** Conduit Studio (Eric 2026-12-10): an opt-in mode; off, none of its services start. */
-export const studioOn = (): boolean => read().studio === true
+/** Conduit Studio (Eric 2026-12-10): a mode, on unless turned off; off, none of its services start. */
+export const studioOn = (): boolean => read().studio !== false
 
 export function chooseStudio(on: boolean): boolean {
   try {
