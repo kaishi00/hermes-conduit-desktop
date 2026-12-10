@@ -73,6 +73,8 @@ describe('a claim on a tool', () => {
 })
 
 describe('a reply’s file drawn by its plugin', () => {
+  // The media chat's memo keys (session and profile, Transcript.tsx) have no test here on purpose: this harness redraws
+  // the reply row on every render, so a stale chat object is not observable; the keys matter for a reply that memo-skips.
   let root: Root
   let element: HTMLElement
   beforeEach(() => {

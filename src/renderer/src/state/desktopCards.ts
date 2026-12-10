@@ -16,7 +16,7 @@
 import { gateway } from '../gateway'
 import { t } from '../../../shared/i18n'
 import { PULSE_ADDED, pulseAdded } from './pulseAdded'
-import { replyMarkdown } from './replyMarkdown'
+import { replyMarkdownAsWritten } from './replyMarkdown'
 import { $directiveClaims, hermesDirectives } from '../plugins/directives'
 
 export interface Directive {
@@ -148,6 +148,8 @@ type SpokenNode = { type: string; value?: string; children?: SpokenNode[]; posit
 
 /** Where the reply's text sits in the source: every text node the drawing reads, outside what KEEPS_TEXT holds back. */
 function spokenWords(markdown: string): [number, number][] {
+  // Only a reply with a directive in it has anything to say as a card: most replies parse nothing here.
+  if (!markdown.includes('::')) return []
   const found: [number, number][] = []
   const walk = (node: SpokenNode) => {
     if (!node.children || KEEPS_TEXT.has(node.type)) return
@@ -162,7 +164,8 @@ function spokenWords(markdown: string): [number, number][] {
       found.push([start, end])
     }
   }
-  walk(replyMarkdown(markdown) as unknown as SpokenNode)
+  // Read as the reply was written: the drawing rewrites math and folds before parsing, which moves every offset after them.
+  walk(replyMarkdownAsWritten(markdown) as unknown as SpokenNode)
   return found
 }
 

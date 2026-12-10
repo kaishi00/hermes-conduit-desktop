@@ -43,3 +43,11 @@ const parser = unified().use(remarkParse).use(replySyntaxPlugins)
 export function replyMarkdown(text: string): MarkdownNode {
   return parser.parse(withMathMarked(withFoldsApart(text))) as unknown as MarkdownNode
 }
+
+/**
+ * A reply's text read as it was written, without the two rewrites above, so every node's `position` counts in that
+ * text: what a reader replacing words in place needs (speech, desktopCards.ts).
+ */
+export function replyMarkdownAsWritten(text: string): MarkdownNode {
+  return parser.parse(text) as unknown as MarkdownNode
+}

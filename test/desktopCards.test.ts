@@ -4,12 +4,20 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import ReactMarkdown from 'react-markdown'
 import { pluginName, remarkDesktopCards, richUiContent, richUiId, segments, withSpokenCards } from '../src/renderer/src/state/desktopCards'
 import { replySyntaxPlugins } from '../src/renderer/src/state/replyMarkdown'
+import { withFoldsApart } from '../src/renderer/src/state/htmlInReplies'
+import { withMathMarked } from '../src/renderer/src/state/replyMath'
 
-// The reply's Markdown as Markdown.tsx draws it, a card standing in for DesktopCard.
+// The reply's Markdown as Markdown.tsx draws it (the same rewrites, parser and plugin list), a card standing in for DesktopCard.
 const card = ({ node }: { node?: { properties?: Record<string, unknown> } }) =>
   createElement('span', { className: 'desktop-card' }, `${node?.properties?.dataName}:${node?.properties?.dataId}`)
 const html = (text: string) =>
-  renderToStaticMarkup(createElement(ReactMarkdown, { remarkPlugins: [...replySyntaxPlugins, remarkDesktopCards], components: { 'desktop-card': card } as object }, text))
+  renderToStaticMarkup(
+    createElement(
+      ReactMarkdown,
+      { remarkPlugins: [...replySyntaxPlugins, remarkDesktopCards], components: { 'desktop-card': card } as object },
+      withMathMarked(withFoldsApart(text))
+    )
+  )
 
 describe('cards made for Hermes Desktop', () => {
   it('reads a directive only at a word’s start, with key="value" attributes', () => {
@@ -78,5 +86,9 @@ describe('cards made for Hermes Desktop', () => {
     // A link's label is the link's text, never a card.
     expect(html('[::richui{id="x"}](https://example.com)')).not.toContain('desktop-card')
     expect(withSpokenCards('[::richui{id="x"}](https://example.com)')).toBe('[::richui{id="x"}](https://example.com)')
+    // A card after a formula: the drawing rewrites the math before parsing, so speech reads the reply as written and
+    // still says the card that follows (the offsets are its own).
+    expect(html('Radius is $r$.\n\n::richui{id="x"}')).toContain('desktop-card')
+    expect(withSpokenCards('Radius is $r$.\n\n::richui{id="x"}')).toBe('Radius is $r$.\n\n(There’s a card here for Hermes Desktop.)')
   })
 })

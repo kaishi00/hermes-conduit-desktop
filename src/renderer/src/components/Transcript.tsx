@@ -598,8 +598,15 @@ const toolMediaClaimsNow = () => $toolMediaClaims.get()
 
 /** The run with each picture a plugin claims drawn on its own, the pictures between them as mosaics. */
 function ClaimedPictures({ paths }: { paths: { path: string; name: string }[] }) {
-  const scope = useToolMediaScope()
-  const claimed = paths.map(each => !!toolMediaFor(scope, each.path))
+  const { claims, chat, key, owned } = useToolMediaScope()
+  // Each picture's claim is looked for once per run and chat, not again on every draw of the same reply (a nit in #1564).
+  const items = chat?.items
+  const profile = chat?.profile
+  const sessionId = chat?.sessionId ?? null
+  const claimed = useMemo(
+    () => paths.map(each => !!toolMediaFor({ claims, chat: chat && { items: chat.items, profile, sessionId }, key, owned }, each.path)),
+    [claims, items, profile, sessionId, key, owned, paths]
+  )
   if (!claimed.some(Boolean)) return <Mosaic paths={paths} />
   const runs: { claimed: boolean; paths: { path: string; name: string }[] }[] = []
   paths.forEach((each, i) => {
