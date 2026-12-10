@@ -19,7 +19,7 @@ import { atEnd, keepEndInView } from '../state/scrollEnd'
 import { chatPlaces, type ChatPlace } from '../state/chatPlaces'
 import { heldStart, nearTop, olderStart, registerRowOpener, rowElement, rowIndex, rowKey, rowWindow, scrollStep, showLatest, startAt } from '../state/rowWindow'
 import { WorkLinkCard, WorkLinks } from './WorkLinkCard'
-import { linkNamedRefs, linkSessionRefs, splitWorkLinks } from '../state/workLinks'
+import { linkNamedRefs, linkSessionRefs, splitWorkLinks, workLinkTarget } from '../state/workLinks'
 import { Markdown, StreamingMarkdown } from './Markdown'
 import { useCronReportsOpenInFull } from '../state/cronReports'
 import { GatewayPicture, PictureGallery, PictureImage, PictureMosaic, PictureProfile, gatewaySource, pictureFrom, useGatewaySources } from './Picture'
@@ -603,7 +603,7 @@ export const Reply = memo(function Reply({
   // Its links to its work become cards under it, and Hermes' references to chats links to them (workLinks).
   const links = useContext(WorkLinks)
   // Only where a card can open its chat: elsewhere (a chat beside, a window, a room) the reply stays as written.
-  const split = useMemo(() => (links ? splitWorkLinks(text) : null), [text, links])
+  const split = useMemo(() => (links ? splitWorkLinks(text, link => workLinkTarget(link, links.item(link.ref))) : null), [text, links])
   const shown = useMemo(() => {
     const words = split ? split.text : text
     if (!links) return words

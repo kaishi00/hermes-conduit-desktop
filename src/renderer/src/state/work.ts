@@ -141,7 +141,7 @@ export function parseItem(row: Row): WorkItem | null {
       .filter(step => step.text),
     step: str(row.step),
     agents: Math.max(0, Math.round(num(row.agents))),
-    processes: row.kind === 'ask_out' || row.kind === 'ask_in' ? 0 : Math.max(0, Math.round(num(row.processes))),
+    processes: KINDS.includes(row.kind as WorkKind) && row.kind !== 'workstream' ? 0 : Math.max(0, Math.round(num(row.processes))),
     branch: str(row.branch),
     model: modelLabel(row.model),
     bot: str(row.bot),

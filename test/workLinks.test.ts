@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { landsWithBots, linkNamedRefs, linkSessionRefs, opensInWorkPanel, sessionInLink, splitWorkLinks, workLinkTarget } from '../src/renderer/src/state/workLinks'
+import { landsWithBots, linkNamedRefs, linkSessionRefs, opensInWorkPanel, sessionInLink, sessionLink, splitWorkLinks, workLinkTarget } from '../src/renderer/src/state/workLinks'
 
 const W19 = 'conduit://session/20261120_165155_a24bea?profile=zhongli'
 
@@ -46,6 +46,13 @@ describe('work links', () => {
     expect(splitWorkLinks(`Handed off ( [Open W53](${W19}) ).`)?.text).toBe('Handed off.')
     expect(splitWorkLinks(`**Handed off.** [Open W53](${W19})`)?.text).toBe('**Handed off.**')
     expect(splitWorkLinks(`He said "Done." [Open W53](${W19})`)?.text).toBe('He said "Done."')
+    expect(splitWorkLinks(`Handed off (\t[Open W53](${W19})).`)?.text).toBe('Handed off.')
+    expect(splitWorkLinks(`送りました。[Open W53](${W19})`)?.text).toBe('送りました。')
+    // A miscopied id is mended in the words as its card is, from the listed workstream.
+    const mended = splitWorkLinks('I sent the fix to [Open W32](conduit://session/trunc?profile=furina).', link =>
+      workLinkTarget(link, link.ref === 'W32' ? { sessionId: '20261129_w32' } : undefined)
+    )
+    expect(mended?.text).toBe(`I sent the fix to [W32](${sessionLink('20261129_w32', 'furina')}).`)
     expect(splitWorkLinks(`W53 has the fix: [Open W53](${W19})`)?.text).toBe('W53 has the fix:')
     // Two links on one line read as a list of cards, not a sentence.
     expect(splitWorkLinks(`[Open W1](${W19}) [Open W2](conduit://session/b)`)?.text).toBe('')
