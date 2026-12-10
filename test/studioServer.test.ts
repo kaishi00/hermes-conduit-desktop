@@ -199,6 +199,30 @@ describe('clip scenes', () => {
     expect(after.page).toContain('5173')
   })
 
+  it('renders a swapped clip only once its new file is read, under the new version', async () => {
+    const folder = tmp()
+    const { p } = production(folder, { tools: true })
+    writeFileSync(join(folder, 'a.mp4'), 'take 1')
+    p.setPlan({ page: null, scenes: [{ id: 'shot', file: 'a.mp4' }], music: null })
+    for (let i = 0; i < 50 && !p.view('', null).scenes.shot?.hash; i++) await new Promise(r => setTimeout(r, 20))
+    const a = p.view('', null).scenes.shot.hash
+    for (let i = 0; i < 100 && p.view('', null).rendering; i++) await new Promise(r => setTimeout(r, 20))
+    writeFileSync(join(folder, 'b.mp4'), 'take 2, longer')
+    p.setPlan({ ...p.plan(), scenes: [{ id: 'shot', file: 'b.mp4' }] })
+    // the old version still stands while b.mp4 is read, and nothing renders under it
+    expect(p.view('', null).rendering).toBeNull()
+    expect(p.view('', null).queue).not.toContain('shot')
+    for (let i = 0; i < 50 && p.view('', null).scenes.shot.hash === a; i++) await new Promise(r => setTimeout(r, 20))
+    expect(p.view('', null).scenes.shot.hash).not.toBe(a)
+  })
+
+  it('says when a clip scene names a file that isn\'t there', () => {
+    const { p } = production()
+    p.setPlan({ page: null, scenes: [{ id: 'shot', file: 'gone.mp4' }], music: null })
+    p.rescan()
+    expect(p.view('', null).log.filter(l => l.m.includes('no video file at gone.mp4'))).toHaveLength(1)
+  })
+
   it('keeps the plan\'s scene page when the first scene is a clip', async () => {
     const folder = tmp()
     const { p } = production(folder)

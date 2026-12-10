@@ -407,14 +407,36 @@ export class Production extends EventEmitter {
     return null
   }
 
+  /** A clip's version: its content at the production's frame size. */
+  private clipVersion(sum: string): string {
+    return createHash('sha1').update(`${this.s.stage.w}x${this.s.stage.h} clip ${sum}`).digest('hex').slice(0, 12)
+  }
+
+  /** The version of the file a clip scene names now, if it has been read; null while it's read or missing. */
+  private clipNow(id: string): string | null {
+    const f = this.clipFile(id)
+    const c = f ? this.fileHash.get(f) : undefined
+    if (!f || !c) return null
+    try {
+      const st = statSync(f)
+      return c[0] === st.mtimeMs && c[1] === st.size ? this.clipVersion(c[2]) : null
+    } catch {
+      return null
+    }
+  }
+
   private hashes(): Record<string, string> {
     const all = [...new Set([...this.plan().scenes.map(s => s.id), this.s.stage.scene].filter((x): x is string => !!x))]
     const out: Record<string, string> = {}
     // a clip scene is its file at the production's frame size; its picture is the whole of it
     for (const id of all.filter(x => this.isClip(x))) {
       const f = this.clipFile(id)
+      // a plan naming a file that isn't there (or isn't a video) says so once, rather than the scene just never appearing
+      if (!f && !this.unreadable.has(id)) this.log(`${id}: no video file at ${this.plan().scenes.find(x => x.id === id)?.file}`)
+      if (!f) this.unreadable.add(id)
+      else this.unreadable.delete(id)
       const h = f && this.clipSum(f)
-      if (h) out[id] = createHash('sha1').update(`${this.s.stage.w}x${this.s.stage.h} clip ${h}`).digest('hex').slice(0, 12)
+      if (h) out[id] = this.clipVersion(h)
     }
     const ids = all.filter(x => !this.isClip(x))
     if (!ids.length) return out
@@ -488,8 +510,10 @@ export class Production extends EventEmitter {
 
   enqueue(id: string): void {
     if (!this.plan().scenes.some(s => s.id === id)) return
-    // a clip still being read has no version yet; the scan that gives it one queues it
+    // a clip still being read has no version yet, and a clip whose file changed keeps its old one until the
+    // new file is read: rendering then would put the new footage under the old version. The scan that gives it one queues it.
     if (!this.s.scenes[id]?.hash) return
+    if (this.isClip(id) && this.clipNow(id) !== this.s.scenes[id].hash) return
     if (!this.queue.includes(id)) this.queue.push(id)
     const st = this.s.stage.scene
     this.queue.sort((a, b) => Number(b === st) - Number(a === st))
