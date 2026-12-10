@@ -83,7 +83,9 @@ export function parseLiveWork(raw: unknown): LiveWork {
       canSendNow: false,
       canEdit: false,
       steering: false,
-      readOnly: true
+      readOnly: true,
+      // Hermes queued it itself (plugin 0.249.3+); older plugins leave it to the goal's prefix (isAutomated).
+      ...(row.automation === true ? { automated: true } : {})
     })
   }
   queued.sort((a, b) => a.sequence - b.sequence)
