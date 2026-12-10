@@ -2,11 +2,11 @@
 // the plan names, whatever the GOP boundaries (Eric, 2026-12-10: preview may
 // differ from export in quality, never in editorial timing). Needs FFmpeg.
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { assemble, clipFrames, conform, ENCODE, FPS, layout, probeFrames, type Tools } from '../src/main/studio/media'
+import { assemble, clipFrames, conform, cutKey, ENCODE, FPS, layout, probeFrames, type Tools } from '../src/main/studio/media'
 
 const has = (cmd: string) => {
   try {
@@ -70,4 +70,15 @@ describe.skipIf(!has('ffmpeg') || !has('ffprobe'))('Cut assembly', () => {
     const [jpg] = await clipFrames(tools, src, [0.5], { size: { w: 1920, h: 1080 }, jpeg: true, scale: 0.25 })
     expect(jpg[0]).toBe(0xff)
   }, 60_000)
+})
+
+it('makes a new Cut key when the music file is replaced at the same path', () => {
+  const song = join(dir, 'song.wav')
+  writeFileSync(song, 'mix one')
+  const items = [{ file: '/x/a.mp4', in: 0, out: 30 }]
+  const k1 = cutKey(items, song)
+  writeFileSync(song, 'mix number two')
+  utimesSync(song, new Date(), new Date(Date.now() + 5000))
+  expect(cutKey(items, song)).not.toBe(k1)
+  expect(cutKey(items, null)).toBe(cutKey(items, null))
 })

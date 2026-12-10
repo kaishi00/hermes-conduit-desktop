@@ -36,7 +36,7 @@ import {
   type StudioView,
   type Track
 } from '../../shared/studio'
-import { assemble, clipFrames, conform, frameOf, peaks, probeFrames, type Tools } from './media'
+import { assemble, clipFrames, conform, frameOf, musicStamp, peaks, probeFrames, type Tools } from './media'
 
 export const DATA_DIR = '.conduit-studio'
 
@@ -115,6 +115,7 @@ export class Production extends EventEmitter {
   private peakCache = new Map<string, Promise<number[]>>()
   private pushTimer: ReturnType<typeof setTimeout> | null = null
   private closed = false
+  private musicSeen: string | null = null
 
   constructor(deps: ProductionDeps) {
     super()
@@ -166,7 +167,9 @@ export class Production extends EventEmitter {
 
   private save(): void {
     const f = join(this.data, 'state.json')
-    writeFileSync(f + '.tmp', JSON.stringify(this.s, null, 1))
+    // an agent's inbox key stays in memory: the production folder may be synced or committed (the agent gives it again when it rejoins)
+    const agents = Object.fromEntries(Object.entries(this.s.agents).map(([k, { token: _t, ...a }]) => [k, a]))
+    writeFileSync(f + '.tmp', JSON.stringify({ ...this.s, agents }, null, 1))
     renameSync(f + '.tmp', f)
   }
 
@@ -398,6 +401,13 @@ export class Production extends EventEmitter {
 
   rescan(): void {
     let changed = false
+    // a new mix saved over the music file is a new Working Cut
+    const music = musicStamp(this.musicFile())
+    if (this.musicSeen !== null && music !== this.musicSeen) {
+      this.log('the music changed')
+      void this.rebuild('working').catch(e => this.log('Working Cut failed: ' + (e as Error).message))
+    }
+    this.musicSeen = music
     for (const [id, h] of Object.entries(this.hashes())) {
       const sc = (this.s.scenes[id] ||= { id, hash: '', version: 0, renders: [], approved: null, error: null, versionAt: 0 })
       if (sc.hash !== h) {

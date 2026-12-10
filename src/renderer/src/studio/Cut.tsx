@@ -82,12 +82,13 @@ export function Cut({ v, to, focus, onStage }: { v: StudioView; to: string | und
 
   // the music lane: loudness per frame of the Cut, on the same clock as the strip
   useEffect(() => {
-    if (!c?.key || peaks?.key === c.key) return
+    // while a newer Working Cut waits, the main process would answer for that one: wait for Load
+    if (!c?.key || peaks?.key === c.key || c.key !== live?.key) return
     const key = c.key
     void host()
       .act(v.id, { op: 'peaks', cut: pick })
       .then(r => setPeaks({ key, data: (r.ok as number[]) ?? [] }))
-  }, [c?.key, pick, peaks?.key, v.id])
+  }, [c?.key, live?.key, pick, peaks?.key, v.id])
 
   useEffect(() => {
     const cv = canvas.current
@@ -147,7 +148,11 @@ export function Cut({ v, to, focus, onStage }: { v: StudioView; to: string | und
     setPick(focus.cut)
     setTimeout(() => {
       a.current?.pause()
-      seekTo(focus.frames[0])
+      // clamp to the cut being jumped to: this render's total is the one shown before
+      const n = cutOf(v, focus.cut)?.frames ?? total
+      const f = Math.max(0, Math.min(n - 1, focus.frames[0]))
+      if (a.current) a.current.currentTime = f / STUDIO_FPS + 0.001
+      setFrame(f)
       setRng(focus.frames[1] > focus.frames[0] ? { a: focus.frames[0], b: focus.frames[1], track: focus.track } : null)
     }, 50)
     // eslint-disable-next-line react-hooks/exhaustive-deps

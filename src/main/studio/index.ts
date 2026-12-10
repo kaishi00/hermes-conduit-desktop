@@ -128,7 +128,7 @@ function forAgent(info: AgentInfo): Production | undefined {
   if (cwd) {
     const open = [...productions.values()].find(p => cwd === norm(p.folder) || cwd.startsWith(norm(p.folder) + (process.platform === 'win32' ? '\\' : '/')))
     if (open) return open
-    const known = readRegistry().find(e => cwd === norm(e.folder) || cwd.startsWith(norm(e.folder)))
+    const known = readRegistry().find(e => cwd === norm(e.folder) || cwd.startsWith(norm(e.folder) + (process.platform === 'win32' ? '\\' : '/')))
     if (known) return byId(known.id)
   }
   return lastUsed ? productions.get(lastUsed) : undefined
@@ -200,7 +200,7 @@ type Act =
   | { op: 'configure'; title?: string; sceneUrl?: string }
   | { op: 'plan'; plan: Plan }
   | { op: 'stage'; scene?: string; w?: number; h?: number; dur?: number }
-  | { op: 'change'; where: 'stage' | 'cut' | 'shelf'; kind?: ChangeKind; text?: string; t?: number; box?: number[] | null; object?: string | null; moves?: number[][] | null; cut?: string; frame?: number; range?: [number, number] | null; track?: Track; asset?: string; now?: boolean; to?: string }
+  | { op: 'change'; where: 'stage' | 'cut' | 'shelf'; kind?: ChangeKind; text?: string; t?: number; box?: number[] | null; object?: string | null; moves?: number[][] | null; inside?: { object: string; moves: number[][] }[] | null; cut?: string; frame?: number; range?: [number, number] | null; track?: Track; asset?: string; now?: boolean; to?: string }
   | { op: 'change-edit'; id: string; text?: string; kind?: ChangeKind }
   | { op: 'change-remove'; id: string }
   | { op: 'submit'; ids: string[] | null; to: string | null }

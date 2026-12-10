@@ -12,7 +12,7 @@
  */
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import type { Writable } from 'node:stream'
 
@@ -222,11 +222,22 @@ export function layout(items: Pick<AssemblyItem, 'in' | 'out' | 'xfadeIn'>[]): {
   return { starts, frames: f }
 }
 
+/** What a Cut is made of; the music by its file's size and time too, so a new mix at the same path is a new Cut. */
 export function cutKey(items: AssemblyItem[], music: string | null): string {
   return createHash('sha1')
-    .update(JSON.stringify([items.map(i => [basename(i.file), i.in, i.out, i.xfadeIn || 0]), music || '']))
+    .update(JSON.stringify([items.map(i => [basename(i.file), i.in, i.out, i.xfadeIn || 0]), music || '', musicStamp(music)]))
     .digest('hex')
     .slice(0, 12)
+}
+
+export function musicStamp(music: string | null): string {
+  if (!music) return ''
+  try {
+    const st = statSync(music)
+    return `${st.size}:${st.mtimeMs}`
+  } catch {
+    return 'missing'
+  }
 }
 
 export interface Assembly {

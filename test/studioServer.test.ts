@@ -209,6 +209,19 @@ describe('clip scenes', () => {
   }, 30_000)
 })
 
+describe('what a production keeps on disk', () => {
+  it('never writes an agent’s inbox key into the production folder', async () => {
+    const folder = tmp()
+    const { p } = production(folder)
+    p.join({ kind: 'claude-code', sessionId: 'abcdef123456', socket: '/tmp/sock', token: 'secret-token' })
+    p.close()
+    const disk = readFileSync(join(folder, '.conduit-studio', 'state.json'), 'utf8')
+    expect(disk).not.toContain('secret-token')
+    expect(disk).toContain('abcdef123456')
+    expect(p.view('', null).agents[0]).not.toHaveProperty('token')
+  })
+})
+
 describe('the shelf', () => {
   it('never replaces an approved version and knows a repeat publish', () => {
     const { p } = production()
