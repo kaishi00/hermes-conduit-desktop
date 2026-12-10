@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { settle } from './hookHarness'
 import { $contributions, type Contribution } from '../src/renderer/src/plugins/contributions'
-import { $plugins, type PluginRecord } from '../src/renderer/src/plugins/manager'
+import { $plugins, type PluginRecord } from '../src/renderer/src/plugins/pluginList'
 import { claimFor, effectiveCall, ownersFrom, producingCall, setToolOwnerReader, toolMediaClaims, TOOL_MEDIA_RENDERER_AREA, type ProducingCall } from '../src/renderer/src/plugins/toolMedia'
 import type { TranscriptItem } from '../src/renderer/src/state/transcript'
 
@@ -79,8 +79,10 @@ describe('a reply’s file drawn by its plugin', () => {
   })
 
   async function show(items: TranscriptItem[], text: string) {
-    const { Reply } = (await import(/* @vite-ignore */ '../src/renderer/src/components/Transcript')) as { Reply: unknown }
-    const { MediaPlace, ReplyItemKey } = (await import(/* @vite-ignore */ '../src/renderer/src/components/PluginToolMedia')) as { MediaPlace: React.Context<unknown>; ReplyItemKey: React.Context<unknown> }
+    const transcript = '../src/renderer/src/components/Transcript'
+    const media = '../src/renderer/src/components/PluginToolMedia'
+    const { Reply } = (await import(/* @vite-ignore */ transcript)) as { Reply: unknown }
+    const { MediaPlace, ReplyItemKey } = (await import(/* @vite-ignore */ media)) as { MediaPlace: React.Context<unknown>; ReplyItemKey: React.Context<unknown> }
     act(() =>
       root.render(
         createElement(MediaPlace.Provider, { value: { current: { items, sessionId: 's-1' } } }, createElement(ReplyItemKey.Provider, { value: 'r1' }, createElement(Reply as never, { text } as never)))

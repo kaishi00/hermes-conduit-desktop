@@ -13,7 +13,7 @@ import { atom, computed } from 'nanostores'
 import { gateway } from '../gateway'
 import type { TranscriptItem } from '../state/transcript'
 import { $contributions, isLive, type Contribution } from './contributions'
-import { $plugins } from './manager'
+import { $plugins } from './pluginList'
 
 export const TOOL_MEDIA_RENDERER_AREA = 'transcript.toolMedia'
 
