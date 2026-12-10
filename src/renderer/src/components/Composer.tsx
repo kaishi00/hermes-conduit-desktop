@@ -294,7 +294,8 @@ export function Composer({
   }
   // The chats whose send is waiting on the plugins: one such send per chat, and another chat shown in this composer
   // can still send.
-  const pluginsReading = useRef(new Set<string>())
+  // Each holds the key of its draft, moved with the draft, so the lock goes with the send that took it.
+  const pluginsReading = useRef(new Set<{ key: string }>())
   useEffect(() => {
     recorder.cancel()
     // A key shown again is a draft of its own again (a tab's next New Chat), not the chat it once became.
@@ -316,7 +317,7 @@ export function Composer({
       for (const out of outSends.current) if (out.key === from) out.key = storeKey
       // A send waiting on the plugins, or an attach entry still answering, follows the draft too.
       movedKeys.current.set(from, storeKey)
-      if (pluginsReading.current.delete(from)) pluginsReading.current.add(storeKey)
+      for (const reading of pluginsReading.current) if (reading.key === from) reading.key = storeKey
     }
     if (taking) takenClaim.current = draftClaim.key
     const kept = carried ?? composerDrafts.peek(storeKey)
@@ -763,15 +764,16 @@ export function Composer({
     // (plugins/composerPieces.ts), so the wait always ends.
     const contributions = $contributions.get()
     if (!hasComposerMiddleware(contributions)) return sendWords(text)
-    if (pluginsReading.current.has(storeKey)) return
-    pluginsReading.current.add(storeKey)
+    if ([...pluginsReading.current].some(each => each.key === storeKey)) return
+    const reading = { key: storeKey }
+    pluginsReading.current.add(reading)
     // What this call saw, not what the composer holds by now: the two must still agree when the plugins have answered.
     const asked = { text, storeKey, attachments, references, replyTo }
     void runComposerMiddleware(contributions, { text })
       .catch(() => ({ text }))
       .then(next => {
-        const key = followKey(asked.storeKey)
-        pluginsReading.current.delete(key)
+        const key = reading.key
+        pluginsReading.current.delete(reading)
         if (next && stillTheDraftAsked({ ...asked, storeKey: key }, held.current)) sendWords(next.text, key)
       })
       .catch(error => console.error('[composer] a send after the plugins read it failed', error))
