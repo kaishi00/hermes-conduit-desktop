@@ -34,7 +34,7 @@ async function flush() {
 }
 
 const hook = (props: Props) =>
-  renderHook((p: Props) => useChatOnScreen('atlas', ['rt-1'], p.running, p.shown ?? true, true, p.watched), props)
+  renderHook((p: Props) => useChatOnScreen('atlas', ['rt-1'], p.running, p.shown ?? true, true, '', p.watched), props)
 
 describe('chat on screen in a window', () => {
   it("holds a docked chat only while the main window says it's watched, and starts each turn from a fresh answer", async () => {
@@ -206,5 +206,48 @@ describe('chat on screen in a window', () => {
     await flush()
     expect(calls).toBe(3)
     h.unmount()
+  })
+
+  it("never sends a late report or release to the dashboard shown after a switch (issue 1570)", async () => {
+    // Main's routing: a leg pinned to a host that's no longer shown is refused; an unpinned one goes to whoever is.
+    let shownHost = 'https://a.example'
+    const landed: { host: string; hold: unknown; pinned?: string }[] = []
+    let stall: (() => void) | null = null
+    ;(window as unknown as { conduit: Record<string, unknown> }).conduit.httpOutcome = (
+      method: string,
+      path: string,
+      body: Record<string, unknown>,
+      _timeout?: number,
+      pinned?: string
+    ) => {
+      if (!(method === 'PUT' && path.startsWith(CHAT_ON_SCREEN_PATH))) {
+        return Promise.resolve({ ok: true, result: { version: '1', capabilities } })
+      }
+      const send = () => {
+        if (pinned && pinned !== shownHost) return { ok: false, error: { message: 'another dashboard is shown' } }
+        landed.push({ host: shownHost, hold: body.hold_s, pinned })
+        return { ok: true, result: {} }
+      }
+      if (landed.length === 1 && !stall) return new Promise(resolve => (stall = () => resolve(send())))
+      return Promise.resolve(send())
+    }
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] })
+    const a = renderHook((p: Props) => useChatOnScreen('atlas', ['rt-A'], p.running, true, true, 'https://a.example'), { running: true })
+    window.dispatchEvent(new KeyboardEvent('keydown'))
+    await flush()
+    expect(landed).toEqual([{ host: 'https://a.example', hold: 90, pinned: 'https://a.example' }])
+    // A's renewal stalls; the user switches to B, and A's holder goes, its release queued behind the stalled send.
+    await vi.advanceTimersByTimeAsync(31_000)
+    await flush()
+    expect(stall).not.toBeNull()
+    shownHost = 'https://b.example'
+    a.unmount()
+    const b = renderHook((p: Props) => useChatOnScreen('atlas', ['rt-B'], p.running, true, true, 'https://b.example'), { running: true })
+    window.dispatchEvent(new KeyboardEvent('keydown'))
+    await flush()
+    stall!()
+    await flush()
+    expect(landed.filter(l => l.host === 'https://b.example')).toEqual([{ host: 'https://b.example', hold: 90, pinned: 'https://b.example' }])
+    b.unmount()
   })
 })

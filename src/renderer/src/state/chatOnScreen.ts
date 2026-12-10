@@ -20,7 +20,7 @@
  * one that refuses a report just lets the reply push, as before.
  */
 import { useEffect, useRef, useState } from 'react'
-import { gateway } from '../gateway'
+import { pinnedHttp } from '../gateway'
 import { STATUS_PATH, askPluginStatus, serves } from './plugin'
 
 export const CHAT_ON_SCREEN_CAPABILITY = 'chat-on-screen'
@@ -300,26 +300,35 @@ export function useChatOnScreen(
   running: boolean,
   shown: boolean,
   connected: boolean,
+  host: string,
   watched?: () => Promise<boolean>
 ): void {
   const ownFront = useWindowInFront()
   const dockedFront = useWatched(watched, shown && connected, running)
   const inFront = watched ? dockedFront : ownFront
   const holder = useRef<ChatOnScreenHolder | null>(null)
+  // Pinned to this window's host: after a switch, main refuses a late report or release instead of sending it to
+  // the next dashboard, where a release would wipe that host's hold (issue 1570, as computerInUse does). The old
+  // host's last hold then runs out on its own, within HOLD_S. Read when each leg goes, so a host known only after
+  // mounting is the one used; a switch remounts the shell, and with it this holder.
+  const hostRef = useRef(host)
+  hostRef.current = host
   const device = deviceFor(window.conduit.platform)
   if (!holder.current && device) {
+    const http: ReturnType<typeof pinnedHttp> = (method, path, body, timeoutMs) =>
+      pinnedHttp(hostRef.current || undefined)(method, path, body, timeoutMs)
     // The plugin's answer per profile: a yes is kept for this window's life, a no for ASK_AGAIN_MS, and one that
     // couldn't tell is asked again next time.
     const takes = new Map<string, { answer: boolean; at: number }>()
     holder.current = new ChatOnScreenHolder({
       device,
       engaged: () => usedWithin(ENGAGED_MS),
-      send: (p, b) => gateway.http('PUT', withProfile(CHAT_ON_SCREEN_PATH, p), b, 5_000),
+      send: (p, b) => http('PUT', withProfile(CHAT_ON_SCREEN_PATH, p), b, 5_000),
       takes: async p => {
         const key = p ?? ''
         const known = takes.get(key)
         if (known && (known.answer || Date.now() - known.at < ASK_AGAIN_MS)) return known.answer
-        const status = await askPluginStatus(() => gateway.http('GET', withProfile(STATUS_PATH, p), undefined, 10_000))
+        const status = await askPluginStatus(() => http('GET', withProfile(STATUS_PATH, p), undefined, 10_000))
         if (!status) return false
         const answer = serves(status, [CHAT_ON_SCREEN_CAPABILITY])
         takes.set(key, { answer, at: Date.now() })
