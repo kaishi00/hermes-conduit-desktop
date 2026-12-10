@@ -48,7 +48,7 @@ const USER_COMMANDS = 'User commands'
 export const HIDDEN_COMMANDS = new Set([
   'backup', 'battery', 'browser', 'config', 'copy', 'discard', 'export', 'focus', 'handoff', 'hatch', 'generate-pet',
   'history', 'image', 'import', 'indicator', 'journey', 'learning', 'mcp', 'memory-graph', 'mute', 'palette', 'paste', 'pet',
-  'platform', 'plugins', 'prompt', 'compose', 'quit', 'exit', 'redraw', 'reload', 'restart', 'resume', 'rewind', 'save',
+  'platform', 'plugins', 'prompt', 'compose', 'quit', 'exit', 'redraw', 'reload', 'resume', 'rewind', 'save',
   'sessions', 'sethome', 'set-home', 'skin', 'snapshot', 'snap', 'start', 'statusbar', 'sb', 'subscription', 'upgrade',
   'timestamps', 'ts', 'tools', 'topic', 'update', 'wake', 'worktree',
   // The phone opens a sheet for these; the desktop has none yet.
@@ -67,6 +67,7 @@ export function builtInCommands(): SlashCommand[] {
     command('queue', t('Queue a prompt for the next turn'), ['q']),
     command('reload-mcp', t('Reload MCP servers from config'), ['reload_mcp']),
     command('reload-skills', t('Rescan installed skills'), ['reload_skills']),
+    command('restart', t('Restart the gateway')),
     command('retry', t('Retry the last user message')),
     command('status', t('Show current session status')),
     command('steer', t('Steer the current run'), ['s']),

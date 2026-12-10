@@ -1,3 +1,5 @@
+import { confirmGatewayRestart } from './HostActions'
+import { onRestartAsked } from '../state/hostActions'
 import { showBackgroundOf } from '../state/background'
 import type { SendExtras } from '../state/voice'
 import { drawChatScale } from '../state/chatScale'
@@ -268,6 +270,8 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
   // A reply in this window's chat sends the phone no push while a turn runs in it here (chatOnScreen.ts).
   // Docked in the main window, only while its pane is shown (dockedShown, below).
   const [dockedShown, setDockedShown] = useState(true)
+  // A beside pane's /restart: this window has no Settings, so it asks here, as its own /restart does.
+  useEffect(() => onRestartAsked(asked => void confirmGatewayRestart(asked)), [])
   useChatOnScreen(profile, [chat.liveId, chat.storedId], running, !docked || dockedShown, connected, host, docked ? pageWatched : undefined)
 
   // A Bot Chat goes by its bot's name: Hermes titles every one "Bot Chat".
@@ -746,6 +750,8 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
           return true
         }
         if (outcome.kind === 'model') setModelOpen(true)
+        // This window has no Settings: Restart Gateway asks here, and the window reconnects once it's back (hermes-conduit issue 4292).
+        if (outcome.kind === 'restart') void confirmGatewayRestart(host)
         if (outcome.kind === 'prefill') setQuote(prefillRequest(withoutMentionNote(outcome.text), botTitle))
         return true
       }

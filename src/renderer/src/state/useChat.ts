@@ -480,6 +480,8 @@ export type CommandOutcome =
   | { kind: 'unsent' }
   /** `/model` alone: the Model panel. */
   | { kind: 'model'; created: string | null }
+  /** `/restart`: Restart Gateway, asked first (hermes-conduit issue 4292). Hermes' slash.exec refuses it for app chats. */
+  | { kind: 'restart' }
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
@@ -1595,6 +1597,8 @@ export function useChat(storedId: string | null, profile: string | undefined, se
         case 'commands':
           output(helpText(commands), 'markdown')
           return { kind: 'done', created: null }
+        case 'restart':
+          return { kind: 'restart' }
         case 'stop': {
           // The reply, then this chat's background processes: what Hermes' own /stop means.
           const sid = liveId.current

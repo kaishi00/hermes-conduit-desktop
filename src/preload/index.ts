@@ -73,11 +73,14 @@ class RpcError extends Error {
 
 const api: ConduitApi = {
   platform: process.platform as Platform,
+  systemVersion: process.getSystemVersion(),
   language: ipcRenderer.sendSync(IPC.language) as ConduitApi['language'],
   setLanguage: choice => ipcRenderer.send(IPC.setLanguage, choice),
   theme: ipcRenderer.sendSync(IPC.theme) as ConduitApi['theme'],
   setTheme: choice => ipcRenderer.send(IPC.setTheme, choice),
   saveStorage: backup => ipcRenderer.send(IPC.saveStorage, backup),
+  composerDrafts: () => ipcRenderer.sendSync(IPC.composerDrafts) as ReturnType<NonNullable<ConduitApi['composerDrafts']>>,
+  changeComposerDrafts: changes => ipcRenderer.send(IPC.changeComposerDrafts, changes),
   appIcon: ipcRenderer.sendSync(IPC.appIcon) as ConduitApi['appIcon'],
   setAppIcon: choice => ipcRenderer.send(IPC.setAppIcon, choice),
   onAppIcon: listener => listen<AppIconChoice>(IPC.setAppIcon, listener),

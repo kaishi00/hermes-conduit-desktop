@@ -70,6 +70,11 @@ describe('the suggestions', () => {
     expect(normalizeCatalog({ pairs: [['/update', 'Update Hermes']] }).some(c => c.name === 'update')).toBe(false)
   })
 
+  it('offer /restart, which Conduit runs as Restart Gateway (hermes-conduit issue 4292)', () => {
+    expect(normalizeCatalog({ pairs: [['/restart', 'Restart the gateway']] }).some(c => c.name === 'restart')).toBe(true)
+    expect(normalizeCatalog({}).some(c => c.name === 'restart')).toBe(true)
+  })
+
   it('hide /backup and /mute, which Hermes refuses for an app chat, and show /pause, which it runs (issue 3633)', () => {
     const names = normalizeCatalog({
       categories: [{ name: 'Session', pairs: [['/pause', 'Pause new work'], ['/mute', 'Silence this chat'], ['/backup', 'Snapshots']] }],
@@ -88,7 +93,7 @@ describe('the suggestions', () => {
 
   it('put names that start with what’s typed first, then aliases, then the rest', () => {
     const names = suggestCommands(catalog, '/re').map(c => c.name)
-    expect(names.slice(0, 3)).toEqual(['reload-mcp', 'reload-skills', 'retry'])
+    expect(names.slice(0, 4)).toEqual(['reload-mcp', 'reload-skills', 'restart', 'retry'])
     expect(names.indexOf('new')).toBeGreaterThan(names.indexOf('retry'))
     expect(suggestCommands(catalog, '/').length).toBe(8)
     expect(suggestCommands(catalog, '/zzz')).toEqual([])

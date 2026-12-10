@@ -1,3 +1,4 @@
+import { askRestart } from '../state/hostActions'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { SendExtras } from '../state/voice'
 import { t } from '@shared/i18n'
@@ -177,6 +178,8 @@ export function BesideChatPane({
           setModelOpen(true)
         }
         if (outcome.kind === 'prefill') setQuote(prefillRequest(withoutMentionNote(outcome.text), author))
+        // Restart Gateway is the window's: Settings > Connection asks, as for the chat column (hermes-conduit issue 4292).
+        if (outcome.kind === 'restart') askRestart(host)
         return true
       }
       const sent = await send(withMentionNote(text, roster.bots, profile), attachments, undefined, extras)

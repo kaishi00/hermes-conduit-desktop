@@ -1,0 +1,149 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import type { DraftChange, StoredDraftEntry } from '../src/shared/composerDrafts'
+
+const dir = mkdtempSync(join(tmpdir(), 'conduit-drafts-'))
+vi.mock('electron', () => ({ app: { getPath: () => dir } }))
+
+const { DraftStore, chatDraft, draftStoreKey } = await import('../src/renderer/src/state/composerDrafts')
+const list = join(dir, 'ComposerDrafts', 'drafts.json')
+const files = join(dir, 'ComposerDrafts', 'files')
+
+type Main = typeof import('../src/main/composerDrafts')
+let main: Main
+
+const picture = { id: 'p1', name: 'cat.png', kind: 'image' as const, mime: 'image/png', size: 3, base64: 'AQID' }
+const key = draftStoreKey('https://one', chatDraft('default', 's1'))
+const other = draftStoreKey('https://two', chatDraft('default', 's1'))
+
+/** A window's store wired to this launch's main process, as the preload wires it. */
+const windowStore = () => new DraftStore(12, { read: () => main.composerDraftsForWindow(), send: (changes: DraftChange[]) => main.changeComposerDrafts(JSON.parse(JSON.stringify(changes))) })
+
+describe('drafts kept across a quit (issue 4311)', () => {
+  beforeEach(async () => {
+    vi.useFakeTimers()
+    vi.resetModules()
+    rmSync(join(dir, 'ComposerDrafts'), { recursive: true, force: true })
+    main = await import('../src/main/composerDrafts')
+  })
+  afterEach(() => vi.useRealTimers())
+
+  const relaunch = async () => {
+    main.flushComposerDrafts(true)
+    vi.resetModules()
+    main = await import('../src/main/composerDrafts')
+  }
+
+  it('brings back words, a file and a reply in the next launch', async () => {
+    const store = windowStore()
+    store.save(key, { text: 'half a thought', attachments: [picture], replyTo: { author: 'Furina', text: 'Earlier' } })
+    vi.advanceTimersByTime(1000)
+    await relaunch()
+    const next = windowStore()
+    expect(next.peek(key)).toEqual({ text: 'half a thought', attachments: [picture], replyTo: { author: 'Furina', text: 'Earlier' } })
+  })
+
+  it('sends a file’s bytes once, then names it by id', () => {
+    const sent: DraftChange[][] = []
+    const store = new DraftStore(12, { read: () => [], send: changes => sent.push(changes) })
+    store.save(key, { text: 'a', attachments: [picture], replyTo: null })
+    store.flush()
+    store.save(key, { text: 'ab', attachments: [picture], replyTo: null })
+    store.flush()
+    const first = sent[0]![0] as Extract<DraftChange, { kind: 'set' }>
+    const second = sent[1]![0] as Extract<DraftChange, { kind: 'set' }>
+    expect(first.draft.attachments[0]!.base64).toBe('AQID')
+    expect(second.draft.attachments[0]!.base64).toBeUndefined()
+  })
+
+  it('sends nothing for a draft put back as it was', () => {
+    const sent: DraftChange[][] = []
+    const store = new DraftStore(12, { read: () => [], send: changes => sent.push(changes) })
+    const draft = { text: 'kept', attachments: [picture], replyTo: null }
+    store.save(key, draft)
+    store.flush()
+    store.save(key, { ...draft })
+    store.save(other, { text: '', attachments: [], replyTo: null })
+    store.flush()
+    expect(sent).toHaveLength(1)
+  })
+
+  it('waits a second after the last change, and sends at once when the window goes', () => {
+    const sent: DraftChange[][] = []
+    const store = new DraftStore(12, { read: () => [], send: changes => sent.push(changes) })
+    store.save(key, { text: 'h', attachments: [], replyTo: null })
+    vi.advanceTimersByTime(500)
+    store.save(key, { text: 'hi', attachments: [], replyTo: null })
+    vi.advanceTimersByTime(500)
+    expect(sent).toEqual([])
+    store.flush()
+    expect(sent).toEqual([[{ kind: 'set', key, draft: { text: 'hi', attachments: [], replyTo: null } }]])
+  })
+
+  it('forgets a sent draft, and a signed-out host’s drafts and files, every window’s included', async () => {
+    const one = windowStore()
+    const two = windowStore()
+    one.save(key, { text: 'kept by one', attachments: [picture], replyTo: null })
+    two.save(other, { text: 'on two', attachments: [], replyTo: null })
+    one.flush()
+    two.flush()
+    main.flushComposerDrafts()
+    expect(readdirSync(files)).toHaveLength(1)
+    // The second window never had the first one's draft, and signs out of its host all the same.
+    two.dropHost('https://one')
+    main.flushComposerDrafts()
+    expect(readdirSync(files)).toHaveLength(0)
+    two.save(other, { text: '', attachments: [], replyTo: null })
+    two.flush()
+    main.flushComposerDrafts()
+    expect(existsSync(list)).toBe(false)
+    await relaunch()
+    expect(windowStore().size).toBe(0)
+  })
+
+  it('keeps a host’s drafts under its new address', async () => {
+    const store = windowStore()
+    store.save(key, { text: 'moving', attachments: [], replyTo: null })
+    store.moveHost('https://one', 'https://new')
+    await relaunch()
+    const moved = draftStoreKey('https://new', chatDraft('default', 's1'))
+    expect(windowStore().peek(moved)?.text).toBe('moving')
+    expect(windowStore().peek(key)).toBeNull()
+  })
+
+  it('leaves out a file whose copy is gone, and keeps only the 12 most recent', async () => {
+    const store = windowStore()
+    store.save(key, { text: 'with a file', attachments: [picture], replyTo: null })
+    for (let i = 0; i < 13; i++) store.save(`k${i}`, { text: `draft ${i}`, attachments: [], replyTo: null })
+    store.flush()
+    await relaunch()
+    const entries: StoredDraftEntry[] = main.composerDraftsForWindow()
+    expect(entries).toHaveLength(12)
+    expect(entries.map(e => e.key)).not.toContain(key)
+    // The evicted draft's file is let go at launch.
+    expect(existsSync(files) ? readdirSync(files) : []).toHaveLength(0)
+
+    const again = windowStore()
+    again.save(key, { text: '', attachments: [picture], replyTo: null })
+    again.flush()
+    main.flushComposerDrafts()
+    rmSync(files, { recursive: true, force: true })
+    expect(main.composerDraftsForWindow().find(e => e.key === key)).toBeUndefined()
+  })
+
+  it('sets a torn list aside and starts with none, keeping the files it names', async () => {
+    const store = windowStore()
+    store.save(key, { text: 'x', attachments: [picture], replyTo: null })
+    store.flush()
+    main.flushComposerDrafts()
+    const { writeFileSync } = await import('node:fs')
+    writeFileSync(list, '{"drafts":')
+    vi.resetModules()
+    main = await import('../src/main/composerDrafts')
+    expect(main.composerDraftsForWindow()).toEqual([])
+    expect(readFileSync(`${list}.corrupt`, 'utf8')).toBe('{"drafts":')
+    expect(readdirSync(files)).toHaveLength(1)
+  })
+})

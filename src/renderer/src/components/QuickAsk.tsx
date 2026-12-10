@@ -25,6 +25,7 @@ import { keepQuickAskPlace, keptQuickAskPlace, placeStillThere, type QuickAskPla
 import { measurePickerChip } from '../state/quickAskPicker'
 import { popOutRequest } from '../state/chatLineage'
 import { HeaderMenu, useHeaderMenu, type HeaderMenuItem } from './HeaderMenu'
+import { confirmGatewayRestart } from './HostActions'
 
 /**
  * The quick ask window: one field to ask Hermes something from anywhere,
@@ -292,6 +293,8 @@ function QuickChat({ status, onNew }: { status: ConnectionStatus; onNew: () => v
           return command(text, commands).then(outcome => {
             if (outcome.kind === 'new') onNew()
             else if (outcome.kind === 'prefill') setQuote(prefillRequest(outcome.text, 'Hermes'))
+            // Quick Ask has no Settings: it asks in place, as a chat window does.
+            else if (outcome.kind === 'restart') void confirmGatewayRestart(status.url ?? '')
             return outcome.kind !== 'unsent'
           })
         }}

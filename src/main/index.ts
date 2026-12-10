@@ -145,6 +145,8 @@ import { STALLED_CLOSE_CODE, STALLED_REASON, liveSendDecision } from './liveBack
 import { trustSystemRoots } from './systemRoots'
 import { naturalScroll, watchNavigateBack } from './navigateBack'
 import { flushStorageBackup, saveStorageBackup, storageBackup } from './storageBackup'
+import { changeComposerDrafts, composerDraftsForWindow, flushComposerDrafts } from './composerDrafts'
+import { cleanChanges } from '../shared/composerDrafts'
 import { checkForUpdates, downloadUpdate, installUpdate, setAutoUpdate, startUpdates, updateState } from './updates'
 import { applyOverlay, cleanCount, cleanImage, setAppBadge } from './appBadge'
 import { createDashboardWindow, readOpenDashboardWindows, writeOpenDashboardWindows } from './dashboardWindows'
@@ -976,6 +978,7 @@ function createWindow(): void {
   // and the storage copy is flushed while the process can still write it.
   window.on('session-end', () => {
     flushStorageBackup(true)
+    flushComposerDrafts(true)
     keepChatWindowsAtSessionEnd()
   })
   window.on('ready-to-show', () => {
@@ -1126,6 +1129,14 @@ function registerIpc(): void {
     event.returnValue = storageBackup()
   })
   ipcMain.on(IPC.saveStorage, (_event, backup: unknown) => saveStorageBackup(backup))
+  ipcMain.on(IPC.composerDrafts, event => {
+    try {
+      event.returnValue = composerDraftsForWindow()
+    } catch {
+      event.returnValue = []
+    }
+  })
+  ipcMain.on(IPC.changeComposerDrafts, (_event, changes: unknown) => changeComposerDrafts(cleanChanges(changes)))
   ipcMain.on(IPC.theme, event => {
     event.returnValue = themeChoice()
   })
@@ -2067,11 +2078,13 @@ if (!app.requestSingleInstanceLock()) {
   app.on('will-quit', () => {
     saveWindowPlaces()
     flushStorageBackup(true)
+    flushComposerDrafts(true)
   })
   app.on('before-quit', () => {
     quitting = true
     callNotices.closeAll()
     flushStorageBackup()
+    flushComposerDrafts()
     // Before the windows close, so each chat window is kept with its place (issue 931).
     keepChatWindowsForNextLaunch()
     saveWindowPlaces()

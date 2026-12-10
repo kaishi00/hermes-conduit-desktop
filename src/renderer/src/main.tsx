@@ -27,12 +27,16 @@ import { watchScrolling } from './state/scrollbars'
 import { installTooltips } from './state/tooltips'
 import { followChatWidth } from './state/chatWidth'
 import { keepStorageBackedUp } from './state/storageBackup'
+import { windowButtons } from './state/windowButtons'
 
 // Local storage goes to the main process's copy as it changes, so a launch that finds it empty gets it back.
 keepStorageBackedUp()
 setLanguage(window.conduit.language.resolved)
 document.documentElement.lang = window.conduit.language.resolved
 document.documentElement.dataset.platform = window.conduit.platform
+// macOS 27's larger traffic lights take more room above the rail (desktop issue 1576).
+const buttons = windowButtons(window.conduit.platform, window.conduit.systemVersion)
+if (buttons) document.documentElement.dataset.windowButtons = buttons
 applyStoredAppearance()
 applyStoredPluginTheme()
 applyStoredBackground()

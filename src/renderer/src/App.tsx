@@ -149,8 +149,8 @@ import type { QuoteRequest } from './state/quote'
 import { botChatResetRefused, looksLikeSlashCommand, offScreenCallRefusal, SEND_REFUSED } from './state/slash'
 import { UsagePage } from './components/UsagePage'
 import { ModelsPage } from './components/ModelsPage'
-import { HostActions } from './components/HostActions'
-import { hostReachable, updateBanner, useHostActions } from './state/hostActions'
+import { HostActions, confirmGatewayRestart } from './components/HostActions'
+import { hostReachable, onRestartAsked, askRestart, updateBanner, useHostActions } from './state/hostActions'
 import { ArtifactsPanel, type OtherStore } from './components/ArtifactsPanel'
 import { includedInAll, readLeftOut, soleBotInAll } from './state/profileGroups'
 import { CapabilitiesPage } from './components/CapabilitiesPage'
@@ -782,6 +782,19 @@ function Shell({
   }, [])
   // The Context panel's All usage: Settings opens on Usage.
   const [usageRequest, setUsageRequest] = useState<number | null>(null)
+  // `/restart` in a chat of this window: Settings opens on Connection, where Restart Gateway asks first and then shows how
+  // the restart goes, as the phone's Gateway sheet does (hermes-conduit issue 4292).
+  const [connectionRequest, setConnectionRequest] = useState<number | null>(null)
+  useEffect(
+    () =>
+      onRestartAsked(host => {
+        if (host !== status.url) return
+        setConnectionRequest(n => (n ?? 0) + 1)
+        setSection('settings')
+        void confirmGatewayRestart(host)
+      }),
+    [status.url]
+  )
   useEffect(
     () =>
       onUsageSettings(() => {
@@ -2435,6 +2448,10 @@ function Shell({
         if (outcome.kind === 'unsent') return false
         if (outcome.kind === 'new') return newChat()
         if (outcome.kind === 'model') setModelOpen(true)
+        if (outcome.kind === 'restart') {
+          askRestart(status.url ?? '')
+          return true
+        }
         if (outcome.kind === 'prefill') setQuote(prefillRequest(withoutMentionNote(outcome.text), botTitle))
         created = outcome.created
       } else {
@@ -4739,6 +4756,8 @@ function Shell({
             onStudioRequestTaken={() => setStudioRequest(null)}
             usageRequest={usageRequest}
             onUsageRequestTaken={() => setUsageRequest(null)}
+            connectionRequest={connectionRequest}
+            onConnectionRequestTaken={() => setConnectionRequest(null)}
             onNewChatWith={
               connected
                 ? draft => {
@@ -4911,6 +4930,8 @@ function Settings({
   onStudioRequestTaken,
   usageRequest,
   onUsageRequestTaken,
+  connectionRequest,
+  onConnectionRequestTaken,
   onNewChatWith,
   onOpensOn,
   opensHere
@@ -4955,6 +4976,9 @@ function Settings({
   /** The Context panel's All usage asked for Usage (hermes-conduit issue 3847). */
   usageRequest: number | null
   onUsageRequestTaken: () => void
+  /** `/restart` asked for Connection, where Restart Gateway is (hermes-conduit issue 4292). */
+  connectionRequest: number | null
+  onConnectionRequestTaken: () => void
   /** A new chat with `draft` in its composer, for the user to send (Try a test call, Have Hermes watch for this). */
   onNewChatWith?: (draft: string) => void
 }) {
@@ -5125,6 +5149,12 @@ function Settings({
     setPage('usage')
     onUsageRequestTaken()
   }, [usageRequest, onUsageRequestTaken])
+  useEffect(() => {
+    if (connectionRequest === null) return
+    setPluginPage(null)
+    setPage('connection')
+    onConnectionRequestTaken()
+  }, [connectionRequest, onConnectionRequestTaken])
   // A link into Models, taken once: it opens on that profile.
   const [modelsProfile, setModelsProfile] = useState<{ profile: string; n: number } | null>(null)
   useEffect(() => {

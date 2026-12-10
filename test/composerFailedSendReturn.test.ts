@@ -188,3 +188,26 @@ describe('a send that fails after its composer closed or was replaced (desktop#1
     act(() => again.root.unmount())
   })
 })
+
+describe('the draft on screen, kept as it changes (issue 4311)', () => {
+  it('is in the store while the composer still shows it, so a quit keeps it, and goes once it is sent', async () => {
+    const { host, root, sends } = setUp()
+    await mount(root, 'shown-1', sends)
+    expect(composerDrafts.peek(draftStoreKey('', 'shown-1'))).toBeNull()
+    await type(host, 'still typing')
+    expect(composerDrafts.peek(draftStoreKey('', 'shown-1'))?.text).toBe('still typing')
+    await send(host)
+    expect(composerDrafts.peek(draftStoreKey('', 'shown-1'))).toBeNull()
+    act(() => root.unmount())
+  })
+
+  it('never puts the words it leaves under the chat it opens', async () => {
+    const { host, root, sends } = setUp()
+    await mount(root, 'leave-1', sends)
+    await type(host, 'left here')
+    await mount(root, 'open-1', sends)
+    expect(composerDrafts.peek(draftStoreKey('', 'open-1'))).toBeNull()
+    expect(composerDrafts.peek(draftStoreKey('', 'leave-1'))?.text).toBe('left here')
+    act(() => root.unmount())
+  })
+})
