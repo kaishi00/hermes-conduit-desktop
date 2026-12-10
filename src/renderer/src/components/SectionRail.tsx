@@ -13,7 +13,7 @@ import {
   type RailLayout
 } from '../state/railSections'
 import { glyphs, sectionTitle, shortcutForSection } from '../state/shortcuts'
-import type { PluginNavItem } from '../plugins/contributions'
+import { closestPathMatch, type PluginNavItem } from '../plugins/contributions'
 import { $pluginRail, arrangePluginPages, movePluginPage, nudgePluginPage, setPluginPagePinned, setPluginRail, shownPluginPages } from '../plugins/railOrder'
 import { useValue } from '../plugins/sdk'
 import { PluginBarButton } from './PluginBarButton'
@@ -92,9 +92,7 @@ export function SectionRail({
   // Plugin pages sort among themselves under the sections, and pin and unpin like them (plugins/railOrder.ts).
   const pluginRail = useValue($pluginRail)
   // The open page is the one whose path the open route sits under most closely, as routes are matched.
-  const openPage = activePluginPath
-    ? pluginPages.filter(page => activePluginPath === page.path || activePluginPath.startsWith(`${page.path}/`)).sort((a, b) => b.path.length - a.path.length)[0]
-    : undefined
+  const openPage = activePluginPath ? closestPathMatch(pluginPages, activePluginPath, page => page.path) : null
   const pageOpen = (page: PluginNavItem) => page.id === openPage?.id
   const allPluginPages = arrangePluginPages(pluginPages, pluginRail)
   const presentPluginIds = allPluginPages.map(page => page.id)

@@ -67,7 +67,9 @@ export function movePluginPage(rail: PluginRail, present: readonly string[], fro
   const full = [...rail.order, ...present.filter(id => !rail.order.includes(id))]
   const without = full.filter(id => id !== from)
   const index = without.indexOf(target) + (position === 'after' ? 1 : 0)
-  return { ...rail, order: [...without.slice(0, index), from, ...without.slice(index)] }
+  const order = [...without.slice(0, index), from, ...without.slice(index)]
+  // A move that changes nothing keeps the same rail, so nothing is stored again.
+  return order.length === rail.order.length && order.every((id, i) => id === rail.order[i]) ? rail : { ...rail, order }
 }
 
 /** One step up (-1) or down (1) past its neighbour among the shown buttons; the same rail when it can't move. */
