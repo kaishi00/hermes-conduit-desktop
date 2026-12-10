@@ -178,6 +178,7 @@ describe('a send waiting on a plugin', () => {
     await type(element, 'third')
     await send(element)
     expect(readings.map(each => each.text)).toEqual(['first', 'second', 'third'])
+    await answer(readings[2]!, { text: 'third' })
     act(() => root.unmount())
   })
 })

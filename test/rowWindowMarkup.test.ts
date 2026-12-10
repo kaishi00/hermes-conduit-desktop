@@ -114,7 +114,7 @@ describe('a thought under Open thinking (issue 4257)', () => {
     const queued = { kind: 'user', key: 'u3', text: 'And then this', pending: true }
     expect(opened(draw([user, thought, steer, queued, reply], true, 'running')), 'a steer or a queued prompt is still the same turn').toBe(true)
     expect(opened(draw([user, thought], false, 'running')), 'folds once the turn is done').toBe(false)
-    folds.rememberFold(folds.foldChatKey(undefined, 'c1'), folds.thoughtFoldKeys('r1', 'Searching first'), false)
+    folds.rememberFold(folds.foldChatKey(undefined, 'c1'), folds.thoughtFoldKeys({ key: 'r1', text: 'Searching first' }), false)
     expect(opened(draw([user, thought], false, 'always')), 'the reader closed it').toBe(false)
   })
 })
@@ -214,9 +214,9 @@ describe('a run or card folded by hand (foldChoices)', () => {
     const folds = await import('../src/renderer/src/state/foldChoices')
     const chat = folds.foldChatKey('default', 'chat-a')
     // Opened live as t-3; history reads it back as row-41-r, its words trimmed.
-    folds.noteFoldToggle(chat, folds.thoughtFoldKeys('t-3', 'Check the config first.\n'), true, false)
-    expect(folds.foldChoice(chat, folds.thoughtFoldKeys('row-41-r', 'Check the config first.'))).toBe(true)
-    expect(folds.foldChoice(chat, folds.thoughtFoldKeys('row-42-r', 'Something else.'))).toBeUndefined()
+    folds.noteFoldToggle(chat, folds.thoughtFoldKeys({ key: 't-3', text: 'Check the config first.\n' }), true, false)
+    expect(folds.foldChoice(chat, folds.thoughtFoldKeys({ key: 'row-41-r', text: 'Check the config first.' }))).toBe(true)
+    expect(folds.foldChoice(chat, folds.thoughtFoldKeys({ key: 'row-42-r', text: 'Something else.' }))).toBeUndefined()
     // After /undo a new card can take an old card's row key: a card with its own call id never reads it.
     folds.rememberFold(chat, folds.foldKeys('row-7', 'functions.run:0'), false)
     expect(folds.foldChoice(chat, folds.foldKeys('row-7', 'call_newcall123456'))).toBeUndefined()

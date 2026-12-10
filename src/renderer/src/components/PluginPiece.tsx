@@ -7,7 +7,11 @@
 import { Component, type ReactNode } from 'react'
 import { t } from '@shared/i18n'
 
-export class PluginBoundary extends Component<{ name: string; what?: string; children: ReactNode }, { error: Error | null }> {
+/**
+ * `inline` is for a piece drawn inside a control (a bar item's label or icon): its notice is a mark with the message as
+ * its tooltip, since a Try again button can't sit inside another button.
+ */
+export class PluginBoundary extends Component<{ name: string; what?: string; inline?: boolean; children: ReactNode }, { error: Error | null }> {
   state = { error: null as Error | null }
   static getDerivedStateFromError(error: Error) {
     return { error }
@@ -17,6 +21,10 @@ export class PluginBoundary extends Component<{ name: string; what?: string; chi
   }
   render() {
     if (!this.state.error) return this.props.children
+    if (this.props.inline)
+      return (
+        <span className="hp-state-inline codicon codicon-warning" title={`${t('This part of the {name} plugin stopped working', { name: this.props.name })}: ${this.state.error.message}`} />
+      )
     return (
       <div className="hp-state hp-state-error" role="alert">
         <div className="hp-state-title">{t('This part of the {name} plugin stopped working', { name: this.props.name })}</div>

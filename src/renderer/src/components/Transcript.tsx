@@ -19,7 +19,7 @@ import { atEnd, keepEndInView } from '../state/scrollEnd'
 import { chatPlaces, type ChatPlace } from '../state/chatPlaces'
 import { heldStart, nearTop, olderStart, registerRowOpener, rowElement, rowIndex, rowKey, rowWindow, scrollStep, showLatest, startAt } from '../state/rowWindow'
 import { WorkLinkCard, WorkLinks } from './WorkLinkCard'
-import { linkNamedRefs, linkSessionRefs, splitWorkLinks } from '../state/workLinks'
+import { linkNamedRefs, linkSessionRefs, splitWorkLinks, workLinkTarget } from '../state/workLinks'
 import { Markdown, StreamingMarkdown } from './Markdown'
 import { useCronReportsOpenInFull } from '../state/cronReports'
 import { GatewayPicture, PictureGallery, PictureImage, PictureMosaic, PictureProfile, gatewaySource, pictureFrom, useGatewaySources } from './Picture'
@@ -603,7 +603,7 @@ export const Reply = memo(function Reply({
   // Its links to its work become cards under it, and Hermes' references to chats links to them (workLinks).
   const links = useContext(WorkLinks)
   // Only where a card can open its chat: elsewhere (a chat beside, a window, a room) the reply stays as written.
-  const split = useMemo(() => (links ? splitWorkLinks(text) : null), [text, links])
+  const split = useMemo(() => (links ? splitWorkLinks(text, link => workLinkTarget(link, links.item(link.ref))) : null), [text, links])
   const shown = useMemo(() => {
     const words = split ? split.text : text
     if (!links) return words
@@ -1084,8 +1084,8 @@ const Item = memo(function Item({
       return (
         <details
           className="thinking"
-          open={foldChoice(foldChat, thoughtFoldKeys(item.key, item.streaming ? '' : item.text)) ?? opens}
-          onToggle={e => noteFoldToggle(foldChat, thoughtFoldKeys(item.key, item.streaming ? '' : item.text), e.currentTarget.open, opens)}
+          open={foldChoice(foldChat, thoughtFoldKeys(item)) ?? opens}
+          onToggle={e => noteFoldToggle(foldChat, thoughtFoldKeys(item), e.currentTarget.open, opens)}
         >
           <summary>
             <Icon name="chats" />
@@ -1256,7 +1256,7 @@ export function StepRun({
   }, [foldKeyText])
   // A thought opened while it streamed is kept by its row key alone; settled in a folded run its card
   // isn't drawn to move the pick to its words, so the run does.
-  for (const item of row.items) if (item.kind === 'thinking') foldChoice(foldChat, thoughtFoldKeys(item.key, item.streaming ? '' : item.text))
+  for (const item of row.items) if (item.kind === 'thinking') foldChoice(foldChat, thoughtFoldKeys(item))
   const thoughts = row.items.some(i => i.kind === 'thinking')
   const open = choice ?? ((live && openWhileRunning) || expandTools || (thoughts && opensThought(openThinking, thinkingLive)))
   const count = t('{count} steps', { count: String(row.items.length) })

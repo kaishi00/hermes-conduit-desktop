@@ -13,5 +13,18 @@ export function isRuntimeGone(error: unknown): boolean {
   return typeof e?.message === 'string' && /session not found/i.test(e.message)
 }
 
+/**
+ * Whether Hermes refused a turn because this connection hasn't opened the chat: the session
+ * authority takes a turn only from a connection that resumed it, and a new socket after a
+ * reconnect hasn't (`permission_denied`, which Hermes 0.23.6 logs as `field=subscription
+ * detail=resume required`). Nothing was admitted, so once this connection has resumed the chat
+ * the message goes once more, as the phone does (notifier#1433).
+ */
+export function asksForResume(error: unknown): boolean {
+  const e = error as { reason?: unknown; message?: unknown } | null
+  if (e?.reason === 'permission_denied') return true
+  return typeof e?.message === 'string' && /^permission_denied\b/.test(e.message)
+}
+
 /** Hermes `session not found` on opening a chat: the chat has no stored row or live runtime left. */
 export const chatGoneLine = (): string => t('This chat is no longer on your Hermes host.')
