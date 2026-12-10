@@ -91,8 +91,13 @@ export function SectionRail({
   const shown = shownRailSections(layout, activeSection).filter(section => offered(section) || activeSection === section)
   // Plugin pages sort among themselves under the sections, and pin and unpin like them (plugins/railOrder.ts).
   const pluginRail = useValue($pluginRail)
-  const pageOpen = (page: PluginNavItem) => activePluginPath === page.path || !!activePluginPath?.startsWith(`${page.path}/`)
+  // The open page is the one whose path the open route sits under most closely, as routes are matched.
+  const openPage = activePluginPath
+    ? pluginPages.filter(page => activePluginPath === page.path || activePluginPath.startsWith(`${page.path}/`)).sort((a, b) => b.path.length - a.path.length)[0]
+    : undefined
+  const pageOpen = (page: PluginNavItem) => page.id === openPage?.id
   const allPluginPages = arrangePluginPages(pluginPages, pluginRail)
+  const presentPluginIds = allPluginPages.map(page => page.id)
   const shownPlugins = shownPluginPages(pluginPages, pluginRail, pageOpen)
   const shownPluginIds = shownPlugins.map(page => page.id)
   const pluginHidden = new Set(pluginRail.hidden)
@@ -161,6 +166,7 @@ export function SectionRail({
 
 
   const settingsKey = glyphs('settings', mac)
+  const menuPluginPage = menu?.plugin ? allPluginPages.find(page => page.id === menu.plugin) : undefined
   const customized = !isDefaultRailLayout(layout) || pluginRail.order.length > 0 || pluginRail.hidden.length > 0
 
   return (
@@ -229,7 +235,7 @@ export function SectionRail({
         {shownPlugins.length ? (
           <SortableList ids={shownPluginIds} modifiers={[onlyVertical]} onStart={() => setMenu(null)} onMove={event => {
             const drop = droppedBeside(shownPluginIds, event)
-            if (drop) setPluginRail(movePluginPage(pluginRail, shownPluginIds, drop.from, drop.target, drop.position))
+            if (drop) setPluginRail(movePluginPage(pluginRail, presentPluginIds, drop.from, drop.target, drop.position))
           }}>
             <div className="rail-sections rail-plugins" role="group" aria-label={t('Plugin pages')}>
               {shownPlugins.map(page => (
@@ -283,21 +289,19 @@ export function SectionRail({
             top: menuPos?.top ?? Math.max(8, Math.min(menu.y, window.innerHeight - 288))
           }}
         >
-          {menu.plugin && allPluginPages.some(page => page.id === menu.plugin) ? (
+          {menuPluginPage ? (
             <>
               <button
                 role="menuitem"
                 onClick={() => {
-                  setPluginRail(setPluginPagePinned(pluginRail, menu.plugin!, pluginHidden.has(menu.plugin!)))
+                  setPluginRail(setPluginPagePinned(pluginRail, menuPluginPage.id, pluginHidden.has(menuPluginPage.id)))
                   finishMenu()
                 }}
               >
-                {pluginHidden.has(menu.plugin)
-                  ? t('Pin {name}', { name: allPluginPages.find(page => page.id === menu.plugin)?.label ?? '' })
-                  : t('Unpin {name}', { name: allPluginPages.find(page => page.id === menu.plugin)?.label ?? '' })}
+                {pluginHidden.has(menuPluginPage.id) ? t('Pin {name}', { name: menuPluginPage.label }) : t('Unpin {name}', { name: menuPluginPage.label })}
               </button>
               {([-1, 1] as const).map(by => {
-                const next = nudgePluginPage(pluginRail, shownPluginIds, menu.plugin!, by)
+                const next = nudgePluginPage(pluginRail, shownPluginIds, presentPluginIds, menuPluginPage.id, by)
                 return (
                   <button
                     key={by}
