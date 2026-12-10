@@ -35,7 +35,7 @@ function take(target: BarItem | BarMenuLine, shiftKey: boolean): void {
 function Given({ item, what, children }: { item: BarItem; what: string; children: unknown }) {
   if (children == null || children === false) return null
   return (
-    <PluginBoundary name={item.pluginId} what={what}>
+    <PluginBoundary name={item.pluginId} what={what} inline>
       {children as ReactNode}
     </PluginBoundary>
   )
