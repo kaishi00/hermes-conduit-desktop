@@ -98,5 +98,9 @@ describe('cards made for Hermes Desktop', () => {
     const fenced = '<details>\n<summary>More</summary>\n```\n::richui{id="x"}\n```\n</details>'
     expect(html(fenced)).not.toContain('desktop-card')
     expect(withSpokenCards(fenced)).toBe(fenced)
+    // A fold inside a list item keeps the reply's own prefixes, so the card is said there too.
+    const listed = '- item\n  <details>\n  ::richui{id="x"}\n  </details>'
+    expect(html(listed)).toContain('desktop-card')
+    expect(withSpokenCards(listed)).toBe('- item\n  <details>\n  (There’s a card here for Hermes Desktop.)\n  </details>')
   })
 })

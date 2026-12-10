@@ -147,21 +147,25 @@ export function withSpokenCards(markdown: string): string {
 type SpokenNode = { type: string; value?: string; children?: SpokenNode[]; position?: { start: { offset?: number | undefined }; end: { offset?: number | undefined } } }
 
 /** A `<details>` fold opened and closed in one HTML block: the drawing sets its tag lines apart and reads what's between. */
-const FOLD_OPEN = /^<details\b[^>\n]*>[ \t]*(?:\r?\n)?/i
+const FOLD_OPEN = /^ {0,3}<details\b[^>\n]*>[ \t]*(?:\r?\n)?/i
 const FOLD_CLOSE = /<\/details[ \t]*>[ \t]*$/i
 
 /**
  * A fold's own words: `withFoldsApart` puts a blank line around its tag lines before the drawing parses the reply, so a
- * line between them is Markdown there and a directive on it is a card. Read again here with its tag lines blanked (the
- * same length, so the offsets still count), which keeps its own code and quotes counting as the drawing counts them.
+ * line between them is Markdown there and a directive on it is a card. Read again here from the reply's own lines (a
+ * list item's continuation keeps the prefix it has there), with its tag lines blanked at the same length, so every
+ * offset still counts and its own code and quotes count as the drawing counts them.
  */
-function foldWords(node: SpokenNode, found: [number, number][], depth: number): void {
-  const value = node.value ?? ''
+function foldWords(node: SpokenNode, source: string, found: [number, number][], depth: number): void {
   const start = node.position?.start.offset
-  const open = FOLD_OPEN.exec(value)
-  const close = FOLD_CLOSE.exec(value)
-  if (typeof start !== 'number' || !open || !close || close.index < open[0].length) return
-  const inner = value.slice(open[0].length, close.index)
+  const end = node.position?.end.offset
+  if (typeof start !== 'number' || typeof end !== 'number') return
+  // The block as the reply has it: an HTML node's `value` drops a container's prefix from its continuation lines.
+  const block = source.slice(start, end)
+  const open = FOLD_OPEN.exec(block)
+  const close = FOLD_CLOSE.exec(block)
+  if (!open || !close || close.index < open[0].length) return
+  const inner = block.slice(open[0].length, close.index)
   const innerAt = start + open[0].length
   // A tag line (`<summary>…`) starts an HTML block that would swallow the lines after it: blank it, keeping every offset.
   const words = inner
@@ -180,7 +184,7 @@ function spokenWords(markdown: string, depth = 0): [number, number][] {
     if (!node.children || KEEPS_TEXT.has(node.type)) return
     for (const child of node.children) {
       if (child.type === 'html') {
-        foldWords(child, found, depth)
+        foldWords(child, markdown, found, depth)
         continue
       }
       if (child.type !== 'text') {
