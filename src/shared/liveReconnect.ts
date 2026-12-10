@@ -23,7 +23,8 @@ export const isStalledClose = (code: number | undefined, reason: string | undefi
  * Qwen's close of a session that went 300 s without activity (1007 with
  * `response_idle_timeout`, issue 4307): a new session fixes it.
  */
-export const isIdleClose = (reason: string | undefined) => /response_idle_timeout|no response was generated/i.test(reason ?? '')
+export const isIdleClose = (code: number | undefined, reason: string | undefined) =>
+  code === 1007 && /response_idle_timeout|no response was generated/i.test(reason ?? '')
 
 /**
  * A close a retry can't change, as on the phone: a frame the server
@@ -34,7 +35,7 @@ export const isIdleClose = (reason: string | undefined) => /response_idle_timeou
  */
 export function isRefusalClose(code: number | undefined, reason?: string): boolean {
   if (code === undefined) return false
-  if (isStalledClose(code, reason) || isIdleClose(reason)) return false
+  if (isStalledClose(code, reason) || isIdleClose(code, reason)) return false
   if (code === 4502) return false
   return [1003, 1007, 1008, 1009].includes(code) || (code >= 4000 && code <= 4999)
 }
