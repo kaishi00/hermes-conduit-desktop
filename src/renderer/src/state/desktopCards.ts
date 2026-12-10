@@ -16,7 +16,7 @@
 import { gateway } from '../gateway'
 import { t } from '../../../shared/i18n'
 import { PULSE_ADDED, pulseAdded } from './pulseAdded'
-import { setsFoldApart } from './htmlInReplies'
+import { foldTagLines } from './htmlInReplies'
 import { replyMarkdownAsWritten } from './replyMarkdown'
 import { $directiveClaims, hermesDirectives } from '../plugins/directives'
 
@@ -153,16 +153,19 @@ type SpokenNode = { type: string; value?: string; children?: SpokenNode[]; posit
  * a card. Read from the block's own lines at the node's range (an HTML node's `value` drops a container's prefix from
  * its continuation lines, while its position still counts them), with every HTML tag blanked at the same length, so
  * every offset still counts and the block's own code and quotes count as the drawing counts them. A block the rewrite
- * leaves alone — a `<div>` page that merely mentions `<details>` in its prose — stays raw HTML in the drawing, which
- * keeps the directive as its text, so it is read as written here too. The rewrite decides a fold over the whole reply,
- * so a `</details>` ending a line after the block can make a prose-bodied opening on its first line a fold.
+ * sets no line apart in — a `<div>` page that merely mentions `<details>` in its prose — stays raw HTML in the
+ * drawing, which keeps the directive as its text, so it is read as written here too.
  */
-function foldWords(node: SpokenNode, source: string, found: [number, number][], depth: number): void {
+function foldWords(node: SpokenNode, source: string, apart: Set<number>, found: [number, number][], depth: number): void {
   const start = node.position?.start.offset
   const end = node.position?.end.offset
   if (typeof start !== 'number' || typeof end !== 'number') return
   const block = source.slice(start, end)
-  if (!setsFoldApart(block, /<\/details[ \t]*>[ \t]*$/im.test(source.slice(end)))) return
+  const first = source.slice(0, start).split('\n').length - 1
+  const lines = block.split('\n').length
+  let changed = false
+  for (let line = first; line < first + lines && !changed; line++) changed = apart.has(line)
+  if (!changed) return
   const words = block.replace(/<[^>\n]*>/g, tag => ' '.repeat(tag.length))
   for (const [from, to] of spokenWords(words, depth + 1)) found.push([from + start, to + start])
 }
@@ -171,12 +174,13 @@ function foldWords(node: SpokenNode, source: string, found: [number, number][], 
 function spokenWords(markdown: string, depth = 0): [number, number][] {
   // Only a reply with a directive in it has anything to say as a card: most replies parse nothing here.
   if (!markdown.includes('::') || depth > 3) return []
+  const apart = foldTagLines(markdown)
   const found: [number, number][] = []
   const walk = (node: SpokenNode) => {
     if (!node.children || KEEPS_TEXT.has(node.type)) return
     for (const child of node.children) {
       if (child.type === 'html') {
-        foldWords(child, markdown, found, depth)
+        foldWords(child, markdown, apart, found, depth)
         continue
       }
       if (child.type !== 'text') {

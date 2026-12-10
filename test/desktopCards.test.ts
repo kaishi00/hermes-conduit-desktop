@@ -116,5 +116,13 @@ describe('cards made for Hermes Desktop', () => {
     const prose = '<details>Click\n::richui{id="x"}\n\n</details>'
     expect(html(prose)).toContain('desktop-card')
     expect(withSpokenCards(prose)).toBe('<details>Click\n(There’s a card here for Hermes Desktop.)\n\n</details>')
+    // A `</details>` sharing its line with the directive closes the fold, so the drawing draws the card and speech says it.
+    const gluedClose = '<details>Click\n::richui{id="x"} </details>'
+    expect(html(gluedClose)).toContain('desktop-card')
+    expect(withSpokenCards(gluedClose)).toBe('<details>Click\n(There’s a card here for Hermes Desktop.) </details>')
+    // A `</details>` inside a fence closes nothing: the block stays raw HTML and the directive is its text.
+    const fencedClose = '<details>Click\n::richui{id="x"}\n\n```\n</details>\n```'
+    expect(html(fencedClose)).not.toContain('desktop-card')
+    expect(withSpokenCards(fencedClose)).toBe(fencedClose)
   })
 })

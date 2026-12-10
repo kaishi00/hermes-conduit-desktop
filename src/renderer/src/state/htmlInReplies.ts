@@ -458,20 +458,6 @@ export function commentLines(lines: readonly string[]): boolean[] {
 }
 
 /**
- * Whether `withFoldsApart` sets one of a block's own lines apart: a line starting with `<details>` that `opensFold`
- * accepts — with `closedLater`, whether a `</details>` closing a fold follows it in the reply, which is what the
- * drawing asks over the whole reply — or a fold's own tag line. A block whose lines it leaves alone stays raw HTML in
- * the drawing, so a directive in it is its text, not a card.
- */
-export function setsFoldApart(block: string, closedLater: boolean): boolean {
-  return block.split('\n').some(line => {
-    const opening = FOLD_OPENING_START.exec(line)
-    if (opening && opensFold(opening, closedLater)) return true
-    return FOLD_LINE.test(line)
-  })
-}
-
-/**
  * Whether `text` ends in a `</details>` that closes a fold: one ending the line, outside a comment still streaming
  * in (`Body <!-- </details>` waits for its `-->`, hermes-conduit#3388). A `</details>` ending the line can't be in a
  * code span, which would end after it, and one after a finished comment still closes.
@@ -500,15 +486,31 @@ function opensFold(opening: RegExpExecArray, closedLater: boolean): boolean {
 }
 
 /**
+ * The lines `withFoldsApart` sets apart, by index in `text`: a fold's own tag lines, decided with the reply's own
+ * lookahead, code and comments — exactly when the drawing turns what lies between them into Markdown. A block with
+ * none of them stays raw HTML there, so a directive in it is its text, not a card.
+ */
+export function foldTagLines(text: string): Set<number> {
+  const apart = new Set<number>()
+  foldsApart(text, apart)
+  return apart
+}
+
+/**
  * A fold's own lines (`<details>`, its `<summary>`, `</details>`) set apart by blank lines, so Markdown reads
  * each as a tag of its own and what's between as Markdown, however compactly the reply wrote it.
  */
 export function withFoldsApart(text: string): string {
+  return foldsApart(text)
+}
+
+function foldsApart(text: string, apart?: Set<number>): string {
   if (!/<\/?details\b/i.test(text)) return text
   const out: string[] = []
   let fence: string | null = null
   let depth = 0
-  const own = (line: string) => {
+  const own = (line: string, index: number) => {
+    apart?.add(index)
     if (out.length && out[out.length - 1]!.trim()) out.push('')
     out.push(line.trim(), '')
   }
@@ -560,7 +562,7 @@ export function withFoldsApart(text: string): string {
     if (opening && !opensFold(opening, closedAfter[index]!)) opening = null
     let rest = line
     if (opening) {
-      own(opening[1]!)
+      own(opening[1]!, index)
       depth++
       rest = opening[3]!
       if (!rest.trim()) continue
@@ -568,13 +570,13 @@ export function withFoldsApart(text: string): string {
     const closing = depth > 0 && closesFold(rest) ? FOLD_CLOSING_END.exec(rest) : null
     if (closing) {
       if (closing[1]!.trim()) out.push(closing[1]!)
-      own('</details>')
+      own('</details>', index)
       depth--
       continue
     }
     if (!opening && FOLD_LINE.test(rest)) {
       if (/^ {0,3}<\/details/i.test(rest)) depth = Math.max(0, depth - 1)
-      own(rest)
+      own(rest, index)
       continue
     }
     out.push(rest)
