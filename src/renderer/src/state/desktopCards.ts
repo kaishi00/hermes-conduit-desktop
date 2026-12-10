@@ -16,6 +16,7 @@
 import { gateway } from '../gateway'
 import { t } from '../../../shared/i18n'
 import { PULSE_ADDED, pulseAdded } from './pulseAdded'
+import { hermesDirectives } from '../plugins/directives'
 
 export interface Directive {
   name: string
@@ -133,7 +134,21 @@ type Node = { type: string; value?: string; children?: Node[]; data?: Record<str
 /** Never cards: a quote is an example and a table cell is table text. */
 const KEEPS_TEXT = new Set(['blockquote', 'tableCell', 'link', 'linkReference'])
 
-/** The remark step: a directive in a text node becomes a `desktop-card` element, the Pulse line a `pulse-added` one, and the board line goes. */
+/**
+ * Text with the other shapes Hermes Desktop reads as a directive (`::name` alone, empty or single-quoted braces) as
+ * `plugin-directive` elements: drawn by the plugin that claims the name, else as the text they are.
+ */
+function pluginDirectives(text: string): Node[] {
+  const parts = hermesDirectives(text)
+  if (!parts) return [{ type: 'text', value: text }]
+  return parts.map(part =>
+    typeof part === 'string'
+      ? { type: 'text', value: part }
+      : { type: 'pluginDirective', data: { hName: 'plugin-directive', hProperties: { dataName: part.name, dataSource: part.source } } }
+  )
+}
+
+/** The remark step: a directive in a text node becomes a `desktop-card` element (or a `plugin-directive` one, above), the Pulse line a `pulse-added` one, and the board line goes. */
 export function remarkDesktopCards() {
   const walk = (node: Node) => {
     if (!node.children || KEEPS_TEXT.has(node.type)) return
@@ -145,7 +160,7 @@ export function remarkDesktopCards() {
         continue
       }
       for (const part of segments(child.value)) {
-        if (typeof part === 'string') next.push({ type: 'text', value: part })
+        if (typeof part === 'string') next.push(...pluginDirectives(part))
         else if (isPulseLine(part)) {
           const added = pulseAdded(part.attributes)!
           next.push({ type: 'pulseAdded', data: { hName: 'pulse-added', hProperties: { dataAt: added.at ? String(added.at) : '', dataError: added.error ?? '' } } })

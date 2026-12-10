@@ -117,4 +117,17 @@ describe("the rail's Plugin items button", () => {
     expect(bad.querySelector('.plugin-bar-row button')).toBeNull()
     quiet.mockRestore()
   })
+
+  it("reads out a broken icon's mark, and tries again when the plugin hands over a new icon", async () => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {})
+    await set([item('a:bad', 'statusBar.left', { label: 'Bad', icon: { notAnElement: true } })])
+    await click(button()!)
+    const mark = () => element.querySelector('[data-plugin-bar-item="a:bad"] .hp-state-inline')
+    expect(mark()?.getAttribute('role')).toBe('img')
+    expect(mark()?.closest('[aria-hidden="true"]')).toBeNull()
+    await set([item('a:bad', 'statusBar.left', { label: 'Bad', icon: 'Fixed' })])
+    expect(mark()).toBeNull()
+    expect(element.querySelector('[data-plugin-bar-item="a:bad"] .plugin-bar-icon [aria-hidden="true"]')?.textContent).toBe('Fixed')
+    quiet.mockRestore()
+  })
 })

@@ -26,6 +26,7 @@ import { $contributions, ROUTES_AREA, SIDEBAR_NAV_AREA, type Contribution } from
 import { paneVisibility } from './panes'
 import { COMPOSER_ATTACHMENTS_AREA, COMPOSER_MIDDLEWARE_AREA, COMPOSER_SLOTS, composerArea } from './composerPieces'
 import { SETTINGS_PLUGINS_AREA, pluginSettingsHref } from './settingsPages'
+import { TRANSCRIPT_DIRECTIVE_AREA } from './directives'
 import { $pluginTheme, $themeChoice, chooseThemeMode, choosePluginTheme, clearThemePreview, isDarkColor, listedThemes, previewOwnLook, previewPluginTheme, THEMES_AREA, type PluginTheme } from './themes'
 
 // --- areas ---------------------------------------------------------------------
@@ -36,8 +37,7 @@ export const SIDEBAR_NAV_PREFS_AREA = 'sidebarNav.prefs'
 export const STATUSBAR_AREAS = { left: 'statusBar.left', right: 'statusBar.right' } as const
 export const TITLEBAR_AREAS = { center: 'titleBar.center', left: 'titleBar.left', right: 'titleBar.right' } as const
 export const WORKSPACE_PAGE_HEADER_AREA = 'workspace.pageHeader'
-export { PALETTE_AREA, KEYBINDS_AREA, THEMES_AREA }
-export const TRANSCRIPT_DIRECTIVE_AREA = 'transcript.directive'
+export { PALETTE_AREA, KEYBINDS_AREA, THEMES_AREA, TRANSCRIPT_DIRECTIVE_AREA }
 export const TOOL_MEDIA_RENDERER_AREA = 'transcript.toolMedia'
 export { SETTINGS_PLUGINS_AREA, pluginSettingsHref }
 export const MODEL_MENU_ROW_AREA = 'modelMenu.row'
@@ -60,7 +60,7 @@ export const SESSION_ROW_AREAS = { leading: 'sessionRow.leading', trailing: 'ses
 export const KANBAN_CARD_AREAS = { badges: 'kanban.card.badges' } as const
 
 /** The areas Conduit draws today; a contribution to any other is kept and listed as not shown yet. */
-export const DRAWN_AREAS: ReadonlySet<string> = new Set([ROUTES_AREA, SIDEBAR_NAV_AREA, THEMES_AREA, PALETTE_AREA, KEYBINDS_AREA, SETTINGS_PLUGINS_AREA, APPEARANCE_AREAS.extra, ...Object.values(STATUSBAR_AREAS), ...Object.values(TITLEBAR_AREAS), PANES_AREA, ...COMPOSER_SLOTS.map(composerArea), COMPOSER_MIDDLEWARE_AREA, COMPOSER_ATTACHMENTS_AREA, ...Object.values(SESSION_ROW_AREAS)])
+export const DRAWN_AREAS: ReadonlySet<string> = new Set([ROUTES_AREA, SIDEBAR_NAV_AREA, THEMES_AREA, PALETTE_AREA, KEYBINDS_AREA, SETTINGS_PLUGINS_AREA, APPEARANCE_AREAS.extra, ...Object.values(STATUSBAR_AREAS), ...Object.values(TITLEBAR_AREAS), PANES_AREA, ...COMPOSER_SLOTS.map(composerArea), COMPOSER_MIDDLEWARE_AREA, COMPOSER_ATTACHMENTS_AREA, ...Object.values(SESSION_ROW_AREAS), TRANSCRIPT_DIRECTIVE_AREA])
 
 // --- state -----------------------------------------------------------------------
 

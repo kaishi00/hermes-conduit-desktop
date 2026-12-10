@@ -32,11 +32,11 @@ function take(target: BarItem | BarMenuLine, shiftKey: boolean): void {
 }
 
 /** Something a plugin handed over to be drawn (a label, an icon), with a throw caught in place. */
-function Given({ item, what, children }: { item: BarItem; what: string; children: unknown }) {
+function Given({ item, what, decorative, children }: { item: BarItem; what: string; /** Hidden from screen readers; its warning mark, when it throws, is not. */ decorative?: boolean; children: unknown }) {
   if (children == null || children === false) return null
   return (
-    <PluginBoundary name={item.pluginId} what={what} inline>
-      {children as ReactNode}
+    <PluginBoundary name={item.pluginId} what={what} inline resetOn={children}>
+      {decorative ? <span aria-hidden="true">{children as ReactNode}</span> : (children as ReactNode)}
     </PluginBoundary>
   )
 }
@@ -58,8 +58,8 @@ function Row({ item, shown, close }: { item: BarItem; shown: boolean; close: () 
   return (
     <div className="hp-surface plugin-bar-item" data-plugin-bar-item={item.key}>
       <button className="plugin-bar-row" title={item.title || undefined} disabled={item.disabled || (!more && !stepOf(item))} aria-expanded={more ? open : undefined} onClick={event => pick(event.shiftKey)}>
-        <span className="plugin-bar-icon" aria-hidden="true">
-          <Given item={item} what="its bar item's icon">
+        <span className="plugin-bar-icon">
+          <Given item={item} what="its bar item's icon" decorative>
             {item.icon}
           </Given>
         </span>

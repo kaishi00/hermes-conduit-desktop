@@ -13,6 +13,7 @@ import { withMathMarked } from '../state/replyMath'
 import { rememberSvgBlockView, svgBlockView, svgPicture } from '../state/svgReply'
 import { rehypeTextDirection } from '../state/textDirection'
 import { DesktopCard } from './DesktopCard'
+import { PluginDirective } from './PluginDirective'
 import { pulseAddedText } from '../state/pulseAdded'
 import { isMermaidClass, MermaidDiagram } from './MermaidDiagram'
 import { PictureImage, PictureMosaic, pictureFrom } from './Picture'
@@ -378,7 +379,16 @@ const components: Components = {
   ...({
     'desktop-card': ({ node }: { node?: { properties?: Record<string, unknown> } }) => {
       const p = node?.properties ?? {}
-      return <DesktopCard name={String(p.dataName ?? '')} source={String(p.dataSource ?? '')} id={String(p.dataId ?? '')} />
+      const name = String(p.dataName ?? '')
+      const source = String(p.dataSource ?? '')
+      // A plugin that is on and claims the name draws it (PluginDirective); else the card.
+      return <PluginDirective name={name} source={source} fallback={<DesktopCard name={name} source={source} id={String(p.dataId ?? '')} />} />
+    },
+    // Another shape Hermes Desktop reads as a directive: the claiming plugin draws it, else it is the text written.
+    'plugin-directive': ({ node }: { node?: { properties?: Record<string, unknown> } }) => {
+      const p = node?.properties ?? {}
+      const source = String(p.dataSource ?? '')
+      return <PluginDirective name={String(p.dataName ?? '')} source={source} fallback={source} />
     },
     // The plugin's line for something added to Pulse (pulseAdded.ts).
     'pulse-added': ({ node }: { node?: { properties?: Record<string, unknown> } }) => {

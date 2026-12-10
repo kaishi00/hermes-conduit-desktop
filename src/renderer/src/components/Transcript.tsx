@@ -51,6 +51,7 @@ import { barOrder, pinFor, pinForPassage, pinnedWhole, refreshed, resolved } fro
 import { delivery, inbound, teammateName, teammateReplies } from '../state/teammateMessages'
 import { ask } from '../state/dialogs'
 import { Orb } from './Orb'
+import { DirectivePlace } from './PluginDirective'
 import { FoldChat, foldChatKey, foldChoice, foldKeys, noteFoldToggle, rememberFold, runFoldKeys, thoughtFoldKeys, useFoldChat } from '../state/foldChoices'
 
 export interface MessageMenuItem {
@@ -614,8 +615,11 @@ export const Reply = memo(function Reply({
   const blocks = useMemo(() => joinReplyPictures(splitReply(shown, boardIds ? new Set(boardIds.split(' ')) : undefined)), [shown, boardIds])
   // While it streams, its markdown parses in blocks, only the open last one again per delta (desktop#198).
   const Text = streaming ? StreamingMarkdown : Markdown
+  // A plugin's directive card hears its chat and whether this reply still streams (PluginDirective).
+  const chat = useContext(DirectivePlace)
+  const place = useMemo(() => ({ sessionId: chat.sessionId, streaming }), [chat.sessionId, streaming])
   return (
-    <>
+    <DirectivePlace.Provider value={place}>
       {blocks.map((block, i) =>
         block.kind === 'markdown' ? (
           <Text key={i} text={block.text} />
@@ -648,7 +652,7 @@ export const Reply = memo(function Reply({
           ))}
         </div>
       ) : null}
-    </>
+    </DirectivePlace.Provider>
   )
 }, sameReply)
 
@@ -1573,6 +1577,7 @@ export function Transcript({
   const followedUpKeySet = useMemo(() => followedUpKeys(state.items, followedUp), [state.items, followedUp])
   const repliesToTeammates = useMemo(() => teammateReplies(state.items), [state.items])
   const summaries = useStepSummaries(state, sessionId, profile)
+  const directivePlace = useMemo(() => ({ sessionId: sessionId ?? null, streaming: false }), [sessionId])
 
   // Any way the reader picks a place (back to the newest rows, a jump to a row): a pin still being read for doesn't take them away later.
   const dropReveals = useRef(() => {})
@@ -1988,6 +1993,7 @@ export function Transcript({
 
   return (
     <PictureProfile.Provider value={profile}>
+      <DirectivePlace.Provider value={directivePlace}>
       <FoldChat.Provider value={foldChatKey(profile, chatId)}>
       <PictureGallery.Provider value={pictureGallery}>
       {pins && barPins.length ? <PinnedReplyBar pins={barPins} jump={jumpToPin} onUnpin={pins.unpin} onLabel={pins.label} onShowAll={pins.showAll} /> : null}
@@ -2050,6 +2056,7 @@ export function Transcript({
       {selectionMenu ? <SelectionMenu at={selectionMenu} items={selectionItems(selectionMenu)} onClose={closeSelectionMenu} /> : null}
       </PictureGallery.Provider>
       </FoldChat.Provider>
+      </DirectivePlace.Provider>
     </PictureProfile.Provider>
   )
 }
