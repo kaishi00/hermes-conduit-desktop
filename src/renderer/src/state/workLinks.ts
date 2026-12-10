@@ -152,8 +152,8 @@ function readsThrough(text: string, start: number, ref: string, wrapped: boolean
 
 /** Whether the link from `start` to `end` sits in a "(…)" of its own, spaces inside it allowed. */
 function wrappedAt(text: string, start: number, end: number): boolean {
-  while (text[start - 1] === ' ') start--
-  while (text[end] === ' ') end++
+  while (text[start - 1] === ' ' || text[start - 1] === '\t') start--
+  while (text[end] === ' ' || text[end] === '\t') end++
   return text[start - 1] === '(' && text[end] === ')'
 }
 
@@ -162,7 +162,10 @@ function wrappedAt(text: string, start: number, end: number): boolean {
  * or with the link's ref as its words where a sentence reads through it, and the links in
  * order, each workstream once; null when it has none.
  */
-export function splitWorkLinks(original: string): { text: string; links: WorkLink[] } | null {
+export function splitWorkLinks(
+  original: string,
+  mend?: (link: WorkLink) => { sessionId: string; profile?: string }
+): { text: string; links: WorkLink[] } | null {
   if (!original.includes(SESSION_LINK)) return null
   // A link quoted in code stays there as written.
   const originalCode = codeRanges(original)
@@ -185,18 +188,21 @@ export function splitWorkLinks(original: string): { text: string; links: WorkLin
     let end = start + match[0].length
     if (readsThrough(text, start, ref, wrappedAt(text, start, end))) {
       // Still a link to the chat it was written for, so the words and the card open the same one.
-      kept += text.slice(cursor, start) + `[${ref}](${match[2]})`
+      // Mended as its card is (workLinkTarget), so a miscopied id's words open the listed chat too.
+      const target = mend?.({ ref, ...session })
+      const href = target && target.sessionId !== session.sessionId ? sessionLink(target.sessionId, target.profile) : match[2]
+      kept += text.slice(cursor, start) + `[${ref}](${href})`
       cursor = end
       continue
     }
     // The spaces before it go too, and the "(…)" around it once it's empty.
-    while (start > cursor && text[start - 1] === ' ') start--
+    while (start > cursor && (text[start - 1] === ' ' || text[start - 1] === '\t')) start--
     let close = end
-    while (text[close] === ' ') close++
+    while (text[close] === ' ' || text[close] === '\t') close++
     if (start > cursor && text[start - 1] === '(' && text[close] === ')') {
       start--
       end = close + 1
-      while (start > cursor && text[start - 1] === ' ') start--
+      while (start > cursor && (text[start - 1] === ' ' || text[start - 1] === '\t')) start--
     }
     kept += text.slice(cursor, start)
     cursor = end
