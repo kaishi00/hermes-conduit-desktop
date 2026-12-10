@@ -9003,6 +9003,10 @@ code.file-link:hover {
   color: var(--success, #2e9e5b);
 }
 
+.work-chip.tone-background strong {
+  color: var(--accent);
+}
+
 .work-card {
   display: flex;
   flex-direction: column;
