@@ -1665,3 +1665,37 @@ describe('the session’s usage reading for plugins (host.state.focusedUsage)', 
     expect(hook.result().chat.usage).toEqual({ input_tokens: 13, context_used: 10, context_max: 100 })
   })
 })
+
+describe('a voice message whose send fails after another turn confirmed its bubble', () => {
+  it('puts the notice under the voice bubble, not under the typed one still waiting', async () => {
+    resumes.a = { messages: [] }
+    const conduit = (window as unknown as { conduit: { rpcOutcome: (m: string, p: Record<string, unknown>) => Promise<unknown> } }).conduit
+    const rpc = conduit.rpcOutcome
+    conduit.rpcOutcome = (method, params) => {
+      if (method === 'prompt.submit' && String(params.text).startsWith('[Voice message')) return Promise.resolve({ ok: false, error: 'refused', code: 5000 })
+      return rpc(method, params)
+    }
+    const hook = mount(chatInApp, { storedId: 'a', connected: true, url: 'h1' })
+    await settle()
+    let hear: (words: string) => void = () => undefined
+    const heard = new Promise<string>(resolve => (hear = resolve))
+    let voiceSend: Promise<unknown> = Promise.resolve()
+    await act(async () => {
+      voiceSend = hook.result().send('[Voice message, 0:04]', [], undefined, { voiceWords: { seconds: 4, words: heard } })
+    })
+    await settle()
+    await act(async () => {
+      await hook.result().send('and the wine')
+    })
+    // The typed message's turn starts, confirming the oldest pending bubble: the voice one.
+    emit({ type: 'message.start', session_id: 'live-a' })
+    await act(async () => {
+      hear('book the table for eight')
+      await voiceSend
+    })
+    const rows = hook.result().transcript.items.filter(i => i.kind === 'user' || i.kind === 'notice')
+    expect(rows.map(i => i.kind)).toEqual(['user', 'notice', 'user'])
+    expect(rows[1]).toMatchObject({ kind: 'notice', tone: 'error' })
+    expect(rows[2]).toMatchObject({ kind: 'user', text: 'and the wine' })
+  })
+})

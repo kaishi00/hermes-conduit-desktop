@@ -1172,13 +1172,11 @@ export function retextPendingUser(state: TranscriptState, key: string, text: str
 
 /**
  * The send's own bubble: by its `key` when given, pending or not (a voice message's bubble stays up through its
- * transcription, and another turn's start may confirm it meanwhile), else the last pending one.
+ * transcription, and another turn's start may confirm it meanwhile), else the last pending one. A key that names
+ * no row finds none: its bubble left (a history read replaced it), and another send's bubble isn't it.
  */
 function sentUserIndex(state: TranscriptState, key?: string): number {
-  if (key !== undefined) {
-    const index = state.items.findIndex(i => i.kind === 'user' && i.key === key)
-    if (index >= 0) return index
-  }
+  if (key !== undefined) return state.items.findIndex(i => i.kind === 'user' && i.key === key)
   return state.items.map(i => i.kind === 'user' && i.pending).lastIndexOf(true)
 }
 
@@ -1191,14 +1189,20 @@ export function withdrawPendingUser(state: TranscriptState, key?: string): Trans
   return { ...state, items: state.items.filter((_, i) => i !== index), turnFrom }
 }
 
-/** A send that failed: its bubble goes, with the reason in its place. */
+/**
+ * A send that failed: the reason goes under its bubble. Its bubble gone, the reason still shows, at the end,
+ * marking no other send's bubble.
+ */
 export function failPendingUser(state: TranscriptState, error: string, key?: string): TranscriptState {
+  const notice: TranscriptItem = { kind: 'notice', key: nextKey('n'), text: `Not sent: ${error}`, tone: 'error' }
   const index = sentUserIndex(state, key)
-  if (index < 0) return state
+  if (index < 0) return key === undefined ? state : { ...state, items: [...state.items, notice] }
   const items = [...state.items]
-  items.splice(index + 1, 0, { kind: 'notice', key: nextKey('n'), text: `Not sent: ${error}`, tone: 'error' })
+  items.splice(index + 1, 0, notice)
   items[index] = { ...(items[index] as UserItem), pending: false }
-  return { ...state, items }
+  // A notice put in above the turn boundary (a bubble an earlier turn's start confirmed) moves the boundary down.
+  const turnFrom = state.turnFrom === undefined || state.turnFrom <= index ? state.turnFrom : state.turnFrom + 1
+  return { ...state, items, turnFrom }
 }
 
 /**

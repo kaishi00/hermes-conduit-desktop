@@ -330,6 +330,23 @@ describe('sending', () => {
     expect(state.items).toMatchObject([{ kind: 'user', key: 'u-typed', pending: true }])
     expect(state.items).toHaveLength(1)
   })
+
+  it('moves the running turn down with a notice put in above it', () => {
+    // The typed message's turn is running from row 1; the voice bubble above it fails.
+    const running = { ...voiceThenTyped(), turnFrom: 1 }
+    const state = failPendingUser(running, 'Not connected to Hermes.', 'u-voice')
+    expect(state.items[state.turnFrom ?? -1]).toMatchObject({ kind: 'user', key: 'u-typed' })
+  })
+
+  it('marks no other bubble when the failed send has left the transcript', () => {
+    const state = failPendingUser(voiceThenTyped(), 'Not connected to Hermes.', 'u-gone')
+    expect(state.items).toMatchObject([
+      { kind: 'user', key: 'u-voice' },
+      { kind: 'user', key: 'u-typed', pending: true },
+      { kind: 'notice', tone: 'error', text: 'Not sent: Not connected to Hermes.' }
+    ])
+    expect(withdrawPendingUser(voiceThenTyped(), 'u-gone').items).toHaveLength(2)
+  })
 })
 
 describe('a user row with pictures', () => {
