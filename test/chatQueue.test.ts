@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { GatewayError } from '../src/renderer/src/gateway'
-import { lostRows, queueFrom, queueRefusal, refusalMeansSettled, resendWords, waitingRows } from '../src/renderer/src/state/chatQueue'
+import { groupQueue, isAutomated, lostRows, queueCounts, queueFrom, queueRefusal, refusalMeansSettled, resendWords, waitingRows, type QueuedPrompt } from '../src/renderer/src/state/chatQueue'
 import { addPendingUser, applyEvent, dropHeld, emptyTranscript, holdSent, reholdEdited, releaseHeld } from '../src/renderer/src/state/transcript'
 
 describe('a chat’s queue on the Webapp', () => {
@@ -18,6 +18,25 @@ describe('a chat’s queue on the Webapp', () => {
     expect(waitingRows(rows).map(r => r.admissionId)).toEqual(['b'])
     // The dashboard's snapshot, or a session.info about something else, says nothing about the queue.
     expect(queueFrom(undefined)).toBeNull()
+  })
+
+  it('tells the gateway’s rows from yours and folds a run of the same automated words, every row kept in order', () => {
+    const goal = '[Continuing toward your standing goal]\nGoal: ship it'
+    const rows = queueFrom([
+      { admission_id: 'b', text: '[IMPORTANT: results]', status: 'queued', sequence: 1, automation: true },
+      { admission_id: 'c1', text: goal, status: 'queued', sequence: 2 },
+      { admission_id: 'c2', text: goal, status: 'queued', sequence: 3, automation: true },
+      { admission_id: 'u1', text: 'again', status: 'queued', sequence: 4 },
+      { admission_id: 'u2', text: 'again', status: 'queued', sequence: 5 },
+      { admission_id: 'p', text: 'pulse', status: 'queued', sequence: 6, display_kind: 'hidden' }
+    ])!
+    expect(rows.map(isAutomated)).toEqual([true, true, true, false, false, true])
+    const groups = groupQueue(rows)
+    expect(groups.map(g => g.map(r => r.admissionId))).toEqual([['b'], ['c1', 'c2'], ['u1'], ['u2'], ['p']])
+    expect(queueCounts(rows)).toBe('Yours: 2 · Automated: 4')
+    expect(queueCounts(rows.filter(r => !isAutomated(r)))).toBe('2')
+    const forwarded: QueuedPrompt = { admissionId: 'f', inputId: '', text: goal, status: 'queued', sequence: 1, canSendNow: false, canEdit: false, steering: false }
+    expect(queueCounts([forwarded])).toBe('Automated: 1')
   })
 
   it('resends the typed words only, and says what became of a refused action', () => {

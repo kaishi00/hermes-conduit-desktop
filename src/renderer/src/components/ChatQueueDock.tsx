@@ -1,7 +1,19 @@
 import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { t } from '@shared/i18n'
 import { withoutMentionNote } from '../state/botMentions'
-import { lostRows, queueRefusal, resendWords, waitingRows, type QueuedPrompt } from '../state/chatQueue'
+import { Icon } from './icons'
+import { groupQueue, isAutomated, lostRows, queueCounts, queueRefusal, resendWords, waitingRows, type QueuedPrompt } from '../state/chatQueue'
+
+/** Past one waiting message the dock shows its rows, or only the one-line summary: remembered for every chat. */
+const EXPANDED_KEY = 'conduit.queueDock.expanded'
+const readExpanded = () => {
+  try {
+    return localStorage.getItem(EXPANDED_KEY) === '1'
+  } catch {
+    return false
+  }
+}
 
 /**
  * The open chat's queue on the Webapp, above the composer, after the
@@ -10,6 +22,11 @@ import { lostRows, queueRefusal, resendWords, waitingRows, type QueuedPrompt } f
  * Discard. `hermes dashboard` keeps no queue: there the rows are the
  * gateway's queue as the plugin reads it (liveWork.ts), without buttons,
  * since the dashboard serves none of the queue's verbs.
+ *
+ * Past one waiting message it's one line, Queued with how many are the user's and how many the gateway queued, a
+ * click away from the rows, which fold a run of automated rows with the same words into one with its count; the
+ * choice is remembered. Manage opens the whole queue in a sheet of its own. A cut-off turn always shows in full
+ * (Abdullah's report, 2026-12-10, after the phone's).
  */
 export function ChatQueueDock({
   rows,
@@ -31,11 +48,43 @@ export function ChatQueueDock({
   const [working, setWorking] = useState<Set<string>>(new Set())
   const [notice, setNotice] = useState<string | null>(null)
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null)
+  const [expanded, setExpanded] = useState(readExpanded)
+  const [managing, setManaging] = useState(false)
+  // Folded runs opened, by their first row.
+  const [opened, setOpened] = useState<Set<string>>(new Set())
   useEffect(() => {
     setWorking(new Set())
     setNotice(null)
     setEditing(null)
+    setManaging(false)
+    setOpened(new Set())
   }, [chatKey])
+  const waitingCount = waitingRows(rows).length
+  useEffect(() => {
+    if (!waitingCount) setManaging(false)
+  }, [waitingCount])
+  useEffect(() => {
+    if (!managing) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+        setManaging(false)
+      }
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [managing])
+  const toggle = () => {
+    setExpanded(was => {
+      try {
+        localStorage.setItem(EXPANDED_KEY, was ? '0' : '1')
+      } catch {
+        // Not remembered: it still toggles.
+      }
+      return !was
+    })
+  }
 
   const waiting = waitingRows(rows)
   const lost = lostRows(rows)
@@ -58,44 +107,7 @@ export function ChatQueueDock({
     }
   }
 
-  return (
-    <div className="queue-dock" aria-label={t('Queued messages')}>
-      {notice ? <p className="queue-notice">{notice}</p> : null}
-      {lost.map(row => {
-        const busy = working.has(row.admissionId)
-        const words = !!resendWords(row.text)
-        return (
-          <div key={row.admissionId} className="queue-lost" role="group">
-            <strong>{t('Hermes restarted before it finished this.')}</strong>
-            {row.text ? <p className="queue-text">{withoutMentionNote(row.text)}</p> : null}
-            {row.readOnly ? (
-              // `hermes dashboard` can't discard it: the gateway's own apps can.
-              <p className="meta">{t('Messages after it wait until it’s discarded in the Webapp or Hermes Desktop.')}</p>
-            ) : (
-              <p className="meta">{t('Messages after it wait until you choose.')}</p>
-            )}
-            {words && !row.readOnly ? <p className="meta">{t('Resend sends the words only, without any files.')}</p> : null}
-            {row.readOnly ? null : (
-            <div className="queue-actions">
-              {words ? (
-                <button
-                  className="primary"
-                  disabled={busy}
-                  title={t('Sends these words again as a new message, without any files it had.')}
-                  onClick={() => void act(row, () => onResend(row))}
-                >
-                  {t('Resend')}
-                </button>
-              ) : null}
-              <button disabled={busy} title={t('Lets the messages waiting behind it go on.')} onClick={() => void act(row, () => onDiscard(row))}>
-                {t('Discard')}
-              </button>
-            </div>
-            )}
-          </div>
-        )
-      })}
-      {waiting.map(row => {
+  const renderRow = (row: QueuedPrompt, group: QueuedPrompt[] | null, folded: boolean) => {
         const busy = working.has(row.admissionId)
         if (editing?.id === row.admissionId) {
           return (
@@ -137,12 +149,42 @@ export function ChatQueueDock({
           )
         }
         return (
-          <div key={row.admissionId} className="queue-row">
+          <div key={row.admissionId} className={`queue-row${isAutomated(row) ? ' automated' : ''}`}>
             <div className="queue-row-text">
-              <span className="meta">{t('Queued')}</span>
+              <span className="meta">
+                {isAutomated(row) ? t('Automated') : t('Queued')}
+                {folded && group ? <span className="queue-count">×{group.length}</span> : null}
+              </span>
               <span className="queue-text">{withoutMentionNote(row.text)}</span>
             </div>
-            {row.readOnly ? null : (
+            {group ? (
+              <div className="queue-actions">
+                <button
+                  className="link"
+                  onClick={() =>
+                    setOpened(current => {
+                      const next = new Set(current)
+                      if (folded) next.add(group[0].admissionId)
+                      else next.delete(group[0].admissionId)
+                      return next
+                    })
+                  }
+                >
+                  {folded ? t('Show Each') : t('Fold Together')}
+                </button>
+                {folded && !row.readOnly ? (
+                  <>
+                    <button className="link danger" disabled={busy} onClick={() => void removeAll(group.slice(1))}>
+                      {t('Keep One, Remove the Rest')}
+                    </button>
+                    <button className="link danger" disabled={busy} onClick={() => void removeAll(group)}>
+                      {t('Remove All')}
+                    </button>
+                  </>
+                ) : null}
+              </div>
+            ) : null}
+            {row.readOnly || folded ? null : (
             <div className="queue-actions">
               {row.canSendNow ? (
                 <button className="link" disabled={busy} onClick={() => void act(row, () => onSendNow(row))}>
@@ -161,7 +203,90 @@ export function ChatQueueDock({
             )}
           </div>
         )
+  }
+
+  const removeAll = async (group: QueuedPrompt[]) => {
+    for (const row of group) await act(row, () => onCancel(row))
+  }
+
+  const renderRows = () =>
+    groupQueue(waiting).flatMap(group => {
+      if (group.length > 1 && !opened.has(group[0].admissionId)) return [renderRow(group[0], group, true)]
+      return group.map(row => renderRow(row, group.length > 1 ? group : null, false))
+    })
+
+  return (
+    <div className="queue-dock" aria-label={t('Queued messages')}>
+      {notice ? <p className="queue-notice">{notice}</p> : null}
+      {lost.map(row => {
+        const busy = working.has(row.admissionId)
+        const words = !!resendWords(row.text)
+        return (
+          <div key={row.admissionId} className="queue-lost" role="group">
+            <strong>{t('Hermes restarted before it finished this.')}</strong>
+            {row.text ? <p className="queue-text">{withoutMentionNote(row.text)}</p> : null}
+            {row.readOnly ? (
+              // `hermes dashboard` can't discard it: the gateway's own apps can.
+              <p className="meta">{t('Messages after it wait until it’s discarded in the Webapp or Hermes Desktop.')}</p>
+            ) : (
+              <p className="meta">{t('Messages after it wait until you choose.')}</p>
+            )}
+            {words && !row.readOnly ? <p className="meta">{t('Resend sends the words only, without any files.')}</p> : null}
+            {row.readOnly ? null : (
+            <div className="queue-actions">
+              {words ? (
+                <button
+                  className="primary"
+                  disabled={busy}
+                  title={t('Sends these words again as a new message, without any files it had.')}
+                  onClick={() => void act(row, () => onResend(row))}
+                >
+                  {t('Resend')}
+                </button>
+              ) : null}
+              <button disabled={busy} title={t('Lets the messages waiting behind it go on.')} onClick={() => void act(row, () => onDiscard(row))}>
+                {t('Discard')}
+              </button>
+            </div>
+            )}
+          </div>
+        )
       })}
+      {waiting.length === 1 ? (
+        renderRows()
+      ) : waiting.length ? (
+        <>
+          <div className="queue-summary">
+            <button className="queue-summary-toggle" aria-expanded={expanded} title={t('Shows or hides the queued messages above the message field.')} onClick={toggle}>
+              <strong>{t('Queued')}</strong>
+              <span className="meta">{queueCounts(waiting)}</span>
+              <span className="spacer" />
+              <Icon name={expanded ? 'chevronDown' : 'chevronUp'} />
+            </button>
+            <button className="link" title={t('Opens the whole queue.')} onClick={() => setManaging(true)}>
+              {t('Manage')}
+            </button>
+          </div>
+          {expanded ? <div className="queue-rows">{renderRows()}</div> : null}
+        </>
+      ) : null}
+      {managing ? createPortal(
+        <div className="shortcuts-backdrop" onClick={() => setManaging(false)}>
+          <div className="shortcuts-sheet queue-sheet" role="dialog" aria-modal="true" aria-label={t('Queued Messages')} onClick={e => e.stopPropagation()}>
+            <header>
+              <h2>{t('Queued Messages')}</h2>
+              <span className="spacer" />
+              <button className="link" autoFocus onClick={() => setManaging(false)}>
+                {t('Done')}
+              </button>
+            </header>
+            <p className="meta">{queueCounts(waiting)}</p>
+            {notice ? <p className="queue-notice">{notice}</p> : null}
+            <div className="queue-rows">{renderRows()}</div>
+          </div>
+        </div>,
+        document.body
+      ) : null}
     </div>
   )
 }
