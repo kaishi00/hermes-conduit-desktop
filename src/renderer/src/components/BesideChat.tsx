@@ -251,6 +251,7 @@ export function BesideChatPane({
         }}
       />
       <Composer
+        pluginSessions={[open.liveId ?? '', open.storedId ?? '']}
         compressing={compressing}
         placeholder={t('Message {name}…', { name: author })}
         quote={quote}

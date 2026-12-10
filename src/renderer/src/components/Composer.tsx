@@ -4,6 +4,7 @@ import type { ContextWindow } from '../state/context'
 import { Icon } from './icons'
 import { $contributions } from '../plugins/contributions'
 import { hasComposerMiddleware, runComposerMiddleware, stillTheDraftAsked } from '../plugins/composerPieces'
+import { insertedDraft, joinComposerBus, noteComposerFocus, type ComposerSurface } from '../plugins/composerBus'
 import { PluginAttachButtons, PluginComposerSlot } from './PluginSlots'
 import { reasoningLabel } from '../state/models'
 import { APPROVAL_ICONS, approvalModeTitle, type ApprovalMode } from '../state/approvalMode'
@@ -142,6 +143,13 @@ interface Props {
   slashNote?: string
   /** The field's id, its label's target: another composer on screen beside the chat's (the Beside pane) takes its own. */
   fieldId?: string
+  /**
+   * The chat's ids (live session, stored id) a plugin's `host.composer` reaches this box by (plugins/composerBus.ts).
+   * Only the main window's chat and the chat beside it pass them: they are where plugins draw.
+   */
+  pluginSessions?: readonly string[]
+  /** The chat's own box, not the one beside it: `null` and `'new'` fall back to it. */
+  pluginPrimary?: boolean
 }
 
 const chatReply = (reply: ReplyReference, draft: string) => replyEnvelope(reply.text, draft)
@@ -193,7 +201,9 @@ export function Composer({
   mentionBots,
   mentions,
   slashNote,
-  fieldId = 'composer-input'
+  fieldId = 'composer-input',
+  pluginSessions,
+  pluginPrimary = false
 }: Props) {
   const [text, setText] = useState('')
   // The model chip: the approval mode's mark, the model and its effort; Off gets a warm outline (issue 1061).
@@ -818,6 +828,71 @@ export function Composer({
     if (replying) setReplyTo(null)
   }
 
+  /**
+   * Words a plugin sends with `host.composer.submit`, as if typed and sent: the plugins' middleware reads them first,
+   * and the draft in the box stays as it is. False while the box can't send.
+   */
+  function submitFromPlugin(words: string): boolean {
+    if (disabled || !held.current.mounted) return false
+    const go = (outgoing: string) => {
+      const message = address ? address(outgoing) : outgoing
+      void Promise.resolve(onSend(message, [])).catch(error => console.error('[composer] a plugin’s send failed', error))
+    }
+    const contributions = $contributions.get()
+    if (!hasComposerMiddleware(contributions)) {
+      go(words)
+      return true
+    }
+    void runComposerMiddleware(contributions, { text: words })
+      .catch(() => ({ text: words }))
+      .then(next => {
+        if (next && held.current.mounted) go(next.text)
+      })
+    return true
+  }
+
+  // `host.composer` reaches this box while it shows the main window's chat or the one beside it (plugins/composerBus.ts).
+  const busSessions = pluginSessions?.filter(Boolean).join('\n')
+  const bus = useRef({ text, disabled, submitFromPlugin, setText, setCaret })
+  bus.current = { text, disabled, submitFromPlugin, setText, setCaret }
+  const surfaceRef = useRef<ComposerSurface | null>(null)
+  useEffect(() => {
+    if (busSessions === undefined) return
+    const place = (next: string, at: number) => {
+      bus.current.setText(next)
+      bus.current.setCaret(at)
+      requestAnimationFrame(() => {
+        area.current?.focus()
+        area.current?.setSelectionRange(at, at)
+      })
+    }
+    const surface: ComposerSurface = {
+      sessions: () => (busSessions ? busSessions.split('\n') : []),
+      primary: pluginPrimary,
+      visible: () => {
+        const el = area.current
+        return !!el && el.isConnected && !el.closest('[hidden], [inert]')
+      },
+      getDraft: () => bus.current.text,
+      setDraft: words => place(words, words.length),
+      insertText: (words, mode) => {
+        const el = area.current
+        const current = bus.current.text
+        const at = el && document.activeElement === el ? el.selectionStart : current.length
+        const next = insertedDraft(current, words, mode, at)
+        place(next.text, next.caret)
+      },
+      submit: words => bus.current.submitFromPlugin(words),
+      focus: () => area.current?.focus()
+    }
+    surfaceRef.current = surface
+    const leave = joinComposerBus(surface)
+    return () => {
+      leave()
+      surfaceRef.current = null
+    }
+  }, [busSessions, pluginPrimary])
+
   const sentNow = useRef(sendNow)
   useEffect(() => {
     if (sendNow === sentNow.current) return
@@ -1328,6 +1403,7 @@ export function Composer({
             setCaret(e.target.selectionStart)
           }}
           onSelect={e => setCaret(e.currentTarget.selectionStart)}
+          onFocus={() => surfaceRef.current && noteComposerFocus(surfaceRef.current)}
           onKeyDown={onKeyDown}
           onPaste={onPaste}
         />
