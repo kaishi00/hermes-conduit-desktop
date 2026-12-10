@@ -184,6 +184,19 @@ describe('Up recalls the messages sent from the box', () => {
     expect(area.value).toBe('next one')
   })
 
+  it('does not keep a send that threw on its way: its words are back in the box, once', async () => {
+    onSend.mockImplementationOnce((() => Promise.reject(new Error('gone'))) as never)
+    const area = await draw({ onSend })
+    await type(area, '/reset')
+    await press(area, 'Enter')
+    expect(area.value).toBe('/reset')
+    await send(area, 'next one')
+    await press(area, 'ArrowUp')
+    expect(area.value).toBe('next one')
+    await press(area, 'ArrowUp')
+    expect(area.value).toBe('next one')
+  })
+
   it('recalls a suggested reply that was sent from the chips', async () => {
     const onSuggestion = vi.fn()
     const area = await draw({ onSuggestion, replies: ['Yes, go ahead'] })
