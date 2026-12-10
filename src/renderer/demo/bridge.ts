@@ -99,6 +99,9 @@ export function createDemoBridge(): ConduitApi {
     naturalScroll: async () => false,
     hotkey: async () => ({ accelerator: null, registered: false }),
     hostIsThisComputer: async () => false,
+    // Conduit Studio runs on a computer, not in a web page: its switch shows, and stays off
+    studioOn: async () => false,
+    setStudioOn: async () => false,
     rpcOutcome: (method, params) => outcome(() => hermes.rpc(method, params ?? {})),
     httpOutcome: (method, path, body) => outcome(() => hermes.http(method, path, body)),
     keptRpc: () => Promise.resolve({ ok: false, error: 'Not in the demo', code: 404 }),

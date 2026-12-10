@@ -124,6 +124,12 @@ await check('Settings > Updates shows Conduit and Hermes, and Windows & startup 
   await page.getByRole('button', { name: 'Open Updates' }).click()
   await see('Installed')
 })
+await check('Conduit Studio is off: not on the rail, and its switch is in Settings > Browser & this computer', async () => {
+  if (await page.locator('nav button[aria-label^="Studio"]').count()) throw new Error('Studio is on the rail while its mode is off')
+  await page.getByRole('button', { name: 'Browser & this computer' }).first().click()
+  await see('Conduit Studio')
+  await see('Turn on Conduit Studio')
+})
 await check('a call hears the made-up caller and answers', async () => {
   await rail('Bots')
   await page.locator('button[aria-label^="Voice call"]').first().click()

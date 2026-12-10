@@ -266,6 +266,9 @@ export interface ConduitApi {
   setAppLock(on: boolean): Promise<boolean>
   askHostAtLaunch(): Promise<boolean>
   setAskHostAtLaunch(on: boolean): Promise<boolean>
+  /** Conduit Studio's opt-in (Settings › Browser & this computer): off, its window, server and FFmpeg search don't start. */
+  studioOn(): Promise<boolean>
+  setStudioOn(on: boolean): Promise<boolean>
   /** The Mac's Hide from the Dock while every window is closed (main/dockPresence.ts); null off the Mac. */
   hideDock(): Promise<boolean | null>
   setHideDock(on: boolean): Promise<boolean | null>
@@ -676,6 +679,8 @@ export type MenuAction =
   | 'live-call-here'
   /** To a call window: the main window started a call, which takes the microphone. */
   | 'end-call'
+  /** Conduit Studio asked for while it is off: Settings, on its switch. */
+  | 'studio-settings'
 
 export interface OpenChatRequest {
   storedId: string
@@ -879,6 +884,8 @@ export const IPC = {
   setAppLock: 'conduit:set-app-lock',
   askHost: 'conduit:ask-host',
   setAskHost: 'conduit:set-ask-host',
+  studioOn: 'conduit:studio-on',
+  setStudioOn: 'conduit:set-studio-on',
   linksOpenIn: 'conduit:links-open-in',
   setLinksOpenIn: 'conduit:set-links-open-in',
   hideDock: 'conduit:hide-dock',

@@ -75,7 +75,7 @@ import { createChatWindow } from './chatWindows'
 import { LIVE_CALL_WINDOW_ID, dockedFrameHost, onTopKey, openedChatWindow } from '../shared/chatWindows'
 import { keepOnTop } from './chatWindowsOnTop'
 import { ScreenWindowSet } from './screenWindowSet'
-import { openStudioWindow, startStudio } from './studio'
+import { openStudioWindow, startStudio, stopStudio } from './studio'
 import { createScreenWindow } from './screenWindows'
 import { installSharedBrowser } from './sharedBrowserApp'
 import { keepWindowPlace, openingPlace, placeNow, saveWindowPlaces } from './windowPlaces'
@@ -97,6 +97,8 @@ import {
   askHostAtLaunch,
   chooseAppIcon,
   chooseAskHost,
+  chooseStudio,
+  studioOn,
   chooseHideDock,
   chooseLinksOpenIn,
   chooseReopenChatWindows,
@@ -1011,7 +1013,14 @@ function saveFailure(error: unknown): string {
 function registerIpc(): void {
   // Elsewhere Electron's default menu would take Ctrl+0 and Ctrl+Plus for zoom: the window reads them for the chat's text size.
   Menu.setApplicationMenu(process.platform === 'darwin' ? macMenu() : null)
-  ipcMain.on(IPC.openStudio, () => openStudioWindow())
+  ipcMain.on(IPC.openStudio, () => openStudio())
+  ipcMain.handle(IPC.studioOn, () => studioOn())
+  ipcMain.handle(IPC.setStudioOn, async (_event, on: unknown) => {
+    if (typeof on !== 'boolean' || !chooseStudio(on)) return studioOn()
+    if (on) await startStudio().catch(e => console.error('Conduit Studio did not start:', e))
+    else await stopStudio()
+    return on
+  })
   ipcMain.on(IPC.setRailSections, (_event, value: unknown) => {
     if (!Array.isArray(value)) return
     const valid = value.filter((s): s is RailSection => typeof s === 'string' && (DEFAULT_RAIL_SECTIONS as readonly string[]).includes(s))
@@ -2096,7 +2105,8 @@ if (!app.requestSingleInstanceLock()) {
       })
     })
     registerIpc()
-    void startStudio().catch(e => console.error('Conduit Studio did not start:', e))
+    // Conduit Studio is opt-in (Eric 2026-12-10): off, none of its services start
+    if (studioOn()) void startStudio().catch(e => console.error('Conduit Studio did not start:', e))
     watchDeviceReports(() => send(IPC.deviceReportsChanged, null))
     createWindow()
     applyAppIcon(appIconChoice())
@@ -2124,6 +2134,18 @@ if (!app.requestSingleInstanceLock()) {
  * is ours), so the window takes Ctrl and the same keys itself there.
  */
 let currentRailSections: RailSection[] = [...DEFAULT_RAIL_SECTIONS]
+
+/** Studio's window when the mode is on; otherwise Settings, on the switch that turns it on. */
+function openStudio(): void {
+  if (studioOn()) {
+    void startStudio()
+      .then(() => openStudioWindow())
+      .catch(e => console.error('Conduit Studio did not start:', e))
+    return
+  }
+  showWindow()
+  sendCommand('studio-settings')
+}
 
 function railSectionLabel(section: RailSection): string {
   switch (section) {
@@ -2204,7 +2226,7 @@ function macMenu(): Menu {
         { label: t('New Window'), accelerator: 'Cmd+Shift+N', click: command('new-window') },
         { label: t('Search'), accelerator: 'Cmd+F', click: command('search') },
         { type: 'separator' },
-        { label: t('Conduit Studio'), click: () => openStudioWindow() },
+        { label: t('Conduit Studio'), click: () => openStudio() },
         { type: 'separator' },
         { role: 'close' }
       ]

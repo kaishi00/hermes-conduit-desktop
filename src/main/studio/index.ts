@@ -8,7 +8,7 @@
  * folder and nothing is uploaded anywhere.
  */
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell, type IpcMainInvokeEvent } from 'electron'
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { t } from '../../shared/i18n'
@@ -151,6 +151,7 @@ export function mcpConfig(productionId?: string): object {
 // ---- the window
 
 export function openStudioWindow(): void {
+  if (!server) return
   if (studioWindow && !studioWindow.isDestroyed()) {
     if (studioWindow.isMinimized()) studioWindow.restore()
     studioWindow.show()
@@ -265,51 +266,86 @@ async function act(id: string, a: Act): Promise<unknown> {
   }
 }
 
-export async function startStudio(): Promise<void> {
-  server = new StudioServer({
-    byId,
-    forAgent,
-    start: (folder, title) => {
-      const p = openProduction(folder)
-      if (title) p.configure({ title })
-      remember(p)
-      lastUsed = p.id
-      studioWindow?.webContents.send(STUDIO_IPC.changed, p.id)
-      return p
-    }
-  })
-  await server.start(endpointFile())
-  void findTools()
-  // a note nobody opened in two minutes gets one more poke while its agent sits idle
-  setInterval(() => {
-    for (const p of productions.values()) void p.repoke().catch(() => {})
-  }, 30_000).unref()
+let starting: Promise<void> | null = null
+let repokeTimer: ReturnType<typeof setInterval> | null = null
+let ipcReady = false
 
-  ipcMain.handle(STUDIO_IPC.list, e => (fromStudio(e) ? readRegistry().map(r => ({ ...r, open: productions.has(r.id), missing: !existsSync(r.folder) })) : []))
+/** Starts Studio's server and services; only while the opt-in is on (Settings › Browser & this computer). */
+export function startStudio(): Promise<void> {
+  return (starting ??= (async () => {
+    const s = new StudioServer({
+      byId,
+      forAgent,
+      start: (folder, title) => {
+        const p = openProduction(folder)
+        if (title) p.configure({ title })
+        remember(p)
+        lastUsed = p.id
+        studioWindow?.webContents.send(STUDIO_IPC.changed, p.id)
+        return p
+      }
+    })
+    await s.start(endpointFile())
+    server = s
+    void findTools()
+    // a note nobody opened in two minutes gets one more poke while its agent sits idle
+    repokeTimer = setInterval(() => {
+      for (const p of productions.values()) void p.repoke().catch(() => {})
+    }, 30_000)
+    repokeTimer.unref()
+    registerStudioIpc()
+  })().catch(e => {
+    starting = null
+    throw e
+  }))
+}
+
+/** Turns Studio off: its window closes, productions save, the server stops and agents' bridges find Conduit away. */
+export async function stopStudio(): Promise<void> {
+  await starting?.catch(() => {})
+  starting = null
+  if (studioWindow && !studioWindow.isDestroyed()) studioWindow.close()
+  for (const p of productions.values()) p.close()
+  productions.clear()
+  if (repokeTimer) clearInterval(repokeTimer)
+  repokeTimer = null
+  server?.stop()
+  server = null
+  rmSync(endpointFile(), { force: true })
+}
+
+export const studioRunning = (): boolean => !!server
+
+function registerStudioIpc(): void {
+  if (ipcReady) return
+  ipcReady = true
+  // registered once; while Studio is off there is no window to ask, and each answers nothing
+  const live = (e: IpcMainInvokeEvent) => !!server && fromStudio(e)
+  ipcMain.handle(STUDIO_IPC.list, e => (live(e) ? readRegistry().map(r => ({ ...r, open: productions.has(r.id), missing: !existsSync(r.folder) })) : []))
   ipcMain.handle(STUDIO_IPC.openFolder, async e => {
-    if (!fromStudio(e) || !studioWindow) return null
+    if (!live(e) || !studioWindow) return null
     const r = await dialog.showOpenDialog(studioWindow, { properties: ['openDirectory', 'createDirectory'] })
     if (r.canceled || !r.filePaths[0]) return null
     return openProduction(r.filePaths[0]).id
   })
-  ipcMain.handle(STUDIO_IPC.open, (e, id: string) => (fromStudio(e) ? (byId(id)?.id ?? null) : null))
+  ipcMain.handle(STUDIO_IPC.open, (e, id: string) => (live(e) ? (byId(id)?.id ?? null) : null))
   ipcMain.handle(STUDIO_IPC.forget, (e, id: string) => {
-    if (!fromStudio(e)) return
+    if (!live(e)) return
     productions.get(id)?.close()
     productions.delete(id)
     writeRegistry(readRegistry().filter(x => x.id !== id))
   })
-  ipcMain.handle(STUDIO_IPC.view, (e, id: string) => (fromStudio(e) ? view(id) : null))
+  ipcMain.handle(STUDIO_IPC.view, (e, id: string) => (live(e) ? view(id) : null))
   ipcMain.handle(STUDIO_IPC.act, async (e, id: string, a: Act) => {
-    if (!fromStudio(e)) return { error: 'no' }
+    if (!live(e)) return { error: 'no' }
     try {
       return { ok: (await act(id, a)) ?? null }
     } catch (err) {
       return { error: String((err as Error).message) }
     }
   })
-  ipcMain.handle(STUDIO_IPC.language, e => (fromStudio(e) ? resolvedLanguage() : 'en'))
-  ipcMain.handle(STUDIO_IPC.mcpConfig, (e, id?: string) => (fromStudio(e) ? JSON.stringify(mcpConfig(id), null, 2) : null))
+  ipcMain.handle(STUDIO_IPC.language, e => (live(e) ? resolvedLanguage() : 'en'))
+  ipcMain.handle(STUDIO_IPC.mcpConfig, (e, id?: string) => (live(e) ? JSON.stringify(mcpConfig(id), null, 2) : null))
   app.on('before-quit', () => {
     for (const p of productions.values()) p.close()
     server?.stop()
