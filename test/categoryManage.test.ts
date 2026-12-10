@@ -56,7 +56,8 @@ describe('chat categories: visible ⋯ button on headings and Manage Categories 
     const { DialogHost } = await load<{ DialogHost: unknown }>('components/Dialogs.tsx')
     const now = Date.now()
     const rows = [
-      { id: 'a', title: 'Alpha', activeAt: now, pinned: false },
+      // Filed and older than today, so its heading lists it (a filed chat active today lists over the headings).
+      { id: 'a', title: 'Alpha', activeAt: now - 2 * 86_400_000, pinned: false },
       { id: 'b', title: 'Beta', activeAt: now - 1000, pinned: false }
     ]
     let categories: ChatCategories = { order: ['Work'], chats: { default: { a: 'Work' } } }
@@ -351,7 +352,7 @@ describe('chat categories: visible ⋯ button on headings and Manage Categories 
   it('migrates folded and Show-more state in ChatList when another window renames a category via storage', async () => {
     const { ChatList } = await load<{ ChatList: unknown }>('components/ChatList.tsx')
     const { CHAT_CATEGORY_RENAMED_STORAGE } = await load<{ CHAT_CATEGORY_RENAMED_STORAGE: string }>('components/ManageCategoriesSheet.tsx')
-    const now = Date.now()
+    const now = Date.now() - 2 * 86_400_000 // older than today: filed chats active today list over the headings
     const rows = Array.from({ length: 7 }, (_, i) => ({ id: `c${i}`, title: `Chat ${i}`, activeAt: now - i * 1000, pinned: false }))
     let categories: ChatCategories = { order: ['Work'], chats: { default: Object.fromEntries(rows.map(r => [r.id, 'Work'])) } }
     const render = () =>

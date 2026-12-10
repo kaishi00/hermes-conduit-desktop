@@ -96,7 +96,8 @@ async function mountList(initialRows: Array<{ id: string; title: string; activeA
   return { render, onPin, onUnpin, categories: () => categories }
 }
 
-const now = Date.now()
+// Older than today: a filed chat active today lists over the headings, not under its own (Eric, 2026-12-10).
+const now = Date.now() - 2 * 86_400_000
 const rows = [
   { id: 'atlas', title: 'Atlas', activeAt: now, pinned: true },
   { id: 'nova', title: 'Nova', activeAt: now - 1000, pinned: false },
@@ -106,7 +107,7 @@ const rows = [
 describe('a pinned chat put in a category (desktop#1238)', () => {
   it('leaves Pinned for the category and says so, from the row menu', async () => {
     const list = await mountList(rows, { order: ['Work'], chats: { default: { nova: 'Work' } } })
-    expect(headings()).toEqual(['Pinned', 'Today', 'Work'])
+    expect(headings()).toEqual(['Pinned', 'Work', 'Previous 7 days'])
 
     const atlas = [...host.querySelectorAll('.row-wrap')].find(r => r.textContent?.includes('Atlas'))!
     await click(atlas.querySelector('.row-more'))
@@ -118,19 +119,19 @@ describe('a pinned chat put in a category (desktop#1238)', () => {
     expect(list.onUnpin).toHaveBeenCalledTimes(1)
     expect(list.onPin).not.toHaveBeenCalled()
     expect(list.categories().chats.default).toEqual({ nova: 'Work', atlas: 'Work' })
-    expect(headings()).toEqual(['Today', 'Work'])
+    expect(headings()).toEqual(['Work', 'Previous 7 days'])
     expect(host.querySelector('.conduit-dialog')?.textContent).toContain('“Atlas” moved from Pinned to Work.')
   })
 
   it('keeps the category when a chat filed while pinned is unpinned', async () => {
     const list = await mountList(rows, { order: ['Work'], chats: { default: { atlas: 'Work' } } })
-    expect(headings()).toEqual(['Pinned', 'Today'])
+    expect(headings()).toEqual(['Pinned', 'Previous 7 days'])
     const atlas = [...host.querySelectorAll('.row-wrap')].find(r => r.textContent?.includes('Atlas'))!
     await click(atlas.querySelector('.row-more'))
     await click([...host.querySelectorAll('[role="menuitem"]')].find(el => el.textContent?.trim() === 'Unpin'))
     list.render()
     await settle()
-    expect(headings()).toEqual(['Today', 'Work'])
+    expect(headings()).toEqual(['Work', 'Previous 7 days'])
     expect(rowTitles().filter(r => r.includes('Atlas'))).toHaveLength(1)
   })
 

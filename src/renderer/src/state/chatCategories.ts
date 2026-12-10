@@ -351,8 +351,9 @@ export const CATEGORY_PREVIEW_COUNT = 5
 
 /**
  * The list's sections with a heading per category between Pinned and the day sections, the filed chats taken out
- * of those; the sections as they were when nothing listed is filed. Today's chats not filed yet come before the
- * headings (`freshKey`), so a new chat isn't listed under every heading; older days come after them. Each heading
+ * of those; the sections as they were when nothing listed is filed. Every chat active today (`freshKey`), filed or
+ * not, comes before the headings, so the list opens on what just happened (Eric, 2026-12-10, over today's unfiled
+ * chats alone from 2026-12-05); the headings hold the older filed chats, and older days come after them. Each heading
  * lists its newest few, the open chat kept past them, until Show more (`showsAll`, by the section's `profile`, the
  * key Show more uses).
  */
@@ -363,7 +364,8 @@ export function withCategoryHeadings<R extends FileableRow>(
 ): CategorizedSection<R>[] {
   const pinned = sections.filter(s => s.key === options.pinnedKey)
   const dated = sections.filter(s => s.key !== options.pinnedKey)
-  const { headings } = chatCategorySections(dated.flatMap(s => s.rows).filter(options.fileable), categories)
+  const older = dated.filter(s => s.key !== options.freshKey)
+  const { headings } = chatCategorySections(older.flatMap(s => s.rows).filter(options.fileable), categories)
   if (!headings.length) return sections
   const filed = new Set(headings.flatMap(h => h.rows))
   const categorized = headings.map(heading => {
