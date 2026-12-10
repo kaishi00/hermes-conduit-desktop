@@ -28,6 +28,7 @@ import {
   addNotice,
   addOutput,
   addPendingUser,
+  retextPendingUser,
   applyEvent,
   coalesceDeltas,
   STREAMING_DELTAS,
@@ -64,6 +65,7 @@ import {
 } from './transcript'
 import type { GatewayEventMessage } from '../../../shared/ipc'
 import { promptText, releaseHeldImages, titlePreview, uploadAttachments, type StagedAttachment } from './attachments'
+import { voicePromptText, type SendExtras } from './voice'
 import type { Attachment } from './text'
 import { mcpReloadFailure, reloadAsked, reloadMcp, reloadSkills } from './reload'
 import { catalogChanged } from './useCommands'
@@ -103,6 +105,8 @@ type Action =
   | { type: 'boards'; answers: Map<string, string>; args: Map<string, string>; names: Map<string, string> }
   | { type: 'event'; event: { type: string; payload?: unknown } }
   | { type: 'pending'; text: string; attachments?: Attachment[]; key?: string }
+  /** A pending message's words, known now: a voice message's transcript. */
+  | { type: 'retext'; key: string; text: string }
   /** The queue took a send behind the running turn, or a dock action settled one. */
   | { type: 'held'; key: string; admission: string }
   | { type: 'liveIdle' }
@@ -311,6 +315,8 @@ function reducer(state: TranscriptState, action: Action): TranscriptState {
       return applyEvent(state, action.event)
     case 'pending':
       return addPendingUser(state, action.text, action.attachments, action.key)
+    case 'retext':
+      return retextPendingUser(state, action.key, action.text)
     case 'held':
       return holdSent(state, action.key, action.admission)
     case 'released':
@@ -1344,7 +1350,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
       options: {
         takeOver?: boolean
         spoken?: boolean
-      } = {}
+      } & SendExtras = {}
     ): Promise<string | null | false> => {
       const trimmed = text.trim()
       if (!trimmed && !attachments.length) return null
@@ -1360,7 +1366,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
         return false
       }
       // Hermes' receipt says `queued` for every send; only one into a running turn, or behind a turn a restart cut off, waits.
-      const joinsRunningTurn = transcriptRef.current.running || lostRows(queueRef.current).length > 0
+      let joinsRunningTurn = transcriptRef.current.running || lostRows(queueRef.current).length > 0
       dispatch({ type: 'pending', text: trimmed, attachments: shown, key })
       let sid = liveId.current
       let held: string[] = []
@@ -1379,7 +1385,17 @@ export function useChat(storedId: string | null, profile: string | undefined, se
             })
           : null
         held = uploaded?.heldImagePaths ?? []
-        const params: Record<string, unknown> = { session_id: sid, text: promptText(wire ?? trimmed, uploaded?.references ?? []) }
+        // A voice message is bound to this chat's session from here, so the words still being transcribed follow it here
+        // whichever chat is shown when they come (a voice message once landed in the chat switched to meanwhile).
+        let words = wire ?? trimmed
+        if (options.voiceWords) {
+          const heard = await options.voiceWords.words.catch(() => '')
+          words = voicePromptText(options.voiceWords.seconds, heard)
+          dispatch({ type: 'retext', key, text: words })
+          // A turn may have started there while Hermes transcribed it: Hermes queues it behind that turn.
+          joinsRunningTurn = transcriptRef.current.running || lostRows(queueRef.current).length > 0
+        }
+        const params: Record<string, unknown> = { session_id: sid, text: promptText(words, uploaded?.references ?? []) }
         if (profile) params.profile = profile
         if (sessionAuthority) params.submission_id = uuid()
         if (uploaded?.images.length) params.attachments = uploaded.images
@@ -1432,7 +1448,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
             const admission = receipt.admission_id
             dispatch({ type: 'held', key, admission })
             if (forwarded) heldAt.current.set(admission, Date.now())
-            if (forwarded) setQueue(rows => (rows.some(row => row.admissionId === admission) ? rows : [...rows, forwardedRow(admission, trimmed, rows)]))
+            if (forwarded) setQueue(rows => (rows.some(row => row.admissionId === admission) ? rows : [...rows, forwardedRow(admission, options.voiceWords ? words : trimmed, rows)]))
           }
         }
         /** Hermes cleared the chat's runtime: resumed by its stored id, which still finds it, the message goes once more. */

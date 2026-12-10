@@ -13,7 +13,7 @@ import { t } from '@shared/i18n'
 import { LONG_PASTE_CHARACTERS, attachmentLimitBytes, displayName, joinedWithPaste, pastePreview, restagePaste, stagePaste, tooLargeMessage, voiceTooLargeMessage, type StagedAttachment } from '../state/attachments'
 import { stageFile } from '../state/picture'
 import { useRecorder } from '../state/useRecorder'
-import { blobToBase64, durationLabel, transcribe, voiceFileName, voicePromptText } from '../state/voice'
+import { blobToBase64, durationLabel, transcribe, voiceFileName, voicePromptText, type SendExtras } from '../state/voice'
 import { looksLikeSlashCommand, sendDidNotGo, suggestCommands, type SlashCommand } from '../state/slash'
 import { INSTRUCTIONS_EVENT, TAP_GUARD_MS, askable, instructionsKey, pauseDelay, type DraftGuesses } from '../state/predictive'
 import { composerDrafts, draftStoreKey, joinDrafts, sameDraftTab, type ComposerDraft } from '../state/composerDrafts'
@@ -69,7 +69,7 @@ interface Props {
    */
   project?: { label: string; open: boolean; onPick: (chip: DOMRect) => void }
   /** Sends the message. A promise of false means it didn't go: its words, files and reply come back to the draft. */
-  onSend: (text: string, attachments: StagedAttachment[]) => void | Promise<boolean | string | void>
+  onSend: (text: string, attachments: StagedAttachment[], extras?: SendExtras) => void | Promise<boolean | string | void>
   onStop: () => void
   focusKey: string
   /** Which chat's draft this is: words, files and a reply wait here for that chat until sent. Defaults to `focusKey`. */
@@ -1005,7 +1005,10 @@ export function Composer({
     }
   }
 
-  /** The recording as a voice message: the audio as a file, and what Hermes heard as the prompt. */
+  /**
+   * The recording as a voice message: the audio as a file, and what Hermes heard as the prompt. It goes to this chat as
+   * Send is clicked, with the words following once Hermes has heard them, so a chat opened meanwhile never gets it.
+   */
   async function sendVoice() {
     if (running) {
       setNotice(t('Voice messages send once the reply has finished.'))
@@ -1018,8 +1021,11 @@ export function Composer({
     // (desktop issue 1523), and to the chat's own key once Hermes named the chat a New Chat's send made.
     const out = { key: storeKey }
     outSends.current.add(out)
+    let wordsOut = false
     try {
       const base64 = await blobToBase64(recording.blob)
+      // Another chat opened while the audio was read: it isn't that chat's message.
+      if (previousKey.current !== out.key) return
       const extension = recording.mime.includes('ogg') ? 'ogg' : recording.mime.includes('mp4') ? 'm4a' : 'webm'
       const file: StagedAttachment = {
         id: `voice-${Date.now()}`,
@@ -1034,12 +1040,27 @@ export function Composer({
         return
       }
       // Words help every model; without them the file still goes, as the phone sends it.
-      const words = await transcribe(base64, recording.mime, voice?.profile).catch(() => '')
-      noteSent(out.key, words.trim())
-      onSend(voicePromptText(recording.duration, words), [file])
+      const words = transcribe(base64, recording.mime, voice?.profile)
+        .catch(() => '')
+        .then(heard => heard.trim())
+      wordsOut = true
+      const went = Promise.resolve(onSend(voicePromptText(recording.duration, ''), [file], { voiceWords: { seconds: recording.duration, words } })).then(
+        outcome => !sendDidNotGo(outcome),
+        error => {
+          console.error('[composer] a voice message’s send failed', error)
+          return false
+        }
+      )
+      // Its words are noted for recall once heard, and forgotten again if it didn't go, as a typed send's are.
+      void words.then(async heard => {
+        const noted = noteSent(out.key, heard)
+        const sent = await went
+        if (noted && !sent) forgetSent(out.key, heard)
+        outSends.current.delete(out)
+      })
       setNotice(null)
     } finally {
-      outSends.current.delete(out)
+      if (!wordsOut) outSends.current.delete(out)
       setTranscribing(false)
     }
   }
