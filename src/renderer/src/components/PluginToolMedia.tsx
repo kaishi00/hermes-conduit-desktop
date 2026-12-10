@@ -80,6 +80,14 @@ export interface ToolMediaScope {
   owned: number
 }
 
+/**
+ * The parts of a chat a media lookup reads, in the order its memo keys them: one place that names them, so a new part
+ * reaches every lookup and its keys together (issue 1564's review).
+ */
+export function mediaChatParts(chat: MediaChat | null): [readonly TranscriptItem[] | undefined, string | undefined, string | null] {
+  return [chat?.items, chat?.profile, chat?.sessionId ?? null]
+}
+
 /** What deciding a reply's files takes: the renderers, the chat and the reply. It draws again when either changes. */
 export function useToolMediaScope(): ToolMediaScope {
   const claims = useSyncExternalStore(listenClaims, claimsNow, claimsNow)
@@ -106,9 +114,7 @@ export function toolMediaFor({ claims, chat, key }: ToolMediaScope, path: string
 export function PluginToolMedia({ path, fallback }: { path: string; fallback: ReactNode }) {
   const { claims, chat, key, owned } = useToolMediaScope()
   // The call behind the file is looked for once per reply and file, not on every draw of the same chat (a nit in #1564).
-  const items = chat?.items
-  const profile = chat?.profile
-  const sessionId = chat?.sessionId ?? null
+  const [items, profile, sessionId] = mediaChatParts(chat)
   const media = useMemo(() => toolMediaFor({ claims, chat: chat && { items: chat.items, profile, sessionId }, key, owned }, path), [claims, items, profile, sessionId, key, owned, path])
   // A renderer that threw tries again for another file or a new render.
   const tryKey = useMemo(() => ({}), [path, media?.claim.render])

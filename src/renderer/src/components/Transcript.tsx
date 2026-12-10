@@ -51,7 +51,7 @@ import { barOrder, pinFor, pinForPassage, pinnedWhole, refreshed, resolved } fro
 import { delivery, inbound, teammateName, teammateReplies } from '../state/teammateMessages'
 import { ask } from '../state/dialogs'
 import { Orb } from './Orb'
-import { MediaPlace, PluginToolMedia, ReplyItemKey, toolMediaFor, useToolMediaScope, type MediaChat } from './PluginToolMedia'
+import { MediaPlace, mediaChatParts, PluginToolMedia, ReplyItemKey, toolMediaFor, useToolMediaScope, type MediaChat } from './PluginToolMedia'
 import { $toolMediaClaims } from '../plugins/toolMedia'
 import { DirectivePlace } from './PluginDirective'
 import { FoldChat, foldChatKey, foldChoice, foldKeys, noteFoldToggle, rememberFold, runFoldKeys, thoughtFoldKeys, useFoldChat } from '../state/foldChoices'
@@ -600,9 +600,7 @@ const toolMediaClaimsNow = () => $toolMediaClaims.get()
 function ClaimedPictures({ paths }: { paths: { path: string; name: string }[] }) {
   const { claims, chat, key, owned } = useToolMediaScope()
   // Each picture's claim is looked for once per run and chat, not again on every draw of the same reply (a nit in #1564).
-  const items = chat?.items
-  const profile = chat?.profile
-  const sessionId = chat?.sessionId ?? null
+  const [items, profile, sessionId] = mediaChatParts(chat)
   const claimed = useMemo(
     () => paths.map(each => !!toolMediaFor({ claims, chat: chat && { items: chat.items, profile, sessionId }, key, owned }, each.path)),
     [claims, items, profile, sessionId, key, owned, paths]

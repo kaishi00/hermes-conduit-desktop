@@ -90,5 +90,13 @@ describe('cards made for Hermes Desktop', () => {
     // still says the card that follows (the offsets are its own).
     expect(html('Radius is $r$.\n\n::richui{id="x"}')).toContain('desktop-card')
     expect(withSpokenCards('Radius is $r$.\n\n::richui{id="x"}')).toBe('Radius is $r$.\n\n(There’s a card here for Hermes Desktop.)')
+    // A line inside a compact fold: the drawing sets the fold's tag lines apart and draws the card, so speech says it.
+    const fold = '<details>\n<summary>More</summary>\n::richui{id="x"}\n</details>'
+    expect(html(fold)).toContain('desktop-card')
+    expect(withSpokenCards(fold)).toBe('<details>\n<summary>More</summary>\n(There’s a card here for Hermes Desktop.)\n</details>')
+    // Inside a fence within the fold it is code on both sides.
+    const fenced = '<details>\n<summary>More</summary>\n```\n::richui{id="x"}\n```\n</details>'
+    expect(html(fenced)).not.toContain('desktop-card')
+    expect(withSpokenCards(fenced)).toBe(fenced)
   })
 })

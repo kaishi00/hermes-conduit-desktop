@@ -146,14 +146,43 @@ export function withSpokenCards(markdown: string): string {
 /** A node of the reply's parsed tree, as far as speech needs it: its source range and its children. */
 type SpokenNode = { type: string; value?: string; children?: SpokenNode[]; position?: { start: { offset?: number | undefined }; end: { offset?: number | undefined } } }
 
+/** A `<details>` fold opened and closed in one HTML block: the drawing sets its tag lines apart and reads what's between. */
+const FOLD_OPEN = /^<details\b[^>\n]*>[ \t]*(?:\r?\n)?/i
+const FOLD_CLOSE = /<\/details[ \t]*>[ \t]*$/i
+
+/**
+ * A fold's own words: `withFoldsApart` puts a blank line around its tag lines before the drawing parses the reply, so a
+ * line between them is Markdown there and a directive on it is a card. Read again here with its tag lines blanked (the
+ * same length, so the offsets still count), which keeps its own code and quotes counting as the drawing counts them.
+ */
+function foldWords(node: SpokenNode, found: [number, number][], depth: number): void {
+  const value = node.value ?? ''
+  const start = node.position?.start.offset
+  const open = FOLD_OPEN.exec(value)
+  const close = FOLD_CLOSE.exec(value)
+  if (typeof start !== 'number' || !open || !close || close.index < open[0].length) return
+  const inner = value.slice(open[0].length, close.index)
+  const innerAt = start + open[0].length
+  // A tag line (`<summary>…`) starts an HTML block that would swallow the lines after it: blank it, keeping every offset.
+  const words = inner
+    .split('\n')
+    .map(line => (/^\s*</.test(line) ? ' '.repeat(line.length) : line))
+    .join('\n')
+  for (const [from, to] of spokenWords(words, depth + 1)) found.push([from + innerAt, to + innerAt])
+}
+
 /** Where the reply's text sits in the source: every text node the drawing reads, outside what KEEPS_TEXT holds back. */
-function spokenWords(markdown: string): [number, number][] {
+function spokenWords(markdown: string, depth = 0): [number, number][] {
   // Only a reply with a directive in it has anything to say as a card: most replies parse nothing here.
-  if (!markdown.includes('::')) return []
+  if (!markdown.includes('::') || depth > 3) return []
   const found: [number, number][] = []
   const walk = (node: SpokenNode) => {
     if (!node.children || KEEPS_TEXT.has(node.type)) return
     for (const child of node.children) {
+      if (child.type === 'html') {
+        foldWords(child, found, depth)
+        continue
+      }
       if (child.type !== 'text') {
         walk(child)
         continue
