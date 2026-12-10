@@ -1,4 +1,4 @@
-import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties } from 'react'
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type CSSProperties } from 'react'
 import { useEnterSends } from '../state/returnKey'
 import { drawKeys } from '../state/drawKeys'
 import { chatScaleNow, keepPlaceOnScale, rescaledTop } from '../state/chatScale'
@@ -51,6 +51,8 @@ import { barOrder, pinFor, pinForPassage, pinnedWhole, refreshed, resolved } fro
 import { delivery, inbound, teammateName, teammateReplies } from '../state/teammateMessages'
 import { ask } from '../state/dialogs'
 import { Orb } from './Orb'
+import { MediaPlace, PluginToolMedia, ReplyItemKey, toolMediaFor, useToolMediaScope, type MediaChat } from './PluginToolMedia'
+import { $toolMediaClaims } from '../plugins/toolMedia'
 import { FoldChat, foldChatKey, foldChoice, foldKeys, noteFoldToggle, rememberFold, runFoldKeys, thoughtFoldKeys, useFoldChat } from '../state/foldChoices'
 
 export interface MessageMenuItem {
@@ -584,8 +586,42 @@ function AttachmentChips({ attachments }: { attachments: Attachment[] }) {
   )
 }
 
-/** A run of a reply's `MEDIA:` pictures as one mosaic. */
+/** A run of a reply's `MEDIA:` pictures as one mosaic; a picture a plugin's own tool made is drawn by that plugin. */
 function ReplyPictures({ paths }: { paths: { path: string; name: string }[] }) {
+  const claims = useSyncExternalStore(listenToolMediaClaims, toolMediaClaimsNow, toolMediaClaimsNow)
+  return claims.length ? <ClaimedPictures paths={paths} /> : <Mosaic paths={paths} />
+}
+
+const listenToolMediaClaims = (change: () => void) => $toolMediaClaims.listen(change)
+const toolMediaClaimsNow = () => $toolMediaClaims.get()
+
+/** The run with each picture a plugin claims drawn on its own, the pictures between them as mosaics. */
+function ClaimedPictures({ paths }: { paths: { path: string; name: string }[] }) {
+  const scope = useToolMediaScope()
+  const claimed = paths.map(each => !!toolMediaFor(scope, each.path))
+  if (!claimed.some(Boolean)) return <Mosaic paths={paths} />
+  const runs: { claimed: boolean; paths: { path: string; name: string }[] }[] = []
+  paths.forEach((each, i) => {
+    const last = runs[runs.length - 1]
+    if (last && !claimed[i] && !last.claimed) last.paths.push(each)
+    else runs.push({ claimed: claimed[i]!, paths: [each] })
+  })
+  return (
+    <>
+      {runs.map((run, i) =>
+        run.claimed ? (
+          <PluginToolMedia key={`${i}:${run.paths[0]!.path}`} path={run.paths[0]!.path} fallback={<GatewayPicture path={run.paths[0]!.path} name={run.paths[0]!.name} className="reply-picture" fallback={<FileCard path={run.paths[0]!.path} />} />} />
+        ) : run.paths.length > 1 ? (
+          <Mosaic key={`${i}:${run.paths[0]!.path}`} paths={run.paths} />
+        ) : (
+          <GatewayPicture key={`${i}:${run.paths[0]!.path}`} path={run.paths[0]!.path} name={run.paths[0]!.name} className="reply-picture" fallback={<FileCard path={run.paths[0]!.path} />} />
+        )
+      )}
+    </>
+  )
+}
+
+function Mosaic({ paths }: { paths: { path: string; name: string }[] }) {
   return <PictureMosaic className="reply-mosaic" pictures={useGatewaySources(paths)} />
 }
 
@@ -630,15 +666,14 @@ export const Reply = memo(function Reply({
         ) : block.kind === 'pictures' ? (
           <ReplyPictures key={i} paths={block.paths} />
         ) : mediaKind(block.path) === 'image' ? (
-          <GatewayPicture
+          // A file a plugin's own tool made is drawn by that plugin (PluginToolMedia); the rest as Conduit draws them.
+          <PluginToolMedia
             key={i}
             path={block.path}
-            name={block.alt || baseName(block.path)}
-            className="reply-picture"
-            fallback={<FileCard path={block.path} label={block.alt} />}
+            fallback={<GatewayPicture path={block.path} name={block.alt || baseName(block.path)} className="reply-picture" fallback={<FileCard path={block.path} label={block.alt} />} />}
           />
         ) : (
-          <FileCard key={i} path={block.path} label={block.alt} />
+          <PluginToolMedia key={i} path={block.path} fallback={<FileCard path={block.path} label={block.alt} />} />
         )
       )}
       {split ? (
@@ -1043,7 +1078,9 @@ const Item = memo(function Item({
               {t('Hermes followed up')}
             </span>
           ) : null}
-          <Reply text={item.text} streaming={item.streaming} boards={boards} />
+          <ReplyItemKey.Provider value={item.key}>
+            <Reply text={item.text} streaming={item.streaming} boards={boards} />
+          </ReplyItemKey.Provider>
           {onFollowUp && followUps?.length ? <BoardFollowUps next={followUps} onFollowUp={onFollowUp} /> : null}
           <ReactionChips reactions={item.reactions ?? []} author={author} onPick={onReact} />
           {item.streaming ? null : item.text.trim() ? (
@@ -1573,6 +1610,9 @@ export function Transcript({
   const followedUpKeySet = useMemo(() => followedUpKeys(state.items, followedUp), [state.items, followedUp])
   const repliesToTeammates = useMemo(() => teammateReplies(state.items), [state.items])
   const summaries = useStepSummaries(state, sessionId, profile)
+  // What a plugin's media renderer looks through: the chat as it stands, on one object kept across renders.
+  const mediaChat = useRef<MediaChat>({ items: state.items, profile, sessionId: sessionId ?? null })
+  mediaChat.current = { items: state.items, profile, sessionId: sessionId ?? null }
 
   // Any way the reader picks a place (back to the newest rows, a jump to a row): a pin still being read for doesn't take them away later.
   const dropReveals = useRef(() => {})
@@ -1988,6 +2028,7 @@ export function Transcript({
 
   return (
     <PictureProfile.Provider value={profile}>
+      <MediaPlace.Provider value={mediaChat}>
       <FoldChat.Provider value={foldChatKey(profile, chatId)}>
       <PictureGallery.Provider value={pictureGallery}>
       {pins && barPins.length ? <PinnedReplyBar pins={barPins} jump={jumpToPin} onUnpin={pins.unpin} onLabel={pins.label} onShowAll={pins.showAll} /> : null}
@@ -2050,6 +2091,7 @@ export function Transcript({
       {selectionMenu ? <SelectionMenu at={selectionMenu} items={selectionItems(selectionMenu)} onClose={closeSelectionMenu} /> : null}
       </PictureGallery.Provider>
       </FoldChat.Provider>
+      </MediaPlace.Provider>
     </PictureProfile.Provider>
   )
 }

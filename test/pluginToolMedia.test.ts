@@ -1,0 +1,123 @@
+// @vitest-environment happy-dom
+import { act, createElement } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { settle } from './hookHarness'
+import { $contributions, type Contribution } from '../src/renderer/src/plugins/contributions'
+import { $plugins, type PluginRecord } from '../src/renderer/src/plugins/manager'
+import { claimFor, effectiveCall, ownersFrom, producingCall, setToolOwnerReader, toolMediaClaims, TOOL_MEDIA_RENDERER_AREA, type ProducingCall } from '../src/renderer/src/plugins/toolMedia'
+import type { TranscriptItem } from '../src/renderer/src/state/transcript'
+
+// Hermes Desktop's tool media renderers: a plugin draws the files its own package's tools made, nothing else.
+const user = (key: string, text: string): TranscriptItem => ({ kind: 'user', key, text })
+const tool = (key: string, name: string, result: string, args = '{}'): TranscriptItem => ({ kind: 'tool', key, toolId: `call-${key}`, name, status: 'done', result, args })
+const reply = (key: string, text: string): TranscriptItem => ({ kind: 'assistant', key, text, streaming: false })
+const renderer = (id: string, tools: unknown, render: unknown = () => null): Contribution => ({ id, pluginId: id.split(':')[0]!, source: 'plugin:x', area: TOOL_MEDIA_RENDERER_AREA, data: { tools, render } })
+const record = (id: string, packageName?: string): PluginRecord => ({ host: 'h', folder: id, file: { via: 'conduit' }, packageName, enabled: true, state: 'on', id, missing: [], notShown: [] })
+
+describe('the call that made a file', () => {
+  it('is the earliest successful call whose result names the whole path, up to the reply', () => {
+    const items = [
+      tool('t1', 'terminal', 'ls: /out/a.wav.bak'),
+      tool('t2', 'sound_fx_generate', '{"error":"quota"}'),
+      tool('t3', 'sound_fx_generate', '{"path":"/out/a.wav","seconds":3}', '{"prompt":"rain"}'),
+      tool('t4', 'read_file', 'read /out/a.wav'),
+      reply('r1', 'MEDIA:/out/a.wav')
+    ]
+    expect(producingCall(items, 'r1', '/out/a.wav')).toEqual({ toolName: 'sound_fx_generate', toolCallId: 'call-t3', args: { prompt: 'rain' }, result: { path: '/out/a.wav', seconds: 3 } })
+    expect(producingCall(items, 't2', '/out/a.wav')).toBeNull()
+  })
+
+  it('is none for a path the user named first, and Windows paths match in any case and slash', () => {
+    expect(producingCall([user('u1', 'make /out/a.wav'), tool('t1', 'sound_fx_generate', '/out/a.wav'), reply('r1', '')], 'r1', '/out/a.wav')).toBeNull()
+    expect(producingCall([tool('t1', 'gen', 'saved C:\\Out\\A.png'), reply('r1', '')], 'r1', 'c:/out/a.png')?.toolName).toBe('gen')
+  })
+
+  it('reads the tool behind the deferred-tool bridge', () => {
+    const call: ProducingCall = { toolName: 'tool_call', toolCallId: 'x', args: { calls: '[{"name":"meshy_generate","arguments":"{\\"prompt\\":\\"cat\\"}"}]' }, result: {} }
+    expect(effectiveCall(call)).toMatchObject({ toolName: 'meshy_generate', args: { prompt: 'cat' } })
+    expect(effectiveCall({ ...call, args: { calls: [{ name: 'a' }, { name: 'b' }] } }).toolName).toBe('tool_call')
+  })
+})
+
+describe('a claim on a tool', () => {
+  const owners = ownersFrom({ plugins: [{ key: 'sound-fx', name: 'Sound FX', install_dir: '/h/plugins/sound-fx', tools: ['sound_fx_generate'] }, { key: 'meshy', name: 'meshy', tools: ['mcp__meshy__make'] }, { key: 'none', name: 'none', tools: [] }] })
+  const packages: Record<string, string> = { sound: 'sound-fx', mesh: 'meshy' }
+  const packageOf = (id: string) => packages[id] ?? null
+
+  it('counts only for the desktop half of the package that registered the tool, a wildcard included', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const claims = toolMediaClaims([renderer('thief:r', ['sound_fx_generate']), renderer('sound:r', ['sound_fx_generate']), renderer('mesh:r', ['mcp__meshy__*']), renderer('solo:r', ['text_to_speech'])])
+    expect(claimFor(claims, 'sound_fx_generate', owners, packageOf)?.key).toBe('sound:r')
+    expect(claimFor(claims, 'mcp__meshy__make', owners, packageOf)?.key).toBe('mesh:r')
+    expect(claimFor(claims, 'text_to_speech', owners, packageOf)).toBeNull()
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('[plugin thief]'))
+    warn.mockRestore()
+  })
+
+  it('skips renderers with no render or no tools', () => {
+    expect(toolMediaClaims([renderer('a:r', 'sound_fx_generate'), renderer('b:r', ['x'], 'no'), renderer('c:r', [7])])).toEqual([])
+  })
+})
+
+describe('a reply’s file drawn by its plugin', () => {
+  let root: Root
+  let element: HTMLElement
+  beforeEach(() => {
+    ;(window as unknown as { conduit: unknown }).conduit = {}
+    element = document.createElement('div')
+    document.body.append(element)
+    root = createRoot(element)
+    setToolOwnerReader(async () => ({ plugins: [{ key: 'sound-fx', name: 'sound-fx', tools: ['sound_fx_generate'] }] }))
+    $plugins.set([record('sound', 'sound-fx'), record('solo')])
+  })
+  afterEach(() => {
+    act(() => root.unmount())
+    element.remove()
+    act(() => $contributions.set([]))
+    $plugins.set([])
+  })
+
+  async function show(items: TranscriptItem[], text: string) {
+    const { Reply } = (await import(/* @vite-ignore */ '../src/renderer/src/components/Transcript')) as { Reply: unknown }
+    const { MediaPlace, ReplyItemKey } = (await import(/* @vite-ignore */ '../src/renderer/src/components/PluginToolMedia')) as { MediaPlace: React.Context<unknown>; ReplyItemKey: React.Context<unknown> }
+    act(() =>
+      root.render(
+        createElement(MediaPlace.Provider, { value: { current: { items, sessionId: 's-1' } } }, createElement(ReplyItemKey.Provider, { value: 'r1' }, createElement(Reply as never, { text } as never)))
+      )
+    )
+    await settle()
+    await act(async () => void (await new Promise(done => setTimeout(done, 0))))
+    await settle()
+  }
+
+  it('hands the file, the call and the built-in card to the owning plugin', async () => {
+    const seen: Record<string, unknown>[] = []
+    act(() => $contributions.set([renderer('sound:card', ['sound_fx_generate'], (props: Record<string, unknown>) => (seen.push(props), createElement('b', { className: 'sound-card' }, 'Rain')))]))
+    await show([tool('t1', 'sound_fx_generate', '{"path":"/out/rain.wav"}', '{"prompt":"rain"}'), reply('r1', '')], 'Here:\n\nMEDIA:/out/rain.wav')
+    expect(element.querySelector('[data-plugin-tool-media="sound:card"] .sound-card')?.textContent).toBe('Rain')
+    const props = seen.at(-1)!
+    expect(props).toMatchObject({ toolName: 'sound_fx_generate', toolCallId: 'call-t1', args: { prompt: 'rain' }, sessionId: 's-1' })
+    expect(props.file).toMatchObject({ path: '/out/rain.wav', name: 'rain.wav', kind: 'audio', mime: 'audio/wav' })
+    expect(props.fallback).toBeTruthy()
+  })
+
+  it('keeps the built-in card for another tool’s file, a standalone plugin’s claim, a null render and a throw', async () => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    act(() => $contributions.set([renderer('solo:card', ['sound_fx_generate'], () => createElement('b', null, 'solo'))]))
+    await show([tool('t1', 'sound_fx_generate', '/out/rain.wav'), reply('r1', '')], 'MEDIA:/out/rain.wav')
+    expect(element.querySelector('[data-plugin-tool-media]')).toBeNull()
+    expect(element.querySelector('.file-card')).not.toBeNull()
+    act(() => $contributions.set([renderer('sound:card', ['sound_fx_generate'], () => null)]))
+    await settle()
+    expect(element.querySelector('.file-card')).not.toBeNull()
+    act(() => $contributions.set([renderer('sound:card', ['sound_fx_generate'], () => { throw new Error('nope') })]))
+    await settle()
+    expect(element.querySelector('.file-card')).not.toBeNull()
+    await show([tool('t1', 'terminal', '/out/rain.wav'), reply('r1', '')], 'MEDIA:/out/rain.wav')
+    expect(element.querySelector('[data-plugin-tool-media]')).toBeNull()
+    quiet.mockRestore()
+    warn.mockRestore()
+  })
+})
