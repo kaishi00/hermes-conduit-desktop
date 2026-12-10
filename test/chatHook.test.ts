@@ -1231,6 +1231,33 @@ describe('a send from a connection that never opened the chat (notifier#1433)', 
   })
 })
 
+describe('chatOpening (hermes-conduit issue 4264)', () => {
+  it('is true from the render that starts an open, through a reconnect, and false once the chat is open', async () => {
+    const renders: boolean[] = []
+    const hook = mount(
+      (props: Props) => {
+        const chat = chatInApp(props)
+        renders.push(chat.chatOpening)
+        return chat
+      },
+      { storedId: 'a', connected: true, url: 'h1', sessionAuthority: true }
+    )
+    // The first render, whose effects start the open, already says so: `loading` isn't set yet there.
+    expect(renders[0]).toBe(true)
+    await settle()
+    expect(hook.result().chat.liveId).toBe('live-a')
+    expect(hook.result().chatOpening).toBe(false)
+    hook.rerender({ storedId: 'a', connected: false, url: 'h1', sessionAuthority: true })
+    await settle()
+    expect(hook.result().chatOpening).toBe(false)
+    renders.length = 0
+    hook.rerender({ storedId: 'a', connected: true, url: 'h1', sessionAuthority: true })
+    expect(renders[0]).toBe(true)
+    await settle()
+    expect(hook.result().chatOpening).toBe(false)
+  })
+})
+
 describe("a refused send's turn-surface report when its takeover fails (#899)", () => {
   it("is forgotten with Hermes' refusal, though the takeover's own words end the send", async () => {
     const discarded: unknown[] = []

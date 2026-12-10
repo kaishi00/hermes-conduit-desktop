@@ -222,6 +222,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
     transcriptStore,
     chat,
     loading,
+    chatOpening,
     error,
     chatGone,
     send,
@@ -310,7 +311,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
     () => askedInChat(waiting.rows, profile, [chat.storedId, request.id, chat.liveId]),
     [waiting.rows, profile, chat.storedId, request.id, chat.liveId]
   )
-  const commands = useCommands(profile, connected, loading)
+  const commands = useCommands(profile, connected, chatOpening)
   const delegates = useAgents(chat.liveId, connected, running)
   const chatTasks = useChatTasks(chat.storedId ?? chat.liveId, profile, connected, running)
   const replySpeeds = useReplySpeeds(chat.storedId ?? chat.liveId, profile, connected, running)
