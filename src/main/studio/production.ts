@@ -404,7 +404,7 @@ export class Production extends EventEmitter {
       const j = JSON.parse(readFileSync(join(this.data, 'board.json'), 'utf8')) as { beats?: unknown }
       const { beats, problem } = cleanBeats(j.beats, null)
       // said once in the log, not at every read
-      if (problem && problem !== this.boardProblem) this.log(`board.json: left out a beat (${problem})`)
+      if (problem && problem !== this.boardProblem) this.log(`board.json: part of it was left out (${problem})`)
       this.boardProblem = problem ?? null
       return beats
     } catch {
@@ -1588,7 +1588,8 @@ export function cleanBeats(raw: unknown, by: string | null): { beats: Beat[]; pr
   if (raw.length > MAX_BEATS && by !== null) return { beats: [], problem: `at most ${MAX_BEATS} beats` }
   const seen = new Set<string>()
   const beats: Beat[] = []
-  let skipped: string | undefined
+  // only a file read by hand gets here with more: its first beats are kept, and that's said
+  let skipped: string | undefined = raw.length > MAX_BEATS ? `kept the first ${MAX_BEATS} of ${raw.length} beats` : undefined
   for (const x of (raw as Record<string, unknown>[]).slice(0, MAX_BEATS)) {
     const id = typeof x?.id === 'string' ? x.id.trim() : ''
     const title = typeof x?.title === 'string' ? x.title.trim() : ''

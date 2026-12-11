@@ -1,0 +1,61 @@
+// @vitest-environment happy-dom
+import { act, createElement } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { settle } from './hookHarness'
+
+// The Sources panel, drawn: a "Not in the Cut" chip places its stretch on its own source (desktop#1618's review).
+let root: Root
+let element: HTMLElement
+let Sources: (p: Record<string, unknown>) => null
+beforeEach(async () => {
+  ;(window as unknown as { studio: unknown }).studio = { act: async () => ({ ok: [] }) }
+  element = document.createElement('div')
+  document.body.append(element)
+  root = createRoot(element)
+  const path = '../src/renderer/src/studio/Sources'
+  Sources = ((await import(/* @vite-ignore */ path)) as { Sources: typeof Sources }).Sources
+})
+afterEach(() => {
+  act(() => root.unmount())
+  element.remove()
+})
+
+const source = (file: string, seconds: number, unused: [number, number][]) => ({ file, name: file, kind: 'video', seconds, uses: [], unused, transcript: false })
+const view = {
+  id: 'p1',
+  files: 'http://127.0.0.1:1/p/p1/file?k=k',
+  plan: { scenes: [{ id: 'open', file: 'short.mp4' }] },
+  sources: [source('short.mp4', 10, [[2, 8]]), source('long.mp4', 120, [[60, 90]])]
+}
+
+async function draw() {
+  act(() => root.render(createElement(Sources, { v: view, scene: 'open', to: undefined })))
+  await settle()
+}
+const chip = (label: string) => [...element.querySelectorAll('button.chip')].find(b => b.textContent?.startsWith(label)) as HTMLButtonElement
+const head = () => (element.querySelector('.src-bar .head') as HTMLElement).style.left
+const range = () => (element.querySelector('.src-bar .rng') as HTMLElement | null)?.style
+
+describe('a stretch not in the Cut, picked from its chip', () => {
+  it('on a longer source than the one shown: switches to it and places the stretch by its own length', async () => {
+    await draw()
+    expect((element.querySelector('select') as HTMLSelectElement).value).toBe('short.mp4')
+    act(() => chip('long.mp4').click())
+    await settle()
+    expect((element.querySelector('select') as HTMLSelectElement).value).toBe('long.mp4')
+    // 60 s of 120, not held at the shown source's 10 s
+    expect(head()).toBe('50.000%')
+    expect(range()?.left).toBe('50.000%')
+    expect(range()?.width).toBe('25.000%')
+    expect((element.querySelector('video') as HTMLVideoElement).currentTime).toBe(60)
+  })
+
+  it('on the source already shown: placed at once', async () => {
+    await draw()
+    act(() => chip('short.mp4').click())
+    await settle()
+    expect(head()).toBe('20.000%')
+    expect(range()?.width).toBe('60.000%')
+  })
+})

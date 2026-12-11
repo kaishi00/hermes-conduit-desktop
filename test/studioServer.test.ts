@@ -909,6 +909,10 @@ describe('Hermes bots through their plugin', () => {
     expect(p.board().map(b => b.id)).toEqual(['ok'])
     p.board()
     expect(p.view('', null).log.filter(l => l.m.startsWith('board.json')).length).toBe(1)
+    // one past 200 beats keeps the first 200, and says so
+    writeFileSync(join(p.folder, '.conduit-studio', 'board.json'), JSON.stringify({ beats: Array.from({ length: 201 }, (_, i) => ({ id: `b${i}`, title: 'T' })) }))
+    expect(p.board()).toHaveLength(200)
+    expect(p.view('', null).log.some(l => l.m.includes('kept the first 200 of 201 beats'))).toBe(true)
   })
 
   it('names no path of this computer in an error, and drops a loopback origin without a slash', async () => {
