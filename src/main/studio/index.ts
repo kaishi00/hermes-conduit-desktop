@@ -53,6 +53,12 @@ export const studioHome = () => {
 }
 const registryFile = () => join(dataDir(), 'registry.json')
 export const endpointFile = () => join(dataDir(), 'endpoint.json')
+/**
+ * The same address in the home folder: a packaged app (Claude desktop on Windows) gives what it starts a
+ * private copy of AppData, where an old endpoint.json from a Conduit started inside it can outlive that Conduit.
+ * The bridge reads both and skips one whose Conduit has quit.
+ */
+export const homeEndpointFile = () => join(homedir(), '.conduit', 'studio-endpoint.json')
 
 // ---- FFmpeg: Conduit doesn't ship it; it finds the one on this computer
 
@@ -213,7 +219,7 @@ function startRemote(title: string): Production {
   return startProduction(folder, title.slice(0, 120))
 }
 
-/** The MCP config an agent on this computer adds to reach Studio. */
+/** The MCP config an agent on this computer adds once to reach Studio; only Studio's own Codex names a production. */
 export function mcpConfig(productionId?: string): object {
   // Main is bundled into out/main, so resources/ is two folders up however the app was started.
   const bridge = app.isPackaged ? join(process.resourcesPath, 'studio-mcp.js') : join(__dirname, '../../resources', 'studio-mcp.js')
@@ -421,7 +427,7 @@ let ipcReady = false
 export function startStudio(): Promise<void> {
   return (starting ??= (async () => {
     const s = new StudioServer({ byId, forAgent, start: startProduction, byTitle, startRemote })
-    await s.start(endpointFile())
+    await s.start([endpointFile(), homeEndpointFile()])
     server = s
     relay = new HermesRelay({
       hosts: () => hermesHosts.hosts(),
@@ -473,6 +479,12 @@ export async function stopStudio(): Promise<void> {
   server?.stop()
   server = null
   rmSync(endpointFile(), { force: true })
+  // another Conduit (another user data folder) may have written the home copy since
+  try {
+    if ((JSON.parse(readFileSync(homeEndpointFile(), 'utf8')) as { pid?: number }).pid === process.pid) rmSync(homeEndpointFile(), { force: true })
+  } catch {
+    // gone already, or not ours to read
+  }
 }
 
 /** The Studio window's tip asks for Settings, on the switch that turns Studio off. */
@@ -513,7 +525,8 @@ function registerStudioIpc(): void {
     }
   })
   ipcMain.handle(STUDIO_IPC.language, e => (live(e) ? resolvedLanguage() : 'en'))
-  ipcMain.handle(STUDIO_IPC.mcpConfig, (e, id?: string) => (live(e) ? JSON.stringify(mcpConfig(id), null, 2) : null))
+  // one config for every production, added once: the agent picks the production when it joins
+  ipcMain.handle(STUDIO_IPC.mcpConfig, e => (live(e) ? JSON.stringify(mcpConfig(), null, 2) : null))
   app.on('before-quit', () => {
     for (const p of productions.values()) p.close()
     server?.stop()

@@ -25,15 +25,16 @@ export function StudioApp() {
   return id ? <Production key={id} id={id} onHome={() => open(null)} /> : <Home onOpen={open} />
 }
 
+/** The one MCP config for every production; inside a production, Codex can also be started there. */
 function ConnectAgent({ id }: { id?: string }) {
   const [config, setConfig] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
   useEffect(() => {
-    void host().mcpConfig(id).then(setConfig)
-  }, [id])
+    void host().mcpConfig().then(setConfig)
+  }, [])
   return (
     <div className="connect">
-      <p>{t('Agents on this computer join through Conduit Studio’s MCP server. Add this to the agent’s MCP settings (for Claude Code, a .mcp.json in the production’s folder), then ask it to join Conduit Studio.')}</p>
+      <p>{t('Agents on this computer join through Conduit Studio’s MCP server. Add this once to the agent’s MCP settings (Claude Code, Claude desktop or any MCP client); it’s the same for every production. Then ask the agent to join Conduit Studio: it joins the production you name, the one its folder belongs to, or the one open here.')}</p>
       <pre>{config ?? ''}</pre>
       <button
         className="on"
