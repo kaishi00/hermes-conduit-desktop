@@ -27,6 +27,13 @@ vi.mock('../src/renderer/src/state/voice', async original => ({
   transcribe: () => new Promise<string>(resolve => (hear = resolve))
 }))
 
+// A limit a test lowers to see a recording over it; null keeps the real one.
+let limitBytes: number | null = null
+vi.mock('../src/renderer/src/state/attachments', async original => {
+  const real = await original<typeof import('../src/renderer/src/state/attachments')>()
+  return { ...real, attachmentLimitBytes: (megabytes?: number) => limitBytes ?? real.attachmentLimitBytes(megabytes) }
+})
+
 let roots: Root[] = []
 beforeEach(() => {
   localStorage.clear()
@@ -34,6 +41,7 @@ beforeEach(() => {
   ;(window as unknown as { conduit: unknown }).conduit = { platform: 'linux' }
 })
 afterEach(() => {
+  limitBytes = null
   act(() => roots.forEach(root => root.unmount()))
   roots = []
   document.body.innerHTML = ''
@@ -147,6 +155,49 @@ describe('a voice message sent', () => {
     const kept = composerDrafts.peek(draftStoreKey('', 'chat-e'))
     expect(kept?.attachments.map(a => ({ kind: a.kind, mime: a.mime }))).toEqual([{ kind: 'file', mime: 'audio/webm' }])
     expect(composerDrafts.peek(draftStoreKey('', 'chat-f'))).toBeNull()
+  })
+
+  it('waits in its chat\'s draft over the limit too, saying it\'s too large, when another chat opens while its audio is read', async () => {
+    limitBytes = 1
+    const path = '../src/renderer/src/components/Composer'
+    const { Composer } = (await import(/* @vite-ignore */ path)) as { Composer: unknown }
+    const host = document.createElement('div')
+    document.body.append(host)
+    const root = createRoot(host)
+    roots.push(root)
+    const sendE = vi.fn((..._args: unknown[]) => undefined)
+    const sendF = vi.fn((..._args: unknown[]) => undefined)
+    const draw = (chat: string, onSend: typeof sendE) =>
+      act(() =>
+        root.render(
+          createElement(Composer as never, {
+            placeholder: 'Message',
+            running: false,
+            disabled: false,
+            onSend,
+            onStop: () => undefined,
+            focusKey: chat,
+            canAttach: true,
+            voice: {}
+          } as never)
+        )
+      )
+    draw('chat-g', sendE)
+    await settle()
+    act(() => {
+      host.querySelector('textarea')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true }))
+    })
+    // Chat F opens before the recording has been read.
+    draw('chat-h', sendF)
+    await settle()
+    await new Promise(resolve => setTimeout(resolve, 20))
+    await settle()
+    expect(sendE).not.toHaveBeenCalled()
+    expect(sendF).not.toHaveBeenCalled()
+    const kept = composerDrafts.peek(draftStoreKey('', 'chat-g'))
+    expect(kept?.attachments.map(a => ({ kind: a.kind, mime: a.mime }))).toEqual([{ kind: 'file', mime: 'audio/webm' }])
+    expect(composerDrafts.peek(draftStoreKey('', 'chat-h'))).toBeNull()
+    expect(host.textContent).toContain('This voice message is larger than')
   })
 
   it('is handed to its chat as Send is clicked, with its words following, never to a chat shown after', async () => {
