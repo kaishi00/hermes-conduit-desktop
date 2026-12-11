@@ -7455,6 +7455,14 @@ html[data-window='quick'] body {
   background: var(--surface-hover);
 }
 
+/* The folder a dragged row is over: a drop there moves the row in. */
+.ws-row.ws-drop,
+.ws-head.ws-drop {
+  background: var(--surface-hover);
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
 .ws-row svg {
   width: 15px;
   height: 15px;

@@ -29,10 +29,19 @@ export function isWorkspaceDrag(data: DataTransfer, host: string): boolean {
   return activeDrag?.host === host && data.types.includes(dragType)
 }
 
+/**
+ * The row this window is dragging, while it is over a drop target: the drag
+ * stays live, and no token is read, because `dragover` may not read the data
+ * it carries (only its types).
+ */
+export function draggedWorkspaceReference(data: DataTransfer, host: string): WorkspaceReference | undefined {
+  return isWorkspaceDrag(data, host) ? activeDrag?.reference : undefined
+}
+
 /** A thumbnail can read a host path, so use the listing's entry from this window's own drag. */
 export function droppedWorkspaceReference(data: DataTransfer, host: string): WorkspaceReference | undefined {
-  if (!activeDrag || !isWorkspaceDrag(data, host) || data.getData(dragType) !== activeDrag.token) return
-  const reference = activeDrag.reference
+  const reference = draggedWorkspaceReference(data, host)
+  if (!reference || data.getData(dragType) !== activeDrag?.token) return
   endWorkspaceDrag()
   return reference
 }

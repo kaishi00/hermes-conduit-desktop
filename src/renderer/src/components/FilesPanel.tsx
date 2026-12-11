@@ -1,9 +1,9 @@
-import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useContext, useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { t } from '@shared/i18n'
 import { CLOSE_KEYS, closeAndRefocus, closesTab } from '../state/tabClose'
 import { gateway } from '../gateway'
 import { SummaryHost } from '../state/useStepSummaries'
-import { endWorkspaceDrag, startWorkspaceDrag } from '../state/workspaceReferences'
+import { droppedWorkspaceReference, draggedWorkspaceReference, endWorkspaceDrag, startWorkspaceDrag, type WorkspaceReference } from '../state/workspaceReferences'
 import { answerKeeper, keptAnswer } from '../state/keptAnswers'
 import {
   baseName,
@@ -110,6 +110,8 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
   const [menu, setMenu] = useState<Menu | null>(null)
   const menuFit = useFittedMenu(menu)
   const [note, setNote] = useState<string | null>(null)
+  // The folder a dragged row is over, lit while it is: a drop there moves the row in (issue 1625).
+  const [dropTarget, setDropTarget] = useState<string | null>(null)
   const generation = useRef(0)
   const pluginRef = useRef<boolean | null>(null)
   pluginRef.current = plugin
@@ -383,6 +385,50 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
     }
   }
 
+  /**
+   * Whether a row this window drags may go into `folder`: only for the profile
+   * on screen, and never into itself or where it already is, as the phone's
+   * tree rules.
+   */
+  const movesInto = (reference: WorkspaceReference, folder: string) =>
+    (reference.profile ?? null) === (profile ?? null) &&
+    folder !== reference.path &&
+    folder !== parentPath(reference.path) &&
+    !(reference.kind === 'folder' && folder.startsWith(childPath(reference.path, '')))
+
+  /** A row dropped on a folder moves there, and its tab follows (#1625, the phone's ruling). */
+  const moveInto = async (reference: WorkspaceReference, folder: string) => {
+    const from = parentPath(reference.path)
+    const moved = await change('move', { path: reference.path, to: folder, name: reference.name }, [folder, from])
+    if (moved === false) return
+    // The folder it went into opens on it.
+    setExpanded(current => new Set(current).add(folder))
+    setFiles(current => renameTabs(current, reference.path, childPath(folder, reference.name)))
+  }
+
+  /** A folder as a drop target for a dragged row, lit while the row is over it. */
+  const dropProps = (folder: string) => ({
+    onDragOver: (e: DragEvent<HTMLElement>) => {
+      const reference = draggedWorkspaceReference(e.dataTransfer, host)
+      if (!reference || !movesInto(reference, folder)) return
+      e.preventDefault()
+      e.dataTransfer.dropEffect = 'move'
+      setDropTarget(folder)
+    },
+    onDragLeave: (e: DragEvent<HTMLElement>) => {
+      // Moving onto the row's own icon or name is no leave of the row.
+      if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return
+      setDropTarget(current => (current === folder ? null : current))
+    },
+    onDrop: (e: DragEvent<HTMLElement>) => {
+      const reference = droppedWorkspaceReference(e.dataTransfer, host)
+      setDropTarget(null)
+      if (!reference || !movesInto(reference, folder)) return
+      e.preventDefault()
+      void moveInto(reference, folder)
+    }
+  })
+
   const askName = async (title: string, initial = '') => {
     const name = await askText(title, initial)
     if (name === null) return null
@@ -437,12 +483,16 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
   const row = (entry: WorkspaceEntry, depth: number) => (
     <div key={entry.path}>
       <button
-        className="ws-row"
+        className={dropTarget === entry.path ? 'ws-row ws-drop' : 'ws-row'}
         style={{ paddingLeft: 10 + depth * 14 }}
         title={entry.path}
         draggable
         onDragStart={e => startWorkspaceDrag(e.dataTransfer, entry, host, profile)}
-        onDragEnd={endWorkspaceDrag}
+        onDragEnd={() => {
+          endWorkspaceDrag()
+          setDropTarget(null)
+        }}
+        {...(entry.isDirectory ? dropProps(entry.path) : {})}
         onClick={() => (entry.isDirectory ? toggle(entry) : void openFile(entry))}
         onContextMenu={e => {
           e.preventDefault()
@@ -561,11 +611,15 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
           {open.folder.entries.map(entry => (
             <button
               key={entry.path}
-              className="ws-row"
+              className={dropTarget === entry.path ? 'ws-row ws-drop' : 'ws-row'}
               title={entry.path}
               draggable
               onDragStart={e => startWorkspaceDrag(e.dataTransfer, entry, host, profile)}
-              onDragEnd={endWorkspaceDrag}
+              onDragEnd={() => {
+                endWorkspaceDrag()
+                setDropTarget(null)
+              }}
+              {...(entry.isDirectory ? dropProps(entry.path) : {})}
               onClick={() => void openFile(entry, [...(open.back ?? []), open.entry], true)}
             >
               <span className="ws-twisty" />
@@ -668,7 +722,7 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
   return (
     <aside className={embedded ? 'ws-panel ws-embedded' : 'ws-panel'} aria-label={t('Files')}>
       {tabs}
-      <div className="ws-head">
+      <div className={dropTarget === root ? 'ws-head ws-drop' : 'ws-head'} {...dropProps(root)}>
         <Icon name="folder" />
         <span className="ws-title" title={root}>
           {baseName(root) || root}
