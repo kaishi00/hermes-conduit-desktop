@@ -92,6 +92,9 @@ export interface AppLockState {
   on: boolean
 }
 
+/** The reason main gives a call pinned to a host that's no longer shown (gateway.ts's shownHostRpc): final, never a blip. */
+export const HOST_NOT_SHOWN = 'host_not_shown'
+
 export interface ConnectionStatus {
   phase: ConnectionPhase
   /** The saved dashboard address, once signed in. */

@@ -127,6 +127,11 @@ import { jsonRpcErrorReason } from '../vendor/hermes-shared/json-rpc-channel'
  * refusal's, or one of Conduit's own: `not_connected`, never sent). The same for the dashboard showing and a kept
  * one, so a kept dashboard's request that never left isn't read as one with no answer back (desktop#744 review).
  */
+/** A call pinned to a host that's no longer shown, refused here: its reason says that's final, not a blip (desktop issue 1589). */
+function hostNotShown(): Error {
+  return Object.assign(new Error('That Hermes is no longer shown.'), { data: { reason: HOST_NOT_SHOWN } })
+}
+
 function rpcFailure(error: unknown): RpcOutcome {
   const code = (error as { code?: unknown } | null)?.code
   const reason = jsonRpcErrorReason(error) ?? (error as { data?: { reason?: unknown } } | null)?.data?.reason
@@ -140,7 +145,7 @@ function rpcFailure(error: unknown): RpcOutcome {
     ...(typeof detail === 'string' ? { detail } : {})
   }
 }
-import { LIVE_TOKEN_PATHS, mintedSocket, type LiveSocketEvent } from '../shared/ipc'
+import { HOST_NOT_SHOWN, LIVE_TOKEN_PATHS, mintedSocket, type LiveSocketEvent } from '../shared/ipc'
 import { setLanguage, t } from '../shared/i18n'
 import { STALLED_CLOSE_CODE, STALLED_REASON, liveSendDecision } from './liveBacklog'
 import { trustSystemRoots } from './systemRoots'
@@ -1948,7 +1953,7 @@ function registerIpc(): void {
   ipcMain.handle(IPC.rpc, async (event, method: string, params?: Record<string, unknown>, host?: unknown): Promise<RpcOutcome> => {
     try {
       // A request pinned to a host goes only to it, checked here where the switch happens (issue 1312).
-      if (!pinnedHostMatches(host, farHost(event.sender.id) ?? shownHost)) throw new Error('That Hermes is no longer shown.')
+      if (!pinnedHostMatches(host, farHost(event.sender.id) ?? shownHost)) throw hostNotShown()
       const through = connectionOf(event.sender.id)
       if (!through) throw Object.assign(new Error('Not connected to that Hermes.'), { data: { reason: 'not_connected' } })
       const result = await through.rpc(method, params ?? {})
@@ -1972,13 +1977,14 @@ function registerIpc(): void {
       // A longer wait only for what asks for it (a recording's transcription), never past ten minutes.
       const timeout = typeof timeoutMs === 'number' && Number.isFinite(timeoutMs) ? Math.min(600_000, Math.max(1_000, timeoutMs)) : undefined
       // A request pinned to a host goes only to it, checked here where the switch happens (issue 1024).
-      if (!pinnedHostMatches(host, farHost(event.sender.id) ?? shownHost)) throw new Error('That Hermes is no longer shown.')
+      if (!pinnedHostMatches(host, farHost(event.sender.id) ?? shownHost)) throw hostNotShown()
       const through = connectionOf(event.sender.id)
       if (!through) throw new Error('Not connected to that Hermes.')
       return { ok: true, result: await through.http(method, path, body, timeout, stop?.signal) }
     } catch (error) {
       const code = (error as { code?: unknown }).code
-      return { ok: false, error: error instanceof Error ? error.message : String(error), code: typeof code === 'number' ? code : undefined }
+      const reason = (error as { data?: { reason?: unknown } }).data?.reason
+      return { ok: false, error: error instanceof Error ? error.message : String(error), code: typeof code === 'number' ? code : undefined, ...(typeof reason === 'string' ? { reason } : {}) }
     } finally {
       if (key) httpStops.delete(key)
     }
