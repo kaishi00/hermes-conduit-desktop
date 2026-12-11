@@ -16,8 +16,8 @@ class FakeSocket extends EventTarget {
     readonly url: string,
     readonly headers: Record<string, string>,
     opens: boolean | 'never' = true,
-    /** What gateway.ready adds to its payload, such as Hermes 1.0's resumed_handshake. */
-    ready: Record<string, unknown> = {}
+    /** What gateway.ready adds to its payload, such as Hermes 1.0's resumed_handshake; null: no gateway.ready yet. */
+    ready: Record<string, unknown> | null = {}
   ) {
     super()
     // A socket still connecting: it never opens by itself.
@@ -31,7 +31,7 @@ class FakeSocket extends EventTarget {
       }
       this.readyState = 1
       this.dispatchEvent(new Event('open'))
-      this.serverSends({ jsonrpc: '2.0', method: 'event', params: { type: 'gateway.ready', payload: { session_authority: true, replay_epoch: 'e1', change_events: true, ...ready } } })
+      if (ready) this.serverSends({ jsonrpc: '2.0', method: 'event', params: { type: 'gateway.ready', payload: { session_authority: true, replay_epoch: 'e1', change_events: true, ...ready } } })
     }, 0)
   }
   send(text: string) {
@@ -60,7 +60,7 @@ async function until(done: () => boolean) {
   for (let i = 0; i < 200 && !done(); i++) await tick()
 }
 
-function harness(opts: { ticketsBeforeExpiry?: number; hosts?: boolean; forgetBrowsers?: (url: string) => void; ready?: Record<string, unknown> } = {}) {
+function harness(opts: { ticketsBeforeExpiry?: number; hosts?: boolean; forgetBrowsers?: (url: string) => void; ready?: Record<string, unknown> | null } = {}) {
   let session = 0
   let tickets = 0
   const log: string[] = []
@@ -854,6 +854,67 @@ describe('Needs you requests', () => {
     const listed = h.connection.rpc('session.list', {})
     expect(await replyTo(socket, 'session.list', { sessions: [] })).toEqual({})
     await listed
+  })
+
+  it('holds a prompt.submit sent before gateway.ready until it says whether the gateway owns its sessions', async () => {
+    const h = harness({ ready: null })
+    await h.connection.signIn({ url: 'https://h', method: 'token', token: 'tok' })
+    await tick()
+    const socket = h.sockets[0]!
+    const asked = h.connection.rpc('prompt.submit', { session_id: 'live-1', text: 'hi', submission_id: '' })
+    await tick()
+    expect(sentFrames(socket).some(f => f.method === 'prompt.submit')).toBe(false)
+    socket.serverSends({ jsonrpc: '2.0', method: 'event', params: { type: 'gateway.ready', payload: { session_authority: true } } })
+    // an empty id is no id
+    expect((await replyTo(socket, 'prompt.submit', { status: 'queued' })).submission_id).toMatch(/^[0-9a-f-]{36}$/)
+    await asked
+  })
+
+  it('waits only once for a Hermes that sends no gateway.ready, then sends as it is', async () => {
+    const h = harness({ ready: null })
+    await h.connection.signIn({ url: 'https://h', method: 'token', token: 'tok' })
+    await tick()
+    const socket = h.sockets[0]!
+    const before = h.timers.length
+    const one = h.connection.rpc('prompt.submit', { session_id: 'live-1', text: 'one' }).catch(() => {})
+    await tick()
+    expect(sentFrames(socket).filter(f => f.method === 'prompt.submit')).toHaveLength(0)
+    // the ready wait (READY_WAIT_MS) runs out
+    for (const fire of h.timers.slice(before)) fire()
+    await until(() => sentFrames(socket).some(f => f.method === 'prompt.submit'))
+    const two = h.connection.rpc('prompt.submit', { session_id: 'live-1', text: 'two' }).catch(() => {})
+    await until(() => sentFrames(socket).filter(f => f.method === 'prompt.submit').length === 2)
+    const sent = sentFrames(socket).filter(f => f.method === 'prompt.submit').map(f => f.params as Record<string, unknown>)
+    expect(sent).toEqual([{ session_id: 'live-1', text: 'one' }, { session_id: 'live-1', text: 'two' }])
+    void one
+    void two
+  })
+
+  it('never sends a held prompt.submit on the socket that replaced the one it waited on', async () => {
+    const h = harness({ ready: null })
+    await h.connection.signIn({ url: 'https://one.example', method: 'token', token: 'tok' })
+    await tick()
+    const held = h.connection.rpc('prompt.submit', { session_id: 'live-1', text: 'for one' })
+    await tick()
+    await h.connection.signIn({ url: 'https://two.example', method: 'token', token: 'tok' })
+    await until(() => h.sockets.length === 2)
+    await tick()
+    const second = h.sockets[1]!
+    second.serverSends({ jsonrpc: '2.0', method: 'event', params: { type: 'gateway.ready', payload: { session_authority: true } } })
+    await tick()
+    expect(sentFrames(second).some(f => f.method === 'prompt.submit')).toBe(false)
+    // the old wait runs out and the send fails as never sent
+    for (const fire of h.timers) fire()
+    await expect(held).rejects.toThrow('Not connected')
+  })
+
+  it('a socket handed to another connection keeps what its gateway.ready said, so a send on it doesn’t wait', async () => {
+    const h = harness()
+    await h.connection.signIn({ url: 'https://h', method: 'token', token: 'tok' })
+    await tick()
+    const handed = h.connection.handOver()!
+    expect(handed.readied).toBe(true)
+    expect(handed.sessionAuthority).toBe(true)
   })
 
   it('adds no submission_id for a gateway without session authority', async () => {
