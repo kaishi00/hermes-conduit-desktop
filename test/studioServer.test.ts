@@ -1,15 +1,15 @@
 // Conduit Studio's engine without Electron or FFmpeg: a production with a fake
 // renderer and a fake way to reach agents, its MCP tools through the local
 // server, and the window's file addresses.
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync, mkdirSync, statSync, utimesSync } from 'node:fs'
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSync, mkdirSync, statSync, utimesSync } from 'node:fs'
 import { request } from 'node:http'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Production, type AgentReach, type SceneRenderer } from '../src/main/studio/production'
 import { StudioServer, STUDIO_TOOLS, type AgentInfo, type StudioHub } from '../src/main/studio/server'
-import { HermesRelay, forRemote, reachWith, type HermesLink, type StudioCall } from '../src/main/studio/hermes'
+import { HermesRelay, capped, forRemote, reachWith, remoteMessage, type HermesLink, type StudioCall } from '../src/main/studio/hermes'
 import { KIT_FILE } from '../src/main/studio/kit'
 import { studioFileUrl, type Agent } from '../src/shared/studio'
 
@@ -640,12 +640,14 @@ describe('Hermes bots through their plugin', () => {
     const blobs = new Map<string, Buffer>()
     const uploads = new Map<string, Buffer>()
     const rpcs: { method: string; params: Record<string, unknown> }[] = []
+    const calls: { method: string; path: string }[] = []
     let running = false
     let hidden = true
     let open = true
     const link: HermesLink = {
       isOpen: () => open,
       async http<T>(method: string, path: string, body?: unknown): Promise<T> {
+        calls.push({ method, path })
         if (method === 'POST' && path.endsWith('/studio/result')) {
           const b = body as { id: string; result: (typeof answers)[string] }
           answers[b.id] = b.result
@@ -679,6 +681,7 @@ describe('Hermes bots through their plugin', () => {
       call,
       uploads,
       rpcs,
+      calls,
       set: (o: { running?: boolean; hidden?: boolean; open?: boolean }) => {
         running = o.running ?? running
         hidden = o.hidden ?? hidden
@@ -821,6 +824,47 @@ describe('Hermes bots through their plugin', () => {
       clips: ['x.mp4'],
       text: 'see …/b.png'
     })
+  })
+
+  it('names no path of this computer in an error, and drops a loopback origin without a slash', async () => {
+    const home = homedir()
+    expect(remoteMessage(`ENOENT: no such file or directory, stat '${join(home, 'Films', '.conduit-studio', 'shelf', 'ab.mp4')}'`)).toBe(
+      "ENOENT: no such file or directory, stat 'ab.mp4'"
+    )
+    expect(remoteMessage(`EPERM: operation not permitted, open "C:\\Users\\Micro\\x.wav"`)).toBe('EPERM: operation not permitted, open "x.wav"')
+    expect(remoteMessage(`couldn't read ${home}/notes.txt`)).toBe("couldn't read …/notes.txt")
+    expect(forRemote({ page: 'http://localhost:5173', file: 'file:///C:/films/a.mp4', keep: 'http://localhost.example/' }, [])).toEqual({ keep: 'http://localhost.example/' })
+    // a fetch whose file went missing on disk answers without the shelf's path
+    await hp.call('publish', { slot: 'Shot 4' }, { blob: Buffer.from('clip one') })
+    for (const f of readdirSync(join(p.folder, '.conduit-studio', 'shelf'))) rmSync(join(p.folder, '.conduit-studio', 'shelf', f))
+    const fetched = await hp.call('fetch', { slot: 'Shot 4' })
+    expect(fetched.ok).toBe(false)
+    expect(String(fetched.message)).not.toContain(p.folder)
+  })
+
+  it('tells a dashboard that went away that this computer is gone, and cuts a download past its limit', async () => {
+    let hosts = [HOST]
+    const r = new HermesRelay({
+      hosts: () => hosts,
+      link: () => hp.link,
+      computer: () => ({ id: 'asuka-computer-1', name: 'Asuka', platform: 'windows' }),
+      call: (name, args, info) => server.callFor(name, args, info),
+      incoming: () => join(p.folder, 'incoming')
+    })
+    r.sync()
+    hosts = []
+    r.sync()
+    expect(hp.calls).toContainEqual({ method: 'DELETE', path: '/api/plugins/conduit_push/studio/computer?computer=asuka-computer-1' })
+    r.stop()
+    const big = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(new Uint8Array(6))
+        c.enqueue(new Uint8Array(6))
+        c.close()
+      }
+    })
+    const reader = capped(big as never, 10).getReader()
+    await expect((async () => { while (!(await reader.read()).done); })()).rejects.toThrow('larger than 1 GB')
   })
 
   it('answers a call it has no tool for, and one that throws', async () => {

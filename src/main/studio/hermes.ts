@@ -14,7 +14,7 @@
 import { randomBytes } from 'node:crypto'
 import { mkdirSync, rmSync, statSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
-import { homedir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { basename, extname, join } from 'node:path'
 import type { Agent } from '../../shared/studio'
 import { streamToFile } from '../hostFiles'
@@ -87,7 +87,7 @@ const wait = (ms: number, signal: AbortSignal) =>
   })
 
 /** A bounded copy of a download: past `max` bytes the stream fails, so a runaway file can't fill the disk. */
-function capped(body: import('node:stream/web').ReadableStream<Uint8Array>, max: number): import('node:stream/web').ReadableStream<Uint8Array> {
+export function capped(body: import('node:stream/web').ReadableStream<Uint8Array>, max: number): import('node:stream/web').ReadableStream<Uint8Array> {
   let seen = 0
   return body.pipeThrough(
     new TransformStream<Uint8Array, Uint8Array>({
@@ -101,7 +101,7 @@ function capped(body: import('node:stream/web').ReadableStream<Uint8Array>, max:
 }
 
 /** Strings that name this computer's files or loopback pages: a bot on another host gets the file's name only. */
-const LOCAL_URL = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?\//i
+const LOCAL_URL = /^(https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/|$)|file:)/i
 const ABSOLUTE = /^(\/|[A-Za-z]:[\\/]|\\\\)/
 export function forRemote(value: unknown, roots: string[]): unknown {
   if (typeof value === 'string') {
@@ -121,6 +121,12 @@ export function forRemote(value: unknown, roots: string[]): unknown {
     return out
   }
   return value
+}
+
+/** An error a bot reads: a quoted path of this computer (Node's file errors name them) becomes its file name. */
+export function remoteMessage(message: string, roots: string[] = [homedir(), tmpdir()]): string {
+  const named = message.replace(/(['"`])((?:\/|[A-Za-z]:[\\/]|\\\\)[^'"`]*)\1/g, (_m, q: string, path: string) => `${q}${basename(path.replace(/\\/g, '/'))}${q}`)
+  return String(forRemote(named, roots) ?? '')
 }
 
 export class HermesRelay {
@@ -223,7 +229,7 @@ export class HermesRelay {
   /** One call: runs it, and answers it whatever happens. */
   async handle(host: string, link: HermesLink, call: StudioCall): Promise<void> {
     const me = this.deps.computer()
-    const answer = await this.run(host, link, call).catch((e: Error): Answer => ({ ok: false, code: 'refused', message: String(e?.message ?? e) }))
+    const answer = await this.run(host, link, call).catch((e: Error): Answer => ({ ok: false, code: 'refused', message: remoteMessage(String(e?.message ?? e)) }))
     try {
       await link.http('POST', `${BASE}/studio/result`, { computer: me.id, id: call.id, result: answer }, 60_000)
     } catch (e) {

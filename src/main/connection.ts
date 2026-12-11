@@ -826,10 +826,13 @@ export class Connection {
     return parsed
   }
 
-  /** A file a bot publishes to Conduit Studio, from the plugin's /studio/blob route, as a response to stream to disk. */
-  async studioFile(path: string, signal?: AbortSignal): Promise<Response> {
+  /**
+   * A file a bot publishes to Conduit Studio, from the plugin's /studio/blob route, as a response to stream to disk.
+   * Bounded like the bot's own wait for the call (ten minutes), so a plugin that never answers can't hold it.
+   */
+  async studioFile(path: string, signal?: AbortSignal, timeoutMs = 600_000): Promise<Response> {
     if (!path.startsWith('/api/plugins/conduit_push/studio/blob?')) throw new Error('Only Studio files can be downloaded.')
-    const response = await this.request('GET', path, undefined, signal, '*/*')
+    const response = await this.request('GET', path, undefined, requestSignal(signal, timeoutMs), '*/*')
     if (!response.ok) {
       const text = await response.text().catch(() => '')
       let detail: unknown
