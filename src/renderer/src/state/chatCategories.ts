@@ -194,6 +194,13 @@ function loadBase(host: string): ChatCategories {
     return NO_CHAT_CATEGORIES
   }
 }
+function hasBase(host: string): boolean {
+  try {
+    return localStorage.getItem(baseKey(host)) !== null
+  } catch {
+    return false
+  }
+}
 function saveBase(host: string, categories: ChatCategories): void {
   try {
     if (isEmptyChatCategories(categories)) localStorage.removeItem(baseKey(host))
@@ -210,10 +217,15 @@ function saveBase(host: string, categories: ChatCategories): void {
  */
 export function mergingChatCategories(local: ChatCategories, base: ChatCategories, host: ChatCategories): ChatCategories {
   const chats: Record<string, Record<string, string>> = { ...host.chats }
-  for (const profile of new Set([...Object.keys(local.chats), ...Object.keys(base.chats)])) {
-    const mine = local.chats[profile] ?? {}
-    const was = base.chats[profile] ?? {}
-    const key = Object.keys(chats).find(p => p.toLowerCase() === profile.toLowerCase()) ?? profile
+  // One profile spelled two ways here and in `base` is merged once.
+  const spelled = (from: ChatCategories, lower: string) =>
+    Object.assign({}, ...Object.keys(from.chats).sort().filter(p => p.toLowerCase() === lower).map(p => from.chats[p]))
+  const profiles = [...Object.keys(local.chats), ...Object.keys(base.chats)]
+  for (const lower of new Set(profiles.map(p => p.toLowerCase()))) {
+    const mine: Record<string, string> = spelled(local, lower)
+    const was: Record<string, string> = spelled(base, lower)
+    const named = profiles.find(p => p.toLowerCase() === lower)!
+    const key = named in chats ? named : (Object.keys(chats).sort().find(p => p.toLowerCase() === lower) ?? named)
     const filed = { ...(chats[key] ?? {}) }
     for (const id of new Set([...Object.keys(mine), ...Object.keys(was)])) {
       if (mine[id] === was[id]) continue
@@ -258,7 +270,13 @@ function isUnsent(host: string): boolean {
 const lines = new Map<string, { chain: Promise<void>; waiting: boolean }>()
 
 /** Sends this host's kept filings once the send before it is answered; changes made meanwhile go in that one send. */
-function send(host: string, http: Http): void {
+/**
+ * Sends a host's kept copy, behind any send still on its way there. `overHost` (another combined dashboard's, issue
+ * 3899) reads the host's copy first and lays only what changed here since they last agreed over it, so filings made
+ * elsewhere stay; that copy is then the agreed one (the phone's sendFarChatCategories). Not read, it stays unsent for
+ * the next try.
+ */
+function send(host: string, http: Http, overHost = false): void {
   markUnsent(host, true)
   const line = lines.get(host) ?? { chain: Promise.resolve(), waiting: false }
   lines.set(host, line)
@@ -268,7 +286,21 @@ function send(host: string, http: Http): void {
   line.chain = line.chain
     .then(async () => {
       line.waiting = false
-      const categories = load(host)
+      let categories = load(host)
+      if (overHost) {
+        const response = await http('GET', PREFS_PATH)
+        const values = (response as { values?: Record<string, { value?: unknown }> } | null)?.values
+        if (!values) return
+        // The plugin drops a cleared key: a host without it holds nothing.
+        const hostCopy = cleanChatCategories(values[CHAT_CATEGORIES_SYNC_KEY]?.value)
+        const local = load(host)
+        categories = mergingChatCategories(local, loadBase(host), hostCopy)
+        saveBase(host, hostCopy)
+        if (JSON.stringify(categories) !== JSON.stringify(local)) {
+          save(host, categories)
+          window.dispatchEvent(new CustomEvent(CHANGED, { detail: { host, categories } }))
+        }
+      }
       await http('PUT', PREFS_PATH, {
         installation_id: installationId(),
         device: 'Conduit for desktop',
@@ -499,8 +531,6 @@ export function useListedChatCategories(own: ChatCategoriesControl, hosts: reado
   const latest = useRef(others)
   latest.current = others
   const asked = useRef(new Set<string>())
-  // Hosts whose synced copy this listing has read: a change made before then waits for it, to go over it.
-  const read = useRef(new Set<string>())
   useEffect(() => {
     const list = key ? key.split('\n') : []
     const loaded: Record<string, ChatCategories> = {}
@@ -509,7 +539,6 @@ export function useListedChatCategories(own: ChatCategoriesControl, hosts: reado
     setOthers(loaded)
     // A host that left the list reads its synced copy again when it's back: the phone may have filed chats meanwhile.
     for (const host of [...asked.current]) if (!list.includes(host)) asked.current.delete(host)
-    for (const host of [...read.current]) if (!list.includes(host)) read.current.delete(host)
     if (!list.length) return
     const apply = (host: string, fresh: ChatCategories) => {
       if (!(host in latest.current) || JSON.stringify(latest.current[host]) === JSON.stringify(fresh)) return
@@ -536,10 +565,10 @@ export function useListedChatCategories(own: ChatCategoriesControl, hosts: reado
       answering.add(host)
       const http: Http = (method, path, body) => otherHttp(host, method, path, body)
       // A change the host hasn't taken (made while its copy was on its way, or before a relaunch) goes over its copy:
-      // what changed here since they last agreed, the rest the host's.
+      // what changed here since they last agreed, the rest the host's (send reads it first).
       const unread = () => {
         asked.current.delete(host)
-        if (isUnsent(host)) send(host, http)
+        if (isUnsent(host)) send(host, http, true)
       }
       http('GET', PREFS_PATH).then(
         response => {
@@ -547,18 +576,20 @@ export function useListedChatCategories(own: ChatCategoriesControl, hosts: reado
           answering.delete(host)
           const values = (response as { values?: Record<string, { value?: unknown }> } | null)?.values
           if (!values) return unread()
-          read.current.add(host)
-          const unsent = isUnsent(host)
-          // A host that never kept the key leaves this computer's copy as it is.
-          if (CHAT_CATEGORIES_SYNC_KEY in values) {
-            const synced = cleanChatCategories(values[CHAT_CATEGORIES_SYNC_KEY]?.value)
-            const laid = unsent ? mergingChatCategories(load(host), loadBase(host), synced) : synced
-            save(host, laid)
-            if (!unsent) saveBase(host, synced)
-            apply(host, laid)
-            window.dispatchEvent(new CustomEvent(CHANGED, { detail: { host, categories: laid } }))
-          }
-          if (unsent) send(host, http)
+          if (isUnsent(host)) return send(host, http, true)
+          // The plugin drops a cleared key, so a host without it holds nothing once a copy was agreed; before that it
+          // never kept one, and this computer's copy stays as it is.
+          const agreed = hasBase(host)
+          if (!agreed && !(CHAT_CATEGORIES_SYNC_KEY in values)) return
+          const synced = cleanChatCategories(values[CHAT_CATEGORIES_SYNC_KEY]?.value)
+          const local = load(host)
+          const taken = agreed ? mergingChatCategories(local, loadBase(host), synced) : synced
+          saveBase(host, synced)
+          save(host, taken)
+          apply(host, taken)
+          window.dispatchEvent(new CustomEvent(CHANGED, { detail: { host, categories: taken } }))
+          // A change made here while it was out goes to the host too.
+          if (JSON.stringify(taken) !== JSON.stringify(synced)) send(host, http, true)
         },
         () => {
           if (!live) return
@@ -584,12 +615,8 @@ export function useListedChatCategories(own: ChatCategoriesControl, hosts: reado
       setOthers(latest.current)
       save(host, next)
       window.dispatchEvent(new CustomEvent(CHANGED, { detail: { host, categories: next } }))
-      // Before its synced copy is read, the change waits to go over it.
-      if (asked.current.has(host) && !read.current.has(host)) {
-        markUnsent(host, true)
-        return
-      }
-      send(host, (method, path, body) => otherHttp(host, method, path, body))
+      // The send reads the host's copy first, read here already or not.
+      send(host, (method, path, body) => otherHttp(host, method, path, body), true)
     },
     [otherHttp]
   )

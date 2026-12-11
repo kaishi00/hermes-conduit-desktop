@@ -1497,7 +1497,8 @@ export function ChatList({
                     )
                   })()
                 : null}
-              {categories ? (
+              {/* On another dashboard's face the list keeps no headings and its names aren't these: filed from All. */}
+              {categories && !otherProfile ? (
                 <button
                   role="menuitem"
                   aria-haspopup="menu"

@@ -108,6 +108,10 @@ describe('chat categories across combined dashboards (issue 3899)', () => {
     // a moved and b taken out here, c filed here, d filed there.
     expect(mergingChatCategories(local, base, host)).toEqual({ order: ['Home', 'Work'], chats: { Default: { a: 'Home', c: 'Work', d: 'Desk' } } })
     expect(mergingChatCategories(base, base, host)).toEqual(host)
+    // One profile spelled two ways here and in the agreed copy is merged once, keeping what nobody changed.
+    expect(
+      mergingChatCategories({ order: [], chats: { Default: { a: 'Work', e: 'Home' } } }, { order: [], chats: { default: { a: 'Work' } } }, { order: [], chats: { default: { a: 'Work' } } })
+    ).toEqual({ order: [], chats: { default: { a: 'Work', e: 'Home' } } })
   })
 
   it('sends a change left unsent across a relaunch over the host\'s copy, keeping filings made elsewhere', async () => {
@@ -163,6 +167,39 @@ describe('chat categories across combined dashboards (issue 3899)', () => {
     expect(listed!.categoryOf(far)).toBe('Work')
     expect(listed!.categoryOf({ id: 'f2', profile: 'ops', host: LAB })).toBe('Ops')
     expect(sent.at(-1)).toMatchObject({ changes: { 'chats.categories': { order: ['Ops'], chats: { ops: { f2: 'Ops', f1: 'Work' } } } } })
+    act(() => root.unmount())
+  })
+
+  it("reads another host's copy again before a filing goes, after its first read failed", async () => {
+    let gets = 0
+    const sent: unknown[] = []
+    const otherHttp = vi.fn(async (_host: string, method: 'GET' | 'PUT', _path: string, body?: unknown) => {
+      if (method === 'GET') {
+        gets += 1
+        if (gets === 1) throw new Error('down')
+        return { values: { 'chats.categories': { value: { order: ['Ops'], chats: { ops: { f2: 'Ops' } } } } } }
+      }
+      sent.push(body)
+      return { ok: true }
+    })
+    let listed: ListedChatCategories | undefined
+    const Probe = () => {
+      const own = useChatCategories(OWN, false, async () => ({ ok: true }))
+      listed = useListedChatCategories(own, [LAB], otherHttp)
+      return null
+    }
+    const host = document.createElement('div')
+    const root = createRoot(host)
+    await act(async () => root.render(createElement(Probe)))
+    await settle()
+    expect(gets).toBe(1)
+    const far: ListedRow = { id: 'f1', profile: 'ops', host: LAB }
+    await act(async () => listed!.file(far, 'Work'))
+    await settle()
+    expect(gets).toBe(2)
+    // f2, filed on the phone, stays on the host.
+    expect(sent.at(-1)).toMatchObject({ changes: { 'chats.categories': { chats: { ops: { f1: 'Work', f2: 'Ops' } } } } })
+    expect(listed!.categoryOf({ id: 'f2', profile: 'ops', host: LAB })).toBe('Ops')
     act(() => root.unmount())
   })
 
