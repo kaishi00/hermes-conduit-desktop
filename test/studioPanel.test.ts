@@ -29,11 +29,11 @@ afterEach(() => {
   element.remove()
 })
 
-const view = (changes: { kind: string; status: string }[], id = 'p1') => ({
+const view = (changes: { kind: string; status: string }[], id = 'p1', working: unknown = null) => ({
   id,
   title: 'Opening',
   files: 'http://127.0.0.1:1/p/p1/file?k=k',
-  cuts: { working: null },
+  cuts: { working },
   changes: changes.map((c, n) => ({ id: `C-${n + 1}`, text: 'x', ...c })),
   notes: [],
   agents: [],
@@ -52,5 +52,19 @@ describe('Studio beside a bot’s chat, drawn', () => {
     expect(element.textContent).not.toContain('not sent yet')
     await draw(view([{ kind: 'change', status: 'sent' }, { kind: 'change', status: 'draft' }]))
     expect(element.textContent).toContain('1 of your changes not sent yet')
+  })
+
+  it('leaves no half-typed note behind when another bot’s production comes up', async () => {
+    const cut = { file: '/films/a/.conduit-studio/cuts/working.mp4', items: [] }
+    await draw(view([], 'p1', cut))
+    const box = element.querySelector('textarea')!
+    const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!
+    act(() => {
+      set.call(box, 'Warmer light here')
+      box.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(element.querySelector('textarea')!.value).toBe('Warmer light here')
+    await draw(view([], 'p2', cut))
+    expect(element.querySelector('textarea')!.value).toBe('')
   })
 })

@@ -56,6 +56,7 @@ export function StudioPanel({ view, host, profile, tabs, onClose }: { view: Stud
   useEffect(() => {
     setSaid(null)
     setFrame(0)
+    setText('')
   }, [view.id])
   const cut = view.cuts.working
   const src = cutFileUrl(view, cut)
