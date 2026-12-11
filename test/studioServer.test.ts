@@ -913,6 +913,10 @@ describe('Hermes bots through their plugin', () => {
     writeFileSync(join(p.folder, '.conduit-studio', 'board.json'), JSON.stringify({ beats: Array.from({ length: 201 }, (_, i) => ({ id: `b${i}`, title: 'T' })) }))
     expect(p.board()).toHaveLength(200)
     expect(p.view('', null).log.some(l => l.m.includes('kept the first 200 of 201 beats'))).toBe(true)
+    // and a bad beat among them is named too
+    writeFileSync(join(p.folder, '.conduit-studio', 'board.json'), JSON.stringify({ beats: Array.from({ length: 202 }, (_, i) => ({ id: `b${i}`, title: i === 0 ? 't'.repeat(121) : 'T' })) }))
+    expect(p.board()).toHaveLength(199)
+    expect(p.view('', null).log.some(l => l.m.includes("kept the first 200 of 202 beats; b0: a beat's title"))).toBe(true)
   })
 
   it('names no path of this computer in an error, and drops a loopback origin without a slash', async () => {

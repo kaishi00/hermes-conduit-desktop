@@ -1588,8 +1588,8 @@ export function cleanBeats(raw: unknown, by: string | null): { beats: Beat[]; pr
   if (raw.length > MAX_BEATS && by !== null) return { beats: [], problem: `at most ${MAX_BEATS} beats` }
   const seen = new Set<string>()
   const beats: Beat[] = []
-  // only a file read by hand gets here with more: its first beats are kept, and that's said
-  let skipped: string | undefined = raw.length > MAX_BEATS ? `kept the first ${MAX_BEATS} of ${raw.length} beats` : undefined
+  // only a file read by hand gets here with more than MAX_BEATS: its first beats are kept, and that's said
+  let skipped: string | undefined
   for (const x of (raw as Record<string, unknown>[]).slice(0, MAX_BEATS)) {
     const id = typeof x?.id === 'string' ? x.id.trim() : ''
     const title = typeof x?.title === 'string' ? x.title.trim() : ''
@@ -1623,5 +1623,7 @@ export function cleanBeats(raw: unknown, by: string | null): { beats: Beat[]; pr
       ...(by ? { by } : prev ? { by: prev } : {})
     })
   }
-  return skipped ? { beats, problem: skipped } : { beats }
+  const cut = raw.length > MAX_BEATS ? `kept the first ${MAX_BEATS} of ${raw.length} beats` : undefined
+  const problem = [cut, skipped].filter(Boolean).join('; ')
+  return problem ? { beats, problem } : { beats }
 }
