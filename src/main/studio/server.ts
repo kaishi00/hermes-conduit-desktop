@@ -217,10 +217,20 @@ export class StudioServer {
     this.server = server
     this.port = (server.address() as { port: number }).port
     const said = JSON.stringify({ url: `http://127.0.0.1:${this.port}`, key: this.key, pid: process.pid })
-    for (const file of endpointFiles) {
-      mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
-      writeFileSync(file, said, { mode: 0o600 })
-    }
+    // the first is Conduit's own copy and must be written; the rest are fallbacks a locked-down home may refuse
+    endpointFiles.forEach((file, i) => {
+      try {
+        mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
+        writeFileSync(file, said, { mode: 0o600 })
+      } catch (e) {
+        if (i === 0) {
+          server.close()
+          this.server = null
+          throw e
+        }
+        console.warn(`Conduit Studio: couldn't write its address to ${file}:`, (e as Error).message)
+      }
+    })
     return this.port
   }
 
@@ -381,13 +391,15 @@ export class StudioServer {
       return p
     }
     const cwd0 = info.cwd && isAbsolute(info.cwd) ? info.cwd : null
-    const named = name === 'studio_join' && a.start !== true ? str('production') : undefined
+    const named = name === 'studio_join' ? str('production') : undefined
     const who = info.sessionId ?? `${info.pid ?? ''}:${info.cwd ?? ''}:${info.name ?? ''}`
     const kept = this.chose.get(who)
-    let p = named ? this.hub.byTitle(named) : info.production ? this.hub.byId(info.production) : ((kept && name !== 'studio_join' ? this.hub.byId(kept) : undefined) ?? this.hub.forAgent(info))
-    if (named && !p) throw new Error(`No Conduit Studio production is called "${named}". Ask the person which one, or join without a name for the one open in Studio.`)
+    // a name goes first, as for a bot; start=true only starts one when no production has that name
+    const byName = named ? this.hub.byTitle(named) : undefined
+    let p = byName ?? (info.production ? this.hub.byId(info.production) : ((kept && name !== 'studio_join' ? this.hub.byId(kept) : undefined) ?? this.hub.forAgent(info)))
+    if (named && !byName && a.start !== true) throw new Error(`No Conduit Studio production is called "${named}". Ask the person which one, or join without a name for the one open in Studio.`)
     const near = p && cwd0 && !relative(p.folder, cwd0).startsWith('..')
-    if (name === 'studio_join' && a.start === true && cwd0 && !near) p = this.hub.start(cwd0, str('title'))
+    if (name === 'studio_join' && a.start === true && !byName && cwd0 && !near) p = this.hub.start(cwd0, str('title') ?? named)
     if (!p) throw new Error('No Conduit Studio production is open for this folder. Call studio_join with start=true to start one here, or ask the person to open the folder in Conduit Studio.')
     if (name === 'studio_join') this.chose.set(who, p.id)
     return p

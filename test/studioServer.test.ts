@@ -2,7 +2,7 @@
 // renderer and a fake way to reach agents, its MCP tools through the local
 // server, and the window's file addresses.
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSync, mkdirSync, statSync, utimesSync } from 'node:fs'
-import { request } from 'node:http'
+import { createServer, request } from 'node:http'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { execFileSync, spawn } from 'node:child_process'
@@ -571,6 +571,9 @@ describe('the MCP server', () => {
     await call('studio_status', { text: 'cutting the intro' })
     expect(other.agentById(j.json.you as string)?.status).toBe('cutting the intro')
     expect((await call('studio_join', { production: 'Nope' })).error).toBe(true)
+    // start=true with the name of one that exists joins it rather than starting another
+    expect((await call('studio_join', { production: 'Other', start: true })).json.production).toBe('Other')
+    expect(started).toHaveLength(1)
     // a join without a name goes by the folder again
     expect((await call('studio_join')).json.production).toBe(p.title)
   })
@@ -702,14 +705,36 @@ it('the bridge skips an address left by a Conduit that has quit and reaches the 
     const reached = await ask(shadow)
     expect(reached.tools.length).toBeGreaterThan(1)
     expect(reached.tools.map(x => x.description).join(' ')).not.toContain('not running')
+    // a stale copy whose pid lives on and whose port now answers something else is passed over too
+    const squatter = createServer((_, res) => res.writeHead(404).end('not here'))
+    await new Promise<void>(ok => squatter.listen(0, '127.0.0.1', ok))
+    writeFileSync(shadow, JSON.stringify({ url: `http://127.0.0.1:${(squatter.address() as { port: number }).port}`, key: 'old', pid: process.pid }))
+    try {
+      expect((await ask(shadow)).tools.length).toBeGreaterThan(1)
+    } finally {
+      squatter.close()
+    }
     // with the home copy gone too, it says Conduit is away
     rmSync(join(home, '.conduit'), { recursive: true })
     const away = await ask(shadow)
     expect(away.tools).toHaveLength(1)
     expect(away.tools[0]!.description).toContain('not running')
+    expect(Object.keys((away.tools[0] as unknown as { inputSchema: { properties: object } }).inputSchema.properties)).toEqual(['production'])
   } finally {
     live.stop()
   }
+})
+
+it('Studio starts when the home folder refuses its address, and not when its own data folder does', async () => {
+  const hub = { byId: () => undefined, forAgent: () => undefined, byTitle: () => undefined } as unknown as StudioHub
+  const dir = mkdtempSync(join(tmpdir(), 'studio-locked-'))
+  writeFileSync(join(dir, 'a-file'), '')
+  const data = join(dir, 'endpoint.json')
+  const s = new StudioServer(hub)
+  expect(await s.start([data, join(dir, 'a-file', 'studio-endpoint.json')])).toBeGreaterThan(0)
+  expect(JSON.parse(readFileSync(data, 'utf8')).url).toContain('127.0.0.1')
+  s.stop()
+  await expect(new StudioServer(hub).start([join(dir, 'a-file', 'endpoint.json')])).rejects.toThrow()
 })
 
 describe('Hermes bots through their plugin', () => {
