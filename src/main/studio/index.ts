@@ -209,7 +209,8 @@ function startRemote(title: string): Production {
 
 /** The MCP config an agent on this computer adds to reach Studio. */
 export function mcpConfig(productionId?: string): object {
-  const bridge = app.isPackaged ? join(process.resourcesPath, 'studio-mcp.js') : join(app.getAppPath(), 'resources', 'studio-mcp.js')
+  // Main is bundled into out/main, so resources/ is two folders up however the app was started.
+  const bridge = app.isPackaged ? join(process.resourcesPath, 'studio-mcp.js') : join(__dirname, '../../resources', 'studio-mcp.js')
   return {
     mcpServers: {
       'conduit-studio': {

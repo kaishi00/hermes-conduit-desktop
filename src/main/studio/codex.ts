@@ -123,7 +123,15 @@ export interface McpEntry {
 
 export function appServerArgs(mcp: McpEntry): string[] {
   const at = 'mcp_servers.conduit_studio'
-  return ['app-server', '-c', `${at}.command=${toml(mcp.command)}`, '-c', `${at}.args=${toml(mcp.args)}`, '-c', `${at}.env=${toml(mcp.env)}`]
+  // Codex asks before every MCP tool call unless the server says otherwise, and Studio answers no to every
+  // ask (approvalPolicy 'never'), so Studio's own tools are approved here; its shell and edits stay sandboxed.
+  return [
+    'app-server',
+    '-c', `${at}.command=${toml(mcp.command)}`,
+    '-c', `${at}.args=${toml(mcp.args)}`,
+    '-c', `${at}.env=${toml(mcp.env)}`,
+    '-c', `${at}.default_tools_approval_mode="approve"`
+  ]
 }
 
 type Pending = { done: (v: unknown) => void; fail: (e: Error) => void; timer: ReturnType<typeof setTimeout> }

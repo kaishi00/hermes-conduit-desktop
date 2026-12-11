@@ -125,7 +125,9 @@ describe('finding Codex', () => {
       '-c',
       'mcp_servers.conduit_studio.args=["C:\\\\x\\\\studio-mcp.js"]',
       '-c',
-      'mcp_servers.conduit_studio.env={ELECTRON_RUN_AS_NODE="1", STUDIO_SESSION_ID="codex-1"}'
+      'mcp_servers.conduit_studio.env={ELECTRON_RUN_AS_NODE="1", STUDIO_SESSION_ID="codex-1"}',
+      '-c',
+      'mcp_servers.conduit_studio.default_tools_approval_mode="approve"'
     ])
   })
 })
