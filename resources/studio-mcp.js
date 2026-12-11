@@ -96,8 +96,8 @@ async function forward(m) {
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: `Bearer ${e.key}`, 'x-studio-agent': who() },
         body: JSON.stringify(m),
-        // a port that takes the call and never answers isn't Studio: pass it over (a tool call itself answers within this)
-        signal: AbortSignal.timeout(60_000)
+        // a port that takes the call and never answers isn't Studio: pass it over. Generous, as a render behind a call can take minutes
+        signal: AbortSignal.timeout(10 * 60_000)
       })
       if (r.status === 202) return null
       // a key from another run of Conduit, or something else on that port now: try the other copy
@@ -106,6 +106,7 @@ async function forward(m) {
     } catch (err) {
       // nothing there any more, or not Studio answering: try the other copy
       if (/^Studio answered/.test(String(err && err.message))) failed = err
+      else if (err && err.name === 'TimeoutError') failed = new Error('Conduit Studio took too long to answer; try again in a moment.')
     }
   }
   // Studio's own error when it was the only place to ask; otherwise Conduit is away

@@ -581,6 +581,8 @@ describe('the MCP server', () => {
     const missing = await call('studio_join', { production: 'Elsewhere', start: true })
     expect(missing.error).toBe(true)
     expect(missing.text).toContain('already belongs to')
+    // and with no folder to start it in, says that
+    expect((await call('studio_join', { production: 'Elsewhere', start: true }, info({ cwd: 'relative' }))).text).toContain('no folder to start it in')
     // a join without a name goes by the folder again
     expect((await call('studio_join')).json.production).toBe(p.title)
   })
