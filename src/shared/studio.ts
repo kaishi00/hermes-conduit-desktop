@@ -55,6 +55,76 @@ export interface RenderSpec {
   ext?: 'mov' | 'webm' | 'mkv'
 }
 
+/** How a keyframed value moves from one key to the next (CSS's timing names; hold jumps at the next key). */
+export const STUDIO_EASES = ['linear', 'ease-in', 'ease-out', 'ease-in-out', 'hold'] as const
+export type Ease = (typeof STUDIO_EASES)[number]
+
+/**
+ * A key of a picture's movement, at a moment of the scene (its own time on the Cut, from its first frame): the
+ * values it reaches there. Scale 1 is the picture as it fits the frame, x and y move its centre in the
+ * production's pixels (right and down), rotate is degrees clockwise, opacity 0 to 1. A value a key leaves out
+ * keeps moving between the keys that have it; ease shapes the move from this key to the next.
+ */
+export interface MoveKey {
+  at: RationalTime
+  scale?: number
+  x?: number
+  y?: number
+  rotate?: number
+  opacity?: number
+  ease?: Ease
+}
+
+/** A key of a time remap: at this moment of the scene, the source is at `src` (its own time). */
+export interface RemapKey {
+  at: RationalTime
+  src: RationalTime
+  ease?: Ease
+}
+
+/** A freeze frame: the source's picture at `at` (its own time) held for `for`. */
+export interface Hold {
+  at: RationalTime
+  for: RationalTime
+}
+
+/** A shake: from `at` (the scene's time) for `for`, up to `amount` pixels, `freq` times a second, dying away. */
+export interface Shake {
+  at: RationalTime
+  for: RationalTime
+  amount: number
+  freq?: number
+}
+
+/**
+ * A picture over a scene: a video (with alpha: ProRes 4444, WebM VP9, PNG MOV), a PNG or other still. It starts at
+ * `at` (the scene's time), plays from its own `in`, for `for` (its own length, or to the scene's end for a still),
+ * at its own pixel size centred on the frame (fit contain or cover fills the frame instead), moving by its keys.
+ */
+export interface Layer {
+  file: string
+  at?: RationalTime
+  in?: RationalTime
+  for?: RationalTime
+  fit?: 'none' | 'contain' | 'cover'
+  keys?: MoveKey[]
+}
+
+/**
+ * A sound under the Cut: a stretch of an audio (or video) file starting at `at`, on the Cut's time, or the
+ * scene's when `scene` names one (so it moves with the scene), `gain` in dB, faded in and out.
+ */
+export interface AudioClip {
+  file: string
+  at?: RationalTime
+  scene?: string
+  in?: RationalTime
+  out?: RationalTime
+  gain?: number
+  fadeIn?: RationalTime
+  fadeOut?: RationalTime
+}
+
 /** A command line a production wants to run, and whether the person allowed it (null: not asked yet). */
 export interface CommandAsk {
   key: string
@@ -77,6 +147,17 @@ export interface PlanScene {
   xfadeIn?: RationalTime
   /** A command renders it (a scene from another tool); none for a clip or a scene written in code here. */
   render?: RenderSpec
+  /** Played this many times as fast (0.1 to 10): 2 plays in to out in half the time. */
+  speed?: number
+  /** Freeze frames, in the source's time. */
+  holds?: Hold[]
+  /** A time remap in place of in, out, speed and holds: where the source is at each key; the last key is the scene's end. */
+  remap?: RemapKey[]
+  /** The picture's movement: push-ins, drifts, a punch zoom, a fade from black. */
+  keys?: MoveKey[]
+  shake?: Shake[]
+  /** Pictures over it, in order (the last on top). */
+  layers?: Layer[]
 }
 
 export interface Plan {
@@ -89,7 +170,18 @@ export interface Plan {
   musicIn?: number
   /** The Cut's frame rate (STUDIO_RATES); STUDIO_FPS when none. */
   rate?: number
+  /** The music's level in dB (0 as it is), and its fades in and out, in seconds. */
+  musicGain?: number
+  musicFadeIn?: number
+  musicFadeOut?: number
+  /** Sounds under the Cut: effects, a voice, room tone. */
+  audio?: AudioClip[]
 }
+
+/** Whether a scene is made by Studio from its picture: moved, retimed, layered or a still (a picture file). */
+export const STILL = /\.(png|jpe?g|webp|bmp|tiff?)$/i
+export const composes = (sc: PlanScene): boolean =>
+  !!(sc.speed && sc.speed !== 1) || !!sc.holds?.length || !!sc.remap?.length || !!sc.keys?.length || !!sc.shake?.length || !!sc.layers?.length || (!!sc.file && STILL.test(sc.file))
 
 /** A beat on the Board: what happens there, the shelf pictures it leans on, and the scene that makes it once there is one. */
 export interface Beat {
@@ -148,6 +240,9 @@ export interface Render {
   file: string
   frames: number
   at: number
+  /** For a scene Studio makes from its picture: that picture's version, and its frames. */
+  base?: string
+  baseFrames?: number
 }
 
 export interface SceneState {
