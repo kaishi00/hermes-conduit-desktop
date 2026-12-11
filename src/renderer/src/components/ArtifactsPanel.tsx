@@ -397,6 +397,13 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
   const [note, setNote] = useState<string | null>(null)
   const [reload, setReload] = useState(0)
   const ids = sessionIds.join('\n')
+  // Another chat or profile: a file left open from the last one closes, so an edit can't save it through this one.
+  const shownFor = useRef({ profile, ids })
+  useEffect(() => {
+    if (shownFor.current.profile === profile && shownFor.current.ids === ids) return
+    shownFor.current = { profile, ids }
+    setViewer(null)
+  }, [profile, ids])
   const load = useRef(0)
   const openRun = useRef(0)
 

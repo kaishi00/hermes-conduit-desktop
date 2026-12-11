@@ -203,6 +203,12 @@ export function ComparisonCard({ card }: { card: Card }) {
   )
 }
 
+/** A card's link to a web page, else null: a page the card names opens only over http(s), as its source line does. */
+const webPage = (value: unknown): string | null => {
+  const page = text(value)
+  return /^https?:\/\//i.test(page) ? page : null
+}
+
 const MEDIA_KINDS: Record<string, () => string> = { image: () => t('Photo'), video: () => t('Video'), audio: () => t('Audio') }
 
 export function MediaCard({ card }: { card: Card }) {
@@ -229,7 +235,7 @@ export function MediaCard({ card }: { card: Card }) {
         if (item.kind === 'image')
           return (
             <figure key={index}>
-              <a href={text(item.page) || url} target="_blank" rel="noreferrer">
+              <a href={webPage(item.page) ?? url} target="_blank" rel="noreferrer">
                 <img src={url} alt={caption || title} referrerPolicy="no-referrer" />
               </a>
               {item.title || caption || by ? words : null}
@@ -241,7 +247,7 @@ export function MediaCard({ card }: { card: Card }) {
             {drawnImage(artwork) ? <img src={artwork} alt="" referrerPolicy="no-referrer" /> : null}
             {words}
             {item.kind === 'video' ? (
-              <a className="secondary-link" href={text(item.page) || url} target="_blank" rel="noreferrer">
+              <a className="secondary-link" href={webPage(item.page) ?? url} target="_blank" rel="noreferrer">
                 {t('Play')}
               </a>
             ) : (
@@ -306,15 +312,22 @@ const DIFFS = '/api/plugins/conduit_push/boards/diffs'
  * A diff card: its files with their counts, each opening to its lines. A card the plugin kept whole on the host
  * (the usual case) reads them from there the first time a file opens, on the chat's own profile.
  */
+/** A diff card, its kept-diff read starting over for another diff or profile in the same place. */
 export function DiffCard({ card }: { card: Card }) {
   // The chat's profile, which the transcript gives its pictures too.
   const profile = useContext(PictureProfile)
+  const id = text(((card.diff ?? {}) as Record<string, unknown>).id)
+  return <KeptDiffCard key={`${profile ?? ''}\u0000${id}`} card={card} profile={profile} />
+}
+
+function KeptDiffCard({ card, profile }: { card: Card; profile: string | null | undefined }) {
   const diff = (card.diff ?? {}) as Record<string, unknown>
   const files = list(diff.files) as DiffFile[]
   const whole = files.some(file => Array.isArray(file.hunks))
   const id = text(diff.id)
   const [read, setRead] = useState<{ files: DiffFile[] } | 'loading' | 'gone' | 'failed' | null>(null)
-  const [wanted, setWanted] = useState(false)
+  // A lone file is drawn open, so it's wanted from the start, without waiting on its toggle.
+  const [wanted, setWanted] = useState(files.length === 1 && files[0]!.binary !== true)
   /** Bumped when a file is opened after a failed read, which reads again. */
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {

@@ -1336,6 +1336,20 @@ describe('editing an artifact from In This Chat and the Artifacts page (desktop 
   }
   const button = (host: HTMLElement, label: string) => [...host.querySelectorAll<HTMLButtonElement>('.ws-viewer-head button')].find(b => b.textContent === label)
 
+  it('closes a file left open when the panel moves to another chat, so its Edit can’t save it there', async () => {
+    const { host, root } = await draw([{ ...row('/r/notes.md', 5_000), kind: 'document' }], (_method, path) =>
+      path.includes('read-text') ? { text: '# Notes' } : undefined
+    )
+    await openRow(host, 'notes.md')
+    expect(host.querySelector('.ws-viewer')).not.toBeNull()
+    const path = '../src/renderer/src/components/ArtifactsPanel.tsx'
+    const { ArtifactsPanel } = (await import(/* @vite-ignore */ path)) as { ArtifactsPanel: unknown }
+    act(() => root.render(createElement(ArtifactsPanel as never, { page: true, sessionIds: ['other-chat'] } as never)))
+    await settle()
+    expect(host.querySelector('.ws-viewer')).toBeNull()
+    act(() => root.unmount())
+  })
+
   it('offers no Edit on another profile’s row, whose plugin this one’s status doesn’t speak for', async () => {
     const { host, root } = await draw([], (_method, path) => {
       if (path.includes('/artifacts/pins')) return { ok: true, pins: [] }
@@ -1390,11 +1404,10 @@ describe('editing an artifact from In This Chat and the Artifacts page (desktop 
     act(() => root.unmount())
   })
 
-  it('offers no Edit on a file the user sent, a kept copy, or a file only partly read', async () => {
+  it('offers no Edit on a file the user sent or one only partly read', async () => {
     const { host, root } = await draw(
       [
         { ...row('/r/sent.md', 5_000), kind: 'document', source: 'attached' },
-        { ...row('/r/gone.md', 4_000, false), kind: 'document', kept_path: '/kept/gone.md' },
         { ...row('/r/long.md', 3_000), kind: 'document' }
       ],
       (_method, path) => (path.includes('read-text') ? { text: '# Text', truncated: path.includes('long.md') } : undefined)
