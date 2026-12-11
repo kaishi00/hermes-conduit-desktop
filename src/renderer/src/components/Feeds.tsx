@@ -115,8 +115,11 @@ export function useFeeds(connected: boolean, own: readonly FeedStore[], ownServe
 
   useEffect(() => {
     if (!connected || !offered) {
+      // A read still out belongs to the connection gone: its answers land nowhere.
+      run.current++
       setReads({})
       setFarStores([])
+      setLoading(false)
       return
     }
     const mine = ++run.current
