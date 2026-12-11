@@ -131,6 +131,8 @@ export class Production extends EventEmitter {
   private settleTimer: ReturnType<typeof setTimeout> | null = null
   private closed = false
   private musicSeen: string | null = null
+  /** The last thing board.json broke, so it is logged once. */
+  private boardProblem: string | null = null
   /** Sources' lengths by path, read again when a file's size or time changes. */
   private lengths = new Map<string, { stamp: string; s: number }>()
   /** The folder's video and audio files, found at each rescan. */
@@ -400,7 +402,11 @@ export class Production extends EventEmitter {
   board(): Beat[] {
     try {
       const j = JSON.parse(readFileSync(join(this.data, 'board.json'), 'utf8')) as { beats?: unknown }
-      return cleanBeats(j.beats, null).beats
+      const { beats, problem } = cleanBeats(j.beats, null)
+      // said once in the log, not at every read
+      if (problem && problem !== this.boardProblem) this.log(`board.json: left out a beat (${problem})`)
+      this.boardProblem = problem ?? null
+      return beats
     } catch {
       return []
     }
@@ -1572,30 +1578,39 @@ const BEAT_ID_CHARS = 64
 const BEAT_TITLE_CHARS = 120
 const BEAT_WHAT_CHARS = 2000
 
-/** Beats as an agent or the file gives them: ids unique, text bounded, refs as slot names. */
+/**
+ * Beats as an agent or the file gives them: ids unique, text bounded, refs as slot names. An agent's
+ * beats that break a limit are refused, saying which; the file's (by === null) keep every beat that
+ * is still good, so one bad beat written by hand doesn't empty the Board.
+ */
 export function cleanBeats(raw: unknown, by: string | null): { beats: Beat[]; problem?: string } {
   if (!Array.isArray(raw)) return { beats: [], problem: 'beats is a list of { id, title, what?, refs?, scene? }' }
-  if (raw.length > MAX_BEATS) return { beats: [], problem: `at most ${MAX_BEATS} beats` }
+  if (raw.length > MAX_BEATS && by !== null) return { beats: [], problem: `at most ${MAX_BEATS} beats` }
   const seen = new Set<string>()
   const beats: Beat[] = []
-  for (const x of raw as Record<string, unknown>[]) {
+  let skipped: string | undefined
+  for (const x of (raw as Record<string, unknown>[]).slice(0, MAX_BEATS)) {
     const id = typeof x?.id === 'string' ? x.id.trim() : ''
     const title = typeof x?.title === 'string' ? x.title.trim() : ''
-    if (!id || !title) return { beats: [], problem: 'each beat needs an id and a title' }
+    const scene = typeof x?.scene === 'string' ? x.scene.trim() : ''
+    const what = typeof x?.what === 'string' ? x.what.trim() : ''
+    const named = Array.isArray(x?.refs) ? x.refs.filter((r): r is string => typeof r === 'string' && !!r.trim()).map(r => r.trim()) : []
     // too long is refused, never cut short behind the agent's back
-    const scene = typeof x.scene === 'string' ? x.scene.trim() : ''
-    const what = typeof x.what === 'string' ? x.what.trim() : ''
-    const long =
-      id.length > BEAT_ID_CHARS ? `id at most ${BEAT_ID_CHARS} characters`
-      : title.length > BEAT_TITLE_CHARS ? `title at most ${BEAT_TITLE_CHARS} characters`
-      : scene.length > BEAT_ID_CHARS ? `scene at most ${BEAT_ID_CHARS} characters`
-      : what.length > BEAT_WHAT_CHARS ? `what at most ${BEAT_WHAT_CHARS} characters`
+    const problem =
+      !id || !title ? 'each beat needs an id and a title'
+      : id.length > BEAT_ID_CHARS ? `${id.slice(0, BEAT_ID_CHARS)}: a beat's id at most ${BEAT_ID_CHARS} characters`
+      : title.length > BEAT_TITLE_CHARS ? `${id}: a beat's title at most ${BEAT_TITLE_CHARS} characters`
+      : scene.length > BEAT_ID_CHARS ? `${id}: a beat's scene at most ${BEAT_ID_CHARS} characters`
+      : what.length > BEAT_WHAT_CHARS ? `${id}: a beat's what at most ${BEAT_WHAT_CHARS} characters`
+      : named.length > BEAT_REFS || named.some(r => r.length > BEAT_TITLE_CHARS) ? `${id}: a beat follows at most ${BEAT_REFS} shelf slots, each named in at most ${BEAT_TITLE_CHARS} characters`
+      : seen.has(id) ? `two beats are called ${id}`
       : ''
-    if (long) return { beats: [], problem: `${id.slice(0, BEAT_ID_CHARS)}: a beat's ${long}` }
-    if (seen.has(id)) return { beats: [], problem: `two beats are called ${id}` }
+    if (problem) {
+      if (by !== null) return { beats: [], problem }
+      skipped ??= problem
+      continue
+    }
     seen.add(id)
-    const named = Array.isArray(x.refs) ? x.refs.filter((r): r is string => typeof r === 'string' && !!r.trim()).map(r => r.trim()) : []
-    if (named.length > BEAT_REFS || named.some(r => r.length > BEAT_TITLE_CHARS)) return { beats: [], problem: `${id}: a beat follows at most ${BEAT_REFS} shelf slots, each named in at most ${BEAT_TITLE_CHARS} characters` }
     const refs = Array.isArray(x.refs) ? named : undefined
     const prev = by === null && typeof x.by === 'string' ? x.by.slice(0, 64) : undefined
     beats.push({
@@ -1607,5 +1622,5 @@ export function cleanBeats(raw: unknown, by: string | null): { beats: Beat[]; pr
       ...(by ? { by } : prev ? { by: prev } : {})
     })
   }
-  return { beats }
+  return skipped ? { beats, problem: skipped } : { beats }
 }

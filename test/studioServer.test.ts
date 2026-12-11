@@ -904,6 +904,11 @@ describe('Hermes bots through their plugin', () => {
     expect(ch.frame).toBe(p.shelfItems()[0].file)
     expect(describeAnchor(ch)).toBe('the beat “Hands on clay” (open) on the Board, not made yet')
     await expect(p.addChange({ where: 'board', beat: 'gone' })).rejects.toThrow('no longer on the Board')
+    // the file (written by hand, say) keeps its good beats, and the bad one is logged once
+    writeFileSync(join(p.folder, '.conduit-studio', 'board.json'), JSON.stringify({ beats: [{ id: 'ok', title: 'Fine' }, { id: 'bad', title: 't'.repeat(121) }] }))
+    expect(p.board().map(b => b.id)).toEqual(['ok'])
+    p.board()
+    expect(p.view('', null).log.filter(l => l.m.startsWith('board.json')).length).toBe(1)
   })
 
   it('names no path of this computer in an error, and drops a loopback origin without a slash', async () => {
@@ -920,6 +925,7 @@ describe('Hermes bots through their plugin', () => {
     expect(remoteMessage("stat '/home/dave/Dave's Videos/.conduit-studio/shelf/x.png'", [])).toBe("stat 'x.png'")
     expect(remoteMessage('/mnt/raid/Prod/.conduit-studio/shelf/x.mp4: Invalid data found when processing input', [])).toBe('x.mp4: Invalid data found when processing input')
     expect(remoteMessage('no such file: D:\\Prods\\a b\\clip.mp4', [])).toBe('no such file: clip.mp4')
+    expect(remoteMessage('D:\\Prods\\a b\\clip.mp4: Invalid data found when processing input', [])).toBe('clip.mp4: Invalid data found when processing input')
     expect(remoteMessage('see (/var/tmp/a.txt) now', [])).toBe('see (a.txt) now')
     // not paths: a web address without its scheme, a ratio
     expect(remoteMessage("fetch '//cdn.example.com/logo.png' failed, ratio 1/2", [])).toBe("fetch '//cdn.example.com/logo.png' failed, ratio 1/2")
@@ -985,6 +991,20 @@ describe('sources: what the Cut uses and what it leaves out', () => {
       hasTranscript: abs => abs.endsWith('a.mp4'),
       lengthUnknown: abs => abs.endsWith('b.mov')
     })
+    // where the file system ignores case, one file spelled two ways is one source
+    writeFileSync(join(folder, 'A.MP4'), 'a')
+    const folded = listSources({
+      folder,
+      plan: { scenes: [{ id: 'one', file: 'A.MP4', in: 30, out: 90 }], music: null },
+      shelf: [],
+      folderFiles: [join(folder, 'a.mp4')],
+      seconds: () => 20,
+      cutFrames: 0,
+      hasTranscript: () => false,
+      foldCase: true
+    })
+    expect(folded).toHaveLength(1)
+    expect(folded[0].uses).toEqual([{ scene: 'one', from_s: 1, to_s: 3 }])
     expect(list.map(x => x.file)).toEqual(['a.mp4', 'song.wav', 'b.mov'])
     expect(list[0]).toMatchObject({ kind: 'video', seconds: 20, transcript: true, uses: [{ scene: 'one', from_s: 1, to_s: 3 }, { scene: 'two', from_s: 10, to_s: 20 }], unused: [[0, 1], [3, 10]] })
     expect(list[1]).toMatchObject({ kind: 'audio', uses: [{ scene: 'music', from_s: 12, to_s: 42 }], unused: [[0, 12], [42, 180]] })
@@ -1009,6 +1029,8 @@ describe('sources: what the Cut uses and what it leaves out', () => {
     const file = join(dir, readdirSync(dir)[0])
     writeFileSync(file, JSON.stringify({ segments: [{ start: 'soon', end: 2, text: 'x' }, { start: 0, end: 1, text: 'kept' }, null] }))
     expect(p.transcript('talk.mp4', undefined, { files: false, by: '' }).segments).toEqual([{ start: 0, end: 1, text: 'kept' }])
+    writeFileSync(file, JSON.stringify({ segments: [{ start: 'soon', end: 2, text: 'x' }] }))
+    expect(() => p.transcript('talk.mp4', undefined, { files: false, by: '' })).toThrow(/isn’t readable/)
     writeFileSync(file, '{ not json')
     expect(() => p.transcript('talk.mp4', undefined, { files: false, by: '' })).toThrow(/isn’t readable; write it again/)
     expect(() => p.transcript('/etc/passwd', undefined, { files: false, by: '' })).toThrow(/no source/)

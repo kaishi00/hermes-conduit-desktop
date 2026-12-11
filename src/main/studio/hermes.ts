@@ -132,6 +132,8 @@ export function forRemote(value: unknown, roots: string[]): unknown {
 const PATH_START = String.raw`(?:\/(?!\/)|[A-Za-z]:[\\/]|\\\\)`
 /** Quoted (Node's file errors): up to the quote that ends it, so a quote inside a folder's name doesn't cut it short. */
 const QUOTED_PATH = new RegExp(String.raw`(['"\x60])(${PATH_START}[^\n]*?)\1(?=$|[\s,.;:)\]])`, 'g')
+/** At the start of a line up to ": " (FFmpeg's "path: message"), spaces and all. */
+const LEAD_PATH = new RegExp(String.raw`^(${PATH_START}[^\n'"\x60]*?)(?=:\s)`, 'gm')
 /** Bare after a colon, to the end of the line ("no such file: <path>"), spaces and all. */
 const TAIL_PATH = new RegExp(String.raw`(:\s+)(${PATH_START}[^\n'"\x60]*?)\s*$`, 'gm')
 /** Bare (FFmpeg's and others' "path: message"): a run with no spaces. */
@@ -140,7 +142,9 @@ const fileName = (path: string) => basename(path.replace(/\\/g, '/'))
 
 /** An error a bot reads: a path of this computer in it, quoted or not, becomes its file name. */
 export function remoteMessage(message: string, roots: string[] = [homedir(), tmpdir()]): string {
-  const named = message.replace(QUOTED_PATH, (_m, q: string, path: string) => `${q}${fileName(path)}${q}`).replace(TAIL_PATH, (_m, lead: string, path: string) => `${lead}${fileName(path)}`)
+  const named = message
+    .replace(QUOTED_PATH, (_m, q: string, path: string) => `${q}${fileName(path)}${q}`)
+    .replace(LEAD_PATH, (_m, path: string) => fileName(path)).replace(TAIL_PATH, (_m, lead: string, path: string) => `${lead}${fileName(path)}`)
     .replace(BARE_PATH, (_m, lead: string, path: string) => `${lead}${fileName(path)}`)
   return String(forRemote(named, roots) ?? '')
 }
@@ -276,7 +280,7 @@ export class HermesRelay {
         const response = await link.studioFile(`${BASE}/studio/blob?${q}`)
         if (!response.body) throw new Error('the file did not arrive')
         const declared = Number(response.headers.get('content-length') ?? 0)
-        if (declared > MAX_UPLOAD_BYTES) throw new Error('that file is larger than 1 GB')
+        if (declared > MAX_UPLOAD_BYTES) throw new Error(`that file is larger than ${sizeWords(MAX_UPLOAD_BYTES)}`)
         await streamToFile(capped(response.body as import('node:stream/web').ReadableStream<Uint8Array>, MAX_UPLOAD_BYTES), incoming)
         args.path = incoming
       }
@@ -285,7 +289,7 @@ export class HermesRelay {
       if (call.tool === 'fetch' && typeof rest.upload === 'string') {
         const file = rest.upload
         delete rest.upload
-        if (statSync(file).size > MAX_UPLOAD_BYTES) throw new Error('that file is larger than 1 GB')
+        if (statSync(file).size > MAX_UPLOAD_BYTES) throw new Error(`that file is larger than ${sizeWords(MAX_UPLOAD_BYTES)}`)
         const bytes = await readFile(file)
         await link.upload(`${BASE}/studio/blob?${q}`, new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength) as Uint8Array<ArrayBuffer>)
       }

@@ -57,6 +57,8 @@ export interface SourceInputs {
   seconds: (abs: string) => number | null
   /** Whether a source's length can't be read, so the window doesn't wait for it. */
   lengthUnknown?: (abs: string) => boolean
+  /** Whether the file system ignores case (tests set it; else Windows and the Mac do). */
+  foldCase?: boolean
   /** The Working Cut's length in frames, for the music's used stretch. */
   cutFrames: number
   hasTranscript: (abs: string) => boolean
@@ -66,7 +68,8 @@ export interface SourceInputs {
 export function listSources(i: SourceInputs): SourceInfo[] {
   const order: string[] = []
   // one file is one source, however the plan, the shelf and the folder spell its case where case doesn't matter
-  const same = (a: string, b: string) => (FOLDS_CASE ? a.toLowerCase() === b.toLowerCase() : a === b)
+  const fold = i.foldCase ?? FOLDS_CASE
+  const same = (a: string, b: string) => (fold ? a.toLowerCase() === b.toLowerCase() : a === b)
   const add = (abs: string) => {
     if (!order.some(x => same(x, abs))) order.push(abs)
   }
@@ -123,6 +126,8 @@ export function readTranscript(data: string, folder: string, abs: string): { seg
     const segments = t.segments.filter(
       (g): g is Segment => !!g && typeof g === 'object' && Number.isFinite(g.start) && Number.isFinite(g.end) && g.start <= g.end && typeof g.text === 'string'
     )
+    // nothing left to read is as good as unreadable: the window says so instead of waiting
+    if (!segments.length) return null
     return { segments, by: t.by, at: t.at }
   } catch {
     return null
