@@ -73,6 +73,7 @@ export function Cut({ v, to, detail, focus, onStage }: { v: StudioView; to: stri
   const held = c?.file ?? null
   useEffect(() => {
     void host().act(v.id, { op: 'showing', file: held })
+    return () => void host().act(v.id, { op: 'showing', file: null })
   }, [v.id, held])
 
   useEffect(() => {
