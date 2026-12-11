@@ -86,6 +86,11 @@ function who() {
 
 const send = m => process.stdout.write(JSON.stringify(m) + '\n')
 const down = 'Conduit is not running, or its Studio is off. Ask the person to open Conduit; your changes wait until then.'
+// A Studio that takes the call and never answers is not away: its fallback says so, so the agent asks again
+// instead of waiting for Conduit to be opened.
+const SLOW = 'Conduit Studio took too long to answer; try again in a moment.'
+const away = { instructions: down, join: 'Join the Conduit Studio production (Conduit is not running right now).' }
+const busy = { instructions: SLOW, join: `Join the Conduit Studio production (${SLOW.replace('Conduit Studio ', '')})` }
 
 /** Node's fetch rejects with the signal's TimeoutError; look down the cause chain too, in case a runtime wraps it. */
 function timedOut(err) {
@@ -112,7 +117,7 @@ async function forward(m) {
       return await r.json()
     } catch (err) {
       // nothing there any more, or not Studio answering: try the other copy
-      if (timedOut(err)) slow = new Error('Conduit Studio took too long to answer; try again in a moment.')
+      if (timedOut(err)) slow = Object.assign(new Error(SLOW), { slow: true })
       else if (/^Studio answered/.test(String(err && err.message))) failed = err
     }
   }
@@ -132,9 +137,11 @@ readline.createInterface({ input: process.stdin }).on('line', async line => {
     if (reply) send(reply)
   } catch (err) {
     if (m.id === undefined) return
-    // Conduit closed: still start, so the agent can carry on and call again later
-    if (m.method === 'initialize') send({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: (m.params && m.params.protocolVersion) || '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'conduit-studio', version: '1' }, instructions: down } })
-    else if (m.method === 'tools/list') send({ jsonrpc: '2.0', id: m.id, result: { tools: [{ name: 'studio_join', description: 'Join the Conduit Studio production (Conduit is not running right now).', inputSchema: { type: 'object', properties: { production: { type: 'string', description: 'the name of the production to join, as Studio shows it' } } } }] } })
+    // Conduit closed: still start, so the agent can carry on and call again later; a Studio that was slow keeps its
+    // own words, as its tools/call refusal already does
+    const said = err.slow === true ? busy : away
+    if (m.method === 'initialize') send({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: (m.params && m.params.protocolVersion) || '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'conduit-studio', version: '1' }, instructions: said.instructions } })
+    else if (m.method === 'tools/list') send({ jsonrpc: '2.0', id: m.id, result: { tools: [{ name: 'studio_join', description: said.join, inputSchema: { type: 'object', properties: { production: { type: 'string', description: 'the name of the production to join, as Studio shows it' } } } }] } })
     else if (m.method === 'tools/call') send({ jsonrpc: '2.0', id: m.id, result: { isError: true, content: [{ type: 'text', text: String(err.message || err) }] } })
     else send({ jsonrpc: '2.0', id: m.id, error: { code: -32000, message: String(err.message || err) } })
   }
