@@ -289,6 +289,21 @@ describe('clip scenes', () => {
     expect(p.view('', null).queue).toContain('shot')
   })
 
+  it('reads an unreadable clip again after a wait that grows', async () => {
+    const folder = tmp()
+    const { p } = production(folder)
+    mkdirSync(join(folder, 'busy.mp4'))
+    p.setPlan({ page: null, scenes: [{ id: 'shot', file: 'busy.mp4' }], music: null })
+    const tries = () => (p as any).unreadable.get(join(folder, 'busy.mp4'))
+    for (let i = 0; i < 50 && !tries(); i++) await new Promise(r => setTimeout(r, 20))
+    expect(tries().n).toBe(1)
+    const first = tries().at
+    await new Promise(r => setTimeout(r, 3300))
+    // the retry fired on its own and failed again: the next wait is longer
+    expect(tries().n).toBe(2)
+    expect(tries().at - first).toBeGreaterThan(5500)
+  }, 10_000)
+
   it('says when a clip scene names a file that isn\'t there', () => {
     const { p } = production()
     p.setPlan({ page: null, scenes: [{ id: 'shot', file: 'gone.mp4' }], music: null })

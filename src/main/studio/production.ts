@@ -113,7 +113,7 @@ export class Production extends EventEmitter {
   private hashing = new Set<string>()
   /** Clip files whose read failed: how many times, and when to try again (sooner if the file changes). */
   private unreadable = new Map<string, { n: number; at: number; mtime: number }>()
-  /** Clip scenes whose plan names no video file there, said once each. */
+  /** Clip scenes whose plan names no video file there (`id:file`), said once each. */
   private missingClips = new Set<string>()
   private queue: string[] = []
   private job: { id: string; progress: number } | null = null
@@ -440,13 +440,18 @@ export class Production extends EventEmitter {
     const out: Record<string, string> = {}
     // a clip scene is its file at the production's frame size; its picture is the whole of it
     // a scene taken out of the plan says so again if it comes back still missing
-    for (const id of this.missingClips) if (!all.includes(id) || !this.isClip(id)) this.missingClips.delete(id)
+    for (const key of this.missingClips) {
+      const id = key.slice(0, key.indexOf(':'))
+      if (!all.includes(id) || !this.isClip(id)) this.missingClips.delete(key)
+    }
     for (const id of all.filter(x => this.isClip(x))) {
       const f = this.clipFile(id)
       // a plan naming a file that isn't there (or isn't a video) says so once, rather than the scene just never appearing
-      if (!f && !this.missingClips.has(id)) this.log(`${id}: no video file at ${this.plan().scenes.find(x => x.id === id)?.file}`)
-      if (!f) this.missingClips.add(id)
-      else this.missingClips.delete(id)
+      const named = this.plan().scenes.find(x => x.id === id)?.file
+      const key = `${id}:${named}`
+      if (!f && !this.missingClips.has(key)) this.log(`${id}: no video file at ${named}`)
+      if (!f) this.missingClips.add(key)
+      else this.missingClips.delete(key)
       const h = f && this.clipSum(f)
       if (h) out[id] = this.clipVersion(h)
     }
