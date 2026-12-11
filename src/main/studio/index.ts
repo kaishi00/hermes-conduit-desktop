@@ -356,6 +356,7 @@ type Act =
   | { op: 'forget-agent'; agent: string }
   | { op: 'peaks'; cut: string }
   | { op: 'hold'; t: number }
+  | { op: 'showing'; file: string | null }
   | { op: 'reveal' }
   | { op: 'add-clips' }
   | { op: 'music' }
@@ -419,6 +420,8 @@ async function act(id: string, a: Act): Promise<unknown> {
       return p.peaksOf(a.cut)
     case 'hold':
       return p.holdFrame(a.t)
+    case 'showing':
+      return p.showing(a.file)
     case 'reveal':
       return shell.openPath(p.folder)
     case 'add-clips': {

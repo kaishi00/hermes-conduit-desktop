@@ -69,6 +69,11 @@ export function Cut({ v, to, detail, focus, onStage }: { v: StudioView; to: stri
   const fps = c?.fps ?? STUDIO_FPS
   const fpsB = other?.fps ?? STUDIO_FPS
   const src = fileUrl(v, c)
+  // the Cut file the person is watching stays on disk until the window lets it go, even once a newer one is made
+  const held = c?.file ?? null
+  useEffect(() => {
+    void host().act(v.id, { op: 'showing', file: held })
+  }, [v.id, held])
 
   useEffect(() => {
     const el = a.current
