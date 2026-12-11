@@ -14,6 +14,15 @@ export function tickStep(seconds: number, px: number): number {
   return [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300].find(s => s >= want) ?? 600
 }
 
+/**
+ * How many stills a span of the Cut's strip shows: about one per 96 px of the span's own width,
+ * and at most about 24 frames across the whole strip (each is a video element seeking the Cut file).
+ * Always at least one, never more than eight.
+ */
+export function stripThumbs(spanWidth: number, stripPx: number): number {
+  return Math.max(1, Math.min(8, Math.round(spanWidth / Math.max(96, stripPx / 24))))
+}
+
 /** The add-once config as Codex's ~/.codex/config.toml wants it (TOML; JSON strings are valid TOML basic strings). */
 export function codexToml(json: string): string {
   try {
