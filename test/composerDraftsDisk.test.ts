@@ -212,4 +212,33 @@ describe('drafts kept across a quit (issue 4311)', () => {
     main.flushComposerDrafts()
     expect(readdirSync(files)).toHaveLength(1)
   })
+
+  it('sends the file again under the new address after a move, with no edit (desktop#1588)', () => {
+    mkdirSync(join(dir, 'ComposerDrafts'), { recursive: true })
+    writeFileSync(files, 'not a folder')
+    const sent: DraftChange[][] = []
+    const store = new DraftStore(12, {
+      read: () => main.composerDraftsForWindow(),
+      send: changes => {
+        const copied = JSON.parse(JSON.stringify(changes)) as DraftChange[]
+        sent.push(copied)
+        return main.changeComposerDrafts(copied)
+      }
+    })
+    store.save(key, { text: 'with a file', attachments: [picture], replyTo: null })
+    store.flush()
+    expect(sent).toHaveLength(1)
+    // Edit Connection moves the host while the file is still unkept: the move's own flush fails on the file again.
+    store.moveHost('https://one', 'https://new')
+    expect(sent).toHaveLength(2)
+    rmSync(files)
+    // The quit carries the retry under the moved draft's new key, not the address the move already left.
+    store.flush()
+    expect(sent).toHaveLength(3)
+    const moved = draftStoreKey('https://new', chatDraft('default', 's1'))
+    expect(sent[2]![0]).toMatchObject({ kind: 'set', key: moved })
+    expect((sent[2]![0] as Extract<DraftChange, { kind: 'set' }>).draft.attachments[0]!.base64).toBe('AQID')
+    main.flushComposerDrafts()
+    expect(readdirSync(files)).toHaveLength(1)
+  })
 })

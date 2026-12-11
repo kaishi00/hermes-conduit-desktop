@@ -1,3 +1,5 @@
+import { replacesPage } from './liveOwners'
+
 /**
  * The one gateway-restart question at a time, across the app's windows (desktop#1588). A window claims the host before
  * it asks, so a `/restart` in another window or another page of the same host finds the question already up and asks
@@ -37,4 +39,16 @@ export function releaseRestartAsk(holder: number, host: string): void {
 /** A window went: the questions it was showing go with it. */
 export function releaseRestartAsks(holder: number): void {
   for (const [host, ask] of asks) if (ask.holder === holder) asks.delete(host)
+}
+
+/**
+ * A window starts a navigation: one that replaces its page (a reload, another page of the app) takes the question with
+ * it, since its dialog dies with the page, so the reloaded page can ask anew. A hash or history change within the page
+ * leaves the page and its dialog up, and the window keeps the host; a navigation in another frame replaces nothing.
+ */
+export function releaseRestartAsksOnNavigation(
+  holder: number,
+  navigation: { isMainFrame: boolean; isSameDocument: boolean }
+): void {
+  if (replacesPage(navigation)) releaseRestartAsks(holder)
 }

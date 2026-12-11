@@ -261,6 +261,13 @@ export class DraftStore {
       this.drafts.delete(key)
       this.drafts.set(`${to}\u0000${key.slice(from.length + 1)}`, draft)
     }
+    // A draft waiting to be sent again follows the host too, or the retry names the address the move already left and
+    // the moved draft's file is lost at the next quit (desktop#1588).
+    for (const key of [...this.unsent]) {
+      if (!key.startsWith(`${from}\u0000`)) continue
+      this.unsent.delete(key)
+      this.unsent.add(`${to}\u0000${key.slice(from.length + 1)}`)
+    }
   }
 
   get size(): number {

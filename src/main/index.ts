@@ -146,7 +146,7 @@ import { trustSystemRoots } from './systemRoots'
 import { naturalScroll, watchNavigateBack } from './navigateBack'
 import { flushStorageBackup, saveStorageBackup, storageBackup } from './storageBackup'
 import { changeComposerDrafts, composerDraftsForWindow, flushComposerDrafts } from './composerDrafts'
-import { claimRestartAsk, releaseRestartAsk, releaseRestartAsks } from './restartAsk'
+import { claimRestartAsk, releaseRestartAsk, releaseRestartAsks, releaseRestartAsksOnNavigation } from './restartAsk'
 import { cleanChanges } from '../shared/composerDrafts'
 import { checkForUpdates, downloadUpdate, installUpdate, setAutoUpdate, startUpdates, updateState } from './updates'
 import { applyOverlay, cleanCount, cleanImage, setAppBadge } from './appBadge'
@@ -1156,11 +1156,10 @@ function registerIpc(): void {
         watchingRestartAsks.delete(id)
         releaseRestartAsks(id)
       })
-      // A reload takes the question with it, since its dialog dies with the page: the reloaded page names the host
-      // again and asks anew, instead of waiting out the claim's expiry.
-      event.sender.on('did-start-navigation', details => {
-        if (details.isMainFrame) releaseRestartAsks(id)
-      })
+      // A navigation that replaces the page (a reload, another page of the app) takes the question with it, since its
+      // dialog dies with the page: the reloaded page names the host again and asks anew, instead of waiting out the
+      // claim's expiry. A hash or history change within the page leaves the dialog up, so the claim stays.
+      event.sender.on('did-start-navigation', details => releaseRestartAsksOnNavigation(id, details))
     }
     event.returnValue = typeof host === 'string' && claimRestartAsk(id, host)
   })
