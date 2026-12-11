@@ -332,7 +332,9 @@ export async function reportTurnSurface(sessionId: string, text: string, input: 
   const browser = turnBrowserOf(sessionId)
   const send = browser ? sends.start(sessionId, text) : null
   const report = (async () => {
-    const capabilities = await pluginCapabilities(host)
+    const capabilities = await pluginCapabilities(madeOn || host)
+    // Switched away while those were read: main would refuse the post, so it isn't made.
+    if (madeOn && host !== madeOn) return
     const surface = surfaceFor(window.conduit.platform, capabilities)
     if (!surface) return
     const viewing = await viewingFor(browser, capabilities)

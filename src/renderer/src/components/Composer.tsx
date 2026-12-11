@@ -1036,8 +1036,6 @@ export function Composer({
     let wordsOut = false
     try {
       const base64 = await blobToBase64(recording.blob)
-      // Another chat opened while the audio was read: it isn't that chat's message.
-      if (previousKey.current !== out.key) return
       const extension = recording.mime.includes('ogg') ? 'ogg' : recording.mime.includes('mp4') ? 'm4a' : 'webm'
       const file: StagedAttachment = {
         id: `voice-${Date.now()}`,
@@ -1046,6 +1044,13 @@ export function Composer({
         mime: recording.mime,
         size: recording.blob.size,
         base64
+      }
+      // Another chat opened while the audio was read: it isn't that chat's message. It waits in its own chat's
+      // draft, as one that didn't go does, rather than being lost.
+      if (previousKey.current !== out.key) {
+        composerDrafts.giveBack(out.key, { text: '', attachments: [file], replyTo: null })
+        if (file.size > attachmentLimitBytes()) setNotice(voiceTooLargeMessage())
+        return
       }
       if (file.size > attachmentLimitBytes()) {
         setNotice(voiceTooLargeMessage())

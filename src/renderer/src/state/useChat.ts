@@ -963,6 +963,14 @@ export function useChat(storedId: string | null, profile: string | undefined, se
   const chatWithModeRef = useRef(chatWithMode)
   chatWithModeRef.current = chatWithMode
 
+  /**
+   * A send's own calls, pinned to the dashboard it was made on: a switch while it waits (a voice message's words, an
+   * upload) has main refuse what's left of it, rather than send this chat's words to the Hermes shown now, which
+   * doesn't know its session (desktop issue 1589, the fence of issue 1312). '' (a page drawn on its own) sends them
+   * unpinned, as before.
+   */
+  const sendRpc = useMemo(() => pinnedRpc(host || undefined), [host])
+  const sendHttp = useMemo(() => pinnedHttp(host || undefined), [host])
   /** A new chat's session, made on its first send or command. */
   const makeSession = useCallback(async (): Promise<{ sid: string; storedId: string | null }> => {
     const params: Record<string, unknown> = sessionAuthority ? { source: 'gui' } : { cols: 96, source: 'desktop' }
@@ -985,7 +993,8 @@ export function useChat(storedId: string | null, profile: string | undefined, se
     if (draft.speed !== undefined) params.service_tier = draft.speed === 'normal' ? '' : draft.speed === 'fast' ? 'priority' : 'ultrafast'
     if (draft.yolo !== undefined && sessionAuthority) params.yolo = draft.yolo
     const opening = request.current
-    const made = await sessionCreate<CreateResult>((method, sent) => gateway.rpc<CreateResult>(method, sent), params)
+    // Pinned as the rest of the send is: a switch while it's out is refused, not made on the other Hermes.
+    const made = await sessionCreate<CreateResult>((method, sent) => sendRpc<CreateResult>(method, sent), params)
     // Another chat opened meanwhile: this chat isn't on screen any more, so nothing goes in it.
     if (request.current !== opening) throw new ChatMovedOn()
     draftOverrides.current = {}
@@ -1001,7 +1010,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
     setChat(c => ({ ...c, liveId: sid, profile, storedId: storedId ?? c.storedId, ...info }))
     if (!sessionAuthority && draft.yolo !== undefined && info.yolo !== draft.yolo) {
       try {
-        const res = await gateway.rpc<{ info?: ChatInfo | null }>('config.set', {
+        const res = await sendRpc<{ info?: ChatInfo | null }>('config.set', {
           key: 'yolo',
           value: draft.yolo ? '1' : '0',
           session_id: sid,
@@ -1017,7 +1026,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
       if (liveId.current !== sid) throw new ChatMovedOn()
     }
     return { sid, storedId }
-  }, [profile, sessionAuthority, botChat, folder, dispatch])
+  }, [profile, sessionAuthority, botChat, folder, dispatch, sendRpc])
   /**
    * A new chat's session, made on its first send or command. A create still out is the chat's own
    * first message being made: a second send waits for the same session rather than making one of
@@ -1254,14 +1263,6 @@ export function useChat(storedId: string | null, profile: string | undefined, se
     }
   }, [connected, storedId, catchUp, reloadHistory])
 
-  /**
-   * A send's own calls, pinned to the dashboard it was made on: a switch while it waits (a voice message's words, an
-   * upload) has main refuse what's left of it, rather than send this chat's words to the Hermes shown now, which
-   * doesn't know its session (desktop issue 1589, the fence of issue 1312). '' (a page drawn on its own) sends them
-   * unpinned, as before.
-   */
-  const sendRpc = useMemo(() => pinnedRpc(host || undefined), [host])
-  const sendHttp = useMemo(() => pinnedHttp(host || undefined), [host])
 
   /**
    * Waits out the open chat's resume, if one runs. A stored chat whose open failed is opened once more, so

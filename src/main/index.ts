@@ -57,6 +57,7 @@ import { endSocket, LiveOwners, PAGE_CLOSED, PAGE_RELOADED, replacesPage, type L
 import { pluginRelease } from './pluginRelease'
 import { cleanHeaders } from './proxyHeaders'
 import { KeptHosts, keptRpcWritable, MAX_KEPT, pinnedHostMatches } from './keptHosts'
+import { hostToOpenInstead } from './downHostMove'
 import { readServerCertificate } from './serverCertificate'
 import { hostSpellings, isThisComputer, localSpelling, showOnComputerLabel } from './localFolders'
 import { stat, writeFile } from 'node:fs/promises'
@@ -127,6 +128,11 @@ import { jsonRpcErrorReason } from '../vendor/hermes-shared/json-rpc-channel'
  * refusal's, or one of Conduit's own: `not_connected`, never sent). The same for the dashboard showing and a kept
  * one, so a kept dashboard's request that never left isn't read as one with no answer back (desktop#744 review).
  */
+/** A call pinned to a host that's no longer shown, refused here: its reason says that's final, not a blip (desktop issue 1589). */
+function hostNotShown(): Error {
+  return Object.assign(new Error('That Hermes is no longer shown.'), { data: { reason: HOST_NOT_SHOWN } })
+}
+
 function rpcFailure(error: unknown): RpcOutcome {
   const code = (error as { code?: unknown } | null)?.code
   const reason = jsonRpcErrorReason(error) ?? (error as { data?: { reason?: unknown } } | null)?.data?.reason
@@ -140,7 +146,7 @@ function rpcFailure(error: unknown): RpcOutcome {
     ...(typeof detail === 'string' ? { detail } : {})
   }
 }
-import { LIVE_TOKEN_PATHS, mintedSocket, type LiveSocketEvent } from '../shared/ipc'
+import { HOST_NOT_SHOWN, LIVE_TOKEN_PATHS, mintedSocket, type LiveSocketEvent } from '../shared/ipc'
 import { setLanguage, t } from '../shared/i18n'
 import { STALLED_CLOSE_CODE, STALLED_REASON, liveSendDecision } from './liveBacklog'
 import { trustSystemRoots } from './systemRoots'
@@ -808,6 +814,47 @@ function switchMainWindow(url: string): boolean {
   return connection.switchHost(url, taken => keptHosts.take(taken))
 }
 
+/** Whether the Hermes on screen was open since it came on screen, and since when it's been down (downHostMove.ts). */
+let shownOpenedThisVisit = false
+let shownDownSince: number | null = null
+let downHostTimer: ReturnType<typeof setTimeout> | null = null
+function noteShownPhase(switched: boolean, phase: string): void {
+  if (switched) {
+    shownOpenedThisVisit = false
+    shownDownSince = null
+  }
+  if (phase === 'open') {
+    shownOpenedThisVisit = true
+    shownDownSince = null
+  } else if (phase === 'reconnecting') shownDownSince ??= Date.now()
+}
+
+/**
+ * A combined Hermes on screen that's down opens one of the group that's open in its place, so one down never locks the
+ * group out; the one left is kept beside it, down and tried again (hermes-conduit issue 3898).
+ */
+function moveOffDownHost(): void {
+  if (downHostTimer) clearTimeout(downHostTimer)
+  downHostTimer = null
+  const next = hostToOpenInstead({
+    shown: shownHost,
+    phase: connection.current().phase,
+    openedThisVisit: shownOpenedThisVisit,
+    downSince: shownDownSince,
+    now: Date.now(),
+    combined: (hostStore.list?.() ?? []).filter(h => h.combined).map(h => h.url),
+    windowed: [...dashboardBrowsers.keys()],
+    keptOpen: url => keptHosts.connection(url)?.current().phase === 'open'
+  })
+  if (!next) return
+  if ('waitMs' in next) {
+    downHostTimer = setTimeout(moveOffDownHost, next.waitMs)
+    return
+  }
+  console.info('[conduit] the Hermes on screen is down: opening one of the group that is open in its place')
+  switchMainWindow(next.open)
+}
+
 /** The dashboard windows whose Hermes is no longer kept (the one on screen signed out or locked, or it was removed) close. */
 function closeStrandedDashboardWindows(): void {
   const kept = shownHost ? keptHosts.wanted(shownHost) : []
@@ -849,7 +896,11 @@ const keptHosts: KeptHosts = new KeptHosts({
     showWindowsWaiting()
   },
   onHermesName: (url, name) => noteHermesName(url, name),
-  onStatus: (url, status) => sendToFarWindows(url, IPC.statusChanged, status),
+  onStatus: (url, status) => {
+    sendToFarWindows(url, IPC.statusChanged, status)
+    // One of the group came up while the one on screen is down: it may open in its place (issue 3898).
+    if (status.phase === 'open') moveOffDownHost()
+  },
   onEvent: (url, event) => {
     sharedBrowser.event(url, event)
     // Its chats on the main window's Chats list are read again now, not on the minute's poll, as on the phone.
@@ -874,8 +925,10 @@ const connection = new Connection({
   onStatus: status => {
     const before = shownHost
     shownHost = status.phase === 'signed-out' || status.phase === 'locked' ? null : (status.url ?? null)
+    noteShownPhase(shownHost !== before, status.phase)
     sendStatus(status)
     keptHosts.sync(status)
+    moveOffDownHost()
     closeStrandedDashboardWindows()
     reopenWaitingDashboardWindows()
     reopenWaitingChatWindows()
@@ -1914,7 +1967,7 @@ function registerIpc(): void {
   ipcMain.handle(IPC.rpc, async (event, method: string, params?: Record<string, unknown>, host?: unknown): Promise<RpcOutcome> => {
     try {
       // A request pinned to a host goes only to it, checked here where the switch happens (issue 1312).
-      if (!pinnedHostMatches(host, farHost(event.sender.id) ?? shownHost)) throw new Error('That Hermes is no longer shown.')
+      if (!pinnedHostMatches(host, farHost(event.sender.id) ?? shownHost)) throw hostNotShown()
       const through = connectionOf(event.sender.id)
       if (!through) throw Object.assign(new Error('Not connected to that Hermes.'), { data: { reason: 'not_connected' } })
       const result = await through.rpc(method, params ?? {})
@@ -1938,13 +1991,14 @@ function registerIpc(): void {
       // A longer wait only for what asks for it (a recording's transcription), never past ten minutes.
       const timeout = typeof timeoutMs === 'number' && Number.isFinite(timeoutMs) ? Math.min(600_000, Math.max(1_000, timeoutMs)) : undefined
       // A request pinned to a host goes only to it, checked here where the switch happens (issue 1024).
-      if (!pinnedHostMatches(host, farHost(event.sender.id) ?? shownHost)) throw new Error('That Hermes is no longer shown.')
+      if (!pinnedHostMatches(host, farHost(event.sender.id) ?? shownHost)) throw hostNotShown()
       const through = connectionOf(event.sender.id)
       if (!through) throw new Error('Not connected to that Hermes.')
       return { ok: true, result: await through.http(method, path, body, timeout, stop?.signal) }
     } catch (error) {
       const code = (error as { code?: unknown }).code
-      return { ok: false, error: error instanceof Error ? error.message : String(error), code: typeof code === 'number' ? code : undefined }
+      const reason = (error as { data?: { reason?: unknown } }).data?.reason
+      return { ok: false, error: error instanceof Error ? error.message : String(error), code: typeof code === 'number' ? code : undefined, ...(typeof reason === 'string' ? { reason } : {}) }
     } finally {
       if (key) httpStops.delete(key)
     }
