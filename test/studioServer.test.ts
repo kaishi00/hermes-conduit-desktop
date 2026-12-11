@@ -9,7 +9,7 @@ import { execFileSync } from 'node:child_process'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Production, type AgentReach, type SceneRenderer } from '../src/main/studio/production'
 import { StudioServer, STUDIO_TOOLS, type AgentInfo, type StudioHub } from '../src/main/studio/server'
-import { HermesRelay, reachWith, type HermesLink, type StudioCall } from '../src/main/studio/hermes'
+import { HermesRelay, forRemote, reachWith, type HermesLink, type StudioCall } from '../src/main/studio/hermes'
 import { KIT_FILE } from '../src/main/studio/kit'
 import { listSources, unusedRanges } from '../src/main/studio/sources'
 import { cutKey } from '../src/main/studio/media'
@@ -749,6 +749,25 @@ describe('Hermes bots through their plugin', () => {
     expect((await hp.call('transcript', { source: 'Interview' })).data?.segments).toEqual([{ start: 0, end: 1.5, text: 'Hi' }])
     // a path on this computer that isn't a source is never read for a bot
     expect(await hp.call('transcript', { source: join(p.folder, 'nothing.mp4') })).toMatchObject({ ok: false })
+  })
+
+  it('never hands the bot a path or loopback page of this computer', async () => {
+    writeFileSync(join(p.folder, 'song.wav'), 'music')
+    await server.callFor('studio_plan', { music: 'song.wav' }, { kind: 'mcp', name: 'Claude' })
+    await hp.call('join')
+    const plan = await hp.call('plan')
+    expect(JSON.stringify(plan.data)).toContain('song.wav')
+    expect(JSON.stringify(plan.data)).not.toContain(p.folder)
+    const a = Object.values(p.view('', null).agents).find(x => x.kind === 'hermes')!
+    await p.addChange({ where: 'stage', t: 1, text: 'Brighter' })
+    await p.submit(null, a.id)
+    const notes = await hp.call('notes')
+    expect(JSON.stringify(notes)).not.toContain(p.folder)
+    expect(forRemote({ music_file: join(p.folder, 'a.wav'), scene_url: 'http://127.0.0.1:5174/', clips: ['C:\\Users\\Micro\\x.mp4'], text: `see ${p.folder}/b.png` }, [p.folder])).toEqual({
+      music_file: 'a.wav',
+      clips: ['x.mp4'],
+      text: 'see …/b.png'
+    })
   })
 
   it('answers a call it has no tool for, and one that throws', async () => {
