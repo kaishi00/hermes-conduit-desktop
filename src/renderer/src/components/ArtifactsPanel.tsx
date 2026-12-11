@@ -659,9 +659,10 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
     })()
   }, [here, profile, otherProfiles])
   useEffect(() => readSaved(), [readSaved])
-  // The dashboard and profile on screen now, for a save that answers after a switch.
+  // The dashboard, profile and chats on screen now, for a save or a download that answers after a switch: comparing
+  // the chats too, a chat-to-chat move counts, and the note lands in neither panel.
   const shownNow = useRef('')
-  shownNow.current = `${here ?? ''}\u0000${profile ?? ''}`
+  shownNow.current = `${here ?? ''}\u0000${profile ?? ''}\u0000${ids}`
 
   const elsewhere = (item: ArtifactItem): KeptArtifact | null => ('dashboard' in item && typeof item.dashboard === 'string' ? (item as KeptArtifact) : null)
   // Edit asks the plugin of the profile on screen whether it serves the workspace routes; another profile's row has a
@@ -765,7 +766,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
 
   const toggleSaved = async (item: ArtifactItem) => {
     setBusy(item.id)
-    // A save or removal that answers once another dashboard or profile shows leaves that one's
+    // A save or removal that answers once another dashboard, profile or chat shows leaves that one's
     // Saved sets alone: they're read for it already, and its fence must not lose to this one.
     const shown = shownNow.current
     const stillShown = () => shownNow.current === shown
@@ -803,6 +804,9 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
     const path = openablePath(item)
     if (!path) return
     setBusy(item.id)
+    // A download that fails once another dashboard, profile or chat shows leaves that one's note alone.
+    const shown = shownNow.current
+    const stillShown = () => shownNow.current === shown
     try {
       const raw = (await fileData(item, path)) as { data_url?: unknown; dataUrl?: unknown } | null
       const url = typeof raw?.data_url === 'string' ? raw.data_url : typeof raw?.dataUrl === 'string' ? raw.dataUrl : null
@@ -812,7 +816,8 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
       a.download = item.name
       a.click()
     } catch (e) {
-      setNote(e instanceof Error ? e.message : t("Couldn't save the file. Try again."))
+      if (stillShown()) setNote(e instanceof Error ? e.message : t("Couldn't save the file. Try again."))
+      console.warn(e)
     } finally {
       setBusy(null)
     }

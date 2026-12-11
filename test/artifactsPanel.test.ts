@@ -1364,10 +1364,73 @@ describe('editing an artifact from In This Chat and the Artifacts page (desktop 
     const { ArtifactsPanel } = (await import(/* @vite-ignore */ path)) as { ArtifactsPanel: unknown }
     act(() => root.render(createElement(ArtifactsPanel as never, { page: true, sessionIds: ['other-chat'] } as never)))
     await settle()
-    // The first chat's edit fails after the move: its note doesn't land in this chat's panel.
+    // The first chat's edit fails after the move: its note doesn't land in this chat's panel, nor does its viewer open.
     act(() => failRead!(new Error('read failed')))
     await settle()
+    expect(host.querySelector('.ws-viewer')).toBeNull()
     expect(host.querySelector('.model-note')?.textContent ?? '').not.toContain('read failed')
+    act(() => root.unmount())
+  })
+
+  it('drops the last chat’s note when the panel moves to another chat', async () => {
+    const { host, root } = await draw(
+      [{ ...row('/r/notes.md', 5_000), kind: 'document' }],
+      (_method, path) => (path.includes('read-data-url') ? { data_url: null } : undefined),
+      { sessionIds: ['chat-a'] }
+    )
+    // A download with no data to save leaves its note in this chat's panel.
+    act(() => host.querySelector<HTMLButtonElement>('.artifact-actions button[aria-label="Download"]')!.click())
+    await settle()
+    expect(host.querySelector('.model-note')).not.toBeNull()
+    const path = '../src/renderer/src/components/ArtifactsPanel.tsx'
+    const { ArtifactsPanel } = (await import(/* @vite-ignore */ path)) as { ArtifactsPanel: unknown }
+    act(() => root.render(createElement(ArtifactsPanel as never, { page: true, sessionIds: ['chat-b'] } as never)))
+    await settle()
+    expect(host.querySelector('.model-note')).toBeNull()
+    act(() => root.unmount())
+  })
+
+  it('posts no download failure into the next chat’s panel when the panel moves first', async () => {
+    let failDownload: ((e: Error) => void) | null = null
+    const { host, root } = await draw(
+      [{ ...row('/r/notes.md', 5_000), kind: 'document' }],
+      (_method, path) =>
+        path.includes('read-data-url') ? new Promise((_resolve, reject) => (failDownload = reject)) : undefined,
+      { sessionIds: ['chat-a'] }
+    )
+    act(() => host.querySelector<HTMLButtonElement>('.artifact-actions button[aria-label="Download"]')!.click())
+    await settle()
+    const path = '../src/renderer/src/components/ArtifactsPanel.tsx'
+    const { ArtifactsPanel } = (await import(/* @vite-ignore */ path)) as { ArtifactsPanel: unknown }
+    act(() => root.render(createElement(ArtifactsPanel as never, { page: true, sessionIds: ['chat-b'] } as never)))
+    await settle()
+    // The first chat's download fails after the move: this chat's panel shows no note.
+    act(() => failDownload!(new Error('download failed')))
+    await settle()
+    expect(host.querySelector('.model-note')).toBeNull()
+    act(() => root.unmount())
+  })
+
+  it('posts no save failure into the next chat’s panel when the panel moves first', async () => {
+    let failPin: ((e: Error) => void) | null = null
+    const { host, root } = await draw(
+      [{ ...row('/r/notes.md', 5_000), kind: 'document' }],
+      (method, path) => {
+        if (!path.includes('/artifacts/pins')) return undefined
+        return method === 'POST' ? new Promise((_resolve, reject) => (failPin = reject)) : { ok: true, pins: [] }
+      },
+      { sessionIds: ['chat-a'] }
+    )
+    act(() => host.querySelector<HTMLButtonElement>('.artifact-actions button[aria-label="Save"]')!.click())
+    await settle()
+    const path = '../src/renderer/src/components/ArtifactsPanel.tsx'
+    const { ArtifactsPanel } = (await import(/* @vite-ignore */ path)) as { ArtifactsPanel: unknown }
+    act(() => root.render(createElement(ArtifactsPanel as never, { page: true, sessionIds: ['chat-b'] } as never)))
+    await settle()
+    // The pin POST fails after the chat-to-chat move: this chat's panel shows no note.
+    act(() => failPin!(new Error('save failed')))
+    await settle()
+    expect(host.querySelector('.model-note')).toBeNull()
     act(() => root.unmount())
   })
 

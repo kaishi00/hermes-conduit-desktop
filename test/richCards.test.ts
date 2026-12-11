@@ -77,6 +77,23 @@ describe('the card kinds the desktop declares (desktop issue 1397)', () => {
     expect(web).toContain('href="https://example.com/album"')
   })
 
+  it('plays a video from its page only over http(s), else from the file itself', async () => {
+    const video = (page?: string) => ({
+      ...media,
+      media: [{ kind: 'video', url: 'https://example.com/a.mp4', title: 'Clip', ...(page === undefined ? {} : { page }) }]
+    })
+    const play = (html: string) => html.slice(html.indexOf('>Play</a>') - 200, html.indexOf('>Play</a>'))
+    const unsafe = await draw(boardFrom('conduit_show', { ok: true, cards: [video('javascript:alert(1)')] }, undefined)!)
+    expect(unsafe).toContain('>Play</a>')
+    expect(unsafe).not.toContain('javascript:')
+    expect(play(unsafe)).toContain('href="https://example.com/a.mp4"')
+    // No page at all: the file itself.
+    const bare = await draw(boardFrom('conduit_show', { ok: true, cards: [video()] }, undefined)!)
+    expect(play(bare)).toContain('href="https://example.com/a.mp4"')
+    const web = await draw(boardFrom('conduit_show', { ok: true, cards: [video('https://example.com/watch')] }, undefined)!)
+    expect(play(web)).toContain('href="https://example.com/watch"')
+  })
+
   it('names a condition in words and opens places in Apple Maps', () => {
     expect(weatherCondition('thunderstorm')).toBe('Thunderstorms')
     expect(weatherCondition('volcanic ash')).toBe('volcanic ash')
