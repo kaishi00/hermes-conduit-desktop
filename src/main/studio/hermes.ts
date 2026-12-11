@@ -37,6 +37,7 @@ const TOOLS: Record<string, string> = {
   find: 'studio_find',
   fetch: 'studio_fetch',
   plan: 'studio_plan',
+  board: 'studio_board',
   sources: 'studio_sources',
   transcript: 'studio_transcript'
 }

@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { Change, ProductionEntry, StudioView } from '@shared/studio'
 import { t } from '@shared/i18n'
 import { host } from './api'
+import { Board } from './Board'
 import { Cut, type CutFocus } from './Cut'
 import { Side } from './Side'
 import { Stage, type StageFocus } from './Stage'
@@ -158,7 +159,7 @@ function Home({ onOpen }: { onOpen: (id: string) => void }) {
 function Production({ id, onHome }: { id: string; onHome: () => void }) {
   const [v, setV] = useState<StudioView | null>(null)
   const [missing, setMissing] = useState(false)
-  const [tab, setTab] = useState<'stage' | 'cut'>('stage')
+  const [tab, setTab] = useState<'board' | 'stage' | 'cut' | null>(null)
   const [to, setTo] = useState<string | undefined>()
   const [connect, setConnect] = useState(false)
   const [setup, setSetup] = useState(false)
@@ -195,8 +196,11 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
       </div>
     )
   if (!v) return <div className="home" />
+  // the Board is where a production with beats and nothing made yet starts; otherwise the Stage
+  const shown = tab ?? (v.board.length && !v.plan.scenes.length ? 'board' : 'stage')
 
   const jump = (ch: Change) => {
+    if (ch.beat) return setTab('board')
     if (ch.cutFrames && ch.cut) {
       setTab('cut')
       setCutFocus({ seq: Date.now(), cut: ch.cut, frames: ch.cutFrames as [number, number], track: ch.track ?? 'picture' })
@@ -216,10 +220,13 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
         </button>
         <b>{v.title}</b>
         <div className="tabs">
-          <button className={tab === 'stage' ? 'on' : ''} onClick={() => setTab('stage')}>
+          <button className={shown === 'board' ? 'on' : ''} onClick={() => setTab('board')}>
+            {t('Board@@studio')}
+          </button>
+          <button className={shown === 'stage' ? 'on' : ''} onClick={() => setTab('stage')}>
             {t('Stage@@studio')}
           </button>
-          <button className={tab === 'cut' ? 'on' : ''} onClick={() => setTab('cut')}>
+          <button className={shown === 'cut' ? 'on' : ''} onClick={() => setTab('cut')}>
             {t('Cut@@studio')}
           </button>
         </div>
@@ -235,9 +242,19 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
       </header>
       {v.problem ? <div className="problem">{v.problem}</div> : null}
       {connect ? <ConnectAgent id={v.id} /> : null}
-      {setup || empty ? <SceneSetup v={v} /> : null}
+      {setup || (empty && shown !== 'board') ? <SceneSetup v={v} /> : null}
       <main>
-        {tab === 'stage' ? (
+        {shown === 'board' ? (
+          <Board
+            v={v}
+            to={to}
+            onScene={scene => {
+              if (v.stageScene !== scene) void host().act(v.id, { op: 'stage', scene })
+              setTab('stage')
+              setStageFocus({ seq: Date.now(), t: 0 })
+            }}
+          />
+        ) : shown === 'stage' ? (
           <Stage v={v} to={to} focus={stageFocus} />
         ) : (
           <Cut

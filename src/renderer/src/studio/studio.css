@@ -744,3 +744,96 @@ button.link-inline {
 .connect .codex button {
   justify-self: start;
 }
+
+/* The Board (Board.tsx): the beats in order, a card each. */
+.board {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.board.empty {
+  padding: 40px 24px;
+  text-align: center;
+}
+.board .beats {
+  flex: 1;
+  overflow: auto;
+  padding: 14px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 12px;
+  align-content: start;
+}
+.board .beat {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  text-align: left;
+  padding: 0;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--glass);
+  overflow: hidden;
+  cursor: pointer;
+}
+.board .beat.on {
+  outline: 2px solid var(--accent);
+}
+.board .beat .still {
+  aspect-ratio: 16 / 9;
+  background: #000;
+  display: grid;
+  place-items: center;
+}
+.board .beat .still video,
+.board .beat .still img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.board .beat .still .n {
+  color: var(--text-3);
+  font-size: 22px;
+}
+.board .beat .words {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.board .beat .beat-what {
+  color: var(--text-2);
+  font-size: 12px;
+}
+.board .beat .state {
+  font-size: 11px;
+  color: var(--text-3);
+}
+.board .beat .state.approved {
+  color: #5fb47a;
+}
+.board .beat .state.error {
+  color: #e05d5d;
+}
+.board .beat .refs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.board .beat .refs img {
+  width: 36px;
+  height: 36px;
+  object-fit: cover;
+  border-radius: 4px;
+}
+.board .beat b,
+.board .beat .beat-what,
+.board .beat .state {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}

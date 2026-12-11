@@ -770,6 +770,32 @@ describe('Hermes bots through their plugin', () => {
     })
   })
 
+  it('lays out the Board by shelf slots, and a change points at a beat', async () => {
+    const png = Buffer.from('89504e470d0a1a0a', 'hex')
+    await hp.call('publish', { title: 'Mug photo', slot: 'Mug photo' }, { blob: png, name: 'mug.png' })
+    const laid = await hp.call('board', {
+      beats: [
+        { id: 'open', title: 'Hands on clay', what: 'Close on wet hands shaping the mug', refs: ['Mug photo'] },
+        { id: 'end', title: 'The finished mug', scene: 'end' }
+      ]
+    })
+    expect(laid.ok).toBe(true)
+    expect(laid.data?.beats).toEqual([
+      { id: 'open', title: 'Hands on clay', what: 'Close on wet hands shaping the mug', refs: ['Mug photo'], by: 'Nahida' },
+      { id: 'end', title: 'The finished mug', scene: 'end', by: 'Nahida', in_cut: false, scene_state: 'not made yet' }
+    ])
+    expect(p.view('', null).board.map(b => b.id)).toEqual(['open', 'end'])
+    // a reference that isn't on the shelf, two beats with one id: refused, the Board kept
+    expect(await hp.call('board', { beats: [{ id: 'x', title: 'X', refs: ['Nope'] }] })).toMatchObject({ ok: false })
+    expect(await hp.call('board', { beats: [{ id: 'a', title: 'A' }, { id: 'a', title: 'B' }] })).toMatchObject({ ok: false })
+    expect(p.board()).toHaveLength(2)
+    const ch = await p.addChange({ where: 'board', beat: 'open', text: 'Slower, and warmer light' })
+    expect(ch.beat).toEqual({ id: 'open', title: 'Hands on clay' })
+    expect(ch.frame).toBe(p.shelfItems()[0].file)
+    expect(describeAnchor(ch)).toBe('the beat “Hands on clay” (open) on the Board, not made yet')
+    await expect(p.addChange({ where: 'board', beat: 'gone' })).rejects.toThrow('no longer on the Board')
+  })
+
   it('answers a call it has no tool for, and one that throws', async () => {
     expect(await hp.call('kit')).toMatchObject({ ok: false, code: 'bad_action' })
     expect(await hp.call('ack', { id: 'N-9', summary: 'x' })).toMatchObject({ ok: false, code: 'refused' })
