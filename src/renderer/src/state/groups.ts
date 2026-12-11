@@ -62,7 +62,7 @@ export interface RoomCapabilities {
   canContinue?: boolean
   /** Run or Reject on a member's tool call the room holds (`groups.approve`). */
   canApprove?: boolean
-  /** Disband a room (`groups.disband`), as the phone's Disband Group is shown only where the host has it. */
+  /** Disband a room (`groups.disband`), as the phone's Delete Group Chat is shown only where the host has it. */
   canDisband?: boolean
   maxLogLimit?: number
 }
