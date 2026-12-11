@@ -49,7 +49,7 @@ feature is never held or narrowed for it (Eric, 2026-11-11).
 Two opencode reviewers review every PR, as in the phone's and the plugin's
 repos (`.github/workflows/opencode-review.yml`, models in `opencode.json`;
 hermes-conduit's feature map entry Review bots has the rulings). GLM-5.3-Flash
-reviews first, and the second reviewer (DeepSeek, then Beam) runs only when
+reviews first, and the second reviewer (Muse Ember, then DeepSeek or Beam) runs only when
 GLM finds no blockers. A PR that only touches docs and config gets GLM alone.
 The workflow runs main's copy, so a change to it is first exercised by the
 review after it merges.
