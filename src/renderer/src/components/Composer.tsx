@@ -1064,10 +1064,14 @@ export function Composer({
         }
       )
       // Its words are noted for recall once heard, and forgotten again if it didn't go, as a typed send's are.
+      // One that didn't go comes back to its chat's draft, the recording as its file and what Hermes heard as its
+      // words, as a typed send's words and files do: a dashboard switch while Hermes heard it refuses the rest of
+      // its send, and the recording was never lost without a trace again (desktop issue 1589).
       void words.then(async heard => {
         const noted = noteSent(out.key, heard)
         const sent = await went
         if (noted && !sent) forgetSent(out.key, heard)
+        if (!sent) composerDrafts.giveBack(out.key, { text: heard, attachments: [file], replyTo: null })
         outSends.current.delete(out)
       })
       setNotice(null)
