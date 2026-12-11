@@ -1,0 +1,196 @@
+import { describe, expect, it, vi } from 'vitest'
+import {
+  feedAddress,
+  feedCurl,
+  feedRows,
+  feedsPath,
+  feedsUnread,
+  matchingFeeds,
+  maskedToken,
+  mergedReports,
+  orderedFeeds,
+  parseFeeds,
+  parseReport,
+  parseReports,
+  plainPreview,
+  reportPrompt,
+  type FeedListener,
+  type FeedStore,
+  type FeedSummary
+} from '../src/renderer/src/state/feeds'
+import { newChatAfterSwitch, takeNewChatAfterSwitch } from '../src/renderer/src/state/keptHosts'
+
+vi.mock('electron', () => ({}))
+const { keptWritable } = await import('../src/main/keptHosts')
+
+const feed = (id: string, name: string, more: Partial<FeedSummary> = {}): FeedSummary => ({
+  id,
+  name,
+  group: '',
+  token: 'tok_abcdef1234',
+  oldTokenUntil: null,
+  pinned: false,
+  muted: false,
+  push: 'badge',
+  keepDays: 30,
+  reports: 0,
+  unread: 0,
+  criticalUnread: 0,
+  latest: null,
+  path: '/p/default/feeds/' + id,
+  ...more
+})
+
+const listener = (more: Partial<FeedListener> = {}): FeedListener => ({ enabled: true, port: 8650, bind: 'auto', host: '0.0.0.0', state: 'listening', ...more })
+
+describe('Inbox feeds as the plugin lists them', () => {
+  it('reads feeds and the listener, passing over rows without a well-formed id', () => {
+    const read = parseFeeds({
+      ok: true,
+      feeds: [
+        { id: 'f_0123456789ab', name: 'Backups', unread: 2, critical_unread: 1, push: 'notify', latest: { title: 'Nightly', severity: 'critical', at: 1765000000 }, path: '/p/default/feeds/f_0123456789ab' },
+        { id: 'nope', name: 'Bad' },
+        { id: 'f_ba9876543210', name: 'Lights', push: 'loud' }
+      ],
+      listener: { enabled: true, port: 8650, bind: 'network', host: '0.0.0.0', state: 'listening' }
+    })
+    expect(read?.feeds.map(f => f.name)).toEqual(['Backups', 'Lights'])
+    expect(read?.feeds[0]).toMatchObject({ unread: 2, criticalUnread: 1, push: 'notify', latest: { title: 'Nightly', severity: 'critical', at: 1765000000 } })
+    // An unknown push level reads as the default.
+    expect(read?.feeds[1]).toMatchObject({ push: 'badge', path: null, keepDays: 30 })
+    expect(read?.listener).toEqual({ enabled: true, port: 8650, bind: 'network', host: '0.0.0.0', state: 'listening' })
+    expect(parseFeeds({ ok: false })).toBeNull()
+    expect(parseFeeds({ detail: 'Not Found' })).toBeNull()
+  })
+
+  it('keeps a report as its sender wrote it, with web links only', () => {
+    const report = parseReport({
+      id: 'r_0123456789abcdef',
+      feed: 'f_0123456789ab',
+      feed_name: 'Backups',
+      at: 1765000000.5,
+      title: 'Nightly failed',
+      body: '**disk** full',
+      severity: 'warning',
+      links: [{ title: 'Logs', url: 'https://example.com/logs' }, { url: 'javascript:alert(1)' }, { url: 'shortcuts://run' }, { url: 'http://nas.local/' }],
+      read: false
+    })
+    expect(report).toMatchObject({ title: 'Nightly failed', body: '**disk** full', severity: 'warning', read: false, feedName: 'Backups' })
+    expect(report?.links).toEqual([
+      { title: 'Logs', url: 'https://example.com/logs' },
+      { title: 'http://nas.local/', url: 'http://nas.local/' }
+    ])
+    expect(parseReport({ id: 'r_1', feed: 'f_0123456789ab', title: 'x' })).toBeNull()
+    expect(parseReports({ reports: [{ id: 'r_0123456789abcdef', feed: 'f', title: 't', severity: 'loud' }], next: '1765.000000:r_0123456789abcdef' })).toMatchObject({
+      reports: [{ severity: 'info' }],
+      next: '1765.000000:r_0123456789abcdef'
+    })
+  })
+
+  it('asks the profile that keeps the feed, with the list filters', () => {
+    expect(feedsPath('default')).toBe('/api/plugins/conduit_push/feeds')
+    expect(feedsPath('furina', ['f_0123456789ab', 'rotate'])).toBe('/api/plugins/conduit_push/feeds/f_0123456789ab/rotate?profile=furina')
+    expect(feedsPath(null, ['reports'], { feed: 'f_0123456789ab', unread: true, severity: 'critical', before: '1.5:r_x' })).toBe(
+      '/api/plugins/conduit_push/feeds/reports?limit=50&feed=f_0123456789ab&unread=true&severity=critical&before=1.5%3Ar_x'
+    )
+  })
+})
+
+describe('Feeds of several stores', () => {
+  const here: FeedStore = { host: null, profile: 'default' }
+  const far: FeedStore = { host: 'https://nas.example', profile: 'default', label: 'NAS' }
+
+  it('keeps feeds of the same name on two hosts apart', () => {
+    const rows = feedRows([
+      { store: here, feeds: [feed('f_000000000001', 'Backups', { unread: 2 })] },
+      { store: far, feeds: [feed('f_000000000001', 'Backups', { unread: 3 })] },
+      { store: here, feeds: [feed('f_000000000001', 'Backups', { unread: 9 })] }
+    ])
+    expect(rows).toHaveLength(2)
+    expect(new Set(rows.map(r => r.key)).size).toBe(2)
+    expect(feedsUnread(rows)).toBe(5)
+    expect(matchingFeeds(rows, 'nas').map(r => r.store.label)).toEqual(['NAS'])
+  })
+
+  it('orders pinned, then the rest, then muted; unread first within each; a muted feed stays out of All unread', () => {
+    const rows = feedRows([
+      {
+        store: here,
+        feeds: [
+          feed('f_000000000001', 'zeta'),
+          feed('f_000000000002', 'Alpha'),
+          feed('f_000000000003', 'Beta', { unread: 1 }),
+          feed('f_000000000004', 'Pinned', { pinned: true }),
+          feed('f_000000000005', 'Quiet', { muted: true, unread: 7, pinned: true })
+        ]
+      }
+    ])
+    expect(orderedFeeds(rows).map(r => r.feed.name)).toEqual(['Pinned', 'Beta', 'Alpha', 'zeta', 'Quiet'])
+    expect(feedsUnread(rows)).toBe(1)
+  })
+
+  it('lists several stores’ reports newest first', () => {
+    const report = (id: string, at: number) => parseReport({ id, feed: 'f_000000000001', title: id, at })!
+    const rows = mergedReports([
+      { store: here, reports: [report('r_0000000000000001', 10), report('r_0000000000000003', 30)] },
+      { store: far, reports: [report('r_0000000000000002', 20), report('r_0000000000000001', 10)] }
+    ])
+    expect(rows.map(r => r.report.at)).toEqual([30, 20, 10, 10])
+  })
+})
+
+describe('Sending a report', () => {
+  it('names the dashboard’s host when the listener takes the network, and this host only on loopback', () => {
+    expect(feedAddress('/p/default/feeds/f_1', listener(), 'https://hermes.example:9119/')).toBe('http://hermes.example:8650/p/default/feeds/f_1')
+    expect(feedAddress('/p/default/feeds/f_1', listener({ host: '127.0.0.1' }), 'https://hermes.example')).toBe('http://127.0.0.1:8650/p/default/feeds/f_1')
+    expect(feedAddress('/p/default/feeds/f_1', listener({ host: '100.64.0.2', port: 9000 }), null)).toBe('http://100.64.0.2:9000/p/default/feeds/f_1')
+    expect(feedAddress('/p/x/feeds/f_1', listener(), 'http://[fd00::1]:9119')).toBe('http://[fd00::1]:8650/p/x/feeds/f_1')
+  })
+
+  it('shows a body on its row as one plain line', () => {
+    expect(plainPreview('The **disk is full** (98%).\n\n- /srv/my_photos: 412 GB\n- see [the log](https://x.example)\n# Done `ok`')).toBe(
+      'The disk is full (98%). /srv/my_photos: 412 GB see the log Done ok'
+    )
+  })
+
+  it('writes a test command and shows only a token’s end', () => {
+    expect(feedCurl('http://h:8650/p/default/feeds/f_1', 'abc')).toBe(
+      `curl -H "Authorization: Bearer abc" -H "Content-Type: application/json" -d '{"title": "Hello from my script", "severity": "info"}' http://h:8650/p/default/feeds/f_1`
+    )
+    expect(maskedToken('tok_abcdef1234')).toBe('••••••••••••1234')
+  })
+
+  it('drafts Ask Hermes with the report’s fields', () => {
+    const report = parseReport({
+      id: 'r_0123456789abcdef',
+      feed: 'f_0123456789ab',
+      feed_name: 'Backups',
+      title: 'Nightly failed',
+      body: '  disk full  ',
+      severity: 'critical',
+      links: [{ url: 'https://example.com/a' }, { title: 'Logs', url: 'https://example.com/logs' }]
+    })!
+    expect(reportPrompt(report, 'About this report from my Backups feed:', 'Critical')).toBe(
+      'About this report from my Backups feed:\n\nNightly failed (Critical)\n\ndisk full\nhttps://example.com/a\nLogs: https://example.com/logs\n'
+    )
+  })
+})
+
+describe('Feeds on another combined dashboard', () => {
+  it('takes a feed change there, and nothing beside the feeds', () => {
+    expect(keptWritable('/api/plugins/conduit_push/feeds')).toBe(true)
+    expect(keptWritable('/api/plugins/conduit_push/feeds/f_0123456789ab?profile=nas')).toBe(true)
+    expect(keptWritable('/api/plugins/conduit_push/feeds/reports/read-all')).toBe(true)
+    expect(keptWritable('/api/plugins/conduit_push/feedsx')).toBe(false)
+    expect(keptWritable('/api/plugins/conduit_push/feeds/../calls')).toBe(false)
+  })
+
+  it('starts Ask Hermes’s chat there once its switch lands, and only there', () => {
+    newChatAfterSwitch('https://nas.example', { text: 'About this', profile: 'default', sends: false }, 1000)
+    expect(takeNewChatAfterSwitch('https://other.example', 1500)).toBeNull()
+    expect(takeNewChatAfterSwitch('https://nas.example', 1500)).toEqual({ text: 'About this', profile: 'default', sends: false })
+    expect(takeNewChatAfterSwitch('https://nas.example', 1600)).toBeNull()
+    newChatAfterSwitch('https://nas.example', { text: 'Late', sends: false }, 0)
+    expect(takeNewChatAfterSwitch('https://nas.example', 10 * 60_000)).toBeNull()
+  })
+})
