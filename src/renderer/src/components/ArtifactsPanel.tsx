@@ -27,7 +27,9 @@ import {
 } from '../state/artifacts'
 import { STATUS_PATH, askAgainMs, askPluginStatus, pluginStatus, serves } from '../state/plugin'
 import { dayLabel } from '../state/groups'
-import { dataUrlPath, parsePreview, readTextPath, sizeText } from '../state/workspace'
+import { changePath, dataUrlPath, listPath as workspaceListPath, parseListing, parsePreview, readTextPath, sizeText } from '../state/workspace'
+import { WORKSPACE_FILES_CAPABILITY, canEditArtifact, editRoot, editVersion, isConfiguration, isEnvironmentFile } from '../state/artifactEditing'
+import { ask } from '../state/dialogs'
 import { Markdown } from './Markdown'
 import { viewerKind } from './FileViewer'
 import { forgetPageCache, PageFrame, PageFull, pageAddress } from './PagePreview'
@@ -84,8 +86,24 @@ export interface OtherStore {
 type Store = FeedStore & { key: string; dashboard?: string; profile?: string; other?: OtherStore }
 /** The stores read so far, how many hosts' first pages are still out, and the read failure the list shows (this host's, or a dashboard its chip shows alone). */
 type Feed = { stores: Store[]; pending: number; error: string | null }
-/** `source`: a Markdown file shown as its source rather than formatted, as the Folder's and the phone's Show Source (issue 1043). */
-type Viewer = { item: ArtifactItem; image?: string; page?: string; text?: string; truncated?: boolean; error?: string; source?: boolean }
+/**
+ * `source`: a Markdown file shown as its source rather than formatted, as the Folder's and the phone's Show Source (issue 1043).
+ * `draft`: the text being edited, with `version`, the file's date its folder listed as editing began (issue 1043, the phone's #4046).
+ * `revealed`: a configuration file's text shown, which stays hidden until asked for, as on the phone.
+ */
+type Viewer = {
+  item: ArtifactItem
+  image?: string
+  page?: string
+  text?: string
+  truncated?: boolean
+  error?: string
+  source?: boolean
+  draft?: string
+  version?: number
+  saving?: boolean
+  revealed?: boolean
+}
 
 /** A text file the viewer formats: Markdown, by its name (or its path, where the name doesn't carry the extension). */
 const isMarkdown = (item: ArtifactItem) => viewerKind(item.name) === 'markdown' || (!!item.path && viewerKind(item.path) === 'markdown')
@@ -365,6 +383,11 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
   // The other stores' saved sets, by profile: one that couldn't be read keeps what it read last, or lists none.
   const [otherPins, setOtherPins] = useState<Record<string, ArtifactItem[]>>({})
   const [viewer, setViewer] = useState<Viewer | null>(null)
+  const viewerRef = useRef(viewer)
+  viewerRef.current = viewer
+  // Whether this profile's plugin saves files (its workspace routes), for the viewer's Edit.
+  const [editsFilesOf, setEditsFilesOf] = useState<{ profile: string | undefined; on: boolean } | null>(null)
+  const editsFiles = editsFilesOf?.profile === profile && editsFilesOf?.on === true
   // The page in the viewer, over the whole window (desktop#882): the list's column is narrow for a dashboard.
   const [fullPage, setFullPage] = useState(false)
   const closeFullPage = useCallback(() => setFullPage(false), [])
@@ -416,6 +439,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
           return
         }
         setOwnVideoAudioOf({ profile, on: serves(status, [VIDEO_AUDIO_CAPABILITY]) })
+        setEditsFilesOf({ profile, on: serves(status, [WORKSPACE_FILES_CAPABILITY]) })
       })
     ask(0)
     return () => {
@@ -781,6 +805,74 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
     }
   }
 
+  /**
+   * Edit: the file's version as its folder lists it, then its whole text read again, so the save asks before
+   * replacing a file that changed on the host since (issue 1043, the phone's #4046).
+   */
+  const startEdit = async (shown: Viewer) => {
+    const { item } = shown
+    const path = item.path
+    if (!path) return
+    const itsProfile = item.storeProfile ?? profile
+    const run = openRun.current
+    setNote(null)
+    try {
+      const root = editRoot(path)
+      const version = editVersion(path, parseListing(await gateway.http('GET', workspaceListPath(root, root, itsProfile))))
+      if (version === undefined) throw new Error(t("This file couldn't be opened for editing."))
+      const preview = parsePreview(await gateway.http('GET', readTextPath(path, itsProfile), undefined, 30_000))
+      if (preview.binary || preview.truncated) throw new Error(t("This file couldn't be opened for editing."))
+      setViewer(current =>
+        run !== openRun.current || current?.item.id !== item.id ? current : { ...current, text: preview.text, truncated: false, draft: preview.text, version, revealed: true }
+      )
+    } catch (e) {
+      if (run === openRun.current) setNote(e instanceof Error ? e.message : String(e))
+    }
+  }
+
+  /** Save: over the version editing began from, else (asked first) whatever the host has now. */
+  const saveEdit = async (shown: Viewer, replace = false) => {
+    const { item, draft } = shown
+    const path = item.path
+    if (draft === undefined || !path) return
+    const itsProfile = item.storeProfile ?? profile
+    // A configuration file asks before it's replaced, as on the phone.
+    if (!replace && isConfiguration(path) && !(await ask(t('Replace this file?')))) return
+    const run = openRun.current
+    const mine = (current: Viewer | null) => run === openRun.current && current?.item.id === item.id
+    setViewer(current => (mine(current) ? { ...current!, saving: true } : current))
+    setNote(null)
+    const root = editRoot(path)
+    try {
+      const answer = (await gateway.http('POST', changePath('save', itsProfile), {
+        root,
+        path,
+        content: draft,
+        ...(replace || shown.version === undefined ? {} : { expected_mtime: shown.version / 1000 })
+      })) as { entry?: { mtime?: unknown } } | null
+      let version = typeof answer?.entry?.mtime === 'number' ? answer.entry.mtime * 1000 : undefined
+      // A save answered without a date: the folder's date now, else the old one, so the next save still asks first.
+      if (version === undefined)
+        version = await gateway
+          .http('GET', workspaceListPath(root, root, itsProfile))
+          .then(raw => editVersion(path, parseListing(raw)))
+          .catch(() => undefined)
+      // Text typed while the save ran stays as changes on the saved file.
+      setViewer(current =>
+        mine(current)
+          ? { ...current!, text: draft, draft: current!.draft === draft ? undefined : current!.draft, version: version ?? shown.version, saving: false }
+          : current
+      )
+    } catch (e) {
+      setViewer(current => (mine(current) ? { ...current!, saving: false } : current))
+      const text = e instanceof Error ? e.message : String(e)
+      if ((e as { code?: unknown }).code === 409 && (await ask(`${text}\n\n${t('Replace it with your changes?')}`))) {
+        const now = viewerRef.current
+        if (now && mine(now)) void saveEdit(now, true)
+      } else if (run === openRun.current) setNote(text)
+    }
+  }
+
   const open = async (item: ArtifactItem) => {
     const run = ++openRun.current
     if (item.kind === 'link' && item.url) return void window.open(item.url, '_blank')
@@ -1055,8 +1147,31 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
   }
 
   /** What the viewer's file can do besides being read here: a page in the browser, any file saved. */
-  const viewerActions = (shown: Viewer) => (
+  const viewerActions = (shown: Viewer) =>
+    shown.draft !== undefined ? (
+      <>
+        <button
+          className="secondary"
+          disabled={shown.saving}
+          onClick={async () => {
+            const now = viewerRef.current
+            if (now?.draft !== undefined && now.draft !== now.text && !(await ask(t('Discard unsaved changes?')))) return
+            setViewer(current => (current?.item.id === shown.item.id ? { ...current, draft: undefined } : current))
+          }}
+        >
+          {t('Cancel')}
+        </button>
+        <button className="primary" disabled={shown.saving} onClick={() => void saveEdit(shown)}>
+          {shown.saving ? t('Saving…') : t('Save')}
+        </button>
+      </>
+    ) : (
     <>
+      {shown.text !== undefined && isConfiguration(shown.item.path ?? shown.item.name) ? (
+        <button className="secondary" onClick={() => setViewer(current => (current?.item.id === shown.item.id ? { ...current, revealed: !current.revealed } : current))}>
+          {shown.revealed ? t('Hide Contents') : t('Reveal Contents')}
+        </button>
+      ) : null}
       {shown.text !== undefined && isMarkdown(shown.item) ? (
         <button className="secondary" onClick={() => setViewer(current => (current?.item.id === shown.item.id ? { ...current, source: !current.source } : current))}>
           {shown.source ? t('Show Formatted') : t('Show Source')}
@@ -1072,13 +1187,28 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
           {t('Download')}
         </button>
       ) : null}
+      {editsFiles && shown.text !== undefined && canEditArtifact(shown.item, shown, !!elsewhere(shown.item)) ? (
+        <button className="secondary" onClick={() => void startEdit(shown)}>
+          {t('Edit')}
+        </button>
+      ) : null}
     </>
-  )
+    )
 
   const shownViewer = viewer ? (
     <div className="ws-viewer">
       <div className="ws-viewer-head wraps">
-        <button className="staged-remove" data-back aria-label={t('Back')} title={t('Back')} onClick={() => setViewer(null)}>
+        <button
+          className="staged-remove"
+          data-back
+          aria-label={t('Back')}
+          title={t('Back')}
+          onClick={async () => {
+            const now = viewerRef.current
+            if (now?.draft !== undefined && now.draft !== now.text && !(await ask(t('Discard unsaved changes?')))) return
+            setViewer(null)
+          }}
+        >
           ‹
         </button>
         <span className="ws-viewer-name" title={viewer.item.path ?? viewer.item.url}>
@@ -1108,6 +1238,30 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
             </PageFull>
           ) : null}
         </>
+      ) : viewer.draft !== undefined ? (
+        <textarea
+          className="ws-editor"
+          aria-label={viewer.item.name}
+          value={viewer.draft}
+          spellCheck={false}
+          autoFocus
+          onChange={e => {
+            const draft = e.target.value
+            setViewer(current => (current?.item.id === viewer.item.id ? { ...current, draft } : current))
+          }}
+          onKeyDown={e => {
+            if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+              e.preventDefault()
+              if (!viewer.saving) void saveEdit(viewer)
+            }
+          }}
+        />
+      ) : viewer.text !== undefined && isConfiguration(viewer.item.path ?? viewer.item.name) && !viewer.revealed ? (
+        // A configuration file's text stays hidden until asked for, as on the phone: it can hold keys.
+        <p className="meta artifact-viewer-note">
+          {t('Contents Hidden')}
+          {isEnvironmentFile(viewer.item.path ?? viewer.item.name) ? ` ${t('Hermes protects environment files. For a Hermes provider or tool key, use its settings in Conduit.')}` : ''}
+        </p>
       ) : viewer.text !== undefined ? (
         <>
           {isMarkdown(viewer.item) && !viewer.source ? (
