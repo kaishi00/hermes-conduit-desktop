@@ -255,8 +255,14 @@ export interface ConduitApi {
   saveStorage(backup: StorageBackup): void
   /** The composer's drafts kept across a quit, as the main process holds them now (shared/composerDrafts.ts). */
   composerDrafts?(): StoredDraftEntry[]
-  /** Sends this window's draft changes to that list. */
-  changeComposerDrafts?(changes: DraftChange[]): void
+  /** Sends this window's draft changes to that list; the ids of files whose bytes it couldn't keep come back. */
+  changeComposerDrafts?(changes: DraftChange[]): string[]
+  /**
+   * The one gateway-restart question at a time (main/restartAsk.ts): true while this window claimed `host`, false
+   * while another window is asking for it. A window lets go with releaseRestartAsk when its question is answered.
+   */
+  claimRestartAsk?(host: string): boolean
+  releaseRestartAsk?(host: string): void
   /** Light or dark, as picked in Settings > Appearance when the window opened. */
   theme: ThemeChoice
   /** Saves a new choice; the window follows it at once. */
@@ -609,6 +615,11 @@ export interface ConduitApi {
   noteCallWindowChat(storedId: string): void
   /** Ends the call running in its own window: a call started in the main window takes the microphone. */
   endWindowCall(): void
+  /**
+   * This page showed a notification: while no Conduit window is in front, the Mac's Dock icon bounces and the
+   * taskbar button flashes, until one comes forward (main/attention.ts).
+   */
+  notified(): void
   /** How many things wait on the user, for the tray. */
   setWaiting(count: number): void
   /**
@@ -760,6 +771,7 @@ export const IPC = {
   requestsChanged: 'conduit:requests-changed',
   answerRequest: 'conduit:answer-request',
   dismissRequest: 'conduit:dismiss-request',
+  notified: 'conduit:notified',
   setWaiting: 'conduit:set-waiting',
   setBadge: 'conduit:set-badge',
   openChat: 'conduit:open-chat',
@@ -886,6 +898,8 @@ export const IPC = {
   saveStorage: 'conduit:save-storage',
   composerDrafts: 'conduit:composer-drafts',
   changeComposerDrafts: 'conduit:change-composer-drafts',
+  restartAsk: 'conduit:restart-ask',
+  releaseRestartAsk: 'conduit:release-restart-ask',
   setTheme: 'conduit:set-theme',
   appIcon: 'conduit:app-icon',
   setAppIcon: 'conduit:set-app-icon',

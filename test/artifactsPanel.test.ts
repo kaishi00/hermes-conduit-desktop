@@ -1315,3 +1315,144 @@ describe('the Artifacts page: a PDF’s first page (desktop#1420)', () => {
     act(() => root.unmount())
   })
 })
+
+describe('editing an artifact from In This Chat and the Artifacts page (desktop issue 1043)', () => {
+  const draw = async (items: unknown[], answer: (method: string, path: string, body?: unknown) => unknown, props: Record<string, unknown> = {}) => {
+    http.mockImplementation(async (method: string, path: string, body?: unknown) =>
+      path.includes('/capabilities') ? { ok: true, version: '0.250.1', capabilities: ['artifacts', 'workspace-files'] } : answer(method, path, body) ?? { ok: true, items, next_before: null }
+    )
+    const path = '../src/renderer/src/components/ArtifactsPanel.tsx'
+    const { ArtifactsPanel } = (await import(/* @vite-ignore */ path)) as { ArtifactsPanel: unknown }
+    const host = document.createElement('div')
+    const root = createRoot(host)
+    act(() => root.render(createElement(ArtifactsPanel as never, { page: true, sessionIds: [], ...props } as never)))
+    await settle()
+    return { host, root }
+  }
+  const openRow = async (host: HTMLElement, name: string) => {
+    const found = [...host.querySelectorAll('.artifact-row')].find(r => r.querySelector('.artifact-name')?.textContent === name)!
+    act(() => found.querySelector<HTMLButtonElement>('.artifact-main')!.click())
+    await settle()
+  }
+  const button = (host: HTMLElement, label: string) => [...host.querySelectorAll<HTMLButtonElement>('.ws-viewer-head button')].find(b => b.textContent === label)
+
+  it('closes a file left open when the panel moves to another chat, so its Edit can’t save it there', async () => {
+    const { host, root } = await draw([{ ...row('/r/notes.md', 5_000), kind: 'document' }], (_method, path) =>
+      path.includes('read-text') ? { text: '# Notes' } : undefined
+    )
+    await openRow(host, 'notes.md')
+    expect(host.querySelector('.ws-viewer')).not.toBeNull()
+    const path = '../src/renderer/src/components/ArtifactsPanel.tsx'
+    const { ArtifactsPanel } = (await import(/* @vite-ignore */ path)) as { ArtifactsPanel: unknown }
+    act(() => root.render(createElement(ArtifactsPanel as never, { page: true, sessionIds: ['other-chat'] } as never)))
+    await settle()
+    expect(host.querySelector('.ws-viewer')).toBeNull()
+    act(() => root.unmount())
+  })
+
+  it('drops a failed edit’s note, and the edit still on its way, when the panel moves to another chat', async () => {
+    let failRead: ((e: Error) => void) | null = null
+    const { host, root } = await draw([{ ...row('/r/notes.md', 5_000), kind: 'document' }], (_method, path) => {
+      if (path.includes('/workspace/list')) return new Promise((_resolve, reject) => (failRead = reject))
+      if (path.includes('read-text')) return { text: '# Notes' }
+      return undefined
+    })
+    await openRow(host, 'notes.md')
+    act(() => button(host, 'Edit')!.click())
+    await settle()
+    const path = '../src/renderer/src/components/ArtifactsPanel.tsx'
+    const { ArtifactsPanel } = (await import(/* @vite-ignore */ path)) as { ArtifactsPanel: unknown }
+    act(() => root.render(createElement(ArtifactsPanel as never, { page: true, sessionIds: ['other-chat'] } as never)))
+    await settle()
+    // The first chat's edit fails after the move: its note doesn't land in this chat's panel.
+    act(() => failRead!(new Error('read failed')))
+    await settle()
+    expect(host.querySelector('.model-note')?.textContent ?? '').not.toContain('read failed')
+    act(() => root.unmount())
+  })
+
+  it('offers no Edit on another profile’s row, whose plugin this one’s status doesn’t speak for', async () => {
+    const { host, root } = await draw([], (_method, path) => {
+      if (path.includes('/artifacts/pins')) return { ok: true, pins: [] }
+      if (path.includes('read-text')) return { text: '# Atlas' }
+      if (path.includes('profile=atlas')) return { ok: true, items: [{ ...row('/atlas/notes.md', 5_000), kind: 'document' }], next_before: null }
+      return undefined
+    }, { otherStores: [{ profile: 'atlas', ids: [], label: 'Atlas' }] })
+    await openRow(host, 'notes.md')
+    expect(host.querySelector('.ws-viewer')).not.toBeNull()
+    expect(button(host, 'Download')).toBeDefined()
+    expect(button(host, 'Edit')).toBeUndefined()
+    act(() => root.unmount())
+  })
+
+  it('edits the original through its folder, saving over the version it read', async () => {
+    let text = '# Notes\n\n- one'
+    let mtime = 100
+    const saves: Record<string, unknown>[] = []
+    const { host, root } = await draw([{ ...row('/r/notes.md', 5_000), kind: 'document' }], (_method, path, body) => {
+      if (path.includes('/workspace/list')) return { entries: [{ name: 'notes.md', path: '/r/notes.md', mtime }, { name: 'other.md', path: '/r/other.md', mtime: 7 }] }
+      if (path.includes('/workspace/save')) {
+        saves.push(body as Record<string, unknown>)
+        text = (body as { content: string }).content
+        mtime = 200
+        return { ok: true, entry: { mtime } }
+      }
+      if (path.includes('read-text') && path.includes('notes.md')) return { text }
+      return undefined
+    })
+    await openRow(host, 'notes.md')
+    act(() => button(host, 'Edit')!.click())
+    await settle()
+    expect(http.mock.calls.some(c => String(c[1]).includes('/workspace/list?root=%2Fr&path=%2Fr'))).toBe(true)
+    const editor = host.querySelector<HTMLTextAreaElement>('.ws-viewer textarea.ws-editor')!
+    expect(editor.value).toBe('# Notes\n\n- one')
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!
+    act(() => {
+      setter.call(editor, '# Notes\n\n- one\n- two')
+      editor.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    act(() => button(host, 'Save')!.click())
+    await settle()
+    expect(saves).toEqual([{ root: '/r', path: '/r/notes.md', content: '# Notes\n\n- one\n- two', expected_mtime: 100 }])
+    expect(host.querySelector('.ws-viewer textarea')).toBeNull()
+    expect(host.querySelectorAll('.ws-viewer .ws-markdown li')).toHaveLength(2)
+    // The next save goes over the version this one wrote.
+    act(() => button(host, 'Edit')!.click())
+    await settle()
+    act(() => button(host, 'Save')!.click())
+    await settle()
+    expect(saves[1]?.expected_mtime).toBe(200)
+    act(() => root.unmount())
+  })
+
+  it('offers no Edit on a file the user sent or one only partly read', async () => {
+    const { host, root } = await draw(
+      [
+        { ...row('/r/sent.md', 5_000), kind: 'document', source: 'attached' },
+        { ...row('/r/long.md', 3_000), kind: 'document' }
+      ],
+      (_method, path) => (path.includes('read-text') ? { text: '# Text', truncated: path.includes('long.md') } : undefined)
+    )
+    for (const name of ['sent.md', 'long.md']) {
+      await openRow(host, name)
+      expect(button(host, 'Download')).toBeTruthy()
+      expect(button(host, 'Edit')).toBeUndefined()
+      act(() => host.querySelector<HTMLButtonElement>('.ws-viewer button[aria-label="Back"]')!.click())
+      await settle()
+    }
+    act(() => root.unmount())
+  })
+
+  it('keeps a configuration file’s text hidden until asked for', async () => {
+    const { host, root } = await draw([{ ...row('/r/settings.yaml', 5_000), kind: 'file' }], (_method, path) =>
+      path.includes('read-text') ? { text: 'api_key: secret' } : undefined
+    )
+    await openRow(host, 'settings.yaml')
+    expect(host.querySelector('.ws-viewer')?.textContent).toContain('Contents Hidden')
+    expect(host.querySelector('.ws-viewer')?.textContent).not.toContain('secret')
+    act(() => button(host, 'Reveal Contents')!.click())
+    expect(host.querySelector('.ws-viewer pre')?.textContent).toBe('api_key: secret')
+    expect(button(host, 'Hide Contents')).toBeTruthy()
+    act(() => root.unmount())
+  })
+})

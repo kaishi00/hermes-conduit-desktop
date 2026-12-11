@@ -6,7 +6,8 @@ import { addPendingUser, applyEvent, emptyTranscript } from '../src/renderer/src
 import type { TranscriptItem, TranscriptState } from '../src/renderer/src/state/transcript'
 
 const stats = { type: 'stats', title: 'Today', stats: [{ label: 'Steps', value: '8,412' }] }
-const map = { type: 'map', title: 'Route', places: [] }
+// A design review: the one kind this app still leaves to the board's Markdown (it doesn't declare review-cards).
+const review = { type: 'review', title: 'Route', review: { options: [] } }
 
 describe('a queued prompt between a board and its reply (issue 550)', () => {
   it('keeps a prompt queued through the running turn’s reply events (real applyEvent sequence)', () => {
@@ -103,7 +104,7 @@ describe('boards', () => {
   })
 
   it('shows the Markdown whole when any card is one it can’t draw', () => {
-    const board = boardFrom('conduit_show', { ok: true, cards: [stats, map], markdown: '## Route\n::conduit-board{id="cb-1"}\n' }, undefined)
+    const board = boardFrom('conduit_show', { ok: true, cards: [stats, review], markdown: '## Route\n::conduit-board{id="cb-1"}\n' }, undefined)
     expect(board).toMatchObject({ cards: [], markdown: '## Route' })
   })
 
@@ -288,9 +289,9 @@ describe('a card shown again under a live name (desktop#1405)', () => {
 
   it('never cuts a board shown as its Markdown, and lets it go only when every card in it is stale', () => {
     const md = (key: string, cards: object[]) => shown(key, cards, { markdown: '**Deploy**' })
-    const mixed = withCurrentLiveCards([md('t1', [map, status('Building')]), shown('t2', [status('Done')])])
+    const mixed = withCurrentLiveCards([md('t1', [review, status('Building')]), shown('t2', [status('Done')])])
     expect(mixed[0]!.board).toMatchObject({ cards: [], markdown: '**Deploy**' })
-    const whole = withCurrentLiveCards([md('t1', [{ ...map, live: 'deploy' }]), shown('t2', [status('Done')])])
+    const whole = withCurrentLiveCards([md('t1', [{ ...review, live: 'deploy' }]), shown('t2', [status('Done')])])
     expect(whole[0]!.board).toMatchObject({ cards: [], markdown: undefined, next: [] })
   })
 

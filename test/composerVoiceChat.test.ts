@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { settle } from './hookHarness'
 import { clearComposerHistory, recallStep } from '../src/renderer/src/state/composerHistory'
-import { draftStoreKey } from '../src/renderer/src/state/composerDrafts'
+import { composerDrafts, draftStoreKey } from '../src/renderer/src/state/composerDrafts'
 
 // A voice message goes to the chat Send was clicked in (Darren Mitchell's report, 2026-12-10): it was handed to the
 // composer's chat only once Hermes had transcribed it, by when another chat could be shown in the same composer.
@@ -85,6 +85,27 @@ describe('a voice message sent', () => {
     await new Promise(resolve => setTimeout(resolve, 0))
     await settle()
     expect(recalled('chat-b')).toBeNull()
+  })
+
+  it('comes back to its chat\'s draft, recording and words, when its send did not go (desktop issue 1589)', async () => {
+    // Chat C's composer is gone by the time the send is refused (a dashboard switch remounts the window's chats), so the
+    // draft is kept for it, to meet again when it opens.
+    await sendVoiceIn('chat-c', async () => false)
+    act(() => roots.forEach(root => root.unmount()))
+    roots = []
+    hear('call the plumber')
+    await new Promise(resolve => setTimeout(resolve, 0))
+    await settle()
+    const kept = composerDrafts.peek(draftStoreKey('', 'chat-c'))
+    expect(kept?.text).toBe('call the plumber')
+    expect(kept?.attachments.map(a => ({ kind: a.kind, mime: a.mime }))).toEqual([{ kind: 'file', mime: 'audio/webm' }])
+
+    // One that went leaves its chat's draft empty.
+    await sendVoiceIn('chat-d', async () => true)
+    hear('all done')
+    await new Promise(resolve => setTimeout(resolve, 0))
+    await settle()
+    expect(composerDrafts.peek(draftStoreKey('', 'chat-d'))).toBeNull()
   })
 
   it('is handed to its chat as Send is clicked, with its words following, never to a chat shown after', async () => {

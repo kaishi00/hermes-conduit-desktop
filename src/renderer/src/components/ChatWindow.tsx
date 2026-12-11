@@ -31,7 +31,7 @@ import { orderedBots, useSavedBotOrder } from '../state/botOrder'
 import { clearExpired } from '../state/expiredQuestions'
 import { botChatResetRefused, looksLikeSlashCommand, SEND_REFUSED } from '../state/slash'
 import { cleanTitle } from '../state/text'
-import { notificationsEnabled, placedNotification, requestNotification, turnNotification, TurnReplies, type NotificationSpec } from '../state/notifications'
+import { notificationsEnabled, placedNotification, requestNotification, showSpec, turnNotification, TurnReplies, type NotificationSpec } from '../state/notifications'
 import { readMuted } from '../state/chatMute'
 import { turnDecision } from '../state/quietTurns'
 import { gateway, shownHostHttp } from '../gateway'
@@ -47,6 +47,7 @@ import { useTranscriptValue } from '../state/transcriptStore'
 import { useChatOnScreen } from '../state/chatOnScreen'
 import type { QuoteRequest } from '../state/quote'
 import { PlanDock } from './PlanDock'
+import { chatPlan } from '../state/plan'
 import { BackgroundWorkDock } from './BackgroundWorkDock'
 import { ControlDock } from './ControlDock'
 import { ChatQueueDock } from './ChatQueueDock'
@@ -365,8 +366,11 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
     setPanelOpen(kept)
   }, [panelBot])
   // The bot's work: a Bot Chat offers it, and a workstream's chat shows its status and its way back to the bot.
-  const work = useWork(profile, connected, botChat || panelOpen === 'work')
+  // A workstream's chat reads it every few seconds too, so its Tasks line follows its checklist (desktop issue 1457).
+  const [workstreamChat, setWorkstreamChat] = useState(false)
+  const work = useWork(profile, connected, botChat || panelOpen === 'work' || workstreamChat)
   const openWorkItem = chatId ? work.snapshot?.items.find(item => item.kind === 'workstream' && item.sessionId === chatId) : undefined
+  useEffect(() => setWorkstreamChat(!!openWorkItem), [openWorkItem])
   const workItem: WorkItem | undefined = openWorkItem ?? (chatId ? work.resolved?.find(item => item.kind === 'workstream' && item.sessionId === chatId) : undefined)
   const readResolvedWork = work.readResolved
   // A Bot Chat names resolved work too, and a workstream's chat may be resolved: the Resolved page has them.
@@ -646,7 +650,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
       if (!notificationsEnabled() || typeof Notification === 'undefined') return
       // Docked, the chat is watched while its pane is on screen and the main window is in front, wherever its focus is.
       if (docked ? paneShown.current && (await window.conduit.pageWatched()) : document.hasFocus() && !document.hidden) return
-      const n = new Notification(spec.title, { body: spec.body, tag: spec.tag, silent: false })
+      const n = showSpec(spec)
       n.onclick = () => {
         const live = chatRef.current.liveId
         // Docked: the main window comes back with this chat docked again, wherever it was since.
@@ -944,7 +948,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
           bots={roster.bots}
           onTasksChanged={() => void chatTasks.refresh()}
         />
-        <PlanDock plan={plan} running={running} chatKey={request.id} />
+        <PlanDock plan={chatPlan(openWorkItem, plan)} running={running} chatKey={request.id} />
         {takeover ? (
           <div className="takeover-offer" role="status">
             <span>{openElsewhereMessage(owner(takeover.surface))}</span>
@@ -1061,6 +1065,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
             <BesideChatPane
               key={`work:${workBeside.id}`}
               chat={workBeside}
+              work={work.snapshot?.items.find(item => item.kind === 'workstream' && item.sessionId === workBeside.id)}
               host={host}
               sessionAuthority={status.sessionAuthority === true}
               connected={connected}

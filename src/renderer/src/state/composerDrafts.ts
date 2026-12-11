@@ -72,7 +72,8 @@ function sameDraft(kept: ComposerDraft | undefined, draft: ComposerDraft): boole
 /** Where drafts outlive a quit: the main process's list (main/composerDrafts.ts). */
 export interface DraftDisk {
   read(): StoredDraftEntry[]
-  send(changes: DraftChange[]): void
+  /** Sends the changes; the ids of files whose bytes it couldn't keep come back. */
+  send(changes: DraftChange[]): string[] | void
 }
 
 /** A second after the last keystroke, as the phone's store writes. */
@@ -144,10 +145,33 @@ export class DraftStore {
     this.unsent.clear()
     changes.push(...then)
     if (!changes.length) return
+    let unkept: string[] = []
     try {
-      this.disk.send(changes)
+      unkept = this.disk.send(changes) ?? []
     } catch {
       // The main process is gone (the window is closing): nothing more to keep.
+      return
+    }
+    // A file the main process couldn't write (a full disk) is sent again with the next change, not named by id.
+    if (unkept.length) this.forgot(unkept)
+  }
+
+  /**
+   * The main process couldn't keep these files' bytes: their drafts go back into the queue, so the next flush sends
+   * them again. No timer is armed, so a full disk is retried once on the next natural flush (a quit's included) and
+   * doesn't spin; before, the ids were only gone from the on-disk set and a quit right after the failed write lost
+   * the file for good.
+   */
+  private forgot(ids: string[]): void {
+    const gone = new Set(ids)
+    for (const [key, draft] of this.drafts) {
+      let missed = false
+      for (const attachment of draft.attachments) {
+        if (!gone.has(attachment.id)) continue
+        this.onDisk.delete(attachment)
+        missed = true
+      }
+      if (missed) this.unsent.add(key)
     }
   }
 
@@ -237,6 +261,13 @@ export class DraftStore {
       this.drafts.delete(key)
       this.drafts.set(`${to}\u0000${key.slice(from.length + 1)}`, draft)
     }
+    // A draft waiting to be sent again follows the host too, or the retry names the address the move already left and
+    // the moved draft's file is lost at the next quit (desktop#1588).
+    for (const key of [...this.unsent]) {
+      if (!key.startsWith(`${from}\u0000`)) continue
+      this.unsent.delete(key)
+      this.unsent.add(`${to}\u0000${key.slice(from.length + 1)}`)
+    }
   }
 
   get size(): number {
@@ -246,7 +277,11 @@ export class DraftStore {
 
 /** The main process's list, when this window has one (not in tests, not in the website's demo). */
 function mainProcessDisk(): DraftDisk | null {
-  const api = (globalThis as { conduit?: { composerDrafts?: () => StoredDraftEntry[]; changeComposerDrafts?: (changes: DraftChange[]) => void } }).conduit
+  const api = (
+    globalThis as {
+      conduit?: { composerDrafts?: () => StoredDraftEntry[]; changeComposerDrafts?: (changes: DraftChange[]) => string[] | void }
+    }
+  ).conduit
   if (!api?.composerDrafts || !api.changeComposerDrafts) return null
   const read = api.composerDrafts
   const send = api.changeComposerDrafts

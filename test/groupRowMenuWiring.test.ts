@@ -16,7 +16,7 @@ describe('the App-side wiring of the group chat row menu (desktop#1171)', () => 
     expect(app()).toContain('const showRoom = useCallback(')
   })
 
-  it('offers Disband only while connected and when the host has groups.disband', () => {
+  it('offers Delete Group Chat only while connected and when the host has groups.disband', () => {
     const source = squash(app())
     expect(source).toContain('roomDisband: connected && groupRooms.capabilities?.canDisband === true ?')
     expect(squash(groups())).toContain("canDisband: methods.has('groups.disband')")

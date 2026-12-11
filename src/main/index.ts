@@ -87,6 +87,7 @@ import { parseScreenKey, releaseScreen } from '../shared/screenWindows'
 import { ConduitTray } from './tray'
 import { DockPresence } from './dockPresence'
 import { CallNotices, callNoticeFrom } from './callNotice'
+import { Attention } from './attention'
 import { applyAppIcon, watchNewWindows } from './appIcon'
 import { rebuildMenu } from './menuGate'
 import { browserChoiceTemplate, editMenuOpensLinks, watchEditMenu } from './editMenu'
@@ -146,6 +147,7 @@ import { trustSystemRoots } from './systemRoots'
 import { naturalScroll, watchNavigateBack } from './navigateBack'
 import { flushStorageBackup, saveStorageBackup, storageBackup } from './storageBackup'
 import { changeComposerDrafts, composerDraftsForWindow, flushComposerDrafts } from './composerDrafts'
+import { claimRestartAsk, releaseRestartAsk, releaseRestartAsks, releaseRestartAsksOnNavigation } from './restartAsk'
 import { cleanChanges } from '../shared/composerDrafts'
 import { checkForUpdates, downloadUpdate, installUpdate, setAutoUpdate, startUpdates, updateState } from './updates'
 import { applyOverlay, cleanCount, cleanImage, setAppBadge } from './appBadge'
@@ -284,6 +286,10 @@ let recordingIn: Electron.WebContents | null = null
 
 /** The Mac's Hide from the Dock (desktop#586): the Dock icon only while a window of Conduit's own is open. */
 const callNotices = new CallNotices(options => (Notification.isSupported() ? new Notification(options) : null))
+/** A notification shown while Conduit isn't in front bounces the Dock or flashes the taskbar button, until Conduit comes forward. */
+const attention = new Attention<BrowserWindow>(() => BrowserWindow.getFocusedWindow() !== null, () => mainWindow)
+/** The window a page's notification is from: a docked chat's page has none of its own, so the main window, which holds it, asks. */
+const notifyingWindow = (sender: Electron.WebContents) => BrowserWindow.fromWebContents(sender) ?? mainWindow
 /** The pages already watched for their call notifications: one pair of listeners per page, however many calls ring. */
 const callNoticePages = new Set<number>()
 const dockPresence = isMac && app.dock
@@ -1051,6 +1057,8 @@ function registerIpc(): void {
     else mainWaiting = clean
     showWindowsWaiting()
   })
+  ipcMain.on(IPC.notified, event => attention.ask(notifyingWindow(event.sender)))
+  app.on('browser-window-focus', () => attention.clear())
   ipcMain.on(IPC.setBadge, (event, count: unknown, image: unknown) => {
     const id = event.sender.id
     if (!dashboardPages.has(id)) {
@@ -1100,6 +1108,8 @@ function registerIpc(): void {
       },
       sender.id
     )
+    // A ring's notification asks for attention like any other: once, by the ask that showed it.
+    if (made) attention.ask(notifyingWindow(sender))
     // A window closed or reloaded while its call rings runs no cleanup: its notifications go with the page, never
     // left with dead buttons (a reloaded page whose call still rings asks again). Only the page whose ask made
     // them: another window ringing the same call leaves them alone. Watched once per page, so listeners don't stack up.
@@ -1141,7 +1151,36 @@ function registerIpc(): void {
       event.returnValue = []
     }
   })
-  ipcMain.on(IPC.changeComposerDrafts, (_event, changes: unknown) => changeComposerDrafts(cleanChanges(changes)))
+  ipcMain.on(IPC.changeComposerDrafts, (event, changes: unknown) => {
+    // The ids whose bytes couldn't be kept go back, so the window sends them again with its next change (desktop#1588).
+    try {
+      event.returnValue = changeComposerDrafts(cleanChanges(changes))
+    } catch {
+      event.returnValue = []
+    }
+  })
+  // One Restart Gateway question at a time per host, whichever window asks it (desktop#1588); a window that goes
+  // lets go of the questions it was showing.
+  const watchingRestartAsks = new Set<number>()
+  ipcMain.on(IPC.restartAsk, (event, host: unknown) => {
+    const id = event.sender.id
+    if (!watchingRestartAsks.has(id)) {
+      watchingRestartAsks.add(id)
+      event.sender.once('destroyed', () => {
+        watchingRestartAsks.delete(id)
+        releaseRestartAsks(id)
+      })
+      // A navigation that replaces the page (a reload, another page of the app) takes the question with it, since its
+      // dialog dies with the page: the reloaded page names the host again and asks anew, instead of waiting out the
+      // claim's expiry. A hash or history change within the page leaves the dialog up, so the claim stays.
+      event.sender.on('did-start-navigation', details => releaseRestartAsksOnNavigation(id, details))
+    }
+    event.returnValue = typeof host === 'string' && claimRestartAsk(id, host)
+  })
+  ipcMain.on(IPC.releaseRestartAsk, (event, host: unknown) => {
+    // Holder-aware: a late answer from a window whose claim expired doesn't take the newer window's question away.
+    if (typeof host === 'string') releaseRestartAsk(event.sender.id, host)
+  })
   ipcMain.on(IPC.theme, event => {
     event.returnValue = themeChoice()
   })
