@@ -163,6 +163,7 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
     setFiles(NO_TABS)
     setQuery('')
     setSearch(null)
+    setDropTarget(null)
     void list(root)
   }, [root, profile, list])
 
@@ -215,18 +216,19 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
     }
   }, [root, profile])
 
+  /** A folder shown in a tab (one a reply named, or one a move opened) lists again there. */
+  const relistTab = useCallback((path: string) => {
+    gateway
+      .http('GET', fsListPath(path, profile))
+      .then(raw => parseListing(raw))
+      .then(listing => setTab(path, current => ({ ...current, folder: listing, error: undefined })))
+      .catch(e => setTab(path, current => ({ ...current, error: message(e) })))
+  }, [profile])
+
   const refresh = useCallback(() => {
     for (const path of expanded) void list(path)
     // A folder shown in a tab (one a reply named) lists again too.
-    for (const tab of filesRef.current.files) {
-      if (!tab.folder) continue
-      const path = tab.entry.path
-      gateway
-        .http('GET', fsListPath(path, profile))
-        .then(raw => parseListing(raw))
-        .then(listing => setTab(path, current => ({ ...current, folder: listing, error: undefined })))
-        .catch(e => setTab(path, current => ({ ...current, error: message(e) })))
-    }
+    for (const tab of filesRef.current.files) if (tab.folder) relistTab(tab.entry.path)
     // The agent may have changed an open file: a tab without changes reads it again when
     // it's next picked, and the one on screen now, in place.
     setFiles(current => ({
@@ -234,7 +236,7 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
       files: current.files.map(f => (f.draft === undefined && !f.entry.isDirectory ? { ...f, stale: true } : f))
     }))
     void reloadShown()
-  }, [expanded, list, profile, reloadShown])
+  }, [expanded, list, profile, reloadShown, relistTab])
 
   // Shown again in the workbench after another view: read what changed meanwhile.
   const wasOnScreen = useRef(onScreen)
@@ -403,6 +405,11 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
     if (moved === false) return
     // The folder it went into opens on it.
     setExpanded(current => new Set(current).add(folder))
+    // A folder shown in a tab reads again there, and the one it left: the row is gone
+    // from the first and new to the second (the tree's listings are read by `change`).
+    for (const tab of filesRef.current.files) {
+      if (tab.folder && (tab.entry.path === from || tab.entry.path === folder)) relistTab(tab.entry.path)
+    }
     setFiles(current => renameTabs(current, reference.path, childPath(folder, reference.name)))
   }
 

@@ -6,7 +6,8 @@ import { settle } from './hookHarness'
 
 // The folders and files the panel lists, and the changes it posts.
 const calls: { method: string; path: string; body: unknown }[] = []
-const listings: Record<string, { name: string; path: string; isDirectory?: boolean }[]> = {
+type Row = { name: string; path: string; isDirectory?: boolean }
+const baseline: Record<string, Row[]> = {
   '/r': [
     { name: 'docs', path: '/r/docs', isDirectory: true },
     { name: 'archive', path: '/r/archive', isDirectory: true },
@@ -18,6 +19,7 @@ const listings: Record<string, { name: string; path: string; isDirectory?: boole
   ],
   '/r/archive': []
 }
+let listings: Record<string, Row[]> = baseline
 
 vi.mock('../src/renderer/src/gateway', () => ({
   gateway: {
@@ -28,7 +30,18 @@ vi.mock('../src/renderer/src/gateway', () => ({
       if (url.pathname.endsWith('/read-text')) {
         return { path: url.searchParams.get('path'), text: 'notes', binary: false, truncated: false, language: 'markdown' }
       }
-      if (url.pathname.endsWith('/move')) return { entry: {} }
+      if (url.pathname.endsWith('/move')) {
+        // The host moves the row: the folder it left lists without it, the one it went to with it.
+        const moving = body as { path?: string; to?: string; name?: string } | undefined
+        if (moving?.path && moving.to && moving.name) {
+          const parent = moving.path.slice(0, moving.path.lastIndexOf('/')) || '/'
+          const entry = (listings[parent] ?? []).find(row => row.path === moving.path) ?? { name: moving.name, path: moving.path }
+          listings[parent] = (listings[parent] ?? []).filter(row => row.path !== moving.path)
+          const target = moving.to.replace(/\/+$/, '') || '/'
+          listings[target] = [...(listings[target] ?? []), { ...entry, name: moving.name, path: `${target === '/' ? '' : target}/${moving.name}` }]
+        }
+        return { entry: {} }
+      }
       return {}
     }
   },
@@ -37,6 +50,7 @@ vi.mock('../src/renderer/src/gateway', () => ({
 
 beforeEach(() => {
   calls.length = 0
+  listings = structuredClone(baseline)
   localStorage.clear()
   ;(window as unknown as { conduit: unknown }).conduit = new Proxy(
     { platform: 'linux' } as Record<string, unknown>,
@@ -208,4 +222,22 @@ it('a row dropped on a folder in the folder a reply named moves there', async ()
   act(() => inner.dispatchEvent(event('drop', drag)))
   await settle()
   expect(moves()[0].body).toMatchObject({ root: '/r', path: '/r/docs/draft.md', to: '/r/docs/inner', name: 'draft.md' })
+  // The folder the reply named lists again, so the row it lost goes rather than
+  // lingering under its new path (review finding on the first draft).
+  const shown = [...host.querySelectorAll('.ws-folder .ws-row')].map(row => row.textContent ?? '')
+  expect(shown.some(text => text.includes('draft.md'))).toBe(false)
+  expect(shown.some(text => text.includes('inner'))).toBe(true)
+})
+
+it('a folder dropped on a sibling folder moves there', async () => {
+  const { row } = await draw()
+  const drag = transfer()
+  pickUp(row('docs'), drag)
+  act(() => row('archive').dispatchEvent(event('dragover', drag)))
+  expect(row('archive').className).toContain('ws-drop')
+  drag.reading = true
+  act(() => row('archive').dispatchEvent(event('drop', drag)))
+  await settle()
+  expect(moves()).toHaveLength(1)
+  expect(moves()[0].body).toMatchObject({ root: '/r', path: '/r/docs', to: '/r/archive', name: 'docs' })
 })
