@@ -1,7 +1,9 @@
 /**
  * Combined dashboards (the phone's AppState+CombinedDashboards.swift, stage
  * 3): the hosts switched on in Settings' Combine Dashboards, two or more,
- * are one group. Once the host on screen has connected, the group's others
+ * are one group. Once the host on screen has connected, or while it's
+ * reconnecting (so one that's down doesn't lock the rest out, hermes-conduit
+ * issue 3898), the group's others
  * sign in quietly beside it with what was saved for them, up to eleven at
  * once (twelve with the one on screen), and stay connected while it's in use.
  * The main window reads what it shows of them (Needs you) through `http`;
