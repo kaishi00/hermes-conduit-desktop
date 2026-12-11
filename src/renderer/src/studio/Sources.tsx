@@ -252,8 +252,9 @@ export function Sources({ v, scene, to }: { v: StudioView; scene: string | null;
               onClick={() => {
                 const pick = { file: u.src.file, a: u.a, b: u.b, seconds: u.src.seconds ?? null }
                 setChosen(u.src.file === followed?.file ? null : u.src.file)
-                if (u.src.file === src?.file) place(pick)
-                else pending.current = pick
+                // the latest click wins: an earlier one still waiting for its source is dropped
+                pending.current = u.src.file === src?.file ? null : pick
+                if (!pending.current) place(pick)
               }}
             >
               {u.src.name} · {span(u.a, u.b)}
