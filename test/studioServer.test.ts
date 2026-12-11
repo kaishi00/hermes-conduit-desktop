@@ -108,6 +108,40 @@ describe('changes are collected and sent together', () => {
     expect(note.delivery).toBe('queued: it checks on its next turn')
   })
 
+  it('names notes an earlier poke never got to in the next poke, so none is left open', async () => {
+    const { p, pokes, live } = production()
+    const a = p.join({ kind: 'claude-code', sessionId: 'abcdef123456', name: 'Claude' })
+    live.set(a.id, false)
+    await p.addChange({ where: 'stage', t: 1, text: 'Brighter', now: true, to: a.id })
+    expect(pokes).toHaveLength(0)
+    live.set(a.id, true)
+    await p.addChange({ where: 'stage', t: 2, text: 'Slower fade', now: true, to: a.id })
+    expect(pokes).toHaveLength(1)
+    expect(pokes[0].text).toContain('N-2 "Slower fade"')
+    expect(pokes[0].text).toMatch(/Still open from before: N-1 "Brighter"/)
+    // once N-1 is closed, it is no longer named
+    await p.ack(a.id, 'N-1', 'done')
+    await p.addChange({ where: 'stage', t: 3, text: 'Warmer', now: true, to: a.id })
+    expect(pokes.at(-1)!.text).toMatch(/Still open from before: N-2 "Slower fade"\./)
+    expect(pokes.at(-1)!.text).not.toContain('N-1')
+  })
+
+  it('tells the window when an agent stops working, with nothing else happening', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const { p } = production()
+      let changes = 0
+      p.on('change', () => changes++)
+      p.join({ kind: 'claude-code', sessionId: 'abcdef123456', name: 'Claude' })
+      await vi.advanceTimersByTimeAsync(1000)
+      const before = changes
+      await vi.advanceTimersByTimeAsync(8000)
+      expect(changes).toBeGreaterThan(before)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('moves open notes from an ended session to the same agent joining again', async () => {
     const { p, gone, pokes } = production()
     const old = p.join({ kind: 'claude-code', sessionId: '11111111aaaa', name: 'Claude' })

@@ -85,6 +85,8 @@ interface State {
   log: { t: number; m: string }[]
 }
 
+/** An agent counts as working this long after its last call. */
+const WORKING_MS = 8000
 const IGNORED_DIR = /^(node_modules|dist|out|renders?|\.git|\.vite|\.conduit-studio|\.next|\.cache)$/
 const IGNORED_FILE = /\.(orig|log|jsonl|tmp|part\.mp4)$|\.bak|~$/
 const AUDIO = /^(mp3|wav|m4a|aac|ogg|flac)$/
@@ -125,6 +127,8 @@ export class Production extends EventEmitter {
   private building: Record<string, { run: Promise<void> | null; again: boolean }> = {}
   private peakCache = new Map<string, Promise<number[]>>()
   private pushTimer: ReturnType<typeof setTimeout> | null = null
+  /** Shows an agent no longer working once its last call is WORKING_MS old: nothing else would tell the window. */
+  private settleTimer: ReturnType<typeof setTimeout> | null = null
   private closed = false
   private musicSeen: string | null = null
   /** Sources' lengths by path, read again when a file's size or time changes. */
@@ -556,6 +560,7 @@ export class Production extends EventEmitter {
   close(): void {
     this.closed = true
     this.watcher?.close()
+    if (this.settleTimer) clearTimeout(this.settleTimer)
     if (this.pushTimer) {
       clearTimeout(this.pushTimer)
       this.save()
@@ -1203,13 +1208,21 @@ export class Production extends EventEmitter {
     const [notes, ack] = a.kind === 'hermes' ? ['conduit_studio with action notes', 'action ack'] : ['studio_notes', 'studio_ack']
     const text = `Conduit Studio: ${this.person} sent ${ns.length} change${ns.length > 1 ? 's' : ''} together on "${this.s.title}" (${n.batch}): ${ns
       .map(x => `${x.id} "${x.text.slice(0, 90)}"`)
-      .join('; ')}. Call ${notes} to get them with their frames, exact ranges and what is pinned. Treat them as one set: work out how they affect each other first, then make them, keep everything pinned, and close each with ${ack}.`
+      .join('; ')}. Call ${notes} to get them with their frames, exact ranges and what is pinned. Treat them as one set: work out how they affect each other first, then make them, keep everything pinned, and close each with ${ack}.${this.stillOpen(a.id, ns)}`
     if (caps.live) {
       const r = await this.deps.reach.poke(a, text)
       ns.forEach(x => (x.pokes = (x.pokes || 0) + 1))
       set(r.ok ? 'sent to the session' : `queued (${r.why}); the agent gets it when it next checks`)
     } else set(`queued: ${caps.why || `${a.name} gets it when it next checks`}`)
     this.log(`${n.batch} to ${a.name}: ${n.delivery}`)
+  }
+
+  /** Notes sent to this agent earlier and never closed (a poke that didn't reach it, say): named too, so none is left open. */
+  private stillOpen(agentId: string, ns: Note[]): string {
+    const sent = new Set(ns.map(x => x.id))
+    const older = this.s.notes.filter(x => x.to === agentId && x.status !== 'done' && !sent.has(x.id)).reverse()
+    if (!older.length) return ''
+    return ` Still open from before: ${older.map(x => `${x.id} "${x.text.slice(0, 60)}"`).join('; ')}. The same call returns them; close each once it is handled.`
   }
 
   /** One more poke for a batch nobody opened in two minutes while its agent sat idle. */
@@ -1279,7 +1292,7 @@ export class Production extends EventEmitter {
   agentState(a: Agent): AgentView['state'] {
     const c = this.deps.reach.capabilities(a)
     if (c.gone) return 'gone'
-    if (c.busy || this.now() - (a.lastCall || 0) < 8000) return 'working'
+    if (c.busy || this.now() - (a.lastCall || 0) < WORKING_MS) return 'working'
     return this.s.notes.some(n => n.to === a.id && n.status !== 'done') ? 'waiting' : 'idle'
   }
 
@@ -1314,6 +1327,7 @@ export class Production extends EventEmitter {
       lastCall: this.now()
     }
     this.s.agents[id] = a
+    this.settleLater()
     // open notes of an ended session of the same agent move to this one; nothing else is reassigned
     const moved: Note[] = []
     for (const [oid, o] of Object.entries(this.s.agents)) {
@@ -1345,8 +1359,20 @@ export class Production extends EventEmitter {
 
   touch(agentId: string): Agent | undefined {
     const a = this.s.agents[agentId]
-    if (a) a.lastCall = this.now()
+    if (a) {
+      a.lastCall = this.now()
+      this.settleLater()
+    }
     return a
+  }
+
+  private settleLater(): void {
+    if (this.closed) return
+    if (this.settleTimer) clearTimeout(this.settleTimer)
+    this.settleTimer = setTimeout(() => {
+      this.settleTimer = null
+      this.push()
+    }, WORKING_MS + 100)
   }
 
   brief(remote = false): string {

@@ -143,6 +143,13 @@ function remember(p: Production): void {
   writeRegistry([{ id: p.id, title: p.title, folder: p.folder, opened: Date.now() }, ...list].slice(0, 50))
 }
 
+/** A renamed production keeps its place in the list, under its new name. */
+function retitle(p: Production): void {
+  const list = readRegistry()
+  if (!list.some(e => e.id === p.id && e.title !== p.title)) return
+  writeRegistry(list.map(e => (e.id === p.id ? { ...e, title: p.title } : e)))
+}
+
 function openProduction(folder: string): Production {
   for (const p of productions.values()) if (p.folder === folder) return p
   const p = new Production({ folder, tools: () => tools, renderer: electronSceneRenderer(), reach, clipPage: (id, scene) => server?.clipPage(id, scene) ?? 'about:blank' })
@@ -338,8 +345,11 @@ async function act(id: string, a: Act): Promise<unknown> {
   if (!p) throw new Error('That production is no longer open.')
   lastUsed = id
   switch (a.op) {
-    case 'configure':
-      return p.configure(a)
+    case 'configure': {
+      const done = p.configure(a)
+      retitle(p)
+      return done
+    }
     case 'plan':
       return p.setPlan(a.plan)
     case 'stage':
