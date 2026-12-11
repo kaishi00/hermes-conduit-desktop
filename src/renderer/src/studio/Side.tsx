@@ -237,14 +237,18 @@ export function Side({ v, to, onTo, onJump, onAgents }: { v: StudioView; to: str
         </Section>
   
         <Section id="activity" title={t('Activity')} empty={!v.log.length}>
-          <ol className="log">
-            {v.log.slice(0, 30).map((l, i) => (
-              <li key={`${l.t}-${i}`}>
-                <time>{new Date(l.t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time>
-                <span>{l.m}</span>
-              </li>
-            ))}
-          </ol>
+          {v.log.length ? (
+            <ol className="log">
+              {v.log.slice(0, 30).map((l, i) => (
+                <li key={`${l.t}-${i}`}>
+                  <time>{new Date(l.t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time>
+                  <span>{l.m}</span>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <div className="dim empty">{t('No activity yet.')}</div>
+          )}
         </Section>
       </div>
       {drafts.length ? (

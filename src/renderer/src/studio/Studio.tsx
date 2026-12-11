@@ -35,13 +35,15 @@ export function StudioApp() {
   return id ? <Production key={id} id={id} onHome={() => open(null)} /> : <Home onOpen={open} />
 }
 
-function CopyBlock({ code }: { code: string }) {
-  const [copied, setCopied] = useState(false)
+/** A code box with a Copy button; a second press starts the "Copied" window again. */
+export function CopyBlock({ code }: { code: string }) {
+  // a count, not a flag: the label reverts 1.5 s after the press that set it, however many came before
+  const [copies, setCopies] = useState(0)
   useEffect(() => {
-    if (!copied) return
-    const timer = setTimeout(() => setCopied(false), 1500)
+    if (!copies) return
+    const timer = setTimeout(() => setCopies(0), 1500)
     return () => clearTimeout(timer)
-  }, [copied])
+  }, [copies])
   return (
     <div className="code">
       <pre>{code}</pre>
@@ -49,10 +51,10 @@ function CopyBlock({ code }: { code: string }) {
         className="on"
         disabled={!code}
         onClick={() => {
-          void navigator.clipboard.writeText(code).then(() => setCopied(true), () => {})
+          void navigator.clipboard.writeText(code).then(() => setCopies(n => n + 1), () => {})
         }}
       >
-        {copied ? t('Copied') : t('Copy')}
+        {copies ? t('Copied') : t('Copy')}
       </button>
     </div>
   )

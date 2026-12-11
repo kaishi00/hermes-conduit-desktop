@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { codexToml, stripSpans, tickStep } from '../src/renderer/src/studio/layout'
+import { codexToml, stripSpans, stripThumbs, tickStep } from '../src/renderer/src/studio/layout'
 
 const item = (id: string, inF: number, out: number, xfadeIn = 0) => ({ id, hash: id, version: 1, in: inF, out, xfadeIn })
 
@@ -40,5 +40,23 @@ describe('Studio layout', () => {
       ['[mcp_servers.conduit-studio]', 'command = "C:\\\\Users\\\\Me\\\\AppData\\\\Local\\\\Programs\\\\conduit-desktop\\\\Conduit.exe"', 'args = ["C:\\\\x\\\\studio-mcp.js"]', 'env = { ELECTRON_RUN_AS_NODE = "1" }'].join('\n')
     )
     expect(codexToml('not json')).toBe('')
+  })
+
+  it('gives a narrow span of the strip one still at least, and more as the span widens', () => {
+    // a 400 px strip: about one still per 96 px of the span, and a span too short for even that still gets one
+    expect(stripThumbs(40, 400)).toBe(1)
+    expect(stripThumbs(100, 400)).toBe(1)
+    expect(stripThumbs(300, 400)).toBe(3)
+    // a 1200 px strip, a span half of it: 600 / 96
+    expect(stripThumbs(600, 1200)).toBe(6)
+  })
+
+  it('caps a wide span at eight stills, and never drops a short scene', () => {
+    // a span the whole strip wide would ask for 13: eight is where the eight videos end
+    expect(stripThumbs(1200, 1200)).toBe(8)
+    expect(stripThumbs(1200, 96)).toBe(8)
+    // many short scenes on one strip: each still has a frame of its own, none is left without
+    const short = Array.from({ length: 24 }, () => stripThumbs(50, 1200))
+    expect(short).toEqual(Array.from({ length: 24 }, () => 1))
   })
 })
