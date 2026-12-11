@@ -5,13 +5,15 @@
  * backoff, with how it's doing under its name.
  */
 
+import type { ConnectionPhase } from '../shared/ipc'
+
 /** How long one that was open this visit stays down before the window leaves it: a Hermes restart takes a few seconds. */
 export const DOWN_BEFORE_MOVING_MS = 20_000
 
 export interface DownHostState {
   /** The host on screen, and its connection's phase. */
   shown: string | null
-  phase: string
+  phase: ConnectionPhase
   /** Whether it was open since it came on screen (a launch, a switch); one that never was moves at once. */
   openedThisVisit: boolean
   /** When it went down, while it's down. */

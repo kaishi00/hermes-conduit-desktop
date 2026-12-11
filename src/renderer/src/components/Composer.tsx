@@ -1049,6 +1049,7 @@ export function Composer({
       // draft, as one that didn't go does, rather than being lost.
       if (previousKey.current !== out.key) {
         composerDrafts.giveBack(out.key, { text: '', attachments: [file], replyTo: null })
+        if (file.size > attachmentLimitBytes()) setNotice(voiceTooLargeMessage())
         return
       }
       if (file.size > attachmentLimitBytes()) {

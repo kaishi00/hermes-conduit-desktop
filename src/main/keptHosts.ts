@@ -244,11 +244,14 @@ export class KeptHosts {
         const kept = this.kept.get(url)
         // One handed over to a switch, or stopped, says nothing more.
         if (kept?.connection !== connection) return
-        this.deps.onStatus?.(url, status)
+        // Its state first: what the status sets off (the main window moving onto it, desktop issue 3898's move) may
+        // take up its socket at once, which only a live one hands over.
         const state = stateOf(status)
-        if (!state || state === kept.state) return
-        kept.state = state
-        this.deps.onChange(this.list())
+        if (state && state !== kept.state) {
+          kept.state = state
+          this.deps.onChange(this.list())
+        }
+        this.deps.onStatus?.(url, status)
       },
       // Only to the chat windows open on it: the main window opens it through the usual sync.
       onEvent: event => {

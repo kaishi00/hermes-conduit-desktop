@@ -77,7 +77,7 @@ async function until(done: () => boolean) {
 const host = (url: string, extra: Partial<SavedConnection> = {}): SavedConnection => ({ url, method: 'token', token: 't', combined: true, ...extra })
 const open = (url: string): ConnectionStatus => ({ phase: 'open', url })
 
-function harness(hosts: SavedConnection[], opts: { refuse?: string[]; down?: string[]; beforeStop?: (url: string) => Promise<unknown> | void; windowed?: () => string[] } = {}) {
+function harness(hosts: SavedConnection[], opts: { refuse?: string[]; down?: string[]; beforeStop?: (url: string) => Promise<unknown> | void; windowed?: () => string[]; onStatus?: (url: string, status: ConnectionStatus) => void } = {}) {
   const written: SavedConnection[][] = []
   const store = createHostList(list => written.push(list), { hosts, active: hosts[0]?.url ?? null })
   const sockets: FakeSocket[] = []
@@ -113,7 +113,10 @@ function harness(hosts: SavedConnection[], opts: { refuse?: string[]; down?: str
     onChange: list => changes.push(list),
     windowed: opts.windowed,
     onHermesName: (url, name) => hermesNames.push([url, name]),
-    onStatus: (url, status) => statuses.push([url, status.phase]),
+    onStatus: (url, status) => {
+      statuses.push([url, status.phase])
+      opts.onStatus?.(url, status)
+    },
     onEvent: (url, event) => events.push([url, event.type]),
     beforeStop: opts.beforeStop,
     setTimeout: (fn, ms) => timers.push({ fn, ms }),
@@ -348,6 +351,21 @@ describe('combined dashboards in the main process', () => {
     expect(h.state('https://c.example')).toBe('down')
     // Only the one that's down waits on a retry, 30 s first.
     expect(h.timers.map(t => t.ms)).toEqual([KEPT_BACKOFF.baseDelayMs])
+  })
+
+  it('is live by the time its first open status is told, so a move onto it then takes up its socket (issue 3898)', async () => {
+    let taken: unknown = undefined
+    let kept: KeptHosts | null = null
+    const h = harness([host('https://a.example'), host('https://b.example')], {
+      onStatus: (url, status) => {
+        // As main's move off a down host does: the window switches to the kept host as it opens.
+        if (url === 'https://b.example' && status.phase === 'open' && taken === undefined) taken = kept!.take(url)
+      }
+    })
+    kept = h.kept
+    h.kept.sync({ phase: 'reconnecting', url: 'https://a.example' })
+    await until(() => taken !== undefined)
+    expect(taken).not.toBeNull()
   })
 
   it('saves a kept host’s new cookies without opening it, and a sign-in again keeps it combined', () => {
