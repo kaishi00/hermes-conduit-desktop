@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { isPanePick, keepChatRef, notificationTitleFor, type ChatRef, placedNotification, plainLine, requestNotification, turnNotification, TurnReplies, untitledAsNone } from '../src/renderer/src/state/notifications'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { isPanePick, keepChatRef, notificationTitleFor, type ChatRef, placedNotification, plainLine, requestNotification, showNotification, showSpec, turnNotification, TurnReplies, untitledAsNone } from '../src/renderer/src/state/notifications'
 
 describe('notifications', () => {
   it("keeps a chat's ref under the bot it opened in, not the next pick's", () => {
@@ -163,5 +163,46 @@ describe('notifications', () => {
     expect(placedNotification(spec, 'Daily digest', ref('Daily digest · Nov 29 08:00'))).toBe(spec)
     expect(placedNotification(spec, 'W3 · Fix the export', ref('Cortana')).title).toBe('W3 · Fix the export · Cortana')
     expect(placedNotification(spec, '', ref('Trip'))).toBe(spec)
+  })
+})
+
+describe('showNotification', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  function stub(permission: NotificationPermission) {
+    const order: string[] = []
+    const made: { title: string; options: NotificationOptions }[] = []
+    class FakeNotification {
+      static permission = permission
+      constructor(title: string, options: NotificationOptions) {
+        order.push('shown')
+        made.push({ title, options })
+      }
+    }
+    const notified = vi.fn(() => order.push('notified'))
+    vi.stubGlobal('Notification', FakeNotification)
+    vi.stubGlobal('window', { conduit: { notified } })
+    return { order, made, notified }
+  }
+
+  it('asks for attention once, after the notification is shown', () => {
+    const { order, made, notified } = stub('granted')
+    showNotification('Missed call from Furina', { body: 'About the trip', tag: 'missed-1' })
+    expect(made).toEqual([{ title: 'Missed call from Furina', options: { body: 'About the trip', tag: 'missed-1' } }])
+    expect(notified).toHaveBeenCalledTimes(1)
+    expect(order).toEqual(['shown', 'notified'])
+  })
+
+  it("shows a spec's notification with sound and asks for attention with it", () => {
+    const { made, notified } = stub('granted')
+    showSpec({ title: 'Furina', body: 'Done.', tag: 'turn-1' })
+    expect(made[0]).toEqual({ title: 'Furina', options: { body: 'Done.', tag: 'turn-1', silent: false } })
+    expect(notified).toHaveBeenCalledTimes(1)
+  })
+
+  it("asks for nothing when the system won't show notifications", () => {
+    const { notified } = stub('denied')
+    showSpec({ title: 'Furina', body: 'Done.', tag: 'turn-1' })
+    expect(notified).not.toHaveBeenCalled()
   })
 })
