@@ -1214,3 +1214,21 @@ button.link-inline {
   overflow: visible;
   text-overflow: clip;
 }
+
+/* a render command waiting for the person's OK: the whole command line, then the two answers */
+.problem.ask-command {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.problem.ask-command > div {
+  flex: 1;
+  min-width: 0;
+}
+.problem.ask-command code {
+  display: block;
+  margin-top: 4px;
+  white-space: pre-wrap;
+  word-break: break-all;
+  user-select: text;
+}

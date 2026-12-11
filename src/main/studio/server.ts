@@ -79,6 +79,14 @@ export const STUDIO_INSTRUCTIONS =
 /** A time in a scene: the clip's own frames as { value, rate }, or a number of frames at the Cut's rate. */
 const TIME = { type: ['number', 'object'], properties: { value: { type: 'number' }, rate: { type: 'number' } } } as const
 
+/** A scene another tool renders: the command, run in the production's folder once the person allows it. */
+const RENDER = {
+  type: ['object', 'null'],
+  description:
+    'a command that renders this scene (Remotion, HyperFrames, Blender, FFmpeg, ComfyUI…), run in the production’s folder once the person allows that command line: { cmd, args (with {out}, and any of {fps} {w} {h} {from} {to} {scene}), inputs (files it reads; a change renders it again), ext (mov, webm or mkv when not mp4) }. With {from} or {to} the file covers just the scene’s in to out. null makes it a scene written in code again',
+  properties: { cmd: { type: 'string' }, args: { type: 'array', items: { type: 'string' } }, inputs: { type: 'array', items: { type: 'string' } }, ext: { type: 'string', enum: ['mp4', 'mov', 'webm', 'mkv'] } }
+} as const
+
 export const STUDIO_TOOLS = [
   {
     name: 'studio_join',
@@ -130,14 +138,14 @@ export const STUDIO_TOOLS = [
   {
     name: 'studio_plan',
     description:
-      "Read the Cut's plan, or change it. Scenes play in order, each a scene written in code (just its id) or a clip: from the shelf (asset: its slot, optionally version) or a file in this folder. A scene's in and out are where it starts and stops in its clip: in_s and out_s in seconds, or in and out as the clip's own frames, { value: 37, rate: 24 } (a plain number is frames at the Cut's rate). xfade_s crossfades it over the scene before. The Cut runs at rate frames a second (30 unless set; set it to the footage's rate, which studio_sources gives, so cuts land on its exact frames). Change one or a few scenes with edit (each scene's id and only what changes; after places it, or a new scene) and take scenes out with remove; scenes replaces the whole plan. music is a shelf audio slot or a file, or null. The plan keeps the exact version it names, so a newer version on the shelf never replaces one silently. Answers with the plan, each time as given and in seconds.",
+      "Read the Cut's plan, or change it. Scenes play in order, each a scene written in code (just its id), a clip (from the shelf, asset: its slot, optionally version, or a file in this folder), or a scene another tool renders (render: its command, which the person allows once per production; the plan answers how each stands). A scene's in and out are where it starts and stops in its clip: in_s and out_s in seconds, or in and out as the clip's own frames, { value: 37, rate: 24 } (a plain number is frames at the Cut's rate). xfade_s crossfades it over the scene before. The Cut runs at rate frames a second (30 unless set; set it to the footage's rate, which studio_sources gives, so cuts land on its exact frames). Change one or a few scenes with edit (each scene's id and only what changes; after places it, or a new scene) and take scenes out with remove; scenes replaces the whole plan. music is a shelf audio slot or a file, or null. The plan keeps the exact version it names, so a newer version on the shelf never replaces one silently. Answers with the plan, each time as given and in seconds.",
     inputSchema: {
       type: 'object',
       properties: {
         edit: {
           type: 'array',
           description: 'scenes to change or add, by id: only the fields given change (null clears one); after: the scene it follows ("" or null for first); a new scene without after goes at the end',
-          items: { type: 'object', properties: { id: { type: 'string' }, after: { type: ['string', 'null'] }, asset: { type: 'string' }, version: { type: 'number' }, file: { type: 'string' }, in_s: { type: ['number', 'null'] }, out_s: { type: ['number', 'null'] }, xfade_s: { type: ['number', 'null'] }, in: TIME, out: TIME, xfadeIn: TIME }, required: ['id'] }
+          items: { type: 'object', properties: { id: { type: 'string' }, after: { type: ['string', 'null'] }, asset: { type: 'string' }, version: { type: 'number' }, file: { type: 'string' }, in_s: { type: ['number', 'null'] }, out_s: { type: ['number', 'null'] }, xfade_s: { type: ['number', 'null'] }, in: TIME, out: TIME, xfadeIn: TIME, render: RENDER }, required: ['id'] }
         },
         remove: { type: 'array', items: { type: 'string' }, description: 'ids of scenes to take out of the plan' },
         scenes: {
@@ -155,7 +163,8 @@ export const STUDIO_TOOLS = [
               xfade_s: { type: 'number', description: 'crossfade from the scene before, in seconds' },
               in: { ...TIME, description: 'first frame: the clip’s own, { value, rate }, or a number at the Cut’s rate' },
               out: { ...TIME, description: 'the frame after the last' },
-              xfadeIn: { ...TIME, description: 'crossfade from the scene before' }
+              xfadeIn: { ...TIME, description: 'crossfade from the scene before' },
+              render: RENDER
             },
             required: ['id']
           }
@@ -304,7 +313,7 @@ export class StudioServer {
     if (req.method === 'GET' && clip) {
       const p = this.hub.byId(decodeURIComponent(clip[1]))
       const scene = decodeURIComponent(clip[3])
-      const f = p?.clipFile(scene)
+      const f = p?.mediaFile(scene)
       if (!p || !f) return send(res, 404, { error: 'no such clip' })
       if (clip[2] === 'src') return this.serveAbs(req, res, f)
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': "default-src 'none'; media-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" })

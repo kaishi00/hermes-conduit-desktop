@@ -352,6 +352,7 @@ type Act =
   | { op: 'approve-scene'; id: string; hash: string }
   | { op: 'save-pass'; name: string }
   | { op: 'approve-asset'; id: string }
+  | { op: 'command'; key: string; allow: boolean }
   | { op: 'reassign'; note: string; to: string }
   | { op: 'forget-agent'; agent: string }
   | { op: 'peaks'; cut: string }
@@ -395,6 +396,9 @@ async function act(id: string, a: Act): Promise<unknown> {
       return p.savePass(a.name)
     case 'approve-asset':
       return p.approveAsset(a.id)
+    case 'command':
+      // only the person answers, here in Studio's window: an agent can't allow its own command
+      return p.answerCommand(String(a.key), a.allow === true)
     case 'reassign':
       return p.reassign(a.note, a.to)
     case 'forget-agent': {

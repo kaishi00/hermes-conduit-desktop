@@ -32,6 +32,7 @@ import {
   type Beat,
   type Change,
   type ChangeKind,
+  type CommandAsk,
   type CutItem,
   type CutState,
   type Note,
@@ -39,6 +40,7 @@ import {
   type Plan,
   type PlanScene,
   type RationalTime,
+  type RenderSpec,
   type ScenePart,
   type SceneState,
   type Segment,
@@ -48,6 +50,7 @@ import {
   type Track
 } from '../../shared/studio'
 import { assemble, clipFrames, conform, contactSheet, frameOf, musicStamp, peaks, probeFrames, probeRate, probeSeconds, type Tools } from './media'
+import { cleanRender, commandKey, commandLine, fill, logTail, renderHash, rendersRange, runCommand, type Vars } from './commands'
 import { AUDIO_FILE as SOURCE_AUDIO, VIDEO_FILE, absOf, hasTranscript, listSources, planPath, readCopies, readTranscript, writeCopies, writeTranscript } from './sources'
 
 export const DATA_DIR = '.conduit-studio'
@@ -90,6 +93,8 @@ interface State {
   agents: Record<string, Agent>
   seq: { note: number; change: number; batch: number; pass: number }
   log: { t: number; m: string }[]
+  /** The person's answer for each render command line (by commandKey): run it or not. */
+  commands?: Record<string, { line: string; allowed: boolean; at: number }>
 }
 
 /** An agent counts as working this long after its last call. */
@@ -239,6 +244,14 @@ export class Production extends EventEmitter {
               .map(x => {
                 const sc: PlanScene = { id: x.id }
                 if (typeof x.file === 'string' && x.file) sc.file = x.file
+                else if (x.render) {
+                  // a render block that doesn't hold up (edited by hand) is left out, never half-run
+                  try {
+                    sc.render = cleanRender(x.render, this.folder)
+                  } catch {
+                    /* left out */
+                  }
+                }
                 for (const k of ['in', 'out', 'xfadeIn'] as const) {
                   const t = time(x[k])
                   if (t) sc[k] = t
@@ -314,10 +327,83 @@ export class Production extends EventEmitter {
     return !!id && !!plan.scenes.find(x => x.id === id)?.file
   }
 
+  /** The command that renders a scene from another tool, if it is one. */
+  private renderOf(id: string | null | undefined, plan: Plan = this.plan()): RenderSpec | null {
+    const sc = id ? plan.scenes.find(x => x.id === id) : undefined
+    return sc && !sc.file && sc.render ? sc.render : null
+  }
+
+  /** The file the Stage plays for a scene that is a file: a clip, or the newest file a scene's command wrote. */
+  mediaFile(id: string, plan: Plan = this.plan()): string | null {
+    if (this.isClip(id, plan)) return this.clipFile(id, plan)
+    const spec = this.renderOf(id, plan)
+    if (!spec) return null
+    const r = this.s.scenes[id]?.renders.at(-1)
+    if (!r) return null
+    // the command's own file, at the production's full size, else Studio's preview of it
+    const raw = this.rawFile(id, r.hash, spec)
+    return existsSync(raw) ? raw : existsSync(r.file) ? r.file : null
+  }
+
+  /** The placeholders' values for a scene's command (all but {out}): the production's full size and the Cut's rate. */
+  private varsFor(sc: PlanScene, plan: Plan): Omit<Vars, 'out'> {
+    const range = sc.render && rendersRange(sc.render)
+    const fps = this.fps(plan)
+    return {
+      fps: String(+fps.toFixed(3)),
+      w: String(this.s.stage.w),
+      h: String(this.s.stage.h),
+      scene: sc.id,
+      from: range && sc.in ? String(+secondsOf(sc.in).toFixed(6)) : range ? '0' : '',
+      to: range && sc.out ? String(+secondsOf(sc.out).toFixed(6)) : ''
+    }
+  }
+
+  /** How a scene's command stands, as an agent reads it. */
+  private renderState(id: string, spec: RenderSpec): string {
+    const said = this.s.commands?.[commandKey(spec)]
+    if (!said) return `waiting for ${this.person} to allow the command`
+    if (!said.allowed) return `${this.person} didn't allow the command`
+    const sc = this.s.scenes[id]
+    if (this.job?.id === id) return `rendering (${Math.round(this.job.progress * 100)}%)`
+    if (sc?.error) return `failed: ${sc.error}`
+    if (sc?.renders.some(r => r.hash === sc.hash)) return `rendered (v${sc.version})`
+    return this.queue.includes(id) ? 'queued' : 'not rendered yet'
+  }
+
+  /** The render commands the plan names, each with the person's answer, for the window. */
+  commandAsks(plan: Plan = this.plan()): CommandAsk[] {
+    const out = new Map<string, CommandAsk>()
+    for (const sc of plan.scenes) {
+      const r = this.renderOf(sc.id, plan)
+      if (!r) continue
+      const key = commandKey(r)
+      const a = out.get(key) ?? { key, line: commandLine(r), allowed: this.s.commands?.[key]?.allowed ?? null, scenes: [] }
+      a.scenes.push(sc.id)
+      out.set(key, a)
+    }
+    return [...out.values()]
+  }
+
+  /** The person runs a command line (or doesn't), for this production only; its scenes render, or say why not. */
+  answerCommand(key: string, allowed: boolean): boolean {
+    const ask = this.commandAsks().find(a => a.key === key)
+    if (!ask) return false
+    ;(this.s.commands ||= {})[key] = { line: ask.line, allowed, at: this.now() }
+    this.log(`${allowed ? 'allowed' : "didn't allow"}: ${ask.line}`)
+    for (const id of ask.scenes) {
+      const sc = this.s.scenes[id]
+      if (sc) sc.error = allowed ? null : `${this.person} didn't allow its command`
+      if (allowed) this.enqueue(id)
+    }
+    this.push()
+    return true
+  }
+
   /** What the Stage loads for a scene: its player page for a clip, the agent's page for code. */
   stageUrl(id = this.s.stage.scene): string {
     // the file's hash in the address: a regenerated clip reloads the Stage as a save reloads a scene page
-    if (id && this.isClip(id) && this.deps.clipPage) return `${this.deps.clipPage(this.s.id, id)}&v=${this.s.scenes[id]?.hash ?? ''}`
+    if (id && (this.isClip(id) || this.renderOf(id)) && this.deps.clipPage) return `${this.deps.clipPage(this.s.id, id)}&v=${this.s.scenes[id]?.hash ?? ''}`
     return id ? this.sceneUrl(id) : this.s.sceneUrl
   }
 
@@ -327,10 +413,10 @@ export class Production extends EventEmitter {
 
   /** Pictures of a scene at exact times: from the clip itself, or from the live scene page. */
   private async shots(id: string | null | undefined, times: number[], o: { box?: number[] | null; scale?: number; jpeg?: boolean }): Promise<Buffer[]> {
-    if (this.isClip(id)) {
+    if (this.isClip(id) || this.renderOf(id)) {
       const tools = this.deps.tools()
-      const f = this.clipFile(id!)
-      if (!tools || !f) throw new Error(tools ? 'the clip file is missing' : 'Studio needs FFmpeg for that')
+      const f = this.mediaFile(id!)
+      if (!tools || !f) throw new Error(tools ? (this.isClip(id) ? 'the clip file is missing' : 'its command has made no file yet') : 'Studio needs FFmpeg for that')
       return clipFrames(tools, f, times, { ...o, size: this.s.stage })
     }
     return this.deps.renderer.frames(id ? this.sceneUrl(id) : this.s.sceneUrl, times, { ...o, size: this.s.stage })
@@ -354,7 +440,17 @@ export class Production extends EventEmitter {
       rate: this.fps(plan),
       musicIn: plan.musicIn ?? 0,
       // each time as it was given (a clip's own frames, or seconds), and in seconds
-      scenes: plan.scenes.map(x => ({ id: x.id, ...(x.file ? named(x.file) : {}), in: x.in, out: x.out, xfadeIn: x.xfadeIn, in_s: s4(x.in), out_s: s4(x.out), xfade_s: s4(x.xfadeIn) })),
+      scenes: plan.scenes.map(x => ({
+        id: x.id,
+        ...(x.file ? named(x.file) : {}),
+        ...(x.render ? { render: x.render, render_state: this.renderState(x.id, x.render) } : {}),
+        in: x.in,
+        out: x.out,
+        xfadeIn: x.xfadeIn,
+        in_s: s4(x.in),
+        out_s: s4(x.out),
+        xfade_s: s4(x.xfadeIn)
+      })),
       music: plan.music ? named(plan.music) : null
     }
   }
@@ -569,6 +665,17 @@ export class Production extends EventEmitter {
       if ((typeof x.asset === 'string' && x.asset) || (typeof x.file === 'string' && x.file)) {
         sc.file = typeof x.asset === 'string' && x.asset ? asset(x.asset, x.version, CLIP, 'a clip') : local(x.file as string, CLIP, 'a clip')
       } else if (x.file === null || x.asset === null) delete sc.file
+      if (x.render !== undefined) {
+        // a command runs on the person's computer: only an agent there names one, and the person allows it first
+        if (!o.files) throw new Error(`scene ${id}: a render command runs on ${this.person}'s computer; publish the clip instead`)
+        if (x.render === null) delete sc.render
+        else sc.render = cleanRender(x.render, this.folder)
+      }
+      if (sc.file && sc.render) {
+        if (x.render !== undefined && x.render !== null && x.file === undefined && x.asset === undefined) delete sc.file
+        else if (x.render === undefined) delete sc.render
+        else throw new Error(`scene ${id}: a scene is a clip (file or asset) or rendered by a command (render), not both`)
+      }
       if (!sc.file && !o.files) throw new Error(`scene ${id}: name its clip with asset (a shelf slot)`)
       for (const [k, ks] of [['in', 'in_s'], ['out', 'out_s'], ['xfadeIn', 'xfade_s']] as const) {
         if (x[k] !== undefined && x[ks] !== undefined) throw new Error(`scene ${id}: give ${k} or ${ks}, not both`)
@@ -824,7 +931,7 @@ export class Production extends EventEmitter {
     // a clip scene is its file at the production's frame size; its picture is the whole of it
     // a scene taken out of the plan says so again if it comes back still missing
     for (const id of [...this.missingClips.keys()]) {
-      if (!all.includes(id) || !this.isClip(id, plan)) this.missingClips.delete(id)
+      if (!all.includes(id) || (!this.isClip(id, plan) && !this.renderOf(id, plan))) this.missingClips.delete(id)
     }
     for (const id of all.filter(x => this.isClip(x, plan))) {
       const f = this.clipFile(id, plan)
@@ -839,7 +946,21 @@ export class Production extends EventEmitter {
       const h = f && this.clipSum(f)
       if (h) out[id] = this.clipVersion(h)
     }
-    const ids = all.filter(x => !this.isClip(x, plan))
+    // a scene a command renders is its command, the placeholders' values and what its inputs hold
+    for (const id of all.filter(x => this.renderOf(x, plan))) {
+      const sc = plan.scenes.find(x => x.id === id)!
+      const r = renderHash(sc.render!, this.folder, this.varsFor(sc, plan), f => this.sum(f))
+      if ('missing' in r) {
+        if (this.missingClips.get(id) !== r.missing) {
+          this.log(`${id}: its command reads ${r.missing}, which isn't there`)
+          this.missingClips.set(id, r.missing)
+        }
+        continue
+      }
+      this.missingClips.delete(id)
+      out[id] = createHash('sha1').update(`${this.s.stage.w}x${this.s.stage.h}${this.rateTag(plan)} cmd ${r.hash}`).digest('hex').slice(0, 12)
+    }
+    const ids = all.filter(x => !this.isClip(x, plan) && !this.renderOf(x, plan))
     if (!ids.length) return out
     // video and sound files are no part of a scene written in code: clips, takes, the music (a folder of generated takes would make every save hash gigabytes)
     const files = this.walk(this.folder)
@@ -972,10 +1093,24 @@ export class Production extends EventEmitter {
       } else {
         const clip = this.isClip(id) ? this.clipFile(id) : null
         if (this.isClip(id) && !clip) throw new Error(`no clip file at ${this.plan().scenes.find(x => x.id === id)?.file}`)
+        const spec = this.renderOf(id)
+        if (spec && !existsSync(out)) {
+          const made = await this.runRender(id, spec, hash, job)
+          if (made === 'stale') {
+            this.log(`${id}: its inputs changed while rendering, starting again`)
+            this.enqueue(id)
+          }
+          if (made !== 'made') {
+            this.job = null
+            this.push()
+            return void this.kick()
+          }
+        }
+        const raw = spec ? this.rawFile(id, hash, spec) : null
         const r = existsSync(out)
           ? { frames: await probeFrames(tools, out) }
-          : clip
-            ? { frames: await conform(tools, clip, out, this.s.stage, this.fps()) }
+          : clip || raw
+            ? { frames: await conform(tools, (clip ?? raw)!, out, this.s.stage, this.fps()) }
             : await this.deps.renderer.render(url, out, {
               tools,
               size: this.s.stage,
@@ -996,7 +1131,7 @@ export class Production extends EventEmitter {
         } else {
           sc.renders.push({ hash, version: sc.version, file: out, frames: (r as { frames: number }).frames, at: this.now() })
           sc.error = null
-          this.log(`${id} v${sc.version} ${clip ? 'prepared' : 'rendered'} in ${((this.now() - t0) / 1000).toFixed(1)} s`)
+          this.log(`${id} v${sc.version} ${clip ? 'prepared' : spec ? 'rendered by its command' : 'rendered'} in ${((this.now() - t0) / 1000).toFixed(1)} s`)
           this.prune(sc)
         }
       }
@@ -1020,7 +1155,67 @@ export class Production extends EventEmitter {
     const keep = new Set([sc.approved, ...this.s.passes.flatMap(p => p.items.filter(i => i.id === sc.id).map(i => i.hash))])
     const drop = sc.renders.slice(0, -4).filter(r => !keep.has(r.hash))
     sc.renders = sc.renders.filter(r => !drop.includes(r))
-    for (const r of drop) rmSync(r.file, { force: true })
+    for (const r of drop) {
+      rmSync(r.file, { force: true })
+      // what a command wrote for that version, and its log
+      for (const f of safeList(join(this.data, 'renders'))) if (f.startsWith(`cmd-${sc.id}-${r.hash}.`)) rmSync(join(this.data, 'renders', f), { force: true })
+    }
+  }
+
+  /** The file a scene's command writes for a version (kept: Studio's full-size copy of it), and its log beside it. */
+  private rawFile(id: string, hash: string, spec: RenderSpec): string {
+    return join(this.data, 'renders', `cmd-${id}-${hash}.${spec.ext ?? 'mp4'}`)
+  }
+
+  /**
+   * Runs a scene's command, once the person has allowed it: 'made' when it wrote its file, 'stale' when the
+   * scene changed meanwhile, 'held' when it waits for the person or failed (the scene's error says which).
+   */
+  private async runRender(id: string, spec: RenderSpec, hash: string, job: { id: string; progress: number }): Promise<'made' | 'stale' | 'held'> {
+    const sc = this.s.scenes[id]
+    const key = commandKey(spec)
+    const said = this.s.commands?.[key]
+    if (said?.allowed !== true) {
+      const first = !said && sc.error === null
+      sc.error = said?.allowed === false ? `${this.person} didn't allow its command` : `waiting for ${this.person} to allow its command: ${commandLine(spec)}`
+      if (first) this.log(`${id} waits for ${this.person} to allow ${commandLine(spec)}`)
+      return 'held'
+    }
+    const raw = this.rawFile(id, hash, spec)
+    if (existsSync(raw)) return 'made'
+    const plan = this.plan()
+    const scene = plan.scenes.find(x => x.id === id)
+    if (!scene) return 'held'
+    const ext = spec.ext ?? 'mp4'
+    const part = raw.slice(0, -ext.length) + 'part.' + ext
+    rmSync(part, { force: true })
+    const log = raw.slice(0, -ext.length) + 'log'
+    const run = runCommand(spec.cmd, fill(spec.args, { ...this.varsFor(scene, plan), out: part }), {
+      cwd: this.folder,
+      log,
+      onProgress: p => {
+        job.progress = p
+        this.push()
+      }
+    })
+    // a newer save of an input, the scene leaving the plan or the production closing stops it
+    const watch = setInterval(() => {
+      if (this.closed || this.s.scenes[id]?.hash !== hash || !this.renderOf(id)) run.stop()
+    }, 500)
+    const res = await run.done.finally(() => clearInterval(watch))
+    if (this.closed) return 'held'
+    if (this.s.scenes[id]?.hash !== hash) {
+      rmSync(part, { force: true })
+      return 'stale'
+    }
+    if (!res.ok || !existsSync(part)) {
+      rmSync(part, { force: true })
+      sc.error = (res.ok ? `its command finished without writing ${ext.toUpperCase()} file at {out}` + (logTail(log, 6) ? `:\n${logTail(log, 6)}` : '') : res.why).slice(0, 1200)
+      this.log(`${id} v${sc.version}: its command failed`)
+      return 'held'
+    }
+    renameSync(part, raw)
+    return 'made'
   }
 
   // ---- the three Cuts
@@ -1037,8 +1232,10 @@ export class Production extends EventEmitter {
         missing.push(p.id)
         continue
       }
-      const a = Math.min(Math.max(0, p.in ? framesAt(p.in, fps) : 0), Math.max(0, r.frames - 1))
-      const b = Math.max(a + 1, Math.min(r.frames, p.out ? framesAt(p.out, fps) : r.frames))
+      // a command that rendered only the scene's stretch wrote a file that starts at its in and stops at its out
+      const whole = !p.file && !!p.render && rendersRange(p.render)
+      const a = whole ? 0 : Math.min(Math.max(0, p.in ? framesAt(p.in, fps) : 0), Math.max(0, r.frames - 1))
+      const b = whole ? r.frames : Math.max(a + 1, Math.min(r.frames, p.out ? framesAt(p.out, fps) : r.frames))
       const behind = kind === 'working' && sc.hash !== r.hash
       const x = out.length && p.xfadeIn ? framesAt(p.xfadeIn, fps) : 0
       out.push({ id: p.id, hash: r.hash, version: r.version, file: r.file, in: a, out: b, xfadeIn: x, behind, broken: behind && !!sc.error })
@@ -1642,6 +1839,7 @@ export class Production extends EventEmitter {
       `You are working on "${this.s.title}" in Conduit Studio, in the folder ${this.folder}.`,
       `${cap(this.person)} watches your scene live on the Stage (${this.s.sceneUrl}); every save shows within a second, and Studio renders each saved version into the Working Cut by itself. The Cut's plan is ${join(DATA_DIR, 'cut.json')}: { "page": the scene page's address (your dev server; Studio adds ?s=<scene id>), "scenes": [{ "id", "file" (a video clip, for a scene that is footage or a generated shot rather than code), "in", "out", "xfadeIn" }] in order, "music": a file in this folder or null, "rate": the Cut's frames a second (${this.fps()} now) }. A time is { "value", "rate" }: a clip's own frames ({ "value": 37, "rate": 24 }), or seconds ({ "value": 1.5, "rate": 1 }); a plain number is frames at the Cut's rate. Edit it to change the Cut, or use studio_plan, which also changes one scene at a time (edit, remove). A new or regenerated clip is a new file: point the scene's "file" at it and Studio shows it as the scene's next version.`,
       `A scene shows on the Stage once its page calls the Studio hook: copy it into the project with studio_kit and call attachStudio({ tl, dur, seek }) after the timeline is built.`,
+      `A scene made by another tool (Remotion, HyperFrames, Blender, an FFmpeg script, ComfyUI) can name the command that renders it: "render": { "cmd", "args" with {out} where the file goes, and any of {fps} {w} {h} {from} {to} {scene}, "inputs": the files it reads }. Studio runs it in this folder once ${this.person} allows that command line, renders again when an input changes, and shows its log when it fails; use the tool's own renderer this way rather than baking files by hand.`,
       `${cap(this.person)} sends changes, often several at once (a batch): call studio_notes when told changes are waiting, or after finishing a task. Treat a batch as one set of decisions, resolve how they interact yourself, never undo anything under "keep", and close each note with studio_ack and one line on what you changed.`,
       `Put finished assets on the shelf with studio_publish; find other agents' work with studio_find and copy it into your project with studio_fetch. studio_sources lists the footage and audio and what the Cut leaves out; studio_transcript reads or writes a source's transcript; studio_board reads or lays out the beats, when ${this.person} wants to plan first.`,
       pins.length ? `Pinned now: ${pins.map(describeAnchor).join('; ')}.` : ''
@@ -1790,7 +1988,8 @@ export class Production extends EventEmitter {
       queue: [...this.queue],
       rendering: this.job ? { ...this.job } : null,
       files,
-      problem
+      problem,
+      commands: this.commandAsks()
     }
   }
 

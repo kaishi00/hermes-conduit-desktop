@@ -1,0 +1,177 @@
+/**
+ * Render commands: a scene whose plan names a command that renders it
+ * (Remotion, HyperFrames, Blender, an FFmpeg script, a ComfyUI workflow).
+ * Studio fills in a few placeholders, runs the command in the production's
+ * folder, shows its progress and keeps its log, and takes the file it writes
+ * as the scene's next version. A tool only has to understand its own command
+ * line (Eric, 2026-12-11: "contracts, not integrations").
+ *
+ * A command runs code on the person's computer, so none runs until the
+ * person allows that exact command line for that production, in Studio's
+ * window (production.ts keeps the answers). Kept free of Electron.
+ */
+import { spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { appendFileSync, existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { isAbsolute, join, relative, resolve, sep } from 'node:path'
+import type { RenderSpec } from '../../shared/studio'
+
+/** The placeholders a command line may use: the whole vocabulary. */
+export const PLACEHOLDERS = ['out', 'fps', 'w', 'h', 'from', 'to', 'scene'] as const
+export type Vars = Record<(typeof PLACEHOLDERS)[number], string>
+
+export const RENDER_EXTS = ['mp4', 'mov', 'webm', 'mkv'] as const
+const MAX_ARGS = 200
+const MAX_ARG = 2000
+const MAX_INPUTS = 200
+/** Inputs bigger than this are known by their size and time, not read whole at every scan. */
+const READ_UP_TO = 32 << 20
+/** The log kept per render, its last part. */
+const LOG_KEEP = 256 << 10
+
+/** Checks an agent's render block; throws with what's wrong. Paths in inputs stay inside the production's folder. */
+export function cleanRender(raw: unknown, folder: string): RenderSpec {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('render is { cmd, args, inputs }: the command that renders the scene')
+  const r = raw as Record<string, unknown>
+  const cmd = typeof r.cmd === 'string' ? r.cmd.trim() : ''
+  if (!cmd || cmd.length > 300) throw new Error('render.cmd is the program to run, e.g. "npx" or "blender"')
+  const args = r.args === undefined ? [] : r.args
+  if (!Array.isArray(args) || args.length > MAX_ARGS || !args.every(a => typeof a === 'string' && a.length <= MAX_ARG))
+    throw new Error(`render.args is a list of at most ${MAX_ARGS} words, each a string`)
+  if (!args.some(a => a.includes('{out}'))) throw new Error('render.args must say where the file goes, with {out}')
+  const unknown = [...new Set(args.flatMap(a => [...a.matchAll(/\{(\w+)\}/g)].map(m => m[1])))].filter(k => !(PLACEHOLDERS as readonly string[]).includes(k))
+  if (unknown.length) throw new Error(`render.args uses ${unknown.map(k => `{${k}}`).join(', ')}; the placeholders are ${PLACEHOLDERS.map(k => `{${k}}`).join(' ')}`)
+  const inputs = r.inputs === undefined ? [] : r.inputs
+  if (!Array.isArray(inputs) || inputs.length > MAX_INPUTS || !inputs.every(i => typeof i === 'string' && i.trim()))
+    throw new Error(`render.inputs is a list of at most ${MAX_INPUTS} files the render reads`)
+  const kept = inputs.map(i => {
+    const rel = relative(folder, resolve(folder, i as string))
+    if (rel.startsWith('..') || isAbsolute(rel)) throw new Error(`render.inputs: ${i} is outside the production's folder`)
+    return rel.split(sep).join('/')
+  })
+  const ext = r.ext === undefined ? 'mp4' : r.ext
+  if (!(RENDER_EXTS as readonly unknown[]).includes(ext)) throw new Error(`render.ext is one of ${RENDER_EXTS.join(', ')}`)
+  return { cmd, args: args as string[], ...(kept.length ? { inputs: kept } : {}), ...(ext !== 'mp4' ? { ext: ext as RenderSpec['ext'] } : {}) }
+}
+
+/** The command line as the person approves it: the program and its words, placeholders unfilled. */
+export function commandLine(r: Pick<RenderSpec, 'cmd' | 'args'>): string {
+  return [r.cmd, ...(r.args ?? [])].map(a => (/^[\w@%+=:,./{}-]+$/.test(a) ? a : JSON.stringify(a))).join(' ')
+}
+
+/** Which approval a render needs: one per command line in a production. */
+export function commandKey(r: Pick<RenderSpec, 'cmd' | 'args'>): string {
+  return createHash('sha1').update(JSON.stringify([r.cmd, r.args ?? []])).digest('hex').slice(0, 16)
+}
+
+/** Whether the command renders only the scene's used stretch ({from} or {to}), so its file starts at the scene's in. */
+export const rendersRange = (r: Pick<RenderSpec, 'args'>): boolean => (r.args ?? []).some(a => /\{(from|to)\}/.test(a))
+
+/** Every file an input names: itself, or for a folder what is in it. */
+function filesOf(abs: string, out: string[] = [], depth = 0): string[] {
+  try {
+    const st = statSync(abs)
+    if (st.isFile()) out.push(abs)
+    else if (st.isDirectory() && depth < 6)
+      for (const f of readdirSync(abs).sort()) if (!/^(node_modules|\.git|\.conduit-studio)$/.test(f)) filesOf(join(abs, f), out, depth + 1)
+  } catch {
+    /* gone */
+  }
+  return out
+}
+
+/**
+ * What a render is made from: its command, the placeholders' values (but not {out}), and its inputs' contents,
+ * so the same command over the same files is the same render, made once. Null when an input is missing.
+ */
+export function renderHash(r: RenderSpec, folder: string, vars: Omit<Vars, 'out'>, sum: (abs: string) => string | null): { hash: string } | { missing: string } {
+  const h = createHash('sha1').update(JSON.stringify([r.cmd, r.args, r.ext ?? 'mp4', vars]))
+  for (const i of r.inputs ?? []) {
+    const abs = resolve(folder, i)
+    if (!existsSync(abs)) return { missing: i }
+    for (const f of filesOf(abs)) {
+      const st = statSync(f)
+      h.update(relative(folder, f) + '\0' + (st.size > READ_UP_TO ? `${st.size}:${st.mtimeMs}` : (sum(f) ?? `${st.size}:${st.mtimeMs}`)))
+    }
+  }
+  return { hash: h.digest('hex').slice(0, 12) }
+}
+
+export function fill(args: string[], vars: Vars): string[] {
+  return args.map(a => a.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? vars[k as keyof Vars] : m)))
+}
+
+/** How far along a tool says it is, from a line of its output: "42%", or "frame 12/96" and the like. */
+export function progressOf(line: string): number | null {
+  const pct = [...line.matchAll(/(\d{1,3}(?:\.\d+)?)\s?%/g)].at(-1)
+  if (pct) {
+    const p = Number(pct[1]) / 100
+    if (p >= 0 && p <= 1) return p
+  }
+  const of = [...line.matchAll(/\b(\d+)\s*(?:\/|of)\s*(\d+)\b/g)].at(-1)
+  if (of && Number(of[2]) > 0 && Number(of[1]) <= Number(of[2])) return Number(of[1]) / Number(of[2])
+  return null
+}
+
+/** Quotes a word for cmd.exe, which Windows needs to start npx, pnpm and other .cmd programs. */
+function winQuote(a: string): string {
+  return /^[\w@+=:,./\\-]+$/.test(a) ? a : `"${a.replace(/"/g, '""')}"`
+}
+
+export interface Run {
+  done: Promise<{ ok: true } | { ok: false; why: string }>
+  stop(): void
+}
+
+/** Runs a filled-in command in `cwd`, its output going to `log`, its progress to `onProgress`. */
+export function runCommand(cmd: string, args: string[], o: { cwd: string; log: string; onProgress: (p: number) => void }): Run {
+  writeFileSync(o.log, `$ ${commandLine({ cmd, args })}\n`)
+  const win = process.platform === 'win32'
+  const p = win
+    ? spawn([cmd, ...args].map(winQuote).join(' '), { cwd: o.cwd, shell: true, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    : spawn(cmd, args, { cwd: o.cwd, stdio: ['ignore', 'pipe', 'pipe'], detached: true })
+  let size = 0
+  let tail = ''
+  const take = (d: Buffer) => {
+    const s = String(d)
+    tail = (tail + s).slice(-4000)
+    size += d.length
+    if (size < LOG_KEEP * 4) appendFileSync(o.log, s)
+    for (const line of s.split(/[\r\n]+/)) {
+      const at = progressOf(line)
+      if (at !== null) o.onProgress(at)
+    }
+  }
+  p.stdout?.on('data', take)
+  p.stderr?.on('data', take)
+  const done = new Promise<{ ok: true } | { ok: false; why: string }>(ok => {
+    p.on('error', e => ok({ ok: false, why: `${cmd} didn't start: ${e.message}` }))
+    p.on('close', (code, signal) => {
+      if (code === 0) return ok({ ok: true })
+      const last = tail.split(/\r?\n/).map(x => x.trim()).filter(Boolean).slice(-8).join('\n')
+      ok({ ok: false, why: `${cmd} stopped (${signal ?? code})${last ? `:\n${last}` : ''}` })
+    })
+  })
+  return {
+    done,
+    stop() {
+      if (p.exitCode !== null || !p.pid) return
+      try {
+        // the whole tree: npx and a shell start the real renderer as their child
+        if (win) spawn('taskkill', ['/pid', String(p.pid), '/T', '/F'], { windowsHide: true })
+        else process.kill(-p.pid, 'SIGTERM')
+      } catch {
+        p.kill()
+      }
+    }
+  }
+}
+
+/** The last lines of a render's log, for the person and the agent. */
+export function logTail(log: string, lines = 20): string {
+  try {
+    return readFileSync(log, 'utf8').split(/\r?\n/).slice(-lines).join('\n').trim()
+  } catch {
+    return ''
+  }
+}

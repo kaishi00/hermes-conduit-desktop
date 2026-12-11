@@ -346,6 +346,20 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
         </button>
       </header>
       {v.problem ? <div className="problem">{v.problem}</div> : null}
+      {v.commands
+        .filter(c => c.allowed === null)
+        .map(c => (
+          <div key={c.key} className="problem ask-command" role="alert">
+            <div>
+              {t('{scenes} renders with a command on this computer. Run it?', { scenes: c.scenes.join(', ') })}
+              <code>{c.line}</code>
+            </div>
+            <button onClick={() => void host().act(v.id, { op: 'command', key: c.key, allow: true })}>{t('Run it')}</button>
+            <button className="ghost" onClick={() => void host().act(v.id, { op: 'command', key: c.key, allow: false })}>
+              {t('Don’t run')}
+            </button>
+          </div>
+        ))}
       {setup || (empty && shown !== 'board') ? <SceneSetup v={v} /> : null}
       <main>
         {shown === 'board' ? (

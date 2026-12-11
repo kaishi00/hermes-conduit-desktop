@@ -62938,5 +62938,50 @@
     "tr": "{n} kopya",
     "zh-Hans": "{n} 个副本",
     "zh-Hant": "{n} 個副本"
+  },
+  "{scenes} renders with a command on this computer. Run it?": {
+    "de": "{scenes} wird mit einem Befehl auf diesem Computer gerendert. Ausführen?",
+    "es": "{scenes} se renderiza con un comando en este ordenador. ¿Ejecutarlo?",
+    "fr": "{scenes} est rendu par une commande sur cet ordinateur. L’exécuter ?",
+    "id": "{scenes} dirender dengan perintah di komputer ini. Jalankan?",
+    "it": "{scenes} viene renderizzato con un comando su questo computer. Eseguirlo?",
+    "ja": "{scenes} はこのコンピュータ上のコマンドでレンダリングされます。実行しますか？",
+    "ko": "{scenes}은(는) 이 컴퓨터에서 명령으로 렌더링됩니다. 실행할까요?",
+    "pl": "{scenes} jest renderowane poleceniem na tym komputerze. Uruchomić?",
+    "pt-BR": "{scenes} é renderizado com um comando neste computador. Executar?",
+    "ru": "{scenes} рендерится командой на этом компьютере. Запустить?",
+    "tr": "{scenes} bu bilgisayarda bir komutla işleniyor. Çalıştırılsın mı?",
+    "zh-Hans": "{scenes} 由这台电脑上的一条命令渲染。要运行吗？",
+    "zh-Hant": "{scenes} 由這台電腦上的一條指令算繪。要執行嗎？"
+  },
+  "Run it": {
+    "de": "Ausführen",
+    "es": "Ejecutar",
+    "fr": "L’exécuter",
+    "id": "Jalankan",
+    "it": "Esegui",
+    "ja": "実行する",
+    "ko": "실행",
+    "pl": "Uruchom",
+    "pt-BR": "Executar",
+    "ru": "Запустить",
+    "tr": "Çalıştır",
+    "zh-Hans": "运行",
+    "zh-Hant": "執行"
+  },
+  "Don’t run": {
+    "de": "Nicht ausführen",
+    "es": "No ejecutar",
+    "fr": "Ne pas l’exécuter",
+    "id": "Jangan jalankan",
+    "it": "Non eseguire",
+    "ja": "実行しない",
+    "ko": "실행 안 함",
+    "pl": "Nie uruchamiaj",
+    "pt-BR": "Não executar",
+    "ru": "Не запускать",
+    "tr": "Çalıştırma",
+    "zh-Hans": "不运行",
+    "zh-Hant": "不執行"
   }
 }
