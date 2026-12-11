@@ -10,7 +10,7 @@ import { dataUrlBlob, type CallPicture, type PictureKind, type PictureNote } fro
 import { modelFrame, stageFile } from '../state/picture'
 import { archiveClassicChat, tagVoiceSession } from '../state/voiceList'
 import { useCallPresence } from '../state/rings'
-import { lastReplyOf } from '../state/transcriptReads'
+import { lastFailureOf, lastReplyOf } from '../state/transcriptReads'
 import { SEND_REFUSED } from '../state/slash'
 import { TranscriptStore, useTranscriptValue } from '../state/transcriptStore'
 import { emptyTranscript, type TranscriptItem } from '../state/transcript'
@@ -83,8 +83,11 @@ export interface ChatCallState {
   nextMode: VoiceMode
   /** Starts a call in the mode Settings > Voice has, or ends the one running. */
   toggle: () => void
-  /** Starts a call in the mode Settings > Voice has (a wake phrase, a ring answered: its id goes with the call's save). */
-  start: (ringId?: string) => void
+  /**
+   * Starts a call in the mode Settings > Voice has (a wake phrase, a ring answered: its id goes with the call's save).
+   * `scheduled`: the ring came from a scheduled job's run, whose chat takes no messages (hermes-conduit issue 4376).
+   */
+  start: (ringId?: string, scheduled?: boolean) => void
   end: () => void
   /** A saved call's Resume: a live call in its chat that continues it, on the mode picked now. */
   resume: (callId: string, call: CallTranscript) => void
@@ -119,10 +122,14 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
   const [resume, setResume] = useState<CallResume | null>(null)
   // The ring of a call from Hermes this call answers: its save hands the chat what was said (notifier#1205).
   const [ringId, setRingId] = useState<string | null>(null)
+  // That ring came from a scheduled job's run: the run's chat takes no messages, so the call runs its requests in
+  // a new chat of its own and is kept there (hermes-conduit issue 4376).
+  const [scheduled, setScheduled] = useState(false)
   useEffect(() => {
     if (calling) return
     setResume(null)
     setRingId(null)
+    setScheduled(false)
   }, [calling])
   // The mode is set with the call, never a render later: a Classic call drawn first would open the microphone.
   // A long chat's call runs its requests in a side chat, the chat staying its home (notifier issue 1247): asked
@@ -144,17 +151,35 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
   const sideTurnsNow = useRef(0)
   const sideWasRunning = useRef(false)
   const sideDecision = useRef<{ token: object; decided: Promise<boolean> } | null>(null)
+  // The side chat is the call's own chat, not a job under its home: a scheduled run's call, whose run takes no
+  // messages. It is neither filed under the run nor recapped to it, and the call is saved with it.
+  const [sideOwn, setSideOwn] = useState(false)
+  const sideOwnNow = useRef(false)
   // The home's latest turns, for the side chat's first request; emptied once sent.
   const sideContext = useRef('')
   const sideTitle = useRef('')
+  // The home whose turns the first request still owes, read again at the send when the home had none loaded yet
+  // (a scheduled run's chat answered from a ring is usually still loading as the call starts).
+  const sideContextHome = useRef<string | null>(null)
+  const drawnChat = useRef(chatId)
+  drawnChat.current = chatId
   // The side chat's id and whether it is on, for a callback a call was first drawn with (onLeft).
   const sideNow = useRef<{ side: object | null; id: string | null }>({ side: null, id: null })
   sideNow.current = { side, id: sideId }
   // Asked as the call starts, and answered once the call's own chat is drawn: a call started in another
   // chat sets its target in the same click, so this render's options may still be the last call's.
-  const [sideAsk, setSideAsk] = useState<{ token: object; mode: VoiceMode; ring?: string | null; resume: boolean; answer: (on: boolean) => void } | null>(null)
-  const decideSideChat = (mode: VoiceMode, ring?: string | null, resume = false) => {
+  const [sideAsk, setSideAsk] = useState<{
+    token: object
+    mode: VoiceMode
+    ring?: string | null
+    resume: boolean
+    scheduled: boolean
+    answer: (on: boolean) => void
+  } | null>(null)
+  const decideSideChat = (mode: VoiceMode, ring?: string | null, resume = false, fromRun = false) => {
     setSide(null)
+    setSideOwn(false)
+    sideOwnNow.current = false
     setSideId(null)
     setSideData(null)
     setSideTurnsDone(0)
@@ -162,6 +187,7 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
     sideWasRunning.current = false
     sideContext.current = ''
     sideTitle.current = ''
+    sideContextHome.current = null
     // What an earlier side chat call left for its side chat can't follow this call: say so, as a send it didn't take.
     if (leftNow.current && sideNow.current.side && leftNow.current.chatId === sideNow.current.id) {
       leftNow.current = null
@@ -176,29 +202,41 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
       // A call that ended before the answer came keeps what it left with the chat.
       if (!on || !callChat.current.calling) return false
       setSide(token)
+      setSideOwn(sideOwnNow.current)
       return true
     })
     // A request waits for the answer, so none goes to the chat before it.
     sideDecision.current = { token, decided }
     setDeciding(true)
-    setSideAsk({ token, mode, ring, resume, answer })
+    setSideAsk({ token, mode, ring, resume, scheduled: fromRun, answer })
   }
   useEffect(() => {
     if (!sideAsk) return
-    const { token, mode, ring, resume, answer } = sideAsk
+    const { token, mode, ring, resume, scheduled: fromRun, answer } = sideAsk
     if (sideDecision.current?.token !== token) return answer(false)
+    // A scheduled run's call, in any mode and on any host: the run refuses every message, so its requests always
+    // run in a new chat, seeded with the run's latest turns (hermes-conduit issue 4376).
+    if (fromRun && chatId) {
+      sideContext.current = homeLines(turnsOf(store.get().items))
+      sideContextHome.current = chatId
+      sideTitle.current = title ?? ''
+      sideOwnNow.current = true
+      return answer(true)
+    }
     if (!isLive(mode) || ring || !chatId) return answer(false)
     sideContext.current = homeLines(turnsOf(store.get().items))
+    sideContextHome.current = chatId
     sideTitle.current = title ?? ''
     // A resumed call asks for the capability that recaps its new turns to its
     // home; a host without it keeps the call in the chat.
     void callWantsSideChat(profile, chatId, context, undefined, resume).then(answer, () => answer(false))
   }, [sideAsk])
-  const start = (ring?: string) => {
+  const start = (ring?: string, fromRun = false) => {
     const mode = voiceMode()
     setCallMode(mode)
     setRingId(ring || null)
-    decideSideChat(mode, ring)
+    setScheduled(!!ring && fromRun)
+    decideSideChat(mode, ring, false, !!ring && fromRun)
     setCalling(true)
   }
   const toggle = () => {
@@ -209,6 +247,7 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
     }
     setResume(null)
     setRingId(null)
+    setScheduled(false)
     setCalling(!calling)
   }
   const resumeCall = (callId: string, call: CallTranscript) => {
@@ -259,14 +298,22 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
       data = sideDataRef.current
     }
     if (!data) return false
-    const first = sideContext.current
+    // The home was still loading when the call started: its turns, read now, while it is still the chat drawn.
+    const home = sideContextHome.current
+    const first = sideContext.current || (home && drawnChat.current === home ? homeLines(turnsOf(store.get().items)) : '')
     sideContext.current = ''
-    const sent = await data.send(sideChatWords(words) + sideChatContextBlock(first, sideTitle.current), attachments, { takeOver: true, spoken: true }).catch(() => false as const)
-    if (sent === false && first) sideContext.current = first
+    sideContextHome.current = null
+    const own = sideOwnNow.current
+    const sent = await data.send(sideChatWords(words) + sideChatContextBlock(first, sideTitle.current, own), attachments, { takeOver: true, spoken: true }).catch(() => false as const)
+    if (sent === false && first) {
+      sideContext.current = first
+      sideContextHome.current = home
+    }
     if (typeof sent === 'string' && sideDecision.current === decision) {
       setSideId(sent)
-      // One of the call's jobs, filed under the chat it started from, as the phone files it.
-      void tagVoiceSession(profile, sent, 'job', chatId).catch(() => undefined)
+      // One of the call's jobs, filed under the chat it started from, as the phone files it. A scheduled run's
+      // call keeps its new chat as its own, a chat like any other, never archived as a job.
+      if (!own) void tagVoiceSession(profile, sent, 'job', chatId).catch(() => undefined)
     }
     return sent
   }
@@ -278,8 +325,8 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
     setResume(null)
     setCallMode(mode)
     // Classic stays in the chat; another live mode asks afresh, with a side chat of its own (a ring's stays in
-    // the chat).
-    decideSideChat(mode, ringId)
+    // the chat; a scheduled run's call takes a new chat in any mode).
+    decideSideChat(mode, ringId, false, scheduled)
   }
   const choices = useVoiceModeChoices(connected && options.showVoiceModePicker !== false ? host : undefined, profile)
   const modeMenu = <VoiceModeCapsule mode={callMode} choices={choices} onPick={switchMode} />
@@ -456,6 +503,10 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
   const sideItems = useTranscriptValue(sideStore, state => (calling && side ? state.items : null)) ?? NO_ITEMS
   const sideReply = useTranscriptValue(sideStore, state => (calling && side ? lastReplyOf(state.items) : null))
   const lastReply = side ? sideReply : homeReply
+  // Why the request's turn failed, when it gave no reply: the call tells it rather than waiting (hermes-conduit issue 4376).
+  const homeFailure = useTranscriptValue(store, state => (calling && !side ? lastFailureOf(state.items) : null))
+  const sideFailure = useTranscriptValue(sideStore, state => (calling && side ? lastFailureOf(state.items) : null))
+  const lastFailure = side ? sideFailure : homeFailure
 
   leftNow.current = left
   // A call hands them over as it unmounts, with the callback it was first drawn with, so its chat is
@@ -514,24 +565,28 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
       pictureControls,
       pictureNote,
       profile,
-      chatId,
+      // A scheduled run's call is saved with its own chat once its first request made it, and nothing is recapped
+      // to the run, which takes no messages.
+      chatId: side && sideOwn && sideId ? sideId : chatId,
       items: side ? sideItems : items,
       seed: side ? items : undefined,
-      sideChatId: side ? sideId : null,
+      sideChatId: side && !sideOwn ? sideId : null,
       requestChatId: side ? sideId : deciding ? null : chatId,
       onSay: callSay,
       running: side ? sideRunning : running,
       turnsDone: side ? sideTurnsDone : turnsDone,
       lastReply,
+      lastFailure,
       onEnd: end,
       onLeft: callLeft,
       onClassic: () => {
         setCallMode('classic')
-        decideSideChat('classic')
+        decideSideChat('classic', null, false, scheduled)
       },
       requests,
       resume: resume ?? undefined,
-      ringId
+      // A scheduled run takes no hand-off of what was said: the call is its own chat's.
+      ringId: scheduled ? null : ringId
     }
     // The side chat, kept live while the call runs: its session, transcript and send (CallChatBridge).
     const sideBridge =
@@ -567,10 +622,10 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
         pictureControls={pictureControls}
         profile={profile}
         onSay={callSay}
-        running={running}
-        turnsDone={turnsDone}
+        running={side ? sideRunning : running}
+        turnsDone={side ? sideTurnsDone : turnsDone}
         lastReply={lastReply}
-        onStop={onStop}
+        onStop={side ? () => sideData?.stop() : onStop}
         onEnd={end}
       />
     ) : null

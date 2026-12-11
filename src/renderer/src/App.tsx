@@ -1284,14 +1284,17 @@ function Shell({
     botChat: selected.botChat === true || !!openBotChat,
     ...(selected.id ? {} : { draft: selected.draft })
   })
-  /** Starts a call in the chat on screen, keeping that chat as the call's own; `ringId` when it answers Hermes' call. */
-  const startCallHere = (ringId?: string) => {
+  /**
+   * Starts a call in the chat on screen, keeping that chat as the call's own; `ringId` when it answers Hermes' call,
+   * `scheduled` when a scheduled job's run placed it (its requests then run in a new chat; hermes-conduit issue 4376).
+   */
+  const startCallHere = (ringId?: string, scheduled = false) => {
     if (!connected || chatCall.calling) return
     setCallTurnsDone(0)
     callWasRunning.current = false
     setBridgeCall(null)
     setCallTarget(callTargetForSelection())
-    chatCall.start(ringId)
+    chatCall.start(ringId, scheduled)
   }
   /** Brings the call's chat back on screen, from wherever the reader went. */
   const openCallChat = () => {
@@ -1447,12 +1450,12 @@ function Shell({
   // CallChatBridge while that chat is off screen; only End call, another bot's
   // dashboard or quitting the app ends it.
   // A call from Hermes answered here: its chat opens, then the call starts in it.
-  const answeredCall = useRef<{ id: string; ring: string } | null>(null)
+  const answeredCall = useRef<{ id: string; ring: string; scheduled: boolean } | null>(null)
   useEffect(() => {
     const answered = answeredCall.current
     if (!answered || answered.id !== selected.id || section !== 'chats') return
     answeredCall.current = null
-    startCallHere(answered.ring)
+    startCallHere(answered.ring, answered.scheduled)
   }, [selected.id, selected.profile, section])
   // Edit Bot closes when another section opens.
   /** Edit profile from Settings or the profile strip: the section to go back to, and a switch to Bots that keeps the editor. */
@@ -3638,11 +3641,11 @@ function Shell({
     const profile = known?.profile ?? call.profile
     if (selected.id === id && section === 'chats' && (selected.profile ?? '') === (profile ?? '')) {
       if (!calling) {
-        startCallHere(call.id)
+        startCallHere(call.id, call.scheduled)
       }
       return
     }
-    answeredCall.current = { id, ring: call.id }
+    answeredCall.current = { id, ring: call.id, scheduled: call.scheduled }
     setSelected({ id, profile, title: known?.title ?? call.title })
     setSection('chats')
   }
