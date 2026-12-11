@@ -58,4 +58,29 @@ describe('a stretch not in the Cut, picked from its chip', () => {
     expect(head()).toBe('20.000%')
     expect(range()?.width).toBe('60.000%')
   })
+
+  // Both clicks land before React commits, so the long source's pick is still waiting when the
+  // short one is clicked: the latest click wins, and the waiting pick is dropped rather than applied
+  // the next time that source is shown (desktop#1622).
+  it('two chips in one go: the latest click wins, and the earlier pick is not applied later', async () => {
+    await draw()
+    act(() => {
+      chip('long.mp4').click()
+      chip('short.mp4').click()
+    })
+    await settle()
+    // the short stretch is placed at once, on the source already shown
+    expect(head()).toBe('20.000%')
+    expect(range()?.width).toBe('60.000%')
+    // ...and the long source's pick went with the click that replaced it: showing that source later places nothing
+    const select = element.querySelector('select') as HTMLSelectElement
+    act(() => {
+      select.value = 'long.mp4'
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    await settle()
+    expect((element.querySelector('select') as HTMLSelectElement).value).toBe('long.mp4')
+    expect(range()).toBeUndefined()
+    expect(head()).toBe('0.000%')
+  })
 })
