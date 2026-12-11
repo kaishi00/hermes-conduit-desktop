@@ -1327,11 +1327,26 @@ describe('a note made before the Cut had a rate', () => {
   }, 40_000)
 
   it('names a Cut that is not made yet as not assembled, not as an unknown one', async () => {
+    // without FFmpeg the Cut can never assemble, so the tool is what to name
     const { p } = production()
-    await expect(p.framesFor({ at_s: [0] })).rejects.toThrow("the Working Cut isn't assembled yet")
-    await expect(p.framesFor({ cut: 'approved', at_s: [0] })).rejects.toThrow("the Approved Cut isn't assembled yet")
+    await expect(p.framesFor({ at_s: [0] })).rejects.toThrow('Studio needs FFmpeg for that')
+    const made = production(undefined, { tools: true }).p
+    await expect(made.framesFor({ at_s: [0] })).rejects.toThrow("the Working Cut isn't assembled yet")
+    await expect(made.framesFor({ cut: 'approved', at_s: [0] })).rejects.toThrow("the Approved Cut isn't assembled yet")
     // a pass that was never saved is still an unknown name
-    await expect(p.framesFor({ cut: 'take 3', at_s: [0] })).rejects.toThrow(/no Cut called take 3/)
+    await expect(made.framesFor({ cut: 'take 3', at_s: [0] })).rejects.toThrow(/no Cut called take 3/)
+  })
+
+  it('counts a stage note at the production’s rate, not at 30', async () => {
+    const { p } = production()
+    p.setStage({ scene: 'intro', dur: 5 })
+    p.setPlanFrom({ rate: 24 }, { files: true, by: 'Tester' })
+    const a = p.join({ kind: 'mcp', name: 'Tester' })
+    await p.addChange({ where: 'stage', t: 1.5, text: 'Bigger', now: true, to: a.id })
+    const n = p.openNotes(a.id).notes[0] as Record<string, any>
+    // no Cut frames on it: its seconds are scene seconds, and the scene renders at the production's rate
+    expect(n.cut_frames).toBeUndefined()
+    expect(n.frame).toBe(36)
   })
 })
 

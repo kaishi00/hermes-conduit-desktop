@@ -1217,7 +1217,11 @@ export class Production extends EventEmitter {
     const c = pass ?? this.cutById(id)
     const name = this.cutName(pass ? pass.id : id)
     // a Working or Approved Cut that isn't made yet isn't an unknown name: it just isn't assembled
-    if (!c && (id === 'working' || id === 'approved')) throw new Error(`${name} isn't assembled yet`)
+    if (!c && (id === 'working' || id === 'approved')) {
+      // without FFmpeg it could never assemble, so the tool is the blocker, not the waiting
+      if (!this.deps.tools()) throw new Error('Studio needs FFmpeg for that')
+      throw new Error(`${name} isn't assembled yet`)
+    }
     if (!c) throw new Error(`no Cut called ${id}: working, approved, or a saved pass by its name`)
     const tools = this.deps.tools()
     if (!tools) throw new Error('Studio needs FFmpeg for that')
@@ -1715,7 +1719,8 @@ export class Production extends EventEmitter {
         scene: n.scene,
         scene_version_seen: n.sceneVersion,
         time_s: n.t,
-        frame: n.t != null ? Math.round(n.t * (n.fps ?? STUDIO_FPS)) : undefined,
+        // a Cut note with no `fps` was assembled at 30; a stage note's seconds are the production's, as it renders
+        frame: n.t != null ? Math.round(n.t * (n.fps ?? (n.cutFrames ? STUDIO_FPS : this.fps()))) : undefined,
         track: n.track,
         cut_frames: n.cutFrames,
         ...(n.cutFrames ? { cut_fps: n.fps ?? STUDIO_FPS } : {}),
