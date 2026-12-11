@@ -56,8 +56,14 @@ describe('a sent message’s file chip opens what was sent', () => {
     const stored = await chip({ kind: 'file', value: `/home/me/.hermes/uploads/${PASTE}` })
     act(() => stored.host.querySelector<HTMLButtonElement>('button.chip')!.click())
     await settle()
-    expect(calls).toHaveLength(1)
-    expect(String(calls[0][2])).toContain(encodeURIComponent(`/home/me/.hermes/uploads/${PASTE}`))
+    // The words by its path, and the plugin's capabilities read that decides the header's Edit (issue 1627).
+    const paths = calls.map(call => String(call[2]))
+    expect(calls).toHaveLength(2)
+    const read = paths.filter(path => path.includes('/api/fs/read-text'))
+    expect(read).toHaveLength(1)
+    expect(read[0]).toContain(encodeURIComponent(`/home/me/.hermes/uploads/${PASTE}`))
+    expect(paths.filter(path => path.startsWith('/api/plugins/conduit_push/capabilities'))).toHaveLength(1)
+    // That answer serves no `workspace-files`, so no Edit.
     expect([...document.body.querySelectorAll('.file-viewer button')].map(b => b.textContent)).toEqual(['Download', 'Done'])
     act(() => stored.root.unmount())
     const bare = await chip({ kind: 'file', value: 'notes.txt' })
