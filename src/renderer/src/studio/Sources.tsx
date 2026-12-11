@@ -241,7 +241,10 @@ export function Sources({ v, scene, to }: { v: StudioView; scene: string | null;
                 setChosen(u.src.file === followed?.file ? null : u.src.file)
                 setTimeout(() => {
                   setRng({ a: u.a, b: u.b })
-                  seek(u.a)
+                  // the source it names, not the one shown when it was clicked: its own length bounds the seek
+                  const sec = Math.max(0, Math.min(u.src.seconds ?? u.a, u.a))
+                  if (media.current) media.current.currentTime = sec
+                  setAt(sec)
                 }, 60)
               }}
             >
