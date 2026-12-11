@@ -127,14 +127,14 @@ export function FileViewer({ file, name, onClose }: { file: ViewedFile; name: st
       window.clearTimeout(timer)
     }
   }, [editHere, profile])
-  // Another file, or another reading of this one: its words, not the last one's edits.
+  // Another file, another profile or another reading of this one: its words, not the last one's edits.
   useEffect(() => {
     setDraft(null)
     setVersion(undefined)
     setNote(null)
     savingRef.current = false
     setSaving(false)
-  }, [path, reading])
+  }, [path, profile, reading])
   useEffect(() => {
     let live = true
     setShown(null)

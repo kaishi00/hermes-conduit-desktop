@@ -73,25 +73,27 @@ const settle = () =>
     for (let i = 0; i < 6; i++) await new Promise(resolve => setTimeout(resolve, 0))
   })
 
-const mount = async (file: { path: string }) => {
+const mount = async (file: { path: string; profile?: string }) => {
   const path = '../src/renderer/src/components/FileViewer.tsx'
   const { FileViewer } = (await import(/* @vite-ignore */ path)) as { FileViewer: unknown }
   const host = document.createElement('div')
   document.body.append(host)
   const root = createRoot(host)
   const closed = vi.fn()
-  act(() =>
-    root.render(
-      createElement(FileViewer as never, {
-        file: { path: file.path, profile: undefined, saving: false, onDownload: () => {} },
-        name: file.path.split('/').pop()!,
-        onClose: closed
-      } as never)
+  const draw = (profile?: string) =>
+    act(() =>
+      root.render(
+        createElement(FileViewer as never, {
+          file: { path: file.path, profile, saving: false, onDownload: () => {} },
+          name: file.path.split('/').pop()!,
+          onClose: closed
+        } as never)
+      )
     )
-  )
+  draw(file.profile)
   await settle()
   const button = (text: string) => [...document.body.querySelectorAll('button')].find(b => b.textContent === text) as HTMLButtonElement | undefined
-  return { host, root, button, closed }
+  return { host, root, button, closed, draw: async (profile?: string) => { draw(profile); await settle() } }
 }
 
 describe('a text file the card opens, edited in the viewer (issue 1627)', () => {
@@ -208,6 +210,16 @@ describe('a text file the card opens, edited in the viewer (issue 1627)', () => 
     act(() => button('Done')!.click())
     await settle()
     expect(closed).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves the editor for a profile change, as the text is read again for that profile', async () => {
+    const { button, draw } = await mount({ path: '/r/notes.txt', profile: 'one' })
+    act(() => button('Edit')!.click())
+    await settle()
+    expect(document.body.querySelector('.ws-editor')).not.toBeNull()
+    await draw('two')
+    expect(document.body.querySelector('.ws-editor')).toBeNull()
+    expect(button('Edit')).toBeTruthy()
   })
 
   it('offers no Edit when the plugin does not save files, and none for a configuration file', async () => {
