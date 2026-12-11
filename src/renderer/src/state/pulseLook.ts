@@ -253,7 +253,7 @@ export function statusTitle(state: LookState): string {
 
 /**
  * One line of the morning brief: its words and, when it is about one remembered item (plugin
- * 0.251.0), that item, which the line offers Done and Not now on (POST /pulse/brief_line), and how
+ * 0.252.0), that item, which the line offers Done and Not now on (POST /pulse/brief_line), and how
  * it stands: done here, done elsewhere (a chat, its card), or put off a week.
  */
 export interface BriefLine {

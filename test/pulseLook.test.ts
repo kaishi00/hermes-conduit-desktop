@@ -24,7 +24,7 @@ describe('Pulse looks', () => {
     })
     expect(parseLook(null)).toBeNull()
   })
-  it("reads which remembered item each brief line names, and how it stands (plugin 0.251.0)", () => {
+  it("reads which remembered item each brief line names, and how it stands (plugin 0.252.0)", () => {
     const body = parseLook({
       shape: 'brief',
       facts: {

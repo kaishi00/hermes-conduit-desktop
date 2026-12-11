@@ -184,7 +184,7 @@ export function PulseDateColumn({ day }: { day: Date }) {
 
 /**
  * The morning brief in its parts (0.150.0): its summary, what's on today and still open, each
- * counted, and how many held cards it brought. A line about one remembered item (plugin 0.251.0)
+ * counted, and how many held cards it brought. A line about one remembered item (plugin 0.252.0)
  * has Done, its round button, and Not now, which keeps the item out of the brief and the report
  * for a week; each takes Undo (the button again, or Put back). `onMark` is left out where the lines
  * can't be marked.
