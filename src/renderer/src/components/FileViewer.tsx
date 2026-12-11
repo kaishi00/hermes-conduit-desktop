@@ -113,7 +113,7 @@ export function FileViewer({ file, name, onClose }: { file: ViewedFile; name: st
     // An ask that couldn't tell (a timeout, a restart just after an update) is asked again, as Artifacts' is.
     const status = profile && profile !== 'default' ? `${STATUS_PATH}?profile=${encodeURIComponent(profile)}` : STATUS_PATH
     const read = (attempt: number) =>
-      void askPluginStatus(() => gateway.http('GET', status)).then(answer => {
+      void askPluginStatus(() => gateway.http('GET', status, undefined, 8_000)).then(answer => {
         if (!live) return
         if (answer === null && attempt < 2) {
           timer = window.setTimeout(() => read(attempt + 1), askAgainMs(attempt))
@@ -225,8 +225,8 @@ export function FileViewer({ file, name, onClose }: { file: ViewedFile; name: st
     if (asking.current) return
     const typed = draftRef.current
     const read = shown && 'text' in shown ? shown.text : null
-    // A save already sent keeps the words it carries.
-    if (typed !== null && typed !== read && !savingRef.current && !(await askOnce(t('Discard unsaved changes?')))) return
+    // A save already sent carries only the words it captured, so words typed since then still need the question.
+    if (typed !== null && typed !== read && !(await askOnce(t('Discard unsaved changes?')))) return
     setDraft(null)
     onClose()
   }, [shown, onClose])

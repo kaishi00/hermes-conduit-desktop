@@ -163,6 +163,29 @@ describe('a text file the card opens, edited in the viewer (issue 1627)', () => 
     expect(editor!.value).toBe('first line, corrected while saving')
   })
 
+  it('asks before Done while a save is still running, since the words typed after it began are not in it', async () => {
+    state.hold = true
+    const { button, closed } = await mount({ path: '/r/notes.txt' })
+    act(() => button('Edit')!.click())
+    await settle()
+    act(() => button('Save')!.click())
+    await settle()
+    const editor = document.body.querySelector('.ws-editor') as HTMLTextAreaElement
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!
+      setter.call(editor, 'typed after the save began')
+      editor.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await settle()
+    state.answer = false
+    act(() => button('Done')!.click())
+    await settle()
+    expect(state.asked).toEqual(['Discard unsaved changes?'])
+    expect(closed).not.toHaveBeenCalled()
+    act(() => state.release!())
+    await settle()
+  })
+
   it('asks before Done throws away the words typed here, and keeps the viewer open when told no', async () => {
     const { button, closed } = await mount({ path: '/r/notes.txt' })
     act(() => button('Edit')!.click())
