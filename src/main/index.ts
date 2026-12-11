@@ -1034,7 +1034,8 @@ function registerIpc(): void {
     typeof id === 'string' && note && typeof note === 'object' ? studioBesideNote(id, note as { frame: number; text: string; host: string; profile: string }) : { ok: false, why: 'bad note' }
   )
   onStudioBesideChanged(id => {
-    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.studioBesideChanged, id)
+    // every window running the Shell has the side panel (the main window and the dashboard windows)
+    send(IPC.studioBesideChanged, id)
   })
   onStudioAsksSettings(() => {
     showWindow()

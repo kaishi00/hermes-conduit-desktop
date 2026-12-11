@@ -22,7 +22,7 @@ export function StudioApp() {
     setId(next)
   }
   useEffect(() => host().onShow?.(next => open(next)), [])
-  return id ? <Production id={id} onHome={() => open(null)} /> : <Home onOpen={open} />
+  return id ? <Production key={id} id={id} onHome={() => open(null)} /> : <Home onOpen={open} />
 }
 
 function ConnectAgent({ id }: { id?: string }) {

@@ -248,7 +248,12 @@ export async function studioBesideNote(id: string, note: { frame: number; text: 
   const text = String(note.text ?? '').trim().slice(0, 4000)
   if (!text) return { ok: false, why: 'Say what should change.' }
   const to = p.hermesAgent(String(note.host), String(note.profile || 'default'))?.id
-  await act(id, { op: 'change', where: 'cut', cut: 'working', frame: Math.max(0, Math.floor(Number(note.frame) || 0)), text, now: true, to })
+  try {
+    await act(id, { op: 'change', where: 'cut', cut: 'working', frame: Math.max(0, Math.floor(Number(note.frame) || 0)), text, now: true, to })
+  } catch (e) {
+    // the frame couldn't be read (FFmpeg gone, the Cut's file unreadable): say so where the note was typed
+    return { ok: false, why: (e as Error).message }
+  }
   return { ok: true }
 }
 
@@ -486,6 +491,8 @@ function registerStudioIpc(): void {
   ipcMain.handle(STUDIO_IPC.open, (e, id: string) => (live(e) ? (byId(id)?.id ?? null) : null))
   ipcMain.handle(STUDIO_IPC.forget, (e, id: string) => {
     if (!live(e)) return
+    // a Codex Studio started for it stops too; its thread stays in the folder for a later resume
+    codex?.stop(id)
     productions.get(id)?.close()
     productions.delete(id)
     writeRegistry(readRegistry().filter(x => x.id !== id))

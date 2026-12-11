@@ -52,6 +52,11 @@ export function StudioPanel({ view, host, profile, tabs, onClose }: { view: Stud
   const [frame, setFrame] = useState(0)
   const [text, setText] = useState('')
   const [said, setSaid] = useState<string | null>(null)
+  // another bot's production: nothing said about the last one stays
+  useEffect(() => {
+    setSaid(null)
+    setFrame(0)
+  }, [view.id])
   const cut = view.cuts.working
   const src = cutFileUrl(view, cut)
   // a new Working Cut keeps the place on screen
@@ -64,12 +69,13 @@ export function StudioPanel({ view, host, profile, tabs, onClose }: { view: Stud
     el.addEventListener('loadedmetadata', () => (el.currentTime = Math.min(at, el.duration || at)), { once: true })
   }, [src])
   const item = cut?.items.length ? cut.items[Math.max(0, (cut.starts ?? []).findLastIndex(s => s <= frame))] : undefined
-  const unsent = view.changes.length
+  // drafts the person hasn't sent yet (not pins, parked looks or what went already), as the Studio window counts them
+  const unsent = view.changes.filter(c => c.kind === 'change' && c.status !== 'sent').length
   const open = view.notes.filter(n => n.status !== 'done').length
   const send = async () => {
     const words = text.trim()
     if (!words) return
-    const r = await window.conduit.studioBesideNote(view.id, { frame, text: words, host, profile })
+    const r = await window.conduit.studioBesideNote(view.id, { frame, text: words, host, profile }).catch((e: Error) => ({ ok: false, why: e.message }))
     if (r.ok) {
       setText('')
       setSaid(t('Sent with the frame at {time} s.', { time: (frame / STUDIO_FPS).toFixed(2) }))
