@@ -153,8 +153,8 @@ export function Side({ v, to, onTo, onJump, onAgents }: { v: StudioView; to: str
               <div className="ended">
                 <span className="dim small">{t('Ended:')}</span>
                 {gone.map(a => (
-                  <span key={a.id} className="chip">
-                    {a.name}
+                  <span key={a.id} className="chip" title={a.name}>
+                    <span className="name">{a.name}</span>
                     <button className="x" title={t('forget')} aria-label={`${t('forget')} ${a.name}`} onClick={() => act({ op: 'forget-agent', agent: a.id })}>
                       ×
                     </button>

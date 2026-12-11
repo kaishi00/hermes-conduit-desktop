@@ -219,9 +219,18 @@ function startRemote(title: string): Production {
   return startProduction(folder, title.slice(0, 120))
 }
 
-/** The installed app on the data folder it always uses: no --user-data-dir, not a dev run (devProfile.ts). */
-export function onDefaultDataFolder(): boolean {
-  return app.isPackaged && !app.commandLine.hasSwitch('user-data-dir')
+/**
+ * Whether the config can leave the data file out: the installed app on the data folder it always uses (no
+ * --user-data-dir, not a dev run, devProfile.ts), and the home folder's copy written and naming this Conduit (a
+ * locked-down home may refuse it, and then the config names the data file as before).
+ */
+export function foundThroughHome(): boolean {
+  if (!app.isPackaged || app.commandLine.hasSwitch('user-data-dir')) return false
+  try {
+    return (JSON.parse(readFileSync(homeEndpointFile(), 'utf8')) as { pid?: number }).pid === process.pid
+  } catch {
+    return false
+  }
 }
 
 /** The MCP config an agent on this computer adds once to reach Studio; only Studio's own Codex names a production. */
@@ -235,9 +244,9 @@ export function mcpConfig(productionId?: string): object {
         args: [bridge],
         env: {
           ELECTRON_RUN_AS_NODE: '1',
-          // the installed app on its own data folder is found through the home folder's copy, so the config a
-          // person adds once names no data file; a dev run or another data folder names its own (and Studio's Codex)
-          ...(productionId || !onDefaultDataFolder() ? { STUDIO_ENDPOINT: endpointFile() } : {}),
+          // the installed app is found through the home folder's copy, so the config a person adds once names no
+          // data file; a dev run, another data folder or an unwritable home names its own (and Studio's Codex)
+          ...(productionId || !foundThroughHome() ? { STUDIO_ENDPOINT: endpointFile() } : {}),
           ...(productionId ? { STUDIO_PRODUCTION: productionId } : {})
         }
       }
