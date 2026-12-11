@@ -8,6 +8,8 @@ const state = vi.hoisted(() => ({
   texts: new Map<string, string>(),
   saves: [] as { path: string; content: string; expected_mtime?: number }[],
   saveCode: 0,
+  hold: false,
+  release: null as null | (() => void),
   asked: [] as string[],
   answer: true
 }))
@@ -31,6 +33,7 @@ vi.mock('../src/renderer/src/gateway', () => ({
         }
         const saved = body as { path: string; content: string; expected_mtime?: number }
         state.saves.push(saved)
+        if (state.hold) await new Promise<void>(resolve => (state.release = resolve))
         return { entry: { mtime: 2 } }
       }
       return {}
@@ -53,6 +56,8 @@ beforeEach(() => {
   state.texts = new Map([['/r/notes.txt', 'first line']])
   state.saves = []
   state.saveCode = 0
+  state.hold = false
+  state.release = null
   state.asked = []
   state.answer = true
   document.body.innerHTML = ''
@@ -130,6 +135,32 @@ describe('a text file the card opens, edited in the viewer (issue 1627)', () => 
     expect(state.asked[0]).toContain('Replace it with your changes?')
     expect(state.saves).toHaveLength(1)
     expect(state.saves[0].expected_mtime).toBeUndefined()
+  })
+
+  it('keeps the words typed while the save was running, as the Folder keeps them', async () => {
+    state.hold = true
+    const { button } = await mount({ path: '/r/notes.txt' })
+    act(() => button('Edit')!.click())
+    await settle()
+    const type = (text: string) => {
+      const editor = document.body.querySelector('.ws-editor') as HTMLTextAreaElement
+      act(() => {
+        const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!
+        setter.call(editor, text)
+        editor.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+    }
+    act(() => button('Save')!.click())
+    await settle()
+    type('first line, corrected while saving')
+    await settle()
+    act(() => state.release!())
+    await settle()
+
+    expect(state.saves.map(save => save.content)).toEqual(['first line'])
+    const editor = document.body.querySelector('.ws-editor') as HTMLTextAreaElement | null
+    expect(editor).not.toBeNull()
+    expect(editor!.value).toBe('first line, corrected while saving')
   })
 
   it('asks before Done throws away the words typed here, and keeps the viewer open when told no', async () => {

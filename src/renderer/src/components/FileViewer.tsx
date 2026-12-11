@@ -4,7 +4,7 @@ import { gateway } from '../gateway'
 import { isPagePath, stagedViewName, viewedType } from '@shared/viewFileRules'
 import { isPastedTextName, type StagedAttachment } from '../state/attachments'
 import { changePath, listPath, parseListing, parsePreview, readTextPath } from '../state/workspace'
-import { askPluginStatus, serves, STATUS_PATH } from '../state/plugin'
+import { askPluginStatus, askAgainMs, serves, STATUS_PATH } from '../state/plugin'
 import { WORKSPACE_FILES_CAPABILITY, canEditPath, editRoot, editVersion, isConfiguration } from '../state/artifactEditing'
 import { ask } from '../state/dialogs'
 import { Markdown } from './Markdown'
@@ -95,16 +95,36 @@ export function FileViewer({ file, name, onClose }: { file: ViewedFile; name: st
   const [note, setNote] = useState<string | null>(null)
   const draftRef = useRef(draft)
   draftRef.current = draft
+  /** One question at a time: a second Escape under an open ask leaves that ask to the dialog's own Escape. */
+  const asking = useRef(false)
+  const askOnce = async (question: string) => {
+    asking.current = true
+    try {
+      return await ask(question)
+    } finally {
+      asking.current = false
+    }
+  }
   // Whether this profile's plugin saves files (its workspace routes), for the header's Edit.
   useEffect(() => {
     if (!editHere) return
     let live = true
+    let timer = 0
+    // An ask that couldn't tell (a timeout, a restart just after an update) is asked again, as Artifacts' is.
     const status = profile && profile !== 'default' ? `${STATUS_PATH}?profile=${encodeURIComponent(profile)}` : STATUS_PATH
-    void askPluginStatus(() => gateway.http('GET', status)).then(answer => {
-      if (live && answer) setSavesFiles(serves(answer, [WORKSPACE_FILES_CAPABILITY]))
-    })
+    const read = (attempt: number) =>
+      void askPluginStatus(() => gateway.http('GET', status)).then(answer => {
+        if (!live) return
+        if (answer === null && attempt < 2) {
+          timer = window.setTimeout(() => read(attempt + 1), askAgainMs(attempt))
+          return
+        }
+        setSavesFiles(!!answer && serves(answer, [WORKSPACE_FILES_CAPABILITY]))
+      })
+    read(0)
     return () => {
       live = false
+      window.clearTimeout(timer)
     }
   }, [editHere, profile])
   // Another file, or another reading of this one: its words, not the last one's edits.
@@ -186,12 +206,13 @@ export function FileViewer({ file, name, onClose }: { file: ViewedFile; name: st
       const dated = typeof answer?.entry?.mtime === 'number' ? answer.entry.mtime * 1000 : undefined
       setVersion(dated ?? version)
       setShown({ text: content })
-      setDraft(null)
+      // Text typed while the save ran stays as changes on the saved file, as the Folder keeps it.
+      if (draftRef.current === content) setDraft(null)
     } catch (e) {
       const text = e instanceof Error ? e.message : String(e)
       savingRef.current = false
       setSaving(false)
-      if ((e as { code?: unknown }).code === 409 && (await ask(`${text}\n\n${t('Replace it with your changes?')}`))) return save(true)
+      if ((e as { code?: unknown }).code === 409 && (await askOnce(`${text}\n\n${t('Replace it with your changes?')}`))) return save(true)
       setNote(text)
       return
     }
@@ -200,9 +221,12 @@ export function FileViewer({ file, name, onClose }: { file: ViewedFile; name: st
   }
   /** Done and Escape, asking first when the words typed here would go. */
   const close = useCallback(async () => {
+    // An ask is up: Escape belongs to its dialog, which cancels it.
+    if (asking.current) return
     const typed = draftRef.current
     const read = shown && 'text' in shown ? shown.text : null
-    if (typed !== null && typed !== read && !(await ask(t('Discard unsaved changes?')))) return
+    // A save already sent keeps the words it carries.
+    if (typed !== null && typed !== read && !savingRef.current && !(await askOnce(t('Discard unsaved changes?')))) return
     setDraft(null)
     onClose()
   }, [shown, onClose])
@@ -232,6 +256,14 @@ export function FileViewer({ file, name, onClose }: { file: ViewedFile; name: st
             if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
               e.preventDefault()
               void save()
+            } else if (e.key === 'Tab') {
+              // The Folder editor's Tab: two spaces where the caret is, as code is indented.
+              e.preventDefault()
+              const el = e.currentTarget
+              const { selectionStart, selectionEnd } = el
+              const typed = draftRef.current ?? ''
+              setDraft(`${typed.slice(0, selectionStart)}  ${typed.slice(selectionEnd)}`)
+              requestAnimationFrame(() => el.setSelectionRange(selectionStart + 2, selectionStart + 2))
             }
           }}
         />
