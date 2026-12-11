@@ -90,7 +90,7 @@ const down = 'Conduit is not running, or its Studio is off. Ask the person to op
 // instead of waiting for Conduit to be opened.
 const SLOW = 'Conduit Studio took too long to answer; try again in a moment.'
 const away = { instructions: down, join: 'Join the Conduit Studio production (Conduit is not running right now).' }
-const busy = { instructions: SLOW, join: 'Join the Conduit Studio production (Studio took too long to answer; try again in a moment).' }
+const busy = { instructions: SLOW, join: `Join the Conduit Studio production (${SLOW.replace('Conduit Studio ', '')})` }
 
 /** Node's fetch rejects with the signal's TimeoutError; look down the cause chain too, in case a runtime wraps it. */
 function timedOut(err) {

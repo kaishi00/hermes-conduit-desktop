@@ -699,9 +699,12 @@ it('the bridge skips an address left by a Conduit that has quit and reaches the 
   try {
     expect(JSON.parse(readFileSync(join(home, '.conduit', 'studio-endpoint.json'), 'utf8'))).toEqual(JSON.parse(readFileSync(data, 'utf8')))
     type Answer = { tools?: { name: string; description: string }[]; instructions?: string }
-    const bridge = (endpoint: string, request: { method: string; params?: object }, env: Record<string, string> = {}) =>
+    const bridge = (endpoint: string | undefined, request: { method: string; params?: object }, env: Record<string, string> = {}) =>
       new Promise<Answer>((done, fail) => {
-        const child = spawn(process.execPath, [join(__dirname, '..', 'resources', 'studio-mcp.js')], { env: { ...process.env, HOME: home, USERPROFILE: home, STUDIO_ENDPOINT: endpoint, ...env }, stdio: ['pipe', 'pipe', 'inherit'] })
+        const spawnEnv: NodeJS.ProcessEnv = { ...process.env, HOME: home, USERPROFILE: home, ...env }
+        if (endpoint) spawnEnv.STUDIO_ENDPOINT = endpoint
+        else delete spawnEnv.STUDIO_ENDPOINT
+        const child = spawn(process.execPath, [join(__dirname, '..', 'resources', 'studio-mcp.js')], { env: spawnEnv, stdio: ['pipe', 'pipe', 'inherit'] })
         let out = ''
         child.stdout.on('data', d => {
           out += String(d)
@@ -712,7 +715,10 @@ it('the bridge skips an address left by a Conduit that has quit and reaches the 
         child.on('error', fail)
         child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, ...request }) + '\n')
       })
-    const ask = async (endpoint: string, env: Record<string, string> = {}) => ({ tools: (await bridge(endpoint, { method: 'tools/list' }, env)).tools || [] })
+    const ask = async (endpoint?: string, env: Record<string, string> = {}) => ({ tools: (await bridge(endpoint, { method: 'tools/list' }, env)).tools || [] })
+    // the installed app's add-once config names no data file: the home copy alone is enough
+    const plain = await ask()
+    expect(plain.tools.map(x => x.description).join(' ')).not.toContain('not running')
     const reached = await ask(shadow)
     expect(reached.tools.length).toBeGreaterThan(1)
     expect(reached.tools.map(x => x.description).join(' ')).not.toContain('not running')

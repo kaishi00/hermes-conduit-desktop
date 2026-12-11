@@ -121,7 +121,7 @@ textarea {
 }
 header {
   flex: none;
-  height: 48px;
+  height: 52px;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -132,7 +132,6 @@ header {
 .home main {
   overflow: auto;
   padding: 18px 22px;
-  max-width: 880px;
 }
 .intro {
   color: var(--text-2);
@@ -148,25 +147,250 @@ header {
   background: color-mix(in srgb, var(--warning) 16%, transparent);
   color: var(--text);
 }
-.connect,
 .setup {
   padding: 12px 14px;
   border-bottom: 1px solid var(--line);
   background: var(--glass);
 }
-.connect p,
 .setup p {
   margin: 0 0 8px;
   color: var(--text-2);
 }
-.connect pre {
+/* the top bar: name and what it holds, the switches in the middle, the agents and quiet actions on the right */
+header .back {
+  font-size: 22px;
+  padding: 0 4px 2px;
+}
+header .title {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-width: 32%;
+  line-height: 1.25;
+}
+header .title b,
+header .title .dim {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+header .tabs.seg {
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--surface);
+}
+header .tabs.seg button {
+  border-radius: 8px;
+  padding: 4px 14px;
+  color: var(--text-2);
+}
+header .tabs.seg button.on {
+  background: var(--accent-fill);
+  color: var(--accent-ink);
+}
+/* how much to show is secondary to where you are */
+header .tabs.seg.minor button.on {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+button.ghost {
+  background: none;
+  border-color: transparent;
+  color: var(--text-2);
+}
+button.ghost.pressed {
+  background: var(--surface-hover);
+}
+.faces {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  padding: 3px 8px 3px 4px;
+  border-radius: 99px;
+}
+.faces .face + .face {
+  margin-left: -6px;
+}
+.faces .none {
+  padding: 0 4px 0 6px;
+  color: var(--text-2);
+}
+.faces .plus {
+  margin-left: 6px;
+  color: var(--text-3);
+  font-size: 16px;
+  line-height: 1;
+}
+.face {
+  position: relative;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent-ink);
+  background: var(--accent-fill);
+  box-shadow: 0 0 0 2px var(--bar);
+}
+.face::after {
+  content: '';
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text-4);
+  box-shadow: 0 0 0 2px var(--bar);
+}
+.face.working::after {
+  background: var(--success);
+}
+.face.waiting::after {
+  background: var(--warning);
+}
+
+/* Bring in an agent: a sheet over the window, every way in as a peer */
+.sheet-back {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 64px 20px 20px;
+  background: color-mix(in srgb, #000 38%, transparent);
+}
+.sheet {
+  width: min(680px, 100%);
+  max-height: 100%;
+  overflow: auto;
+  background: var(--menu);
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.35);
+  padding: 4px 20px 18px;
+}
+.sheet header {
+  background: none;
+  border: 0;
+  padding: 0;
+  height: 48px;
+  font-size: 16px;
+}
+.sheet > p {
+  margin: 0 0 6px;
+  color: var(--text-2);
+}
+.way {
+  padding: 12px 0 2px;
+  border-top: 1px solid var(--line);
+  margin-top: 12px;
+}
+.way h4 {
+  margin: 0 0 2px;
+  font-size: 14px;
+}
+.way > p {
+  margin: 0 0 8px;
+}
+.code {
+  position: relative;
+}
+.code pre {
+  margin: 0;
   background: var(--code-bg);
   border-radius: 8px;
-  padding: 10px;
-  font: 12px var(--mono);
+  padding: 10px 76px 10px 12px;
+  font: 11.5px/1.5 var(--mono);
+  white-space: pre;
+  max-height: 230px;
   overflow: auto;
-  max-height: 200px;
   user-select: text;
+}
+.code button {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 3px 12px;
+}
+.codex {
+  margin-top: 10px;
+}
+.codex summary {
+  cursor: pointer;
+  color: var(--text-2);
+  font-size: 13px;
+}
+.codex[open] {
+  display: grid;
+  gap: 6px;
+}
+.codex p {
+  margin: 0;
+}
+.codex textarea {
+  resize: vertical;
+}
+.codex button {
+  justify-self: start;
+}
+
+/* Home: a card per production */
+.prods {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px;
+}
+.prod {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--glass);
+  border: 1px solid var(--glass-line);
+  cursor: pointer;
+}
+.prod:hover {
+  background: var(--surface-hover);
+}
+.prod.missing {
+  opacity: 0.6;
+  cursor: default;
+}
+.prod .tile {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 19px;
+  font-weight: 600;
+  color: var(--accent-ink);
+  background: var(--accent-fill);
+}
+.prod .words {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.prod .words b,
+.prod .path {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.home main {
+  max-width: 980px;
 }
 .tabs {
   display: flex;
@@ -386,10 +610,37 @@ header {
   font-size: 12px;
   color: var(--text-3);
 }
+.tracks {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 10px;
+  row-gap: 6px;
+  align-items: center;
+}
+.track-name {
+  font-size: 12px;
+  color: var(--text-3);
+}
+.ruler {
+  position: relative;
+  height: 14px;
+  font-size: 10.5px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.ruler span {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+.ruler span:first-child {
+  transform: none;
+}
 .strip,
 .music {
   position: relative;
-  display: flex;
+  display: block;
   border-radius: 8px;
   overflow: hidden;
   background: var(--surface);
@@ -398,7 +649,7 @@ header {
   touch-action: none;
 }
 .strip {
-  height: 58px;
+  height: 64px;
   cursor: ew-resize;
 }
 .music {
@@ -421,17 +672,65 @@ header {
   pointer-events: none;
 }
 .sc {
-  position: relative;
-  height: 100%;
+  position: absolute;
+  top: 0;
+  bottom: 0;
   border-right: 2px solid var(--backdrop);
-  padding: 5px 5px;
   font-size: 12px;
   overflow: hidden;
   background: color-mix(in srgb, var(--aura) 14%, transparent);
   min-width: 0;
 }
+.sc .film {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  pointer-events: none;
+}
+.sc .film video {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  object-fit: cover;
+  background: #000;
+}
+.sc .tag {
+  position: absolute;
+  left: 4px;
+  bottom: 4px;
+  max-width: calc(100% - 8px);
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.62);
+  color: #fff;
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  pointer-events: none;
+}
+.sc .tag span {
+  opacity: 0.8;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .sc.sel {
-  box-shadow: inset 0 0 0 2px var(--aura);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.sc.sel::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  box-shadow: inset 0 0 0 2px var(--accent);
+  border-radius: 2px;
+  pointer-events: none;
+}
+.sc.behind .film,
+.sc.broken .film {
+  opacity: 0.45;
 }
 .sc.behind {
   background: repeating-linear-gradient(135deg, rgba(255, 168, 61, 0.18), rgba(255, 168, 61, 0.18) 8px, rgba(255, 168, 61, 0.08) 8px, rgba(255, 168, 61, 0.08) 16px);
@@ -440,6 +739,7 @@ header {
   background: repeating-linear-gradient(135deg, rgba(255, 107, 107, 0.22), rgba(255, 107, 107, 0.22) 8px, rgba(255, 107, 107, 0.1) 8px, rgba(255, 107, 107, 0.1) 16px);
 }
 .sc.changed::after {
+  z-index: 2;
   content: '•';
   position: absolute;
   right: 6px;
@@ -447,15 +747,9 @@ header {
   color: var(--aura);
   font-size: 18px;
 }
-.sc b,
-.sc .dim {
-  display: block;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 /* a scene's name is clipped, never shortened to "c1…": with many scenes, c1 and c13 must still read apart */
 .sc b {
+  flex: none;
   text-overflow: clip;
 }
 .head {
@@ -503,17 +797,107 @@ header {
 
 .side {
   border-left: 1px solid var(--line);
-  overflow: auto;
-  padding: 10px 14px;
   background: var(--list);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.side-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 4px 14px 12px;
 }
 .side h3 {
-  font-size: 11px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text-3);
-  margin: 14px 0 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text);
+  margin: 12px 0 8px;
   font-weight: 600;
+}
+.count {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 99px;
+  background: var(--surface);
+  color: var(--text-3);
+}
+.count.on {
+  background: var(--accent-fill);
+  color: var(--accent-ink);
+}
+.fold {
+  border-top: 1px solid var(--line);
+}
+.fold h3 {
+  margin: 0;
+}
+.fold-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  padding: 10px 0;
+  font-weight: 600;
+  text-align: left;
+}
+.fold-head:hover:not(:disabled) {
+  background: none;
+}
+.fold .caret {
+  display: inline-block;
+  width: 10px;
+  color: var(--text-3);
+  transform: rotate(90deg);
+  transition: transform 0.12s;
+}
+.fold.shut .caret {
+  transform: none;
+}
+.fold > :last-child:not(h3) {
+  margin-bottom: 10px;
+}
+.side .send {
+  flex: none;
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--line);
+  background: var(--bar);
+}
+.side .send .chip {
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.agent {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin-bottom: 10px;
+}
+.agent .face::after {
+  box-shadow: 0 0 0 2px var(--list);
+}
+.small {
+  font-size: 11px;
+}
+.ended {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.ended .chip {
+  padding-right: 3px;
+}
+.ended .x {
+  font-size: 15px;
+  padding: 0 4px;
 }
 .card {
   background: var(--glass);
@@ -546,9 +930,6 @@ header {
 }
 .group {
   margin: 8px 0 4px;
-}
-.send {
-  margin: 2px 0 8px;
 }
 .st {
   font-size: 11px;
@@ -598,16 +979,24 @@ header {
   background: #000;
 }
 .log {
-  font: 11px var(--mono);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.log li {
+  display: flex;
+  gap: 10px;
+  padding: 3px 0;
+}
+.log time {
+  flex: none;
+  width: 58px;
   color: var(--text-3);
-  white-space: pre-wrap;
+  font-variant-numeric: tabular-nums;
 }
 
-/* Overview / Detail */
-.tabs.small button {
-  padding: 3px 9px;
-  font-size: 12px;
-}
 
 /* Detail: the sources behind the Cut, what it uses and what it leaves out */
 .sources {
@@ -724,25 +1113,6 @@ button.link-inline {
 }
 .unused-list .chip {
   cursor: pointer;
-}
-.connect .codex {
-  margin-top: 12px;
-  padding-top: 10px;
-  border-top: 1px solid var(--line);
-  display: grid;
-  gap: 6px;
-}
-.connect .codex textarea {
-  font: inherit;
-  resize: vertical;
-  padding: 6px 8px;
-  border-radius: 8px;
-  border: 1px solid var(--line);
-  background: var(--field, transparent);
-  color: inherit;
-}
-.connect .codex button {
-  justify-self: start;
 }
 
 /* The Board (Board.tsx): the beats in order, a card each. */
