@@ -236,7 +236,7 @@ export function Side({ v, to, onTo, onJump, onAgents }: { v: StudioView; to: str
           )}
         </Section>
   
-        <Section id="activity" title={t('Activity')} empty>
+        <Section id="activity" title={t('Activity')} empty={!v.log.length}>
           <ol className="log">
             {v.log.slice(0, 30).map((l, i) => (
               <li key={`${l.t}-${i}`}>

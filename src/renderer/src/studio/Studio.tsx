@@ -37,6 +37,11 @@ export function StudioApp() {
 
 function CopyBlock({ code }: { code: string }) {
   const [copied, setCopied] = useState(false)
+  useEffect(() => {
+    if (!copied) return
+    const timer = setTimeout(() => setCopied(false), 1500)
+    return () => clearTimeout(timer)
+  }, [copied])
   return (
     <div className="code">
       <pre>{code}</pre>
@@ -44,9 +49,7 @@ function CopyBlock({ code }: { code: string }) {
         className="on"
         disabled={!code}
         onClick={() => {
-          void navigator.clipboard.writeText(code)
-          setCopied(true)
-          setTimeout(() => setCopied(false), 1500)
+          void navigator.clipboard.writeText(code).then(() => setCopied(true), () => {})
         }}
       >
         {copied ? t('Copied') : t('Copy')}

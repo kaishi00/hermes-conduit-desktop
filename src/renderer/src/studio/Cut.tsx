@@ -332,7 +332,8 @@ export function Cut({ v, to, detail, focus, onStage }: { v: StudioView; to: stri
           {(c?.items ?? []).map((it, i) => {
             const span = spans[i]
             const w = ((span.to - span.from) / total) * stripPx
-            const thumbs = src ? Math.max(1, Math.min(8, Math.round(w / 96))) : 0
+            // at most about 24 frames across the whole strip: each is a video element seeking the Cut file
+            const thumbs = src ? Math.max(1, Math.min(8, Math.round(w / Math.max(96, stripPx / 24)))) : 0
             const s = v.scenes[it.id]
             const behind = pick === 'working' && !!s && s.hash !== it.hash
             const broken = behind && !!s?.error
