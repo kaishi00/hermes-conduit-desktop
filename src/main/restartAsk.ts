@@ -25,9 +25,13 @@ export function claimRestartAsk(holder: number, host: string, now = Date.now()):
   return true
 }
 
-/** The question for `host` was answered (or its window went): the next one may be asked. */
-export function releaseRestartAsk(host: string): void {
-  asks.delete(host)
+/**
+ * The question `holder` was showing for `host` is answered: the next one may be asked. A claim another window took
+ * over in the meantime (after this one expired) is theirs, and stays: answering a stale question must not open the
+ * host for a third window while that other dialog is up.
+ */
+export function releaseRestartAsk(holder: number, host: string): void {
+  if (asks.get(host)?.holder === holder) asks.delete(host)
 }
 
 /** A window went: the questions it was showing go with it. */

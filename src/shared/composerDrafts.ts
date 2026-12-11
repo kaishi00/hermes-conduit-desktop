@@ -100,7 +100,7 @@ export function cleanChanges(raw: unknown): DraftChange[] {
     }
     if (c.kind === 'drop' && str(c.key) && c.key) return [{ kind: 'drop', key: c.key }]
     if (c.kind === 'dropHost' && str(c.host) && c.host) return [{ kind: 'dropHost', host: c.host }]
-    if (c.kind === 'moveHost' && str(c.from) && str(c.to) && c.from) return [{ kind: 'moveHost', from: c.from, to: c.to }]
+    if (c.kind === 'moveHost' && str(c.from) && str(c.to) && c.from && c.to) return [{ kind: 'moveHost', from: c.from, to: c.to }]
     return []
   })
 }

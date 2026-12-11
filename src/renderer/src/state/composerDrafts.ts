@@ -156,10 +156,23 @@ export class DraftStore {
     if (unkept.length) this.forgot(unkept)
   }
 
-  /** The main process couldn't keep these files' bytes: the next change sends them again. */
+  /**
+   * The main process couldn't keep these files' bytes: their drafts go back into the queue, so the next flush sends
+   * them again. No timer is armed, so a full disk is retried once on the next natural flush (a quit's included) and
+   * doesn't spin; before, the ids were only gone from the on-disk set and a quit right after the failed write lost
+   * the file for good.
+   */
   private forgot(ids: string[]): void {
     const gone = new Set(ids)
-    for (const draft of this.drafts.values()) for (const attachment of draft.attachments) if (gone.has(attachment.id)) this.onDisk.delete(attachment)
+    for (const [key, draft] of this.drafts) {
+      let missed = false
+      for (const attachment of draft.attachments) {
+        if (!gone.has(attachment.id)) continue
+        this.onDisk.delete(attachment)
+        missed = true
+      }
+      if (missed) this.unsent.add(key)
+    }
   }
 
   /**

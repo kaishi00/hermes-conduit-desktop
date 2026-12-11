@@ -188,4 +188,28 @@ describe('drafts kept across a quit (issue 4311)', () => {
     main.flushComposerDrafts()
     expect(readdirSync(files)).toHaveLength(1)
   })
+
+  it('sends the file again on the quit flush, with no edit in between (desktop#1588)', () => {
+    mkdirSync(join(dir, 'ComposerDrafts'), { recursive: true })
+    writeFileSync(files, 'not a folder')
+    const sent: DraftChange[][] = []
+    const store = new DraftStore(12, {
+      read: () => main.composerDraftsForWindow(),
+      send: changes => {
+        const copied = JSON.parse(JSON.stringify(changes)) as DraftChange[]
+        sent.push(copied)
+        return main.changeComposerDrafts(copied)
+      }
+    })
+    store.save(key, { text: 'with a file', attachments: [picture], replyTo: null })
+    store.flush()
+    expect(sent).toHaveLength(1)
+    rmSync(files)
+    // The window goes right after the failed write: the quit's flush carries the file's bytes again, no edit needed.
+    store.flush()
+    expect(sent).toHaveLength(2)
+    expect((sent[1]![0] as Extract<DraftChange, { kind: 'set' }>).draft.attachments[0]!.base64).toBe('AQID')
+    main.flushComposerDrafts()
+    expect(readdirSync(files)).toHaveLength(1)
+  })
 })

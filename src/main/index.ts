@@ -1156,11 +1156,17 @@ function registerIpc(): void {
         watchingRestartAsks.delete(id)
         releaseRestartAsks(id)
       })
+      // A reload takes the question with it, since its dialog dies with the page: the reloaded page names the host
+      // again and asks anew, instead of waiting out the claim's expiry.
+      event.sender.on('did-start-navigation', details => {
+        if (details.isMainFrame) releaseRestartAsks(id)
+      })
     }
     event.returnValue = typeof host === 'string' && claimRestartAsk(id, host)
   })
-  ipcMain.on(IPC.releaseRestartAsk, (_event, host: unknown) => {
-    if (typeof host === 'string') releaseRestartAsk(host)
+  ipcMain.on(IPC.releaseRestartAsk, (event, host: unknown) => {
+    // Holder-aware: a late answer from a window whose claim expired doesn't take the newer window's question away.
+    if (typeof host === 'string') releaseRestartAsk(event.sender.id, host)
   })
   ipcMain.on(IPC.theme, event => {
     event.returnValue = themeChoice()
