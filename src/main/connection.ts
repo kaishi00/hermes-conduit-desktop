@@ -188,6 +188,8 @@ export interface HandedSocket {
   client: JsonRpcGatewayClient
   openToken: string | null
   sessionAuthority?: boolean
+  /** Its gateway.ready came, or was waited for once: a send on it needn't wait again. */
+  readied?: boolean
   pending: Waiting[]
   /** The profile each chat's calls named, so a prompt waiting across the hand-over is still answered in it. */
   profiles?: [string, string][]
@@ -223,7 +225,7 @@ export class Connection {
   private saved: SavedConnection | null = null
   /** Clients whose gateway.ready has come (or was waited for once), so it is known whether they own their sessions. */
   private readied = new WeakSet<JsonRpcGatewayClient>()
-  private readyWaiters: (() => void)[] = []
+  private readyWaiters: { client: JsonRpcGatewayClient; go: () => void }[] = []
   private client: JsonRpcGatewayClient | null = null
   /** Takes this connection's handlers off its client, so the client can be handed on. */
   private unbind: (() => void)[] = []
@@ -690,7 +692,7 @@ export class Connection {
   handOver(): HandedSocket | null {
     const { client, saved } = this
     if (this.status.phase !== 'open' || !client || !saved) return null
-    const handed: HandedSocket = { url: saved.url, client, openToken: this.openToken, sessionAuthority: this.status.sessionAuthority, pending: [...this.pending.values()], profiles: this.profilesHost === saved.url ? [...this.profiles] : [] }
+    const handed: HandedSocket = { url: saved.url, client, openToken: this.openToken, sessionAuthority: this.status.sessionAuthority, readied: this.readied.has(client), pending: [...this.pending.values()], profiles: this.profilesHost === saved.url ? [...this.profiles] : [] }
     this.unbindClient()
     this.client = null
     this.pending.clear()
@@ -705,12 +707,13 @@ export class Connection {
   private async ready(client: JsonRpcGatewayClient | null): Promise<void> {
     if (!client || this.readied.has(client)) return
     await new Promise<void>(resolve => {
-      const timer = setTimeout(done, READY_WAIT_MS)
-      function done() {
-        clearTimeout(timer)
+      const done = () => {
+        this.clearTimer(timer)
+        this.readyWaiters = this.readyWaiters.filter(w => w.go !== done)
         resolve()
       }
-      this.readyWaiters.push(done)
+      const timer = this.setTimer(done, READY_WAIT_MS)
+      this.readyWaiters.push({ client, go: done })
     })
     this.readied.add(client)
   }
@@ -726,8 +729,8 @@ export class Connection {
     for (const [session, profile] of handed.profiles ?? []) this.noteProfile(session, profile)
     // Not sent: the client's state, read as soon as it's attached, says open.
     this.status = { phase: 'connecting', ...this.identityOf(saved), sessionAuthority: handed.sessionAuthority }
-    // its gateway.ready came to the Connection that handed it over
-    if (handed.sessionAuthority !== undefined) this.readied.add(handed.client)
+    // its gateway.ready came to the Connection that handed it over (or was waited for there)
+    if (handed.readied) this.readied.add(handed.client)
     this.client = handed.client
     this.attach(handed.client, generation)
     if (this.status.phase !== 'open') {
@@ -797,8 +800,10 @@ export class Connection {
     // A card that arrives while the snapshot is on its way is newer than the snapshot: it stays until the next one.
     const askedAt = Date.now()
     // Sent before gateway.ready, it isn't known yet whether the gateway wants a submission_id: wait for it, briefly.
-    if (method === 'prompt.submit') await this.ready(this.client)
-    if (!this.client || this.status.phase !== 'open') throw Object.assign(new Error(t('Not connected to Hermes.')), { data: { reason: 'not_connected' } })
+    const asked = this.client
+    if (method === 'prompt.submit') await this.ready(asked)
+    // a socket replaced meanwhile (another host, a sign-out): never sent on the new one
+    if (!this.client || this.client !== asked || this.status.phase !== 'open') throw Object.assign(new Error(t('Not connected to Hermes.')), { data: { reason: 'not_connected' } })
     const sent = withSubmissionId(method, params, this.status.sessionAuthority === true)
     const result = await this.client.request<T>(method, sent, rpcTimeoutMs(method, sent))
     this.noteChat(sent, result, askedAt)
@@ -1099,7 +1104,9 @@ export class Connection {
         const ready = event.payload as { session_authority?: boolean | null } | undefined
         this.setStatus({ ...this.status, sessionAuthority: ready?.session_authority === true })
         this.readied.add(client)
-        for (const go of this.readyWaiters.splice(0)) go()
+        const waiting = this.readyWaiters
+        this.readyWaiters = waiting.filter(w => w.client !== client)
+        for (const w of waiting) if (w.client === client) w.go()
       }
       if (event.type === 'request.cancel') {
         // Answered on another client, timed out, or the turn stopped.

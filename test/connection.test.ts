@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, basename } from 'node:path'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { Connection, type SavedConnection } from '../src/main/connection'
 import type { Fetch } from '../src/main/auth'
 import { createHostList } from '../src/main/hosts'
@@ -875,19 +875,46 @@ describe('Needs you requests', () => {
     await h.connection.signIn({ url: 'https://h', method: 'token', token: 'tok' })
     await tick()
     const socket = h.sockets[0]!
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-    try {
-      void h.connection.rpc('prompt.submit', { session_id: 'live-1', text: 'one' }).catch(() => {})
-      await vi.advanceTimersByTimeAsync(2_900)
-      expect(sentFrames(socket).filter(f => f.method === 'prompt.submit')).toHaveLength(0)
-      await vi.advanceTimersByTimeAsync(200)
-      void h.connection.rpc('prompt.submit', { session_id: 'live-1', text: 'two' }).catch(() => {})
-      await vi.advanceTimersByTimeAsync(0)
-      const sent = sentFrames(socket).filter(f => f.method === 'prompt.submit').map(f => f.params as Record<string, unknown>)
-      expect(sent).toEqual([{ session_id: 'live-1', text: 'one' }, { session_id: 'live-1', text: 'two' }])
-    } finally {
-      vi.useRealTimers()
-    }
+    const before = h.timers.length
+    const one = h.connection.rpc('prompt.submit', { session_id: 'live-1', text: 'one' }).catch(() => {})
+    await tick()
+    expect(sentFrames(socket).filter(f => f.method === 'prompt.submit')).toHaveLength(0)
+    // the ready wait (READY_WAIT_MS) runs out
+    for (const fire of h.timers.slice(before)) fire()
+    await until(() => sentFrames(socket).some(f => f.method === 'prompt.submit'))
+    const two = h.connection.rpc('prompt.submit', { session_id: 'live-1', text: 'two' }).catch(() => {})
+    await until(() => sentFrames(socket).filter(f => f.method === 'prompt.submit').length === 2)
+    const sent = sentFrames(socket).filter(f => f.method === 'prompt.submit').map(f => f.params as Record<string, unknown>)
+    expect(sent).toEqual([{ session_id: 'live-1', text: 'one' }, { session_id: 'live-1', text: 'two' }])
+    void one
+    void two
+  })
+
+  it('never sends a held prompt.submit on the socket that replaced the one it waited on', async () => {
+    const h = harness({ ready: null })
+    await h.connection.signIn({ url: 'https://one.example', method: 'token', token: 'tok' })
+    await tick()
+    const held = h.connection.rpc('prompt.submit', { session_id: 'live-1', text: 'for one' })
+    await tick()
+    await h.connection.signIn({ url: 'https://two.example', method: 'token', token: 'tok' })
+    await until(() => h.sockets.length === 2)
+    await tick()
+    const second = h.sockets[1]!
+    second.serverSends({ jsonrpc: '2.0', method: 'event', params: { type: 'gateway.ready', payload: { session_authority: true } } })
+    await tick()
+    expect(sentFrames(second).some(f => f.method === 'prompt.submit')).toBe(false)
+    // the old wait runs out and the send fails as never sent
+    for (const fire of h.timers) fire()
+    await expect(held).rejects.toThrow('Not connected')
+  })
+
+  it('a socket handed to another connection keeps what its gateway.ready said, so a send on it doesn’t wait', async () => {
+    const h = harness()
+    await h.connection.signIn({ url: 'https://h', method: 'token', token: 'tok' })
+    await tick()
+    const handed = h.connection.handOver()!
+    expect(handed.readied).toBe(true)
+    expect(handed.sessionAuthority).toBe(true)
   })
 
   it('adds no submission_id for a gateway without session authority', async () => {
