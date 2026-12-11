@@ -6,7 +6,7 @@
  * they want. Saying composes a change; nothing is edited here.
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { STUDIO_FPS, studioFileUrl, type ChangeKind, type StudioView } from '@shared/studio'
+import { fpsOf, studioFileUrl, type ChangeKind, type StudioView } from '@shared/studio'
 import { t } from '@shared/i18n'
 import { host } from './api'
 import { KindSwitch } from './KindSwitch'
@@ -136,7 +136,8 @@ export function Stage({ v, to, focus }: { v: StudioView; to: string | undefined;
   }, [focus])
 
   const step = (d: number) => {
-    const at = Math.max(0, Math.min(size.dur, Math.round(timeRef.current * STUDIO_FPS + d) / STUDIO_FPS))
+    const fps = fpsOf(v.plan)
+    const at = Math.max(0, Math.min(size.dur, Math.round(timeRef.current * fps + d) / fps))
     timeRef.current = at
     setTime(at)
     if (mode === 'hold') void hold(at)
@@ -304,7 +305,7 @@ export function Stage({ v, to, focus }: { v: StudioView; to: string | undefined;
           }}
           onPointerUp={() => mode === 'hold' && void hold(timeRef.current)}
         />
-        <span className="tc">{t('{s} s · frame {f}', { s: time.toFixed(2), f: Math.round(time * STUDIO_FPS) })}</span>
+        <span className="tc">{t('{s} s · frame {f}', { s: time.toFixed(2), f: Math.round(time * fpsOf(v.plan)) })}</span>
         <span className={'chip' + (broken ? ' bad' : readyAt ? ' live' : '')}>
           {broken ? t('Scene broken') : readyAt ? t('Live · {scene} v{version} · updated {ago}', { scene: v.stageScene ?? '', version, ago: ago! < 3 ? t('just now') : t('{n} s ago', { n: ago! }) }) : t('Connecting…')}
         </span>

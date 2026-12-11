@@ -9,7 +9,7 @@
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path'
-import { STUDIO_FPS, type Plan, type Segment, type ShelfItem, type SourceInfo, type SourceUse } from '../../shared/studio'
+import { fpsOf, seconds as secondsOf, type Plan, type Segment, type ShelfItem, type SourceInfo, type SourceUse } from '../../shared/studio'
 
 export const VIDEO_FILE = /\.(mp4|mov|m4v|webm|mkv|avi)$/i
 export const AUDIO_FILE = /\.(mp3|wav|m4a|aac|ogg|flac)$/i
@@ -62,6 +62,10 @@ export interface SourceInputs {
   /** The Working Cut's length in frames, for the music's used stretch. */
   cutFrames: number
   hasTranscript: (abs: string) => boolean
+  /** A video's own frame rate by absolute path, where known. */
+  rate?: (abs: string) => number | null
+  /** Files marked as copies of another (absolute path to the absolute path of the one kept). */
+  copies?: Map<string, string>
 }
 
 /** Every source, the plan's first (in its order), then the shelf's, then the rest of the folder's. */
@@ -77,29 +81,40 @@ export function listSources(i: SourceInputs): SourceInfo[] {
   if (i.plan.music) add(absOf(i.folder, i.plan.music))
   for (const e of i.shelf) if (VIDEO_FILE.test(e.file) || AUDIO_FILE.test(e.file)) add(resolve(e.file))
   for (const f of [...i.folderFiles].sort()) if (VIDEO_FILE.test(f) || AUDIO_FILE.test(f)) add(resolve(f))
+  const copyOf = (abs: string) => [...(i.copies ?? [])].find(([c]) => same(c, abs))?.[1]
+  const inPlan = (abs: string) => i.plan.scenes.some(sc => sc.file && same(absOf(i.folder, sc.file), abs)) || (!!i.plan.music && same(absOf(i.folder, i.plan.music), abs))
   return order
     .filter(abs => existsSync(abs))
+    // a copy is listed under the file it copies, unless the plan uses it (then its uses show where they are)
+    .filter(abs => {
+      const of = copyOf(abs)
+      return !of || !existsSync(of) || inPlan(abs)
+    })
     .map(abs => {
       const seconds = i.seconds(abs)
       const uses: SourceUse[] = []
       for (const sc of i.plan.scenes) {
         if (!sc.file || !same(absOf(i.folder, sc.file), abs)) continue
-        const from = (sc.in ?? 0) / STUDIO_FPS
-        const to = sc.out != null ? sc.out / STUDIO_FPS : (seconds ?? from)
+        const from = sc.in ? secondsOf(sc.in) : 0
+        const to = sc.out ? secondsOf(sc.out) : (seconds ?? from)
         uses.push({ scene: sc.id, from_s: round(from), to_s: round(to) })
       }
       if (i.plan.music && same(absOf(i.folder, i.plan.music), abs)) {
         const from = Math.max(0, i.plan.musicIn ?? 0)
-        const to = from + i.cutFrames / STUDIO_FPS
+        const to = from + i.cutFrames / fpsOf(i.plan)
         uses.push({ scene: 'music', from_s: round(from), to_s: round(seconds != null ? Math.min(seconds, to) : to) })
       }
       const shelf = i.shelf.find(e => same(resolve(e.file), abs))
+      const rate = VIDEO_FILE.test(abs) ? i.rate?.(abs) : null
+      const copies = [...(i.copies ?? [])].filter(([c, of]) => same(of, abs) && existsSync(c) && !inPlan(c)).map(([c]) => planPath(i.folder, c))
       return {
         file: planPath(i.folder, abs),
         name: shelf ? shelf.title : basename(abs),
         kind: VIDEO_FILE.test(abs) ? 'video' : 'audio',
         seconds,
         ...(seconds == null && i.lengthUnknown?.(abs) ? { lengthUnknown: true as const } : {}),
+        ...(rate ? { rate } : {}),
+        ...(copies.length ? { copies } : {}),
         asset: shelf ? { slot: shelf.slot, version: shelf.version, title: shelf.title } : undefined,
         uses,
         unused: seconds != null ? unusedRanges(seconds, uses) : [],
@@ -154,4 +169,27 @@ export function writeTranscript(data: string, folder: string, abs: string, raw: 
   mkdirSync(join(data, 'transcripts'), { recursive: true })
   writeFileSync(f, JSON.stringify({ file: planPath(folder, abs), by, at: now, segments }))
   return segments
+}
+
+// ---- copies: files the person or an agent marked as the same clip as another (an upscale, a second export)
+
+function copiesFile(data: string): string {
+  return join(data, 'sources.json')
+}
+
+/** The marked copies, as the plan writes their paths: copy to the file kept. */
+export function readCopies(data: string): Record<string, string> {
+  try {
+    const j = JSON.parse(readFileSync(copiesFile(data), 'utf8')) as { copies?: Record<string, unknown> }
+    const out: Record<string, string> = {}
+    for (const [k, v] of Object.entries(j.copies ?? {})) if (typeof v === 'string' && v && k !== v) out[k] = v
+    return out
+  } catch {
+    return {}
+  }
+}
+
+export function writeCopies(data: string, copies: Record<string, string>): void {
+  mkdirSync(data, { recursive: true })
+  writeFileSync(copiesFile(data), JSON.stringify({ copies }, null, 1))
 }

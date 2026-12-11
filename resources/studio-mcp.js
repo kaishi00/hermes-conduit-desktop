@@ -85,7 +85,7 @@ function who() {
 }
 
 const send = m => process.stdout.write(JSON.stringify(m) + '\n')
-const down = 'Conduit is not running, or its Studio is off. Ask the person to open Conduit; your changes wait until then.'
+const down = 'Conduit Studio is not running: ask the person to open Conduit (with Studio on in Settings) and a production in it. Your changes wait until then.'
 
 /** Node's fetch rejects with the signal's TimeoutError; look down the cause chain too, in case a runtime wraps it. */
 function timedOut(err) {

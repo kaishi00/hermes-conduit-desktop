@@ -10,17 +10,49 @@
  * change, collected with the others and sent together, or at once.
  */
 
+/** The Cut's frame rate when the plan names none (every production before rates were a setting). */
 export const STUDIO_FPS = 30
 
-/** A scene in the Cut's plan, in the scene's own frames. */
+/** The frame rates a Cut can have: film, PAL, NTSC (as their exact fractions) and their doubles. */
+export const STUDIO_RATES = [24000 / 1001, 24, 25, 30000 / 1001, 30, 48, 50, 60000 / 1001, 60] as const
+
+/**
+ * A point or length in time, as OpenTimelineIO's RationalTime: `value` units at `rate` units a second. A source
+ * frame is { value: 37, rate: 24 }, a second is { value: 1.5, rate: 1 }, a Cut frame { value: 46, rate: <the Cut's> }.
+ * The plan keeps each time as it was given, so nothing is rounded until a Cut is made at its own rate.
+ */
+export interface RationalTime {
+  value: number
+  rate: number
+}
+
+/** The exact rate for one written short (23.976 is 24000/1001); null for a rate a Cut can't have. */
+export function cutRate(n: unknown): number | null {
+  const v = Number(n)
+  if (!Number.isFinite(v)) return null
+  return STUDIO_RATES.find(r => Math.abs(r - v) < 0.01) ?? null
+}
+
+/** The Cut's frame rate. */
+export const fpsOf = (plan: Pick<Plan, 'rate'> | null | undefined): number => cutRate(plan?.rate) ?? STUDIO_FPS
+
+/** A time in seconds. */
+export const seconds = (t: RationalTime): number => t.value / t.rate
+
+/** A time as whole frames at `fps`: exact when the rates agree, else the nearest frame. */
+export const framesAt = (t: RationalTime, fps: number): number => Math.round((t.value * fps) / t.rate + 1e-9)
+
+/** A scene in the Cut's plan. In and out are in the scene's own time: a clip's from its first frame, a code scene's from its start. */
 export interface PlanScene {
   id: string
   /** A video clip (under the production's folder, or an absolute path) for a scene that is footage or a generated shot; none for a scene written in code. */
   file?: string
-  in?: number
-  out?: number
-  /** Frames this scene crossfades over the one before it. */
-  xfadeIn?: number
+  /** The first moment used. */
+  in?: RationalTime
+  /** The moment after the last one used. */
+  out?: RationalTime
+  /** How long this scene crossfades over the one before it. */
+  xfadeIn?: RationalTime
 }
 
 export interface Plan {
@@ -31,6 +63,8 @@ export interface Plan {
   music?: string | null
   /** Seconds into the music file the Cut's first frame plays: where the song was cut in. */
   musicIn?: number
+  /** The Cut's frame rate (STUDIO_RATES); STUDIO_FPS when none. */
+  rate?: number
 }
 
 /** A beat on the Board: what happens there, the shelf pictures it leans on, and the scene that makes it once there is one. */
@@ -64,6 +98,10 @@ export interface SourceInfo {
   seconds: number | null
   /** FFprobe couldn't read its length (or there is no FFmpeg): it won't come by waiting. */
   lengthUnknown?: true
+  /** A video's own frame rate, once FFprobe has read it: the rate its frames count in. */
+  rate?: number
+  /** Files marked as the same clip as this one (another export, an upscale), left out of the list. */
+  copies?: string[]
   asset?: { slot: string; version: number; title: string }
   uses: SourceUse[]
   /** The stretches no scene uses, a second or longer. */
@@ -117,6 +155,8 @@ export interface CutState {
   key?: string
   file?: string
   frames?: number
+  /** The frame rate it was assembled at (STUDIO_FPS when none): its frames, starts and items count in it. */
+  fps?: number
   starts?: number[]
   items: CutItem[]
   missing: string[]
@@ -149,6 +189,8 @@ export interface Anchor {
   cutKey?: string
   /** First and last frame selected in that Cut. */
   cutFrames?: [number, number]
+  /** The Cut's frame rate then, which its frames count in (STUDIO_FPS when none). */
+  fps?: number
   sceneParts?: ScenePart[]
   track?: Track
   musicRange?: [number, number]
@@ -276,8 +318,8 @@ export interface ProductionEntry {
   opened: number
 }
 
-/** Seconds as the Studio shows them. */
-export const secs = (frame: number): string => (frame / STUDIO_FPS).toFixed(2)
+/** Seconds as the Studio shows them, for a frame at `fps`. */
+export const secs = (frame: number, fps: number = STUDIO_FPS): string => (frame / fps).toFixed(2)
 
 /** Which scene a Cut frame falls in: the last item that starts at or before it. */
 export function itemAt(cut: Pick<CutState, 'starts' | 'items'>, frame: number): { i: number; item: CutItem; offset: number } | null {
@@ -316,7 +358,8 @@ export function describeAnchor(c: Anchor): string {
   if (c.cutFrames) {
     const [a, b] = c.cutFrames
     const track = c.track === 'music' ? 'the music at ' : c.track === 'sound' ? 'the sound at ' : ''
-    const when = a === b ? `${secs(a)} s` : `${secs(a)}–${secs(b + 1)} s`
+    const fps = c.fps ?? STUDIO_FPS
+    const when = a === b ? `${secs(a, fps)} s` : `${secs(a, fps)}–${secs(b + 1, fps)} s`
     const parts = (c.sceneParts ?? []).map(p => `${p.scene} v${p.version} frames ${p.from_frame}${p.to_frame > p.from_frame ? '–' + p.to_frame : ''}`).join(', ')
     return `${track}${when} of ${c.seenIn ?? 'the Cut'}${parts ? ` (${parts})` : ''}`
   }

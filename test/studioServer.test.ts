@@ -257,7 +257,7 @@ describe('clip scenes', () => {
     const folder = tmp()
     const { p } = production(folder, { tools: true })
     for (const [f, c] of [['a.mp4', 'red'], ['b.mp4', 'blue']]) execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', `color=c=${c}:s=320x180:r=24`, '-t', '1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(folder, f)])
-    p.setPlan({ page: null, scenes: [{ id: 'a', file: 'a.mp4' }, { id: 'b', file: 'b.mp4', xfadeIn: 6 }], music: null })
+    p.setPlan({ page: null, scenes: [{ id: 'a', file: 'a.mp4' }, { id: 'b', file: 'b.mp4', xfadeIn: { value: 6, rate: 30 } }], music: null })
     for (let i = 0; i < 150 && !(p.view('', null).cuts.working?.items.length === 2 && p.view('', null).cuts.working?.file); i++) await new Promise(r => setTimeout(r, 100))
     const w = p.view('', null).cuts.working!
     const b0 = w.starts![1]
@@ -270,6 +270,46 @@ describe('clip scenes', () => {
     expect(n.scene_ranges.map((r: any) => r.clip_file)).toEqual([join(folder, 'a.mp4'), join(folder, 'b.mp4')])
     expect(n.scene_ranges[1].clip_from_s).toBe(+(n.scene_ranges[1].from_frame / 30).toFixed(3))
   }, 30_000)
+
+  it.skipIf(!hasFfmpeg)('makes a Cut at the footage’s own rate, shows its frames and a contact sheet, and clears out Cuts nothing shows', async () => {
+    const folder = tmp()
+    const { p } = production(folder, { tools: true })
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=s=320x180:r=24', '-t', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(folder, 'a.mp4')])
+    const ready = async (frames: number) => {
+      for (let i = 0; i < 200 && p.view('', null).cuts.working?.frames !== frames; i++) await new Promise(r => setTimeout(r, 100))
+      return p.view('', null).cuts.working!
+    }
+    p.setPlanFrom({ rate: 24, scenes: [{ id: 'a', file: 'a.mp4', in: { value: 5, rate: 24 }, out: { value: 29, rate: 24 } }] }, { files: true, by: 'Tester' })
+    const w = await ready(24)
+    // the clip's frames 5 to 28, exactly: no frame added or dropped by a 30 fps Cut
+    expect(w.fps).toBe(24)
+    expect(w.items[0]).toMatchObject({ in: 5, out: 29 })
+    expect(p.sources().find(x => x.file === 'a.mp4')?.rate ?? (await p.probeSources(), p.sources().find(x => x.file === 'a.mp4')?.rate)).toBe(24)
+    const look = await p.framesFor({ at_s: [0, 0.5] })
+    expect(look.fps).toBe(24)
+    expect(look.frames).toMatchObject([{ frame: 0, scene: 'a', scene_s: +(5 / 24).toFixed(4) }, { frame: 12, scene: 'a' }])
+    // from the clip itself at the production's size: the Cut's render shows the clip as it is now
+    expect(look.images[0].caption).toMatch(/own clip/)
+    expect(look.images[0].mime).toBe('image/jpeg')
+    const asCut = await p.framesFor({ at_s: 0.5, full: false })
+    expect(asCut.images[0].caption).toMatch(/preview size/)
+    const sheet = await p.framesFor({ from_s: 0, to_s: 1, count: 6 })
+    expect(sheet.frames).toHaveLength(6)
+    expect(sheet.images).toHaveLength(1)
+    expect(Buffer.from(sheet.images[0].b64, 'base64').subarray(0, 2).toString('hex')).toBe('ffd8')
+    await expect(p.framesFor({ cut: 'approved', at_s: 0 })).rejects.toThrow(/isn't assembled|no Cut/)
+    await expect(p.framesFor({ from_s: 2, to_s: 1 })).rejects.toThrow(/stretch/)
+    // a trim makes a new Cut; the one before stays a minute (the other Cut may have just made it), then goes
+    const first = w.file!
+    p.setPlanFrom({ edit: [{ id: 'a', out_s: 1 }] }, { files: true, by: 'Tester' })
+    await ready(19)
+    expect(existsSync(first)).toBe(true)
+    utimesSync(first, new Date(Date.now() - 120_000), new Date(Date.now() - 120_000))
+    p.setPlanFrom({ edit: [{ id: 'a', out_s: 0.5 }] }, { files: true, by: 'Tester' })
+    const last = await ready(7)
+    expect(existsSync(first)).toBe(false)
+    expect(existsSync(last.file!)).toBe(true)
+  }, 60_000)
 
   it('says once when a clip can\'t be read yet, then gives it a version once it can', async () => {
     const folder = tmp()
@@ -534,10 +574,73 @@ describe('the MCP server', () => {
     await call('studio_publish', { path: 'song.wav', title: 'Song', slot: 'Song' })
     const r = await call('studio_plan', { page: 'http://127.0.0.1:5173/', scenes: [{ id: 'intro' }, { id: 'a', file: 'a.mp4', xfadeIn: 6 }], music: 'Song' })
     expect(r.error).toBeFalsy()
-    expect(p.plan()).toMatchObject({ page: 'http://127.0.0.1:5173/', scenes: [{ id: 'intro' }, { id: 'a', file: 'a.mp4', xfadeIn: 6 }] })
+    expect(p.plan()).toMatchObject({ page: 'http://127.0.0.1:5173/', scenes: [{ id: 'intro' }, { id: 'a', file: 'a.mp4', xfadeIn: { value: 6, rate: 30 } }] })
     expect(r.json.music).toMatchObject({ asset: 'Song', version: 1 })
     expect((await call('studio_plan', { scenes: [{ id: 'b', file: 'missing.mp4' }] })).error).toBe(true)
     expect((await call('studio_plan')).json.scenes).toHaveLength(2)
+  })
+
+  it('takes times in seconds or a clip’s own frames, keeps them as given, and changes one scene at a time', async () => {
+    for (const f of ['a.mp4', 'b.mp4', 'c.mp4']) writeFileSync(join(cwd, f), f)
+    const r = await call('studio_plan', { rate: 24, scenes: [{ id: 'a', file: 'a.mp4', in_s: 1.5, out: { value: 96, rate: 24 } }, { id: 'b', file: 'b.mp4', in: 12 }] })
+    expect(r.error).toBeFalsy()
+    expect(r.json.rate).toBe(24)
+    // seconds stay seconds, a clip's frames stay its frames, a plain number is a frame at the Cut's rate
+    expect(p.plan().scenes).toEqual([
+      { id: 'a', file: 'a.mp4', in: { value: 1.5, rate: 1 }, out: { value: 96, rate: 24 } },
+      { id: 'b', file: 'b.mp4', in: { value: 12, rate: 24 } }
+    ])
+    expect(r.json.scenes[0]).toMatchObject({ in_s: 1.5, out_s: 4 })
+    // one scene changes without the rest being sent: a trim, a new scene placed after another, one taken out
+    const e = await call('studio_plan', { edit: [{ id: 'a', out_s: 3 }, { id: 'c', file: 'c.mp4', after: 'a', xfade_s: 0.5 }], remove: ['b'] })
+    expect(e.error).toBeFalsy()
+    expect(p.plan().scenes.map(x => x.id)).toEqual(['a', 'c'])
+    expect(p.plan().scenes[0]).toEqual({ id: 'a', file: 'a.mp4', in: { value: 1.5, rate: 1 }, out: { value: 3, rate: 1 } })
+    expect(p.plan().scenes[1].xfadeIn).toEqual({ value: 0.5, rate: 1 })
+    // moved first, a trim cleared
+    await call('studio_plan', { edit: [{ id: 'c', after: null, xfade_s: null }, { id: 'a', in_s: null }] })
+    expect(p.plan().scenes).toEqual([{ id: 'c', file: 'c.mp4' }, { id: 'a', file: 'a.mp4', out: { value: 3, rate: 1 } }])
+    expect((await call('studio_plan', { edit: [{ id: 'a', in_s: 1, in: 3 }] })).text).toMatch(/not both/)
+    expect((await call('studio_plan', { edit: [{ id: 'a', in_s: 4 }] })).text).toMatch(/out must come after in/)
+    expect((await call('studio_plan', { remove: ['nope'] })).text).toMatch(/no scene nope/)
+    expect((await call('studio_plan', { edit: [{ id: 'd', file: 'a.mp4', after: 'nope' }] })).text).toMatch(/no scene nope/)
+    expect((await call('studio_plan', { scenes: [], edit: [] })).text).toMatch(/not both/)
+    expect((await call('studio_plan', { rate: 31 })).text).toMatch(/23.976/)
+    // NTSC is kept exactly, and back to 30 the plan names no rate
+    await call('studio_plan', { rate: 29.97 })
+    expect(p.fps()).toBe(30000 / 1001)
+    await call('studio_plan', { rate: 30 })
+    expect(p.plan().rate).toBeUndefined()
+  })
+
+  it('reads a cut.json from before times had rates as frames at 30 fps', () => {
+    writeFileSync(join(cwd, 'a.mp4'), 'a')
+    mkdirSync(join(cwd, '.conduit-studio'), { recursive: true })
+    writeFileSync(join(cwd, '.conduit-studio', 'cut.json'), JSON.stringify({ scenes: [{ id: 'a', file: 'a.mp4', in: 15, out: 45, xfadeIn: 0 }] }))
+    expect(p.plan().scenes).toEqual([{ id: 'a', file: 'a.mp4', in: { value: 15, rate: 30 }, out: { value: 45, rate: 30 }, xfadeIn: { value: 0, rate: 30 } }])
+    expect(p.planView().scenes[0]).toMatchObject({ in_s: 0.5, out_s: 1.5 })
+  })
+
+  it('narrows the sources list and folds copies of a clip under the one kept', async () => {
+    for (const f of ['clip7.mp4', 'clip7_1_prob4.mp4', 'clip8.mp4', 'song.wav']) writeFileSync(join(cwd, f), f)
+    p.rescan()
+    const all = (await call('studio_sources')).json.sources as { file: string }[]
+    expect(all.map(x => x.file).sort()).toEqual(['clip7.mp4', 'clip7_1_prob4.mp4', 'clip8.mp4', 'song.wav'])
+    const marked = await call('studio_sources', { copies: [{ file: 'clip7.mp4', of: 'clip7_1_prob4.mp4' }] })
+    expect(marked.json.copies_hidden).toBe(1)
+    expect(marked.json.sources.find((x: { file: string }) => x.file === 'clip7_1_prob4.mp4').copies).toEqual(['clip7.mp4'])
+    expect(marked.json.sources.map((x: { file: string }) => x.file)).not.toContain('clip7.mp4')
+    expect((await call('studio_sources', { kind: 'audio' })).json.sources.map((x: { file: string }) => x.file)).toEqual(['song.wav'])
+    const q = await call('studio_sources', { query: 'clip8' })
+    expect(q.json.sources.map((x: { file: string }) => x.file)).toEqual(['clip8.mp4'])
+    expect(q.json.left_out).toMatch(/2 of 3/)
+    // a copy the plan uses is listed where it is used
+    await call('studio_plan', { scenes: [{ id: 'seven', file: 'clip7.mp4' }] })
+    expect((await call('studio_sources')).json.sources.map((x: { file: string }) => x.file)).toContain('clip7.mp4')
+    // unmarked, it is a source of its own again
+    await call('studio_sources', { copies: [{ file: 'clip7.mp4', of: null }] })
+    expect((await call('studio_sources')).json.copies_hidden).toBeUndefined()
+    expect((await call('studio_sources', { copies: [{ file: 'clip8.mp4', of: 'clip8.mp4' }] })).text).toMatch(/itself/)
   })
 
   it('answers initialize, lists its tools and ignores notifications', async () => {
@@ -911,7 +1014,7 @@ describe('Hermes bots through their plugin', () => {
     expect(set.ok).toBe(true)
     expect(set.data?.music).toEqual({ asset: 'Song', version: 1, approved: false, title: 'Song' })
     expect(await hp.call('plan', { music: 'Shot 1' })).toMatchObject({ ok: false })
-    expect(set.data?.scenes).toEqual([{ id: 'one', asset: 'Shot 1', version: 1, approved: false, title: 'Shot 1', in: 0, out: 48 }])
+    expect(set.data?.scenes).toEqual([{ id: 'one', asset: 'Shot 1', version: 1, approved: false, title: 'Shot 1', in: { value: 0, rate: 30 }, out: { value: 48, rate: 30 }, in_s: 0, out_s: 1.6 }])
     const file = p.plan().scenes[0].file!
     expect(file.startsWith('.conduit-studio/shelf/')).toBe(true)
     // a newer take on the shelf doesn't move the plan
@@ -1103,7 +1206,7 @@ describe('sources: what the Cut uses and what it leaves out', () => {
     for (const f of ['a.mp4', 'b.mov', 'song.wav', 'notes.txt']) writeFileSync(join(folder, f), f)
     const list = listSources({
       folder,
-      plan: { scenes: [{ id: 'one', file: 'a.mp4', in: 30, out: 90 }, { id: 'two', file: 'a.mp4', in: 300 }], music: 'song.wav', musicIn: 12 },
+      plan: { scenes: [{ id: 'one', file: 'a.mp4', in: { value: 30, rate: 30 }, out: { value: 90, rate: 30 } }, { id: 'two', file: 'a.mp4', in: { value: 300, rate: 30 } }], music: 'song.wav', musicIn: 12 },
       shelf: [],
       folderFiles: ['a.mp4', 'b.mov', 'song.wav', 'notes.txt'].map(f => join(folder, f)),
       seconds: abs => (abs.endsWith('a.mp4') ? 20 : abs.endsWith('song.wav') ? 180 : null),
@@ -1115,7 +1218,7 @@ describe('sources: what the Cut uses and what it leaves out', () => {
     writeFileSync(join(folder, 'A.MP4'), 'a')
     const folded = listSources({
       folder,
-      plan: { scenes: [{ id: 'one', file: 'A.MP4', in: 30, out: 90 }], music: null },
+      plan: { scenes: [{ id: 'one', file: 'A.MP4', in: { value: 30, rate: 30 }, out: { value: 90, rate: 30 } }], music: null },
       shelf: [],
       folderFiles: [join(folder, 'a.mp4')],
       seconds: () => 20,
@@ -1135,7 +1238,7 @@ describe('sources: what the Cut uses and what it leaves out', () => {
   it('keeps an agent’s transcript, checks it, and points a change at a stretch of a source', async () => {
     const { p } = production()
     writeFileSync(join(p.folder, 'talk.mp4'), 'x')
-    p.setPlan({ scenes: [{ id: 'intro', file: 'talk.mp4', in: 0, out: 60 }], music: null })
+    p.setPlan({ scenes: [{ id: 'intro', file: 'talk.mp4', in: { value: 0, rate: 30 }, out: { value: 60, rate: 30 } }], music: null })
     p.rescan()
     expect(() => p.transcript('talk.mp4', [{ start: 2, end: 1, text: 'no' }], { files: true, by: 'Claude' })).toThrow(/end after start/)
     const long = Array.from({ length: 1400 }, (_, i) => ({ start: i, end: i + 1, text: 'w'.repeat(1500) }))

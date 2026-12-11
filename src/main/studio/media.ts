@@ -16,15 +16,23 @@ import { existsSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } fr
 import { basename, join } from 'node:path'
 import type { Writable } from 'node:stream'
 
-export const FPS = 30
 /** Frames per GOP: the smallest piece a Cut copies untouched. */
 export const GOP = 15
 
-export const ENCODE = [
-  '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709',
-  '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p',
-  '-r', String(FPS), '-g', String(GOP), '-keyint_min', String(GOP), '-sc_threshold', '0', '-bf', '0'
-]
+/** A frame rate as FFmpeg reads it: NTSC's exactly (24000/1001), the rest as whole numbers. */
+export function rateArg(fps: number): string {
+  const ntsc = Math.round(fps * 1.001)
+  return Number.isInteger(fps) ? String(fps) : Math.abs(fps - (ntsc * 1000) / 1001) < 1e-6 ? `${ntsc * 1000}/1001` : fps.toFixed(6)
+}
+
+/** How every Studio render and Cut piece is encoded, at the Cut's frame rate. */
+export function encodeArgs(fps: number): string[] {
+  return [
+    '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709',
+    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p',
+    '-r', rateArg(fps), '-g', String(GOP), '-keyint_min', String(GOP), '-sc_threshold', '0', '-bf', '0'
+  ]
+}
 
 export interface Tools {
   ffmpeg: string
@@ -71,6 +79,14 @@ export async function probeSeconds(tools: Tools, file: string): Promise<number> 
   return n
 }
 
+/** A video's own frame rate (its first video stream's), or null for audio or a rate FFprobe can't tell. */
+export async function probeRate(tools: Tools, file: string): Promise<number | null> {
+  const out = String(await capture(tools.ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=r_frame_rate', '-of', 'csv=p=0', file])).trim()
+  const [n, d] = out.split('/').map(Number)
+  const r = d ? n / d : n
+  return r > 0 && r < 1000 ? Math.round(r * 1e6) / 1e6 : null
+}
+
 /** The version line of a tool, or null when it doesn't run. */
 export async function toolVersion(cmd: string): Promise<string | null> {
   try {
@@ -81,11 +97,11 @@ export async function toolVersion(cmd: string): Promise<string | null> {
 }
 
 /** Encoder for one scene render: write JPEG frames to `frame`, then `finish`. */
-export function encoder(tools: Tools, out: string, size: { w: number; h: number }) {
+export function encoder(tools: Tools, out: string, size: { w: number; h: number }, fps: number) {
   let stdin: Writable | null = null
   let ready!: () => void
   const opened = new Promise<void>(r => (ready = r))
-  const done = ff(tools, ['-f', 'image2pipe', '-framerate', String(FPS), '-c:v', 'mjpeg', '-i', '-', '-vf', `scale=${size.w}:${size.h}:out_color_matrix=bt709`, ...ENCODE, '-an', '-movflags', '+faststart', out], s => {
+  const done = ff(tools, ['-f', 'image2pipe', '-framerate', rateArg(fps), '-c:v', 'mjpeg', '-i', '-', '-vf', `scale=${size.w}:${size.h}:out_color_matrix=bt709`, ...encodeArgs(fps), '-an', '-movflags', '+faststart', out], s => {
     stdin = s
     ready()
   })
@@ -120,15 +136,16 @@ export function previewSize(size: { w: number; h: number }): { w: number; h: num
 const fit = (w: number, h: number) => `scale=${w}:${h}:force_original_aspect_ratio=decrease:out_color_matrix=bt709,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2,setsar=1`
 
 /**
- * A clip as a Cut can use it: Studio's frame rate and GOP, the preview size,
+ * A clip as a Cut can use it: the Cut's frame rate and GOP, the preview size,
  * no sound. The fps filter keeps the clip's timing (a 24 fps shot stays as
- * long), so a second on the Stage is a second on the Cut.
+ * long in a 30 fps Cut), so a second on the Stage is a second on the Cut; at
+ * the clip's own rate every frame is kept as it is.
  */
-export async function conform(tools: Tools, src: string, out: string, size: { w: number; h: number }): Promise<number> {
+export async function conform(tools: Tools, src: string, out: string, size: { w: number; h: number }, fps: number): Promise<number> {
   const p = previewSize(size)
   const tmp = out + '.part.mp4'
   try {
-    await ff(tools, ['-i', src, '-map', '0:v:0', '-vf', `${fit(p.w, p.h)},fps=${FPS}`, ...ENCODE, '-an', '-movflags', '+faststart', tmp])
+    await ff(tools, ['-i', src, '-map', '0:v:0', '-vf', `${fit(p.w, p.h)},fps=${rateArg(fps)}`, ...encodeArgs(fps), '-an', '-movflags', '+faststart', tmp])
     renameSync(tmp, out)
   } catch (e) {
     rmSync(tmp, { force: true })
@@ -169,34 +186,34 @@ async function gops(tools: Tools, dir: string, src: string): Promise<string> {
 }
 
 /** Frames [a, b) of src, exactly, re-encoded. */
-async function reencode(tools: Tools, dir: string, src: string, a: number, b: number): Promise<string> {
+async function reencode(tools: Tools, dir: string, src: string, a: number, b: number, fps: number): Promise<string> {
   const out = join(dir, `${basename(src, '.mp4')}_${a}_${b}.mp4`)
   if (existsSync(out)) return out
   const g0 = Math.floor(a / GOP) * GOP
-  await ff(tools, ['-ss', (g0 / FPS).toFixed(6), '-i', src, '-vf', `trim=start_frame=${a - g0}:end_frame=${b - g0},setpts=PTS-STARTPTS`, ...ENCODE, '-an', out + '.tmp.mp4'])
+  await ff(tools, ['-ss', (g0 / fps).toFixed(6), '-i', src, '-vf', `trim=start_frame=${a - g0}:end_frame=${b - g0},setpts=PTS-STARTPTS`, ...encodeArgs(fps), '-an', out + '.tmp.mp4'])
   renameSync(out + '.tmp.mp4', out)
   return out
 }
 
-async function pieces(tools: Tools, dir: string, src: string, a: number, b: number): Promise<string[]> {
+async function pieces(tools: Tools, dir: string, src: string, a: number, b: number, fps: number): Promise<string[]> {
   if (b <= a) return []
   const k0 = Math.ceil(a / GOP) * GOP
   const k1 = Math.floor(b / GOP) * GOP
-  if (k0 >= k1) return [await reencode(tools, dir, src, a, b)]
+  if (k0 >= k1) return [await reencode(tools, dir, src, a, b, fps)]
   const d = await gops(tools, dir, src)
   const out: string[] = []
-  if (a < k0) out.push(await reencode(tools, dir, src, a, k0))
+  if (a < k0) out.push(await reencode(tools, dir, src, a, k0, fps))
   for (let i = k0 / GOP; i < k1 / GOP; i++) out.push(join(d, String(i).padStart(5, '0') + '.mp4'))
-  if (k1 < b) out.push(await reencode(tools, dir, src, k1, b))
+  if (k1 < b) out.push(await reencode(tools, dir, src, k1, b, fps))
   return out
 }
 
-async function crossfade(tools: Tools, dir: string, sx: string, bx: number, sy: string, cy: number, n: number): Promise<string> {
+async function crossfade(tools: Tools, dir: string, sx: string, bx: number, sy: string, cy: number, n: number, fps: number): Promise<string> {
   const out = join(dir, `x_${basename(sx, '.mp4')}_${bx}_${basename(sy, '.mp4')}_${cy}_${n}.mp4`)
   if (existsSync(out)) return out
-  const ax = await reencode(tools, dir, sx, bx - n, bx)
-  const ay = await reencode(tools, dir, sy, cy, cy + n)
-  await ff(tools, ['-i', ax, '-i', ay, '-filter_complex', `[0:v][1:v]xfade=transition=fade:duration=${(n / FPS).toFixed(6)}:offset=0,trim=end_frame=${n}`, ...ENCODE, '-an', out + '.tmp.mp4'])
+  const ax = await reencode(tools, dir, sx, bx - n, bx, fps)
+  const ay = await reencode(tools, dir, sy, cy, cy + n, fps)
+  await ff(tools, ['-i', ax, '-i', ay, '-filter_complex', `[0:v][1:v]xfade=transition=fade:duration=${(n / fps).toFixed(6)}:offset=0,trim=end_frame=${n}`, ...encodeArgs(fps), '-an', out + '.tmp.mp4'])
   renameSync(out + '.tmp.mp4', out)
   return out
 }
@@ -223,9 +240,9 @@ export function layout(items: Pick<AssemblyItem, 'in' | 'out' | 'xfadeIn'>[]): {
 }
 
 /** What a Cut is made of; the music by its file's size and time too, so a new mix at the same path is a new Cut. */
-export function cutKey(items: AssemblyItem[], music: string | null, musicIn = 0): string {
+export function cutKey(items: AssemblyItem[], music: string | null, musicIn = 0, fps = 30): string {
   return createHash('sha1')
-    .update(JSON.stringify([items.map(i => [basename(i.file), i.in, i.out, i.xfadeIn || 0]), music || '', musicStamp(music), ...(music && musicIn > 0 ? [musicIn] : [])]))
+    .update(JSON.stringify([items.map(i => [basename(i.file), i.in, i.out, i.xfadeIn || 0]), music || '', musicStamp(music), ...(music && musicIn > 0 ? [musicIn] : []), ...(fps !== 30 ? [rateArg(fps)] : [])]))
     .digest('hex')
     .slice(0, 12)
 }
@@ -251,8 +268,8 @@ export interface Assembly {
 }
 
 /** A Cut from scene renders; the same items and music give the same file, made once. */
-export async function assemble(tools: Tools, partsDir: string, outDir: string, items: AssemblyItem[], music: string | null, musicIn = 0): Promise<Assembly> {
-  const key = cutKey(items, music, musicIn)
+export async function assemble(tools: Tools, partsDir: string, outDir: string, items: AssemblyItem[], music: string | null, musicIn = 0, fps = 30): Promise<Assembly> {
+  const key = cutKey(items, music, musicIn, fps)
   const out = join(outDir, `cut-${key}.mp4`)
   const { starts, frames } = layout(items)
   if (existsSync(out)) return { file: out, frames, starts, key, reused: true, parts: 0, reencoded: 0 }
@@ -263,8 +280,8 @@ export async function assemble(tools: Tools, partsDir: string, outDir: string, i
     const s = items[i]
     const nIn = s.xfadeIn || 0
     const nOut = items[i + 1]?.xfadeIn || 0
-    if (nIn) parts.push(await crossfade(tools, partsDir, items[i - 1].file, items[i - 1].out, s.file, s.in, nIn))
-    parts.push(...(await pieces(tools, partsDir, s.file, s.in + nIn, s.out - nOut)))
+    if (nIn) parts.push(await crossfade(tools, partsDir, items[i - 1].file, items[i - 1].out, s.file, s.in, nIn, fps))
+    parts.push(...(await pieces(tools, partsDir, s.file, s.in + nIn, s.out - nOut, fps)))
   }
   const list = out + '.txt'
   writeFileSync(list, parts.map(p => `file '${p.replace(/\\/g, '/').replace(/'/g, "'\\''")}'\n`).join(''))
@@ -273,7 +290,7 @@ export async function assemble(tools: Tools, partsDir: string, outDir: string, i
     await ff(tools, ['-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', '-movflags', '+faststart', video])
     if (music) {
       // the score starts on frame 0 (from `musicIn` seconds into the song) and stops at the last frame; the video's bytes are copied untouched
-      await ff(tools, ['-i', video, ...(musicIn > 0 ? ['-ss', musicIn.toFixed(3)] : []), '-i', music, '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-t', (frames / FPS).toFixed(6), '-movflags', '+faststart', out + '.tmp.mp4'])
+      await ff(tools, ['-i', video, ...(musicIn > 0 ? ['-ss', musicIn.toFixed(3)] : []), '-i', music, '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-t', (frames / fps).toFixed(6), '-movflags', '+faststart', out + '.tmp.mp4'])
     }
     renameSync(out + '.tmp.mp4', out)
   } finally {
@@ -284,17 +301,32 @@ export async function assemble(tools: Tools, partsDir: string, outDir: string, i
 }
 
 /** One exact frame of a file, as a PNG. */
-export async function frameOf(tools: Tools, file: string, frame: number, out: string): Promise<string> {
+export async function frameOf(tools: Tools, file: string, frame: number, out: string, fps = 30): Promise<string> {
   const g0 = Math.floor(frame / GOP) * GOP
-  await ff(tools, ['-ss', (g0 / FPS).toFixed(6), '-i', file, '-vf', `select=eq(n\\,${frame - g0})`, '-frames:v', '1', out])
+  await ff(tools, ['-ss', (g0 / fps).toFixed(6), '-i', file, '-vf', `select=eq(n\\,${frame - g0})`, '-frames:v', '1', out])
   return out
 }
 
+/**
+ * Frames of a file (by number, at the file's own rate) tiled into one JPEG, `cols` across, each `width` pixels
+ * wide: a contact sheet of a stretch of a Cut.
+ */
+export async function contactSheet(tools: Tools, file: string, frames: number[], o: { cols: number; width: number }): Promise<Buffer> {
+  const cols = Math.max(1, Math.min(o.cols, frames.length))
+  const rows = Math.ceil(frames.length / cols)
+  const pick = frames.map(f => `eq(n\\,${Math.max(0, Math.round(f))})`).join('+')
+  return capture(tools.ffmpeg, [
+    '-hide_banner', '-loglevel', 'error', '-i', file, '-an',
+    '-vf', `select=${pick},scale=${o.width & ~1}:-2,tile=${cols}x${rows}:padding=4:color=0x111111`,
+    '-frames:v', '1', '-fps_mode', 'vfr', '-f', 'image2pipe', '-c:v', 'mjpeg', '-q:v', '3', '-'
+  ])
+}
+
 /** Loudness per frame (0..1) of a file's audio, for the music lane. */
-export async function peaks(tools: Tools, file: string, frames: number): Promise<number[]> {
+export async function peaks(tools: Tools, file: string, frames: number, fps = 30): Promise<number[]> {
   const SR = 3000
   const b = await capture(tools.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-i', file, '-vn', '-ac', '1', '-ar', String(SR), '-f', 's16le', '-'])
-  const per = SR / FPS
+  const per = SR / fps
   const out = new Array<number>(frames).fill(0)
   for (let i = 0; i < b.length >> 1; i++) {
     const f = Math.floor(i / per)

@@ -39,7 +39,8 @@ const TOOLS: Record<string, string> = {
   plan: 'studio_plan',
   board: 'studio_board',
   sources: 'studio_sources',
-  transcript: 'studio_transcript'
+  transcript: 'studio_transcript',
+  frames: 'studio_frames'
 }
 
 /** What the relay needs of a dashboard connection (main's Connection). */
