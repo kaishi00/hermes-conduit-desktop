@@ -31,6 +31,7 @@ import {
   type Note,
   type Pass,
   type Plan,
+  type ScenePart,
   type SceneState,
   type ShelfItem,
   type StudioView,
@@ -110,6 +111,10 @@ export class Production extends EventEmitter {
   private watcher: FSWatcher | null = null
   private fileHash = new Map<string, [number, number, string]>()
   private hashing = new Set<string>()
+  /** Clip files whose read failed: how many times, and when to try again (sooner if the file changes). */
+  private unreadable = new Map<string, { n: number; at: number; mtime: number }>()
+  /** Clip scenes whose plan names no video file there, said once each. */
+  private missingClips = new Set<string>()
   private queue: string[] = []
   private job: { id: string; progress: number } | null = null
   private building: Record<string, { run: Promise<void> | null; again: boolean }> = {}
@@ -384,13 +389,26 @@ export class Production extends EventEmitter {
     const c = this.fileHash.get(f)
     if (c && c[0] === st.mtimeMs && c[1] === st.size) return c[2]
     if (this.hashing.has(f)) return null
+    const u = this.unreadable.get(f)
+    if (u && u.mtime === st.mtimeMs && Date.now() < u.at) return null
     this.hashing.add(f)
     const h = createHash('sha1')
     createReadStream(f)
       .on('data', b => h.update(b))
-      .on('error', () => this.hashing.delete(f))
+      .on('error', e => {
+        // a clip still being written (busy on Windows) or briefly unreadable: say so once and read it again,
+        // 3 s later, then less and less often (up to a minute) for a file that stays unreadable; at once if it changes
+        this.hashing.delete(f)
+        if (this.closed) return
+        const n = (this.unreadable.get(f)?.n ?? 0) + 1
+        if (n === 1) this.log(`can't read ${basename(f)} yet: ${e.message}`)
+        const wait = Math.min(60_000, 3000 * 2 ** (n - 1))
+        this.unreadable.set(f, { n, at: Date.now() + wait, mtime: st.mtimeMs })
+        setTimeout(() => !this.closed && this.rescan(), wait).unref?.()
+      })
       .on('end', () => {
         this.hashing.delete(f)
+        this.unreadable.delete(f)
         if (this.closed) return
         this.fileHash.set(f, [st.mtimeMs, st.size, h.digest('hex')])
         this.rescan()
@@ -398,14 +416,38 @@ export class Production extends EventEmitter {
     return null
   }
 
+  /** A clip's version: its content at the production's frame size. */
+  private clipVersion(sum: string): string {
+    return createHash('sha1').update(`${this.s.stage.w}x${this.s.stage.h} clip ${sum}`).digest('hex').slice(0, 12)
+  }
+
+  /** The version of the file a clip scene names now, if it has been read; null while it's read or missing. */
+  private clipNow(id: string): string | null {
+    const f = this.clipFile(id)
+    const c = f ? this.fileHash.get(f) : undefined
+    if (!f || !c) return null
+    try {
+      const st = statSync(f)
+      return c[0] === st.mtimeMs && c[1] === st.size ? this.clipVersion(c[2]) : null
+    } catch {
+      return null
+    }
+  }
+
   private hashes(): Record<string, string> {
     const all = [...new Set([...this.plan().scenes.map(s => s.id), this.s.stage.scene].filter((x): x is string => !!x))]
     const out: Record<string, string> = {}
     // a clip scene is its file at the production's frame size; its picture is the whole of it
+    // a scene taken out of the plan says so again if it comes back still missing
+    for (const id of this.missingClips) if (!all.includes(id) || !this.isClip(id)) this.missingClips.delete(id)
     for (const id of all.filter(x => this.isClip(x))) {
       const f = this.clipFile(id)
+      // a plan naming a file that isn't there (or isn't a video) says so once, rather than the scene just never appearing
+      if (!f && !this.missingClips.has(id)) this.log(`${id}: no video file at ${this.plan().scenes.find(x => x.id === id)?.file}`)
+      if (!f) this.missingClips.add(id)
+      else this.missingClips.delete(id)
       const h = f && this.clipSum(f)
-      if (h) out[id] = createHash('sha1').update(`${this.s.stage.w}x${this.s.stage.h} clip ${h}`).digest('hex').slice(0, 12)
+      if (h) out[id] = this.clipVersion(h)
     }
     const ids = all.filter(x => !this.isClip(x))
     if (!ids.length) return out
@@ -479,8 +521,10 @@ export class Production extends EventEmitter {
 
   enqueue(id: string): void {
     if (!this.plan().scenes.some(s => s.id === id)) return
-    // a clip still being read has no version yet; the scan that gives it one queues it
+    // a clip still being read has no version yet, and a clip whose file changed keeps its old one until the
+    // new file is read: rendering then would put the new footage under the old version. The scan that gives it one queues it.
     if (!this.s.scenes[id]?.hash) return
+    if (this.isClip(id) && this.clipNow(id) !== this.s.scenes[id].hash) return
     if (!this.queue.includes(id)) this.queue.push(id)
     const st = this.s.stage.scene
     this.queue.sort((a, b) => Number(b === st) - Number(a === st))
@@ -498,6 +542,9 @@ export class Production extends EventEmitter {
     const tools = this.deps.tools()
     if (!tools) return
     const id = this.queue.shift()!
+    // checked again here: a clip queued before its file was swapped would otherwise render the new footage under
+    // the old version; the read of the new file queues it again with its own version
+    if (!this.s.scenes[id]?.hash || (this.isClip(id) && this.clipNow(id) !== this.s.scenes[id].hash)) return void this.kick()
     const job = (this.job = { id, progress: 0 })
     const sc = this.s.scenes[id]
     const hash = sc.hash
@@ -551,8 +598,10 @@ export class Production extends EventEmitter {
     }
     this.job = null
     this.push()
-    await this.rebuild('working').catch(e => this.log('Working Cut failed: ' + (e as Error).message))
+    // the next render starts at once; Cut rebuilds run beside it and fold together (one at a time, the newest wins),
+    // so a production of many clips isn't held up by a growing Cut being assembled after each one
     void this.kick()
+    void this.rebuild('working').catch(e => this.log('Working Cut failed: ' + (e as Error).message))
   }
 
   /** Keeps the last four renders of a scene, its approved one and any a saved pass uses. */
@@ -752,7 +801,8 @@ export class Production extends EventEmitter {
       let f1 = b.range?.[1] ?? f0
       if (f1 < f0) [f0, f1] = [f1, f0]
       const parts = scenePartsOf(c, f0, f1)
-      const first = parts[0]
+      // the scene the range is mostly in names the change: a crossfade's few frames of the shot before shouldn't
+      const first = parts.reduce<(typeof parts)[number] | undefined>((m, p) => (!m || p.to_frame - p.from_frame > m.to_frame - m.from_frame ? p : m), undefined)
       Object.assign(ch, {
         seenIn: this.cutName(b.cut!),
         cut: b.cut,
@@ -978,6 +1028,15 @@ export class Production extends EventEmitter {
   }
 
   /** The notes an agent has open, oldest first, with what is pinned and the pictures of both. */
+  /** A Cut range's scene parts, each clip's with the file and the seconds of it the range uses (Studio's frames are 30 fps; a clip's own may not be). */
+  private withClips(parts: ScenePart[] | undefined): (ScenePart & { clip_file?: string; clip_from_s?: number; clip_to_s?: number })[] | undefined {
+    return parts?.map(p =>
+      this.isClip(p.scene)
+        ? { ...p, clip_file: this.clipFile(p.scene) ?? this.plan().scenes.find(x => x.id === p.scene)?.file, clip_from_s: +(p.from_frame / STUDIO_FPS).toFixed(3), clip_to_s: +((p.to_frame + 1) / STUDIO_FPS).toFixed(3) }
+        : p
+    )
+  }
+
   openNotes(agentId: string) {
     const mine = this.s.notes.filter(n => n.to === agentId && n.status !== 'done').reverse()
     for (const n of mine)
@@ -1003,7 +1062,7 @@ export class Production extends EventEmitter {
         frame: n.t != null ? Math.round(n.t * STUDIO_FPS) : undefined,
         track: n.track,
         cut_frames: n.cutFrames,
-        scene_ranges: n.sceneParts,
+        scene_ranges: this.withClips(n.sceneParts),
         music_range_s: n.musicRange,
         music_file: n.musicFile ?? undefined,
         asset: n.asset ? { ...n.asset, file: this.s.shelf.find(e => e.id === n.asset!.id)?.file } : undefined,
@@ -1015,7 +1074,7 @@ export class Production extends EventEmitter {
           ? { clip_file: this.clipFile(n.scene!) ?? this.plan().scenes.find(x => x.id === n.scene)?.file, clip_time_s: n.t }
           : { scene_url: n.scene ? this.sceneUrl(n.scene) : this.s.sceneUrl })
       })),
-      keep: pins.map(c => ({ id: c.id, what: describeAnchor(c), why: c.text || undefined, scene_ranges: c.sceneParts, track: c.track, object: c.object ?? undefined, region_px: c.box ?? undefined, asset: c.asset })),
+      keep: pins.map(c => ({ id: c.id, what: describeAnchor(c), why: c.text || undefined, scene_ranges: this.withClips(c.sceneParts), track: c.track, object: c.object ?? undefined, region_px: c.box ?? undefined, asset: c.asset })),
       images: [
         ...mine.flatMap(n => this.noteImages(n)),
         ...pins.flatMap(c => this.image(c.frame, `${c.id} (keep, do not change): ${describeAnchor(c)}${c.box ? ', the part to keep outlined in red' : ''}`))

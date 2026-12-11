@@ -199,6 +199,89 @@ describe('clip scenes', () => {
     expect(after.page).toContain('5173')
   })
 
+  it('renders a swapped clip only once its new file is read, under the new version', async () => {
+    const folder = tmp()
+    const { p } = production(folder, { tools: true })
+    writeFileSync(join(folder, 'a.mp4'), 'take 1')
+    p.setPlan({ page: null, scenes: [{ id: 'shot', file: 'a.mp4' }], music: null })
+    for (let i = 0; i < 50 && !p.view('', null).scenes.shot?.hash; i++) await new Promise(r => setTimeout(r, 20))
+    const a = p.view('', null).scenes.shot.hash
+    for (let i = 0; i < 100 && p.view('', null).rendering; i++) await new Promise(r => setTimeout(r, 20))
+    writeFileSync(join(folder, 'b.mp4'), 'take 2, longer')
+    p.setPlan({ ...p.plan(), scenes: [{ id: 'shot', file: 'b.mp4' }] })
+    // the old version still stands while b.mp4 is read, and nothing renders under it
+    expect(p.view('', null).rendering).toBeNull()
+    expect(p.view('', null).queue).not.toContain('shot')
+    for (let i = 0; i < 50 && p.view('', null).scenes.shot.hash === a; i++) await new Promise(r => setTimeout(r, 20))
+    expect(p.view('', null).scenes.shot.hash).not.toBe(a)
+  })
+
+  it.skipIf(!hasFfmpeg)('names a Cut range by the clip it is mostly in, with each clip\'s file and seconds', async () => {
+    const folder = tmp()
+    const { p } = production(folder, { tools: true })
+    for (const [f, c] of [['a.mp4', 'red'], ['b.mp4', 'blue']]) execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', `color=c=${c}:s=320x180:r=24`, '-t', '1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(folder, f)])
+    p.setPlan({ page: null, scenes: [{ id: 'a', file: 'a.mp4' }, { id: 'b', file: 'b.mp4', xfadeIn: 6 }], music: null })
+    for (let i = 0; i < 150 && !(p.view('', null).cuts.working?.items.length === 2 && p.view('', null).cuts.working?.file); i++) await new Promise(r => setTimeout(r, 100))
+    const w = p.view('', null).cuts.working!
+    const b0 = w.starts![1]
+    const a = p.join({ kind: 'mcp', name: 'Tester' })
+    // two frames of a's tail, then well into b
+    await p.addChange({ where: 'cut', cut: 'working', range: [b0 - 2, b0 + 20], text: 'Longer here', now: true, to: a.id })
+    const n = p.openNotes(a.id).notes[0] as Record<string, any>
+    expect(n.scene).toBe('b')
+    expect(n.clip_file).toBe(join(folder, 'b.mp4'))
+    expect(n.scene_ranges.map((r: any) => r.clip_file)).toEqual([join(folder, 'a.mp4'), join(folder, 'b.mp4')])
+    expect(n.scene_ranges[1].clip_from_s).toBe(+(n.scene_ranges[1].from_frame / 30).toFixed(3))
+  }, 30_000)
+
+  it('says once when a clip can\'t be read yet, then gives it a version once it can', async () => {
+    const folder = tmp()
+    const { p } = production(folder)
+    // a folder named like a video: it exists, but reading it fails
+    mkdirSync(join(folder, 'busy.mp4'))
+    p.setPlan({ page: null, scenes: [{ id: 'shot', file: 'busy.mp4' }], music: null })
+    for (let i = 0; i < 50 && !p.view('', null).log.some(l => l.m.includes("can't read busy.mp4 yet")); i++) await new Promise(r => setTimeout(r, 20))
+    p.rescan()
+    p.rescan()
+    await settle()
+    expect(p.view('', null).log.filter(l => l.m.includes("can't read busy.mp4 yet"))).toHaveLength(1)
+    expect(p.view('', null).scenes.shot?.hash).toBeFalsy()
+    // the generator finishes: the file is there now, and changed, so it's read without waiting out the retry
+    rmSync(join(folder, 'busy.mp4'), { recursive: true })
+    writeFileSync(join(folder, 'busy.mp4'), 'done')
+    p.rescan()
+    for (let i = 0; i < 50 && !p.view('', null).scenes.shot?.hash; i++) await new Promise(r => setTimeout(r, 20))
+    expect(p.view('', null).scenes.shot.hash).toBeTruthy()
+  })
+
+  it('drops a queued clip whose file was swapped before its render started', async () => {
+    const folder = tmp()
+    let tools = false
+    const { p } = production(folder)
+    ;(p as any).deps.tools = () => (tools ? { ffmpeg: 'ffmpeg', ffprobe: 'ffprobe' } : null)
+    writeFileSync(join(folder, 'a.mp4'), 'take 1')
+    p.setPlan({ page: null, scenes: [{ id: 'shot', file: 'a.mp4' }], music: null })
+    for (let i = 0; i < 50 && !p.view('', null).scenes.shot?.hash; i++) await new Promise(r => setTimeout(r, 20))
+    // no FFmpeg yet, so the clip waits in the queue under its first version
+    expect(p.view('', null).queue).toContain('shot')
+    writeFileSync(join(folder, 'b.mp4'), 'take 2, longer')
+    p.setPlan({ ...p.plan(), scenes: [{ id: 'shot', file: 'b.mp4' }] })
+    tools = true
+    void (p as any).kick()
+    expect(p.view('', null).rendering).toBeNull()
+  })
+
+  it('says when a clip scene names a file that isn\'t there', () => {
+    const { p } = production()
+    p.setPlan({ page: null, scenes: [{ id: 'shot', file: 'gone.mp4' }], music: null })
+    p.rescan()
+    expect(p.view('', null).log.filter(l => l.m.includes('no video file at gone.mp4'))).toHaveLength(1)
+    // taken out of the plan and put back, still missing: said again
+    p.setPlan({ page: null, scenes: [], music: null })
+    p.setPlan({ page: null, scenes: [{ id: 'shot', file: 'gone.mp4' }], music: null })
+    expect(p.view('', null).log.filter(l => l.m.includes('no video file at gone.mp4'))).toHaveLength(2)
+  })
+
   it('keeps the plan\'s scene page when the first scene is a clip', async () => {
     const folder = tmp()
     const { p } = production(folder)
