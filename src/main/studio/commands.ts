@@ -124,7 +124,10 @@ export interface Run {
 }
 
 /** Runs a filled-in command in `cwd`, its output going to `log`, its progress to `onProgress`. */
-export function runCommand(cmd: string, args: string[], o: { cwd: string; log: string; onProgress: (p: number) => void }): Run {
+/** A render that writes nothing for this long is taken as hung and stopped, so the scenes behind it still render. */
+export const QUIET_LIMIT_MS = 10 * 60_000
+
+export function runCommand(cmd: string, args: string[], o: { cwd: string; log: string; onProgress: (p: number) => void; quietMs?: number }): Run {
   writeFileSync(o.log, `$ ${commandLine({ cmd, args })}\n`)
   const win = process.platform === 'win32'
   const p = win
@@ -132,7 +135,18 @@ export function runCommand(cmd: string, args: string[], o: { cwd: string; log: s
     : spawn(cmd, args, { cwd: o.cwd, stdio: ['ignore', 'pipe', 'pipe'], detached: true })
   let size = 0
   let tail = ''
+  let hung = false
+  const quietMs = o.quietMs ?? QUIET_LIMIT_MS
+  let quiet: NodeJS.Timeout | null = null
+  const watch = () => {
+    if (quiet) clearTimeout(quiet)
+    quiet = setTimeout(() => {
+      hung = true
+      stop()
+    }, quietMs)
+  }
   const take = (d: Buffer) => {
+    watch()
     const s = String(d)
     tail = (tail + s).slice(-4000)
     size += d.length
@@ -145,26 +159,30 @@ export function runCommand(cmd: string, args: string[], o: { cwd: string; log: s
   p.stdout?.on('data', take)
   p.stderr?.on('data', take)
   const done = new Promise<{ ok: true } | { ok: false; why: string }>(ok => {
-    p.on('error', e => ok({ ok: false, why: `${cmd} didn't start: ${e.message}` }))
+    p.on('error', e => {
+      if (quiet) clearTimeout(quiet)
+      ok({ ok: false, why: `${cmd} didn't start: ${e.message}` })
+    })
     p.on('close', (code, signal) => {
+      if (quiet) clearTimeout(quiet)
+      if (hung) return ok({ ok: false, why: `${cmd} wrote nothing for ${Math.round(quietMs / 60_000) || 1} min, so Conduit stopped it` })
       if (code === 0) return ok({ ok: true })
       const last = tail.split(/\r?\n/).map(x => x.trim()).filter(Boolean).slice(-8).join('\n')
       ok({ ok: false, why: `${cmd} stopped (${signal ?? code})${last ? `:\n${last}` : ''}` })
     })
   })
-  return {
-    done,
-    stop() {
-      if (p.exitCode !== null || !p.pid) return
-      try {
-        // the whole tree: npx and a shell start the real renderer as their child
-        if (win) spawn('taskkill', ['/pid', String(p.pid), '/T', '/F'], { windowsHide: true })
-        else process.kill(-p.pid, 'SIGTERM')
-      } catch {
-        p.kill()
-      }
+  function stop() {
+    if (p.exitCode !== null || !p.pid) return
+    try {
+      // the whole tree: npx and a shell start the real renderer as their child
+      if (win) spawn('taskkill', ['/pid', String(p.pid), '/T', '/F'], { windowsHide: true })
+      else process.kill(-p.pid, 'SIGTERM')
+    } catch {
+      p.kill()
     }
   }
+  watch()
+  return { done, stop }
 }
 
 /** The last lines of a render's log, for the person and the agent. */
