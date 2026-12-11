@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canEditPath, editVersion, isConfiguration, isEnvironmentFile } from '../src/renderer/src/state/artifactEditing'
+import { canEditArtifact, canEditPath, editVersion, isConfiguration, isEnvironmentFile } from '../src/renderer/src/state/artifactEditing'
 
 // After the phone's WorkspaceDocumentPolicy (hermes-conduit #4046), for desktop issue 1043.
 describe('which artifact files can be edited', () => {
@@ -20,6 +20,20 @@ describe('which artifact files can be edited', () => {
     expect(isConfiguration('/a/.env')).toBe(true)
     expect(isConfiguration('/a/notes.md')).toBe(false)
     expect(isEnvironmentFile('/a/.env.production')).toBe(true)
+  })
+
+  it('offers Edit only on a whole original on the host', () => {
+    const file = { id: 'a', path: '/r/notes.md', name: 'notes.md', kind: 'document', exists: true } as never
+    const whole = { truncated: false }
+    expect(canEditArtifact(file, whole, false)).toBe(true)
+    expect(canEditArtifact(file, whole, true)).toBe(false)
+    expect(canEditArtifact(file, { truncated: true }, false)).toBe(false)
+    expect(canEditArtifact(file, undefined, false)).toBe(false)
+    expect(canEditArtifact({ ...(file as object), source: 'attached' } as never, whole, false)).toBe(false)
+    expect(canEditArtifact({ ...(file as object), kind: 'page' } as never, whole, false)).toBe(false)
+    // The original is gone and the viewer reads the kept copy: nothing on the host to save over.
+    expect(canEditArtifact({ ...(file as object), exists: false, keptPath: '/kept/notes.md' } as never, whole, false)).toBe(false)
+    expect(canEditArtifact({ ...(file as object), path: '/r/.env' } as never, whole, false)).toBe(false)
   })
 
   it('reads the version only from the file’s own row in its folder', () => {
