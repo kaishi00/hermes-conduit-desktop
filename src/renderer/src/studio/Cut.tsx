@@ -105,7 +105,8 @@ export function Cut({ v, to, detail, focus, onStage }: { v: StudioView; to: stri
       .act(v.id, { op: 'peaks', cut: pick })
       .then(r => setPeaks({ key, data: (r.ok as number[]) ?? [] }))
   }, [c?.key, live?.key, pick, peaks?.key, v.id])
-  const rhythmKey = `${v.plan.music ?? ''}|${v.plan.musicIn ?? 0}|${fps}`
+  // the Cut's key changes when the song file does (a new export under the same name), so the lane asks again
+  const rhythmKey = `${v.plan.music ?? ''}|${v.plan.musicIn ?? 0}|${fps}|${live?.key ?? ''}`
   useEffect(() => {
     if (!v.plan.music || rhythm?.key === rhythmKey) return
     void host()

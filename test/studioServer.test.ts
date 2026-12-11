@@ -293,6 +293,10 @@ describe('clip scenes', () => {
     expect(readdirSync(join(folder, '.conduit-studio', 'beats'))).toHaveLength(1)
     const own = (await p.rhythmView({ source: 'click.wav', to_s: 2 }, { files: true })) as { beats_s: number[] }
     expect(own.beats_s[0]).toBeCloseTo(0.25, 1)
+    // a stretch further in reads from there, in the file's own seconds
+    const later = (await p.rhythmView({ source: 'click.wav', from_s: 4, to_s: 7 }, { files: true })) as { beats_s: number[] }
+    expect(later.beats_s[0]).toBeGreaterThanOrEqual(4)
+    for (const t of later.beats_s) expect(Math.abs(t - 0.25 - Math.round((t - 0.25) * 2) / 2)).toBeLessThan(0.03)
     const lane = await p.rhythmFrames()
     expect(lane.beats.slice(0, 2).map(f => Math.round(f / 12))).toEqual([0, 1])
     await expect(p.rhythmView({ source: 'nope.wav' }, { files: true })).rejects.toThrow(/no source/)

@@ -58,6 +58,8 @@ import { BEAT_SR, findBeats, nearest, type Beats } from './beats'
 import { assemble, clipFrames, conform, contactSheet, decodeMono, frameOf, layout, musicStamp, peaks, probeFrames, probeRate, probeSeconds, type Mix, type SoundClip, type Tools } from './media'
 import { cleanRender, commandKey, commandLine, fill, logTail, renderHash, rendersRange, runCommand, type Run, type Vars } from './commands'
 import { AUDIO_FILE as SOURCE_AUDIO, VIDEO_FILE, absOf, hasTranscript, listSources, planPath, readCopies, readTranscript, writeCopies, writeTranscript } from './sources'
+/** The most of a file the beat finder reads at once (seconds): a song whole, a long clip in stretches. */
+export const BEAT_SPAN_S = 600
 
 export const DATA_DIR = '.conduit-studio'
 
@@ -640,10 +642,14 @@ export class Production extends EventEmitter {
 
   private beatCache = new Map<string, Promise<Beats>>()
 
-  /** A song's beats, found once per file version and kept in the beats folder of `.conduit-studio`. */
-  async beatsIn(file: string): Promise<Beats> {
+  /**
+   * A song's beats from `from` seconds on, at most BEAT_SPAN_S of it, found once per file version and kept in the
+   * beats folder of `.conduit-studio`; times are seconds into the file. The span keeps a long clip from holding the
+   * main process.
+   */
+  async beatsIn(file: string, from = 0): Promise<Beats> {
     const st = statSync(file)
-    const key = createHash('sha1').update(`${resolve(file)}|${st.size}|${st.mtimeMs}`).digest('hex').slice(0, 16)
+    const key = createHash('sha1').update(`${resolve(file)}|${st.size}|${st.mtimeMs}|${from}|${BEAT_SPAN_S}`).digest('hex').slice(0, 16)
     let found = this.beatCache.get(key)
     if (!found) {
       found = (async () => {
@@ -655,7 +661,9 @@ export class Production extends EventEmitter {
         }
         const tools = this.deps.tools()
         if (!tools) throw new Error('finding beats needs FFmpeg')
-        const b = findBeats(await decodeMono(tools, file, BEAT_SR))
+        const found = findBeats(await decodeMono(tools, file, BEAT_SR, { from, seconds: BEAT_SPAN_S }))
+        const at = (ts: number[]) => ts.map(t => +(t + from).toFixed(4))
+        const b: Beats = { ...found, beats: at(found.beats), hits: at(found.hits) }
         mkdirSync(join(this.data, 'beats'), { recursive: true })
         writeFileSync(kept, JSON.stringify(b))
         return b
@@ -676,15 +684,19 @@ export class Production extends EventEmitter {
     const named = typeof a.source === 'string' && a.source.trim() ? a.source.trim() : null
     const file = named ? this.sourceFile(named, o.files) : this.musicFile(plan)
     if (!file) throw new Error('the Cut has no music; name a source to find the beats of a song or clip')
-    const b = await this.beatsIn(file)
     const round = (x: number) => +x.toFixed(3)
-    const pulse = b.steadiness < 0.2 ? 'no steady pulse: cut on its hits rather than its beats' : undefined
+    const pulseOf = (b: Beats) => (b.steadiness < 0.2 ? 'no steady pulse: cut on its hits rather than its beats' : undefined)
     if (named) {
-      const from = num(a.from_s) ?? 0
-      const to = num(a.to_s) ?? Infinity
+      const from = Math.max(0, num(a.from_s) ?? 0)
+      const asked = num(a.to_s) ?? Infinity
+      const to = Math.min(asked, from + BEAT_SPAN_S)
+      const b = await this.beatsIn(file, from)
       const inside = (t: number) => t >= from && t <= to
-      return { source: named, bpm: b.bpm, ...(b.alsoBpm ? { also_bpm: b.alsoBpm } : {}), steadiness: b.steadiness, ...(pulse ? { note: pulse } : {}), beats_s: b.beats.filter(inside), hits_s: b.hits.filter(inside) }
+      const notes = [pulseOf(b), asked > to ? `only ${BEAT_SPAN_S / 60} minutes at a time: ask again with from_s ${to}` : undefined].filter(Boolean)
+      return { source: named, bpm: b.bpm, ...(b.alsoBpm ? { also_bpm: b.alsoBpm } : {}), steadiness: b.steadiness, ...(notes.length ? { note: notes.join('; ') } : {}), beats_s: b.beats.filter(inside), hits_s: b.hits.filter(inside) }
     }
+    const b = await this.beatsIn(file)
+    const pulse = pulseOf(b)
     const fps = this.fps()
     const cut = this.s.cuts.working
     const len = cut?.frames ? cut.frames / (cut.fps ?? fps) : Infinity

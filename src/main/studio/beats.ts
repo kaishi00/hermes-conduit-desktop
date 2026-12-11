@@ -15,7 +15,7 @@ export interface Beats {
   bpm: number
   /** Seconds into the song. */
   beats: number[]
-  /** Clear hits, seconds into the song, strongest first among near neighbours. */
+  /** Clear hits, seconds into the song, in time order: the strongest of each close cluster. */
   hits: number[]
   /** Twice or half bpm, when the song counts nearly as well that way (a fast song felt in half time, or the reverse). */
   alsoBpm?: number
