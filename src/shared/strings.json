@@ -22229,6 +22229,21 @@
     "zh-Hans": "没有可登录的主机。",
     "zh-Hant": "沒有可登入的主機。"
   },
+  "Nothing to undo.": {
+    "de": "Nichts rückgängig zu machen.",
+    "es": "No hay nada que deshacer.",
+    "fr": "Rien à annuler.",
+    "id": "Tidak ada yang bisa dibatalkan.",
+    "it": "Niente da annullare.",
+    "ja": "元に戻すものはありません。",
+    "ko": "되돌릴 것이 없습니다.",
+    "pl": "Nie ma czego cofać.",
+    "pt-BR": "Nada para desfazer.",
+    "ru": "Нечего отменять.",
+    "tr": "Geri alınacak bir şey yok.",
+    "zh-Hans": "没有可撤销的内容。",
+    "zh-Hant": "沒有可復原的內容。"
+  },
   "Nothing was running.": {
     "de": "Es lief nichts.",
     "es": "No había nada en ejecución.",
