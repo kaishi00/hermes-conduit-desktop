@@ -68,6 +68,15 @@ describe('the card kinds the desktop declares (desktop issue 1397)', () => {
     expect(await draw(board)).not.toContain('file:///')
   })
 
+  it('links a picture’s page only over http(s), else the picture itself', async () => {
+    const page = (link: string) => ({ ...media, media: [{ kind: 'image', url: 'https://example.com/a.jpg', page: link }] })
+    const unsafe = await draw(boardFrom('conduit_show', { ok: true, cards: [page('javascript:alert(1)')] }, undefined)!)
+    expect(unsafe).not.toContain('javascript:')
+    expect(unsafe).toContain('href="https://example.com/a.jpg"')
+    const web = await draw(boardFrom('conduit_show', { ok: true, cards: [page('https://example.com/album')] }, undefined)!)
+    expect(web).toContain('href="https://example.com/album"')
+  })
+
   it('names a condition in words and opens places in Apple Maps', () => {
     expect(weatherCondition('thunderstorm')).toBe('Thunderstorms')
     expect(weatherCondition('volcanic ash')).toBe('volcanic ash')
