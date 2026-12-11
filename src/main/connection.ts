@@ -205,6 +205,17 @@ export function requestSignal(signal: AbortSignal | undefined, timeoutMs = 30_00
   return signal ? AbortSignal.any([signal, timeout]) : timeout
 }
 
+/**
+ * A gateway that owns its sessions refuses a `prompt.submit` with no
+ * `submission_id`. The chat's own send names one; every other turn Conduit
+ * starts (Studio's poke, a call's background job, a follow-up) gets one
+ * here, so none of them is refused as invalid_params.
+ */
+export function withSubmissionId(method: string, params: Record<string, unknown>, sessionAuthority: boolean): Record<string, unknown> {
+  if (method !== 'prompt.submit' || !sessionAuthority || typeof params.submission_id === 'string') return params
+  return { ...params, submission_id: randomUUID() }
+}
+
 export class Connection {
   private saved: SavedConnection | null = null
   private client: JsonRpcGatewayClient | null = null
@@ -760,8 +771,9 @@ export class Connection {
     if (!this.client || this.status.phase !== 'open') throw Object.assign(new Error(t('Not connected to Hermes.')), { data: { reason: 'not_connected' } })
     // A card that arrives while the snapshot is on its way is newer than the snapshot: it stays until the next one.
     const askedAt = Date.now()
-    const result = await this.client.request<T>(method, params, rpcTimeoutMs(method, params))
-    this.noteChat(params, result, askedAt)
+    const sent = withSubmissionId(method, params, this.status.sessionAuthority === true)
+    const result = await this.client.request<T>(method, sent, rpcTimeoutMs(method, sent))
+    this.noteChat(sent, result, askedAt)
     return result
   }
 

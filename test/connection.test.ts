@@ -837,6 +837,35 @@ describe('Needs you requests', () => {
   }
   const event = (type: string, payload: unknown, sessionId = 'live-1') => ({ jsonrpc: '2.0', method: 'event', params: { type, session_id: sessionId, payload } })
 
+  it('names a submission_id on every prompt.submit to a gateway that owns its sessions, keeping one the caller named', async () => {
+    const h = await open()
+    const socket = h.sockets[0]!
+    // A Studio poke, a call's background job, a follow-up: none names one, and such a gateway refuses that as invalid_params.
+    const hidden = h.connection.rpc('prompt.submit', { session_id: 'live-1', text: 'changes wait', display_kind: 'hidden' })
+    const sent = await replyTo(socket, 'prompt.submit', { status: 'queued' })
+    await hidden
+    expect(sent).toMatchObject({ session_id: 'live-1', text: 'changes wait', display_kind: 'hidden' })
+    expect(sent.submission_id).toMatch(/^[0-9a-f-]{36}$/)
+    // The chat's own send names its own, which the queue keeps.
+    const own = h.connection.rpc('prompt.submit', { session_id: 'live-1', text: 'hi', submission_id: 'mine' })
+    expect((await replyTo(socket, 'prompt.submit', { status: 'queued' })).submission_id).toBe('mine')
+    await own
+    // Other calls are left as they were.
+    const listed = h.connection.rpc('session.list', {})
+    expect(await replyTo(socket, 'session.list', { sessions: [] })).toEqual({})
+    await listed
+  })
+
+  it('adds no submission_id for a gateway without session authority', async () => {
+    const h = harness({ ready: { session_authority: false } })
+    await h.connection.signIn({ url: 'https://h', method: 'token', token: 'tok' })
+    await tick()
+    const socket = h.sockets[0]!
+    const asked = h.connection.rpc('prompt.submit', { session_id: 'live-1', text: 'hi' })
+    expect(await replyTo(socket, 'prompt.submit', { status: 'queued' })).toEqual({ session_id: 'live-1', text: 'hi' })
+    await asked
+  })
+
   it("draws the session authority's question and answers it with clarify.respond, in the chat's profile (issue 3626)", async () => {
     const h = await open()
     const socket = h.sockets[0]!
