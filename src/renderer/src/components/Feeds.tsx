@@ -28,7 +28,10 @@ import {
   parseListener,
   parseReports,
   plainPreview,
+  reportLinkOpens,
   reportPrompt,
+  shownReports,
+  storesToPage,
   type FeedBind,
   type FeedListener,
   type FeedPush,
@@ -217,8 +220,9 @@ interface ReportsProps {
  * and is marked read then.
  */
 export function FeedReports({ feeds, scope, onAsk, onSettings }: ReportsProps) {
-  const [reports, setReports] = useState<ReportRow[]>([])
-  const [next, setNext] = useState<string | null>(null)
+  // What's been read, newest first across the stores, and each store's next page (a store missing has no more).
+  const [loaded, setReports] = useState<ReportRow[]>([])
+  const [cursors, setCursors] = useState<ReadonlyMap<string, string>>(new Map())
   const [phase, setPhase] = useState<'loading' | 'loaded' | { failed: string }>('loading')
   const [unreadOnly, setUnreadOnly] = useState(false)
   const [severity, setSeverity] = useState<FeedSeverity | null>(null)
@@ -245,20 +249,29 @@ export function FeedReports({ feeds, scope, onAsk, onSettings }: ReportsProps) {
   )
   const scopeKey = feedRow ? feedRow.key : 'all'
 
+  const reports = useMemo(() => shownReports(loaded, cursors), [loaded, cursors])
+  // One page from a store: the feed's, or (All unread) every feed's unread but a muted one's, which the host leaves out.
+  const readPage = useCallback(
+    async (store: FeedStore, before: string | null) => {
+      const page = parseReports(await http(store)('GET', feedsPath(store.profile, ['reports'], { feed: feedRow?.feed.id, unread, severity, unmuted: !feedRow, before })))
+      if (!page) throw new Error(t('Update the Conduit plugin'))
+      return page
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [scopeKey, unread, severity]
+  )
+
   const load = useCallback(async () => {
     const mine = ++run.current
     setPhase(current => (current === 'loaded' ? current : 'loading'))
     let failure: string | null = null
-    let cursor: string | null = null
+    const nextCursors = new Map<string, string>()
     const pages = await Promise.all(
       sources.map(async store => {
         try {
-          const page = parseReports(await http(store)('GET', feedsPath(store.profile, ['reports'], { feed: feedRow?.feed.id, unread, severity, limit: feedRow ? 50 : 100 })))
-          if (!page) throw new Error(t('Update the Conduit plugin'))
-          if (feedRow) cursor = page.next
-          // All unread leaves a muted feed's reports out, as its count does.
-          const muted = new Set(feeds.rows.filter(row => feedStoreKey(row.store) === feedStoreKey(store) && row.feed.muted).map(row => row.feed.id))
-          return { store, reports: page.reports.filter(report => feedRow || !muted.has(report.feed)) }
+          const page = await readPage(store, null)
+          if (page.next) nextCursors.set(feedStoreKey(store), page.next)
+          return { store, reports: page.reports }
         } catch (error) {
           failure ??= feedFailure(error)
           return { store, reports: [] }
@@ -267,31 +280,46 @@ export function FeedReports({ feeds, scope, onAsk, onSettings }: ReportsProps) {
     )
     if (mine !== run.current) return
     setReports(mergedReports(pages))
-    setNext(cursor)
+    setCursors(nextCursors)
     setPhase(failure && pages.every(page => page.reports.length === 0) ? { failed: failure } : 'loaded')
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sourcesKey, scopeKey, unread, severity])
+  }, [sourcesKey, readPage])
 
   useEffect(() => {
     setOpened(null)
     setReports([])
+    setCursors(new Map())
     setPhase('loading')
   }, [scopeKey])
   useEffect(() => {
     void load()
   }, [load, newest])
 
+  // The next page of each store whose oldest report read is the list's floor; a failed page keeps its cursor for another try.
   const loadMore = async () => {
-    if (!feedRow || !next || loadingMore) return
+    if (cursors.size === 0 || loadingMore) return
     const mine = run.current
     setLoadingMore(true)
     try {
-      const page = parseReports(await http(feedRow.store)('GET', feedsPath(feedRow.store.profile, ['reports'], { feed: feedRow.feed.id, unread: unreadOnly, severity, before: next })))
-      if (mine !== run.current || !page) return
-      setReports(current => mergedReports([{ store: feedRow.store, reports: [...current.map(row => row.report), ...page.reports] }]))
-      setNext(page.next)
-    } catch {
-      if (mine === run.current) setNext(null)
+      for (const key of storesToPage(loaded, cursors)) {
+        const store = sources.find(source => feedStoreKey(source) === key)
+        const before = cursors.get(key)
+        if (!store || !before) continue
+        const page = await readPage(store, before)
+        if (mine !== run.current) return
+        setReports(current => mergedReports([
+          ...current.map(row => ({ store: row.store, reports: [row.report] })),
+          { store, reports: page.reports }
+        ]))
+        setCursors(current => {
+          const changed = new Map(current)
+          if (page.next) changed.set(key, page.next)
+          else changed.delete(key)
+          return changed
+        })
+      }
+    } catch (error) {
+      if (mine === run.current) void tell(feedFailure(error))
     } finally {
       setLoadingMore(false)
     }
@@ -320,7 +348,7 @@ export function FeedReports({ feeds, scope, onAsk, onSettings }: ReportsProps) {
     if (!row.report.read) void setRead(row, true)
   }
 
-  // Marks read what the list shows, up to its newest report in each store: one filed since stays unread.
+  // Marks read what the list shows, up to its newest report in each store: one filed since stays unread, and All unread leaves muted feeds be.
   const markAllRead = async () => {
     let failed = false
     const stores = new Map<string, { store: FeedStore; upTo: number }>()
@@ -331,7 +359,7 @@ export function FeedReports({ feeds, scope, onAsk, onSettings }: ReportsProps) {
     }
     for (const { store, upTo } of stores.values()) {
       try {
-        await http(store)('POST', feedsPath(store.profile, ['reports', 'read-all']), feedRow ? { feed: feedRow.feed.id, up_to: upTo } : { up_to: upTo })
+        await http(store)('POST', feedsPath(store.profile, ['reports', 'read-all']), feedRow ? { feed: feedRow.feed.id, up_to: upTo } : { up_to: upTo, unmuted: true })
       } catch {
         failed = true
       }
@@ -420,7 +448,7 @@ export function FeedReports({ feeds, scope, onAsk, onSettings }: ReportsProps) {
           ))}
         </ul>
       )}
-      {next && feedRow ? (
+      {cursors.size > 0 && reports.length > 0 ? (
         <button className="secondary feed-more" disabled={loadingMore} onClick={() => void loadMore()}>
           {t('Load More')}
         </button>
@@ -465,7 +493,17 @@ function FeedReportView({ row, now, onBack, onAsk, onRead }: { row: ReportRow; n
         {relativeTime(new Date(report.at * 1000), now)}
       </div>
       {report.body.trim() ? (
-        <div className="feed-report-body">
+        // Only the web, as the report's links: a sender's Markdown link never opens another app.
+        <div
+          className="feed-report-body"
+          onClickCapture={event => {
+            const link = (event.target as HTMLElement).closest('a')
+            if (link && !reportLinkOpens(link.getAttribute('href'))) {
+              event.preventDefault()
+              event.stopPropagation()
+            }
+          }}
+        >
           <Markdown text={report.body} />
         </div>
       ) : null}

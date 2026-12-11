@@ -13,7 +13,11 @@ import {
   parseReport,
   parseReports,
   plainPreview,
+  feedStoreKey,
+  reportLinkOpens,
   reportPrompt,
+  shownReports,
+  storesToPage,
   type FeedListener,
   type FeedStore,
   type FeedSummary
@@ -93,6 +97,8 @@ describe('Inbox feeds as the plugin lists them', () => {
     expect(feedsPath(null, ['reports'], { feed: 'f_0123456789ab', unread: true, severity: 'critical', before: '1.5:r_x' })).toBe(
       '/api/plugins/conduit_push/feeds/reports?limit=50&feed=f_0123456789ab&unread=true&severity=critical&before=1.5%3Ar_x'
     )
+    // All unread leaves muted feeds out on the host.
+    expect(feedsPath(null, ['reports'], { unread: true, unmuted: true })).toBe('/api/plugins/conduit_push/feeds/reports?limit=50&unread=true&unmuted=true')
   })
 })
 
@@ -136,6 +142,29 @@ describe('Feeds of several stores', () => {
       { store: far, reports: [report('r_0000000000000002', 20), report('r_0000000000000001', 10)] }
     ])
     expect(rows.map(r => r.report.at)).toEqual([30, 20, 10, 10])
+  })
+
+  it('pages each store on its own, showing nothing older than a store with more to read', () => {
+    const report = (id: string, at: number) => parseReport({ id, feed: 'f_000000000001', title: id, at })!
+    const rows = mergedReports([
+      { store: here, reports: [report('r_0000000000000009', 90), report('r_0000000000000005', 50)] },
+      { store: far, reports: [report('r_0000000000000008', 80), report('r_0000000000000001', 10)] }
+    ])
+    // Here has more past 50: far's 10 waits, and here's page comes next.
+    const cursors = new Map([[feedStoreKey(here), '50:r_5']])
+    expect(shownReports(rows, cursors).map(r => r.report.at)).toEqual([90, 80, 50])
+    expect(storesToPage(rows, cursors)).toEqual([feedStoreKey(here)])
+    // Both have more: the newer floor (here's 50) bounds the list.
+    const both = new Map([...cursors, [feedStoreKey(far), '10:r_1']])
+    expect(shownReports(rows, both).map(r => r.report.at)).toEqual([90, 80, 50])
+    // None has more: every report shows.
+    expect(shownReports(rows, new Map()).map(r => r.report.at)).toEqual([90, 80, 50, 10])
+  })
+
+  it('opens a report body’s web links only', () => {
+    expect(reportLinkOpens('https://nas.local/logs')).toBe(true)
+    expect(reportLinkOpens('HTTP://nas.local')).toBe(true)
+    for (const href of ['mailto:a@b.c', 'tel:123', 'otherapp://x', 'javascript:alert(1)', '', null]) expect(reportLinkOpens(href)).toBe(false)
   })
 })
 

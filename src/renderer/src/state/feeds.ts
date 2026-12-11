@@ -152,6 +152,8 @@ export interface ReportQuery {
   feed?: string | null
   unread?: boolean
   severity?: FeedSeverity | null
+  /** Every feed's but a muted one's, as All unread reads them. */
+  unmuted?: boolean
   before?: string | null
   limit?: number
 }
@@ -166,6 +168,7 @@ export function feedsPath(profile: string | null | undefined, parts: readonly st
     if (query.feed) asked.set('feed', query.feed)
     if (query.unread) asked.set('unread', 'true')
     if (query.severity) asked.set('severity', query.severity)
+    if (query.unmuted) asked.set('unmuted', 'true')
     if (query.before) asked.set('before', query.before)
   }
   if (profile && profile !== 'default') asked.set('profile', profile)
@@ -246,6 +249,42 @@ export function mergedReports(pages: readonly { store: FeedStore; reports: reado
     }
   }
   return rows.sort((a, b) => b.report.at - a.report.at || a.key.localeCompare(b.key))
+}
+
+/**
+ * What a list read a page at a time per store shows, newest first: a store
+ * with more pages (a cursor) hides nothing older than its oldest report
+ * read, so another store's older ones wait for that store's next page.
+ */
+export function shownReports(rows: readonly ReportRow[], cursors: ReadonlyMap<string, string>): ReportRow[] {
+  const floor = pagingFloor(rows, cursors)
+  return floor === null ? [...rows] : rows.filter(row => row.report.at >= floor)
+}
+
+/** The oldest report read of each store with more pages: the newest of those, or null when none has more. */
+export function pagingFloor(rows: readonly ReportRow[], cursors: ReadonlyMap<string, string>): number | null {
+  let floor: number | null = null
+  for (const key of cursors.keys()) {
+    let oldest: number | null = null
+    for (const row of rows) if (feedStoreKey(row.store) === key && (oldest === null || row.report.at < oldest)) oldest = row.report.at
+    if (oldest !== null && (floor === null || oldest > floor)) floor = oldest
+  }
+  return floor
+}
+
+/** The stores whose next page comes next: those whose oldest report read is the floor. */
+export function storesToPage(rows: readonly ReportRow[], cursors: ReadonlyMap<string, string>): string[] {
+  const floor = pagingFloor(rows, cursors)
+  if (floor === null) return [...cursors.keys()]
+  return [...cursors.keys()].filter(key => {
+    const ats = rows.filter(row => feedStoreKey(row.store) === key).map(row => row.report.at)
+    return ats.length === 0 || Math.min(...ats) === floor
+  })
+}
+
+/** A link a report's body may open: the web only, as its links. */
+export function reportLinkOpens(href: string | null | undefined): boolean {
+  return /^https?:\/\//i.test(href ?? '')
 }
 
 // --- Sending reports ------------------------------------------------------------------
