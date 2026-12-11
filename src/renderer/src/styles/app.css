@@ -11312,7 +11312,7 @@ button.cap-row-text {
   font-size: 14px;
   color: var(--text-2);
 }
-/* A line about one remembered item: Done (its round button) and Not now (plugin 0.252.0). */
+/* A line about one remembered item: Done (its round button) and Not now (plugin 0.253.0). */
 .look-brief-section li.look-brief-line {
   list-style: none;
   margin-left: -18px;

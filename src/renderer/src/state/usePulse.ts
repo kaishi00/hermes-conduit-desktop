@@ -71,7 +71,7 @@ export function usePulse(connected: boolean, shown: boolean) {
     proposal: useCallback((id: number, action: 'add' | 'dismiss' | 'undo') => post(`/proposals/${id}/${action}`, {}), [post]),
     rate: useCallback((card: number, rating: 'up' | 'down', reason?: DownReason) => post('/rate', { card, rating, ...(reason ? { reason } : {}) }), [post]),
     done: useCallback((card: number, done: boolean) => post('/done', { card, done }), [post]),
-    /** Done, Not now ('rest') or Undo (null) on a morning brief's line about a remembered item (plugin 0.252.0). */
+    /** Done, Not now ('rest') or Undo (null) on a morning brief's line about a remembered item (plugin 0.253.0). */
     briefLine: useCallback((card: number, item: number, mark: 'done' | 'rest' | null) => post('/brief_line', { card, item, mark }), [post]),
     dismiss: useCallback((card: number, dismissed: boolean, until?: Rest) => post('/dismiss', { card, dismissed, ...(until ? { until } : {}) }), [post]),
     /**
