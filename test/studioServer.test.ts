@@ -698,9 +698,12 @@ it('the bridge skips an address left by a Conduit that has quit and reaches the 
   await live.start([data, join(home, '.conduit', 'studio-endpoint.json')])
   try {
     expect(JSON.parse(readFileSync(join(home, '.conduit', 'studio-endpoint.json'), 'utf8'))).toEqual(JSON.parse(readFileSync(data, 'utf8')))
-    const ask = (endpoint: string) =>
+    const ask = (endpoint?: string) =>
       new Promise<{ tools: { name: string; description: string }[] }>((done, fail) => {
-        const child = spawn(process.execPath, [join(__dirname, '..', 'resources', 'studio-mcp.js')], { env: { ...process.env, HOME: home, USERPROFILE: home, STUDIO_ENDPOINT: endpoint }, stdio: ['pipe', 'pipe', 'inherit'] })
+        const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, USERPROFILE: home }
+        if (endpoint) env.STUDIO_ENDPOINT = endpoint
+        else delete env.STUDIO_ENDPOINT
+        const child = spawn(process.execPath, [join(__dirname, '..', 'resources', 'studio-mcp.js')], { env, stdio: ['pipe', 'pipe', 'inherit'] })
         let out = ''
         child.stdout.on('data', d => {
           out += String(d)
@@ -711,6 +714,9 @@ it('the bridge skips an address left by a Conduit that has quit and reaches the 
         child.on('error', fail)
         child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) + '\n')
       })
+    // the installed app's add-once config names no data file: the home copy alone is enough
+    const plain = await ask()
+    expect(plain.tools.map(x => x.description).join(' ')).not.toContain('not running')
     const reached = await ask(shadow)
     expect(reached.tools.length).toBeGreaterThan(1)
     expect(reached.tools.map(x => x.description).join(' ')).not.toContain('not running')

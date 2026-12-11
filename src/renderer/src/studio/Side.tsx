@@ -150,21 +150,21 @@ export function Side({ v, to, onTo, onJump, onAgents }: { v: StudioView; to: str
               </div>
             ))}
             {gone.length ? (
-              <div className="dim small">
-                {t('Ended:')}{' '}
+              <div className="ended">
+                <span className="dim small">{t('Ended:')}</span>
                 {gone.map(a => (
-                  <span key={a.id}>
-                    {a.name}{' '}
-                    <button className="link" onClick={() => act({ op: 'forget-agent', agent: a.id })}>
-                      {t('forget')}
-                    </button>{' '}
+                  <span key={a.id} className="chip">
+                    {a.name}
+                    <button className="x" title={t('forget')} aria-label={`${t('forget')} ${a.name}`} onClick={() => act({ op: 'forget-agent', agent: a.id })}>
+                      ×
+                    </button>
                   </span>
                 ))}
               </div>
             ) : null}
           </Section>
         ) : null}
-  
+
         <Section id="sent" title={t('Sent')} count={v.notes.length} empty={!v.notes.length}>
           {v.notes.length ? (
             v.notes.slice(0, 30).map(n => (
@@ -206,7 +206,7 @@ export function Side({ v, to, onTo, onJump, onAgents }: { v: StudioView; to: str
             <div className="dim empty">{t('Nothing sent yet.')}</div>
           )}
         </Section>
-  
+
         <Section id="shelf" title={t('Shelf')} count={v.shelf.length} empty={!v.shelf.length}>
           {v.shelf.length ? (
             v.shelf.map(e => (
@@ -235,7 +235,7 @@ export function Side({ v, to, onTo, onJump, onAgents }: { v: StudioView; to: str
             <div className="dim empty">{t('Nothing published yet.')}</div>
           )}
         </Section>
-  
+
         <Section id="activity" title={t('Activity')} empty={!v.log.length}>
           <ol className="log">
             {v.log.slice(0, 30).map((l, i) => (

@@ -219,6 +219,11 @@ function startRemote(title: string): Production {
   return startProduction(folder, title.slice(0, 120))
 }
 
+/** The installed app on the data folder it always uses: no --user-data-dir, not a dev run (devProfile.ts). */
+export function onDefaultDataFolder(): boolean {
+  return app.isPackaged && !app.commandLine.hasSwitch('user-data-dir')
+}
+
 /** The MCP config an agent on this computer adds once to reach Studio; only Studio's own Codex names a production. */
 export function mcpConfig(productionId?: string): object {
   // Main is bundled into out/main, so resources/ is two folders up however the app was started.
@@ -228,7 +233,13 @@ export function mcpConfig(productionId?: string): object {
       'conduit-studio': {
         command: process.execPath,
         args: [bridge],
-        env: { ELECTRON_RUN_AS_NODE: '1', STUDIO_ENDPOINT: endpointFile(), ...(productionId ? { STUDIO_PRODUCTION: productionId } : {}) }
+        env: {
+          ELECTRON_RUN_AS_NODE: '1',
+          // the installed app on its own data folder is found through the home folder's copy, so the config a
+          // person adds once names no data file; a dev run or another data folder names its own (and Studio's Codex)
+          ...(productionId || !onDefaultDataFolder() ? { STUDIO_ENDPOINT: endpointFile() } : {}),
+          ...(productionId ? { STUDIO_PRODUCTION: productionId } : {})
+        }
       }
     }
   }
