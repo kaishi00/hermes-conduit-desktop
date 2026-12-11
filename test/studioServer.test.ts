@@ -848,8 +848,17 @@ describe('Hermes bots through their plugin', () => {
       "ENOENT: no such file or directory, stat 'ab.mp4'"
     )
     expect(remoteMessage(`EPERM: operation not permitted, open "C:\\Users\\Micro\\x.wav"`)).toBe('EPERM: operation not permitted, open "x.wav"')
-    expect(remoteMessage(`couldn't read ${home}/notes.txt`)).toBe("couldn't read …/notes.txt")
+    expect(remoteMessage(`couldn't read ${home}/notes.txt`)).toBe("couldn't read notes.txt")
     expect(forRemote({ page: 'http://localhost:5173', file: 'file:///C:/films/a.mp4', keep: 'http://localhost.example/' }, [])).toEqual({ keep: 'http://localhost.example/' })
+    // words that only start like an address stay
+    expect(forRemote({ text: 'file: check the new cut' }, [])).toEqual({ text: 'file: check the new cut' })
+    // a quote inside a folder's name, a bare path (FFmpeg's "path: message"), one with spaces at the end of the line
+    expect(remoteMessage("stat '/home/dave/Dave's Videos/.conduit-studio/shelf/x.png'", [])).toBe("stat 'x.png'")
+    expect(remoteMessage('/mnt/raid/Prod/.conduit-studio/shelf/x.mp4: Invalid data found when processing input', [])).toBe('x.mp4: Invalid data found when processing input')
+    expect(remoteMessage('no such file: D:\\Prods\\a b\\clip.mp4', [])).toBe('no such file: clip.mp4')
+    expect(remoteMessage('see (/var/tmp/a.txt) now', [])).toBe('see (a.txt) now')
+    // not paths: a web address without its scheme, a ratio
+    expect(remoteMessage("fetch '//cdn.example.com/logo.png' failed, ratio 1/2", [])).toBe("fetch '//cdn.example.com/logo.png' failed, ratio 1/2")
     // a fetch whose file went missing on disk answers without the shelf's path
     await hp.call('publish', { slot: 'Shot 4' }, { blob: Buffer.from('clip one') })
     for (const f of readdirSync(join(p.folder, '.conduit-studio', 'shelf'))) rmSync(join(p.folder, '.conduit-studio', 'shelf', f))
@@ -880,7 +889,7 @@ describe('Hermes bots through their plugin', () => {
       }
     })
     const reader = capped(big as never, 10).getReader()
-    await expect((async () => { while (!(await reader.read()).done); })()).rejects.toThrow('larger than 1 GB')
+    await expect((async () => { while (!(await reader.read()).done); })()).rejects.toThrow('larger than 10 bytes')
   })
 
   it('answers a call it has no tool for, and one that throws', async () => {
@@ -909,12 +918,14 @@ describe('sources: what the Cut uses and what it leaves out', () => {
       folderFiles: ['a.mp4', 'b.mov', 'song.wav', 'notes.txt'].map(f => join(folder, f)),
       seconds: abs => (abs.endsWith('a.mp4') ? 20 : abs.endsWith('song.wav') ? 180 : null),
       cutFrames: 900,
-      hasTranscript: abs => abs.endsWith('a.mp4')
+      hasTranscript: abs => abs.endsWith('a.mp4'),
+      lengthUnknown: abs => abs.endsWith('b.mov')
     })
     expect(list.map(x => x.file)).toEqual(['a.mp4', 'song.wav', 'b.mov'])
     expect(list[0]).toMatchObject({ kind: 'video', seconds: 20, transcript: true, uses: [{ scene: 'one', from_s: 1, to_s: 3 }, { scene: 'two', from_s: 10, to_s: 20 }], unused: [[0, 1], [3, 10]] })
     expect(list[1]).toMatchObject({ kind: 'audio', uses: [{ scene: 'music', from_s: 12, to_s: 42 }], unused: [[0, 12], [42, 180]] })
-    expect(list[2]).toMatchObject({ seconds: null, uses: [], unused: [] })
+    expect(list[2]).toMatchObject({ seconds: null, lengthUnknown: true, uses: [], unused: [] })
+    expect(list[0].lengthUnknown).toBeUndefined()
   })
 
   it('keeps an agent’s transcript, checks it, and points a change at a stretch of a source', async () => {
@@ -929,6 +940,13 @@ describe('sources: what the Cut uses and what it leaves out', () => {
     expect(t.segments.map(s => s.text)).toEqual(['Hello there', 'second line'])
     expect(p.transcript('talk.mp4', undefined, { files: false, by: '' }).segments).toHaveLength(2)
     expect(p.sources()[0].transcript).toBe(true)
+    // a file edited by hand keeps its lines that still make sense; one that isn't JSON says so instead of reading forever
+    const dir = join(p.folder, '.conduit-studio', 'transcripts')
+    const file = join(dir, readdirSync(dir)[0])
+    writeFileSync(file, JSON.stringify({ segments: [{ start: 'soon', end: 2, text: 'x' }, { start: 0, end: 1, text: 'kept' }, null] }))
+    expect(p.transcript('talk.mp4', undefined, { files: false, by: '' }).segments).toEqual([{ start: 0, end: 1, text: 'kept' }])
+    writeFileSync(file, '{ not json')
+    expect(() => p.transcript('talk.mp4', undefined, { files: false, by: '' })).toThrow(/isn’t readable; write it again/)
     expect(() => p.transcript('/etc/passwd', undefined, { files: false, by: '' })).toThrow(/no source/)
     const ch = await p.addChange({ where: 'source', source: 'talk.mp4', seconds: [3, 5], scene: 'intro', text: 'Use this line instead' })
     expect(ch.source).toEqual({ file: 'talk.mp4', name: 'talk.mp4', from_s: 3, to_s: 5, used_by: [], scene: 'intro' })
@@ -936,6 +954,13 @@ describe('sources: what the Cut uses and what it leaves out', () => {
     const used = await p.addChange({ where: 'source', source: 'talk.mp4', seconds: [0.5, 1], text: 'tighter' })
     expect(used.source?.used_by).toEqual(['intro'])
     await expect(p.addChange({ where: 'source', source: '../elsewhere.mp4', text: 'x' })).rejects.toThrow(/no longer/)
+    // an agent reads the stretch as fields, not only in words
+    const a = p.join({ kind: 'claude-code', sessionId: 'abcdef123456', name: 'Claude' })
+    await p.submit(null, a.id)
+    expect(p.openNotes(a.id).notes.map(n => n.source)).toEqual([
+      { file: 'talk.mp4', name: 'talk.mp4', from_s: 3, to_s: 5, used_by: [], scene: 'intro' },
+      expect.objectContaining({ file: 'talk.mp4', from_s: 0.5, to_s: 1, used_by: ['intro'] })
+    ])
   })
 
   it('cuts the song in later, in the plan and the Cut’s key', () => {

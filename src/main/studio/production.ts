@@ -358,6 +358,11 @@ export class Production extends EventEmitter {
         const l = this.lengths.get(abs)
         return l && l.s > 0 && l.stamp === this.stampOf(abs) ? l.s : null
       },
+      lengthUnknown: abs => {
+        if (!this.deps.tools()) return true
+        const l = this.lengths.get(abs)
+        return !!l && l.s === 0 && l.stamp === this.stampOf(abs)
+      },
       cutFrames: this.s.cuts.working?.frames ?? 0,
       hasTranscript: abs => hasTranscript(this.data, this.folder, abs)
     })
@@ -391,7 +396,7 @@ export class Production extends EventEmitter {
       return { source, segments: kept, by: o.by }
     }
     const t = readTranscript(this.data, this.folder, abs)
-    if (!t) throw new Error(`${basename(abs)} has no transcript yet`)
+    if (!t) throw new Error(hasTranscript(this.data, this.folder, abs) ? `the transcript of ${basename(abs)} isn’t readable; write it again` : `${basename(abs)} has no transcript yet`)
     return { source, segments: t.segments, by: t.by }
   }
 
@@ -1344,6 +1349,7 @@ export class Production extends EventEmitter {
         scene_ranges: this.withClips(n.sceneParts),
         music_range_s: n.musicRange,
         music_file: n.musicFile ?? undefined,
+        source: n.source ?? undefined,
         asset: n.asset ? { ...n.asset, file: this.s.shelf.find(e => e.id === n.asset!.id)?.file } : undefined,
         object: n.object ?? undefined,
         object_moves_at_s: n.moves ?? undefined,
@@ -1353,7 +1359,7 @@ export class Production extends EventEmitter {
           ? { clip_file: this.clipFile(n.scene!) ?? this.plan().scenes.find(x => x.id === n.scene)?.file, clip_time_s: n.t }
           : { scene_url: n.scene ? this.sceneUrl(n.scene) : this.s.sceneUrl })
       })),
-      keep: pins.map(c => ({ id: c.id, what: describeAnchor(c), why: c.text || undefined, scene_ranges: this.withClips(c.sceneParts), track: c.track, object: c.object ?? undefined, region_px: c.box ?? undefined, asset: c.asset })),
+      keep: pins.map(c => ({ id: c.id, what: describeAnchor(c), why: c.text || undefined, scene_ranges: this.withClips(c.sceneParts), track: c.track, object: c.object ?? undefined, region_px: c.box ?? undefined, asset: c.asset, source: c.source ?? undefined })),
       images: [
         ...mine.flatMap(n => this.noteImages(n)),
         ...pins.flatMap(c => this.image(c.frame, `${c.id} (keep, do not change): ${describeAnchor(c)}${c.box ? ', the part to keep outlined in red' : ''}`))

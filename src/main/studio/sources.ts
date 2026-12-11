@@ -44,6 +44,8 @@ export function unusedRanges(seconds: number, uses: Pick<SourceUse, 'from_s' | '
 }
 
 const round = (n: number) => Math.round(n * 1000) / 1000
+/** Windows' and the Mac's file systems don't tell Clip.MP4 from clip.mp4. */
+const FOLDS_CASE = process.platform === 'win32' || process.platform === 'darwin'
 
 export interface SourceInputs {
   folder: string
@@ -53,6 +55,8 @@ export interface SourceInputs {
   folderFiles: string[]
   /** Length in seconds by absolute path, where known. */
   seconds: (abs: string) => number | null
+  /** Whether a source's length can't be read, so the window doesn't wait for it. */
+  lengthUnknown?: (abs: string) => boolean
   /** The Working Cut's length in frames, for the music's used stretch. */
   cutFrames: number
   hasTranscript: (abs: string) => boolean
@@ -61,8 +65,10 @@ export interface SourceInputs {
 /** Every source, the plan's first (in its order), then the shelf's, then the rest of the folder's. */
 export function listSources(i: SourceInputs): SourceInfo[] {
   const order: string[] = []
+  // one file is one source, however the plan, the shelf and the folder spell its case where case doesn't matter
+  const same = (a: string, b: string) => (FOLDS_CASE ? a.toLowerCase() === b.toLowerCase() : a === b)
   const add = (abs: string) => {
-    if (!order.includes(abs)) order.push(abs)
+    if (!order.some(x => same(x, abs))) order.push(abs)
   }
   for (const sc of i.plan.scenes) if (sc.file && VIDEO_FILE.test(sc.file)) add(absOf(i.folder, sc.file))
   if (i.plan.music) add(absOf(i.folder, i.plan.music))
@@ -74,22 +80,23 @@ export function listSources(i: SourceInputs): SourceInfo[] {
       const seconds = i.seconds(abs)
       const uses: SourceUse[] = []
       for (const sc of i.plan.scenes) {
-        if (!sc.file || absOf(i.folder, sc.file) !== abs) continue
+        if (!sc.file || !same(absOf(i.folder, sc.file), abs)) continue
         const from = (sc.in ?? 0) / STUDIO_FPS
         const to = sc.out != null ? sc.out / STUDIO_FPS : (seconds ?? from)
         uses.push({ scene: sc.id, from_s: round(from), to_s: round(to) })
       }
-      if (i.plan.music && absOf(i.folder, i.plan.music) === abs) {
+      if (i.plan.music && same(absOf(i.folder, i.plan.music), abs)) {
         const from = Math.max(0, i.plan.musicIn ?? 0)
         const to = from + i.cutFrames / STUDIO_FPS
         uses.push({ scene: 'music', from_s: round(from), to_s: round(seconds != null ? Math.min(seconds, to) : to) })
       }
-      const shelf = i.shelf.find(e => resolve(e.file) === abs)
+      const shelf = i.shelf.find(e => same(resolve(e.file), abs))
       return {
         file: planPath(i.folder, abs),
         name: shelf ? shelf.title : basename(abs),
         kind: VIDEO_FILE.test(abs) ? 'video' : 'audio',
         seconds,
+        ...(seconds == null && i.lengthUnknown?.(abs) ? { lengthUnknown: true as const } : {}),
         asset: shelf ? { slot: shelf.slot, version: shelf.version, title: shelf.title } : undefined,
         uses,
         unused: seconds != null ? unusedRanges(seconds, uses) : [],
@@ -110,8 +117,13 @@ export function hasTranscript(data: string, folder: string, abs: string): boolea
 
 export function readTranscript(data: string, folder: string, abs: string): { segments: Segment[]; by?: string; at?: number } | null {
   try {
-    const t = JSON.parse(readFileSync(transcriptFile(data, folder, abs), 'utf8')) as { segments?: Segment[]; by?: string; at?: number }
-    return Array.isArray(t.segments) ? { segments: t.segments, by: t.by, at: t.at } : null
+    const t = JSON.parse(readFileSync(transcriptFile(data, folder, abs), 'utf8')) as { segments?: unknown; by?: string; at?: number }
+    if (!Array.isArray(t.segments)) return null
+    // a file edited by hand keeps the lines that still make sense
+    const segments = t.segments.filter(
+      (g): g is Segment => !!g && typeof g === 'object' && Number.isFinite(g.start) && Number.isFinite(g.end) && g.start <= g.end && typeof g.text === 'string'
+    )
+    return { segments, by: t.by, at: t.at }
   } catch {
     return null
   }

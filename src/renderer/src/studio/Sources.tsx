@@ -32,6 +32,7 @@ export function Sources({ v, scene, to }: { v: StudioView; scene: string | null;
   const [kind, setKind] = useState<ChangeKind>('change')
   const [text, setText] = useState('')
   const [hint, setHint] = useState('')
+  const [unreadable, setUnreadable] = useState('')
   const media = useRef<HTMLVideoElement & HTMLAudioElement>(null)
   const dragFrom = useRef<number | null>(null)
   const lastLine = useRef<number | null>(null)
@@ -41,11 +42,17 @@ export function Sources({ v, scene, to }: { v: StudioView; scene: string | null;
     setRng(null)
     setAt(0)
     setSegments([])
+    setUnreadable('')
+    lastLine.current = null
     if (!src?.transcript) return
     let gone = false
     void host()
       .act(v.id, { op: 'transcript', source: src.file })
-      .then(r => !gone && setSegments((r.ok as Segment[]) ?? []))
+      .then(r => {
+        if (gone) return
+        if (r.error) setUnreadable(r.error)
+        else setSegments((r.ok as Segment[]) ?? [])
+      })
     return () => {
       gone = true
     }
@@ -64,6 +71,10 @@ export function Sources({ v, scene, to }: { v: StudioView; scene: string | null;
   }
   const pct = (sec: number) => `${(len ? (sec / len) * 100 : 0).toFixed(3)}%`
 
+  // a stretch picked or words typed hold this source, so the Cut's playhead moving on doesn't swap it underneath
+  const hold = () => {
+    if (!chosen && src) setChosen(src.file)
+  }
   const usedHere = (a: number, b: number) => (src?.uses ?? []).filter(u => u.from_s < b && u.to_s > a).map(u => u.scene)
   const forScene = scene && v.plan.scenes.some(x => x.id === scene && x.file) ? scene : null
 
@@ -103,7 +114,7 @@ export function Sources({ v, scene, to }: { v: StudioView; scene: string | null;
         ) : null}
         <span className="grow" />
         <span className="dim">
-          {src?.seconds ? s2(src.seconds) : t('Reading its length…')}
+          {src?.seconds ? s2(src.seconds) : src?.lengthUnknown ? t('Its length can’t be read') : t('Reading its length…')}
           {src?.uses.length ? ` · ${t('used in {scenes}', { scenes: src.uses.map(u => (u.scene === 'music' ? t('Music') : u.scene)).join(', ') })}` : ''}
         </span>
       </div>
@@ -116,6 +127,7 @@ export function Sources({ v, scene, to }: { v: StudioView; scene: string | null;
             media.current?.pause()
             const sec = secAt(e.currentTarget, e.clientX)
             if (e.shiftKey) {
+              hold()
               dragFrom.current = sec
               setRng({ a: sec, b: sec })
             } else {
@@ -132,7 +144,9 @@ export function Sources({ v, scene, to }: { v: StudioView; scene: string | null;
           onPointerUp={() => {
             if (dragFrom.current == null) return
             dragFrom.current = null
-            setRng(r => (r && r.b - r.a >= 0.2 ? (seek(r.a), r) : null))
+            const keep = rng && rng.b - rng.a >= 0.2 ? rng : null
+            setRng(keep)
+            if (keep) seek(keep.a)
           }}
         >
           {src.unused.map(([a, b]) => (
@@ -166,7 +180,8 @@ export function Sources({ v, scene, to }: { v: StudioView; scene: string | null;
                     className={'line' + (used ? '' : ' cut-out') + (picked ? ' picked' : '') + (now ? ' now' : '')}
                     title={used ? t('used in {scenes}', { scenes: usedHere(g.start, g.end).join(', ') }) : t('Not in the Cut')}
                     onClick={e => {
-                      if (e.shiftKey && lastLine.current != null) {
+                      if (e.shiftKey && lastLine.current != null && lastLine.current < segments.length) {
+                        hold()
                         const from = segments[Math.min(lastLine.current, i)]
                         const until = segments[Math.max(lastLine.current, i)]
                         setRng({ a: from.start, b: until.end })
@@ -185,7 +200,7 @@ export function Sources({ v, scene, to }: { v: StudioView; scene: string | null;
                 )
               })
             ) : (
-              <div className="dim">{src.transcript ? t('Reading the transcript…') : t('No transcript yet. Ask your agent to write one (studio_transcript) to read along and point at lines.')}</div>
+              <div className="dim">{unreadable ? t('The transcript can’t be read: {why}', { why: unreadable }) : src.transcript ? t('Reading the transcript…') : t('No transcript yet. Ask your agent to write one (studio_transcript) to read along and point at lines.')}</div>
             )}
           </div>
         </div>
@@ -201,7 +216,7 @@ export function Sources({ v, scene, to }: { v: StudioView; scene: string | null;
         <input
           value={text}
           placeholder={t('What should happen with this? Enter adds it to your changes')}
-          onChange={e => setText(e.target.value)}
+          onChange={e => (hold(), setText(e.target.value))}
           onKeyDown={e => {
             if (e.key === 'Enter') void add(e.ctrlKey || e.metaKey)
             if (e.key === 'Escape') setRng(null)

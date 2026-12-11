@@ -88,6 +88,8 @@ const wait = (ms: number, signal: AbortSignal) =>
     signal.addEventListener('abort', stop, { once: true })
   })
 
+const sizeWords = (bytes: number) => (bytes >= 1024 ** 3 ? `${+(bytes / 1024 ** 3).toFixed(1)} GB` : bytes >= 1024 ** 2 ? `${+(bytes / 1024 ** 2).toFixed(1)} MB` : `${bytes} bytes`)
+
 /** A bounded copy of a download: past `max` bytes the stream fails, so a runaway file can't fill the disk. */
 export function capped(body: import('node:stream/web').ReadableStream<Uint8Array>, max: number): import('node:stream/web').ReadableStream<Uint8Array> {
   let seen = 0
@@ -95,7 +97,7 @@ export function capped(body: import('node:stream/web').ReadableStream<Uint8Array
     new TransformStream<Uint8Array, Uint8Array>({
       transform(chunk, out) {
         seen += chunk.byteLength
-        if (seen > max) out.error(new Error('that file is larger than 1 GB'))
+        if (seen > max) out.error(new Error(`that file is larger than ${sizeWords(max)}`))
         else out.enqueue(chunk)
       }
     }) as unknown as import('node:stream/web').TransformStream<Uint8Array, Uint8Array>
@@ -103,7 +105,7 @@ export function capped(body: import('node:stream/web').ReadableStream<Uint8Array
 }
 
 /** Strings that name this computer's files or loopback pages: a bot on another host gets the file's name only. */
-const LOCAL_URL = /^(https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/|$)|file:)/i
+const LOCAL_URL = /^(https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/|$)|file:\/\/)/i
 const ABSOLUTE = /^(\/|[A-Za-z]:[\\/]|\\\\)/
 export function forRemote(value: unknown, roots: string[]): unknown {
   if (typeof value === 'string') {
@@ -125,9 +127,20 @@ export function forRemote(value: unknown, roots: string[]): unknown {
   return value
 }
 
-/** An error a bot reads: a quoted path of this computer (Node's file errors name them) becomes its file name. */
+/** The start of a path of this computer: /…, C:\… or C:/…, \\server\… (not //host, a web address without its scheme). */
+const PATH_START = String.raw`(?:\/(?!\/)|[A-Za-z]:[\\/]|\\\\)`
+/** Quoted (Node's file errors): up to the quote that ends it, so a quote inside a folder's name doesn't cut it short. */
+const QUOTED_PATH = new RegExp(String.raw`(['"\x60])(${PATH_START}[^\n]*?)\1(?=$|[\s,.;:)\]])`, 'g')
+/** Bare after a colon, to the end of the line ("no such file: <path>"), spaces and all. */
+const TAIL_PATH = new RegExp(String.raw`(:\s+)(${PATH_START}[^\n'"\x60]*?)\s*$`, 'gm')
+/** Bare (FFmpeg's and others' "path: message"): a run with no spaces. */
+const BARE_PATH = new RegExp(String.raw`(^|[\s(=\[])(${PATH_START}[^\s'"\x60,;)\]]+?)(?=:?(?:$|[\s,;)\]]))`, 'g')
+const fileName = (path: string) => basename(path.replace(/\\/g, '/'))
+
+/** An error a bot reads: a path of this computer in it, quoted or not, becomes its file name. */
 export function remoteMessage(message: string, roots: string[] = [homedir(), tmpdir()]): string {
-  const named = message.replace(/(['"`])((?:\/|[A-Za-z]:[\\/]|\\\\)[^'"`]*)\1/g, (_m, q: string, path: string) => `${q}${basename(path.replace(/\\/g, '/'))}${q}`)
+  const named = message.replace(QUOTED_PATH, (_m, q: string, path: string) => `${q}${fileName(path)}${q}`).replace(TAIL_PATH, (_m, lead: string, path: string) => `${lead}${fileName(path)}`)
+    .replace(BARE_PATH, (_m, lead: string, path: string) => `${lead}${fileName(path)}`)
   return String(forRemote(named, roots) ?? '')
 }
 
