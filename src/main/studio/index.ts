@@ -343,7 +343,11 @@ export function openStudioWindow(productionId?: string): void {
   studioWindow = win
   keepWindowPlace(win, 'studio', place)
   win.on('ready-to-show', () => (place.maximized ? win.maximize() : win.show()))
-  win.on('closed', () => (studioWindow = null))
+  win.on('closed', () => {
+    studioWindow = null
+    // nobody is watching a Cut once the window is gone, so tidying may take the file it held
+    for (const p of productions.values()) p.showing(null)
+  })
   // the window stays on its own page; the Stage's frame shows the scene's page; links open in the browser
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/i.test(url)) void shell.openExternal(url)
