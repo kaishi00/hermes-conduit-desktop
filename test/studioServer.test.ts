@@ -271,6 +271,49 @@ describe('clip scenes', () => {
     expect(n.scene_ranges[1].clip_from_s).toBe(+(n.scene_ranges[1].from_frame / 30).toFixed(3))
   }, 30_000)
 
+  it.skipIf(!hasFfmpeg)('makes a scene with operations, a still and the sounds under the Cut, and a changed value reuses the scene’s picture', async () => {
+    const folder = tmp()
+    const { p } = production(folder, { tools: true })
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=s=320x180:r=24', '-t', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(folder, 'a.mp4')])
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=160x90', '-frames:v', '1', '-y', join(folder, 'card.png')])
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=f=440:d=1', '-y', join(folder, 'hit.wav')])
+    const ready = async (frames: number) => {
+      for (let i = 0; i < 300 && p.view('', null).cuts.working?.frames !== frames; i++) await new Promise(r => setTimeout(r, 100))
+      return p.view('', null).cuts.working!
+    }
+    p.setPlanFrom(
+      {
+        rate: 24,
+        scenes: [
+          { id: 'a', file: 'a.mp4', in_s: 0.5, out_s: 1.5, ops: [{ op: 'speed', rate: 2 }, { op: 'flip', h: true }, { op: 'transform', scale: [{ t: 0, v: 1 }, { t: 0.5, v: 1.2, ease: 'easeInOut' }] }] },
+          { id: 'card', file: 'card.png', out_s: 0.5, ops: [{ op: 'dip', color: '#ffffff', amount: [{ t: 0, v: 1 }, { t: 0.25, v: 0 }] }] }
+        ],
+        audio: [{ file: 'hit.wav', scene: 'card', at: 0.1, gain: [{ t: 0, v: 0 }, { t: 0.3, v: -12 }] }]
+      },
+      { files: true, by: 'Tester' }
+    )
+    // a second of clip at twice the speed is 12 frames; the still half a second
+    const w = await ready(24)
+    expect(w.items.map(i => [i.id, i.in, i.out])).toEqual([
+      ['a', 0, 12],
+      ['card', 0, 12]
+    ])
+    expect(p.planView().scenes[0]).toMatchObject({ made_by_studio: true, ops: [{ id: 'speed1' }, { id: 'flip1' }, { id: 'transform1' }] })
+    const streams = String(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type', '-of', 'csv=p=0', w.file!])).trim().split('\n')
+    expect(streams).toContain('audio')
+    const sc = (p as unknown as { s: { scenes: Record<string, { renders: { base?: string; file: string }[] }> } }).s.scenes.a
+    const base = sc.renders.at(-1)!.base!
+    // one value changed alone: a new version of the scene, made from the same picture (not prepared again)
+    const v = p.planView().version
+    p.setPlanFrom({ base_version: v, set: [{ scene: 'a', op: 'transform1', param: 'scale', value: 1.5 }] }, { files: true, by: 'Tester' })
+    for (let i = 0; i < 300 && sc.renders.length < 2; i++) await new Promise(r => setTimeout(r, 100))
+    expect(sc.renders).toHaveLength(2)
+    expect(sc.renders[1].base).toBe(base)
+    expect(existsSync(join(folder, '.conduit-studio', 'renders', `base-a-${base}.mp4`))).toBe(true)
+    // made against the plan before that change: refused
+    expect(() => p.setPlanFrom({ base_version: v, set: [{ scene: 'a', op: 'transform1', param: 'scale', value: 1.1 }] }, { files: true, by: 'Tester' })).toThrow(/changed since/)
+  }, 90_000)
+
   it.skipIf(!hasFfmpeg)('makes a Cut at the footage’s own rate, shows its frames and a contact sheet, and clears out Cuts nothing shows', async () => {
     const folder = tmp()
     const { p } = production(folder, { tools: true })
@@ -611,6 +654,51 @@ describe('the MCP server', () => {
     expect(p.fps()).toBe(30000 / 1001)
     await call('studio_plan', { rate: 30 })
     expect(p.plan().rate).toBeUndefined()
+  })
+
+  it('takes a scene’s operations as a stack, names each, changes one value alone, and says what a wrong one should be', async () => {
+    for (const f of ['a.mp4', 'logo.png', 'hit.wav']) writeFileSync(join(cwd, f), f)
+    const ops = [
+      { op: 'flip', h: true },
+      { op: 'crop', left: 40 },
+      { op: 'transform', id: 'push', scale: [{ t: 0, v: 1 }, { t: 4, v: 1.15, ease: 'easeInOut' }], anchorX: -200 },
+      { op: 'speed', rate: [{ t: 0, v: 1 }, { t: 1, v: 1.4 }] },
+      { op: 'layer', file: 'logo.png', at: 1, blend: 'screen', opacity: [{ t: 0, v: 0 }, { t: 0.5, v: 1 }] },
+      { op: 'dip', color: '#FFFFFF', amount: [{ t: 0, v: 1 }, { t: 0.1, v: 0 }] }
+    ]
+    const r = await call('studio_plan', { scenes: [{ id: 'a', file: 'a.mp4', ops }], audio: [{ file: 'hit.wav', scene: 'a', at: 1.2, gain: -6 }], musicGain: [{ t: 0, v: 0 }, { t: 2, v: -9 }] })
+    expect(r.error).toBeFalsy()
+    const got = p.plan()
+    expect(got.scenes[0].ops!.map(o => o.id)).toEqual(['flip1', 'crop1', 'push', 'speed1', 'layer1', 'dip1'])
+    expect(got.scenes[0].ops![5]).toMatchObject({ color: '#ffffff' })
+    expect(got.audio).toEqual([{ id: 'sound1', file: 'hit.wav', scene: 'a', at: 1.2, gain: -6 }])
+    expect(r.json.version).toMatch(/^\w{10}$/)
+    expect(r.json.scenes[0].made_by_studio).toBe(true)
+    // one value, by scene and operation id; and a sound's
+    const s = await call('studio_plan', { base_version: r.json.version, set: [{ scene: 'a', op: 'push', param: 'scale', value: 1.3 }, { sound: 'sound1', param: 'gain', value: [{ t: 0, v: 0 }, { t: 0.2, v: -20 }] }] })
+    expect(s.error).toBeFalsy()
+    expect(p.plan().scenes[0].ops![2]).toMatchObject({ id: 'push', scale: 1.3, anchorX: -200 })
+    expect(p.plan().audio![0].gain).toEqual([{ t: 0, v: 0 }, { t: 0.2, v: -20 }])
+    expect(p.plan().scenes[0].ops![4]).toMatchObject({ file: 'logo.png' }) // a layer keeps its picture
+    // made against the plan before that: refused, nothing changed
+    expect((await call('studio_plan', { base_version: r.json.version, set: [{ scene: 'a', op: 'push', param: 'scale', value: 2 }] })).text).toMatch(/changed since/)
+    expect(p.plan().scenes[0].ops![2]).toMatchObject({ scale: 1.3 })
+    const wrong = async (args: Record<string, unknown>) => (await call('studio_plan', args)).text
+    expect(await wrong({ set: [{ scene: 'a', op: 'nope', param: 'scale', value: 1 }] })).toMatch(/no operation nope \(it has flip1, crop1, push/)
+    expect(await wrong({ set: [{ scene: 'a', op: 'push', param: 'color', value: 1 }] })).toMatch(/transform has no color/)
+    expect(await wrong({ set: [{ scene: 'a', op: 'push', param: 'scale', value: 99 }] })).toMatch(/0.01 to 20/)
+    expect(await wrong({ edit: [{ id: 'a', ops: [{ op: 'blur' }] }] })).toMatch(/op is one of/)
+    expect(await wrong({ edit: [{ id: 'a', ops: [{ op: 'transform', x: [{ t: 1, v: 0 }, { t: 1, v: 5 }] }] }] })).toMatch(/two keys at 1 s/)
+    expect(await wrong({ edit: [{ id: 'a', ops: [{ op: 'transform', x: [{ t: 0, v: 0, ease: 'bounce' }] }] }] })).toMatch(/easeInOut/)
+    expect(await wrong({ edit: [{ id: 'a', ops: [{ op: 'flip' }] }] })).toMatch(/flip h/)
+    expect(await wrong({ edit: [{ id: 'a', ops: [{ op: 'dip', color: 'white', amount: 1 }] }] })).toMatch(/#rrggbb/)
+    expect(await wrong({ edit: [{ id: 'a', ops: [{ op: 'remap', src: 2 }] }] })).toMatch(/two or more/)
+    expect(await wrong({ edit: [{ id: 'a', ops: [{ op: 'layer', file: 'nope.png' }] }] })).toMatch(/not a video or a still/)
+    expect(await wrong({ audio: [{ file: 'hit.wav', scene: 'nope' }] })).toMatch(/no scene nope/)
+    expect(await wrong({ edit: [{ id: 'card', file: 'logo.png' }] })).toMatch(/still shows for as long as its out/)
+    // null takes the stack away
+    await call('studio_plan', { edit: [{ id: 'a', ops: null }] })
+    expect(p.plan().scenes[0].ops).toBeUndefined()
   })
 
   it('reads a cut.json from before times had rates as frames at 30 fps', () => {

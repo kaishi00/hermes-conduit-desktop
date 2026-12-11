@@ -79,10 +79,12 @@ export function listSources(i: SourceInputs): SourceInfo[] {
   }
   for (const sc of i.plan.scenes) if (sc.file && VIDEO_FILE.test(sc.file)) add(absOf(i.folder, sc.file))
   if (i.plan.music) add(absOf(i.folder, i.plan.music))
+  for (const c of i.plan.audio ?? []) if (VIDEO_FILE.test(c.file) || AUDIO_FILE.test(c.file)) add(absOf(i.folder, c.file))
   for (const e of i.shelf) if (VIDEO_FILE.test(e.file) || AUDIO_FILE.test(e.file)) add(resolve(e.file))
   for (const f of [...i.folderFiles].sort()) if (VIDEO_FILE.test(f) || AUDIO_FILE.test(f)) add(resolve(f))
   const copyOf = (abs: string) => [...(i.copies ?? [])].find(([c]) => same(c, abs))?.[1]
-  const inPlan = (abs: string) => i.plan.scenes.some(sc => sc.file && same(absOf(i.folder, sc.file), abs)) || (!!i.plan.music && same(absOf(i.folder, i.plan.music), abs))
+  const inPlan = (abs: string) =>
+    i.plan.scenes.some(sc => sc.file && same(absOf(i.folder, sc.file), abs)) || (!!i.plan.music && same(absOf(i.folder, i.plan.music), abs)) || !!i.plan.audio?.some(c => same(absOf(i.folder, c.file), abs))
   return order
     .filter(abs => existsSync(abs))
     // a copy is listed under the file it copies, unless the plan uses it (then its uses show where they are)
@@ -95,9 +97,18 @@ export function listSources(i: SourceInputs): SourceInfo[] {
       const uses: SourceUse[] = []
       for (const sc of i.plan.scenes) {
         if (!sc.file || !same(absOf(i.folder, sc.file), abs)) continue
-        const from = sc.in ? secondsOf(sc.in) : 0
-        const to = sc.out ? secondsOf(sc.out) : (seconds ?? from)
+        // a remap reads where its keys say, whatever in and out are
+        const remap = sc.ops?.find(o => o.op === 'remap')
+        const src = remap && remap.op === 'remap' ? (typeof remap.src === 'number' ? [remap.src] : remap.src.map(k => k.v)) : null
+        const from = src ? Math.min(...src) : sc.in ? secondsOf(sc.in) : 0
+        const to = src ? Math.max(...src) : sc.out ? secondsOf(sc.out) : (seconds ?? from)
         uses.push({ scene: sc.id, from_s: round(from), to_s: round(to) })
+      }
+      // a sound under the Cut uses its stretch too
+      for (const c of i.plan.audio ?? []) {
+        if (!same(absOf(i.folder, c.file), abs)) continue
+        const from = c.in ?? 0
+        uses.push({ scene: c.scene ? `${c.scene} (${c.id ?? 'sound'})` : (c.id ?? 'sound'), from_s: round(from), to_s: round(c.out ?? seconds ?? from) })
       }
       if (i.plan.music && same(absOf(i.folder, i.plan.music), abs)) {
         const from = Math.max(0, i.plan.musicIn ?? 0)

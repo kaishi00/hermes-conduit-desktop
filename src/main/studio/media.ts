@@ -15,6 +15,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import type { Writable } from 'node:stream'
+import type { Param } from '../../shared/studio'
 
 /** Frames per GOP: the smallest piece a Cut copies untouched. */
 export const GOP = 15
@@ -245,15 +246,16 @@ export interface SoundClip {
   start: number
   in?: number
   out?: number
-  /** dB. */
-  gain?: number
+  /** dB, a constant or keys from the sound's own start. */
+  gain?: Param
   fadeIn?: number
   fadeOut?: number
 }
 
 /** The music's level and fades (seconds), and the sounds under the Cut. */
 export interface Mix {
-  musicGain?: number
+  /** dB, a constant or keys from the Cut's first frame. */
+  musicGain?: Param
   musicFadeIn?: number
   musicFadeOut?: number
   clips?: SoundClip[]
@@ -279,6 +281,39 @@ export function cutKey(items: AssemblyItem[], music: string | null, musicIn = 0,
     .slice(0, 12)
 }
 
+/** An ease as an FFmpeg expression of u (0..1). */
+function easeExpr(e: string | undefined, u: string): string {
+  switch (e) {
+    case 'hold':
+      return '0'
+    case 'easeIn':
+      return `pow(${u},3)`
+    case 'easeOut':
+      return `(1-pow(1-${u},3))`
+    case 'easeInOut':
+      return `if(lt(${u},0.5),4*pow(${u},3),1-pow(2-2*${u},3)/2)`
+    default:
+      return u
+  }
+}
+
+/** A level in dB as FFmpeg's volume filter: a constant, or its keys eased frame by frame over the sound's own time. */
+export function volumeFilter(gain: Param | undefined): string {
+  if (gain === undefined || gain === 0) return ''
+  if (typeof gain === 'number') return `volume=${gain}dB`
+  const k = gain
+  const n = (x: number) => +x.toFixed(6)
+  let expr = String(n(k[k.length - 1].v))
+  for (let i = k.length - 1; i > 0; i--) {
+    const a = k[i - 1]
+    const b = k[i]
+    const u = `((t-${n(a.t)})/${n(b.t - a.t)})`
+    expr = `if(lt(t,${n(b.t)}),${n(a.v)}+${n(b.v - a.v)}*${easeExpr(a.ease, u)},${expr})`
+  }
+  expr = `if(lt(t,${n(k[0].t)}),${n(k[0].v)},${expr})`
+  return `volume=volume='pow(10,(${expr})/20)':eval=frame`
+}
+
 /** The filter that mixes the music and the sounds under a Cut `len` seconds long; the inputs from 1 on. */
 export function mixFilter(music: boolean, mix: Mix | undefined, len: number, fps: number): string {
   const chains: string[] = []
@@ -287,7 +322,7 @@ export function mixFilter(music: boolean, mix: Mix | undefined, len: number, fps
     [fi ? `afade=t=in:st=0:d=${fi.toFixed(3)}` : '', fo ? `afade=t=out:st=${Math.max(0, d - fo).toFixed(3)}:d=${fo.toFixed(3)}` : ''].filter(Boolean)
   let i = 1
   if (music) {
-    chains.push(`[${i}:a]${[fmt, mix?.musicGain ? `volume=${mix.musicGain}dB` : '', ...fades(mix?.musicFadeIn, mix?.musicFadeOut, len)].filter(Boolean).join(',')}[s${i}]`)
+    chains.push(`[${i}:a]${[fmt, volumeFilter(mix?.musicGain), ...fades(mix?.musicFadeIn, mix?.musicFadeOut, len)].filter(Boolean).join(',')}[s${i}]`)
     i++
   }
   for (const c of mix?.clips ?? []) {
@@ -298,7 +333,7 @@ export function mixFilter(music: boolean, mix: Mix | undefined, len: number, fps
         `atrim=start=${(c.in ?? 0).toFixed(6)}${c.out !== undefined ? `:end=${c.out.toFixed(6)}` : ''}`,
         'asetpts=PTS-STARTPTS',
         fmt,
-        c.gain ? `volume=${c.gain}dB` : '',
+        volumeFilter(c.gain),
         ...fades(c.fadeIn, c.fadeOut, d),
         at > 0 ? `adelay=delays=${Math.round(at * 1000)}:all=1` : ''
       ]

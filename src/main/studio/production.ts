@@ -40,6 +40,7 @@ import {
   type Note,
   type Pass,
   type Plan,
+  type Param,
   type PlanScene,
   type RationalTime,
   type RenderSpec,
@@ -52,7 +53,7 @@ import {
   type Track
 } from '../../shared/studio'
 import { compose, frameMap } from './compose'
-import { EditError, planSound, sceneOps, type FileOf } from './edits'
+import { EditError, applySet, planSound, sceneOps, type FileOf } from './edits'
 import { assemble, clipFrames, conform, contactSheet, frameOf, layout, musicStamp, peaks, probeFrames, probeRate, probeSeconds, type Mix, type SoundClip, type Tools } from './media'
 import { cleanRender, commandKey, commandLine, fill, logTail, renderHash, rendersRange, runCommand, type Vars } from './commands'
 import { AUDIO_FILE as SOURCE_AUDIO, VIDEO_FILE, absOf, hasTranscript, listSources, planPath, readCopies, readTranscript, writeCopies, writeTranscript } from './sources'
@@ -287,6 +288,15 @@ export class Production extends EventEmitter {
     return fpsOf(plan)
   }
 
+  /** The plan's version: its content's hash, so a change can say which plan it was made against. */
+  planVersion(): string {
+    try {
+      return createHash('sha1').update(readFileSync(join(this.data, 'cut.json'))).digest('hex').slice(0, 10)
+    } catch {
+      return 'none'
+    }
+  }
+
   setPlan(plan: Plan): void {
     writeFileSync(join(this.data, 'cut.json'), JSON.stringify(plan, null, 1))
     this.planChanged()
@@ -444,7 +454,7 @@ export class Production extends EventEmitter {
   }
 
   /** The plan as an agent reads it: each clip from the shelf named by its slot and version, others by their file. */
-  planView(): { page: string | null; rate: number; musicIn: number; scenes: object[]; music: object | null; musicGain?: number; musicFadeIn?: number; musicFadeOut?: number; audio?: object[] } {
+  planView(): { page: string | null; rate: number; musicIn: number; scenes: object[]; music: object | null; version: string; musicGain?: Param; musicFadeIn?: number; musicFadeOut?: number; audio?: object[] } {
     const plan = this.plan()
     const s4 = (t: RationalTime | undefined) => (t ? Math.round(secondsOf(t) * 1e4) / 1e4 : undefined)
     const shelfOf = (f: string | null | undefined) => {
@@ -471,12 +481,12 @@ export class Production extends EventEmitter {
         in_s: s4(x.in),
         out_s: s4(x.out),
         xfade_s: s4(x.xfadeIn),
-        // what Studio does to it, as given
-        ...Object.fromEntries((['speed', 'holds', 'remap', 'keys', 'shake'] as const).filter(k => x[k] !== undefined).map(k => [k, x[k]])),
-        ...(x.layers ? { layers: x.layers.map(({ file, ...l }) => ({ ...l, ...named(file) })) } : {}),
+        // what Studio does to it, in order, as given; a layer's picture named as the shelf names it
+        ...(x.ops ? { ops: x.ops.map(op => (op.op === 'layer' ? (({ file, ...l }) => ({ ...l, ...named(file) }))(op) : op)) } : {}),
         ...(composes(x) ? { made_by_studio: true } : {})
       })),
       music: plan.music ? named(plan.music) : null,
+      version: this.planVersion(),
       ...(plan.musicGain ? { musicGain: plan.musicGain } : {}),
       ...(plan.musicFadeIn ? { musicFadeIn: plan.musicFadeIn } : {}),
       ...(plan.musicFadeOut ? { musicFadeOut: plan.musicFadeOut } : {}),
@@ -661,7 +671,11 @@ export class Production extends EventEmitter {
    * version never replaces it behind the person's back.
    */
   setPlanFrom(a: Record<string, unknown>, o: { files: boolean; by: string }): void {
-    const plan = this.plan()
+    // a change made against an older plan (another agent, or the person, changed it since) is refused, not merged
+    if (a.base_version !== undefined && a.base_version !== null && a.base_version !== this.planVersion()) {
+      throw new EditError(`the plan changed since version ${String(a.base_version)} (it is ${this.planVersion()} now); read it again and make the change on that`)
+    }
+    let plan = this.plan()
     const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.round(v) : undefined)
     const relOf = (abs: string) => {
       const rel = relative(this.folder, abs)
@@ -791,6 +805,8 @@ export class Production extends EventEmitter {
       if (n > 0) plan.musicIn = Math.round(n * 1000) / 1000
       else delete plan.musicIn
     }
+    // values changed alone, by scene and operation (or sound) id
+    if (a.set !== undefined) plan = applySet(plan, a.set, { fileOf })
     if (typeof a.page === 'string' && o.files) plan.page = a.page
     this.log(`${o.by} changed the Cut's plan`)
     // the music's level and fades, and the sounds under the Cut
@@ -1033,7 +1049,8 @@ export class Production extends EventEmitter {
       if (!composes(p) || !out[p.id]) continue
       const layers: object[] = []
       let ready = true
-      for (const l of p.layers ?? []) {
+      for (const l of p.ops ?? []) {
+        if (l.op !== 'layer') continue
         const abs = absOf(this.folder, l.file)
         if (!existsSync(abs)) {
           if (!this.missingLayers.has(`${p.id} ${l.file}`)) this.log(`${p.id}: no picture at ${l.file} for its layer`)
@@ -1052,7 +1069,7 @@ export class Production extends EventEmitter {
         continue
       }
       this.bases[p.id] = out[p.id]
-      const what = JSON.stringify([p.in, p.out, p.speed, p.holds, p.remap, p.keys, p.shake, layers])
+      const what = JSON.stringify([p.in, p.out, (p.ops ?? []).map(op => (op.op === 'layer' ? layers.shift() : op))])
       out[p.id] = createHash('sha1').update(`${out[p.id]} made ${what}`).digest('hex').slice(0, 12)
     }
     return out
@@ -1137,7 +1154,7 @@ export class Production extends EventEmitter {
     // a clip still being read has no version yet, and a clip whose file changed keeps its old one until the
     // new file is read: rendering then would put the new footage under the old version. The scan that gives it one queues it.
     if (!this.s.scenes[id]?.hash) return
-    if (this.isClip(id) && this.clipNow(id) !== this.s.scenes[id].hash) return
+    if (this.isClip(id) && this.clipNow(id) !== this.baseOf(id)) return
     if (!this.queue.includes(id)) this.queue.push(id)
     const st = this.s.stage.scene
     this.queue.sort((a, b) => Number(b === st) - Number(a === st))
@@ -1229,7 +1246,7 @@ export class Production extends EventEmitter {
             frames = await compose(tools, out, {
               base: still ? clip! : baseOut,
               scene: rangeOf(p, spec),
-              layers: (p.layers ?? []).map(l => ({ ...l, abs: absOf(this.folder, l.file) })),
+              files: Object.fromEntries((p.ops ?? []).flatMap(op => (op.op === 'layer' ? [[op.id!, absOf(this.folder, op.file)]] : []))),
               stage: this.s.stage,
               fps: this.fps(plan),
               isStale: () => this.s.scenes[id]?.hash !== hash || this.closed,
@@ -1376,15 +1393,15 @@ export class Production extends EventEmitter {
       if (!existsSync(abs)) continue
       const i = c.scene ? items.findIndex(x => x.id === c.scene) : -1
       if (c.scene && i < 0) continue // its scene isn't in this Cut yet
-      const start = (i >= 0 ? starts[i] : 0) + (c.at ? framesAt(c.at, fps) : 0)
+      const start = (i >= 0 ? starts[i] : 0) + Math.round((c.at ?? 0) * fps)
       clips.push({
         file: abs,
         start,
-        ...(c.in ? { in: secondsOf(c.in) } : {}),
-        ...(c.out ? { out: secondsOf(c.out) } : {}),
-        ...(c.gain ? { gain: c.gain } : {}),
-        ...(c.fadeIn ? { fadeIn: secondsOf(c.fadeIn) } : {}),
-        ...(c.fadeOut ? { fadeOut: secondsOf(c.fadeOut) } : {})
+        ...(c.in !== undefined ? { in: c.in } : {}),
+        ...(c.out !== undefined ? { out: c.out } : {}),
+        ...(c.gain !== undefined ? { gain: c.gain } : {}),
+        ...(c.fadeIn ? { fadeIn: c.fadeIn } : {}),
+        ...(c.fadeOut ? { fadeOut: c.fadeOut } : {})
       })
     }
     return { ...(plan.musicGain ? { musicGain: plan.musicGain } : {}), ...(plan.musicFadeIn ? { musicFadeIn: plan.musicFadeIn } : {}), ...(plan.musicFadeOut ? { musicFadeOut: plan.musicFadeOut } : {}), ...(clips.length ? { clips } : {}) }
@@ -1978,7 +1995,7 @@ export class Production extends EventEmitter {
       return [
         `You are working on "${this.s.title}" in Conduit Studio, on ${this.person}'s computer, with conduit_studio. The production and its files stay there; a file reaches it only when you publish it.`,
         `${cap(this.person)} watches each scene on the Stage and the assembled film in the Cut: the Working Cut shows the newest version of every scene, the Approved Cut what they approved.`,
-        `The Cut is a plan of scenes in order, at ${this.fps()} fps (rate changes it; sources gives each clip's own rate, and a Cut at the footage's rate cuts on its exact frames): read it with action=plan. Change one scene with edit=[{ "id", what changes, "after": the scene it follows }] and take scenes out with remove=[ids]; scenes=[...] replaces the whole plan. A scene is { "id", "asset": a shelf clip's slot, "version" (optional), "in_s", "out_s": where it starts and stops in its clip, in seconds (or "in", "out" as the clip's own frames: { "value": 37, "rate": 24 }), "xfade_s": a crossfade from the scene before }; music=a shelf audio slot or null. To add a generated shot or footage, publish the file (action=publish, a slot saying what it is for), then put its slot in the plan. A new take is a new version: publish it to the same slot, then point the scene at it. The plan keeps the version it names, so nothing ${this.person} approved is replaced behind their back.`,
+        `The Cut is a plan of scenes in order, at ${this.fps()} fps (rate changes it; sources gives each clip's own rate, and a Cut at the footage's rate cuts on its exact frames): read it with action=plan. Change one scene with edit=[{ "id", what changes, "after": the scene it follows }] and take scenes out with remove=[ids]; scenes=[...] replaces the whole plan. A scene is { "id", "asset": a shelf clip's slot, "version" (optional), "in_s", "out_s": where it starts and stops in its clip, in seconds (or "in", "out" as the clip's own frames: { "value": 37, "rate": 24 }), "xfade_s": a crossfade from the scene before }; music=a shelf audio slot or null. Studio itself flips, crops, moves (push-ins, drifts, rotation), retimes (speed and ramps, reverse, freeze frames, remaps), shakes, dips to a colour and lays pictures over a scene: a scene's "ops", in order, each number a constant or keys [{ "t": seconds, "v", "ease" }]; change one value with set=[{ "scene", "op": its id, "param", "value" }] and send base_version (the plan's version) so a change made against an older plan is refused. Sounds under the Cut are audio=[{ "asset", "at", "scene", "gain" }]. Change those numbers rather than make a new take. To add a generated shot or footage, publish the file (action=publish, a slot saying what it is for), then put its slot in the plan. A new take is a new version: publish it to the same slot, then point the scene at it. The plan keeps the version it names, so nothing ${this.person} approved is replaced behind their back.`,
         `${cap(this.person)} sends changes on exact frames, often several at once (a batch): call notes when told changes are waiting, or after finishing a task. The answer has pictures of the frames they mean. Treat a batch as one set of decisions, resolve how they interact yourself, never undo anything under "keep", and close each with ack and one line on what you changed; ack answers with the frames as they look now: check them.`,
         `Find other agents' work with find and copy it here with fetch. sources lists the footage and audio, which stretches the Cut uses and which it leaves out; transcript reads or writes a source's transcript, so ${this.person} can point at lines. board reads or lays out the beats, when ${this.person} wants to plan first. Say what you are doing with status.`,
         pins.length ? `Pinned now: ${pins.map(describeAnchor).join('; ')}.` : ''
@@ -1987,7 +2004,7 @@ export class Production extends EventEmitter {
         .join(' ')
     return [
       `You are working on "${this.s.title}" in Conduit Studio, in the folder ${this.folder}.`,
-      `${cap(this.person)} watches your scene live on the Stage (${this.s.sceneUrl}); every save shows within a second, and Studio renders each saved version into the Working Cut by itself. The Cut's plan is ${join(DATA_DIR, 'cut.json')}: { "page": the scene page's address (your dev server; Studio adds ?s=<scene id>), "scenes": [{ "id", "file" (a video clip, for a scene that is footage or a generated shot rather than code), "in", "out", "xfadeIn" }] in order, "music": a file in this folder or null, "rate": the Cut's frames a second (${this.fps()} now) }. A time is { "value", "rate" }: a clip's own frames ({ "value": 37, "rate": 24 }), or seconds ({ "value": 1.5, "rate": 1 }); a plain number is frames at the Cut's rate. Edit it to change the Cut, or use studio_plan, which also changes one scene at a time (edit, remove). A new or regenerated clip is a new file: point the scene's "file" at it and Studio shows it as the scene's next version.`,
+      `${cap(this.person)} watches your scene live on the Stage (${this.s.sceneUrl}); every save shows within a second, and Studio renders each saved version into the Working Cut by itself. The Cut's plan is ${join(DATA_DIR, 'cut.json')}: { "page": the scene page's address (your dev server; Studio adds ?s=<scene id>), "scenes": [{ "id", "file" (a video clip, for a scene that is footage or a generated shot rather than code), "in", "out", "xfadeIn" }] in order, "music": a file in this folder or null, "rate": the Cut's frames a second (${this.fps()} now) }. A time is { "value", "rate" }: a clip's own frames ({ "value": 37, "rate": 24 }), or seconds ({ "value": 1.5, "rate": 1 }); a plain number is frames at the Cut's rate. Edit it to change the Cut, or use studio_plan, which also changes one scene at a time (edit, remove) and one value alone (set). Studio itself flips, crops, moves, retimes, shakes, dips and lays pictures over a scene (a scene's "ops"; studio_plan says how), so change those numbers rather than render the shot again. A new or regenerated clip is a new file: point the scene's "file" at it and Studio shows it as the scene's next version.`,
       `A scene shows on the Stage once its page calls the Studio hook: copy it into the project with studio_kit and call attachStudio({ tl, dur, seek }) after the timeline is built.`,
       `A scene made by another tool (Remotion, HyperFrames, Blender, an FFmpeg script, ComfyUI) can name the command that renders it: "render": { "cmd", "args" with {out} where the file goes, and any of {fps} {w} {h} {from} {to} {scene}, "inputs": the files it reads }. Studio runs it in this folder once ${this.person} allows that command line, renders again when an input changes, and shows its log when it fails; use the tool's own renderer this way rather than baking files by hand.`,
       `${cap(this.person)} sends changes, often several at once (a batch): call studio_notes when told changes are waiting, or after finishing a task. Treat a batch as one set of decisions, resolve how they interact yourself, never undo anything under "keep", and close each note with studio_ack and one line on what you changed.`,
@@ -2175,8 +2192,11 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 export function rangeOf(p: PlanScene, spec: RenderSpec | null): PlanScene {
   if (!spec || !rendersRange(spec) || p.file) return p
   const by = p.in ? secondsOf(p.in) : 0
-  const back = (t: RationalTime): RationalTime => ({ value: Math.max(0, secondsOf(t) - by), rate: 1 })
-  return { ...p, in: undefined, out: p.out ? back(p.out) : undefined, holds: p.holds?.map(h => ({ ...h, at: back(h.at) })), remap: p.remap?.map(k => ({ ...k, src: back(k.src) })) }
+  const back = (s: number) => Math.max(0, s - by)
+  const ops = p.ops?.map(op =>
+    op.op === 'freeze' ? { ...op, at: back(op.at) } : op.op === 'remap' ? { ...op, src: typeof op.src === 'number' ? back(op.src) : op.src.map(k => ({ ...k, v: back(k.v) })) } : op
+  )
+  return { ...p, in: undefined, out: p.out ? { value: back(secondsOf(p.out)), rate: 1 } : undefined, ...(ops ? { ops } : {}) }
 }
 
 export function timeOf(v: unknown, fps: number): RationalTime | undefined {

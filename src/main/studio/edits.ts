@@ -1,11 +1,11 @@
 /**
- * The plan's editing operations as an agent sends them and as cut.json keeps them: checked, with an error that
- * says what to send instead (strict, for an agent's change), or the parts that don't hold up left out (lenient,
- * for a cut.json edited by hand). Times are seconds or { value, rate }, kept as given.
+ * A scene's operations and the Cut's sounds as an agent sends them and as cut.json keeps them: checked, with an
+ * error that says what to send instead (strict, for an agent's change), or the parts that don't hold up left
+ * out (lenient, for a cut.json edited by hand). The Studio window writes the same shapes.
  */
-import { seconds, STUDIO_EASES, type AudioClip, type Ease, type Hold, type Layer, type MoveKey, type Plan, type PlanScene, type RationalTime, type RemapKey, type Shake } from '../../shared/studio'
+import { STUDIO_BLENDS, STUDIO_EASES, type AudioClip, type Blend, type Op, type OpName, type Param, type ParamKey, type Plan, type PlanScene } from '../../shared/studio'
 
-export const LIMITS = { keys: 200, holds: 50, remap: 200, shake: 50, layers: 8, audio: 200 } as const
+export const LIMITS = { ops: 32, keys: 500, audio: 200 } as const
 
 /** Thrown for an agent's field that doesn't hold up; the message says what it should be. */
 export class EditError extends Error {}
@@ -15,15 +15,40 @@ export type FileOf = (x: { file?: unknown; asset?: unknown; version?: unknown },
 
 type Raw = Record<string, unknown>
 
-/** A time in a block: seconds (a number) or { value, rate }; never negative. */
-export function blockTime(v: unknown): RationalTime | undefined {
-  if (typeof v === 'number') return Number.isFinite(v) && v >= 0 ? { value: Math.round(v * 1e6) / 1e6, rate: 1 } : undefined
-  if (!v || typeof v !== 'object') return undefined
-  const t = v as Raw
-  const value = Number(t.value)
-  const rate = Number(t.rate)
-  return Number.isFinite(value) && value >= 0 && Number.isFinite(rate) && rate > 0 && rate < 1e6 ? { value, rate } : undefined
+interface Range {
+  lo: number
+  hi: number
+  what: string
 }
+
+const PX: Range = { lo: -20000, hi: 20000, what: "the production's pixels" }
+const EDGE: Range = { lo: 0, hi: 20000, what: "the production's pixels, 0 or more" }
+const PLACEMENT: Record<string, Range> = {
+  x: PX,
+  y: PX,
+  scale: { lo: 0.01, hi: 20, what: '0.01 to 20 (1 as it fits the frame)' },
+  rotate: { lo: -3600, hi: 3600, what: 'degrees, clockwise' },
+  anchorX: PX,
+  anchorY: PX,
+  opacity: { lo: 0, hi: 1, what: '0 to 1' }
+}
+/** Each operation's numbers, and what each may be. */
+const PARAMS: Record<OpName, Record<string, Range>> = {
+  speed: { rate: { lo: 0.05, hi: 20, what: 'how many times as fast, 0.05 to 20 (1 as it is)' } },
+  reverse: {},
+  freeze: {},
+  remap: { src: { lo: 0, hi: 1e6, what: 'seconds in the source, 0 or more' } },
+  flip: {},
+  crop: { left: EDGE, right: EDGE, top: EDGE, bottom: EDGE },
+  transform: PLACEMENT,
+  shake: { amount: { lo: 0, hi: 500, what: 'pixels, up to 500' }, freq: { lo: 0.1, hi: 60, what: 'shakes a second, 0.1 to 60' } },
+  dip: { amount: { lo: 0, hi: 1, what: '0 (none) to 1 (all colour)' } },
+  layer: PLACEMENT
+}
+/** The fields each operation takes that aren't numbers. */
+const FIELDS: Record<OpName, string[]> = { speed: [], reverse: [], freeze: ['at', 'for'], remap: [], flip: ['h', 'v'], crop: [], transform: [], shake: ['seed'], dip: ['color'], layer: ['file', 'asset', 'version', 'at', 'in', 'for', 'fit', 'blend'] }
+
+export const OP_NAMES = Object.keys(PARAMS) as OpName[]
 
 class Checker {
   constructor(
@@ -36,163 +61,156 @@ class Checker {
     return undefined
   }
 
-  num(x: Raw, k: string, label: string, lo: number, hi: number, what: string): number | undefined {
+  /** A constant or keys: [{ t, v, ease }], t in seconds, in time order, at most one key a moment. */
+  param(v: unknown, label: string, r: Range): Param | undefined {
+    if (typeof v === 'number') return Number.isFinite(v) && v >= r.lo && v <= r.hi ? v : this.fail(`${label} is ${r.what}`)
+    if (!Array.isArray(v)) return this.fail(`${label} is a number (${r.what}) or keys: [{ "t": seconds, "v": value, "ease": "easeInOut" }]`)
+    if (!v.length || v.length > LIMITS.keys) return this.fail(`${label}: 1 to ${LIMITS.keys} keys`)
+    const out: ParamKey[] = []
+    for (const [i, k] of v.entries()) {
+      const x = (k && typeof k === 'object' ? k : {}) as Raw
+      if (typeof x.t !== 'number' || !Number.isFinite(x.t) || x.t < 0) return this.fail(`${label} key ${i + 1}: t is seconds, 0 or more`)
+      if (typeof x.v !== 'number' || !Number.isFinite(x.v) || x.v < r.lo || x.v > r.hi) return this.fail(`${label} key ${i + 1}: v is ${r.what}`)
+      const key: ParamKey = { t: Math.round(x.t * 1e6) / 1e6, v: x.v }
+      if (x.ease !== undefined && x.ease !== null) {
+        if (!(STUDIO_EASES as readonly string[]).includes(x.ease as string)) return this.fail(`${label} key ${i + 1}: ease is ${STUDIO_EASES.join(', ')}`)
+        if (x.ease !== 'linear') key.ease = x.ease as ParamKey['ease']
+      }
+      out.push(key)
+    }
+    out.sort((a, b) => a.t - b.t)
+    for (let i = 1; i < out.length; i++) if (out[i].t === out[i - 1].t) return this.fail(`${label}: two keys at ${out[i].t} s`)
+    return out
+  }
+
+  secs(x: Raw, k: string, label: string, required = false): number | undefined {
     const v = x[k]
+    if (v === undefined || v === null) return required ? this.fail(`${label}: ${k} is needed (seconds)`) : undefined
+    return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.round(v * 1e6) / 1e6 : this.fail(`${label}: ${k} is seconds, 0 or more`)
+  }
+
+  op(x: Raw, label: string): Op | undefined {
+    const name = x.op as OpName
+    if (!OP_NAMES.includes(name)) return this.fail(`${label}: op is one of ${OP_NAMES.join(', ')}`)
+    const out: Raw = { op: name }
+    if (x.id !== undefined && x.id !== null) {
+      if (typeof x.id !== 'string' || !/^[\w-]{1,40}$/.test(x.id)) return this.fail(`${label}: id is 1 to 40 letters, digits, - or _`)
+      out.id = x.id
+    }
+    for (const [k, r] of Object.entries(PARAMS[name])) {
+      if (x[k] === undefined || x[k] === null) continue
+      const p = this.param(x[k], `${label} ${k}`, r)
+      if (p === undefined) return undefined
+      out[k] = p
+    }
+    switch (name) {
+      case 'speed':
+        if (out.rate === undefined) return this.fail(`${label}: speed needs rate`)
+        break
+      case 'remap':
+        if (!Array.isArray(out.src) || out.src.length < 2) return this.fail(`${label}: a remap's src is keys, two or more (the last key is the scene's end)`)
+        break
+      case 'freeze': {
+        const at = this.secs(x, 'at', label, true)
+        const len = this.secs(x, 'for', label, true)
+        if (at === undefined || len === undefined) return undefined
+        if (!(len > 0)) return this.fail(`${label}: for is longer than 0`)
+        Object.assign(out, { at, for: len })
+        break
+      }
+      case 'flip':
+        if (x.h === true) out.h = true
+        if (x.v === true) out.v = true
+        if (!out.h && !out.v) return this.fail(`${label}: flip h (left to right), v (upside down), or both`)
+        break
+      case 'shake':
+        if (out.amount === undefined) return this.fail(`${label}: shake needs amount (pixels)`)
+        if (x.seed !== undefined && x.seed !== null) {
+          if (typeof x.seed !== 'number' || !Number.isInteger(x.seed)) return this.fail(`${label}: seed is a whole number`)
+          out.seed = x.seed
+        }
+        break
+      case 'dip':
+        if (typeof x.color !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(x.color)) return this.fail(`${label}: color is #rrggbb`)
+        if (out.amount === undefined) return this.fail(`${label}: dip needs amount (0 to 1; keys make a flash or a dip)`)
+        out.color = x.color.toLowerCase()
+        break
+      case 'layer': {
+        const file = this.fileOf ? this.fileOf(x, 'picture', label) : typeof x.file === 'string' && x.file ? x.file : undefined
+        if (!file) return this.fail(`${label}: file (or asset) is the picture`)
+        out.file = file
+        for (const k of ['at', 'in', 'for'] as const) {
+          const v = this.secs(x, k, label)
+          if (v === undefined) {
+            if (x[k] !== undefined && x[k] !== null) return undefined
+            continue
+          }
+          if (k !== 'for' || v > 0) out[k] = v
+        }
+        if (x.fit !== undefined && x.fit !== null && x.fit !== 'none') {
+          if (x.fit !== 'contain' && x.fit !== 'cover') return this.fail(`${label}: fit is none, contain or cover`)
+          out.fit = x.fit
+        }
+        if (x.blend !== undefined && x.blend !== null && x.blend !== 'normal') {
+          if (!(STUDIO_BLENDS as readonly string[]).includes(x.blend as string)) return this.fail(`${label}: blend is ${STUDIO_BLENDS.join(', ')}`)
+          out.blend = x.blend as Blend
+        }
+        break
+      }
+    }
+    return out as unknown as Op
+  }
+
+  /** A stack of ops; each gets an id (its op and a number) if it has none, so a change can name it. */
+  ops(v: unknown, label: string): Op[] | undefined {
     if (v === undefined || v === null) return undefined
-    if (typeof v !== 'number' || !Number.isFinite(v) || v < lo || v > hi) return this.fail(`${label}: ${k} is ${what}`)
-    return v
-  }
-
-  time(x: Raw, k: string, label: string, required = false): RationalTime | undefined {
-    if (x[k] === undefined || x[k] === null) return required ? this.fail(`${label}: ${k} is needed (seconds, or { value, rate })`) : undefined
-    return blockTime(x[k]) ?? this.fail(`${label}: ${k} is seconds, 0 or more, or { value, rate }`)
-  }
-
-  ease(x: Raw, label: string): Ease | undefined {
-    if (x.ease === undefined || x.ease === null) return undefined
-    return (STUDIO_EASES as readonly string[]).includes(x.ease as string) ? (x.ease as Ease) : this.fail(`${label}: ease is ${STUDIO_EASES.join(', ')}`)
-  }
-
-  list(v: unknown, label: string, max: number): Raw[] | undefined {
-    if (v === undefined || v === null) return undefined
-    if (!Array.isArray(v) || v.length > max) return this.fail(`${label} is a list of at most ${max}`)
-    return v.filter(e => (e && typeof e === 'object' && !Array.isArray(e) ? true : !!this.fail(`${label}: each one is an object`))) as Raw[]
-  }
-
-  /** Keys in time order; a key with nothing in it, or two at one moment, doesn't hold up. */
-  keys(v: unknown, label: string): MoveKey[] | undefined {
-    const raw = this.list(v, label, LIMITS.keys)
-    if (!raw) return undefined
-    const out: MoveKey[] = []
-    for (const [i, x] of raw.entries()) {
-      const l = `${label} ${i + 1}`
-      const at = this.time(x, 'at', l, true)
-      if (!at) continue
-      const k: MoveKey = { at }
-      const set = <K extends 'scale' | 'x' | 'y' | 'rotate' | 'opacity'>(n: K, lo: number, hi: number, what: string) => {
-        const val = this.num(x, n, l, lo, hi, what)
-        if (val !== undefined) k[n] = val
-      }
-      set('scale', 0.01, 20, '0.01 to 20 (1 is the picture as it fits the frame)')
-      set('x', -20000, 20000, "pixels of the production's frame, right of the centre")
-      set('y', -20000, 20000, "pixels of the production's frame, down from the centre")
-      set('rotate', -3600, 3600, 'degrees, clockwise')
-      set('opacity', 0, 1, '0 to 1')
-      const e = this.ease(x, l)
-      if (e) k.ease = e
-      if (Object.keys(k).length === 1 || (Object.keys(k).length === 2 && k.ease)) {
-        this.fail(`${l}: a key sets scale, x, y, rotate or opacity`)
-        continue
-      }
-      out.push(k)
+    if (!Array.isArray(v) || v.length > LIMITS.ops) return this.fail(`${label}s are a list of at most ${LIMITS.ops}`)
+    const out: Op[] = []
+    for (const [i, x] of v.entries()) {
+      const o = x && typeof x === 'object' && !Array.isArray(x) ? this.op(x as Raw, `${label} ${i + 1}`) : this.fail(`${label} ${i + 1} is an object with op`)
+      if (o) out.push(o)
     }
-    out.sort((a, b) => seconds(a.at) - seconds(b.at))
-    for (let i = 1; i < out.length; i++) if (seconds(out[i].at) === seconds(out[i - 1].at)) return this.fail(`${label}: two keys at ${seconds(out[i].at)} s; put their values in one`)
-    return out.length ? out : undefined
-  }
-
-  holds(v: unknown, label: string): Hold[] | undefined {
-    const raw = this.list(v, label, LIMITS.holds)
-    if (!raw) return undefined
-    const out: Hold[] = []
-    for (const [i, x] of raw.entries()) {
-      const at = this.time(x, 'at', `${label} ${i + 1}`, true)
-      const len = this.time(x, 'for', `${label} ${i + 1}`, true)
-      if (at && len && len.value > 0) out.push({ at, for: len })
-      else if (at && len) this.fail(`${label} ${i + 1}: for is longer than 0`)
+    const ids = new Set<string>()
+    for (const o of out) {
+      if (o.id && ids.has(o.id)) return this.fail(`${label}s: two called ${o.id}`)
+      if (o.id) ids.add(o.id)
     }
-    return out.length ? out.sort((a, b) => seconds(a.at) - seconds(b.at)) : undefined
-  }
-
-  remap(v: unknown, label: string): RemapKey[] | undefined {
-    const raw = this.list(v, label, LIMITS.remap)
-    if (!raw) return undefined
-    const out: RemapKey[] = []
-    for (const [i, x] of raw.entries()) {
-      const l = `${label} ${i + 1}`
-      const at = this.time(x, 'at', l, true)
-      const src = this.time(x, 'src', l, true)
-      if (!at || !src) continue
-      const k: RemapKey = { at, src }
-      const e = this.ease(x, l)
-      if (e) k.ease = e
-      out.push(k)
+    for (const o of out) {
+      if (o.id) continue
+      let n = 1
+      while (ids.has(`${o.op}${n}`)) n++
+      o.id = `${o.op}${n}`
+      ids.add(o.id)
     }
-    out.sort((a, b) => seconds(a.at) - seconds(b.at))
-    if (out.length === 1) return this.fail(`${label}: a remap needs two keys or more (the last is the scene's end)`)
-    for (let i = 1; i < out.length; i++) {
-      if (seconds(out[i].at) <= seconds(out[i - 1].at)) return this.fail(`${label}: two keys at ${seconds(out[i].at)} s`)
-      // the picture is read forward only: a reverse is a render of its own (a command, or a reversed clip)
-      if (seconds(out[i].src) < seconds(out[i - 1].src)) return this.fail(`${label}: src only goes forward (key ${i + 1} goes back); render a reverse as a clip of its own`)
-    }
-    return out.length ? out : undefined
-  }
-
-  shake(v: unknown, label: string): Shake[] | undefined {
-    const raw = this.list(v, label, LIMITS.shake)
-    if (!raw) return undefined
-    const out: Shake[] = []
-    for (const [i, x] of raw.entries()) {
-      const l = `${label} ${i + 1}`
-      const at = this.time(x, 'at', l, true)
-      const len = this.time(x, 'for', l, true)
-      const amount = x.amount === undefined ? this.fail(`${l}: amount is needed (pixels)`) : this.num(x, 'amount', l, 0, 500, 'pixels, up to 500')
-      const freq = this.num(x, 'freq', l, 0.1, 60, 'shakes a second, 0.1 to 60')
-      if (!at || !len || amount === undefined) continue
-      out.push({ at, for: len, amount, ...(freq !== undefined ? { freq } : {}) })
-    }
-    return out.length ? out : undefined
-  }
-
-  layers(v: unknown, label: string): Layer[] | undefined {
-    const raw = this.list(v, label, LIMITS.layers)
-    if (!raw) return undefined
-    const out: Layer[] = []
-    for (const [i, x] of raw.entries()) {
-      const l = `${label} ${i + 1}`
-      let file: string | undefined
-      if (this.fileOf) file = this.fileOf(x, 'picture', l)
-      else if (typeof x.file === 'string' && x.file) file = x.file
-      if (!file) {
-        this.fail(`${l}: file (or asset) is the picture`)
-        continue
-      }
-      const layer: Layer = { file }
-      for (const k of ['at', 'in', 'for'] as const) {
-        const t = this.time(x, k, l)
-        if (t) layer[k] = t
-      }
-      if (x.fit !== undefined && x.fit !== null) {
-        if (x.fit === 'none' || x.fit === 'contain' || x.fit === 'cover') {
-          if (x.fit !== 'none') layer.fit = x.fit
-        } else this.fail(`${l}: fit is none, contain or cover`)
-      }
-      const keys = this.keys(x.keys, `${l} keys`)
-      if (keys) layer.keys = keys
-      out.push(layer)
-    }
+    if (out.filter(o => o.op === 'remap').length > 1) return this.fail(`${label}s: one remap at most`)
     return out.length ? out : undefined
   }
 
   audio(v: unknown, label: string, scenes: string[]): AudioClip[] | undefined {
-    const raw = this.list(v, label, LIMITS.audio)
-    if (!raw) return undefined
+    if (v === undefined || v === null) return undefined
+    if (!Array.isArray(v) || v.length > LIMITS.audio) return this.fail(`${label} is a list of at most ${LIMITS.audio}`)
     const out: AudioClip[] = []
-    for (const [i, x] of raw.entries()) {
+    for (const [i, raw] of v.entries()) {
       const l = `${label} ${i + 1}`
-      let file: string | undefined
-      if (this.fileOf) file = this.fileOf(x, 'sound', l)
-      else if (typeof x.file === 'string' && x.file) file = x.file
+      const x = (raw && typeof raw === 'object' ? raw : {}) as Raw
+      const file = this.fileOf ? this.fileOf(x, 'sound', l) : typeof x.file === 'string' && x.file ? x.file : undefined
       if (!file) {
         this.fail(`${l}: file (or asset) is the sound`)
         continue
       }
       const c: AudioClip = { file }
-      for (const k of ['at', 'in', 'out', 'fadeIn', 'fadeOut'] as const) {
-        const t = this.time(x, k, l)
-        if (t && (t.value > 0 || k === 'in' || k === 'at')) c[k] = t
+      if (x.id !== undefined && x.id !== null) {
+        if (typeof x.id !== 'string' || !/^[\w-]{1,40}$/.test(x.id)) {
+          this.fail(`${l}: id is 1 to 40 letters, digits, - or _`)
+          continue
+        }
+        c.id = x.id
       }
-      if (c.in && c.out && seconds(c.out) <= seconds(c.in)) {
+      for (const k of ['at', 'in', 'out', 'fadeIn', 'fadeOut'] as const) {
+        const t = this.secs(x, k, l)
+        if (t !== undefined && (t > 0 || k === 'in' || k === 'at')) c[k] = t
+      }
+      if (c.in !== undefined && c.out !== undefined && c.out <= c.in) {
         this.fail(`${l}: out comes after in`)
         continue
       }
@@ -203,41 +221,35 @@ class Checker {
         }
         c.scene = x.scene
       }
-      const gain = this.num(x, 'gain', l, -60, 24, 'dB, -60 to 24 (0 as it is)')
-      if (gain) c.gain = gain
+      if (x.gain !== undefined && x.gain !== null) {
+        const g = this.param(x.gain, `${l} gain`, { lo: -60, hi: 24, what: 'dB, -60 to 24 (0 as it is)' })
+        if (g !== undefined && g !== 0) c.gain = g
+      }
       out.push(c)
+    }
+    const ids = new Set<string>()
+    for (const c of out) {
+      if (c.id && ids.has(c.id)) return this.fail(`${label}: two sounds called ${c.id}`)
+      if (c.id) ids.add(c.id)
+    }
+    let n = 1
+    for (const c of out) {
+      if (c.id) continue
+      while (ids.has(`sound${n}`)) n++
+      c.id = `sound${n}`
+      ids.add(c.id)
     }
     return out.length ? out : undefined
   }
 }
 
-const OPS = ['speed', 'holds', 'remap', 'keys', 'shake', 'layers'] as const
-
-/**
- * A scene's editing operations from `x` over `sc` (strict: an agent's fields, null taking one away; lenient: a
- * scene from cut.json). Returns the scene with them.
- */
+/** A scene's ops from `x.ops` over `sc` (strict: an agent's, null taking them away; lenient: from cut.json). */
 export function sceneOps(sc: PlanScene, x: Raw, o: { strict: boolean; fileOf?: FileOf }): PlanScene {
-  const c = new Checker(o.strict, o.fileOf)
+  if (x.ops === undefined) return sc
   const out: PlanScene = { ...sc }
-  const label = `scene ${sc.id}`
-  for (const k of OPS) {
-    if (x[k] === undefined) continue
-    if (x[k] === null) {
-      delete out[k]
-      continue
-    }
-    if (k === 'speed') {
-      const v = c.num(x, 'speed', label, 0.1, 10, 'how many times as fast, 0.1 to 10 (1 as it is)')
-      if (v === undefined || v === 1) delete out.speed
-      else out.speed = v
-      continue
-    }
-    const v = k === 'holds' ? c.holds(x[k], `${label} holds`) : k === 'remap' ? c.remap(x[k], `${label} remap`) : k === 'keys' ? c.keys(x[k], `${label} keys`) : k === 'shake' ? c.shake(x[k], `${label} shake`) : c.layers(x[k], `${label} layers`)
-    if (v) (out as unknown as Record<string, unknown>)[k] = v
-    else delete out[k]
-  }
-  if (out.remap && (out.speed || out.holds) && o.strict) throw new EditError(`${label}: a remap sets the timing itself; take speed and holds away (null) to use one`)
+  const ops = new Checker(o.strict, o.fileOf).ops(x.ops, `scene ${sc.id} op`)
+  if (ops) out.ops = ops
+  else delete out.ops
   return out
 }
 
@@ -246,20 +258,60 @@ export function planSound(plan: Plan, x: Raw, o: { strict: boolean; fileOf?: Fil
   const c = new Checker(o.strict, o.fileOf)
   const out: Plan = { ...plan }
   if (x.musicGain !== undefined) {
-    const g = x.musicGain === null ? 0 : c.num(x, 'musicGain', 'music', -60, 24, 'dB, -60 to 24 (0 as it is)')
+    const g = x.musicGain === null ? 0 : c.param(x.musicGain, 'musicGain', { lo: -60, hi: 24, what: 'dB, -60 to 24 (0 as it is)' })
     if (g) out.musicGain = g
     else delete out.musicGain
   }
   for (const k of ['musicFadeIn', 'musicFadeOut'] as const) {
     if (x[k] === undefined) continue
-    const v = x[k] === null ? 0 : c.num(x, k, 'music', 0, 600, 'seconds, 0 or more')
-    if (v) out[k] = Math.round(v * 1000) / 1000
+    const v = x[k] === null ? 0 : c.secs(x, k, 'music')
+    if (v) out[k] = v
     else delete out[k]
   }
   if (x.audio !== undefined) {
     const a = x.audio === null ? undefined : c.audio(x.audio, 'audio', plan.scenes.map(s => s.id))
     if (a) out.audio = a
     else delete out.audio
+  }
+  return out
+}
+
+/**
+ * Values changed alone: `{ scene, op (its id), param, value }` for an operation's, `{ sound (its id), param, value }`
+ * for a sound's; value a constant, keys or (where it may be left out) null. Checked as the whole would be.
+ */
+export function applySet(plan: Plan, sets: unknown, o: { fileOf?: FileOf }): Plan {
+  const list = Array.isArray(sets) ? sets : [sets]
+  if (!list.length || list.length > 200) throw new EditError('set is one change, or a list of at most 200')
+  const out: Plan = { ...plan, scenes: plan.scenes.map(s => ({ ...s, ...(s.ops ? { ops: [...s.ops] } : {}) })), ...(plan.audio ? { audio: [...plan.audio] } : {}) }
+  for (const [i, raw] of list.entries()) {
+    const x = (raw && typeof raw === 'object' ? raw : {}) as Raw
+    const l = `set ${i + 1}`
+    const param = typeof x.param === 'string' ? x.param : ''
+    if (!param || param === 'op' || param === 'id') throw new EditError(`${l}: param names the value to change (scale, x, rate…)`)
+    if (x.value === undefined) throw new EditError(`${l}: value is the new value (a number, keys, or null to take it away)`)
+    const naming = param === 'file' || param === 'asset' || param === 'version'
+    if (typeof x.sound === 'string') {
+      const at = out.audio?.findIndex(s => s.id === x.sound) ?? -1
+      if (at < 0) throw new EditError(`${l}: there is no sound ${x.sound}; plan lists them with their ids`)
+      const cur = out.audio![at] as unknown as Raw
+      const next: Raw = naming ? { ...cur, file: undefined, [param]: x.value } : { ...cur, [param]: x.value }
+      if (x.value === null) delete next[param]
+      out.audio![at] = new Checker(true, naming ? o.fileOf : undefined).audio([next], l, out.scenes.map(s => s.id))![0]
+      continue
+    }
+    const sc = out.scenes.find(s => s.id === x.scene)
+    if (!sc) throw new EditError(`${l}: there is no scene ${String(x.scene)}; plan lists them`)
+    const at = sc.ops?.findIndex(op => op.id === x.op) ?? -1
+    if (at < 0) throw new EditError(`${l}: scene ${sc.id} has no operation ${String(x.op)}${sc.ops?.length ? ` (it has ${sc.ops.map(op => op.id).join(', ')})` : ''}; add one with edit`)
+    const cur = sc.ops![at] as unknown as Raw
+    const name = cur.op as OpName
+    const known = [...Object.keys(PARAMS[name]), ...FIELDS[name]]
+    if (!known.includes(param)) throw new EditError(`${l}: ${name} has no ${param}${known.length ? ` (it takes ${known.join(', ')})` : ''}`)
+    // a layer keeps the picture the plan names unless the change names another
+    const next: Raw = naming ? { ...cur, file: undefined, [param]: x.value } : { ...cur, [param]: x.value }
+    if (x.value === null) delete next[param]
+    sc.ops![at] = new Checker(true, naming ? o.fileOf : undefined).op(next, `${l} (${sc.id} ${String(cur.id)})`)!
   }
   return out
 }
