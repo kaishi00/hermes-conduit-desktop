@@ -12,9 +12,8 @@ import { STUDIO_FPS, cutFileUrl, itemAt, type ChangeKind, type CutState, type St
 import { t } from '@shared/i18n'
 import { cutOf, host } from './api'
 import { KindSwitch } from './KindSwitch'
+import { stripSpans, tickStep } from './layout'
 import { Sources } from './Sources'
-
-const DETAIL = 'conduit.studio.detail'
 
 export interface CutFocus {
   seq: number
@@ -28,7 +27,7 @@ type Range = { a: number; b: number; track: Track } | null
 const cutName = (v: StudioView, id: string) => (id === 'working' ? t('Working Cut') : id === 'approved' ? t('Approved Cut') : (v.passes.find(p => p.id === id)?.name ?? id))
 const fileUrl = cutFileUrl
 
-export function Cut({ v, to, focus, onStage }: { v: StudioView; to: string | undefined; focus: CutFocus | null; onStage: (scene: string, t: number) => void }) {
+export function Cut({ v, to, detail, focus, onStage }: { v: StudioView; to: string | undefined; detail: boolean; focus: CutFocus | null; onStage: (scene: string, t: number) => void }) {
   const [pick, setPick] = useState('working')
   const [cmp, setCmp] = useState('')
   const [frame, setFrame] = useState(0)
@@ -39,12 +38,15 @@ export function Cut({ v, to, focus, onStage }: { v: StudioView; to: string | und
   const [text, setText] = useState('')
   const [hint, setHint] = useState('')
   const [peaks, setPeaks] = useState<{ key: string; data: number[] } | null>(null)
-  // Overview: the film; Detail: the film with the sources behind it, what it uses and what it leaves out
-  const [detail, setDetail] = useState(() => localStorage.getItem(DETAIL) === '1')
-  const showDetail = (on: boolean) => {
-    localStorage.setItem(DETAIL, on ? '1' : '0')
-    setDetail(on)
-  }
+  const [stripPx, setStripPx] = useState(800)
+  const stripRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = stripRef.current
+    if (!el) return
+    const ro = new ResizeObserver(() => setStripPx(el.clientWidth))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
   const a = useRef<HTMLVideoElement>(null)
   const b = useRef<HTMLVideoElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -162,6 +164,8 @@ export function Cut({ v, to, focus, onStage }: { v: StudioView; to: string | und
   }, [focus])
 
   const here = c ? itemAt(c, frame) : null
+  const spans = c ? stripSpans(c) : []
+  const step = tickStep(total / STUDIO_FPS, stripPx)
   const item = here?.item
   const sc = item ? v.scenes[item.id] : undefined
 
@@ -256,14 +260,6 @@ export function Cut({ v, to, focus, onStage }: { v: StudioView; to: string | und
         </select>
         <span className="grow" />
         <span className="dim">{info}</span>
-        <div className="tabs small" role="group" aria-label={t('How much to show')}>
-          <button className={detail ? '' : 'on'} title={t('The film')} onClick={() => showDetail(false)}>
-            {t('Overview')}
-          </button>
-          <button className={detail ? 'on' : ''} title={t('The film with its sources: what it uses and what it leaves out')} onClick={() => showDetail(true)}>
-            {t('Detail')}
-          </button>
-        </div>
       </div>
       <div className="cut-wrap">
         <div className="player">
@@ -296,113 +292,136 @@ export function Cut({ v, to, focus, onStage }: { v: StudioView; to: string | und
         ) : null}
         {!c?.file ? <div className="cut-empty">{pick === 'approved' ? t('Nothing approved yet. Approve a scene version in the Working Cut.') : v.problem ? v.problem : t('Rendering the first versions…')}</div> : null}
       </div>
-      <div
-        className="strip"
-        onPointerDown={e => {
-          e.currentTarget.setPointerCapture(e.pointerId)
-          a.current?.pause()
-          const f = frameAt(e.currentTarget, e.clientX)
-          if (e.shiftKey) {
+      <div className="tracks">
+        <span className="track-name">{t('Picture')}</span>
+        <div
+          className="strip"
+          ref={stripRef}
+          onPointerDown={e => {
+            e.currentTarget.setPointerCapture(e.pointerId)
+            a.current?.pause()
+            const f = frameAt(e.currentTarget, e.clientX)
+            if (e.shiftKey) {
+              dragFrom.current = f
+              setRng({ a: f, b: f, track: 'picture' })
+            } else {
+              scrubbing.current = true
+              seekTo(f)
+            }
+          }}
+          onPointerMove={e => {
+            const f = frameAt(e.currentTarget, e.clientX)
+            if (scrubbing.current) seekTo(f)
+            else if (dragFrom.current != null) {
+              setRng({ a: Math.min(dragFrom.current, f), b: Math.max(dragFrom.current, f), track: 'picture' })
+              seekTo(f)
+            }
+          }}
+          onPointerUp={() => {
+            scrubbing.current = false
+            if (dragFrom.current == null) return
+            dragFrom.current = null
+            setRng(r => {
+              if (!r || r.b - r.a < 2) return null
+              seekTo(r.a)
+              setComposing(true)
+              return r
+            })
+          }}
+        >
+          {(c?.items ?? []).map((it, i) => {
+            const span = spans[i]
+            const w = ((span.to - span.from) / total) * stripPx
+            const thumbs = src ? Math.max(1, Math.min(8, Math.round(w / 96))) : 0
+            const s = v.scenes[it.id]
+            const behind = pick === 'working' && !!s && s.hash !== it.hash
+            const broken = behind && !!s?.error
+            const changed = other && !other.items.some(x => x.id === it.id && x.hash === it.hash)
+            const rendering = v.rendering?.id === it.id
+            const state = broken
+              ? t('behind the Stage · v{v} is broken', { v: s!.version })
+              : behind
+                ? rendering
+                  ? t('behind the Stage · rendering v{v} {pct}%', { v: s!.version, pct: Math.round((v.rendering?.progress ?? 0) * 100) })
+                  : t('behind the Stage')
+                : s?.approved === it.hash
+                  ? t('approved')
+                  : t('not approved yet')
+            return (
+              <div
+                key={`${it.id}-${i}`}
+                className={'sc' + (behind ? (broken ? ' broken' : ' behind') : '') + (here?.i === i ? ' sel' : '') + (changed ? ' changed' : '')}
+                style={{ left: `${(span.from / total) * 100}%`, width: `${((span.to - span.from) / total) * 100}%` }}
+                title={`${it.id} v${it.version} · ${((it.out - it.in) / STUDIO_FPS).toFixed(2)} s · ${state}${broken ? '\n' + s!.error : ''}`}
+              >
+                <span className="film" aria-hidden="true">
+                  {Array.from({ length: thumbs }, (_, k) => (
+                    <video key={k} src={`${src}#t=${((span.from + ((k + 0.5) * (span.to - span.from)) / thumbs) / STUDIO_FPS).toFixed(3)}`} preload="metadata" muted playsInline />
+                  ))}
+                </span>
+                <span className="tag">
+                  <b>
+                    {it.id} v{it.version}
+                    {s?.approved === it.hash ? ' ✓' : ''}
+                  </b>
+                  {w > 120 ? <span>{state}</span> : null}
+                </span>
+              </div>
+            )
+          })}
+          {marks
+            .filter(m => m.track !== 'music')
+            .map(m => (
+              <div key={m.id} className={`mark ${m.kind}`} style={{ left: `${(m.cutFrames![0] / total) * 100}%`, width: `${Math.max(0.3, ((m.cutFrames![1] - m.cutFrames![0] + 1) / total) * 100)}%` }} title={`${m.id}: ${m.text}`} />
+            ))}
+          {rng?.track === 'picture' ? <div className="rng" style={{ left: `${(rng.a / total) * 100}%`, width: `${((rng.b - rng.a + 1) / total) * 100}%` }} /> : null}
+          <div className="head" style={{ left: `${(frame / total) * 100}%` }} />
+        </div>
+        <span className="track-name">{t('Music')}</span>
+        <div
+          className="music"
+          onPointerDown={e => {
+            e.currentTarget.setPointerCapture(e.pointerId)
+            a.current?.pause()
+            const f = frameAt(e.currentTarget, e.clientX)
             dragFrom.current = f
-            setRng({ a: f, b: f, track: 'picture' })
-          } else {
-            scrubbing.current = true
+            setRng({ a: f, b: f, track: 'music' })
             seekTo(f)
-          }
-        }}
-        onPointerMove={e => {
-          const f = frameAt(e.currentTarget, e.clientX)
-          if (scrubbing.current) seekTo(f)
-          else if (dragFrom.current != null) {
-            setRng({ a: Math.min(dragFrom.current, f), b: Math.max(dragFrom.current, f), track: 'picture' })
-            seekTo(f)
-          }
-        }}
-        onPointerUp={() => {
-          scrubbing.current = false
-          if (dragFrom.current == null) return
-          dragFrom.current = null
-          setRng(r => {
-            if (!r || r.b - r.a < 2) return null
-            seekTo(r.a)
-            setComposing(true)
-            return r
-          })
-        }}
-      >
-        {(c?.items ?? []).map((it, i) => {
-          const s = v.scenes[it.id]
-          const behind = pick === 'working' && !!s && s.hash !== it.hash
-          const broken = behind && !!s?.error
-          const changed = other && !other.items.some(x => x.id === it.id && x.hash === it.hash)
-          const rendering = v.rendering?.id === it.id
-          const state = broken
-            ? t('behind the Stage · v{v} is broken', { v: s!.version })
-            : behind
-              ? rendering
-                ? t('behind the Stage · rendering v{v} {pct}%', { v: s!.version, pct: Math.round((v.rendering?.progress ?? 0) * 100) })
-                : t('behind the Stage')
-              : s?.approved === it.hash
-                ? t('approved')
-                : t('not approved yet')
-          return (
-            <div
-              key={`${it.id}-${i}`}
-              className={'sc' + (behind ? (broken ? ' broken' : ' behind') : '') + (here?.i === i ? ' sel' : '') + (changed ? ' changed' : '')}
-              style={{ width: `${((it.out - it.in) / total) * 100}%` }}
-              title={`${it.id} v${it.version} · ${((it.out - it.in) / STUDIO_FPS).toFixed(2)} s · ${state}${broken ? '\n' + s!.error : ''}`}
-            >
-              <b>
-                {it.id} v{it.version}
-                {s?.approved === it.hash ? ' ✓' : ''}
-              </b>
-              <span className="dim">{state}</span>
-            </div>
-          )
-        })}
-        {marks
-          .filter(m => m.track !== 'music')
-          .map(m => (
-            <div key={m.id} className={`mark ${m.kind}`} style={{ left: `${(m.cutFrames![0] / total) * 100}%`, width: `${Math.max(0.3, ((m.cutFrames![1] - m.cutFrames![0] + 1) / total) * 100)}%` }} title={`${m.id}: ${m.text}`} />
+          }}
+          onPointerMove={e => {
+            if (dragFrom.current == null) return
+            const f = frameAt(e.currentTarget, e.clientX)
+            setRng({ a: Math.min(dragFrom.current, f), b: Math.max(dragFrom.current, f), track: 'music' })
+          }}
+          onPointerUp={() => {
+            if (dragFrom.current == null) return
+            dragFrom.current = null
+            setRng(r => {
+              if (!r || r.b - r.a < 3) return null
+              seekTo(r.a)
+              setComposing(true)
+              return r
+            })
+          }}
+        >
+          <canvas ref={canvas} />
+          <span className="lab">{v.plan.music ? t('Music · drag to select a range') : t('No music in the Cut yet')}</span>
+          {marks
+            .filter(m => m.track === 'music')
+            .map(m => (
+              <div key={m.id} className={`mark ${m.kind}`} style={{ left: `${(m.cutFrames![0] / total) * 100}%`, width: `${((m.cutFrames![1] - m.cutFrames![0] + 1) / total) * 100}%` }} title={`${m.id}: ${m.text}`} />
+            ))}
+          {rng?.track === 'music' ? <div className="rng" style={{ left: `${(rng.a / total) * 100}%`, width: `${((rng.b - rng.a + 1) / total) * 100}%` }} /> : null}
+          <div className="head" style={{ left: `${(frame / total) * 100}%` }} />
+        </div>
+        <span />
+        <div className="ruler" aria-hidden="true">
+          {Array.from({ length: Math.floor(total / STUDIO_FPS / step) + 1 }, (_, k) => k * step).map(sec => (
+            <span key={sec} style={{ left: `${((sec * STUDIO_FPS) / total) * 100}%` }}>
+              {step < 1 ? sec.toFixed(1) : `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, '0')}`}
+            </span>
           ))}
-        {rng?.track === 'picture' ? <div className="rng" style={{ left: `${(rng.a / total) * 100}%`, width: `${((rng.b - rng.a + 1) / total) * 100}%` }} /> : null}
-        <div className="head" style={{ left: `${(frame / total) * 100}%` }} />
-      </div>
-      <div
-        className="music"
-        onPointerDown={e => {
-          e.currentTarget.setPointerCapture(e.pointerId)
-          a.current?.pause()
-          const f = frameAt(e.currentTarget, e.clientX)
-          dragFrom.current = f
-          setRng({ a: f, b: f, track: 'music' })
-          seekTo(f)
-        }}
-        onPointerMove={e => {
-          if (dragFrom.current == null) return
-          const f = frameAt(e.currentTarget, e.clientX)
-          setRng({ a: Math.min(dragFrom.current, f), b: Math.max(dragFrom.current, f), track: 'music' })
-        }}
-        onPointerUp={() => {
-          if (dragFrom.current == null) return
-          dragFrom.current = null
-          setRng(r => {
-            if (!r || r.b - r.a < 3) return null
-            seekTo(r.a)
-            setComposing(true)
-            return r
-          })
-        }}
-      >
-        <canvas ref={canvas} />
-        <span className="lab">{v.plan.music ? t('Music · drag to select a range') : t('No music in the Cut yet')}</span>
-        {marks
-          .filter(m => m.track === 'music')
-          .map(m => (
-            <div key={m.id} className={`mark ${m.kind}`} style={{ left: `${(m.cutFrames![0] / total) * 100}%`, width: `${((m.cutFrames![1] - m.cutFrames![0] + 1) / total) * 100}%` }} title={`${m.id}: ${m.text}`} />
-          ))}
-        {rng?.track === 'music' ? <div className="rng" style={{ left: `${(rng.a / total) * 100}%`, width: `${((rng.b - rng.a + 1) / total) * 100}%` }} /> : null}
-        <div className="head" style={{ left: `${(frame / total) * 100}%` }} />
+        </div>
       </div>
       <div className="bar">
         <button onClick={() => (a.current?.paused ? void a.current.play() : a.current?.pause())}>{paused ? '▶' : '❚❚'}</button>
