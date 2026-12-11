@@ -17,6 +17,8 @@ export const AUDIO_FILE = /\.(mp3|wav|m4a|aac|ogg|flac)$/i
 export const MIN_UNUSED_S = 1
 const MAX_SEGMENTS = 20_000
 const MAX_SEGMENT_CHARS = 2_000
+/** A whole transcript's words: reading it back through a bot's plugin fits one answer. */
+const MAX_TRANSCRIPT_CHARS = 2_000_000
 
 /** A file as the plan writes it: relative to the folder when inside it, with forward slashes. */
 export function planPath(folder: string, abs: string): string {
@@ -128,6 +130,8 @@ export function writeTranscript(data: string, folder: string, abs: string, raw: 
     if (typeof s.speaker === 'string' && s.speaker.trim()) seg.speaker = s.speaker.trim().slice(0, 60)
     return seg
   })
+  if (segments.reduce((n, x) => n + x.text.length + (x.speaker?.length ?? 0), 0) > MAX_TRANSCRIPT_CHARS)
+    throw new Error(`that transcript is longer than ${MAX_TRANSCRIPT_CHARS.toLocaleString('en')} characters in all; split the source or write the part being worked on`)
   segments.sort((a, b) => a.start - b.start)
   const f = transcriptFile(data, folder, abs)
   mkdirSync(join(data, 'transcripts'), { recursive: true })

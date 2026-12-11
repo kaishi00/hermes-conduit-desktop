@@ -810,6 +810,8 @@ describe('sources: what the Cut uses and what it leaves out', () => {
     p.setPlan({ scenes: [{ id: 'intro', file: 'talk.mp4', in: 0, out: 60 }], music: null })
     p.rescan()
     expect(() => p.transcript('talk.mp4', [{ start: 2, end: 1, text: 'no' }], { files: true, by: 'Claude' })).toThrow(/end after start/)
+    const long = Array.from({ length: 1400 }, (_, i) => ({ start: i, end: i + 1, text: 'w'.repeat(1500) }))
+    expect(() => p.transcript('talk.mp4', long, { files: true, by: 'Claude' })).toThrow(/characters in all/)
     const t = p.transcript('talk.mp4', [{ start: 3, end: 5, text: 'second line' }, { start: 0, end: 2.5, text: 'Hello there', speaker: 'Mia' }], { files: true, by: 'Claude' })
     expect(t.segments.map(s => s.text)).toEqual(['Hello there', 'second line'])
     expect(p.transcript('talk.mp4', undefined, { files: false, by: '' }).segments).toHaveLength(2)
