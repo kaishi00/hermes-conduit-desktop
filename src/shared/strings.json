@@ -61694,6 +61694,36 @@
     "zh-Hans": "正在读取时长…",
     "zh-Hant": "正在讀取時長…"
   },
+  "The transcript can’t be read: {why}": {
+    "de": "Das Transkript lässt sich nicht lesen: {why}",
+    "es": "No se puede leer la transcripción: {why}",
+    "fr": "Impossible de lire la transcription : {why}",
+    "id": "Transkrip tidak bisa dibaca: {why}",
+    "it": "Impossibile leggere la trascrizione: {why}",
+    "ja": "文字起こしを読み込めません: {why}",
+    "ko": "원고를 읽을 수 없습니다: {why}",
+    "pl": "Nie można odczytać transkrypcji: {why}",
+    "pt-BR": "Não foi possível ler a transcrição: {why}",
+    "ru": "Не удаётся прочитать расшифровку: {why}",
+    "tr": "Döküm okunamıyor: {why}",
+    "zh-Hans": "无法读取文字稿：{why}",
+    "zh-Hant": "無法讀取逐字稿：{why}"
+  },
+  "Its length can’t be read": {
+    "de": "Die Länge lässt sich nicht lesen",
+    "es": "No se puede leer su duración",
+    "fr": "Impossible de lire sa durée",
+    "id": "Durasinya tidak bisa dibaca",
+    "it": "Impossibile leggerne la durata",
+    "ja": "長さを読み取れません",
+    "ko": "길이를 읽을 수 없습니다",
+    "pl": "Nie można odczytać długości",
+    "pt-BR": "Não foi possível ler a duração",
+    "ru": "Не удаётся определить длительность",
+    "tr": "Süresi okunamıyor",
+    "zh-Hans": "无法读取时长",
+    "zh-Hant": "無法讀取長度"
+  },
   "Reading the transcript…": {
     "de": "Transkript wird gelesen…",
     "es": "Leyendo la transcripción…",

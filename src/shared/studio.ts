@@ -62,6 +62,8 @@ export interface SourceInfo {
   kind: 'video' | 'audio'
   /** Its length, once FFprobe has read it. */
   seconds: number | null
+  /** FFprobe couldn't read its length (or there is no FFmpeg): it won't come by waiting. */
+  lengthUnknown?: true
   asset?: { slot: string; version: number; title: string }
   uses: SourceUse[]
   /** The stretches no scene uses, a second or longer. */

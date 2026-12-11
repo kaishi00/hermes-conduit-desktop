@@ -368,6 +368,11 @@ export class Production extends EventEmitter {
         const l = this.lengths.get(abs)
         return l && l.s > 0 && l.stamp === this.stampOf(abs) ? l.s : null
       },
+      lengthUnknown: abs => {
+        if (!this.deps.tools()) return true
+        const l = this.lengths.get(abs)
+        return !!l && l.s === 0 && l.stamp === this.stampOf(abs)
+      },
       cutFrames: this.s.cuts.working?.frames ?? 0,
       hasTranscript: abs => hasTranscript(this.data, this.folder, abs)
     })
@@ -439,7 +444,7 @@ export class Production extends EventEmitter {
       return { source, segments: kept, by: o.by }
     }
     const t = readTranscript(this.data, this.folder, abs)
-    if (!t) throw new Error(`${basename(abs)} has no transcript yet`)
+    if (!t) throw new Error(hasTranscript(this.data, this.folder, abs) ? `the transcript of ${basename(abs)} isn’t readable; write it again` : `${basename(abs)} has no transcript yet`)
     return { source, segments: t.segments, by: t.by }
   }
 
@@ -1442,6 +1447,7 @@ export class Production extends EventEmitter {
         scene_ranges: this.withClips(n.sceneParts),
         music_range_s: n.musicRange,
         music_file: n.musicFile ?? undefined,
+        source: n.source ?? undefined,
         asset: n.asset ? { ...n.asset, file: this.s.shelf.find(e => e.id === n.asset!.id)?.file } : undefined,
         object: n.object ?? undefined,
         object_moves_at_s: n.moves ?? undefined,
@@ -1451,7 +1457,7 @@ export class Production extends EventEmitter {
           ? { clip_file: this.clipFile(n.scene!) ?? this.plan().scenes.find(x => x.id === n.scene)?.file, clip_time_s: n.t }
           : { scene_url: n.scene ? this.sceneUrl(n.scene) : this.s.sceneUrl })
       })),
-      keep: pins.map(c => ({ id: c.id, what: describeAnchor(c), why: c.text || undefined, scene_ranges: this.withClips(c.sceneParts), track: c.track, object: c.object ?? undefined, region_px: c.box ?? undefined, asset: c.asset })),
+      keep: pins.map(c => ({ id: c.id, what: describeAnchor(c), why: c.text || undefined, scene_ranges: this.withClips(c.sceneParts), track: c.track, object: c.object ?? undefined, region_px: c.box ?? undefined, asset: c.asset, source: c.source ?? undefined })),
       images: [
         ...mine.flatMap(n => this.noteImages(n)),
         ...pins.flatMap(c => this.image(c.frame, `${c.id} (keep, do not change): ${describeAnchor(c)}${c.box ? ', the part to keep outlined in red' : ''}`))
@@ -1561,6 +1567,10 @@ export const sceneOf = (url: string): string | null => {
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
 const MAX_BEATS = 200
+const BEAT_REFS = 12
+const BEAT_ID_CHARS = 64
+const BEAT_TITLE_CHARS = 120
+const BEAT_WHAT_CHARS = 2000
 
 /** Beats as an agent or the file gives them: ids unique, text bounded, refs as slot names. */
 export function cleanBeats(raw: unknown, by: string | null): { beats: Beat[]; problem?: string } {
@@ -1569,19 +1579,31 @@ export function cleanBeats(raw: unknown, by: string | null): { beats: Beat[]; pr
   const seen = new Set<string>()
   const beats: Beat[] = []
   for (const x of raw as Record<string, unknown>[]) {
-    const id = typeof x?.id === 'string' ? x.id.trim().slice(0, 64) : ''
-    const title = typeof x?.title === 'string' ? x.title.trim().slice(0, 120) : ''
+    const id = typeof x?.id === 'string' ? x.id.trim() : ''
+    const title = typeof x?.title === 'string' ? x.title.trim() : ''
     if (!id || !title) return { beats: [], problem: 'each beat needs an id and a title' }
+    // too long is refused, never cut short behind the agent's back
+    const scene = typeof x.scene === 'string' ? x.scene.trim() : ''
+    const what = typeof x.what === 'string' ? x.what.trim() : ''
+    const long =
+      id.length > BEAT_ID_CHARS ? `id at most ${BEAT_ID_CHARS} characters`
+      : title.length > BEAT_TITLE_CHARS ? `title at most ${BEAT_TITLE_CHARS} characters`
+      : scene.length > BEAT_ID_CHARS ? `scene at most ${BEAT_ID_CHARS} characters`
+      : what.length > BEAT_WHAT_CHARS ? `what at most ${BEAT_WHAT_CHARS} characters`
+      : ''
+    if (long) return { beats: [], problem: `${id.slice(0, BEAT_ID_CHARS)}: a beat's ${long}` }
     if (seen.has(id)) return { beats: [], problem: `two beats are called ${id}` }
     seen.add(id)
-    const refs = Array.isArray(x.refs) ? x.refs.filter((r): r is string => typeof r === 'string' && !!r.trim()).map(r => r.trim().slice(0, 120)).slice(0, 12) : undefined
+    const named = Array.isArray(x.refs) ? x.refs.filter((r): r is string => typeof r === 'string' && !!r.trim()).map(r => r.trim()) : []
+    if (named.length > BEAT_REFS || named.some(r => r.length > BEAT_TITLE_CHARS)) return { beats: [], problem: `${id}: a beat follows at most ${BEAT_REFS} shelf slots, each named in at most ${BEAT_TITLE_CHARS} characters` }
+    const refs = Array.isArray(x.refs) ? named : undefined
     const prev = by === null && typeof x.by === 'string' ? x.by.slice(0, 64) : undefined
     beats.push({
       id,
       title,
-      ...(typeof x.what === 'string' && x.what.trim() ? { what: x.what.trim().slice(0, 2000) } : {}),
+      ...(what ? { what } : {}),
       ...(refs?.length ? { refs } : {}),
-      ...(typeof x.scene === 'string' && x.scene.trim() ? { scene: x.scene.trim().slice(0, 64) } : {}),
+      ...(scene ? { scene } : {}),
       ...(by ? { by } : prev ? { by: prev } : {})
     })
   }

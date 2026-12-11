@@ -408,11 +408,8 @@ async function act(id: string, a: Act): Promise<unknown> {
     case 'no-music':
       return p.setMusic(null)
     case 'transcript':
-      try {
-        return p.transcript(a.source, undefined, { files: true, by: '' }).segments
-      } catch {
-        return []
-      }
+      // a transcript that can't be read says why in the window, never "Reading the transcript…" for good
+      return p.transcript(a.source, undefined, { files: true, by: '' }).segments
   }
 }
 
