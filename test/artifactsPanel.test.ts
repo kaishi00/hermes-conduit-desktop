@@ -1434,6 +1434,69 @@ describe('editing an artifact from In This Chat and the Artifacts page (desktop 
     act(() => root.unmount())
   })
 
+  it('reads the saved set again, so the star shows the save, when a save lands after a chat-to-chat move', async () => {
+    let finishPin: (() => void) | null = null
+    let pins: unknown[] = []
+    const { host, root } = await draw(
+      [{ ...row('/r/notes.md', 5_000), kind: 'document' }],
+      (method, path) => {
+        if (!path.includes('/artifacts/pins')) return undefined
+        if (method === 'POST') return new Promise<void>(resolve => (finishPin = resolve))
+        return { ok: true, pins }
+      },
+      { sessionIds: ['chat-a'] }
+    )
+    expect(host.querySelector('.artifact-actions button[aria-label="Save"]')).not.toBeNull()
+    act(() => host.querySelector<HTMLButtonElement>('.artifact-actions button[aria-label="Save"]')!.click())
+    await settle()
+    const path = '../src/renderer/src/components/ArtifactsPanel.tsx'
+    const { ArtifactsPanel } = (await import(/* @vite-ignore */ path)) as { ArtifactsPanel: unknown }
+    // The panel isn't keyed by chat: only the chats moved, this dashboard's and profile's saved set is the same.
+    act(() => root.render(createElement(ArtifactsPanel as never, { page: true, sessionIds: ['chat-b'] } as never)))
+    await settle()
+    const reads = () => http.mock.calls.filter(c => c[0] === 'GET' && String(c[1]).includes('/artifacts/pins')).length
+    const before = reads()
+    // The pin POST lands after the move; the host holds it now, so this panel reads its saved set again.
+    pins = [{ ...row('/r/notes.md', 5_000), pinned_at: 3_000 }]
+    act(() => finishPin!())
+    await settle()
+    expect(reads()).toBeGreaterThan(before)
+    expect(host.querySelector('.artifact-actions button[aria-label="Remove from Saved"]')).not.toBeNull()
+    expect(host.querySelector('.artifact-actions button[aria-label="Save"]')).toBeNull()
+    act(() => root.unmount())
+  })
+
+  it('reads the saved set again, so the star clears, when a removal lands after a chat-to-chat move', async () => {
+    let finishRemove: (() => void) | null = null
+    let pins = [{ ...row('/r/notes.md', 5_000), pinned_at: 3_000 }]
+    const { host, root } = await draw(
+      [{ ...row('/r/notes.md', 5_000), kind: 'document' }],
+      (method, path) => {
+        if (!path.includes('/artifacts/pins')) return undefined
+        if (method === 'DELETE') return new Promise<void>(resolve => (finishRemove = resolve))
+        return { ok: true, pins }
+      },
+      { sessionIds: ['chat-a'] }
+    )
+    expect(host.querySelector('.artifact-actions button[aria-label="Remove from Saved"]')).not.toBeNull()
+    act(() => host.querySelector<HTMLButtonElement>('.artifact-actions button[aria-label="Remove from Saved"]')!.click())
+    await settle()
+    const path = '../src/renderer/src/components/ArtifactsPanel.tsx'
+    const { ArtifactsPanel } = (await import(/* @vite-ignore */ path)) as { ArtifactsPanel: unknown }
+    act(() => root.render(createElement(ArtifactsPanel as never, { page: true, sessionIds: ['chat-b'] } as never)))
+    await settle()
+    const reads = () => http.mock.calls.filter(c => c[0] === 'GET' && String(c[1]).includes('/artifacts/pins')).length
+    const before = reads()
+    // The pin DELETE lands after the move; the host holds the removal, so its saved set is read again.
+    pins = []
+    act(() => finishRemove!())
+    await settle()
+    expect(reads()).toBeGreaterThan(before)
+    expect(host.querySelector('.artifact-actions button[aria-label="Save"]')).not.toBeNull()
+    expect(host.querySelector('.artifact-actions button[aria-label="Remove from Saved"]')).toBeNull()
+    act(() => root.unmount())
+  })
+
   it('offers no Edit on another profile’s row, whose plugin this one’s status doesn’t speak for', async () => {
     const { host, root } = await draw([], (_method, path) => {
       if (path.includes('/artifacts/pins')) return { ok: true, pins: [] }
