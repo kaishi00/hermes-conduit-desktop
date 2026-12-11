@@ -725,3 +725,22 @@ button.link-inline {
 .unused-list .chip {
   cursor: pointer;
 }
+.connect .codex {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 6px;
+}
+.connect .codex textarea {
+  font: inherit;
+  resize: vertical;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--field, transparent);
+  color: inherit;
+}
+.connect .codex button {
+  justify-self: start;
+}

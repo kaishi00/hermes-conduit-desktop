@@ -44,6 +44,42 @@ function ConnectAgent({ id }: { id?: string }) {
         {copied ? t('Copied') : t('Copy')}
       </button>
       <p className="dim">{t('Claude Code gets your changes the moment you send them. Other agents get them when they next check.')}</p>
+      {id ? <StartCodex id={id} /> : null}
+    </div>
+  )
+}
+
+/** Codex, started by Studio in the production's folder: it gets changes at once, and picks up its thread after a restart. */
+function StartCodex({ id }: { id: string }) {
+  const [can, setCan] = useState<{ ok: boolean; version?: string; why?: string } | null>(null)
+  const [ask, setAsk] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [said, setSaid] = useState<string | null>(null)
+  useEffect(() => {
+    void host()
+      .act(id, { op: 'codex-check' })
+      .then(r => setCan((r.ok as { ok: boolean; version?: string; why?: string } | undefined) ?? { ok: false, why: r.error }))
+  }, [id])
+  if (!can) return null
+  if (!can.ok) return <p className="dim">{t('Codex: {why}', { why: can.why ?? '' })}</p>
+  const start = async () => {
+    setBusy(true)
+    const r = await host().act(id, { op: 'codex-start', text: ask })
+    const out = r.ok as { ok: boolean; why?: string } | undefined
+    setBusy(false)
+    if (out?.ok) {
+      setAsk('')
+      setSaid(t('Codex is on it. Its work shows on the Stage and in the activity.'))
+    } else setSaid(t('Codex didn’t start: {why}', { why: out?.why ?? r.error ?? '' }))
+  }
+  return (
+    <div className="codex">
+      <p>{t('Or let Studio start Codex {version} in this production’s folder. It works only inside that folder and gets your changes the moment you send them.', { version: can.version ?? '' })}</p>
+      <textarea rows={2} value={ask} placeholder={t('What should Codex do first? (optional)')} onChange={e => setAsk(e.target.value)} />
+      <button className="on" disabled={busy} onClick={() => void start()}>
+        {busy ? t('Starting Codex…') : t('Start Codex')}
+      </button>
+      {said ? <p className="dim">{said}</p> : null}
     </div>
   )
 }

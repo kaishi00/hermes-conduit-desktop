@@ -57,7 +57,7 @@ export interface SceneRenderer {
 
 export interface AgentReach {
   /** Whether a poke reaches this agent at once, and why not. */
-  capabilities(agent: Agent): { live: boolean; why: string; gone?: boolean }
+  capabilities(agent: Agent): { live: boolean; why: string; gone?: boolean; busy?: boolean }
   poke(agent: Agent, text: string): Promise<{ ok: boolean; why?: string }>
 }
 
@@ -197,6 +197,11 @@ export class Production extends EventEmitter {
       this.save()
       this.emit('change')
     }, 30)
+  }
+
+  /** Tells the window something changed (an agent's work, from outside a tool call). */
+  changed(): void {
+    this.push()
   }
 
   log(m: string): void {
@@ -1200,8 +1205,9 @@ export class Production extends EventEmitter {
   // ---- agents
 
   agentState(a: Agent): AgentView['state'] {
-    if (this.deps.reach.capabilities(a).gone) return 'gone'
-    if (this.now() - (a.lastCall || 0) < 8000) return 'working'
+    const c = this.deps.reach.capabilities(a)
+    if (c.gone) return 'gone'
+    if (c.busy || this.now() - (a.lastCall || 0) < 8000) return 'working'
     return this.s.notes.some(n => n.to === a.id && n.status !== 'done') ? 'waiting' : 'idle'
   }
 
@@ -1212,7 +1218,9 @@ export class Production extends EventEmitter {
     const id =
       b.kind === 'claude-code' && b.sessionId
         ? `cc-${b.sessionId.slice(0, 8)}`
-        : b.kind === 'hermes' && b.profile
+        : b.kind === 'codex' && b.sessionId?.startsWith('codex-')
+          ? b.sessionId.slice(0, 18)
+          : b.kind === 'hermes' && b.profile
           ? `hermes-${slug(b.profile === 'default' ? name : b.profile)}-${createHash('sha1').update(b.host ?? '').digest('hex').slice(0, 4)}`
           : `${b.kind}-${slug(name)}`
     const prev = this.s.agents[id]

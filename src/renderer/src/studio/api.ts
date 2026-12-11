@@ -21,6 +21,9 @@ export type Act =
   | { op: 'music' }
   | { op: 'no-music' }
   | { op: 'transcript'; source: string }
+  | { op: 'codex-check' }
+  | { op: 'codex-start'; text?: string }
+  | { op: 'codex-stop' }
 
 export interface StudioHost {
   list(): Promise<(ProductionEntry & { open: boolean; missing: boolean })[]>

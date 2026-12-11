@@ -19,6 +19,7 @@ import { pcControlState } from '../pcControl'
 import { HermesRelay, reachWith, type HermesLink } from './hermes'
 import { toolVersion, type Tools } from './media'
 import { DATA_DIR, Production } from './production'
+import { CodexHost, savedThread, type CodexProduction } from './codex'
 import { localReach } from './reach'
 import { electronSceneRenderer } from './render'
 import { StudioServer, type AgentInfo } from './server'
@@ -101,7 +102,19 @@ let lastUsed: string | null = null
 let server: StudioServer | null = null
 let relay: HermesRelay | null = null
 let studioWindow: BrowserWindow | null = null
-const reach = reachWith(localReach, () => relay)
+let codex: CodexHost | null = null
+const reach = reachWith(localReach, () => relay, () => codex && { capabilities: a => codex!.capabilities(a, codexProductionOf(a)), poke: (a, text) => codex!.poke(a, codexProductionOf(a), text) })
+
+function asCodexProduction(p: Production): CodexProduction {
+  return { id: p.id, title: p.title, folder: p.folder, data: p.data, log: line => p.log(line), changed: () => p.changed() }
+}
+
+/** The open production a Codex agent belongs to, by the thread Studio kept for it. */
+function codexProductionOf(a: { sessionId?: string; id?: string }): CodexProduction | undefined {
+  const open = [...productions.values()]
+  const p = open.find(x => !!a.sessionId && savedThread(x.data)?.key === a.sessionId) ?? open.find(x => !!a.id && !!x.agentById(a.id))
+  return p && asCodexProduction(p)
+}
 
 /** The dashboards Conduit is connected to, for the Hermes bots' relay; main's index sets them once. */
 let hermesHosts: { hosts: () => string[]; link: (host: string) => HermesLink | null } = { hosts: () => [], link: () => null }
@@ -272,6 +285,9 @@ type Act =
   | { op: 'music' }
   | { op: 'no-music' }
   | { op: 'transcript'; source: string }
+  | { op: 'codex-check' }
+  | { op: 'codex-start'; text?: string }
+  | { op: 'codex-stop' }
 
 async function act(id: string, a: Act): Promise<unknown> {
   const p = byId(id)
@@ -302,8 +318,24 @@ async function act(id: string, a: Act): Promise<unknown> {
       return p.approveAsset(a.id)
     case 'reassign':
       return p.reassign(a.note, a.to)
-    case 'forget-agent':
+    case 'forget-agent': {
+      // forgetting the Codex Studio started stops it too
+      const agent = p.agentById(a.agent)
+      if (agent?.kind === 'codex' && agent.sessionId && savedThread(p.data)?.key === agent.sessionId) codex?.stop(p.id)
       return p.forget(a.agent)
+    }
+    case 'codex-check':
+      return codex ? codex.availability() : { ok: false, why: 'Conduit Studio is off' }
+    case 'codex-start': {
+      if (!codex) return { ok: false, why: 'Conduit Studio is off' }
+      const r = await codex.start(asCodexProduction(p), String(a.text ?? '').slice(0, 4000))
+      p.changed()
+      return r
+    }
+    case 'codex-stop':
+      codex?.stop(p.id)
+      p.changed()
+      return { ok: true }
     case 'peaks':
       return p.peaksOf(a.cut)
     case 'hold':
@@ -356,6 +388,12 @@ export function startStudio(): Promise<void> {
       incoming: () => join(dataDir(), 'incoming')
     })
     relay.start()
+    codex = new CodexHost({
+      mcp: (productionId, key) => {
+        const entry = (mcpConfig(productionId) as { mcpServers: Record<string, { command: string; args: string[]; env: Record<string, string> }> }).mcpServers['conduit-studio']
+        return { ...entry, env: { ...entry.env, STUDIO_AGENT_KIND: 'codex', STUDIO_AGENT_NAME: 'Codex', STUDIO_SESSION_ID: key } }
+      }
+    })
     void findTools()
     // a note nobody opened in two minutes gets one more poke while its agent sits idle
     repokeTimer = setInterval(() => {
@@ -380,6 +418,8 @@ export async function stopStudio(): Promise<void> {
   repokeTimer = null
   relay?.stop()
   relay = null
+  codex?.stop()
+  codex = null
   server?.stop()
   server = null
   rmSync(endpointFile(), { force: true })
