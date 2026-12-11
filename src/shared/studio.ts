@@ -173,6 +173,9 @@ export interface Agent {
   version?: string
   cwd?: string
   machine?: string
+  /** A Hermes bot's dashboard and profile, which its pokes go through. */
+  host?: string
+  profile?: string
   joined: number
   lastCall: number
   status?: string | null

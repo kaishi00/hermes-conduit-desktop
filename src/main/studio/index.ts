@@ -15,6 +15,8 @@ import { t } from '../../shared/i18n'
 import type { ChangeKind, Plan, ProductionEntry, StudioView, Track } from '../../shared/studio'
 import { resolvedLanguage } from '../settings'
 import { keepWindowPlace, openingPlace } from '../windowPlaces'
+import { pcControlState } from '../pcControl'
+import { HermesRelay, reachWith, type HermesLink } from './hermes'
 import { toolVersion, type Tools } from './media'
 import { DATA_DIR, Production } from './production'
 import { localReach } from './reach'
@@ -36,6 +38,8 @@ export const STUDIO_IPC = {
 } as const
 
 const dataDir = () => join(app.getPath('userData'), 'studio')
+/** Where a production an agent with no folder here (a Hermes bot) starts is kept: one folder each. */
+export const studioHome = () => join(app.getPath('videos'), 'Conduit Studio')
 const registryFile = () => join(dataDir(), 'registry.json')
 export const endpointFile = () => join(dataDir(), 'endpoint.json')
 
@@ -86,7 +90,15 @@ export async function findTools(): Promise<void> {
 const productions = new Map<string, Production>()
 let lastUsed: string | null = null
 let server: StudioServer | null = null
+let relay: HermesRelay | null = null
 let studioWindow: BrowserWindow | null = null
+const reach = reachWith(localReach, () => relay)
+
+/** The dashboards Conduit is connected to, for the Hermes bots' relay; main's index sets them once. */
+let hermesHosts: { hosts: () => string[]; link: (host: string) => HermesLink | null } = { hosts: () => [], link: () => null }
+export function setStudioHermes(h: typeof hermesHosts): void {
+  hermesHosts = h
+}
 
 function readRegistry(): ProductionEntry[] {
   try {
@@ -109,7 +121,7 @@ function remember(p: Production): void {
 
 function openProduction(folder: string): Production {
   for (const p of productions.values()) if (p.folder === folder) return p
-  const p = new Production({ folder, tools: () => tools, renderer: electronSceneRenderer(), reach: localReach, clipPage: (id, scene) => server?.clipPage(id, scene) ?? 'about:blank' })
+  const p = new Production({ folder, tools: () => tools, renderer: electronSceneRenderer(), reach, clipPage: (id, scene) => server?.clipPage(id, scene) ?? 'about:blank' })
   p.on('change', () => studioWindow?.webContents.send(STUDIO_IPC.changed, p.id))
   productions.set(p.id, p)
   remember(p)
@@ -124,6 +136,14 @@ function byId(id: string): Production | undefined {
 }
 
 function forAgent(info: AgentInfo): Production | undefined {
+  // a bot: the production it last worked on here, else the one the person has open
+  if (info.kind === 'hermes') {
+    const mine = [...productions.values()]
+      .map(p => ({ p, a: p.hermesAgent(info.host ?? '', info.profile ?? '') }))
+      .filter(x => x.a)
+      .sort((x, y) => (y.a!.lastCall || 0) - (x.a!.lastCall || 0))[0]
+    return mine?.p ?? (lastUsed ? productions.get(lastUsed) : undefined)
+  }
   const norm = (f: string) => (process.platform === 'win32' ? f.toLowerCase() : f).replace(/[\\/]+$/, '')
   const cwd = info.cwd ? norm(info.cwd) : null
   if (cwd) {
@@ -133,6 +153,31 @@ function forAgent(info: AgentInfo): Production | undefined {
     if (known) return byId(known.id)
   }
   return lastUsed ? productions.get(lastUsed) : undefined
+}
+
+function byTitle(title: string): Production | undefined {
+  const want = title.trim().toLowerCase()
+  for (const p of productions.values()) if (p.title.trim().toLowerCase() === want) return p
+  const e = readRegistry().find(x => x.title.trim().toLowerCase() === want && existsSync(join(x.folder, DATA_DIR)))
+  return e ? byId(e.id) : undefined
+}
+
+function startProduction(folder: string, title?: string): Production {
+  const p = openProduction(folder)
+  if (title) p.configure({ title })
+  remember(p)
+  lastUsed = p.id
+  studioWindow?.webContents.send(STUDIO_IPC.changed, p.id)
+  return p
+}
+
+/** A folder of its own in Studio's home, named after the production; numbered when the name is taken. */
+function startRemote(title: string): Production {
+  const base = title.replace(/[<>:"/\\|?*\x00-\x1f]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/[. ]+$/, '').slice(0, 80) || 'Production'
+  let folder = join(studioHome(), base)
+  for (let i = 2; existsSync(folder); i++) folder = join(studioHome(), `${base} ${i}`)
+  mkdirSync(folder, { recursive: true })
+  return startProduction(folder, title.slice(0, 120))
 }
 
 /** The MCP config an agent on this computer adds to reach Studio. */
@@ -277,20 +322,20 @@ let ipcReady = false
 /** Starts Studio's server and services; only while the opt-in is on (Settings › Browser & this computer). */
 export function startStudio(): Promise<void> {
   return (starting ??= (async () => {
-    const s = new StudioServer({
-      byId,
-      forAgent,
-      start: (folder, title) => {
-        const p = openProduction(folder)
-        if (title) p.configure({ title })
-        remember(p)
-        lastUsed = p.id
-        studioWindow?.webContents.send(STUDIO_IPC.changed, p.id)
-        return p
-      }
-    })
+    const s = new StudioServer({ byId, forAgent, start: startProduction, byTitle, startRemote })
     await s.start(endpointFile())
     server = s
+    relay = new HermesRelay({
+      hosts: () => hermesHosts.hosts(),
+      link: host => hermesHosts.link(host),
+      computer: () => {
+        const me = pcControlState()
+        return { id: me.id, name: me.shownName, platform: me.platform }
+      },
+      call: (name, args, info) => s.callFor(name, args, info),
+      incoming: () => join(dataDir(), 'incoming')
+    })
+    relay.start()
     void findTools()
     // a note nobody opened in two minutes gets one more poke while its agent sits idle
     repokeTimer = setInterval(() => {
@@ -313,6 +358,8 @@ export async function stopStudio(): Promise<void> {
   productions.clear()
   if (repokeTimer) clearInterval(repokeTimer)
   repokeTimer = null
+  relay?.stop()
+  relay = null
   server?.stop()
   server = null
   rmSync(endpointFile(), { force: true })

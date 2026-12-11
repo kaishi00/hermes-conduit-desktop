@@ -9,6 +9,7 @@ import { execFileSync } from 'node:child_process'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Production, type AgentReach, type SceneRenderer } from '../src/main/studio/production'
 import { StudioServer, STUDIO_TOOLS, type AgentInfo, type StudioHub } from '../src/main/studio/server'
+import { HermesRelay, reachWith, type HermesLink, type StudioCall } from '../src/main/studio/hermes'
 import { KIT_FILE } from '../src/main/studio/kit'
 import { studioFileUrl, type Agent } from '../src/shared/studio'
 
@@ -402,6 +403,13 @@ describe('the MCP server', () => {
         const s = production(folder).p
         started.push(s)
         return s
+      },
+      byTitle: title => [p, ...started].find(x => x.title === title),
+      startRemote: title => {
+        const s = production(tmp()).p
+        s.configure({ title })
+        started.push(s)
+        return s
       }
     }
     server = new StudioServer(hub)
@@ -414,6 +422,18 @@ describe('the MCP server', () => {
     const r = (await server.rpc({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, who)) as { result: { isError?: boolean; content: { type: string; text?: string }[] } }
     return { error: r.result.isError, json: r.result.isError ? null : JSON.parse(r.result.content[0].text!), text: r.result.content[0].text!, content: r.result.content }
   }
+
+  it('reads and changes the Cut\'s plan with studio_plan: files in the folder, code scenes and shelf music', async () => {
+    writeFileSync(join(cwd, 'a.mp4'), 'clip')
+    writeFileSync(join(cwd, 'song.wav'), 'song')
+    await call('studio_publish', { path: 'song.wav', title: 'Song', slot: 'Song' })
+    const r = await call('studio_plan', { page: 'http://127.0.0.1:5173/', scenes: [{ id: 'intro' }, { id: 'a', file: 'a.mp4', xfadeIn: 6 }], music: 'Song' })
+    expect(r.error).toBeFalsy()
+    expect(p.plan()).toMatchObject({ page: 'http://127.0.0.1:5173/', scenes: [{ id: 'intro' }, { id: 'a', file: 'a.mp4', xfadeIn: 6 }] })
+    expect(r.json.music).toMatchObject({ asset: 'Song', version: 1 })
+    expect((await call('studio_plan', { scenes: [{ id: 'b', file: 'missing.mp4' }] })).error).toBe(true)
+    expect((await call('studio_plan')).json.scenes).toHaveLength(2)
+  })
 
   it('answers initialize, lists its tools and ignores notifications', async () => {
     const init = (await server.rpc({ jsonrpc: '2.0', id: 0, method: 'initialize', params: { protocolVersion: '2025-03-26' } }, {})) as { result: { protocolVersion: string; serverInfo: { name: string } } }
@@ -535,4 +555,188 @@ describe('the Studio window preload', () => {
 it('keeps the bridge script in the packaged resources', () => {
   expect(existsSync(join(__dirname, '..', 'resources', 'studio-mcp.js'))).toBe(true)
   expect(readFileSync(join(__dirname, '..', 'electron-builder.yml'), 'utf8')).toContain('studio-mcp.js')
+})
+
+describe('Hermes bots through their plugin', () => {
+  let p: Production
+  let server: StudioServer
+  let started: Production[]
+  let relay: HermesRelay
+  let pokes: { agent: string; text: string }[]
+  const HOST = 'https://hermes.example'
+
+  /** The plugin's side as the relay sees it: the files a publish carries, what it was answered, what a fetch uploaded. */
+  function plugin() {
+    const answers: Record<string, { ok: boolean; production?: string; data?: Record<string, unknown>; images?: unknown[]; code?: string; message?: string }> = {}
+    const blobs = new Map<string, Buffer>()
+    const uploads = new Map<string, Buffer>()
+    const rpcs: { method: string; params: Record<string, unknown> }[] = []
+    let running = false
+    let hidden = true
+    let open = true
+    const link: HermesLink = {
+      isOpen: () => open,
+      async http<T>(method: string, path: string, body?: unknown): Promise<T> {
+        if (method === 'POST' && path.endsWith('/studio/result')) {
+          const b = body as { id: string; result: (typeof answers)[string] }
+          answers[b.id] = b.result
+        }
+        return {} as T
+      },
+      async rpc<T>(method: string, params: Record<string, unknown> = {}): Promise<T> {
+        rpcs.push({ method, params })
+        if (method === 'session.resume') return { running, execution_generation: 7 } as T
+        if (method === 'prompt.submit' && !hidden && params.display_kind) throw new Error('unknown field display_kind')
+        return {} as T
+      },
+      async studioFile(path: string) {
+        const id = new URL(path, 'http://x').searchParams.get('id')!
+        return new Response(new Uint8Array(blobs.get(id) ?? Buffer.alloc(0)))
+      },
+      async upload(path: string, bytes: Uint8Array) {
+        uploads.set(new URL(path, 'http://x').searchParams.get('id')!, Buffer.from(bytes))
+        return { ok: true }
+      }
+    }
+    let n = 0
+    const call = async (tool: string, args: Record<string, unknown> = {}, o: Omit<Partial<StudioCall>, 'blob'> & { blob?: Buffer; name?: string } = {}) => {
+      const id = `call-${++n}-xxxxxxxx`
+      if (o.blob) blobs.set(id, o.blob)
+      await relay.handle(HOST, link, { id, profile: 'nahida', bot: 'Nahida', session: 's-1', chat: 'Opening', tool, args, ...o, blob: o.blob ? { name: o.name ?? 'shot.mp4', bytes: o.blob.length } : undefined })
+      return { ...answers[id], id }
+    }
+    return {
+      link,
+      call,
+      uploads,
+      rpcs,
+      set: (o: { running?: boolean; hidden?: boolean; open?: boolean }) => {
+        running = o.running ?? running
+        hidden = o.hidden ?? hidden
+        open = o.open ?? open
+      }
+    }
+  }
+
+  let hp: ReturnType<typeof plugin>
+
+  beforeEach(async () => {
+    const made = production()
+    p = made.p
+    p.configure({ title: 'Opening' })
+    pokes = made.pokes
+    started = []
+    const hub: StudioHub = {
+      byId: id => [p, ...started].find(x => x.id === id),
+      forAgent: info => [p, ...started].find(x => info.host && x.hermesAgent(info.host, info.profile ?? '')) ?? p,
+      start: folder => production(folder).p,
+      byTitle: title => [p, ...started].find(x => x.title === title),
+      startRemote: title => {
+        const s = production(tmp()).p
+        s.configure({ title })
+        started.push(s)
+        return s
+      }
+    }
+    server = new StudioServer(hub)
+    hp = plugin()
+    relay = new HermesRelay({
+      hosts: () => [HOST],
+      link: () => hp.link,
+      computer: () => ({ id: 'asuka-computer-1', name: 'Asuka', platform: 'windows' }),
+      call: (name, args, info) => server.callFor(name, args, info),
+      incoming: () => join(p.folder, 'incoming')
+    })
+  })
+
+  it('joins the bot as one agent with the remote brief, and starts a production by name', async () => {
+    const joined = await hp.call('join')
+    expect(joined.ok).toBe(true)
+    expect(joined.production).toBe('Opening')
+    expect(String(joined.data?.brief)).toContain('conduit_studio')
+    expect(joined.data?.folder).toBeUndefined()
+    const agents = Object.values(p.view('', null).agents)
+    expect(agents).toHaveLength(1)
+    expect(agents[0]).toMatchObject({ kind: 'hermes', name: 'Nahida', host: HOST, profile: 'nahida', sessionId: 's-1' })
+    // another chat of the same bot is the same agent, and its pokes follow it there
+    await hp.call('notes', {}, { session: 's-2' })
+    expect(Object.values(p.view('', null).agents)).toHaveLength(1)
+    expect(Object.values(p.view('', null).agents)[0].sessionId).toBe('s-2')
+    const fresh = await hp.call('join', { start: true, title: 'Bike repair' })
+    expect(fresh.production).toBe('Bike repair')
+    expect(started.map(x => x.title)).toEqual(['Bike repair'])
+    // naming one that isn't there is refused, never a new production by accident
+    const named = await hp.call('join', { production: 'Nope' })
+    expect(named).toMatchObject({ ok: false, code: 'refused' })
+    expect(String(named.message)).toContain('start=true')
+  })
+
+  it('publishes a file the plugin carries, fetches one back, and refuses code scenes', async () => {
+    const published = await hp.call('publish', { title: 'Shot 4', slot: 'Shot 4', note: 'the bridge' }, { blob: Buffer.from('clip one') })
+    expect(published).toMatchObject({ ok: true, data: { slot: 'Shot 4', version: 1 } })
+    expect(p.shelfItems()[0]).toMatchObject({ by: 'Nahida', slot: 'Shot 4', bytes: 8 })
+    // the file on its way in is gone once it's on the shelf
+    expect(existsSync(join(p.folder, 'incoming')) ? execFileSync('ls', [join(p.folder, 'incoming')]).toString() : '').toBe('')
+    const fetched = await hp.call('fetch', { slot: 'Shot 4' })
+    expect(fetched).toMatchObject({ ok: true, data: { file: 'shot-4.mp4', version: 1 } })
+    expect(JSON.stringify(fetched.data)).not.toContain(p.folder)
+    expect(hp.uploads.get(fetched.id)?.toString()).toBe('clip one')
+    expect(await hp.call('fetch', { slot: 'Nothing' })).toMatchObject({ ok: false, code: 'refused' })
+  })
+
+  it('lays out the Cut from shelf clips and keeps the version it names', async () => {
+    await hp.call('publish', { title: 'Shot 1', slot: 'Shot 1' }, { blob: Buffer.from('take one') })
+    await hp.call('publish', { title: 'Song', slot: 'Song' }, { blob: Buffer.from('music'), name: 'song.wav' })
+    const set = await hp.call('plan', { scenes: [{ id: 'one', asset: 'Shot 1', in: 0, out: 48 }], music: 'Song' })
+    expect(set.ok).toBe(true)
+    expect(set.data?.music).toEqual({ asset: 'Song', version: 1, approved: false, title: 'Song' })
+    expect(await hp.call('plan', { music: 'Shot 1' })).toMatchObject({ ok: false })
+    expect(set.data?.scenes).toEqual([{ id: 'one', asset: 'Shot 1', version: 1, approved: false, title: 'Shot 1', in: 0, out: 48 }])
+    const file = p.plan().scenes[0].file!
+    expect(file.startsWith('.conduit-studio/shelf/')).toBe(true)
+    // a newer take on the shelf doesn't move the plan
+    await hp.call('publish', { title: 'Shot 1', slot: 'Shot 1' }, { blob: Buffer.from('take two') })
+    expect(p.plan().scenes[0].file).toBe(file)
+    // a file on the bot's host means nothing here
+    expect(await hp.call('plan', { scenes: [{ id: 'x', file: '/home/nahida/x.mp4' }] })).toMatchObject({ ok: false })
+    expect(await hp.call('plan', { scenes: [{ id: 'x' }] })).toMatchObject({ ok: false })
+    expect(await hp.call('plan', { scenes: [{ id: 'a', asset: 'Shot 1' }, { id: 'a', asset: 'Shot 1' }] })).toMatchObject({ ok: false })
+  })
+
+  it('pokes the bot in its chat: a hidden turn, a steer while a turn runs', async () => {
+    const reach = reachWith({ capabilities: () => ({ live: false, why: 'local' }), poke: async () => ({ ok: false }) }, () => relay)
+    await hp.call('join')
+    const a = Object.values(p.view('', null).agents)[0] as unknown as Agent
+    expect(reach.capabilities(a).live).toBe(true)
+    expect(await reach.poke(a, 'changes wait')).toEqual({ ok: true })
+    expect(hp.rpcs.map(r => r.method)).toEqual(['session.resume', 'prompt.submit'])
+    expect(hp.rpcs[1].params).toEqual({ session_id: 's-1', text: 'changes wait', display_kind: 'hidden', profile: 'nahida' })
+    hp.rpcs.length = 0
+    hp.set({ running: true })
+    await reach.poke(a, 'more')
+    expect(hp.rpcs[1]).toEqual({ method: 'session.steer', params: { session_id: 's-1', text: 'more', profile: 'nahida', execution_generation: 7 } })
+    hp.rpcs.length = 0
+    hp.set({ running: false, hidden: false })
+    await reach.poke(a, 'plain')
+    expect(hp.rpcs.map(r => r.params.display_kind)).toEqual([undefined, 'hidden', undefined])
+    hp.set({ open: false })
+    expect(reach.capabilities(a)).toMatchObject({ live: false })
+    expect(reach.capabilities({ ...a, kind: 'mcp' })).toEqual({ live: false, why: 'local' })
+  })
+
+  it('tells the bot its changes in conduit_studio words', async () => {
+    await hp.call('join')
+    const a = Object.values(p.view('', null).agents)[0]
+    await p.addChange({ where: 'stage', t: 1, text: 'Warmer light' })
+    await p.submit(null, a.id)
+    expect(pokes.at(-1)?.text).toContain('conduit_studio with action notes')
+    const notes = await hp.call('notes')
+    expect(notes.ok).toBe(true)
+    expect(JSON.stringify(notes.data)).toContain('Warmer light')
+  })
+
+  it('answers a call it has no tool for, and one that throws', async () => {
+    expect(await hp.call('kit')).toMatchObject({ ok: false, code: 'bad_action' })
+    expect(await hp.call('ack', { id: 'N-9', summary: 'x' })).toMatchObject({ ok: false, code: 'refused' })
+  })
 })

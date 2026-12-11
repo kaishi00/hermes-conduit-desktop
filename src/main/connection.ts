@@ -808,6 +808,47 @@ export class Connection {
   }
 
   /**
+   * A Conduit Studio file for a bot's fetch, sent to the plugin's
+   * /studio/blob route as the request's body. Throws Hermes' refusal as
+   * `http` does.
+   */
+  async upload(path: string, bytes: Uint8Array<ArrayBuffer>, timeoutMs = 600_000): Promise<unknown> {
+    if (!path.startsWith('/api/plugins/conduit_push/studio/blob?')) throw new Error('Only Studio files can be uploaded.')
+    const response = await this.request('POST', path, undefined, requestSignal(undefined, timeoutMs), 'application/json', { headers: {}, body: bytes })
+    const text = await response.text()
+    let parsed: unknown = null
+    try {
+      parsed = text ? JSON.parse(text) : null
+    } catch {
+      parsed = text
+    }
+    if (!response.ok) throw Object.assign(new Error(httpErrorText((parsed as { detail?: unknown } | null)?.detail, response.status)), { code: response.status })
+    return parsed
+  }
+
+  /** A file a bot publishes to Conduit Studio, from the plugin's /studio/blob route, as a response to stream to disk. */
+  async studioFile(path: string, signal?: AbortSignal): Promise<Response> {
+    if (!path.startsWith('/api/plugins/conduit_push/studio/blob?')) throw new Error('Only Studio files can be downloaded.')
+    const response = await this.request('GET', path, undefined, signal, '*/*')
+    if (!response.ok) {
+      const text = await response.text().catch(() => '')
+      let detail: unknown
+      try {
+        detail = (JSON.parse(text) as { detail?: unknown } | null)?.detail
+      } catch {
+        detail = undefined
+      }
+      throw Object.assign(new Error(httpErrorText(detail, response.status)), { code: response.status })
+    }
+    return response
+  }
+
+  /** Whether the gateway's socket is open now, so a call can go. */
+  isOpen(): boolean {
+    return this.status.phase === 'open'
+  }
+
+  /**
    * A page's request to a dev server on the host (the workbench's Browser
    * tabs, issue 451), wrapped for the plugin's /workspace/preview route: the
    * page's own headers ride in one header of their own, so they never mix

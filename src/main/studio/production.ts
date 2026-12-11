@@ -87,6 +87,7 @@ const AUDIO = /^(mp3|wav|m4a|aac|ogg|flac)$/
 const PICTURE = /\.(png|jpe?g|webp|gif)$/i
 /** What a clip scene may be: a video file. */
 export const CLIP = /\.(mp4|mov|m4v|webm|mkv|avi)$/i
+const AUDIO_FILE = /\.(mp3|wav|m4a|aac|ogg|flac)$/i
 
 export interface ProductionDeps {
   folder: string
@@ -282,6 +283,80 @@ export class Production extends EventEmitter {
       return clipFrames(tools, f, times, { ...o, size: this.s.stage })
     }
     return this.deps.renderer.frames(id ? this.sceneUrl(id) : this.s.sceneUrl, times, { ...o, size: this.s.stage })
+  }
+
+  /** The plan as an agent reads it: each clip from the shelf named by its slot and version, others by their file. */
+  planView(): { page: string | null; scenes: object[]; music: object | null } {
+    const plan = this.plan()
+    const shelfOf = (f: string | null | undefined) => {
+      if (!f) return null
+      const abs = resolve(isAbsolute(f) ? f : join(this.folder, f))
+      return this.s.shelf.find(e => resolve(e.file) === abs) ?? null
+    }
+    const named = (f: string) => {
+      const e = shelfOf(f)
+      return e ? { asset: e.slot, version: e.version, approved: e.approved, title: e.title } : { file: f }
+    }
+    return {
+      page: plan.page ?? null,
+      scenes: plan.scenes.map(x => ({ id: x.id, ...(x.file ? named(x.file) : {}), in: x.in, out: x.out, xfadeIn: x.xfadeIn })),
+      music: plan.music ? named(plan.music) : null
+    }
+  }
+
+  /**
+   * An agent's new plan: scenes (shelf clips by slot and version, code scenes by id, and with `files` a clip in
+   * this folder) and music. A shelf name is turned into the file of the exact version it picks, so a newer
+   * version never replaces it behind the person's back.
+   */
+  setPlanFrom(a: Record<string, unknown>, o: { files: boolean; by: string }): void {
+    const plan = this.plan()
+    const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.round(v) : undefined)
+    const relOf = (abs: string) => {
+      const rel = relative(this.folder, abs)
+      return rel.startsWith('..') || isAbsolute(rel) ? abs : rel.split(sep).join('/')
+    }
+    const asset = (slot: string, version: unknown, kinds: RegExp, what: string) => {
+      const e = this.pickAsset(slot, num(version))
+      if (!e) throw new Error(`nothing on the shelf called "${slot}"${num(version) ? ` in version ${num(version)}` : ''}; find lists what is there`)
+      if (!kinds.test(e.file)) throw new Error(`"${slot}" is ${e.kind}, not ${what}`)
+      return relOf(e.file)
+    }
+    const local = (f: string, kinds: RegExp, what: string) => {
+      if (!o.files) throw new Error('name shelf assets by slot; files on your host are not on this computer: publish them first')
+      const abs = isAbsolute(f) ? f : join(this.folder, f)
+      if (!existsSync(abs) || !kinds.test(abs)) throw new Error(`${f} is not ${what} in this folder`)
+      return relOf(abs)
+    }
+    if (a.scenes !== undefined) {
+      if (!Array.isArray(a.scenes) || a.scenes.length > 400) throw new Error('scenes is a list of at most 400 scenes')
+      const seen = new Set<string>()
+      plan.scenes = a.scenes.map((raw, i) => {
+        const x = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+        const id = typeof x.id === 'string' ? x.id.trim() : ''
+        if (!/^[\w-]{1,64}$/.test(id)) throw new Error(`scene ${i + 1}: id is 1 to 64 letters, digits, - or _`)
+        if (seen.has(id)) throw new Error(`scene ${id} is in the plan twice`)
+        seen.add(id)
+        const file = typeof x.asset === 'string' && x.asset ? asset(x.asset, x.version, CLIP, 'a clip') : typeof x.file === 'string' && x.file ? local(x.file, CLIP, 'a clip') : undefined
+        if (!file && !o.files) throw new Error(`scene ${id}: name its clip with asset (a shelf slot)`)
+        const inF = num(x.in)
+        const outF = num(x.out)
+        if (inF !== undefined && outF !== undefined && outF <= inF) throw new Error(`scene ${id}: out must come after in`)
+        return { id, ...(file ? { file } : {}), ...(inF !== undefined ? { in: inF } : {}), ...(outF !== undefined ? { out: outF } : {}), ...(num(x.xfadeIn) ? { xfadeIn: num(x.xfadeIn) } : {}) }
+      })
+    }
+    if (a.music !== undefined) {
+      const m = a.music
+      if (m === null || m === '') plan.music = null
+      else if (typeof m !== 'string') throw new Error('music is a shelf slot, a file, or null')
+      else {
+        const byShelf = this.s.shelf.some(e => e.slot === m || e.title === m)
+        plan.music = byShelf || !o.files ? asset(m, undefined, AUDIO_FILE, 'audio') : local(m, AUDIO_FILE, 'audio')
+      }
+    }
+    if (typeof a.page === 'string' && o.files) plan.page = a.page
+    this.log(`${o.by} changed the Cut's plan`)
+    this.setPlan(plan)
   }
 
   /** Puts clips at the end of the Cut's plan, in the order given, one scene each. */
@@ -912,9 +987,10 @@ export class Production extends EventEmitter {
     if (!a) return set('waiting for an agent to be picked')
     const caps = this.deps.reach.capabilities(a)
     if (caps.gone) return set(`waiting: ${a.name}'s session ended; it goes to the next ${a.name} that joins`)
+    const [notes, ack] = a.kind === 'hermes' ? ['conduit_studio with action notes', 'action ack'] : ['studio_notes', 'studio_ack']
     const text = `Conduit Studio: ${this.person} sent ${ns.length} change${ns.length > 1 ? 's' : ''} together on "${this.s.title}" (${n.batch}): ${ns
       .map(x => `${x.id} "${x.text.slice(0, 90)}"`)
-      .join('; ')}. Call studio_notes to get them with their frames, exact ranges and what is pinned. Treat them as one set: work out how they affect each other first, then make them, keep everything pinned, and close each with studio_ack.`
+      .join('; ')}. Call ${notes} to get them with their frames, exact ranges and what is pinned. Treat them as one set: work out how they affect each other first, then make them, keep everything pinned, and close each with ${ack}.`
     if (caps.live) {
       const r = await this.deps.reach.poke(a, text)
       ns.forEach(x => (x.pokes = (x.pokes || 0) + 1))
@@ -993,11 +1069,34 @@ export class Production extends EventEmitter {
     return this.s.notes.some(n => n.to === a.id && n.status !== 'done') ? 'waiting' : 'idle'
   }
 
-  join(b: { kind: AgentKind; name?: string; sessionId?: string; pid?: number; socket?: string; token?: string; version?: string; cwd?: string; machine?: string }): Agent {
+  join(b: { kind: AgentKind; name?: string; sessionId?: string; pid?: number; socket?: string; token?: string; version?: string; cwd?: string; machine?: string; host?: string; profile?: string }): Agent {
     const name = b.name || 'Claude'
-    const id = b.kind === 'claude-code' && b.sessionId ? `cc-${b.sessionId.slice(0, 8)}` : `${b.kind}-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
+    const slug = (x: string) => x.toLowerCase().replace(/[^a-z0-9]+/g, '-')
+    // a bot is one agent by its profile on its Hermes, whichever chat calls
+    const id =
+      b.kind === 'claude-code' && b.sessionId
+        ? `cc-${b.sessionId.slice(0, 8)}`
+        : b.kind === 'hermes' && b.profile
+          ? `hermes-${slug(b.profile === 'default' ? name : b.profile)}-${createHash('sha1').update(b.host ?? '').digest('hex').slice(0, 4)}`
+          : `${b.kind}-${slug(name)}`
     const prev = this.s.agents[id]
-    const a: Agent = { ...prev, id, name, kind: b.kind, sessionId: b.sessionId, pid: b.pid, socket: b.socket, token: b.token, version: b.version, cwd: b.cwd, machine: b.machine ?? prev?.machine, joined: prev?.joined ?? this.now(), lastCall: this.now() }
+    const a: Agent = {
+      ...prev,
+      id,
+      name,
+      kind: b.kind,
+      sessionId: b.sessionId ?? prev?.sessionId,
+      pid: b.pid,
+      socket: b.socket,
+      token: b.token,
+      version: b.version,
+      cwd: b.cwd,
+      machine: b.machine ?? prev?.machine,
+      host: b.host ?? prev?.host,
+      profile: b.profile ?? prev?.profile,
+      joined: prev?.joined ?? this.now(),
+      lastCall: this.now()
+    }
     this.s.agents[id] = a
     // open notes of an ended session of the same agent move to this one; nothing else is reassigned
     const moved: Note[] = []
@@ -1019,14 +1118,34 @@ export class Production extends EventEmitter {
     this.push()
   }
 
+  agentById(agentId: string): Agent | undefined {
+    return this.s.agents[agentId]
+  }
+
+  /** The agent a Hermes bot is here, by its dashboard and profile, if it joined. */
+  hermesAgent(host: string, profile: string): Agent | undefined {
+    return Object.values(this.s.agents).find(a => a.kind === 'hermes' && a.host === host && a.profile === profile)
+  }
+
   touch(agentId: string): Agent | undefined {
     const a = this.s.agents[agentId]
     if (a) a.lastCall = this.now()
     return a
   }
 
-  brief(): string {
+  brief(remote = false): string {
     const pins = this.pins()
+    if (remote)
+      return [
+        `You are working on "${this.s.title}" in Conduit Studio, on ${this.person}'s computer, with conduit_studio. The production and its files stay there; a file reaches it only when you publish it.`,
+        `${cap(this.person)} watches each scene on the Stage and the assembled film in the Cut: the Working Cut shows the newest version of every scene, the Approved Cut what they approved.`,
+        `The Cut is a plan of scenes in order: read it with action=plan; change it with plan and scenes=[{ "id", "asset": a shelf clip's slot, "version" (optional), "in", "out" (frames at ${STUDIO_FPS} fps), "xfadeIn" (frames) }] and music=a shelf audio slot or null. To add a generated shot or footage, publish the file (action=publish, a slot saying what it is for), then put its slot in the plan. A new take is a new version: publish it to the same slot, then point the scene at it. The plan keeps the version it names, so nothing ${this.person} approved is replaced behind their back.`,
+        `${cap(this.person)} sends changes on exact frames, often several at once (a batch): call notes when told changes are waiting, or after finishing a task. The answer has pictures of the frames they mean. Treat a batch as one set of decisions, resolve how they interact yourself, never undo anything under "keep", and close each with ack and one line on what you changed; ack answers with the frames as they look now: check them.`,
+        `Find other agents' work with find and copy it here with fetch. Say what you are doing with status.`,
+        pins.length ? `Pinned now: ${pins.map(describeAnchor).join('; ')}.` : ''
+      ]
+        .filter(Boolean)
+        .join(' ')
     return [
       `You are working on "${this.s.title}" in Conduit Studio, in the folder ${this.folder}.`,
       `${cap(this.person)} watches your scene live on the Stage (${this.s.sceneUrl}); every save shows within a second, and Studio renders each saved version into the Working Cut by itself. The Cut's plan is ${join(DATA_DIR, 'cut.json')}: { "page": the scene page's address (your dev server; Studio adds ?s=<scene id>), "scenes": [{ "id", "file" (a video clip, for a scene that is footage or a generated shot rather than code), "in", "out" (frames at ${STUDIO_FPS} fps), "xfadeIn" (frames) }] in order, "music": a file in this folder or null }. Edit it to change the Cut. A new or regenerated clip is a new file: point the scene's "file" at it and Studio shows it as the scene's next version.`,
