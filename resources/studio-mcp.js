@@ -88,25 +88,26 @@ const send = m => process.stdout.write(JSON.stringify(m) + '\n')
 const down = 'Conduit is not running, or its Studio is off. Ask the person to open Conduit; your changes wait until then.'
 
 async function forward(m) {
-  for (const e of endpoints()) {
-    let r
+  const all = endpoints()
+  let failed = null
+  for (const e of all) {
     try {
-      r = await fetch(e.url + '/mcp', {
+      const r = await fetch(e.url + '/mcp', {
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: `Bearer ${e.key}`, 'x-studio-agent': who() },
         body: JSON.stringify(m)
       })
-    } catch {
-      // nothing there any more (its port was taken over by its pid's next owner): try the other copy
-      continue
+      if (r.status === 202) return null
+      // a key from another run of Conduit, or something else on that port now: try the other copy
+      if (!r.ok) throw new Error(r.status === 401 ? down : `Studio answered ${r.status}`)
+      return await r.json()
+    } catch (err) {
+      // nothing there any more, or not Studio answering: try the other copy
+      if (/^Studio answered/.test(String(err && err.message))) failed = err
     }
-    // a key from another run of Conduit
-    if (r.status === 401) continue
-    if (r.status === 202) return null
-    if (!r.ok) throw new Error(`Studio answered ${r.status}`)
-    return r.json()
   }
-  throw new Error(down)
+  // Studio's own error when it was the only place to ask; otherwise Conduit is away
+  throw failed && all.length === 1 ? failed : new Error(down)
 }
 
 readline.createInterface({ input: process.stdin }).on('line', async line => {
@@ -123,7 +124,7 @@ readline.createInterface({ input: process.stdin }).on('line', async line => {
     if (m.id === undefined) return
     // Conduit closed: still start, so the agent can carry on and call again later
     if (m.method === 'initialize') send({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: (m.params && m.params.protocolVersion) || '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'conduit-studio', version: '1' }, instructions: down } })
-    else if (m.method === 'tools/list') send({ jsonrpc: '2.0', id: m.id, result: { tools: [{ name: 'studio_join', description: 'Join the Conduit Studio production (Conduit is not running right now).', inputSchema: { type: 'object', properties: {} } }] } })
+    else if (m.method === 'tools/list') send({ jsonrpc: '2.0', id: m.id, result: { tools: [{ name: 'studio_join', description: 'Join the Conduit Studio production (Conduit is not running right now).', inputSchema: { type: 'object', properties: { production: { type: 'string', description: 'the name of the production to join, as Studio shows it' } } } }] } })
     else if (m.method === 'tools/call') send({ jsonrpc: '2.0', id: m.id, result: { isError: true, content: [{ type: 'text', text: String(err.message || err) }] } })
     else send({ jsonrpc: '2.0', id: m.id, error: { code: -32000, message: String(err.message || err) } })
   }
