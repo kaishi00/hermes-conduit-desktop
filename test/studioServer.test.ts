@@ -11,7 +11,9 @@ import { Production, type AgentReach, type SceneRenderer } from '../src/main/stu
 import { StudioServer, STUDIO_TOOLS, type AgentInfo, type StudioHub } from '../src/main/studio/server'
 import { HermesRelay, capped, forRemote, reachWith, remoteMessage, type HermesLink, type StudioCall } from '../src/main/studio/hermes'
 import { KIT_FILE } from '../src/main/studio/kit'
-import { studioFileUrl, type Agent } from '../src/shared/studio'
+import { listSources, unusedRanges } from '../src/main/studio/sources'
+import { cutKey } from '../src/main/studio/media'
+import { describeAnchor, studioFileUrl, type Agent } from '../src/shared/studio'
 
 const PNG = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000', 'hex')
 
@@ -807,6 +809,20 @@ describe('Hermes bots through their plugin', () => {
     expect(JSON.stringify(notes.data)).toContain('Warmer light')
   })
 
+  it('lists the sources and writes a transcript for a shelf clip, by its slot', async () => {
+    await hp.call('publish', { title: 'Interview', slot: 'Interview' }, { blob: Buffer.from('talk') })
+    await hp.call('plan', { scenes: [{ id: 'talk', asset: 'Interview', in: 0, out: 30 }] })
+    const listed = await hp.call('sources')
+    const src = (listed.data?.sources as { file: string; asset?: { slot: string } }[])[0]
+    expect(src.asset?.slot).toBe('Interview')
+    expect(src.file.startsWith('.conduit-studio/shelf/')).toBe(true)
+    const wrote = await hp.call('transcript', { source: 'Interview', segments: [{ start: 0, end: 1.5, text: 'Hi' }] })
+    expect(wrote).toMatchObject({ ok: true, data: { by: 'Nahida' } })
+    expect((await hp.call('transcript', { source: 'Interview' })).data?.segments).toEqual([{ start: 0, end: 1.5, text: 'Hi' }])
+    // a path on this computer that isn't a source is never read for a bot
+    expect(await hp.call('transcript', { source: join(p.folder, 'nothing.mp4') })).toMatchObject({ ok: false })
+  })
+
   it('never hands the bot a path or loopback page of this computer', async () => {
     writeFileSync(join(p.folder, 'song.wav'), 'music')
     await server.callFor('studio_plan', { music: 'song.wav' }, { kind: 'mcp', name: 'Claude' })
@@ -870,5 +886,70 @@ describe('Hermes bots through their plugin', () => {
   it('answers a call it has no tool for, and one that throws', async () => {
     expect(await hp.call('kit')).toMatchObject({ ok: false, code: 'bad_action' })
     expect(await hp.call('ack', { id: 'N-9', summary: 'x' })).toMatchObject({ ok: false, code: 'refused' })
+  })
+})
+
+describe('sources: what the Cut uses and what it leaves out', () => {
+  it('finds the stretches no scene uses, a second or longer', () => {
+    expect(unusedRanges(20, [{ from_s: 2, to_s: 5 }, { from_s: 4, to_s: 8 }, { from_s: 8.5, to_s: 10 }])).toEqual([
+      [0, 2],
+      [10, 20]
+    ])
+    expect(unusedRanges(10, [])).toEqual([[0, 10]])
+    expect(unusedRanges(10, [{ from_s: 0, to_s: 9.5 }])).toEqual([])
+  })
+
+  it('lists the plan’s clips and music, the shelf’s and the folder’s, with uses by scene and the song cut in later', () => {
+    const folder = tmp()
+    for (const f of ['a.mp4', 'b.mov', 'song.wav', 'notes.txt']) writeFileSync(join(folder, f), f)
+    const list = listSources({
+      folder,
+      plan: { scenes: [{ id: 'one', file: 'a.mp4', in: 30, out: 90 }, { id: 'two', file: 'a.mp4', in: 300 }], music: 'song.wav', musicIn: 12 },
+      shelf: [],
+      folderFiles: ['a.mp4', 'b.mov', 'song.wav', 'notes.txt'].map(f => join(folder, f)),
+      seconds: abs => (abs.endsWith('a.mp4') ? 20 : abs.endsWith('song.wav') ? 180 : null),
+      cutFrames: 900,
+      hasTranscript: abs => abs.endsWith('a.mp4')
+    })
+    expect(list.map(x => x.file)).toEqual(['a.mp4', 'song.wav', 'b.mov'])
+    expect(list[0]).toMatchObject({ kind: 'video', seconds: 20, transcript: true, uses: [{ scene: 'one', from_s: 1, to_s: 3 }, { scene: 'two', from_s: 10, to_s: 20 }], unused: [[0, 1], [3, 10]] })
+    expect(list[1]).toMatchObject({ kind: 'audio', uses: [{ scene: 'music', from_s: 12, to_s: 42 }], unused: [[0, 12], [42, 180]] })
+    expect(list[2]).toMatchObject({ seconds: null, uses: [], unused: [] })
+  })
+
+  it('keeps an agent’s transcript, checks it, and points a change at a stretch of a source', async () => {
+    const { p } = production()
+    writeFileSync(join(p.folder, 'talk.mp4'), 'x')
+    p.setPlan({ scenes: [{ id: 'intro', file: 'talk.mp4', in: 0, out: 60 }], music: null })
+    p.rescan()
+    expect(() => p.transcript('talk.mp4', [{ start: 2, end: 1, text: 'no' }], { files: true, by: 'Claude' })).toThrow(/end after start/)
+    const long = Array.from({ length: 1400 }, (_, i) => ({ start: i, end: i + 1, text: 'w'.repeat(1500) }))
+    expect(() => p.transcript('talk.mp4', long, { files: true, by: 'Claude' })).toThrow(/characters in all/)
+    const t = p.transcript('talk.mp4', [{ start: 3, end: 5, text: 'second line' }, { start: 0, end: 2.5, text: 'Hello there', speaker: 'Mia' }], { files: true, by: 'Claude' })
+    expect(t.segments.map(s => s.text)).toEqual(['Hello there', 'second line'])
+    expect(p.transcript('talk.mp4', undefined, { files: false, by: '' }).segments).toHaveLength(2)
+    expect(p.sources()[0].transcript).toBe(true)
+    expect(() => p.transcript('/etc/passwd', undefined, { files: false, by: '' })).toThrow(/no source/)
+    const ch = await p.addChange({ where: 'source', source: 'talk.mp4', seconds: [3, 5], scene: 'intro', text: 'Use this line instead' })
+    expect(ch.source).toEqual({ file: 'talk.mp4', name: 'talk.mp4', from_s: 3, to_s: 5, used_by: [], scene: 'intro' })
+    expect(describeAnchor(ch)).toBe('3.00–5.00 s of the source talk.mp4 (talk.mp4; not in the Cut), for intro')
+    const used = await p.addChange({ where: 'source', source: 'talk.mp4', seconds: [0.5, 1], text: 'tighter' })
+    expect(used.source?.used_by).toEqual(['intro'])
+    await expect(p.addChange({ where: 'source', source: '../elsewhere.mp4', text: 'x' })).rejects.toThrow(/no longer/)
+  })
+
+  it('cuts the song in later, in the plan and the Cut’s key', () => {
+    const { p } = production()
+    writeFileSync(join(p.folder, 'song.wav'), 'x')
+    p.setPlanFrom({ music: 'song.wav', musicIn: 12.5 }, { files: true, by: 'Claude' })
+    expect(p.plan()).toMatchObject({ music: 'song.wav', musicIn: 12.5 })
+    expect(p.planView().musicIn).toBe(12.5)
+    expect(() => p.setPlanFrom({ musicIn: -1 }, { files: true, by: 'Claude' })).toThrow(/musicIn/)
+    p.setPlanFrom({ musicIn: 0 }, { files: true, by: 'Claude' })
+    expect(p.plan().musicIn).toBeUndefined()
+    const item = { file: 'a.mp4', in: 0, out: 30, xfadeIn: 0 } as never
+    const song = join(p.folder, 'song.wav')
+    expect(cutKey([item], song, 0)).toBe(cutKey([item], song))
+    expect(cutKey([item], song, 12)).not.toBe(cutKey([item], song))
   })
 })

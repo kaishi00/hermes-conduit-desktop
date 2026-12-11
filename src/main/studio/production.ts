@@ -33,11 +33,14 @@ import {
   type Plan,
   type ScenePart,
   type SceneState,
+  type Segment,
   type ShelfItem,
+  type SourceInfo,
   type StudioView,
   type Track
 } from '../../shared/studio'
-import { assemble, clipFrames, conform, frameOf, musicStamp, peaks, probeFrames, type Tools } from './media'
+import { assemble, clipFrames, conform, frameOf, musicStamp, peaks, probeFrames, probeSeconds, type Tools } from './media'
+import { AUDIO_FILE as SOURCE_AUDIO, VIDEO_FILE, absOf, hasTranscript, listSources, planPath, readTranscript, writeTranscript } from './sources'
 
 export const DATA_DIR = '.conduit-studio'
 
@@ -123,6 +126,11 @@ export class Production extends EventEmitter {
   private pushTimer: ReturnType<typeof setTimeout> | null = null
   private closed = false
   private musicSeen: string | null = null
+  /** Sources' lengths by path, read again when a file's size or time changes. */
+  private lengths = new Map<string, { stamp: string; s: number }>()
+  /** The folder's video and audio files, found at each rescan. */
+  private media: string[] = []
+  private probing: Promise<void> | null = null
 
   constructor(deps: ProductionDeps) {
     super()
@@ -202,7 +210,8 @@ export class Production extends EventEmitter {
       return {
         page: typeof p.page === 'string' ? p.page : null,
         scenes: Array.isArray(p.scenes) ? p.scenes.filter(x => x && typeof x.id === 'string').map(x => (typeof x.file === 'string' && x.file ? x : { ...x, file: undefined })) : [],
-        music: p.music ?? null
+        music: p.music ?? null,
+        ...(typeof p.musicIn === 'number' && p.musicIn > 0 ? { musicIn: p.musicIn } : {})
       }
     } catch {
       return { page: null, scenes: [], music: null }
@@ -286,7 +295,7 @@ export class Production extends EventEmitter {
   }
 
   /** The plan as an agent reads it: each clip from the shelf named by its slot and version, others by their file. */
-  planView(): { page: string | null; scenes: object[]; music: object | null } {
+  planView(): { page: string | null; musicIn: number; scenes: object[]; music: object | null } {
     const plan = this.plan()
     const shelfOf = (f: string | null | undefined) => {
       if (!f) return null
@@ -299,9 +308,97 @@ export class Production extends EventEmitter {
     }
     return {
       page: plan.page ?? null,
+      musicIn: plan.musicIn ?? 0,
       scenes: plan.scenes.map(x => ({ id: x.id, ...(x.file ? named(x.file) : {}), in: x.in, out: x.out, xfadeIn: x.xfadeIn })),
       music: plan.music ? named(plan.music) : null
     }
+  }
+
+  // ---- sources
+
+  private stampOf(abs: string): string {
+    try {
+      const st = statSync(abs)
+      return `${st.size}:${st.mtimeMs}`
+    } catch {
+      return ''
+    }
+  }
+
+  /** Reads the length of every source not known yet (one FFprobe at a time), then shows them. */
+  probeSources(): Promise<void> {
+    if (this.probing) return this.probing
+    this.probing = (async () => {
+      const tools = this.deps.tools()
+      if (!tools) return
+      let found = false
+      for (const src of this.sources()) {
+        const abs = absOf(this.folder, src.file)
+        const stamp = this.stampOf(abs)
+        if (!stamp || this.lengths.get(abs)?.stamp === stamp) continue
+        try {
+          this.lengths.set(abs, { stamp, s: await probeSeconds(tools, abs) })
+          found = true
+        } catch {
+          this.lengths.set(abs, { stamp, s: 0 })
+        }
+      }
+      if (found) this.push()
+    })().finally(() => (this.probing = null))
+    return this.probing
+  }
+
+  sources(): SourceInfo[] {
+    return listSources({
+      folder: this.folder,
+      plan: this.plan(),
+      shelf: this.s.shelf,
+      folderFiles: this.media,
+      seconds: abs => {
+        const l = this.lengths.get(abs)
+        return l && l.s > 0 && l.stamp === this.stampOf(abs) ? l.s : null
+      },
+      cutFrames: this.s.cuts.working?.frames ?? 0,
+      hasTranscript: abs => hasTranscript(this.data, this.folder, abs)
+    })
+  }
+
+  /**
+   * The source an agent or the window names: a shelf slot or title, a path as the sources list writes it, or
+   * (with `files`, an agent on this computer) any video or audio file it can name.
+   */
+  sourceFile(name: string, files: boolean): string {
+    const want = name.trim()
+    const shelf = this.pickAsset(want)
+    if (shelf && (VIDEO_FILE.test(shelf.file) || SOURCE_AUDIO.test(shelf.file))) return resolve(shelf.file)
+    const listed = this.sources().find(x => x.file === want || x.name === want)
+    if (listed) return absOf(this.folder, listed.file)
+    if (files) {
+      const abs = absOf(this.folder, want)
+      if (existsSync(abs) && (VIDEO_FILE.test(abs) || SOURCE_AUDIO.test(abs))) return abs
+    }
+    throw new Error(`no source called "${want}"; sources lists them`)
+  }
+
+  /** A source's transcript, or with `segments` a new one. */
+  transcript(name: string, segments: unknown, o: { files: boolean; by: string }): { source: string; segments: Segment[]; by?: string } {
+    const abs = this.sourceFile(name, o.files)
+    const source = planPath(this.folder, abs)
+    if (segments !== undefined) {
+      const kept = writeTranscript(this.data, this.folder, abs, segments, o.by, this.now())
+      this.log(`${o.by} wrote the transcript of ${basename(abs)}`)
+      this.push()
+      return { source, segments: kept, by: o.by }
+    }
+    const t = readTranscript(this.data, this.folder, abs)
+    if (!t) throw new Error(`${basename(abs)} has no transcript yet`)
+    return { source, segments: t.segments, by: t.by }
+  }
+
+  /** The window may play a source the production lists, and nothing else of the person's disk. */
+  sourceForWindow(file: string): string | null {
+    const src = this.sources().find(x => x.file === file)
+    return src ? absOf(this.folder, src.file) : null
   }
 
   /**
@@ -354,9 +451,23 @@ export class Production extends EventEmitter {
         plan.music = byShelf || !o.files ? asset(m, undefined, AUDIO_FILE, 'audio') : local(m, AUDIO_FILE, 'audio')
       }
     }
+    if (a.musicIn !== undefined) {
+      const n = Number(a.musicIn)
+      if (!Number.isFinite(n) || n < 0) throw new Error('musicIn is seconds into the song, 0 or more')
+      if (n > 0) plan.musicIn = Math.round(n * 1000) / 1000
+      else delete plan.musicIn
+    }
     if (typeof a.page === 'string' && o.files) plan.page = a.page
     this.log(`${o.by} changed the Cut's plan`)
     this.setPlan(plan)
+  }
+
+  private sourceAnchor(abs: string, from: number, to: number, scene?: string): NonNullable<Anchor['source']> {
+    const file = planPath(this.folder, abs)
+    const src = this.sources().find(x => x.file === file)
+    const r = (n: number) => Math.round(Math.max(0, n) * 1000) / 1000
+    const usedBy = (src?.uses ?? []).filter(u => u.from_s < Math.max(to, from + 0.001) && u.to_s > from).map(u => u.scene)
+    return { file, name: src?.name ?? basename(abs), ...(src?.asset ? { asset: { slot: src.asset.slot, version: src.asset.version } } : {}), from_s: r(from), to_s: r(to), used_by: usedBy, ...(scene ? { scene } : {}) }
   }
 
   /** Puts clips at the end of the Cut's plan, in the order given, one scene each. */
@@ -557,6 +668,8 @@ export class Production extends EventEmitter {
 
   rescan(): void {
     let changed = false
+    this.media = this.walk(this.folder).filter(f => VIDEO_FILE.test(f) || SOURCE_AUDIO.test(f))
+    void this.probeSources()
     const plan = this.plan()
     // a new mix saved over the music file is a new Working Cut
     const music = musicStamp(this.musicFile(plan))
@@ -755,7 +868,7 @@ export class Production extends EventEmitter {
       return this.push()
     }
     const t0 = this.now()
-    const a = await assemble(tools, join(this.data, 'parts'), join(this.data, 'cuts'), out, this.musicFile())
+    const a = await assemble(tools, join(this.data, 'parts'), join(this.data, 'cuts'), out, this.musicFile(), this.plan().musicIn ?? 0)
     const prev = this.s.cuts[kind]
     this.s.cuts[kind] = {
       key: a.key,
@@ -871,8 +984,12 @@ export class Production extends EventEmitter {
   }
 
   async addChange(b: {
-    where: 'stage' | 'cut' | 'shelf'
+    where: 'stage' | 'cut' | 'shelf' | 'source'
     kind?: ChangeKind
+    /** where 'source': the source's file as the sources list writes it, the seconds picked, and the scene it is for. */
+    source?: string
+    seconds?: [number, number]
+    scene?: string
     text?: string
     t?: number
     box?: number[] | null
@@ -913,6 +1030,25 @@ export class Production extends EventEmitter {
       if (ch.track === 'music') {
         ch.musicRange = [+(f0 / STUDIO_FPS).toFixed(3), +((f1 + 1) / STUDIO_FPS).toFixed(3)]
         ch.musicFile = this.musicFile()
+        // and where that is in the song itself, which may be cut in later than its start
+        const plan = this.plan()
+        if (plan.music) {
+          const at = plan.musicIn ?? 0
+          ch.source = this.sourceAnchor(absOf(this.folder, plan.music), at + ch.musicRange[0], at + ch.musicRange[1])
+        }
+      }
+    } else if (b.where === 'source') {
+      const abs = b.source ? this.sourceForWindow(b.source) : null
+      if (!abs) throw new Error('that source is no longer in the production')
+      let [s0, s1] = b.seconds ?? [b.t ?? 0, b.t ?? 0]
+      if (s1 < s0) [s0, s1] = [s1, s0]
+      const scene = b.scene && this.plan().scenes.some(x => x.id === b.scene) ? b.scene : undefined
+      Object.assign(ch, { seenIn: 'the sources', track: VIDEO_FILE.test(abs) ? 'picture' : 'music', source: this.sourceAnchor(abs, s0, s1, scene), scene })
+      const tools = this.deps.tools()
+      if (tools && VIDEO_FILE.test(abs)) {
+        const shots = await clipFrames(tools, abs, s1 > s0 ? [s0, s1] : [s0], { size: this.s.stage, jpeg: true }).catch(() => [])
+        ch.frame = shots[0] ? this.keepFrame(shots[0], '.jpg') : null
+        if (shots[1]) ch.frame2 = this.keepFrame(shots[1], '.jpg')
       }
     } else if (b.where === 'shelf') {
       const e = this.s.shelf.find(x => x.id === b.asset)
@@ -1292,6 +1428,7 @@ export class Production extends EventEmitter {
       notes: this.s.notes.slice(0, 60),
       changes: this.s.changes,
       shelf: this.s.shelf,
+      sources: this.sources(),
       agents: Object.values(this.s.agents).map(full => {
         // reachability needs the inbox key; the view never carries it
         const c = this.deps.reach.capabilities(full)

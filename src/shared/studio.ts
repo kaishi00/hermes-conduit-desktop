@@ -29,6 +29,39 @@ export interface Plan {
   scenes: PlanScene[]
   /** A music file under the production's folder (or an absolute path), started on the Cut's first frame. */
   music?: string | null
+  /** Seconds into the music file the Cut's first frame plays: where the song was cut in. */
+  musicIn?: number
+}
+
+/** A stretch of a source file, in the source's own seconds. */
+export interface SourceUse {
+  /** The scene that uses it, or 'music' for the Cut's music. */
+  scene: string
+  from_s: number
+  to_s: number
+}
+
+/** A footage or audio file the production has: in the plan, on the shelf, or in its folder. */
+export interface SourceInfo {
+  /** As the plan writes it: relative to the production's folder, or absolute. */
+  file: string
+  name: string
+  kind: 'video' | 'audio'
+  /** Its length, once FFprobe has read it. */
+  seconds: number | null
+  asset?: { slot: string; version: number; title: string }
+  uses: SourceUse[]
+  /** The stretches no scene uses, a second or longer. */
+  unused: [number, number][]
+  transcript: boolean
+}
+
+/** One stretch of a source's transcript: seconds in the source, the words, who speaks if known. */
+export interface Segment {
+  start: number
+  end: number
+  text: string
+  speaker?: string
 }
 
 export interface Render {
@@ -106,6 +139,8 @@ export interface Anchor {
   musicRange?: [number, number]
   musicFile?: string | null
   asset?: { id: string; slot: string; title: string; version: number; kind: string; by: string }
+  /** A stretch of a source file the person picked: footage, a take, the original song. */
+  source?: { file: string; name: string; asset?: { slot: string; version: number }; from_s: number; to_s: number; used_by: string[]; scene?: string }
   /** The frame the person saw (a file in the production), and the last frame of a range. */
   frame?: string | null
   frame2?: string | null
@@ -205,6 +240,7 @@ export interface StudioView {
   notes: Note[]
   changes: Change[]
   shelf: ShelfItem[]
+  sources: SourceInfo[]
   agents: AgentView[]
   log: { t: number; m: string }[]
   queue: string[]
@@ -250,6 +286,13 @@ export function scenePartsOf(cut: Pick<CutState, 'starts' | 'items'>, f0: number
 
 /** One line on what a change or note points at, for people and agents alike. */
 export function describeAnchor(c: Anchor): string {
+  if (c.source) {
+    const s = c.source
+    const when = s.to_s > s.from_s ? `${s.from_s.toFixed(2)}–${s.to_s.toFixed(2)} s` : `${s.from_s.toFixed(2)} s`
+    const where = s.asset ? `${s.asset.slot} v${s.asset.version} on the shelf` : s.file
+    const used = s.used_by.length ? `used in ${s.used_by.join(', ')}` : 'not in the Cut'
+    return `${when} of the source ${s.name} (${where}; ${used})${s.scene ? `, for ${s.scene}` : ''}`
+  }
   if (c.asset) return `${c.asset.title} v${c.asset.version} from the shelf`
   if (c.cutFrames) {
     const [a, b] = c.cutFrames

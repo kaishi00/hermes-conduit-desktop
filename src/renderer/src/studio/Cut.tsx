@@ -12,6 +12,9 @@ import { STUDIO_FPS, itemAt, type ChangeKind, type CutState, type StudioView, ty
 import { t } from '@shared/i18n'
 import { cutOf, host } from './api'
 import { KindSwitch } from './KindSwitch'
+import { Sources } from './Sources'
+
+const DETAIL = 'conduit.studio.detail'
 
 export interface CutFocus {
   seq: number
@@ -42,6 +45,12 @@ export function Cut({ v, to, focus, onStage }: { v: StudioView; to: string | und
   const [text, setText] = useState('')
   const [hint, setHint] = useState('')
   const [peaks, setPeaks] = useState<{ key: string; data: number[] } | null>(null)
+  // Overview: the film; Detail: the film with the sources behind it, what it uses and what it leaves out
+  const [detail, setDetail] = useState(() => localStorage.getItem(DETAIL) === '1')
+  const showDetail = (on: boolean) => {
+    localStorage.setItem(DETAIL, on ? '1' : '0')
+    setDetail(on)
+  }
   const a = useRef<HTMLVideoElement>(null)
   const b = useRef<HTMLVideoElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -253,6 +262,14 @@ export function Cut({ v, to, focus, onStage }: { v: StudioView; to: string | und
         </select>
         <span className="grow" />
         <span className="dim">{info}</span>
+        <div className="tabs small" role="group" aria-label={t('How much to show')}>
+          <button className={detail ? '' : 'on'} title={t('The film')} onClick={() => showDetail(false)}>
+            {t('Overview')}
+          </button>
+          <button className={detail ? 'on' : ''} title={t('The film with its sources: what it uses and what it leaves out')} onClick={() => showDetail(true)}>
+            {t('Detail')}
+          </button>
+        </div>
       </div>
       <div className="cut-wrap">
         <div className="player">
@@ -442,6 +459,7 @@ export function Cut({ v, to, focus, onStage }: { v: StudioView; to: string | und
           </button>
         </div>
       ) : null}
+      {detail ? <Sources v={v} scene={item?.id ?? null} to={to} /> : null}
       {c?.missing.length ? <div className="missing">{t('Not in this Cut yet: {scenes}', { scenes: c.missing.join(', ') })}</div> : null}
     </section>
   )
