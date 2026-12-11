@@ -2,8 +2,8 @@
  * Boards: the cards one `conduit_show` call showed in a chat, after the
  * phone's RichBoard. The plugin's answer keeps the normalized cards (so the
  * chat's history draws them again), their Markdown, the layout and the
- * follow-ups. This app draws the plainer kinds itself; a board with any
- * other kind shows its Markdown whole, never part of it. A board is drawn
+ * follow-ups. This app draws every kind but a review (whose marks it can't
+ * send back); a board with one shows its Markdown whole, never part of it. A board is drawn
  * at its call's row, or where the reply writes the board's line
  * (`placeBoards`).
  */
@@ -87,7 +87,27 @@ export const sameBoards = (a: readonly PlacedBoard[] | undefined, b: readonly Pl
   a === b || (!!a && !!b && a.length === b.length && a.every((x, i) => x.id === b[i]!.id && x.board === b[i]!.board && x.key === b[i]!.key))
 
 /** The kinds drawn here; a composed card too, when all of it can be (`drawnCard`). */
-const DRAWN = new Set(['stats', 'table', 'checklist', 'list', 'progress', 'callout', 'status', 'steps', 'timeline', 'contact'])
+const DRAWN = new Set([
+  'stats',
+  'table',
+  'checklist',
+  'list',
+  'progress',
+  'callout',
+  'status',
+  'steps',
+  'timeline',
+  'contact',
+  // Drawn since desktop issue 1397 (components/RichCards.tsx): every kind the exchange says this app draws.
+  'chart',
+  'weather',
+  'comparison',
+  'media',
+  'map',
+  'place',
+  'places',
+  'diff'
+])
 
 /** A composed card's elements drawn here; an icon names an SF Symbol, so it draws nothing. Fields wait on Conduit's chat. */
 const DRAWN_ELEMENTS = new Set(['text', 'metric', 'badge', 'image', 'progress', 'divider', 'icon', 'button'])

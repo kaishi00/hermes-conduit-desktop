@@ -79,12 +79,18 @@ export function afterRead(listed: readonly ChatTask[], seenOpen: Set<string>): C
   return shownTasks(listed, seenOpen)
 }
 
-/** "Kanban: 2 in progress", then how many are blocked; "Kanban tasks finished" once none is open. */
+/**
+ * "Kanban · 2 of 10 running": Hermes' running lane out of the cards the line shows, waiting and finished ones included,
+ * then how many are blocked; "Kanban tasks finished" once none is open. The phone's ChatKanbanTasks.label (issue 3912,
+ * desktop issue 1245), so a chat whose cards wait or run never reads as done.
+ */
 export function chatTasksLabel(tasks: readonly ChatTask[]): string {
   const blocked = tasks.filter(isBlockedTask).length
-  const going = tasks.filter(isOpenTask).length - blocked
-  if (going && blocked) return t('Kanban: {count} in progress, {blocked} blocked', { count: String(going), blocked: String(blocked) })
+  if (tasks.some(task => isOpenTask(task) && !isBlockedTask(task))) {
+    const running = tasks.filter(task => task.status === 'running').length
+    const progress = t('Kanban · {running} of {total} running', { running: String(running), total: String(tasks.length) })
+    return blocked ? `${progress} · ${t('{count} blocked', { count: String(blocked) })}` : progress
+  }
   if (blocked) return t('Kanban: {count} blocked', { count: String(blocked) })
-  if (going) return t('Kanban: {count} in progress', { count: String(going) })
   return t('Kanban tasks finished')
 }

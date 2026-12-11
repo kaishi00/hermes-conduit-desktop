@@ -528,6 +528,23 @@ function rowText(row: HistoryRow): string {
   return ''
 }
 
+/**
+ * The newest plan the rows show: the last `todo` result among them, as the phone's AgentPlanTranscript reads it.
+ * It outranks the resume's `todo_state`, which only stands for a chat whose last plan is older than the rows read,
+ * and it is how a turn another process runs (a workstream's) moves the Tasks line when the chat is read again.
+ */
+export function planFromRows(rows: HistoryRow[]): Plan | null {
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const row = rows[i]!
+    if (row.role !== 'tool' || row.display_kind === 'hidden') continue
+    const name = row.tool_name?.trim() || (isWrapperName(row.name) ? unwrappedCall(row.args)?.name : row.name) || undefined
+    if (!isPlanTool(name)) continue
+    const plan = parsePlan(rowText(row))
+    if (plan) return plan
+  }
+  return null
+}
+
 /** Seconds or milliseconds to milliseconds. */
 function toMillis(timestamp: number | null | undefined): number | undefined {
   if (typeof timestamp !== 'number' || !Number.isFinite(timestamp) || timestamp <= 0) return undefined

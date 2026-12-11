@@ -3,6 +3,7 @@ import { t } from '@shared/i18n'
 import { dialable, drawnButton, drawnImage, list, mailtoLink, number, people, share, smsLink, strings, text, textRecipient, type Board, type Card, type Person } from '../state/boards'
 import { Icon } from './icons'
 import { Markdown } from './Markdown'
+import { CardSource, ChartCard, ComparisonCard, DiffCard, MediaCard, PlacesCard, WeatherCard } from './RichCards'
 
 /**
  * The cards a conduit_show call showed: drawn here for the plainer kinds,
@@ -62,6 +63,7 @@ function CardView({ card, titled }: { card: Card; titled: boolean }) {
       {titled && card.title ? <h4>{card.title}</h4> : null}
       <CardBody card={card} />
       <CardButtons buttons={list(card.actions)} />
+      <CardSource card={card} />
     </section>
   )
 }
@@ -155,6 +157,20 @@ function CardBody({ card }: { card: Card }) {
   switch (card.type) {
     case 'composed':
       return <Composed card={card} />
+    case 'chart':
+      return <ChartCard card={card} />
+    case 'weather':
+      return <WeatherCard card={card} />
+    case 'comparison':
+      return <ComparisonCard card={card} />
+    case 'media':
+      return <MediaCard card={card} />
+    case 'map':
+    case 'place':
+    case 'places':
+      return <PlacesCard card={card} />
+    case 'diff':
+      return <DiffCard card={card} />
     case 'contact':
       return (
         <div className="shown-people">

@@ -166,7 +166,7 @@ import { useReplySpeeds } from './state/useReplySpeeds'
 import type { TaskFocus } from './components/KanbanBoard'
 import { ControlDock } from './components/ControlDock'
 import { useAgents } from './state/useAgents'
-import { planFromChecklist } from './state/plan'
+import { chatPlan } from './state/plan'
 import { BotEditor } from './components/BotEditor'
 import { TakeoverSettings } from './components/TakeoverSettings'
 import { ConnectionActionsContext } from './components/ConnectionCardView'
@@ -1577,9 +1577,10 @@ function Shell({
   useEffect(() => {
     if (resolvedChatOpen) readResolvedForChat()
   }, [resolvedChatOpen, readResolvedForChat])
-  // A workstream's checklist is its chat's plan, ahead of Hermes' own todo list there.
-  const workChecklist = workItem?.checklist
-  const shownPlan = useMemo(() => (workChecklist?.length ? planFromChecklist(workChecklist) : transcriptPlan), [workChecklist, transcriptPlan])
+  /** The open bot's workstream whose chat this is, on its open list. */
+  const workstreamOf = (sessionId: string) => work.snapshot?.items.find(item => item.kind === 'workstream' && item.sessionId === sessionId)
+  // An open workstream's checklist is its chat's plan, ahead of Hermes' own todo list there.
+  const shownPlan = useMemo(() => chatPlan(openWorkItem, transcriptPlan), [openWorkItem, transcriptPlan])
   const delegates = useAgents(chat.liveId, connected, running)
   const chatTasks = useChatTasks(chat.storedId ?? chat.liveId, selected.profile, connected, running)
   const replySpeeds = useReplySpeeds(chat.storedId ?? chat.liveId, selected.profile, connected, running)
@@ -4429,6 +4430,7 @@ function Shell({
                       setSelected({ id: workBeside.id, profile: workBeside.profile, title: workBeside.title })
                     }}
                     onMoved={() => setProjectsChanged(n => n + 1)}
+                    work={workstreamOf(workBeside.id)}
                   />
                 ) : null,
                 workPanelUp ? (
@@ -4486,6 +4488,7 @@ function Shell({
                 onClose={() => setBeside(null)}
                 onOpenInWindow={() => void popOut(beside)}
                 onMoved={() => setProjectsChanged(n => n + 1)}
+                work={(beside.profile ?? 'default') === (selected.profile ?? 'default') ? workstreamOf(beside.id) : undefined}
               />
             ) : null}
             </PanelPresence>
