@@ -216,7 +216,7 @@ export function PulseBriefParts({
           className={`look-brief-check${done ? ' done' : ''}`}
           disabled={busy || (!!entry.mark && !undoable)}
           aria-pressed={done}
-          aria-label={entry.mark === null ? t('Mark done') : entry.mark === 'rest' ? t('Put back') : t('Undo')}
+          aria-label={entry.mark === null ? t('Mark done') : entry.mark === 'rest' ? t('Put back') : undoable ? t('Undo') : t('Done')}
           title={entry.mark === null ? t('Mark done') : entry.mark === 'rest' ? t('Put back') : undoable ? t('Undo') : undefined}
           onClick={() => onMark(item, entry.mark === null ? 'done' : null)}
         >

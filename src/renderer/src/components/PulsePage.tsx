@@ -334,7 +334,7 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
             open={brief.open}
             held={brief.held}
             busy={isBusy}
-            onMark={(item, mark) => void act(card, () => pulse.briefLine(card.id, item, mark))}
+            onMark={cleared ? undefined : (item, mark) => void act(card, () => pulse.briefLine(card.id, item, mark))}
           />
         ) : (
           <div className={`pulse-news${card.doneAt ? ' done' : ''}${look?.line ? ' headline' : ''}${place === 'lead' ? ' quiet' : ''}`}>
