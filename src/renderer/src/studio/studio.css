@@ -309,8 +309,7 @@ button.ghost.pressed {
   border-radius: 8px;
   padding: 10px 76px 10px 12px;
   font: 11.5px/1.5 var(--mono);
-  white-space: pre-wrap;
-  word-break: break-all;
+  white-space: pre;
   max-height: 230px;
   overflow: auto;
   user-select: text;
@@ -886,6 +885,19 @@ button.ghost.pressed {
 }
 .small {
   font-size: 11px;
+}
+.ended {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.ended .chip {
+  padding-right: 3px;
+}
+.ended .x {
+  font-size: 15px;
+  padding: 0 4px;
 }
 .card {
   background: var(--glass);
