@@ -108,6 +108,47 @@ describe('a voice message sent', () => {
     expect(composerDrafts.peek(draftStoreKey('', 'chat-d'))).toBeNull()
   })
 
+  it('waits in its chat\'s draft when another chat opens while its audio is read, never lost', async () => {
+    const path = '../src/renderer/src/components/Composer'
+    const { Composer } = (await import(/* @vite-ignore */ path)) as { Composer: unknown }
+    const host = document.createElement('div')
+    document.body.append(host)
+    const root = createRoot(host)
+    roots.push(root)
+    const sendE = vi.fn((..._args: unknown[]) => undefined)
+    const sendF = vi.fn((..._args: unknown[]) => undefined)
+    const draw = (chat: string, onSend: typeof sendE) =>
+      act(() =>
+        root.render(
+          createElement(Composer as never, {
+            placeholder: 'Message',
+            running: false,
+            disabled: false,
+            onSend,
+            onStop: () => undefined,
+            focusKey: chat,
+            canAttach: true,
+            voice: {}
+          } as never)
+        )
+      )
+    draw('chat-e', sendE)
+    await settle()
+    act(() => {
+      host.querySelector('textarea')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true }))
+    })
+    // Chat F opens before the recording has been read.
+    draw('chat-f', sendF)
+    await settle()
+    await new Promise(resolve => setTimeout(resolve, 20))
+    await settle()
+    expect(sendE).not.toHaveBeenCalled()
+    expect(sendF).not.toHaveBeenCalled()
+    const kept = composerDrafts.peek(draftStoreKey('', 'chat-e'))
+    expect(kept?.attachments.map(a => ({ kind: a.kind, mime: a.mime }))).toEqual([{ kind: 'file', mime: 'audio/webm' }])
+    expect(composerDrafts.peek(draftStoreKey('', 'chat-f'))).toBeNull()
+  })
+
   it('is handed to its chat as Send is clicked, with its words following, never to a chat shown after', async () => {
     const path = '../src/renderer/src/components/Composer'
     const { Composer } = (await import(/* @vite-ignore */ path)) as { Composer: unknown }
