@@ -43,4 +43,45 @@ describe('/restart asks to restart the gateway (hermes-conduit issue 4292)', () 
       vi.useRealTimers()
     }
   })
+
+  it('asks nothing while another window holds the question for this host', async () => {
+    const B = 'https://b.example'
+    const conduit = window as unknown as { conduit: Record<string, unknown> }
+    const claimRestartAsk = vi.fn(() => false)
+    const releaseRestartAsk = vi.fn()
+    conduit.conduit = { claimRestartAsk, releaseRestartAsk }
+    try {
+      const path = '../src/renderer/src/components/HostActions'
+      const { confirmGatewayRestart } = (await import(/* @vite-ignore */ path)) as {
+        confirmGatewayRestart: (host: string, confirm: (text: string, options: { confirm?: string }) => Promise<boolean>) => Promise<void>
+      }
+      const confirm = vi.fn(async () => false)
+      await confirmGatewayRestart(B, confirm)
+      expect(claimRestartAsk).toHaveBeenCalledWith(B)
+      expect(confirm).not.toHaveBeenCalled()
+      expect(releaseRestartAsk).not.toHaveBeenCalled()
+    } finally {
+      conduit.conduit = {}
+    }
+  })
+
+  it('lets the host go for other windows once its question is answered', async () => {
+    const C = 'https://c.example'
+    const conduit = window as unknown as { conduit: Record<string, unknown> }
+    const claimRestartAsk = vi.fn(() => true)
+    const releaseRestartAsk = vi.fn()
+    conduit.conduit = { claimRestartAsk, releaseRestartAsk }
+    try {
+      const path = '../src/renderer/src/components/HostActions'
+      const { confirmGatewayRestart } = (await import(/* @vite-ignore */ path)) as {
+        confirmGatewayRestart: (host: string, confirm: (text: string, options: { confirm?: string }) => Promise<boolean>) => Promise<void>
+      }
+      const confirm = vi.fn(async () => false)
+      await confirmGatewayRestart(C, confirm)
+      expect(confirm).toHaveBeenCalledTimes(1)
+      expect(releaseRestartAsk).toHaveBeenCalledWith(C)
+    } finally {
+      conduit.conduit = {}
+    }
+  })
 })

@@ -125,6 +125,28 @@ async function draw(props: Record<string, unknown>) {
   return { host, root, BesideChatPane }
 }
 
+describe('a workstream’s Tasks line in the pane (desktop issue 1457)', () => {
+  it('shows its checklist above the composer, and none once the work is resolved', async () => {
+    const checklist = [
+      { text: 'Read the logs', state: 'done' },
+      { text: 'Find the cause', state: 'doing' },
+      { text: 'Write it up', state: 'todo' }
+    ]
+    const { host, root, BesideChatPane } = await draw({ onBack: vi.fn(), work: { closed: false, checklist } })
+    const line = host.querySelector('.plan-dock')
+    expect(line?.textContent).toContain('Tasks')
+    expect(line?.textContent).toContain('1 of 3')
+    expect(line?.textContent).toContain('Find the cause')
+    await act(async () => {
+      root.render(
+        createElement(BesideChatPane, { chat: { id: 's1', profile: 'carl' }, host: 'h', sessionAuthority: false, connected: true, author: 'Carl', onBack: vi.fn(), work: { closed: true, checklist } })
+      )
+    })
+    expect(host.querySelector('.plan-dock')).toBeNull()
+    root.unmount()
+  })
+})
+
 describe('a workstream in its Bot Chat’s Work panel (issue 3771)', () => {
   it('has Back and Open Chat in place of Swap and Close', async () => {
     const onBack = vi.fn()

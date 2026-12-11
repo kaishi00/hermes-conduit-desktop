@@ -3892,15 +3892,23 @@ html[data-window='quick'] body {
   position: absolute;
   top: 50%;
   transform: translateY(-50%);
-  width: 40px;
-  height: 40px;
-  border-radius: 20px;
+  width: 44px;
+  height: 44px;
+  border-radius: 22px;
   border: 0;
+  padding: 0;
+  display: grid;
+  place-items: center;
   background: rgba(255, 255, 255, 0.16);
   color: #fff;
-  font-size: 22px;
-  line-height: 1;
   cursor: pointer;
+}
+
+/* The arrows, close and the grid's close draw the app's line icons, centered (text glyphs sat low and small). */
+.picture-viewer-step .ico {
+  width: 22px;
+  height: 22px;
+  stroke-width: 2.2;
 }
 
 .picture-viewer-step.previous {
@@ -3998,10 +4006,16 @@ html[data-window='quick'] body {
   height: 32px;
   border-radius: 16px;
   border: 0;
+  padding: 0;
+  display: grid;
+  place-items: center;
   background: var(--surface);
   color: var(--text-2);
-  font-size: 20px;
-  line-height: 1;
+}
+
+.picture-grid-close .ico {
+  width: 18px;
+  height: 18px;
 }
 
 .picture-grid-close:hover {
@@ -4091,11 +4105,18 @@ html[data-window='quick'] body {
   height: 36px;
   border-radius: 18px;
   border: 0;
+  padding: 0;
+  display: grid;
+  place-items: center;
   background: rgba(255, 255, 255, 0.16);
   color: #fff;
-  font-size: 22px;
-  line-height: 1;
   cursor: pointer;
+}
+
+.picture-viewer-close .ico {
+  width: 20px;
+  height: 20px;
+  stroke-width: 2;
 }
 
 /* A message's Copy and Quote, shown while the pointer is over it. */
@@ -11290,6 +11311,56 @@ button.cap-row-text {
   padding-left: 18px;
   font-size: 14px;
   color: var(--text-2);
+}
+/* A line about one remembered item: Done (its round button) and Not now (plugin 0.251.0). */
+.look-brief-section li.look-brief-line {
+  list-style: none;
+  margin-left: -18px;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.look-brief-check {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 1.5px solid var(--text-3, var(--text-2));
+  border-radius: 50%;
+  background: none;
+  color: var(--text-2);
+  font-size: 10px;
+  line-height: 13px;
+  text-align: center;
+  cursor: pointer;
+  transform: translateY(2px);
+}
+.look-brief-check.done {
+  border-color: var(--pulse-green, #34c759);
+  background: var(--pulse-green, #34c759);
+  color: #fff;
+}
+.look-brief-check:disabled {
+  cursor: default;
+}
+.look-brief-text {
+  flex: 1;
+  min-width: 0;
+}
+.look-brief-text .done {
+  text-decoration: line-through;
+}
+.look-brief-line.marked {
+  color: var(--text-3, var(--text-2));
+}
+.look-brief-later {
+  flex: none;
+  font-size: 12px;
+  opacity: 0;
+}
+.look-brief-line:hover .look-brief-later,
+.look-brief-later:focus-visible {
+  opacity: 1;
 }
 
 /* A voice call saved with the chat, where it started (the phone's VoiceCallMarkerCard). */
@@ -19523,6 +19594,227 @@ button.rail-brand-button:hover {
   height: 7px;
   border-radius: 50%;
   background: currentColor;
+}
+
+/* The newer card kinds (components/RichCards.tsx, desktop issue 1397), in the cards' own look. */
+.shown-card .good {
+  color: var(--success);
+}
+.shown-card .bad {
+  color: var(--danger);
+}
+.shown-card a.secondary-link {
+  align-self: flex-start;
+  font-size: 13px;
+}
+.shown-source {
+  font-size: 12px;
+}
+.shown-chart svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+.shown-chart-axis {
+  stroke: currentColor;
+  opacity: 0.2;
+}
+.shown-chart-label {
+  fill: currentColor;
+  opacity: 0.6;
+  font-size: 10px;
+}
+.shown-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 12px;
+}
+.shown-chart-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.shown-chart-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.shown-pie {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.shown-weather {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.shown-weather-now {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.shown-weather-now strong {
+  font-size: 30px;
+}
+.shown-weather-now > span {
+  display: flex;
+  flex-direction: column;
+}
+.shown-weather-hours {
+  display: flex;
+  gap: 14px;
+  overflow-x: auto;
+  font-size: 13px;
+}
+.shown-weather-hours > div {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex: none;
+}
+.shown-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 8px;
+}
+.shown-option {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+.shown-option.recommended {
+  border-color: var(--accent);
+}
+.shown-option-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+.shown-media {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.shown-media figure {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.shown-media figure img {
+  max-width: 100%;
+  max-height: 320px;
+  border-radius: 8px;
+}
+.shown-media-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.shown-media-row img {
+  width: 48px;
+  height: 48px;
+  border-radius: 6px;
+  object-fit: cover;
+}
+.shown-media-words {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.shown-media-row audio {
+  max-width: 220px;
+}
+.shown-places {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.shown-place {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+.shown-place > div {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.shown-place img {
+  width: 56px;
+  height: 56px;
+  border-radius: 6px;
+  object-fit: cover;
+}
+.shown-diff {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+}
+.shown-diff-file {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.shown-diff-file summary {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 4px 8px;
+  cursor: pointer;
+}
+.shown-diff-file > p {
+  margin: 0;
+  padding: 0 8px 6px;
+}
+.shown-diff-path {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.shown-diff-counts {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.shown-diff-lines {
+  overflow-x: auto;
+  border-top: 1px solid var(--line);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.shown-diff-hunk > .meta {
+  padding: 2px 8px;
+  background: var(--field);
+}
+.shown-diff-hunk table {
+  border-collapse: collapse;
+  width: 100%;
+}
+.shown-diff-hunk td {
+  padding: 0 4px;
+  white-space: pre;
+}
+.shown-diff-hunk td:nth-child(-n + 2) {
+  text-align: right;
+  user-select: none;
+}
+.shown-diff-hunk tr.added {
+  background: color-mix(in srgb, var(--success) 12%, transparent);
+}
+.shown-diff-hunk tr.removed {
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
 }
 
 /* Conduit Studio beside a bot's chat (components/StudioPanel.tsx). */

@@ -51,9 +51,11 @@ describe('chat Kanban tasks (desktop#553)', () => {
     expect(afterRead([task('a', 'done'), task('b', 'done')], new Set())).toEqual([])
   })
 
-  it('says how many are in progress and how many are blocked', () => {
-    expect(chatTasksLabel([task('a', 'running'), task('b', 'todo')])).toBe('Kanban: 2 in progress')
-    expect(chatTasksLabel([task('a', 'running'), task('b', 'blocked')])).toBe('Kanban: 1 in progress, 1 blocked')
+  it('counts running cards out of those shown, then the blocked ones (desktop issue 1245, as the phone)', () => {
+    expect(chatTasksLabel([task('a', 'running'), task('b', 'todo')])).toBe('Kanban · 1 of 2 running')
+    // Waiting and finished cards count toward the total, so the chat never reads as done while one waits.
+    expect(chatTasksLabel([task('a', 'ready'), task('b', 'done'), task('c', 'done')])).toBe('Kanban · 0 of 3 running')
+    expect(chatTasksLabel([task('a', 'running'), task('b', 'blocked')])).toBe('Kanban · 1 of 2 running · 1 blocked')
     expect(chatTasksLabel([task('a', 'blocked'), task('b', 'done')])).toBe('Kanban: 1 blocked')
     expect(chatTasksLabel([task('a', 'done')])).toBe('Kanban tasks finished')
   })

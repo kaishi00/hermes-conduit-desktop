@@ -116,10 +116,10 @@ export class Production extends EventEmitter {
   private watcher: FSWatcher | null = null
   private fileHash = new Map<string, [number, number, string]>()
   private hashing = new Set<string>()
-  /** Clip files whose read failed: how many times, and when to try again (sooner if the file changes). */
-  private unreadable = new Map<string, { n: number; at: number; mtime: number }>()
-  /** Clip scenes whose plan names no video file there (`id:file`), said once each. */
-  private missingClips = new Set<string>()
+  /** Clip files whose read failed: how many times, when to try again, and which generation of the file failed. */
+  private unreadable = new Map<string, { n: number; at: number; gen: string }>()
+  /** Clip scenes whose plan names no video file there: the file last said to be missing, per scene id. */
+  private missingClips = new Map<string, string>()
   private queue: string[] = []
   private job: { id: string; progress: number } | null = null
   private building: Record<string, { run: Promise<void> | null; again: boolean }> = {}
@@ -259,23 +259,23 @@ export class Production extends EventEmitter {
     }
   }
 
-  private musicFile(): string | null {
-    const m = this.plan().music
+  private musicFile(plan: Plan = this.plan()): string | null {
+    const m = plan.music
     if (!m) return null
     const f = isAbsolute(m) ? m : join(this.folder, m)
     return existsSync(f) ? f : null
   }
 
   /** The video file a clip scene shows, or null for a scene written in code. */
-  clipFile(id: string): string | null {
-    const f = this.plan().scenes.find(x => x.id === id)?.file
+  clipFile(id: string, plan: Plan = this.plan()): string | null {
+    const f = plan.scenes.find(x => x.id === id)?.file
     if (!f || !CLIP.test(f)) return null
     const abs = isAbsolute(f) ? f : join(this.folder, f)
     return existsSync(abs) ? abs : null
   }
 
-  private isClip(id: string | null | undefined): boolean {
-    return !!id && !!this.plan().scenes.find(x => x.id === id)?.file
+  private isClip(id: string | null | undefined, plan: Plan = this.plan()): boolean {
+    return !!id && !!plan.scenes.find(x => x.id === id)?.file
   }
 
   /** What the Stage loads for a scene: its player page for a clip, the agent's page for code. */
@@ -619,8 +619,10 @@ export class Production extends EventEmitter {
     const c = this.fileHash.get(f)
     if (c && c[0] === st.mtimeMs && c[1] === st.size) return c[2]
     if (this.hashing.has(f)) return null
+    // the file's generation: a replacement keeps neither its inode nor, on a preserved or coarse mtime, a new time
+    const gen = `${st.mtimeMs}:${st.size}:${st.ino}`
     const u = this.unreadable.get(f)
-    if (u && u.mtime === st.mtimeMs && Date.now() < u.at) return null
+    if (u && u.gen === gen && Date.now() < u.at) return null
     this.hashing.add(f)
     const h = createHash('sha1')
     createReadStream(f)
@@ -631,10 +633,10 @@ export class Production extends EventEmitter {
         this.hashing.delete(f)
         if (this.closed) return
         const prev = this.unreadable.get(f)
-        const n = prev && prev.mtime === st.mtimeMs ? prev.n + 1 : 1 // a new generation of the file starts over
+        const n = prev && prev.gen === gen ? prev.n + 1 : 1 // a new generation of the file starts over
         if (n === 1) this.log(`can't read ${basename(f)} yet: ${e.message}`)
         const wait = Math.min(60_000, 3000 * 2 ** (n - 1))
-        this.unreadable.set(f, { n, at: Date.now() + wait, mtime: st.mtimeMs })
+        this.unreadable.set(f, { n, at: Date.now() + wait, gen })
         setTimeout(() => !this.closed && this.rescan(), wait).unref?.()
       })
       .on('end', () => {
@@ -665,27 +667,28 @@ export class Production extends EventEmitter {
     }
   }
 
-  private hashes(): Record<string, string> {
-    const all = [...new Set([...this.plan().scenes.map(s => s.id), this.s.stage.scene].filter((x): x is string => !!x))]
+  private hashes(plan: Plan = this.plan()): Record<string, string> {
+    const all = [...new Set([...plan.scenes.map(s => s.id), this.s.stage.scene].filter((x): x is string => !!x))]
     const out: Record<string, string> = {}
     // a clip scene is its file at the production's frame size; its picture is the whole of it
     // a scene taken out of the plan says so again if it comes back still missing
-    for (const key of this.missingClips) {
-      const id = key.slice(0, key.indexOf(':'))
-      if (!all.includes(id) || !this.isClip(id)) this.missingClips.delete(key)
+    for (const id of [...this.missingClips.keys()]) {
+      if (!all.includes(id) || !this.isClip(id, plan)) this.missingClips.delete(id)
     }
-    for (const id of all.filter(x => this.isClip(x))) {
-      const f = this.clipFile(id)
-      // a plan naming a file that isn't there (or isn't a video) says so once, rather than the scene just never appearing
-      const named = this.plan().scenes.find(x => x.id === id)?.file
-      const key = `${id}:${named}`
-      if (!f && !this.missingClips.has(key)) this.log(`${id}: no video file at ${named}`)
-      if (!f) this.missingClips.add(key)
-      else this.missingClips.delete(key)
+    for (const id of all.filter(x => this.isClip(x, plan))) {
+      const f = this.clipFile(id, plan)
+      // a plan naming a file that isn't there (or isn't a video) says so once per file, rather than the scene just never appearing
+      const named = plan.scenes.find(x => x.id === id)?.file ?? ''
+      if (!f) {
+        if (this.missingClips.get(id) !== named) {
+          this.log(`${id}: no video file at ${named}`)
+          this.missingClips.set(id, named)
+        }
+      } else this.missingClips.delete(id)
       const h = f && this.clipSum(f)
       if (h) out[id] = this.clipVersion(h)
     }
-    const ids = all.filter(x => !this.isClip(x))
+    const ids = all.filter(x => !this.isClip(x, plan))
     if (!ids.length) return out
     // video and sound files are no part of a scene written in code: clips, takes, the music (a folder of generated takes would make every save hash gigabytes)
     const files = this.walk(this.folder)
@@ -711,14 +714,15 @@ export class Production extends EventEmitter {
     let changed = false
     this.media = this.walk(this.folder).filter(f => VIDEO_FILE.test(f) || SOURCE_AUDIO.test(f))
     void this.probeSources()
+    const plan = this.plan()
     // a new mix saved over the music file is a new Working Cut
-    const music = musicStamp(this.musicFile())
+    const music = musicStamp(this.musicFile(plan))
     if (this.musicSeen !== null && music !== this.musicSeen) {
       this.log('the music changed')
       void this.rebuild('working').catch(e => this.log('Working Cut failed: ' + (e as Error).message))
     }
     this.musicSeen = music
-    for (const [id, h] of Object.entries(this.hashes())) {
+    for (const [id, h] of Object.entries(this.hashes(plan))) {
       const sc = (this.s.scenes[id] ||= { id, hash: '', version: 0, renders: [], approved: null, error: null, versionAt: 0 })
       if (sc.hash !== h) {
         // a first version nobody has seen rendered yet just takes the newer files
@@ -734,9 +738,13 @@ export class Production extends EventEmitter {
     }
     // a clip dropped from the queue while its new file was read, whose bytes turned out the same, has a version but no
     // render and nothing changed to queue it again
-    for (const p of this.plan().scenes) {
+    for (const p of plan.scenes) {
       const sc = this.s.scenes[p.id]
-      if (this.isClip(p.id) && sc?.hash && !sc.error && !sc.renders.some(r => r.hash === sc.hash) && this.job?.id !== p.id && !this.queue.includes(p.id)) this.enqueue(p.id)
+      if (this.isClip(p.id, plan) && sc?.hash && !sc.error && !sc.renders.some(r => r.hash === sc.hash) && this.job?.id !== p.id && !this.queue.includes(p.id)) {
+        this.enqueue(p.id)
+        // the window draws the queue: a clip put back in it is news even when no version changed
+        changed = true
+      }
     }
     if (changed) this.push()
   }

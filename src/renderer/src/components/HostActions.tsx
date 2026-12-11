@@ -4,9 +4,11 @@ import { gateway } from '../gateway'
 import {
   CHECK_PATH,
   canUpdateHere,
+  claimRestartAsk,
   dismissRestart,
   dismissUpdate,
   hostBusy,
+  releaseRestartAsk,
   restartInProgress,
   startCheck,
   startRestart,
@@ -35,10 +37,16 @@ const request = (method: 'GET' | 'POST', path: string) =>
 export async function confirmGatewayRestart(host: string, confirm: (text: string, options: { confirm?: string }) => Promise<boolean> = ask) {
   // A restart or an update already under way: nothing to ask, as Settings' button is off then.
   if (hostBusy(host)) return
-  const text = `${t('Restart the gateway?')}\n\n${t(
-    "Hermes restarts its gateway process. Messaging channels, running sessions and any profiles that share this gateway reconnect once it's back."
-  )}`
-  if (await confirm(text, { confirm: t('Restart Gateway') })) void startRestart(host, request)
+  // Another window of this host already has the question up (desktop#1588): it asks once, for the app.
+  if (!claimRestartAsk(host)) return
+  try {
+    const text = `${t('Restart the gateway?')}\n\n${t(
+      "Hermes restarts its gateway process. Messaging channels, running sessions and any profiles that share this gateway reconnect once it's back."
+    )}`
+    if (await confirm(text, { confirm: t('Restart Gateway') })) void startRestart(host, request)
+  } finally {
+    releaseRestartAsk(host)
+  }
 }
 
 interface Row {

@@ -219,7 +219,7 @@ interface Props {
   /** Group Settings from a group chat's right-click menu: opens the room, then its settings. Left out where the host can't edit them. */
   onRoomSettings?: (room: Room) => void;
   /**
-   * Disband Group from a group chat's menu, left out where the host doesn't have `groups.disband`: the warning the
+   * Delete Group Chat (the host's `groups.disband`) from a group chat's menu, left out where the host doesn't have `groups.disband`: the warning the
    * confirmation shows, and the call that ends the room and reads the list again (it throws on a refusal).
    */
   roomDisband?: { warning: (room: Room) => Promise<string>; run: (room: Room) => Promise<void> };
@@ -379,7 +379,7 @@ export function BotsHome({
   /** A heading's menu: Rename…, Move Earlier and Later, Delete Category. */
   const [headingMenu, setHeadingMenu] = useState<{ name: string; x: number; y: number; fromRight?: boolean } | null>(null);
   const [managingCategories, setManagingCategories] = useState(false);
-  /** A group chat's menu: Group Settings, Category (`sub`: its items showing), Move Earlier and Later, Disband Group. */
+  /** A group chat's menu: Group Settings, Category (`sub`: its items showing), Move Earlier and Later, Delete Group Chat. */
   const [roomMenu, setRoomMenu] = useState<{ roomId: string; x: number; y: number; sub?: boolean } | null>(null);
   useEffect(() => {
     if (!menu && !headingMenu && !roomMenu) return;
@@ -760,12 +760,12 @@ export function BotsHome({
     try {
       const warning = await roomDisband.warning(room);
       if (!current()) return;
-      const title = t('Disband "{name}"?', { name: shownName });
-      if (!(await ask(`${title}\n\n${warning}`, { confirm: t("Disband"), destructive: true, signal: mine.stop.signal }))) return;
+      const title = t('Delete "{name}"?', { name: shownName });
+      if (!(await ask(`${title}\n\n${warning}`, { confirm: t("Delete"), destructive: true, signal: mine.stop.signal }))) return;
       if (!current()) return;
       await roomDisband.run(room);
     } catch (e) {
-      if (current()) setActionError(t("Couldn’t disband {name}: {error}", { name: shownName, error: e instanceof Error ? e.message : String(e) }));
+      if (current()) setActionError(t("Couldn’t delete {name}: {error}", { name: shownName, error: e instanceof Error ? e.message : String(e) }));
     } finally {
       if (disbanding.current === mine) disbanding.current = null;
     }
@@ -837,7 +837,7 @@ export function BotsHome({
     if (roomDisband) {
       end.push(
         <button key="disband" role="menuitem" data-room-menu="disband" className="danger" onClick={() => void disbandRoom(menuRoom)}>
-          {t("Disband Group")}
+          {t("Delete Group Chat")}
         </button>,
       );
     }

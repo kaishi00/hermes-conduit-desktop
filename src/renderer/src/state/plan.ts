@@ -109,6 +109,18 @@ export function planFromChecklist(steps: { text: string; state: 'done' | 'doing'
   }
 }
 
+/**
+ * The plan a chat's Tasks line shows, after the phone's refreshWorkPlan: an open workstream's checklist, ahead of
+ * Hermes' own todo list there, else the chat's todo plan. Resolved work keeps no checklist on its chat, since a step
+ * left doing would read as still under way.
+ */
+export function chatPlan(
+  work: { closed: boolean; checklist: { text: string; state: 'done' | 'doing' | 'todo' }[] } | undefined,
+  transcript: Plan | null | undefined
+): Plan | null | undefined {
+  return (work && !work.closed && planFromChecklist(work.checklist)) || transcript
+}
+
 const open = (item: PlanItem) => item.status === 'pending' || item.status === 'in_progress'
 
 export const isFinished = (plan: Plan) => plan.items.length > 0 && !plan.items.some(open)

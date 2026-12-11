@@ -135,6 +135,8 @@ import {
   notificationsEnabled,
   requestNotification,
   setNotificationsEnabled,
+  showNotification,
+  showSpec,
   placedNotification,
   turnNotification,
   TurnReplies,
@@ -166,7 +168,7 @@ import { useReplySpeeds } from './state/useReplySpeeds'
 import type { TaskFocus } from './components/KanbanBoard'
 import { ControlDock } from './components/ControlDock'
 import { useAgents } from './state/useAgents'
-import { planFromChecklist } from './state/plan'
+import { chatPlan } from './state/plan'
 import { BotEditor } from './components/BotEditor'
 import { TakeoverSettings } from './components/TakeoverSettings'
 import { ConnectionActionsContext } from './components/ConnectionCardView'
@@ -1578,9 +1580,10 @@ function Shell({
   useEffect(() => {
     if (resolvedChatOpen) readResolvedForChat()
   }, [resolvedChatOpen, readResolvedForChat])
-  // A workstream's checklist is its chat's plan, ahead of Hermes' own todo list there.
-  const workChecklist = workItem?.checklist
-  const shownPlan = useMemo(() => (workChecklist?.length ? planFromChecklist(workChecklist) : transcriptPlan), [workChecklist, transcriptPlan])
+  /** The open bot's workstream whose chat this is, on its open list. */
+  const workstreamOf = (sessionId: string) => work.snapshot?.items.find(item => item.kind === 'workstream' && item.sessionId === sessionId)
+  // An open workstream's checklist is its chat's plan, ahead of Hermes' own todo list there.
+  const shownPlan = useMemo(() => chatPlan(openWorkItem, transcriptPlan), [openWorkItem, transcriptPlan])
   const delegates = useAgents(chat.liveId, connected, running)
   const chatTasks = useChatTasks(chat.storedId ?? chat.liveId, selected.profile, connected, running)
   const replySpeeds = useReplySpeeds(chat.storedId ?? chat.liveId, selected.profile, connected, running)
@@ -3213,7 +3216,7 @@ function Shell({
     const storedIds = chatIdsOf(sessionId, chats.current.get(sessionId)?.storedId, waitingRowsRef.current)
     const where = await window.conduit.chatWindowOf(sessionId, false, storedIds)
     if (where === 'watching' || where === 'open') return
-    const n = new Notification(spec.title, { body: spec.body, tag: spec.tag, silent: false })
+    const n = showSpec(spec)
     n.onclick = async () => {
       // A chat in a window of its own opens there.
       if (await window.conduit.chatWindowOf(sessionId, true, storedIds)) return
@@ -3610,6 +3613,7 @@ function Shell({
       // Said aloud, or shown when this computer has no voice to say it with: an answered test always confirms itself.
       const line = testCallSpokenLine(call.name || 'Hermes')
       const show = () => {
+        // Not showNotification: it answers the ring the user just took, so it asks for no attention.
         if (typeof Notification !== 'undefined') new Notification(t('Try a test call'), { body: line, tag: `test-${call.id}` })
       }
       if (computerCanSpeak()) void speakOnComputer(line).done.catch(show)
@@ -3639,7 +3643,7 @@ function Shell({
     if (!missed) declineOnHost(call)
     else if (call.reportsMiss) declineOnHost(call, 'missed')
     if (missed && notificationsEnabled() && typeof Notification !== 'undefined')
-      new Notification(call.name ? t('Missed call from {name}', { name: call.name }) : t('Missed call from Hermes'), {
+      showNotification(call.name ? t('Missed call from {name}', { name: call.name }) : t('Missed call from Hermes'), {
         body: call.body || call.reason,
         tag: `missed-${call.id}`
       }).onclick = () => {
@@ -3692,7 +3696,7 @@ function Shell({
       const invite = roomInvites.invites.find(i => i.id === id)
       if (!invite) continue
       const spec = inviteNotification(invite)
-      const n = new Notification(spec.title, { body: spec.body, tag: spec.tag, silent: false })
+      const n = showSpec(spec)
       n.onclick = () => {
         window.conduit.window.show()
         setOpenInvite(id)
@@ -3707,7 +3711,7 @@ function Shell({
       askedAbout.current.add(item.prompt.id)
       if (document.hasFocus() || !notificationsEnabled() || typeof Notification === 'undefined') continue
       const spec = askNotification(item.prompt, askerLine(item.prompt))
-      const n = new Notification(spec.title, { body: spec.body, tag: spec.tag, silent: false })
+      const n = showSpec(spec)
       n.onclick = () => window.conduit.window.show()
     }
   }, [presented.waiting])
@@ -4439,6 +4443,7 @@ function Shell({
                       setSelected({ id: workBeside.id, profile: workBeside.profile, title: workBeside.title })
                     }}
                     onMoved={() => setProjectsChanged(n => n + 1)}
+                    work={workstreamOf(workBeside.id)}
                   />
                 ) : null,
                 workPanelUp ? (
@@ -4498,6 +4503,7 @@ function Shell({
                 onClose={() => setBeside(null)}
                 onOpenInWindow={() => void popOut(beside)}
                 onMoved={() => setProjectsChanged(n => n + 1)}
+                work={(beside.profile ?? 'default') === (selected.profile ?? 'default') ? workstreamOf(beside.id) : undefined}
               />
             ) : null}
             </PanelPresence>
