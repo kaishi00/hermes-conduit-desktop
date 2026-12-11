@@ -894,6 +894,10 @@ describe('Hermes bots through their plugin', () => {
     // a reference that isn't on the shelf, two beats with one id: refused, the Board kept
     expect(await hp.call('board', { beats: [{ id: 'x', title: 'X', refs: ['Nope'] }] })).toMatchObject({ ok: false })
     expect(await hp.call('board', { beats: [{ id: 'a', title: 'A' }, { id: 'a', title: 'B' }] })).toMatchObject({ ok: false })
+    // too long is refused, saying what, never cut short
+    expect(await hp.call('board', { beats: [{ id: 'a', title: 't'.repeat(121) }] })).toMatchObject({ ok: false, message: expect.stringContaining('title at most 120') })
+    expect(await hp.call('board', { beats: [{ id: 'a', title: 'A', refs: Array.from({ length: 13 }, () => 'Mug photo') }] })).toMatchObject({ ok: false, message: expect.stringContaining('at most 12 shelf slots') })
+    expect(await hp.call('board', { beats: [{ id: 'a', title: 'A', what: 'w'.repeat(2001) }] })).toMatchObject({ ok: false })
     expect(p.board()).toHaveLength(2)
     const ch = await p.addChange({ where: 'board', beat: 'open', text: 'Slower, and warmer light' })
     expect(ch.beat).toEqual({ id: 'open', title: 'Hands on clay' })

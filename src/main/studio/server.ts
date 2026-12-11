@@ -176,7 +176,7 @@ export const STUDIO_TOOLS = [
   {
     name: 'studio_board',
     description:
-      "Read the Board, or lay it out: the film's beats in order, each { id, title, what (what happens, or the line said), refs (shelf slots it follows: a reference, a product photo, a style frame), scene (the plan's scene that makes it, once there is one) }. Useful, never required: lay it out when the person wants to plan before making, and keep each beat's scene in step as you build.",
+      "Read the Board, or lay it out: the film's beats in order, each { id, title, what (what happens, or the line said), refs (shelf slots it follows: a reference, a product photo, a style frame), scene (the plan's scene that makes it, once there is one) }, at most 200 beats, each id and scene at most 64 characters, title 120, what 2000, refs 12. Useful, never required: lay it out when the person wants to plan before making, and keep each beat's scene in step as you build.",
     inputSchema: {
       type: 'object',
       properties: {
