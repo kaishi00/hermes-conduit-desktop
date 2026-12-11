@@ -12,7 +12,7 @@ import { STUDIO_FPS, cutFileUrl, itemAt, type ChangeKind, type CutState, type St
 import { t } from '@shared/i18n'
 import { cutOf, host } from './api'
 import { KindSwitch } from './KindSwitch'
-import { stripSpans, tickStep } from './layout'
+import { stripSpans, stripThumbs, tickStep } from './layout'
 import { Sources } from './Sources'
 
 export interface CutFocus {
@@ -336,7 +336,7 @@ export function Cut({ v, to, detail, focus, onStage }: { v: StudioView; to: stri
             const span = spans[i]
             const w = ((span.to - span.from) / total) * stripPx
             // at most about 24 frames across the whole strip: each is a video element seeking the Cut file
-            const thumbs = src ? Math.max(1, Math.min(8, Math.round(w / Math.max(96, stripPx / 24)))) : 0
+            const thumbs = src ? stripThumbs(w, stripPx) : 0
             const s = v.scenes[it.id]
             const behind = pick === 'working' && !!s && s.hash !== it.hash
             const broken = behind && !!s?.error
