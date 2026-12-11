@@ -48,7 +48,7 @@ import {
   type Track
 } from '../../shared/studio'
 import { assemble, clipFrames, conform, contactSheet, frameOf, musicStamp, peaks, probeFrames, probeRate, probeSeconds, type Tools } from './media'
-import { AUDIO_FILE as SOURCE_AUDIO, VIDEO_FILE, absOf, hasTranscript, listSources, planPath, readCopies, readTranscript, writeCopies, writeTranscript } from './sources'
+import { AUDIO_FILE as SOURCE_AUDIO, FOLDS_CASE, VIDEO_FILE, absOf, hasTranscript, listSources, planPath, readCopies, readTranscript, samePath, writeCopies, writeTranscript } from './sources'
 
 export const DATA_DIR = '.conduit-studio'
 
@@ -116,6 +116,8 @@ export interface ProductionDeps {
   person?: string
   /** The Stage's player page for a clip scene (served by Studio's local server). */
   clipPage?: (production: string, scene: string) => string
+  /** Whether the file system ignores case in paths (tests set it; else Windows and the Mac do). */
+  foldCase?: boolean
 }
 
 export class Production extends EventEmitter {
@@ -167,6 +169,10 @@ export class Production extends EventEmitter {
   }
   private get person(): string {
     return this.deps.person || 'the person directing'
+  }
+  /** Whether two paths name the same source, folded where the file system ignores case. */
+  private get folds(): boolean {
+    return this.deps.foldCase ?? FOLDS_CASE
   }
 
   // ---- state on disk
@@ -415,7 +421,8 @@ export class Production extends EventEmitter {
         const l = this.lengths.get(abs)
         return l && l.stamp === this.stampOf(abs) ? (l.rate ?? null) : null
       },
-      copies: new Map(Object.entries(readCopies(this.data)).map(([c, of]) => [absOf(this.folder, c), absOf(this.folder, of)]))
+      copies: new Map(Object.entries(readCopies(this.data, this.folds)).map(([c, of]) => [absOf(this.folder, c), absOf(this.folder, of)])),
+      foldCase: this.folds
     })
   }
 
@@ -425,7 +432,10 @@ export class Production extends EventEmitter {
    */
   markCopies(marks: unknown, o: { files: boolean; by: string }): void {
     if (!Array.isArray(marks) || !marks.length || marks.length > 500) throw new Error('copies is a list of { file, of } (at most 500): file is a copy of of; of null unmarks it')
-    const copies = readCopies(this.data)
+    const fold = this.folds
+    const copies = readCopies(this.data, fold)
+    /** The key a path is kept under, however its case is spelled. */
+    const keyOf = (p: string) => Object.keys(copies).find(k => samePath(k, p, fold))
     const name = (v: unknown, what: string) => {
       if (typeof v !== 'string' || !v.trim()) throw new Error(`${what} names a source as sources lists it`)
       return planPath(this.folder, this.sourceFile(v, o.files))
@@ -434,16 +444,23 @@ export class Production extends EventEmitter {
       const m = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
       const file = name(m.file, `copy ${n + 1}: file`)
       if (m.of === null) {
-        delete copies[file]
+        const k = keyOf(file)
+        if (k !== undefined) delete copies[k]
         continue
       }
       let of = name(m.of, `copy ${n + 1}: of`)
       // a copy of a copy is a copy of the file kept
-      for (let i = 0; copies[of] && i < 20; i++) of = copies[of]
-      if (of === file) throw new Error(`copy ${n + 1}: ${file} can't be a copy of itself`)
+      for (let i = 0; i < 20; i++) {
+        const k = keyOf(of)
+        if (k === undefined) break
+        of = copies[k]
+      }
+      if (samePath(of, file, fold)) throw new Error(`copy ${n + 1}: ${file} can't be a copy of itself`)
+      const old = keyOf(file)
+      if (old !== undefined) delete copies[old]
       copies[file] = of
       // what pointed at this file as the one kept now points at the one it copies
-      for (const [k, v] of Object.entries(copies)) if (v === file) copies[k] = of
+      for (const [k, v] of Object.entries(copies)) if (samePath(v, file, fold)) copies[k] = of
     }
     writeCopies(this.data, copies)
     this.log(`${o.by} marked ${marks.length} source${marks.length === 1 ? '' : 's'} as copies`)
@@ -1198,8 +1215,10 @@ export class Production extends EventEmitter {
     const id = typeof a.cut === 'string' && a.cut.trim() ? a.cut.trim() : 'working'
     const pass = this.s.passes.find(p => p.id === id || p.name === id)
     const c = pass ?? this.cutById(id)
-    if (!c) throw new Error(`no Cut called ${id}: working, approved, or a saved pass by its name`)
     const name = this.cutName(pass ? pass.id : id)
+    // a Working or Approved Cut that isn't made yet isn't an unknown name: it just isn't assembled
+    if (!c && (id === 'working' || id === 'approved')) throw new Error(`${name} isn't assembled yet`)
+    if (!c) throw new Error(`no Cut called ${id}: working, approved, or a saved pass by its name`)
     const tools = this.deps.tools()
     if (!tools) throw new Error('Studio needs FFmpeg for that')
     if (!c.file || !c.frames || !c.starts) throw new Error(`${name} isn't assembled yet`)
@@ -1696,7 +1715,7 @@ export class Production extends EventEmitter {
         scene: n.scene,
         scene_version_seen: n.sceneVersion,
         time_s: n.t,
-        frame: n.t != null ? Math.round(n.t * (n.fps ?? this.fps())) : undefined,
+        frame: n.t != null ? Math.round(n.t * (n.fps ?? STUDIO_FPS)) : undefined,
         track: n.track,
         cut_frames: n.cutFrames,
         ...(n.cutFrames ? { cut_fps: n.fps ?? STUDIO_FPS } : {}),
