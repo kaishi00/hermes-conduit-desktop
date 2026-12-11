@@ -47,6 +47,7 @@ import { useTranscriptValue } from '../state/transcriptStore'
 import { useChatOnScreen } from '../state/chatOnScreen'
 import type { QuoteRequest } from '../state/quote'
 import { PlanDock } from './PlanDock'
+import { chatPlan } from '../state/plan'
 import { BackgroundWorkDock } from './BackgroundWorkDock'
 import { ControlDock } from './ControlDock'
 import { ChatQueueDock } from './ChatQueueDock'
@@ -365,8 +366,11 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
     setPanelOpen(kept)
   }, [panelBot])
   // The bot's work: a Bot Chat offers it, and a workstream's chat shows its status and its way back to the bot.
-  const work = useWork(profile, connected, botChat || panelOpen === 'work')
+  // A workstream's chat reads it every few seconds too, so its Tasks line follows its checklist (desktop issue 1457).
+  const [workstreamChat, setWorkstreamChat] = useState(false)
+  const work = useWork(profile, connected, botChat || panelOpen === 'work' || workstreamChat)
   const openWorkItem = chatId ? work.snapshot?.items.find(item => item.kind === 'workstream' && item.sessionId === chatId) : undefined
+  useEffect(() => setWorkstreamChat(!!openWorkItem), [openWorkItem])
   const workItem: WorkItem | undefined = openWorkItem ?? (chatId ? work.resolved?.find(item => item.kind === 'workstream' && item.sessionId === chatId) : undefined)
   const readResolvedWork = work.readResolved
   // A Bot Chat names resolved work too, and a workstream's chat may be resolved: the Resolved page has them.
@@ -944,7 +948,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
           bots={roster.bots}
           onTasksChanged={() => void chatTasks.refresh()}
         />
-        <PlanDock plan={plan} running={running} chatKey={request.id} />
+        <PlanDock plan={chatPlan(openWorkItem, plan)} running={running} chatKey={request.id} />
         {takeover ? (
           <div className="takeover-offer" role="status">
             <span>{openElsewhereMessage(owner(takeover.surface))}</span>

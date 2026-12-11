@@ -45,6 +45,7 @@ import {
   openConnection,
   showConnection,
   fromHistory,
+  planFromRows,
   missingToolIds,
   toolArgs,
   toolAnswers,
@@ -291,7 +292,7 @@ function resumedTranscript(result: ResumeResult, rows: HistoryRow[] | null, tooL
     running: result.running === true,
     // A running chat joined partway still has a turn boundary: its resumed rows.
     turnFrom: result.running === true ? items.length : undefined,
-    plan: parsePlan(result.todo_state)
+    plan: planFromRows(rows ?? result.messages ?? []) ?? parsePlan(result.todo_state)
   }
   return rows ? attachBoards(state, toolAnswers({ messages: rows }), toolArgs({ messages: rows }), toolNames({ messages: rows })) : state
 }
