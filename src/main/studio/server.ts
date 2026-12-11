@@ -34,6 +34,9 @@ export interface AgentInfo {
   machine?: string
   /** A production id named in the agent's MCP config. */
   production?: string
+  /** A Hermes bot's dashboard and profile: it calls from there through the plugin's conduit_studio tool (hermes.ts). */
+  host?: string
+  profile?: string
 }
 
 export interface StudioHub {
@@ -42,6 +45,10 @@ export interface StudioHub {
   forAgent(info: AgentInfo): Production | undefined
   /** Starts a production in the agent's folder, which shows in the person's Studio at once. */
   start(folder: string, title?: string): Production
+  /** The production the person named this way, open or known. */
+  byTitle(title: string): Production | undefined
+  /** Starts a production for an agent with no folder on this computer (a Hermes bot), in Studio's home folder. */
+  startRemote(title: string): Production
 }
 
 const PROTOCOL = '2025-06-18'
@@ -116,6 +123,35 @@ export const STUDIO_TOOLS = [
     }
   },
   { name: 'studio_status', description: 'Tell the person in one line what you are doing now.', inputSchema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] } },
+  {
+    name: 'studio_plan',
+    description:
+      'Read the Cut\'s plan, or change it: scenes in order, each a scene written in code (just its id) or a clip, from the shelf (asset: its slot, optionally version) or a file in this folder, with in and out frames at 30 fps and a crossfade from the scene before; music is a shelf audio slot or a file, or null. The plan keeps the exact version it names, so a newer version on the shelf never replaces one silently.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        scenes: {
+          type: 'array',
+          description: 'the whole plan, replacing it',
+          items: {
+            type: 'object',
+            properties: {
+              id: { type: 'string' },
+              asset: { type: 'string', description: 'a shelf clip, by slot' },
+              version: { type: 'number' },
+              file: { type: 'string', description: 'a clip in this folder' },
+              in: { type: 'number', description: 'first frame' },
+              out: { type: 'number', description: 'frame after the last' },
+              xfadeIn: { type: 'number', description: 'crossfade from the scene before, in frames' }
+            },
+            required: ['id']
+          }
+        },
+        music: { type: ['string', 'null'], description: 'a shelf audio slot or a file in this folder; null for none' },
+        page: { type: 'string', description: 'the scene page\'s address (your dev server)' }
+      }
+    }
+  },
   {
     name: 'studio_kit',
     description: `Write the Studio scene hook (${KIT_FILE}) into your project, so the Stage can play, seek and point at your scene and Studio can render it. Call attachStudio({ dur, seek, tl }) once the timeline exists; seek(t) must draw exactly the frame at t seconds.`,
@@ -261,6 +297,8 @@ export class StudioServer {
   }
 
   private agentKey(p: Production, info: AgentInfo): string {
+    // a bot is one agent whichever of its chats calls (its session changes with each chat and after a compression)
+    if (info.kind === 'hermes') return `${p.id}:hermes:${info.host ?? ''}:${info.profile ?? ''}`
     return `${p.id}:${info.sessionId ?? `${info.pid ?? ''}:${info.cwd ?? ''}:${info.name ?? ''}`}`
   }
 
@@ -268,7 +306,8 @@ export class StudioServer {
   private ensure(p: Production, info: AgentInfo, force = false): string {
     const k = this.agentKey(p, info)
     let id = this.joined.get(k)
-    if (force || !id || !p.touch(id)) {
+    // a bot calling from another chat than before: its pokes go to that chat from now on
+    if (force || !id || !p.touch(id) || (info.kind === 'hermes' && info.sessionId && p.agentById(id)?.sessionId !== info.sessionId)) {
       const kind: AgentKind = info.kind ?? (info.socket || info.sessionId ? 'claude-code' : 'mcp')
       id = p.join({ ...info, kind, name: info.name || (kind === 'claude-code' ? 'Claude' : 'Agent') }).id
       this.joined.set(k, id)
@@ -277,17 +316,45 @@ export class StudioServer {
   }
 
   async call(name: string, a: Record<string, unknown>, info: AgentInfo): Promise<Out> {
+    return (await this.callFor(name, a, info)).out
+  }
+
+  /** The production an agent's call went to, a Hermes bot's (no folder here: it names one or starts one) or a local agent's (by its folder). */
+  private productionFor(name: string, a: Record<string, unknown>, info: AgentInfo): Production {
+    const str = (k: string) => (typeof a[k] === 'string' && (a[k] as string).trim() ? (a[k] as string).trim() : undefined)
+    if (info.kind === 'hermes') {
+      const named = str('production') ?? (a.start === true ? str('title') : undefined)
+      let p = named ? this.hub.byTitle(named) : this.hub.forAgent(info)
+      if (!p && name === 'studio_join' && a.start === true) p = this.hub.startRemote(str('title') ?? named ?? 'New production')
+      if (!p)
+        throw new Error(
+          named
+            ? `No Conduit Studio production is called "${named}". Join with start=true and that title to start it, or ask the person which one.`
+            : 'No Conduit Studio production is open. Join with start=true and a title to start one when the person asks you to, or ask them to open one in Studio.'
+        )
+      return p
+    }
     const cwd0 = info.cwd && isAbsolute(info.cwd) ? info.cwd : null
     let p = info.production ? this.hub.byId(info.production) : this.hub.forAgent(info)
     const near = p && cwd0 && !relative(p.folder, cwd0).startsWith('..')
-    if (name === 'studio_join' && a.start === true && cwd0 && !near) p = this.hub.start(cwd0, typeof a.title === 'string' ? a.title : undefined)
+    if (name === 'studio_join' && a.start === true && cwd0 && !near) p = this.hub.start(cwd0, str('title'))
     if (!p) throw new Error('No Conduit Studio production is open for this folder. Call studio_join with start=true to start one here, or ask the person to open the folder in Conduit Studio.')
+    return p
+  }
+
+  async callFor(name: string, a: Record<string, unknown>, info: AgentInfo): Promise<{ production: Production; out: Out }> {
+    const p = this.productionFor(name, a, info)
+    return { production: p, out: await this.run(p, name, a, info) }
+  }
+
+  private async run(p: Production, name: string, a: Record<string, unknown>, info: AgentInfo): Promise<Out> {
+    const remote = info.kind === 'hermes'
     const agent = this.ensure(p, info, name === 'studio_join')
-    const cwd = info.cwd && isAbsolute(info.cwd) ? info.cwd : p.folder
+    const cwd = !remote && info.cwd && isAbsolute(info.cwd) ? info.cwd : p.folder
     const str = (k: string) => (typeof a[k] === 'string' ? (a[k] as string) : undefined)
     switch (name) {
       case 'studio_join':
-        return { production: p.title, folder: p.folder, you: agent, brief: p.brief() }
+        return remote ? { production: p.title, you: agent, brief: p.brief(true) } : { production: p.title, folder: p.folder, you: agent, brief: p.brief() }
       case 'studio_notes':
         return p.openNotes(agent) as unknown as Out
       case 'studio_ack': {
@@ -313,8 +380,10 @@ export class StudioServer {
       }
       case 'studio_fetch': {
         const e = p.pickAsset(str('slot') ?? '', typeof a.version === 'number' ? a.version : undefined)
-        if (!e) throw new Error(`nothing on the shelf called ${str('slot')}; studio_find lists what is there`)
+        if (!e) throw new Error(`nothing on the shelf called ${str('slot')}; ${remote ? 'find' : 'studio_find'} lists what is there`)
         const fileName = `${(e.slot || e.title).replace(/[^\w.-]+/g, '-').toLowerCase()}${extname(e.file)}`
+        // a bot elsewhere gets the bytes through its plugin (hermes.ts uploads `upload`); never a path on this computer
+        if (remote) return { upload: e.file, file: fileName, title: e.title, version: e.version, approved: e.approved }
         const dest = resolve(cwd, str('dest') ?? (existsSync(join(cwd, 'public')) ? join('public', fileName) : fileName))
         const inside = relative(cwd, dest)
         if (inside.startsWith('..') || isAbsolute(inside)) throw new Error('dest must be inside your project folder')
@@ -325,7 +394,11 @@ export class StudioServer {
       case 'studio_status':
         p.setStatus(agent, (str('text') ?? '').slice(0, 200))
         return { ok: true }
+      case 'studio_plan':
+        if (a.scenes !== undefined || a.music !== undefined || a.page !== undefined) p.setPlanFrom(a, { files: !remote, by: p.touch(agent)?.name ?? 'an agent' })
+        return p.planView() as unknown as Out
       case 'studio_kit': {
+        if (remote) throw new Error('Scenes written in code need an agent on the person\'s computer for now: publish clips and lay them out with plan.')
         const dest = resolve(cwd, str('dest') ?? join('src', KIT_FILE))
         const inside = relative(cwd, dest)
         if (inside.startsWith('..') || isAbsolute(inside)) throw new Error('dest must be inside your project folder')

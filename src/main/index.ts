@@ -75,7 +75,7 @@ import { createChatWindow } from './chatWindows'
 import { LIVE_CALL_WINDOW_ID, dockedFrameHost, onTopKey, openedChatWindow } from '../shared/chatWindows'
 import { keepOnTop } from './chatWindowsOnTop'
 import { ScreenWindowSet } from './screenWindowSet'
-import { onStudioAsksSettings, openStudioWindow, startStudio, stopStudio } from './studio'
+import { onStudioAsksSettings, openStudioWindow, setStudioHermes, startStudio, stopStudio } from './studio'
 import { createScreenWindow } from './screenWindows'
 import { installSharedBrowser } from './sharedBrowserApp'
 import { keepWindowPlace, openingPlace, placeNow, saveWindowPlaces } from './windowPlaces'
@@ -692,6 +692,11 @@ const screenWindows: ScreenWindowSet<BrowserWindow> = new ScreenWindowSet(
 function chatWindowDashboards(): string[] {
   return shownHost ? [shownHost, ...keptHosts.wanted(shownHost)] : []
 }
+// Hermes bots reach Conduit Studio through their plugin on every dashboard Conduit is connected to (studio/hermes.ts).
+setStudioHermes({
+  hosts: () => chatWindowDashboards(),
+  link: host => (host === shownHost ? connection : keptHosts.connection(host))
+})
 /** Closes the chat windows on a dashboard no longer on screen or kept beside it. */
 function closeStrandedChatWindows(): void {
   const open = chatWindowDashboards()
