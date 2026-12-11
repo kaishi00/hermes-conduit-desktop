@@ -69,6 +69,7 @@ import { promptText, releaseHeldImages, titlePreview, uploadAttachments, type St
 import { voicePromptText, type SendExtras } from './voice'
 import type { Attachment } from './text'
 import { mcpReloadFailure, reloadAsked, reloadMcp, reloadSkills } from './reload'
+import { undoChat, undoCount, undoTarget } from './undo'
 import { catalogChanged } from './useCommands'
 import { helpText, parseSlashCommand, parseSlashResult, wantsDispatch, type SlashCommand, type SlashResult } from './slash'
 import { t } from '../../../shared/i18n'
@@ -1727,6 +1728,39 @@ export function useChat(storedId: string | null, profile: string | undefined, se
             if (unavailable) output(unavailable)
             else failed(e)
             return done
+          }
+        }
+      }
+
+      // `/undo [N]` (Edit and resend, and a typed one) and `/retry`: never through slash.exec, which the
+      // session authority refuses for an app's chat (`unsupported_command`, issue 1619), but through its
+      // own `session.undo` — one user turn per call, as Hermes' clients run both.
+      if (name === 'undo' || name === 'retry') {
+        const retry = name === 'retry'
+        const turns = retry ? (arg.trim() ? null : 1) : undoCount(arg)
+        const back = turns === null ? null : undoTarget(transcriptRef.current.items, turns)
+        if (turns !== null && back) {
+          try {
+            const answer = await undoChat(gateway.rpc, sid, profile, turns, back.text, retry ? 'retry' : 'undo')
+            await reloadHistory()
+            if (!answer.removed) {
+              output(retry ? t('Nothing to retry.') : t('Nothing to undo.'))
+              return done
+            }
+            // Retry sends the same words again, as Hermes' own /retry does; Edit hands them to the composer.
+            if (retry) {
+              await send(answer.message, [], answer.message)
+              return done
+            }
+            return { kind: 'prefill', text: answer.message, created }
+          } catch (e) {
+            // Only a gateway without the call takes it through slash.exec.
+            if (!isMissingMethod(e)) {
+              // An earlier call of the same `/undo N` may have landed: the chat is read again, so it draws what Hermes kept.
+              await reloadHistory().catch(() => undefined)
+              failed(e)
+              return done
+            }
           }
         }
       }

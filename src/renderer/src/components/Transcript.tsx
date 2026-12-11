@@ -8,7 +8,7 @@ import { PagePreview, ReplyPage } from './PagePreview'
 import { baseName, namesHostFile, type Attachment } from '../state/text'
 import { displayName } from '../state/attachments'
 import type { PendingRequest } from '@shared/ipc'
-import { TAPBACKS, runningTurnStart, type Reaction, type ToolItem, type TranscriptItem, type TranscriptState } from '../state/transcript'
+import { editTurns, TAPBACKS, runningTurnStart, type Reaction, type ToolItem, type TranscriptItem, type TranscriptState } from '../state/transcript'
 import { useTranscript, type TranscriptStore } from '../state/transcriptStore'
 import type { DelegationEntry } from '../state/timeline'
 import { ExpiredClarifyCard, RequestCard } from './RequestCard'
@@ -1696,9 +1696,8 @@ export function Transcript({
   // Edit and resend on a message of yours with only words, which /undo can give back.
   const actions = useMemo(() => {
     const retryKey = new Set<string>()
-    const editTurns = new Map<string, number>()
     let followUpKey: string | undefined
-    if (!onCommand || state.running) return { retryKey, editTurns, followUpKey }
+    if (!onCommand || state.running) return { retryKey, editTurns: new Map<string, number>(), followUpKey }
     const items = state.items
     // Nothing sent since the last turn's last board: a follow-up asks the next question.
     // A steer is part of the turn it steers, so the walk goes past it.
@@ -1713,14 +1712,7 @@ export function Transcript({
     const lastUser = items.findLastIndex(i => i.kind === 'user')
     const lastReply = items.findLastIndex(i => i.kind === 'assistant')
     if (lastReply > lastUser && lastUser >= 0) retryKey.add(items[lastReply]!.key)
-    let turns = 0
-    for (let i = items.length - 1; i >= 0; i--) {
-      const item = items[i]!
-      if (item.kind !== 'user' || item.pending) continue
-      turns++
-      if (!item.attachments?.length) editTurns.set(item.key, turns)
-    }
-    return { retryKey, editTurns, followUpKey }
+    return { retryKey, editTurns: editTurns(items), followUpKey }
   }, [state, onCommand])
 
   const retry = async () => {
