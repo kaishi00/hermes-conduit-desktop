@@ -45,6 +45,10 @@ describe('Pulse looks', () => {
         { text: 'Pay rent', item: 41, mark: null }
       ]
     })
+    // A line that isn't text is skipped without moving the others' items.
+    expect(parseLook({ shape: 'brief', facts: { open: [null, 'Call the bank'], open_items: [12, 40] } })?.body).toMatchObject({
+      open: [{ text: 'Call the bank', item: 40, mark: null }]
+    })
   })
   it('keeps at most two actions, one of each, with what they need', () => {
     const look = parseLook({
