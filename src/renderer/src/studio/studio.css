@@ -319,6 +319,8 @@ button.ghost.pressed {
   top: 8px;
   right: 8px;
   padding: 3px 12px;
+  /* the code scrolls under it; a ring of the box's color keeps the button clear of the text */
+  box-shadow: 0 0 0 6px var(--code-bg);
 }
 .codex {
   margin-top: 10px;
@@ -894,6 +896,11 @@ button.ghost.pressed {
 }
 .ended .chip {
   padding-right: 3px;
+  max-width: 100%;
+}
+.ended .chip .name {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .ended .x {
   font-size: 15px;
