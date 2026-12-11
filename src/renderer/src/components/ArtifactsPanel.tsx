@@ -661,8 +661,11 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
   useEffect(() => readSaved(), [readSaved])
   // The dashboard, profile and chats on screen now, for a save or a download that answers after a switch: comparing
   // the chats too, a chat-to-chat move counts, and the note lands in neither panel.
+  // The saved sets belong to the dashboard and profile, not the chats: a chat move alone leaves them unread.
+  const shownStoreNow = useRef('')
+  shownStoreNow.current = `${here ?? ''}\u0000${profile ?? ''}`
   const shownNow = useRef('')
-  shownNow.current = `${here ?? ''}\u0000${profile ?? ''}\u0000${ids}`
+  shownNow.current = `${shownStoreNow.current}\u0000${ids}`
 
   const elsewhere = (item: ArtifactItem): KeptArtifact | null => ('dashboard' in item && typeof item.dashboard === 'string' ? (item as KeptArtifact) : null)
   // Edit asks the plugin of the profile on screen whether it serves the workspace routes; another profile's row has a
@@ -769,20 +772,29 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
     // A save or removal that answers once another dashboard, profile or chat shows leaves that one's
     // Saved sets alone: they're read for it already, and its fence must not lose to this one.
     const shown = shownNow.current
+    const store = shownStoreNow.current
     const stillShown = () => shownNow.current === shown
     try {
       const pin = savedById.get(item.id)
       if (pin) {
         // Removed from the store that holds the pin, whichever store's row showed it.
-        const store = pin.storeProfile
-        await gateway.http('DELETE', unpinPath(item, store ?? profile), undefined, 20_000)
-        if (!stillShown()) return
-        if (store) setOtherPins(current => ({ ...current, [store]: (current[store] ?? []).filter(i => i.id !== item.id) }))
+        const owner = pin.storeProfile
+        await gateway.http('DELETE', unpinPath(item, owner ?? profile), undefined, 20_000)
+        if (!stillShown()) {
+          // Only the chats moved: the store holds the removal, so its saved sets are read again (desktop#1626).
+          if (shownStoreNow.current === store) readSaved()
+          return
+        }
+        if (owner) setOtherPins(current => ({ ...current, [owner]: (current[owner] ?? []).filter(i => i.id !== item.id) }))
         else setSaved(current => (Array.isArray(current) ? current.filter(i => i.id !== item.id) : current))
       } else {
         // Saved in the profile its store reads. Saving copies the file on the host, which takes a moment for a large one.
         await gateway.http('POST', pinsPath(item.storeProfile ?? profile), pinBody(item), 90_000)
-        if (!stillShown()) return
+        if (!stillShown()) {
+          // Only the chats moved: the store holds the new pin, so its saved sets are read again (desktop#1626).
+          if (shownStoreNow.current === store) readSaved()
+          return
+        }
         // The store that owns the row may be slow to read back: flip its star now (#798).
         if (item.storeProfile)
           setOtherPins(current => ({
