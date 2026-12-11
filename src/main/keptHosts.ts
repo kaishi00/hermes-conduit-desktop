@@ -156,7 +156,9 @@ export class KeptHosts {
     for (const url of [...this.kept.keys()]) {
       if (!wanted.includes(url)) changed = this.stop(url) || changed
     }
-    if (active.phase === 'open') {
+    // One on screen that's down (reconnecting) doesn't hold the rest back: they connect beside it anyway, and one that
+    // does can be opened in its place (hermes-conduit issue 3898).
+    if (active.phase === 'open' || active.phase === 'reconnecting') {
       for (const url of wanted) if (!this.kept.has(url)) changed = this.start(url) || changed
     }
     if (changed) this.deps.onChange(this.list())
@@ -242,11 +244,14 @@ export class KeptHosts {
         const kept = this.kept.get(url)
         // One handed over to a switch, or stopped, says nothing more.
         if (kept?.connection !== connection) return
-        this.deps.onStatus?.(url, status)
+        // Its state first: what the status sets off (the main window moving onto it, desktop issue 3898's move) may
+        // take up its socket at once, which only a live one hands over.
         const state = stateOf(status)
-        if (!state || state === kept.state) return
-        kept.state = state
-        this.deps.onChange(this.list())
+        if (state && state !== kept.state) {
+          kept.state = state
+          this.deps.onChange(this.list())
+        }
+        this.deps.onStatus?.(url, status)
       },
       // Only to the chat windows open on it: the main window opens it through the usual sync.
       onEvent: event => {

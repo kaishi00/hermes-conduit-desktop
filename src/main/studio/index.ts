@@ -41,7 +41,6 @@ export const STUDIO_IPC = {
 } as const
 
 const dataDir = () => join(app.getPath('userData'), 'studio')
-/** Where a production an agent with no folder here (a Hermes bot) starts is kept: one folder each. */
 /** Where bot-started productions go: Videos, or home where the system names no Videos folder. */
 export const studioHome = () => {
   let base: string

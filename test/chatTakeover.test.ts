@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import { GatewayError } from '../src/renderer/src/gateway'
+import { HOST_NOT_SHOWN } from '../src/shared/ipc'
 import {
   isSessionNotOwned,
   owner,
@@ -65,6 +67,16 @@ describe('chat takeover', () => {
     const end = await runTakeover(async () => {
       asked++
       throw failure(404)
+    }, clock())
+    expect(asked).toBe(1)
+    expect(end?.kind).toBe('failed')
+  })
+
+  it("stops at once when the chat's dashboard is no longer shown (desktop issue 1589)", async () => {
+    let asked = 0
+    const end = await runTakeover(async () => {
+      asked++
+      throw new GatewayError('That Hermes is no longer shown.', undefined, HOST_NOT_SHOWN)
     }, clock())
     expect(asked).toBe(1)
     expect(end?.kind).toBe('failed')

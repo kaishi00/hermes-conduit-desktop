@@ -6,6 +6,7 @@
  * reply it's running finishes, so the next send goes.
  */
 import { t } from '../../../shared/i18n'
+import { HOST_NOT_SHOWN } from '../../../shared/ipc'
 
 export const TAKEOVER_PATH = '/api/plugins/conduit_push/sessions/takeover'
 /** The route takes at most this many of one chat's ids. */
@@ -138,6 +139,8 @@ export type TakeoverEnd = { kind: 'ready' } | { kind: 'failed'; message: string 
 const isTransient = (error: unknown) => {
   const code = (error as { code?: unknown } | null)?.code
   if (code === -1) return false
+  // The chat's dashboard is no longer shown: no ask again reaches it (desktop issue 1589).
+  if ((error as { reason?: unknown } | null)?.reason === HOST_NOT_SHOWN) return false
   return typeof code !== 'number' || code === 0 || code === 408 || code === 429 || (code >= 500 && code !== 501)
 }
 
