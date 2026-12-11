@@ -449,8 +449,8 @@ export function mergedChatCategories(own: ChatCategories, others: Readonly<Recor
  * headings gather each name's chats from every host, in this host's order and then the names only another host
  * orders or has. Another host's chat is filed on that host: in its copy kept on this computer (the one its own list
  * shows) and in its synced `chats.categories`, sent through its kept connection; its synced copy is read once while
- * it's listed, unless a change made here hasn't reached it, which is sent instead. Rename, Move and Delete reach every
- * host listed.
+ * it's listed, unless a change made here hasn't reached it, which is sent instead; a change made before that copy
+ * comes is laid over it, so filings made elsewhere stay. Rename, Move and Delete reach every host listed.
  */
 export function useListedChatCategories(own: ChatCategoriesControl, hosts: readonly string[], otherHttp: OtherHttp): ListedChatCategories {
   const key = [...new Set(hosts)].sort().join('\n')
@@ -458,6 +458,10 @@ export function useListedChatCategories(own: ChatCategoriesControl, hosts: reado
   const latest = useRef(others)
   latest.current = others
   const asked = useRef(new Set<string>())
+  // Hosts whose synced copy this listing has read (or sent an unsent change to), and the changes made to a host
+  // before then: laid over its copy once it comes, so filings made elsewhere aren't sent away.
+  const read = useRef(new Set<string>())
+  const pending = useRef(new Map<string, Array<(categories: ChatCategories) => ChatCategories>>())
   useEffect(() => {
     const list = key ? key.split('\n') : []
     const loaded: Record<string, ChatCategories> = {}
@@ -466,6 +470,7 @@ export function useListedChatCategories(own: ChatCategoriesControl, hosts: reado
     setOthers(loaded)
     // A host that left the list reads its synced copy again when it's back: the phone may have filed chats meanwhile.
     for (const host of [...asked.current]) if (!list.includes(host)) asked.current.delete(host)
+    for (const host of [...read.current]) if (!list.includes(host)) read.current.delete(host)
     if (!list.length) return
     const apply = (host: string, fresh: ChatCategories) => {
       if (!(host in latest.current) || JSON.stringify(latest.current[host]) === JSON.stringify(fresh)) return
@@ -490,19 +495,38 @@ export function useListedChatCategories(own: ChatCategoriesControl, hosts: reado
       asked.current.add(host)
       const http: Http = (method, path, body) => otherHttp(host, method, path, body)
       if (isUnsent(host)) {
+        read.current.add(host)
         send(host, http)
         continue
       }
-      const before = JSON.stringify(load(host))
+      // Changes made while the copy is on its way go over it, then out.
+      const sendPending = () => {
+        if (!pending.current.delete(host)) return
+        send(host, http)
+      }
       http('GET', PREFS_PATH).then(
         response => {
+          if (!live) return
           const values = (response as { values?: Record<string, { value?: unknown }> } | null)?.values
-          if (!live || JSON.stringify(load(host)) !== before || !values || !(CHAT_CATEGORIES_SYNC_KEY in values)) return
-          const synced = cleanChatCategories(values[CHAT_CATEGORIES_SYNC_KEY]?.value)
-          save(host, synced)
-          apply(host, synced)
+          if (!values) {
+            asked.current.delete(host)
+            sendPending()
+            return
+          }
+          read.current.add(host)
+          // A host that never kept the key leaves this computer's copy as it is.
+          if (CHAT_CATEGORIES_SYNC_KEY in values) {
+            const laid = (pending.current.get(host) ?? []).reduce((c, change) => change(c), cleanChatCategories(values[CHAT_CATEGORIES_SYNC_KEY]?.value))
+            save(host, laid)
+            apply(host, laid)
+            window.dispatchEvent(new CustomEvent(CHANGED, { detail: { host, categories: laid } }))
+          }
+          sendPending()
         },
-        () => asked.current.delete(host)
+        () => {
+          asked.current.delete(host)
+          sendPending()
+        }
       )
     }
     return () => {
@@ -512,13 +536,20 @@ export function useListedChatCategories(own: ChatCategoriesControl, hosts: reado
     }
   }, [key, otherHttp])
   const setFor = useCallback(
-    (host: string, next: ChatCategories) => {
+    (host: string, change: (categories: ChatCategories) => ChatCategories) => {
       const before = latest.current[host] ?? load(host)
+      const next = change(before)
       if (JSON.stringify(next) === JSON.stringify(before)) return
       latest.current = { ...latest.current, [host]: next }
       setOthers(latest.current)
       save(host, next)
       window.dispatchEvent(new CustomEvent(CHANGED, { detail: { host, categories: next } }))
+      // Before its synced copy is read, the change waits to go over it.
+      if (asked.current.has(host) && !read.current.has(host)) {
+        markUnsent(host, true)
+        pending.current.set(host, [...(pending.current.get(host) ?? []), change])
+        return
+      }
       send(host, (method, path, body) => otherHttp(host, method, path, body))
     },
     [otherHttp]
@@ -526,7 +557,7 @@ export function useListedChatCategories(own: ChatCategoriesControl, hosts: reado
   const everyHost = useCallback(
     (change: (categories: ChatCategories) => ChatCategories, ownChange: () => void) => {
       ownChange()
-      for (const host of Object.keys(latest.current)) setFor(host, change(latest.current[host]!))
+      for (const host of Object.keys(latest.current)) setFor(host, change)
     },
     [setFor]
   )
@@ -538,7 +569,7 @@ export function useListedChatCategories(own: ChatCategoriesControl, hosts: reado
       spansHosts: Object.keys(others).length > 0,
       categoryOf: (row: ListedRow) => chatCategoryOf(row.host ? (others[row.host] ?? load(row.host)) : ownCategories, row),
       file: (row: ListedRow, name: string | null) => {
-        if (row.host) setFor(row.host, filingChat(latest.current[row.host] ?? load(row.host), row, name))
+        if (row.host) setFor(row.host, c => filingChat(c, row, name))
         else ownFile(row, name)
       },
       rename: (old: string, to: string) => everyHost(c => refilingChats(c, old, to), () => ownRename(old, to)),

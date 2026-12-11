@@ -92,6 +92,35 @@ describe('chat categories across combined dashboards (issue 3899)', () => {
     act(() => root.unmount())
   })
 
+  it("lays a filing made before another host's copy comes over that copy", async () => {
+    let answer: (value: unknown) => void = () => {}
+    const sent: unknown[] = []
+    const otherHttp = vi.fn((_host: string, method: 'GET' | 'PUT', _path: string, body?: unknown) => {
+      if (method === 'GET') return new Promise(resolve => (answer = resolve))
+      sent.push(body)
+      return Promise.resolve({ ok: true })
+    })
+    let listed: ListedChatCategories | undefined
+    const Probe = () => {
+      const own = useChatCategories(OWN, false, async () => ({ ok: true }))
+      listed = useListedChatCategories(own, [LAB], otherHttp)
+      return null
+    }
+    const host = document.createElement('div')
+    const root = createRoot(host)
+    await act(async () => root.render(createElement(Probe)))
+    const far: ListedRow = { id: 'f1', profile: 'ops', host: LAB }
+    await act(async () => listed!.file(far, 'Work'))
+    expect(listed!.categoryOf(far)).toBe('Work')
+    expect(sent).toEqual([])
+    await act(async () => answer({ values: { 'chats.categories': { value: { order: ['Ops'], chats: { ops: { f2: 'Ops' } } } } } }))
+    await settle()
+    expect(listed!.categoryOf(far)).toBe('Work')
+    expect(listed!.categoryOf({ id: 'f2', profile: 'ops', host: LAB })).toBe('Ops')
+    expect(sent.at(-1)).toMatchObject({ changes: { 'chats.categories': { order: ['Ops'], chats: { ops: { f2: 'Ops', f1: 'Work' } } } } })
+    act(() => root.unmount())
+  })
+
   it("heads another host's chats under the same names, files them from their menu, and narrows by Filter › Dashboards", async () => {
     const path = '../src/renderer/src/components/ChatList.tsx'
     const { ChatList } = (await import(/* @vite-ignore */ path)) as { ChatList: unknown }
