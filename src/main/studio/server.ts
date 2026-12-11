@@ -391,7 +391,8 @@ export class StudioServer {
       return p
     }
     const cwd0 = info.cwd && isAbsolute(info.cwd) ? info.cwd : null
-    const named = name === 'studio_join' ? str('production') : undefined
+    // as for a bot: the production's name, or with start=true the title it would start under
+    const named = name === 'studio_join' ? (str('production') ?? (a.start === true ? str('title') : undefined)) : undefined
     const who = info.sessionId ?? `${info.pid ?? ''}:${info.cwd ?? ''}:${info.name ?? ''}`
     const kept = this.chose.get(who)
     // a name goes first, as for a bot; start=true only starts one when no production has that name
@@ -400,6 +401,13 @@ export class StudioServer {
     if (named && !byName && a.start !== true) throw new Error(`No Conduit Studio production is called "${named}". Ask the person which one, or join without a name for the one open in Studio.`)
     const near = p && cwd0 && !relative(p.folder, cwd0).startsWith('..')
     if (name === 'studio_join' && a.start === true && !byName && cwd0 && !near) p = this.hub.start(cwd0, str('title') ?? named)
+    // a name nothing answers to never lands the agent quietly in the folder's production instead
+    else if (named && !byName && str('production'))
+      throw new Error(
+        near
+          ? `No Conduit Studio production is called "${named}", and this folder already belongs to "${p!.title}". Join that one by its name, or start yours from a folder of its own.`
+          : `No Conduit Studio production is called "${named}", and there's no folder to start it in. Ask the person which one, or start it from the folder it should live in.`
+      )
     if (!p) throw new Error('No Conduit Studio production is open for this folder. Call studio_join with start=true to start one here, or ask the person to open the folder in Conduit Studio.')
     if (name === 'studio_join') this.chose.set(who, p.id)
     return p

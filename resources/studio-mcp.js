@@ -95,7 +95,9 @@ async function forward(m) {
       const r = await fetch(e.url + '/mcp', {
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: `Bearer ${e.key}`, 'x-studio-agent': who() },
-        body: JSON.stringify(m)
+        body: JSON.stringify(m),
+        // a port that takes the call and never answers isn't Studio: pass it over (a tool call itself answers within this)
+        signal: AbortSignal.timeout(60_000)
       })
       if (r.status === 202) return null
       // a key from another run of Conduit, or something else on that port now: try the other copy
