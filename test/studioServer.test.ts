@@ -574,6 +574,13 @@ describe('the MCP server', () => {
     // start=true with the name of one that exists joins it rather than starting another
     expect((await call('studio_join', { production: 'Other', start: true })).json.production).toBe('Other')
     expect(started).toHaveLength(1)
+    // so does a start's title that is already a production's name
+    expect((await call('studio_join', { start: true, title: 'Other' }, info({ cwd: tmp() }))).json.production).toBe('Other')
+    expect(started).toHaveLength(1)
+    // a name nothing answers to, from inside p's folder, says so instead of joining p
+    const missing = await call('studio_join', { production: 'Elsewhere', start: true })
+    expect(missing.error).toBe(true)
+    expect(missing.text).toContain('already belongs to')
     // a join without a name goes by the folder again
     expect((await call('studio_join')).json.production).toBe(p.title)
   })
