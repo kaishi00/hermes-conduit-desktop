@@ -158,6 +158,11 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
   // The home's latest turns, for the side chat's first request; emptied once sent.
   const sideContext = useRef('')
   const sideTitle = useRef('')
+  // The home whose turns the first request still owes, read again at the send when the home had none loaded yet
+  // (a scheduled run's chat answered from a ring is usually still loading as the call starts).
+  const sideContextHome = useRef<string | null>(null)
+  const drawnChat = useRef(chatId)
+  drawnChat.current = chatId
   // The side chat's id and whether it is on, for a callback a call was first drawn with (onLeft).
   const sideNow = useRef<{ side: object | null; id: string | null }>({ side: null, id: null })
   sideNow.current = { side, id: sideId }
@@ -182,6 +187,7 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
     sideWasRunning.current = false
     sideContext.current = ''
     sideTitle.current = ''
+    sideContextHome.current = null
     // What an earlier side chat call left for its side chat can't follow this call: say so, as a send it didn't take.
     if (leftNow.current && sideNow.current.side && leftNow.current.chatId === sideNow.current.id) {
       leftNow.current = null
@@ -212,12 +218,14 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
     // run in a new chat, seeded with the run's latest turns (hermes-conduit issue 4376).
     if (fromRun && chatId) {
       sideContext.current = homeLines(turnsOf(store.get().items))
+      sideContextHome.current = chatId
       sideTitle.current = title ?? ''
       sideOwnNow.current = true
       return answer(true)
     }
     if (!isLive(mode) || ring || !chatId) return answer(false)
     sideContext.current = homeLines(turnsOf(store.get().items))
+    sideContextHome.current = chatId
     sideTitle.current = title ?? ''
     // A resumed call asks for the capability that recaps its new turns to its
     // home; a host without it keeps the call in the chat.
@@ -290,11 +298,17 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
       data = sideDataRef.current
     }
     if (!data) return false
-    const first = sideContext.current
+    // The home was still loading when the call started: its turns, read now, while it is still the chat drawn.
+    const home = sideContextHome.current
+    const first = sideContext.current || (home && drawnChat.current === home ? homeLines(turnsOf(store.get().items)) : '')
     sideContext.current = ''
+    sideContextHome.current = null
     const own = sideOwnNow.current
     const sent = await data.send(sideChatWords(words) + sideChatContextBlock(first, sideTitle.current, own), attachments, { takeOver: true, spoken: true }).catch(() => false as const)
-    if (sent === false && first) sideContext.current = first
+    if (sent === false && first) {
+      sideContext.current = first
+      sideContextHome.current = home
+    }
     if (typeof sent === 'string' && sideDecision.current === decision) {
       setSideId(sent)
       // One of the call's jobs, filed under the chat it started from, as the phone files it. A scheduled run's

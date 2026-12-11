@@ -146,6 +146,7 @@ function mount() {
   act(() => root.render(createElement(Probe)))
   return {
     call: () => call,
+    store,
     setChat: (id: string) => setChat(id),
     setRunning: (on: boolean) => setRunning(on),
     unmount: () => act(() => root.unmount())
@@ -469,9 +470,13 @@ describe("a scheduled run's call runs its requests in a new chat of its own (her
     act(() => view.call().start('ring-1', true))
     await settle()
     expect(asked).toEqual([])
+    // The run's chat finishes loading after the call started: its turns still go with the first request.
+    act(() => view.store.set({ ...view.store.get(), items: [{ kind: 'user', key: 'u1', text: 'Watch the deploy' }, { kind: 'assistant', key: 'a1', text: 'It failed at step 3.', at: 1, streaming: false }] as never }))
     act(() => void drawn?.onSay('Book the table'))
     await settle()
     expect(sideSends[0]).toContain('Book the table')
+    expect(sideSends[0]).toContain("placed by")
+    expect(sideSends[0]).toContain('It failed at step 3.')
     expect(homeSends).toEqual([])
     // Saved with its own chat, no recap to the run and no hand-off of what was said.
     expect(drawn).toMatchObject({ requestChatId: 'side-1', chatId: 'side-1', sideChatId: null, ringId: null })
