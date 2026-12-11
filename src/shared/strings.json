@@ -59969,20 +59969,20 @@
     "zh-Hans": "尚未批准",
     "zh-Hant": "尚未核准"
   },
-  "Music · drag to select a range": {
-    "de": "Musik · ziehen, um einen Bereich zu wählen",
-    "es": "Música · arrastra para elegir un tramo",
-    "fr": "Musique · faites glisser pour choisir une plage",
-    "id": "Musik · seret untuk memilih rentang",
-    "it": "Musica · trascina per scegliere un tratto",
-    "ja": "音楽 · ドラッグして範囲を選択",
-    "ko": "음악 · 드래그해 구간 선택",
-    "pl": "Muzyka · przeciągnij, aby wybrać fragment",
-    "pt-BR": "Música · arraste para escolher um trecho",
-    "ru": "Музыка · перетащите, чтобы выбрать отрезок",
-    "tr": "Müzik · bir aralık seçmek için sürükle",
-    "zh-Hans": "音乐 · 拖动以选择一段",
-    "zh-Hant": "音樂 · 拖曳以選擇一段"
+  "Music · drag to select a range (snaps to beats; Alt to place freely)": {
+    "de": "Musik · ziehen, um einen Bereich zu wählen (rastet an Beats ein; Alt für freie Wahl)",
+    "es": "Música · arrastra para elegir un tramo (se ajusta a los pulsos; Alt para colocarlo libre)",
+    "fr": "Musique · faites glisser pour choisir une plage (s'aligne sur les temps ; Alt pour placer librement)",
+    "id": "Musik · seret untuk memilih rentang (menempel ke ketukan; Alt untuk bebas)",
+    "it": "Musica · trascina per scegliere un tratto (si aggancia ai battiti; Alt per posizionarlo libero)",
+    "ja": "音楽 · ドラッグして範囲を選択（ビートに吸着、Altで自由に配置）",
+    "ko": "음악 · 드래그해 구간 선택 (비트에 맞춰짐, Alt로 자유롭게)",
+    "pl": "Muzyka · przeciągnij, aby wybrać fragment (przyciąga do bitów; Alt, by umieścić swobodnie)",
+    "pt-BR": "Música · arraste para escolher um trecho (encaixa nas batidas; Alt para posicionar livre)",
+    "ru": "Музыка · перетащите, чтобы выбрать отрезок (прилипает к долям; Alt — свободно)",
+    "tr": "Müzik · bir aralık seçmek için sürükle (vuruşlara yapışır; serbest için Alt)",
+    "zh-Hans": "音乐 · 拖动以选择一段（吸附到节拍；按住 Alt 自由放置）",
+    "zh-Hant": "音樂 · 拖曳以選擇一段（吸附到節拍；按住 Alt 自由放置）"
   },
   "No music in the Cut yet": {
     "de": "Noch keine Musik im Schnitt",

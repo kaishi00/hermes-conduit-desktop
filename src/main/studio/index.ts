@@ -358,6 +358,7 @@ type Act =
   | { op: 'peaks'; cut: string }
   | { op: 'hold'; t: number }
   | { op: 'showing'; file: string | null }
+  | { op: 'rhythm' }
   | { op: 'reveal' }
   | { op: 'add-clips' }
   | { op: 'music' }
@@ -426,6 +427,8 @@ async function act(id: string, a: Act): Promise<unknown> {
       return p.holdFrame(a.t)
     case 'showing':
       return p.showing(a.file)
+    case 'rhythm':
+      return p.rhythmFrames()
     case 'reveal':
       return shell.openPath(p.folder)
     case 'add-clips': {
