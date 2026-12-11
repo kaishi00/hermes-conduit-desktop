@@ -39,7 +39,16 @@ export const STUDIO_IPC = {
 
 const dataDir = () => join(app.getPath('userData'), 'studio')
 /** Where a production an agent with no folder here (a Hermes bot) starts is kept: one folder each. */
-export const studioHome = () => join(app.getPath('videos'), 'Conduit Studio')
+/** Where bot-started productions go: Videos, or home where the system names no Videos folder. */
+export const studioHome = () => {
+  let base: string
+  try {
+    base = app.getPath('videos')
+  } catch {
+    base = app.getPath('home')
+  }
+  return join(base, 'Conduit Studio')
+}
 const registryFile = () => join(dataDir(), 'registry.json')
 export const endpointFile = () => join(dataDir(), 'endpoint.json')
 
@@ -332,7 +341,11 @@ export function startStudio(): Promise<void> {
         const me = pcControlState()
         return { id: me.id, name: me.shownName, platform: me.platform }
       },
-      call: (name, args, info) => s.callFor(name, args, info),
+      // a call that was already running when Studio went off is refused, not run against a reopened production
+      call: (name, args, info) => {
+        if (server !== s) return Promise.reject(new Error('Conduit Studio is off on this computer'))
+        return s.callFor(name, args, info)
+      },
       incoming: () => join(dataDir(), 'incoming')
     })
     relay.start()

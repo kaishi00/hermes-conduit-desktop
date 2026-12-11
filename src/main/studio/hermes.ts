@@ -14,7 +14,8 @@
 import { randomBytes } from 'node:crypto'
 import { mkdirSync, rmSync, statSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
-import { extname, join } from 'node:path'
+import { homedir } from 'node:os'
+import { basename, extname, join } from 'node:path'
 import type { Agent } from '../../shared/studio'
 import { streamToFile } from '../hostFiles'
 import type { AgentReach, Image } from './production'
@@ -64,7 +65,7 @@ export interface RelayDeps {
   link(host: string): HermesLink | null
   computer(): { id: string; name: string; platform: string }
   /** Runs a Studio tool for an agent: the production it went to, and the tool's answer. */
-  call(name: string, args: Record<string, unknown>, info: AgentInfo): Promise<{ production: { title: string }; out: Record<string, unknown> & { images?: Image[] } }>
+  call(name: string, args: Record<string, unknown>, info: AgentInfo): Promise<{ production: { title: string; folder?: string }; out: Record<string, unknown> & { images?: Image[] } }>
   /** A folder for files on their way in. */
   incoming(): string
 }
@@ -80,9 +81,47 @@ interface Answer {
 
 const wait = (ms: number, signal: AbortSignal) =>
   new Promise<void>(done => {
-    const timer = setTimeout(done, ms)
-    signal.addEventListener('abort', () => (clearTimeout(timer), done()), { once: true })
+    const stop = () => (clearTimeout(timer), done())
+    const timer = setTimeout(() => (signal.removeEventListener('abort', stop), done()), ms)
+    signal.addEventListener('abort', stop, { once: true })
   })
+
+/** A bounded copy of a download: past `max` bytes the stream fails, so a runaway file can't fill the disk. */
+function capped(body: import('node:stream/web').ReadableStream<Uint8Array>, max: number): import('node:stream/web').ReadableStream<Uint8Array> {
+  let seen = 0
+  return body.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, out) {
+        seen += chunk.byteLength
+        if (seen > max) out.error(new Error('that file is larger than 1 GB'))
+        else out.enqueue(chunk)
+      }
+    }) as unknown as import('node:stream/web').TransformStream<Uint8Array, Uint8Array>
+  )
+}
+
+/** Strings that name this computer's files or loopback pages: a bot on another host gets the file's name only. */
+const LOCAL_URL = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?\//i
+const ABSOLUTE = /^(\/|[A-Za-z]:[\\/]|\\\\)/
+export function forRemote(value: unknown, roots: string[]): unknown {
+  if (typeof value === 'string') {
+    if (LOCAL_URL.test(value)) return undefined
+    if (ABSOLUTE.test(value)) return basename(value.replace(/\\/g, '/'))
+    let text = value
+    for (const root of roots) if (root.length > 3) text = text.split(root).join('…')
+    return text
+  }
+  if (Array.isArray(value)) return value.map(v => forRemote(v, roots)).filter(v => v !== undefined)
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(value)) {
+      const kept = forRemote(v, roots)
+      if (kept !== undefined) out[k] = kept
+    }
+    return out
+  }
+  return value
+}
 
 export class HermesRelay {
   private loops = new Map<string, AbortController>()
@@ -119,6 +158,9 @@ export class HermesRelay {
       if (!want.has(host)) {
         loop.abort()
         this.loops.delete(host)
+        // its plugin answers what waits for this computer at once, as when Studio goes off
+        const link = this.deps.link(host)
+        if (link?.isOpen()) void link.http('DELETE', `${BASE}/studio/computer?computer=${encodeURIComponent(this.deps.computer().id)}`).catch(() => {})
       }
     for (const host of want)
       if (!this.loops.has(host)) {
@@ -211,7 +253,9 @@ export class HermesRelay {
         incoming = join(dir, `${randomBytes(8).toString('hex')}${ext}`)
         const response = await link.studioFile(`${BASE}/studio/blob?${q}`)
         if (!response.body) throw new Error('the file did not arrive')
-        await streamToFile(response.body as import('node:stream/web').ReadableStream, incoming)
+        const declared = Number(response.headers.get('content-length') ?? 0)
+        if (declared > MAX_UPLOAD_BYTES) throw new Error('that file is larger than 1 GB')
+        await streamToFile(capped(response.body as import('node:stream/web').ReadableStream<Uint8Array>, MAX_UPLOAD_BYTES), incoming)
         args.path = incoming
       }
       const { production, out } = await this.deps.call(tool, args, info)
@@ -223,7 +267,14 @@ export class HermesRelay {
         const bytes = await readFile(file)
         await link.upload(`${BASE}/studio/blob?${q}`, new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength) as Uint8Array<ArrayBuffer>)
       }
-      return { ok: true, production: production.title, data: rest, images: (images ?? []).map(i => ({ caption: i.caption, b64: i.b64, mime: i.mime })) }
+      // the bot is on another computer: no path or loopback address of this one goes back to it
+      const roots = [production.folder, homedir()].filter((r): r is string => !!r)
+      return {
+        ok: true,
+        production: production.title,
+        data: forRemote(rest, roots) as Record<string, unknown>,
+        images: (images ?? []).map(i => ({ caption: forRemote(i.caption, roots) as string, b64: i.b64, mime: i.mime }))
+      }
     } finally {
       if (incoming) rmSync(incoming, { force: true })
     }
