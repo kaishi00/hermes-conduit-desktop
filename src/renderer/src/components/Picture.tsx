@@ -259,10 +259,10 @@ function PictureViewer({ shown, onPick, onGrid, onClose }: { shown: Shown; onPic
             <span>{t('All {count}', { count: String(count) })}</span>
           </button>
           <button className="picture-viewer-step previous" aria-label={t('Previous picture')} disabled={index === 0} onClick={keep(() => onPick(index - 1))}>
-            ‹
+            <Icon name="back" />
           </button>
           <button className="picture-viewer-step next" aria-label={t('Next picture')} disabled={index === count - 1} onClick={keep(() => onPick(index + 1))}>
-            ›
+            <Icon name="chevron" />
           </button>
           <ViewerStrip pictures={pictures} index={index} onPick={onPick} />
         </>
@@ -281,7 +281,7 @@ function PictureViewer({ shown, onPick, onGrid, onClose }: { shown: Shown; onPic
         </button>
       </div>
       <button className="picture-viewer-close" aria-label={t('Close')} onClick={keep(onClose)}>
-        ×
+        <Icon name="close" />
       </button>
     </div>
   )
@@ -328,7 +328,7 @@ function PictureGrid({ pictures, current, onPick, onClose }: { pictures: readonl
           <Icon name="grid" />
           <span className="picture-grid-title">{title}</span>
           <button className="picture-grid-close" aria-label={t('Close')} onClick={onClose}>
-            ×
+            <Icon name="close" />
           </button>
         </div>
         <div className="picture-grid-tiles">
