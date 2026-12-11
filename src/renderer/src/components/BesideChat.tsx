@@ -27,6 +27,9 @@ import type { StagedAttachment } from '../state/attachments'
 import { ModelPicker } from './ModelPicker'
 import { ContextPanel } from './ContextPanel'
 import { useChatFolder } from './ChatFolder'
+import { PlanDock } from './PlanDock'
+import { chatPlan } from '../state/plan'
+import type { WorkItem } from '../state/work'
 
 /** The chat kept beside the open one. */
 export interface BesideChat {
@@ -49,7 +52,7 @@ export const BESIDE_ROWS = 60
  * profile's busy mode, queued with Send now or steered (Eric 2026-12-05; it was
  * a plain box that sent words between turns only). Its model, context and
  * folder chips open the chat's own Model and Context panels and folder menu,
- * as its column's do. Its rows take no actions, and a question or an approval
+ * as its column's do, and its Tasks line (its plan, or its workstream's checklist) docks above the composer. Its rows take no actions, and a question or an approval
  * it waits on is answered after Swap.
  */
 export function BesideChatPane({
@@ -65,7 +68,8 @@ export function BesideChatPane({
   onOpenInWindow,
   onBack,
   onOpenChat,
-  onMoved
+  onMoved,
+  work
 }: {
   chat: BesideChat
   /** The dashboard it's on, so it shares the main pane's kept transcripts. */
@@ -88,6 +92,8 @@ export function BesideChatPane({
   onOpenChat?: () => void
   /** A move from this pane landed: the main window's project tree reads again. A chat window leaves it out. */
   onMoved?: () => void
+  /** The chat's workstream, when it is one: its checklist is the pane's Tasks line, as in its own column (desktop issue 1457). */
+  work?: Pick<WorkItem, 'closed' | 'checklist'>
 }) {
   const {
     transcriptStore,
@@ -241,6 +247,7 @@ export function BesideChatPane({
           replySpeeds={replySpeeds.rows}
         />
       </div>
+      <PlanDock plan={chatPlan(work, transcript.plan)} running={transcript.running} chatKey={`beside-${chat.id}`} />
       <LiveWorkDock work={liveWork} running={transcript.running} />
       <ChatQueueDock
         rows={queue}

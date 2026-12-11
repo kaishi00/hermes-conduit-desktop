@@ -146,6 +146,7 @@ import { trustSystemRoots } from './systemRoots'
 import { naturalScroll, watchNavigateBack } from './navigateBack'
 import { flushStorageBackup, saveStorageBackup, storageBackup } from './storageBackup'
 import { changeComposerDrafts, composerDraftsForWindow, flushComposerDrafts } from './composerDrafts'
+import { claimRestartAsk, releaseRestartAsk, releaseRestartAsks, releaseRestartAsksOnNavigation } from './restartAsk'
 import { cleanChanges } from '../shared/composerDrafts'
 import { checkForUpdates, downloadUpdate, installUpdate, setAutoUpdate, startUpdates, updateState } from './updates'
 import { applyOverlay, cleanCount, cleanImage, setAppBadge } from './appBadge'
@@ -1136,7 +1137,36 @@ function registerIpc(): void {
       event.returnValue = []
     }
   })
-  ipcMain.on(IPC.changeComposerDrafts, (_event, changes: unknown) => changeComposerDrafts(cleanChanges(changes)))
+  ipcMain.on(IPC.changeComposerDrafts, (event, changes: unknown) => {
+    // The ids whose bytes couldn't be kept go back, so the window sends them again with its next change (desktop#1588).
+    try {
+      event.returnValue = changeComposerDrafts(cleanChanges(changes))
+    } catch {
+      event.returnValue = []
+    }
+  })
+  // One Restart Gateway question at a time per host, whichever window asks it (desktop#1588); a window that goes
+  // lets go of the questions it was showing.
+  const watchingRestartAsks = new Set<number>()
+  ipcMain.on(IPC.restartAsk, (event, host: unknown) => {
+    const id = event.sender.id
+    if (!watchingRestartAsks.has(id)) {
+      watchingRestartAsks.add(id)
+      event.sender.once('destroyed', () => {
+        watchingRestartAsks.delete(id)
+        releaseRestartAsks(id)
+      })
+      // A navigation that replaces the page (a reload, another page of the app) takes the question with it, since its
+      // dialog dies with the page: the reloaded page names the host again and asks anew, instead of waiting out the
+      // claim's expiry. A hash or history change within the page leaves the dialog up, so the claim stays.
+      event.sender.on('did-start-navigation', details => releaseRestartAsksOnNavigation(id, details))
+    }
+    event.returnValue = typeof host === 'string' && claimRestartAsk(id, host)
+  })
+  ipcMain.on(IPC.releaseRestartAsk, (event, host: unknown) => {
+    // Holder-aware: a late answer from a window whose claim expired doesn't take the newer window's question away.
+    if (typeof host === 'string') releaseRestartAsk(event.sender.id, host)
+  })
   ipcMain.on(IPC.theme, event => {
     event.returnValue = themeChoice()
   })

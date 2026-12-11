@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { currentItem, isFinished, isNewPlan, parsePlan, planCounts, planFromChecklist } from '../src/renderer/src/state/plan'
-import { applyEvent, emptyTranscript } from '../src/renderer/src/state/transcript'
+import { chatPlan, currentItem, isFinished, isNewPlan, parsePlan, planCounts, planFromChecklist } from '../src/renderer/src/state/plan'
+import { applyEvent, emptyTranscript, planFromRows } from '../src/renderer/src/state/transcript'
 
 describe('plan', () => {
   it('reads a todo result, a JSON string included, and nothing else', () => {
@@ -80,5 +80,31 @@ describe('plan through a turn', () => {
     state = applyEvent(state, { type: 'tool.complete', payload: { tool_id: 't1', result: { todos: [{ id: '1', content: 'Plan' }] } } })
     state = applyEvent(state, { type: 'message.complete', payload: { text: 'Done' } })
     expect(state.plan?.items).toHaveLength(1)
+  })
+})
+
+describe('the plan a chat shows (desktop issue 1457)', () => {
+  const todo = (content: string) => JSON.stringify({ todos: [{ id: '1', content, status: 'in_progress' }] })
+
+  it('reads the newest todo result in the rows, under the tool that ran', () => {
+    const plan = planFromRows([
+      { role: 'tool', tool_name: 'todo', content: todo('First plan') },
+      { role: 'assistant', content: 'On it' },
+      { role: 'tool', name: 'todo', content: todo('Second plan') },
+      { role: 'tool', tool_name: 'terminal', content: '{"todos":[]}' },
+      { role: 'tool', tool_name: 'todo', content: todo('Hidden'), display_kind: 'hidden' }
+    ])
+    expect(plan?.items[0]?.content).toBe('Second plan')
+    expect(planFromRows([{ role: 'tool', name: 'tool_call', args: { name: 'todo', arguments: {} }, content: todo('Wrapped') }])?.items[0]?.content).toBe('Wrapped')
+    expect(planFromRows([{ role: 'user', content: 'hi' }])).toBeNull()
+  })
+
+  it('puts an open workstream’s checklist ahead of the todo plan, and drops it once resolved', () => {
+    const transcript = parsePlan(todo('Hermes plan'))
+    const checklist = [{ text: 'Step one', state: 'doing' as const }]
+    expect(chatPlan({ closed: false, checklist }, transcript)?.items[0]?.content).toBe('Step one')
+    expect(chatPlan({ closed: true, checklist }, transcript)?.items[0]?.content).toBe('Hermes plan')
+    expect(chatPlan({ closed: false, checklist: [] }, transcript)?.items[0]?.content).toBe('Hermes plan')
+    expect(chatPlan(undefined, null)).toBeNull()
   })
 })

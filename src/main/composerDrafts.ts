@@ -102,21 +102,31 @@ function keepFile(id: string, base64: string): boolean {
   }
 }
 
-function set(list: Map<string, StoredDraft>, key: string, raw: StoredDraft): void {
+/** Keeps a draft's files and its words; the ids whose bytes couldn't be written go back to the window. */
+function set(list: Map<string, StoredDraft>, key: string, raw: StoredDraft, unkept: string[]): void {
   list.delete(key)
-  const attachments = raw.attachments.flatMap(({ base64, ...attachment }) => (base64 === undefined || keepFile(attachment.id, base64) ? [attachment] : []))
+  const attachments = raw.attachments.flatMap(({ base64, ...attachment }) => {
+    if (base64 === undefined) return [attachment]
+    if (keepFile(attachment.id, base64)) return [attachment]
+    unkept.push(attachment.id)
+    return []
+  })
   const draft = { ...raw, attachments }
   if (isEmptyStoredDraft(draft)) return
   list.set(key, draft)
   while (list.size > DRAFTS_KEPT) list.delete(list.keys().next().value as string)
 }
 
-/** A window's changes, in order. */
-export function changeComposerDrafts(changes: DraftChange[]): void {
-  if (!changes.length) return
+/**
+ * A window's changes, in order. Returns the ids of files whose bytes couldn't be kept (a full disk): the window
+ * sends those again with its next change, since it had marked them as kept when it sent them (desktop#1588).
+ */
+export function changeComposerDrafts(changes: DraftChange[]): string[] {
+  if (!changes.length) return []
+  const unkept: string[] = []
   const list = load()
   for (const change of changes) {
-    if (change.kind === 'set') set(list, change.key, change.draft)
+    if (change.kind === 'set') set(list, change.key, change.draft, unkept)
     else if (change.kind === 'drop') list.delete(change.key)
     else if (change.kind === 'dropHost') {
       sweepWanted = true
@@ -135,6 +145,7 @@ export function changeComposerDrafts(changes: DraftChange[]): void {
   // After the quit's flush no timer would fire: a closing window's last changes are written now.
   if (quitting) flushComposerDrafts()
   else timer = setTimeout(flushComposerDrafts, WRITE_DELAY_MS)
+  return unkept
 }
 
 /** Writes the list now, and after a sign-out lets go of files no draft names. `final`: Conduit is quitting. */

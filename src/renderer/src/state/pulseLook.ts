@@ -26,7 +26,7 @@ export type LookBody =
   | { shape: 'waiting'; person: string; what: string; since: Date | null }
   | { shape: 'found'; asked: string; answer: string; place: string }
   | { shape: 'drawn'; board: Board }
-  | { shape: 'brief'; summary: string; today: string[]; open: string[]; held: number }
+  | { shape: 'brief'; summary: string; today: BriefLine[]; open: BriefLine[]; held: number }
   | { shape: 'plain' }
 
 export interface LookAction {
@@ -54,7 +54,6 @@ const int = (v: unknown) => {
   const n = num(v)
   return n !== null && Number.isInteger(n) ? n : null
 }
-const strings = (v: unknown) => (Array.isArray(v) ? v.filter((s): s is string => typeof s === 'string') : [])
 
 /** The links an open action may open, as the plugin's pick check allows: web pages, maps, phone, messages, mail, calendar. */
 const OPENABLE = /^(https?:|tel:|sms:|mailto:|maps:|calshow:|x-apple-reminderkit:)/i
@@ -142,7 +141,14 @@ function body(shape: string, facts: Row): LookBody | null {
     }
     case 'brief': {
       const counts = (facts.counts ?? {}) as Row
-      return { shape, summary: text(facts.summary), today: strings(facts.today), open: strings(facts.open), held: Math.max(0, int(counts.held) ?? 0) }
+      const marks = (facts.line_marks && typeof facts.line_marks === 'object' ? facts.line_marks : {}) as Row
+      return {
+        shape,
+        summary: text(facts.summary),
+        today: briefLines(facts.today, facts.today_items, marks),
+        open: briefLines(facts.open, facts.open_items, marks),
+        held: Math.max(0, int(counts.held) ?? 0)
+      }
     }
     default:
       return null
@@ -243,4 +249,37 @@ export function amount(value: number, unit: string, locale?: string): string {
 
 export function statusTitle(state: LookState): string {
   return state === 'ok' ? t('OK') : state === 'warn' ? t('Warning') : t('Failing')
+}
+
+/**
+ * One line of the morning brief: its words and, when it is about one remembered item (plugin
+ * 0.251.0), that item, which the line offers Done and Not now on (POST /pulse/brief_line), and how
+ * it stands: done here, done elsewhere (a chat, its card), or put off a week.
+ */
+export interface BriefLine {
+  text: string
+  item: number | null
+  mark: 'done' | 'doneElsewhere' | 'rest' | null
+}
+
+function briefLines(texts: unknown, items: unknown, marks: Row): BriefLine[] {
+  const ids = Array.isArray(items) ? items : []
+  // Paired by position before a line that isn't text is skipped, so no line takes another's item.
+  const lines = Array.isArray(texts) ? texts : []
+  return lines.flatMap((text, i) => {
+    if (typeof text !== 'string') return []
+    const item = int(ids[i]) ?? null
+    const mark = item === null ? null : (marks[String(item)] as Row | undefined)
+    const state =
+      mark && typeof mark === 'object'
+        ? mark.what === 'rest'
+          ? 'rest'
+          : mark.what === 'done'
+            ? mark.by === 'user'
+              ? 'done'
+              : 'doneElsewhere'
+            : null
+        : null
+    return [{ text, item, mark: state }]
+  })
 }
