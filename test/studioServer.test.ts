@@ -833,7 +833,7 @@ describe('Hermes bots through their plugin', () => {
     )
     expect(remoteMessage(`EPERM: operation not permitted, open "C:\\Users\\Micro\\x.wav"`)).toBe('EPERM: operation not permitted, open "x.wav"')
     expect(remoteMessage(`couldn't read ${home}/notes.txt`)).toBe("couldn't read …/notes.txt")
-    expect(forRemote({ page: 'http://localhost:5173', keep: 'http://localhost.example/' }, [])).toEqual({ keep: 'http://localhost.example/' })
+    expect(forRemote({ page: 'http://localhost:5173', file: 'file:///C:/films/a.mp4', keep: 'http://localhost.example/' }, [])).toEqual({ keep: 'http://localhost.example/' })
     // a fetch whose file went missing on disk answers without the shelf's path
     await hp.call('publish', { slot: 'Shot 4' }, { blob: Buffer.from('clip one') })
     for (const f of readdirSync(join(p.folder, '.conduit-studio', 'shelf'))) rmSync(join(p.folder, '.conduit-studio', 'shelf', f))

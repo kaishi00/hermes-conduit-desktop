@@ -101,7 +101,7 @@ export function capped(body: import('node:stream/web').ReadableStream<Uint8Array
 }
 
 /** Strings that name this computer's files or loopback pages: a bot on another host gets the file's name only. */
-const LOCAL_URL = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/|$)/i
+const LOCAL_URL = /^(https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/|$)|file:)/i
 const ABSOLUTE = /^(\/|[A-Za-z]:[\\/]|\\\\)/
 export function forRemote(value: unknown, roots: string[]): unknown {
   if (typeof value === 'string') {
