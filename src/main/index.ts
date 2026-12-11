@@ -87,6 +87,7 @@ import { parseScreenKey, releaseScreen } from '../shared/screenWindows'
 import { ConduitTray } from './tray'
 import { DockPresence } from './dockPresence'
 import { CallNotices, callNoticeFrom } from './callNotice'
+import { Attention } from './attention'
 import { applyAppIcon, watchNewWindows } from './appIcon'
 import { rebuildMenu } from './menuGate'
 import { browserChoiceTemplate, editMenuOpensLinks, watchEditMenu } from './editMenu'
@@ -285,6 +286,10 @@ let recordingIn: Electron.WebContents | null = null
 
 /** The Mac's Hide from the Dock (desktop#586): the Dock icon only while a window of Conduit's own is open. */
 const callNotices = new CallNotices(options => (Notification.isSupported() ? new Notification(options) : null))
+/** A notification shown while Conduit isn't in front bounces the Dock or flashes the taskbar button, until Conduit comes forward. */
+const attention = new Attention<BrowserWindow>(() => BrowserWindow.getFocusedWindow() !== null, () => mainWindow)
+/** The window a page's notification is from: a docked chat's page has none of its own, so the main window, which holds it, asks. */
+const notifyingWindow = (sender: Electron.WebContents) => BrowserWindow.fromWebContents(sender) ?? mainWindow
 /** The pages already watched for their call notifications: one pair of listeners per page, however many calls ring. */
 const callNoticePages = new Set<number>()
 const dockPresence = isMac && app.dock
@@ -1047,6 +1052,8 @@ function registerIpc(): void {
     else mainWaiting = clean
     showWindowsWaiting()
   })
+  ipcMain.on(IPC.notified, event => attention.ask(notifyingWindow(event.sender)))
+  app.on('browser-window-focus', () => attention.clear())
   ipcMain.on(IPC.setBadge, (event, count: unknown, image: unknown) => {
     const id = event.sender.id
     if (!dashboardPages.has(id)) {
@@ -1096,6 +1103,8 @@ function registerIpc(): void {
       },
       sender.id
     )
+    // A ring's notification asks for attention like any other: once, by the ask that showed it.
+    if (made) attention.ask(notifyingWindow(sender))
     // A window closed or reloaded while its call rings runs no cleanup: its notifications go with the page, never
     // left with dead buttons (a reloaded page whose call still rings asks again). Only the page whose ask made
     // them: another window ringing the same call leaves them alone. Watched once per page, so listeners don't stack up.

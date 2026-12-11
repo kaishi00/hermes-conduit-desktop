@@ -31,7 +31,7 @@ import { orderedBots, useSavedBotOrder } from '../state/botOrder'
 import { clearExpired } from '../state/expiredQuestions'
 import { botChatResetRefused, looksLikeSlashCommand, SEND_REFUSED } from '../state/slash'
 import { cleanTitle } from '../state/text'
-import { notificationsEnabled, placedNotification, requestNotification, turnNotification, TurnReplies, type NotificationSpec } from '../state/notifications'
+import { notificationsEnabled, placedNotification, requestNotification, showSpec, turnNotification, TurnReplies, type NotificationSpec } from '../state/notifications'
 import { readMuted } from '../state/chatMute'
 import { turnDecision } from '../state/quietTurns'
 import { gateway, shownHostHttp } from '../gateway'
@@ -646,7 +646,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
       if (!notificationsEnabled() || typeof Notification === 'undefined') return
       // Docked, the chat is watched while its pane is on screen and the main window is in front, wherever its focus is.
       if (docked ? paneShown.current && (await window.conduit.pageWatched()) : document.hasFocus() && !document.hidden) return
-      const n = new Notification(spec.title, { body: spec.body, tag: spec.tag, silent: false })
+      const n = showSpec(spec)
       n.onclick = () => {
         const live = chatRef.current.liveId
         // Docked: the main window comes back with this chat docked again, wherever it was since.

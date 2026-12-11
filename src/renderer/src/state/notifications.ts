@@ -66,6 +66,20 @@ export interface NotificationSpec {
   tag: string
 }
 
+/**
+ * Shows a notification and asks for attention with it: while no Conduit window is in front, the Mac's Dock icon
+ * bounces and the taskbar button flashes until one comes forward (main/attention.ts; no setting, Eric 2026-12-11).
+ * Every notification goes through here but Try a test call's, which answers a ring the user just took.
+ */
+export function showNotification(title: string, options: NotificationOptions): Notification {
+  const n = new Notification(title, options)
+  window.conduit.notified?.()
+  return n
+}
+
+/** A spec's notification, with sound. */
+export const showSpec = (spec: NotificationSpec): Notification => showNotification(spec.title, { body: spec.body, tag: spec.tag, silent: false })
+
 const SETTING_KEY = 'conduit.notifications'
 
 export function notificationsEnabled(): boolean {
