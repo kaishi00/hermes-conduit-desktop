@@ -33,6 +33,19 @@ export interface Plan {
   musicIn?: number
 }
 
+/** A beat on the Board: what happens there, the shelf pictures it leans on, and the scene that makes it once there is one. */
+export interface Beat {
+  id: string
+  title: string
+  /** What happens, or the line said, in a sentence or two. */
+  what?: string
+  /** Shelf slots this beat follows (a reference, a product photo, a style frame). */
+  refs?: string[]
+  /** The plan's scene for this beat, once one is made. */
+  scene?: string
+  by?: string
+}
+
 /** A stretch of a source file, in the source's own seconds. */
 export interface SourceUse {
   /** The scene that uses it, or 'music' for the Cut's music. */
@@ -139,6 +152,8 @@ export interface Anchor {
   musicRange?: [number, number]
   musicFile?: string | null
   asset?: { id: string; slot: string; title: string; version: number; kind: string; by: string }
+  /** A beat on the Board the person pointed at. */
+  beat?: { id: string; title: string }
   /** A stretch of a source file the person picked: footage, a take, the original song. */
   source?: { file: string; name: string; asset?: { slot: string; version: number }; from_s: number; to_s: number; used_by: string[]; scene?: string }
   /** The frame the person saw (a file in the production), and the last frame of a range. */
@@ -241,6 +256,7 @@ export interface StudioView {
   changes: Change[]
   shelf: ShelfItem[]
   sources: SourceInfo[]
+  board: Beat[]
   agents: AgentView[]
   log: { t: number; m: string }[]
   queue: string[]
@@ -286,6 +302,7 @@ export function scenePartsOf(cut: Pick<CutState, 'starts' | 'items'>, f0: number
 
 /** One line on what a change or note points at, for people and agents alike. */
 export function describeAnchor(c: Anchor): string {
+  if (c.beat) return `the beat “${c.beat.title}” (${c.beat.id}) on the Board${c.scene ? `, made by the scene ${c.scene}${c.sceneVersion ? ` v${c.sceneVersion}` : ''}` : ', not made yet'}`
   if (c.source) {
     const s = c.source
     const when = s.to_s > s.from_s ? `${s.from_s.toFixed(2)}–${s.to_s.toFixed(2)} s` : `${s.from_s.toFixed(2)} s`
@@ -316,4 +333,13 @@ export function studioFileUrl(v: Pick<StudioView, 'folder' | 'files'>, abs: stri
   if (!f.startsWith(root)) return null
   const [base, query] = v.files.split('?')
   return `${base}/${f.slice(root.length).split('/').map(encodeURIComponent).join('/')}${query ? '?' + query : ''}`
+}
+
+/** Where a window plays a Cut: Studio's own server on this computer, with the production's key. */
+export function cutFileUrl(v: Pick<StudioView, 'files'>, c: Pick<CutState, 'file'> | undefined): string | null {
+  if (!c?.file) return null
+  const rel = c.file.replace(/\\/g, '/').split('/.conduit-studio/')[1]
+  if (!rel) return null
+  const [base, q] = v.files.split('?')
+  return `${base}/${rel.split('/').map(encodeURIComponent).join('/')}?${q}`
 }

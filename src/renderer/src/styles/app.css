@@ -19816,3 +19816,86 @@ button.rail-brand-button:hover {
 .shown-diff-hunk tr.removed {
   background: color-mix(in srgb, var(--danger) 12%, transparent);
 }
+
+/* Conduit Studio beside a bot's chat (components/StudioPanel.tsx). */
+.studio-beside-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.studio-beside-cut {
+  width: 100%;
+  border-radius: 8px;
+  background: #000;
+  aspect-ratio: 16 / 9;
+}
+.studio-beside-where,
+.studio-beside-said,
+.studio-beside-log,
+.studio-beside-empty,
+.studio-beside-counts {
+  font-size: 12px;
+  color: var(--text-3);
+}
+.studio-beside-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.studio-beside-note {
+  display: flex;
+  gap: 6px;
+  align-items: flex-end;
+}
+.studio-beside-note textarea {
+  flex: 1;
+  font: inherit;
+  resize: vertical;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: inherit;
+}
+.studio-beside-head {
+  margin-top: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-3);
+}
+.studio-beside-agent {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.studio-beside-agent .dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-3);
+  flex: none;
+}
+.studio-beside-agent.working .dot {
+  background: var(--accent);
+}
+.studio-beside-agent.waiting .dot {
+  background: #e8a33d;
+}
+.studio-beside-agent .state {
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.studio-beside-log {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

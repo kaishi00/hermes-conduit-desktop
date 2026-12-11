@@ -174,6 +174,21 @@ export const STUDIO_TOOLS = [
     }
   },
   {
+    name: 'studio_board',
+    description:
+      "Read the Board, or lay it out: the film's beats in order, each { id, title, what (what happens, or the line said), refs (shelf slots it follows: a reference, a product photo, a style frame), scene (the plan's scene that makes it, once there is one) }. Useful, never required: lay it out when the person wants to plan before making, and keep each beat's scene in step as you build.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        beats: {
+          type: 'array',
+          description: 'the whole Board, in order; it replaces the one there',
+          items: { type: 'object', properties: { id: { type: 'string' }, title: { type: 'string' }, what: { type: 'string' }, refs: { type: 'array', items: { type: 'string' } }, scene: { type: 'string' } }, required: ['id', 'title'] }
+        }
+      }
+    }
+  },
+  {
     name: 'studio_kit',
     description: `Write the Studio scene hook (${KIT_FILE}) into your project, so the Stage can play, seek and point at your scene and Studio can render it. Call attachStudio({ dur, seek, tl }) once the timeline exists; seek(t) must draw exactly the frame at t seconds.`,
     inputSchema: { type: 'object', properties: { dest: { type: 'string', description: `default: src/${KIT_FILE}` } } }
@@ -426,6 +441,9 @@ export class StudioServer {
         return { sources: p.sources().map(x => (remote ? { ...x, file: isAbsolute(x.file) ? basename(x.file) : x.file } : x)) }
       case 'studio_transcript':
         return p.transcript(str('source') ?? '', a.segments, { files: !remote, by: p.touch(agent)?.name ?? 'an agent' }) as unknown as Out
+      case 'studio_board':
+        if (a.beats !== undefined) return p.setBoardFrom(a.beats, p.touch(agent)?.name ?? 'an agent') as unknown as Out
+        return p.boardView() as unknown as Out
       case 'studio_plan':
         if (a.scenes !== undefined || a.music !== undefined || a.page !== undefined || a.musicIn !== undefined) p.setPlanFrom(a, { files: !remote, by: p.touch(agent)?.name ?? 'an agent' })
         return p.planView() as unknown as Out

@@ -76,7 +76,7 @@ import { createChatWindow } from './chatWindows'
 import { LIVE_CALL_WINDOW_ID, dockedFrameHost, onTopKey, openedChatWindow } from '../shared/chatWindows'
 import { keepOnTop } from './chatWindowsOnTop'
 import { ScreenWindowSet } from './screenWindowSet'
-import { onStudioAsksSettings, openStudioWindow, setStudioHermes, startStudio, stopStudio } from './studio'
+import { onStudioAsksSettings, onStudioBesideChanged, openStudioWindow, setStudioHermes, startStudio, stopStudio, studioBeside, studioBesideNote } from './studio'
 import { createScreenWindow } from './screenWindows'
 import { installSharedBrowser } from './sharedBrowserApp'
 import { keepWindowPlace, openingPlace, placeNow, saveWindowPlaces } from './windowPlaces'
@@ -1080,7 +1080,16 @@ function saveFailure(error: unknown): string {
 function registerIpc(): void {
   // Elsewhere Electron's default menu would take Ctrl+0 and Ctrl+Plus for zoom: the window reads them for the chat's text size.
   Menu.setApplicationMenu(process.platform === 'darwin' ? macMenu() : null)
-  ipcMain.on(IPC.openStudio, () => openStudio())
+  ipcMain.on(IPC.openStudio, (_event, productionId: unknown) => openStudio(typeof productionId === 'string' ? productionId : undefined))
+  // The Studio tab beside a bot's chat (main window only): the production that bot works on, and a note on its Cut.
+  ipcMain.handle(IPC.studioBeside, (_event, host: unknown, profile: unknown) => (studioOn() && typeof host === 'string' && typeof profile === 'string' ? studioBeside(host, profile) : null))
+  ipcMain.handle(IPC.studioBesideNote, (_event, id: unknown, note: unknown) =>
+    typeof id === 'string' && note && typeof note === 'object' ? studioBesideNote(id, note as { frame: number; text: string; host: string; profile: string }) : { ok: false, why: 'bad note' }
+  )
+  onStudioBesideChanged(id => {
+    // every window running the Shell has the side panel (the main window and the dashboard windows)
+    send(IPC.studioBesideChanged, id)
+  })
   onStudioAsksSettings(() => {
     showWindow()
     sendCommand('studio-settings')
@@ -2251,10 +2260,10 @@ if (!app.requestSingleInstanceLock()) {
 let currentRailSections: RailSection[] = [...DEFAULT_RAIL_SECTIONS]
 
 /** Studio's window when the mode is on; otherwise Settings, on the switch that turns it on. */
-function openStudio(): void {
+function openStudio(productionId?: string): void {
   if (studioOn()) {
     void startStudio()
-      .then(() => openStudioWindow())
+      .then(() => openStudioWindow(productionId))
       .catch(e => console.error('Conduit Studio did not start:', e))
     return
   }

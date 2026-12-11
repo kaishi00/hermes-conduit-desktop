@@ -6,16 +6,16 @@
  * race if made in the same instant, and the later one wins.
  */
 /**
- * The side panel's tabs: the bot's Work, In This Chat, the chat's Files and the bot's browser, then a Hermes Desktop
- * plugin's panes (`pane:<its key>`, plugins/panes.ts).
+ * The side panel's tabs: the bot's Work, In This Chat, the chat's Files, the bot's browser and its Conduit Studio
+ * production, then a Hermes Desktop plugin's panes (`pane:<its key>`, plugins/panes.ts).
  */
-type OwnTab = 'work' | 'chat' | 'files' | 'browser'
+type OwnTab = 'work' | 'chat' | 'files' | 'browser' | 'studio'
 export type PanelTab = OwnTab | `pane:${string}`
 
 const KEY = 'conduit.panelTabByBot'
 /** Bots kept, the most recently picked last; older ones are forgotten past this. */
 const MOST = 200
-const TABS = ['work', 'chat', 'files', 'browser'] as const satisfies readonly OwnTab[]
+const TABS = ['work', 'chat', 'files', 'browser', 'studio'] as const satisfies readonly OwnTab[]
 // Every tab is listed: a tab missing here would read as never set.
 type Unlisted = Exclude<OwnTab, (typeof TABS)[number]>
 const everyTabListed: [Unlisted] extends [never] ? true : never = true

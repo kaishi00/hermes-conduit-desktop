@@ -5,7 +5,7 @@ export type Act =
   | { op: 'configure'; title?: string; sceneUrl?: string }
   | { op: 'plan'; plan: Plan }
   | { op: 'stage'; scene?: string; w?: number; h?: number; dur?: number }
-  | { op: 'change'; where: 'stage' | 'cut' | 'shelf' | 'source'; source?: string; seconds?: [number, number]; scene?: string; kind?: ChangeKind; text?: string; t?: number; box?: number[] | null; object?: string | null; moves?: number[][] | null; inside?: { object: string; moves: number[][] }[] | null; cut?: string; frame?: number; range?: [number, number] | null; track?: Track; asset?: string; now?: boolean; to?: string }
+  | { op: 'change'; where: 'stage' | 'cut' | 'shelf' | 'source' | 'board'; beat?: string; source?: string; seconds?: [number, number]; scene?: string; kind?: ChangeKind; text?: string; t?: number; box?: number[] | null; object?: string | null; moves?: number[][] | null; inside?: { object: string; moves: number[][] }[] | null; cut?: string; frame?: number; range?: [number, number] | null; track?: Track; asset?: string; now?: boolean; to?: string }
   | { op: 'change-edit'; id: string; text?: string; kind?: ChangeKind }
   | { op: 'change-remove'; id: string }
   | { op: 'submit'; ids: string[] | null; to: string | null }
@@ -21,6 +21,9 @@ export type Act =
   | { op: 'music' }
   | { op: 'no-music' }
   | { op: 'transcript'; source: string }
+  | { op: 'codex-check' }
+  | { op: 'codex-start'; text?: string }
+  | { op: 'codex-stop' }
 
 export interface StudioHost {
   list(): Promise<(ProductionEntry & { open: boolean; missing: boolean })[]>
@@ -34,6 +37,8 @@ export interface StudioHost {
   /** Settings in Conduit's main window, on the switch that turns Studio off. */
   openSettings(): void
   onChanged(listener: (id: string) => void): () => void
+  /** Main asks to show a production (from a chat's side panel). */
+  onShow?(listener: (id: string) => void): () => void
 }
 
 declare global {

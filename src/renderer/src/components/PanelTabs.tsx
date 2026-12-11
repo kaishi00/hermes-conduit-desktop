@@ -16,7 +16,7 @@ export function workCount(snapshot: WorkSnapshot | null | undefined): { tone: 'n
 
 export function panelTabTitle(tab: PanelTab, paneTitles?: Readonly<Record<string, string>>): string {
   if (tab.startsWith('pane:')) return paneTitles?.[tab] ?? tab.slice(5)
-  return tab === 'work' ? t('Work') : tab === 'chat' ? t('In This Chat') : tab === 'files' ? t('Files') : t('Browser')
+  return tab === 'work' ? t('Work') : tab === 'chat' ? t('In This Chat') : tab === 'files' ? t('Files') : tab === 'studio' ? t('Studio') : t('Browser')
 }
 
 /**

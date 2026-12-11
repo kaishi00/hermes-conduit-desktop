@@ -24,6 +24,7 @@ import {
   type AgentKind,
   type AgentView,
   type Anchor,
+  type Beat,
   type Change,
   type ChangeKind,
   type CutItem,
@@ -57,7 +58,7 @@ export interface SceneRenderer {
 
 export interface AgentReach {
   /** Whether a poke reaches this agent at once, and why not. */
-  capabilities(agent: Agent): { live: boolean; why: string; gone?: boolean }
+  capabilities(agent: Agent): { live: boolean; why: string; gone?: boolean; busy?: boolean }
   poke(agent: Agent, text: string): Promise<{ ok: boolean; why?: string }>
 }
 
@@ -84,6 +85,8 @@ interface State {
   log: { t: number; m: string }[]
 }
 
+/** An agent counts as working this long after its last call. */
+const WORKING_MS = 8000
 const IGNORED_DIR = /^(node_modules|dist|out|renders?|\.git|\.vite|\.conduit-studio|\.next|\.cache)$/
 const IGNORED_FILE = /\.(orig|log|jsonl|tmp|part\.mp4)$|\.bak|~$/
 const AUDIO = /^(mp3|wav|m4a|aac|ogg|flac)$/
@@ -124,6 +127,8 @@ export class Production extends EventEmitter {
   private building: Record<string, { run: Promise<void> | null; again: boolean }> = {}
   private peakCache = new Map<string, Promise<number[]>>()
   private pushTimer: ReturnType<typeof setTimeout> | null = null
+  /** Shows an agent no longer working once its last call is WORKING_MS old: nothing else would tell the window. */
+  private settleTimer: ReturnType<typeof setTimeout> | null = null
   private closed = false
   private musicSeen: string | null = null
   /** Sources' lengths by path, read again when a file's size or time changes. */
@@ -197,6 +202,11 @@ export class Production extends EventEmitter {
       this.save()
       this.emit('change')
     }, 30)
+  }
+
+  /** Tells the window something changed (an agent's work, from outside a tool call). */
+  changed(): void {
+    this.push()
   }
 
   log(m: string): void {
@@ -380,6 +390,44 @@ export class Production extends EventEmitter {
     throw new Error(`no source called "${want}"; sources lists them`)
   }
 
+  // ---- the Board: beats, the shelf pictures they lean on, the scenes that make them
+
+  board(): Beat[] {
+    try {
+      const j = JSON.parse(readFileSync(join(this.data, 'board.json'), 'utf8')) as { beats?: unknown }
+      return cleanBeats(j.beats, null).beats
+    } catch {
+      return []
+    }
+  }
+
+  /** The Board as an agent reads it: each beat with how far its scene got. */
+  boardView(): { beats: object[] } {
+    const plan = this.plan()
+    return {
+      beats: this.board().map(b => {
+        const sc = b.scene ? this.s.scenes[b.scene] : undefined
+        const inPlan = !!b.scene && plan.scenes.some(x => x.id === b.scene)
+        const made = sc ? { version: sc.version, rendered: sc.renders.some(r => r.hash === sc.hash), approved: !!sc.approved && sc.approved === sc.hash } : null
+        return { ...b, ...(b.scene ? { in_cut: inPlan, scene_state: made ?? 'not made yet' } : {}) }
+      })
+    }
+  }
+
+  /** An agent lays out the Board (the whole list, in order). Refs name shelf slots; a beat's scene names a plan scene. */
+  setBoardFrom(beats: unknown, by: string): { beats: object[] } {
+    const { beats: next, problem } = cleanBeats(beats, by)
+    if (problem) throw new Error(problem)
+    const slots = new Set(this.s.shelf.map(x => x.slot))
+    const unknown = [...new Set(next.flatMap(b => b.refs ?? []).filter(r => !slots.has(r)))]
+    if (unknown.length) throw new Error(`no shelf slot named ${unknown.map(x => `“${x}”`).join(', ')}: publish it first, or leave it out of refs`)
+    mkdirSync(this.data, { recursive: true })
+    writeFileSync(join(this.data, 'board.json'), JSON.stringify({ beats: next }, null, 1))
+    this.log(`${by} laid out the Board (${next.length} beat${next.length === 1 ? '' : 's'})`)
+    this.push()
+    return this.boardView()
+  }
+
   /** A source's transcript, or with `segments` a new one. */
   transcript(name: string, segments: unknown, o: { files: boolean; by: string }): { source: string; segments: Segment[]; by?: string } {
     const abs = this.sourceFile(name, o.files)
@@ -512,6 +560,7 @@ export class Production extends EventEmitter {
   close(): void {
     this.closed = true
     this.watcher?.close()
+    if (this.settleTimer) clearTimeout(this.settleTimer)
     if (this.pushTimer) {
       clearTimeout(this.pushTimer)
       this.save()
@@ -709,11 +758,18 @@ export class Production extends EventEmitter {
     let t: ReturnType<typeof setTimeout> | null = null
     try {
       let p: ReturnType<typeof setTimeout> | null = null
+      let b: ReturnType<typeof setTimeout> | null = null
       this.watcher = watch(this.folder, { recursive: true }, (_ev, f) => {
         const name = String(f ?? '')
         if (name.replace(/\\/g, '/') === `${DATA_DIR}/cut.json`) {
           if (p) clearTimeout(p)
           p = setTimeout(() => this.planChanged(), 150)
+          return
+        }
+        // an agent on this computer may write the Board's file itself: the window shows it
+        if (name.replace(/\\/g, '/') === `${DATA_DIR}/board.json`) {
+          if (b) clearTimeout(b)
+          b = setTimeout(() => this.push(), 150)
           return
         }
         if (/node_modules|[\\/]\.git|\.vite|\.conduit-studio|\.(log|jsonl|tmp)$/.test(name) || name.startsWith(DATA_DIR)) return
@@ -984,8 +1040,10 @@ export class Production extends EventEmitter {
   }
 
   async addChange(b: {
-    where: 'stage' | 'cut' | 'shelf' | 'source'
+    where: 'stage' | 'cut' | 'shelf' | 'source' | 'board'
     kind?: ChangeKind
+    /** where 'board': the beat's id. */
+    beat?: string
     /** where 'source': the source's file as the sources list writes it, the seconds picked, and the scene it is for. */
     source?: string
     seconds?: [number, number]
@@ -1049,6 +1107,22 @@ export class Production extends EventEmitter {
         const shots = await clipFrames(tools, abs, s1 > s0 ? [s0, s1] : [s0], { size: this.s.stage, jpeg: true }).catch(() => [])
         ch.frame = shots[0] ? this.keepFrame(shots[0], '.jpg') : null
         if (shots[1]) ch.frame2 = this.keepFrame(shots[1], '.jpg')
+      }
+    } else if (b.where === 'board') {
+      const beat = this.board().find(x => x.id === b.beat)
+      if (!beat) throw new Error('that beat is no longer on the Board')
+      const sc = beat.scene ? this.s.scenes[beat.scene] : undefined
+      Object.assign(ch, { seenIn: 'the Board', beat: { id: beat.id, title: beat.title }, scene: sc ? beat.scene : undefined, sceneVersion: sc?.version })
+      // what the beat looks like now: the middle of its scene's newest render, else its first picture from the shelf
+      const r = sc?.renders.at(-1)
+      const tools = this.deps.tools()
+      if (r && tools) {
+        const [shot] = await clipFrames(tools, r.file, [r.frames / STUDIO_FPS / 2], { size: this.s.stage, jpeg: true }).catch(() => [])
+        if (shot) ch.frame = this.keepFrame(shot, '.jpg')
+      }
+      if (!ch.frame) {
+        const ref = beat.refs?.map(slot => this.s.shelf.filter(x => x.slot === slot).at(-1)).find(x => x && PICTURE.test(x.file))
+        if (ref) ch.frame = ref.file
       }
     } else if (b.where === 'shelf') {
       const e = this.s.shelf.find(x => x.id === b.asset)
@@ -1134,13 +1208,21 @@ export class Production extends EventEmitter {
     const [notes, ack] = a.kind === 'hermes' ? ['conduit_studio with action notes', 'action ack'] : ['studio_notes', 'studio_ack']
     const text = `Conduit Studio: ${this.person} sent ${ns.length} change${ns.length > 1 ? 's' : ''} together on "${this.s.title}" (${n.batch}): ${ns
       .map(x => `${x.id} "${x.text.slice(0, 90)}"`)
-      .join('; ')}. Call ${notes} to get them with their frames, exact ranges and what is pinned. Treat them as one set: work out how they affect each other first, then make them, keep everything pinned, and close each with ${ack}.`
+      .join('; ')}. Call ${notes} to get them with their frames, exact ranges and what is pinned. Treat them as one set: work out how they affect each other first, then make them, keep everything pinned, and close each with ${ack}.${this.stillOpen(a.id, ns)}`
     if (caps.live) {
       const r = await this.deps.reach.poke(a, text)
       ns.forEach(x => (x.pokes = (x.pokes || 0) + 1))
       set(r.ok ? 'sent to the session' : `queued (${r.why}); the agent gets it when it next checks`)
     } else set(`queued: ${caps.why || `${a.name} gets it when it next checks`}`)
     this.log(`${n.batch} to ${a.name}: ${n.delivery}`)
+  }
+
+  /** Notes sent to this agent earlier and never closed (a poke that didn't reach it, say): named too, so none is left open. */
+  private stillOpen(agentId: string, ns: Note[]): string {
+    const sent = new Set(ns.map(x => x.id))
+    const older = this.s.notes.filter(x => x.to === agentId && x.status !== 'done' && !sent.has(x.id)).reverse()
+    if (!older.length) return ''
+    return ` Still open from before: ${older.map(x => `${x.id} "${x.text.slice(0, 60)}"`).join('; ')}. The same call returns them; close each once it is handled.`
   }
 
   /** One more poke for a batch nobody opened in two minutes while its agent sat idle. */
@@ -1208,8 +1290,9 @@ export class Production extends EventEmitter {
   // ---- agents
 
   agentState(a: Agent): AgentView['state'] {
-    if (this.deps.reach.capabilities(a).gone) return 'gone'
-    if (this.now() - (a.lastCall || 0) < 8000) return 'working'
+    const c = this.deps.reach.capabilities(a)
+    if (c.gone) return 'gone'
+    if (c.busy || this.now() - (a.lastCall || 0) < WORKING_MS) return 'working'
     return this.s.notes.some(n => n.to === a.id && n.status !== 'done') ? 'waiting' : 'idle'
   }
 
@@ -1220,7 +1303,9 @@ export class Production extends EventEmitter {
     const id =
       b.kind === 'claude-code' && b.sessionId
         ? `cc-${b.sessionId.slice(0, 8)}`
-        : b.kind === 'hermes' && b.profile
+        : b.kind === 'codex' && b.sessionId?.startsWith('codex-')
+          ? b.sessionId.slice(0, 18)
+          : b.kind === 'hermes' && b.profile
           ? `hermes-${slug(b.profile === 'default' ? name : b.profile)}-${createHash('sha1').update(b.host ?? '').digest('hex').slice(0, 4)}`
           : `${b.kind}-${slug(name)}`
     const prev = this.s.agents[id]
@@ -1242,6 +1327,7 @@ export class Production extends EventEmitter {
       lastCall: this.now()
     }
     this.s.agents[id] = a
+    this.settleLater()
     // open notes of an ended session of the same agent move to this one; nothing else is reassigned
     const moved: Note[] = []
     for (const [oid, o] of Object.entries(this.s.agents)) {
@@ -1273,8 +1359,20 @@ export class Production extends EventEmitter {
 
   touch(agentId: string): Agent | undefined {
     const a = this.s.agents[agentId]
-    if (a) a.lastCall = this.now()
+    if (a) {
+      a.lastCall = this.now()
+      this.settleLater()
+    }
     return a
+  }
+
+  private settleLater(): void {
+    if (this.closed) return
+    if (this.settleTimer) clearTimeout(this.settleTimer)
+    this.settleTimer = setTimeout(() => {
+      this.settleTimer = null
+      this.push()
+    }, WORKING_MS + 100)
   }
 
   brief(remote = false): string {
@@ -1285,7 +1383,7 @@ export class Production extends EventEmitter {
         `${cap(this.person)} watches each scene on the Stage and the assembled film in the Cut: the Working Cut shows the newest version of every scene, the Approved Cut what they approved.`,
         `The Cut is a plan of scenes in order: read it with action=plan; change it with plan and scenes=[{ "id", "asset": a shelf clip's slot, "version" (optional), "in", "out" (frames at ${STUDIO_FPS} fps), "xfadeIn" (frames) }] and music=a shelf audio slot or null. To add a generated shot or footage, publish the file (action=publish, a slot saying what it is for), then put its slot in the plan. A new take is a new version: publish it to the same slot, then point the scene at it. The plan keeps the version it names, so nothing ${this.person} approved is replaced behind their back.`,
         `${cap(this.person)} sends changes on exact frames, often several at once (a batch): call notes when told changes are waiting, or after finishing a task. The answer has pictures of the frames they mean. Treat a batch as one set of decisions, resolve how they interact yourself, never undo anything under "keep", and close each with ack and one line on what you changed; ack answers with the frames as they look now: check them.`,
-        `Find other agents' work with find and copy it here with fetch. Say what you are doing with status.`,
+        `Find other agents' work with find and copy it here with fetch. sources lists the footage and audio, which stretches the Cut uses and which it leaves out; transcript reads or writes a source's transcript, so ${this.person} can point at lines. board reads or lays out the beats, when ${this.person} wants to plan first. Say what you are doing with status.`,
         pins.length ? `Pinned now: ${pins.map(describeAnchor).join('; ')}.` : ''
       ]
         .filter(Boolean)
@@ -1295,7 +1393,7 @@ export class Production extends EventEmitter {
       `${cap(this.person)} watches your scene live on the Stage (${this.s.sceneUrl}); every save shows within a second, and Studio renders each saved version into the Working Cut by itself. The Cut's plan is ${join(DATA_DIR, 'cut.json')}: { "page": the scene page's address (your dev server; Studio adds ?s=<scene id>), "scenes": [{ "id", "file" (a video clip, for a scene that is footage or a generated shot rather than code), "in", "out" (frames at ${STUDIO_FPS} fps), "xfadeIn" (frames) }] in order, "music": a file in this folder or null }. Edit it to change the Cut. A new or regenerated clip is a new file: point the scene's "file" at it and Studio shows it as the scene's next version.`,
       `A scene shows on the Stage once its page calls the Studio hook: copy it into the project with studio_kit and call attachStudio({ tl, dur, seek }) after the timeline is built.`,
       `${cap(this.person)} sends changes, often several at once (a batch): call studio_notes when told changes are waiting, or after finishing a task. Treat a batch as one set of decisions, resolve how they interact yourself, never undo anything under "keep", and close each note with studio_ack and one line on what you changed.`,
-      `Put finished assets on the shelf with studio_publish; find other agents' work with studio_find and copy it into your project with studio_fetch.`,
+      `Put finished assets on the shelf with studio_publish; find other agents' work with studio_find and copy it into your project with studio_fetch. studio_sources lists the footage and audio and what the Cut leaves out; studio_transcript reads or writes a source's transcript; studio_board reads or lays out the beats, when ${this.person} wants to plan first.`,
       pins.length ? `Pinned now: ${pins.map(describeAnchor).join('; ')}.` : ''
     ]
       .filter(Boolean)
@@ -1429,6 +1527,7 @@ export class Production extends EventEmitter {
       changes: this.s.changes,
       shelf: this.s.shelf,
       sources: this.sources(),
+      board: this.board(),
       agents: Object.values(this.s.agents).map(full => {
         // reachability needs the inbox key; the view never carries it
         const c = this.deps.reach.capabilities(full)
@@ -1460,3 +1559,31 @@ export const sceneOf = (url: string): string | null => {
 }
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
+
+const MAX_BEATS = 200
+
+/** Beats as an agent or the file gives them: ids unique, text bounded, refs as slot names. */
+export function cleanBeats(raw: unknown, by: string | null): { beats: Beat[]; problem?: string } {
+  if (!Array.isArray(raw)) return { beats: [], problem: 'beats is a list of { id, title, what?, refs?, scene? }' }
+  if (raw.length > MAX_BEATS) return { beats: [], problem: `at most ${MAX_BEATS} beats` }
+  const seen = new Set<string>()
+  const beats: Beat[] = []
+  for (const x of raw as Record<string, unknown>[]) {
+    const id = typeof x?.id === 'string' ? x.id.trim().slice(0, 64) : ''
+    const title = typeof x?.title === 'string' ? x.title.trim().slice(0, 120) : ''
+    if (!id || !title) return { beats: [], problem: 'each beat needs an id and a title' }
+    if (seen.has(id)) return { beats: [], problem: `two beats are called ${id}` }
+    seen.add(id)
+    const refs = Array.isArray(x.refs) ? x.refs.filter((r): r is string => typeof r === 'string' && !!r.trim()).map(r => r.trim().slice(0, 120)).slice(0, 12) : undefined
+    const prev = by === null && typeof x.by === 'string' ? x.by.slice(0, 64) : undefined
+    beats.push({
+      id,
+      title,
+      ...(typeof x.what === 'string' && x.what.trim() ? { what: x.what.trim().slice(0, 2000) } : {}),
+      ...(refs?.length ? { refs } : {}),
+      ...(typeof x.scene === 'string' && x.scene.trim() ? { scene: x.scene.trim().slice(0, 64) } : {}),
+      ...(by ? { by } : prev ? { by: prev } : {})
+    })
+  }
+  return { beats }
+}

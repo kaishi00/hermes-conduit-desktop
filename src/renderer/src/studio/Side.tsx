@@ -15,6 +15,12 @@ const AUDIO = /^(mp3|wav|m4a|aac|ogg|flac)$/
 const PICTURE = /^(png|jpe?g|webp|gif)$/
 
 function where(ch: Change): string {
+  if (ch.beat) return `${ch.beat.title} · ${t('Board@@studio')}`
+  if (ch.source) {
+    const s = ch.source
+    const span = s.to_s > s.from_s ? `${s.from_s.toFixed(2)}–${s.to_s.toFixed(2)} s` : `${s.from_s.toFixed(2)} s`
+    return `${s.name} · ${span} · ${t('Source')}`
+  }
   if (ch.asset) return t('{title} v{v} · shelf', { title: ch.asset.title, v: ch.asset.version })
   if (ch.cutFrames) {
     const [a, b] = ch.cutFrames
