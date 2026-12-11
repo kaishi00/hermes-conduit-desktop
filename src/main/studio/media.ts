@@ -63,6 +63,14 @@ export async function probeFrames(tools: Tools, file: string): Promise<number> {
   return n
 }
 
+/** How long a file plays, in seconds. */
+export async function probeSeconds(tools: Tools, file: string): Promise<number> {
+  const out = await capture(tools.ffprobe, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file])
+  const n = parseFloat(String(out))
+  if (!(n > 0)) throw new Error('FFprobe could not read how long it is')
+  return n
+}
+
 /** The version line of a tool, or null when it doesn't run. */
 export async function toolVersion(cmd: string): Promise<string | null> {
   try {
@@ -215,9 +223,9 @@ export function layout(items: Pick<AssemblyItem, 'in' | 'out' | 'xfadeIn'>[]): {
 }
 
 /** What a Cut is made of; the music by its file's size and time too, so a new mix at the same path is a new Cut. */
-export function cutKey(items: AssemblyItem[], music: string | null): string {
+export function cutKey(items: AssemblyItem[], music: string | null, musicIn = 0): string {
   return createHash('sha1')
-    .update(JSON.stringify([items.map(i => [basename(i.file), i.in, i.out, i.xfadeIn || 0]), music || '', musicStamp(music)]))
+    .update(JSON.stringify([items.map(i => [basename(i.file), i.in, i.out, i.xfadeIn || 0]), music || '', musicStamp(music), ...(music && musicIn > 0 ? [musicIn] : [])]))
     .digest('hex')
     .slice(0, 12)
 }
@@ -243,8 +251,8 @@ export interface Assembly {
 }
 
 /** A Cut from scene renders; the same items and music give the same file, made once. */
-export async function assemble(tools: Tools, partsDir: string, outDir: string, items: AssemblyItem[], music: string | null): Promise<Assembly> {
-  const key = cutKey(items, music)
+export async function assemble(tools: Tools, partsDir: string, outDir: string, items: AssemblyItem[], music: string | null, musicIn = 0): Promise<Assembly> {
+  const key = cutKey(items, music, musicIn)
   const out = join(outDir, `cut-${key}.mp4`)
   const { starts, frames } = layout(items)
   if (existsSync(out)) return { file: out, frames, starts, key, reused: true, parts: 0, reencoded: 0 }
@@ -264,8 +272,8 @@ export async function assemble(tools: Tools, partsDir: string, outDir: string, i
   try {
     await ff(tools, ['-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', '-movflags', '+faststart', video])
     if (music) {
-      // the score starts on frame 0 and stops at the last frame; the video's bytes are copied untouched
-      await ff(tools, ['-i', video, '-i', music, '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-t', (frames / FPS).toFixed(6), '-movflags', '+faststart', out + '.tmp.mp4'])
+      // the score starts on frame 0 (from `musicIn` seconds into the song) and stops at the last frame; the video's bytes are copied untouched
+      await ff(tools, ['-i', video, ...(musicIn > 0 ? ['-ss', musicIn.toFixed(3)] : []), '-i', music, '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-t', (frames / FPS).toFixed(6), '-movflags', '+faststart', out + '.tmp.mp4'])
     }
     renameSync(out + '.tmp.mp4', out)
   } finally {

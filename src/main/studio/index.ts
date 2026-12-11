@@ -247,7 +247,7 @@ type Act =
   | { op: 'configure'; title?: string; sceneUrl?: string }
   | { op: 'plan'; plan: Plan }
   | { op: 'stage'; scene?: string; w?: number; h?: number; dur?: number }
-  | { op: 'change'; where: 'stage' | 'cut' | 'shelf'; kind?: ChangeKind; text?: string; t?: number; box?: number[] | null; object?: string | null; moves?: number[][] | null; inside?: { object: string; moves: number[][] }[] | null; cut?: string; frame?: number; range?: [number, number] | null; track?: Track; asset?: string; now?: boolean; to?: string }
+  | { op: 'change'; where: 'stage' | 'cut' | 'shelf' | 'source'; source?: string; seconds?: [number, number]; scene?: string; kind?: ChangeKind; text?: string; t?: number; box?: number[] | null; object?: string | null; moves?: number[][] | null; inside?: { object: string; moves: number[][] }[] | null; cut?: string; frame?: number; range?: [number, number] | null; track?: Track; asset?: string; now?: boolean; to?: string }
   | { op: 'change-edit'; id: string; text?: string; kind?: ChangeKind }
   | { op: 'change-remove'; id: string }
   | { op: 'submit'; ids: string[] | null; to: string | null }
@@ -262,6 +262,7 @@ type Act =
   | { op: 'add-clips' }
   | { op: 'music' }
   | { op: 'no-music' }
+  | { op: 'transcript'; source: string }
 
 async function act(id: string, a: Act): Promise<unknown> {
   const p = byId(id)
@@ -312,6 +313,12 @@ async function act(id: string, a: Act): Promise<unknown> {
     }
     case 'no-music':
       return p.setMusic(null)
+    case 'transcript':
+      try {
+        return p.transcript(a.source, undefined, { files: true, by: '' }).segments
+      } catch {
+        return []
+      }
   }
 }
 

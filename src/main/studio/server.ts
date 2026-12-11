@@ -64,6 +64,7 @@ const MIME: Record<string, string> = {
   '.m4a': 'audio/mp4',
   '.ogg': 'audio/ogg',
   '.flac': 'audio/flac',
+  '.aac': 'audio/aac',
   '.json': 'application/json',
   '.mov': 'video/quicktime',
   '.m4v': 'video/mp4',
@@ -148,8 +149,28 @@ export const STUDIO_TOOLS = [
           }
         },
         music: { type: ['string', 'null'], description: 'a shelf audio slot or a file in this folder; null for none' },
+        musicIn: { type: 'number', description: 'seconds into the song the Cut\'s first frame plays (where the song is cut in)' },
         page: { type: 'string', description: 'the scene page\'s address (your dev server)' }
       }
+    }
+  },
+  {
+    name: 'studio_sources',
+    description:
+      "The production's footage and audio: every clip and song in the plan, on the shelf and in the folder, how long each is, which stretches the Cut uses (by scene, or the music) and which it leaves out, and whether it has a transcript. Use it to find a better take or an unused moment, and to read what the person means when a change points at a source.",
+    inputSchema: { type: 'object', properties: {} }
+  },
+  {
+    name: 'studio_transcript',
+    description:
+      "Read a source's transcript, or write it: segments of { start, end (the source's seconds), text, speaker }. Write one for footage with speech (from your own transcription), so the person can read along, see which words the Cut keeps and point at lines.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        source: { type: 'string', description: 'the source as studio_sources names it (its file, or a shelf slot)' },
+        segments: { type: 'array', items: { type: 'object', properties: { start: { type: 'number' }, end: { type: 'number' }, text: { type: 'string' }, speaker: { type: 'string' } }, required: ['start', 'end', 'text'] } }
+      },
+      required: ['source']
     }
   },
   {
@@ -208,6 +229,12 @@ export class StudioServer {
     if (!this.authorized(req, url)) return send(res, 401, { error: 'Studio needs its key' })
     const file = /^\/p\/([^/]+)\/file\/(.+)$/.exec(url.pathname)
     if (req.method === 'GET' && file) return this.serveFile(req, res, decodeURIComponent(file[1]), file[2].split('/').map(decodeURIComponent).join('/'))
+    const source = /^\/p\/([^/]+)\/source$/.exec(url.pathname)
+    if (req.method === 'GET' && source) {
+      const f = this.hub.byId(decodeURIComponent(source[1]))?.sourceForWindow(url.searchParams.get('f') ?? '')
+      if (!f) return send(res, 404, { error: 'no such source' })
+      return this.serveAbs(req, res, f)
+    }
     const clip = /^\/p\/([^/]+)\/(clip|src)\/([^/]+)$/.exec(url.pathname)
     if (req.method === 'GET' && clip) {
       const p = this.hub.byId(decodeURIComponent(clip[1]))
@@ -394,8 +421,13 @@ export class StudioServer {
       case 'studio_status':
         p.setStatus(agent, (str('text') ?? '').slice(0, 200))
         return { ok: true }
+      case 'studio_sources':
+        // a bot elsewhere gets the paths as the plan writes them, never this computer's
+        return { sources: p.sources().map(x => (remote ? { ...x, file: isAbsolute(x.file) ? basename(x.file) : x.file } : x)) }
+      case 'studio_transcript':
+        return p.transcript(str('source') ?? '', a.segments, { files: !remote, by: p.touch(agent)?.name ?? 'an agent' }) as unknown as Out
       case 'studio_plan':
-        if (a.scenes !== undefined || a.music !== undefined || a.page !== undefined) p.setPlanFrom(a, { files: !remote, by: p.touch(agent)?.name ?? 'an agent' })
+        if (a.scenes !== undefined || a.music !== undefined || a.page !== undefined || a.musicIn !== undefined) p.setPlanFrom(a, { files: !remote, by: p.touch(agent)?.name ?? 'an agent' })
         return p.planView() as unknown as Out
       case 'studio_kit': {
         if (remote) throw new Error('Scenes written in code need an agent on the person\'s computer for now: publish clips and lay them out with plan.')

@@ -602,3 +602,126 @@ header {
   color: var(--text-3);
   white-space: pre-wrap;
 }
+
+/* Overview / Detail */
+.tabs.small button {
+  padding: 3px 9px;
+  font-size: 12px;
+}
+
+/* Detail: the sources behind the Cut, what it uses and what it leaves out */
+.sources {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 0 0 auto;
+  max-height: 46%;
+  min-height: 0;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+.sources.empty {
+  padding: 12px 0;
+}
+button.link-inline {
+  background: none;
+  border: 0;
+  padding: 0 4px;
+  color: var(--text-3);
+  text-decoration: underline;
+}
+.src-bar {
+  position: relative;
+  height: 34px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--line);
+  user-select: none;
+  touch-action: none;
+  cursor: ew-resize;
+  flex: 0 0 auto;
+}
+.src-bar .unused {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: repeating-linear-gradient(135deg, transparent, transparent 6px, color-mix(in srgb, var(--text-3) 14%, transparent) 6px, color-mix(in srgb, var(--text-3) 14%, transparent) 12px);
+  pointer-events: none;
+}
+.src-bar .use {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--aura) 26%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--aura) 55%, transparent);
+  overflow: hidden;
+  pointer-events: none;
+  font-size: 11px;
+  padding: 3px 5px;
+  white-space: nowrap;
+}
+.src-bar .use.sel {
+  background: color-mix(in srgb, var(--aura) 45%, transparent);
+}
+.src-body {
+  display: flex;
+  gap: 10px;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+.src-body video {
+  width: 38%;
+  max-height: 220px;
+  background: #000;
+  border-radius: 8px;
+}
+.src-body audio {
+  width: 38%;
+  align-self: flex-start;
+}
+.transcript {
+  flex: 1;
+  overflow: auto;
+  min-height: 60px;
+  max-height: 220px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.transcript .line {
+  text-align: left;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  padding: 3px 6px;
+  font-size: 13px;
+}
+.transcript .line .tc {
+  color: var(--text-3);
+  font-size: 11px;
+  margin-right: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.transcript .line.cut-out {
+  color: var(--text-3);
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--text-3) 50%, transparent);
+}
+.transcript .line.now {
+  background: var(--surface-hover);
+}
+.transcript .line.picked {
+  background: color-mix(in srgb, var(--aura) 22%, transparent);
+}
+.unused-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  font-size: 12px;
+}
+.unused-list .chip {
+  cursor: pointer;
+}

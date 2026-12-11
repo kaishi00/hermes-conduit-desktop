@@ -35,7 +35,9 @@ const TOOLS: Record<string, string> = {
   publish: 'studio_publish',
   find: 'studio_find',
   fetch: 'studio_fetch',
-  plan: 'studio_plan'
+  plan: 'studio_plan',
+  sources: 'studio_sources',
+  transcript: 'studio_transcript'
 }
 
 /** What the relay needs of a dashboard connection (main's Connection). */
