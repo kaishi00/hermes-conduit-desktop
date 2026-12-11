@@ -82,11 +82,11 @@ describe("a group chat row's menu (desktop#1171)", () => {
   it("lists the phone's items in order with dividers where the host supports them", async () => {
     await draw(full())
     await openMenu('r2')
-    expect(names()).toEqual(['Group Settings', 'Category', '—', 'Move Earlier', 'Move Later', '—', 'Disband Group'])
+    expect(names()).toEqual(['Group Settings', 'Category', '—', 'Move Earlier', 'Move Later', '—', 'Delete Group Chat'])
     expect(item('disband')!.className).toContain('danger')
   })
 
-  it('leaves out Group Settings and Disband Group where the host has neither, and keeps the rest', async () => {
+  it('leaves out Group Settings and Delete Group Chat where the host has neither, and keeps the rest', async () => {
     const props = full()
     await draw({ categories: props.categories, onMoveRoom: props.onMoveRoom })
     await openMenu('r2')
@@ -217,7 +217,7 @@ describe("a group chat row's menu (desktop#1171)", () => {
     })
   })
 
-  describe('Disband Group', () => {
+  describe('Delete Group Chat', () => {
     const disband = async (props: ReturnType<typeof full>, id = 'r1') => {
       await draw(props)
       await openMenu(id)
@@ -230,8 +230,8 @@ describe("a group chat row's menu (desktop#1171)", () => {
       await disband(props)
       expect(dialogs.ask).toHaveBeenCalledTimes(1)
       const [text, options] = dialogs.ask.mock.calls[0]!
-      expect(text).toBe('Disband "Launch room"?\n\nIt ends.')
-      expect(options).toMatchObject({ confirm: 'Disband', destructive: true })
+      expect(text).toBe('Delete "Launch room"?\n\nIt ends.')
+      expect(options).toMatchObject({ confirm: 'Delete', destructive: true })
       expect(props.roomDisband.warning).toHaveBeenCalledWith(expect.objectContaining({ roomId: 'r1' }))
       expect(props.roomDisband.run).not.toHaveBeenCalled()
     })
@@ -248,7 +248,7 @@ describe("a group chat row's menu (desktop#1171)", () => {
       const props = full()
       props.roomDisband.run.mockRejectedValue(new Error('Hermes said no'))
       await disband(props)
-      expect(host.querySelector('.bots-notice')!.textContent).toContain('Couldn’t disband Launch room: Hermes said no')
+      expect(host.querySelector('.bots-notice')!.textContent).toContain('Couldn’t delete Launch room: Hermes said no')
     })
 
     it('names a room with line breaks on one line in a failure, as in the question', async () => {
@@ -258,7 +258,7 @@ describe("a group chat row's menu (desktop#1171)", () => {
       await openMenu('r1')
       await click(item('disband'))
       expect(dialogs.ask.mock.calls[0][0]).toContain('Launch room')
-      expect(host.querySelector('.bots-notice')!.textContent).toContain('Couldn’t disband Launch room: Hermes said no')
+      expect(host.querySelector('.bots-notice')!.textContent).toContain('Couldn’t delete Launch room: Hermes said no')
     })
 
     it('ignores a failure that lands after the room left the list', async () => {
@@ -286,7 +286,7 @@ describe("a group chat row's menu (desktop#1171)", () => {
       await openMenu('r2')
       await click(item('disband'))
       expect(dialogs.ask).toHaveBeenCalledTimes(1)
-      expect(dialogs.ask.mock.calls[0]![0]).toContain('Disband "Standup"?')
+      expect(dialogs.ask.mock.calls[0]![0]).toContain('Delete "Standup"?')
       release('Late warning')
       await settle()
       expect(dialogs.ask).toHaveBeenCalledTimes(1)
