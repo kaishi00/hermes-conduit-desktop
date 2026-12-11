@@ -1,12 +1,12 @@
 // Conduit Studio's engine without Electron or FFmpeg: a production with a fake
 // renderer and a fake way to reach agents, its MCP tools through the local
 // server, and the window's file addresses.
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync, mkdirSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync, mkdirSync, statSync, utimesSync } from 'node:fs'
 import { request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Production, type AgentReach, type SceneRenderer } from '../src/main/studio/production'
 import { StudioServer, STUDIO_TOOLS, type AgentInfo, type StudioHub } from '../src/main/studio/server'
 import { KIT_FILE } from '../src/main/studio/kit'
@@ -303,6 +303,75 @@ describe('clip scenes', () => {
     expect(tries().n).toBe(2)
     expect(tries().at - first).toBeGreaterThan(5500)
   }, 10_000)
+
+  it('starts the back-off over for a replaced unreadable clip, even at the same mtime', async () => {
+    const folder = tmp()
+    const { p } = production(folder)
+    const file = join(folder, 'busy.mp4')
+    // a folder named like a video: it exists, but reading it fails
+    mkdirSync(file)
+    const when = new Date(Math.floor(Date.now() / 1000) * 1000 - 60_000)
+    utimesSync(file, when, when)
+    p.setPlan({ page: null, scenes: [{ id: 'shot', file: 'busy.mp4' }], music: null })
+    const tries = () => (p as any).unreadable.get(file)
+    for (let i = 0; i < 50 && !tries(); i++) await new Promise(r => setTimeout(r, 20))
+    expect(tries().n).toBe(1)
+    // the generator replaces it with a real take, at the time the folder had (a copy that preserved it)
+    rmSync(file, { recursive: true })
+    writeFileSync(file, 'done')
+    utimesSync(file, when, when)
+    expect(statSync(file).mtimeMs).toBe(when.getTime())
+    p.rescan()
+    // a new take is read at once, rather than after the wait the folder had earned
+    for (let i = 0; i < 50 && !p.view('', null).scenes.shot?.hash; i++) await new Promise(r => setTimeout(r, 20))
+    expect(p.view('', null).scenes.shot.hash).toBeTruthy()
+    expect(tries()).toBeUndefined()
+  })
+
+  it('says again when a clip scene is pointed from one missing file to another, whatever its id', () => {
+    const { p } = production()
+    const said = () => p.view('', null).log.filter(l => l.m.includes('no video file at'))
+    // an id with a colon in it: the scene id is what a missing file is remembered by, not a joined key parsed apart
+    p.setPlan({ page: null, scenes: [{ id: 'take:2', file: 'gone.mp4' }], music: null })
+    p.rescan()
+    p.rescan()
+    expect(said()).toHaveLength(1)
+    expect(said()[0].m).toBe('take:2: no video file at gone.mp4')
+    p.setPlan({ page: null, scenes: [{ id: 'take:2', file: 'also-gone.mp4' }], music: null })
+    expect(said()).toHaveLength(2)
+    expect(said()[0].m).toBe('take:2: no video file at also-gone.mp4')
+    p.rescan()
+    p.rescan()
+    expect(said()).toHaveLength(2)
+  })
+
+  it('tells the window when a scan puts a clip back in the queue', async () => {
+    const folder = tmp()
+    // no FFmpeg: nothing renders, so the clip stays where the queue has it
+    const { p } = production(folder)
+    writeFileSync(join(folder, 'a.mp4'), 'take 1')
+    p.setPlan({ page: null, scenes: [{ id: 'shot', file: 'a.mp4' }], music: null })
+    for (let i = 0; i < 50 && !p.view('', null).scenes.shot?.hash; i++) await new Promise(r => setTimeout(r, 20))
+    // let the scan that gave it its version finish telling the window, so the next one is the one under test
+    await settle()
+    // a scan after a dropped render finds the clip unrendered and out of the queue, and queues it again
+    ;(p as any).queue = []
+    let pushed = 0
+    p.on('change', () => pushed++)
+    p.rescan()
+    await settle()
+    expect(p.view('', null).queue).toContain('shot')
+    expect(pushed).toBeGreaterThan(0)
+  })
+
+  it('reads the plan once per scan', () => {
+    const { p } = production()
+    p.setPlan({ page: null, scenes: [{ id: 'intro' }], music: null })
+    const plan = vi.spyOn(p, 'plan')
+    p.rescan()
+    expect(plan).toHaveBeenCalledTimes(1)
+    plan.mockRestore()
+  })
 
   it('says when a clip scene names a file that isn\'t there', () => {
     const { p } = production()
