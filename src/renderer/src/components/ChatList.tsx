@@ -131,6 +131,8 @@ interface Props {
   runningIds: ReadonlySet<string>
   /** Chats Hermes waits on the user in (an approval or a question): Needs approval on the row. */
   waitingIds?: ReadonlySet<string>
+  /** Another combined host's chats waiting on the user, by `host\nid`: a folded heading counts them too. */
+  otherWaitingKeys?: ReadonlySet<string>
   runningStatus?: string
   onSelect: (row: ChatRow) => void
   /** A new chat, in `profile` when New Chat under All asked which one. */
@@ -260,6 +262,7 @@ export function ChatList({
   selectedId,
   runningIds,
   waitingIds = NONE,
+  otherWaitingKeys = NONE,
   runningStatus,
   onSelect,
   onNewChat,
@@ -1171,7 +1174,7 @@ export function ChatList({
                 // A folded heading, or one past Show more, never hides an unread reply or an approval waiting.
                 // A row nested under a parent a section draws shows on it (its dot, the nest's line), so it isn't
                 // hidden; a parent in a folded section draws nothing, so the row is counted here instead.
-                const hiddenMarks = hiddenCategoryMarks(section, closed, r => !!marks && showsUnread(marks, r, r.id === selectedId), r => waitingIds.has(r.id), r => nestedShown.has(r.id))
+                const hiddenMarks = hiddenCategoryMarks(section, closed, r => !!marks && showsUnread(marks, r, r.id === selectedId), r => (isOther(r) ? otherWaitingKeys.has(rowKey(r)) : waitingIds.has(r.id)), r => nestedShown.has(r.id))
                 return (
                   <div
                     className="sect-head"

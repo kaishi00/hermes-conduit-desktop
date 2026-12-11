@@ -2858,6 +2858,12 @@ function Shell({
   // ...and their waits, badged, each opening through a switch.
   const keptWaiting = useKeptWaiting(keptHosts)
   const otherWaiting = useMemo(() => otherHostsWaiting(keptWaiting, waiting.rows), [keptWaiting, waiting.rows])
+  // ...by chat, as the Chats list keys another host's rows, so a folded heading counts their waits.
+  const otherWaitingKeys = useMemo(() => {
+    const keys = new Set<string>()
+    for (const row of keptWaiting) for (const id of row.sessionIds) keys.add(`${row.host}\n${id}`)
+    return keys
+  }, [keptWaiting])
   // Each bot's "needs you" is its Needs you rows (its chats', workstreams' and questions'), so the pill and the list agree
   // (Eric, 2026-12-04); a bot with no work read still shows its chats' waits.
   const botWork = useMemo(() => {
@@ -4036,6 +4042,7 @@ function Shell({
                   selectedId={dockedChat?.id ?? chat.storedId ?? selected.id}
                   runningIds={runningIds}
                   waitingIds={waitingIds}
+                  otherWaitingKeys={otherWaitingKeys}
                   runningStatus={runningStatus}
                   onSelect={selectRow}
                   onOpenBeside={besideFits ? openBeside : undefined}

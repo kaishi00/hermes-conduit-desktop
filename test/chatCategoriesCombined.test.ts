@@ -205,6 +205,7 @@ describe('chat categories across combined dashboards (issue 3899)', () => {
       onNewChat: () => {},
       onPin: async () => true,
       onPinOther: async () => true,
+      otherWaitingKeys: new Set([`${LAB}\nf1`]),
       categories: control()
     })
     const host = document.createElement('div')
@@ -215,13 +216,18 @@ describe('chat categories across combined dashboards (issue 3899)', () => {
     // One Work heading holds this host's chat and the lab's, then the rest by day.
     expect([...host.querySelectorAll('button.sect')].map(b => b.textContent)).toEqual(['Work', 'Previous 7 days'])
     expect(titles().slice(0, 2)).toEqual(['Home plan', 'Lab plan'])
+    // Folded, the heading still counts the lab's chat that waits on the user.
+    const work = () => [...host.querySelectorAll('button.sect')].find(b => b.textContent?.startsWith('Work')) as HTMLButtonElement
+    act(() => work().click())
+    expect(work().closest('.sect-head')?.textContent).toContain('1 to approve')
+    act(() => work().click())
 
     act(() => ([...host.querySelectorAll('button.sect')].find(b => b.textContent === 'Previous 7 days') as HTMLButtonElement).click())
     // The lab's chat files from its own menu, on its host.
     const loose = [...host.querySelectorAll('.row-wrap')].find(el => el.textContent?.includes('Lab loose'))!
     act(() => loose.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 10, clientY: 10 })))
     act(() => ([...host.querySelectorAll('[role=menuitem]')].find(b => b.textContent?.startsWith('Category')) as HTMLButtonElement).click())
-    act(() => ([...host.querySelectorAll('[role=menuitemradio]')].find(b => b.textContent === 'Work') as HTMLButtonElement).click())
+    act(() => ([...host.querySelectorAll('[role=menuitemradio]')].find(b => b.textContent?.startsWith('Work')) as HTMLButtonElement).click())
     expect(file).toHaveBeenCalledWith(expect.objectContaining({ id: 'f2', host: LAB }), 'Work')
 
     // Filter › Dashboards: this one and the lab; the lab alone lists only its chats.
