@@ -1454,10 +1454,18 @@ export class Production extends EventEmitter {
     this.push()
   }
 
+  /** The Cut file the Studio window plays, which tidy leaves while it is held there (a newer one only offers itself). */
+  private watched: string | null = null
+
+  showing(file: string | null): true {
+    this.watched = file ? basename(file) : null
+    return true
+  }
+
   /**
    * Takes away Cuts nothing shows any more (a plan's every change made one: a production of 62 clips had about
    * 1 GB of them after one plan) and the pieces of renders that are gone. A file a minute old or newer is left,
-   * since a rebuild of the other Cut may have just made it.
+   * since a rebuild of the other Cut may have just made it, and so is the one the window is still playing.
    */
   private tidy(): void {
     const old = (f: string) => {
@@ -1469,6 +1477,7 @@ export class Production extends EventEmitter {
       }
     }
     const shown = new Set([this.s.cuts.working?.file, this.s.cuts.approved?.file, ...this.s.passes.map(p => p.file)].filter((x): x is string => !!x).map(f => basename(f)))
+    if (this.watched) shown.add(this.watched)
     const cuts = join(this.data, 'cuts')
     for (const f of safeList(cuts)) if (/^cut-\w+\.mp4$/.test(f) && !shown.has(f) && old(join(cuts, f))) rmSync(join(cuts, f), { force: true })
     const renders = new Set(Object.values(this.s.scenes).flatMap(sc => sc.renders.map(r => basename(r.file, '.mp4'))))
@@ -1582,14 +1591,15 @@ export class Production extends EventEmitter {
         const own = a.full !== false && at && !('crossfade' in w) && sc?.hash === at.item.hash && !(planned && composes(planned))
         let buf: Buffer | undefined
         if (own) buf = (await this.shots(at.item.id, [(at.item.in + at.offset) / fps], { jpeg: true }).catch(() => []))[0]
-        const from = buf ? `from ${at!.item.id}'s own ${this.isClip(at!.item.id) ? 'clip' : 'scene'} at ${this.s.stage.w}×${this.s.stage.h}` : `from the Cut at its preview size`
+        const shot = !!buf
+        const from = shot ? `from ${at!.item.id}'s own ${this.isClip(at!.item.id) ? 'clip' : 'scene'} at ${this.s.stage.w}×${this.s.stage.h}` : `from the Cut at its preview size`
         if (!buf) {
           const tmp = join(this.data, 'frames', `tmp-look-${f}.png`)
           buf = readFileSync(await frameOf(tools, c.file, f, tmp, fps))
           rmSync(tmp, { force: true })
         }
-        frames.push({ ...w, picture: buf ? from : undefined })
-        images.push({ caption: `${name} at ${w.time_s.toFixed(2)} s (frame ${f} at ${+fps.toFixed(3)} fps)${'scene' in w ? `: ${w.scene} v${w.version}, ${w.scene_s.toFixed(2)} s into it${'crossfade' in w ? ', in the crossfade' : ''}` : ''}, ${from}`, b64: buf.toString('base64'), mime: own && buf ? 'image/jpeg' : 'image/png' })
+        frames.push({ ...w, picture: from })
+        images.push({ caption: `${name} at ${w.time_s.toFixed(2)} s (frame ${f} at ${+fps.toFixed(3)} fps)${'scene' in w ? `: ${w.scene} v${w.version}, ${w.scene_s.toFixed(2)} s into it${'crossfade' in w ? ', in the crossfade' : ''}` : ''}, ${from}`, b64: buf.toString('base64'), mime: shot ? 'image/jpeg' : 'image/png' })
       }
       return { cut: name, fps, seconds: +len.toFixed(4), frames, images }
     }
