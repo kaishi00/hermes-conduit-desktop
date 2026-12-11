@@ -1065,6 +1065,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
             <BesideChatPane
               key={`work:${workBeside.id}`}
               chat={workBeside}
+              work={work.snapshot?.items.find(item => item.kind === 'workstream' && item.sessionId === workBeside.id)}
               host={host}
               sessionAuthority={status.sessionAuthority === true}
               connected={connected}

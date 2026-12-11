@@ -654,6 +654,9 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
   shownNow.current = `${here ?? ''}\u0000${profile ?? ''}`
 
   const elsewhere = (item: ArtifactItem): KeptArtifact | null => ('dashboard' in item && typeof item.dashboard === 'string' ? (item as KeptArtifact) : null)
+  // Edit asks the plugin of the profile on screen whether it serves the workspace routes; another profile's row has a
+  // home and a plugin of its own, so it isn't offered there.
+  const sameStore = (item: ArtifactItem) => (item.storeProfile ?? profile ?? 'default') === (profile ?? 'default')
   const dashboardOf = (item: ArtifactItem) => dashboards?.find(d => d.url === elsewhere(item)?.dashboard)
 
   /** A file's data, from the host it's on. */
@@ -1187,7 +1190,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
           {t('Download')}
         </button>
       ) : null}
-      {editsFiles && shown.text !== undefined && canEditArtifact(shown.item, shown, !!elsewhere(shown.item)) ? (
+      {editsFiles && sameStore(shown.item) && shown.text !== undefined && canEditArtifact(shown.item, shown, !!elsewhere(shown.item)) ? (
         <button className="secondary" onClick={() => void startEdit(shown)}>
           {t('Edit')}
         </button>

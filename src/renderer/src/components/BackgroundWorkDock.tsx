@@ -33,7 +33,7 @@ interface Props {
 /**
  * Everything a chat has running in the background, on one line above the
  * composer (desktop issue 779, Eric 2026-11-29): "Working in the background ·
- * Kanban: 5 in progress · Processes: 1", spinning while any of it runs, so a
+ * Kanban · 1 of 3 running · Processes: 1", spinning while any of it runs, so a
  * chat whose turn has ended never looks idle while work goes on. Its delegate
  * agents, once its turn has ended, make it "Waiting for 2 background agents",
  * since the chat resumes when they finish. Red while a Kanban task is

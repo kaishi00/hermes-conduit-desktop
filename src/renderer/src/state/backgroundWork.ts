@@ -22,7 +22,7 @@ export interface BackgroundWork {
 export interface BackgroundWorkLine {
   /** The bold words: what the chat is doing, or that its work finished. */
   headline: string
-  /** Each other kind still going, counted: "Kanban: 5 in progress", "Processes: 1". */
+  /** Each other kind still going, counted: "Kanban · 1 of 3 running", "Processes: 1". */
   details: string[]
   /** Something still runs: the line spins and can't be hidden. */
   working: boolean

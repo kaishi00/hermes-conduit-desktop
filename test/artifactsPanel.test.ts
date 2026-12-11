@@ -1317,7 +1317,7 @@ describe('the Artifacts page: a PDF’s first page (desktop#1420)', () => {
 })
 
 describe('editing an artifact from In This Chat and the Artifacts page (desktop issue 1043)', () => {
-  const draw = async (items: unknown[], answer: (method: string, path: string, body?: unknown) => unknown) => {
+  const draw = async (items: unknown[], answer: (method: string, path: string, body?: unknown) => unknown, props: Record<string, unknown> = {}) => {
     http.mockImplementation(async (method: string, path: string, body?: unknown) =>
       path.includes('/capabilities') ? { ok: true, version: '0.250.1', capabilities: ['artifacts', 'workspace-files'] } : answer(method, path, body) ?? { ok: true, items, next_before: null }
     )
@@ -1325,7 +1325,7 @@ describe('editing an artifact from In This Chat and the Artifacts page (desktop 
     const { ArtifactsPanel } = (await import(/* @vite-ignore */ path)) as { ArtifactsPanel: unknown }
     const host = document.createElement('div')
     const root = createRoot(host)
-    act(() => root.render(createElement(ArtifactsPanel as never, { page: true, sessionIds: [] } as never)))
+    act(() => root.render(createElement(ArtifactsPanel as never, { page: true, sessionIds: [], ...props } as never)))
     await settle()
     return { host, root }
   }
@@ -1335,6 +1335,20 @@ describe('editing an artifact from In This Chat and the Artifacts page (desktop 
     await settle()
   }
   const button = (host: HTMLElement, label: string) => [...host.querySelectorAll<HTMLButtonElement>('.ws-viewer-head button')].find(b => b.textContent === label)
+
+  it('offers no Edit on another profile’s row, whose plugin this one’s status doesn’t speak for', async () => {
+    const { host, root } = await draw([], (_method, path) => {
+      if (path.includes('/artifacts/pins')) return { ok: true, pins: [] }
+      if (path.includes('read-text')) return { text: '# Atlas' }
+      if (path.includes('profile=atlas')) return { ok: true, items: [{ ...row('/atlas/notes.md', 5_000), kind: 'document' }], next_before: null }
+      return undefined
+    }, { otherStores: [{ profile: 'atlas', ids: [], label: 'Atlas' }] })
+    await openRow(host, 'notes.md')
+    expect(host.querySelector('.ws-viewer')).not.toBeNull()
+    expect(button(host, 'Download')).toBeDefined()
+    expect(button(host, 'Edit')).toBeUndefined()
+    act(() => root.unmount())
+  })
 
   it('edits the original through its folder, saving over the version it read', async () => {
     let text = '# Notes\n\n- one'

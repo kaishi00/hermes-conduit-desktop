@@ -30,7 +30,7 @@ const diff = {
   type: 'diff',
   title: 'Changes',
   diff: {
-    id: 'cd-0123456789ab',
+    id: 'cd-0123456789abcdef',
     added: 1,
     removed: 1,
     files: [{ path: 'app.ts', status: 'modified', added: 1, removed: 1, hunks: [{ old_start: 1, new_start: 1, lines: ['-old', '+new'] }] }]

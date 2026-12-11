@@ -315,6 +315,8 @@ export function DiffCard({ card }: { card: Card }) {
   const id = text(diff.id)
   const [read, setRead] = useState<{ files: DiffFile[] } | 'loading' | 'gone' | 'failed' | null>(null)
   const [wanted, setWanted] = useState(false)
+  /** Bumped when a file is opened after a failed read, which reads again. */
+  const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     if (whole || !wanted || !DIFF_ID.test(id) || (read && read !== 'failed')) return
     let live = true
@@ -330,8 +332,8 @@ export function DiffCard({ card }: { card: Card }) {
     return () => {
       live = false
     }
-    // A failed read is tried again on the next open.
-  }, [whole, wanted, id, profile])
+    // A failed read is tried again on the next open (`attempt`).
+  }, [whole, wanted, id, profile, attempt])
   const shown = whole ? files : read && typeof read === 'object' ? read.files : files
   const more = number(diff.more_files) ?? 0
   return (
@@ -345,7 +347,11 @@ export function DiffCard({ card }: { card: Card }) {
           key={`${index}-${text(file.path)}`}
           file={file}
           open={shown.length === 1 && file.binary !== true}
-          onOpen={() => setWanted(true)}
+          onOpen={() => {
+            setWanted(true)
+            // A failed read is tried again when a file is opened again.
+            if (read === 'failed') setAttempt(n => n + 1)
+          }}
           note={
             whole
               ? null
