@@ -271,6 +271,24 @@ describe('clip scenes', () => {
     expect(p.view('', null).rendering).toBeNull()
   })
 
+  it('queues again a swapped clip whose new file has the same bytes', async () => {
+    const folder = tmp()
+    let tools = false
+    const { p } = production(folder)
+    ;(p as any).deps.tools = () => (tools ? { ffmpeg: 'ffmpeg', ffprobe: 'ffprobe' } : null)
+    writeFileSync(join(folder, 'a.mp4'), 'same take')
+    p.setPlan({ page: null, scenes: [{ id: 'shot', file: 'a.mp4' }], music: null })
+    for (let i = 0; i < 50 && !p.view('', null).scenes.shot?.hash; i++) await new Promise(r => setTimeout(r, 20))
+    writeFileSync(join(folder, 'b.mp4'), 'same take')
+    p.setPlan({ ...p.plan(), scenes: [{ id: 'shot', file: 'b.mp4' }] })
+    tools = true
+    void (p as any).kick() // drops it: b.mp4 isn't read yet
+    expect(p.view('', null).queue).not.toContain('shot')
+    tools = false
+    for (let i = 0; i < 50 && !p.view('', null).queue.includes('shot'); i++) await new Promise(r => setTimeout(r, 20))
+    expect(p.view('', null).queue).toContain('shot')
+  })
+
   it('says when a clip scene names a file that isn\'t there', () => {
     const { p } = production()
     p.setPlan({ page: null, scenes: [{ id: 'shot', file: 'gone.mp4' }], music: null })

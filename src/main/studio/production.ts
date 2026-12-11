@@ -400,7 +400,8 @@ export class Production extends EventEmitter {
         // 3 s later, then less and less often (up to a minute) for a file that stays unreadable; at once if it changes
         this.hashing.delete(f)
         if (this.closed) return
-        const n = (this.unreadable.get(f)?.n ?? 0) + 1
+        const prev = this.unreadable.get(f)
+        const n = prev && prev.mtime === st.mtimeMs ? prev.n + 1 : 1 // a new generation of the file starts over
         if (n === 1) this.log(`can't read ${basename(f)} yet: ${e.message}`)
         const wait = Math.min(60_000, 3000 * 2 ** (n - 1))
         this.unreadable.set(f, { n, at: Date.now() + wait, mtime: st.mtimeMs })
@@ -493,6 +494,12 @@ export class Production extends EventEmitter {
         if (sc.version > 1 && !unseen) this.log(`${id}: version ${sc.version}`)
         this.enqueue(id)
       }
+    }
+    // a clip dropped from the queue while its new file was read, whose bytes turned out the same, has a version but no
+    // render and nothing changed to queue it again
+    for (const p of this.plan().scenes) {
+      const sc = this.s.scenes[p.id]
+      if (this.isClip(p.id) && sc?.hash && !sc.error && !sc.renders.some(r => r.hash === sc.hash) && this.job?.id !== p.id && !this.queue.includes(p.id)) this.enqueue(p.id)
     }
     if (changed) this.push()
   }
@@ -1027,15 +1034,19 @@ export class Production extends EventEmitter {
       .join(' ')
   }
 
-  /** The notes an agent has open, oldest first, with what is pinned and the pictures of both. */
   /** A Cut range's scene parts, each clip's with the file and the seconds of it the range uses (Studio's frames are 30 fps; a clip's own may not be). */
   private withClips(parts: ScenePart[] | undefined): (ScenePart & { clip_file?: string; clip_from_s?: number; clip_to_s?: number })[] | undefined {
-    return parts?.map(p =>
-      this.isClip(p.scene)
-        ? { ...p, clip_file: this.clipFile(p.scene) ?? this.plan().scenes.find(x => x.id === p.scene)?.file, clip_from_s: +(p.from_frame / STUDIO_FPS).toFixed(3), clip_to_s: +((p.to_frame + 1) / STUDIO_FPS).toFixed(3) }
-        : p
-    )
+    if (!parts) return undefined
+    const scenes = this.plan().scenes
+    return parts.map(p => {
+      const file = scenes.find(x => x.id === p.scene)?.file
+      if (!file) return p
+      const abs = isAbsolute(file) ? file : join(this.folder, file)
+      return { ...p, clip_file: existsSync(abs) ? abs : file, clip_from_s: +(p.from_frame / STUDIO_FPS).toFixed(3), clip_to_s: +((p.to_frame + 1) / STUDIO_FPS).toFixed(3) }
+    })
   }
+
+  /** The notes an agent has open, oldest first, with what is pinned and the pictures of both. */
 
   openNotes(agentId: string) {
     const mine = this.s.notes.filter(n => n.to === agentId && n.status !== 'done').reverse()
