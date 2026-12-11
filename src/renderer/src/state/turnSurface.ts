@@ -16,7 +16,7 @@
  * page went with a message (Hermes defers them, so they aren't in its list).
  */
 import { marksNamed, type BrowserClosed, type BrowserViewing } from '../../../shared/sharedBrowser'
-import { gateway, GatewayError } from '../gateway'
+import { gateway, GatewayError, shownHostHttp } from '../gateway'
 import { STATUS_PATH, askAgainMs, onPluginStatusRead, pluginStatus } from './plugin'
 
 export const TURN_SURFACE_PATH = '/api/plugins/conduit_push/turn-surface'
@@ -321,9 +321,13 @@ export function setTurnSurfaceHost(next: string): void {
 
 /**
  * Reports where `text` was sent from, ending once the plugin answered or 600 ms passed. Gives the send held
- * for its marks, when its chat has a browser, for the call that settles it.
+ * for its marks, when its chat has a browser, for the call that settles it. `madeOn`: the dashboard the send was
+ * made on; once another is shown nothing is reported, and a report already on its way is refused there rather
+ * than filed on the Hermes shown now (desktop issue 1589).
  */
-export async function reportTurnSurface(sessionId: string, text: string, input: Input, heard: boolean): Promise<TurnSend | null> {
+export async function reportTurnSurface(sessionId: string, text: string, input: Input, heard: boolean, madeOn?: string): Promise<TurnSend | null> {
+  if (madeOn && host && madeOn !== host) return null
+  const post = madeOn ? shownHostHttp(madeOn) : gateway.http
   // Read now, as the send starts: the chat may show another by the time the plugin's capabilities are in.
   const browser = turnBrowserOf(sessionId)
   const send = browser ? sends.start(sessionId, text) : null
@@ -333,7 +337,7 @@ export async function reportTurnSurface(sessionId: string, text: string, input: 
     if (!surface) return
     const viewing = await viewingFor(browser, capabilities)
     const body = reportBody(sessionId, await sha256Hex(text), surface, input, heard, viewing, !!browser)
-    await gateway.http('POST', TURN_SURFACE_PATH, body, 5_000)
+    await post('POST', TURN_SURFACE_PATH, body, 5_000)
     // The user's marks went with this message: once Hermes has it they come down and Mark ends, so the page
     // is the bot's to act on. A report that went without them keeps them for the next message.
     if (browser && send) sends.reported(send, marksReported(browser.key, viewing, capabilities))

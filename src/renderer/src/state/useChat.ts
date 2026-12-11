@@ -14,7 +14,7 @@ import { connectionFrom, connectionOwner, type ConnectionCard } from './connecti
 import { asksForResume, chatGoneLine, isRuntimeGone } from './runtimeGone'
 import { noteChatGone } from './needsYou'
 import { WAITING_CHANGED } from './lockAnswer'
-import { gateway, GatewayError } from '../gateway'
+import { gateway, GatewayError, pinnedHttp, pinnedRpc } from '../gateway'
 import { approvalsOff, noteApprovalModeSaved, onApprovalModeSaved, readApprovalMode, readAuthorityApprovalMode, type ApprovalMode } from './approvalMode'
 import { updateConfig, withValue } from './profileConfig'
 import { forgetTranscripts, keepTranscript, keptOlderAt, keptTranscript, keyOf } from './transcriptCache'
@@ -1254,6 +1254,15 @@ export function useChat(storedId: string | null, profile: string | undefined, se
   }, [connected, storedId, catchUp, reloadHistory])
 
   /**
+   * A send's own calls, pinned to the dashboard it was made on: a switch while it waits (a voice message's words, an
+   * upload) has main refuse what's left of it, rather than send this chat's words to the Hermes shown now, which
+   * doesn't know its session (desktop issue 1589, the fence of issue 1312). '' (a page drawn on its own) sends them
+   * unpinned, as before.
+   */
+  const sendRpc = useMemo(() => pinnedRpc(host || undefined), [host])
+  const sendHttp = useMemo(() => pinnedHttp(host || undefined), [host])
+
+  /**
    * Waits out the open chat's resume, if one runs. A stored chat whose open failed is opened once more, so
    * the words still reach it and never a new chat; throws when the chat was left meanwhile or still didn't open.
    */
@@ -1290,9 +1299,9 @@ export function useChat(storedId: string | null, profile: string | undefined, se
       if (continues) result.settled_by = 'continue'
       const params: Record<string, unknown> = { owner: connectionOwner(card.sessionId), op_id: card.opId, result }
       if (profile) params.profile = profile
-      await gateway.rpc('connection.respond', params)
+      await sendRpc('connection.respond', params)
     },
-    [profile]
+    [profile, sendRpc]
   )
   /** Try Again on an app whose sign-in page went dead: Hermes makes a new one on the open operation. */
   const reissueConnection = useCallback(
@@ -1318,9 +1327,9 @@ export function useChat(storedId: string | null, profile: string | undefined, se
     (live: string | null) => {
       const ids = [...new Set([chatRef.current.storedId, live].filter((id): id is string => !!id))].slice(0, TAKEOVER_MAX_IDS)
       const path = dashboardProfilePath(TAKEOVER_PATH, profile)
-      return gateway.http('POST', path, { session_ids: ids })
+      return sendHttp('POST', path, { session_ids: ids })
     },
-    [profile]
+    [profile, sendHttp]
   )
 
   /** The offer's Take Over: true once the chat is Conduit's (the composer then sends its words). */
@@ -1382,7 +1391,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
           createdStoredId = made.storedId
         }
         const uploaded = attachments.length
-          ? await uploadAttachments((method, params) => gateway.rpc(method, params), sid, profile, sessionAuthority, attachments).catch(e => {
+          ? await uploadAttachments(sendRpc, sid, profile, sessionAuthority, attachments).catch(e => {
               throw new Error(t('Attachment failed: {reason}', { reason: e instanceof Error ? e.message : String(e) }))
             })
           : null
@@ -1407,7 +1416,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
         // Into a running turn on the Webapp, the chat's busy mode decides (busyMode.ts): the Webapp queues every
         // send, and `hermes dashboard` applies the mode to the send itself. Files always wait their turn.
         if (sessionAuthority && !createdStoredId && !attachments.length && transcriptRef.current.running && !lostRows(queueRef.current).length) {
-          const taken = await sendIntoRunningTurn(gateway.rpc, path => gateway.http('GET', path), sid, params.text as string, profile)
+          const taken = await sendIntoRunningTurn(sendRpc, path => sendHttp('GET', path), sid, params.text as string, profile)
           if (taken) {
             dispatch({ type: 'corrected', key, steer: taken === 'steer' })
             setTakeover(null)
@@ -1420,23 +1429,23 @@ export function useChat(storedId: string | null, profile: string | undefined, se
         const reportedText = params.text as string
         const reportedFor = sid
         reported = { sid: reportedFor, text: reportedText, send: null }
-        const surfaceSend = await reportTurnSurface(reportedFor, reportedText, options.spoken ? 'spoken' : 'typed', readsRepliesAloud())
+        const surfaceSend = await reportTurnSurface(reportedFor, reportedText, options.spoken ? 'spoken' : 'typed', readsRepliesAloud(), host)
         reported.send = surfaceSend
         const submit = async () => {
           let receipt: { status?: unknown; admission_id?: unknown; forwarded?: unknown; voice_stopped?: unknown } | null
           try {
-            receipt = await gateway.rpc('prompt.submit', params)
+            receipt = await sendRpc('prompt.submit', params)
           } catch (e) {
             // A Hermes that doesn't know the title preview gets the message without it.
             if (!preview || !String(e instanceof Error ? e.message : e).includes('title_preview')) throw e
             delete params.title_preview
-            receipt = await gateway.rpc('prompt.submit', params)
+            receipt = await sendRpc('prompt.submit', params)
           }
           // A bare stop phrase ended the chat's Local Live voice chat: nothing was admitted, so no turn settles the row.
           if (receipt?.voice_stopped === true) {
             turnSurfaceNotSent(reportedFor, reportedText, surfaceSend)
             // Pictures held for it would ride on the next message.
-            if (sid && held.length) await releaseHeldImages((method, params) => gateway.rpc(method, params), sid, profile, held)
+            if (sid && held.length) await releaseHeldImages(sendRpc, sid, profile, held)
             dispatch({ type: 'corrected', key, steer: false })
             return
           }
@@ -1459,7 +1468,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
           if (!isRuntimeGone(e) || createdStoredId || uploaded || !stored || liveId.current !== sid) return false
           const resume: Record<string, unknown> = { session_id: stored, cols: 96, source: 'desktop', omit_messages: true }
           if (profile) resume.profile = profile
-          const result = await gateway.rpc<ResumeResult>('session.resume', resume).catch(() => null)
+          const result = await sendRpc<ResumeResult>('session.resume', resume).catch(() => null)
           if (!result?.session_id || liveId.current !== sid) return false
           liveId.current = result.session_id
           sid = result.session_id
@@ -1474,7 +1483,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
           if (!sessionAuthority || !asksForResume(e) || liveId.current !== sid) return false
           const resume: Record<string, unknown> = { session_id: sid, cols: 96, source: 'desktop', omit_messages: true }
           if (profile) resume.profile = profile
-          const result = await gateway.rpc<ResumeResult>('session.resume', resume).catch(() => null)
+          const result = await sendRpc<ResumeResult>('session.resume', resume).catch(() => null)
           if (!result?.session_id || liveId.current !== sid) return false
           if (result.session_id !== sid) {
             // Answered under another live id: the message goes to that one.
@@ -1505,7 +1514,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
             // The words go back to the composer and the offer says why; Take over sends them.
             setTakeover({ surface, busy: false })
             discardTurnSurface(reportedFor, reportedText, e, surfaceSend)
-            if (held.length) await releaseHeldImages((method, params) => gateway.rpc(method, params), sid, profile, held)
+            if (held.length) await releaseHeldImages(sendRpc, sid, profile, held)
             dispatch({ type: 'withdrawn', key })
             return false
           }
@@ -1538,12 +1547,12 @@ export function useChat(storedId: string | null, profile: string | undefined, se
         // Under the chat the report was made in, which a reap-resume may have replaced since (#899).
         if (reported) discardTurnSurface(reported.sid, reported.text, e, reported.send)
         // Pictures held for this message would ride on the next one.
-        if (sid && held.length) await releaseHeldImages((method, params) => gateway.rpc(method, params), sid, profile, held)
+        if (sid && held.length) await releaseHeldImages(sendRpc, sid, profile, held)
         dispatch({ type: 'failed', error: e instanceof Error ? e.message : String(e), key })
         return false
       }
     },
-    [profile, sessionAuthority, openSettled, sessionFor, takeOverChat, respondConnection]
+    [profile, sessionAuthority, openSettled, sessionFor, takeOverChat, respondConnection, sendRpc, sendHttp, host]
   )
 
   const stop = useCallback(async () => {
