@@ -188,6 +188,18 @@ describe('combined dashboards in the main process', () => {
     await expect(h.kept.http('https://d.example', '/api/profiles')).rejects.toMatchObject({ data: { reason: 'not_connected' } })
   })
 
+  it("connects the group's others beside one on screen that's down, so one Hermes down never locks the group out (hermes-conduit issue 3898)", async () => {
+    const h = harness([host('https://a.example'), host('https://b.example')])
+    h.kept.sync({ phase: 'reconnecting', url: 'https://a.example', error: 'fetch failed', retryInSeconds: 2 })
+    expect(h.kept.list().map(k => k.url)).toEqual(['https://b.example'])
+    await until(() => h.state('https://b.example') === 'live')
+    expect(h.state('https://b.example')).toBe('live')
+    // Signed out or refused on screen isn't down: nothing starts.
+    const refused = harness([host('https://a.example'), host('https://b.example')])
+    refused.kept.sync({ phase: 'failed', url: 'https://a.example', error: 'Sign in again.' })
+    expect(refused.kept.list()).toEqual([])
+  })
+
   it('needs two in the group, keeps at most eleven beside the one on screen, and connects beside one left out', async () => {
     const one = harness([host('https://a.example', { combined: undefined }), host('https://b.example')])
     one.kept.sync(open('https://a.example'))

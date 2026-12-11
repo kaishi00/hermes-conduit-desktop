@@ -57,6 +57,7 @@ import { endSocket, LiveOwners, PAGE_CLOSED, PAGE_RELOADED, replacesPage, type L
 import { pluginRelease } from './pluginRelease'
 import { cleanHeaders } from './proxyHeaders'
 import { KeptHosts, keptRpcWritable, MAX_KEPT, pinnedHostMatches } from './keptHosts'
+import { hostToOpenInstead } from './downHostMove'
 import { readServerCertificate } from './serverCertificate'
 import { hostSpellings, isThisComputer, localSpelling, showOnComputerLabel } from './localFolders'
 import { stat, writeFile } from 'node:fs/promises'
@@ -798,6 +799,47 @@ function switchMainWindow(url: string): boolean {
   return connection.switchHost(url, taken => keptHosts.take(taken))
 }
 
+/** Whether the Hermes on screen was open since it came on screen, and since when it's been down (downHostMove.ts). */
+let shownOpenedThisVisit = false
+let shownDownSince: number | null = null
+let downHostTimer: ReturnType<typeof setTimeout> | null = null
+function noteShownPhase(switched: boolean, phase: string): void {
+  if (switched) {
+    shownOpenedThisVisit = false
+    shownDownSince = null
+  }
+  if (phase === 'open') {
+    shownOpenedThisVisit = true
+    shownDownSince = null
+  } else if (phase === 'reconnecting') shownDownSince ??= Date.now()
+}
+
+/**
+ * A combined Hermes on screen that's down opens one of the group that's open in its place, so one down never locks the
+ * group out; the one left is kept beside it, down and tried again (hermes-conduit issue 3898).
+ */
+function moveOffDownHost(): void {
+  if (downHostTimer) clearTimeout(downHostTimer)
+  downHostTimer = null
+  const next = hostToOpenInstead({
+    shown: shownHost,
+    phase: connection.current().phase,
+    openedThisVisit: shownOpenedThisVisit,
+    downSince: shownDownSince,
+    now: Date.now(),
+    combined: (hostStore.list?.() ?? []).filter(h => h.combined).map(h => h.url),
+    windowed: [...dashboardBrowsers.keys()],
+    keptOpen: url => keptHosts.connection(url)?.current().phase === 'open'
+  })
+  if (!next) return
+  if ('waitMs' in next) {
+    downHostTimer = setTimeout(moveOffDownHost, next.waitMs)
+    return
+  }
+  console.info('[conduit] the Hermes on screen is down: opening one of the group that is open in its place')
+  switchMainWindow(next.open)
+}
+
 /** The dashboard windows whose Hermes is no longer kept (the one on screen signed out or locked, or it was removed) close. */
 function closeStrandedDashboardWindows(): void {
   const kept = shownHost ? keptHosts.wanted(shownHost) : []
@@ -839,7 +881,11 @@ const keptHosts: KeptHosts = new KeptHosts({
     showWindowsWaiting()
   },
   onHermesName: (url, name) => noteHermesName(url, name),
-  onStatus: (url, status) => sendToFarWindows(url, IPC.statusChanged, status),
+  onStatus: (url, status) => {
+    sendToFarWindows(url, IPC.statusChanged, status)
+    // One of the group came up while the one on screen is down: it may open in its place (issue 3898).
+    if (status.phase === 'open') moveOffDownHost()
+  },
   onEvent: (url, event) => {
     sharedBrowser.event(url, event)
     // Its chats on the main window's Chats list are read again now, not on the minute's poll, as on the phone.
@@ -864,8 +910,10 @@ const connection = new Connection({
   onStatus: status => {
     const before = shownHost
     shownHost = status.phase === 'signed-out' || status.phase === 'locked' ? null : (status.url ?? null)
+    noteShownPhase(shownHost !== before, status.phase)
     sendStatus(status)
     keptHosts.sync(status)
+    moveOffDownHost()
     closeStrandedDashboardWindows()
     reopenWaitingDashboardWindows()
     reopenWaitingChatWindows()

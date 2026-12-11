@@ -156,7 +156,9 @@ export class KeptHosts {
     for (const url of [...this.kept.keys()]) {
       if (!wanted.includes(url)) changed = this.stop(url) || changed
     }
-    if (active.phase === 'open') {
+    // One on screen that's down (reconnecting) doesn't hold the rest back: they connect beside it anyway, and one that
+    // does can be opened in its place (hermes-conduit issue 3898).
+    if (active.phase === 'open' || active.phase === 'reconnecting') {
       for (const url of wanted) if (!this.kept.has(url)) changed = this.start(url) || changed
     }
     if (changed) this.deps.onChange(this.list())
