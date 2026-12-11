@@ -16,12 +16,37 @@ const ENDPOINT = process.env.STUDIO_ENDPOINT
 const NAME = process.env.STUDIO_AGENT_NAME || ''
 const PRODUCTION = process.env.STUDIO_PRODUCTION || undefined
 
-function endpoint() {
+// Conduit writes its address twice: in its data folder (STUDIO_ENDPOINT) and in the home folder. A
+// packaged app (Claude desktop on Windows) gives what it starts a private copy of AppData, where an old
+// address from a Conduit started inside it can outlive that Conduit; the home folder has no such copy.
+const HOME_ENDPOINT = path.join(os.homedir(), '.conduit', 'studio-endpoint.json')
+
+function read(file) {
   try {
-    return JSON.parse(fs.readFileSync(ENDPOINT, 'utf8'))
+    return JSON.parse(fs.readFileSync(file, 'utf8'))
   } catch {
     return null
   }
+}
+
+function running(pid) {
+  if (!pid) return true
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (e) {
+    return e.code === 'EPERM'
+  }
+}
+
+/** Every address whose Conduit still runs, the data folder's first. */
+function endpoints() {
+  const out = []
+  for (const file of [ENDPOINT, HOME_ENDPOINT]) {
+    const e = file && read(file)
+    if (e && e.url && e.key && running(e.pid) && !out.some(x => x.url === e.url && x.key === e.key)) out.push(e)
+  }
+  return out
 }
 
 function claudeSession() {
@@ -63,16 +88,25 @@ const send = m => process.stdout.write(JSON.stringify(m) + '\n')
 const down = 'Conduit is not running, or its Studio is off. Ask the person to open Conduit; your changes wait until then.'
 
 async function forward(m) {
-  const e = endpoint()
-  if (!e) throw new Error(down)
-  const r = await fetch(e.url + '/mcp', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', authorization: `Bearer ${e.key}`, 'x-studio-agent': who() },
-    body: JSON.stringify(m)
-  })
-  if (r.status === 202) return null
-  if (!r.ok) throw new Error(`Studio answered ${r.status}`)
-  return r.json()
+  for (const e of endpoints()) {
+    let r
+    try {
+      r = await fetch(e.url + '/mcp', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${e.key}`, 'x-studio-agent': who() },
+        body: JSON.stringify(m)
+      })
+    } catch {
+      // nothing there any more (its port was taken over by its pid's next owner): try the other copy
+      continue
+    }
+    // a key from another run of Conduit
+    if (r.status === 401) continue
+    if (r.status === 202) return null
+    if (!r.ok) throw new Error(`Studio answered ${r.status}`)
+    return r.json()
+  }
+  throw new Error(down)
 }
 
 readline.createInterface({ input: process.stdin }).on('line', async line => {

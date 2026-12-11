@@ -27,7 +27,7 @@ contextBridge.exposeInMainWorld('studio', {
   forget: (id: string) => ipcRenderer.invoke(IPC.forget, id),
   view: (id: string) => ipcRenderer.invoke(IPC.view, id),
   act: (id: string, a: unknown) => ipcRenderer.invoke(IPC.act, id, a),
-  mcpConfig: (id?: string) => ipcRenderer.invoke(IPC.mcpConfig, id),
+  mcpConfig: () => ipcRenderer.invoke(IPC.mcpConfig),
   language: () => ipcRenderer.invoke(IPC.language),
   openSettings: () => ipcRenderer.send(IPC.settings),
   onChanged: (listener: (id: string) => void) => {

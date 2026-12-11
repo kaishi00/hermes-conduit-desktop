@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSy
 import { request } from 'node:http'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Production, type AgentReach, type SceneRenderer } from '../src/main/studio/production'
 import { StudioServer, STUDIO_TOOLS, type AgentInfo, type StudioHub } from '../src/main/studio/server'
@@ -561,6 +561,20 @@ describe('the MCP server', () => {
     expect(ack.error).toBeFalsy()
   })
 
+  it('joins a production by its name, wherever the agent works, and keeps its later calls there', async () => {
+    const other = production(tmp()).p
+    other.configure({ title: 'Other' })
+    started.push(other)
+    // from inside p's folder, as Claude desktop or any agent with one fixed config would
+    const j = await call('studio_join', { production: 'Other' })
+    expect(j.json.production).toBe('Other')
+    await call('studio_status', { text: 'cutting the intro' })
+    expect(other.agentById(j.json.you as string)?.status).toBe('cutting the intro')
+    expect((await call('studio_join', { production: 'Nope' })).error).toBe(true)
+    // a join without a name goes by the folder again
+    expect((await call('studio_join')).json.production).toBe(p.title)
+  })
+
   it('starts a production in the agent folder only when asked', async () => {
     const elsewhere = tmp()
     expect((await call('studio_notes', {}, info({ cwd: elsewhere }))).error).toBe(true)
@@ -660,6 +674,42 @@ describe('the Studio window preload', () => {
 it('keeps the bridge script in the packaged resources', () => {
   expect(existsSync(join(__dirname, '..', 'resources', 'studio-mcp.js'))).toBe(true)
   expect(readFileSync(join(__dirname, '..', 'electron-builder.yml'), 'utf8')).toContain('studio-mcp.js')
+})
+
+it('the bridge skips an address left by a Conduit that has quit and reaches the running one through the home copy', async () => {
+  // as Claude desktop on Windows shows it: its private AppData holds an old address, the home folder the live one
+  const home = mkdtempSync(join(tmpdir(), 'studio-home-'))
+  const shadow = join(mkdtempSync(join(tmpdir(), 'studio-shadow-')), 'endpoint.json')
+  writeFileSync(shadow, JSON.stringify({ url: 'http://127.0.0.1:9', key: 'old', pid: 2 ** 22 + 7 }))
+  const live = new StudioServer({ byId: () => undefined, forAgent: () => undefined, start: () => { throw new Error('no') }, byTitle: () => undefined, startRemote: () => { throw new Error('no') } } as unknown as StudioHub)
+  const data = join(mkdtempSync(join(tmpdir(), 'studio-data-')), 'endpoint.json')
+  await live.start([data, join(home, '.conduit', 'studio-endpoint.json')])
+  try {
+    expect(JSON.parse(readFileSync(join(home, '.conduit', 'studio-endpoint.json'), 'utf8'))).toEqual(JSON.parse(readFileSync(data, 'utf8')))
+    const ask = (endpoint: string) =>
+      new Promise<{ tools: { name: string; description: string }[] }>((done, fail) => {
+        const child = spawn(process.execPath, [join(__dirname, '..', 'resources', 'studio-mcp.js')], { env: { ...process.env, HOME: home, USERPROFILE: home, STUDIO_ENDPOINT: endpoint }, stdio: ['pipe', 'pipe', 'inherit'] })
+        let out = ''
+        child.stdout.on('data', d => {
+          out += String(d)
+          if (!out.includes('\n')) return
+          child.kill()
+          done((JSON.parse(out.split('\n')[0]) as { result: { tools: { name: string; description: string }[] } }).result)
+        })
+        child.on('error', fail)
+        child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) + '\n')
+      })
+    const reached = await ask(shadow)
+    expect(reached.tools.length).toBeGreaterThan(1)
+    expect(reached.tools.map(x => x.description).join(' ')).not.toContain('not running')
+    // with the home copy gone too, it says Conduit is away
+    rmSync(join(home, '.conduit'), { recursive: true })
+    const away = await ask(shadow)
+    expect(away.tools).toHaveLength(1)
+    expect(away.tools[0]!.description).toContain('not running')
+  } finally {
+    live.stop()
+  }
 })
 
 describe('Hermes bots through their plugin', () => {

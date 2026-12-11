@@ -80,8 +80,8 @@ export const STUDIO_TOOLS = [
   {
     name: 'studio_join',
     description:
-      'Join the Conduit Studio production this folder belongs to (done by the first Studio call; call again after a restart). Returns the brief: what the production is, how the person sees your work, and the rules. When the person asks you to make a video here and no production is open for this folder, call it with start=true to start one; it shows in their Studio at once.',
-    inputSchema: { type: 'object', properties: { start: { type: 'boolean', description: 'start a production in your working folder if there is none' }, title: { type: 'string', description: 'the production’s name, when starting one' } } }
+      'Join a Conduit Studio production (done by the first Studio call; call again after a restart): the one named by production, else the one this folder belongs to, else the one open in Studio. Your later calls stay with it. Returns the brief: what the production is, how the person sees your work, and the rules. When the person asks you to make a video here and no production is open for this folder, call it with start=true to start one; it shows in their Studio at once.',
+    inputSchema: { type: 'object', properties: { production: { type: 'string', description: 'the name of the production to join, as Studio shows it' }, start: { type: 'boolean', description: 'start a production in your working folder if there is none' }, title: { type: 'string', description: 'the production’s name, when starting one' } } }
   },
   {
     name: 'studio_notes',
@@ -202,10 +202,13 @@ export class StudioServer {
   private server: Server | null = null
   port = 0
   private joined = new Map<string, string>()
+  /** The production a local agent joined, so its later calls stay there wherever its folder is. */
+  private chose = new Map<string, string>()
 
   constructor(private hub: StudioHub) {}
 
-  async start(endpointFile?: string): Promise<number> {
+  /** Listens on a free port; `endpointFiles` get its address and key (only this user can read them). */
+  async start(endpointFiles: string[] = []): Promise<number> {
     const server = createServer((req, res) => void this.handle(req, res).catch(e => send(res, 500, { error: String((e as Error).message) })))
     await new Promise<void>((ok, fail) => {
       server.once('error', fail)
@@ -213,9 +216,10 @@ export class StudioServer {
     })
     this.server = server
     this.port = (server.address() as { port: number }).port
-    if (endpointFile) {
-      mkdirSync(dirname(endpointFile), { recursive: true })
-      writeFileSync(endpointFile, JSON.stringify({ url: `http://127.0.0.1:${this.port}`, key: this.key, pid: process.pid }), { mode: 0o600 })
+    const said = JSON.stringify({ url: `http://127.0.0.1:${this.port}`, key: this.key, pid: process.pid })
+    for (const file of endpointFiles) {
+      mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
+      writeFileSync(file, said, { mode: 0o600 })
     }
     return this.port
   }
@@ -377,10 +381,15 @@ export class StudioServer {
       return p
     }
     const cwd0 = info.cwd && isAbsolute(info.cwd) ? info.cwd : null
-    let p = info.production ? this.hub.byId(info.production) : this.hub.forAgent(info)
+    const named = name === 'studio_join' && a.start !== true ? str('production') : undefined
+    const who = info.sessionId ?? `${info.pid ?? ''}:${info.cwd ?? ''}:${info.name ?? ''}`
+    const kept = this.chose.get(who)
+    let p = named ? this.hub.byTitle(named) : info.production ? this.hub.byId(info.production) : ((kept && name !== 'studio_join' ? this.hub.byId(kept) : undefined) ?? this.hub.forAgent(info))
+    if (named && !p) throw new Error(`No Conduit Studio production is called "${named}". Ask the person which one, or join without a name for the one open in Studio.`)
     const near = p && cwd0 && !relative(p.folder, cwd0).startsWith('..')
     if (name === 'studio_join' && a.start === true && cwd0 && !near) p = this.hub.start(cwd0, str('title'))
     if (!p) throw new Error('No Conduit Studio production is open for this folder. Call studio_join with start=true to start one here, or ask the person to open the folder in Conduit Studio.')
+    if (name === 'studio_join') this.chose.set(who, p.id)
     return p
   }
 
