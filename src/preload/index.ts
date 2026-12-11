@@ -216,6 +216,7 @@ const api: ConduitApi = {
   onRequests: listener => listen<PendingRequest[]>(IPC.requestsChanged, listener),
   answerRequest: (id, result) => ipcRenderer.invoke(IPC.answerRequest, id, result),
   dismissRequest: id => ipcRenderer.invoke(IPC.dismissRequest, id),
+  notified: () => ipcRenderer.send(IPC.notified),
   setWaiting: count => ipcRenderer.send(IPC.setWaiting, count),
   setBadge: (count, image) => ipcRenderer.send(IPC.setBadge, count, image),
   openChat: chat => ipcRenderer.send(IPC.openChat, chat),

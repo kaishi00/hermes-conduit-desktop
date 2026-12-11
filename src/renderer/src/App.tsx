@@ -135,6 +135,8 @@ import {
   notificationsEnabled,
   requestNotification,
   setNotificationsEnabled,
+  showNotification,
+  showSpec,
   placedNotification,
   turnNotification,
   TurnReplies,
@@ -3204,7 +3206,7 @@ function Shell({
     const storedIds = chatIdsOf(sessionId, chats.current.get(sessionId)?.storedId, waitingRowsRef.current)
     const where = await window.conduit.chatWindowOf(sessionId, false, storedIds)
     if (where === 'watching' || where === 'open') return
-    const n = new Notification(spec.title, { body: spec.body, tag: spec.tag, silent: false })
+    const n = showSpec(spec)
     n.onclick = async () => {
       // A chat in a window of its own opens there.
       if (await window.conduit.chatWindowOf(sessionId, true, storedIds)) return
@@ -3601,6 +3603,7 @@ function Shell({
       // Said aloud, or shown when this computer has no voice to say it with: an answered test always confirms itself.
       const line = testCallSpokenLine(call.name || 'Hermes')
       const show = () => {
+        // Not showNotification: it answers the ring the user just took, so it asks for no attention.
         if (typeof Notification !== 'undefined') new Notification(t('Try a test call'), { body: line, tag: `test-${call.id}` })
       }
       if (computerCanSpeak()) void speakOnComputer(line).done.catch(show)
@@ -3630,7 +3633,7 @@ function Shell({
     if (!missed) declineOnHost(call)
     else if (call.reportsMiss) declineOnHost(call, 'missed')
     if (missed && notificationsEnabled() && typeof Notification !== 'undefined')
-      new Notification(call.name ? t('Missed call from {name}', { name: call.name }) : t('Missed call from Hermes'), {
+      showNotification(call.name ? t('Missed call from {name}', { name: call.name }) : t('Missed call from Hermes'), {
         body: call.body || call.reason,
         tag: `missed-${call.id}`
       }).onclick = () => {
@@ -3683,7 +3686,7 @@ function Shell({
       const invite = roomInvites.invites.find(i => i.id === id)
       if (!invite) continue
       const spec = inviteNotification(invite)
-      const n = new Notification(spec.title, { body: spec.body, tag: spec.tag, silent: false })
+      const n = showSpec(spec)
       n.onclick = () => {
         window.conduit.window.show()
         setOpenInvite(id)
@@ -3698,7 +3701,7 @@ function Shell({
       askedAbout.current.add(item.prompt.id)
       if (document.hasFocus() || !notificationsEnabled() || typeof Notification === 'undefined') continue
       const spec = askNotification(item.prompt, askerLine(item.prompt))
-      const n = new Notification(spec.title, { body: spec.body, tag: spec.tag, silent: false })
+      const n = showSpec(spec)
       n.onclick = () => window.conduit.window.show()
     }
   }, [presented.waiting])
