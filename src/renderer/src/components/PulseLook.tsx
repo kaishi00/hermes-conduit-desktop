@@ -1,7 +1,7 @@
 import { locale, t } from '@shared/i18n'
 import { BoardView } from './BoardView'
 import { Icon } from './icons'
-import { amount, endOfDay, lookStyle, move, pastLimit, relativeDay, relativeTime, statusTitle, type LookBody } from '../state/pulseLook'
+import { amount, endOfDay, lookStyle, move, pastLimit, relativeDay, relativeTime, statusTitle, type BriefLine, type LookBody } from '../state/pulseLook'
 
 const dayFormat = (date: Date, language?: string) => date.toLocaleDateString(language, { weekday: 'short', day: 'numeric', month: 'short' })
 
@@ -182,16 +182,62 @@ export function PulseDateColumn({ day }: { day: Date }) {
   )
 }
 
-/** The morning brief in its parts (0.150.0): its summary, what's on today and still open, each counted, and how many held cards it brought. */
-export function PulseBriefParts({ summary, today, open, held }: { summary: string; today: string[]; open: string[]; held: number }) {
-  const section = (title: string, lines: string[]) => (
+/**
+ * The morning brief in its parts (0.150.0): its summary, what's on today and still open, each
+ * counted, and how many held cards it brought. A line about one remembered item (plugin 0.251.0)
+ * has Done, its round button, and Not now, which keeps the item out of the brief and the report
+ * for a week; each takes Undo (the button again, or Put back). `onMark` is left out where the lines
+ * can't be marked.
+ */
+export function PulseBriefParts({
+  summary,
+  today,
+  open,
+  held,
+  onMark,
+  busy = false
+}: {
+  summary: string
+  today: BriefLine[]
+  open: BriefLine[]
+  held: number
+  onMark?: (item: number, mark: 'done' | 'rest' | null) => void
+  busy?: boolean
+}) {
+  const line = (entry: BriefLine, i: number) => {
+    if (entry.item === null || !onMark) return <li key={i}>{entry.text}</li>
+    const item = entry.item
+    // Done elsewhere (a chat, its card) shows it, with no Undo here.
+    const undoable = entry.mark === 'done' || entry.mark === 'rest'
+    const done = entry.mark === 'done' || entry.mark === 'doneElsewhere'
+    return (
+      <li key={i} className={`look-brief-line${entry.mark ? ' marked' : ''}`}>
+        <button
+          className={`look-brief-check${done ? ' done' : ''}`}
+          disabled={busy || (!!entry.mark && !undoable)}
+          aria-pressed={done}
+          aria-label={entry.mark === null ? t('Mark done') : entry.mark === 'rest' ? t('Put back') : t('Undo')}
+          title={entry.mark === null ? t('Mark done') : entry.mark === 'rest' ? t('Put back') : undoable ? t('Undo') : undefined}
+          onClick={() => onMark(item, entry.mark === null ? 'done' : null)}
+        >
+          {entry.mark === 'rest' ? '◷' : done ? '✓' : ''}
+        </button>
+        <span className="look-brief-text">
+          <span className={done ? 'done' : undefined}>{entry.text}</span>
+          {entry.mark === 'rest' ? <span className="meta"> · {t('Back next week')}</span> : null}
+        </span>
+        {entry.mark === null ? (
+          <button className="link-button look-brief-later" disabled={busy} onClick={() => onMark(item, 'rest')}>
+            {t('Not now')}
+          </button>
+        ) : null}
+      </li>
+    )
+  }
+  const section = (title: string, lines: BriefLine[]) => (
     <div className="look-brief-section">
       <h4>{title}</h4>
-      <ul>
-        {lines.map((line, i) => (
-          <li key={i}>{line}</li>
-        ))}
-      </ul>
+      <ul>{lines.map(line)}</ul>
     </div>
   )
   return (
