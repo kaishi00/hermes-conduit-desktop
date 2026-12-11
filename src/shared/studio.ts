@@ -317,3 +317,12 @@ export function studioFileUrl(v: Pick<StudioView, 'folder' | 'files'>, abs: stri
   const [base, query] = v.files.split('?')
   return `${base}/${f.slice(root.length).split('/').map(encodeURIComponent).join('/')}${query ? '?' + query : ''}`
 }
+
+/** Where a window plays a Cut: Studio's own server on this computer, with the production's key. */
+export function cutFileUrl(v: Pick<StudioView, 'files'>, c: Pick<CutState, 'file'> | undefined): string | null {
+  if (!c?.file) return null
+  const rel = c.file.replace(/\\/g, '/').split('/.conduit-studio/')[1]
+  if (!rel) return null
+  const [base, q] = v.files.split('?')
+  return `${base}/${rel.split('/').map(encodeURIComponent).join('/')}?${q}`
+}

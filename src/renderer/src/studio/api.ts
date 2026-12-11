@@ -37,6 +37,8 @@ export interface StudioHost {
   /** Settings in Conduit's main window, on the switch that turns Studio off. */
   openSettings(): void
   onChanged(listener: (id: string) => void): () => void
+  /** Main asks to show a production (from a chat's side panel). */
+  onShow?(listener: (id: string) => void): () => void
 }
 
 declare global {

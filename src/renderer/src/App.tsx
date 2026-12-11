@@ -314,6 +314,7 @@ import { HermesPluginPage } from './components/HermesPluginPage'
 import { $contributions, pluginNavItems, routeFor } from './plugins/contributions'
 import { $chatsOnScreen, paneOfTab, paneTab, pluginPanes } from './plugins/panes'
 import { PluginPanePanel } from './components/PluginPanePanel'
+import { StudioPanel, useStudioBeside } from './components/StudioPanel'
 import { refreshPlugins, unloadAllPlugins } from './plugins/manager'
 import { hostState, setActionRunner, setNavigator, useValue } from './plugins/sdk'
 import { acceleratorComboName, commandFor } from './plugins/commands'
@@ -1703,12 +1704,16 @@ function Shell({
   const panes = useMemo(() => pluginPanes(pluginContributions), [pluginContributions])
   const paneTitles = useMemo(() => Object.fromEntries(panes.map(pane => [paneTab(pane.key), pane.title])), [panes])
   const [paneOpen, setPaneOpen] = useState<string | null>(null)
+  // The bot's Conduit Studio production, in compact form beside its chat (Eric, 2026-12-09): a tab while it works on one.
+  const [studioPanelOpen, setStudioPanelOpen] = useState(false)
+  const studioView = useStudioBeside(section === 'chats' && !dockedChat ? (status.url ?? null) : null, selected.profile ?? 'default', studioOn)
   // The side panel's tabs (Eric, 2026-11-20, option C, softer): the bot's Work, In This Chat and the chat's Files, where the chat has them, one open at a time.
   const panelTabs: PanelTab[] = [
     ...(workHere && (work.snapshot || work.error || workBeside) ? (['work'] as const) : []),
     ...(selected.id ? (['chat'] as const) : []),
     ...(chat.cwd ? (['files'] as const) : []),
     ...(browserBot ? (['browser'] as const) : []),
+    ...(studioView ? (['studio'] as const) : []),
     ...panes.map(pane => paneTab(pane.key))
   ]
   const shownPane = paneOpen ? (panes.find(pane => pane.key === paneOpen) ?? null) : null
@@ -1723,7 +1728,7 @@ function Shell({
     else if (paneOpen && paneSeen.current === paneOpen) setPaneOpen(null)
     if (!paneOpen) paneSeen.current = null
   }, [paneOpen, shownPane])
-  const shownTab: PanelTab | null = artifactsOpen && selected.id ? 'chat' : workPanelUp ? 'work' : filesOpen && chat.cwd ? 'files' : browserOpen && browserBot ? 'browser' : shownPane ? paneTab(shownPane.key) : null
+  const shownTab: PanelTab | null = artifactsOpen && selected.id ? 'chat' : workPanelUp ? 'work' : filesOpen && chat.cwd ? 'files' : browserOpen && browserBot ? 'browser' : studioPanelOpen && studioView ? 'studio' : shownPane ? paneTab(shownPane.key) : null
   const lastTab = useRef<PanelTab>('work')
   // Set by an explicit pick, so a pick made with the move to another bot (a Needs you row opening its Work) is that bot's.
   const panelPicked = useRef(false)
@@ -1738,6 +1743,7 @@ function Shell({
     setWorkOpen(tab === 'work')
     showFiles(tab === 'files')
     showBrowser(tab === 'browser')
+    setStudioPanelOpen(tab === 'studio')
     setPaneOpen(paneOfTab(tab))
   }
   const openTabRef = useRef(openTab)
@@ -1745,10 +1751,13 @@ function Shell({
   // The tab is remembered per bot (Eric, 2026-12-05): moving to another bot brings back the tab it was left on, or
   // the panel closed; a bot never set keeps what shows. Every way the panel changes (a tab, a close, a reveal) is kept.
   const panelBot = dockedChat ? null : botPanelKey(status.url, selected.profile)
-  const panelChoice: PanelTab | null = artifactsOpen ? 'chat' : workOpen ? 'work' : filesOpen ? 'files' : browserOpen ? 'browser' : paneOpen ? paneTab(paneOpen) : null
+  const panelChoice: PanelTab | null = artifactsOpen ? 'chat' : workOpen ? 'work' : filesOpen ? 'files' : browserOpen ? 'browser' : studioPanelOpen ? 'studio' : paneOpen ? paneTab(paneOpen) : null
   // One of Conduit's own tabs opened some other way (a file revealed, the bot's browser asked for) takes the pane's place.
   useEffect(() => {
-    if (artifactsOpen || workOpen || filesOpen || browserOpen) setPaneOpen(null)
+    if (artifactsOpen || workOpen || filesOpen || browserOpen) {
+      setPaneOpen(null)
+      setStudioPanelOpen(false)
+    }
   }, [artifactsOpen, workOpen, filesOpen, browserOpen])
   const panelBotSeen = useRef<string | null>(null)
   useLayoutEffect(() => {
@@ -1763,6 +1772,7 @@ function Shell({
         setWorkOpen(kept === 'work')
         showFiles(kept === 'files')
         showBrowser(kept === 'browser')
+        setStudioPanelOpen(kept === 'studio')
         setPaneOpen(paneOfTab(kept))
         return
       }
@@ -4470,6 +4480,8 @@ function Shell({
               />
             ) : browserShown && browserBot ? (
               <SharedBrowserPanel bot={browserBot} tabs={panelTabBar} onClose={() => showBrowser(false)} />
+            ) : shownTab === 'studio' && studioView ? (
+              <StudioPanel view={studioView} host={status.url ?? ''} profile={selected.profile ?? 'default'} tabs={panelTabBar} onClose={() => setStudioPanelOpen(false)} />
             ) : shownPane ? (
               <PluginPanePanel key={shownPane.key} pane={shownPane} tabs={panelTabBar} onClose={() => setPaneOpen(null)} />
             ) : beside && besideFits ? (

@@ -8,7 +8,7 @@
  * selection composes a change. Nothing is edited here.
  */
 import { useEffect, useRef, useState } from 'react'
-import { STUDIO_FPS, itemAt, type ChangeKind, type CutState, type StudioView, type Track } from '@shared/studio'
+import { STUDIO_FPS, cutFileUrl, itemAt, type ChangeKind, type CutState, type StudioView, type Track } from '@shared/studio'
 import { t } from '@shared/i18n'
 import { cutOf, host } from './api'
 import { KindSwitch } from './KindSwitch'
@@ -26,13 +26,7 @@ export interface CutFocus {
 type Range = { a: number; b: number; track: Track } | null
 
 const cutName = (v: StudioView, id: string) => (id === 'working' ? t('Working Cut') : id === 'approved' ? t('Approved Cut') : (v.passes.find(p => p.id === id)?.name ?? id))
-const fileUrl = (v: StudioView, c: CutState | undefined) => {
-  if (!c?.file) return null
-  const rel = c.file.replace(/\\/g, '/').split('/.conduit-studio/')[1]
-  if (!rel) return null
-  const [base, q] = v.files.split('?')
-  return `${base}/${rel.split('/').map(encodeURIComponent).join('/')}?${q}`
-}
+const fileUrl = cutFileUrl
 
 export function Cut({ v, to, focus, onStage }: { v: StudioView; to: string | undefined; focus: CutFocus | null; onStage: (scene: string, t: number) => void }) {
   const [pick, setPick] = useState('working')

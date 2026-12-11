@@ -4,6 +4,7 @@
  * connection to Hermes, to sign in and to make gateway calls for it.
  */
 import type { Language } from './i18n'
+import type { StudioView } from './studio'
 import type { DeviceReport } from './deviceReports'
 import type { GraphicsState } from './graphics'
 import type { UpdateState } from './updates'
@@ -628,8 +629,14 @@ export interface ConduitApi {
   naturalScroll(): Promise<boolean>
   /** Updates the sections the Mac's View menu binds to ⌘1–⌘7, in rail order. */
   setRailSections(sections: readonly RailSection[]): void
-  /** Opens Conduit Studio's window (Studio in the rail; src/main/studio). */
-  openStudio(): void
+  /** Opens Conduit Studio's window (Studio in the rail; src/main/studio), on a production when named. */
+  openStudio(productionId?: string): void
+  /** The Studio production a Hermes bot works on now, for the Studio tab beside its chat; null when none. */
+  studioBeside(host: string, profile: string): Promise<StudioView | null>
+  /** A note on the Working Cut's frame from that tab, sent at once to the bot. */
+  studioBesideNote(id: string, note: { frame: number; text: string; host: string; profile: string }): Promise<{ ok: boolean; why?: string }>
+  /** A production changed (renders, agents, notes): the tab reads it again. */
+  onStudioBesideChanged(listener: (id: string) => void): () => void
   /** A Link invite opened from another app before the window could take it, taken once. */
   takeLinkUrl(): Promise<string | null>
   /** A Link invite opened from another app while Conduit runs. */
@@ -751,6 +758,9 @@ export const IPC = {
   naturalScroll: 'conduit:natural-scroll',
   setRailSections: 'conduit:set-rail-sections',
   openStudio: 'conduit:open-studio',
+  studioBeside: 'conduit:studio-beside',
+  studioBesideNote: 'conduit:studio-beside-note',
+  studioBesideChanged: 'conduit:studio-beside-changed',
   takeLinkUrl: 'conduit:take-link-url',
   linkUrl: 'conduit:link-url',
   callNoticeShow: 'conduit:call-notice-show',

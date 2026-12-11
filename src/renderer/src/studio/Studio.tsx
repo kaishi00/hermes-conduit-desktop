@@ -13,12 +13,14 @@ import { Stage, type StageFocus } from './Stage'
 const LAST = 'conduit.studio.last'
 
 export function StudioApp() {
-  const [id, setId] = useState<string | null>(() => localStorage.getItem(LAST))
+  // a chat's side panel opens the window on its production (?p=), else the one shown last
+  const [id, setId] = useState<string | null>(() => new URLSearchParams(location.search).get('p') ?? localStorage.getItem(LAST))
   const open = (next: string | null) => {
     if (next) localStorage.setItem(LAST, next)
     else localStorage.removeItem(LAST)
     setId(next)
   }
+  useEffect(() => host().onShow?.(next => open(next)), [])
   return id ? <Production id={id} onHome={() => open(null)} /> : <Home onOpen={open} />
 }
 

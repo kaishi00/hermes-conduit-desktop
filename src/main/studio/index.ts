@@ -35,7 +35,9 @@ export const STUDIO_IPC = {
   mcpConfig: 'conduit:studio-mcp-config',
   language: 'conduit:studio-language',
   changed: 'conduit:studio-changed',
-  settings: 'conduit:studio-settings'
+  settings: 'conduit:studio-settings',
+  /** Main asks the window to show a production (from a chat's side panel). */
+  show: 'conduit:studio-show'
 } as const
 
 const dataDir = () => join(app.getPath('userData'), 'studio')
@@ -144,7 +146,10 @@ function remember(p: Production): void {
 function openProduction(folder: string): Production {
   for (const p of productions.values()) if (p.folder === folder) return p
   const p = new Production({ folder, tools: () => tools, renderer: electronSceneRenderer(), reach, clipPage: (id, scene) => server?.clipPage(id, scene) ?? 'about:blank' })
-  p.on('change', () => studioWindow?.webContents.send(STUDIO_IPC.changed, p.id))
+  p.on('change', () => {
+    studioWindow?.webContents.send(STUDIO_IPC.changed, p.id)
+    besideChanged(p.id)
+  })
   productions.set(p.id, p)
   remember(p)
   if (tools) p.start()
@@ -216,11 +221,43 @@ export function mcpConfig(productionId?: string): object {
   }
 }
 
+// ---- beside a bot's chat: the production that bot works on, in the chat's side panel
+
+let besideChanged: (id: string) => void = () => {}
+/** Main's index says where a production's changes go (the main window and the chats' own windows). */
+export function onStudioBesideChanged(fn: (id: string) => void): void {
+  besideChanged = fn
+}
+
+/** The production a Hermes bot works on now (the open one it last called from), as the Studio window sees it. */
+export function studioBeside(host: string, profile: string): StudioView | null {
+  if (!server || typeof host !== 'string' || typeof profile !== 'string') return null
+  let best: { p: Production; at: number } | null = null
+  for (const p of productions.values()) {
+    const a = p.hermesAgent(host, profile || 'default')
+    if (a && (!best || a.lastCall > best.at)) best = { p, at: a.lastCall }
+  }
+  return best ? best.p.view(server.filesBase(best.p.id), toolsProblem) : null
+}
+
+/** What the side panel may do: a note on the Working Cut's frame, sent at once to the bot beside it. */
+export async function studioBesideNote(id: string, note: { frame: number; text: string; host: string; profile: string }): Promise<{ ok: boolean; why?: string }> {
+  const p = productions.get(id)
+  if (!p || !server) return { ok: false, why: 'That production is no longer open.' }
+  const text = String(note.text ?? '').trim().slice(0, 4000)
+  if (!text) return { ok: false, why: 'Say what should change.' }
+  const to = p.hermesAgent(String(note.host), String(note.profile || 'default'))?.id
+  await act(id, { op: 'change', where: 'cut', cut: 'working', frame: Math.max(0, Math.floor(Number(note.frame) || 0)), text, now: true, to })
+  return { ok: true }
+}
+
 // ---- the window
 
-export function openStudioWindow(): void {
+export function openStudioWindow(productionId?: string): void {
   if (!server) return
+  if (productionId) lastUsed = productionId
   if (studioWindow && !studioWindow.isDestroyed()) {
+    if (productionId) studioWindow.webContents.send(STUDIO_IPC.show, productionId)
     if (studioWindow.isMinimized()) studioWindow.restore()
     studioWindow.show()
     studioWindow.focus()
@@ -252,8 +289,9 @@ export function openStudioWindow(): void {
   win.webContents.on('will-frame-navigate', ev => {
     if (!ev.isMainFrame && !/^https?:/i.test(ev.url)) ev.preventDefault()
   })
-  if (process.env.ELECTRON_RENDERER_URL) void win.loadURL(`${process.env.ELECTRON_RENDERER_URL}/studio.html`)
-  else void win.loadFile(join(__dirname, '../renderer/studio.html'))
+  const query = productionId ? `?p=${encodeURIComponent(productionId)}` : ''
+  if (process.env.ELECTRON_RENDERER_URL) void win.loadURL(`${process.env.ELECTRON_RENDERER_URL}/studio.html${query}`)
+  else void win.loadFile(join(__dirname, '../renderer/studio.html'), productionId ? { query: { p: productionId } } : undefined)
 }
 
 const fromStudio = (e: IpcMainInvokeEvent) => !!studioWindow && e.sender === studioWindow.webContents

@@ -288,7 +288,10 @@ const api: ConduitApi = {
   onNavigateBack: listener => listen<void>(IPC.navigateBack, () => listener()),
   naturalScroll: () => ipcRenderer.invoke(IPC.naturalScroll),
   setRailSections: sections => ipcRenderer.send(IPC.setRailSections, [...sections]),
-  openStudio: () => ipcRenderer.send(IPC.openStudio),
+  openStudio: productionId => ipcRenderer.send(IPC.openStudio, typeof productionId === 'string' ? productionId : undefined),
+  studioBeside: (host, profile) => ipcRenderer.invoke(IPC.studioBeside, host, profile),
+  studioBesideNote: (id, note) => ipcRenderer.invoke(IPC.studioBesideNote, id, note),
+  onStudioBesideChanged: listener => listen<string>(IPC.studioBesideChanged, listener),
   takeLinkUrl: () => ipcRenderer.invoke(IPC.takeLinkUrl),
   onLinkUrl: listener => listen<string>(IPC.linkUrl, listener),
   callNotice: {
