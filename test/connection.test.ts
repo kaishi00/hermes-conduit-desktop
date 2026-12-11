@@ -917,6 +917,26 @@ describe('Needs you requests', () => {
     expect(handed.sessionAuthority).toBe(true)
   })
 
+  it('the connection that takes up a handed socket sends on it at once: its gateway.ready already came', async () => {
+    const one = harness()
+    await one.connection.signIn({ url: 'https://b', method: 'token', token: 'tok' })
+    await tick()
+    const socket = one.sockets[0]!
+    const two = harness({ hosts: true })
+    two.hostList.save({ url: 'https://b', method: 'token', token: 'tok' })
+    two.hostList.save({ url: 'https://a', method: 'token', token: 'tok' })
+    expect(two.connection.switchHost('https://b', () => one.connection.handOver())).toBe(true)
+    await tick()
+    expect(two.sockets).toHaveLength(0)
+    const asked = two.connection.rpc('prompt.submit', { session_id: 'live-1', text: 'hi' }).catch(() => {})
+    await tick()
+    // sent without a ready wait running out: no timer fired
+    const sent = sentFrames(socket).filter(f => f.method === 'prompt.submit').map(f => f.params as Record<string, unknown>)
+    expect(sent).toHaveLength(1)
+    expect(typeof sent[0]!.submission_id).toBe('string')
+    void asked
+  })
+
   it('adds no submission_id for a gateway without session authority', async () => {
     const h = harness({ ready: { session_authority: false } })
     await h.connection.signIn({ url: 'https://h', method: 'token', token: 'tok' })
