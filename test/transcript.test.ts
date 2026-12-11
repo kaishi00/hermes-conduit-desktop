@@ -19,6 +19,7 @@ import {
   setReactions,
   workstreamBrief,
   coordinatorFollowUp,
+  editTurns,
   type TranscriptState
 } from '../src/renderer/src/state/transcript'
 
@@ -684,5 +685,27 @@ describe("Hermes' notices (hermes-conduit issue 4222)", () => {
     expect(state.items.filter(i => i.kind === 'notice').map(i => (i.kind === 'notice' ? i.hermes?.level : null))).toEqual(['warn', 'info'])
     state = play([{ type: 'notification.clear', payload: { key: 'credits.usage' } }], state)
     expect(state.items.filter(i => i.kind === 'notice').map(i => (i.kind === 'notice' ? i.text : ''))).toEqual(['Fusion drafted with Claude Opus 5.5 · 17s'])
+  })
+})
+
+describe('which of your messages offer Edit and resend (issue 1619)', () => {
+  const user = (key: string, text: string, extra: Record<string, unknown> = {}) => ({ kind: 'user' as const, key, text, ...extra })
+  const items = [
+    user('u1', 'one'),
+    { kind: 'assistant' as const, key: 'a1', text: 're: one', streaming: false },
+    user('u2', 'and the second half?', { steer: true }),
+    { kind: 'assistant' as const, key: 'a2', text: 're: steer', streaming: false },
+    user('u3', 'three'),
+    user('u4', 'four', { pending: true })
+  ] as never
+
+  it('counts as Hermes counts turns, and offers none on a steer, a message on its way or one with files', () => {
+    const turns = editTurns(items)
+    expect([...turns]).toEqual([
+      ['u3', 1],
+      // The steer sits in one's turn, so Hermes takes three user rows back to reach it.
+      ['u1', 3]
+    ])
+    expect(editTurns([user('u1', 'one', { attachments: [{ kind: 'file', value: 'a.txt' }] })] as never).size).toBe(0)
   })
 })

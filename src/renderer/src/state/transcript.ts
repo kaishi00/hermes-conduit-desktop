@@ -1468,3 +1468,22 @@ export function sideAgentAnswer(event: { type: string; payload?: unknown }): str
   if (!text || (event.type === 'btw.complete' && isQuestion(str(payload.question)))) return null
   return sideAgentNote(event.type === 'btw.complete' ? 'btw' : 'background', str(payload.task_id) ?? '', text, str(payload.question))
 }
+
+/**
+ * Which of your messages offer Edit and resend, with the `/undo N` that gives each back:
+ * the Nth message of yours from the end, counting as Hermes counts a turn (a message still
+ * on its way isn't sent yet, a steer is part of its turn). A steer offers none: `/undo`
+ * takes back the whole turn it steers, not the correction alone (desktop#1633). Nor does a
+ * message with files, pictures or a recording, which can't come back as they were.
+ */
+export function editTurns(items: readonly TranscriptItem[]): Map<string, number> {
+  const turns = new Map<string, number>()
+  let seen = 0
+  for (let i = items.length - 1; i >= 0; i--) {
+    const item = items[i]!
+    if (item.kind !== 'user' || item.pending) continue
+    seen++
+    if (!item.steer && !item.attachments?.length) turns.set(item.key, seen)
+  }
+  return turns
+}

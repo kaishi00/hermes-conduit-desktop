@@ -6,6 +6,7 @@ import { useChat } from '../src/renderer/src/state/useChat'
 import { forgetTranscripts } from '../src/renderer/src/state/transcriptCache'
 import { forgetChatLengths } from '../src/renderer/src/state/chatLength'
 import { useTranscript } from '../src/renderer/src/state/transcriptStore'
+import { forgetChatNotes } from '../src/renderer/src/state/chatNotes'
 import { undoChat, undoCount, undoTarget } from '../src/renderer/src/state/undo'
 
 type Event = { type: string; session_id?: string; payload?: unknown }
@@ -15,16 +16,20 @@ let resumes: Record<string, unknown[]> = {}
 let calls: Call[] = []
 /** What `session.undo` answers, per call; the last one repeats. */
 let undoAnswers: { removed: number }[] = []
+/** After how many answered `session.undo` calls the gateway drops the connection (a mid-`/undo N` failure). */
+let undoFailsAfter: number | null = null
 /** The refusal Hermes answers a refused command with (as `slash.exec` gives it for /undo). */
 const REFUSED = { ok: false, error: 'unsupported_command', code: -32000, reason: 'unsupported_command' }
 
 beforeEach(() => {
   forgetTranscripts()
   forgetChatLengths()
+  forgetChatNotes()
   listeners = []
   resumes = {}
   calls = []
   undoAnswers = [{ removed: 2 }]
+  undoFailsAfter = null
   ;(window as unknown as { conduit: unknown }).conduit = {
     rpcOutcome: (method: string, params: Record<string, unknown>) => {
       calls.push({ method, params })
@@ -33,6 +38,9 @@ beforeEach(() => {
         return Promise.resolve({ ok: true, result: { session_id: `live-${id}`, stored_session_id: id, messages: resumes[id] ?? [] } })
       }
       if (method === 'session.undo') {
+        if (undoFailsAfter !== null && calls.filter(call => call.method === 'session.undo').length > undoFailsAfter) {
+          return Promise.resolve({ ok: false, error: 'the connection went away', code: 500 })
+        }
         const answer = undoAnswers.length > 1 ? undoAnswers.shift()! : undoAnswers[0]!
         return Promise.resolve({ ok: true, result: answer })
       }
@@ -112,7 +120,7 @@ describe('/undo through the session authority (issue 1619)', () => {
       outcome = await hook.result().command('/undo', [])
     })
     expect(outcome).toEqual({ kind: 'done', created: null })
-    const note = hook.result().transcript.items.find(item => item.kind === 'output')
+    const note = hook.result().transcript.items.findLast(item => item.kind === 'output')
     expect(note && 'text' in note ? note.text : null).toBe('Nothing to undo.')
   })
 
@@ -129,6 +137,37 @@ describe('/undo through the session authority (issue 1619)', () => {
     expect(outcome).toEqual({ kind: 'done', created: null })
     const sent = calls.find(call => call.method === 'prompt.submit')
     expect(sent?.params).toMatchObject({ session_id: 'live-a', text: 'two' })
+  })
+
+  it('says nothing to retry when there is no turn to send again', async () => {
+    undoAnswers = [{ removed: 0 }]
+    resumes.a = rows(1, 'one', 'two')
+    const hook = mount({ storedId: 'a' })
+    await settle()
+    await act(async () => {
+      await hook.result().command('/retry', [])
+    })
+    expect(calls.some(call => call.method === 'prompt.submit')).toBe(false)
+    const note = hook.result().transcript.items.findLast(item => item.kind === 'output')
+    expect(note && 'text' in note ? note.text : null).toBe('Nothing to retry.')
+  })
+
+  it('reads the chat again when an undo call fails halfway, so it draws what Hermes kept', async () => {
+    undoAnswers = [{ removed: 2 }]
+    undoFailsAfter = 1
+    resumes.a = rows(1, 'one', 'two')
+    const hook = mount({ storedId: 'a' })
+    await settle()
+    const opens = calls.filter(call => call.method === 'session.resume').length
+    let outcome: unknown
+    await act(async () => {
+      outcome = await hook.result().command('/undo 2', [])
+    })
+    expect(outcome).toEqual({ kind: 'done', created: null })
+    expect(calls.filter(call => call.method === 'session.undo')).toHaveLength(2)
+    expect(calls.filter(call => call.method === 'session.resume').length).toBeGreaterThan(opens)
+    const note = hook.result().transcript.items.find(item => item.kind === 'notice')
+    expect(note && 'text' in note ? note.text : null).toContain('Command failed')
   })
 
   it('leaves a gateway without session.undo on its own /undo through slash.exec', async () => {

@@ -22214,6 +22214,21 @@
     "zh-Hans": "还没有突出的内容。你越多使用评分、“去做”和“完成”，Pulse 就越清楚该提什么。",
     "zh-Hant": "還沒有突出的內容。你越多使用評分、「去做」和「完成」，Pulse 就越清楚該提什麼。"
   },
+  "Nothing to retry.": {
+    "de": "Nichts zum Wiederholen.",
+    "es": "No hay nada que reintentar.",
+    "fr": "Rien à réessayer.",
+    "id": "Tidak ada yang bisa diulang.",
+    "it": "Niente da riprovare.",
+    "ja": "再試行するものはありません。",
+    "ko": "다시 시도할 것이 없습니다.",
+    "pl": "Nie ma czego ponowić.",
+    "pt-BR": "Nada para tentar de novo.",
+    "ru": "Нечего повторять.",
+    "tr": "Yeniden denenecek bir şey yok.",
+    "zh-Hans": "没有可重试的内容。",
+    "zh-Hant": "沒有可重試的內容。"
+  },
   "Nothing to sign in to.": {
     "de": "Nichts zum Anmelden.",
     "es": "No hay nada en lo que iniciar sesión.",
