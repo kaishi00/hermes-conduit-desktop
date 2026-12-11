@@ -241,7 +241,7 @@ import {
   KEPT_BOTS_CHANGED
 } from './state/keptHosts'
 import { categoryFiler, categoryPatch, refilingRooms, useCategoryOrder, useRoomCategories } from './state/botCategories'
-import { chatCategoryNames, forgetChatCategory, useChatCategories } from './state/chatCategories'
+import { chatCategoryNames, forgetChatCategory, useChatCategories, useListedChatCategories } from './state/chatCategories'
 import { ManageCategoriesSheet, promptDeleteChatCategory, promptRenameChatCategory } from './components/ManageCategoriesSheet'
 import { StepSummarySettings } from './components/StepSummarySettings'
 import { ReplySpeedSetting } from './components/ReplySpeedSetting'
@@ -348,6 +348,7 @@ const DASHBOARD_WINDOW = dashboardWindowHost(window.location.hash)
 
 /** The host's synced preferences, for the bots' order. */
 const prefsHttp = (method: 'GET' | 'PUT', path: string, body?: unknown) => gateway.http(method, path, body)
+const otherCategoriesHttp = (host: string, method: 'GET' | 'PUT', path: string, body?: unknown) => keptGateway(host).http(method, path, body)
 /** A call's screen for the instant before its off-screen chat's bridge has drawn. */
 const EMPTY_CALL_STORE = new TranscriptStore(emptyTranscript)
 
@@ -2859,6 +2860,12 @@ function Shell({
   // ...and their waits, badged, each opening through a switch.
   const keptWaiting = useKeptWaiting(keptHosts)
   const otherWaiting = useMemo(() => otherHostsWaiting(keptWaiting, waiting.rows), [keptWaiting, waiting.rows])
+  // ...by chat, as the Chats list keys another host's rows, so a folded heading counts their waits.
+  const otherWaitingKeys = useMemo(() => {
+    const keys = new Set<string>()
+    for (const row of keptWaiting) for (const id of row.sessionIds) keys.add(`${row.host}\n${id}`)
+    return keys
+  }, [keptWaiting])
   // Each bot's "needs you" is its Needs you rows (its chats', workstreams' and questions'), so the pill and the list agree
   // (Eric, 2026-12-04); a bot with no work read still shows its chats' waits.
   const botWork = useMemo(() => {
@@ -2885,6 +2892,10 @@ function Shell({
   // ...and their chats, in All.
   const keptChats = useKeptChats(keptHosts, section === 'chats')
   const otherChats = useMemo(() => otherHostsChats(keptChats, list.rows ?? null), [keptChats, list.rows])
+  // Chat categories across the combined dashboards whose chats All lists: theirs file under the same headings, each on
+  // its own host (issue 3899).
+  const otherCategoryHosts = useMemo(() => (!chatProfile && !otherProfile ? [...new Set(otherChats.map(r => r.host))] : []), [chatProfile, otherProfile, otherChats])
+  const listedCategories = useListedChatCategories(chatCategories, otherCategoryHosts, otherCategoriesHttp)
   // ...mixed with this host's in one order the person arranges, kept on this computer.
   const combinedCount = savedHosts ? savedHosts.filter(h => h.combined).length : null
   const mixedBotOrder = useMixedBotOrder(combinedCount === null ? null : combinedCount > 1)
@@ -4034,6 +4045,7 @@ function Shell({
                   selectedId={dockedChat?.id ?? chat.storedId ?? selected.id}
                   runningIds={runningIds}
                   waitingIds={waitingIds}
+                  otherWaitingKeys={otherWaitingKeys}
                   runningStatus={runningStatus}
                   onSelect={selectRow}
                   onOpenBeside={besideFits ? openBeside : undefined}
@@ -4082,7 +4094,7 @@ function Shell({
                   onPinOther={pinOtherChat}
                   combinedGroup={combinedCount === null ? null : combinedCount > 1}
                   onHide={() => hideList(true)}
-                  categories={chatCategories}
+                  categories={listedCategories}
                   onManageCategories={() => setManagingChatCategories(true)}
                   footer={offerIphone.shown ? <IPhoneAppCard onDone={offerIphone.done} /> : null}
                 />
@@ -4804,9 +4816,9 @@ function Shell({
       {folderChip.menus}
       {managingChatCategories ? (
         <ManageCategoriesSheet
-          names={chatCategoryNames(chatCategories.categories)}
-          onRename={name => promptRenameChatCategory(chatCategories, name)}
-          onDelete={name => promptDeleteChatCategory(chatCategories, name)}
+          names={chatCategoryNames(listedCategories.categories)}
+          onRename={name => promptRenameChatCategory(listedCategories, name)}
+          onDelete={name => promptDeleteChatCategory(listedCategories, name)}
           onClose={() => setManagingChatCategories(false)}
         />
       ) : null}

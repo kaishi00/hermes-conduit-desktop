@@ -181,12 +181,15 @@ export function filterRows(
  * approval) list a chat with any of them, as In progress and Done do and as
  * the sources do; the groups narrow each other. Empty is All.
  */
-export type ChatFilterKey = Exclude<ChatFilter, 'all'> | `source:${string}`
+export type ChatFilterKey = Exclude<ChatFilter, 'all'> | `source:${string}` | `host:${string}`
 
 const STATUS_KEYS: readonly ChatFilterKey[] = ['unread', 'running', 'waiting']
 const PROGRESS_KEYS: readonly ChatFilterKey[] = ['inprogress', 'done']
 export const isSourceKey = (key: ChatFilterKey): key is `source:${string}` => key.startsWith('source:')
-const groupOf = (key: ChatFilterKey) => (key === 'starred' ? 'scope' : STATUS_KEYS.includes(key) ? 'status' : PROGRESS_KEYS.includes(key) ? 'progress' : 'source')
+/** Filter › Dashboards (issue 3899): a combined dashboard's chats, by its host. ChatList narrows by them, not `selectRows`. */
+export const isHostKey = (key: ChatFilterKey): key is `host:${string}` => key.startsWith('host:')
+const groupOf = (key: ChatFilterKey) =>
+  key === 'starred' ? 'scope' : STATUS_KEYS.includes(key) ? 'status' : PROGRESS_KEYS.includes(key) ? 'progress' : isHostKey(key) ? 'host' : 'source'
 
 /** Turns one filter on or off; the order stays the menu's. */
 export function settingFilter(selection: readonly ChatFilterKey[], key: ChatFilterKey, on: boolean): ChatFilterKey[] {
@@ -235,5 +238,5 @@ export function selectRows<R extends ChatRow>(rows: R[], selection: readonly Cha
 export function parseSelection(raw: unknown): ChatFilterKey[] {
   if (!Array.isArray(raw)) return []
   const known: readonly string[] = ['starred', ...STATUS_KEYS, ...PROGRESS_KEYS]
-  return [...new Set(raw.filter((k): k is ChatFilterKey => typeof k === 'string' && (known.includes(k) || /^source:[a-z0-9_-]+$/i.test(k))))]
+  return [...new Set(raw.filter((k): k is ChatFilterKey => typeof k === 'string' && (known.includes(k) || /^source:[a-z0-9_-]+$/i.test(k) || /^host:\S+$/.test(k))))]
 }

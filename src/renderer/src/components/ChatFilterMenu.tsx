@@ -30,7 +30,8 @@ export interface SourceChoices {
 
 /**
  * The chat list's Filter button and its menu, after the phone's (V2ChatsView
- * filterMenu): All, Starred, then Status, In progress and Done, and Sources,
+ * filterMenu): All, Starred, then Status, In progress and Done, Sources, and
+ * Dashboards (in All with combined dashboards),
  * each with its count. Filters combine, so the menu stays open while picking;
  * All, which clears them, closes it. Needs you leads it, every profile's
  * waits; Projects opens a page of the profile's projects to untick, and
@@ -44,6 +45,7 @@ export function ChatFilterMenu({
   statuses,
   progress,
   sources,
+  dashboards = [],
   waiting,
   onToggle,
   onClear,
@@ -64,6 +66,8 @@ export function ChatFilterMenu({
   progress: FilterChoice[]
   /** Shown once chats come from more than one place. */
   sources: FilterChoice[]
+  /** Filter › Dashboards: in All with combined dashboards, this one and each other whose chats the list shows (issue 3899). */
+  dashboards?: FilterChoice[]
   /** Chats waiting on the person: the button's amber dot. */
   waiting: number
   onToggle: (key: ChatFilterKey, on: boolean) => void
@@ -250,6 +254,12 @@ export function ChatFilterMenu({
               <span className="filter-label">{t('Show in Chats')}</span>
               <span className="filter-count">›</span>
             </button>
+          ) : null}
+          {dashboards.length > 1 ? (
+            <>
+              <div className="filter-head">{t('Dashboards')}</div>
+              {dashboards.map(item)}
+            </>
           ) : null}
           {projects ? (
             <>

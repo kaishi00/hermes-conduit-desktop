@@ -98,11 +98,15 @@ describe('the Filter menu', () => {
     expect(facetOf(['unread', 'source:telegram'], 'running')).toEqual(['source:telegram', 'running'])
     expect(facetOf(['unread'], 'source:chat')).toEqual(['unread', 'source:chat'])
     expect(facetOf(['unread'], 'starred')).toEqual(['unread', 'starred'])
+    // Filter › Dashboards is a group of its own (issue 3899): a source's count keeps the dashboards chosen.
+    expect(facetOf(['host:https://b.example', 'source:chat'], 'source:telegram')).toEqual(['host:https://b.example', 'source:telegram'])
+    expect(facetOf(['host:https://b.example', 'source:chat'], 'host:https://c.example')).toEqual(['source:chat', 'host:https://c.example'])
   })
 
   it('reads back only what the menu holds', () => {
     expect(parseSelection(['unread', 'bogus', 'source:telegram', 'unread', 3])).toEqual(['unread', 'source:telegram'])
     expect(parseSelection('x')).toEqual([])
+    expect(parseSelection(['host:https://b.example', 'host:'])).toEqual(['host:https://b.example'])
     expect(settingFilter(['unread'], 'running', true)).toEqual(['unread', 'running'])
     expect(settingFilter(['unread', 'running'], 'unread', false)).toEqual(['running'])
   })

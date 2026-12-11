@@ -41,13 +41,15 @@ export function keptRpcWritable(method: string, params: Record<string, unknown>)
  * dropdown reach every combined dashboard), its Conduit plugin's update, which Settings >
  * Conduit plugin starts there (Eric, 2026-11-28), its Live Pages, which the Live Pages list deletes
  * and whose own data a page opened from it saves (Eric, 2026-12-08: the list reaches every combined
- * dashboard), and a chat's pin flag or synced pinned order (`keptPinWritable`, issue 1427).
+ * dashboard), and a chat's pin flag, synced pinned order (`keptPinWritable`, issue 1427) or synced chat categories
+ * (issue 3899).
  */
 export const KEPT_WRITE_PATHS: readonly string[] = ['/api/cron/jobs', '/api/plugins/kanban/', '/api/plugins/conduit_push/self/update', '/api/plugins/conduit_push/pages/']
 const KEPT_WRITE_METHODS: readonly string[] = ['POST', 'PUT', 'PATCH', 'DELETE']
 const KEPT_PIN_SESSION_KEYS = new Set(['pinned', 'profile', 'request_id', 'expected_revision', 'expected_generation'])
 const KEPT_PIN_PREFS_KEYS = new Set(['installation_id', 'device', 'changes'])
 const KEPT_PIN_SYNC_KEY = 'chats.pinned_order'
+const KEPT_CATEGORIES_SYNC_KEY = 'chats.categories'
 const KEPT_PREFS_PATH = '/api/plugins/conduit_push/conduit-prefs'
 
 function resolveKeptPath(path: string): string | null {
@@ -69,11 +71,24 @@ export function keptWritable(path: string): boolean {
   return KEPT_WRITE_PATHS.some(prefix => (prefix.endsWith('/') ? resolved.startsWith(prefix) : resolved === prefix || resolved.startsWith(`${prefix}/`)))
 }
 
+/** A `chats.categories` value: `{ order: string[], chats: { profile: { pinId: name } } }`, nothing else. */
+function categoriesShaped(value: unknown): boolean {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const { order, chats, ...rest } = value as Record<string, unknown>
+  if (Object.keys(rest).length) return false
+  if (!Array.isArray(order) || !order.every(item => typeof item === 'string')) return false
+  if (!chats || typeof chats !== 'object' || Array.isArray(chats)) return false
+  return Object.values(chats).every(
+    filed => !!filed && typeof filed === 'object' && !Array.isArray(filed) && Object.values(filed).every(name => typeof name === 'string')
+  )
+}
+
 /**
  * Narrow write rule for pinning a chat on another combined dashboard and syncing its pinned order
  * back to that host (issue 1427): only `PATCH /api/sessions/<id>` carrying `pinned` (and mutation
  * identity/profile fields), or `PUT /api/plugins/conduit_push/conduit-prefs` changing only
- * `chats.pinned_order`. Rename, archive, delete, and other preferences stay blocked.
+ * `chats.pinned_order`, or only `chats.categories` (filing its chats from the combined list, issue 3899).
+ * Rename, archive, delete, and other preferences stay blocked.
  */
 export function keptPinWritable(method: string, path: string, body: unknown): boolean {
   const resolved = resolveKeptPath(path)
@@ -89,8 +104,10 @@ export function keptPinWritable(method: string, path: string, body: unknown): bo
     const changes = record.changes
     if (!changes || typeof changes !== 'object' || Array.isArray(changes)) return false
     const changeKeys = Object.keys(changes as Record<string, unknown>)
-    if (changeKeys.length !== 1 || changeKeys[0] !== KEPT_PIN_SYNC_KEY) return false
-    const value = (changes as Record<string, unknown>)[KEPT_PIN_SYNC_KEY]
+    if (changeKeys.length !== 1) return false
+    const value = (changes as Record<string, unknown>)[changeKeys[0]!]
+    if (changeKeys[0] === KEPT_CATEGORIES_SYNC_KEY) return value === null || categoriesShaped(value)
+    if (changeKeys[0] !== KEPT_PIN_SYNC_KEY) return false
     return value === null || (Array.isArray(value) && value.every(item => typeof item === 'string'))
   }
   return false
