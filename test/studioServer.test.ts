@@ -698,19 +698,21 @@ it('the bridge skips an address left by a Conduit that has quit and reaches the 
   await live.start([data, join(home, '.conduit', 'studio-endpoint.json')])
   try {
     expect(JSON.parse(readFileSync(join(home, '.conduit', 'studio-endpoint.json'), 'utf8'))).toEqual(JSON.parse(readFileSync(data, 'utf8')))
-    const ask = (endpoint: string) =>
-      new Promise<{ tools: { name: string; description: string }[] }>((done, fail) => {
-        const child = spawn(process.execPath, [join(__dirname, '..', 'resources', 'studio-mcp.js')], { env: { ...process.env, HOME: home, USERPROFILE: home, STUDIO_ENDPOINT: endpoint }, stdio: ['pipe', 'pipe', 'inherit'] })
+    type Answer = { tools?: { name: string; description: string }[]; instructions?: string }
+    const bridge = (endpoint: string, request: { method: string; params?: object }, env: Record<string, string> = {}) =>
+      new Promise<Answer>((done, fail) => {
+        const child = spawn(process.execPath, [join(__dirname, '..', 'resources', 'studio-mcp.js')], { env: { ...process.env, HOME: home, USERPROFILE: home, STUDIO_ENDPOINT: endpoint, ...env }, stdio: ['pipe', 'pipe', 'inherit'] })
         let out = ''
         child.stdout.on('data', d => {
           out += String(d)
           if (!out.includes('\n')) return
           child.kill()
-          done((JSON.parse(out.split('\n')[0]) as { result: { tools: { name: string; description: string }[] } }).result)
+          done((JSON.parse(out.split('\n')[0]) as { result: Answer }).result)
         })
         child.on('error', fail)
-        child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) + '\n')
+        child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, ...request }) + '\n')
       })
+    const ask = async (endpoint: string, env: Record<string, string> = {}) => ({ tools: (await bridge(endpoint, { method: 'tools/list' }, env)).tools || [] })
     const reached = await ask(shadow)
     expect(reached.tools.length).toBeGreaterThan(1)
     expect(reached.tools.map(x => x.description).join(' ')).not.toContain('not running')
@@ -741,6 +743,14 @@ it('the bridge skips an address left by a Conduit that has quit and reaches the 
         child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'studio_notes', arguments: {} } }) + '\n')
       })
       expect(said).toContain('took too long')
+      // the same timeout on initialize or tools/list keeps those words too, instead of reporting Conduit away
+      const slowList = await ask(shadow, { STUDIO_TIMEOUT_MS: '300' })
+      expect(slowList.tools).toHaveLength(1)
+      expect(slowList.tools[0]!.description).toContain('took too long')
+      expect(slowList.tools[0]!.description).not.toContain('not running')
+      const slowStart = await bridge(shadow, { method: 'initialize', params: { protocolVersion: '2025-06-18' } }, { STUDIO_TIMEOUT_MS: '300' })
+      expect(slowStart.instructions).toContain('took too long')
+      expect(slowStart.instructions).not.toContain('not running')
     } finally {
       stuck.closeAllConnections()
       stuck.close()
@@ -751,6 +761,7 @@ it('the bridge skips an address left by a Conduit that has quit and reaches the 
     expect(away.tools).toHaveLength(1)
     expect(away.tools[0]!.description).toContain('not running')
     expect(Object.keys((away.tools[0] as unknown as { inputSchema: { properties: object } }).inputSchema.properties)).toEqual(['production'])
+    expect((await bridge(shadow, { method: 'initialize', params: { protocolVersion: '2025-06-18' } })).instructions).toContain('not running')
   } finally {
     live.stop()
   }
