@@ -723,6 +723,28 @@ it('the bridge skips an address left by a Conduit that has quit and reaches the 
     } finally {
       squatter.close()
     }
+    // a copy that takes the call and never answers is Studio being slow, said as such, never "not running"
+    const stuck = createServer(() => {})
+    await new Promise<void>(ok => stuck.listen(0, '127.0.0.1', ok))
+    writeFileSync(join(home, '.conduit', 'studio-endpoint.json'), JSON.stringify({ url: `http://127.0.0.1:${(stuck.address() as { port: number }).port}`, key: 'k', pid: process.pid }))
+    try {
+      const said = await new Promise<string>((done, fail) => {
+        const child = spawn(process.execPath, [join(__dirname, '..', 'resources', 'studio-mcp.js')], { env: { ...process.env, HOME: home, USERPROFILE: home, STUDIO_ENDPOINT: shadow, STUDIO_TIMEOUT_MS: '300' }, stdio: ['pipe', 'pipe', 'inherit'] })
+        let out = ''
+        child.stdout.on('data', d => {
+          out += String(d)
+          if (!out.includes('\n')) return
+          child.kill()
+          done((JSON.parse(out.split('\n')[0]) as { result: { content: { text: string }[] } }).result.content[0]!.text)
+        })
+        child.on('error', fail)
+        child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'studio_notes', arguments: {} } }) + '\n')
+      })
+      expect(said).toContain('took too long')
+    } finally {
+      stuck.closeAllConnections()
+      stuck.close()
+    }
     // with the home copy gone too, it says Conduit is away
     rmSync(join(home, '.conduit'), { recursive: true })
     const away = await ask(shadow)

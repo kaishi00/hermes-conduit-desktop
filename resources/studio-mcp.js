@@ -87,9 +87,16 @@ function who() {
 const send = m => process.stdout.write(JSON.stringify(m) + '\n')
 const down = 'Conduit is not running, or its Studio is off. Ask the person to open Conduit; your changes wait until then.'
 
+/** Node's fetch rejects with the signal's TimeoutError; look down the cause chain too, in case a runtime wraps it. */
+function timedOut(err) {
+  for (let e = err, i = 0; e && i < 5; e = e.cause, i++) if (e.name === 'TimeoutError') return true
+  return false
+}
+
 async function forward(m) {
   const all = endpoints()
   let failed = null
+  let slow = null
   for (const e of all) {
     try {
       const r = await fetch(e.url + '/mcp', {
@@ -97,7 +104,7 @@ async function forward(m) {
         headers: { 'content-type': 'application/json', authorization: `Bearer ${e.key}`, 'x-studio-agent': who() },
         body: JSON.stringify(m),
         // a port that takes the call and never answers isn't Studio: pass it over. Generous, as a render behind a call can take minutes
-        signal: AbortSignal.timeout(10 * 60_000)
+        signal: AbortSignal.timeout(Number(process.env.STUDIO_TIMEOUT_MS) || 10 * 60_000)
       })
       if (r.status === 202) return null
       // a key from another run of Conduit, or something else on that port now: try the other copy
@@ -105,12 +112,12 @@ async function forward(m) {
       return await r.json()
     } catch (err) {
       // nothing there any more, or not Studio answering: try the other copy
-      if (/^Studio answered/.test(String(err && err.message))) failed = err
-      else if (err && err.name === 'TimeoutError') failed = new Error('Conduit Studio took too long to answer; try again in a moment.')
+      if (timedOut(err)) slow = new Error('Conduit Studio took too long to answer; try again in a moment.')
+      else if (/^Studio answered/.test(String(err && err.message))) failed = err
     }
   }
-  // Studio's own error when it was the only place to ask; otherwise Conduit is away
-  throw failed && all.length === 1 ? failed : new Error(down)
+  // a Studio that was slow is never reported away; its own error when it was the only place to ask
+  throw slow || (failed && all.length === 1 ? failed : new Error(down))
 }
 
 readline.createInterface({ input: process.stdin }).on('line', async line => {
