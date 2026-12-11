@@ -73,7 +73,8 @@ export interface NotificationSpec {
  */
 export function showNotification(title: string, options: NotificationOptions): Notification {
   const n = new Notification(title, options)
-  window.conduit.notified?.()
+  // A notification the system won't show asks for nothing: it bounces only for one the user can see.
+  if (Notification.permission === 'granted') window.conduit.notified()
   return n
 }
 

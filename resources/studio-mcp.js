@@ -48,7 +48,7 @@ function who() {
   return JSON.stringify({
     kind: process.env.STUDIO_AGENT_KIND || (s || process.env.CLAUDE_CODE_MESSAGING_SOCKET ? 'claude-code' : 'mcp'),
     name: NAME || undefined,
-    sessionId: (s && (s.sessionId || s.id)) || undefined,
+    sessionId: (s && (s.sessionId || s.id)) || process.env.STUDIO_SESSION_ID || undefined,
     pid: (s && s.pid) || process.ppid,
     version: (s && s.version) || undefined,
     socket: process.env.CLAUDE_CODE_MESSAGING_SOCKET || undefined,

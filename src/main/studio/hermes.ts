@@ -37,6 +37,7 @@ const TOOLS: Record<string, string> = {
   find: 'studio_find',
   fetch: 'studio_fetch',
   plan: 'studio_plan',
+  board: 'studio_board',
   sources: 'studio_sources',
   transcript: 'studio_transcript'
 }
@@ -341,14 +342,24 @@ export class HermesRelay {
 }
 
 /** Studio's reach: Hermes bots through the relay, everyone else as `local` reaches them. */
-export function reachWith(local: AgentReach, relay: () => HermesRelay | null): AgentReach {
+/** Codex agents Studio started itself (codex.ts), when there are any. */
+export interface CodexReach {
+  capabilities(a: Agent): { live: boolean; why: string; busy?: boolean }
+  poke(a: Agent, text: string): Promise<{ ok: boolean; why?: string }>
+}
+
+export function reachWith(local: AgentReach, relay: () => HermesRelay | null, codex: () => CodexReach | null = () => null): AgentReach {
   return {
     capabilities(a) {
       if (a.kind === 'hermes') return relay()?.capabilities(a) ?? { live: false, why: 'it gets changes when it next checks' }
+      const c = a.kind === 'codex' ? codex() : null
+      if (c) return c.capabilities(a)
       return local.capabilities(a)
     },
     poke(a, text) {
       if (a.kind === 'hermes') return relay()?.poke(a, text) ?? Promise.resolve({ ok: false, why: 'Studio is off' })
+      const c = a.kind === 'codex' ? codex() : null
+      if (c) return c.poke(a, text)
       return local.poke(a, text)
     }
   }

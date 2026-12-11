@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { Change, ProductionEntry, StudioView } from '@shared/studio'
 import { t } from '@shared/i18n'
 import { host } from './api'
+import { Board } from './Board'
 import { Cut, type CutFocus } from './Cut'
 import { Side } from './Side'
 import { Stage, type StageFocus } from './Stage'
@@ -13,13 +14,15 @@ import { Stage, type StageFocus } from './Stage'
 const LAST = 'conduit.studio.last'
 
 export function StudioApp() {
-  const [id, setId] = useState<string | null>(() => localStorage.getItem(LAST))
+  // a chat's side panel opens the window on its production (?p=), else the one shown last
+  const [id, setId] = useState<string | null>(() => new URLSearchParams(location.search).get('p') ?? localStorage.getItem(LAST))
   const open = (next: string | null) => {
     if (next) localStorage.setItem(LAST, next)
     else localStorage.removeItem(LAST)
     setId(next)
   }
-  return id ? <Production id={id} onHome={() => open(null)} /> : <Home onOpen={open} />
+  useEffect(() => host().onShow?.(next => open(next)), [])
+  return id ? <Production key={id} id={id} onHome={() => open(null)} /> : <Home onOpen={open} />
 }
 
 function ConnectAgent({ id }: { id?: string }) {
@@ -44,6 +47,42 @@ function ConnectAgent({ id }: { id?: string }) {
         {copied ? t('Copied') : t('Copy')}
       </button>
       <p className="dim">{t('Claude Code gets your changes the moment you send them. Other agents get them when they next check.')}</p>
+      {id ? <StartCodex id={id} /> : null}
+    </div>
+  )
+}
+
+/** Codex, started by Studio in the production's folder: it gets changes at once, and picks up its thread after a restart. */
+function StartCodex({ id }: { id: string }) {
+  const [can, setCan] = useState<{ ok: boolean; version?: string; why?: string } | null>(null)
+  const [ask, setAsk] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [said, setSaid] = useState<string | null>(null)
+  useEffect(() => {
+    void host()
+      .act(id, { op: 'codex-check' })
+      .then(r => setCan((r.ok as { ok: boolean; version?: string; why?: string } | undefined) ?? { ok: false, why: r.error }))
+  }, [id])
+  if (!can) return null
+  if (!can.ok) return <p className="dim">{t('Codex: {why}', { why: can.why ?? '' })}</p>
+  const start = async () => {
+    setBusy(true)
+    const r = await host().act(id, { op: 'codex-start', text: ask })
+    const out = r.ok as { ok: boolean; why?: string } | undefined
+    setBusy(false)
+    if (out?.ok) {
+      setAsk('')
+      setSaid(t('Codex is on it. Its work shows on the Stage and in the activity.'))
+    } else setSaid(t('Codex didn’t start: {why}', { why: out?.why ?? r.error ?? '' }))
+  }
+  return (
+    <div className="codex">
+      <p>{t('Or let Studio start Codex {version} in this production’s folder. It works only inside that folder and gets your changes the moment you send them.', { version: can.version ?? '' })}</p>
+      <textarea rows={2} value={ask} placeholder={t('What should Codex do first? (optional)')} onChange={e => setAsk(e.target.value)} />
+      <button className="on" disabled={busy} onClick={() => void start()}>
+        {busy ? t('Starting Codex…') : t('Start Codex')}
+      </button>
+      {said ? <p className="dim">{said}</p> : null}
     </div>
   )
 }
@@ -120,7 +159,7 @@ function Home({ onOpen }: { onOpen: (id: string) => void }) {
 function Production({ id, onHome }: { id: string; onHome: () => void }) {
   const [v, setV] = useState<StudioView | null>(null)
   const [missing, setMissing] = useState(false)
-  const [tab, setTab] = useState<'stage' | 'cut'>('stage')
+  const [tab, setTab] = useState<'board' | 'stage' | 'cut' | null>(null)
   const [to, setTo] = useState<string | undefined>()
   const [connect, setConnect] = useState(false)
   const [setup, setSetup] = useState(false)
@@ -157,8 +196,11 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
       </div>
     )
   if (!v) return <div className="home" />
+  // the Board is where a production with beats and nothing made yet starts; otherwise the Stage
+  const shown = tab ?? (v.board.length && !v.plan.scenes.length ? 'board' : 'stage')
 
   const jump = (ch: Change) => {
+    if (ch.beat) return setTab('board')
     if (ch.cutFrames && ch.cut) {
       setTab('cut')
       setCutFocus({ seq: Date.now(), cut: ch.cut, frames: ch.cutFrames as [number, number], track: ch.track ?? 'picture' })
@@ -178,10 +220,13 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
         </button>
         <b>{v.title}</b>
         <div className="tabs">
-          <button className={tab === 'stage' ? 'on' : ''} onClick={() => setTab('stage')}>
+          <button className={shown === 'board' ? 'on' : ''} onClick={() => setTab('board')}>
+            {t('Board@@studio')}
+          </button>
+          <button className={shown === 'stage' ? 'on' : ''} onClick={() => setTab('stage')}>
             {t('Stage@@studio')}
           </button>
-          <button className={tab === 'cut' ? 'on' : ''} onClick={() => setTab('cut')}>
+          <button className={shown === 'cut' ? 'on' : ''} onClick={() => setTab('cut')}>
             {t('Cut@@studio')}
           </button>
         </div>
@@ -197,9 +242,19 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
       </header>
       {v.problem ? <div className="problem">{v.problem}</div> : null}
       {connect ? <ConnectAgent id={v.id} /> : null}
-      {setup || empty ? <SceneSetup v={v} /> : null}
+      {setup || (empty && shown !== 'board') ? <SceneSetup v={v} /> : null}
       <main>
-        {tab === 'stage' ? (
+        {shown === 'board' ? (
+          <Board
+            v={v}
+            to={to}
+            onScene={scene => {
+              if (v.stageScene !== scene) void host().act(v.id, { op: 'stage', scene })
+              setTab('stage')
+              setStageFocus({ seq: Date.now(), t: 0 })
+            }}
+          />
+        ) : shown === 'stage' ? (
           <Stage v={v} to={to} focus={stageFocus} />
         ) : (
           <Cut

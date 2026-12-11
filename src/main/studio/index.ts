@@ -19,6 +19,7 @@ import { pcControlState } from '../pcControl'
 import { HermesRelay, reachWith, type HermesLink } from './hermes'
 import { toolVersion, type Tools } from './media'
 import { DATA_DIR, Production } from './production'
+import { CodexHost, savedThread, type CodexProduction } from './codex'
 import { localReach } from './reach'
 import { electronSceneRenderer } from './render'
 import { StudioServer, type AgentInfo } from './server'
@@ -34,7 +35,9 @@ export const STUDIO_IPC = {
   mcpConfig: 'conduit:studio-mcp-config',
   language: 'conduit:studio-language',
   changed: 'conduit:studio-changed',
-  settings: 'conduit:studio-settings'
+  settings: 'conduit:studio-settings',
+  /** Main asks the window to show a production (from a chat's side panel). */
+  show: 'conduit:studio-show'
 } as const
 
 const dataDir = () => join(app.getPath('userData'), 'studio')
@@ -100,7 +103,19 @@ let lastUsed: string | null = null
 let server: StudioServer | null = null
 let relay: HermesRelay | null = null
 let studioWindow: BrowserWindow | null = null
-const reach = reachWith(localReach, () => relay)
+let codex: CodexHost | null = null
+const reach = reachWith(localReach, () => relay, () => codex && { capabilities: a => codex!.capabilities(a, codexProductionOf(a)), poke: (a, text) => codex!.poke(a, codexProductionOf(a), text) })
+
+function asCodexProduction(p: Production): CodexProduction {
+  return { id: p.id, title: p.title, folder: p.folder, data: p.data, log: line => p.log(line), changed: () => p.changed() }
+}
+
+/** The open production a Codex agent belongs to, by the thread Studio kept for it. */
+function codexProductionOf(a: { sessionId?: string; id?: string }): CodexProduction | undefined {
+  const open = [...productions.values()]
+  const p = open.find(x => !!a.sessionId && savedThread(x.data)?.key === a.sessionId) ?? open.find(x => !!a.id && !!x.agentById(a.id))
+  return p && asCodexProduction(p)
+}
 
 /** The dashboards Conduit is connected to, for the Hermes bots' relay; main's index sets them once. */
 let hermesHosts: { hosts: () => string[]; link: (host: string) => HermesLink | null } = { hosts: () => [], link: () => null }
@@ -127,10 +142,20 @@ function remember(p: Production): void {
   writeRegistry([{ id: p.id, title: p.title, folder: p.folder, opened: Date.now() }, ...list].slice(0, 50))
 }
 
+/** A renamed production keeps its place in the list, under its new name. */
+function retitle(p: Production): void {
+  const list = readRegistry()
+  if (!list.some(e => e.id === p.id && e.title !== p.title)) return
+  writeRegistry(list.map(e => (e.id === p.id ? { ...e, title: p.title } : e)))
+}
+
 function openProduction(folder: string): Production {
   for (const p of productions.values()) if (p.folder === folder) return p
   const p = new Production({ folder, tools: () => tools, renderer: electronSceneRenderer(), reach, clipPage: (id, scene) => server?.clipPage(id, scene) ?? 'about:blank' })
-  p.on('change', () => studioWindow?.webContents.send(STUDIO_IPC.changed, p.id))
+  p.on('change', () => {
+    studioWindow?.webContents.send(STUDIO_IPC.changed, p.id)
+    besideChanged(p.id)
+  })
   productions.set(p.id, p)
   remember(p)
   if (tools) p.start()
@@ -190,7 +215,8 @@ function startRemote(title: string): Production {
 
 /** The MCP config an agent on this computer adds to reach Studio. */
 export function mcpConfig(productionId?: string): object {
-  const bridge = app.isPackaged ? join(process.resourcesPath, 'studio-mcp.js') : join(app.getAppPath(), 'resources', 'studio-mcp.js')
+  // Main is bundled into out/main, so resources/ is two folders up however the app was started.
+  const bridge = app.isPackaged ? join(process.resourcesPath, 'studio-mcp.js') : join(__dirname, '../../resources', 'studio-mcp.js')
   return {
     mcpServers: {
       'conduit-studio': {
@@ -202,11 +228,48 @@ export function mcpConfig(productionId?: string): object {
   }
 }
 
+// ---- beside a bot's chat: the production that bot works on, in the chat's side panel
+
+let besideChanged: (id: string) => void = () => {}
+/** Main's index says where a production's changes go (the main window and the chats' own windows). */
+export function onStudioBesideChanged(fn: (id: string) => void): void {
+  besideChanged = fn
+}
+
+/** The production a Hermes bot works on now (the open one it last called from), as the Studio window sees it. */
+export function studioBeside(host: string, profile: string): StudioView | null {
+  if (!server || typeof host !== 'string' || typeof profile !== 'string') return null
+  let best: { p: Production; at: number } | null = null
+  for (const p of productions.values()) {
+    const a = p.hermesAgent(host, profile || 'default')
+    if (a && (!best || a.lastCall > best.at)) best = { p, at: a.lastCall }
+  }
+  return best ? best.p.view(server.filesBase(best.p.id), toolsProblem) : null
+}
+
+/** What the side panel may do: a note on the Working Cut's frame, sent at once to the bot beside it. */
+export async function studioBesideNote(id: string, note: { frame: number; text: string; host: string; profile: string }): Promise<{ ok: boolean; why?: string }> {
+  const p = productions.get(id)
+  if (!p || !server) return { ok: false, why: 'That production is no longer open.' }
+  const text = String(note.text ?? '').trim().slice(0, 4000)
+  if (!text) return { ok: false, why: 'Say what should change.' }
+  const to = p.hermesAgent(String(note.host), String(note.profile || 'default'))?.id
+  try {
+    await act(id, { op: 'change', where: 'cut', cut: 'working', frame: Math.max(0, Math.floor(Number(note.frame) || 0)), text, now: true, to })
+  } catch (e) {
+    // the frame couldn't be read (FFmpeg gone, the Cut's file unreadable): say so where the note was typed
+    return { ok: false, why: (e as Error).message }
+  }
+  return { ok: true }
+}
+
 // ---- the window
 
-export function openStudioWindow(): void {
+export function openStudioWindow(productionId?: string): void {
   if (!server) return
+  if (productionId) lastUsed = productionId
   if (studioWindow && !studioWindow.isDestroyed()) {
+    if (productionId) studioWindow.webContents.send(STUDIO_IPC.show, productionId)
     if (studioWindow.isMinimized()) studioWindow.restore()
     studioWindow.show()
     studioWindow.focus()
@@ -238,8 +301,9 @@ export function openStudioWindow(): void {
   win.webContents.on('will-frame-navigate', ev => {
     if (!ev.isMainFrame && !/^https?:/i.test(ev.url)) ev.preventDefault()
   })
-  if (process.env.ELECTRON_RENDERER_URL) void win.loadURL(`${process.env.ELECTRON_RENDERER_URL}/studio.html`)
-  else void win.loadFile(join(__dirname, '../renderer/studio.html'))
+  const query = productionId ? `?p=${encodeURIComponent(productionId)}` : ''
+  if (process.env.ELECTRON_RENDERER_URL) void win.loadURL(`${process.env.ELECTRON_RENDERER_URL}/studio.html${query}`)
+  else void win.loadFile(join(__dirname, '../renderer/studio.html'), productionId ? { query: { p: productionId } } : undefined)
 }
 
 const fromStudio = (e: IpcMainInvokeEvent) => !!studioWindow && e.sender === studioWindow.webContents
@@ -255,7 +319,7 @@ type Act =
   | { op: 'configure'; title?: string; sceneUrl?: string }
   | { op: 'plan'; plan: Plan }
   | { op: 'stage'; scene?: string; w?: number; h?: number; dur?: number }
-  | { op: 'change'; where: 'stage' | 'cut' | 'shelf' | 'source'; source?: string; seconds?: [number, number]; scene?: string; kind?: ChangeKind; text?: string; t?: number; box?: number[] | null; object?: string | null; moves?: number[][] | null; inside?: { object: string; moves: number[][] }[] | null; cut?: string; frame?: number; range?: [number, number] | null; track?: Track; asset?: string; now?: boolean; to?: string }
+  | { op: 'change'; where: 'stage' | 'cut' | 'shelf' | 'source' | 'board'; beat?: string; source?: string; seconds?: [number, number]; scene?: string; kind?: ChangeKind; text?: string; t?: number; box?: number[] | null; object?: string | null; moves?: number[][] | null; inside?: { object: string; moves: number[][] }[] | null; cut?: string; frame?: number; range?: [number, number] | null; track?: Track; asset?: string; now?: boolean; to?: string }
   | { op: 'change-edit'; id: string; text?: string; kind?: ChangeKind }
   | { op: 'change-remove'; id: string }
   | { op: 'submit'; ids: string[] | null; to: string | null }
@@ -271,14 +335,20 @@ type Act =
   | { op: 'music' }
   | { op: 'no-music' }
   | { op: 'transcript'; source: string }
+  | { op: 'codex-check' }
+  | { op: 'codex-start'; text?: string }
+  | { op: 'codex-stop' }
 
 async function act(id: string, a: Act): Promise<unknown> {
   const p = byId(id)
   if (!p) throw new Error('That production is no longer open.')
   lastUsed = id
   switch (a.op) {
-    case 'configure':
-      return p.configure(a)
+    case 'configure': {
+      const done = p.configure(a)
+      retitle(p)
+      return done
+    }
     case 'plan':
       return p.setPlan(a.plan)
     case 'stage':
@@ -301,8 +371,24 @@ async function act(id: string, a: Act): Promise<unknown> {
       return p.approveAsset(a.id)
     case 'reassign':
       return p.reassign(a.note, a.to)
-    case 'forget-agent':
+    case 'forget-agent': {
+      // forgetting the Codex Studio started stops it too
+      const agent = p.agentById(a.agent)
+      if (agent?.kind === 'codex' && agent.sessionId && savedThread(p.data)?.key === agent.sessionId) codex?.stop(p.id)
       return p.forget(a.agent)
+    }
+    case 'codex-check':
+      return codex ? codex.availability() : { ok: false, why: 'Conduit Studio is off' }
+    case 'codex-start': {
+      if (!codex) return { ok: false, why: 'Conduit Studio is off' }
+      const r = await codex.start(asCodexProduction(p), String(a.text ?? '').slice(0, 4000))
+      p.changed()
+      return r
+    }
+    case 'codex-stop':
+      codex?.stop(p.id)
+      p.changed()
+      return { ok: true }
     case 'peaks':
       return p.peaksOf(a.cut)
     case 'hold':
@@ -352,6 +438,12 @@ export function startStudio(): Promise<void> {
       incoming: () => join(dataDir(), 'incoming')
     })
     relay.start()
+    codex = new CodexHost({
+      mcp: (productionId, key) => {
+        const entry = (mcpConfig(productionId) as { mcpServers: Record<string, { command: string; args: string[]; env: Record<string, string> }> }).mcpServers['conduit-studio']
+        return { ...entry, env: { ...entry.env, STUDIO_AGENT_KIND: 'codex', STUDIO_AGENT_NAME: 'Codex', STUDIO_SESSION_ID: key } }
+      }
+    })
     void findTools()
     // a note nobody opened in two minutes gets one more poke while its agent sits idle
     repokeTimer = setInterval(() => {
@@ -376,6 +468,8 @@ export async function stopStudio(): Promise<void> {
   repokeTimer = null
   relay?.stop()
   relay = null
+  codex?.stop()
+  codex = null
   server?.stop()
   server = null
   rmSync(endpointFile(), { force: true })
@@ -403,6 +497,8 @@ function registerStudioIpc(): void {
   ipcMain.handle(STUDIO_IPC.open, (e, id: string) => (live(e) ? (byId(id)?.id ?? null) : null))
   ipcMain.handle(STUDIO_IPC.forget, (e, id: string) => {
     if (!live(e)) return
+    // a Codex Studio started for it stops too; its thread stays in the folder for a later resume
+    codex?.stop(id)
     productions.get(id)?.close()
     productions.delete(id)
     writeRegistry(readRegistry().filter(x => x.id !== id))
