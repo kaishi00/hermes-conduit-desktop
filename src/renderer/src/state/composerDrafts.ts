@@ -72,7 +72,8 @@ function sameDraft(kept: ComposerDraft | undefined, draft: ComposerDraft): boole
 /** Where drafts outlive a quit: the main process's list (main/composerDrafts.ts). */
 export interface DraftDisk {
   read(): StoredDraftEntry[]
-  send(changes: DraftChange[]): void
+  /** Sends the changes; the ids of files whose bytes it couldn't keep come back. */
+  send(changes: DraftChange[]): string[] | void
 }
 
 /** A second after the last keystroke, as the phone's store writes. */
@@ -144,11 +145,21 @@ export class DraftStore {
     this.unsent.clear()
     changes.push(...then)
     if (!changes.length) return
+    let unkept: string[] = []
     try {
-      this.disk.send(changes)
+      unkept = this.disk.send(changes) ?? []
     } catch {
       // The main process is gone (the window is closing): nothing more to keep.
+      return
     }
+    // A file the main process couldn't write (a full disk) is sent again with the next change, not named by id.
+    if (unkept.length) this.forgot(unkept)
+  }
+
+  /** The main process couldn't keep these files' bytes: the next change sends them again. */
+  private forgot(ids: string[]): void {
+    const gone = new Set(ids)
+    for (const draft of this.drafts.values()) for (const attachment of draft.attachments) if (gone.has(attachment.id)) this.onDisk.delete(attachment)
   }
 
   /**
@@ -246,7 +257,11 @@ export class DraftStore {
 
 /** The main process's list, when this window has one (not in tests, not in the website's demo). */
 function mainProcessDisk(): DraftDisk | null {
-  const api = (globalThis as { conduit?: { composerDrafts?: () => StoredDraftEntry[]; changeComposerDrafts?: (changes: DraftChange[]) => void } }).conduit
+  const api = (
+    globalThis as {
+      conduit?: { composerDrafts?: () => StoredDraftEntry[]; changeComposerDrafts?: (changes: DraftChange[]) => string[] | void }
+    }
+  ).conduit
   if (!api?.composerDrafts || !api.changeComposerDrafts) return null
   const read = api.composerDrafts
   const send = api.changeComposerDrafts

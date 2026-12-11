@@ -518,6 +518,22 @@ export function onRestartAsked(listener: (host: string) => void): () => void {
   return () => restartAsks.delete(listener)
 }
 
+/**
+ * The one Restart Gateway question at a time per host, across the app's windows (desktop#1588): the main process
+ * holds the claim (main/restartAsk.ts), so a `/restart` in another window doesn't ask a second time while this
+ * one's question is up. Without a main process (tests, the website's demo) every ask goes ahead.
+ */
+export function claimRestartAsk(host: string): boolean {
+  const api = (globalThis as { conduit?: { claimRestartAsk?: (host: string) => boolean } }).conduit
+  return api?.claimRestartAsk ? api.claimRestartAsk(host) : true
+}
+
+/** The question was answered (or its page went): the next one may be asked. */
+export function releaseRestartAsk(host: string): void {
+  const api = (globalThis as { conduit?: { releaseRestartAsk?: (host: string) => void } }).conduit
+  api?.releaseRestartAsk?.(host)
+}
+
 /** Clears a finished restart's outcome. */
 export function dismissRestart(host: string) {
   if (current.host === host && !restartInProgress(current.restart)) set({ restart: { kind: 'idle' } })

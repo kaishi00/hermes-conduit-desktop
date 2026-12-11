@@ -1,0 +1,46 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+import { RESTART_ASK_MS, claimRestartAsk, releaseRestartAsk, releaseRestartAsks } from '../src/main/restartAsk'
+
+const A = 'https://a.example'
+const B = 'https://b.example'
+const WINDOW = 7
+const OTHER_WINDOW = 8
+
+describe('the one gateway-restart question at a time (desktop#1588)', () => {
+  beforeEach(() => {
+    releaseRestartAsk(A)
+    releaseRestartAsk(B)
+  })
+
+  it('lets the first window ask and turns the second one away while that question is up', () => {
+    expect(claimRestartAsk(WINDOW, A, 1000)).toBe(true)
+    expect(claimRestartAsk(OTHER_WINDOW, A, 1000)).toBe(false)
+    // Another host is another question.
+    expect(claimRestartAsk(OTHER_WINDOW, B, 1000)).toBe(true)
+  })
+
+  it('frees the host once the question is answered, and for the next window', () => {
+    expect(claimRestartAsk(WINDOW, A, 1000)).toBe(true)
+    releaseRestartAsk(A)
+    expect(claimRestartAsk(OTHER_WINDOW, A, 2000)).toBe(true)
+  })
+
+  it('frees the questions a window was showing when that window goes, and only its own', () => {
+    claimRestartAsk(WINDOW, A, 1000)
+    claimRestartAsk(OTHER_WINDOW, B, 1000)
+    releaseRestartAsks(WINDOW)
+    expect(claimRestartAsk(OTHER_WINDOW, A, 1000)).toBe(true)
+    // The other window's question still stands.
+    expect(claimRestartAsk(WINDOW, B, 1000)).toBe(false)
+  })
+
+  it('expires a question left open far too long, so a reloaded window cannot hold the host', () => {
+    expect(claimRestartAsk(WINDOW, A, 1000)).toBe(true)
+    expect(claimRestartAsk(OTHER_WINDOW, A, 1000 + RESTART_ASK_MS - 1)).toBe(false)
+    expect(claimRestartAsk(OTHER_WINDOW, A, 1000 + RESTART_ASK_MS)).toBe(true)
+  })
+
+  it('refuses a claim with no host named', () => {
+    expect(claimRestartAsk(WINDOW, '')).toBe(false)
+  })
+})

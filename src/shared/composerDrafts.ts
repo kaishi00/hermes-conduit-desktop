@@ -93,11 +93,12 @@ export function cleanChanges(raw: unknown): DraftChange[] {
   return raw.flatMap((value): DraftChange[] => {
     const c = obj(value)
     if (!c) return []
-    if (c.kind === 'set' && str(c.key)) {
+    // A key is one a draft can be kept under: an empty one names none, so it's refused here as an empty host is.
+    if (c.kind === 'set' && str(c.key) && c.key) {
       const draft = cleanDraft(c.draft)
       return draft ? [{ kind: 'set', key: c.key, draft }] : []
     }
-    if (c.kind === 'drop' && str(c.key)) return [{ kind: 'drop', key: c.key }]
+    if (c.kind === 'drop' && str(c.key) && c.key) return [{ kind: 'drop', key: c.key }]
     if (c.kind === 'dropHost' && str(c.host) && c.host) return [{ kind: 'dropHost', host: c.host }]
     if (c.kind === 'moveHost' && str(c.from) && str(c.to) && c.from) return [{ kind: 'moveHost', from: c.from, to: c.to }]
     return []

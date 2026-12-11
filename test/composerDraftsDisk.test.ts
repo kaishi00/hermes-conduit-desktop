@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import type { DraftChange, StoredDraftEntry } from '../src/shared/composerDrafts'
@@ -47,7 +47,12 @@ describe('drafts kept across a quit (issue 4311)', () => {
 
   it('sends a file’s bytes once, then names it by id', () => {
     const sent: DraftChange[][] = []
-    const store = new DraftStore(12, { read: () => [], send: changes => sent.push(changes) })
+    const store = new DraftStore(12, {
+      read: () => [],
+      send: changes => {
+        sent.push(changes)
+      }
+    })
     store.save(key, { text: 'a', attachments: [picture], replyTo: null })
     store.flush()
     store.save(key, { text: 'ab', attachments: [picture], replyTo: null })
@@ -60,7 +65,12 @@ describe('drafts kept across a quit (issue 4311)', () => {
 
   it('sends nothing for a draft put back as it was', () => {
     const sent: DraftChange[][] = []
-    const store = new DraftStore(12, { read: () => [], send: changes => sent.push(changes) })
+    const store = new DraftStore(12, {
+      read: () => [],
+      send: changes => {
+        sent.push(changes)
+      }
+    })
     const draft = { text: 'kept', attachments: [picture], replyTo: null }
     store.save(key, draft)
     store.flush()
@@ -72,7 +82,12 @@ describe('drafts kept across a quit (issue 4311)', () => {
 
   it('waits a second after the last change, and sends at once when the window goes', () => {
     const sent: DraftChange[][] = []
-    const store = new DraftStore(12, { read: () => [], send: changes => sent.push(changes) })
+    const store = new DraftStore(12, {
+      read: () => [],
+      send: changes => {
+        sent.push(changes)
+      }
+    })
     store.save(key, { text: 'h', attachments: [], replyTo: null })
     vi.advanceTimersByTime(500)
     store.save(key, { text: 'hi', attachments: [], replyTo: null })
@@ -138,12 +153,39 @@ describe('drafts kept across a quit (issue 4311)', () => {
     store.save(key, { text: 'x', attachments: [picture], replyTo: null })
     store.flush()
     main.flushComposerDrafts()
-    const { writeFileSync } = await import('node:fs')
     writeFileSync(list, '{"drafts":')
     vi.resetModules()
     main = await import('../src/main/composerDrafts')
     expect(main.composerDraftsForWindow()).toEqual([])
     expect(readFileSync(`${list}.corrupt`, 'utf8')).toBe('{"drafts":')
+    expect(readdirSync(files)).toHaveLength(1)
+  })
+
+  it('sends a file again when the main process could not keep its bytes (desktop#1588)', () => {
+    // The staging folder can't be made, as a full disk would stop it: the first send keeps the words but not the file.
+    mkdirSync(join(dir, 'ComposerDrafts'), { recursive: true })
+    writeFileSync(files, 'not a folder')
+    const sent: DraftChange[][] = []
+    const store = new DraftStore(12, {
+      read: () => main.composerDraftsForWindow(),
+      send: changes => {
+        const copied = JSON.parse(JSON.stringify(changes)) as DraftChange[]
+        sent.push(copied)
+        return main.changeComposerDrafts(copied)
+      }
+    })
+    store.save(key, { text: 'with a file', attachments: [picture], replyTo: null })
+    store.flush()
+    expect(sent[0]![0]).toEqual({ kind: 'set', key, draft: { text: 'with a file', attachments: [{ ...picture }], replyTo: null } })
+    // Kept for its words; the file it couldn't write is still in the draft on screen, but the main process has no copy.
+    expect(main.composerDraftsForWindow().find(e => e.key === key)?.draft.attachments).toEqual([])
+
+    rmSync(files)
+    store.save(key, { text: 'with a file, and more', attachments: [picture], replyTo: null })
+    store.flush()
+    const again = sent[1]![0] as Extract<DraftChange, { kind: 'set' }>
+    expect(again.draft.attachments[0]!.base64).toBe('AQID')
+    main.flushComposerDrafts()
     expect(readdirSync(files)).toHaveLength(1)
   })
 })

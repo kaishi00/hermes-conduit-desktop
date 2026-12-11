@@ -146,6 +146,7 @@ import { trustSystemRoots } from './systemRoots'
 import { naturalScroll, watchNavigateBack } from './navigateBack'
 import { flushStorageBackup, saveStorageBackup, storageBackup } from './storageBackup'
 import { changeComposerDrafts, composerDraftsForWindow, flushComposerDrafts } from './composerDrafts'
+import { claimRestartAsk, releaseRestartAsk, releaseRestartAsks } from './restartAsk'
 import { cleanChanges } from '../shared/composerDrafts'
 import { checkForUpdates, downloadUpdate, installUpdate, setAutoUpdate, startUpdates, updateState } from './updates'
 import { applyOverlay, cleanCount, cleanImage, setAppBadge } from './appBadge'
@@ -1136,7 +1137,31 @@ function registerIpc(): void {
       event.returnValue = []
     }
   })
-  ipcMain.on(IPC.changeComposerDrafts, (_event, changes: unknown) => changeComposerDrafts(cleanChanges(changes)))
+  ipcMain.on(IPC.changeComposerDrafts, (event, changes: unknown) => {
+    // The ids whose bytes couldn't be kept go back, so the window sends them again with its next change (desktop#1588).
+    try {
+      event.returnValue = changeComposerDrafts(cleanChanges(changes))
+    } catch {
+      event.returnValue = []
+    }
+  })
+  // One Restart Gateway question at a time per host, whichever window asks it (desktop#1588); a window that goes
+  // lets go of the questions it was showing.
+  const watchingRestartAsks = new Set<number>()
+  ipcMain.on(IPC.restartAsk, (event, host: unknown) => {
+    const id = event.sender.id
+    if (!watchingRestartAsks.has(id)) {
+      watchingRestartAsks.add(id)
+      event.sender.once('destroyed', () => {
+        watchingRestartAsks.delete(id)
+        releaseRestartAsks(id)
+      })
+    }
+    event.returnValue = typeof host === 'string' && claimRestartAsk(id, host)
+  })
+  ipcMain.on(IPC.releaseRestartAsk, (_event, host: unknown) => {
+    if (typeof host === 'string') releaseRestartAsk(host)
+  })
   ipcMain.on(IPC.theme, event => {
     event.returnValue = themeChoice()
   })
