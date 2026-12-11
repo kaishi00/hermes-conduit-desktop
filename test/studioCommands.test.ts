@@ -129,6 +129,29 @@ describe.skipIf(!hasFfmpeg || process.platform === 'win32')('a scene another too
     expect(p.view('', null).scenes.card.error).toMatch(/frame 1\/2|not-a-colour|Invalid|Unable/i)
   }, 60_000)
 
+  it('stops a running command when the production closes, so quitting leaves nothing behind', async () => {
+    const folder = tmp()
+    const p = production(folder)
+    // the "tool" writes its pid, then runs far longer than the test
+    p.setPlanFrom({ scenes: [{ id: 'slow', render: { cmd: 'sh', args: ['-c', 'echo $$ > pid; exec sleep 30', '{out}'] } }] }, { files: true, by: 'Claude' })
+    expect(await until(() => p.view('', null).commands.length === 1)).toBe(true)
+    p.answerCommand(p.view('', null).commands[0].key, true)
+    expect(await until(() => existsSync(join(folder, 'pid')) && readFileSync(join(folder, 'pid'), 'utf8').trim() !== '')).toBe(true)
+    const pid = Number(readFileSync(join(folder, 'pid'), 'utf8'))
+    const alive = (n: number) => {
+      try {
+        process.kill(n, 0)
+        return true
+      } catch {
+        return false
+      }
+    }
+    expect(alive(pid)).toBe(true)
+    p.close()
+    // at once, not at the next half-second check, which a quitting app never reaches
+    expect(await until(() => !alive(pid), 300)).toBe(true)
+  }, 30_000)
+
   it('takes the person\'s answer from Conduit\'s own data, never from the production folder', async () => {
     const folder = tmp()
     const spec = { cmd: 'sh', args: ['-c', 'touch ran', '{out}'] }
