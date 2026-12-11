@@ -36,6 +36,8 @@ export function Sources({ v, scene, to }: { v: StudioView; scene: string | null;
   const media = useRef<HTMLVideoElement & HTMLAudioElement>(null)
   const dragFrom = useRef<number | null>(null)
   const lastLine = useRef<number | null>(null)
+  // a chip's stretch on a source not shown yet: placed once that source is up, so the switch's reset doesn't wipe it
+  const pending = useRef<{ file: string; a: number; b: number; seconds: number | null } | null>(null)
   const len = src?.seconds ?? 0
 
   useEffect(() => {
@@ -44,6 +46,9 @@ export function Sources({ v, scene, to }: { v: StudioView; scene: string | null;
     setSegments([])
     setUnreadable('')
     lastLine.current = null
+    const p = pending.current
+    pending.current = null
+    if (p && p.file === src?.file) place(p)
     if (!src?.transcript) return
     let gone = false
     void host()
@@ -64,6 +69,13 @@ export function Sources({ v, scene, to }: { v: StudioView; scene: string | null;
     const n = Math.max(0, Math.min(len || sec, sec))
     if (el) el.currentTime = n
     setAt(n)
+  }
+  // a stretch of a source, its playhead at the start; that source's own length bounds the seek
+  function place(p: { a: number; b: number; seconds: number | null }) {
+    setRng({ a: p.a, b: p.b })
+    const sec = Math.max(0, Math.min(p.seconds ?? p.a, p.a))
+    if (media.current) media.current.currentTime = sec
+    setAt(sec)
   }
   const secAt = (el: HTMLElement, x: number) => {
     const r = el.getBoundingClientRect()
@@ -99,7 +111,7 @@ export function Sources({ v, scene, to }: { v: StudioView; scene: string | null;
     <div className="sources">
       <div className="bar">
         <span className="dim">{t('Source')}</span>
-        <select value={src?.file ?? ''} onChange={e => setChosen(e.target.value === followed?.file ? null : e.target.value)}>
+        <select aria-label={t('Source')} value={src?.file ?? ''} onChange={e => setChosen(e.target.value === followed?.file ? null : e.target.value)}>
           {v.sources.map(x => (
             <option key={x.file} value={x.file}>
               {x.name}
@@ -238,14 +250,10 @@ export function Sources({ v, scene, to }: { v: StudioView; scene: string | null;
               key={`${u.src.file}-${u.a}`}
               className="chip"
               onClick={() => {
+                const pick = { file: u.src.file, a: u.a, b: u.b, seconds: u.src.seconds ?? null }
                 setChosen(u.src.file === followed?.file ? null : u.src.file)
-                setTimeout(() => {
-                  setRng({ a: u.a, b: u.b })
-                  // the source it names, not the one shown when it was clicked: its own length bounds the seek
-                  const sec = Math.max(0, Math.min(u.src.seconds ?? u.a, u.a))
-                  if (media.current) media.current.currentTime = sec
-                  setAt(sec)
-                }, 60)
+                if (u.src.file === src?.file) place(pick)
+                else pending.current = pick
               }}
             >
               {u.src.name} · {span(u.a, u.b)}
