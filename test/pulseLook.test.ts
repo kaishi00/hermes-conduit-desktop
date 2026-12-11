@@ -18,11 +18,37 @@ describe('Pulse looks', () => {
     expect(parseLook({ shape: 'brief', facts: { summary: 's', today: ['a'], counts: { held: 2 } } })?.body).toEqual({
       shape: 'brief',
       summary: 's',
-      today: ['a'],
+      today: [{ text: 'a', item: null, mark: null }],
       open: [],
       held: 2
     })
     expect(parseLook(null)).toBeNull()
+  })
+  it("reads which remembered item each brief line names, and how it stands (plugin 0.251.0)", () => {
+    const body = parseLook({
+      shape: 'brief',
+      facts: {
+        summary: 's',
+        today: ['Dentist at 3'],
+        today_items: [12],
+        open: ['Send the deck', 'Renew the passport', 'Call the bank', 'Pay rent'],
+        open_items: [31, null, 40, 41],
+        line_marks: { '12': { what: 'done', at: 300, by: 'user' }, '31': { what: 'rest', at: 300, by: 'user' }, '40': { what: 'done', by: 'pulse' } }
+      }
+    })?.body
+    expect(body).toMatchObject({
+      today: [{ text: 'Dentist at 3', item: 12, mark: 'done' }],
+      open: [
+        { text: 'Send the deck', item: 31, mark: 'rest' },
+        { text: 'Renew the passport', item: null, mark: null },
+        { text: 'Call the bank', item: 40, mark: 'doneElsewhere' },
+        { text: 'Pay rent', item: 41, mark: null }
+      ]
+    })
+    // A line that isn't text is skipped without moving the others' items.
+    expect(parseLook({ shape: 'brief', facts: { open: [null, 'Call the bank'], open_items: [12, 40] } })?.body).toMatchObject({
+      open: [{ text: 'Call the bank', item: 40, mark: null }]
+    })
   })
   it('keeps at most two actions, one of each, with what they need', () => {
     const look = parseLook({

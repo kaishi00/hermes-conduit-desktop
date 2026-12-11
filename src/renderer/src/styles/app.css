@@ -11312,6 +11312,56 @@ button.cap-row-text {
   font-size: 14px;
   color: var(--text-2);
 }
+/* A line about one remembered item: Done (its round button) and Not now (plugin 0.251.0). */
+.look-brief-section li.look-brief-line {
+  list-style: none;
+  margin-left: -18px;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.look-brief-check {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 1.5px solid var(--text-3, var(--text-2));
+  border-radius: 50%;
+  background: none;
+  color: var(--text-2);
+  font-size: 10px;
+  line-height: 13px;
+  text-align: center;
+  cursor: pointer;
+  transform: translateY(2px);
+}
+.look-brief-check.done {
+  border-color: var(--pulse-green, #34c759);
+  background: var(--pulse-green, #34c759);
+  color: #fff;
+}
+.look-brief-check:disabled {
+  cursor: default;
+}
+.look-brief-text {
+  flex: 1;
+  min-width: 0;
+}
+.look-brief-text .done {
+  text-decoration: line-through;
+}
+.look-brief-line.marked {
+  color: var(--text-3, var(--text-2));
+}
+.look-brief-later {
+  flex: none;
+  font-size: 12px;
+  opacity: 0;
+}
+.look-brief-line:hover .look-brief-later,
+.look-brief-later:focus-visible {
+  opacity: 1;
+}
 
 /* A voice call saved with the chat, where it started (the phone's VoiceCallMarkerCard). */
 .call-card {
