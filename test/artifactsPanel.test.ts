@@ -1350,6 +1350,27 @@ describe('editing an artifact from In This Chat and the Artifacts page (desktop 
     act(() => root.unmount())
   })
 
+  it('drops a failed edit’s note, and the edit still on its way, when the panel moves to another chat', async () => {
+    let failRead: ((e: Error) => void) | null = null
+    const { host, root } = await draw([{ ...row('/r/notes.md', 5_000), kind: 'document' }], (_method, path) => {
+      if (path.includes('/workspace/list')) return new Promise((_resolve, reject) => (failRead = reject))
+      if (path.includes('read-text')) return { text: '# Notes' }
+      return undefined
+    })
+    await openRow(host, 'notes.md')
+    act(() => button(host, 'Edit')!.click())
+    await settle()
+    const path = '../src/renderer/src/components/ArtifactsPanel.tsx'
+    const { ArtifactsPanel } = (await import(/* @vite-ignore */ path)) as { ArtifactsPanel: unknown }
+    act(() => root.render(createElement(ArtifactsPanel as never, { page: true, sessionIds: ['other-chat'] } as never)))
+    await settle()
+    // The first chat's edit fails after the move: its note doesn't land in this chat's panel.
+    act(() => failRead!(new Error('read failed')))
+    await settle()
+    expect(host.querySelector('.model-note')?.textContent ?? '').not.toContain('read failed')
+    act(() => root.unmount())
+  })
+
   it('offers no Edit on another profile’s row, whose plugin this one’s status doesn’t speak for', async () => {
     const { host, root } = await draw([], (_method, path) => {
       if (path.includes('/artifacts/pins')) return { ok: true, pins: [] }
