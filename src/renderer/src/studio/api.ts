@@ -17,6 +17,7 @@ export type Act =
   | { op: 'forget-agent'; agent: string }
   | { op: 'peaks'; cut: string }
   | { op: 'hold'; t: number }
+  | { op: 'showing'; file: string | null }
   | { op: 'reveal' }
   | { op: 'add-clips' }
   | { op: 'music' }
