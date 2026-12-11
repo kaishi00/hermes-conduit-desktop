@@ -1340,7 +1340,7 @@ describe('editing an artifact from In This Chat and the Artifacts page (desktop 
     let text = '# Notes\n\n- one'
     let mtime = 100
     const saves: Record<string, unknown>[] = []
-    const { host, root } = await draw([{ ...row('/r/notes.md', 5_000), kind: 'document' }], (method, path, body) => {
+    const { host, root } = await draw([{ ...row('/r/notes.md', 5_000), kind: 'document' }], (_method, path, body) => {
       if (path.includes('/workspace/list')) return { entries: [{ name: 'notes.md', path: '/r/notes.md', mtime }, { name: 'other.md', path: '/r/other.md', mtime: 7 }] }
       if (path.includes('/workspace/save')) {
         saves.push(body as Record<string, unknown>)

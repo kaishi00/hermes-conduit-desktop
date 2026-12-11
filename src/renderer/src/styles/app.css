@@ -19524,3 +19524,224 @@ button.rail-brand-button:hover {
   border-radius: 50%;
   background: currentColor;
 }
+
+/* The newer card kinds (components/RichCards.tsx, desktop issue 1397), in the cards' own look. */
+.shown-card .good {
+  color: var(--success);
+}
+.shown-card .bad {
+  color: var(--danger);
+}
+.shown-card a.secondary-link {
+  align-self: flex-start;
+  font-size: 13px;
+}
+.shown-source {
+  font-size: 12px;
+}
+.shown-chart svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+.shown-chart-axis {
+  stroke: currentColor;
+  opacity: 0.2;
+}
+.shown-chart-label {
+  fill: currentColor;
+  opacity: 0.6;
+  font-size: 10px;
+}
+.shown-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 12px;
+}
+.shown-chart-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.shown-chart-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.shown-pie {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.shown-weather {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.shown-weather-now {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.shown-weather-now strong {
+  font-size: 30px;
+}
+.shown-weather-now > span {
+  display: flex;
+  flex-direction: column;
+}
+.shown-weather-hours {
+  display: flex;
+  gap: 14px;
+  overflow-x: auto;
+  font-size: 13px;
+}
+.shown-weather-hours > div {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex: none;
+}
+.shown-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 8px;
+}
+.shown-option {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+.shown-option.recommended {
+  border-color: var(--accent);
+}
+.shown-option-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+.shown-media {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.shown-media figure {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.shown-media figure img {
+  max-width: 100%;
+  max-height: 320px;
+  border-radius: 8px;
+}
+.shown-media-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.shown-media-row img {
+  width: 48px;
+  height: 48px;
+  border-radius: 6px;
+  object-fit: cover;
+}
+.shown-media-words {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.shown-media-row audio {
+  max-width: 220px;
+}
+.shown-places {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.shown-place {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+.shown-place > div {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.shown-place img {
+  width: 56px;
+  height: 56px;
+  border-radius: 6px;
+  object-fit: cover;
+}
+.shown-diff {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+}
+.shown-diff-file {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.shown-diff-file summary {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 4px 8px;
+  cursor: pointer;
+}
+.shown-diff-file > p {
+  margin: 0;
+  padding: 0 8px 6px;
+}
+.shown-diff-path {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.shown-diff-counts {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.shown-diff-lines {
+  overflow-x: auto;
+  border-top: 1px solid var(--line);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.shown-diff-hunk > .meta {
+  padding: 2px 8px;
+  background: var(--field);
+}
+.shown-diff-hunk table {
+  border-collapse: collapse;
+  width: 100%;
+}
+.shown-diff-hunk td {
+  padding: 0 4px;
+  white-space: pre;
+}
+.shown-diff-hunk td:nth-child(-n + 2) {
+  text-align: right;
+  user-select: none;
+}
+.shown-diff-hunk tr.added {
+  background: color-mix(in srgb, var(--success) 12%, transparent);
+}
+.shown-diff-hunk tr.removed {
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+}
