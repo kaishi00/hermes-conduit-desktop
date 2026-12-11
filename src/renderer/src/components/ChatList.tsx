@@ -596,7 +596,8 @@ export function ChatList({
   // category with its older chats, then the older days; a search or a lookup lists every match by day, a filed one
   // naming its category.
   const filedCategories = categories?.categories
-  const categorizes = !grouped && !!filedCategories && Object.keys(filedCategories.chats).length > 0 && !query.trim() && !looksUp
+  // Another dashboard's face lists that profile's chats alone, which its own list heads (issue 3899 review).
+  const categorizes = !grouped && !otherProfile && !!filedCategories && Object.keys(filedCategories.chats).length > 0 && !query.trim() && !looksUp
   const categoryOpenId = categorizes ? selectedId : null
   const { sections, listed, allowed, pinnedSection, nesting, hidesEverything } = useMemo(() => {
     const q = searchFold(query.trim())
@@ -786,7 +787,8 @@ export function ChatList({
   const choice = (key: ChatFilterKey, label: string): FilterChoice => ({
     key,
     label,
-    count: filterOpen && filterContext ? selectRows(inShown, facetOf(active, key), filterContext).length : 0
+    // This dashboard's chats count only while Filter › Dashboards lists them.
+    count: filterOpen && filterContext && (!chosenHosts.size || chosenHosts.has(searchScope)) ? selectRows(inShown, facetOf(active, key), filterContext).length : 0
   })
   // Filter › Dashboards' counts: this one's chats under the other filters; another's while nothing else narrows, as
   // only then does the list show them.

@@ -85,8 +85,7 @@ async function mountList(initialRows: Array<{ id: string; title: string; activeA
               rename: () => {},
               remove: () => {},
               move: () => {},
-              categoryOf: (row: { id: string; profile?: string }) => chatCategoryOf(categories, row),
-              spansHosts: false
+              categoryOf: (row: { id: string; profile?: string }) => chatCategoryOf(categories, row)
             }
           } as never),
           createElement(DialogHost as never)

@@ -88,8 +88,7 @@ describe('chat categories: visible ⋯ button on headings and Manage Categories 
                   categories = refilingChats(categories, name, null)
                 },
                 move: () => {},
-                categoryOf: (row: { id: string; profile?: string }) => chatCategoryOf(categories, row),
-                spansHosts: false
+                categoryOf: (row: { id: string; profile?: string }) => chatCategoryOf(categories, row)
               }
             } as never),
             createElement(DialogHost as never)
@@ -179,8 +178,7 @@ describe('chat categories: visible ⋯ button on headings and Manage Categories 
                   categories = refilingChats(categories, name, null)
                 },
                 move: () => {},
-                categoryOf: (row: { id: string; profile?: string }) => chatCategoryOf(categories, row),
-                spansHosts: false
+                categoryOf: (row: { id: string; profile?: string }) => chatCategoryOf(categories, row)
               }
             } as never),
             createElement(DialogHost as never)
@@ -228,7 +226,7 @@ describe('chat categories: visible ⋯ button on headings and Manage Categories 
           onSelect: () => {},
           onNewChat: () => {},
           onPin: async () => true,
-          categories: { categories: NO_CHAT_CATEGORIES, set: () => {}, file: () => {}, rename: () => {}, remove: () => {}, move: () => {}, categoryOf: () => null, spansHosts: false }
+          categories: { categories: NO_CHAT_CATEGORIES, set: () => {}, file: () => {}, rename: () => {}, remove: () => {}, move: () => {}, categoryOf: () => null }
         } as never)
       )
     )
@@ -370,7 +368,7 @@ describe('chat categories: visible ⋯ button on headings and Manage Categories 
             onSelect: () => {},
             onNewChat: () => {},
             onPin: async () => true,
-            categories: { categories, set: () => {}, file: () => {}, rename: () => {}, remove: () => {}, move: () => {}, categoryOf: (row: { id: string; profile?: string }) => chatCategoryOf(categories, row), spansHosts: false }
+            categories: { categories, set: () => {}, file: () => {}, rename: () => {}, remove: () => {}, move: () => {}, categoryOf: (row: { id: string; profile?: string }) => chatCategoryOf(categories, row) }
           } as never)
         )
       )

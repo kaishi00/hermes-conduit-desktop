@@ -6,6 +6,7 @@ import {
   chatCategoryOf,
   filingChat,
   mergedChatCategories,
+  mergingChatCategories,
   useChatCategories,
   useListedChatCategories,
   type ChatCategories,
@@ -89,6 +90,50 @@ describe('chat categories across combined dashboards (issue 3899)', () => {
     await act(async () => listed!.rename('Work', 'Jobs'))
     await settle()
     expect(listed!.categoryOf(far)).toBe('Jobs')
+    // So do Move and Delete.
+    await act(async () => listed!.move('Jobs', -1, ['Ops', 'Jobs']))
+    await settle()
+    expect(JSON.parse(localStorage.getItem(`conduit.chatCategories.${LAB}`)!).order[0]).toBe('Jobs')
+    await act(async () => listed!.remove('Jobs'))
+    await settle()
+    expect(listed!.categoryOf(far)).toBeNull()
+    expect(sent.at(-1)).toMatchObject({ host: LAB, method: 'PUT', body: { changes: { 'chats.categories': { chats: { ops: { f2: 'Ops' } } } } } })
+    act(() => root.unmount())
+  })
+
+  it('lays what changed here since the last agreed copy over the host\'s, as the phone does', () => {
+    const base: ChatCategories = { order: ['Work'], chats: { default: { a: 'Work', b: 'Work' } } }
+    const local: ChatCategories = { order: ['Home', 'Work'], chats: { default: { a: 'Home', c: 'Work' } } }
+    const host: ChatCategories = { order: ['Work', 'Desk'], chats: { Default: { a: 'Work', b: 'Work', d: 'Desk' } } }
+    // a moved and b taken out here, c filed here, d filed there.
+    expect(mergingChatCategories(local, base, host)).toEqual({ order: ['Home', 'Work'], chats: { Default: { a: 'Home', c: 'Work', d: 'Desk' } } })
+    expect(mergingChatCategories(base, base, host)).toEqual(host)
+  })
+
+  it('sends a change left unsent across a relaunch over the host\'s copy, keeping filings made elsewhere', async () => {
+    // Agreed with the lab on f2; then f1 was filed here and never sent.
+    localStorage.setItem(`conduit.chatCategories.${LAB}.base`, JSON.stringify({ order: [], chats: { ops: { f2: 'Ops' } } }))
+    localStorage.setItem(`conduit.chatCategories.${LAB}`, JSON.stringify({ order: [], chats: { ops: { f1: 'Work', f2: 'Ops' } } }))
+    localStorage.setItem(`conduit.chatCategories.${LAB}.unsent`, '1')
+    const sent: unknown[] = []
+    const otherHttp = vi.fn(async (_host: string, method: 'GET' | 'PUT', _path: string, body?: unknown) => {
+      if (method === 'GET') return { values: { 'chats.categories': { value: { order: [], chats: { ops: { f2: 'Ops', f3: 'Desk' } } } } } }
+      sent.push(body)
+      return { ok: true }
+    })
+    let listed: ListedChatCategories | undefined
+    const Probe = () => {
+      const own = useChatCategories(OWN, false, async () => ({ ok: true }))
+      listed = useListedChatCategories(own, [LAB], otherHttp)
+      return null
+    }
+    const host = document.createElement('div')
+    const root = createRoot(host)
+    await act(async () => root.render(createElement(Probe)))
+    await settle()
+    expect(sent.at(-1)).toMatchObject({ changes: { 'chats.categories': { chats: { ops: { f1: 'Work', f2: 'Ops', f3: 'Desk' } } } } })
+    expect(listed!.categoryOf({ id: 'f3', profile: 'ops', host: LAB })).toBe('Desk')
+    expect(localStorage.getItem(`conduit.chatCategories.${LAB}.unsent`)).toBeNull()
     act(() => root.unmount())
   })
 
@@ -142,7 +187,6 @@ describe('chat categories across combined dashboards (issue 3899)', () => {
     const control = (): ListedChatCategories => ({
       categories: mergedChatCategories(own, { [LAB]: lab }),
       categoryOf: row => chatCategoryOf(row.host ? lab : own, row),
-      spansHosts: true,
       file,
       rename: vi.fn(),
       remove: vi.fn(),

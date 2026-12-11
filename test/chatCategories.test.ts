@@ -253,7 +253,7 @@ describe('chat categories (issue 3658)', () => {
     const file = vi.fn((row: { id: string; profile?: string }, name: string | null) => {
       categories = filingChat(categories, row, name)
     })
-    const control = () => ({ categories, set: vi.fn(), file, rename: vi.fn(), remove: vi.fn(), move: vi.fn(), categoryOf: (row: { id: string; profile?: string }) => chatCategoryOf(categories, row), spansHosts: false })
+    const control = () => ({ categories, set: vi.fn(), file, rename: vi.fn(), remove: vi.fn(), move: vi.fn(), categoryOf: (row: { id: string; profile?: string }) => chatCategoryOf(categories, row) })
     const props = () => ({ rows, error: null, selectedId: null, runningIds: new Set<string>(), onSelect: () => {}, onNewChat: () => {}, onPin: async () => true, categories: control() })
     const host = document.createElement('div')
     document.body.append(host)
@@ -290,7 +290,7 @@ describe('chat categories (issue 3658)', () => {
       { id: 'b', title: 'Beta plan', activeAt: earlier - 1000, pinned: false }
     ]
     const categories: ChatCategories = { order: ['Work'], chats: { default: { a: 'Work' } } }
-    const control = () => ({ categories, set: vi.fn(), file: vi.fn(), rename: vi.fn(), remove: vi.fn(), move: vi.fn(), categoryOf: (row: { id: string; profile?: string }) => chatCategoryOf(categories, row), spansHosts: false })
+    const control = () => ({ categories, set: vi.fn(), file: vi.fn(), rename: vi.fn(), remove: vi.fn(), move: vi.fn(), categoryOf: (row: { id: string; profile?: string }) => chatCategoryOf(categories, row) })
     const props = { rows, error: null, selectedId: null, runningIds: new Set<string>(), onSelect: () => {}, onNewChat: () => {}, onPin: async () => true, categories: control() }
     const host = document.createElement('div')
     document.body.append(host)
@@ -317,7 +317,7 @@ describe('chat categories (issue 3658)', () => {
     const now = Date.now() - 2 * 86_400_000 // older than today: filed chats active today list over the headings
     const rows = Array.from({ length: 7 }, (_, i) => ({ id: `c${i}`, title: `Chat ${i}`, activeAt: now - i * 1000, pinned: false }))
     const categories: ChatCategories = { order: ['Work'], chats: { default: Object.fromEntries(rows.map(r => [r.id, 'Work'])) } }
-    const control = () => ({ categories, set: vi.fn(), file: vi.fn(), rename: vi.fn(), remove: vi.fn(), move: vi.fn(), categoryOf: (row: { id: string; profile?: string }) => chatCategoryOf(categories, row), spansHosts: false })
+    const control = () => ({ categories, set: vi.fn(), file: vi.fn(), rename: vi.fn(), remove: vi.fn(), move: vi.fn(), categoryOf: (row: { id: string; profile?: string }) => chatCategoryOf(categories, row) })
     const props = { rows, error: null, selectedId: null, runningIds: new Set<string>(), waitingIds: new Set(['c6']), onSelect: () => {}, onNewChat: () => {}, onPin: async () => true, categories: control() }
     const host = document.createElement('div')
     document.body.append(host)
@@ -346,7 +346,7 @@ describe('chat categories (issue 3658)', () => {
       { id: 'solo', title: 'Solo', activeAt: now - 2 * 86_400_000 - 1000, pinned: false }
     ]
     const categories: ChatCategories = { order: ['Work'], chats: { default: { child: 'Work', solo: 'Work' } } }
-    const control = () => ({ categories, set: vi.fn(), file: vi.fn(), rename: vi.fn(), remove: vi.fn(), move: vi.fn(), categoryOf: (row: { id: string; profile?: string }) => chatCategoryOf(categories, row), spansHosts: false })
+    const control = () => ({ categories, set: vi.fn(), file: vi.fn(), rename: vi.fn(), remove: vi.fn(), move: vi.fn(), categoryOf: (row: { id: string; profile?: string }) => chatCategoryOf(categories, row) })
     const props = { rows, error: null, selectedId: null, runningIds: new Set<string>(), waitingIds: new Set(['child']), onSelect: () => {}, onNewChat: () => {}, onPin: async () => true, categories: control() }
     const host = document.createElement('div')
     document.body.append(host)
@@ -372,7 +372,7 @@ describe('chat categories (issue 3658)', () => {
     const rename = vi.fn((old: string, to: string) => {
       categories = refilingChats(categories, old, to)
     })
-    const control = () => ({ categories, set: vi.fn(), file: vi.fn(), rename, remove: vi.fn(), move: vi.fn(), categoryOf: (row: { id: string; profile?: string }) => chatCategoryOf(categories, row), spansHosts: false })
+    const control = () => ({ categories, set: vi.fn(), file: vi.fn(), rename, remove: vi.fn(), move: vi.fn(), categoryOf: (row: { id: string; profile?: string }) => chatCategoryOf(categories, row) })
     const props = () => ({ rows, error: null, selectedId: null, runningIds: new Set<string>(), onSelect: () => {}, onNewChat: () => {}, onPin: async () => true, categories: control() })
     const host = document.createElement('div')
     document.body.append(host)
