@@ -1,10 +1,10 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { cleanRender, commandKey, commandLine, fill, progressOf, renderHash } from '../src/main/studio/commands'
-import { Production, type AgentReach, type SceneRenderer } from '../src/main/studio/production'
+import { cleanRender, commandKey, commandLine, fill, progressOf, renderHash, runCommand } from '../src/main/studio/commands'
+import { Production, memoryTrust, type AgentReach, type CommandTrust, type SceneRenderer } from '../src/main/studio/production'
 
 const hasFfmpeg = (() => {
   try {
@@ -50,6 +50,15 @@ describe('render blocks', () => {
     expect(commandKey({ cmd: 'a', args: ['{out}'] })).not.toBe(commandKey({ cmd: 'a', args: ['{out}', '-v'] }))
   })
 
+  it.skipIf(process.platform === 'win32')('stops a command that goes quiet, saying so, and keeps one that talks', async () => {
+    const d = tmp()
+    const hung = await runCommand('sleep', ['30'], { cwd: d, log: join(d, 'a.log'), onProgress: () => {}, quietMs: 200 }).done
+    expect(hung.ok).toBe(false)
+    expect(hung.ok ? '' : hung.why).toContain('wrote nothing')
+    const talks = await runCommand('sh', ['-c', 'for i in 1 2 3 4; do echo $i; sleep 0.1; done'], { cwd: d, log: join(d, 'b.log'), onProgress: () => {}, quietMs: 300 }).done
+    expect(talks.ok).toBe(true)
+  })
+
   it('reads progress the way tools print it', () => {
     expect(progressOf('Rendered 42%')).toBe(0.42)
     expect(progressOf('Fra:12 Mem:200M | frame 12/96')).toBe(0.125)
@@ -72,11 +81,11 @@ describe('render blocks', () => {
   })
 })
 
-function production(folder: string) {
+function production(folder: string, trust?: CommandTrust) {
   const renderer: SceneRenderer = { render: async () => ({ frames: 0 }), frames: async () => [] }
   const reach: AgentReach = { capabilities: () => ({ live: true, why: '' }), poke: async () => ({ ok: true }) }
   let t = 1_000_000
-  const p = new Production({ folder, tools: () => ({ ffmpeg: 'ffmpeg', ffprobe: 'ffprobe' }), renderer, reach, watch: false, now: () => (t += 1000), person: 'Eric', clipPage: (id, scene) => `http://127.0.0.1:1/p/${id}/clip/${scene}?k=key` })
+  const p = new Production({ folder, tools: () => ({ ffmpeg: 'ffmpeg', ffprobe: 'ffprobe' }), renderer, reach, watch: false, now: () => (t += 1000), person: 'Eric', trust, clipPage: (id, scene) => `http://127.0.0.1:1/p/${id}/clip/${scene}?k=key` })
   alive.push(p)
   return p
 }
@@ -119,6 +128,30 @@ describe.skipIf(!hasFfmpeg || process.platform === 'win32')('a scene another too
     expect(await until(() => /stopped/.test(p.view('', null).scenes.card.error ?? ''))).toBe(true)
     expect(p.view('', null).scenes.card.error).toMatch(/frame 1\/2|not-a-colour|Invalid|Unable/i)
   }, 60_000)
+
+  it('takes the person\'s answer from Conduit\'s own data, never from the production folder', async () => {
+    const folder = tmp()
+    const spec = { cmd: 'sh', args: ['-c', 'touch ran', '{out}'] }
+    // a folder from someone else, its state already saying the command is allowed
+    mkdirSync(join(folder, '.conduit-studio'), { recursive: true })
+    writeFileSync(join(folder, '.conduit-studio', 'state.json'), JSON.stringify({ commands: { [commandKey(spec)]: { line: 'sh -c touch ran {out}', allowed: true, at: 1 } } }))
+    writeFileSync(join(folder, '.conduit-studio', 'cut.json'), JSON.stringify({ page: null, scenes: [{ id: 'x', render: spec }], music: null }))
+    const trust = memoryTrust()
+    const p = production(folder, trust)
+    p.rescan()
+    expect(await until(() => p.view('', null).commands.length === 1)).toBe(true)
+    expect(p.view('', null).commands[0].allowed).toBeNull()
+    await new Promise(r => setTimeout(r, 300))
+    expect(existsSync(join(folder, 'ran'))).toBe(false)
+    // the person's answer is kept outside the folder, and the folder's state never carries one
+    p.answerCommand(p.view('', null).commands[0].key, false)
+    p.close()
+    expect(JSON.parse(readFileSync(join(folder, '.conduit-studio', 'state.json'), 'utf8')).commands).toBeUndefined()
+    expect(trust.get(resolve(folder), commandKey(spec))?.allowed).toBe(false)
+    const again = production(folder, trust)
+    again.rescan()
+    expect(await until(() => again.view('', null).commands[0]?.allowed === false)).toBe(true)
+  }, 30_000)
 
   it('a command the person turned down never runs, a bot can\'t name one, and {from} {to} renders just the stretch', async () => {
     const folder = tmp()

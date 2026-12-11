@@ -99,8 +99,6 @@ interface State {
   agents: Record<string, Agent>
   seq: { note: number; change: number; batch: number; pass: number }
   log: { t: number; m: string }[]
-  /** The person's answer for each render command line (by commandKey): run it or not. */
-  commands?: Record<string, { line: string; allowed: boolean; at: number }>
 }
 
 /** An agent counts as working this long after its last call. */
@@ -131,6 +129,28 @@ export interface ProductionDeps {
   person?: string
   /** The Stage's player page for a clip scene (served by Studio's local server). */
   clipPage?: (production: string, scene: string) => string
+  /**
+   * The person's answers to render commands, kept in Conduit's own data folder by the folder's path: never in the
+   * production folder, which can come from someone else (synced, shared, committed) with answers already in it.
+   * Left out (tests), the answers live in memory.
+   */
+  trust?: CommandTrust
+}
+
+export interface CommandTrust {
+  get(folder: string, key: string): CommandAnswer | undefined
+  set(folder: string, key: string, answer: CommandAnswer): void
+}
+export interface CommandAnswer {
+  line: string
+  allowed: boolean
+  at: number
+}
+
+/** Answers kept in memory, for a production opened without Conduit's data folder (tests). */
+export function memoryTrust(): CommandTrust {
+  const m = new Map<string, CommandAnswer>()
+  return { get: (f, k) => m.get(`${f}\n${k}`), set: (f, k, a) => void m.set(`${f}\n${k}`, a) }
 }
 
 export class Production extends EventEmitter {
@@ -167,9 +187,12 @@ export class Production extends EventEmitter {
   private media: string[] = []
   private probing: Promise<void> | null = null
 
+  private trust: CommandTrust
+
   constructor(deps: ProductionDeps) {
     super()
     this.deps = deps
+    this.trust = deps.trust ?? memoryTrust()
     this.now = deps.now ?? Date.now
     this.folder = resolve(deps.folder)
     this.data = join(this.folder, DATA_DIR)
@@ -209,10 +232,18 @@ export class Production extends EventEmitter {
       log: []
     }
     try {
-      return { ...fresh, ...JSON.parse(readFileSync(f, 'utf8')) }
+      // answers to render commands are never read from the folder (a folder from someone else could carry them)
+      const { commands: _c, ...kept } = JSON.parse(readFileSync(f, 'utf8')) as State & { commands?: unknown }
+      return { ...fresh, ...kept }
     } catch {
       return fresh
     }
+  }
+
+  /** The person's answer to a command line, from Conduit's own data folder. */
+  private answer(key: string): CommandAnswer | undefined {
+    const a = this.trust.get(this.folder, key)
+    return a && typeof a.allowed === 'boolean' ? a : undefined
   }
 
   private save(): void {
@@ -392,7 +423,7 @@ export class Production extends EventEmitter {
 
   /** How a scene's command stands, as an agent reads it. */
   private renderState(id: string, spec: RenderSpec): string {
-    const said = this.s.commands?.[commandKey(spec)]
+    const said = this.answer(commandKey(spec))
     if (!said) return `waiting for ${this.person} to allow the command`
     if (!said.allowed) return `${this.person} didn't allow the command`
     const sc = this.s.scenes[id]
@@ -409,7 +440,7 @@ export class Production extends EventEmitter {
       const r = this.renderOf(sc.id, plan)
       if (!r) continue
       const key = commandKey(r)
-      const a = out.get(key) ?? { key, line: commandLine(r), allowed: this.s.commands?.[key]?.allowed ?? null, scenes: [] }
+      const a = out.get(key) ?? { key, line: commandLine(r), allowed: this.answer(key)?.allowed ?? null, scenes: [] }
       a.scenes.push(sc.id)
       out.set(key, a)
     }
@@ -420,7 +451,7 @@ export class Production extends EventEmitter {
   answerCommand(key: string, allowed: boolean): boolean {
     const ask = this.commandAsks().find(a => a.key === key)
     if (!ask) return false
-    ;(this.s.commands ||= {})[key] = { line: ask.line, allowed, at: this.now() }
+    this.trust.set(this.folder, key, { line: ask.line, allowed, at: this.now() })
     this.log(`${allowed ? 'allowed' : "didn't allow"}: ${ask.line}`)
     for (const id of ask.scenes) {
       const sc = this.s.scenes[id]
@@ -1410,7 +1441,7 @@ export class Production extends EventEmitter {
   private async runRender(id: string, spec: RenderSpec, hash: string, job: { id: string; progress: number }): Promise<'made' | 'stale' | 'held'> {
     const sc = this.s.scenes[id]
     const key = commandKey(spec)
-    const said = this.s.commands?.[key]
+    const said = this.answer(key)
     if (said?.allowed !== true) {
       const first = !said && sc.error === null
       sc.error = said?.allowed === false ? `${this.person} didn't allow its command` : `waiting for ${this.person} to allow its command: ${commandLine(spec)}`
