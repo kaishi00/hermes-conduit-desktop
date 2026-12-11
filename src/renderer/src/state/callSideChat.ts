@@ -75,10 +75,17 @@ export function homeLines(turns: { role: 'user' | 'assistant'; text: string }[])
   return kept.join('\n')
 }
 
-/** The phone's sideChatContextBlock, after the first request. Read by Hermes, not shown: not translated. */
-export function sideChatContextBlock(lines: string, title: string | undefined): string {
+/**
+ * The phone's sideChatContextBlock, after the first request. Read by Hermes, not shown: not translated.
+ * `scheduledRun`: a scheduled job's run placed the call, and its chat takes no messages (hermes-conduit issue 4376).
+ */
+export function sideChatContextBlock(lines: string, title: string | undefined, scheduledRun = false): string {
   if (!lines) return ''
   const named = (title ?? '').trim()
+  if (scheduledRun) {
+    const run = named ? `the scheduled job run "${named}"` : "a scheduled job's run"
+    return `\n\n[This call was placed by ${run}, whose chat takes no messages, so its requests run here. The run's latest messages, for context only:]\n${lines}`
+  }
   const chat = named ? `the chat "${named}"` : 'the chat'
   return `\n\n[This call started in ${chat}, which is long, so its requests run here. Its latest messages, for context only:]\n${lines}`
 }

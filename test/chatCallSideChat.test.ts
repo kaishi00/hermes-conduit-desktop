@@ -4,9 +4,11 @@ import { createRoot } from 'react-dom/client'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../src/renderer/src/state/rings', () => ({ useCallPresence: () => undefined }))
+// The chats tagged for Voice: kind and the chat filed under.
+const tagged: unknown[][] = []
 vi.mock('../src/renderer/src/state/voiceList', () => ({
   archiveClassicChat: async () => undefined,
-  tagVoiceSession: async () => undefined
+  tagVoiceSession: async (...args: unknown[]) => void tagged.push(args)
 }))
 // Whether the chat a call starts from is long, as the host would answer it; the chats asked about.
 // `later`: the answer is held until the test resolves it (`answerLater`).
@@ -27,11 +29,21 @@ type Drawn = {
   chatId?: string | null
   requestChatId?: string | null
   sideChatId?: string | null
+  ringId?: string | null
   resume?: { callId: string; from: number }
   onSay: (words: string) => Promise<boolean>
   onLeft?: (requests: string[]) => void
 }
 let drawn: Drawn | null = null
+// A Classic call's props as it was last drawn.
+type ClassicDrawn = { onSay: (words: string) => void; running: boolean }
+let classicDrawn: ClassicDrawn | null = null
+vi.mock('../src/renderer/src/components/VoiceCall', () => ({
+  VoiceCall: (props: ClassicDrawn) => {
+    classicDrawn = props
+    return null
+  }
+}))
 // What the call still holds for the chat when it ends: handed over as it unmounts, as a live call does.
 const pending: string[] = []
 vi.mock('../src/renderer/src/components/GptLiveCall', async () => {
@@ -94,7 +106,7 @@ import { emptyTranscript } from '../src/renderer/src/state/transcript'
 
 interface ChatCallState {
   calling: boolean
-  start: (ringId?: string) => void
+  start: (ringId?: string, scheduled?: boolean) => void
   end: () => void
   resume: (callId: string, call: { engine: string | null; turns: { role: 'user' | 'assistant'; text: string }[]; count: number }) => void
   view: (late: { requests: unknown[]; onSend: (text: string) => Promise<boolean | string> }) => unknown
@@ -146,6 +158,8 @@ const settle = () => act(async () => {
 afterEach(() => {
   localStorage.clear()
   drawn = null
+  classicDrawn = null
+  tagged.length = 0
   long = true
   later = false
   answerLater = null
@@ -441,6 +455,50 @@ describe("a resumed call from a long chat runs its requests in a side chat (issu
     await settle()
     expect(asked).toEqual(['chat-1'])
     expect(drawn?.requestChatId).toBe('chat-1')
+    view.unmount()
+  })
+})
+
+describe("a scheduled run's call runs its requests in a new chat of its own (hermes-conduit issue 4376)", () => {
+  it('sends to a new chat without asking the host, keeps the call there, and hands the run nothing', async () => {
+    localStorage.setItem('conduit.voiceMode', 'gpt')
+    localStorage.setItem(consentKey('gpt'), 'true')
+    // The host can't recap and the run is short: neither matters, as the run takes no messages at all.
+    long = false
+    const view = mount()
+    act(() => view.call().start('ring-1', true))
+    await settle()
+    expect(asked).toEqual([])
+    act(() => void drawn?.onSay('Book the table'))
+    await settle()
+    expect(sideSends[0]).toContain('Book the table')
+    expect(homeSends).toEqual([])
+    // Saved with its own chat, no recap to the run and no hand-off of what was said.
+    expect(drawn).toMatchObject({ requestChatId: 'side-1', chatId: 'side-1', sideChatId: null, ringId: null })
+    // A chat like any other, never filed under the run as a job to archive.
+    expect(tagged.filter(args => args[2] === 'job')).toEqual([])
+    view.unmount()
+  })
+
+  it('does the same in Classic', async () => {
+    localStorage.setItem('conduit.voiceMode', 'classic')
+    const view = mount()
+    act(() => view.call().start('ring-1', true))
+    await settle()
+    act(() => classicDrawn?.onSay('Book the table'))
+    await settle()
+    expect(sideSends[0]).toContain('Book the table')
+    expect(homeSends).toEqual([])
+    view.unmount()
+  })
+
+  it("keeps any other ring's call in its chat", async () => {
+    localStorage.setItem('conduit.voiceMode', 'gpt')
+    localStorage.setItem(consentKey('gpt'), 'true')
+    const view = mount()
+    act(() => view.call().start('ring-1'))
+    await settle()
+    expect(drawn).toMatchObject({ requestChatId: 'chat-1', chatId: 'chat-1', ringId: 'ring-1' })
     view.unmount()
   })
 })

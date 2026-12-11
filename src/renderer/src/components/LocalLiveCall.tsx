@@ -9,7 +9,7 @@ import type { TranscriptItem } from '../state/transcript'
 import { gateway } from '../gateway'
 import { askedQuestionsForCall } from '../state/askedForCalls'
 import { rebaseRequestCount, rebaseSideChatRequest } from '../state/sideChatRequest'
-import { PERSONALITY_PATH, NO_REPLY, personaText, replyPrompt, withProfile } from '../state/gptLive'
+import { PERSONALITY_PATH, NO_REPLY, personaText, turnPrompt, withProfile } from '../state/gptLive'
 import { FUNCTION_TOOLS, audioAppend, decode, pcmSamples, responseCreate, textTurn } from '../state/grokLive'
 import { CallGap, gapNote, playDropCue } from '../state/callGap'
 import {
@@ -115,6 +115,8 @@ interface Props {
   turnsDone: number
   /** The chat's newest reply. */
   lastReply: string | null
+  /** Why the request's turn failed, when it gave no reply: the model tells it (hermes-conduit issue 4376). */
+  lastFailure?: string | null
   onEnd: () => void
   /** The mode menu under the call's status, which moves the call to another mode. */
   modeMenu?: ReactNode
@@ -184,6 +186,7 @@ export function LocalLiveCall({
   running,
   turnsDone,
   lastReply,
+  lastFailure,
   onEnd,
   modeMenu,
   pictureControls,
@@ -1078,7 +1081,7 @@ export function LocalLiveCall({
       active.current = null
       chatRequest.current = null
       syncWork()
-      updates.current.push(lastReply?.trim() ? replyPrompt(lastReply) : NO_REPLY)
+      updates.current.push(turnPrompt(lastReply, lastFailure))
       pump()
       return
     }
@@ -1092,7 +1095,7 @@ export function LocalLiveCall({
       }
     }, SEND_STALL_MS)
     return () => window.clearTimeout(timer)
-  }, [running, turnsDone, lastReply])
+  }, [running, turnsDone, lastReply, lastFailure])
 
   // What Hermes waits on: said in the open turn and answered by the user's next words, or in agent mode told to the fast model.
   useEffect(() => {
