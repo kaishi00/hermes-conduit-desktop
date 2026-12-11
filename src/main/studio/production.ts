@@ -56,7 +56,7 @@ import { compose, frameMap } from './compose'
 import { EditError, applySet, planSound, sceneOps, type FileOf } from './edits'
 import { BEAT_SR, findBeats, nearest, type Beats } from './beats'
 import { assemble, clipFrames, conform, contactSheet, decodeMono, frameOf, layout, musicStamp, peaks, probeFrames, probeRate, probeSeconds, type Mix, type SoundClip, type Tools } from './media'
-import { cleanRender, commandKey, commandLine, fill, logTail, renderHash, rendersRange, runCommand, type Vars } from './commands'
+import { cleanRender, commandKey, commandLine, fill, logTail, renderHash, rendersRange, runCommand, type Run, type Vars } from './commands'
 import { AUDIO_FILE as SOURCE_AUDIO, VIDEO_FILE, absOf, hasTranscript, listSources, planPath, readCopies, readTranscript, writeCopies, writeTranscript } from './sources'
 
 export const DATA_DIR = '.conduit-studio'
@@ -188,6 +188,8 @@ export class Production extends EventEmitter {
   private probing: Promise<void> | null = null
 
   private trust: CommandTrust
+  /** Render commands running now, stopped when the production closes. */
+  private running = new Set<Run>()
 
   constructor(deps: ProductionDeps) {
     super()
@@ -990,6 +992,8 @@ export class Production extends EventEmitter {
 
   close(): void {
     this.closed = true
+    // a render command's process tree outlives the app unless it's stopped now: on quit the 500 ms check never comes
+    for (const run of this.running) run.stop()
     this.watcher?.close()
     if (this.settleTimer) clearTimeout(this.settleTimer)
     if (this.pushTimer) {
@@ -1465,11 +1469,15 @@ export class Production extends EventEmitter {
         this.push()
       }
     })
+    this.running.add(run)
     // a newer save of an input, the scene leaving the plan or the production closing stops it
     const watch = setInterval(() => {
       if (this.closed || this.baseOf(id) !== hash || !this.renderOf(id)) run.stop()
     }, 500)
-    const res = await run.done.finally(() => clearInterval(watch))
+    const res = await run.done.finally(() => {
+      clearInterval(watch)
+      this.running.delete(run)
+    })
     if (this.closed) return 'held'
     if (this.baseOf(id) !== hash) {
       rmSync(part, { force: true })
