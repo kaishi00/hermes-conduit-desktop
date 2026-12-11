@@ -239,7 +239,7 @@ import {
   KEPT_BOTS_CHANGED
 } from './state/keptHosts'
 import { categoryFiler, categoryPatch, refilingRooms, useCategoryOrder, useRoomCategories } from './state/botCategories'
-import { chatCategoryNames, forgetChatCategory, useChatCategories } from './state/chatCategories'
+import { chatCategoryNames, forgetChatCategory, useChatCategories, useListedChatCategories } from './state/chatCategories'
 import { ManageCategoriesSheet, promptDeleteChatCategory, promptRenameChatCategory } from './components/ManageCategoriesSheet'
 import { StepSummarySettings } from './components/StepSummarySettings'
 import { ReplySpeedSetting } from './components/ReplySpeedSetting'
@@ -346,6 +346,7 @@ const DASHBOARD_WINDOW = dashboardWindowHost(window.location.hash)
 
 /** The host's synced preferences, for the bots' order. */
 const prefsHttp = (method: 'GET' | 'PUT', path: string, body?: unknown) => gateway.http(method, path, body)
+const otherCategoriesHttp = (host: string, method: 'GET' | 'PUT', path: string, body?: unknown) => keptGateway(host).http(method, path, body)
 /** A call's screen for the instant before its off-screen chat's bridge has drawn. */
 const EMPTY_CALL_STORE = new TranscriptStore(emptyTranscript)
 
@@ -2882,6 +2883,10 @@ function Shell({
   // ...and their chats, in All.
   const keptChats = useKeptChats(keptHosts, section === 'chats')
   const otherChats = useMemo(() => otherHostsChats(keptChats, list.rows ?? null), [keptChats, list.rows])
+  // Chat categories across the combined dashboards whose chats All lists: theirs file under the same headings, each on
+  // its own host (issue 3899).
+  const otherCategoryHosts = useMemo(() => (!chatProfile && !otherProfile ? [...new Set(otherChats.map(r => r.host))] : []), [chatProfile, otherProfile, otherChats])
+  const listedCategories = useListedChatCategories(chatCategories, otherCategoryHosts, otherCategoriesHttp)
   // ...mixed with this host's in one order the person arranges, kept on this computer.
   const combinedCount = savedHosts ? savedHosts.filter(h => h.combined).length : null
   const mixedBotOrder = useMixedBotOrder(combinedCount === null ? null : combinedCount > 1)
@@ -4078,7 +4083,7 @@ function Shell({
                   onPinOther={pinOtherChat}
                   combinedGroup={combinedCount === null ? null : combinedCount > 1}
                   onHide={() => hideList(true)}
-                  categories={chatCategories}
+                  categories={listedCategories}
                   onManageCategories={() => setManagingChatCategories(true)}
                   footer={offerIphone.shown ? <IPhoneAppCard onDone={offerIphone.done} /> : null}
                 />
@@ -4798,9 +4803,9 @@ function Shell({
       {folderChip.menus}
       {managingChatCategories ? (
         <ManageCategoriesSheet
-          names={chatCategoryNames(chatCategories.categories)}
-          onRename={name => promptRenameChatCategory(chatCategories, name)}
-          onDelete={name => promptDeleteChatCategory(chatCategories, name)}
+          names={chatCategoryNames(listedCategories.categories)}
+          onRename={name => promptRenameChatCategory(listedCategories, name)}
+          onDelete={name => promptDeleteChatCategory(listedCategories, name)}
           onClose={() => setManagingChatCategories(false)}
         />
       ) : null}

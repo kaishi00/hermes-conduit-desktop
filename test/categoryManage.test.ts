@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { NO_CHAT_CATEGORIES, filingChat, refilingChats, type ChatCategories } from '../src/renderer/src/state/chatCategories'
+import { NO_CHAT_CATEGORIES, chatCategoryOf, filingChat, refilingChats, type ChatCategories } from '../src/renderer/src/state/chatCategories'
 import { askText, dismissAllDialogs } from '../src/renderer/src/state/dialogs'
 import { accessibilityViolations } from './axe'
 import { settle } from './hookHarness'
@@ -87,7 +87,9 @@ describe('chat categories: visible ⋯ button on headings and Manage Categories 
                 remove: (name: string) => {
                   categories = refilingChats(categories, name, null)
                 },
-                move: () => {}
+                move: () => {},
+                categoryOf: (row: { id: string; profile?: string }) => chatCategoryOf(categories, row),
+                spansHosts: false
               }
             } as never),
             createElement(DialogHost as never)
@@ -176,7 +178,9 @@ describe('chat categories: visible ⋯ button on headings and Manage Categories 
                 remove: (name: string) => {
                   categories = refilingChats(categories, name, null)
                 },
-                move: () => {}
+                move: () => {},
+                categoryOf: (row: { id: string; profile?: string }) => chatCategoryOf(categories, row),
+                spansHosts: false
               }
             } as never),
             createElement(DialogHost as never)
@@ -224,7 +228,7 @@ describe('chat categories: visible ⋯ button on headings and Manage Categories 
           onSelect: () => {},
           onNewChat: () => {},
           onPin: async () => true,
-          categories: { categories: NO_CHAT_CATEGORIES, set: () => {}, file: () => {}, rename: () => {}, remove: () => {}, move: () => {} }
+          categories: { categories: NO_CHAT_CATEGORIES, set: () => {}, file: () => {}, rename: () => {}, remove: () => {}, move: () => {}, categoryOf: () => null, spansHosts: false }
         } as never)
       )
     )
@@ -366,7 +370,7 @@ describe('chat categories: visible ⋯ button on headings and Manage Categories 
             onSelect: () => {},
             onNewChat: () => {},
             onPin: async () => true,
-            categories: { categories, set: () => {}, file: () => {}, rename: () => {}, remove: () => {}, move: () => {} }
+            categories: { categories, set: () => {}, file: () => {}, rename: () => {}, remove: () => {}, move: () => {}, categoryOf: (row: { id: string; profile?: string }) => chatCategoryOf(categories, row), spansHosts: false }
           } as never)
         )
       )

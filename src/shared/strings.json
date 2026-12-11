@@ -61558,5 +61558,20 @@
     "tr": "Ayarları aç",
     "zh-Hans": "打开设置",
     "zh-Hant": "打開設定"
+  },
+  "Dashboards": {
+    "de": "Dashboards",
+    "es": "Paneles",
+    "fr": "Tableaux de bord",
+    "id": "Dasbor",
+    "it": "Dashboard",
+    "ja": "ダッシュボード",
+    "ko": "대시보드",
+    "pl": "Panele",
+    "pt-BR": "Painéis",
+    "ru": "Дашборды",
+    "tr": "Paneller",
+    "zh-Hans": "仪表板",
+    "zh-Hant": "儀表板"
   }
 }

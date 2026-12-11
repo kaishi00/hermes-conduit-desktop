@@ -168,6 +168,12 @@ describe('combined dashboards in the main process', () => {
     await expect(h.kept.http('https://b.example', '/api/sessions/s1/extra', 'PATCH', { pinned: true })).rejects.toThrow(/Only reads/)
     await expect(h.kept.http('https://b.example', '/api/plugins/conduit_push/conduit-prefs', 'PUT', { changes: { 'bots.order': ['a'] } })).rejects.toThrow(/Only reads/)
     expect(keptPinWritable('PUT', '/api/plugins/conduit_push/conduit-prefs', { changes: { 'chats.pinned_order': null } })).toBe(true)
+    // Filing another combined host's chat syncs its chats.categories, alone and well formed (issue 3899).
+    expect(keptPinWritable('PUT', '/api/plugins/conduit_push/conduit-prefs', { changes: { 'chats.categories': { order: ['Work'], chats: { default: { s1: 'Work' } } } } })).toBe(true)
+    expect(keptPinWritable('PUT', '/api/plugins/conduit_push/conduit-prefs', { changes: { 'chats.categories': null } })).toBe(true)
+    expect(keptPinWritable('PUT', '/api/plugins/conduit_push/conduit-prefs', { changes: { 'chats.categories': { order: 'Work', chats: {} } } })).toBe(false)
+    expect(keptPinWritable('PUT', '/api/plugins/conduit_push/conduit-prefs', { changes: { 'chats.categories': { order: [], chats: { default: { s1: 3 } } } } })).toBe(false)
+    expect(keptPinWritable('PUT', '/api/plugins/conduit_push/conduit-prefs', { changes: { 'chats.categories': null, 'bots.order': [] } })).toBe(false)
     expect(keptPinWritable('PATCH', '/api/sessions/%2e%2e/x', { pinned: true })).toBe(false)
     await expect(h.kept.http('https://b.example', '/api/cron/jobs/../../sessions/s1', 'DELETE')).rejects.toThrow(/Only reads/)
     await expect(h.kept.http('https://b.example', '/api/cron/jobsx', 'POST')).rejects.toThrow(/Only reads/)

@@ -17,7 +17,7 @@ import { HeaderMenu, useHeaderMenu } from './HeaderMenu'
 import { Icon } from './icons'
 import { PluginRowSlot } from './PluginSlots'
 import { UpdatingCapsule } from './UpdatingCapsule'
-import { facetOf, isSourceKey, isStarred, isUnread, parseSelection, selectRows, settingFilter, showsUnread, type ChatFilterKey, type ChatMarks } from '../state/chatMarks'
+import { facetOf, isHostKey, isSourceKey, isStarred, isUnread, parseSelection, selectRows, settingFilter, showsUnread, type ChatFilterKey, type ChatMarks } from '../state/chatMarks'
 import { sourceName, sourcesIn, type ChatSource } from '../state/chatSources'
 import { contentRows, useContentSearch } from '../state/contentSearch'
 import type { PageRow } from '../state/livePages'
@@ -37,10 +37,11 @@ import { ProfileColumn } from './ProfileColumn'
 import type { MixedTile } from '../state/botOrder'
 import { Spinner } from './Spinner'
 import { useListMotion } from '../state/listMotion'
-import { chatCategoryNames, chatCategoryOf, hiddenCategoryMarks, withCategoryHeadings, type ChatCategoriesControl } from '../state/chatCategories'
+import { chatCategoryNames, hiddenCategoryMarks, withCategoryHeadings, type ListedChatCategories } from '../state/chatCategories'
 import { cleanName } from '../state/botCategories'
 import { askText } from '../state/dialogs'
 import { fileChat } from '../state/chatMenu'
+import { hostName } from '../state/hostNames'
 import { CHAT_CATEGORY_RENAMED, CHAT_CATEGORY_RENAMED_STORAGE, ManageCategoriesSheet, promptDeleteChatCategory, promptRenameChatCategory } from './ManageCategoriesSheet'
 import { sessionReference } from '../state/sessionRef'
 
@@ -109,8 +110,9 @@ interface ListSection {
 }
 
 interface Props {
-  /** Chat categories (issue 3658): this host's filings, synced as `chats.categories`. */
-  categories?: ChatCategoriesControl
+  /** Chat categories (issue 3658): this host's filings, synced as `chats.categories`, with in All every other combined
+   * host's whose chats the list shows, filed on their own hosts (issue 3899). */
+  categories?: ListedChatCategories
   /** Under the list, outside its scroll: the one-time Conduit on iPhone card. */
   footer?: ReactNode
   /** Live Pages the search finds by title, under In messages (hermes-conduit: Pages); none where nothing keeps pages. */
@@ -418,7 +420,8 @@ export function ChatList({
   // A pinned chat put in a category leaves Pinned, as its Unpin line does it (issue 1238).
   async function unpinForCategory(row: ChatRow): Promise<boolean> {
     const scope = searchScope
-    const ok = await onUnpin?.(row)
+    // Another combined host's chat unpins on its own host, as its Pin line does (issue 1427).
+    const ok = isOther(row) ? row.pinned && (await onPinOther?.(row)) : await onUnpin?.(row)
     if (ok && latest.current.searchScope === scope) latest.current.dropPin(row)
     return !!ok
   }
@@ -556,15 +559,32 @@ export function ChatList({
   const shownSources = useMemo(() => sourcesIn(inShown), [inShown])
   // What applies: without stars and read state nothing filters; In progress and Done sit out on a plugin that keeps
   // no Done marks, and a source none of the chats shown comes from sits out, rather than empty the list.
+  // Filter › Dashboards (issue 3899): in All with other combined dashboards' chats listed, this one and each of theirs.
+  const dashboardChoices = useMemo(() => {
+    if (profile || otherProfile || !searchScope) return []
+    const hosts = [...new Set(otherRows.map(r => r.host))].filter(h => h !== searchScope)
+    if (!hosts.length) return []
+    const named = (host: string) => badgeFor?.(host)?.name ?? hostName(host)
+    return [searchScope, ...hosts.sort((a, b) => named(a).localeCompare(named(b)))].map(host => ({ host, name: named(host) }))
+  }, [profile, otherProfile, searchScope, otherRows, badgeFor])
   const active = useMemo(
     () =>
       marks
-        ? selection.filter(k => (isSourceKey(k) ? shownSources.length > 1 && shownSources.includes(k.slice(7) as ChatSource) : (k !== 'inprogress' && k !== 'done') || !!isDone))
+        ? selection.filter(k =>
+            isHostKey(k)
+              ? dashboardChoices.some(c => c.host === k.slice(5))
+              : isSourceKey(k)
+                ? shownSources.length > 1 && shownSources.includes(k.slice(7) as ChatSource)
+                : (k !== 'inprogress' && k !== 'done') || !!isDone
+          )
         : [],
-    [marks, selection, shownSources, isDone]
+    [marks, selection, shownSources, isDone, dashboardChoices]
   )
-  // A status, Starred, In progress or Done is a lookup, not a browse: every match, flat; a source alone is still a browse.
-  const looksUp = active.some(k => !isSourceKey(k))
+  // The dashboards chosen (none: every one), and the filters that narrow each one's chats.
+  const chosenHosts = useMemo(() => new Set(active.filter(isHostKey).map(k => k.slice(5))), [active])
+  const narrowing = useMemo(() => active.filter(k => !isHostKey(k)), [active])
+  // A status, Starred, In progress or Done is a lookup, not a browse: every match, flat; a source or a dashboard alone is still a browse.
+  const looksUp = narrowing.some(k => !isSourceKey(k))
   // A search or a lookup lists every match flat: a folded group must never hide one.
   const sectionClosed = (section: ListSection) =>
     sectionFolded(section.key, closedSections, !!query.trim() || looksUp)
@@ -581,30 +601,38 @@ export function ChatList({
   const { sections, listed, allowed, pinnedSection, nesting, hidesEverything } = useMemo(() => {
     const q = searchFold(query.trim())
     const inProfile = inShown
-    const selected = marks && active.length ? selectRows(inProfile, active, filterContext!) : inProfile
+    // Filter › Dashboards without this one leaves only the others' chats (issue 3899).
+    const ownShown = !chosenHosts.size || chosenHosts.has(searchScope)
+    const hostShown = (host: string) => !chosenHosts.size || chosenHosts.has(host)
+    const selected = !ownShown ? [] : marks && narrowing.length ? selectRows(inProfile, narrowing, filterContext!) : inProfile
     // A search looks through every chat, a hidden project's or source's too; Needs approval keeps every wait, as the
     // amber dot counts them, and a source the filter chose lists its chats.
-    const listsWaits = active.includes('waiting')
-    const chosenSources = new Set(active.filter(isSourceKey).map(k => k.slice(7)))
+    const listsWaits = narrowing.includes('waiting')
+    const chosenSources = new Set(narrowing.filter(isSourceKey).map(k => k.slice(7)))
     // What Filter › Projects and Filter › Sources leave out, as the app icon's number reads it (state/listedChats).
     const hiding = { projects: hiddenProjects, projectsIndex, sources: readSources, host: searchScope }
     const sourced = q ? selected : selected.filter(r => !listHides(r, hiding, listsWaits && waitingIds.has(r.id), chosenSources))
     const filtered = q ? sourced.filter(r => searchText(r).includes(q)) : sourced
-    // Another combined host's chats, only in All with no filter: found by title or by the host's name, and left out
-    // by their own host's source choices. Another dashboard's face shows only its profile's, and none of this dashboard's.
+    // Another combined host's chats, only in All with no filter but Filter › Dashboards: found by title or by the host's
+    // name, and left out by their own host's source choices. Another dashboard's face shows only its profile's, and none
+    // of this dashboard's.
     const others = otherProfile
       ? otherRows.filter(r => r.host === otherProfile.host && sameProfile(r, otherProfile.name) && (!q || searchText(r).includes(q)))
-      : !profile && !active.length
-        ? otherRows.filter(r => (q ? searchText(r).includes(q) || searchFold(badgeFor?.(r.host)?.name ?? '').includes(q) : !listHides(r, { ...hiding, projects: new Set<string>(), host: r.host })))
+      : !profile && !narrowing.length
+        ? otherRows.filter(
+            r =>
+              hostShown(r.host) &&
+              (q ? searchText(r).includes(q) || searchFold(badgeFor?.(r.host)?.name ?? '').includes(q) : !listHides(r, { ...hiding, projects: new Set<string>(), host: r.host }))
+          )
         : []
     const sections = sectionRows(grouped ? filtered : [...filtered, ...others])
     // The Pinned section in the person's order, arranged from every pinned chat the view holds (including other combined hosts in All or their profile).
     const otherPinnedBase = otherProfile
       ? otherRows.filter(r => r.host === otherProfile.host && sameProfile(r, otherProfile.name) && r.pinned)
-      : !profile && !active.length
-        ? otherRows.filter(r => r.pinned)
+      : !profile && !narrowing.length
+        ? otherRows.filter(r => r.pinned && hostShown(r.host))
         : []
-    const pinned = pinOrder.arrange(sectionRows([...inProfile.filter(r => r.pinned), ...otherPinnedBase])[0]?.rows ?? [])
+    const pinned = pinOrder.arrange(sectionRows([...(ownShown ? inProfile.filter(r => r.pinned) : []), ...otherPinnedBase])[0]?.rows ?? [])
     const shown = new Set([...filtered, ...others].map(rowKey))
     const arranged: ListSection[] = grouped
       ? profileGroups(
@@ -621,7 +649,14 @@ export function ChatList({
       : sections.map(section => (section.rows[0]?.pinned ? { ...section, rows: pinned.filter(r => shown.has(rowKey(r))) } : section))
     const categorized: ListSection[] =
       categorizes && filedCategories
-        ? withCategoryHeadings(arranged, filedCategories, { fileable: r => !isOther(r), showsAll: key => showingAll.has(key), openId: categoryOpenId, pinnedKey: PINNED_KEY, freshKey: 'date:today' })
+        ? withCategoryHeadings(arranged, filedCategories, {
+            fileable: () => true,
+            categoryOf: categories!.categoryOf,
+            showsAll: key => showingAll.has(key),
+            openId: categoryOpenId,
+            pinnedKey: PINNED_KEY,
+            freshKey: 'date:today'
+          })
         : arranged
     if (grouped) {
       // A section per other host, after this host's profiles: pinned chats first (uncapped), then its newest five until Show more.
@@ -649,7 +684,7 @@ export function ChatList({
       }
     }
     // A job under the call or chat it came from, while the list is a browse: a search or a filter lists every row flat (the phone's nests).
-    const nesting = !q && !active.length ? nestRows(categorized.flatMap(section => section.rows.filter(r => !isOther(r)))) : EMPTY_NESTING
+    const nesting = !q && !narrowing.length ? nestRows(categorized.flatMap(section => section.rows.filter(r => !isOther(r)))) : EMPTY_NESTING
     const nestedOut = nesting.nested.size
       ? categorized
           .map(section => ({ ...section, rows: section.rows.filter(r => isOther(r) || !nesting.nested.has(r.id)) }))
@@ -664,7 +699,7 @@ export function ChatList({
       nesting,
       hidesEverything: !filtered.length && selected.length > 0 && !q
     }
-  }, [rows, inShown, query, profile, marks, active, looksUp, filterContext, pinOrder.orders, pinOrder.arrange, grouped, showingAll, groupOpenId, bots, botNames, allLeftOut, otherRows, otherProfile, badgeFor, hiddenProjects, projectsIndex, waitingIds, readSources, searchScope, categorizes, filedCategories, categoryOpenId])
+  }, [rows, inShown, query, profile, marks, active, narrowing, chosenHosts, looksUp, filterContext, pinOrder.orders, pinOrder.arrange, grouped, showingAll, groupOpenId, bots, botNames, allLeftOut, otherRows, otherProfile, badgeFor, hiddenProjects, projectsIndex, waitingIds, readSources, searchScope, categorizes, filedCategories, categories, categoryOpenId])
   /**
    * The pins a pinned row moves among: the Pinned section, or grouped by
    * profile its own section's, so a move there orders only that profile's
@@ -753,6 +788,21 @@ export function ChatList({
     label,
     count: filterOpen && filterContext ? selectRows(inShown, facetOf(active, key), filterContext).length : 0
   })
+  // Filter › Dashboards' counts: this one's chats under the other filters; another's while nothing else narrows, as
+  // only then does the list show them.
+  const dashboardChoice = ({ host, name }: { host: string; name: string }): FilterChoice => ({
+    key: `host:${host}`,
+    label: name,
+    count: !filterOpen
+      ? 0
+      : host === searchScope
+        ? filterContext && narrowing.length
+          ? selectRows(inShown, narrowing, filterContext).length
+          : inShown.length
+        : narrowing.length
+          ? 0
+          : otherRows.filter(r => r.host === host).length
+  })
   // The empty list's words: the phone's emptyStateFilter, Starred first, then In progress or Done, then a status.
   const emptyFilter =
     (active.includes('starred') ? 'starred' : null) ??
@@ -772,7 +822,9 @@ export function ChatList({
   // The chip: the filters chosen, or All, then what Filter › Projects hides (Home by name, since its chats are in no project).
   const hiddenOthers = [...hiddenProjects].filter(id => id !== NO_PROJECT).length
   const chipParts = [
-    ...active.map(k => (isSourceKey(k) ? sourceName(k.slice(7) as ChatSource) : FILTER_LABELS[k]())),
+    ...active.map(k =>
+      isHostKey(k) ? (dashboardChoices.find(c => c.host === k.slice(5))?.name ?? hostName(k.slice(5))) : isSourceKey(k) ? sourceName(k.slice(7) as ChatSource) : FILTER_LABELS[k]()
+    ),
     ...(hiddenProjects.has(NO_PROJECT) ? [homeTitle ? t('{name} hidden', { name: homeTitle }) : t('Chats outside projects hidden')] : []),
     ...(hiddenOthers ? [hiddenOthers === 1 ? t('1 project hidden') : t('{count} projects hidden', { count: hiddenOthers })] : []),
     ...(hiddenSources.size === 1
@@ -1005,6 +1057,7 @@ export function ChatList({
             statuses={STATUS_CHOICES.map(key => choice(key, FILTER_LABELS[key]()))}
             progress={isDone ? PROGRESS_CHOICES.map(key => choice(key, FILTER_LABELS[key]())) : []}
             sources={shownSources.length > 1 ? shownSources.map(kind => choice(`source:${kind}`, sourceName(kind))) : []}
+            dashboards={dashboardChoices.map(dashboardChoice)}
             waiting={waitingShown}
             onToggle={(key, on) => setSelection(settingFilter(selection, key, on))}
             onClear={() => setSelection([])}
@@ -1244,7 +1297,7 @@ export function ChatList({
                   botName={face ? null : botName(row)}
                   bot={face}
                   // A filed chat in a day section (one active today, over the headings) says where it's filed (Eric, 2026-12-10).
-                  category={!grouped && filedCategories && !section.category && section.key !== PINNED_KEY ? chatCategoryOf(filedCategories, row) : null}
+                  category={!grouped && filedCategories && categories && !section.category && section.key !== PINNED_KEY ? categories.categoryOf(row) : null}
                   renameTitle={renaming?.id === row.id ? renaming.title : null}
                   hasActions={hasActions}
                   on={rowHandlers}
@@ -1382,8 +1435,9 @@ export function ChatList({
             top: menuTop ?? Math.max(8, Math.min(menu.y, window.innerHeight - 220))
           }}
         >
-          {isOther(menu.row) ? (
-            // Another dashboard's chat: open in its own window, Pin/Unpin on its owning host, and reorder among Pinned (issue 1427).
+          {isOther(menu.row) && !filing ? (
+            // Another dashboard's chat: open in its own window, Pin/Unpin on its owning host, reorder among Pinned (issue 1427),
+            // and file it in a category on its owning host (issue 3899).
             <>
               {onOpenInWindow ? (
                 <button role="menuitem" onClick={() => onOpenInWindow(menu.row)}>
@@ -1438,6 +1492,18 @@ export function ChatList({
                     )
                   })()
                 : null}
+              {categories ? (
+                <button
+                  role="menuitem"
+                  aria-haspopup="menu"
+                  onClick={e => {
+                    e.stopPropagation()
+                    setFiling(true)
+                  }}
+                >
+                  {t('Category')} ›
+                </button>
+              ) : null}
             </>
           ) : muting && onMute ? (
             <>
@@ -1468,7 +1534,7 @@ export function ChatList({
                 ‹ {t('Category')}
               </button>
               {chatCategoryNames(categories.categories).map(name => {
-                const current = chatCategoryOf(categories.categories, menu.row)
+                const current = categories.categoryOf(menu.row)
                 const checked = !!current && current.toLowerCase() === name.toLowerCase()
                 return (
                   <button key={name} role="menuitemradio" aria-checked={checked} onClick={() => fileChat(categories.file, menu.row, name, () => unpinForCategory(menu.row))}>
@@ -1480,7 +1546,7 @@ export function ChatList({
               <button role="menuitem" onClick={() => void newChatCategory(menu.row)}>
                 {t('New Category…')}
               </button>
-              {chatCategoryOf(categories.categories, menu.row) ? (
+              {categories.categoryOf(menu.row) ? (
                 <button role="menuitem" onClick={() => categories.file(menu.row, null)}>
                   {t('Remove from Category')}
                 </button>

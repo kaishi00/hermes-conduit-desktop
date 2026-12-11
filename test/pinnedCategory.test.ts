@@ -50,7 +50,7 @@ afterEach(() => {
 async function mountList(initialRows: Array<{ id: string; title: string; activeAt: number; pinned: boolean }>, initial: ChatCategories) {
   const { ChatList } = await load<{ ChatList: unknown }>('components/ChatList.tsx')
   const { DialogHost } = await load<{ DialogHost: unknown }>('components/Dialogs.tsx')
-  const { filingChat } = await load<{ filingChat: (c: ChatCategories, row: { id: string }, name: string | null) => ChatCategories }>('state/chatCategories.ts')
+  const { filingChat, chatCategoryOf } = await load<{ filingChat: (c: ChatCategories, row: { id: string }, name: string | null) => ChatCategories; chatCategoryOf: (c: ChatCategories, row: { id: string }) => string | null }>('state/chatCategories.ts')
   let rows = initialRows
   let categories = initial
   const onPin = vi.fn(async (row: { id: string }) => {
@@ -84,7 +84,9 @@ async function mountList(initialRows: Array<{ id: string; title: string; activeA
               },
               rename: () => {},
               remove: () => {},
-              move: () => {}
+              move: () => {},
+              categoryOf: (row: { id: string; profile?: string }) => chatCategoryOf(categories, row),
+              spansHosts: false
             }
           } as never),
           createElement(DialogHost as never)

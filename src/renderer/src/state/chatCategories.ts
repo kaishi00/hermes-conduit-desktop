@@ -10,7 +10,7 @@
  * root, so a compacted chat keeps it), with the headings' order, and synced as `chats.categories`, which the phone
  * reads and writes too: `{ order: ['Work'], chats: { default: { '<pin id>': 'Work' } } }`.
  */
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { arrange, cleanOrder } from './botOrder'
 import { categoryKey, cleanName, movingCategory, renamingCategory, sameCategory } from './botCategories'
 import { installationId, PREFS_PATH } from './pinnedOrder'
@@ -105,13 +105,17 @@ export interface ChatCategoryHeading<T> {
 }
 
 /** The headings for `rows` (in list order) in the saved order, and the rows in none; no headings when nothing is filed. */
-export function chatCategorySections<T extends FileableRow>(rows: readonly T[], categories: ChatCategories): { headings: ChatCategoryHeading<T>[]; unfiled: T[] } {
+export function chatCategorySections<T extends FileableRow>(
+  rows: readonly T[],
+  categories: ChatCategories,
+  categoryOf: (row: T) => string | null = row => chatCategoryOf(categories, row)
+): { headings: ChatCategoryHeading<T>[]; unfiled: T[] } {
   if (!Object.keys(categories.chats).length) return { headings: [], unfiled: [...rows] }
   const names: string[] = []
   const buckets = new Map<string, T[]>()
   const unfiled: T[] = []
   for (const row of rows) {
-    const name = chatCategoryOf(categories, row)
+    const name = categoryOf(row)
     if (!name) {
       unfiled.push(row)
       continue
@@ -361,12 +365,20 @@ export const CATEGORY_PREVIEW_COUNT = 5
 export function withCategoryHeadings<R extends FileableRow>(
   sections: CategorizedSection<R>[],
   categories: ChatCategories,
-  options: { fileable: (row: R) => boolean; showsAll: (key: string) => boolean; openId: string | null; pinnedKey: string; freshKey?: string }
+  options: {
+    fileable: (row: R) => boolean
+    showsAll: (key: string) => boolean
+    openId: string | null
+    pinnedKey: string
+    freshKey?: string
+    /** The category a row is filed under: another combined host's on its own host (issue 3899). */
+    categoryOf?: (row: R) => string | null
+  }
 ): CategorizedSection<R>[] {
   const pinned = sections.filter(s => s.key === options.pinnedKey)
   const dated = sections.filter(s => s.key !== options.pinnedKey)
   const older = dated.filter(s => s.key !== options.freshKey)
-  const { headings } = chatCategorySections(older.flatMap(s => s.rows).filter(options.fileable), categories)
+  const { headings } = chatCategorySections(older.flatMap(s => s.rows).filter(options.fileable), categories, options.categoryOf)
   if (!headings.length) return sections
   const filed = new Set(headings.flatMap(h => h.rows))
   const categorized = headings.map(heading => {
@@ -397,4 +409,142 @@ export function hiddenCategoryMarks<R>(
   const listed = new Set(section.rows)
   const hidden = closed ? all : all.filter(row => !listed.has(row) && !nested(row))
   return { unread: hidden.filter(unread).length, waiting: hidden.filter(waiting).length }
+}
+
+/** Another host's calls, through its kept connection. */
+type OtherHttp = (host: string, method: 'GET' | 'PUT', path: string, body?: unknown) => Promise<unknown>
+
+/** A row the list files: this host's, or (`host`) another combined host's. */
+export type ListedRow = FileableRow & { host?: string }
+
+/** The chat list's categories across this host and other combined hosts (issue 3899). */
+export interface ListedChatCategories extends Pick<ChatCategoriesControl, 'file' | 'rename' | 'remove' | 'move'> {
+  /** The headings' order and every host's filings, each host's under keys of its own: for the order and names only. */
+  categories: ChatCategories
+  /** The category a row is filed under, on its own host. */
+  categoryOf: (row: ListedRow) => string | null
+  /** Whether any other host's chats are filed here. */
+  spansHosts: boolean
+}
+
+/** This host's categories with other hosts', each host's filings under keys of their own: the headings' order and names. */
+export function mergedChatCategories(own: ChatCategories, others: Readonly<Record<string, ChatCategories>>): ChatCategories {
+  const hosts = Object.keys(others)
+  if (!hosts.length) return own
+  const order: string[] = []
+  const chats: Record<string, Record<string, string>> = {}
+  const add = (categories: ChatCategories, key: string) => {
+    for (const name of [...categories.order, ...chatCategoryNames(categories)]) if (!order.some(n => sameCategory(n, name))) order.push(name)
+    // A name two hosts spell differently reads as the first host's spelling, as its heading does.
+    for (const [profile, filed] of Object.entries(categories.chats))
+      chats[`${key}\u001f${profile}`] = Object.fromEntries(Object.entries(filed).map(([id, name]) => [id, order.find(n => sameCategory(n, name)) ?? name]))
+  }
+  add(own, '')
+  for (const host of hosts) add(others[host]!, host)
+  return { order, chats }
+}
+
+/**
+ * The screen's categories with, in All, every other combined host's (issue 3899): the list shows their chats, so its
+ * headings gather each name's chats from every host, in this host's order and then the names only another host
+ * orders or has. Another host's chat is filed on that host: in its copy kept on this computer (the one its own list
+ * shows) and in its synced `chats.categories`, sent through its kept connection; its synced copy is read once while
+ * it's listed, unless a change made here hasn't reached it, which is sent instead. Rename, Move and Delete reach every
+ * host listed.
+ */
+export function useListedChatCategories(own: ChatCategoriesControl, hosts: readonly string[], otherHttp: OtherHttp): ListedChatCategories {
+  const key = [...new Set(hosts)].sort().join('\n')
+  const [others, setOthers] = useState<Record<string, ChatCategories>>({})
+  const latest = useRef(others)
+  latest.current = others
+  const asked = useRef(new Set<string>())
+  useEffect(() => {
+    const list = key ? key.split('\n') : []
+    const loaded: Record<string, ChatCategories> = {}
+    for (const host of list) loaded[host] = load(host)
+    latest.current = loaded
+    setOthers(loaded)
+    // A host that left the list reads its synced copy again when it's back: the phone may have filed chats meanwhile.
+    for (const host of [...asked.current]) if (!list.includes(host)) asked.current.delete(host)
+    if (!list.length) return
+    const apply = (host: string, fresh: ChatCategories) => {
+      if (!(host in latest.current) || JSON.stringify(latest.current[host]) === JSON.stringify(fresh)) return
+      latest.current = { ...latest.current, [host]: fresh }
+      setOthers(latest.current)
+    }
+    const changed = (event: Event) => {
+      const detail = (event as CustomEvent<{ host: string; categories: ChatCategories }>).detail
+      if (detail) apply(detail.host, detail.categories)
+    }
+    const stored = (event: StorageEvent) => {
+      const host = list.find(h => event.key === `${STORAGE}.${h}`)
+      if (!host) return
+      unsaved.delete(host)
+      apply(host, load(host))
+    }
+    window.addEventListener(CHANGED, changed)
+    window.addEventListener('storage', stored)
+    let live = true
+    for (const host of list) {
+      if (asked.current.has(host)) continue
+      asked.current.add(host)
+      const http: Http = (method, path, body) => otherHttp(host, method, path, body)
+      if (isUnsent(host)) {
+        send(host, http)
+        continue
+      }
+      const before = JSON.stringify(load(host))
+      http('GET', PREFS_PATH).then(
+        response => {
+          const values = (response as { values?: Record<string, { value?: unknown }> } | null)?.values
+          if (!live || JSON.stringify(load(host)) !== before || !values || !(CHAT_CATEGORIES_SYNC_KEY in values)) return
+          const synced = cleanChatCategories(values[CHAT_CATEGORIES_SYNC_KEY]?.value)
+          save(host, synced)
+          apply(host, synced)
+        },
+        () => asked.current.delete(host)
+      )
+    }
+    return () => {
+      live = false
+      window.removeEventListener(CHANGED, changed)
+      window.removeEventListener('storage', stored)
+    }
+  }, [key, otherHttp])
+  const setFor = useCallback(
+    (host: string, next: ChatCategories) => {
+      const before = latest.current[host] ?? load(host)
+      if (JSON.stringify(next) === JSON.stringify(before)) return
+      latest.current = { ...latest.current, [host]: next }
+      setOthers(latest.current)
+      save(host, next)
+      window.dispatchEvent(new CustomEvent(CHANGED, { detail: { host, categories: next } }))
+      send(host, (method, path, body) => otherHttp(host, method, path, body))
+    },
+    [otherHttp]
+  )
+  const everyHost = useCallback(
+    (change: (categories: ChatCategories) => ChatCategories, ownChange: () => void) => {
+      ownChange()
+      for (const host of Object.keys(latest.current)) setFor(host, change(latest.current[host]!))
+    },
+    [setFor]
+  )
+  const { categories: ownCategories, file: ownFile, rename: ownRename, remove: ownRemove, move: ownMove } = own
+  const categories = useMemo(() => mergedChatCategories(ownCategories, others), [ownCategories, others])
+  return useMemo(
+    () => ({
+      categories,
+      spansHosts: Object.keys(others).length > 0,
+      categoryOf: (row: ListedRow) => chatCategoryOf(row.host ? (others[row.host] ?? load(row.host)) : ownCategories, row),
+      file: (row: ListedRow, name: string | null) => {
+        if (row.host) setFor(row.host, filingChat(latest.current[row.host] ?? load(row.host), row, name))
+        else ownFile(row, name)
+      },
+      rename: (old: string, to: string) => everyHost(c => refilingChats(c, old, to), () => ownRename(old, to)),
+      remove: (name: string) => everyHost(c => refilingChats(c, name, null), () => ownRemove(name)),
+      move: (name: string, step: -1 | 1, shown: readonly string[]) => everyHost(c => movingChatCategory(c, name, step, shown), () => ownMove(name, step, shown))
+    }),
+    [categories, others, ownCategories, ownFile, ownRename, ownRemove, ownMove, setFor, everyHost]
+  )
 }
