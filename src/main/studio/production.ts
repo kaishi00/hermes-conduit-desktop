@@ -650,7 +650,7 @@ export class Production extends EventEmitter {
       const from = num(a.from_s) ?? 0
       const to = num(a.to_s) ?? Infinity
       const inside = (t: number) => t >= from && t <= to
-      return { source: named, bpm: b.bpm, steadiness: b.steadiness, ...(pulse ? { note: pulse } : {}), beats_s: b.beats.filter(inside), hits_s: b.hits.filter(inside) }
+      return { source: named, bpm: b.bpm, ...(b.alsoBpm ? { also_bpm: b.alsoBpm } : {}), steadiness: b.steadiness, ...(pulse ? { note: pulse } : {}), beats_s: b.beats.filter(inside), hits_s: b.hits.filter(inside) }
     }
     const fps = this.fps()
     const cut = this.s.cuts.working
@@ -674,6 +674,7 @@ export class Production extends EventEmitter {
       music: plan.music,
       musicIn: offset,
       bpm: b.bpm,
+      ...(b.alsoBpm ? { also_bpm: b.alsoBpm } : {}),
       steadiness: b.steadiness,
       ...(pulse ? { note: pulse } : {}),
       rate: fps,

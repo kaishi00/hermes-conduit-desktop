@@ -17,6 +17,8 @@ export interface Beats {
   beats: number[]
   /** Clear hits, seconds into the song, strongest first among near neighbours. */
   hits: number[]
+  /** Twice or half bpm, when the song counts nearly as well that way (a fast song felt in half time, or the reverse). */
+  alsoBpm?: number
   /** How clearly the song repeats at that tempo, 0 to 1: under about 0.2 it has no steady pulse to cut to. */
   steadiness: number
 }
@@ -195,6 +197,24 @@ export function clarity(env: Float64Array, p: number): number {
   return +Math.max(0, Math.min(1, r / zero)).toFixed(2)
 }
 
+/** Twice or half the period, when the curve repeats there nearly as strongly (unweighted) as at the period. */
+export function otherCount(env: Float64Array, p: number): number | undefined {
+  const sm = env.map((_, i) => 0.25 * (env[i - 1] ?? 0) + 0.5 * env[i] + 0.25 * (env[i + 1] ?? 0))
+  const at = (lag: number) => {
+    const l = Math.round(lag)
+    let s = 0
+    for (let i = l; i < sm.length; i++) s += sm[i] * sm[i - l]
+    return s / Math.max(1, sm.length - l)
+  }
+  const here = at(p)
+  const fps = BEAT_SR / HOP
+  for (const q of [p / 2, p * 2]) {
+    const bpm = (60 * fps) / q
+    if (bpm >= 40 && bpm <= 240 && at(q) >= 0.8 * here) return q
+  }
+  return undefined
+}
+
 /** Beats, tempo and hits of mono samples at BEAT_SR. */
 export function findBeats(samples: Float32Array): Beats {
   const env = onsetCurve(samples)
@@ -203,7 +223,8 @@ export function findBeats(samples: Float32Array): Beats {
   if (env.length < 16 || !env.some(v => v > 0)) return { bpm: 0, beats: [], hits: [], steadiness: 0 }
   const p = period(env)
   const beats = track(env, p)
-  return { bpm: +((60 * BEAT_SR) / HOP / p).toFixed(1), beats: beats.map(s), hits: hitsOf(env).map(s), steadiness: beats.length < 4 ? 0 : clarity(env, p) }
+  const q = otherCount(env, p)
+  return { bpm: +((60 * BEAT_SR) / HOP / p).toFixed(1), ...(q ? { alsoBpm: +((60 * BEAT_SR) / HOP / q).toFixed(1) } : {}), beats: beats.map(s), hits: hitsOf(env).map(s), steadiness: beats.length < 4 ? 0 : clarity(env, p) }
 }
 
 /** The nearest of sorted times to t, or undefined when none is within tolerance. */

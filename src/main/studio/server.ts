@@ -257,7 +257,7 @@ export const STUDIO_TOOLS = [
   {
     name: 'studio_rhythm',
     description:
-      "The rhythm of the Cut's music, apart from the Board's story beats: the beats and hits of the Cut's music, in seconds into the Cut (the song's own seconds less musicIn), with its tempo, and each cut between scenes in the Working Cut with the beat nearest it: off_s and off_frames say how far the beat is from the cut, so moving the scene before's out by that much puts the cut on the beat (the cuts after it move with it). hits_s are the song's clear accents (drums, stabs), for a cut that should land on one. steadiness, 0 to 1, says how clearly the song keeps a pulse; under about 0.2 cut on hits. source finds them in another song or clip instead, in its own seconds. Studio finds them itself, once per file.",
+      "The rhythm of the Cut's music, apart from the Board's story beats: the beats and hits of the Cut's music, in seconds into the Cut (the song's own seconds less musicIn), with its tempo, and each cut between scenes in the Working Cut with the beat nearest it: off_s and off_frames say how far the beat is from the cut, so moving the scene before's out by that much puts the cut on the beat (the cuts after it move with it). hits_s are the song's clear accents (drums, stabs), for a cut that should land on one. steadiness, 0 to 1, says how clearly the song keeps a pulse; under about 0.2 cut on hits. also_bpm, when given, is twice or half bpm, which the song counts nearly as well (a fast song felt in half time): for twice, add the midpoints of beats_s; for half, keep every other beat. source finds them in another song or clip instead, in its own seconds. Studio finds them itself, once per file.",
     inputSchema: {
       type: 'object',
       properties: {
