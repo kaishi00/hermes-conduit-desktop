@@ -1,0 +1,235 @@
+// @vitest-environment happy-dom
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const state = vi.hoisted(() => ({
+  capabilities: ['workspace-files'] as string[],
+  texts: new Map<string, string>(),
+  saves: [] as { path: string; content: string; expected_mtime?: number }[],
+  saveCode: 0,
+  hold: false,
+  release: null as null | (() => void),
+  asked: [] as string[],
+  answer: true
+}))
+
+vi.mock('../src/renderer/src/gateway', () => ({
+  gateway: {
+    http: async (method: string, path: string, body?: unknown) => {
+      const url = new URL(path, 'http://x')
+      if (url.pathname === '/api/plugins/conduit_push/capabilities')
+        return { version: '0.9.0', loaded_version: '0.9.0', restart_needed: false, capabilities: state.capabilities, managed_by: null, degraded: [] }
+      if (url.pathname === '/api/plugins/conduit_push/workspace/list') return { entries: [{ name: 'notes.txt', path: '/r/notes.txt', mtime: 1 }] }
+      if (url.pathname === '/api/fs/read-text') {
+        const file = url.searchParams.get('path')!
+        return { path: file, text: state.texts.get(file) ?? '' }
+      }
+      if (method === 'POST' && url.pathname === '/api/plugins/conduit_push/workspace/save') {
+        if (state.saveCode) {
+          const code = state.saveCode
+          state.saveCode = 0
+          throw Object.assign(new Error('This file changed on your Hermes host.'), { code })
+        }
+        const saved = body as { path: string; content: string; expected_mtime?: number }
+        state.saves.push(saved)
+        if (state.hold) await new Promise<void>(resolve => (state.release = resolve))
+        return { entry: { mtime: 2 } }
+      }
+      return {}
+    }
+  },
+  GatewayError: class extends Error {}
+}))
+
+vi.mock('../src/renderer/src/state/dialogs', () => ({
+  ask: async (message: string) => {
+    state.asked.push(message)
+    return state.answer
+  }
+}))
+
+;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+
+beforeEach(() => {
+  state.capabilities = ['workspace-files']
+  state.texts = new Map([['/r/notes.txt', 'first line']])
+  state.saves = []
+  state.saveCode = 0
+  state.hold = false
+  state.release = null
+  state.asked = []
+  state.answer = true
+  document.body.innerHTML = ''
+  localStorage.clear()
+  ;(window as unknown as { conduit: unknown }).conduit = new Proxy(
+    { platform: 'linux' } as Record<string, unknown>,
+    { get: (target, key: string) => (key in target ? target[key] : () => () => {}) }
+  )
+})
+
+const settle = () =>
+  act(async () => {
+    for (let i = 0; i < 6; i++) await new Promise(resolve => setTimeout(resolve, 0))
+  })
+
+const mount = async (file: { path: string; profile?: string }) => {
+  const path = '../src/renderer/src/components/FileViewer.tsx'
+  const { FileViewer } = (await import(/* @vite-ignore */ path)) as { FileViewer: unknown }
+  const host = document.createElement('div')
+  document.body.append(host)
+  const root = createRoot(host)
+  const closed = vi.fn()
+  const draw = (profile?: string) =>
+    act(() =>
+      root.render(
+        createElement(FileViewer as never, {
+          file: { path: file.path, profile, saving: false, onDownload: () => {} },
+          name: file.path.split('/').pop()!,
+          onClose: closed
+        } as never)
+      )
+    )
+  draw(file.profile)
+  await settle()
+  const button = (text: string) => [...document.body.querySelectorAll('button')].find(b => b.textContent === text) as HTMLButtonElement | undefined
+  return { host, root, button, closed, draw: async (profile?: string) => { draw(profile); await settle() } }
+}
+
+describe('a text file the card opens, edited in the viewer (issue 1627)', () => {
+  it('offers Edit beside Download, and saves the words through the plugin with the version it listed', async () => {
+    const { button } = await mount({ path: '/r/notes.txt' })
+    expect(document.body.textContent).toContain('first line')
+    expect(button('Download')).toBeTruthy()
+    const edit = button('Edit')
+    expect(edit).toBeTruthy()
+
+    act(() => edit!.click())
+    await settle()
+    const editor = document.body.querySelector('.ws-editor') as HTMLTextAreaElement
+    expect(editor.value).toBe('first line')
+    expect(button('Save')).toBeTruthy()
+    expect(button('Cancel')).toBeTruthy()
+
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!
+      setter.call(editor, 'first line, corrected')
+      editor.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await settle()
+    act(() => button('Save')!.click())
+    await settle()
+
+    expect(state.saves).toHaveLength(1)
+    expect(state.saves[0]).toEqual({ root: '/r', path: '/r/notes.txt', content: 'first line, corrected', expected_mtime: 1 })
+    expect(document.body.querySelector('.ws-editor')).toBeNull()
+    expect(document.body.textContent).toContain('first line, corrected')
+  })
+
+  it('asks before replacing a file that changed on the host meanwhile, then saves over it', async () => {
+    const { button } = await mount({ path: '/r/notes.txt' })
+    state.saveCode = 409
+    act(() => button('Edit')!.click())
+    await settle()
+    act(() => button('Save')!.click())
+    await settle()
+    expect(state.asked[0]).toContain('This file changed on your Hermes host.')
+    expect(state.asked[0]).toContain('Replace it with your changes?')
+    expect(state.saves).toHaveLength(1)
+    expect(state.saves[0].expected_mtime).toBeUndefined()
+  })
+
+  it('keeps the words typed while the save was running, as the Folder keeps them', async () => {
+    state.hold = true
+    const { button } = await mount({ path: '/r/notes.txt' })
+    act(() => button('Edit')!.click())
+    await settle()
+    const type = (text: string) => {
+      const editor = document.body.querySelector('.ws-editor') as HTMLTextAreaElement
+      act(() => {
+        const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!
+        setter.call(editor, text)
+        editor.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+    }
+    act(() => button('Save')!.click())
+    await settle()
+    type('first line, corrected while saving')
+    await settle()
+    act(() => state.release!())
+    await settle()
+
+    expect(state.saves.map(save => save.content)).toEqual(['first line'])
+    const editor = document.body.querySelector('.ws-editor') as HTMLTextAreaElement | null
+    expect(editor).not.toBeNull()
+    expect(editor!.value).toBe('first line, corrected while saving')
+  })
+
+  it('asks before Done while a save is still running, since the words typed after it began are not in it', async () => {
+    state.hold = true
+    const { button, closed } = await mount({ path: '/r/notes.txt' })
+    act(() => button('Edit')!.click())
+    await settle()
+    act(() => button('Save')!.click())
+    await settle()
+    const editor = document.body.querySelector('.ws-editor') as HTMLTextAreaElement
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!
+      setter.call(editor, 'typed after the save began')
+      editor.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await settle()
+    state.answer = false
+    act(() => button('Done')!.click())
+    await settle()
+    expect(state.asked).toEqual(['Discard unsaved changes?'])
+    expect(closed).not.toHaveBeenCalled()
+    act(() => state.release!())
+    await settle()
+  })
+
+  it('asks before Done throws away the words typed here, and keeps the viewer open when told no', async () => {
+    const { button, closed } = await mount({ path: '/r/notes.txt' })
+    act(() => button('Edit')!.click())
+    await settle()
+    const editor = document.body.querySelector('.ws-editor') as HTMLTextAreaElement
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!
+      setter.call(editor, 'half a thought')
+      editor.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await settle()
+    state.answer = false
+    act(() => button('Done')!.click())
+    await settle()
+    expect(state.asked).toEqual(['Discard unsaved changes?'])
+    expect(closed).not.toHaveBeenCalled()
+    expect(document.body.querySelector('.ws-editor')).not.toBeNull()
+
+    state.answer = true
+    act(() => button('Done')!.click())
+    await settle()
+    expect(closed).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves the editor for a profile change, as the text is read again for that profile', async () => {
+    const { button, draw } = await mount({ path: '/r/notes.txt', profile: 'one' })
+    act(() => button('Edit')!.click())
+    await settle()
+    expect(document.body.querySelector('.ws-editor')).not.toBeNull()
+    await draw('two')
+    expect(document.body.querySelector('.ws-editor')).toBeNull()
+    expect(button('Edit')).toBeTruthy()
+  })
+
+  it('offers no Edit when the plugin does not save files, and none for a configuration file', async () => {
+    state.capabilities = []
+    const bare = await mount({ path: '/r/notes.txt' })
+    expect(bare.button('Download')).toBeTruthy()
+    expect(bare.button('Edit')).toBeUndefined()
+
+    state.capabilities = ['workspace-files']
+    const config = await mount({ path: '/r/notes.json' })
+    expect(config.button('Edit')).toBeUndefined()
+  })
+})

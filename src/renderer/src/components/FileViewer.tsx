@@ -1,9 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
 import { gateway } from '../gateway'
 import { isPagePath, stagedViewName, viewedType } from '@shared/viewFileRules'
 import { isPastedTextName, type StagedAttachment } from '../state/attachments'
-import { parsePreview, readTextPath } from '../state/workspace'
+import { changePath, listPath, parseListing, parsePreview, readTextPath } from '../state/workspace'
+import { askPluginStatus, askAgainMs, serves, STATUS_PATH } from '../state/plugin'
+import { WORKSPACE_FILES_CAPABILITY, canEditPath, editRoot, editVersion, isConfiguration } from '../state/artifactEditing'
+import { ask } from '../state/dialogs'
 import { Markdown } from './Markdown'
 import { PageFrame, pageAddress } from './PagePreview'
 import { inSelectMenu } from './Select'
@@ -76,6 +79,62 @@ export function FileViewer({ file, name, onClose }: { file: ViewedFile; name: st
   const kind = staged ? stagedViewerKind(staged) : viewerKind(path)
   const reading = 'reading' in file ? file.reading : null
   const [shown, setShown] = useState<Shown>(null)
+  /**
+   * A file on the host whose words the viewer shows is edited here, as the
+   * Folder's tab edits it (issue 1627): the same plugin save, versioned by
+   * the date its folder listed, so a file that changed on the host meanwhile
+   * asks first. A kept copy, a page, a picture or sound, and a configuration
+   * or environment file stay read-only.
+   */
+  const editHere = !!path && (kind === 'markdown' || kind === 'text') && canEditPath(path) && !isConfiguration(path)
+  const [savesFiles, setSavesFiles] = useState(false)
+  const [draft, setDraft] = useState<string | null>(null)
+  const [version, setVersion] = useState<number | undefined>(undefined)
+  const [saving, setSaving] = useState(false)
+  const savingRef = useRef(false)
+  const [note, setNote] = useState<string | null>(null)
+  const draftRef = useRef(draft)
+  draftRef.current = draft
+  /** One question at a time: a second Escape under an open ask leaves that ask to the dialog's own Escape. */
+  const asking = useRef(false)
+  const askOnce = async (question: string) => {
+    asking.current = true
+    try {
+      return await ask(question)
+    } finally {
+      asking.current = false
+    }
+  }
+  // Whether this profile's plugin saves files (its workspace routes), for the header's Edit.
+  useEffect(() => {
+    if (!editHere) return
+    let live = true
+    let timer = 0
+    // An ask that couldn't tell (a timeout, a restart just after an update) is asked again, as Artifacts' is.
+    const status = profile && profile !== 'default' ? `${STATUS_PATH}?profile=${encodeURIComponent(profile)}` : STATUS_PATH
+    const read = (attempt: number) =>
+      void askPluginStatus(() => gateway.http('GET', status, undefined, 8_000)).then(answer => {
+        if (!live) return
+        if (answer === null && attempt < 2) {
+          timer = window.setTimeout(() => read(attempt + 1), askAgainMs(attempt))
+          return
+        }
+        setSavesFiles(!!answer && serves(answer, [WORKSPACE_FILES_CAPABILITY]))
+      })
+    read(0)
+    return () => {
+      live = false
+      window.clearTimeout(timer)
+    }
+  }, [editHere, profile])
+  // Another file, another profile or another reading of this one: its words, not the last one's edits.
+  useEffect(() => {
+    setDraft(null)
+    setVersion(undefined)
+    setNote(null)
+    savingRef.current = false
+    setSaving(false)
+  }, [path, profile, reading])
   useEffect(() => {
     let live = true
     setShown(null)
@@ -113,19 +172,102 @@ export function FileViewer({ file, name, onClose }: { file: ViewedFile; name: st
       live = false
     }
   }, [path, profile, kind, staged, reading])
+  /** Edit: the version its folder lists, then its whole text read again, the Folder's own save (issue 1627). */
+  const startEdit = async () => {
+    setNote(null)
+    try {
+      const root = editRoot(path)
+      const found = editVersion(path, parseListing(await gateway.http('GET', listPath(root, root, profile))))
+      if (found === undefined) throw new Error(t("This file couldn't be opened for editing."))
+      const preview = parsePreview(await gateway.http('GET', readTextPath(path, profile), undefined, 30_000))
+      if (preview.binary || preview.truncated) throw new Error(t("This file couldn't be opened for editing."))
+      setVersion(found)
+      setShown({ text: preview.text })
+      setDraft(preview.text)
+    } catch (e) {
+      setNote(e instanceof Error && e.message ? e.message : t("This file couldn't be opened for editing."))
+    }
+  }
+  /** Save: over the version editing began from, and (asked first) whatever the host has now when it moved on. */
+  const save = async (replace = false) => {
+    const content = draftRef.current
+    if (content === null || savingRef.current) return
+    savingRef.current = true
+    setSaving(true)
+    setNote(null)
+    const root = editRoot(path)
+    try {
+      const answer = (await gateway.http('POST', changePath('save', profile), {
+        root,
+        path,
+        content,
+        ...(replace || version === undefined ? {} : { expected_mtime: version / 1000 })
+      })) as { entry?: { mtime?: unknown } } | null
+      const dated = typeof answer?.entry?.mtime === 'number' ? answer.entry.mtime * 1000 : undefined
+      setVersion(dated ?? version)
+      setShown({ text: content })
+      // Text typed while the save ran stays as changes on the saved file, as the Folder keeps it.
+      if (draftRef.current === content) setDraft(null)
+    } catch (e) {
+      const text = e instanceof Error ? e.message : String(e)
+      savingRef.current = false
+      setSaving(false)
+      if ((e as { code?: unknown }).code === 409 && (await askOnce(`${text}\n\n${t('Replace it with your changes?')}`))) return save(true)
+      setNote(text)
+      return
+    }
+    savingRef.current = false
+    setSaving(false)
+  }
+  /** Done and Escape, asking first when the words typed here would go. */
+  const close = useCallback(async () => {
+    // An ask is up: Escape belongs to its dialog, which cancels it.
+    if (asking.current) return
+    const typed = draftRef.current
+    const read = shown && 'text' in shown ? shown.text : null
+    // A save already sent carries only the words it captured, so words typed since then still need the question.
+    if (typed !== null && typed !== read && !(await askOnce(t('Discard unsaved changes?')))) return
+    setDraft(null)
+    onClose()
+  }, [shown, onClose])
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !inSelectMenu(event)) {
         event.preventDefault()
         event.stopPropagation()
-        onClose()
+        void close()
       }
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [onClose])
+  }, [close])
   const unplayable = () => setShown({ error: t("Couldn't open this file.") })
   const body = () => {
+    if (draft !== null)
+      return (
+        <textarea
+          className="ws-editor"
+          aria-label={name}
+          value={draft}
+          spellCheck={false}
+          autoFocus
+          onChange={e => setDraft(e.target.value)}
+          onKeyDown={e => {
+            if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+              e.preventDefault()
+              void save()
+            } else if (e.key === 'Tab') {
+              // The Folder editor's Tab: two spaces where the caret is, as code is indented.
+              e.preventDefault()
+              const el = e.currentTarget
+              const { selectionStart, selectionEnd } = el
+              const typed = draftRef.current ?? ''
+              setDraft(`${typed.slice(0, selectionStart)}  ${typed.slice(selectionEnd)}`)
+              requestAnimationFrame(() => el.setSelectionRange(selectionStart + 2, selectionStart + 2))
+            }
+          }}
+        />
+      )
     if (shown === null) return <p className="meta file-viewer-note">{t('Loading…')}</p>
     if ('error' in shown) return <p className="meta file-viewer-note">{shown.error}</p>
     if ('text' in shown)
@@ -170,20 +312,46 @@ export function FileViewer({ file, name, onClose }: { file: ViewedFile; name: st
           <span className="page-preview-name" title={path || name}>
             {name}
           </span>
-          {'path' in file && kind === 'page' ? (
-            <button className="secondary" onClick={() => void openPageInBrowser(path, profile)}>
-              {t('Open in Browser')}
-            </button>
-          ) : null}
-          {'path' in file ? (
-            <button className="secondary" disabled={file.saving} onClick={file.onDownload}>
-              {t('Download')}
-            </button>
-          ) : null}
-          <button className="secondary" onClick={onClose}>
+          {draft !== null ? (
+            <>
+              <button
+                className="secondary"
+                disabled={saving}
+                onClick={() => {
+                  setDraft(null)
+                  setNote(null)
+                }}
+              >
+                {t('Cancel')}
+              </button>
+              <button className="primary" disabled={saving} onClick={() => void save()}>
+                {saving ? t('Saving…') : t('Save')}
+              </button>
+            </>
+          ) : (
+            <>
+              {'path' in file && kind === 'page' ? (
+                <button className="secondary" onClick={() => void openPageInBrowser(path, profile)}>
+                  {t('Open in Browser')}
+                </button>
+              ) : null}
+              {'path' in file ? (
+                <button className="secondary" disabled={file.saving} onClick={file.onDownload}>
+                  {t('Download')}
+                </button>
+              ) : null}
+              {editHere && savesFiles ? (
+                <button className="secondary" onClick={() => void startEdit()}>
+                  {t('Edit')}
+                </button>
+              ) : null}
+            </>
+          )}
+          <button className="secondary" onClick={() => void close()}>
             {t('Done')}
           </button>
         </div>
+        {note ? <p className="meta file-viewer-note">{note}</p> : null}
         {body()}
       </div>
     </OverWindow>
