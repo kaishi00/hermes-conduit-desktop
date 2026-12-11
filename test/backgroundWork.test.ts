@@ -14,7 +14,7 @@ describe('The background work line', () => {
   it('counts each kind still running beside "Working in the background"', () => {
     const line = backgroundWorkLine({ ...none, processes: 1, tasks: [task('a', 'running'), task('b', 'todo'), task('c', 'done')] })
     expect(line.headline).toBe('Working in the background')
-    expect(line.details).toEqual(['Kanban: 2 in progress', 'Processes: 1'])
+    expect(line.details).toEqual(['Kanban · 1 of 3 running', 'Processes: 1'])
     expect(line).toMatchObject({ working: true, blocked: false, settled: false })
   })
 
@@ -28,7 +28,7 @@ describe('The background work line', () => {
   it('waits for its agents once the turn has ended, and counts them while it runs', () => {
     const waiting = backgroundWorkLine({ ...none, agents: 2, tasks: [task('a', 'running')] })
     expect(waiting.headline).toBe('Waiting for 2 background agents')
-    expect(waiting.details).toEqual(['Kanban: 1 in progress'])
+    expect(waiting.details).toEqual(['Kanban · 1 of 1 running'])
     const running = backgroundWorkLine({ ...none, agents: 2, turnRunning: true })
     expect(running.headline).toBe('Working in the background')
     expect(running.details).toEqual(['Agents: 2'])
@@ -41,7 +41,7 @@ describe('The background work line', () => {
     expect(line).toMatchObject({ working: false, blocked: true, settled: false })
     const mixed = backgroundWorkLine({ ...none, tasks: [task('a', 'blocked'), task('b', 'running')] })
     expect(mixed.headline).toBe('Working in the background')
-    expect(mixed.details).toEqual(['Kanban: 1 in progress, 1 blocked'])
+    expect(mixed.details).toEqual(['Kanban · 1 of 2 running · 1 blocked'])
     expect(mixed.blocked).toBe(true)
   })
 
@@ -79,7 +79,7 @@ describe('The background work dock', () => {
     expect(box.querySelectorAll('.background-work-dock')).toHaveLength(1)
     expect(box.querySelector('.plan-toggle canvas.orb[data-state="working"]')).not.toBeNull()
     expect(box.querySelector('.plan-toggle')?.textContent).toContain('Working in the background')
-    expect(box.querySelector('.background-work-details')?.textContent).toBe('Kanban: 1 in progress · Processes: 1')
+    expect(box.querySelector('.background-work-details')?.textContent).toBe('Kanban · 1 of 1 running · Processes: 1')
     expect(box.querySelector('.staged-remove')).toBeNull()
     act(() => (box.querySelector('.plan-toggle') as HTMLElement).click())
     const sections = [...box.querySelectorAll('.agent-section')].map(el => el.textContent)

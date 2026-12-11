@@ -47339,36 +47339,6 @@
     "zh-Hans": "在任务中打开",
     "zh-Hant": "在任務中打開"
   },
-  "Kanban: {count} in progress": {
-    "de": "Kanban: {count} in Arbeit",
-    "es": "Kanban: {count} en curso",
-    "fr": "Kanban : {count} en cours",
-    "id": "Kanban: {count} berjalan",
-    "it": "Kanban: {count} in corso",
-    "ja": "Kanban：{count}件進行中",
-    "ko": "Kanban: {count}개 진행 중",
-    "pl": "Kanban: {count} w toku",
-    "pt-BR": "Kanban: {count} em andamento",
-    "ru": "Kanban: {count} в работе",
-    "tr": "Kanban: {count} sürüyor",
-    "zh-Hans": "Kanban：{count} 个进行中",
-    "zh-Hant": "Kanban：{count} 個進行中"
-  },
-  "Kanban: {count} in progress, {blocked} blocked": {
-    "de": "Kanban: {count} in Arbeit, {blocked} blockiert",
-    "es": "Kanban: {count} en curso, {blocked} bloqueadas",
-    "fr": "Kanban : {count} en cours, {blocked} bloquées",
-    "id": "Kanban: {count} berjalan, {blocked} terhambat",
-    "it": "Kanban: {count} in corso, {blocked} bloccate",
-    "ja": "Kanban：{count}件進行中、{blocked}件ブロック中",
-    "ko": "Kanban: {count}개 진행 중, {blocked}개 차단됨",
-    "pl": "Kanban: {count} w toku, {blocked} zablokowane",
-    "pt-BR": "Kanban: {count} em andamento, {blocked} bloqueadas",
-    "ru": "Kanban: {count} в работе, {blocked} заблокировано",
-    "tr": "Kanban: {count} sürüyor, {blocked} engellendi",
-    "zh-Hans": "Kanban：{count} 个进行中，{blocked} 个受阻",
-    "zh-Hant": "Kanban：{count} 個進行中，{blocked} 個受阻"
-  },
   "Kanban: {count} blocked": {
     "de": "Kanban: {count} blockiert",
     "es": "Kanban: {count} bloqueadas",
@@ -61558,5 +61528,35 @@
     "tr": "Ayarları aç",
     "zh-Hans": "打开设置",
     "zh-Hant": "打開設定"
+  },
+  "Kanban · {running} of {total} running": {
+    "de": "Kanban · {running} von {total} in Ausführung",
+    "es": "Kanban · {running} de {total} en ejecución",
+    "fr": "Kanban · {running} sur {total} en cours d’exécution",
+    "id": "Kanban · {running} dari {total} sedang berjalan",
+    "it": "Kanban · {running} di {total} in esecuzione",
+    "ja": "Kanban · {total} 件中 {running} 件が実行中",
+    "ko": "Kanban · {total}개 중 {running}개 실행 중",
+    "pl": "Kanban · {running} z {total} w toku",
+    "pt-BR": "Kanban · {running} de {total} em andamento",
+    "ru": "Kanban · В работе: {running} из {total}",
+    "tr": "Kanban · {total} karttan {running} tanesi çalışıyor",
+    "zh-Hans": "Kanban · {total} 项中有 {running} 项正在运行",
+    "zh-Hant": "Kanban · {total} 項中有 {running} 項正在執行"
+  },
+  "{count} blocked": {
+    "de": "{count} blockiert",
+    "es": "{count} bloqueadas",
+    "fr": "{count} bloquées",
+    "id": "{count} terhambat",
+    "it": "{count} bloccate",
+    "ja": "{count}件がブロック中",
+    "ko": "{count}개 차단됨",
+    "pl": "{count} zablokowane",
+    "pt-BR": "{count} bloqueadas",
+    "ru": "{count} заблокированы",
+    "tr": "{count} engellendi",
+    "zh-Hans": "{count} 个受阻",
+    "zh-Hant": "{count} 個受阻"
   }
 }
