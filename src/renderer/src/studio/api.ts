@@ -18,6 +18,7 @@ export type Act =
   | { op: 'peaks'; cut: string }
   | { op: 'hold'; t: number }
   | { op: 'showing'; file: string | null }
+  | { op: 'rhythm'; cut?: string }
   | { op: 'reveal' }
   | { op: 'add-clips' }
   | { op: 'music' }

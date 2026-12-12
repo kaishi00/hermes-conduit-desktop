@@ -56,9 +56,12 @@ import {
 } from '../../shared/studio'
 import { compose, frameMap } from './compose'
 import { EditError, applySet, planSound, sceneOps, type FileOf } from './edits'
-import { assemble, clipFrames, conform, contactSheet, frameOf, layout, musicStamp, peaks, probeFrames, probeRate, probeSeconds, type Mix, type SoundClip, type Tools } from './media'
+import { BEAT_SR, findBeats, nearest, type Beats } from './beats'
+import { assemble, clipFrames, conform, contactSheet, decodeMono, frameOf, layout, musicStamp, peaks, probeFrames, probeRate, probeSeconds, type Mix, type SoundClip, type Tools } from './media'
 import { cleanRender, commandKey, commandLine, fill, logTail, renderHash, rendersRange, runCommand, type Run, type Vars } from './commands'
 import { AUDIO_FILE as SOURCE_AUDIO, FOLDS_CASE, VIDEO_FILE, absOf, hasTranscript, listSources, planPath, readCopies, readTranscript, samePath, writeCopies, writeTranscript } from './sources'
+/** The most of a file the beat finder reads at once (seconds): a song whole, a long clip in stretches. */
+export const BEAT_SPAN_S = 600
 
 export const DATA_DIR = '.conduit-studio'
 
@@ -603,7 +606,7 @@ export class Production extends EventEmitter {
           now[i] = { ...now[i], fps: near }
           found = true
         }
-      if (!found) return
+      if (!found || this.closed) return
       this.save()
       void this.rebuild('working').catch(e => this.log('Working Cut failed: ' + (e as Error).message))
       void this.rebuild('approved').catch(e => this.log('Approved Cut failed: ' + (e as Error).message))
@@ -694,6 +697,124 @@ export class Production extends EventEmitter {
       if (existsSync(abs) && (VIDEO_FILE.test(abs) || SOURCE_AUDIO.test(abs))) return abs
     }
     throw new Error(`no source called "${want}"; sources lists them`)
+  }
+
+  // ---- the song's beats and hits, and where the Cut's cuts fall against them
+
+  private beatCache = new Map<string, Promise<Beats>>()
+
+  /**
+   * A song's beats from `from` seconds on, at most BEAT_SPAN_S of it, found once per file version and kept in the
+   * beats folder of `.conduit-studio`; times are seconds into the file. The span keeps a long clip from holding the
+   * main process.
+   */
+  async beatsIn(file: string, from = 0): Promise<Beats> {
+    const st = statSync(file)
+    const key = createHash('sha1').update(`${resolve(file)}|${st.size}|${st.mtimeMs}|${from}|${BEAT_SPAN_S}`).digest('hex').slice(0, 16)
+    let found = this.beatCache.get(key)
+    if (!found) {
+      found = (async () => {
+        const kept = join(this.data, 'beats', key + '.json')
+        try {
+          return JSON.parse(readFileSync(kept, 'utf8')) as Beats
+        } catch {
+          // not found yet
+        }
+        const tools = this.deps.tools()
+        if (!tools) throw new Error('finding beats needs FFmpeg')
+        const found = findBeats(await decodeMono(tools, file, BEAT_SR, { from, seconds: BEAT_SPAN_S }))
+        const at = (ts: number[]) => ts.map(t => +(t + from).toFixed(4))
+        const b: Beats = { ...found, beats: at(found.beats), hits: at(found.hits) }
+        mkdirSync(join(this.data, 'beats'), { recursive: true })
+        writeFileSync(kept, JSON.stringify(b))
+        return b
+      })()
+      found.catch(() => this.beatCache.delete(key))
+      this.beatCache.set(key, found)
+    }
+    return found
+  }
+
+  /**
+   * Beats and hits of the Cut's music (or of a source an agent names, in its own seconds), and for the Cut each
+   * cut between scenes with the beat nearest it, so a cut can be put on the beat by moving a scene's out.
+   */
+  async rhythmView(a: { source?: unknown; from_s?: unknown; to_s?: unknown }, o: { files: boolean }): Promise<Record<string, unknown>> {
+    const num = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? x : undefined)
+    const plan = this.plan()
+    const named = typeof a.source === 'string' && a.source.trim() ? a.source.trim() : null
+    const file = named ? this.sourceFile(named, o.files) : this.musicFile(plan)
+    if (!file) throw new Error('the Cut has no music; name a source to find the beats of a song or clip')
+    const round = (x: number) => +x.toFixed(3)
+    const pulseOf = (b: Beats) => (b.steadiness < 0.2 ? 'no steady pulse: cut on its hits rather than its beats' : undefined)
+    if (named) {
+      const from = Math.max(0, num(a.from_s) ?? 0)
+      const asked = num(a.to_s) ?? Infinity
+      const to = Math.min(asked, from + BEAT_SPAN_S)
+      const b = await this.beatsIn(file, from)
+      const inside = (t: number) => t >= from && t <= to
+      const empty = b.bpm === 0 && b.beats.length === 0 && b.hits.length === 0
+      const notes = empty
+        ? [`nothing to read from ${from} s: the file may end before that`]
+        : [pulseOf(b), asked > to ? `only ${BEAT_SPAN_S / 60} minutes at a time: ask again with from_s ${to}` : undefined].filter(Boolean)
+      return { source: named, bpm: b.bpm, ...(b.alsoBpm ? { also_bpm: b.alsoBpm } : {}), steadiness: b.steadiness, ...(notes.length ? { note: notes.join('; ') } : {}), beats_s: b.beats.filter(inside), hits_s: b.hits.filter(inside) }
+    }
+    const b = await this.beatsIn(file)
+    const fps = this.fps()
+    const cut = this.s.cuts.working
+    const len = cut?.frames ? cut.frames / (cut.fps ?? fps) : Infinity
+    const offset = plan.musicIn ?? 0
+    const from = Math.max(0, num(a.from_s) ?? 0)
+    const to = Math.min(len, num(a.to_s) ?? len)
+    const inCut = (song: number[]) => song.map(t => round(t - offset)).filter(t => t >= from && t <= to)
+    const read = BEAT_SPAN_S - offset
+    const pulse = [pulseOf(b), to > read ? `beats are found in the song's first ${BEAT_SPAN_S / 60} minutes, so none after ${round(read)} s of the Cut` : undefined].filter(Boolean).join('; ') || undefined
+    const beats = inCut(b.beats)
+    const cuts =
+      cut?.items && cut.starts
+        ? cut.items.slice(1).flatMap((it, k) => {
+            const at = cut.starts![k + 1] / (cut.fps ?? fps)
+            if (at < from || at > to) return []
+            const beat = nearest(beats, at)
+            const off = beat === undefined ? undefined : round(beat - at)
+            return [{ before: cut.items[k].id, after: it.id, at_s: round(at), ...(beat !== undefined ? { beat_s: beat, off_s: off, off_frames: Math.round(off! * fps) } : {}) }]
+          })
+        : []
+    return {
+      music: plan.music,
+      musicIn: offset,
+      bpm: b.bpm,
+      ...(b.alsoBpm ? { also_bpm: b.alsoBpm } : {}),
+      steadiness: b.steadiness,
+      ...(pulse ? { note: pulse } : {}),
+      rate: fps,
+      beats_s: beats,
+      hits_s: inCut(b.hits),
+      cuts
+    }
+  }
+
+  /**
+   * The music's beats and hits as frames of one Cut (the Working Cut, the Approved Cut or a pass), counted at the
+   * rate it was assembled at and from the song and cut-in point it was assembled with, for the window's music lane;
+   * none while it has no music or there is no FFmpeg.
+   */
+  async rhythmFrames(cutId?: string): Promise<{ music: string | null; beats: number[]; hits: number[] }> {
+    const plan = this.plan()
+    const c = this.cutById(cutId ?? 'working')
+    // a Cut assembled before it recorded its music was assembled with the plan's
+    const music = c?.music ?? plan.music ?? null
+    const musicIn = c?.musicIn ?? plan.musicIn ?? 0
+    const file = music ? this.musicFile({ ...plan, music }) : null
+    if (!file) return { music, beats: [], hits: [] }
+    try {
+      const b = await this.beatsIn(file)
+      const fps = c?.fps ?? (c?.key ? STUDIO_FPS : this.fps())
+      const at = (song: number[]) => song.map(t => Math.round((t - musicIn) * fps)).filter(f => f >= 0)
+      return { music, beats: at(b.beats), hits: at(b.hits) }
+    } catch {
+      return { music, beats: [], hits: [] }
+    }
   }
 
   // ---- the Board: beats, the shelf pictures they lean on, the scenes that make them
@@ -1180,7 +1301,7 @@ export class Production extends EventEmitter {
     let changed = false
     this.media = this.walk(this.folder).filter(f => VIDEO_FILE.test(f) || SOURCE_AUDIO.test(f))
     void this.probeSources()
-    void this.probeRenders()
+    void this.probeRenders().catch(e => this.log("can't read a render's rate: " + (e as Error).message))
     const plan = this.plan()
     // a new mix saved over the music file is a new Working Cut
     // so does a new take of a sound under it
@@ -1558,6 +1679,7 @@ export class Production extends EventEmitter {
       file: a.file,
       frames: a.frames,
       ...(fps !== STUDIO_FPS ? { fps } : {}),
+      ...(plan.music && this.musicFile(plan) ? { music: plan.music, musicIn: plan.musicIn ?? 0 } : {}),
       starts: a.starts,
       items: out.map(({ file: _f, ...i }) => i),
       missing,
@@ -2127,7 +2249,7 @@ export class Production extends EventEmitter {
         `${cap(this.person)} watches each scene on the Stage and the assembled film in the Cut: the Working Cut shows the newest version of every scene, the Approved Cut what they approved.`,
         `The Cut is a plan of scenes in order, at ${this.fps()} fps (rate changes it; sources gives each clip's own rate, and a Cut at the footage's rate cuts on its exact frames): read it with action=plan. Change one scene with edit=[{ "id", what changes, "after": the scene it follows }] and take scenes out with remove=[ids]; scenes=[...] replaces the whole plan. A scene is { "id", "asset": a shelf clip's slot, "version" (optional), "in_s", "out_s": where it starts and stops in its clip, in seconds (or "in", "out" as the clip's own frames: { "value": 37, "rate": 24 }), "xfade_s": a crossfade from the scene before }; music=a shelf audio slot or null. Studio itself flips, crops, moves (push-ins, drifts, rotation), retimes (speed and ramps, reverse, freeze frames, remaps), shakes, dips to a colour and lays pictures over a scene: a scene's "ops", in order, each number a constant or keys [{ "t": seconds, "v", "ease" }]; change one value with set=[{ "scene", "op": its id, "param", "value" }] and send base_version (the plan's version) so a change made against an older plan is refused. Sounds under the Cut are audio=[{ "asset", "at", "scene", "gain" }]. Change those numbers rather than make a new take. To add a generated shot or footage, publish the file (action=publish, a slot saying what it is for), then put its slot in the plan. A new take is a new version: publish it to the same slot, then point the scene at it. The plan keeps the version it names, so nothing ${this.person} approved is replaced behind their back.`,
         `${cap(this.person)} sends changes on exact frames, often several at once (a batch): call notes when told changes are waiting, or after finishing a task. The answer has pictures of the frames they mean. Treat a batch as one set of decisions, resolve how they interact yourself, never undo anything under "keep", and close each with ack and one line on what you changed; ack answers with the frames as they look now: check them.`,
-        `Find other agents' work with find and copy it here with fetch. sources lists the footage and audio, which stretches the Cut uses and which it leaves out; transcript reads or writes a source's transcript, so ${this.person} can point at lines. board reads or lays out the beats, when ${this.person} wants to plan first. Say what you are doing with status.`,
+        `Find other agents' work with find and copy it here with fetch. sources lists the footage and audio, which stretches the Cut uses and which it leaves out; rhythm gives the music's beats and hits and how far each cut is from a beat; transcript reads or writes a source's transcript, so ${this.person} can point at lines. board reads or lays out the beats, when ${this.person} wants to plan first. Say what you are doing with status.`,
         pins.length ? `Pinned now: ${pins.map(describeAnchor).join('; ')}.` : ''
       ]
         .filter(Boolean)
@@ -2138,7 +2260,7 @@ export class Production extends EventEmitter {
       `A scene shows on the Stage once its page calls the Studio hook: copy it into the project with studio_kit and call attachStudio({ tl, dur, seek }) after the timeline is built.`,
       `A scene made by another tool (Remotion, HyperFrames, Blender, an FFmpeg script, ComfyUI) can name the command that renders it: "render": { "cmd", "args" with {out} where the file goes, and any of {fps} {w} {h} {from} {to} {scene}, "inputs": the files it reads }. Studio runs it in this folder once ${this.person} allows that command line, renders again when an input changes, and shows its log when it fails; use the tool's own renderer this way rather than baking files by hand.`,
       `${cap(this.person)} sends changes, often several at once (a batch): call studio_notes when told changes are waiting, or after finishing a task. Treat a batch as one set of decisions, resolve how they interact yourself, never undo anything under "keep", and close each note with studio_ack and one line on what you changed.`,
-      `Put finished assets on the shelf with studio_publish; find other agents' work with studio_find and copy it into your project with studio_fetch. studio_sources lists the footage and audio and what the Cut leaves out; studio_transcript reads or writes a source's transcript; studio_board reads or lays out the beats, when ${this.person} wants to plan first.`,
+      `Put finished assets on the shelf with studio_publish; find other agents' work with studio_find and copy it into your project with studio_fetch. studio_sources lists the footage and audio and what the Cut leaves out; studio_rhythm gives the music's beats and hits and how far each cut is from a beat; studio_transcript reads or writes a source's transcript; studio_board reads or lays out the beats, when ${this.person} wants to plan first.`,
       pins.length ? `Pinned now: ${pins.map(describeAnchor).join('; ')}.` : ''
     ]
       .filter(Boolean)

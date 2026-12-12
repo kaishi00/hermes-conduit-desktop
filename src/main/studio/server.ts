@@ -255,6 +255,19 @@ export const STUDIO_TOOLS = [
     }
   },
   {
+    name: 'studio_rhythm',
+    description:
+      "The rhythm of the Cut's music, apart from the Board's story beats: the beats and hits of the Cut's music, in seconds into the Cut (the song's own seconds less musicIn), with its tempo, and each cut between scenes in the Working Cut with the beat nearest it: off_s and off_frames say how far the beat is from the cut, so moving the scene before's out by that much puts the cut on the beat (the cuts after it move with it). hits_s are the song's clear accents (drums, stabs), for a cut that should land on one. steadiness, 0 to 1, says how clearly the song keeps a pulse; under about 0.2 cut on hits. also_bpm, when given, is twice or half bpm, which the song counts nearly as well (a fast song felt in half time): for twice, add the midpoints of beats_s; for half, keep every other beat. source finds them in another song or clip instead, in its own seconds. Studio finds them itself, once per file.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        source: { type: 'string', description: 'a song or clip as studio_sources names it, or a shelf slot (default: the Cut\'s music)' },
+        from_s: { type: 'number', description: 'only from here, seconds' },
+        to_s: { type: 'number', description: 'only up to here, seconds' }
+      }
+    }
+  },
+  {
     name: 'studio_sources',
     description:
       "The production's footage and audio: every clip and song in the plan, on the shelf and in the folder, how long each is, a video's own frame rate, which stretches the Cut uses (by scene, or the music) and which it leaves out, and whether it has a transcript. Use it to find a better take or an unused moment, and to read what the person means when a change points at a source. query and kind narrow the list. copies marks files that are the same clip as another (an upscale, a second export): the list then shows only the one kept, with its copies, unless the plan uses a copy.",
@@ -595,6 +608,8 @@ export class StudioServer {
       case 'studio_plan':
         if (['scenes', 'edit', 'remove', 'rate', 'music', 'page', 'musicIn', 'musicGain', 'musicFadeIn', 'musicFadeOut', 'audio', 'set'].some(k => a[k] !== undefined)) p.setPlanFrom(a, { files: !remote, by: p.touch(agent)?.name ?? 'an agent' })
         return p.planView() as unknown as Out
+      case 'studio_rhythm':
+        return (await p.rhythmView(a, { files: !remote })) as unknown as Out
       case 'studio_frames':
         return (await p.framesFor(a)) as unknown as Out
       case 'studio_kit': {

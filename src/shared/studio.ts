@@ -277,6 +277,9 @@ export interface CutState {
   frames?: number
   /** The frame rate it was assembled at (STUDIO_FPS when none): its frames, starts and items count in it. */
   fps?: number
+  /** The music it was assembled with (the plan's slot or path) and where the song was cut in, seconds. */
+  music?: string
+  musicIn?: number
   starts?: number[]
   items: CutItem[]
   missing: string[]

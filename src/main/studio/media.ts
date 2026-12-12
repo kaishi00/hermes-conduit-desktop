@@ -64,6 +64,15 @@ function capture(cmd: string, args: string[]): Promise<Buffer> {
   })
 }
 
+/** A file's sound as mono 32-bit float samples at the rate given. */
+export async function decodeMono(tools: Tools, file: string, rate: number, span?: { from: number; seconds: number }): Promise<Float32Array> {
+  const window = span ? ['-ss', String(span.from), '-t', String(span.seconds)] : []
+  const b = await capture(tools.ffmpeg, ['-hide_banner', '-loglevel', 'error', ...window, '-i', file, '-vn', '-ac', '1', '-ar', String(rate), '-f', 'f32le', '-'])
+  const out = new Float32Array(b.length >> 2)
+  for (let i = 0; i < out.length; i++) out[i] = b.readFloatLE(i * 4)
+  return out
+}
+
 /** How many video frames a file has (counted, not estimated). */
 export async function probeFrames(tools: Tools, file: string): Promise<number> {
   const out = await capture(tools.ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-count_packets', '-show_entries', 'stream=nb_read_packets', '-of', 'csv=p=0', file])

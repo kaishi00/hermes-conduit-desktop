@@ -272,6 +272,43 @@ describe('clip scenes', () => {
     expect(n.scene_ranges[1].clip_from_s).toBe(+(n.scene_ranges[1].from_frame / 30).toFixed(3))
   }, 30_000)
 
+  it.skipIf(!hasFfmpeg)('finds the music\'s beats once, and says how far each cut is from the nearest one', async () => {
+    const folder = tmp()
+    const { p } = production(folder, { tools: true })
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=s=320x180:r=24', '-t', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(folder, 'a.mp4')])
+    // a click every half second (120 BPM), starting a quarter second in
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', "aevalsrc='if(gte(t,0.25)*lt(mod(t-0.25,0.5),0.02),sin(2*PI*900*t)*exp(-mod(t-0.25,0.5)*200),0)':s=44100:d=8", '-y', join(folder, 'click.wav')])
+    p.setPlanFrom({ rate: 24, scenes: [{ id: 'a', file: 'a.mp4', out_s: 1.3 }, { id: 'b', file: 'a.mp4', in_s: 0.2, out_s: 1.6 }], music: 'click.wav', musicIn: 0.25 }, { files: true, by: 'Tester' })
+    for (let i = 0; i < 300 && p.view('', null).cuts.working?.items.length !== 2; i++) await new Promise(r => setTimeout(r, 100))
+    const r = (await p.rhythmView({}, { files: true })) as { bpm: number; steadiness: number; beats_s: number[]; cuts: { before: string; after: string; at_s: number; beat_s: number; off_s: number; off_frames: number }[] }
+    expect(Math.abs(r.bpm - 120)).toBeLessThan(1.5)
+    expect(r.steadiness).toBeGreaterThan(0.3)
+    // the song is cut in at its first click, so the Cut's beats fall on its half seconds
+    for (const t of r.beats_s) expect(Math.abs(t - Math.round(t * 2) / 2)).toBeLessThan(0.03)
+    expect(r.cuts).toHaveLength(1)
+    expect(r.cuts[0]).toMatchObject({ before: 'a', after: 'b' })
+    expect(r.cuts[0].at_s).toBeCloseTo(1.292, 2)
+    expect(Math.abs(r.cuts[0].beat_s - 1.5)).toBeLessThan(0.03)
+    expect(r.cuts[0].off_frames).toBe(Math.round(r.cuts[0].off_s * 24))
+    // found once: kept in the production's beats folder
+    expect(readdirSync(join(folder, '.conduit-studio', 'beats'))).toHaveLength(1)
+    const own = (await p.rhythmView({ source: 'click.wav', to_s: 2 }, { files: true })) as { beats_s: number[] }
+    expect(own.beats_s[0]).toBeCloseTo(0.25, 1)
+    // a stretch further in reads from there, in the file's own seconds
+    const later = (await p.rhythmView({ source: 'click.wav', from_s: 4, to_s: 7 }, { files: true })) as { beats_s: number[] }
+    expect(later.beats_s[0]).toBeGreaterThanOrEqual(4)
+    for (const t of later.beats_s) expect(Math.abs(t - 0.25 - Math.round((t - 0.25) * 2) / 2)).toBeLessThan(0.03)
+    const lane = await p.rhythmFrames()
+    expect(lane.beats.slice(0, 2).map(f => Math.round(f / 12))).toEqual([0, 1])
+    // a pass keeps its own rate and cut-in: after the plan moves to 30 fps its beats still count at 24
+    const pass = p.savePass('at 24')!
+    p.setPlanFrom({ rate: 30, scenes: [{ id: 'a', file: 'a.mp4', out_s: 1.3 }, { id: 'b', file: 'a.mp4', in_s: 0.2, out_s: 1.6 }], music: 'click.wav', musicIn: 0.25 }, { files: true, by: 'Tester' })
+    for (let i = 0; i < 300 && p.view('', null).cuts.working?.fps !== 30; i++) await new Promise(r => setTimeout(r, 100))
+    expect((await p.rhythmFrames(pass.id)).beats.slice(0, 2).map(f => Math.round(f / 12))).toEqual([0, 1])
+    expect((await p.rhythmFrames('working')).beats.slice(0, 2).map(f => Math.round(f / 15))).toEqual([0, 1])
+    await expect(p.rhythmView({ source: 'nope.wav' }, { files: true })).rejects.toThrow(/no source/)
+  }, 60_000)
+
   it.skipIf(!hasFfmpeg)('makes a scene with operations, a still and the sounds under the Cut, and a changed value reuses the scene’s picture', async () => {
     const folder = tmp()
     const { p } = production(folder, { tools: true })

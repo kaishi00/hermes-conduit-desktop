@@ -38,6 +38,8 @@ export function Cut({ v, to, detail, focus, onStage }: { v: StudioView; to: stri
   const [text, setText] = useState('')
   const [hint, setHint] = useState('')
   const [peaks, setPeaks] = useState<{ key: string; data: number[] } | null>(null)
+  // the music's beats and hits as Cut frames: ticks on the music lane, and where a range snaps to
+  const [rhythm, setRhythm] = useState<{ key: string; beats: number[]; hits: number[] } | null>(null)
   const [stripPx, setStripPx] = useState(800)
   const stripRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -103,6 +105,20 @@ export function Cut({ v, to, detail, focus, onStage }: { v: StudioView; to: stri
       .act(v.id, { op: 'peaks', cut: pick })
       .then(r => setPeaks({ key, data: (r.ok as number[]) ?? [] }))
   }, [c?.key, live?.key, pick, peaks?.key, v.id])
+  // the beats of the Cut shown, in its own frames: its key changes with its song, cut-in point and rate, and like
+  // the loudness above it waits for Load while a newer Working Cut is offered
+  const rhythmKey = c?.key ?? ''
+  useEffect(() => {
+    if (!c?.key || rhythm?.key === c.key || c.key !== live?.key) return
+    const key = c.key
+    void host()
+      .act(v.id, { op: 'rhythm', cut: pick })
+      .then(r => {
+        const got = r.ok as { beats?: number[]; hits?: number[] } | null
+        setRhythm({ key, beats: got?.beats ?? [], hits: got?.hits ?? [] })
+      })
+  }, [c?.key, live?.key, pick, rhythm?.key, v.id])
+  const marks_ = rhythm?.key === rhythmKey ? rhythm : null
 
   useEffect(() => {
     const cv = canvas.current
@@ -127,12 +143,20 @@ export function Cut({ v, to, detail, focus, onStage }: { v: StudioView; to: stri
         const h = Math.max(1, m * (H - 6))
         g.fillRect(x, (H - h) / 2, 1, h)
       }
+      // beats as faint lines across the lane, hits as short marks along its top
+      if (marks_ && total > 1) {
+        g.globalAlpha = 0.35
+        for (const f of marks_.beats) if (f < total) g.fillRect(Math.round((f / total) * W), 0, 1, H)
+        g.globalAlpha = 0.9
+        for (const f of marks_.hits) if (f < total) g.fillRect(Math.round((f / total) * W) - 1, 0, 3, 4)
+        g.globalAlpha = 1
+      }
     }
     draw()
     const ro = new ResizeObserver(draw)
     ro.observe(cv)
     return () => ro.disconnect()
-  }, [peaks, c?.key])
+  }, [peaks, c?.key, marks_, total])
 
   const fr = () => Math.round((a.current?.currentTime ?? 0) * fps + 1e-3)
   const seekTo = (f: number) => {
@@ -143,6 +167,15 @@ export function Cut({ v, to, detail, focus, onStage }: { v: StudioView; to: stri
   const frameAt = (el: HTMLElement, x: number) => {
     const r = el.getBoundingClientRect()
     return Math.max(0, Math.min(total - 1, Math.round(((x - r.left) / r.width) * total)))
+  }
+  // a range's ends snap to a beat or hit within a few pixels; Alt held leaves them where the pointer is
+  const snapAt = (el: HTMLElement, x: number, free: boolean) => {
+    const f = frameAt(el, x)
+    if (free || !marks_) return f
+    const reach = (6 / Math.max(1, el.getBoundingClientRect().width)) * total
+    let best: number | null = null
+    for (const m of [...marks_.beats, ...marks_.hits]) if (Math.abs(m - f) <= reach && (best === null || Math.abs(m - f) < Math.abs(best - f))) best = m
+    return best === null ? f : Math.max(0, Math.min(total - 1, best))
   }
 
   // the comparison follows by scene: same scene, same frame within it, even when lengths differ
@@ -311,19 +344,21 @@ export function Cut({ v, to, detail, focus, onStage }: { v: StudioView; to: stri
             a.current?.pause()
             const f = frameAt(e.currentTarget, e.clientX)
             if (e.shiftKey) {
-              dragFrom.current = f
-              setRng({ a: f, b: f, track: 'picture' })
-            } else {
-              scrubbing.current = true
-              seekTo(f)
+              const at = snapAt(e.currentTarget, e.clientX, e.altKey)
+              dragFrom.current = at
+              setRng({ a: at, b: at, track: 'picture' })
+              return
             }
+            scrubbing.current = true
+            seekTo(f)
           }}
           onPointerMove={e => {
             const f = frameAt(e.currentTarget, e.clientX)
             if (scrubbing.current) seekTo(f)
             else if (dragFrom.current != null) {
-              setRng({ a: Math.min(dragFrom.current, f), b: Math.max(dragFrom.current, f), track: 'picture' })
-              seekTo(f)
+              const at = snapAt(e.currentTarget, e.clientX, e.altKey)
+              setRng({ a: Math.min(dragFrom.current, at), b: Math.max(dragFrom.current, at), track: 'picture' })
+              seekTo(at)
             }
           }}
           onPointerUp={() => {
@@ -393,14 +428,14 @@ export function Cut({ v, to, detail, focus, onStage }: { v: StudioView; to: stri
           onPointerDown={e => {
             e.currentTarget.setPointerCapture(e.pointerId)
             a.current?.pause()
-            const f = frameAt(e.currentTarget, e.clientX)
+            const f = snapAt(e.currentTarget, e.clientX, e.altKey)
             dragFrom.current = f
             setRng({ a: f, b: f, track: 'music' })
             seekTo(f)
           }}
           onPointerMove={e => {
             if (dragFrom.current == null) return
-            const f = frameAt(e.currentTarget, e.clientX)
+            const f = snapAt(e.currentTarget, e.clientX, e.altKey)
             setRng({ a: Math.min(dragFrom.current, f), b: Math.max(dragFrom.current, f), track: 'music' })
           }}
           onPointerUp={() => {
@@ -415,7 +450,7 @@ export function Cut({ v, to, detail, focus, onStage }: { v: StudioView; to: stri
           }}
         >
           <canvas ref={canvas} />
-          <span className="lab">{v.plan.music ? t('Music · drag to select a range') : t('No music in the Cut yet')}</span>
+          <span className="lab">{v.plan.music ? t('Music · drag to select a range (snaps to beats; Alt to place freely)') : t('No music in the Cut yet')}</span>
           {marks
             .filter(m => m.track === 'music')
             .map(m => (

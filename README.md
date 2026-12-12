@@ -83,8 +83,12 @@ regenerated clip, within a second; pause on a frame, click a thing or drag
 around a region, and say what should change. The **Cut** is the whole film,
 rendered by Studio from each saved version: the Working Cut (newest of every
 scene), the Approved Cut and passes you save to compare. Mark a range on the
-Cut or the music, pin what must stay as it is, or park a moment to look at
-later. Changes gather in **Your changes** and go to the agent together, as
+Cut or the music (its beats show on the music lane, and a range snaps to
+them; hold Alt to place it freely), pin what must stay as it is, or park a
+moment to look at later. Studio flips, crops, moves, retimes, shakes and
+dips a scene and lays pictures over it itself, so agents change numbers in
+the plan rather than make a clip again, and it mixes sounds under the Cut
+with the music. Changes gather in **Your changes** and go to the agent together, as
 one set it works out as a whole, or one at a time with Send now. Agents put
 finished pictures, clips and sounds on the production's **shelf**, and a
 newer version never replaces one you approved.
