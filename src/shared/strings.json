@@ -65534,6 +65534,21 @@
     "zh-Hans": "{scene}，尚未进入影片",
     "zh-Hant": "{scene}，尚未進入影片"
   },
+  "{scene}, under {beat}": {
+    "de": "{scene}, unter {beat}",
+    "es": "{scene}, en {beat}",
+    "fr": "{scene}, sous {beat}",
+    "id": "{scene}, di bawah {beat}",
+    "it": "{scene}, sotto {beat}",
+    "ja": "{scene}（{beat} に含まれます）",
+    "ko": "{scene}, {beat}에 있음",
+    "pl": "{scene}, pod {beat}",
+    "pt-BR": "{scene}, em {beat}",
+    "ru": "{scene}, в «{beat}»",
+    "tr": "{scene}, {beat} altında",
+    "zh-Hans": "{scene}，在 {beat} 中",
+    "zh-Hant": "{scene}，在 {beat} 中"
+  },
   "A production is a folder: the footage or the scene project your agents build the video in. You watch what they make on the Stage as they make it, and tell them what you want on exact frames.": {
     "de": "Eine Produktion ist ein Ordner: das Filmmaterial oder das Szenenprojekt, in dem deine Agenten das Video bauen. Auf der Bühne siehst du, was sie machen, während sie es machen, und sagst ihnen auf genauen Frames, was du willst.",
     "es": "Una producción es una carpeta: el metraje o el proyecto de escenas con el que tus agentes construyen el video. En el Escenario ves lo que hacen mientras lo hacen y les dices lo que quieres en fotogramas exactos.",

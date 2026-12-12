@@ -140,7 +140,10 @@ export function Home({ onOpen, onAgents, tip }: { onOpen: (id: string) => void; 
                     onClick={e => {
                       e.stopPropagation()
                       posters.delete(p.id)
-                      void host().forget(p.id).then(load)
+                      // again once it's gone: a poster still on its way would put it back
+                      void host()
+                        .forget(p.id)
+                        .then(() => (posters.delete(p.id), load()))
                     }}
                   >
                     <Ic n="x" s={14} />

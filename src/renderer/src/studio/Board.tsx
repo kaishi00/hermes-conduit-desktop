@@ -60,6 +60,12 @@ export function Board({ v, to, onScene }: { v: StudioView; to?: string; onScene:
   }
   const pick = (id: string) => setPicked(picked === id ? null : id)
   const shelfOf = (slot: string) => slotVersion(v.shelf.filter(x => x.slot === slot))
+  // a beat with no shots: its scene isn't in the film yet, or an earlier beat that names it shows it
+  const planned = (scene: string | undefined) => {
+    if (!scene) return t('not made yet')
+    const under = rows.find(x => x.beat?.scene === scene && x.shots.length)?.beat
+    return under ? t('{scene}, under {beat}', { scene, beat: under.title }) : t('{scene}, not in the film yet', { scene })
+  }
 
   return (
     <section className="board studio-view">
@@ -154,7 +160,7 @@ export function Board({ v, to, onScene }: { v: StudioView; to?: string; onScene:
                     {!r.shots.length ? (
                       <div className="b-shot planned">
                         {refs.length ? <img src={studioFileUrl(v, refs[0]!.file) ?? ''} alt="" /> : null}
-                        <span className="b-plan">{r.beat?.scene ? t('{scene}, not in the film yet', { scene: r.beat.scene }) : t('not made yet')}</span>
+                        <span className="b-plan">{planned(r.beat?.scene)}</span>
                       </div>
                     ) : null}
                   </div>
