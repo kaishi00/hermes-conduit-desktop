@@ -415,16 +415,21 @@ function ApproveCut({ v, shown }: { v: StudioView; shown: CutState | undefined }
 function SceneSetup({ v }: { v: StudioView }) {
   const [url, setUrl] = useState(v.page)
   const music = v.plan.music
+  // the page is only for scenes made in code: a production of clips has no use for it
+  const inCode = !v.plan.scenes.length || v.plan.scenes.some(s => !s.file)
   return (
     <div className="setup">
       <p>{t('A scene is a page your agent serves (a dev server such as Vite), or a video clip: footage or a generated shot. Ask your agent to join Conduit Studio and it sets up the scenes, or add clips yourself.')}</p>
-      <div className="row">
-        <span className="dim">{t('Scene page address')}</span>
-        <input className="grow" value={url} onChange={e => setUrl(e.target.value)} onKeyDown={e => e.key === 'Enter' && void host().act(v.id, { op: 'configure', sceneUrl: url })} />
-        <button className="on" disabled={url === v.page} onClick={() => void host().act(v.id, { op: 'configure', sceneUrl: url })}>
-          {t('Save')}
-        </button>
-      </div>
+      {!inCode ? <p className="dim">{t('Every shot here is a clip, so no scene page is needed.')}</p> : null}
+      {inCode ? (
+        <div className="row">
+          <span className="dim">{t('Scene page address')}</span>
+          <input className="grow" value={url} onChange={e => setUrl(e.target.value)} onKeyDown={e => e.key === 'Enter' && void host().act(v.id, { op: 'configure', sceneUrl: url })} />
+          <button className="on" disabled={url === v.page} onClick={() => void host().act(v.id, { op: 'configure', sceneUrl: url })}>
+            {t('Save')}
+          </button>
+        </div>
+      ) : null}
       <div className="row">
         <button onClick={() => void host().act(v.id, { op: 'add-clips' })}>{t('Add clips…')}</button>
         <button onClick={() => void host().act(v.id, { op: 'music' })}>{music ? t('Music: {name}', { name: music.split(/[\\/]/).pop() ?? music }) : t('Music…')}</button>

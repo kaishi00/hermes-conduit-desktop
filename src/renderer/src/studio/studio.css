@@ -943,6 +943,22 @@ button.ghost.pressed {
   flex-wrap: wrap;
   min-height: 44px;
 }
+/* the transport sits under the middle of the picture, where the eye already is */
+.bar.three {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+}
+.bar-l,
+.bar-r {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.bar-r {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
 .seg {
   display: flex;
   gap: 2px;
@@ -2401,7 +2417,7 @@ button.link-inline {
   cursor: crosshair;
   touch-action: none;
 }
-.marks svg {
+.marks > svg {
   position: absolute;
   inset: 0;
   width: 100%;

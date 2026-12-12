@@ -311,7 +311,8 @@ export class Production extends EventEmitter {
     try {
       // answers to render commands are never read from the folder (a folder from someone else could carry them)
       const { commands: _c, ...kept } = JSON.parse(readFileSync(f, 'utf8')) as State & { commands?: unknown }
-      return { ...fresh, ...kept }
+      // a page saved as the text "null" (an agent's null sent as a string, before plans refused it) is no page
+      return { ...fresh, ...kept, sceneUrl: pageOf(kept.sceneUrl) ?? fresh.sceneUrl }
     } catch {
       return fresh
     }
@@ -1231,9 +1232,10 @@ export class Production extends EventEmitter {
 
   configure(o: { title?: string; sceneUrl?: string }): void {
     if (o.title) this.s.title = o.title
-    if (o.sceneUrl) {
-      this.s.sceneUrl = o.sceneUrl
-      this.s.stage.scene = sceneOf(o.sceneUrl) ?? this.s.stage.scene
+    const page = pageOf(o.sceneUrl)
+    if (page) {
+      this.s.sceneUrl = page
+      this.s.stage.scene = sceneOf(page) ?? this.s.stage.scene
     }
     this.rescan()
     this.push()
