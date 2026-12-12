@@ -203,7 +203,13 @@ export function Stage({ v, to, focus }: { v: StudioView; to: string | undefined;
     <section className="studio-view">
       <div className="stage-wrap" ref={wrap}>
         <div className="stage" style={{ width: size.w * scale, height: size.h * scale }}>
-          <iframe ref={frame} src={v.sceneUrl} title={t('Stage@@studio')} style={{ width: size.w, height: size.h, transform: `scale(${scale})` }} />
+          {/* hidden until the page says it's ready: a dev server that isn't running shows Chromium's white error page */}
+          <iframe
+            ref={frame}
+            src={v.sceneUrl}
+            title={t('Stage@@studio')}
+            style={{ width: size.w, height: size.h, transform: `scale(${scale})`, visibility: readyAt || broken ? 'visible' : 'hidden' }}
+          />
           {mode === 'hold' && held?.url ? <img className="held" src={held.url} alt="" /> : null}
           {mode === 'hold' ? (
             <div
@@ -251,7 +257,12 @@ export function Stage({ v, to, focus }: { v: StudioView; to: string | undefined;
               {t('Newer version on the Stage · Go live')}
             </button>
           ) : null}
-          {!readyAt && !broken ? <div className="stage-wait">{t('Waiting for the scene page at {url}', { url: v.sceneUrl })}</div> : null}
+          {!readyAt && !broken ? (
+            <div className="stage-wait">
+              <strong>{t('Waiting for the scene page at {url}', { url: v.sceneUrl })}</strong>
+              <span>{t('Nothing answers there yet. The agent writing the scenes starts its dev server; ask it to if this stays.')}</span>
+            </div>
+          ) : null}
         </div>
       </div>
       <div className="bar">

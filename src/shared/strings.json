@@ -60944,6 +60944,21 @@
     "zh-Hans": "正在等待 {url} 的场景页面",
     "zh-Hant": "正在等待 {url} 的場景頁面"
   },
+  "Nothing answers there yet. The agent writing the scenes starts its dev server; ask it to if this stays.": {
+    "de": "Dort antwortet noch nichts. Der Agent, der die Szenen schreibt, startet seinen Entwicklungsserver; bitte ihn darum, wenn das so bleibt.",
+    "es": "Ahí todavía no responde nada. El agente que escribe las escenas inicia su servidor de desarrollo; pídeselo si esto sigue así.",
+    "fr": "Rien ne répond encore à cette adresse. L’agent qui écrit les scènes lance son serveur de développement ; demandez-le-lui si cela dure.",
+    "id": "Belum ada yang menjawab di sana. Agen yang menulis adegan menjalankan server pengembangannya; minta ia melakukannya jika ini berlanjut.",
+    "it": "Lì non risponde ancora nulla. L’agente che scrive le scene avvia il suo server di sviluppo; chiediglielo se resta così.",
+    "ja": "まだ応答がありません。シーンを書いているエージェントが開発サーバーを起動します。このままなら依頼してください。",
+    "ko": "아직 응답이 없습니다. 장면을 작성하는 에이전트가 개발 서버를 시작합니다. 계속 이 상태라면 요청하세요.",
+    "pl": "Nic tam jeszcze nie odpowiada. Agent piszący sceny uruchamia swój serwer deweloperski; poproś go o to, jeśli tak zostanie.",
+    "pt-BR": "Nada responde lá ainda. O agente que escreve as cenas inicia o servidor de desenvolvimento; peça a ele se continuar assim.",
+    "ru": "Там пока ничего не отвечает. Агент, который пишет сцены, запускает свой сервер разработки; попросите его, если так и останется.",
+    "tr": "Orada henüz hiçbir şey yanıt vermiyor. Sahneleri yazan ajan geliştirme sunucusunu başlatır; böyle kalırsa ondan isteyin.",
+    "zh-Hans": "那里还没有响应。编写场景的智能体会启动它的开发服务器；如果一直这样，请让它启动。",
+    "zh-Hant": "那裡還沒有回應。撰寫場景的智慧體會啟動它的開發伺服器；如果一直這樣，請讓它啟動。"
+  },
   "Scene on the Stage": {
     "de": "Szene auf der Bühne",
     "es": "Escena en el escenario",

@@ -193,6 +193,8 @@ export class Production extends EventEmitter {
   private media: string[] = []
   private probing: Promise<void> | null = null
   private probingRenders: Promise<void> | null = null
+  /** The scenes the plan listed when it last changed (null until the production first reads it). */
+  private planIds: Set<string> | null = null
   /** Render files whose rate FFprobe couldn't tell: not asked again while this production is open. */
   private rateUnknown = new Set<string>()
 
@@ -352,6 +354,17 @@ export class Production extends EventEmitter {
   /** The plan changed (here, or an agent edited cut.json): follow its page, render what it lists, reassemble. */
   private planChanged(): void {
     const plan = this.plan()
+    const ids = new Set(plan.scenes.map(x => x.id))
+    // the Stage leaves a scene the plan dropped (an agent renaming its scenes, say) for the plan's first: left there it
+    // reads as a scene written in code, renders against the scene page at every save and shows a page nothing serves.
+    // A scene shown before it's added to the plan stays until the production is opened again
+    const st = this.s.stage.scene
+    if (st && plan.scenes[0] && !ids.has(st) && (!this.planIds || this.planIds.has(st))) {
+      this.s.stage.scene = plan.scenes[0].id
+      if (!this.isClip(plan.scenes[0].id)) this.s.sceneUrl = this.sceneUrl(plan.scenes[0].id)
+      this.log(`the Stage moved to ${plan.scenes[0].id}: ${st} isn't in the plan`)
+    }
+    this.planIds = ids
     if (plan.page && plan.page !== this.pageOf(this.s.sceneUrl)) {
       const first = this.s.stage.scene ?? plan.scenes[0]?.id ?? null
       this.s.sceneUrl = plan.page

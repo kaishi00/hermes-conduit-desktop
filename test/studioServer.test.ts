@@ -154,6 +154,19 @@ describe('changes are collected and sent together', () => {
     expect(pokes.at(-1)?.agent).toBe(next.id)
   })
 
+  it('moves the Stage off a scene the plan dropped, and keeps a scene shown before it is added', () => {
+    const { p } = production()
+    p.setPlanFrom({ page: 'http://127.0.0.1:5173/', scenes: [{ id: 'clip2_1_prob4' }] }, { files: true, by: 'Tester' })
+    expect(p.view('', null).stageScene).toBe('clip2_1_prob4')
+    // an agent renames its scenes: the Stage follows the plan rather than a scene nothing lists
+    p.setPlanFrom({ page: 'http://127.0.0.1:5173/', scenes: [{ id: 'c01' }, { id: 'c02' }] }, { files: true, by: 'Tester' })
+    expect(p.view('', null).stageScene).toBe('c01')
+    // a scene shown on the Stage before it is in the plan stays while the plan changes around it
+    p.setStage({ scene: 'draft' })
+    p.setPlanFrom({ page: 'http://127.0.0.1:5173/', scenes: [{ id: 'c01' }, { id: 'c03' }] }, { files: true, by: 'Tester' })
+    expect(p.view('', null).stageScene).toBe('draft')
+  })
+
   it('closes a note once and answers with the frames as they look now', async () => {
     const { p } = production()
     p.setStage({ scene: 'intro', dur: 5 })
