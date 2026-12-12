@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
 import { t } from '@shared/i18n'
-import { gateway } from '../gateway'
 import { scoped } from '../state/capabilities'
 import { isDirty, parseFields, planSave, type PluginSettingField } from '../state/pluginSettings'
 import { Select } from './Select'
@@ -17,11 +16,16 @@ export function PluginSettingsForm({
   pluginKey,
   row,
   profile,
+  rpc,
+  http,
   onSaved
 }: {
   pluginKey: string
   row: unknown
   profile: string
+  /** The tab's calls, pinned to the dashboard it was drawn for: a save after a switch is refused, not sent to the one now shown. */
+  rpc: (method: string, params: Record<string, unknown>) => Promise<unknown>
+  http: (method: 'PUT', path: string, body: unknown) => Promise<unknown>
   onSaved: () => void
 }) {
   const [fields, setFields] = useState<PluginSettingField[]>(() => parseFields(row))
@@ -51,11 +55,11 @@ export function PluginSettingsForm({
     const written: string[] = []
     try {
       for (const [key, v] of Object.entries(plan.secrets).sort(([a], [b]) => a.localeCompare(b))) {
-        await gateway.http('PUT', scoped('/api/env', profile), { key, value: v, profile })
+        await http('PUT', scoped('/api/env', profile), { key, value: v, profile })
         written.push(key)
       }
       if (Object.keys(plan.values).length) {
-        const answer = (await gateway.rpc('plugins.manage', { action: 'settings', key: pluginKey, values: plan.values, profile })) as Record<string, unknown>
+        const answer = (await rpc('plugins.manage', { action: 'settings', key: pluginKey, values: plan.values, profile })) as Record<string, unknown>
         if (answer?.ok !== true) throw new Error(typeof answer?.error === 'string' && answer.error ? answer.error : t('Hermes refused the settings.'))
         if (answer.plugin) setFields(parseFields(answer.plugin))
       }

@@ -62,6 +62,9 @@ beforeEach(() => {
         return { ok: false, error: 'That Hermes is no longer shown.' }
       }
       rpcs.push({ host: shown, method })
+      // Hermes' own plugin list: plugin-on-a has a setting, so its row draws the settings form.
+      if (method === 'plugins.manage' && action === 'list')
+        return { ok: true, result: { plugins: [{ name: 'plugin-on-a', key: 'plugin-on-a', settings_schema: [{ key: 'city', type: 'string', value: 'Paris' }] }] } }
       if (change) {
         const path = `plugins.manage ${String(action)} ${String(params?.name ?? params?.key ?? params?.catalog_name)}`
         pins.push({ method: 'RPC', path, host: pinnedHost ?? shown })
@@ -310,6 +313,31 @@ describe('Plugins tab destructive asks across a shown-dashboard switch (desktop#
       act(() => byText('button.primary', 'OK').click())
       await settle()
       act(() => dialogs.unmount())
+    } finally {
+      act(() => root.unmount())
+    }
+  })
+
+  it("a plugin's settings saved after main changed dashboards are refused, not written to the one now shown", async () => {
+    localStorage.setItem('conduit.capabilities.tab', 'plugins')
+    const { draw, root } = await open()
+    try {
+      draw(HOST_A)
+      await settle()
+      act(() => rowButton('plugin-on-a').click())
+      await settle()
+      const city = document.querySelector<HTMLInputElement>('.plugin-setting input[type="text"]')!
+      const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+      act(() => {
+        setValue.call(city, 'Rome')
+        city.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      // Main has switched; the window has not drawn the switch yet, so this page is still A's.
+      shown = HOST_B
+      act(() => byText('button.secondary', 'Save Settings').click())
+      await settle()
+      expect(refused).toContain('RPC plugins.manage settings')
+      expect(pluginWrites()).toEqual([])
     } finally {
       act(() => root.unmount())
     }

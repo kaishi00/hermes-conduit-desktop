@@ -66,6 +66,11 @@ describe('plugins', () => {
     expect(sourceEntry(installed, catalog)?.name).toBe('v')
   })
 
+  it("names a plugin by its folder on a Windows host's path too", () => {
+    const [plugin] = parseInstalled({ plugins: [{ name: 'claude_sdk', source: 'user', path: 'C:\\h\\profiles\\nahida\\plugins\\claude-sdk' }] })
+    expect(plugin!.folder).toBe('claude-sdk')
+  })
+
   it('reads install and update answers', () => {
     const entry = parseCatalog({ entries: [{ name: 'x', title: 'X' }] })[0]
     expect(parseInstall({ missing_env: ['A', { name: 'B' }], restart_required: true }, entry)).toEqual({ name: 'X', missingEnv: ['A', 'B'], restart: true })

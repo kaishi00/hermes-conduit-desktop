@@ -97,7 +97,8 @@ export function parseInstalled(response: unknown): InstalledPlugin[] {
           status: str(r.runtime_status) || 'inactive',
           canRemove,
           canUpdate: canRemove || r.can_update_git === true,
-          folder: path.split('/').filter(Boolean).pop() ?? name,
+          // A Windows host's path has backslashes.
+          folder: path.split(/[\\/]/).filter(Boolean).pop() ?? name,
           authCommand: r.auth_required === true ? str(r.auth_command) || undefined : undefined
         }
       ]

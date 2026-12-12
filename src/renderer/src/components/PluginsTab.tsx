@@ -181,15 +181,26 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
   const latestLoad = useRef(load)
   latestLoad.current = load
 
+  // The catalog drawn now, and the bot on screen now, for answers that land after a switch.
+  const catalogShown = useRef(catalog)
+  catalogShown.current = catalog
+  const shownProfile = useRef(profile)
+  shownProfile.current = profile
+
   useEffect(() => {
-    // What the tab listed last time on this dashboard and profile, until Hermes answers again.
+    // What the tab listed last time on this dashboard and profile, until Hermes answers again. The
+    // last bot's own list, outcome and busy row go: they'd stand in for this one's until it answers.
     setInstalled(keptList(scoped(HUB_PATH, profile), parseInstalled))
+    setManage(null)
+    setNote(null)
+    setBusy(null)
     const asked = generation.current + 1
     void load()
     // The kept catalog comes from IndexedDB, so it may land after Hermes' answer: it's drawn only
-    // while none has come for this load.
+    // while none has come for this load, and not parsed at all over one already drawn (a bot switch).
+    if (catalogShown.current) return
     void keptLarge(CATALOG_PATH).then(kept => {
-      if (kept === undefined || generation.current !== asked || catalogAnswered.current === asked) return
+      if (kept === undefined || catalogShown.current || generation.current !== asked || catalogAnswered.current === asked) return
       try {
         const list = parseCatalog(kept)
         setCatalog(current => current ?? list)
@@ -211,15 +222,22 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
   async function act(name: string, run: () => Promise<void>) {
     setBusy(name)
     setNote(null)
+    let failed = false
     try {
       await run()
     } catch (e) {
+      failed = true
       void tell(message(e))
     } finally {
       setBusy(null)
-      void latestLoad.current(false, false)
       if (settleRead.current) clearTimeout(settleRead.current)
-      settleRead.current = setTimeout(() => void latestLoad.current(false), HUB_CACHE_MS)
+      // A refused change changed nothing, so the dashboard's list is right now and puts back what
+      // the switch or the row drew ahead of it. A change waits out that list's cache.
+      if (failed) void latestLoad.current(false)
+      else {
+        void latestLoad.current(false, false)
+        settleRead.current = setTimeout(() => void latestLoad.current(false), HUB_CACHE_MS)
+      }
     }
   }
 
@@ -254,9 +272,11 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
   const remove = async (plugin: InstalledPlugin) => {
     if (!(await confirm(t('Remove {name}?', { name: plugin.name }), { confirm: t('Remove'), destructive: true }))) return
     void act(plugin.name, async () => {
+      const asked = profile
       await managePlugins(rpc, profile, 'remove', { name: plugin.folder })
-      // Gone from the list at once: the dashboard's own list still holds it for a few seconds.
-      setInstalled(list => list && list.filter(p => p.name !== plugin.name))
+      // Gone from the list at once: the dashboard's own list still holds it for a few seconds. Not
+      // from another bot's list drawn since, which may have a plugin of the same name.
+      if (shownProfile.current === asked) setInstalled(list => list && list.filter(p => p.name !== plugin.name))
       setRestart(true)
     })
   }
@@ -361,10 +381,13 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
                     const row = settingsRow(manage, plugin.name, plugin.folder)
                     return row ? (
                       <PluginSettingsForm
+                        key={`${profile}:${plugin.name}`}
+                        rpc={rpc}
+                        http={(method, path, body) => http(method, path, body, 30_000)}
                         pluginKey={typeof row.key === 'string' && row.key ? row.key : plugin.name}
                         row={row}
                         profile={profile}
-                        onSaved={() => void load()}
+                        onSaved={() => void load(false, false)}
                       />
                     ) : null
                   })()}

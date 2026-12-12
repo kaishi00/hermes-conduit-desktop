@@ -94,6 +94,12 @@ describe('/compress', () => {
     expect(rpcTimeoutMs('session.mutate', { operation: 'model' })).toBe(120_000)
     expect(rpcTimeoutMs('slash.exec', {})).toBe(120_000)
   })
+
+  it('gives a plugin install or update the three minutes its dashboard route had', () => {
+    expect(rpcTimeoutMs('plugins.manage', { action: 'install', catalog_name: 'x' })).toBe(180_000)
+    expect(rpcTimeoutMs('plugins.manage', { action: 'update', name: 'x' })).toBe(180_000)
+    expect(rpcTimeoutMs('plugins.manage', { action: 'list' })).toBe(120_000)
+  })
 })
 
 describe('the note a compression leaves', () => {
