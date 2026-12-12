@@ -3,7 +3,7 @@
  * with its Stage, its Cut and the person's changes beside them.
  */
 import { useCallback, useEffect, useState } from 'react'
-import { STUDIO_FPS, type Change, type CutState, type ProductionEntry, type StudioView } from '@shared/studio'
+import { STUDIO_FPS, type Anchor, type CutState, type ProductionEntry, type StudioView } from '@shared/studio'
 import { t } from '@shared/i18n'
 import { host } from './api'
 import { Board } from './Board'
@@ -297,7 +297,7 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
   // the Board is where a production with beats and nothing made yet starts; otherwise the Stage
   const shown = tab ?? (v.board.length && !v.plan.scenes.length ? 'board' : 'stage')
 
-  const jump = (ch: Change) => {
+  const jump = (ch: Anchor) => {
     if (ch.beat) return setTab('board')
     // the Working Cut's changes open on the Stage's film; a pass or the Approved Cut needs the Cut
     if (ch.cutFrames && ch.cut === 'working' && v.cuts.working?.file) {

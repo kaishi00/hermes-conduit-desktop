@@ -6,7 +6,7 @@
  * what happened.
  */
 import { useState, type ReactNode } from 'react'
-import { STUDIO_FPS, studioFileUrl, type Change, type StudioView } from '@shared/studio'
+import { STUDIO_FPS, onWork, studioFileUrl, type Anchor, type Change, type Note, type ShelfItem, type StudioView } from '@shared/studio'
 import { t } from '@shared/i18n'
 import { host } from './api'
 import { Ic } from './icons'
@@ -29,13 +29,13 @@ const tc = (f: number, fps: number) => {
 const markWord = (k: string) => (k === 'point' ? t('point') : k === 'circle' ? t('circle') : k === 'draw' ? t('drawing') : t('region'))
 
 /** Whether a change is on the frame the film is held at: made there, or on the same frame of the same shot. */
-export function onFrame(ch: Change, here: Here): boolean {
+export function onFrame(ch: Anchor, here: Here): boolean {
   if (ch.film || !ch.cutFrames) return false
   if (ch.cutKey === here.cutKey) return ch.cutFrames[0] <= here.frame && here.frame <= ch.cutFrames[1]
   return !!ch.sceneParts?.some(p => p.scene === here.scene && p.from_frame <= here.sceneFrame && here.sceneFrame <= p.to_frame)
 }
 
-function where(v: StudioView, ch: Change): string {
+function where(v: StudioView, ch: Anchor): string {
   if (ch.film) return t('The whole film')
   if (ch.beat) return `${ch.beat.title} · ${t('Board@@studio')}`
   if (ch.source) {
@@ -59,7 +59,7 @@ function where(v: StudioView, ch: Change): string {
 }
 
 /** The change stays tied to what the person saw; say so when the work has moved on. */
-function moved(v: StudioView, ch: Change): string | null {
+function moved(v: StudioView, ch: Anchor): string | null {
   const parts = ch.sceneParts?.map(p => ({ scene: p.scene, version: p.version })) ?? (ch.scene ? [{ scene: ch.scene, version: ch.sceneVersion }] : [])
   const m = parts.filter(p => v.scenes[p.scene] && v.scenes[p.scene].version !== p.version)
   return m.length ? t('Seen on {then} · now {now}. The picture is what you saw.', { then: m.map(p => `${p.scene} v${p.version}`).join(', '), now: m.map(p => `v${v.scenes[p.scene].version}`).join(', ') }) : null
@@ -105,13 +105,14 @@ const TAB = 'conduit.studio.sideTab'
 
 /** What an agent is doing, in the face colour it keeps across the window. */
 export function faceColor(name: string): string {
-  const palette = ['#e39a78', '#8fd39a', '#e0ab47', '#b9a2f0', '#78c6d9', '#f0a3c0']
+  // never gold (yours), blue (an agent at work) or green (sound)
+  const palette = ['#e39a78', '#b9a2f0', '#78c6d9', '#f0a3c0', '#c8b6a6']
   let h = 0
   for (const ch of name) h = (h * 31 + ch.codePointAt(0)!) >>> 0
   return palette[h % palette.length]
 }
 
-export function Side({ v, to, here, onTo, onJump, onAgents }: { v: StudioView; to: string | undefined; here: Here | null; onTo: (id: string) => void; onJump: (ch: Change) => void; onAgents: () => void }) {
+export function Side({ v, to, here, onTo, onJump, onAgents }: { v: StudioView; to: string | undefined; here: Here | null; onTo: (id: string) => void; onJump: (ch: Anchor) => void; onAgents: () => void }) {
   const act = (a: Parameters<ReturnType<typeof host>['act']>[1]) => void host().act(v.id, a)
   const open = v.changes.filter(c => c.status !== 'sent')
   const drafts = open.filter(c => c.kind === 'change')
@@ -136,6 +137,15 @@ export function Side({ v, to, here, onTo, onJump, onAgents }: { v: StudioView; t
     if (r.error) return setError(r.error)
     setFilmNote(null)
   }
+  // the Room: what the person sent, what agents answered, what they put on the shelf, oldest first
+  const nameOf = (id: string | null) => v.agents.find(a => a.id === id)?.name ?? t('An agent')
+  const feed: ({ key: string; t: number } & ({ kind: 'sent'; n: Note } | { kind: 'reply'; n: Note; who: string } | { kind: 'shelf'; e: ShelfItem }))[] = [
+    ...v.notes.map(n => ({ key: 's' + n.id, t: n.created, kind: 'sent' as const, n })),
+    ...v.notes.filter(n => n.reply).map(n => ({ key: 'r' + n.id, t: n.closed ?? n.opened ?? n.created, kind: 'reply' as const, n, who: nameOf(n.to) })),
+    ...v.shelf.map(e => ({ key: 'e' + e.id, t: e.created, kind: 'shelf' as const, e }))
+  ]
+    .sort((x, y) => x.t - y.t)
+    .slice(-60)
   // while the film is held, what's on that frame comes first
   const onHere = here ? open.filter(c => onFrame(c, here)) : []
   const rest = (list: Change[]) => list.filter(c => !onHere.includes(c))
@@ -240,11 +250,37 @@ export function Side({ v, to, here, onTo, onJump, onAgents }: { v: StudioView; t
                 </span>
                 <div className="grow">
                   <div className="row">
-                    <b className="grow">{a.name}</b>
-                    <span className={a.state === 'working' ? 'state blue' : 'state'}>{stateWord(a.state)}</span>
+                    <b className="grow">{a.status && onWork(a) ? a.status : a.name}</b>
+                    {a.steps?.length && onWork(a) ? (
+                      <span className="state blue">{t('{n} of {m}', { n: Math.min(a.steps.length, a.steps.filter(x => x.state === 'done').length + 1), m: a.steps.length })}</span>
+                    ) : (
+                      <span className={a.state === 'working' ? 'state blue' : 'state'}>{stateWord(a.state)}</span>
+                    )}
                   </div>
-                  {a.status ? <div className="status">{a.status}</div> : null}
-                  <div className="dim small">{agentLine(a)}</div>
+                  {a.status && onWork(a) ? <div className="dim small">{a.name}</div> : a.status ? <div className="status">{a.status}</div> : null}
+                  {a.steps?.length && onWork(a) ? (
+                    <ol className="steps">
+                      {a.steps.map((x, i) => (
+                        <li key={i} className={x.state}>
+                          <span className="step-mark" aria-hidden="true">
+                            {x.state === 'done' ? <Ic n="check" s={12} /> : null}
+                          </span>
+                          <span className="grow">
+                            {x.text}
+                            {x.state === 'now' && x.progress != null ? (
+                              <span className="bar-line" role="progressbar" aria-label={x.text} aria-valuenow={Math.round(x.progress * 100)} aria-valuemin={0} aria-valuemax={100}>
+                                <i style={{ width: `${x.progress * 100}%` }} />
+                              </span>
+                            ) : null}
+                          </span>
+                        </li>
+                      ))}
+                    </ol>
+                  ) : null}
+                  <div className="dim small">
+                    {a.since && onWork(a) ? `${t('Started {ago}', { ago: ago(a.since) })} · ` : ''}
+                    {agentLine(a)}
+                  </div>
                 </div>
               </div>
             ))
@@ -268,32 +304,84 @@ export function Side({ v, to, here, onTo, onJump, onAgents }: { v: StudioView; t
             </div>
           ) : null}
 
-          <Section id="sent" title={t('Sent')} count={v.notes.length} empty={!v.notes.length}>
-            {v.notes.length ? (
-              v.notes.slice(0, 30).map(n => (
-                <div className="card note row top" key={n.id}>
-                  {n.frame ? (
-                    <span className="crop">
-                      <img src={studioFileUrl(v, n.frame) ?? ''} alt="" />
-                    </span>
-                  ) : null}
+          {v.rendering || v.queue.length ? (
+            <div className="agent studio-work working">
+              <span className="face working" style={{ ['--face' as string]: 'var(--blue)' }}>
+                <Ic n="film" s={13} />
+              </span>
+              <div className="grow">
+                <div className="row">
+                  <b className="grow">{v.rendering ? t('Rendering {shot}', { shot: shotOf(v, v.rendering.id) || v.rendering.id }) : t('{n} waiting to render', { n: v.queue.length })}</b>
+                  {v.rendering ? <span className="state blue">{Math.round(v.rendering.progress * 100)}%</span> : null}
+                </div>
+                {v.rendering ? (
+                  <span className="bar-line" role="progressbar" aria-label={t('Rendering {shot}', { shot: shotOf(v, v.rendering.id) || v.rendering.id })} aria-valuenow={Math.round(v.rendering.progress * 100)} aria-valuemin={0} aria-valuemax={100}>
+                    <i style={{ width: `${v.rendering.progress * 100}%` }} />
+                  </span>
+                ) : null}
+                <div className="dim small">{v.rendering && v.queue.length ? t('Studio · {n} more after it', { n: v.queue.length }) : t('Studio')}</div>
+              </div>
+            </div>
+          ) : null}
+
+          <div className="feed" aria-label={t('What was said')}>
+            {feed.length ? null : <div className="dim empty">{t('Nothing sent yet.')}</div>}
+            {feed.map(x =>
+              x.kind === 'shelf' ? (
+                <div className="said" key={x.key}>
+                  <span className="face" style={{ ['--face' as string]: faceColor(x.e.by) }}>
+                    {Array.from(x.e.by)[0]?.toUpperCase()}
+                  </span>
                   <div className="grow">
-                    <div className="row">
-                      <b>{n.id}</b>
-                      <span className="dim grow">
-                        {n.scene ?? ''} {n.t != null ? `${n.t.toFixed(2)} s` : ''}
-                        {n.batch ? ` · ${n.batch}` : ''}
-                      </span>
-                      <span className={`st ${n.status}`}>{n.status === 'done' ? t('done') : n.status === 'opened' ? t('agent is on it') : t('sent')}</span>
+                    <div className="who">
+                      <b>{x.e.by}</b> <span className="dim">{ago(x.e.created)}</span>
                     </div>
-                    <div className="text">{n.text}</div>
-                    {n.reply ? (
-                      <div className="reply">↳ {n.reply}</div>
-                    ) : (
-                      <div className="dim">
-                        {n.delivery ?? ''}
-                        {n.status !== 'done' && (!n.to || !live.some(a => a.id === n.to)) && live.length ? (
-                          <select defaultValue="" onChange={e => act({ op: 'reassign', note: n.id, to: e.target.value })}>
+                    {x.e.note ? <div className="text">{x.e.note}</div> : null}
+                    <div className="card shelf row">
+                      {PICTURE.test(x.e.kind) ? <img src={studioFileUrl(v, x.e.file) ?? ''} alt="" /> : x.e.kind === 'mp4' ? <video src={studioFileUrl(v, x.e.file) ?? ''} muted /> : <span className="chip">{x.e.kind}</span>}
+                      <div className="grow">
+                        <b>{x.e.title}</b> <span className="dim">v{x.e.version}</span>
+                        <div className="dim">{x.e.approved ? t('Shelf · approved') : t('Shelf · not approved yet')}</div>
+                      </div>
+                      <div className="col">
+                        {x.e.approved ? null : <button onClick={() => act({ op: 'approve-asset', id: x.e.id })}>{t('Approve')}</button>}
+                        <button title={t('Add a change that uses this')} onClick={() => act({ op: 'change', where: 'shelf', asset: x.e.id, text: AUDIO.test(x.e.kind) ? t('Use this as the music instead') : t('Use this') })}>
+                          {t('Use it…')}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ) : x.kind === 'reply' ? (
+                <div className="said" key={x.key}>
+                  <span className="face" style={{ ['--face' as string]: faceColor(x.who) }}>
+                    {Array.from(x.who)[0]?.toUpperCase()}
+                  </span>
+                  <div className="grow">
+                    <div className="who">
+                      <b>{x.who}</b> <span className="dim">{ago(x.t)}</span>
+                    </div>
+                    <div className="text">{x.n.reply}</div>
+                  </div>
+                </div>
+              ) : (
+                <div className="said mine" key={x.key}>
+                  <span className="face you">{Array.from(t('You'))[0]?.toUpperCase()}</span>
+                  <div className="grow">
+                    <div className="who">
+                      <b>{t('You')}</b> <span className="dim">{ago(x.n.created)}</span>
+                      <span className={`st ${x.n.status}`}>{x.n.status === 'done' ? t('done') : x.n.status === 'opened' ? t('agent is on it') : t('sent')}</span>
+                    </div>
+                    <div className="text">{x.n.text}</div>
+                    <button className="anchor" title={t('Go there')} onClick={() => onJump(x.n)}>
+                      <Ic n="pin" s={11} />
+                      {where(v, x.n)}
+                    </button>
+                    {x.n.status !== 'done' && !x.n.reply ? (
+                      <div className="dim small">
+                        {x.n.delivery ?? ''}
+                        {(!x.n.to || !live.some(a => a.id === x.n.to)) && live.length ? (
+                          <select defaultValue="" onChange={e => act({ op: 'reassign', note: x.n.id, to: e.target.value })}>
                             <option value="" disabled>
                               {t('send to…')}
                             </option>
@@ -305,43 +393,12 @@ export function Side({ v, to, here, onTo, onJump, onAgents }: { v: StudioView; t
                           </select>
                         ) : null}
                       </div>
-                    )}
+                    ) : null}
                   </div>
                 </div>
-              ))
-            ) : (
-              <div className="dim empty">{t('Nothing sent yet.')}</div>
+              )
             )}
-          </Section>
-
-          <Section id="shelf" title={t('Shelf')} count={v.shelf.length} empty={!v.shelf.length}>
-            {v.shelf.length ? (
-              v.shelf.map(e => (
-                <div className="card shelf row" key={e.id}>
-                  {PICTURE.test(e.kind) ? <img src={studioFileUrl(v, e.file) ?? ''} alt="" /> : e.kind === 'mp4' ? <video src={studioFileUrl(v, e.file) ?? ''} muted /> : <span className="chip">{e.kind}</span>}
-                  <div className="grow">
-                    <b>{e.title}</b> <span className="dim">v{e.version}</span>
-                    <div className="dim">
-                      {e.by} · {ago(e.created)}
-                      {e.note ? ` · ${e.note}` : ''}
-                    </div>
-                  </div>
-                  <div className="col">
-                    {e.approved ? (
-                      <span className="st done">{t('approved')}</span>
-                    ) : (
-                      <button onClick={() => act({ op: 'approve-asset', id: e.id })}>{t('Approve')}</button>
-                    )}
-                    <button title={t('Add a change that uses this')} onClick={() => act({ op: 'change', where: 'shelf', asset: e.id, text: AUDIO.test(e.kind) ? t('Use this as the music instead') : t('Use this') })}>
-                      {t('Use it…')}
-                    </button>
-                  </div>
-                </div>
-              ))
-            ) : (
-              <div className="dim empty">{t('Nothing published yet.')}</div>
-            )}
-          </Section>
+          </div>
 
           <Section id="activity" title={t('Activity')} empty={!v.log.length}>
             {v.log.length ? (

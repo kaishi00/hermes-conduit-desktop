@@ -1061,6 +1061,51 @@ describe('the MCP server', () => {
     expect(ack.error).toBeFalsy()
   })
 
+  it('keeps the steps an agent reports with its status, and when the work started', async () => {
+    const you = (await call('studio_join')).json.you as string
+    const r = await call('studio_status', {
+      text: 'Cutting the chorus',
+      steps: [
+        { text: 'Read the notes', state: 'done' },
+        { text: 'Cut the chorus', state: 'now', progress: 1.7 },
+        { text: 'Render', state: 'next', progress: 0.5 },
+        { text: '   ', state: 'now' },
+        { text: 'Odd', state: 'later' },
+      ],
+    })
+    expect(r.error).toBeFalsy()
+    const a = p.agentById(you)!
+    expect(a.status).toBe('Cutting the chorus')
+    // a step with no words is dropped, an unknown state reads as still to come;
+    // progress is only kept on the step underway, at most 1
+    expect(a.steps).toEqual([
+      { text: 'Read the notes', state: 'done' },
+      { text: 'Cut the chorus', state: 'now', progress: 1 },
+      { text: 'Render', state: 'next' },
+      { text: 'Odd', state: 'next' },
+    ])
+    const since = a.since
+    expect(since).toBeGreaterThan(0)
+    // the next update in the same run keeps when it started
+    await call('studio_status', { text: 'Rendering', steps: [{ text: 'Cut the chorus', state: 'done' }, { text: 'Render', state: 'now', progress: 0.25 }] })
+    expect(p.agentById(you)!.since).toBe(since)
+    // a status with no steps leaves the steps as they were
+    await call('studio_status', { text: 'Rendering, nearly there' })
+    expect(p.agentById(you)!.steps).toHaveLength(2)
+    expect(p.agentById(you)!.since).toBe(since)
+    // a new list with none done, left unfinished, is a new piece of work with its own start
+    await call('studio_status', { text: 'Starting the outro', steps: [{ text: 'Find the last line', state: 'now' }, { text: 'Trim', state: 'next' }] })
+    const outro = p.agentById(you)!.since
+    expect(outro).toBeGreaterThan(since!)
+    // its first step sent again, still underway, keeps that start
+    await call('studio_status', { text: 'Still looking', steps: [{ text: 'Find the last line', state: 'now', progress: 0.5 }, { text: 'Trim', state: 'next' }] })
+    expect(p.agentById(you)!.since).toBe(outro)
+    // an empty list clears them
+    await call('studio_status', { text: 'Idle', steps: [] })
+    expect(p.agentById(you)!.steps).toBeUndefined()
+    expect(p.agentById(you)!.since).toBeUndefined()
+  })
+
   it('joins a production by its name, wherever the agent works, and keeps its later calls there', async () => {
     const other = production(tmp()).p
     other.configure({ title: 'Other' })

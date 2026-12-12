@@ -18,7 +18,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { copyFileSync, createReadStream, existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
-import type { AgentKind } from '../../shared/studio'
+import { cleanSteps, type AgentKind } from '../../shared/studio'
 import { KIT_FILE, KIT_SOURCE } from './kit'
 import { EditError } from './edits'
 import type { Image, Production } from './production'
@@ -182,7 +182,23 @@ export const STUDIO_TOOLS = [
       required: ['slot']
     }
   },
-  { name: 'studio_status', description: 'Tell the person in one line what you are doing now.', inputSchema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] } },
+  {
+    name: 'studio_status',
+    description:
+      "Tell the person what you are doing now: text, one line. For work with several steps, steps is your plan for it in order, each done, now (the one you're on, with progress 0 to 1 when you know it) or next; send it again as you move, and they watch it live in the Room and on the Stage. Leave steps out to change only the line; an empty list clears them.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        text: { type: 'string' },
+        steps: {
+          type: 'array',
+          maxItems: 12,
+          items: { type: 'object', properties: { text: { type: 'string' }, state: { type: 'string', enum: ['done', 'now', 'next'] }, progress: { type: 'number', minimum: 0, maximum: 1 } }, required: ['text', 'state'] }
+        }
+      },
+      required: ['text']
+    }
+  },
   {
     name: 'studio_plan',
     description:
@@ -663,7 +679,7 @@ export class StudioServer {
         return { wrote: dest, title: e.title, version: e.version, approved: e.approved }
       }
       case 'studio_status':
-        p.setStatus(agent, (str('text') ?? '').slice(0, 200))
+        p.setStatus(agent, (str('text') ?? '').slice(0, 200), cleanSteps(a.steps))
         return { ok: true }
       case 'studio_sources': {
         if (a.copies !== undefined) p.markCopies(a.copies, { files: !remote, by: p.touch(agent)?.name ?? 'an agent' })
