@@ -688,6 +688,12 @@ export class Production extends EventEmitter {
    * Makes the filmstrip of every render that has none, one at a time beside the renders (renders from before
    * filmstrips existed, and each new one): the shot strips draw their stills from it.
    */
+  /** A file's length as read, while the file is still the one read (null while unread or replaced since). */
+  private secondsOf(abs: string): number | null {
+    const l = this.lengths.get(abs)
+    return l && l.s > 0 && l.stamp === this.stampOf(abs) ? l.s : null
+  }
+
   stripRenders(): Promise<void> {
     if (this.stripping) {
       this.stripAgain = true
@@ -735,10 +741,7 @@ export class Production extends EventEmitter {
       plan: this.plan(),
       shelf: this.s.shelf,
       folderFiles: this.media,
-      seconds: abs => {
-        const l = this.lengths.get(abs)
-        return l && l.s > 0 && l.stamp === this.stampOf(abs) ? l.s : null
-      },
+      seconds: abs => this.secondsOf(abs),
       lengthUnknown: abs => {
         if (!this.deps.tools()) return true
         const l = this.lengths.get(abs)
@@ -2250,8 +2253,7 @@ export class Production extends EventEmitter {
       if (f1 > f0) ch.frame2 = await this.cutFrame(c, f1, ch.id + 'b')
       if (ch.track === 'sound') {
         // the sounds the range covers, placed as this Cut plays them
-        const lengths = (file: string) => this.lengths.get(absOf(this.folder, file))?.s || null
-        const hit = soundsIn(this.plan(), c, lengths).filter(x => x.to > f0 && x.from <= f1)
+        const hit = soundsIn(this.plan(), c, file => this.secondsOf(absOf(this.folder, file))).filter(x => x.to > f0 && x.from <= f1)
         if (hit.length) ch.sounds = hit.map(x => ({ ...(x.id ? { id: x.id } : {}), file: x.file, from_s: +(x.from / fps).toFixed(3), to_s: +(x.to / fps).toFixed(3) }))
       }
       if (ch.track === 'music') {

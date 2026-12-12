@@ -46,6 +46,8 @@ export function Origin({ v, c, at, onSeek, onUse, onSource }: { v: StudioView; c
   useEffect(() => {
     const el = preview.current
     if (!el || !videoFile) return
+    // a preview put away mid-play said no pause: the new one starts paused
+    setPlaying(false)
     el.pause()
     stopAt.current = null
     const go = () => (el.currentTime = showAt + 0.05)
