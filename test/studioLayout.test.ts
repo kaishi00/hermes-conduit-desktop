@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { boardRows, codexToml, cutDifferences, stripSpans, stripStills, tickStep } from '../src/renderer/src/studio/layout'
+import { agoOf, boardRows, codexToml, cutDifferences, mmss, stripSpans, stripStills, tickStep } from '../src/renderer/src/studio/layout'
 
 const item = (id: string, inF: number, out: number, xfadeIn = 0) => ({ id, hash: id, version: 1, in: inF, out, xfadeIn })
 
@@ -93,5 +93,16 @@ describe('the Board\'s rows', () => {
   })
   it('shows the film shot by shot when no beats were laid', () => {
     expect(boardRows([], cut, 4).map(r => r.shots)).toEqual([[0, 1, 2, 3], [4, 5]])
+  })
+
+  it('says how long ago in the unit a person would, and film lengths as minutes and seconds', () => {
+    const now = 10 * 86_400_000
+    expect(agoOf(now - 20_000, now)).toEqual([0, 'now'])
+    expect(agoOf(now - 2 * 60_000, now)).toEqual([2, 'min'])
+    expect(agoOf(now - 3 * 3_600_000, now)).toEqual([3, 'h'])
+    expect(agoOf(now - 86_400_000, now)).toEqual([1, 'day'])
+    expect(agoOf(now + 5_000, now)).toEqual([0, 'now'])
+    expect(mmss(244.6)).toBe('4:04')
+    expect(mmss(59)).toBe('0:59')
   })
 })

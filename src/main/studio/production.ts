@@ -57,12 +57,13 @@ import {
   type ShelfItem,
   type SourceInfo,
   type StudioView,
-  type Track
+  type Track,
+  type ProductionGlance
 } from '../../shared/studio'
 import { compose, frameMap } from './compose'
 import { EditError, applySet, planSound, sceneOps, type FileOf } from './edits'
 import { BEAT_SR, findBeats, nearest, type Beats } from './beats'
-import { assemble, clipFrames, conform, contactSheet, decodeMono, drawOver, filmstrip, frameOf, layout, musicStamp, peaks, probeFrames, probeRate, probeSeconds, type Mix, type SoundClip, type Tools } from './media'
+import { assemble, clipFrames, conform, contactSheet, decodeMono, drawOver, filmstrip, frameOf, layout, musicStamp, peaks, poster, probeFrames, probeRate, probeSeconds, type Mix, type SoundClip, type Tools } from './media'
 import { cleanRender, commandKey, commandLine, fill, logTail, renderHash, rendersRange, runCommand, type Run, type Vars } from './commands'
 import { AUDIO_FILE as SOURCE_AUDIO, FOLDS_CASE, VIDEO_FILE, absOf, hasTranscript, listSources, planPath, readCopies, readTranscript, samePath, writeCopies, writeTranscript } from './sources'
 /** The most of a file the beat finder reads at once (seconds): a song whole, a long clip in stretches. */
@@ -108,6 +109,49 @@ interface State {
   agents: Record<string, Agent>
   seq: { note: number; change: number; batch: number; pass: number }
   log: { t: number; m: string }[]
+}
+
+/** Home's picture of a production, in its `.conduit-studio`. */
+export const POSTER = 'poster.jpg'
+
+const glances = new Map<string, { m: number; g: Omit<ProductionGlance, 'poster'> }>()
+
+/**
+ * What Home says about a production without opening it: read from its saved state (again only once the file
+ * changes), so a list of 50 stays cheap. Null for a folder Studio hasn't saved in.
+ */
+export function glanceOf(folder: string): ProductionGlance | null {
+  const data = join(folder, DATA_DIR)
+  const at = (f: string) => {
+    try {
+      return statSync(join(data, f)).mtimeMs
+    } catch {
+      return null
+    }
+  }
+  const m = at('state.json')
+  if (m === null) return null
+  const pic = at(POSTER)
+  const had = glances.get(folder)
+  if (had?.m === m) return { ...had.g, poster: pic }
+  try {
+    const s = JSON.parse(readFileSync(join(data, 'state.json'), 'utf8')) as Partial<State>
+    const w = s.cuts?.working
+    const items = w?.items ?? []
+    const g = {
+      title: typeof s.title === 'string' ? s.title : basename(folder),
+      shots: items.length + (w?.missing?.length ?? 0),
+      approved: items.filter(i => !!i.hash && s.scenes?.[i.id]?.approved === i.hash).length,
+      seconds: w?.frames ? w.frames / (w.fps ?? STUDIO_FPS) : 0,
+      drafts: (s.changes ?? []).filter(c => c.status === 'draft').length,
+      passes: (s.passes ?? []).length,
+      edited: m
+    }
+    glances.set(folder, { m, g })
+    return { ...g, poster: pic }
+  } catch {
+    return null
+  }
 }
 
 /** An agent counts as working this long after its last call. */
@@ -1826,8 +1870,30 @@ export class Production extends EventEmitter {
       at: prev?.key === a.key ? prev.at : this.now()
     }
     if (!a.reused) this.log(`${kind === 'working' ? 'Working' : 'Approved'} Cut assembled in ${((this.now() - t0) / 1000).toFixed(1)} s (${a.reencoded} of ${a.parts} pieces re-encoded)`)
+    if (kind === 'working' && (prev?.key !== a.key || !existsSync(join(this.data, POSTER)))) this.writePoster(tools, a.file, a.starts, a.frames, fps)
     this.tidy()
     this.push()
+  }
+
+  /** Home's picture of the film: the middle of its first shot, made after the Working Cut changes (one at a time; the newest asked wins). */
+  private posterRun: Promise<void> | null = null
+  private posterNext: (() => Promise<void>) | null = null
+  private writePoster(tools: Tools, file: string, starts: number[], frames: number, fps: number): void {
+    const end = starts.length > 1 ? starts[1] : frames
+    const frame = Math.max(0, Math.min(frames - 1, Math.floor(((starts[0] ?? 0) + end) / 2)))
+    this.posterNext = () => poster(tools, file, frame, join(this.data, POSTER), fps).then(
+      () => void this.emit('change'),
+      () => undefined
+    )
+    if (this.posterRun) return
+    this.posterRun = (async () => {
+      while (this.posterNext && !this.closed) {
+        const next = this.posterNext
+        this.posterNext = null
+        await next()
+      }
+      this.posterRun = null
+    })()
   }
 
   /** The Cut file the Studio window plays, which tidy leaves while it is held there (a newer one only offers itself). */

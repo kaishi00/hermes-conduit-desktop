@@ -15,7 +15,7 @@ import { Ic } from './icons'
 import { KindSwitch } from './KindSwitch'
 import { faceColor } from './Side'
 import { ShotBadge } from './Timeline'
-import { boardRows } from './layout'
+import { boardRows, mmss } from './layout'
 
 const PICTURE = /\.(png|jpe?g|webp|gif)$/i
 const MOVING = /\.(mp4|mov|webm|m4v|mkv)$/i
@@ -24,7 +24,6 @@ const SOUND = /\.(mp3|wav|m4a|aac|ogg|flac)$/i
 const TILE = { w: 176, h: 99 }
 const TILE_MANY = { w: 128, h: 72 }
 
-const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 
 export function Board({ v, to, onScene }: { v: StudioView; to?: string; onScene: (scene: string) => void }) {
   const [picked, setPicked] = useState<string | null>(null)
