@@ -100,6 +100,18 @@ describe('render blocks', () => {
     expect(Buffer.byteLength(text)).toBeLessThan(1_400_000)
   }, 60_000)
 
+  it.skipIf(process.platform === 'win32')('cuts back a log with no line break in its newest part, at the window itself', async () => {
+    const d = tmp()
+    const log = join(d, 'oneline.log')
+    // a tool that prints its progress as one line, broken nowhere: the window holds no line break to cut at
+    const res = await runCommand('sh', ['-c', 'i=1; while [ $i -le 60000 ]; do printf "frame %d of 60000, painted at some length " $i; i=$((i+1)); done; printf "\\nError: the renderer stopped\\n"'], { cwd: d, log, onProgress: () => {} }).done
+    expect(res.ok).toBe(true)
+    const text = readFileSync(log, 'utf8')
+    // it starts wherever the window does, and it is still cut back and still ends with how the run ended
+    expect(text.trimEnd().endsWith('Error: the renderer stopped')).toBe(true)
+    expect(Buffer.byteLength(text)).toBeLessThan(1_400_000)
+  }, 60_000)
+
   it.skipIf(process.platform === 'win32')('cuts a log of \\r\\n lines after the pair, not between them', async () => {
     const d = tmp()
     const log = join(d, 'crlf.log')

@@ -406,14 +406,15 @@ export class Production extends EventEmitter {
     // a plan that can't run says so before the person is asked: allowing the command would not help either
     const unrun = cannotFill(scene, spec)
     if (unrun) return unrun
+    const said = this.answer(commandKey(spec))
+    if (!said) return `waiting for ${this.person} to allow the command`
+    if (!said.allowed) return `${this.person} didn't allow the command`
+    // a render that is running is what the scene is doing, whatever has happened to its inputs meanwhile
+    if (this.job?.id === id) return `rendering (${Math.round(this.job.progress * 100)}%)`
     // an input that isn't there stops the scene rendering at all, so its last render would read as the current one,
     // and a failure from an earlier run as the reason nothing new comes
     const missing = this.missingClips.get(id)
     if (missing) return `waiting for ${missing}, which isn't there`
-    const said = this.answer(commandKey(spec))
-    if (!said) return `waiting for ${this.person} to allow the command`
-    if (!said.allowed) return `${this.person} didn't allow the command`
-    if (this.job?.id === id) return `rendering (${Math.round(this.job.progress * 100)}%)`
     if (sc?.error) return `failed: ${sc.error}`
     if (sc?.renders.some(r => r.hash === sc.hash)) return `rendered (v${sc.version})`
     return this.queue.includes(id) ? 'queued' : 'not rendered yet'
