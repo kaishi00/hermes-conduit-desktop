@@ -5,7 +5,7 @@
  * swaps in under the person: it waits behind "Show it", which keeps their place by shot.
  */
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { STUDIO_FPS, cutFileUrl, itemAt, onWork, type ChangeKind, type CutState, type StudioView } from '@shared/studio'
+import { STUDIO_FPS, cutFileUrl, itemAt, liveAgent, type ChangeKind, type CutState, type StudioView } from '@shared/studio'
 import { t } from '@shared/i18n'
 import { host } from './api'
 import { Compose } from './Compose'
@@ -205,7 +205,7 @@ export function Film({ v, to, focus, onHere, onShown, toggle }: { v: StudioView;
         ? `${rng.track === 'music' ? t('Music') + ' · ' : ''}${span(rng.a, rng.b)} · ${shotNo(itemAt(c, rng.a)?.i ?? 0)}${(itemAt(c, rng.b)?.i ?? 0) !== (itemAt(c, rng.a)?.i ?? 0) ? ' → ' + ((itemAt(c, rng.b)?.i ?? 0) + 1) : ''}`
         : ''
   // an agent at work, as it last said: the person sees it live while they watch, and that it carries on while they hold
-  const working = v.agents.find(a => onWork(a) && a.status)
+  const working = liveAgent(v.agents)
   const status = !c?.file
     ? ''
     : held && here

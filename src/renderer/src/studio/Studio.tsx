@@ -3,7 +3,7 @@
  * with its Stage, its Cut and the person's changes beside them.
  */
 import { useCallback, useEffect, useState } from 'react'
-import { STUDIO_FPS, type Anchor, type CutState, type ProductionEntry, type StudioView } from '@shared/studio'
+import { STUDIO_FPS, shownState, type Anchor, type CutState, type ProductionEntry, type StudioView } from '@shared/studio'
 import { t } from '@shared/i18n'
 import { host } from './api'
 import { Board } from './Board'
@@ -335,7 +335,7 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
         <button className="faces" title={t('Bring in an agent')} onClick={() => setAgents(true)}>
           {live.length ? (
             live.map(a => (
-              <span key={a.id} className={`face ${a.state}`} style={{ ['--face' as string]: faceColor(a.name) }} title={`${a.name}${a.status ? ' · ' + a.status : ''}`}>
+              <span key={a.id} className={`face ${shownState(a)}`} style={{ ['--face' as string]: faceColor(a.name) }} title={`${a.name}${a.status ? ' · ' + a.status : ''}`}>
                 {Array.from(a.name)[0]?.toUpperCase()}
               </span>
             ))

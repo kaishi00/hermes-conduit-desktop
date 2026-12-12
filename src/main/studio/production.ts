@@ -2584,7 +2584,7 @@ export class Production extends EventEmitter {
   /**
    * What an agent says it's doing: a line, and its steps for this piece of work when it gives them (left as they
    * were when it doesn't; an empty list clears them). A piece of work starts when steps arrive after none or all
-   * were done, or arrive with none done as a new list (another first step, or after some were done).
+   * were done, or arrive with none done as a new list (no step in common with the last, or after some were done).
    */
   setStatus(agentId: string, text: string, steps?: AgentStep[]): void {
     const a = this.s.agents[agentId]
@@ -2593,7 +2593,8 @@ export class Production extends EventEmitter {
     a.status = text
     if (steps) {
       const before = a.steps ?? []
-      const restart = !steps.some(x => x.state === 'done') && (before.some(x => x.state === 'done') || before[0]?.text !== steps[0]?.text)
+      // a revised list that shares a step with the last one is the same work (a step reworded or put in front)
+      const restart = !steps.some(x => x.state === 'done') && (before.some(x => x.state === 'done') || !steps.some(x => before.some(y => y.text === x.text)))
       const fresh = !before.length || before.every(x => x.state === 'done') || restart
       if (!steps.length) delete a.steps
       else a.steps = steps

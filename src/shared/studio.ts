@@ -499,6 +499,20 @@ export function cleanSteps(x: unknown): AgentStep[] | undefined {
 export const onWork = (a: { state: AgentView['state']; steps?: AgentStep[] }): boolean =>
   a.state === 'working' || (a.state !== 'gone' && !!a.steps?.some(x => x.state !== 'done'))
 
+/** How an agent shows: working while it is on a piece of work (see onWork), else its own state. */
+export const shownState = (a: { state: AgentView['state']; steps?: AgentStep[] }): AgentView['state'] => (onWork(a) ? 'working' : a.state)
+
+/** The agent the Stage names while the film plays: the first on a piece of work that says what it is doing. */
+export const liveAgent = <A extends { state: AgentView['state']; steps?: AgentStep[]; status?: string | null }>(agents: A[]): A | undefined =>
+  agents.find(a => onWork(a) && !!a.status)
+
+/** Where an agent is in its steps: the step underway and how many there are, or how many are done when none is. */
+export function stepCount(steps: AgentStep[]): { n: number; m: number } {
+  const done = steps.filter(x => x.state === 'done').length
+  const now = steps.findIndex(x => x.state === 'now')
+  return { n: now >= 0 ? now + 1 : done, m: steps.length }
+}
+
 export interface AgentView extends Omit<Agent, 'token'> {
   state: 'working' | 'idle' | 'waiting' | 'gone'
   /** Whether a note reaches it at once, and why not. */

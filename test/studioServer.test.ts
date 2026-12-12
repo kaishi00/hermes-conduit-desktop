@@ -1124,6 +1124,9 @@ describe('the MCP server', () => {
     await call('studio_status', { text: 'Starting the outro', steps: [{ text: 'Find the last line', state: 'now' }, { text: 'Trim', state: 'next' }] })
     const outro = p.agentById(you)!.since
     expect(outro).toBeGreaterThan(since!)
+    // a revised list with a step put in front, sharing the rest, is the same work
+    await call('studio_status', { text: 'Reading first', steps: [{ text: 'Read the lyrics', state: 'now' }, { text: 'Find the last line', state: 'next' }, { text: 'Trim', state: 'next' }] })
+    expect(p.agentById(you)!.since).toBe(outro)
     // its first step sent again, still underway, keeps that start
     await call('studio_status', { text: 'Still looking', steps: [{ text: 'Find the last line', state: 'now', progress: 0.5 }, { text: 'Trim', state: 'next' }] })
     expect(p.agentById(you)!.since).toBe(outro)

@@ -6,7 +6,7 @@
  * what happened.
  */
 import { useState, type ReactNode } from 'react'
-import { STUDIO_FPS, onWork, studioFileUrl, type Anchor, type Change, type Note, type ShelfItem, type StudioView } from '@shared/studio'
+import { STUDIO_FPS, onWork, shownState, stepCount, studioFileUrl, type Anchor, type Change, type Note, type ShelfItem, type StudioView } from '@shared/studio'
 import { t } from '@shared/i18n'
 import { host } from './api'
 import { Ic } from './icons'
@@ -195,7 +195,7 @@ export function Side({ v, to, here, onTo, onJump, onAgents }: { v: StudioView; t
         </button>
         <button role="tab" aria-selected={tab === 'room'} className={tab === 'room' ? 'on' : ''} onClick={() => pick('room')}>
           {t('Room')}
-          {live.some(a => a.state === 'working') ? <span className="live-dot" title={t('An agent is working')} /> : null}
+          {live.some(a => shownState(a) === 'working') ? <span className="live-dot" title={t('An agent is working')} /> : null}
         </button>
       </div>
       {tab === 'changes' ? (
@@ -244,17 +244,17 @@ export function Side({ v, to, here, onTo, onJump, onAgents }: { v: StudioView; t
         <div className="side-scroll" role="tabpanel">
           {live.length ? (
             live.map(a => (
-              <div className={`agent ${a.state}`} key={a.id}>
-                <span className={`face ${a.state}`} style={{ ['--face' as string]: faceColor(a.name) }}>
+              <div className={`agent ${shownState(a)}`} key={a.id}>
+                <span className={`face ${shownState(a)}`} style={{ ['--face' as string]: faceColor(a.name) }}>
                   {Array.from(a.name)[0]?.toUpperCase()}
                 </span>
                 <div className="grow">
                   <div className="row">
                     <b className="grow">{a.status && onWork(a) ? a.status : a.name}</b>
                     {a.steps?.length && onWork(a) ? (
-                      <span className="state blue">{t('{n} of {m}', { n: Math.min(a.steps.length, a.steps.filter(x => x.state === 'done').length + 1), m: a.steps.length })}</span>
+                      <span className="state blue">{t('{n} of {m}', stepCount(a.steps))}</span>
                     ) : (
-                      <span className={a.state === 'working' ? 'state blue' : 'state'}>{stateWord(a.state)}</span>
+                      <span className={shownState(a) === 'working' ? 'state blue' : 'state'}>{stateWord(shownState(a))}</span>
                     )}
                   </div>
                   {a.status && onWork(a) ? <div className="dim small">{a.name}</div> : a.status ? <div className="status">{a.status}</div> : null}
