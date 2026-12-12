@@ -18,6 +18,7 @@ import { Compose } from './Compose'
 import { carry, useReportShown, useShownCut } from './shownCut'
 import { Ic } from './icons'
 import { Origin, type SourcePick } from './Origin'
+import { cutDifferences } from './layout'
 import { Timecode } from './Timecode'
 import { Timeline, type Range } from './Timeline'
 import { Sources } from './Sources'
@@ -316,7 +317,7 @@ export function Cut({
         </div>
         {other ? (
           <div className="player">
-            <video ref={b} playsInline muted />
+            <video ref={b} playsInline muted onLoadedMetadata={() => syncB(true)} />
             <span className="lbl">
               {cutName(v, cmp)}
               {other.frames ? ` · ${(other.frames / fpsB).toFixed(2)} s` : ''}
@@ -339,6 +340,7 @@ export function Cut({
         ) : null}
         {!c?.file ? <div className="cut-empty">{pick === 'approved' ? t('Nothing approved yet. Approve a scene version in the Working Cut.') : v.problem ? v.problem : t('Rendering the first versions…')}</div> : null}
       </div>
+      {other && c ? <Differences v={v} a={c} b={other} aName={cutName(v, pick)} bName={cutName(v, cmp)} onSeek={f => (a.current?.pause(), seekTo(f))} /> : null}
       <Timeline
         v={v}
         c={c}
@@ -427,6 +429,40 @@ function SelectionBar({ words, onClear, children }: { words: string; onClear: ()
       <button className="round ghost" title={t('Clear the selection')} aria-label={t('Clear the selection')} onClick={onClear}>
         <Ic n="x" s={12} />
       </button>
+    </div>
+  )
+}
+
+/** What's different in the Cut shown from the one beside it: shots added or taken out, other versions, lengths. */
+function Differences({ v, a, b, aName, bName, onSeek }: { v: StudioView; a: CutState; b: CutState; aName: string; bName: string; onSeek: (frame: number) => void }) {
+  const diffs = cutDifferences(a, b)
+  const fps = a.fps ?? STUDIO_FPS
+  const shot = (id: string) => a.items.findIndex(x => x.id === id) + 1
+  const words = (d: (typeof diffs)[number]) =>
+    d.kind === 'added'
+      ? t('Shot {n} is new here', { n: shot(d.scene) })
+      : d.kind === 'removed'
+        ? t('{scene} is taken out', { scene: d.scene })
+        : d.kind === 'version'
+          ? t('Shot {n}: v{a}, was v{b}', { n: shot(d.scene), a: d.version![0], b: d.version![1] })
+          : d.kind === 'longer'
+            ? t('Shot {n} held {s} s longer', { n: shot(d.scene), s: d.seconds! })
+            : t('Shot {n} {s} s shorter', { n: shot(d.scene), s: d.seconds! })
+  const mmss = (f: number) => `${Math.floor(f / fps / 60)}:${String(Math.floor((f / fps) % 60)).padStart(2, '0')}`
+  return (
+    <div className="diffs">
+      <b>{t('What’s different in {a} from {b}', { a: aName, b: bName })}</b>
+      {diffs.length ? (
+        diffs.slice(0, 40).map((d, k) => (
+          <button key={k} className={`diff ${d.kind}`} title={v.scenes[d.scene] ? `${d.scene} v${v.scenes[d.scene].version}` : d.scene} onClick={() => onSeek(d.frame)}>
+            <span className="tc">{mmss(d.frame)}</span>
+            {words(d)}
+          </button>
+        ))
+      ) : (
+        <span className="dim">{t('Same shots, same versions, same lengths.')}</span>
+      )}
+      {diffs.length > 40 ? <span className="dim">{t('and {n} more', { n: diffs.length - 40 })}</span> : null}
     </div>
   )
 }
