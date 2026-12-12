@@ -45,7 +45,9 @@ export function unusedRanges(seconds: number, uses: Pick<SourceUse, 'from_s' | '
 
 const round = (n: number) => Math.round(n * 1000) / 1000
 /** Windows' and the Mac's file systems don't tell Clip.MP4 from clip.mp4. */
-const FOLDS_CASE = process.platform === 'win32' || process.platform === 'darwin'
+export const FOLDS_CASE = process.platform === 'win32' || process.platform === 'darwin'
+/** Whether two paths name the same file: folded where the file system ignores case (tests set `fold`). */
+export const samePath = (a: string, b: string, fold = FOLDS_CASE): boolean => (fold ? a.toLowerCase() === b.toLowerCase() : a === b)
 
 export interface SourceInputs {
   folder: string
@@ -73,7 +75,7 @@ export function listSources(i: SourceInputs): SourceInfo[] {
   const order: string[] = []
   // one file is one source, however the plan, the shelf and the folder spell its case where case doesn't matter
   const fold = i.foldCase ?? FOLDS_CASE
-  const same = (a: string, b: string) => (fold ? a.toLowerCase() === b.toLowerCase() : a === b)
+  const same = (a: string, b: string) => samePath(a, b, fold)
   const add = (abs: string) => {
     if (!order.some(x => same(x, abs))) order.push(abs)
   }
@@ -177,12 +179,12 @@ function copiesFile(data: string): string {
   return join(data, 'sources.json')
 }
 
-/** The marked copies, as the plan writes their paths: copy to the file kept. */
-export function readCopies(data: string): Record<string, string> {
+/** The marked copies, as the plan writes their paths: copy to the file kept. A pointer that folds to itself is dropped. */
+export function readCopies(data: string, fold = FOLDS_CASE): Record<string, string> {
   try {
     const j = JSON.parse(readFileSync(copiesFile(data), 'utf8')) as { copies?: Record<string, unknown> }
     const out: Record<string, string> = {}
-    for (const [k, v] of Object.entries(j.copies ?? {})) if (typeof v === 'string' && v && k !== v) out[k] = v
+    for (const [k, v] of Object.entries(j.copies ?? {})) if (typeof v === 'string' && v && !samePath(k, v, fold)) out[k] = v
     return out
   } catch {
     return {}
