@@ -692,11 +692,13 @@ export class Production extends EventEmitter {
       const to = Math.min(asked, from + BEAT_SPAN_S)
       const b = await this.beatsIn(file, from)
       const inside = (t: number) => t >= from && t <= to
-      const notes = [pulseOf(b), asked > to ? `only ${BEAT_SPAN_S / 60} minutes at a time: ask again with from_s ${to}` : undefined].filter(Boolean)
+      const empty = b.bpm === 0 && b.beats.length === 0 && b.hits.length === 0
+      const notes = empty
+        ? [`nothing to read from ${from} s: the file may end before that`]
+        : [pulseOf(b), asked > to ? `only ${BEAT_SPAN_S / 60} minutes at a time: ask again with from_s ${to}` : undefined].filter(Boolean)
       return { source: named, bpm: b.bpm, ...(b.alsoBpm ? { also_bpm: b.alsoBpm } : {}), steadiness: b.steadiness, ...(notes.length ? { note: notes.join('; ') } : {}), beats_s: b.beats.filter(inside), hits_s: b.hits.filter(inside) }
     }
     const b = await this.beatsIn(file)
-    const pulse = pulseOf(b)
     const fps = this.fps()
     const cut = this.s.cuts.working
     const len = cut?.frames ? cut.frames / (cut.fps ?? fps) : Infinity
@@ -704,6 +706,8 @@ export class Production extends EventEmitter {
     const from = Math.max(0, num(a.from_s) ?? 0)
     const to = Math.min(len, num(a.to_s) ?? len)
     const inCut = (song: number[]) => song.map(t => round(t - offset)).filter(t => t >= from && t <= to)
+    const read = BEAT_SPAN_S - offset
+    const pulse = [pulseOf(b), to > read ? `beats are found in the song's first ${BEAT_SPAN_S / 60} minutes, so none after ${round(read)} s of the Cut` : undefined].filter(Boolean).join('; ') || undefined
     const beats = inCut(b.beats)
     const cuts =
       cut?.items && cut.starts
@@ -729,18 +733,26 @@ export class Production extends EventEmitter {
     }
   }
 
-  /** The music's beats and hits as frames of the Cut, for the window's music lane; none while there is no music or FFmpeg. */
-  async rhythmFrames(): Promise<{ music: string | null; beats: number[]; hits: number[] }> {
+  /**
+   * The music's beats and hits as frames of one Cut (the Working Cut, the Approved Cut or a pass), counted at the
+   * rate it was assembled at and from the song and cut-in point it was assembled with, for the window's music lane;
+   * none while it has no music or there is no FFmpeg.
+   */
+  async rhythmFrames(cutId?: string): Promise<{ music: string | null; beats: number[]; hits: number[] }> {
     const plan = this.plan()
-    const file = this.musicFile(plan)
-    if (!file) return { music: null, beats: [], hits: [] }
+    const c = this.cutById(cutId ?? 'working')
+    // a Cut assembled before it recorded its music was assembled with the plan's
+    const music = c?.music ?? plan.music ?? null
+    const musicIn = c?.musicIn ?? plan.musicIn ?? 0
+    const file = music ? this.musicFile({ ...plan, music }) : null
+    if (!file) return { music, beats: [], hits: [] }
     try {
       const b = await this.beatsIn(file)
-      const fps = this.fps()
-      const at = (song: number[]) => song.map(t => Math.round((t - (plan.musicIn ?? 0)) * fps)).filter(f => f >= 0)
-      return { music: plan.music ?? null, beats: at(b.beats), hits: at(b.hits) }
+      const fps = c?.fps ?? (c?.key ? STUDIO_FPS : this.fps())
+      const at = (song: number[]) => song.map(t => Math.round((t - musicIn) * fps)).filter(f => f >= 0)
+      return { music, beats: at(b.beats), hits: at(b.hits) }
     } catch {
-      return { music: plan.music ?? null, beats: [], hits: [] }
+      return { music, beats: [], hits: [] }
     }
   }
 
@@ -1592,6 +1604,7 @@ export class Production extends EventEmitter {
       file: a.file,
       frames: a.frames,
       ...(fps !== STUDIO_FPS ? { fps } : {}),
+      ...(plan.music && this.musicFile(plan) ? { music: plan.music, musicIn: plan.musicIn ?? 0 } : {}),
       starts: a.starts,
       items: out.map(({ file: _f, ...i }) => i),
       missing,

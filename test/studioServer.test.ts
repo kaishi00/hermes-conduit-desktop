@@ -299,6 +299,12 @@ describe('clip scenes', () => {
     for (const t of later.beats_s) expect(Math.abs(t - 0.25 - Math.round((t - 0.25) * 2) / 2)).toBeLessThan(0.03)
     const lane = await p.rhythmFrames()
     expect(lane.beats.slice(0, 2).map(f => Math.round(f / 12))).toEqual([0, 1])
+    // a pass keeps its own rate and cut-in: after the plan moves to 30 fps its beats still count at 24
+    const pass = p.savePass('at 24')!
+    p.setPlanFrom({ rate: 30, scenes: [{ id: 'a', file: 'a.mp4', out_s: 1.3 }, { id: 'b', file: 'a.mp4', in_s: 0.2, out_s: 1.6 }], music: 'click.wav', musicIn: 0.25 }, { files: true, by: 'Tester' })
+    for (let i = 0; i < 300 && p.view('', null).cuts.working?.fps !== 30; i++) await new Promise(r => setTimeout(r, 100))
+    expect((await p.rhythmFrames(pass.id)).beats.slice(0, 2).map(f => Math.round(f / 12))).toEqual([0, 1])
+    expect((await p.rhythmFrames('working')).beats.slice(0, 2).map(f => Math.round(f / 15))).toEqual([0, 1])
     await expect(p.rhythmView({ source: 'nope.wav' }, { files: true })).rejects.toThrow(/no source/)
   }, 60_000)
 

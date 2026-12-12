@@ -105,17 +105,19 @@ export function Cut({ v, to, detail, focus, onStage }: { v: StudioView; to: stri
       .act(v.id, { op: 'peaks', cut: pick })
       .then(r => setPeaks({ key, data: (r.ok as number[]) ?? [] }))
   }, [c?.key, live?.key, pick, peaks?.key, v.id])
-  // the Cut's key changes when the song file does (a new export under the same name), so the lane asks again
-  const rhythmKey = `${v.plan.music ?? ''}|${v.plan.musicIn ?? 0}|${fps}|${live?.key ?? ''}`
+  // the beats of the Cut shown, in its own frames: its key changes with its song, cut-in point and rate, and like
+  // the loudness above it waits for Load while a newer Working Cut is offered
+  const rhythmKey = c?.key ?? ''
   useEffect(() => {
-    if (!v.plan.music || rhythm?.key === rhythmKey) return
+    if (!c?.key || rhythm?.key === c.key || c.key !== live?.key) return
+    const key = c.key
     void host()
-      .act(v.id, { op: 'rhythm' })
+      .act(v.id, { op: 'rhythm', cut: pick })
       .then(r => {
         const got = r.ok as { beats?: number[]; hits?: number[] } | null
-        setRhythm({ key: rhythmKey, beats: got?.beats ?? [], hits: got?.hits ?? [] })
+        setRhythm({ key, beats: got?.beats ?? [], hits: got?.hits ?? [] })
       })
-  }, [rhythmKey, rhythm?.key, v.id, v.plan.music])
+  }, [c?.key, live?.key, pick, rhythm?.key, v.id])
   const marks_ = rhythm?.key === rhythmKey ? rhythm : null
 
   useEffect(() => {
