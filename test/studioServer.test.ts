@@ -802,7 +802,16 @@ describe('clip scenes', () => {
     await p.addChange({ where: 'film', kind: 'change', text: 'Back to the test card?', now: true, to: a.id, cutKey: k5 })
     expect(passBefore(p.view('', null).passes, 'B-4')?.key).toBe(k5)
     expect(k6).not.toBe(k5)
-  }, 90_000)
+    // once newer cuts push K5 out of the ones Studio remembers, its kept pass is still the before of a note made on it
+    for (const ids of [['a', 'c'], ['c', 'a'], ['c', 'b'], ['a', 'b', 'c'], ['c', 'b', 'a'], ['b', 'a', 'c'], ['b', 'c', 'a']]) await plan(ids)
+    await p.addChange({ where: 'film', kind: 'change', text: 'Was the test card better?', now: true, to: a.id, cutKey: k5 })
+    expect(p.view('', null).notes.find(n => n.text === 'Was the test card better?')?.cutKey).toBe(k5)
+    expect(passBefore(p.view('', null).passes, 'B-5')?.key).toBe(k5)
+    // a cut that's gone and was never kept: the note keeps its key and has no before, never the newest cut as a stand-in
+    await p.addChange({ where: 'film', kind: 'change', text: 'And the very first version?', now: true, to: a.id, cutKey: 'gone-cut' })
+    expect(p.view('', null).notes.find(n => n.text === 'And the very first version?')?.cutKey).toBe('gone-cut')
+    expect(passBefore(p.view('', null).passes, 'B-6')).toBeUndefined()
+  }, 180_000)
 
   it.skipIf(!hasFfmpeg)('finds the music\'s beats once, and says how far each cut is from the nearest one', async () => {
     const folder = tmp()
@@ -1313,6 +1322,17 @@ describe('the shelf', () => {
     expect(at.frame).toBeTruthy()
     const blue = px(at.frame!, 10, 10)
     expect(blue[2]).toBeGreaterThan(150)
+    // a portrait clip marked where they stopped: the frame is its own size, and the mark lands where they drew it
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=180x320:r=30', '-t', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(src, 'tall.mp4')])
+    const tall = p.publish('Nahida', join(src, 'tall.mp4'), { title: 'Tower', slot: 'Tower' })
+    const overTall = join(src, 'over-tall.png')
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=0xe0ab47:s=40x40,format=rgba,pad=180:320:60:200:color=black@0', '-frames:v', '1', '-y', overTall])
+    const tallMark = { tool: 'region' as const, pts: [[60, 200], [100, 240]], w: 180, h: 320 }
+    const marked = await p.addChange({ where: 'shelf', asset: tall.id, kind: 'change', text: 'a window here', t: 1, mark: tallMark, overlay: readFileSync(overTall).toString('base64') })
+    expect(String(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', marked.frame!])).trim()).toBe('180,320')
+    const lit = px(marked.frame!, 80, 220)
+    expect(Math.abs(lit[0] - 0xe0) + Math.abs(lit[1] - 0xab) + Math.abs(lit[2] - 0x47)).toBeLessThan(40)
+    expect(px(marked.frame!, 10, 10)[2]).toBeGreaterThan(150)
   }, 30_000)
 
   it('tells an agent that joined again under a new id what was decided about what it published before', () => {
@@ -1356,6 +1376,30 @@ describe('the shelf', () => {
     expect(n?.thread?.map(x => x.by)).toEqual([again.id, 'you'])
     await p.dismissSuggestion(s.id)
     expect(p.openNotes(again.id).suggestion_decisions).toEqual([{ id: s.id, text: 'A slower opening', decision: 'dismissed' }])
+  })
+
+  it('moves what an agent asked for, and its own threads on the whole film, to the agent that joined again', async () => {
+    const folder = tmp()
+    const { p, gone, pokes } = production(folder)
+    const first = p.join({ kind: 'claude-code', sessionId: 'aaaaaaaaaaaa', name: 'Claude' })
+    const furina = p.join({ kind: 'hermes', name: 'Furina', profile: 'furina' })
+    const w = p.need(furina.id, { slot: 'Lantern sky', prompt: 'Lanterns over the river' })
+    p.need(first.id, { slot: 'Lantern sky', prompt: 'A night sky full of paper lanterns' })
+    const own = p.need(first.id, { slot: 'End card', prompt: 'Conduit logo on black' })
+    const said = p.say(first.id, undefined, 'Should the ending hold longer?')!
+    gone.add(first.id)
+    const again = p.join({ kind: 'claude-code', sessionId: 'bbbbbbbbbbbb', name: 'Claude' })
+    expect(p.view('', null).needs.find(x => x.id === w.id)).toMatchObject({ by: furina.id, also: [again.id] })
+    expect(p.view('', null).needs.find(x => x.id === own.id)).toMatchObject({ by: again.id })
+    expect(p.view('', null).notes.find(n => n.id === said.id)).toMatchObject({ by: again.id, to: again.id })
+    // the person answers its thread: it reaches the agent as it is now
+    await p.answerNote(said.id, 'Yes, two more seconds')
+    expect(p.openNotes(again.id).notes.map(n => n.id)).toContain(said.id)
+    const out = tmp()
+    writeFileSync(join(out, 'card.png'), 'png')
+    await p.addOwn(join(out, 'card.png'), { need: own.id })
+    expect(pokes.at(-1)?.agent).toBe(again.id)
+    expect(p.openNotes(again.id).needs_answered).toEqual([{ slot: 'End card', answer: 'Eric gave it: shelf version 1, approved' }])
   })
 
   it('finds the maker by name when it published without an id, and none once it left', async () => {

@@ -3,6 +3,7 @@
  * from stdin and answers in stream-json: a turn of its own each time, the session resumed after a restart, text that
  * comes in during a turn sent as the next one, and an outer Claude Code's variables left out.
  */
+import { spawn } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -44,7 +45,7 @@ afterEach(() => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true })
 })
 
-function setup(turnMs = 40, fail = '') {
+function setup(turnMs = 40, fail = '', extra: { gate?: Promise<void>; spawnFn?: ConstructorParameters<typeof ClaudeHost>[0]['spawnFn'] } = {}) {
   const dir = tmp()
   const script = join(dir, 'claude.js')
   writeFileSync(script, FAKE)
@@ -57,7 +58,11 @@ function setup(turnMs = 40, fail = '') {
   const p = { id: 'p1', title: 'Opening', folder, data, log: (l: string) => lines.push(l), changed: () => changes++ }
   const host = new ClaudeHost({
     mcp: (_id, key) => ({ command: 'conduit', args: ['studio-mcp.js'], env: { STUDIO_SESSION_ID: key } }),
-    find: async () => ({ found: { command: process.execPath, prefix: [script], env: { FAKE_LOG: log, FAKE_TURN_MS: String(turnMs), FAKE_FAIL: fail }, version: '2.1.0' }, why: '' })
+    find: async () => {
+      await extra.gate
+      return { found: { command: process.execPath, prefix: [script], env: { FAKE_LOG: log, FAKE_TURN_MS: String(turnMs), FAKE_FAIL: fail }, version: '2.1.0' }, why: '' }
+    },
+    spawnFn: extra.spawnFn
   })
   const calls = () =>
     readFileSync(log, 'utf8')
@@ -163,5 +168,33 @@ describe('Claude Code started by Studio', () => {
     expect(savedClaude(later.p.data)!.sessionId).toBe('sess-1')
     expect(later.lines.some(l => l.includes('couldn’t pick up its conversation'))).toBe(false)
     later.host.stop()
+  })
+  it('makes one session for a Start and a poke that come in while Claude Code is being found, and none once Studio stopped', async () => {
+    let open!: () => void
+    const gate = new Promise<void>(r => (open = r))
+    const { host, p, calls, settle } = setup(40, '', { gate })
+    const first = host.start(p, '')
+    const second = host.start(p, 'And the ending?')
+    open()
+    expect(await Promise.all([first, second])).toEqual([{ ok: true }, { ok: true }])
+    await settle(2)
+    // one session: the second waits for the first turn and resumes its conversation, never a turn of its own beside it
+    expect(calls().map(c => c.argv.includes('--resume'))).toEqual([false, true])
+    host.stop()
+    let open2!: () => void
+    const gate2 = new Promise<void>(r => (open2 = r))
+    const later = setup(40, '', { gate: gate2 })
+    const started = later.host.start(later.p, '')
+    later.host.stop(later.p.id)
+    open2()
+    expect(await started).toEqual({ ok: false, why: expect.stringContaining('stopped') })
+    await new Promise(r => setTimeout(r, 120))
+    expect(later.calls()).toEqual([])
+  })
+
+  it('says a turn failed when Claude Code exits before reading its prompt', async () => {
+    const { host, p } = setup(40, '', { spawnFn: (_cmd, _args, opts) => spawn(process.execPath, ['-e', 'process.exit(3)'], { ...opts, stdio: 'pipe' }) })
+    expect(await host.start(p, 'x'.repeat(4_000_000))).toEqual({ ok: false, why: 'it stopped (3)' })
+    host.stop()
   })
 })

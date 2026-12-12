@@ -206,13 +206,17 @@ export class ClaudeSession {
       })
       proc.stderr.setEncoding('utf8')
       proc.stderr.on('data', (d: string) => (err = (err + d).slice(-600)))
+      let errored = false
       proc.on('error', e => {
+        errored = true
         this.proc = null
         this.o.events.log(`Claude Code didn’t start: ${e.message}`)
         answer({ ok: false, why: e.message })
         this.o.events.changed()
       })
-      proc.on('exit', code => {
+      // on close, not exit: by then stdout and stderr are drained, so the turn's last lines (why it failed) are in
+      proc.on('close', code => {
+        if (errored) return
         this.proc = null
         // only when the saved conversation itself is gone (history cleared, another computer): a turn that failed for
         // another reason (signed out, no credits) keeps it, to pick up again once that's fixed
@@ -276,6 +280,9 @@ export function claudeFirstPrompt(p: { title: string }, ask: string): string {
 /** Every Claude Code Studio started, one per production. */
 export class ClaudeHost {
   private sessions = new Map<string, ClaudeSession>()
+  /** bumped by stop(): a session being made while Claude Code was found isn't made once its production stopped. */
+  private stops = 0
+  private stopsOf = new Map<string, number>()
   private finding: Promise<{ found: ClaudeFound | null; why: string }> | null = null
 
   constructor(
@@ -298,6 +305,8 @@ export class ClaudeHost {
     if (have) return have
     const saved = savedClaude(p.data)
     if (!saved && !create) return null
+    const stopped = () => this.stops + (this.stopsOf.get(p.id) ?? 0)
+    const before = stopped()
     const r = await (this.finding ??= (this.deps.find ?? (() => findClaude()))())
     if (!r.found) {
       this.finding = null
@@ -306,6 +315,7 @@ export class ClaudeHost {
     // a Start and a poke that came in together while Claude Code was being found share one session
     const meanwhile = this.sessions.get(p.id)
     if (meanwhile) return meanwhile
+    if (stopped() !== before) throw new Error('Studio stopped Claude Code for this production')
     const key = saved?.key ?? `${STUDIO_CLAUDE}${randomBytes(6).toString('hex')}`
     // Studio's server, the only one it gets; written beside the production's data, never in a shared config
     const mcpFile = join(p.data, 'claude-mcp.json')
@@ -365,6 +375,8 @@ export class ClaudeHost {
   }
 
   stop(productionId?: string): void {
+    if (productionId) this.stopsOf.set(productionId, (this.stopsOf.get(productionId) ?? 0) + 1)
+    else this.stops++
     for (const [id, s] of this.sessions)
       if (!productionId || id === productionId) {
         s.stop()

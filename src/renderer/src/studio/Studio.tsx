@@ -2,7 +2,7 @@
  * The Studio window: the productions the person opened, and one production
  * with its Stage, its Cut and the person's changes beside them.
  */
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { STUDIO_FPS, shownState, type Anchor, type CutState, type StudioView } from '@shared/studio'
 import { t } from '@shared/i18n'
 import { useOwnFiles } from './own'
@@ -507,22 +507,28 @@ function ApproveCut({ v, shown }: { v: StudioView; shown: CutState | undefined }
   )
 }
 
-function SceneSetup({ v }: { v: StudioView }) {
+export function SceneSetup({ v }: { v: StudioView }) {
   const [url, setUrl] = useState(v.page)
+  // the address an agent sets while this is open shows here too, unless the person is typing one of their own
+  const synced = useRef(v.page)
+  useEffect(() => {
+    setUrl(u => (u === synced.current ? v.page : u))
+    synced.current = v.page
+  }, [v.page])
   const music = v.plan.music
   // the page is only for scenes made in code: a production of clips has no use for it
   const inCode = !v.plan.scenes.length || v.plan.scenes.some(s => !s.file && !s.render)
   // a blank address or the text null is no page: Studio keeps the one it has
-  const saveable = !!url.trim() && url.trim() !== 'null' && url !== v.page
-  const save = () => saveable && void host().act(v.id, { op: 'configure', sceneUrl: url })
+  const saveable = !!url.trim() && url.trim() !== 'null' && url.trim() !== v.page.trim()
+  const save = () => saveable && void host().act(v.id, { op: 'configure', sceneUrl: url.trim() })
   return (
     <div className="setup">
       <p>{t('A scene is a page your agent serves (a dev server such as Vite), or a video clip: footage or a generated shot. Ask your agent to join Conduit Studio and it sets up the scenes, or add clips yourself.')}</p>
-      {!inCode ? <p className="dim">{t('Every shot here is a clip, so no scene page is needed.')}</p> : null}
+      {!inCode ? <p className="dim">{t('Every shot here is a clip or made by a render command, so no scene page is needed.')}</p> : null}
       {inCode ? (
         <div className="row">
           <span className="dim">{t('Scene page address')}</span>
-          <input className="grow" value={url} onChange={e => setUrl(e.target.value)} onKeyDown={e => e.key === 'Enter' && save()} />
+          <input className="grow" aria-label={t('Scene page address')} value={url} onChange={e => setUrl(e.target.value)} onKeyDown={e => e.key === 'Enter' && save()} />
           <button className="on" disabled={!saveable} onClick={save}>
             {t('Save')}
           </button>
