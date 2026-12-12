@@ -332,16 +332,6 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
           ))}
         </nav>
         <span className="grow" />
-        {shown === 'cut' ? (
-          <div className="tabs seg minor" role="group" aria-label={t('How much to show')}>
-            <button className={detail ? '' : 'on'} title={t('The film')} onClick={() => showDetail(false)}>
-              {t('Overview')}
-            </button>
-            <button className={detail ? 'on' : ''} title={t('The film with its sources: what it uses and what it leaves out')} onClick={() => showDetail(true)}>
-              {t('Detail')}
-            </button>
-          </div>
-        ) : null}
         <button className="faces" title={t('Bring in an agent')} onClick={() => setAgents(true)}>
           {live.length ? (
             live.map(a => (
@@ -428,6 +418,7 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
             v={v}
             to={to}
             detail={detail}
+            onDetail={showDetail}
             focus={cutFocus}
             onShown={setShownCut}
             onStage={(scene, at) => {
