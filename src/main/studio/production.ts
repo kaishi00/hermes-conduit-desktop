@@ -406,6 +406,9 @@ export class Production extends EventEmitter {
     if (!said.allowed) return `${this.person} didn't allow the command`
     const sc = this.s.scenes[id]
     if (this.job?.id === id) return `rendering (${Math.round(this.job.progress * 100)}%)`
+    // a missing input is newer news than the last run's error: nothing reruns until it's back
+    const gone = this.missingClips.get(id)
+    if (gone) return `waiting for ${gone}, which isn't there`
     if (sc?.error) return `failed: ${sc.error}`
     if (sc?.renders.some(r => r.hash === sc.hash)) return `rendered (v${sc.version})`
     return this.queue.includes(id) ? 'queued' : 'not rendered yet'
@@ -1141,9 +1144,11 @@ export class Production extends EventEmitter {
     this.push()
     try {
       const had = sc.renders.find(r => r.hash === hash)
-      if (had && had === sc.renders.at(-1)) had.version = sc.version
+      // a reused render takes the rate its hash was made at, which an older one may not record
+      const atFps = (r: Render): Render => ({ ...r, version: sc.version, fps: fps !== STUDIO_FPS ? fps : undefined })
+      if (had && had === sc.renders.at(-1)) sc.renders = [...sc.renders.slice(0, -1), atFps(had)]
       else if (had) {
-        sc.renders = [...sc.renders.filter(r => r !== had), { ...had, version: sc.version }]
+        sc.renders = [...sc.renders.filter(r => r !== had), atFps(had)]
         sc.error = null
         this.log(`${id} v${sc.version} is the same as an earlier render, reused`)
       } else {
@@ -1287,11 +1292,13 @@ export class Production extends EventEmitter {
     const otherRate: string[] = []
     const plan = this.plan()
     const fps = this.fps(plan)
-    const atRate = (r: Render) => (r.fps ?? STUDIO_FPS) === fps
+    // a render for the scene's current version is at this rate whatever it records: the version's hash carries the
+    // rate, and a render made before renders recorded theirs has none
+    const atRate = (r: Render, current?: string) => r.hash === current || (r.fps ?? STUDIO_FPS) === fps
     for (const p of plan.scenes) {
       const sc = this.s.scenes[p.id]
       const mine = kind === 'working' ? sc?.renders : sc?.renders.filter(x => x.hash === sc.approved)
-      const r = mine?.filter(atRate).at(-1)
+      const r = mine?.filter(x => atRate(x, sc?.hash)).at(-1)
       if (!r) {
         missing.push(p.id)
         if (mine?.length) otherRate.push(p.id)
