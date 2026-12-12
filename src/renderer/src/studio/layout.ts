@@ -177,3 +177,15 @@ export function boardRows(board: Beat[], c: Pick<CutState, 'items'> | undefined,
   })
   return rows
 }
+
+/** Seconds as minutes and seconds, 4:04. */
+export const mmss = (s: number): string => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
+
+/** How long ago, in the unit a person would say: [count, unit], 'now' under a minute. */
+export function agoOf(ms: number, now: number): [number, 'now' | 'min' | 'h' | 'day'] {
+  const m = Math.floor(Math.max(0, now - ms) / 60_000)
+  if (m < 1) return [0, 'now']
+  if (m < 60) return [m, 'min']
+  if (m < 24 * 60) return [Math.floor(m / 60), 'h']
+  return [Math.floor(m / (24 * 60)), 'day']
+}

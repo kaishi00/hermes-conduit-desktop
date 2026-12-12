@@ -7,7 +7,7 @@ import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { execFileSync, spawn } from 'node:child_process'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { Production, type AgentReach, type SceneRenderer } from '../src/main/studio/production'
+import { DATA_DIR, POSTER, Production, glanceOf, type AgentReach, type SceneRenderer } from '../src/main/studio/production'
 import { StudioServer, STUDIO_TOOLS, argsFromText, type AgentInfo, type StudioHub } from '../src/main/studio/server'
 import { HermesRelay, capped, forRemote, reachWith, remoteMessage, type HermesLink, type StudioCall } from '../src/main/studio/hermes'
 import { KIT_FILE } from '../src/main/studio/kit'
@@ -288,6 +288,28 @@ describe('clip scenes', () => {
     expect(n.scene_ranges.map((r: any) => r.clip_file)).toEqual([join(folder, 'a.mp4'), join(folder, 'b.mp4')])
     expect(n.scene_ranges[1].clip_from_s).toBe(+(n.scene_ranges[1].from_frame / 30).toFixed(3))
   }, 30_000)
+
+  it.skipIf(!hasFfmpeg)('gives Home a poster from the middle of the first shot and a glance at what the production holds', async () => {
+    const folder = tmp()
+    const { p } = production(folder, { tools: true })
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=320x180:r=30', '-t', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(folder, 'a.mp4')])
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=320x180:r=30', '-t', '1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(folder, 'b.mp4')])
+    expect(glanceOf(folder)).toBeNull()
+    p.setPlan({ page: null, scenes: [{ id: 'a', file: 'a.mp4' }, { id: 'b', file: 'b.mp4' }], music: null })
+    const pic = join(folder, DATA_DIR, POSTER)
+    for (let i = 0; i < 200 && !(p.view('', null).cuts.working?.items.length === 2 && existsSync(pic)); i++) await new Promise(r => setTimeout(r, 100))
+    // 640 wide, and red: the first shot's middle, not the blue second shot
+    expect(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', pic], { encoding: 'utf8' }).trim()).toBe('640,360')
+    const px = execFileSync('ffmpeg', ['-v', 'error', '-i', pic, '-vf', 'format=rgb24,crop=1:1:320:180', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'])
+    expect(px[0]).toBeGreaterThan(180)
+    expect(px[2]).toBeLessThan(80)
+    await p.addChange({ where: 'cut', cut: 'working', range: [10, 20], text: 'Warmer' })
+    await new Promise(r => setTimeout(r, 80))
+    const g = glanceOf(folder)!
+    expect(g).toMatchObject({ shots: 2, approved: 0, drafts: 1, passes: 0 })
+    expect(g.seconds).toBeCloseTo(3, 1)
+    expect(g.poster).toBe(statSync(pic).mtimeMs)
+  }, 40_000)
 
   it.skipIf(!hasFfmpeg)('makes each render a filmstrip the strips draw from, and the approved cut from the working one in one step', async () => {
     const folder = tmp()

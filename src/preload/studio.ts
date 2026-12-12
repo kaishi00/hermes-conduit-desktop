@@ -8,6 +8,7 @@ import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 // Studio's channels, written out: a sandboxed preload can't load a chunk it would share (src/main/studio/index.ts, test/studioServer.test.ts).
 const IPC = {
   list: 'conduit:studio-list',
+  poster: 'conduit:studio-poster',
   openFolder: 'conduit:studio-open-folder',
   open: 'conduit:studio-open',
   forget: 'conduit:studio-forget',
@@ -22,6 +23,7 @@ const IPC = {
 
 contextBridge.exposeInMainWorld('studio', {
   list: () => ipcRenderer.invoke(IPC.list),
+  poster: (id: string) => ipcRenderer.invoke(IPC.poster, id),
   openFolder: () => ipcRenderer.invoke(IPC.openFolder),
   open: (id: string) => ipcRenderer.invoke(IPC.open, id),
   forget: (id: string) => ipcRenderer.invoke(IPC.forget, id),

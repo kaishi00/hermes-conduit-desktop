@@ -422,6 +422,18 @@ export async function frameOf(tools: Tools, file: string, frame: number, out: st
   return out
 }
 
+/** A still for Home's card: one frame of a file, 640 wide, as a JPEG (written beside, then moved in, so a reader never sees half of it). */
+export async function poster(tools: Tools, file: string, frame: number, out: string, fps = 30): Promise<string> {
+  const tmp = `${out}.${process.pid}.${Date.now()}.jpg`
+  try {
+    await ff(tools, ['-ss', (frame / fps).toFixed(6), '-i', file, '-frames:v', '1', '-vf', 'scale=640:-2', '-q:v', '4', tmp])
+    renameSync(tmp, out)
+  } finally {
+    rmSync(tmp, { force: true })
+  }
+  return out
+}
+
 /** A frame with a picture laid over it at its own size (what the person drew on it, transparent elsewhere), as a PNG. */
 export async function drawOver(tools: Tools, frame: string, over: string, out: string): Promise<string> {
   await ff(tools, ['-i', frame, '-i', over, '-filter_complex', '[1:v][0:v]scale2ref[o][f];[f][o]overlay=format=auto', '-frames:v', '1', out])

@@ -12,13 +12,13 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, w
 import { homedir } from 'node:os'
 import { delimiter, join, resolve } from 'node:path'
 import { t } from '../../shared/i18n'
-import type { ChangeKind, FrameMark, Plan, ProductionEntry, StudioView, Track } from '../../shared/studio'
+import type { ChangeKind, FrameMark, Plan, ProductionCard, ProductionEntry, StudioView, Track } from '../../shared/studio'
 import { resolvedLanguage } from '../settings'
 import { keepWindowPlace, openingPlace } from '../windowPlaces'
 import { pcControlState } from '../pcControl'
 import { HermesRelay, reachWith, type HermesLink } from './hermes'
 import { toolVersion, type Tools } from './media'
-import { DATA_DIR, Production, type CommandAnswer, type CommandTrust } from './production'
+import { DATA_DIR, POSTER, Production, glanceOf, type CommandAnswer, type CommandTrust } from './production'
 import { CodexHost, savedThread, type CodexProduction } from './codex'
 import { bridgeEntry, findNode } from './bridgeLaunch'
 import { localReach } from './reach'
@@ -28,6 +28,7 @@ import { StudioServer, type AgentInfo } from './server'
 /** IPC channels of the Studio window, written out again in its sandboxed preload (src/preload/studio.ts). */
 export const STUDIO_IPC = {
   list: 'conduit:studio-list',
+  poster: 'conduit:studio-poster',
   openFolder: 'conduit:studio-open-folder',
   open: 'conduit:studio-open',
   forget: 'conduit:studio-forget',
@@ -386,6 +387,20 @@ export function openStudioWindow(productionId?: string): void {
 
 const fromStudio = (e: IpcMainInvokeEvent) => !!studioWindow && e.sender === studioWindow.webContents
 
+/** A production as Home shows it: what its saved state holds, and while it is open, its render and the agents working. */
+function card(r: ProductionEntry): ProductionCard {
+  const missing = !existsSync(r.folder)
+  const p = productions.get(r.id)
+  const v = p && server ? p.view(server.filesBase(r.id), toolsProblem) : null
+  return {
+    ...r,
+    open: !!p,
+    missing,
+    glance: missing ? null : glanceOf(r.folder),
+    ...(v ? { rendering: v.rendering, working: v.agents.filter(a => a.state === 'working').map(a => ({ name: a.name, ...(a.status ? { doing: a.status } : {}) })) } : {})
+  }
+}
+
 function view(id: string): StudioView | null {
   const p = byId(id)
   if (!p || !server) return null
@@ -586,14 +601,29 @@ function registerStudioIpc(): void {
   ipcReady = true
   // registered once; while Studio is off there is no window to ask, and each answers nothing
   const live = (e: IpcMainInvokeEvent) => !!server && fromStudio(e)
-  ipcMain.handle(STUDIO_IPC.list, e => (live(e) ? readRegistry().map(r => ({ ...r, open: productions.has(r.id), missing: !existsSync(r.folder) })) : []))
+  ipcMain.handle(STUDIO_IPC.list, e => (live(e) ? readRegistry().map(card) : []))
+  // a poster as a data address: Home shows productions that aren't open, which have no address on Studio's server
+  ipcMain.handle(STUDIO_IPC.poster, (e, id: string) => {
+    const r = live(e) ? readRegistry().find(x => x.id === id) : undefined
+    if (!r) return null
+    try {
+      return `data:image/jpeg;base64,${readFileSync(join(r.folder, DATA_DIR, POSTER)).toString('base64')}`
+    } catch {
+      return null
+    }
+  })
   ipcMain.handle(STUDIO_IPC.openFolder, async e => {
     if (!live(e) || !studioWindow) return null
     const r = await dialog.showOpenDialog(studioWindow, { properties: ['openDirectory', 'createDirectory'] })
     if (r.canceled || !r.filePaths[0]) return null
     return openProduction(r.filePaths[0]).id
   })
-  ipcMain.handle(STUDIO_IPC.open, (e, id: string) => (live(e) ? (byId(id)?.id ?? null) : null))
+  ipcMain.handle(STUDIO_IPC.open, (e, id: string) => {
+    const p = live(e) ? byId(id) : undefined
+    // opened from Home: it moves to the top, so Home leads with what the person last worked on
+    if (p) remember(p)
+    return p?.id ?? null
+  })
   ipcMain.handle(STUDIO_IPC.forget, (e, id: string) => {
     if (!live(e)) return
     // a Codex Studio started for it stops too; its thread stays in the folder for a later resume
