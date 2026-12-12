@@ -946,17 +946,30 @@ button.ghost.pressed {
   font-size: 12px;
   color: var(--ink-2);
 }
-.tracks {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  column-gap: 10px;
-  row-gap: 6px;
-  align-items: center;
+/* the timeline the Stage and the Cut share: it scrolls along the film when zoomed in */
+.tl {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
 }
-.track-name {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--ink-2);
+.tl-scroll {
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: var(--hair-2) transparent;
+  padding: 0 14px 2px 2px;
+  margin-left: -2px;
+}
+/* labels and the playhead's diamond may reach a little past the film's ends, never far enough to scroll */
+.tl-in {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 6px;
+  overflow: clip;
+  overflow-clip-margin: 12px;
 }
 .ruler {
   position: relative;
@@ -971,42 +984,154 @@ button.ghost.pressed {
   transform: translateX(-50%);
   white-space: nowrap;
 }
-.ruler span:first-child {
+.ruler span.first {
   transform: none;
+}
+.labels {
+  position: relative;
+  height: 18px;
+}
+.shot-label {
+  position: absolute;
+  top: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding-left: 2px;
+  font-size: 11.5px;
+  line-height: 18px;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.shot-label b {
+  font-weight: 600;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.shot-label.on b,
+.shot-label.on span {
+  color: var(--gold-text);
+}
+.shot-label .dot.working {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--blue);
+  box-shadow: 0 0 8px var(--blue);
 }
 .strip,
 .music {
   position: relative;
   display: block;
-  border-radius: 8px;
-  overflow: hidden;
-  background: var(--surface);
-  box-shadow: 0 0 0 1px var(--line);
   user-select: none;
   touch-action: none;
 }
 .strip {
   height: 64px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--line);
   cursor: ew-resize;
 }
 .music {
-  height: 40px;
   cursor: text;
   color: var(--gold);
 }
+.tl.line .music {
+  height: 26px;
+}
+.tl.lane .music {
+  height: 44px;
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--line);
+}
 .music canvas {
-  position: absolute;
-  inset: 0;
-  width: 100%;
+  position: sticky;
+  left: 0;
+  display: block;
   height: 100%;
 }
 .music .lab {
   position: absolute;
-  left: 8px;
-  top: 3px;
+  top: 4px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--overlay);
   font-size: 11.5px;
   color: var(--ink-2);
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+  pointer-events: none;
+  white-space: nowrap;
+}
+.tl-zoom {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  color: var(--ink-3);
+}
+.tl-zoom input {
+  width: 140px;
+  accent-color: var(--gold);
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.tl-zoom .round {
+  width: 26px;
+  height: 26px;
+  font-size: 15px;
+  line-height: 1;
+}
+.tl-zoom > button:last-child {
+  font-size: 12px;
+  padding: 3px 10px;
+}
+/* a join between two shots: a press picks it */
+.join {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 12px;
+  margin-left: -6px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  z-index: 4;
+  cursor: pointer;
+}
+.join::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 9px;
+  height: 9px;
+  transform: translate(-50%, -50%) rotate(45deg);
+  background: var(--ink);
+  border-radius: 2px;
+  opacity: 0;
+  transition: opacity var(--hover-time);
+  box-shadow: 0 0 0 2px var(--screen);
+}
+.join:hover::after,
+.join:focus-visible::after {
+  opacity: 0.85;
+}
+.join.on::after {
+  opacity: 1;
+  background: var(--gold);
+}
+.sc .ok {
+  position: absolute;
+  right: 4px;
+  bottom: 3px;
+  font-size: 11px;
+  color: var(--sound);
+  text-shadow: 0 1px 2px #000;
   pointer-events: none;
 }
 .sc {
@@ -1029,28 +1154,6 @@ button.ghost.pressed {
   top: 0;
   bottom: 0;
   background-repeat: no-repeat;
-}
-.sc .tag {
-  position: absolute;
-  left: 4px;
-  bottom: 4px;
-  max-width: calc(100% - 8px);
-  display: flex;
-  gap: 6px;
-  align-items: baseline;
-  padding: 1px 6px;
-  border-radius: 5px;
-  background: rgba(0, 0, 0, 0.62);
-  color: #fff;
-  font-size: 11px;
-  white-space: nowrap;
-  overflow: hidden;
-  pointer-events: none;
-}
-.sc .tag span {
-  opacity: 0.8;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .sc.sel {
   box-shadow: inset 0 0 0 2px var(--accent);
@@ -1083,21 +1186,27 @@ button.ghost.pressed {
   color: var(--aura);
   font-size: 18px;
 }
-/* a scene's name is clipped, never shortened to "c1…": with many scenes, c1 and c13 must still read apart */
-.sc b {
-  flex: none;
-  text-overflow: clip;
-}
 .head {
   position: absolute;
-  top: 0;
+  top: 6px;
   bottom: 0;
   width: 2px;
   margin-left: -1px;
   background: var(--gold);
   box-shadow: 0 0 10px rgba(224, 171, 71, 0.8);
   pointer-events: none;
-  z-index: 2;
+  z-index: 5;
+}
+.head::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: -6px;
+  width: 10px;
+  height: 10px;
+  transform: translateX(-50%) rotate(45deg);
+  background: var(--gold);
+  border-radius: 2px;
 }
 .rng {
   position: absolute;
@@ -1686,4 +1795,267 @@ button.link-inline {
   white-space: pre-wrap;
   word-break: break-all;
   user-select: text;
+}
+
+/* the Stage's film */
+.film-view .stage-wrap {
+  min-height: 200px;
+}
+.film-box {
+  position: relative;
+  container-type: size;
+  background: #000;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+.film-box video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.film-chip,
+.newer-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  color: var(--ink);
+  background: var(--overlay);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4);
+  backdrop-filter: blur(18px) saturate(1.4);
+  border: 1px solid var(--hair-2);
+  white-space: nowrap;
+}
+.film-box > .film-chip {
+  position: absolute;
+  left: 16px;
+  top: 16px;
+  z-index: 6;
+  max-width: calc(100% - 32px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.film-chip .dot,
+.newer-pill .dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--blue);
+  box-shadow: 0 0 8px var(--blue);
+  flex: none;
+}
+.film-chip.gold .dot {
+  background: var(--gold);
+  box-shadow: 0 0 8px var(--gold);
+}
+.film-right {
+  position: absolute;
+  right: 16px;
+  top: 16px;
+  z-index: 6;
+  display: flex;
+  gap: 8px;
+}
+.newer-pill {
+  color: var(--blue-text);
+  cursor: pointer;
+}
+.newer-pill:hover {
+  border-color: var(--blue);
+}
+.film-progress {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  background: var(--gold);
+  box-shadow: 0 0 8px rgba(224, 171, 71, 0.7);
+  pointer-events: none;
+  z-index: 6;
+}
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.pill .kbd {
+  margin-left: 2px;
+}
+
+/* marking a held frame */
+.tools {
+  position: absolute;
+  left: 50%;
+  top: 16px;
+  transform: translateX(-50%);
+  z-index: 7;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--overlay);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4);
+  backdrop-filter: blur(18px) saturate(1.4);
+  border: 1px solid var(--hair-2);
+}
+.tools button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--ink-2);
+  padding: 5px 12px;
+}
+.tools button:hover {
+  color: var(--ink);
+}
+.tools button.on {
+  background: var(--gold);
+  color: var(--gold-ink);
+}
+.marks {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  cursor: crosshair;
+  touch-action: none;
+}
+.marks svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.marks .shape {
+  fill: none;
+  stroke: var(--gold);
+  stroke-width: 2.5px;
+  vector-effect: non-scaling-stroke;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 6px rgba(224, 171, 71, 0.55)) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.8));
+}
+.marks .shape.dashed {
+  stroke-dasharray: 7 5;
+  fill: rgba(224, 171, 71, 0.08);
+}
+.marks .shape.faint {
+  opacity: 0.6;
+}
+.pin {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  margin: -12px 0 0 -12px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 0;
+  background: var(--gold);
+  color: var(--gold-ink);
+  font-size: 12px;
+  font-weight: 700;
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.35), 0 4px 14px rgba(0, 0, 0, 0.5);
+  z-index: 2;
+}
+.pin.saved {
+  opacity: 0.75;
+}
+.pin.saved.k-keep {
+  background: var(--sound);
+  color: #06210f;
+}
+.pop {
+  position: absolute;
+  z-index: 3;
+  width: min(340px, 70%);
+  margin: 18px 0 0 18px;
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--overlay);
+  -webkit-backdrop-filter: blur(22px) saturate(1.4);
+  backdrop-filter: blur(22px) saturate(1.4);
+  border: 1px solid rgba(224, 171, 71, 0.45);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
+  cursor: default;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pop.to-left {
+  transform: translateX(-100%);
+  margin-left: -18px;
+}
+.pop.above {
+  transform: translateY(-100%);
+  margin-top: -18px;
+}
+.pop.to-left.above {
+  transform: translate(-100%, -100%);
+}
+.pop-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+.pop-head .num {
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--gold);
+  color: var(--gold-ink);
+  font-size: 11px;
+  font-weight: 700;
+}
+.pop textarea {
+  width: 100%;
+  resize: vertical;
+  background: transparent;
+  border: 0;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.45;
+  padding: 0;
+  box-shadow: none;
+}
+.pop textarea:focus {
+  outline: none;
+}
+.pop-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.pop-hint {
+  font-size: 12px;
+  color: var(--problem);
+}
+.film-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  align-self: flex-start;
+  color: var(--ink-2);
+}
+/* a narrow film keeps its status chip and the marking tools apart: the tools go to the bottom */
+@container (max-width: 900px) {
+  .tools {
+    top: auto;
+    bottom: 18px;
+  }
 }

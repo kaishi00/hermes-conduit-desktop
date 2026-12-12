@@ -1,5 +1,5 @@
 /** Pure helpers for the Studio window's layout and its Bring in an agent sheet. */
-import { stripTile, type CutState } from '../../../shared/studio'
+import { itemAt, stripTile, type CutItem, type CutState } from '../../../shared/studio'
 
 /** Where each item sits on the strip: from its start to the next one's (crossfades overlap, so lengths alone overrun the Cut). */
 export function stripSpans(c: Pick<CutState, 'items'> & Partial<Pick<CutState, 'starts' | 'frames'>>): { from: number; to: number }[] {
@@ -30,6 +30,68 @@ export function stripStills(o: { in: number; out: number; width: number; height:
     const frame = o.in + ((k + 0.5) * (o.out - o.in)) / n
     return { tile: stripTile(o.strip, frame), x: k * w, w }
   })
+}
+
+/**
+ * Which shots get a label on the timeline, left to right: a shot's number where it fits after the label before it,
+ * with its title too when the shot is wide enough for both (about 6.5 px a character at 11 px), so 80 shots zoomed
+ * out show every few numbers, and zoomed in show "7 Recognize me". Labels outside `from`..`to` px are left out.
+ */
+export function timelineLabels(shots: { i: number; x: number; w: number; title: string }[], view: { from: number; to: number }): { i: number; x: number; title: string }[] {
+  const out: { i: number; x: number; title: string }[] = []
+  let right = -Infinity
+  const width = (s: string) => s.length * 6.5 + 10
+  for (const s of shots) {
+    if (s.x + s.w < view.from || s.x > view.to) continue
+    const num = width(String(s.i + 1))
+    if (s.x < right + 4 || num > Math.max(s.w, 0) + 18) continue
+    const full = s.title ? num + width(s.title) : num
+    const title = s.title && full <= s.w - 4 ? s.title : ''
+    out.push({ i: s.i, x: s.x, title })
+    right = s.x + (title ? full : num)
+  }
+  return out
+}
+
+/** Where a frame of one Cut is in another: the same shot, as far into it (clamped to its length), else the same time. */
+export function carry(from: { starts?: number[]; items: CutItem[]; fps?: number } | undefined, to: { starts?: number[]; items: CutItem[]; fps?: number; frames?: number } | undefined, frame: number): number {
+  if (!to?.starts?.length) return 0
+  const last = Math.max(0, (to.frames ?? 1) - 1)
+  const p = from?.starts?.length ? itemAt(from, frame) : null
+  if (p) {
+    // the same shot again: the nth time it appears in the old Cut finds the nth in the new one, else the first
+    const nth = from!.items.slice(0, p.i).filter(x => x.id === p.item.id).length
+    const js = to.items.map((x: CutItem, j: number) => (x.id === p.item.id ? j : -1)).filter((j: number) => j >= 0)
+    const j = js[nth] ?? js[0]
+    if (j != null) {
+      const len = to.items[j].out - to.items[j].in
+      return Math.min(last, to.starts[j] + Math.max(0, Math.min(p.offset, len - 1)))
+    }
+  }
+  const rate = (to.fps ?? 30) / (from?.fps ?? 30)
+  return Math.max(0, Math.min(last, Math.round(frame * rate)))
+}
+
+/**
+ * Where a change made on one Working Cut is in another: its own frames when it's the Cut it was made on, else the
+ * same shot frames (its scene parts) wherever those shots are now, else its frames as they were, kept in the film.
+ */
+export function placeOf(ch: { cutKey?: string; cutFrames?: [number, number]; sceneParts?: { scene: string; from_frame: number; to_frame: number }[] }, c: Pick<CutState, 'key' | 'starts' | 'items' | 'frames'> | undefined): [number, number] | null {
+  if (!ch.cutFrames || !c?.starts?.length) return null
+  const last = Math.max(0, (c.frames ?? 1) - 1)
+  const clamp = (f: number) => Math.max(0, Math.min(last, f))
+  if (ch.cutKey && ch.cutKey === c.key) return [clamp(ch.cutFrames[0]), clamp(ch.cutFrames[1])]
+  const at = (scene: string, f: number) => {
+    const j = c.items.findIndex(x => x.id === scene)
+    if (j < 0) return null
+    const it = c.items[j]
+    return clamp(c.starts![j] + Math.max(0, Math.min(it.out - it.in - 1, f - it.in)))
+  }
+  const parts = ch.sceneParts ?? []
+  const a = parts.length ? at(parts[0].scene, parts[0].from_frame) : null
+  const b = parts.length ? at(parts[parts.length - 1].scene, parts[parts.length - 1].to_frame) : null
+  if (a != null) return [a, Math.max(a, b ?? a)]
+  return [clamp(ch.cutFrames[0]), clamp(ch.cutFrames[1])]
 }
 
 /** The add-once config as Codex's ~/.codex/config.toml wants it (TOML; JSON strings are valid TOML basic strings). */

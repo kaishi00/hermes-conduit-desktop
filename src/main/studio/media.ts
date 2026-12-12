@@ -422,6 +422,12 @@ export async function frameOf(tools: Tools, file: string, frame: number, out: st
   return out
 }
 
+/** A frame with a picture laid over it at its own size (what the person drew on it, transparent elsewhere), as a PNG. */
+export async function drawOver(tools: Tools, frame: string, over: string, out: string): Promise<string> {
+  await ff(tools, ['-i', frame, '-i', over, '-filter_complex', '[1:v][0:v]scale2ref[o][f];[f][o]overlay=format=auto', '-frames:v', '1', out])
+  return out
+}
+
 /**
  * Frames of a file (by number, at the file's own rate) tiled into one JPEG, `cols` across, each `width` pixels
  * wide: a contact sheet of a stretch of a Cut.

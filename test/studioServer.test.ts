@@ -298,6 +298,52 @@ describe('clip scenes', () => {
     expect(p.approveCut()).toBe(0)
   }, 40_000)
 
+  it.skipIf(!hasFfmpeg)('anchors a mark, a join and a whole-film note to the Working Cut the window shows, and draws the mark on its frame', async () => {
+    const folder = tmp()
+    const { p } = production(folder, { tools: true })
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=black:s=320x180:r=30', '-t', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(folder, 'a.mp4')])
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=320x180:r=30', '-t', '1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(folder, 'b.mp4')])
+    p.setPlan({ page: null, scenes: [{ id: 'a', file: 'a.mp4' }, { id: 'b', file: 'b.mp4' }], music: null })
+    for (let i = 0; i < 300 && p.view('', null).cuts.working?.items.length !== 2; i++) await new Promise(r => setTimeout(r, 100))
+    const first = p.view('', null).cuts.working!
+    // what the window draws, at the Cut's own size: transparent, but for a gold box where the person marked
+    const [W, H] = execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', first.file!]).toString().trim().split(',').map(Number)
+    const k = W / 320
+    const over = join(folder, 'over.png')
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', `color=c=0xe0ab47:s=${40 * k}x${40 * k},format=rgba,pad=${W}:${H}:${100 * k}:${50 * k}:color=black@0`, '-frames:v', '1', '-y', over])
+    const mark = { tool: 'region' as const, pts: [[100 * k, 50 * k], [140 * k, 90 * k]], w: W, h: H }
+    const ch = await p.addChange({ where: 'cut', cut: 'working', cutKey: first.key, frame: 10, kind: 'change', text: 'brighter here', mark, overlay: readFileSync(over).toString('base64') })
+    expect(ch.mark).toEqual(mark)
+    expect(ch.cutFrames).toEqual([10, 10])
+    expect(describeAnchor(ch)).toContain(`the region ${40 * k}×${40 * k} at ${100 * k},${50 * k} on the frame at 0.33 s`)
+    const px = (file: string, x: number, y: number) => [...execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-vf', `crop=1:1:${x}:${y}`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'])]
+    const gold = px(ch.frame!, 120 * k, 70 * k)
+    expect(Math.abs(gold[0] - 0xe0) + Math.abs(gold[1] - 0xab) + Math.abs(gold[2] - 0x47)).toBeLessThan(30)
+    expect(px(ch.frame!, 10, 10).every(c => c < 30)).toBe(true)
+    // a mark the window can't describe is left out, and a picture that isn't a PNG leaves the frame as it was
+    const bad = await p.addChange({ where: 'cut', cut: 'working', frame: 12, kind: 'change', text: 'x', mark: { tool: 'lasso', pts: [[1, 1]], w: W, h: H }, overlay: 'bm90IGEgcG5n' })
+    expect(bad.mark).toBeUndefined()
+    expect(px(bad.frame!, 120 * k, 70 * k).every(c => c < 30)).toBe(true)
+    // a join: a few frames either side of where the shot after it starts, both shots named
+    const j = await p.addChange({ where: 'cut', cut: 'working', join: 1, kind: 'change', text: 'crossfade here' })
+    expect(j.join).toEqual(['a', 'b'])
+    expect(j.cutFrames).toEqual([57, 63])
+    expect(j.sceneParts!.map(x => x.scene)).toEqual(['a', 'b'])
+    expect(describeAnchor(j)).toMatch(/^the join from a into b, /)
+    // the whole film
+    const f = await p.addChange({ where: 'film', kind: 'change', text: 'warmer overall' })
+    expect(f).toMatchObject({ film: true, cut: 'working', cutKey: first.key })
+    expect(describeAnchor(f)).toBe('the whole film (the Working Cut)')
+    // a newer Working Cut (the shots swapped) doesn't move what the person saw on the one still shown
+    p.setPlan({ page: null, scenes: [{ id: 'b', file: 'b.mp4' }, { id: 'a', file: 'a.mp4' }], music: null })
+    for (let i = 0; i < 300 && p.view('', null).cuts.working?.items[0]?.id !== 'b'; i++) await new Promise(r => setTimeout(r, 100))
+    const seen = await p.addChange({ where: 'cut', cut: 'working', cutKey: first.key, frame: 70, kind: 'change', text: 'on the blue' })
+    expect(seen.cutKey).toBe(first.key)
+    expect(seen.sceneParts).toEqual([expect.objectContaining({ scene: 'b', from_frame: 10, to_frame: 10 })])
+    const now = await p.addChange({ where: 'cut', cut: 'working', frame: 70, kind: 'change', text: 'on the newest' })
+    expect(now.sceneParts![0].scene).toBe('a')
+  }, 60_000)
+
   it.skipIf(!hasFfmpeg)('finds the music\'s beats once, and says how far each cut is from the nearest one', async () => {
     const folder = tmp()
     const { p } = production(folder, { tools: true })

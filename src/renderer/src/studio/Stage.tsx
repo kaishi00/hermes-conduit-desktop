@@ -1,17 +1,21 @@
 /**
- * The Stage: the agent's scene page, live, in a frame. Following, it plays
+ * The Stage. Once there's footage it plays the whole film (Film.tsx); a scene written in code can still be watched
+ * live, as the agent's page, with "Live page".
+ *
+ * The live page: the agent's scene page, live, in a frame. Following, it plays
  * and reloads with every save at the same moment; holding, it freezes the
  * exact frame and version (a picture Studio grabbed), where the person
  * points at an object the timeline moves, or drags a region, and says what
  * they want. Saying composes a change; nothing is edited here.
  */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { fpsOf, studioFileUrl, type ChangeKind, type StudioView } from '@shared/studio'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { fpsOf, studioFileUrl, type Change, type ChangeKind, type CutState, type StudioView } from '@shared/studio'
 import { t } from '@shared/i18n'
 import { Ic } from './icons'
 import { Timecode } from './Timecode'
 import { host } from './api'
 import { KindSwitch } from './KindSwitch'
+import { Film, type Here } from './Film'
 
 interface SceneObject {
   sel: string
@@ -21,12 +25,46 @@ interface SceneObject {
 
 type Selection = { object: string | null; box: number[] | null; moves?: number[][] | null; inside?: { object: string; moves: number[][] }[] } | null
 
+/** Where a jump lands on the Stage: a change, a stretch of the Working Cut, or a moment of a scene (on the live page with `live`). */
 export interface StageFocus {
   seq: number
-  t: number
+  t?: number
+  scene?: string
+  frames?: [number, number]
+  change?: Change
+  live?: boolean
 }
 
-export function Stage({ v, to, focus }: { v: StudioView; to: string | undefined; focus: StageFocus | null }) {
+const VIEW = 'conduit.studio.stageView'
+
+export function Stage({ v, to, focus, onHere, onShown }: { v: StudioView; to: string | undefined; focus: StageFocus | null; onHere: (h: Here | null) => void; onShown?: (c: CutState | undefined) => void }) {
+  const film = !!v.cuts.working?.file
+  // a scene written in code has a live page worth watching; a production of clips only has the film
+  const hasLive = !!v.stageScene && (!v.plan.scenes.length || v.plan.scenes.some(s => !s.file && !s.render))
+  const [view, setView] = useState<'film' | 'live'>(() => (localStorage.getItem(VIEW) === 'live' ? 'live' : 'film'))
+  const choose = (k: 'film' | 'live') => {
+    localStorage.setItem(VIEW, k)
+    setView(k)
+  }
+  useEffect(() => {
+    if (focus) setView(focus.live ? 'live' : 'film')
+  }, [focus])
+  const showFilm = film && (view === 'film' || !hasLive)
+  const toggle =
+    film && hasLive ? (
+      <div className="seg" role="tablist" aria-label={t('What the Stage shows')}>
+        <button role="tab" aria-selected={showFilm} className={showFilm ? 'on' : ''} title={t('The whole film, as the Working Cut plays it')} onClick={() => choose('film')}>
+          {t('Film')}
+        </button>
+        <button role="tab" aria-selected={!showFilm} className={!showFilm ? 'on' : ''} title={t('The scene page the agent is writing, live')} onClick={() => choose('live')}>
+          {t('Live page')}
+        </button>
+      </div>
+    ) : null
+  return showFilm ? <Film v={v} to={to} focus={focus} onHere={onHere} onShown={onShown} toggle={toggle} /> : <LivePage v={v} to={to} focus={focus?.live || !film ? focus : null} toggle={toggle} />
+}
+
+function LivePage({ v, to, focus, toggle }: { v: StudioView; to: string | undefined; focus: StageFocus | null; toggle: ReactNode }) {
   const frame = useRef<HTMLIFrameElement>(null)
   const wrap = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ w: 1920, h: 1080, dur: 0 })
@@ -132,9 +170,10 @@ export function Stage({ v, to, focus }: { v: StudioView; to: string | undefined;
   holdRef.current = hold
   useEffect(() => {
     if (!focus) return
-    timeRef.current = focus.t
-    setTime(focus.t)
-    void holdRef.current(focus.t)
+    const at = focus.t ?? 0
+    timeRef.current = at
+    setTime(at)
+    void holdRef.current(at)
   }, [focus])
 
   const step = (d: number) => {
@@ -257,6 +296,7 @@ export function Stage({ v, to, focus }: { v: StudioView; to: string | undefined;
         </div>
       </div>
       <div className="bar">
+        {toggle}
         {sceneIds.length > 1 ? (
           <select value={v.stageScene ?? ''} title={t('Scene on the Stage')} onChange={e => (follow(), (timeRef.current = 0), void host().act(v.id, { op: 'stage', scene: e.target.value }))}>
             {sceneIds.map(id => (
