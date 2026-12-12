@@ -18,6 +18,7 @@ import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'nod
 import {
   STILL,
   STUDIO_FPS,
+  TIMING_OPS,
   STUDIO_RATES,
   composes,
   cutRate,
@@ -1108,15 +1109,19 @@ export class Production extends EventEmitter {
     const src = this.sources().find(x => x.file === file)
     const r = (n: number) => Math.round(Math.max(0, n) * 1000) / 1000
     const uses = (src?.uses ?? []).filter(u => u.from_s < Math.max(to, from + 0.001) && u.to_s > from)
-    // where the Working Cut plays that moment: the scene's span there, laid over the stretch of the source it uses
+    // where the Working Cut plays that moment: a clip plays its source at its own pace from the scene's start, so the
+    // moment lands that far in (at the rate the Cut was assembled at); a retimed scene (speed, reverse, freeze, remap)
+    // has no such place, so it's left out rather than guessed
     const w = this.s.cuts.working
-    const fps = w?.fps ?? this.fps(this.plan())
+    const fps = w?.fps ?? STUDIO_FPS
+    const plan = this.plan()
     const inCut = uses.flatMap(u => {
       const i = w?.items.findIndex(it => it.id === u.scene) ?? -1
       if (!w?.starts || i < 0 || from < u.from_s || from > u.to_s) return []
-      const len = (w.starts[i + 1] ?? w.frames ?? w.starts[i]) - w.starts[i]
-      const k = u.to_s > u.from_s ? (from - u.from_s) / (u.to_s - u.from_s) : 0
-      return [{ scene: u.scene, cut_s: r((w.starts[i] + k * len) / fps) }]
+      if (plan.scenes.find(x => x.id === u.scene)?.ops?.some(o => TIMING_OPS.includes(o.op))) return []
+      const len = w.items[i].out - w.items[i].in
+      const f = Math.min(Math.max(0, len - 1), Math.round((from - u.from_s) * fps))
+      return [{ scene: u.scene, cut_s: r((w.starts[i] + f) / fps) }]
     })
     return { file, name: src?.name ?? basename(abs), ...(src?.asset ? { asset: { slot: src.asset.slot, version: src.asset.version } } : {}), from_s: r(from), to_s: r(to), used_by: uses.map(u => u.scene), ...(inCut.length ? { in_cut: inCut } : {}), ...(scene ? { scene } : {}) }
   }

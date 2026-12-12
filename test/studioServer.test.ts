@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { execFileSync, spawn } from 'node:child_process'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Production, type AgentReach, type SceneRenderer } from '../src/main/studio/production'
-import { StudioServer, STUDIO_TOOLS, type AgentInfo, type StudioHub } from '../src/main/studio/server'
+import { StudioServer, STUDIO_TOOLS, argsFromText, type AgentInfo, type StudioHub } from '../src/main/studio/server'
 import { HermesRelay, capped, forRemote, reachWith, remoteMessage, type HermesLink, type StudioCall } from '../src/main/studio/hermes'
 import { KIT_FILE } from '../src/main/studio/kit'
 import { listSources, readCopies, unusedRanges } from '../src/main/studio/sources'
@@ -963,16 +963,31 @@ describe('the MCP server', () => {
     const r = await call('studio_plan', { scenes: [{ id: 'a', file: 'a.mp4' }] })
     expect(r.json.dropped).toEqual(['b', 'c'])
     expect((await call('studio_plan')).json.dropped).toBeUndefined()
+    // a field that also takes text: "null" is none and a JSON list is the list, other text stays text
+    const schema = { type: 'object', properties: { music: { type: ['string', 'null'] }, set: { type: 'array', items: { type: 'object', properties: { value: { type: ['number', 'string', 'array'] } } } } } }
+    expect(argsFromText(schema, { music: 'null', set: [{ value: '[{"t":0,"v":1}]' }] })).toEqual({ music: null, set: [{ value: [{ t: 0, v: 1 }] }] })
+    expect(argsFromText(schema, { music: 'song.wav', set: [{ value: '[not json' }, { value: 'ease' }] })).toEqual({ music: 'song.wav', set: [{ value: '[not json' }, { value: 'ease' }] })
   })
 
   it('says where the Working Cut plays a moment of a source a note points at', () => {
     ;(p as any).sources = () => [{ file: 'fight.mp4', name: 'fight', uses: [{ scene: 'b', from_s: 10, to_s: 20 }] }]
-    ;(p as any).s.cuts.working = { key: 'k', file: join(cwd, 'cut.mp4'), frames: 900, starts: [0, 300], items: [{ id: 'a' }, { id: 'b' }], missing: [], at: 1 }
+    // b plays 10 s of fight.mp4 from 10 s into the Cut; c crossfades a second over b's end
+    ;(p as any).s.cuts.working = { key: 'k', file: join(cwd, 'cut.mp4'), frames: 870, starts: [0, 300, 570], items: [{ id: 'a', in: 0, out: 300 }, { id: 'b', in: 300, out: 600 }, { id: 'c', in: 0, out: 300, xfadeIn: 30 }], missing: [], at: 1 }
     const s = (p as any).sourceAnchor(join(cwd, 'fight.mp4'), 15, 15)
-    expect(s.in_cut).toEqual([{ scene: 'b', cut_s: 20 }])
-    expect(describeAnchor({ source: s })).toContain('used in b, at 20.00 s of the Working Cut')
+    expect(s.in_cut).toEqual([{ scene: 'b', cut_s: 15 }])
+    expect(describeAnchor({ source: s })).toContain('used in b, at 15.00 s of the Working Cut')
+    // b's last moments still play at their own pace under the crossfade, not squeezed into the time before it
+    expect((p as any).sourceAnchor(join(cwd, 'fight.mp4'), 19.9, 19.9).in_cut).toEqual([{ scene: 'b', cut_s: 19.9 }])
     // a moment the Cut doesn't use says so
     expect((p as any).sourceAnchor(join(cwd, 'fight.mp4'), 30, 30).in_cut).toBeUndefined()
+    // a Cut that records no rate was assembled at 30, whatever the plan's rate is now
+    const plan = (p as any).plan.bind(p)
+    ;(p as any).plan = () => ({ ...plan(), rate: 24 })
+    expect((p as any).sourceAnchor(join(cwd, 'fight.mp4'), 15, 15).in_cut).toEqual([{ scene: 'b', cut_s: 15 }])
+    // a retimed scene has no one place for a source moment: left out, not guessed
+    ;(p as any).plan = () => ({ ...plan(), scenes: [{ id: 'a' }, { id: 'b', file: 'fight.mp4', ops: [{ op: 'speed', rate: 2 }] }] })
+    expect((p as any).sourceAnchor(join(cwd, 'fight.mp4'), 15, 15).in_cut).toBeUndefined()
+    ;(p as any).plan = plan
   })
 
   it("closes a note with frames of the note's own scene, not the Stage's shorter one", async () => {

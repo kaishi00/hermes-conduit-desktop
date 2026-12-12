@@ -322,8 +322,9 @@ type SchemaLike = { type?: string | readonly string[]; items?: SchemaLike; prope
 
 /**
  * An older copy of a tool (a chat keeps the definitions it started with) sends a field it doesn't know, or knows
- * by an older shape, as text: a list or object written as JSON is taken as that, "null" as null where text isn't
- * one of its kinds, and anything else is refused saying it came as text, never as a complaint about what's inside.
+ * by an older shape, as text: a list or object written as JSON is taken as that, "null" as null where null is one of
+ * its kinds, and anything else is refused saying it came as text, never as a complaint about what's inside. Where
+ * text is one of its kinds too, only "null" and a JSON list (where a list is) are taken; other text stays text.
  */
 export function argsFromText(schema: SchemaLike, args: Record<string, unknown>): Record<string, unknown> {
   const fix = (s: SchemaLike | undefined, v: unknown, path: string): unknown => {
@@ -331,7 +332,18 @@ export function argsFromText(schema: SchemaLike, args: Record<string, unknown>):
     const kinds: readonly string[] = Array.isArray(s.type) ? s.type : typeof s.type === 'string' ? [s.type] : []
     const list = kinds.includes('array')
     const obj = kinds.includes('object')
-    if (typeof v === 'string' && !kinds.includes('string')) {
+    if (typeof v === 'string' && kinds.includes('string')) {
+      // a field that also takes text: "null" for none, and a list written as JSON, are what an older copy meant
+      if (v.trim() === 'null' && kinds.includes('null')) return null
+      if (list && v.trim().startsWith('[')) {
+        try {
+          const parsed: unknown = JSON.parse(v)
+          if (Array.isArray(parsed)) v = parsed
+        } catch {
+          // text that only looks like a list stays text
+        }
+      }
+    } else if (typeof v === 'string') {
       if (v.trim() === 'null' && kinds.includes('null')) return null
       if (list || obj) {
         const what = list ? 'a list' : 'an object'
@@ -366,8 +378,9 @@ export function planReference(): string {
   type Prop = { type?: unknown; description?: string; items?: { properties?: Record<string, Prop> } }
   const plan = STUDIO_TOOLS.find(t => t.name === 'studio_plan')!.inputSchema.properties as unknown as Record<string, Prop>
   const line = (k: string, v: Prop) => `${k}${v.description ? `: ${v.description}` : ''}`
-  const scene = plan.scenes.items!.properties!
-  const edit = plan.edit.items!.properties!
+  // the schema is kept by hand: a missing node leaves its part out rather than fail every join
+  const scene = plan.scenes?.items?.properties ?? {}
+  const edit = plan.edit?.items?.properties ?? {}
   return [
     'studio_plan as Studio takes it now. Your copy of the tool may be older; these fields work whatever it shows. Send lists as lists and null as null, never as text.',
     'Fields: ' + Object.entries(plan).map(([k, v]) => line(k, v)).join(' | '),
