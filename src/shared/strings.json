@@ -62774,20 +62774,20 @@
     "zh-Hans": "粘贴到应用的 MCP 设置中。你一发送修改，Claude Code 就会收到。",
     "zh-Hant": "貼到應用程式的 MCP 設定中。你一送出修改，Claude Code 就會收到。"
   },
-  "Paste into ~/.codex/config.toml. Codex gets your changes when it next checks.": {
-    "de": "In ~/.codex/config.toml einfügen. Codex bekommt deine Änderungen, wenn es das nächste Mal nachsieht.",
-    "es": "Pégalo en ~/.codex/config.toml. Codex recibe tus cambios la próxima vez que mire.",
-    "fr": "À coller dans ~/.codex/config.toml. Codex reçoit vos changements la prochaine fois qu’il regarde.",
-    "id": "Tempel ke ~/.codex/config.toml. Codex menerima perubahan Anda saat ia memeriksa berikutnya.",
-    "it": "Incolla in ~/.codex/config.toml. Codex riceve le tue modifiche la prossima volta che controlla.",
-    "ja": "~/.codex/config.toml に貼り付けます。Codex は次に確認したときに変更を受け取ります。",
-    "ko": "~/.codex/config.toml에 붙여 넣으세요. Codex는 다음에 확인할 때 변경 사항을 받습니다.",
-    "pl": "Wklej do ~/.codex/config.toml. Codex dostanie twoje zmiany, gdy następnym razem sprawdzi.",
-    "pt-BR": "Cole em ~/.codex/config.toml. O Codex recebe suas mudanças na próxima vez que verificar.",
-    "ru": "Вставьте в ~/.codex/config.toml. Codex получит ваши изменения, когда в следующий раз проверит.",
-    "tr": "~/.codex/config.toml dosyasına yapıştırın. Codex değişikliklerinizi bir sonraki kontrolünde alır.",
-    "zh-Hans": "粘贴到 ~/.codex/config.toml。Codex 会在下次查看时收到你的修改。",
-    "zh-Hant": "貼到 ~/.codex/config.toml。Codex 會在下次查看時收到你的修改。"
+  "Paste into ~/.codex/config.toml, then restart Codex or the ChatGPT app. Codex gets your changes when it next checks.": {
+    "de": "In ~/.codex/config.toml einfügen, dann Codex oder die ChatGPT-App neu starten. Codex bekommt deine Änderungen, wenn es das nächste Mal nachsieht.",
+    "es": "Pégalo en ~/.codex/config.toml y reinicia Codex o la app de ChatGPT. Codex recibe tus cambios la próxima vez que mire.",
+    "fr": "À coller dans ~/.codex/config.toml, puis redémarrez Codex ou l’app ChatGPT. Codex reçoit vos changements la prochaine fois qu’il regarde.",
+    "id": "Tempel ke ~/.codex/config.toml, lalu mulai ulang Codex atau aplikasi ChatGPT. Codex menerima perubahan Anda saat ia memeriksa berikutnya.",
+    "it": "Incolla in ~/.codex/config.toml, poi riavvia Codex o l’app ChatGPT. Codex riceve le tue modifiche la prossima volta che controlla.",
+    "ja": "~/.codex/config.toml に貼り付けてから、Codex または ChatGPT アプリを再起動します。Codex は次に確認したときに変更を受け取ります。",
+    "ko": "~/.codex/config.toml에 붙여 넣은 뒤 Codex나 ChatGPT 앱을 다시 시작하세요. Codex는 다음에 확인할 때 변경 사항을 받습니다.",
+    "pl": "Wklej do ~/.codex/config.toml, a potem uruchom ponownie Codex lub aplikację ChatGPT. Codex dostanie twoje zmiany, gdy następnym razem sprawdzi.",
+    "pt-BR": "Cole em ~/.codex/config.toml e reinicie o Codex ou o app do ChatGPT. O Codex recebe suas mudanças na próxima vez que verificar.",
+    "ru": "Вставьте в ~/.codex/config.toml, затем перезапустите Codex или приложение ChatGPT. Codex получит ваши изменения, когда в следующий раз проверит.",
+    "tr": "~/.codex/config.toml dosyasına yapıştırın, ardından Codex’i veya ChatGPT uygulamasını yeniden başlatın. Codex değişikliklerinizi bir sonraki kontrolünde alır.",
+    "zh-Hans": "粘贴到 ~/.codex/config.toml，然后重启 Codex 或 ChatGPT 应用。Codex 会在下次查看时收到你的修改。",
+    "zh-Hant": "貼到 ~/.codex/config.toml，然後重新啟動 Codex 或 ChatGPT App。Codex 會在下次查看時收到你的修改。"
   },
   "Hermes bots": {
     "de": "Hermes-Bots",

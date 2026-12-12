@@ -94,7 +94,7 @@ function AgentsSheet({ id, onClose }: { id?: string; onClose: () => void }) {
         </section>
         <section className="way">
           <h4>Codex</h4>
-          <p className="dim">{t('Paste into ~/.codex/config.toml. Codex gets your changes when it next checks.')}</p>
+          <p className="dim">{t('Paste into ~/.codex/config.toml, then restart Codex or the ChatGPT app. Codex gets your changes when it next checks.')}</p>
           <CopyBlock code={codexToml(config)} />
           {id ? <StartCodex id={id} /> : null}
         </section>

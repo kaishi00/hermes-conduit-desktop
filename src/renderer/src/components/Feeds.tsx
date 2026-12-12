@@ -7,7 +7,7 @@
  * then counts as read; Mark All as Read marks what the list showed, never a
  * report filed since.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { formatDate, locale, t } from '@shared/i18n'
 import { dashboardHttp } from '../gateway'
 import { ask, tell, useFrontDialog } from '../state/dialogs'
@@ -237,13 +237,15 @@ export function FeedReports({ feeds, scope, onAsk, onSettings }: ReportsProps) {
   const all = !feedRow
   const unread = all || unreadOnly
 
-  // The stores this list reads: the feed's own, or each store with an unread feed that isn't muted.
+  // The stores this list reads: the feed's own, or each store with an unread feed that isn't muted, and one whose
+  // reports are still shown, so reading its last unread one neither reads the list again nor stops its next page.
   const sources = useMemo(() => {
     if (feedRow) return [feedRow.store]
     const found = new Map<string, FeedStore>()
     for (const row of feeds.rows) if (!row.feed.muted && row.feed.unread > 0) found.set(feedStoreKey(row.store), row.store)
+    for (const row of loaded) if (!found.has(feedStoreKey(row.store))) found.set(feedStoreKey(row.store), row.store)
     return [...found.values()]
-  }, [feedRow, feeds.rows])
+  }, [feedRow, feeds.rows, loaded])
   const sourcesKey = sources.map(feedStoreKey).join('\n')
   // A new report anywhere it reads reads the list again; marking one read doesn't.
   const newest = useMemo(
@@ -464,6 +466,15 @@ function SeverityMark({ severity }: { severity: FeedSeverity }) {
   return <span className={`feed-severity ${severity}`}>{severityTitle(severity)}</span>
 }
 
+/** A click, or a middle click, on a body link that isn't on the web goes nowhere. */
+function guardLink(event: ReactMouseEvent) {
+  const link = (event.target as HTMLElement).closest('a')
+  if (link && !reportLinkOpens(link.getAttribute('href'))) {
+    event.preventDefault()
+    event.stopPropagation()
+  }
+}
+
 /** One report as its sender wrote it: Markdown body, its links, Ask Hermes about it. */
 function FeedReportView({ row, now, onBack, onAsk, onRead }: { row: ReportRow; now: Date; onBack: () => void; onAsk: (store: FeedStore, text: string) => void; onRead: (read: boolean) => void }) {
   const { report } = row
@@ -497,17 +508,8 @@ function FeedReportView({ row, now, onBack, onAsk, onRead }: { row: ReportRow; n
       </div>
       {report.body.trim() ? (
         // Only the web, as the report's links: a sender's Markdown link never opens another app.
-        <div
-          className="feed-report-body"
-          onClickCapture={event => {
-            const link = (event.target as HTMLElement).closest('a')
-            if (link && !reportLinkOpens(link.getAttribute('href'))) {
-              event.preventDefault()
-              event.stopPropagation()
-            }
-          }}
-        >
-          <Markdown text={report.body} />
+        <div className="feed-report-body" onClickCapture={guardLink} onAuxClickCapture={guardLink}>
+          <Markdown text={report.body} sent />
         </div>
       ) : null}
       {report.links.length ? (
@@ -646,13 +648,20 @@ export function FeedSettingsSheet({ feeds, row, dashboardUrl, onClose }: { feeds
   useEffect(() => {
     done.current?.focus()
   }, [])
+  // A change the host took (here, from the phone, or a read after a save) shows in the fields.
+  useEffect(() => setName(feed.name), [feed.name])
+  useEffect(() => setGroup(feed.group), [feed.group])
+  useEffect(() => setKeepDays(String(feed.keepDays)), [feed.keepDays])
+  /** Whether the host took it; a refusal shows here. */
   const save = async (changes: Record<string, unknown>) => {
     setFailure(null)
     try {
       const updated = parseFeedAnswer(await http(row.store)('PATCH', feedsPath(row.store.profile, [feed.id]), changes))
       if (updated) feeds.replace(row.store, updated)
+      return true
     } catch (error) {
       setFailure(feedFailure(error))
+      return false
     }
   }
   const saveText = async () => {
@@ -661,11 +670,17 @@ export function FeedSettingsSheet({ feeds, row, dashboardUrl, onClose }: { feeds
     if (group.trim() !== feed.group) changes.group = group.trim()
     const keep = Number(keepDays)
     if (Number.isInteger(keep) && keep >= 1 && keep <= 365 && keep !== feed.keepDays) changes.keep_days = keep
-    if (Object.keys(changes).length) await save(changes)
+    return Object.keys(changes).length ? save(changes) : true
   }
+  // A refused change stays open with its reason, so the edit isn't lost unseen; closing again leaves it.
+  const refusedOnClose = useRef(false)
+  // An edit since the refusal is tried again on close.
+  useEffect(() => {
+    refusedOnClose.current = false
+  }, [name, group, keepDays])
   const close = async () => {
-    await saveText()
-    onClose()
+    if (refusedOnClose.current || (await saveText())) return onClose()
+    refusedOnClose.current = true
   }
   useEscape(() => void close(), !!frontDialog)
 

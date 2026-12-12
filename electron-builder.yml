@@ -30,10 +30,11 @@ protocols:
   - name: Conduit Link
     schemes: [conduit]
 # The tray's icons and the app icon's dark and light versions, read from the resources folder at run time.
+# studio-mcp.cmd starts Studio's bridge on Windows PCs without Node (src/main/studio/bridgeLaunch.ts).
 extraResources:
   - from: resources
     to: .
-    filter: ['tray*.png', 'app-icon-*.png', 'studio-mcp.js']
+    filter: ['tray*.png', 'app-icon-*.png', 'studio-mcp.js', 'studio-mcp.cmd']
 mac:
   category: public.app-category.productivity
   # An Icon Composer icon (issue 855): macOS 26 draws it in the Dock's dark,

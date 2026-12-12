@@ -29,7 +29,7 @@ import { STATUS_PATH, askAgainMs, askPluginStatus, pluginStatus, serves } from '
 import { dayLabel } from '../state/groups'
 import { changePath, dataUrlPath, listPath as workspaceListPath, parseListing, parsePreview, readTextPath, sizeText } from '../state/workspace'
 import { WORKSPACE_FILES_CAPABILITY, canEditArtifact, editRoot, editVersion, isConfiguration, isEnvironmentFile } from '../state/artifactEditing'
-import { ask } from '../state/dialogs'
+import { usePageDialogs } from '../state/dialogs'
 import { Markdown } from './Markdown'
 import { viewerKind } from './FileViewer'
 import { forgetPageCache, PageFrame, PageFull, pageAddress } from './PagePreview'
@@ -361,6 +361,8 @@ function release(video: HTMLVideoElement) {
 
 /** Artifacts beside a chat, or every chat's on a page, after the phone's In This Chat sheet and Artifacts screen. */
 export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShowInFolder, onOpenChat, onClose, page, kept, dashboards, onOpenOtherChat, tabs, otherStores }: Props) {
+  // Its questions go with it: a late Replace never saves over another Hermes' file (issue 1646).
+  const dialogs = usePageDialogs()
   // The kind chips and Saved combine: Saved narrows the list to what's kept, the kind to its type.
   const [pickedFilter, setFilter] = useState<ArtifactFilter>('all')
   const [onlySaved, setOnlySaved] = useState(false)
@@ -867,7 +869,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
     if (draft === undefined || !path) return
     const itsProfile = item.storeProfile ?? profile
     // A configuration file asks before it's replaced, as on the phone.
-    if (!replace && isConfiguration(path) && !(await ask(t('Replace this file?')))) return
+    if (!replace && isConfiguration(path) && !(await dialogs.ask(t('Replace this file?')))) return
     const run = openRun.current
     const mine = (current: Viewer | null) => run === openRun.current && current?.item.id === item.id
     setViewer(current => (mine(current) ? { ...current!, saving: true } : current))
@@ -896,7 +898,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
     } catch (e) {
       setViewer(current => (mine(current) ? { ...current!, saving: false } : current))
       const text = e instanceof Error ? e.message : String(e)
-      if ((e as { code?: unknown }).code === 409 && (await ask(`${text}\n\n${t('Replace it with your changes?')}`))) {
+      if ((e as { code?: unknown }).code === 409 && (await dialogs.ask(`${text}\n\n${t('Replace it with your changes?')}`))) {
         const now = viewerRef.current
         if (now && mine(now)) void saveEdit(now, true)
       } else if (run === openRun.current) setNote(text)
@@ -1185,7 +1187,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
           disabled={shown.saving}
           onClick={async () => {
             const now = viewerRef.current
-            if (now?.draft !== undefined && now.draft !== now.text && !(await ask(t('Discard unsaved changes?')))) return
+            if (now?.draft !== undefined && now.draft !== now.text && !(await dialogs.ask(t('Discard unsaved changes?')))) return
             setViewer(current => (current?.item.id === shown.item.id ? { ...current, draft: undefined } : current))
           }}
         >
@@ -1235,7 +1237,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
           title={t('Back')}
           onClick={async () => {
             const now = viewerRef.current
-            if (now?.draft !== undefined && now.draft !== now.text && !(await ask(t('Discard unsaved changes?')))) return
+            if (now?.draft !== undefined && now.draft !== now.text && !(await dialogs.ask(t('Discard unsaved changes?')))) return
             setViewer(null)
           }}
         >
