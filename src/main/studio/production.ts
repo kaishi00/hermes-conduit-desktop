@@ -977,6 +977,8 @@ export class Production extends EventEmitter {
     const job = (this.job = { id, progress: 0 })
     const sc = this.s.scenes[id]
     const hash = sc.hash
+    // the hash carries the rate, so the file this job makes or finds is at the rate read now, whatever the plan says later
+    const fps = this.fps()
     const t0 = this.now()
     const out = join(this.data, 'renders', `${id}-${hash}.mp4`)
     const url = this.sceneUrl(id)
@@ -994,11 +996,11 @@ export class Production extends EventEmitter {
         const r = existsSync(out)
           ? { frames: await probeFrames(tools, out) }
           : clip
-            ? { frames: await conform(tools, clip, out, this.s.stage, this.fps()) }
+            ? { frames: await conform(tools, clip, out, this.s.stage, fps) }
             : await this.deps.renderer.render(url, out, {
               tools,
               size: this.s.stage,
-              fps: this.fps(),
+              fps,
               isStale: () => this.s.scenes[id].hash !== hash || this.sceneUrl(id) !== url || this.closed,
               onProgress: p => {
                 job.progress = p
@@ -1013,7 +1015,7 @@ export class Production extends EventEmitter {
           this.log(`${id}: newer save while rendering, starting again`)
           this.enqueue(id)
         } else {
-          sc.renders.push({ hash, version: sc.version, file: out, frames: (r as { frames: number }).frames, ...(this.fps() !== STUDIO_FPS ? { fps: this.fps() } : {}), at: this.now() })
+          sc.renders.push({ hash, version: sc.version, file: out, frames: (r as { frames: number }).frames, ...(fps !== STUDIO_FPS ? { fps } : {}), at: this.now() })
           sc.error = null
           this.log(`${id} v${sc.version} ${clip ? 'prepared' : 'rendered'} in ${((this.now() - t0) / 1000).toFixed(1)} s`)
           this.prune(sc)
