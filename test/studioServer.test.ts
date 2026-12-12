@@ -893,6 +893,49 @@ describe('the MCP server', () => {
     expect(JSON.parse(readFileSync(join(cwd, '.conduit-studio', 'cut.json'), 'utf8')).page).toBeNull()
   })
 
+  it('takes a list an older tool copy sent as JSON text, says when it is not, and names scenes a replace dropped', async () => {
+    await call('studio_join')
+    writeFileSync(join(cwd, 'a.mp4'), 'take')
+    await call('studio_plan', { scenes: [{ id: 'a', file: 'a.mp4' }, { id: 'b', file: 'a.mp4' }, { id: 'c', file: 'a.mp4' }] })
+    // edit, and ops inside it, as text: parsed when it is valid JSON of that shape
+    const ok = await call('studio_plan', { edit: '[{"id":"a","out_s":1.5,"ops":"[{\\"op\\":\\"flip\\",\\"h\\":true}]"}]', musicFadeIn: 'null' })
+    expect(ok.error).toBeFalsy()
+    const a = p.plan().scenes.find(x => x.id === 'a')!
+    expect(a.out).toEqual({ value: 1.5, rate: 1 })
+    expect(a.ops?.[0]).toMatchObject({ op: 'flip', h: true })
+    // text that is not a list says so, never a complaint about an id
+    const bad = await call('studio_plan', { edit: 'a: out 1.5' })
+    expect(bad.error).toBe(true)
+    expect(bad.text).toContain('edit arrived as text, not a list')
+    // a whole-plan replace names what it took out
+    const r = await call('studio_plan', { scenes: [{ id: 'a', file: 'a.mp4' }] })
+    expect(r.json.dropped).toEqual(['b', 'c'])
+    expect((await call('studio_plan')).json.dropped).toBeUndefined()
+  })
+
+  it('says where the Working Cut plays a moment of a source a note points at', () => {
+    ;(p as any).sources = () => [{ file: 'fight.mp4', name: 'fight', uses: [{ scene: 'b', from_s: 10, to_s: 20 }] }]
+    ;(p as any).s.cuts.working = { key: 'k', file: join(cwd, 'cut.mp4'), frames: 900, starts: [0, 300], items: [{ id: 'a' }, { id: 'b' }], missing: [], at: 1 }
+    const s = (p as any).sourceAnchor(join(cwd, 'fight.mp4'), 15, 15)
+    expect(s.in_cut).toEqual([{ scene: 'b', cut_s: 20 }])
+    expect(describeAnchor({ source: s })).toContain('used in b, at 20.00 s of the Working Cut')
+    // a moment the Cut doesn't use says so
+    expect((p as any).sourceAnchor(join(cwd, 'fight.mp4'), 30, 30).in_cut).toBeUndefined()
+  })
+
+  it("closes a note with frames of the note's own scene, not the Stage's shorter one", async () => {
+    const you = (await call('studio_join')).json.you as string
+    const st = (p as any).s
+    st.stage = { ...st.stage, scene: 'short', dur: 5.04 }
+    st.scenes.long = { id: 'long', hash: 'h', version: 1, renders: [{ hash: 'h', version: 1, file: join(cwd, 'long.mp4'), frames: 900, at: 1, fps: 30 }], approved: null, error: null }
+    const asked: number[][] = []
+    ;(p as any).shots = async (_id: string, ts: number[]) => (asked.push(ts), ts.map(() => Buffer.from('x')))
+    st.notes.push({ id: 'N-9', text: 'tighter', to: you, status: 'sent', created: 1, scene: 'long', t: 20.5 })
+    const ack = await call('studio_ack', { id: 'N-9', summary: 'done' })
+    expect(asked[0]).toContain(20.5)
+    expect(ack.content.some(c => c.type === 'text' && !!c.text?.includes('now, long at 20.50 s (frame 615) = the frame of the note'))).toBe(true)
+  })
+
   it('joins the agent on its first call and hands it its notes with pictures', async () => {
     const join1 = await call('studio_join')
     expect(join1.json.brief).toContain('Conduit Studio')

@@ -1042,8 +1042,18 @@ export class Production extends EventEmitter {
     const file = planPath(this.folder, abs)
     const src = this.sources().find(x => x.file === file)
     const r = (n: number) => Math.round(Math.max(0, n) * 1000) / 1000
-    const usedBy = (src?.uses ?? []).filter(u => u.from_s < Math.max(to, from + 0.001) && u.to_s > from).map(u => u.scene)
-    return { file, name: src?.name ?? basename(abs), ...(src?.asset ? { asset: { slot: src.asset.slot, version: src.asset.version } } : {}), from_s: r(from), to_s: r(to), used_by: usedBy, ...(scene ? { scene } : {}) }
+    const uses = (src?.uses ?? []).filter(u => u.from_s < Math.max(to, from + 0.001) && u.to_s > from)
+    // where the Working Cut plays that moment: the scene's span there, laid over the stretch of the source it uses
+    const w = this.s.cuts.working
+    const fps = w?.fps ?? this.fps(this.plan())
+    const inCut = uses.flatMap(u => {
+      const i = w?.items.findIndex(it => it.id === u.scene) ?? -1
+      if (!w?.starts || i < 0 || from < u.from_s || from > u.to_s) return []
+      const len = (w.starts[i + 1] ?? w.frames ?? w.starts[i]) - w.starts[i]
+      const k = u.to_s > u.from_s ? (from - u.from_s) / (u.to_s - u.from_s) : 0
+      return [{ scene: u.scene, cut_s: r((w.starts[i] + k * len) / fps) }]
+    })
+    return { file, name: src?.name ?? basename(abs), ...(src?.asset ? { asset: { slot: src.asset.slot, version: src.asset.version } } : {}), from_s: r(from), to_s: r(to), used_by: uses.map(u => u.scene), ...(inCut.length ? { in_cut: inCut } : {}), ...(scene ? { scene } : {}) }
   }
 
   /** Puts clips at the end of the Cut's plan, in the order given, one scene each. */
@@ -1884,8 +1894,10 @@ export class Production extends EventEmitter {
   /** After a fix: the note's moment, the edges of the tweens near it and a few frames either side, as they look now. */
   private async checkFrames(n: Note): Promise<Image[]> {
     if (n.t == null || !n.scene) return []
-    const dur = this.s.stage.dur || 1e9
-    const fps = this.fps()
+    // the length of the note's own scene as it renders now (the Stage may be showing another, shorter one)
+    const r = this.s.scenes[n.scene]?.renders.at(-1)
+    const fps = r?.fps ?? this.fps()
+    const dur = r?.frames ? r.frames / fps : this.s.stage.scene === n.scene && this.s.stage.dur ? this.s.stage.dur : 1e9
     const snap = (x: number) => Math.max(0, Math.min(dur - 1 / fps, Math.round(x * fps) / fps))
     const ts = [n.t]
     for (const [a, b] of n.moves || n.inside?.flatMap(i => i.moves) || []) if (b >= n.t - 1.5 && a <= n.t + 1.5) ts.push(a, b)
@@ -1893,7 +1905,7 @@ export class Production extends EventEmitter {
     const uniq = [...new Set(ts.map(snap))].sort((x, y) => x - y).slice(0, 5)
     const shots = await this.shots(n.scene, uniq, { box: n.box, scale: 0.5, jpeg: true })
     return uniq.map((t, i) => ({
-      caption: `now, ${t.toFixed(2)} s (frame ${Math.round(t * fps)})${t === snap(n.t!) ? ' = the frame of the note' : ''}`,
+      caption: `now, ${n.scene} at ${t.toFixed(2)} s (frame ${Math.round(t * fps)})${t === snap(n.t!) ? ' = the frame of the note' : ''}`,
       b64: shots[i].toString('base64'),
       mime: 'image/jpeg'
     }))
@@ -2274,7 +2286,7 @@ export class Production extends EventEmitter {
         .join(' ')
     return [
       `You are working on "${this.s.title}" in Conduit Studio, in the folder ${this.folder}.`,
-      `${cap(this.person)} watches your scene live on the Stage (${this.s.sceneUrl}); every save shows within a second, and Studio renders each saved version into the Working Cut by itself. The Cut's plan is ${join(DATA_DIR, 'cut.json')}: { "page": the scene page's address (your dev server; Studio adds ?s=<scene id>), "scenes": [{ "id", "file" (a video clip, for a scene that is footage or a generated shot rather than code), "in", "out", "xfadeIn" }] in order, "music": a file in this folder or null, "rate": the Cut's frames a second (${this.fps()} now) }. A time is { "value", "rate" }: a clip's own frames ({ "value": 37, "rate": 24 }), or seconds ({ "value": 1.5, "rate": 1 }); a plain number is frames at the Cut's rate. Edit it to change the Cut, or use studio_plan, which also changes one scene at a time (edit, remove) and one value alone (set). Studio itself flips, crops, moves, retimes, shakes, dips and lays pictures over a scene (a scene's "ops"; studio_plan says how), so change those numbers rather than render the shot again. A new or regenerated clip is a new file: point the scene's "file" at it and Studio shows it as the scene's next version.`,
+      `${cap(this.person)} watches your scene live on the Stage (${this.s.sceneUrl}); every save shows within a second, and Studio renders each saved version into the Working Cut by itself. The Cut's plan is ${join(DATA_DIR, 'cut.json')}: { "page": the scene page's address (your dev server; Studio adds ?s=<scene id>), "scenes": [{ "id", "file" (a video clip, for a scene that is footage or a generated shot rather than code), "in", "out", "xfadeIn" }] in order, "music": a file in this folder or null, "rate": the Cut's frames a second (${this.fps()} now) }. A time is { "value", "rate" }: a clip's own frames ({ "value": 37, "rate": 24 }), or seconds ({ "value": 1.5, "rate": 1 }); a plain number is frames at the Cut's rate. Edit it to change the Cut, or use studio_plan, which also changes one scene at a time (edit, remove) and one value alone (set). Studio itself flips, crops, moves, retimes, shakes, dips and lays pictures over a scene (a scene's "ops"; plan_reference in studio_join's answer says how, whatever your copy of studio_plan shows), so change those numbers rather than render the shot again. A new or regenerated clip is a new file: point the scene's "file" at it and Studio shows it as the scene's next version.`,
       `A scene shows on the Stage once its page calls the Studio hook: copy it into the project with studio_kit and call attachStudio({ tl, dur, seek }) after the timeline is built.`,
       `A scene made by another tool (Remotion, HyperFrames, Blender, an FFmpeg script, ComfyUI) can name the command that renders it: "render": { "cmd", "args" with {out} where the file goes, and any of {fps} {w} {h} {from} {to} {scene}, "inputs": the files it reads }. Studio runs it in this folder once ${this.person} allows that command line, renders again when an input changes, and shows its log when it fails; use the tool's own renderer this way rather than baking files by hand.`,
       `${cap(this.person)} sends changes, often several at once (a batch): call studio_notes when told changes are waiting, or after finishing a task. Treat a batch as one set of decisions, resolve how they interact yourself, never undo anything under "keep", and close each note with studio_ack and one line on what you changed.`,
