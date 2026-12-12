@@ -63823,5 +63823,20 @@
     "tr": "Studio bu klibi hâlâ hazırlıyor.",
     "zh-Hans": "Studio 仍在制作这个片段。",
     "zh-Hant": "Studio 仍在製作這個片段。"
+  },
+  "Open Report": {
+    "de": "Bericht öffnen",
+    "es": "Abrir informe",
+    "fr": "Ouvrir le rapport",
+    "id": "Buka Laporan",
+    "it": "Apri resoconto",
+    "ja": "レポートを開く",
+    "ko": "리포트 열기",
+    "pl": "Otwórz raport",
+    "pt-BR": "Abrir relatório",
+    "ru": "Открыть отчёт",
+    "tr": "Raporu Aç",
+    "zh-Hans": "打开报告",
+    "zh-Hant": "開啟報告"
   }
 }
