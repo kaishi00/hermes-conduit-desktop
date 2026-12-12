@@ -64,7 +64,7 @@ beforeEach(() => {
       rpcs.push({ host: shown, method })
       // Hermes' own plugin list: plugin-on-a has a setting, so its row draws the settings form.
       if (method === 'plugins.manage' && action === 'list')
-        return { ok: true, result: { plugins: [{ name: 'plugin-on-a', key: 'plugin-on-a', settings_schema: [{ key: 'city', type: 'string', value: 'Paris' }] }] } }
+        return { ok: true, result: { plugins: [{ name: 'plugin-on-a', key: 'plugin-on-a', settings_schema: [{ key: 'city', type: 'string', value: 'Paris' }, { key: 'token', type: 'secret', env: 'PLUGIN_ON_A_TOKEN' }] }] } }
       if (change) {
         const path = `plugins.manage ${String(action)} ${String(params?.name ?? params?.key ?? params?.catalog_name)}`
         pins.push({ method: 'RPC', path, host: pinnedHost ?? shown })
@@ -338,6 +338,31 @@ describe('Plugins tab destructive asks across a shown-dashboard switch (desktop#
       await settle()
       expect(refused).toContain('RPC plugins.manage settings')
       expect(pluginWrites()).toEqual([])
+    } finally {
+      act(() => root.unmount())
+    }
+  })
+
+  it("a plugin's secret saved after main changed dashboards is refused, not written to the .env of the one now shown", async () => {
+    localStorage.setItem('conduit.capabilities.tab', 'plugins')
+    const { draw, root } = await open()
+    try {
+      draw(HOST_A)
+      await settle()
+      act(() => rowButton('plugin-on-a').click())
+      await settle()
+      const token = document.querySelector<HTMLInputElement>('.plugin-setting input[type="password"]')!
+      const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+      act(() => {
+        setValue.call(token, 'sk-from-a')
+        token.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      // Main has switched; the window has not drawn the switch yet, so this page is still A's.
+      shown = HOST_B
+      act(() => byText('button.secondary', 'Save Settings').click())
+      await settle()
+      expect(refused.some(call => call.startsWith('PUT /api/env'))).toBe(true)
+      expect(writes.filter(w => w.path.startsWith('/api/env'))).toEqual([])
     } finally {
       act(() => root.unmount())
     }

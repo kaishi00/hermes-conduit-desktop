@@ -194,6 +194,7 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
     setManage(null)
     setNote(null)
     setBusy(null)
+    setOpen(null)
     const asked = generation.current + 1
     void load()
     // The kept catalog comes from IndexedDB, so it may land after Hermes' answer: it's drawn only
@@ -219,7 +220,11 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
     [profile]
   )
 
+  /** Whether the bot a change was started on is still the one on screen: its outcome is drawn only there. */
+  const stillOn = (asked: string) => shownProfile.current === asked
+
   async function act(name: string, run: () => Promise<void>) {
+    const asked = profile
     setBusy(name)
     setNote(null)
     let failed = false
@@ -229,15 +234,14 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
       failed = true
       void tell(message(e))
     } finally {
-      setBusy(null)
+      // After a switch the busy row is the new bot's own (the switch cleared this one's).
+      if (stillOn(asked)) setBusy(null)
+      // A refused change changed nothing: the dashboard's list is read at once to put back what the
+      // switch or the row drew ahead of it. Either way it's read again once its cache has let go of
+      // this change or an earlier one (HUB_CACHE_MS).
+      void latestLoad.current(false, failed)
       if (settleRead.current) clearTimeout(settleRead.current)
-      // A refused change changed nothing, so the dashboard's list is right now and puts back what
-      // the switch or the row drew ahead of it. A change waits out that list's cache.
-      if (failed) void latestLoad.current(false)
-      else {
-        void latestLoad.current(false, false)
-        settleRead.current = setTimeout(() => void latestLoad.current(false), HUB_CACHE_MS)
-      }
+      settleRead.current = setTimeout(() => void latestLoad.current(false), HUB_CACHE_MS)
     }
   }
 
@@ -265,8 +269,9 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
         }
         return
       }
-      if (outcome.kind === 'upToDate') setNote(t('{name} is up to date.', { name: plugin.name }))
-      else if (outcome.restart) setRestart(true)
+      if (outcome.kind === 'upToDate') {
+        if (stillOn(profile)) setNote(t('{name} is up to date.', { name: plugin.name }))
+      } else if (outcome.restart) setRestart(true)
     })
 
   const remove = async (plugin: InstalledPlugin) => {
@@ -276,7 +281,7 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
       await managePlugins(rpc, profile, 'remove', { name: plugin.folder })
       // Gone from the list at once: the dashboard's own list still holds it for a few seconds. Not
       // from another bot's list drawn since, which may have a plugin of the same name.
-      if (shownProfile.current === asked) setInstalled(list => list && list.filter(p => p.name !== plugin.name))
+      if (stillOn(asked)) setInstalled(list => list && list.filter(p => p.name !== plugin.name))
       setRestart(true)
     })
   }
@@ -286,6 +291,7 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
     void act(entry.name, async () => {
       const outcome = parseInstall(await managePlugins(rpc, profile, 'install', installParams(entry)), entry)
       if (outcome.restart) setRestart(true)
+      if (!stillOn(profile)) return
       setNote(
         outcome.missingEnv.length
           ? t('{name} is installed. It needs {keys} set before it works.', { name: outcome.name, keys: outcome.missingEnv.join(', ') })
@@ -387,7 +393,7 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
                         pluginKey={typeof row.key === 'string' && row.key ? row.key : plugin.name}
                         row={row}
                         profile={profile}
-                        onSaved={() => void load(false, false)}
+                        onSaved={() => void latestLoad.current(false, false)}
                       />
                     ) : null
                   })()}
