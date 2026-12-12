@@ -19,6 +19,7 @@ import {
   STILL,
   STUDIO_FPS,
   STUDIO_RATES,
+  cleanMark,
   composes,
   cutRate,
   describeAnchor,
@@ -58,7 +59,7 @@ import {
 import { compose, frameMap } from './compose'
 import { EditError, applySet, planSound, sceneOps, type FileOf } from './edits'
 import { BEAT_SR, findBeats, nearest, type Beats } from './beats'
-import { assemble, clipFrames, conform, contactSheet, decodeMono, filmstrip, frameOf, layout, musicStamp, peaks, probeFrames, probeRate, probeSeconds, type Mix, type SoundClip, type Tools } from './media'
+import { assemble, clipFrames, conform, contactSheet, decodeMono, drawOver, filmstrip, frameOf, layout, musicStamp, peaks, probeFrames, probeRate, probeSeconds, type Mix, type SoundClip, type Tools } from './media'
 import { cleanRender, commandKey, commandLine, fill, logTail, renderHash, rendersRange, runCommand, type Run, type Vars } from './commands'
 import { AUDIO_FILE as SOURCE_AUDIO, FOLDS_CASE, VIDEO_FILE, absOf, hasTranscript, listSources, planPath, readCopies, readTranscript, samePath, writeCopies, writeTranscript } from './sources'
 /** The most of a file the beat finder reads at once (seconds): a song whole, a long clip in stretches. */
@@ -1916,13 +1917,27 @@ export class Production extends EventEmitter {
     return { frame: this.keepFrame(buf), version: this.s.scenes[this.s.stage.scene ?? '']?.version }
   }
 
-  private async cutFrame(c: CutState, f: number, tag: string): Promise<string> {
+  /** A Cut's frame kept in the production, with what the person drew laid over it when there's a drawing (a PNG, base64). */
+  private async cutFrame(c: CutState, f: number, tag: string, overlay?: string): Promise<string> {
     const tools = this.deps.tools()
     if (!tools || !c.file) throw new Error('that Cut is not ready')
     const tmp = join(this.data, 'frames', `tmp-${tag}.png`)
-    const file = this.keepFrame(readFileSync(await frameOf(tools, c.file, f, tmp, c.fps ?? STUDIO_FPS)))
-    rmSync(tmp, { force: true })
-    return file
+    await frameOf(tools, c.file, f, tmp, c.fps ?? STUDIO_FPS)
+    const over = typeof overlay === 'string' && overlay.length < 12_000_000 ? Buffer.from(overlay, 'base64') : null
+    const png = over && over.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+    const tmpOver = join(this.data, 'frames', `tmp-${tag}-over.png`)
+    const tmpOut = join(this.data, 'frames', `tmp-${tag}-marked.png`)
+    try {
+      if (png) {
+        writeFileSync(tmpOver, over)
+        // the frame stays as it is when the drawing can't be laid on it: the mark's words still say where
+        const marked = await drawOver(tools, tmp, tmpOver, tmpOut).catch(() => null)
+        if (marked) return this.keepFrame(readFileSync(marked))
+      }
+      return this.keepFrame(readFileSync(tmp))
+    } finally {
+      for (const x of [tmp, tmpOver, tmpOut]) rmSync(x, { force: true })
+    }
   }
 
   /**
@@ -2030,7 +2045,7 @@ export class Production extends EventEmitter {
 
   private noteImages(n: Note): Image[] {
     return [
-      ...this.image(n.frame, `${n.id}: the frame ${this.person} saw (${describeAnchor(n)})${n.frame2 ? ', first frame of the range' : ''}${n.box ? ', the region outlined in red' : ''}`),
+      ...this.image(n.frame, `${n.id}: the frame ${this.person} saw (${describeAnchor(n)})${n.frame2 ? ', first frame of the range' : ''}${n.box ? ', the region outlined in red' : ''}${n.mark ? `, what ${this.person} marked drawn in gold` : ''}`),
       ...this.image(n.frame2, `${n.id}: last frame of the range`)
     ]
   }
@@ -2042,7 +2057,7 @@ export class Production extends EventEmitter {
   }
 
   async addChange(b: {
-    where: 'stage' | 'cut' | 'shelf' | 'source' | 'board'
+    where: 'stage' | 'cut' | 'shelf' | 'source' | 'board' | 'film'
     kind?: ChangeKind
     /** where 'board': the beat's id. */
     beat?: string
@@ -2061,17 +2076,38 @@ export class Production extends EventEmitter {
     range?: [number, number] | null
     track?: Track
     asset?: string
+    /** where 'cut': the key of the Cut the window shows, which may be one a newer Working Cut replaced. */
+    cutKey?: string
+    /** where 'cut': what the person marked on the held frame, and the same drawn as a transparent PNG (base64) at the frame's size. */
+    mark?: unknown
+    overlay?: string
+    /** where 'cut': the join picked, as the index of the shot after it. */
+    join?: number
     now?: boolean
     to?: string
   }): Promise<Change> {
     const kind = b.kind ?? 'change'
     const ch: Change = { id: `C-${++this.s.seq.change}`, kind, text: (b.text ?? '').trim(), created: this.now(), status: statusFor(kind), track: b.track ?? 'picture' }
-    if (b.where === 'cut') {
-      const c = this.cutById(b.cut)
+    if (b.where === 'film') {
+      const c = this.cutById('working')
+      Object.assign(ch, { seenIn: this.cutName('working'), cut: 'working', cutKey: c?.key, film: true })
+    } else if (b.where === 'cut') {
+      const c = this.cutSeen(b.cut, b.cutKey)
       if (!c?.starts || !c.file) throw new Error('that Cut is not ready')
       let f0 = b.range?.[0] ?? b.frame ?? 0
       let f1 = b.range?.[1] ?? f0
       if (f1 < f0) [f0, f1] = [f1, f0]
+      // a join: a few frames either side of where the shot after it starts (its crossfade when it has one)
+      const j = b.join != null && b.join > 0 && b.join < c.items.length ? b.join : null
+      if (j != null) {
+        const at = c.starts[j]
+        const reach = Math.max(3, c.items[j].xfadeIn)
+        f0 = Math.max(0, at - reach)
+        f1 = Math.min((c.frames ?? at + reach + 1) - 1, at + reach)
+        ch.join = [c.items[j - 1].id, c.items[j].id]
+      }
+      const mark = j == null && f1 === f0 ? cleanMark(b.mark) : null
+      if (mark) ch.mark = mark
       const parts = scenePartsOf(c, f0, f1)
       // the scene the range is mostly in names the change: a crossfade's few frames of the shot before shouldn't
       const first = parts.reduce<(typeof parts)[number] | undefined>((m, p) => (!m || p.to_frame - p.from_frame > m.to_frame - m.from_frame ? p : m), undefined)
@@ -2087,7 +2123,7 @@ export class Production extends EventEmitter {
         sceneVersion: first?.version,
         t: (first?.from_frame ?? 0) / fps
       })
-      ch.frame = await this.cutFrame(c, f0, ch.id + 'a')
+      ch.frame = await this.cutFrame(c, f0, ch.id + 'a', mark ? b.overlay : undefined)
       if (f1 > f0) ch.frame2 = await this.cutFrame(c, f1, ch.id + 'b')
       if (ch.track === 'music') {
         ch.musicRange = [+(f0 / fps).toFixed(3), +((f1 + 1) / fps).toFixed(3)]
@@ -2461,14 +2497,17 @@ export class Production extends EventEmitter {
         object_moves_at_s: n.moves ?? undefined,
         region_px: n.box ?? undefined,
         objects_in_region: n.inside ?? undefined,
+        marked_px: n.mark ? { tool: n.mark.tool, points: n.mark.pts, frame_size: [n.mark.w, n.mark.h] } : undefined,
+        join: n.join ? { from: n.join[0], into: n.join[1] } : undefined,
+        whole_film: n.film || undefined,
         ...(this.isClip(n.scene)
           ? { clip_file: this.clipFile(n.scene!) ?? this.plan().scenes.find(x => x.id === n.scene)?.file, clip_time_s: n.t }
           : { scene_url: n.scene ? this.sceneUrl(n.scene) : this.s.sceneUrl })
       })),
-      keep: pins.map(c => ({ id: c.id, what: describeAnchor(c), why: c.text || undefined, scene_ranges: this.withClips(c.sceneParts, c.fps), track: c.track, object: c.object ?? undefined, region_px: c.box ?? undefined, asset: c.asset, source: c.source ?? undefined })),
+      keep: pins.map(c => ({ id: c.id, what: describeAnchor(c), why: c.text || undefined, scene_ranges: this.withClips(c.sceneParts, c.fps), track: c.track, object: c.object ?? undefined, region_px: c.box ?? undefined, marked_px: c.mark ? { tool: c.mark.tool, points: c.mark.pts, frame_size: [c.mark.w, c.mark.h] } : undefined, asset: c.asset, source: c.source ?? undefined })),
       images: [
         ...mine.flatMap(n => this.noteImages(n)),
-        ...pins.flatMap(c => this.image(c.frame, `${c.id} (keep, do not change): ${describeAnchor(c)}${c.box ? ', the part to keep outlined in red' : ''}`))
+        ...pins.flatMap(c => this.image(c.frame, `${c.id} (keep, do not change): ${describeAnchor(c)}${c.box ? ', the part to keep outlined in red' : ''}${c.mark ? ', the part to keep marked in gold' : ''}`))
       ]
     }
   }

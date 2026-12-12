@@ -340,6 +340,60 @@ export interface Anchor {
   /** The frame the person saw (a file in the production), and the last frame of a range. */
   frame?: string | null
   frame2?: string | null
+  /** What the person marked on a held frame of a Cut, in that Cut's pixels (drawn on `frame` too). */
+  mark?: FrameMark
+  /** The join the person picked: the shot before it and the shot after. */
+  join?: [string, string]
+  /** A note on the whole film, not one place in it. */
+  film?: boolean
+}
+
+export const MARK_TOOLS = ['point', 'circle', 'draw', 'region'] as const
+export type MarkTool = (typeof MARK_TOOLS)[number]
+
+/**
+ * A mark on a held frame: a point (one point), a circle (the box it fills, two corners), a drawn line (its
+ * points) or a region (two corners), in the pixels of a frame `w` by `h`.
+ */
+export interface FrameMark {
+  tool: MarkTool
+  pts: number[][]
+  w: number
+  h: number
+}
+
+/** A mark as the window may send it: a known tool, finite points inside the frame, at most 400 of them. */
+export function cleanMark(m: unknown): FrameMark | null {
+  const x = m as Partial<FrameMark> | null
+  if (!x || !MARK_TOOLS.includes(x.tool as MarkTool)) return null
+  const w = Math.round(Number(x.w))
+  const h = Math.round(Number(x.h))
+  if (!(w > 0 && h > 0 && w <= 16384 && h <= 16384) || !Array.isArray(x.pts)) return null
+  const pts = x.pts
+    .slice(0, 400)
+    .filter(p => Array.isArray(p) && p.length >= 2 && Number.isFinite(p[0]) && Number.isFinite(p[1]))
+    .map(p => [Math.round(Math.max(0, Math.min(w, p[0]))), Math.round(Math.max(0, Math.min(h, p[1])))])
+  const need = x.tool === 'point' ? 1 : 2
+  if (pts.length < need) return null
+  return { tool: x.tool as MarkTool, pts: x.tool === 'point' ? pts.slice(0, 1) : x.tool === 'draw' ? pts : pts.slice(0, 2), w, h }
+}
+
+/** A mark's bounding box, [x, y, w, h] in its frame's pixels. */
+export function markBox(m: FrameMark): number[] {
+  const xs = m.pts.map(p => p[0])
+  const ys = m.pts.map(p => p[1])
+  const x = Math.min(...xs)
+  const y = Math.min(...ys)
+  return [x, y, Math.max(...xs) - x, Math.max(...ys) - y]
+}
+
+/** A mark in words: what an agent reads beside the picture it is drawn on. */
+export function describeMark(m: FrameMark): string {
+  const [x, y, w, h] = markBox(m)
+  if (m.tool === 'point') return `a point at ${x},${y}`
+  if (m.tool === 'circle') return `a circle around ${Math.round(x + w / 2)},${Math.round(y + h / 2)} (${w}×${h})`
+  if (m.tool === 'region') return `the region ${w}×${h} at ${x},${y}`
+  return `a line drawn over ${w}×${h} at ${x},${y}`
 }
 
 export interface ScenePart {
@@ -494,13 +548,15 @@ export function describeAnchor(c: Anchor): string {
     return `${when} of the source ${s.name} (${where}; ${used})${s.scene ? `, for ${s.scene}` : ''}`
   }
   if (c.asset) return `${c.asset.title} v${c.asset.version} from the shelf`
+  if (c.film) return `the whole film (${c.seenIn ?? 'the Cut'})`
   if (c.cutFrames) {
     const [a, b] = c.cutFrames
     const track = c.track === 'music' ? 'the music at ' : c.track === 'sound' ? 'the sound at ' : ''
     const fps = c.fps ?? STUDIO_FPS
     const when = a === b ? `${secs(a, fps)} s` : `${secs(a, fps)}–${secs(b + 1, fps)} s`
     const parts = (c.sceneParts ?? []).map(p => `${p.scene} v${p.version} frames ${p.from_frame}${p.to_frame > p.from_frame ? '–' + p.to_frame : ''}`).join(', ')
-    return `${track}${when} of ${c.seenIn ?? 'the Cut'}${parts ? ` (${parts})` : ''}`
+    const what = c.join ? `the join from ${c.join[0]} into ${c.join[1]}, ` : c.mark ? `${describeMark(c.mark)} on the frame at ` : ''
+    return `${what}${track}${when} of ${c.seenIn ?? 'the Cut'}${parts ? ` (${parts})` : ''}`
   }
   return `${c.object || (c.box ? 'a region' : 'the frame')} at ${(c.t ?? 0).toFixed(2)} s of ${c.scene} v${c.sceneVersion} on the Stage`
 }
