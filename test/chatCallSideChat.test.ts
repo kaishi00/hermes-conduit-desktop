@@ -36,7 +36,7 @@ type Drawn = {
 }
 let drawn: Drawn | null = null
 // A Classic call's props as it was last drawn.
-type ClassicDrawn = { onSay: (words: string) => void; running: boolean }
+type ClassicDrawn = { onSay: (words: string) => void; running: boolean; lastFailure?: string | null }
 let classicDrawn: ClassicDrawn | null = null
 vi.mock('../src/renderer/src/components/VoiceCall', () => ({
   VoiceCall: (props: ClassicDrawn) => {
@@ -67,10 +67,13 @@ let sideRuns = false
 let bridgeEmit: (() => void) | null = null
 // A send whose created-chat answer is held, as while the gateway still makes the side chat (`holdSend`).
 let holdSend: Promise<void> | null = null
+// The side chat's next sends fail (`failSends`), as when the gateway can't make the chat.
+let failSends = 0
 vi.mock('../src/renderer/src/components/CallChatBridge', async () => {
   const { TranscriptStore } = await import('../src/renderer/src/state/transcriptStore')
   const { emptyTranscript } = await import('../src/renderer/src/state/transcript')
   const store = new TranscriptStore(emptyTranscript)
+  ;(globalThis as { sideStore?: unknown }).sideStore = store
   return {
     CallChatBridge: ({ onData, onCreated }: { onData: (data: unknown) => void; onCreated?: (id: string) => void }) => {
       useEffect(() => {
@@ -81,6 +84,10 @@ vi.mock('../src/renderer/src/components/CallChatBridge', async () => {
             store, liveId: 'side-live', storedId: null, running: sideRuns, stop: () => undefined, noteCorrection: () => undefined,
             send: async (text: string) => {
               sideSends.push(text)
+              if (failSends > 0) {
+                failSends--
+                return false
+              }
               if (holdSend) await holdSend
               onCreated?.('side-1')
               return 'side-1'
@@ -166,6 +173,7 @@ afterEach(() => {
   answerLater = null
   asked.length = 0
   sideSends.length = 0
+  failSends = 0
   homeSends.length = 0
   notices.length = 0
   bridgeMounts = 0
@@ -494,6 +502,39 @@ describe("a scheduled run's call runs its requests in a new chat of its own (her
     await settle()
     expect(sideSends[0]).toContain('Book the table')
     expect(homeSends).toEqual([])
+    view.unmount()
+  })
+
+  it("reads the run again for the next request when the first didn't go before the run loaded", async () => {
+    localStorage.setItem('conduit.voiceMode', 'gpt')
+    localStorage.setItem(consentKey('gpt'), 'true')
+    const view = mount()
+    act(() => view.call().start('ring-1', true))
+    await settle()
+    failSends = 1
+    act(() => void drawn?.onSay('Book the table'))
+    await settle()
+    expect(sideSends[0]).not.toContain('It failed at step 3.')
+    act(() => view.store.set({ ...view.store.get(), items: [{ kind: 'user', key: 'u1', text: 'Watch the deploy' }, { kind: 'assistant', key: 'a1', text: 'It failed at step 3.', at: 1, streaming: false }] as never }))
+    act(() => void drawn?.onSay('Book the table'))
+    await settle()
+    expect(sideSends[1]).toContain('placed by')
+    expect(sideSends[1]).toContain('It failed at step 3.')
+    view.unmount()
+  })
+
+  it("hands Classic the side chat's failed turn, so the call can say why", async () => {
+    localStorage.setItem('conduit.voiceMode', 'classic')
+    const view = mount()
+    act(() => view.call().start('ring-1', true))
+    await settle()
+    act(() => classicDrawn?.onSay('Book the table'))
+    await settle()
+    const side = (globalThis as { sideStore?: TranscriptStore }).sideStore!
+    act(() => side.set({ ...side.get(), items: [{ kind: 'user', key: 'u1', text: 'Book the table' }, { kind: 'notice', key: 'n1', tone: 'error', text: 'This chat takes no messages.' }] as never }))
+    await settle()
+    expect(classicDrawn?.lastFailure).toBe('This chat takes no messages.')
+    act(() => side.set(emptyTranscript as never))
     view.unmount()
   })
 
