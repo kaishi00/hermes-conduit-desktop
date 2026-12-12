@@ -819,6 +819,14 @@ describe('clip scenes', () => {
     await new Promise(r => setTimeout(r, 300))
     expect(passAfter(p.view('', null).passes, 'B-6')).toBeUndefined()
     expect(p.view('', null).passes.some(x => x.batch === 'B-6')).toBe(false)
+    // the person answers on that closed note and the agent closes it again on a newer cut: still no after, since the
+    // answer path must not resurrect one for a batch with no before either
+    await p.answerNote(n6.id, 'Keep it as it was')
+    await p.ack(a.id, n6.id, 'As it was')
+    // a newer cut built after it gives an orphan after its chance to land, if the answer path had queued one
+    await plan(['c', 'b'])
+    await new Promise(r => setTimeout(r, 600))
+    expect(p.view('', null).passes.some(x => x.batch === 'B-6')).toBe(false)
   }, 180_000)
 
   it.skipIf(!hasFfmpeg)('finds the music\'s beats once, and says how far each cut is from the nearest one', async () => {

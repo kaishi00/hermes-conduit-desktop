@@ -2561,8 +2561,9 @@ export class Production extends EventEmitter {
     ;(n.thread ??= []).push({ by: 'you', text: line, t: this.now() })
     if (n.status === 'done') {
       Object.assign(n, { status: 'sent', opened: undefined, closed: undefined, pokes: 0 })
-      // its batch gets a new after once the agent closes it again
-      if (n.batch && !this.s.after?.includes(n.batch)) (this.s.after ??= []).push(n.batch)
+      // its batch gets a new after once the agent closes it again, but only when it has a before to compare with:
+      // a batch sent on a cut that's gone and was never kept has none, and an after for it would compare nothing
+      if (n.batch && beforePassOf(this.s.passes, n.batch) && !this.s.after?.includes(n.batch)) (this.s.after ??= []).push(n.batch)
     }
     this.log(`you answered on ${n.id}`)
     await this.deliver([n], line)

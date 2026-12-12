@@ -186,8 +186,10 @@ describe('Claude Code started by Studio', () => {
     const turn = await Promise.race([host.poke(agent, p, 'B-1 is waiting'), new Promise(r => setTimeout(() => r('hung' as const), 5000))])
     expect(turn).not.toBe('hung')
     expect(turn).toMatchObject({ ok: false })
-    expect((turn as { why?: string }).why).toContain("didn't finish its turn")
-    expect(lines.some(l => l.includes("didn't finish its turn"))).toBe(true)
+    expect((turn as { why?: string }).why).toContain('didn’t finish its turn')
+    // the limit is Studio's own, so it says how long it ran rather than rounding a short test limit to a minute
+    expect((turn as { why?: string }).why).toContain('it ran for 1 s')
+    expect(lines.some(l => l.includes('didn’t finish its turn'))).toBe(true)
     // the session is free again: what the person sends next runs, rather than queueing behind the hung process
     const next = await Promise.race([host.start(p, 'Try again'), new Promise(r => setTimeout(() => r('hung' as const), 5000))])
     expect(next).not.toBe('hung')

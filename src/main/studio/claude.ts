@@ -194,7 +194,8 @@ export class ClaudeSession {
       const limit = setTimeout(() => {
         timedOut = true
         if (proc.exitCode === null) proc.kill('SIGKILL')
-        const why = `Claude Code didn't finish its turn (it ran for ${Math.round(limitMs / 60_000) || 1} min); Studio stopped it`
+        const ran = limitMs < 60_000 ? `${Math.max(1, Math.round(limitMs / 1000))} s` : `${Math.round(limitMs / 60_000)} min`
+        const why = `Claude Code didn’t finish its turn (it ran for ${ran}); Studio stopped it`
         this.o.events.log(why)
         answer({ ok: false, why })
       }, limitMs)
