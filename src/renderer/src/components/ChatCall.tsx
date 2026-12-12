@@ -306,7 +306,8 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
     const own = sideOwnNow.current
     const sent = await data.send(sideChatWords(words) + sideChatContextBlock(first, sideTitle.current, own), attachments, { takeOver: true, spoken: true }).catch(() => false as const)
     // Not sent: the turns go with the next request, or the home is read again then if it was still loading.
-    if (sent === false && (first || home)) {
+    // Only while this call is still the one deciding: a newer call never gets them.
+    if (sent === false && (first || home) && sideDecision.current === decision) {
       sideContext.current = first
       sideContextHome.current = home
     }
