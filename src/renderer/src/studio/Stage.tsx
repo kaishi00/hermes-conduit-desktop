@@ -9,7 +9,7 @@
  * they want. Saying composes a change; nothing is edited here.
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { fpsOf, studioFileUrl, type Change, type ChangeKind, type CutState, type StudioView } from '@shared/studio'
+import { fpsOf, studioFileUrl, type Anchor, type ChangeKind, type CutState, type StudioView } from '@shared/studio'
 import { t } from '@shared/i18n'
 import { Ic } from './icons'
 import { Timecode } from './Timecode'
@@ -31,7 +31,7 @@ export interface StageFocus {
   t?: number
   scene?: string
   frames?: [number, number]
-  change?: Change
+  change?: Anchor
   live?: boolean
 }
 
