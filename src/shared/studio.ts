@@ -447,6 +447,10 @@ export interface ShelfItem {
   bytes: number
 }
 
+/** The version of a shelf slot that stands for it: the approved one, else the newest. */
+export const slotVersion = (all: ShelfItem[]): ShelfItem | undefined =>
+  all.find(e => e.approved) ?? all.reduce<ShelfItem | undefined>((b, e) => (!b || e.version > b.version ? e : b), undefined)
+
 export type AgentKind = 'claude-code' | 'hermes' | 'mcp' | 'codex'
 
 export interface Agent {
@@ -582,7 +586,7 @@ export interface ProductionCard extends ProductionEntry {
   glance: ProductionGlance | null
   /** Open productions only: what Studio is rendering, and the agents working now. */
   rendering?: { id: string; progress: number } | null
-  working?: { name: string; doing?: string }[]
+  working?: { id: string; name: string; doing?: string }[]
 }
 
 /** Seconds as the Studio shows them, for a frame at `fps`. */

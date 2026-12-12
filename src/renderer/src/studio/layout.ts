@@ -171,8 +171,11 @@ export function boardRows(board: Beat[], c: Pick<CutState, 'items'> | undefined,
   const until = (i: number) => starts.find(s => s > i) ?? items.length
   const rows: BoardRow[] = []
   if (starts.length && starts[0] > 0) rows.push({ beat: null, shots: Array.from({ length: starts[0] }, (_, k) => k) })
+  // a scene two beats name is the first one's: the second shows no shots rather than the same ones again
+  const claimed = new Set<number>()
   board.forEach((b, k) => {
-    const i = at[k]
+    const i = claimed.has(at[k]) ? -1 : at[k]
+    if (i >= 0) claimed.add(i)
     rows.push({ beat: b, shots: i < 0 ? [] : Array.from({ length: until(i) - i }, (_, n) => i + n) })
   })
   return rows

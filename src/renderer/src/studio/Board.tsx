@@ -7,7 +7,7 @@
  */
 import { useMemo, useState } from 'react'
 import type { ChangeKind, StudioView } from '@shared/studio'
-import { STUDIO_FPS, studioFileUrl } from '@shared/studio'
+import { STUDIO_FPS, shownState, slotVersion, studioFileUrl } from '@shared/studio'
 import { t } from '@shared/i18n'
 import { host } from './api'
 import { Filmstrip } from './Filmstrip'
@@ -59,7 +59,7 @@ export function Board({ v, to, onScene }: { v: StudioView; to?: string; onScene:
     setHint('')
   }
   const pick = (id: string) => setPicked(picked === id ? null : id)
-  const shelfOf = (slot: string) => v.shelf.filter(x => x.slot === slot).at(-1)
+  const shelfOf = (slot: string) => slotVersion(v.shelf.filter(x => x.slot === slot))
 
   return (
     <section className="board studio-view">
@@ -95,12 +95,12 @@ export function Board({ v, to, onScene }: { v: StudioView; to?: string; onScene:
             {live.length ? (
               live.map(a => (
                 <div key={a.id} className="b-agent">
-                  <span className={`face ${a.state}`} style={{ ['--face' as string]: faceColor(a.name) }}>
+                  <span className={`face ${shownState(a)}`} style={{ ['--face' as string]: faceColor(a.name) }}>
                     {Array.from(a.name)[0]?.toUpperCase()}
                   </span>
                   <span className="b-who">
                     <b>{a.name}</b>
-                    <span className={a.state === 'working' ? 'aura-text' : 'dim'}>{a.status || (a.state === 'working' ? t('Working') : a.state === 'waiting' ? t('Waiting for you') : t('Idle'))}</span>
+                    <span className={shownState(a) === 'working' ? 'aura-text' : 'dim'}>{a.status || (shownState(a) === 'working' ? t('Working') : a.state === 'waiting' ? t('Waiting for you') : t('Idle'))}</span>
                   </span>
                 </div>
               ))

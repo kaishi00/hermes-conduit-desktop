@@ -12,13 +12,13 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, w
 import { homedir } from 'node:os'
 import { delimiter, join, resolve } from 'node:path'
 import { t } from '../../shared/i18n'
-import type { ChangeKind, FrameMark, Plan, ProductionCard, ProductionEntry, StudioView, Track } from '../../shared/studio'
+import { shownState, type ChangeKind, type FrameMark, type Plan, type ProductionCard, type ProductionEntry, type StudioView, type Track } from '../../shared/studio'
 import { resolvedLanguage } from '../settings'
 import { keepWindowPlace, openingPlace } from '../windowPlaces'
 import { pcControlState } from '../pcControl'
 import { HermesRelay, reachWith, type HermesLink } from './hermes'
 import { toolVersion, type Tools } from './media'
-import { DATA_DIR, POSTER, Production, glanceOf, type CommandAnswer, type CommandTrust } from './production'
+import { DATA_DIR, POSTER, Production, forgetGlance, glanceOf, type CommandAnswer, type CommandTrust } from './production'
 import { CodexHost, savedThread, type CodexProduction } from './codex'
 import { bridgeEntry, findNode } from './bridgeLaunch'
 import { localReach } from './reach'
@@ -397,7 +397,7 @@ function card(r: ProductionEntry): ProductionCard {
     open: !!p,
     missing,
     glance: missing ? null : glanceOf(r.folder),
-    ...(v ? { rendering: v.rendering, working: v.agents.filter(a => a.state === 'working').map(a => ({ name: a.name, ...(a.status ? { doing: a.status } : {}) })) } : {})
+    ...(v ? { rendering: v.rendering, working: v.agents.filter(a => shownState(a) === 'working').map(a => ({ id: a.id, name: a.name, ...(a.status ? { doing: a.status } : {}) })) } : {})
   }
 }
 
@@ -630,7 +630,9 @@ function registerStudioIpc(): void {
     codex?.stop(id)
     productions.get(id)?.close()
     productions.delete(id)
-    writeRegistry(readRegistry().filter(x => x.id !== id))
+    const all = readRegistry()
+    for (const r of all) if (r.id === id) forgetGlance(r.folder)
+    writeRegistry(all.filter(x => x.id !== id))
   })
   ipcMain.handle(STUDIO_IPC.view, (e, id: string) => (live(e) ? view(id) : null))
   ipcMain.handle(STUDIO_IPC.act, async (e, id: string, a: Act) => {

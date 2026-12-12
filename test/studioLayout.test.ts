@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { agoOf, boardRows, codexToml, cutDifferences, mmss, stripSpans, stripStills, tickStep } from '../src/renderer/src/studio/layout'
+import { slotVersion, type ShelfItem } from '../src/shared/studio'
 
 const item = (id: string, inF: number, out: number, xfadeIn = 0) => ({ id, hash: id, version: 1, in: inF, out, xfadeIn })
 
@@ -91,6 +92,18 @@ describe('the Board\'s rows', () => {
       ['b3', []]
     ])
   })
+  it('shows a scene two beats name once, under the first of them', () => {
+    const board = [
+      { id: 'b1', title: 'Arrival', scene: 's1' },
+      { id: 'b2', title: 'Still arriving', scene: 's1' },
+      { id: 'b3', title: 'Reveal', scene: 's4' }
+    ]
+    expect(boardRows(board, cut).map(r => [r.beat?.id ?? null, r.shots])).toEqual([
+      ['b1', [0, 1, 2]],
+      ['b2', []],
+      ['b3', [3, 4, 5]]
+    ])
+  })
   it('shows the film shot by shot when no beats were laid', () => {
     expect(boardRows([], cut, 4).map(r => r.shots)).toEqual([[0, 1, 2, 3], [4, 5]])
   })
@@ -104,5 +117,15 @@ describe('the Board\'s rows', () => {
     expect(agoOf(now + 5_000, now)).toEqual([0, 'now'])
     expect(mmss(244.6)).toBe('4:04')
     expect(mmss(59)).toBe('0:59')
+  })
+})
+
+describe('a shelf slot', () => {
+  const item = (version: number, approved = false): ShelfItem => ({ id: `v${version}`, sha: '', slot: 'logo', title: 'Logo', kind: 'image', note: '', by: 'a', version, approved, created: version, file: `logo-v${version}.png`, bytes: 1 })
+  it('stands for its approved version, else its newest, in whatever order the shelf keeps them', () => {
+    expect(slotVersion([item(3), item(2), item(1)])?.version).toBe(3)
+    expect(slotVersion([item(1), item(3), item(2)])?.version).toBe(3)
+    expect(slotVersion([item(3), item(2, true), item(1)])?.version).toBe(2)
+    expect(slotVersion([])).toBeUndefined()
   })
 })

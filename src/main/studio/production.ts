@@ -54,6 +54,7 @@ import {
   type SceneState,
   type Segment,
   type Render,
+  slotVersion,
   type ShelfItem,
   type SourceInfo,
   type StudioView,
@@ -115,6 +116,9 @@ interface State {
 export const POSTER = 'poster.jpg'
 
 const glances = new Map<string, { m: number; g: Omit<ProductionGlance, 'poster'> }>()
+
+/** Drops what Home remembered of a production taken off its list. */
+export const forgetGlance = (folder: string): boolean => glances.delete(folder)
 
 /**
  * What Home says about a production without opening it: read from its saved state (again only once the file
@@ -2292,7 +2296,7 @@ export class Production extends EventEmitter {
         if (shot) ch.frame = this.keepFrame(shot, '.jpg')
       }
       if (!ch.frame) {
-        const ref = beat.refs?.map(slot => this.s.shelf.filter(x => x.slot === slot).at(-1)).find(x => x && PICTURE.test(x.file))
+        const ref = beat.refs?.map(slot => slotVersion(this.s.shelf.filter(x => x.slot === slot))).find(x => x && PICTURE.test(x.file))
         if (ref) ch.frame = ref.file
       }
     } else if (b.where === 'shelf') {
@@ -2455,7 +2459,7 @@ export class Production extends EventEmitter {
 
   pickAsset(slot: string, version?: number): ShelfItem | undefined {
     const all = this.s.shelf.filter(e => e.slot === slot || e.title === slot)
-    return version ? all.find(e => e.version === version) : (all.find(e => e.approved) ?? [...all].sort((a, b) => b.version - a.version)[0])
+    return version ? all.find(e => e.version === version) : slotVersion(all)
   }
 
   // ---- agents

@@ -125,7 +125,7 @@ export function Home({ onOpen, onAgents, tip }: { onOpen: (id: string) => void; 
                   aria-disabled={p.missing}
                   title={p.folder}
                   onClick={() => !p.missing && open(p.id)}
-                  onKeyDown={e => (e.key === 'Enter' || e.key === ' ') && !p.missing && (e.preventDefault(), open(p.id))}
+                  onKeyDown={e => e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ') && !p.missing && (e.preventDefault(), open(p.id))}
                 >
                   <Poster p={p} className="h-pic" />
                   <div className="h-words">
@@ -139,6 +139,7 @@ export function Home({ onOpen, onAgents, tip }: { onOpen: (id: string) => void; 
                     aria-label={t('Remove from this list (the folder stays)')}
                     onClick={e => {
                       e.stopPropagation()
+                      posters.delete(p.id)
                       void host().forget(p.id).then(load)
                     }}
                   >
@@ -172,7 +173,7 @@ function Hero({ p, onOpen }: { p: ProductionCard; onOpen: () => void }) {
       <div className="h-hero-words">
         <div className="h-chips">
           {who.map(a => (
-            <span key={a.name} className="h-chip aura" title={a.doing}>
+            <span key={a.id} className="h-chip aura" title={a.doing}>
               <i />
               {a.doing ? t('{name}: {doing}', { name: a.name, doing: a.doing }) : t('{name} is working', { name: a.name })}
             </span>
