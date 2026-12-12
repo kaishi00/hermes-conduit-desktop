@@ -1570,12 +1570,18 @@ export class Production extends EventEmitter {
   }
 
   private prune(sc: SceneState): void {
-    const keep = new Set([sc.approved, ...this.s.passes.flatMap(p => p.items.filter(i => i.id === sc.id).map(i => i.hash))])
+    // a window may still show the Working Cut, or one a newer one replaced: its shots stay as it shows them
+    const cuts = [this.s.cuts.working, ...this.earlier, ...this.s.passes]
+    const keep = new Set([sc.approved, ...cuts.flatMap(c => (c?.items ?? []).filter(i => i.id === sc.id).map(i => i.hash))])
     const drop = sc.renders.slice(0, -4).filter(r => !keep.has(r.hash))
     sc.renders = sc.renders.filter(r => !drop.includes(r))
     // a file another FFmpeg still reads (a filmstrip of an old render) can't be removed on Windows yet: it's tried
     // again at the next prune, and a render that worked never reads as failed because of it
-    for (const f of [...this.unremoved]) if (this.remove(f)) this.unremoved.delete(f)
+    const inUse = new Set(Object.values(this.s.scenes).flatMap(x => x.renders.flatMap(r => [r.file, stripOf(r.file)])))
+    for (const f of [...this.unremoved]) {
+      // a render made again with the same content took that file back: it isn't left over any more
+      if (inUse.has(f) || this.remove(f)) this.unremoved.delete(f)
+    }
     for (const r of drop) {
       for (const f of [r.file, stripOf(r.file)]) if (!this.remove(f)) this.unremoved.add(f)
       // what a command wrote for that version, and its log
@@ -1585,8 +1591,8 @@ export class Production extends EventEmitter {
     const bases = new Set([...sc.renders.map(r => r.base), this.bases[sc.id]].filter(Boolean))
     for (const r of drop) {
       if (!r.base || bases.has(r.base)) continue
-      rmSync(join(this.data, 'renders', `base-${sc.id}-${r.base}.mp4`), { force: true })
-      for (const f of safeList(join(this.data, 'renders'))) if (f.startsWith(`cmd-${sc.id}-${r.base}.`)) rmSync(join(this.data, 'renders', f), { force: true })
+      this.remove(join(this.data, 'renders', `base-${sc.id}-${r.base}.mp4`))
+      for (const f of safeList(join(this.data, 'renders'))) if (f.startsWith(`cmd-${sc.id}-${r.base}.`)) this.remove(join(this.data, 'renders', f))
     }
   }
 
@@ -1733,6 +1739,8 @@ export class Production extends EventEmitter {
     // after the rate changes, the Cut there is stays, at its own rate, until its scenes exist at the new one
     if (otherRate.length && this.s.cuts[kind]?.key) return this.push()
     if (!out.length || !tools) {
+      const was = this.s.cuts[kind]
+      if (kind === 'working' && was?.key && was.file) this.remember(was)
       this.s.cuts[kind] = { items: [], missing, at: this.now() }
       return this.push()
     }
@@ -1808,8 +1816,9 @@ export class Production extends EventEmitter {
   private cutSeen(id: string | undefined, key: string | undefined): CutState | Pass | undefined {
     const c = this.cutById(id)
     if (id !== 'working' || !key || c?.key === key) return c
+    // one no longer kept is gone: never the newer one in its place
     const old = this.earlier.find(x => x.key === key)
-    return old?.file && existsSync(old.file) ? old : c
+    return old?.file && existsSync(old.file) ? old : undefined
   }
 
   cutById(id: string | undefined): CutState | Pass | undefined {
@@ -1840,7 +1849,10 @@ export class Production extends EventEmitter {
    * a newer Working Cut replaced while it played (that one waits behind Load), never the unseen newer one.
    */
   approveCut(key?: string): number {
-    const items = this.cutSeen('working', key)?.items ?? []
+    const seen = this.cutSeen('working', key)
+    // the cut the person watched is no longer kept: never approve the newer one in its place
+    if (!seen) throw new EditError('That cut is gone now. Show the newer cut, then approve it.')
+    const items = seen.items ?? []
     let n = 0
     for (const it of items) {
       const sc = this.s.scenes[it.id]

@@ -296,6 +296,15 @@ describe('clip scenes', () => {
     const v = p.view('', null)
     expect(seen.items.every(it => v.scenes[it.id].approved === it.hash)).toBe(true)
     expect(p.approveCut()).toBe(0)
+    // a cut the window names that Studio no longer keeps is refused, never swapped for the newer one
+    expect(() => p.approveCut('0123456789ab')).toThrow(/gone/)
+    // and the shots a kept cut shows stay when newer renders of them push past the last four
+    const sc = (p as any).s.scenes.b
+    const held = seen.items.find(it => it.id === 'b')!.hash
+    sc.approved = null
+    sc.renders = [sc.renders.find((r: any) => r.hash === held), ...[1, 2, 3, 4].map(n => ({ ...sc.renders[0], hash: `newer${n}`, file: join(folder, `newer${n}.mp4`) }))]
+    ;(p as any).prune(sc)
+    expect(sc.renders.some((r: any) => r.hash === held)).toBe(true)
   }, 40_000)
 
   it.skipIf(!hasFfmpeg)('finds the music\'s beats once, and says how far each cut is from the nearest one', async () => {

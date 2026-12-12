@@ -452,7 +452,11 @@ export async function filmstrip(tools: Tools, file: string, out: string, frames:
     '-vf', `select=not(mod(n\\,${every})),scale=${STRIP_W}:${STRIP_H}:force_original_aspect_ratio=decrease,pad=${STRIP_W}:${STRIP_H}:(ow-iw)/2:(oh-ih)/2:color=black,tile=${count}x1`,
     '-frames:v', '1', '-fps_mode', 'vfr', '-q:v', '5', '-f', 'image2', '-c:v', 'mjpeg', tmp
   ]).catch(e => {
-    rmSync(tmp, { force: true })
+    try {
+      rmSync(tmp, { force: true })
+    } catch {
+      /* a locked .part is left for next time: the FFmpeg error is the one to report */
+    }
     throw e
   })
   renameSync(tmp, out)
