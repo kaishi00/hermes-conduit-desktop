@@ -4691,6 +4691,7 @@ function Shell({
             onReloadBots={() => void roster.refresh()}
             connected={connected}
             host={status.url}
+            onAskReport={(store, text) => void askAboutFeedReport(store, text)}
           />
         ) : section === 'room' && shownCopy && shownCopyRoom ? (
           <RoomView

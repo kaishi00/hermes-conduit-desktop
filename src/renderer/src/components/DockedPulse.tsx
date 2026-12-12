@@ -45,6 +45,7 @@ export function DockedPulse() {
           })
         }
         bots={roster.bots === null ? null : [...roster.bots, ...roster.hidden]}
+        onAskReport={(store, text) => window.conduit.openChat({ storedId: '', profile: store.profile, host, draft: text, fresh: true })}
         onReloadBots={() => void roster.refresh()}
         connected={status?.phase === 'open'}
         host={host}

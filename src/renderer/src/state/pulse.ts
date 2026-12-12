@@ -25,6 +25,8 @@ export interface PulseCard {
   chatTitle: string
   /** The Kanban task whose worker's session the chat is; "" for one not named. */
   kanbanTask?: string
+  /** What it's about, as Pulse keys it ("item:41", "job:default:3", a feed report's "feed:…", plugin 0.150.0). */
+  subject?: string
   /**
    * Why Do it goes past the card's chat (notifier 0.228.0, issue 3827): "gateway" for a messaging
    * platform's chat, "idle" for one quiet for three days. Do it opens a new chat in its place.
@@ -161,6 +163,7 @@ export function parseCard(raw: unknown): PulseCard | null {
     chatId: str(row.chat_id),
     chatTitle: str(row.chat_title),
     kanbanTask: typeof row.kanban_task === 'string' ? row.kanban_task : undefined,
+    subject: str(row.subject) || undefined,
     doItElsewhere: str(row.do_it_elsewhere) || undefined,
     doItLike: doItLike(row.do_it_like),
     itemId: int(row.item_id),

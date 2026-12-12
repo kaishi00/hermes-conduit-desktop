@@ -25,6 +25,7 @@ import {
   maskedToken,
   mergedReports,
   parseFeedAnswer,
+  parseReportAnswer,
   parseFeeds,
   parseListener,
   parseReports,
@@ -526,6 +527,70 @@ function FeedReportView({ row, now, onBack, onAsk, onRead }: { row: ReportRow; n
         </ul>
       ) : null}
     </section>
+  )
+}
+
+/**
+ * A report opened from somewhere other than the Inbox (a Pulse card about it, plugin 0.260.0), over the page, from
+ * its own store: read on open, marked read then, as in the Inbox.
+ */
+export function FeedReportSheet({ store, reportId, onAsk, onClose }: { store: FeedStore; reportId: string; onAsk: (store: FeedStore, text: string) => void; onClose: () => void }) {
+  const [row, setRow] = useState<ReportRow | null>(null)
+  const [failure, setFailure] = useState<string | null>(null)
+  const frontDialog = useFrontDialog()
+  useEscape(onClose, !!frontDialog)
+  const storeKey = feedStoreKey(store)
+  useEffect(() => {
+    let live = true
+    setRow(null)
+    setFailure(null)
+    void (async () => {
+      try {
+        const report = parseReportAnswer(await http(store)('GET', feedsPath(store.profile, ['reports', reportId])))
+        if (!report) throw new Error(t('Update the Conduit plugin'))
+        if (!live) return
+        setRow({ key: feedRowKey(store, report.id), store, report })
+        if (!report.read) {
+          await http(store)('POST', feedsPath(store.profile, ['reports', 'mark']), { ids: [report.id], read: true })
+          if (live) setRow(current => (current ? { ...current, report: { ...current.report, read: true } } : current))
+        }
+      } catch (error) {
+        if (live) setFailure(feedFailure(error))
+      }
+    })()
+    return () => {
+      live = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [storeKey, reportId])
+  const setRead = async (read: boolean) => {
+    if (!row) return
+    const was = row.report.read
+    setRow({ ...row, report: { ...row.report, read } })
+    try {
+      await http(store)('POST', feedsPath(store.profile, ['reports', 'mark']), { ids: [row.report.id], read })
+    } catch {
+      setRow(current => (current ? { ...current, report: { ...current.report, read: was } } : current))
+      void tell(t("Couldn't update the read state."))
+    }
+  }
+  return (
+    <div className="shortcuts-backdrop" onClick={() => !frontDialog && onClose()}>
+      <div className="shortcuts-sheet link-sheet feed-report-sheet" role="dialog" aria-modal="true" aria-label={row?.report.title ?? t('Open Report')} onClick={e => e.stopPropagation()}>
+        {row ? (
+          <FeedReportView row={row} now={new Date()} onBack={onClose} onAsk={(at, text) => { onClose(); onAsk(at, text) }} onRead={read => void setRead(read)} />
+        ) : failure ? (
+          <div className="empty">
+            <p>{failure}</p>
+            <button className="btn" onClick={onClose}>
+              {t('Close')}
+            </button>
+          </div>
+        ) : (
+          <PageLoading />
+        )}
+      </div>
+    </div>
   )
 }
 
