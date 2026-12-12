@@ -674,6 +674,10 @@ export function FeedSettingsSheet({ feeds, row, dashboardUrl, onClose }: { feeds
   }
   // A refused change stays open with its reason, so the edit isn't lost unseen; closing again leaves it.
   const refusedOnClose = useRef(false)
+  // An edit since the refusal is tried again on close.
+  useEffect(() => {
+    refusedOnClose.current = false
+  }, [name, group, keepDays])
   const close = async () => {
     if (refusedOnClose.current || (await saveText())) return onClose()
     refusedOnClose.current = true
