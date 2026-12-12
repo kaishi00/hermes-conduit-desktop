@@ -20,6 +20,8 @@ interface Props {
   turnsDone: number
   /** The chat's newest reply, spoken when its turn ends. */
   lastReply: string | null
+  /** The turn's error notice when it wrote no reply: shown on the call, since a side chat's isn't drawn. */
+  lastFailure?: string | null
   /** Stops the running reply. */
   onStop: () => void
   onEnd: () => void
@@ -37,7 +39,7 @@ interface Props {
  * microphone button held down; with Continuous Conversation off, the call
  * waits after each reply for you to start the next turn (classicVoice.ts).
  */
-export function VoiceCall({ profile, onSay, running, turnsDone, lastReply, onStop, onEnd, modeMenu, pictureControls }: Props) {
+export function VoiceCall({ profile, onSay, running, turnsDone, lastReply, lastFailure, onStop, onEnd, modeMenu, pictureControls }: Props) {
   const recorder = useRecorder()
   const [phase, setPhase] = useState<CallPhase>('starting')
   const [muted, setMuted] = useState(false)
@@ -155,7 +157,11 @@ export function VoiceCall({ profile, onSay, running, turnsDone, lastReply, onSto
     if (phase !== 'thinking' || waitingFrom.current === null || turnsDone === waitingFrom.current || running) return
     waitingFrom.current = null
     const words = spokenText(lastReply ?? '')
-    if (!words) return next()
+    if (!words) {
+      // The request failed (Hermes refused it, or the provider erred): say why on the call, then listen.
+      if (lastFailure?.trim()) setProblem(lastFailure.trim())
+      return next()
+    }
     setPhase('speaking')
     const output = speechOutput(profile)
     if (output !== 'hermes') {
