@@ -21,13 +21,16 @@ export interface BridgeEntry {
 
 /** The variables the Codex app's Work chats give an MCP server: a launcher that works with these works there. */
 export function workChatEnv(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
-  const keep = ['LOCALAPPDATA', 'Path', 'PATH', 'PATHEXT', 'SHELL', 'SystemDrive', 'SystemRoot', 'TEMP', 'TMP']
-  return Object.fromEntries(keep.flatMap(k => (env[k] ? [[k, env[k]!]] : [])))
+  const keep = ['LOCALAPPDATA', 'PATHEXT', 'SHELL', 'SystemDrive', 'SystemRoot', 'TEMP', 'TMP']
+  const path = env.Path ?? env.PATH
+  return { ...Object.fromEntries(keep.flatMap(k => (env[k] ? [[k, env[k]!]] : []))), ...(path ? { Path: path } : {}) }
 }
 
 /** Where node.exe may be on a Windows PC (Windows paths, wherever this runs): Node's installer (and nvm-windows' link) first, then PATH. */
 export function nodeCandidates(env: NodeJS.ProcessEnv = process.env, exists: (f: string) => boolean = existsSync): string[] {
-  const dirs = [win32.join(env.ProgramFiles ?? 'C:\\Program Files', 'nodejs'), ...(env.Path ?? env.PATH ?? '').split(win32.delimiter).filter(Boolean)]
+  // only folders with a drive or a share: a relative or drive-relative one (`.`, `\\foo`) would put a path in the
+  // config that the agent resolves from its own folder or drive
+  const dirs = [win32.join(env.ProgramFiles || 'C:\\Program Files', 'nodejs'), ...(env.Path ?? env.PATH ?? '').split(win32.delimiter)].filter(d => /^([a-z]:[\\/]|\\\\)/i.test(d))
   const out: string[] = []
   for (const dir of dirs) {
     let file = win32.join(dir, 'node.exe')

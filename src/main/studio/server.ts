@@ -18,8 +18,9 @@ import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { copyFileSync, createReadStream, existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
-import type { AgentKind } from '../../shared/studio'
+import { cleanSteps, describeAnchor, type AgentKind } from '../../shared/studio'
 import { KIT_FILE, KIT_SOURCE } from './kit'
+import { EditError } from './edits'
 import type { Image, Production } from './production'
 
 export interface AgentInfo {
@@ -74,7 +75,7 @@ const MIME: Record<string, string> = {
 }
 
 export const STUDIO_INSTRUCTIONS =
-  'Conduit Studio: the person directing watches your scene live and sends changes on exact frames, often several at once. When told Studio changes are waiting, call studio_notes. Close each with studio_ack. Use studio_kit once to add the scene hook, studio_publish and studio_fetch for the shared shelf.'
+  'Conduit Studio: the person directing watches your scene live and sends changes on exact frames, often several at once. When told Studio changes are waiting, call studio_notes. Close each with studio_ack; ask or answer on a note with studio_reply. Use studio_kit once to add the scene hook, studio_publish and studio_fetch for the shared shelf.'
 
 /** A time in a scene: the clip's own frames as { value, rate }, or a number of frames at the Cut's rate. */
 const TIME = { type: ['number', 'object'], properties: { value: { type: 'number' }, rate: { type: 'number' } } } as const
@@ -87,6 +88,53 @@ const RENDER = {
   properties: { cmd: { type: 'string' }, args: { type: 'array', items: { type: 'string' } }, inputs: { type: 'array', items: { type: 'string' } }, ext: { type: 'string', enum: ['mp4', 'mov', 'webm', 'mkv'] } }
 } as const
 
+/** A number an operation takes: a constant, or keys of { t (seconds), v, ease }. */
+const PARAM = {
+  type: ['number', 'array'],
+  items: { type: 'object', properties: { t: { type: 'number' }, v: { type: 'number' }, ease: { type: 'string', enum: ['linear', 'easeIn', 'easeOut', 'easeInOut', 'hold'] } }, required: ['t', 'v'] }
+} as const
+/** A scene's stack of Studio's own operations; every field any op takes, op saying which apply. */
+const OPS = {
+  type: ['array', 'null'],
+  description:
+    "Studio's own operations on the scene, in order, replacing its list (null for none; change one value with set). Every number is a constant or keys [{t, v, ease}], t in seconds into the scene (into the layer, for a layer's placement); ease linear (unless set), easeIn, easeOut, easeInOut or hold. Timing ops pick which source frame each frame shows, in their order: speed {rate} (2 is twice as fast; keys ramp it), reverse, freeze {at: seconds in the clip, for: seconds}, remap {src: keys of seconds in the clip, the last key the scene's end; may go back}. Picture ops then work on the frame in their order: flip {h, v}, crop {left, right, top, bottom: pixels}, transform {x, y (pixels from the centre, right and down), scale (1 as it fits), rotate (degrees, clockwise), anchorX, anchorY (the point it scales and turns about, pixels from the picture's centre), opacity}, shake {amount: pixels, freq: a second, seed}, dip {color: #rrggbb, amount 0 to 1: key it for a flash or a dip to black}, layer {asset or file: a video with alpha or a still; at: seconds into the scene; in: into its own file; for: how long; fit none, contain or cover; blend normal, add, screen or multiply; and a transform's placement}. Pixels are the production's. freeze and a speed under 1 lengthen the scene, so they also hold a clip shorter than its slot: freeze {at: its last moment, for: 0.17} takes a 0.5 s card to 0.67 s. Each op has an id (given, or its name and a number) for set. Colour, keying, text and effects belong to the tools that render scenes",
+  items: {
+    type: 'object',
+    properties: {
+      op: { type: 'string', enum: ['speed', 'reverse', 'freeze', 'remap', 'flip', 'crop', 'transform', 'shake', 'dip', 'layer'] },
+      id: { type: 'string' },
+      rate: PARAM,
+      at: { type: 'number' },
+      for: { type: 'number' },
+      in: { type: 'number' },
+      src: PARAM,
+      h: { type: 'boolean' },
+      v: { type: 'boolean' },
+      left: PARAM,
+      right: PARAM,
+      top: PARAM,
+      bottom: PARAM,
+      x: PARAM,
+      y: PARAM,
+      scale: PARAM,
+      rotate: PARAM,
+      anchorX: PARAM,
+      anchorY: PARAM,
+      opacity: PARAM,
+      amount: PARAM,
+      freq: PARAM,
+      seed: { type: 'number' },
+      color: { type: 'string' },
+      asset: { type: 'string' },
+      version: { type: 'number' },
+      file: { type: 'string' },
+      fit: { type: 'string', enum: ['none', 'contain', 'cover'] },
+      blend: { type: 'string', enum: ['normal', 'add', 'screen', 'multiply'] }
+    },
+    required: ['op']
+  }
+} as const
+
 export const STUDIO_TOOLS = [
   {
     name: 'studio_join',
@@ -97,7 +145,7 @@ export const STUDIO_TOOLS = [
   {
     name: 'studio_notes',
     description:
-      "Get the person's open changes for you, oldest first, plus what they pinned (keep: never undo these). Notes that share a batch were decided together: read them all and work out how they affect each other before changing anything. Each has the exact time and frame, the text, the scene ranges or music range it covers, the object pointed at (a CSS selector, with the times the timeline moves it) or a pixel region, and the picture of that frame (inline, region outlined in red).",
+      "Get the person's open changes for you, oldest first, plus what they pinned (keep: never undo these). Notes that share a batch were decided together: read them all and work out how they affect each other before changing anything. Each has the exact time and frame, the text, the scene ranges or music range it covers (or the sounds under the Cut a range of the sound lane covers: sounds, by id or file), the object pointed at (a CSS selector, with the times the timeline moves it), a pixel region, or what they marked on the frame (marked_px: a point, a circle, a drawn line or a region, in that frame's pixels), a join between two shots, or the whole film, and the picture of that frame (inline, a region outlined in red, a mark drawn in gold).",
     inputSchema: { type: 'object', properties: {} }
   },
   {
@@ -107,17 +155,59 @@ export const STUDIO_TOOLS = [
     inputSchema: { type: 'object', properties: { id: { type: 'string' }, summary: { type: 'string' }, done: { type: 'boolean' } }, required: ['id', 'summary'] }
   },
   {
+    name: 'studio_reply',
+    description:
+      "Say something to the person in Studio, where they work: on a note's thread (id from studio_notes: ask what they meant, say what you're trying, answer what they wrote there) without closing it, or with no id, a thread of your own about the whole film. They read Studio, not your chat, and their answer comes back on the same thread with the note.",
+    inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'the note it answers; leave out for a new thread on the whole film' }, text: { type: 'string' } }, required: ['text'] }
+  },
+  {
+    name: 'studio_suggest',
+    description:
+      "Suggest a change to the person in Studio, on the picture: at a moment of the Working Cut (at_s, or at_s to to_s for a stretch), pointing at something on that frame (point or box, fractions of the frame), or about the whole film (no at_s). Give plan when the suggestion is a change to the Cut's plan (the fields plan takes: edit, remove, set, audio, music…): Studio checks it now, and the person can try it in the Working Cut, compare before and after, then keep it or dismiss it. Nothing changes until they do, so suggest instead of changing the plan yourself when the call is theirs (taste, timing, what to cut). Their answer comes back on the suggestion's thread, and notes lists what they kept or dismissed.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        text: { type: 'string', description: 'what you suggest and why, in a line or two' },
+        at_s: { type: 'number', description: 'seconds of the Working Cut it is about' },
+        to_s: { type: 'number', description: 'the end of the stretch it is about, seconds of the Working Cut' },
+        point: { type: 'array', items: { type: 'number' }, description: '[x, y] on the frame at at_s, each 0 to 1 from the top left' },
+        box: { type: 'array', items: { type: 'number' }, description: '[x, y, w, h] on the frame at at_s, each 0 to 1 from the top left' },
+        plan: { type: 'object', description: 'what it changes: the plan fields edit, remove, set, audio, music, musicIn, musicGain, musicFadeIn, musicFadeOut' }
+      },
+      required: ['text']
+    }
+  },
+  {
     name: 'studio_publish',
-    description: 'Put a finished asset (image, clip, audio) on the production shelf so the person and the other agents can find it. A new version in the same slot never replaces an approved one.',
+    description:
+      'Put an asset you made for the production (image, clip, audio) on its shelf as soon as it exists, before asking the person about it: they review it in Studio, large and beside its other versions, and approve it, ask for changes (a note to you, on that version) or turn it down. A new version in the same slot never replaces an approved one.',
     inputSchema: {
       type: 'object',
       properties: {
         path: { type: 'string', description: 'the file, absolute or relative to your working folder' },
         title: { type: 'string' },
         slot: { type: 'string', description: 'what it is for, e.g. "Closing card background"; versions share a slot' },
-        note: { type: 'string' }
+        note: { type: 'string' },
+        approved_in_chat: { type: 'boolean', description: 'true only when the person told you in your chat that they approve this exact file; Studio shows it as approved in chat until they confirm it there' }
       },
       required: ['path', 'title']
+    }
+  },
+  {
+    name: 'studio_need',
+    description:
+      "Ask the person for an asset you can't make yourself (a still, a shot, a sound) that they will make elsewhere: give the slot it fills and the prompt you would give a generator. Studio shows it on the shelf as needed, with the prompt to copy; the file they drop on it becomes that slot's version, approved, and you're told at once (and in studio_notes, needs_answered). Asking again for the same slot updates the ask.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        slot: { type: 'string', description: 'what it is for, e.g. "Lantern sky"; the plan names it by this slot once it is given' },
+        prompt: { type: 'string', description: 'what to make, as you would prompt an image, video or music generator' },
+        kind: { type: 'string', enum: ['image', 'video', 'audio'] },
+        shape: { type: 'string', description: 'its shape or size, e.g. 16:9 or 1920x1080' },
+        seconds: { type: 'number', description: 'for a clip or a sound, how long' },
+        note: { type: 'string', description: 'anything else they should know, in a line' }
+      },
+      required: ['slot', 'prompt']
     }
   },
   { name: 'studio_find', description: "Look for assets on the shelf (anyone's): title, slot, version, whether the person approved it, who made it.", inputSchema: { type: 'object', properties: { query: { type: 'string' } } } },
@@ -134,18 +224,34 @@ export const STUDIO_TOOLS = [
       required: ['slot']
     }
   },
-  { name: 'studio_status', description: 'Tell the person in one line what you are doing now.', inputSchema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] } },
+  {
+    name: 'studio_status',
+    description:
+      "Tell the person what you are doing now: text, one line. For work with several steps, steps is your plan for it in order, each done, now (the one you're on, with progress 0 to 1 when you know it) or next; send it again as you move, and they watch it live in the Room and on the Stage. Leave steps out to change only the line; an empty list clears them.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        text: { type: 'string' },
+        steps: {
+          type: 'array',
+          maxItems: 12,
+          items: { type: 'object', properties: { text: { type: 'string' }, state: { type: 'string', enum: ['done', 'now', 'next'] }, progress: { type: 'number', minimum: 0, maximum: 1 } }, required: ['text', 'state'] }
+        }
+      },
+      required: ['text']
+    }
+  },
   {
     name: 'studio_plan',
     description:
-      "Read the Cut's plan, or change it. Scenes play in order, each a scene written in code (just its id), a clip (from the shelf, asset: its slot, optionally version, or a file in this folder), or a scene another tool renders (render: its command, which the person allows once per production; the plan answers how each stands). A scene's in and out are where it starts and stops in its clip: in_s and out_s in seconds, or in and out as the clip's own frames, { value: 37, rate: 24 } (a plain number is frames at the Cut's rate). xfade_s crossfades it over the scene before. The Cut runs at rate frames a second (30 unless set; set it to the footage's rate, which studio_sources gives, so cuts land on its exact frames). Change one or a few scenes with edit (each scene's id and only what changes; after places it, or a new scene) and take scenes out with remove; scenes replaces the whole plan. music is a shelf audio slot or a file, or null. The plan keeps the exact version it names, so a newer version on the shelf never replaces one silently. Answers with the plan, each time as given and in seconds.",
+      "Read the Cut's plan, or change it. Scenes play in order, each a scene written in code (just its id), a clip or a still (from the shelf, asset: its slot, optionally version, or a file in this folder; a still shows for out_s seconds), or a scene another tool renders (render: its command, which the person allows once per production; the plan answers how each stands). A scene's in and out are where it starts and stops in its clip: in_s and out_s in seconds, or in and out as the clip's own frames, { value: 37, rate: 24 } (a plain number is frames at the Cut's rate). xfade_s crossfades it over the scene before. Studio itself flips, crops, moves, retimes, shakes, dips and lays pictures over a scene (ops), so change those numbers here rather than render the shot again; colour, keying, text animation and effects belong to the tools that render scenes. The Cut runs at rate frames a second (30 unless set; set it to the footage's rate, which studio_sources gives, so cuts land on its exact frames). Change one or a few scenes with edit (each scene's id and only what changes; after places it, or a new scene) and take scenes out with remove; scenes replaces the whole plan. music is a shelf audio slot or a file, or null, at musicGain dB with musicFadeIn and musicFadeOut seconds; audio is the sounds under the Cut (effects, a voice), each placed at seconds into the Cut, or into a scene so it moves with it. The plan keeps the exact version it names, so a newer version on the shelf never replaces one silently. Answers with the plan, each time as given and in seconds, and its version: send it back as base_version so a change made against an older plan is refused.",
     inputSchema: {
       type: 'object',
       properties: {
         edit: {
           type: 'array',
           description: 'scenes to change or add, by id: only the fields given change (null clears one); after: the scene it follows ("" or null for first); a new scene without after goes at the end',
-          items: { type: 'object', properties: { id: { type: 'string' }, after: { type: ['string', 'null'] }, asset: { type: 'string' }, version: { type: 'number' }, file: { type: 'string' }, in_s: { type: ['number', 'null'] }, out_s: { type: ['number', 'null'] }, xfade_s: { type: ['number', 'null'] }, in: TIME, out: TIME, xfadeIn: TIME, render: RENDER }, required: ['id'] }
+          items: { type: 'object', properties: { id: { type: 'string' }, after: { type: ['string', 'null'] }, asset: { type: 'string' }, version: { type: 'number' }, file: { type: 'string' }, in_s: { type: ['number', 'null'] }, out_s: { type: ['number', 'null'] }, xfade_s: { type: ['number', 'null'] }, in: TIME, out: TIME, xfadeIn: TIME, render: RENDER, ops: OPS }, required: ['id'] }
         },
         remove: { type: 'array', items: { type: 'string' }, description: 'ids of scenes to take out of the plan' },
         scenes: {
@@ -164,7 +270,8 @@ export const STUDIO_TOOLS = [
               in: { ...TIME, description: 'first frame: the clip’s own, { value, rate }, or a number at the Cut’s rate' },
               out: { ...TIME, description: 'the frame after the last' },
               xfadeIn: { ...TIME, description: 'crossfade from the scene before' },
-              render: RENDER
+              render: RENDER,
+              ops: OPS
             },
             required: ['id']
           }
@@ -172,7 +279,21 @@ export const STUDIO_TOOLS = [
         rate: { type: 'number', description: "the Cut's frames a second: 23.976, 24, 25, 29.97, 30, 48, 50, 59.94 or 60" },
         music: { type: ['string', 'null'], description: 'a shelf audio slot or a file in this folder; null for none' },
         musicIn: { type: 'number', description: 'seconds into the song the Cut\'s first frame plays (where the song is cut in)' },
-        page: { type: 'string', description: 'the scene page\'s address (your dev server)' }
+        musicGain: { ...PARAM, type: ['number', 'array', 'null'], description: "the music's level in dB, -60 to 24 (0 as it is), or keys [{t: seconds into the Cut, v: dB}] to duck it under a line" },
+        musicFadeIn: { type: ['number', 'null'], description: 'seconds the music fades in over from the first frame' },
+        musicFadeOut: { type: ['number', 'null'], description: 'seconds the music fades out over before the last frame' },
+        audio: {
+          type: ['array', 'null'],
+          description: "the sounds under the Cut, replacing the list (null for none; change one value with set): each a shelf asset or a file (audio, or a video's sound), at seconds into the Cut, or into scene (its id) so it moves with it; in and out seconds in its own file; gain dB, or keys [{t: seconds into the sound, v: dB}]; fadeIn and fadeOut seconds; an id (given, or sound1, sound2…). Mixed as they are, never made quieter to fit",
+          items: { type: 'object', properties: { id: { type: 'string' }, asset: { type: 'string' }, version: { type: 'number' }, file: { type: 'string' }, scene: { type: 'string' }, at: { type: 'number' }, in: { type: 'number' }, out: { type: 'number' }, gain: PARAM, fadeIn: { type: 'number' }, fadeOut: { type: 'number' } } }
+        },
+        set: {
+          type: 'array',
+          description: 'values changed alone, each { scene, op (the operation\'s id), param, value } or { sound (its id), param, value }; value a number, keys [{t, v, ease}], or null to take it away. E.g. { "scene": "s12", "op": "transform1", "param": "scale", "value": [{"t":0,"v":1},{"t":3,"v":1.1,"ease":"easeInOut"}] }',
+          items: { type: 'object', properties: { scene: { type: 'string' }, op: { type: 'string' }, sound: { type: 'string' }, param: { type: 'string' }, value: { type: ['number', 'array', 'string', 'boolean', 'null'] } }, required: ['param'] }
+        },
+        base_version: { type: 'string', description: 'the plan version (from the last answer) this change is made against: refused if the plan changed since, so two agents never undo each other' },
+        page: { type: ['string', 'null'], description: 'the scene page\'s address (your dev server); null for none' }
       }
     }
   },
@@ -189,6 +310,19 @@ export const STUDIO_TOOLS = [
         from_s: { type: 'number' },
         to_s: { type: 'number' },
         count: { type: 'number', description: 'frames on the contact sheet (default 12)' }
+      }
+    }
+  },
+  {
+    name: 'studio_rhythm',
+    description:
+      "The rhythm of the Cut's music, apart from the Board's story beats: the beats and hits of the Cut's music, in seconds into the Cut (the song's own seconds less musicIn), with its tempo, and each cut between scenes in the Working Cut with the beat nearest it: off_s and off_frames say how far the beat is from the cut, so moving the scene before's out by that much puts the cut on the beat (the cuts after it move with it). hits_s are the song's clear accents (drums, stabs), for a cut that should land on one. steadiness, 0 to 1, says how clearly the song keeps a pulse; under about 0.2 cut on hits. also_bpm, when given, is twice or half bpm, which the song counts nearly as well (a fast song felt in half time): for twice, add the midpoints of beats_s; for half, keep every other beat. source finds them in another song or clip instead, in its own seconds. Studio finds them itself, once per file.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        source: { type: 'string', description: 'a song or clip as studio_sources names it, or a shelf slot (default: the Cut\'s music)' },
+        from_s: { type: 'number', description: 'only from here, seconds' },
+        to_s: { type: 'number', description: 'only up to here, seconds' }
       }
     }
   },
@@ -221,13 +355,14 @@ export const STUDIO_TOOLS = [
   {
     name: 'studio_board',
     description:
-      "Read the Board, or lay it out: the film's beats in order, each { id, title, what (what happens, or the line said), refs (shelf slots it follows: a reference, a product photo, a style frame), scene (the plan's scene that makes it, once there is one) }, at most 200 beats, each id and scene at most 64 characters, title 120, what 2000, refs 12. Useful, never required: lay it out when the person wants to plan before making, and keep each beat's scene in step as you build.",
+      "Read the Board, or lay it out: the idea (the film in a sentence or two: what happens, its look, its length; the Board shows it first) and the film's beats in order, each { id, title, what (what happens, or the line said), refs (shelf slots it follows: a reference, a product photo, a style frame), scene (the plan's scene that makes it, once there is one) }, at most 200 beats, each id and scene at most 64 characters, title 120, what 2000, refs 12. Useful, never required: lay it out when the person wants to plan before making, and keep each beat's scene in step as you build.",
     inputSchema: {
       type: 'object',
       properties: {
+        idea: { type: ['string', 'null'], description: 'the film in a sentence or two, at most 600 characters; null clears it; left out, it stays' },
         beats: {
           type: 'array',
-          description: 'the whole Board, in order; it replaces the one there',
+          description: 'the whole Board, in order; it replaces the one there (left out, the beats stay)',
           items: { type: 'object', properties: { id: { type: 'string' }, title: { type: 'string' }, what: { type: 'string' }, refs: { type: 'array', items: { type: 'string' } }, scene: { type: 'string' } }, required: ['id', 'title'] }
         }
       }
@@ -241,6 +376,81 @@ export const STUDIO_TOOLS = [
 ] as const
 
 type Out = Record<string, unknown> & { images?: Image[] }
+
+type SchemaLike = { type?: string | readonly string[]; items?: SchemaLike; properties?: Record<string, SchemaLike> }
+
+/**
+ * An older copy of a tool (a chat keeps the definitions it started with) sends a field it doesn't know, or knows
+ * by an older shape, as text: a list or object written as JSON is taken as that, "null" as null where null is one of
+ * its kinds, and anything else is refused saying it came as text, never as a complaint about what's inside. Where
+ * text is one of its kinds too, only "null" and a JSON list (where a list is) are taken; other text stays text.
+ */
+export function argsFromText(schema: SchemaLike, args: Record<string, unknown>): Record<string, unknown> {
+  const fix = (s: SchemaLike | undefined, v: unknown, path: string): unknown => {
+    if (!s) return v
+    const kinds: readonly string[] = Array.isArray(s.type) ? s.type : typeof s.type === 'string' ? [s.type] : []
+    const list = kinds.includes('array')
+    const obj = kinds.includes('object')
+    if (typeof v === 'string' && kinds.includes('string')) {
+      // a field that also takes text: "null" for none, and a list written as JSON, are what an older copy meant
+      if (v.trim() === 'null' && kinds.includes('null')) return null
+      if (list && v.trim().startsWith('[')) {
+        try {
+          const parsed: unknown = JSON.parse(v)
+          if (Array.isArray(parsed)) v = parsed
+        } catch {
+          // text that only looks like a list stays text
+        }
+      }
+    } else if (typeof v === 'string') {
+      if (v.trim() === 'null' && kinds.includes('null')) return null
+      if (list || obj) {
+        const what = list ? 'a list' : 'an object'
+        let parsed: unknown
+        try {
+          parsed = JSON.parse(v)
+        } catch {
+          throw new EditError(`${path} arrived as text, not ${what}; send ${what} itself`)
+        }
+        const fits = (list && Array.isArray(parsed)) || (obj && !!parsed && typeof parsed === 'object' && !Array.isArray(parsed))
+        if (!fits) throw new EditError(`${path} arrived as text, not ${what}; send ${what} itself`)
+        v = parsed
+      }
+    }
+    if (Array.isArray(v) && s.items) return v.map((x, i) => fix(s.items, x, `${path} ${i + 1}`))
+    if (v && typeof v === 'object' && !Array.isArray(v) && s.properties) {
+      const o = { ...(v as Record<string, unknown>) }
+      for (const [k, sub] of Object.entries(s.properties)) if (k in o) o[k] = fix(sub, o[k], path ? `${path} ${k}` : k)
+      return o
+    }
+    return v
+  }
+  return fix(schema, args, '') as Record<string, unknown>
+}
+
+/**
+ * studio_plan's fields as Studio takes them now, in words. A chat can keep the tool definitions it started with
+ * (claude.ai does: a restart brings new tools, not changed ones), so the join answer carries this, where any
+ * client reaches it.
+ */
+export function planReference(): string {
+  type Prop = { type?: unknown; description?: string; items?: { properties?: Record<string, Prop> } }
+  const plan = STUDIO_TOOLS.find(t => t.name === 'studio_plan')!.inputSchema.properties as unknown as Record<string, Prop>
+  const line = (k: string, v: Prop) => `${k}${v.description ? `: ${v.description}` : ''}`
+  // the schema is kept by hand: a missing node leaves its part out rather than fail every join
+  const scene = plan.scenes?.items?.properties ?? {}
+  const edit = plan.edit?.items?.properties ?? {}
+  return [
+    'studio_plan as Studio takes it now. Your copy of the tool may be older; these fields work whatever it shows. Send lists as lists and null as null, never as text.',
+    'Fields: ' + Object.entries(plan).map(([k, v]) => line(k, v)).join(' | '),
+    'A scene (in scenes, or in edit, which also takes after): ' +
+      Object.entries({ ...scene, ...edit })
+        .filter(([k]) => k !== 'ops')
+        .map(([k, v]) => line(k, scene[k] ?? v))
+        .join(' | '),
+    `ops: ${OPS.description}`
+  ].join('\n')
+}
 
 export class StudioServer {
   readonly key = randomBytes(24).toString('hex')
@@ -463,14 +673,18 @@ export class StudioServer {
     return { production: p, out: await this.run(p, name, a, info) }
   }
 
-  private async run(p: Production, name: string, a: Record<string, unknown>, info: AgentInfo): Promise<Out> {
+  private async run(p: Production, name: string, raw: Record<string, unknown>, info: AgentInfo): Promise<Out> {
+    const tool = STUDIO_TOOLS.find(t => t.name === name)
+    const a = tool ? argsFromText(tool.inputSchema as SchemaLike, raw) : raw
     const remote = info.kind === 'hermes'
     const agent = this.ensure(p, info, name === 'studio_join')
     const cwd = !remote && info.cwd && isAbsolute(info.cwd) ? info.cwd : p.folder
     const str = (k: string) => (typeof a[k] === 'string' ? (a[k] as string) : undefined)
     switch (name) {
       case 'studio_join':
-        return remote ? { production: p.title, you: agent, brief: p.brief(true) } : { production: p.title, folder: p.folder, you: agent, brief: p.brief() }
+        return remote
+          ? { production: p.title, you: agent, brief: p.brief(true), plan_reference: planReference() }
+          : { production: p.title, folder: p.folder, you: agent, brief: p.brief(), plan_reference: planReference() }
       case 'studio_notes':
         return p.openNotes(agent) as unknown as Out
       case 'studio_ack': {
@@ -478,12 +692,28 @@ export class StudioServer {
         if (!r) throw new Error(`no open note ${str('id')} for you; studio_notes lists yours`)
         return r as unknown as Out
       }
+      case 'studio_reply': {
+        const id = str('id')?.trim() || undefined
+        const n = p.say(agent, id, str('text') ?? '')
+        if (!n) throw new Error(id ? `no note ${id} for you; ${remote ? 'notes' : 'studio_notes'} lists yours` : 'text is what you want to say')
+        return { ok: true, note: n.id }
+      }
+      case 'studio_suggest': {
+        p.touch(agent)
+        const n = await p.suggest(agent, a, { files: !remote })
+        return { ok: true, note: n.id, what: describeAnchor(n), ...(n.suggest?.plan ? { checked: 'the plan change holds; the person can try it' } : {}) }
+      }
       case 'studio_publish': {
         const f = resolve(cwd, str('path') ?? '')
         if (!existsSync(f) || !statSync(f).isFile()) throw new Error(`no such file: ${f}`)
         const by = p.touch(agent)?.name ?? 'an agent'
-        const e = p.publish(by, f, { title: str('title') || basename(f), slot: str('slot'), note: str('note') })
+        const e = p.publish(by, f, { title: str('title') || basename(f), slot: str('slot'), note: str('note'), agent, saidApproved: a.approved_in_chat === true })
         return { id: e.id, slot: e.slot, title: e.title, version: e.version, unchanged: e.unchanged ?? false, approved: e.approved }
+      }
+      case 'studio_need': {
+        p.touch(agent)
+        const n = p.need(agent, a)
+        return { ok: true, slot: n.slot, waiting: 'the person makes it elsewhere and drops it on that slot in Studio; you are told when they do' }
       }
       case 'studio_find': {
         const q = (str('query') ?? '').toLowerCase()
@@ -508,7 +738,7 @@ export class StudioServer {
         return { wrote: dest, title: e.title, version: e.version, approved: e.approved }
       }
       case 'studio_status':
-        p.setStatus(agent, (str('text') ?? '').slice(0, 200))
+        p.setStatus(agent, (str('text') ?? '').slice(0, 200), cleanSteps(a.steps))
         return { ok: true }
       case 'studio_sources': {
         if (a.copies !== undefined) p.markCopies(a.copies, { files: !remote, by: p.touch(agent)?.name ?? 'an agent' })
@@ -528,11 +758,18 @@ export class StudioServer {
       case 'studio_transcript':
         return p.transcript(str('source') ?? '', a.segments, { files: !remote, by: p.touch(agent)?.name ?? 'an agent' }) as unknown as Out
       case 'studio_board':
-        if (a.beats !== undefined) return p.setBoardFrom(a.beats, p.touch(agent)?.name ?? 'an agent') as unknown as Out
+        if (a.beats !== undefined || a.idea !== undefined) return p.setBoardFrom(a.beats, p.touch(agent)?.name ?? 'an agent', a.idea) as unknown as Out
         return p.boardView() as unknown as Out
-      case 'studio_plan':
-        if (['scenes', 'edit', 'remove', 'rate', 'music', 'page', 'musicIn'].some(k => a[k] !== undefined)) p.setPlanFrom(a, { files: !remote, by: p.touch(agent)?.name ?? 'an agent' })
-        return p.planView() as unknown as Out
+      case 'studio_plan': {
+        const before = p.plan().scenes.map(x => x.id)
+        if (['scenes', 'edit', 'remove', 'rate', 'music', 'page', 'musicIn', 'musicGain', 'musicFadeIn', 'musicFadeOut', 'audio', 'set'].some(k => a[k] !== undefined)) p.setPlanFrom(a, { files: !remote, by: p.touch(agent)?.name ?? 'an agent' })
+        // a whole-plan replace (or a remove) says which scenes it took out, so a dropped one is never a surprise
+        const now = new Set(p.plan().scenes.map(x => x.id))
+        const dropped = before.filter(id => !now.has(id))
+        return { ...(p.planView() as unknown as Out), ...(dropped.length ? { dropped } : {}) }
+      }
+      case 'studio_rhythm':
+        return (await p.rhythmView(a, { files: !remote })) as unknown as Out
       case 'studio_frames':
         return (await p.framesFor(a)) as unknown as Out
       case 'studio_kit': {

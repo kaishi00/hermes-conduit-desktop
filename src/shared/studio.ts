@@ -55,6 +55,85 @@ export interface RenderSpec {
   ext?: 'mov' | 'webm' | 'mkv'
 }
 
+/** How a keyed value moves from one key to the next (hold stays until the next key). */
+export const STUDIO_EASES = ['linear', 'easeIn', 'easeOut', 'easeInOut', 'hold'] as const
+export type Ease = (typeof STUDIO_EASES)[number]
+
+/** A key of a value: at t seconds (into the scene, the layer or the sound it belongs to) it is v. */
+export interface ParamKey {
+  t: number
+  v: number
+  ease?: Ease
+}
+
+/** Every number an operation takes: a constant, or keys it moves through (holding before the first and after the last). */
+export type Param = number | ParamKey[]
+
+/** Where a picture sits and how it moves: in the production's pixels, from the frame's centre; scale 1 as it fits. */
+export interface Placement {
+  x?: Param
+  y?: Param
+  scale?: Param
+  /** Degrees, clockwise. */
+  rotate?: Param
+  /** The point it scales and turns about, in the production's pixels from the picture's centre. */
+  anchorX?: Param
+  anchorY?: Param
+  /** 0 to 1. */
+  opacity?: Param
+}
+
+export const STUDIO_BLENDS = ['normal', 'add', 'screen', 'multiply'] as const
+export type Blend = (typeof STUDIO_BLENDS)[number]
+
+/**
+ * One of Studio's own operations on a scene (Eric, 2026-12-11: Studio owns the operations every editor has;
+ * colour, keying, text and effects belong to tools). A scene's ops are a stack: the timing ones (speed, reverse,
+ * freeze, remap) decide which source frame each frame shows, in their order; the picture ones (flip, crop,
+ * transform, shake, dip, layer) then work on the frame, in theirs. Each has an id, so one value is changed alone.
+ */
+export type Op =
+  | { op: 'speed'; id?: string; rate: Param }
+  | { op: 'reverse'; id?: string }
+  /** The source's frame at `at` (seconds in it) held for `for` seconds. */
+  | { op: 'freeze'; id?: string; at: number; for: number }
+  /** Where the source is (seconds in it) at each moment of the scene: keys, the last one the scene's end. */
+  | { op: 'remap'; id?: string; src: Param }
+  | { op: 'flip'; id?: string; h?: boolean; v?: boolean }
+  /** Pixels taken off each edge (the production's), black where they were. */
+  | { op: 'crop'; id?: string; left?: Param; right?: Param; top?: Param; bottom?: Param }
+  | ({ op: 'transform'; id?: string } & Placement)
+  /** Camera shake of up to `amount` pixels, `freq` times a second; key the amount to make it die away. */
+  | { op: 'shake'; id?: string; amount: Param; freq?: Param; seed?: number }
+  /** The frame mixed toward a colour (#rrggbb): a flash, or a dip to black between scenes. */
+  | { op: 'dip'; id?: string; color: string; amount: Param }
+  /**
+   * A picture over the frame so far: a video (with alpha: ProRes 4444, WebM VP9, PNG MOV) or a still, from `at`
+   * (seconds into the scene), its own `in`, for `for` (its length, or to the scene's end for a still). Its
+   * placement's keys count from its own start.
+   */
+  | ({ op: 'layer'; id?: string; file: string; at?: number; in?: number; for?: number; fit?: 'none' | 'contain' | 'cover'; blend?: Blend } & Placement)
+
+export type OpName = Op['op']
+export const TIMING_OPS: readonly OpName[] = ['speed', 'reverse', 'freeze', 'remap']
+
+/**
+ * A sound under the Cut: a stretch of an audio (or video) file starting at `at` seconds, on the Cut's time, or the
+ * scene's when `scene` names one (so it moves with the scene); `gain` in dB (keys count from its own start),
+ * faded in and out.
+ */
+export interface AudioClip {
+  id?: string
+  file: string
+  at?: number
+  scene?: string
+  in?: number
+  out?: number
+  gain?: Param
+  fadeIn?: number
+  fadeOut?: number
+}
+
 /** A command line a production wants to run, and whether the person allowed it (null: not asked yet). */
 export interface CommandAsk {
   key: string
@@ -77,6 +156,8 @@ export interface PlanScene {
   xfadeIn?: RationalTime
   /** A command renders it (a scene from another tool); none for a clip or a scene written in code here. */
   render?: RenderSpec
+  /** Studio's own operations on it, in order. */
+  ops?: Op[]
 }
 
 export interface Plan {
@@ -89,7 +170,17 @@ export interface Plan {
   musicIn?: number
   /** The Cut's frame rate (STUDIO_RATES); STUDIO_FPS when none. */
   rate?: number
+  /** The music's level in dB (0 as it is; keys count from the Cut's first frame), and its fades in and out, in seconds. */
+  musicGain?: Param
+  musicFadeIn?: number
+  musicFadeOut?: number
+  /** Sounds under the Cut: effects, a voice, room tone. */
+  audio?: AudioClip[]
 }
+
+/** Whether a scene is made by Studio from its picture: moved, retimed, layered or a still (a picture file). */
+export const STILL = /\.(png|jpe?g|webp|bmp|tiff?)$/i
+export const composes = (sc: PlanScene): boolean => !!sc.ops?.length || (!!sc.file && STILL.test(sc.file))
 
 /** A beat on the Board: what happens there, the shelf pictures it leans on, and the scene that makes it once there is one. */
 export interface Beat {
@@ -106,7 +197,7 @@ export interface Beat {
 
 /** A stretch of a source file, in the source's own seconds. */
 export interface SourceUse {
-  /** The scene that uses it, or 'music' for the Cut's music. */
+  /** The scene that uses it, 'music' for the Cut's music, or a sound under the Cut by its id (and its scene). */
   scene: string
   from_s: number
   to_s: number
@@ -150,6 +241,23 @@ export interface Render {
   /** The frame rate it was made at (STUDIO_FPS when none): a Cut at another rate doesn't use it. */
   fps?: number
   at: number
+  /** For a scene Studio makes from its picture: that picture's version, and its frames. */
+  base?: string
+  baseFrames?: number
+  /** Its filmstrip (`stripOf(file)`): every `every`th frame from the first, `count` tiles of STRIP_W×STRIP_H in one row. */
+  strip?: { every: number; count: number }
+}
+
+/** A filmstrip tile: small enough that a five-minute Cut's strip is a few megabytes of JPEG. */
+export const STRIP_W = 128
+export const STRIP_H = 72
+
+/** Where a render's filmstrip is kept: beside it. */
+export const stripOf = (file: string): string => `${file}.strip.jpg`
+
+/** The tile of a render's filmstrip nearest a frame of the render. */
+export function stripTile(strip: { every: number; count: number }, frame: number): number {
+  return Math.max(0, Math.min(strip.count - 1, Math.round(frame / strip.every)))
 }
 
 export interface SceneState {
@@ -183,6 +291,9 @@ export interface CutState {
   frames?: number
   /** The frame rate it was assembled at (STUDIO_FPS when none): its frames, starts and items count in it. */
   fps?: number
+  /** The music it was assembled with (the plan's slot or path) and where the song was cut in, seconds. */
+  music?: string
+  musicIn?: number
   starts?: number[]
   items: CutItem[]
   missing: string[]
@@ -192,7 +303,25 @@ export interface CutState {
 export interface Pass extends CutState {
   id: string
   name: string
+  /** saved by Studio itself around a batch: the cut watched when it was sent, and the cut once the agent closed it. */
+  auto?: 'before' | 'after'
+  batch?: string
+  /** later batches sent while this cut was the one watched: it is their "before" too. */
+  beforeFor?: string[]
+  /** other batches closed on this same cut: it is their "after" too. */
+  afterFor?: string[]
 }
+
+/** The pass a batch was sent on: kept for it, or an earlier one of Studio's still showing then. */
+export const passBefore = (passes: Pass[], batch: string): Pass | undefined =>
+  passes.find(p => (p.auto === 'before' && p.batch === batch) || p.beforeFor?.includes(batch))
+
+/** The pass a batch came back as: the newest kept for it (a batch answered and closed again gets a newer one). */
+export const passAfter = (passes: Pass[], batch: string): Pass | undefined =>
+  [...passes].reverse().find(p => (p.auto === 'after' && p.batch === batch) || p.afterFor?.includes(batch))
+
+/** How many passes Studio saves by itself before the oldest goes (the person's own are never cleared). */
+export const AUTO_PASSES = 20
 
 export type ChangeKind = 'change' | 'keep' | 'look'
 export type Track = 'picture' | 'music' | 'sound'
@@ -225,10 +354,66 @@ export interface Anchor {
   /** A beat on the Board the person pointed at. */
   beat?: { id: string; title: string }
   /** A stretch of a source file the person picked: footage, a take, the original song. */
-  source?: { file: string; name: string; asset?: { slot: string; version: number }; from_s: number; to_s: number; used_by: string[]; scene?: string }
+  source?: { file: string; name: string; asset?: { slot: string; version: number }; from_s: number; to_s: number; used_by: string[]; in_cut?: { scene: string; cut_s: number }[]; scene?: string }
   /** The frame the person saw (a file in the production), and the last frame of a range. */
   frame?: string | null
   frame2?: string | null
+  /** What the person marked on a held frame of a Cut, in that Cut's pixels (drawn on `frame` too). */
+  mark?: FrameMark
+  /** The join the person picked: the shot before it and the shot after. */
+  join?: [string, string]
+  /** A note on the whole film, not one place in it. */
+  film?: boolean
+  /** The sounds under the Cut a range on its sound lane covers, by their place in the plan's audio and where they play, in the Cut's seconds. */
+  sounds?: { id?: string; file: string; from_s: number; to_s: number }[]
+}
+
+export const MARK_TOOLS = ['point', 'circle', 'draw', 'region'] as const
+export type MarkTool = (typeof MARK_TOOLS)[number]
+
+/**
+ * A mark on a held frame: a point (one point), a circle (the box it fills, two corners), a drawn line (its
+ * points) or a region (two corners), in the pixels of a frame `w` by `h`.
+ */
+export interface FrameMark {
+  tool: MarkTool
+  pts: number[][]
+  w: number
+  h: number
+}
+
+/** A mark as the window may send it: a known tool, finite points inside the frame, at most 400 of them. */
+export function cleanMark(m: unknown): FrameMark | null {
+  const x = m as Partial<FrameMark> | null
+  if (!x || !MARK_TOOLS.includes(x.tool as MarkTool)) return null
+  const w = Math.round(Number(x.w))
+  const h = Math.round(Number(x.h))
+  if (!(w > 0 && h > 0 && w <= 16384 && h <= 16384) || !Array.isArray(x.pts)) return null
+  const pts = x.pts
+    .slice(0, 400)
+    .filter(p => Array.isArray(p) && p.length >= 2 && Number.isFinite(p[0]) && Number.isFinite(p[1]))
+    .map(p => [Math.round(Math.max(0, Math.min(w, p[0]))), Math.round(Math.max(0, Math.min(h, p[1])))])
+  const need = x.tool === 'point' ? 1 : 2
+  if (pts.length < need) return null
+  return { tool: x.tool as MarkTool, pts: x.tool === 'point' ? pts.slice(0, 1) : x.tool === 'draw' ? pts : pts.slice(0, 2), w, h }
+}
+
+/** A mark's bounding box, [x, y, w, h] in its frame's pixels. */
+export function markBox(m: FrameMark): number[] {
+  const xs = m.pts.map(p => p[0])
+  const ys = m.pts.map(p => p[1])
+  const x = Math.min(...xs)
+  const y = Math.min(...ys)
+  return [x, y, Math.max(...xs) - x, Math.max(...ys) - y]
+}
+
+/** A mark in words: what an agent reads beside the picture it is drawn on. */
+export function describeMark(m: FrameMark): string {
+  const [x, y, w, h] = markBox(m)
+  if (m.tool === 'point') return `a point at ${x},${y}`
+  if (m.tool === 'circle') return `a circle around ${Math.round(x + w / 2)},${Math.round(y + h / 2)} (${w}×${h})`
+  if (m.tool === 'region') return `the region ${w}×${h} at ${x},${y}`
+  return `a line drawn over ${w}×${h} at ${x},${y}`
 }
 
 export interface ScenePart {
@@ -250,6 +435,15 @@ export interface Change extends Anchor {
   batch?: string
 }
 
+/** One line said on a note's thread: by the person ('you') or by an agent (its id). */
+export interface Said {
+  by: string
+  text: string
+  t: number
+  /** the agent closed the note with this line. */
+  done?: boolean
+}
+
 export interface Note extends Anchor {
   id: string
   batch?: string
@@ -260,10 +454,41 @@ export interface Note extends Anchor {
   status: 'sent' | 'opened' | 'done'
   opened?: number
   closed?: number
+  /** the agent's last line on it (kept for older productions; the thread has every line). */
   reply?: string
   delivery?: string
   pokes?: number
+  /** the agent that started it, when an agent did (it is then that agent's, and done until the person answers). */
+  by?: string
+  /** what was said on it after the first line, oldest first. */
+  thread?: Said[]
+  /** an agent's suggestion: what it would change, waiting for the person to try it, keep it or dismiss it. */
+  suggest?: Suggestion
 }
+
+/** The fields of a plan change a suggestion may carry: the plan action's, but never a whole new plan. */
+export const SUGGEST_PLAN_KEYS = ['edit', 'remove', 'set', 'audio', 'music', 'musicIn', 'musicGain', 'musicFadeIn', 'musicFadeOut'] as const
+
+export interface Suggestion {
+  /** what it changes in the Cut's plan (SUGGEST_PLAN_KEYS); none when it only points at something. */
+  plan?: Record<string, unknown>
+  /** the plan's version it was made against: trying it on another plan is refused. */
+  base?: string
+  /** made by an agent on this computer, so its plan may name files here (checked again when tried). */
+  files?: boolean
+  state: 'open' | 'trying' | 'kept' | 'dismissed'
+  /** cut.json before it was tried, and the plan's version once tried: Undo puts the first back while the second holds. */
+  was?: string
+  tried?: string
+  decided?: number
+  /** dismissed after the plan moved past the try, so its change wasn't taken back out. */
+  stayed?: boolean
+  /** in the view only: tried, and the plan has moved on since, so dismissing it leaves the plan as it is. */
+  stale?: boolean
+}
+
+/** When the last line on a note was said: what the Room orders its threads by. */
+export const lastSaid = (n: Note): number => n.thread?.at(-1)?.t ?? n.created
 
 export interface ShelfItem {
   id: string
@@ -278,9 +503,63 @@ export interface ShelfItem {
   created: number
   file: string
   bytes: number
+  /** the agent that put it there (its id), whom asks and turn-downs about it go to. */
+  agent?: string
+  /** the person turned this version down. */
+  declined?: boolean
+  /** the agent says the person approved it in their chat: shown as such until the person confirms it here. */
+  saidApproved?: boolean
+  /** when the person last approved it or turned it down. */
+  decided?: number
+  /** the person added it themselves (made elsewhere, dropped in, pasted or put in the Inbox folder). */
+  mine?: boolean
 }
 
+/** What can go on the shelf: stills, clips and sounds. */
+export const SHELF_FILE = /\.(png|jpe?g|webp|gif|mp4|mov|m4v|webm|mkv|avi|mp3|wav|m4a|aac|ogg|flac)$/i
+/** The files that fill a need of each kind. */
+export const NEED_FILE: Record<'image' | 'video' | 'audio', string[]> = { image: ['png', 'jpg', 'jpeg', 'webp', 'gif'], video: ['mp4', 'mov', 'm4v', 'webm', 'mkv', 'avi'], audio: ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'flac'] }
+
+/** Most a file the person adds may weigh. */
+export const MAX_OWN_BYTES = 4 * 1024 ** 3
+
+/**
+ * An asset an agent needs and the person makes elsewhere: the agent leaves the prompt, and the file the person drops
+ * on it becomes that slot's version, approved, and the agent is told.
+ */
+export interface Need {
+  id: string
+  slot: string
+  /** what to make, as the agent would prompt a generator, for the person to copy. */
+  prompt: string
+  kind: 'image' | 'video' | 'audio'
+  /** e.g. 16:9, 1920×1080 */
+  shape?: string
+  seconds?: number
+  note?: string
+  /** the agent that asked. */
+  by: string
+  /** other agents that asked for the same slot while it was open; they hear when it's given too. */
+  also?: string[]
+  created: number
+  /** the shelf version the person gave it. */
+  filled?: string
+  /** the person said it isn't needed. */
+  dropped?: boolean
+  decided?: number
+}
+
+/** Where a version on the shelf stands for the person reviewing it. */
+export const shelfState = (e: ShelfItem): 'approved' | 'said' | 'declined' | 'new' => (e.approved ? 'approved' : e.declined ? 'declined' : e.saidApproved ? 'said' : 'new')
+
+/** The version of a shelf slot that stands for it: the approved one, else the newest. */
+export const slotVersion = (all: ShelfItem[]): ShelfItem | undefined =>
+  all.find(e => e.approved) ?? all.reduce<ShelfItem | undefined>((b, e) => (!b || e.version > b.version ? e : b), undefined)
+
 export type AgentKind = 'claude-code' | 'hermes' | 'mcp' | 'codex'
+
+/** The session id a Claude Code Studio started reports through the bridge starts so. */
+export const STUDIO_CLAUDE = 'studio-claude-'
 
 export interface Agent {
   id: string
@@ -298,7 +577,54 @@ export interface Agent {
   profile?: string
   joined: number
   lastCall: number
+  /** when it last read the person's decisions on what it put on the shelf. */
+  decisionsRead?: number
   status?: string | null
+  /** The agent's plan for the piece of work it's on, in order, as it last said (studio_status). */
+  steps?: AgentStep[]
+  /** When it started on that piece of work. */
+  since?: number
+}
+
+/** One step of what an agent is doing: done, the one it's on now (with how far, 0 to 1, when it knows), or next. */
+export interface AgentStep {
+  text: string
+  state: 'done' | 'now' | 'next'
+  progress?: number
+}
+
+/** Steps as an agent may send them: at most 12, each a line of words in a known state; anything else is left out. */
+export function cleanSteps(x: unknown): AgentStep[] | undefined {
+  if (!Array.isArray(x)) return undefined
+  return x
+    .filter((s): s is { text: string; state?: unknown; progress?: unknown } => !!s && typeof s === 'object' && typeof (s as { text?: unknown }).text === 'string' && !!(s as { text: string }).text.trim())
+    .slice(0, 12)
+    .map(s => {
+      const state = s.state === 'done' || s.state === 'now' || s.state === 'next' ? s.state : 'next'
+      const p = Number(s.progress)
+      return { text: s.text.trim().slice(0, 140), state, ...(state === 'now' && s.progress != null && Number.isFinite(p) ? { progress: Math.max(0, Math.min(1, p)) } : {}) }
+    })
+}
+
+/**
+ * Whether an agent is on a piece of work: calling Studio now, or with steps it hasn't finished (a long step goes
+ * minutes between calls, and its steps stay up until it says they're done or it leaves).
+ */
+export const onWork = (a: { state: AgentView['state']; steps?: AgentStep[] }): boolean =>
+  a.state === 'working' || (a.state !== 'gone' && !!a.steps?.some(x => x.state !== 'done'))
+
+/** How an agent shows: working while it is on a piece of work (see onWork), else its own state. */
+export const shownState = (a: { state: AgentView['state']; steps?: AgentStep[] }): AgentView['state'] => (onWork(a) ? 'working' : a.state)
+
+/** The agent the Stage names while the film plays: the first on a piece of work that says what it is doing. */
+export const liveAgent = <A extends { state: AgentView['state']; steps?: AgentStep[]; status?: string | null }>(agents: A[]): A | undefined =>
+  agents.find(a => onWork(a) && !!a.status)
+
+/** Where an agent is in its steps: the step underway and how many there are, or how many are done when none is. */
+export function stepCount(steps: AgentStep[]): { n: number; m: number } {
+  const done = steps.filter(x => x.state === 'done').length
+  const now = steps.findIndex(x => x.state === 'now')
+  return { n: now >= 0 ? now + 1 : done, m: steps.length }
 }
 
 export interface AgentView extends Omit<Agent, 'token'> {
@@ -325,8 +651,12 @@ export interface StudioView {
   notes: Note[]
   changes: Change[]
   shelf: ShelfItem[]
+  /** assets agents asked the person to make, open ones first. */
+  needs: Need[]
   sources: SourceInfo[]
   board: Beat[]
+  /** The film in a sentence or two, as an agent put it on the Board ('' when none). */
+  idea: string
   agents: AgentView[]
   log: { t: number; m: string }[]
   queue: string[]
@@ -346,6 +676,31 @@ export interface ProductionEntry {
   opened: number
 }
 
+/** What Home shows of a production, read from its saved state. */
+export interface ProductionGlance {
+  title: string
+  /** Shots in the Working Cut (rendered or not), and how many of them have their current render approved. */
+  shots: number
+  approved: number
+  seconds: number
+  /** Changes written and not sent yet. */
+  drafts: number
+  passes: number
+  /** When Studio last saved it, and when its poster was made (null: none yet). */
+  edited: number
+  poster: number | null
+}
+
+/** A production on Home: the list's entry, what it holds, and (while it is open) what is happening in it now. */
+export interface ProductionCard extends ProductionEntry {
+  open: boolean
+  missing: boolean
+  glance: ProductionGlance | null
+  /** Open productions only: what Studio is rendering, and the agents working now. */
+  rendering?: { id: string; progress: number } | null
+  working?: { id: string; name: string; doing?: string }[]
+}
+
 /** Seconds as the Studio shows them, for a frame at `fps`. */
 export const secs = (frame: number, fps: number = STUDIO_FPS): string => (frame / fps).toFixed(2)
 
@@ -356,6 +711,33 @@ export function itemAt(cut: Pick<CutState, 'starts' | 'items'>, frame: number): 
   let i = starts.length - 1
   while (i > 0 && starts[i] > frame) i--
   return { i, item: cut.items[i], offset: frame - starts[i] }
+}
+
+/**
+ * The plan's sounds under a Cut, each on the frames it plays (the one after its last), as the Cut assembles them: one
+ * on a scene starts with that scene, the rest count from the Cut's first frame. A sound plays its file from `in` to
+ * `out`, or to the file's end (`secondsOf`, null while unread). A sound with no `out` whose length isn't read yet waits,
+ * rather than seem to run to the Cut's end; one whose scene isn't in this Cut is left out, as the Cut leaves it out.
+ */
+export function soundsIn(
+  plan: Pick<Plan, 'audio'>,
+  cut: Pick<CutState, 'starts' | 'items' | 'frames' | 'fps'>,
+  secondsOf: (file: string) => number | null
+): { i: number; id?: string; file: string; from: number; to: number }[] {
+  const fps = cut.fps ?? STUDIO_FPS
+  const end = cut.frames ?? 0
+  const out: { i: number; id?: string; file: string; from: number; to: number }[] = []
+  ;(plan.audio ?? []).forEach((c, i) => {
+    const k = c.scene ? cut.items.findIndex(x => x.id === c.scene) : -1
+    if (c.scene && k < 0) return
+    const from = (k >= 0 ? (cut.starts?.[k] ?? 0) : 0) + Math.round((c.at ?? 0) * fps)
+    const until = c.out ?? secondsOf(c.file)
+    if (until == null) return
+    const to = Math.min(end, from + Math.max(1, Math.round((until - (c.in ?? 0)) * fps)))
+    if (from >= end || to <= from) return
+    out.push({ i, ...(c.id ? { id: c.id } : {}), file: c.file, from, to })
+  })
+  return out
 }
 
 /** The scenes and scene frames a range of Cut frames covers (both ends included). */
@@ -379,17 +761,29 @@ export function describeAnchor(c: Anchor): string {
     const s = c.source
     const when = s.to_s > s.from_s ? `${s.from_s.toFixed(2)}–${s.to_s.toFixed(2)} s` : `${s.from_s.toFixed(2)} s`
     const where = s.asset ? `${s.asset.slot} v${s.asset.version} on the shelf` : s.file
-    const used = s.used_by.length ? `used in ${s.used_by.join(', ')}` : 'not in the Cut'
+    const used = s.in_cut?.length
+      ? s.in_cut.map(u => `used in ${u.scene}, at ${u.cut_s.toFixed(2)} s of the Working Cut`).join('; ')
+      : s.used_by.length
+        ? `used in ${s.used_by.join(', ')}`
+        : 'not in the Cut'
     return `${when} of the source ${s.name} (${where}; ${used})${s.scene ? `, for ${s.scene}` : ''}`
   }
-  if (c.asset) return `${c.asset.title} v${c.asset.version} from the shelf`
+  if (c.asset) {
+    // what the person marked on the picture, or the moment of the clip they stopped at
+    const on = c.mark ? `${describeMark(c.mark)} on ` : ''
+    const at = typeof c.t === 'number' ? `${c.t.toFixed(2)} s of ` : ''
+    return `${on}${at}${c.asset.title} v${c.asset.version} from the shelf`
+  }
+  if (c.film) return `the whole film (${c.seenIn ?? 'the Cut'})`
   if (c.cutFrames) {
     const [a, b] = c.cutFrames
-    const track = c.track === 'music' ? 'the music at ' : c.track === 'sound' ? 'the sound at ' : ''
+    const named = c.sounds?.length ? `the sound${c.sounds.length > 1 ? 's' : ''} ${c.sounds.map(x => x.id ?? x.file).join(', ')} at ` : 'the sound at '
+    const track = c.track === 'music' ? 'the music at ' : c.track === 'sound' ? named : ''
     const fps = c.fps ?? STUDIO_FPS
     const when = a === b ? `${secs(a, fps)} s` : `${secs(a, fps)}–${secs(b + 1, fps)} s`
     const parts = (c.sceneParts ?? []).map(p => `${p.scene} v${p.version} frames ${p.from_frame}${p.to_frame > p.from_frame ? '–' + p.to_frame : ''}`).join(', ')
-    return `${track}${when} of ${c.seenIn ?? 'the Cut'}${parts ? ` (${parts})` : ''}`
+    const what = c.join ? `the join from ${c.join[0]} into ${c.join[1]}, ` : c.mark ? `${describeMark(c.mark)} on the frame at ` : ''
+    return `${what}${track}${when} of ${c.seenIn ?? 'the Cut'}${parts ? ` (${parts})` : ''}`
   }
   return `${c.object || (c.box ? 'a region' : 'the frame')} at ${(c.t ?? 0).toFixed(2)} s of ${c.scene} v${c.sceneVersion} on the Stage`
 }

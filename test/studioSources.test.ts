@@ -84,3 +84,23 @@ describe('a stretch not in the Cut, picked from its chip', () => {
     expect(head()).toBe('0.000%')
   })
 })
+
+describe('a note on a source with nothing picked', () => {
+  it("is pinned where the player stands, even after a paused seek the panel didn't hear", async () => {
+    const acts: Record<string, unknown>[] = []
+    ;(window as unknown as { studio: unknown }).studio = { act: async (_id: string, a: Record<string, unknown>) => (acts.push(a), { ok: [] }) }
+    await draw()
+    // the person moved the player's own scrubber while paused: no timeupdate reached the panel
+    ;(element.querySelector('video') as HTMLVideoElement).currentTime = 6.4
+    const input = element.querySelector('.compose input') as HTMLInputElement
+    act(() => {
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+      set.call(input, 'her glance back here')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    act(() => ([...element.querySelectorAll('.compose button')].find(b => b.textContent === 'Add') as HTMLButtonElement).click())
+    await settle()
+    const sent = acts.find(a => a.op === 'change')
+    expect(sent?.seconds).toEqual([6.4, 6.4])
+  })
+})

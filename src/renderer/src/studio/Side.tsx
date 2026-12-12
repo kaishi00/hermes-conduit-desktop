@@ -2,19 +2,43 @@
  * Beside the Stage and the Cut: the person's changes, collected anywhere in
  * the production and sent together (or kept as pins agents preserve, or
  * parked as "just looking"); the agents in the production and whether a
- * change reaches them at once; the notes sent and what came back; the shelf;
- * what happened.
+ * change reaches them at once; the notes sent and what came back; the shelf.
+ * What happened (the log) is kept behind More > Activity, not here.
  */
-import { useState, type ReactNode } from 'react'
-import { STUDIO_FPS, studioFileUrl, type Change, type StudioView } from '@shared/studio'
+import { useEffect, useRef, useState } from 'react'
+import { STUDIO_FPS, lastSaid, onWork, passAfter, passBefore, shownState, stepCount, studioFileUrl, type Anchor, type Change, type Note, type ShelfItem, type StudioView } from '@shared/studio'
 import { t } from '@shared/i18n'
 import { host } from './api'
+import { Ic } from './icons'
 import { kindWord } from './KindSwitch'
+import { timecode } from './Timecode'
+import type { Here } from './Film'
+import { stateWord as shelfWord } from './Shelf'
+import { Shape } from './Held'
 
 const AUDIO = /^(mp3|wav|m4a|aac|ogg|flac)$/
 const PICTURE = /^(png|jpe?g|webp|gif)$/
 
-function where(ch: Change): string {
+/** A shot as the person knows it: its number in the Working Cut (the scene's id when it isn't in it). */
+const shotOf = (v: StudioView, scene: string | undefined): string => {
+  const i = scene ? (v.cuts.working?.items.findIndex(x => x.id === scene) ?? -1) : -1
+  return i >= 0 ? t('Shot {n}', { n: i + 1 }) : (scene ?? '')
+}
+const tc = (f: number, fps: number) => {
+  const x = timecode(f, fps)
+  return `${x.clock}:${x.frames}`
+}
+const markWord = (k: string) => (k === 'point' ? t('point') : k === 'circle' ? t('circle') : k === 'draw' ? t('drawing') : t('region'))
+
+/** Whether a change is on the frame the film is held at: made there, or on the same frame of the same shot. */
+export function onFrame(ch: Anchor, here: Here): boolean {
+  if (ch.film || !ch.cutFrames) return false
+  if (ch.cutKey === here.cutKey) return ch.cutFrames[0] <= here.frame && here.frame <= ch.cutFrames[1]
+  return !!ch.sceneParts?.some(p => p.scene === here.scene && p.from_frame <= here.sceneFrame && here.sceneFrame <= p.to_frame)
+}
+
+function where(v: StudioView, ch: Anchor): string {
+  if (ch.film) return t('The whole film')
   if (ch.beat) return `${ch.beat.title} · ${t('Board@@studio')}`
   if (ch.source) {
     const s = ch.source
@@ -25,14 +49,19 @@ function where(ch: Change): string {
   if (ch.cutFrames) {
     const [a, b] = ch.cutFrames
     const fps = ch.fps ?? STUDIO_FPS
-    const span = a === b ? `${(a / fps).toFixed(2)} s` : `${(a / fps).toFixed(2)}–${((b + 1) / fps).toFixed(2)} s`
-    return `${ch.track === 'music' ? t('Music') + ' · ' : ''}${span} · ${(ch.seenIn ?? '').replace(/^the /, '')} · ${(ch.sceneParts ?? []).map(p => `${p.scene} v${p.version}`).join(', ')}`
+    const pass = ch.cut && ch.cut !== 'working' ? ` · ${(ch.seenIn ?? '').replace(/^the /, '')}` : ''
+    if (ch.join) return `${t('Join {a} into {b}', { a: shotOf(v, ch.join[0]), b: shotOf(v, ch.join[1]) })} · ${tc(a, fps)}${pass}`
+    const parts = ch.sceneParts ?? []
+    const shots = [...new Set(parts.map(p => shotOf(v, p.scene)))]
+    const shot = shots.length > 2 ? `${shots[0]} → ${shots[shots.length - 1]}` : shots.join(', ')
+    const span = a === b ? tc(a, fps) : `${tc(a, fps)}–${tc(b + 1, fps)}`
+    return `${ch.track === 'music' ? t('Music') + ' · ' : ch.track === 'sound' ? t('Sound') + ' · ' : ''}${shot} · ${span}${ch.mark ? ' · ' + markWord(ch.mark.tool) : ''}${pass}`
   }
   return `${ch.object || (ch.box ? t('region') : t('frame'))} · ${(ch.t ?? 0).toFixed(2)} s · ${ch.scene ?? ''} v${ch.sceneVersion ?? ''} · ${t('Stage@@studio')}`
 }
 
 /** The change stays tied to what the person saw; say so when the work has moved on. */
-function moved(v: StudioView, ch: Change): string | null {
+function moved(v: StudioView, ch: Anchor): string | null {
   const parts = ch.sceneParts?.map(p => ({ scene: p.scene, version: p.version })) ?? (ch.scene ? [{ scene: ch.scene, version: ch.sceneVersion }] : [])
   const m = parts.filter(p => v.scenes[p.scene] && v.scenes[p.scene].version !== p.version)
   return m.length ? t('Seen on {then} · now {now}. The picture is what you saw.', { then: m.map(p => `${p.scene} v${p.version}`).join(', '), now: m.map(p => `v${v.scenes[p.scene].version}`).join(', ') }) : null
@@ -43,38 +72,39 @@ const ago = (ms: number) => {
   return s < 60 ? t('{n} s ago', { n: s }) : s < 3600 ? t('{n} min ago', { n: Math.round(s / 60) }) : t('{n} h ago', { n: Math.round(s / 3600) })
 }
 
-const FOLDED = 'conduit.studio.folded'
+const TAB = 'conduit.studio.sideTab'
 
-/** A side section that folds; what the person folded stays folded. Empty sections start folded. */
-function Section({ id, title, count, empty, children }: { id: string; title: string; count?: number; empty?: boolean; children: ReactNode }) {
-  const [folded, setFolded] = useState<boolean | null>(() => {
-    const all = JSON.parse(localStorage.getItem(FOLDED) ?? '{}') as Record<string, boolean>
-    return id in all ? all[id] : null
-  })
-  const shut = folded ?? !!empty
-  const toggle = () => {
-    const all = JSON.parse(localStorage.getItem(FOLDED) ?? '{}') as Record<string, boolean>
-    all[id] = !shut
-    localStorage.setItem(FOLDED, JSON.stringify(all))
-    setFolded(!shut)
-  }
-  return (
-    <section className={'fold' + (shut ? ' shut' : '')}>
-      <h3>
-        <button className="fold-head" aria-expanded={!shut} onClick={toggle}>
-          <span className="caret" aria-hidden="true">
-            ›
-          </span>
-          {title}
-          {count ? <span className="count">{count}</span> : null}
-        </button>
-      </h3>
-      {shut ? null : children}
-    </section>
-  )
+/** What an agent is doing, in the face colour it keeps across the window. */
+export function faceColor(name: string): string {
+  // never gold (yours), blue (an agent at work) or green (sound)
+  const palette = ['#e39a78', '#b9a2f0', '#78c6d9', '#f0a3c0', '#c8b6a6']
+  let h = 0
+  for (const ch of name) h = (h * 31 + ch.codePointAt(0)!) >>> 0
+  return palette[h % palette.length]
 }
 
-export function Side({ v, to, onTo, onJump, onAgents }: { v: StudioView; to: string | undefined; onTo: (id: string) => void; onJump: (ch: Change) => void; onAgents: () => void }) {
+export function Side({
+  v,
+  to,
+  here,
+  onTo,
+  onJump,
+  onAgents,
+  onCompare,
+  onShelf,
+  shownKey
+}: {
+  v: StudioView
+  to: string | undefined
+  here: Here | null
+  /** the Working Cut on screen (a newer one may wait behind it): a whole-film note was seen on it. */
+  shownKey?: string
+  onTo: (id: string) => void
+  onJump: (ch: Anchor) => void
+  onAgents: () => void
+  onCompare: (before: string, after: string, frames: [number, number]) => void
+  onShelf: (id: string) => void
+}) {
   const act = (a: Parameters<ReturnType<typeof host>['act']>[1]) => void host().act(v.id, a)
   const open = v.changes.filter(c => c.status !== 'sent')
   const drafts = open.filter(c => c.kind === 'change')
@@ -84,30 +114,75 @@ export function Side({ v, to, onTo, onJump, onAgents }: { v: StudioView; to: str
   const live = v.agents.filter(a => a.state !== 'gone')
   const gone = v.agents.filter(a => a.state === 'gone')
   const [error, setError] = useState('')
+  // the person's pick stays; until they pick, open changes come first
+  const [picked, setPicked] = useState<'changes' | 'room' | null>(() => (localStorage.getItem(TAB) as 'changes' | 'room' | null) ?? null)
+  const tab = picked ?? (open.length ? 'changes' : 'room')
+  const pick = (next: 'changes' | 'room') => {
+    localStorage.setItem(TAB, next)
+    setPicked(next)
+  }
+  const target = live.find(a => a.id === to)
+  const [filmNote, setFilmNote] = useState<string | null>(null)
+  const addFilmNote = async () => {
+    if (!filmNote?.trim()) return setFilmNote(null)
+    const r = await host().act(v.id, { op: 'change', where: 'film', kind: 'change', text: filmNote, cutKey: shownKey })
+    if (r.error) return setError(r.error)
+    setFilmNote(null)
+  }
+  // the Room: every note as a thread (yours or an agent's), and what agents put on the shelf; a thread moves down when someone answers on it
+  const nameOf = (id: string | null) => v.agents.find(a => a.id === id)?.name ?? t('An agent')
+  const feed: ({ key: string; t: number } & ({ kind: 'note'; n: Note } | { kind: 'shelf'; e: ShelfItem }))[] = [
+    ...v.notes.map(n => ({ key: 's' + n.id, t: lastSaid(n), kind: 'note' as const, n })),
+    ...v.shelf.map(e => ({ key: 'e' + e.id, t: e.created, kind: 'shelf' as const, e }))
+  ]
+    .sort((x, y) => x.t - y.t)
+    .slice(-60)
+  // the Room follows the conversation: a new line scrolls it into view, unless the person scrolled up to read
+  const room = useRef<HTMLDivElement>(null)
+  const latest = feed.length ? `${feed.length}:${feed[feed.length - 1].key}:${feed[feed.length - 1].t}` : ''
+  const atEnd = useRef(true)
+  useEffect(() => {
+    const el = room.current
+    if (el && atEnd.current) el.scrollTop = el.scrollHeight
+  }, [latest, tab])
+  const [talk, setTalk] = useState('')
+  const sendTalk = async () => {
+    if (!talk.trim() || !to) return
+    const r = await host().act(v.id, { op: 'change', where: 'film', kind: 'change', text: talk, now: true, to, cutKey: shownKey })
+    if (r.error) return setError(r.error)
+    setTalk('')
+  }
+  // an agent Studio can't wake (a chat over plain MCP) sees what's sent only when it next checks
+  const unreachable = target && !target.live ? t('{name} only sees this when it next checks Studio.', { name: target.name }) : null
+  // while the film is held, what's on that frame comes first
+  const onHere = here ? open.filter(c => onFrame(c, here)) : []
+  const rest = (list: Change[]) => list.filter(c => !onHere.includes(c))
 
   const card = (ch: Change) => (
-    <div className="card ch" key={ch.id}>
+    <div className={`card ch k-${ch.kind}`} key={ch.id}>
       <div className="row top">
-        {ch.frame ? <img src={studioFileUrl(v, ch.frame) ?? ''} alt="" title={t('Go there')} onClick={() => onJump(ch)} /> : null}
-        <div className="grow">
-          <div className="row">
-            <div className="kind">
-              {(['change', 'keep', 'look'] as const).map(k => (
-                <button key={k} className={`k-${k}${ch.kind === k ? ' on' : ''}`} onClick={() => act({ op: 'change-edit', id: ch.id, kind: k })}>
-                  {kindWord(k)}
-                </button>
-              ))}
-            </div>
-            <span className="grow" />
-            <button className="x" title={t('Remove')} onClick={() => act({ op: 'change-remove', id: ch.id })}>
-              ×
-            </button>
-          </div>
-          <div className="dim where">{where(ch)}</div>
+        {ch.frame ? (
+          <button className="crop" title={t('Go there')} onClick={() => onJump(ch)}>
+            <img src={studioFileUrl(v, ch.frame) ?? ''} alt="" />
+          </button>
+        ) : null}
+        <div className="grow where" title={where(v, ch)}>
+          {where(v, ch)}
         </div>
+        <button className="x" title={t('Remove')} aria-label={t('Remove')} onClick={() => act({ op: 'change-remove', id: ch.id })}>
+          <Ic n="x" s={14} />
+        </button>
+      </div>
+      <div className="kind" role="group" aria-label={t('What it is')}>
+        {(['change', 'keep', 'look'] as const).map(k => (
+          <button key={k} className={`k-${k}${ch.kind === k ? ' on' : ''}`} aria-pressed={ch.kind === k} onClick={() => act({ op: 'change-edit', id: ch.id, kind: k })}>
+            {kindWord(k)}
+          </button>
+        ))}
       </div>
       <textarea
         defaultValue={ch.text}
+        rows={2}
         placeholder={ch.kind === 'change' ? t('What should change?') : ch.kind === 'keep' ? t('Why keep it (optional)') : t('A note to yourself (not sent)')}
         onBlur={e => e.target.value !== ch.text && act({ op: 'change-edit', id: ch.id, text: e.target.value })}
       />
@@ -120,143 +195,203 @@ export function Side({ v, to, onTo, onJump, onAgents }: { v: StudioView; to: str
   const stateWord = (s: string) => (s === 'working' ? t('working') : s === 'waiting' ? t('has open changes') : s === 'idle' ? t('idle') : t('session ended'))
 
   return (
-    <aside className="side">
-      <div className="side-scroll">
-        <div className="yours">
-          <h3>
-            {t('Your changes')}
-            {ready ? <span className="count on">{ready}</span> : null}
-          </h3>
-          {open.length ? null : <div className="dim empty">{t('Nothing waiting. Hold a frame on the Stage, select a range on the Cut or the music, or use something on the shelf, and choose Add.')}</div>}
-          {drafts.map(card)}
-          {ready < drafts.length ? <div className="dim">{t('{n} still need a line on what to do.', { n: drafts.length - ready })}</div> : null}
-          {kept.length ? <div className="dim group">{t('Pinned · agents keep these')}</div> : null}
-          {kept.map(card)}
-          {looks.length ? <div className="dim group">{t('Just looking · not sent')}</div> : null}
-          {looks.map(card)}
-        </div>
-        {live.length || gone.length ? (
-          <Section id="agents" title={t('Agents')} count={live.length}>
-            {live.map(a => (
-              <div className="agent" key={a.id}>
-                <span className={`face ${a.state}`}>{Array.from(a.name)[0]?.toUpperCase()}</span>
-                <div className="grow">
-                  <div className="row">
-                    <b className="grow">{a.name}</b>
-                    <span className="dim">{stateWord(a.state)}</span>
-                  </div>
-                  {a.status ? <div>{a.status}</div> : null}
-                  <div className="dim small">{agentLine(a)}</div>
-                </div>
-              </div>
-            ))}
-            {gone.length ? (
-              <div className="ended">
-                <span className="dim small">{t('Ended:')}</span>
-                {gone.map(a => (
-                  <span key={a.id} className="chip" title={a.name}>
-                    <span className="name">{a.name}</span>
-                    <button className="x" title={t('forget')} aria-label={`${t('forget')} ${a.name}`} onClick={() => act({ op: 'forget-agent', agent: a.id })}>
-                      ×
-                    </button>
-                  </span>
-                ))}
-              </div>
-            ) : null}
-          </Section>
-        ) : null}
-
-        <Section id="sent" title={t('Sent')} count={v.notes.length} empty={!v.notes.length}>
-          {v.notes.length ? (
-            v.notes.slice(0, 30).map(n => (
-              <div className="card note row top" key={n.id}>
-                {n.frame ? <img src={studioFileUrl(v, n.frame) ?? ''} alt="" /> : null}
-                <div className="grow">
-                  <div className="row">
-                    <b>{n.id}</b>
-                    <span className="dim grow">
-                      {n.scene ?? ''} {n.t != null ? `${n.t.toFixed(2)} s` : ''}
-                      {n.batch ? ` · ${n.batch}` : ''}
-                    </span>
-                    <span className={`st ${n.status}`}>{n.status === 'done' ? t('done') : n.status === 'opened' ? t('agent is on it') : t('sent')}</span>
-                  </div>
-                  <div>{n.text}</div>
-                  {n.reply ? (
-                    <div className="reply">↳ {n.reply}</div>
-                  ) : (
-                    <div className="dim">
-                      {n.delivery ?? ''}
-                      {n.status !== 'done' && (!n.to || !live.some(a => a.id === n.to)) && live.length ? (
-                        <select defaultValue="" onChange={e => act({ op: 'reassign', note: n.id, to: e.target.value })}>
-                          <option value="" disabled>
-                            {t('send to…')}
-                          </option>
-                          {live.map(a => (
-                            <option key={a.id} value={a.id}>
-                              {a.name}
-                            </option>
-                          ))}
-                        </select>
-                      ) : null}
-                    </div>
-                  )}
-                </div>
-              </div>
-            ))
-          ) : (
-            <div className="dim empty">{t('Nothing sent yet.')}</div>
-          )}
-        </Section>
-
-        <Section id="shelf" title={t('Shelf')} count={v.shelf.length} empty={!v.shelf.length}>
-          {v.shelf.length ? (
-            v.shelf.map(e => (
-              <div className="card shelf row" key={e.id}>
-                {PICTURE.test(e.kind) ? <img src={studioFileUrl(v, e.file) ?? ''} alt="" /> : e.kind === 'mp4' ? <video src={studioFileUrl(v, e.file) ?? ''} muted /> : <span className="chip">{e.kind}</span>}
-                <div className="grow">
-                  <b>{e.title}</b> <span className="dim">v{e.version}</span>
-                  <div className="dim">
-                    {e.by} · {ago(e.created)}
-                    {e.note ? ` · ${e.note}` : ''}
-                  </div>
-                </div>
-                <div className="col">
-                  {e.approved ? (
-                    <span className="st done">{t('approved')}</span>
-                  ) : (
-                    <button onClick={() => act({ op: 'approve-asset', id: e.id })}>{t('Approve')}</button>
-                  )}
-                  <button title={t('Add a change that uses this')} onClick={() => act({ op: 'change', where: 'shelf', asset: e.id, text: AUDIO.test(e.kind) ? t('Use this as the music instead') : t('Use this') })}>
-                    {t('Use it…')}
-                  </button>
-                </div>
-              </div>
-            ))
-          ) : (
-            <div className="dim empty">{t('Nothing published yet.')}</div>
-          )}
-        </Section>
-
-        <Section id="activity" title={t('Activity')} empty={!v.log.length}>
-          {v.log.length ? (
-            <ol className="log">
-              {v.log.slice(0, 30).map((l, i) => (
-                <li key={`${l.t}-${i}`}>
-                  <time>{new Date(l.t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time>
-                  <span>{l.m}</span>
-                </li>
-              ))}
-            </ol>
-          ) : (
-            <div className="dim empty">{t('No activity yet.')}</div>
-          )}
-        </Section>
+    <aside className="side" aria-label={t('Your changes and the room')}>
+      <div className="side-tabs" role="tablist">
+        <button role="tab" aria-selected={tab === 'changes'} className={tab === 'changes' ? 'on' : ''} onClick={() => pick('changes')}>
+          {t('Your changes')}
+          {open.length ? <span className={'count' + (ready ? ' on' : '')}>{open.length}</span> : null}
+        </button>
+        <button role="tab" aria-selected={tab === 'room'} className={tab === 'room' ? 'on' : ''} onClick={() => pick('room')}>
+          {t('Room')}
+          {live.some(a => shownState(a) === 'working') ? <span className="live-dot" title={t('An agent is working')} /> : null}
+        </button>
       </div>
+      {tab === 'changes' ? (
+        <div className="side-scroll" role="tabpanel">
+          {open.length ? null : <div className="dim empty">{t('Nothing waiting. Hold a frame on the Stage, select a range on the Cut or the music, or use something on the shelf, and choose Add.')}</div>}
+          {onHere.length ? <div className="group">{t('On this frame')}</div> : null}
+          {onHere.map(card)}
+          {onHere.length && rest(drafts).length ? <div className="group">{t('Elsewhere')}</div> : null}
+          {rest(drafts).map(card)}
+          {ready < drafts.length ? <div className="dim">{t('{n} still need a line on what to do.', { n: drafts.length - ready })}</div> : null}
+          {rest(kept).length ? (
+            <div className="group">
+              <Ic n="lock" s={12} />
+              {t('Pinned · agents keep these')}
+            </div>
+          ) : null}
+          {rest(kept).map(card)}
+          {rest(looks).length ? <div className="group">{t('Just looking · not sent')}</div> : null}
+          {rest(looks).map(card)}
+          {v.cuts.working?.file ? (
+            filmNote === null ? (
+              <button className="ghost film-note" onClick={() => setFilmNote('')}>
+                <Ic n="plus" s={13} />
+                {t('Add a note for the whole film')}
+              </button>
+            ) : (
+              <div className="card ch k-change">
+                <div className="where">{t('The whole film')}</div>
+                <textarea
+                  autoFocus
+                  rows={2}
+                  value={filmNote}
+                  placeholder={t('What should change across the film? Enter adds it')}
+                  onChange={e => setFilmNote(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter' && !e.shiftKey) (e.preventDefault(), void addFilmNote())
+                    if (e.key === 'Escape') setFilmNote(null)
+                  }}
+                  onBlur={() => void addFilmNote()}
+                />
+              </div>
+            )
+          ) : null}
+        </div>
+      ) : (
+        <div className="side-scroll" role="tabpanel" ref={room} onScroll={e => (atEnd.current = e.currentTarget.scrollHeight - e.currentTarget.scrollTop - e.currentTarget.clientHeight < 40)}>
+          {live.length ? (
+            live.map(a => (
+              <div className={`agent ${shownState(a)}`} key={a.id}>
+                <span className={`face ${shownState(a)}`} style={{ ['--face' as string]: faceColor(a.name) }}>
+                  {Array.from(a.name)[0]?.toUpperCase()}
+                </span>
+                <div className="grow">
+                  <div className="row">
+                    <b className="grow">{a.status && onWork(a) ? a.status : a.name}</b>
+                    {a.steps?.length && onWork(a) ? (
+                      <span className="state blue">{t('{n} of {m}', stepCount(a.steps))}</span>
+                    ) : (
+                      <span className={shownState(a) === 'working' ? 'state blue' : 'state'}>{stateWord(shownState(a))}</span>
+                    )}
+                  </div>
+                  {a.status && onWork(a) ? <div className="dim small">{a.name}</div> : a.status ? <div className="status">{a.status}</div> : null}
+                  {a.steps?.length && onWork(a) ? (
+                    <ol className="steps">
+                      {a.steps.map((x, i) => (
+                        <li key={i} className={x.state}>
+                          <span className="step-mark" aria-hidden="true">
+                            {x.state === 'done' ? <Ic n="check" s={12} /> : null}
+                          </span>
+                          <span className="grow">
+                            {x.text}
+                            {x.state === 'now' && x.progress != null ? (
+                              <span className="bar-line" role="progressbar" aria-label={x.text} aria-valuenow={Math.round(x.progress * 100)} aria-valuemin={0} aria-valuemax={100}>
+                                <i style={{ width: `${x.progress * 100}%` }} />
+                              </span>
+                            ) : null}
+                          </span>
+                        </li>
+                      ))}
+                    </ol>
+                  ) : null}
+                  <div className="dim small">
+                    {a.since && onWork(a) ? `${t('Started {ago}', { ago: ago(a.since) })} · ` : ''}
+                    {agentLine(a)}
+                  </div>
+                </div>
+              </div>
+            ))
+          ) : (
+            <div className="agent none">
+              <div className="grow dim">{t('No agent is in this production yet.')}</div>
+              <button onClick={onAgents}>{t('Bring in an agent')}</button>
+            </div>
+          )}
+          {gone.length ? (
+            <div className="ended">
+              <span className="dim small">{t('Ended:')}</span>
+              {gone.map(a => (
+                <span key={a.id} className="chip" title={a.name}>
+                  <span className="name">{a.name}</span>
+                  <button className="x" title={t('forget')} aria-label={`${t('forget')} ${a.name}`} onClick={() => act({ op: 'forget-agent', agent: a.id })}>
+                    ×
+                  </button>
+                </span>
+              ))}
+            </div>
+          ) : null}
+
+          {v.rendering || v.queue.length ? (
+            <div className="agent studio-work working">
+              <span className="face working" style={{ ['--face' as string]: 'var(--blue)' }}>
+                <Ic n="film" s={13} />
+              </span>
+              <div className="grow">
+                <div className="row">
+                  <b className="grow">{v.rendering ? t('Rendering {shot}', { shot: shotOf(v, v.rendering.id) || v.rendering.id }) : t('{n} waiting to render', { n: v.queue.length })}</b>
+                  {v.rendering ? <span className="state blue">{Math.round(v.rendering.progress * 100)}%</span> : null}
+                </div>
+                {v.rendering ? (
+                  <span className="bar-line" role="progressbar" aria-label={t('Rendering {shot}', { shot: shotOf(v, v.rendering.id) || v.rendering.id })} aria-valuenow={Math.round(v.rendering.progress * 100)} aria-valuemin={0} aria-valuemax={100}>
+                    <i style={{ width: `${v.rendering.progress * 100}%` }} />
+                  </span>
+                ) : null}
+                <div className="dim small">{v.rendering && v.queue.length ? t('Studio · {n} more after it', { n: v.queue.length }) : t('Studio')}</div>
+              </div>
+            </div>
+          ) : null}
+
+          <div className="feed" aria-label={t('What was said')}>
+            {feed.length ? null : <div className="dim empty">{t('Nothing sent yet.')}</div>}
+            {feed.map(x =>
+              x.kind === 'shelf' ? (
+                <div className="said" key={x.key}>
+                  <span className="face" style={{ ['--face' as string]: faceColor(x.e.by) }}>
+                    {Array.from(x.e.by)[0]?.toUpperCase()}
+                  </span>
+                  <div className="grow">
+                    <div className="who">
+                      <b>{x.e.by}</b> <span className="dim">{ago(x.e.created)}</span>
+                    </div>
+                    {x.e.note ? <div className="text">{x.e.note}</div> : null}
+                    <div className="card shelf row">
+                      {PICTURE.test(x.e.kind) ? <img src={studioFileUrl(v, x.e.file) ?? ''} alt="" /> : x.e.kind === 'mp4' ? <video src={studioFileUrl(v, x.e.file) ?? ''} muted /> : <span className="chip">{x.e.kind}</span>}
+                      <div className="grow">
+                        <button className="link" title={t('Review it on the shelf')} onClick={() => onShelf(x.e.id)}>
+                          <b>{x.e.title}</b>
+                        </button>{' '}
+                        <span className="dim">v{x.e.version}</span>
+                        <div className="dim">{t('Shelf · {state}', { state: shelfWord(x.e) })}</div>
+                      </div>
+                      <div className="col">
+                        {x.e.approved ? null : <button onClick={() => act({ op: 'approve-asset', id: x.e.id })}>{t('Approve')}</button>}
+                        <button title={t('Add a change that uses this')} onClick={() => act({ op: 'change', where: 'shelf', asset: x.e.id, text: AUDIO.test(x.e.kind) ? t('Use this as the music instead') : t('Use this') })}>
+                          {t('Use it…')}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <Thread key={x.key} v={v} n={x.n} live={live} nameOf={nameOf} onJump={onJump} onCompare={onCompare} />
+              )
+            )}
+          </div>
+        </div>
+      )}
+      {tab === 'room' && live.length ? (
+        <div className="send talk">
+          {!drafts.length && error ? <div className="stale">{error}</div> : null}
+          <textarea
+            rows={2}
+            value={talk}
+            aria-label={t('Message {name}', { name: target?.name ?? '' })}
+            placeholder={t('Message {name} about the whole film. Enter sends', { name: target?.name ?? '' })}
+            onChange={e => setTalk(e.target.value)}
+            onKeyDown={e => {
+              if (e.key === 'Enter' && !e.shiftKey) (e.preventDefault(), void sendTalk())
+            }}
+          />
+          {!drafts.length && unreachable ? <div className="dim small">{unreachable}</div> : null}
+        </div>
+      ) : null}
       {drafts.length ? (
         <div className="send">
           {error ? <div className="stale">{error}</div> : null}
-          <div className="row">
-            {live.length > 1 ? (
+          {live.length > 1 ? (
+            <label className="row to">
+              <span className="dim">{t('To')}</span>
               <select value={to ?? ''} title={t('Who gets them')} onChange={e => onTo(e.target.value)}>
                 {live.map(a => (
                   <option key={a.id} value={a.id}>
@@ -264,24 +399,219 @@ export function Side({ v, to, onTo, onJump, onAgents }: { v: StudioView; to: str
                   </option>
                 ))}
               </select>
-            ) : live.length ? (
-              <span className="chip">{t('to {name}', { name: live[0].name })}</span>
-            ) : (
-              <button onClick={onAgents}>{t('Bring in an agent')}</button>
-            )}
+            </label>
+          ) : null}
+          {live.length ? (
             <button
-              className="on grow"
+              className="on send-all"
               disabled={!ready || !to}
               onClick={async () => {
                 const r = await host().act(v.id, { op: 'submit', ids: null, to: to ?? null })
                 setError(r.error ?? '')
               }}
             >
-              {ready === 1 ? t('Send 1 change') : t('Send {n} changes together', { n: ready })}
+              {ready === 1 ? t('Send 1 change to {name}', { name: target?.name ?? '' }) : t('Send {n} changes to {name}', { n: ready, name: target?.name ?? '' })}
             </button>
-          </div>
+          ) : (
+            <button className="on send-all" onClick={onAgents}>
+              {t('Bring in an agent')}
+            </button>
+          )}
+          {unreachable ? <div className="dim small">{unreachable}</div> : null}
         </div>
       ) : null}
     </aside>
+  )
+}
+
+/** A note as a thread: the first line (yours, or the agent's that started it), what was said after, and a box to answer in. */
+/** Where an agent's suggestion stands, in a word. */
+function suggestWord(state: NonNullable<Note['suggest']>['state']): string {
+  return state === 'open' ? t('suggests') : state === 'trying' ? t('trying it') : state === 'kept' ? t('kept') : t('dismissed')
+}
+
+export function Thread({
+  v,
+  n,
+  live,
+  nameOf,
+  onJump,
+  onCompare
+}: {
+  v: StudioView
+  n: Note
+  live: StudioView['agents']
+  nameOf: (id: string | null) => string
+  /** where a note points and its before and after; the shelf's review leaves them out (it is already there). */
+  onJump?: (ch: Anchor) => void
+  onCompare?: (before: string, after: string, frames: [number, number]) => void
+}) {
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const agent = v.agents.find(a => a.id === n.to)
+  const send = async () => {
+    if (!text.trim() || busy) return
+    setBusy(true)
+    const r = await host().act(v.id, { op: 'answer', note: n.id, text }).finally(() => setBusy(false))
+    if (r.error) return setError(r.error)
+    setError('')
+    setText('')
+  }
+  const face = (by: string) =>
+    by === 'you' ? (
+      <span className="face you">{Array.from(t('You'))[0]?.toUpperCase()}</span>
+    ) : (
+      <span className="face" style={{ ['--face' as string]: faceColor(nameOf(by)) }}>
+        {Array.from(nameOf(by))[0]?.toUpperCase()}
+      </span>
+    )
+  const open = n.status !== 'done'
+  const sg = n.suggest
+  const deciding = sg && (sg.state === 'open' || sg.state === 'trying')
+  const decide = async (op: 'try-suggestion' | 'keep-suggestion' | 'dismiss-suggestion') => {
+    if (busy) return
+    setBusy(true)
+    const r = await host()
+      .act(v.id, op === 'dismiss-suggestion' ? { op, note: n.id, why: text } : { op, note: n.id })
+      .finally(() => setBusy(false))
+    if (r.error) return setError(r.error)
+    setError('')
+    if (op === 'dismiss-suggestion') setText('')
+  }
+  const frame = sg ? studioFileUrl(v, n.frame) : null
+  const sgBefore = sg?.state === 'trying' ? passBefore(v.passes, n.id) : undefined
+  // a note can move to another agent while it's open, or whenever the one it went to can't be reached
+  const others = live.filter(a => a.id !== n.to)
+  const movable = open && others.length > 0
+  // the cuts Studio kept around this note's batch: what it was sent on, and what came back
+  const before = n.batch ? passBefore(v.passes, n.batch) : undefined
+  const after = n.batch ? passAfter(v.passes, n.batch) : undefined
+  return (
+    <div className={'thread' + (n.by ? ' theirs' : '') + (sg ? ' suggestion' : '')}>
+      <div className={'said' + (n.by ? '' : ' mine')}>
+        {face(n.by ?? 'you')}
+        <div className="grow">
+          <div className="who">
+            <b>{n.by ? nameOf(n.by) : t('You')}</b> <span className="dim">{ago(n.created)}</span>
+            {n.by ? null : <span className={`st ${n.status}`}>{n.status === 'done' ? t('done') : n.status === 'opened' ? t('agent is on it') : t('sent')}</span>}
+            {sg ? <span className={`st sg-${sg.state}`}>{suggestWord(sg.state)}</span> : null}
+          </div>
+          <div className="text">{n.text}</div>
+          {frame ? (
+            <button className="sg-frame" title={t('Go there')} disabled={!onJump} onClick={() => onJump?.(n)}>
+              <img src={frame} alt="" loading="lazy" />
+              {n.mark ? (
+                <svg viewBox={`0 0 ${n.mark.w} ${n.mark.h}`} preserveAspectRatio="none" aria-hidden="true">
+                  <Shape m={n.mark} />
+                </svg>
+              ) : null}
+            </button>
+          ) : null}
+          {n.film || !onJump ? (
+            // the whole film is nowhere to go
+            <span className="anchor flat">
+              <Ic n="pin" s={11} />
+              {where(v, n)}
+            </span>
+          ) : (
+            <button className="anchor" title={t('Go there')} onClick={() => onJump(n)}>
+              <Ic n="pin" s={11} />
+              {where(v, n)}
+            </button>
+          )}
+        </div>
+      </div>
+      {(n.thread ?? []).map((x, i) => (
+        <div className={'said' + (x.by === 'you' ? ' mine' : '')} key={i}>
+          {face(x.by)}
+          <div className="grow">
+            <div className="who">
+              <b>{x.by === 'you' ? t('You') : nameOf(x.by)}</b> <span className="dim">{ago(x.t)}</span>
+              {x.done ? <span className="st done">{t('closed it')}</span> : null}
+            </div>
+            <div className="text">{x.text}</div>
+          </div>
+        </div>
+      ))}
+      {before && after && onCompare ? (
+        <button className="ghost compare-ba" onClick={() => onCompare(before.id, after.id, (n.cutFrames as [number, number] | undefined) ?? [0, 0])}>
+          <Ic n="compare" s={13} />
+          {t('Compare before and after')}
+        </button>
+      ) : null}
+      {sg?.state === 'trying' ? (
+        <div className="dim small sg-note">
+          {sg.stale ? t('The plan changed after you tried it, so dismissing it leaves the plan as it is.') : t('Trying it in the Working Cut. Keep it, or Undo puts the plan back.')}
+        </div>
+      ) : null}
+      {sg?.state === 'dismissed' && sg.stayed ? <div className="dim small sg-note">{t('The plan changed after you tried it, so its change stays in the plan.')}</div> : null}
+      {deciding ? (
+        <div className="row sg-actions">
+          {sg.state === 'trying' && sgBefore && onCompare ? (
+            <button className="ghost" onClick={() => onCompare(sgBefore.id, 'working', (n.cutFrames as [number, number] | undefined) ?? [0, 0])}>
+              <Ic n="compare" s={13} />
+              {t('Compare before and after')}
+            </button>
+          ) : sg.state === 'open' && sg.plan ? (
+            <button className="ghost blue" disabled={busy} onClick={() => void decide('try-suggestion')}>
+              {t('Try it')}
+            </button>
+          ) : null}
+          <span className="grow" />
+          <button className="ghost" disabled={busy} title={text.trim() ? t('Dismiss it and send what you wrote') : undefined} onClick={() => void decide('dismiss-suggestion')}>
+            {sg.state === 'trying' && !sg.stale ? t('Undo') : t('Dismiss')}
+          </button>
+          {sg.plan ? (
+            <button className="on blue" disabled={busy} onClick={() => void decide('keep-suggestion')}>
+              {t('Keep it')}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      {open && !n.by && n.status === 'sent' ? (
+        <div className="dim small deliver">
+          {n.delivery ?? ''}
+          {agent && !agent.live ? ` ${t('{name} only sees this when it next checks Studio.', { name: agent.name })}` : ''}
+        </div>
+      ) : null}
+      {movable ? (
+        <label className="row move dim small">
+          <span>{t('Move to')}</span>
+          <select
+            value=""
+            onChange={e => {
+              const to = e.target.value
+              if (to) void host().act(v.id, { op: 'reassign', note: n.id, to }).then(r => setError(r.error ?? ''))
+            }}
+          >
+            <option value="" disabled>
+              {agent?.name ?? t('pick an agent')}
+            </option>
+            {others.map(a => (
+              <option key={a.id} value={a.id}>
+                {a.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
+      {n.to ? (
+        <div className="answer">
+          <textarea
+            rows={1}
+            value={text}
+            disabled={busy}
+            aria-label={t('Answer {name}', { name: agent?.name ?? nameOf(n.to) })}
+            placeholder={n.status === 'done' ? t('Answer to open it again') : t('Answer {name}', { name: agent?.name ?? nameOf(n.to) })}
+            onChange={e => setText(e.target.value)}
+            onKeyDown={e => {
+              if (e.key === 'Enter' && !e.shiftKey) (e.preventDefault(), void send())
+            }}
+          />
+          {error ? <div className="stale">{error}</div> : null}
+        </div>
+      ) : null}
+    </div>
   )
 }

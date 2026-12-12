@@ -94,7 +94,9 @@ export function Sources({ v, scene, to }: { v: StudioView; scene: string | null;
     if (!src) return
     if (kind === 'change' && !words.trim()) return setHint(t('Write what should change'))
     if (now && !to) return setHint(t('No agent to send it to yet'))
-    const seconds: [number, number] = rng ? [rng.a, rng.b] : [at, at]
+    // the playhead as the player has it now: a seek while paused can leave the shown time behind
+    const here = media.current && Number.isFinite(media.current.currentTime) ? media.current.currentTime : at
+    const seconds: [number, number] = rng ? [rng.a, rng.b] : [here, here]
     const r = await host().act(v.id, { op: 'change', where: 'source', source: src.file, seconds, scene: forScene ?? undefined, kind, text: words, now, to })
     if (r.error) return setHint(r.error)
     setText('')

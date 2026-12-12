@@ -87,8 +87,8 @@ export function usePageDialogs() {
   if (!gone.current) gone.current = new AbortController()
   useEffect(() => {
     // A remount (React's development double mount included) asks under a new signal.
-    if (!gone.current || gone.current.signal.aborted) gone.current = new AbortController()
-    const mine = gone.current
+    if (gone.current!.signal.aborted) gone.current = new AbortController()
+    const mine = gone.current!
     return () => mine.abort()
   }, [])
   return useMemo(
@@ -99,6 +99,16 @@ export function usePageDialogs() {
     }),
     []
   )
+}
+
+/**
+ * Every open question ends with the window's page: for the Shell, which a shown-dashboard switch, sign-out or
+ * lock unmounts while `DialogHost`, mounted outside it, stays. A question still up then was asked about the
+ * dashboard that went, and its late answer would act on whichever Hermes is shown by then; this cancels it as
+ * Esc would, whichever page asked it and whether or not it passed a signal (issue 1646's follow-up).
+ */
+export function useDialogsEndWithPage() {
+  useEffect(() => () => dismissAllDialogs(), [])
 }
 
 /** The dialog in front, if any. */
@@ -122,7 +132,11 @@ export function cancelFrontDialog(): boolean {
   return true
 }
 
-/** Cancels every open dialog (tests, a window that's closing). */
+/**
+ * Cancels every open dialog, questions and notices alike: the Shell's page ending (useDialogsEndWithPage), a window
+ * that's closing, tests. A question a gone page would ask only after an await asks through usePageDialogs, so it
+ * isn't asked at all.
+ */
 export function dismissAllDialogs() {
   for (const dialog of [...queue]) {
     if (dialog.kind === 'ask') dialog.settle(false)

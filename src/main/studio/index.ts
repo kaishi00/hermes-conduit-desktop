@@ -10,17 +10,18 @@
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell, type IpcMainInvokeEvent } from 'electron'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { delimiter, join } from 'node:path'
+import { basename, delimiter, join } from 'node:path'
 import { t } from '../../shared/i18n'
-import type { ChangeKind, Plan, ProductionEntry, StudioView, Track } from '../../shared/studio'
+import { NEED_FILE, shownState, type ChangeKind, type FrameMark, type Plan, type ProductionCard, type ProductionEntry, type StudioView, type Track } from '../../shared/studio'
 import { resolvedLanguage } from '../settings'
 import { keepWindowPlace, openingPlace } from '../windowPlaces'
 import { pcControlState } from '../pcControl'
 import { HermesRelay, reachWith, type HermesLink } from './hermes'
 import { toolVersion, type Tools } from './media'
-import { DATA_DIR, Production, type CommandTrust } from './production'
-import { CodexHost, savedThread, type CodexProduction } from './codex'
+import { DATA_DIR, POSTER, Production, forgetGlance, glanceOf, type CommandTrust } from './production'
 import { fileTrust } from './trust'
+import { CodexHost, savedThread, type CodexProduction } from './codex'
+import { ClaudeHost, savedClaude } from './claude'
 import { bridgeEntry, findNode } from './bridgeLaunch'
 import { localReach } from './reach'
 import { electronSceneRenderer } from './render'
@@ -29,6 +30,7 @@ import { StudioServer, type AgentInfo } from './server'
 /** IPC channels of the Studio window, written out again in its sandboxed preload (src/preload/studio.ts). */
 export const STUDIO_IPC = {
   list: 'conduit:studio-list',
+  poster: 'conduit:studio-poster',
   openFolder: 'conduit:studio-open-folder',
   open: 'conduit:studio-open',
   forget: 'conduit:studio-forget',
@@ -119,16 +121,22 @@ let server: StudioServer | null = null
 let relay: HermesRelay | null = null
 let studioWindow: BrowserWindow | null = null
 let codex: CodexHost | null = null
-const reach = reachWith(localReach, () => relay, () => codex && { capabilities: a => codex!.capabilities(a, codexProductionOf(a)), poke: (a, text) => codex!.poke(a, codexProductionOf(a), text) })
+let claude: ClaudeHost | null = null
+const reach = reachWith(
+  localReach,
+  () => relay,
+  () => codex && { capabilities: a => codex!.capabilities(a, agentProductionOf(a)), poke: (a, text) => codex!.poke(a, agentProductionOf(a), text) },
+  () => claude && { capabilities: a => claude!.capabilities(a, agentProductionOf(a)), poke: (a, text) => claude!.poke(a, agentProductionOf(a), text) }
+)
 
 function asCodexProduction(p: Production): CodexProduction {
   return { id: p.id, title: p.title, folder: p.folder, data: p.data, log: line => p.log(line), changed: () => p.changed() }
 }
 
-/** The open production a Codex agent belongs to, by the thread Studio kept for it. */
-function codexProductionOf(a: { sessionId?: string; id?: string }): CodexProduction | undefined {
+/** The open production a Codex or Claude Code agent belongs to, by the thread or session Studio kept for it. */
+function agentProductionOf(a: { sessionId?: string; id?: string }): CodexProduction | undefined {
   const open = [...productions.values()]
-  const p = open.find(x => !!a.sessionId && savedThread(x.data)?.key === a.sessionId) ?? open.find(x => !!a.id && !!x.agentById(a.id))
+  const p = open.find(x => !!a.sessionId && (savedThread(x.data)?.key === a.sessionId || savedClaude(x.data)?.key === a.sessionId)) ?? open.find(x => !!a.id && !!x.agentById(a.id))
   return p && asCodexProduction(p)
 }
 
@@ -242,8 +250,21 @@ export function foundThroughHome(): boolean {
   }
 }
 
-/** Node 18+ on a Windows PC, found when Studio starts; the bridge runs under it there (bridgeLaunch.ts). */
+/** Node 18+ on a Windows PC, found each time Studio starts; the bridge runs under it there (bridgeLaunch.ts). */
 let bridgeNode: string | null = null
+let nodeProbe: Promise<void> = Promise.resolve()
+let nodeProbeRun = 0
+
+/** Forgets the Node found before and, when Studio starts or its config is copied, looks again; a look that a stop or a newer start overtook is dropped. */
+function probeNode(look: boolean): void {
+  bridgeNode = null
+  const run = ++nodeProbeRun
+  nodeProbe = Promise.resolve()
+  if (!look || process.platform !== 'win32' || !app.isPackaged) return
+  nodeProbe = findNode().then(n => {
+    if (run === nodeProbeRun) bridgeNode = n
+  }, () => {})
+}
 
 /** The MCP config an agent on this computer adds once to reach Studio; only Studio's own Codex names a production. */
 export function mcpConfig(productionId?: string): object {
@@ -353,6 +374,20 @@ export function openStudioWindow(productionId?: string): void {
 
 const fromStudio = (e: IpcMainInvokeEvent) => !!studioWindow && e.sender === studioWindow.webContents
 
+/** A production as Home shows it: what its saved state holds, and while it is open, its render and the agents working. */
+function card(r: ProductionEntry): ProductionCard {
+  const missing = !existsSync(r.folder)
+  const p = productions.get(r.id)
+  const v = p && server ? p.view(server.filesBase(r.id), toolsProblem) : null
+  return {
+    ...r,
+    open: !!p,
+    missing,
+    glance: missing ? null : glanceOf(r.folder),
+    ...(v ? { rendering: v.rendering, working: v.agents.filter(a => shownState(a) === 'working').map(a => ({ id: a.id, name: a.name, ...(a.status ? { doing: a.status } : {}) })) } : {})
+  }
+}
+
 function view(id: string): StudioView | null {
   const p = byId(id)
   if (!p || !server) return null
@@ -364,27 +399,41 @@ type Act =
   | { op: 'configure'; title?: string; sceneUrl?: string }
   | { op: 'plan'; plan: Plan }
   | { op: 'stage'; scene?: string; w?: number; h?: number; dur?: number }
-  | { op: 'change'; where: 'stage' | 'cut' | 'shelf' | 'source' | 'board'; beat?: string; source?: string; seconds?: [number, number]; scene?: string; kind?: ChangeKind; text?: string; t?: number; box?: number[] | null; object?: string | null; moves?: number[][] | null; inside?: { object: string; moves: number[][] }[] | null; cut?: string; frame?: number; range?: [number, number] | null; track?: Track; asset?: string; now?: boolean; to?: string }
+  | { op: 'change'; where: 'stage' | 'cut' | 'shelf' | 'source' | 'board' | 'film'; cutKey?: string; mark?: FrameMark; overlay?: string; join?: number; beat?: string; source?: string; seconds?: [number, number]; scene?: string; kind?: ChangeKind; text?: string; t?: number; box?: number[] | null; object?: string | null; moves?: number[][] | null; inside?: { object: string; moves: number[][] }[] | null; cut?: string; frame?: number; range?: [number, number] | null; track?: Track; asset?: string; now?: boolean; to?: string }
   | { op: 'change-edit'; id: string; text?: string; kind?: ChangeKind }
   | { op: 'change-remove'; id: string }
   | { op: 'submit'; ids: string[] | null; to: string | null }
   | { op: 'approve-scene'; id: string; hash: string }
+  | { op: 'approve-cut'; key?: string }
   | { op: 'save-pass'; name: string }
   | { op: 'approve-asset'; id: string }
   | { op: 'command'; key: string; allow: boolean }
   | { op: 'reassign'; note: string; to: string }
+  | { op: 'answer'; note: string; text: string }
+  | { op: 'decline-asset'; id: string; why?: string }
+  | { op: 'try-suggestion'; note: string }
+  | { op: 'keep-suggestion'; note: string }
+  | { op: 'dismiss-suggestion'; note: string; why?: string }
+  | { op: 'confirm-said' }
   | { op: 'forget-agent'; agent: string }
   | { op: 'peaks'; cut: string }
   | { op: 'hold'; t: number }
   | { op: 'showing'; file: string | null }
+  | { op: 'rhythm'; cut?: string }
   | { op: 'reveal' }
   | { op: 'add-clips' }
+  | { op: 'add-own'; paths?: string[]; need?: string }
+  | { op: 'add-own-bytes'; name: string; bytes: Uint8Array; need?: string }
+  | { op: 'inbox' }
+  | { op: 'drop-need'; id: string }
   | { op: 'music' }
   | { op: 'no-music' }
   | { op: 'transcript'; source: string }
   | { op: 'codex-check' }
   | { op: 'codex-start'; text?: string }
   | { op: 'codex-stop' }
+  | { op: 'claude-check' }
+  | { op: 'claude-start'; text?: string }
 
 async function act(id: string, a: Act): Promise<unknown> {
   const p = byId(id)
@@ -412,6 +461,8 @@ async function act(id: string, a: Act): Promise<unknown> {
       return p.submit(a.ids, a.to)
     case 'approve-scene':
       return p.approveScene(a.id, a.hash)
+    case 'approve-cut':
+      return p.approveCut(typeof a.key === 'string' ? a.key : undefined)
     case 'save-pass':
       return p.savePass(a.name)
     case 'approve-asset':
@@ -421,10 +472,23 @@ async function act(id: string, a: Act): Promise<unknown> {
       return p.answerCommand(String(a.key), a.allow === true)
     case 'reassign':
       return p.reassign(a.note, a.to)
+    case 'decline-asset':
+      return p.declineAsset(String(a.id), typeof a.why === 'string' ? a.why.slice(0, 2000) : undefined)
+    case 'try-suggestion':
+      return p.trySuggestion(String(a.note))
+    case 'keep-suggestion':
+      return p.keepSuggestion(String(a.note))
+    case 'dismiss-suggestion':
+      return p.dismissSuggestion(String(a.note), typeof a.why === 'string' ? a.why.slice(0, 2000) : undefined)
+    case 'confirm-said':
+      return p.confirmSaid()
+    case 'answer':
+      return p.answerNote(String(a.note), String(a.text ?? ''))
     case 'forget-agent': {
       // forgetting the Codex Studio started stops it too
       const agent = p.agentById(a.agent)
       if (agent?.kind === 'codex' && agent.sessionId && savedThread(p.data)?.key === agent.sessionId) codex?.stop(p.id)
+      if (agent?.kind === 'claude-code' && agent.sessionId && savedClaude(p.data)?.key === agent.sessionId) claude?.stop(p.id)
       return p.forget(a.agent)
     }
     case 'codex-check':
@@ -432,6 +496,14 @@ async function act(id: string, a: Act): Promise<unknown> {
     case 'codex-start': {
       if (!codex) return { ok: false, why: 'Conduit Studio is off' }
       const r = await codex.start(asCodexProduction(p), String(a.text ?? '').slice(0, 4000))
+      p.changed()
+      return r
+    }
+    case 'claude-check':
+      return claude ? claude.availability() : { ok: false, why: 'Conduit Studio is off' }
+    case 'claude-start': {
+      if (!claude) return { ok: false, why: 'Conduit Studio is off' }
+      const r = await claude.start(asCodexProduction(p), String(a.text ?? '').slice(0, 4000))
       p.changed()
       return r
     }
@@ -445,6 +517,8 @@ async function act(id: string, a: Act): Promise<unknown> {
       return p.holdFrame(a.t)
     case 'showing':
       return p.showing(a.file)
+    case 'rhythm':
+      return p.rhythmFrames(a.cut)
     case 'reveal':
       return shell.openPath(p.folder)
     case 'add-clips': {
@@ -452,6 +526,41 @@ async function act(id: string, a: Act): Promise<unknown> {
       const r = await dialog.showOpenDialog(studioWindow, { defaultPath: p.folder, properties: ['openFile', 'multiSelections'], filters: [{ name: t('Video clips'), extensions: ['mp4', 'mov', 'm4v', 'webm', 'mkv', 'avi'] }] })
       return r.canceled ? null : p.addClips(r.filePaths)
     }
+    case 'add-own': {
+      // the person's own files: dropped on the window (their paths come from the drop) or picked here
+      let paths = Array.isArray(a.paths) ? a.paths.filter((x): x is string => typeof x === 'string') : null
+      if (!paths) {
+        if (!studioWindow) return null
+        // one file of the kind asked for fills a need
+        const need = typeof a.need === 'string' ? p.needs().find(n => n.id === a.need && !n.filled && !n.dropped) : undefined
+        const r = await dialog.showOpenDialog(studioWindow, {
+          properties: need ? ['openFile'] : ['openFile', 'multiSelections'],
+          filters: [need ? { name: need.kind === 'video' ? t('Clips') : need.kind === 'audio' ? t('Sounds') : t('Stills'), extensions: NEED_FILE[need.kind] } : { name: t('Stills, clips and sounds'), extensions: Object.values(NEED_FILE).flat() }]
+        })
+        if (r.canceled) return null
+        paths = r.filePaths
+      }
+      const added: string[] = []
+      const failed: string[] = []
+      if (!a.need && paths.length > 50) failed.push(t('{n} more were left out; add up to 50 at a time.', { n: paths.length - 50 }))
+      for (const f of paths.slice(0, 50)) {
+        try {
+          added.push((await p.addOwn(f, { need: typeof a.need === 'string' ? a.need : undefined })).id)
+        } catch (e) {
+          failed.push(`${basename(f)}: ${(e as Error).message}`)
+        }
+        // one file fills a need
+        if (a.need) break
+      }
+      if (!added.length && failed.length) throw new Error(failed.join('\n'))
+      return { added, ...(failed.length ? { failed } : {}) }
+    }
+    case 'add-own-bytes':
+      return { added: [(await p.addOwnBytes(String(a.name), a.bytes, { need: typeof a.need === 'string' ? a.need : undefined })).id] }
+    case 'inbox':
+      return shell.openPath(p.inbox())
+    case 'drop-need':
+      return p.dropNeed(String(a.id))
     case 'music': {
       if (!studioWindow) return null
       const r = await dialog.showOpenDialog(studioWindow, { defaultPath: p.folder, properties: ['openFile'], filters: [{ name: t('Music'), extensions: ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'flac'] }] })
@@ -496,8 +605,14 @@ export function startStudio(): Promise<void> {
         return { ...entry, env: { ...entry.env, STUDIO_AGENT_KIND: 'codex', STUDIO_AGENT_NAME: 'Codex', STUDIO_SESSION_ID: key } }
       }
     })
+    claude = new ClaudeHost({
+      mcp: (productionId, key) => {
+        const entry = (mcpConfig(productionId) as { mcpServers: Record<string, { command: string; args: string[]; env: Record<string, string> }> }).mcpServers['conduit-studio']
+        return { ...entry, env: { ...entry.env, STUDIO_AGENT_KIND: 'claude-code', STUDIO_AGENT_NAME: 'Claude', STUDIO_SESSION_ID: key } }
+      }
+    })
     void findTools()
-    if (process.platform === 'win32') void findNode().then(n => (bridgeNode = n))
+    probeNode(true)
     // a note nobody opened in two minutes gets one more poke while its agent sits idle
     repokeTimer = setInterval(() => {
       for (const p of productions.values()) void p.repoke().catch(() => {})
@@ -519,10 +634,13 @@ export async function stopStudio(): Promise<void> {
   productions.clear()
   if (repokeTimer) clearInterval(repokeTimer)
   repokeTimer = null
+  probeNode(false)
   relay?.stop()
   relay = null
   codex?.stop()
   codex = null
+  claude?.stop()
+  claude = null
   server?.stop()
   server = null
   rmSync(endpointFile(), { force: true })
@@ -546,21 +664,39 @@ function registerStudioIpc(): void {
   ipcReady = true
   // registered once; while Studio is off there is no window to ask, and each answers nothing
   const live = (e: IpcMainInvokeEvent) => !!server && fromStudio(e)
-  ipcMain.handle(STUDIO_IPC.list, e => (live(e) ? readRegistry().map(r => ({ ...r, open: productions.has(r.id), missing: !existsSync(r.folder) })) : []))
+  ipcMain.handle(STUDIO_IPC.list, e => (live(e) ? readRegistry().map(card) : []))
+  // a poster as a data address: Home shows productions that aren't open, which have no address on Studio's server
+  ipcMain.handle(STUDIO_IPC.poster, (e, id: string) => {
+    const r = live(e) ? readRegistry().find(x => x.id === id) : undefined
+    if (!r) return null
+    try {
+      return `data:image/jpeg;base64,${readFileSync(join(r.folder, DATA_DIR, POSTER)).toString('base64')}`
+    } catch {
+      return null
+    }
+  })
   ipcMain.handle(STUDIO_IPC.openFolder, async e => {
     if (!live(e) || !studioWindow) return null
     const r = await dialog.showOpenDialog(studioWindow, { properties: ['openDirectory', 'createDirectory'] })
     if (r.canceled || !r.filePaths[0]) return null
     return openProduction(r.filePaths[0]).id
   })
-  ipcMain.handle(STUDIO_IPC.open, (e, id: string) => (live(e) ? (byId(id)?.id ?? null) : null))
+  ipcMain.handle(STUDIO_IPC.open, (e, id: string) => {
+    const p = live(e) ? byId(id) : undefined
+    // opened from Home: it moves to the top, so Home leads with what the person last worked on
+    if (p) remember(p)
+    return p?.id ?? null
+  })
   ipcMain.handle(STUDIO_IPC.forget, (e, id: string) => {
     if (!live(e)) return
     // a Codex Studio started for it stops too; its thread stays in the folder for a later resume
     codex?.stop(id)
+    claude?.stop(id)
     productions.get(id)?.close()
     productions.delete(id)
-    writeRegistry(readRegistry().filter(x => x.id !== id))
+    const all = readRegistry()
+    for (const r of all) if (r.id === id) forgetGlance(r.folder)
+    writeRegistry(all.filter(x => x.id !== id))
   })
   ipcMain.handle(STUDIO_IPC.view, (e, id: string) => (live(e) ? view(id) : null))
   ipcMain.handle(STUDIO_IPC.act, async (e, id: string, a: Act) => {
@@ -573,7 +709,13 @@ function registerStudioIpc(): void {
   })
   ipcMain.handle(STUDIO_IPC.language, e => (live(e) ? resolvedLanguage() : 'en'))
   // one config for every production, added once: the agent picks the production when it joins
-  ipcMain.handle(STUDIO_IPC.mcpConfig, e => (live(e) ? JSON.stringify(mcpConfig(), null, 2) : null))
+  // each copy looks for Node again, so a Node removed or switched since Studio started isn't handed out
+  ipcMain.handle(STUDIO_IPC.mcpConfig, async e => {
+    if (!live(e)) return null
+    probeNode(true)
+    await nodeProbe
+    return JSON.stringify(mcpConfig(), null, 2)
+  })
   app.on('before-quit', () => {
     for (const p of productions.values()) p.close()
     server?.stop()

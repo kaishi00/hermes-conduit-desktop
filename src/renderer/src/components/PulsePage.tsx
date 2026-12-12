@@ -63,6 +63,8 @@ import { gateway } from '../gateway'
 import { STATUS_PATH, askPluginStatus, watchPulseCapabilities } from '../state/plugin'
 import { useFittedMenu } from '../state/menuFit'
 import { savedDoItBot } from '../state/pulseDoItBot'
+import { pulseReportTarget, type FeedStore } from '../state/feeds'
+import { FeedReportSheet } from './Feeds'
 
 interface Props {
   pulse: PulseState
@@ -80,6 +82,8 @@ interface Props {
   connected?: boolean
   /** The dashboard whose feed this is (its address), for what's kept per dashboard on this computer: a folded brief. */
   host?: string
+  /** Ask Hermes about a report a card opened (plugin 0.260.0), in the profile that keeps it; none: no Open Report. */
+  onAskReport?: (store: FeedStore, text: string) => void
 }
 
 type Menu = { kind: 'down' | 'later' | 'doit'; card: PulseCard; x: number; y: number; ask?: LookAction }
@@ -89,7 +93,9 @@ type Menu = { kind: 'down' | 'later' | 'doit'; card: PulseCard; x: number; y: nu
  * earlier cards, and Done and cleared, each card with its Why?, Do it, Done,
  * Not now and thumbs. Opening it marks every card seen.
  */
-export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHost, bots, onReloadBots, connected, host }: Props) {
+export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHost, bots, onReloadBots, connected, host, onAskReport }: Props) {
+  // The feed report a card opened (plugin 0.260.0), over the page, from this Pulse's own dashboard.
+  const [report, setReport] = useState<{ profile: string; reportId: string } | null>(null)
   const { feed, error, availability } = pulse
   const language = locale()
   // The cards unseen when the screen opened stay New until it's left.
@@ -269,6 +275,7 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
     const ask = !cleared ? askAction(look) : undefined
     // Do it goes where it last got a card like this done (notifier 0.235.0): said on any card that shows Do it.
     const likeLine = cleared || !(ask || canAct(card)) ? null : likeLastTimeText(card, learnedDoItTarget(card, menuBots), savedBot)
+    const reportTarget = pulseReportTarget(card.subject)
     // Apple's Maps, Calendar and Reminders links open only on a Mac.
     const extras = extraActions(look).filter(
       a => a.does !== 'open' || window.conduit.platform === 'darwin' || !/^(maps:|calshow:|x-apple-reminderkit:)/i.test(a.value)
@@ -353,6 +360,12 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
         {card.quote && !cleared && look?.body.shape !== 'promise' ? <p className="pulse-quote">“{card.quote}”</p> : null}
         {progress ? <p className="pulse-progress">{progress}</p> : null}
         {likeLine ? <p className="meta pulse-like">{likeLine}</p> : null}
+        {reportTarget && onAskReport ? (
+          <button className="pulse-source" onClick={() => setReport({ profile: reportTarget.profile, reportId: reportTarget.reportId })}>
+            <Icon name="envelope" />
+            <span>{t('Open Report')}</span>
+          </button>
+        ) : null}
         {hasChat(card) ? (
           <button
             className="pulse-source"
@@ -850,6 +863,9 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
           </div>
         ) : null}
       </main>
+      {report && onAskReport ? (
+        <FeedReportSheet store={{ host: null, profile: report.profile }} reportId={report.reportId} onAsk={onAskReport} onClose={() => setReport(null)} />
+      ) : null}
     </ScrollPane.Provider>
   )
 }

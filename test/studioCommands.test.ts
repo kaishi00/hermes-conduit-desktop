@@ -117,7 +117,7 @@ describe('render blocks', () => {
   it.skipIf(process.platform === 'win32')('cuts a log of \\r\\n lines after the pair, not between them', async () => {
     const d = tmp()
     const log = join(d, 'crlf.log')
-    // a tool that ends its progress lines with \\r\\n: a break in two bytes
+    // a tool that ends its progress lines with \r\n: a break in two bytes
     const res = await runCommand('sh', ['-c', 'i=1; while [ $i -le 60000 ]; do printf "rendered %d of 60000, painted at some length\\r\\n" $i; i=$((i+1)); done; printf "Error: the renderer stopped\\n"'], { cwd: d, log, onProgress: () => {} }).done
     expect(res.ok).toBe(true)
     const text = readFileSync(log, 'utf8')

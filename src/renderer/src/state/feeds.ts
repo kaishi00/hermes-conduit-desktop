@@ -25,6 +25,19 @@ const REPORT_ID = /^r_[0-9a-f]{16}$/
 export const isFeedId = (id: unknown): id is string => typeof id === 'string' && FEED_ID.test(id)
 export const isReportId = (id: unknown): id is string => typeof id === 'string' && REPORT_ID.test(id)
 
+/**
+ * The report a Pulse card is about (plugin 0.260.0, pulse_feeds): its subject, "feed:<profile>:<feed id>:<report id>";
+ * null for any other. The store is the one whose Pulse the card is on.
+ */
+export function pulseReportTarget(subject: string | undefined): { profile: string; feedId: string; reportId: string } | null {
+  const parts = (subject ?? '').split(':')
+  if (parts.length < 4 || parts[0] !== 'feed') return null
+  const reportId = parts[parts.length - 1]
+  const feedId = parts[parts.length - 2]
+  const profile = parts.slice(1, -2).join(':')
+  return profile && isFeedId(feedId) && isReportId(reportId) ? { profile, feedId, reportId } : null
+}
+
 export interface FeedSummary {
   id: string
   name: string
@@ -227,6 +240,60 @@ export function orderedFeeds(rows: readonly FeedRow[]): FeedRow[] {
     if (a.feed.unread > 0 !== b.feed.unread > 0) return a.feed.unread > 0 ? -1 : 1
     return a.feed.name.localeCompare(b.feed.name, undefined, { numeric: true, sensitivity: 'base' }) || a.key.localeCompare(b.key)
   })
+}
+
+/** Feeds that share a folder (their group name), listed together. */
+export interface FeedFolder {
+  /** One folder for every casing of a name. */
+  key: string
+  /** As the first of its feeds the stores listed spells it (folderSpellings), so unread counts never change it. */
+  name: string
+  /** Its feeds, in the list's order: none pinned or muted. */
+  rows: FeedRow[]
+}
+
+export const folderKey = (name: string) => name.trim().toLowerCase()
+
+/** Each folder's name, by its key, as the first feed the stores listed spells it: steady while unread counts move. */
+export function folderSpellings(rows: readonly FeedRow[]): Map<string, string> {
+  const seen = new Map<string, string>()
+  for (const row of rows) {
+    const name = row.feed.group.trim()
+    if (name && !seen.has(folderKey(name))) seen.set(folderKey(name), name)
+  }
+  return seen
+}
+
+/**
+ * The feeds list's parts, as on the phone (FeedsListModel.sections): pinned feeds on top, wherever their folder,
+ * each folder of the rest, then the feeds in none. A folder is the feeds sharing a group name, any casing, on any
+ * store the Inbox reads. Muted feeds stay out: they have a section of their own.
+ */
+export function feedSections(rows: readonly FeedRow[]): { pinned: FeedRow[]; folders: FeedFolder[]; loose: FeedRow[] } {
+  const active = orderedFeeds(rows).filter(row => !row.feed.muted)
+  const pinned = active.filter(row => row.feed.pinned)
+  const spelled = folderSpellings(rows)
+  const folders = new Map<string, FeedFolder>()
+  const loose: FeedRow[] = []
+  for (const row of active) {
+    if (row.feed.pinned) continue
+    const name = row.feed.group.trim()
+    if (!name) {
+      loose.push(row)
+      continue
+    }
+    const key = folderKey(name)
+    const folder = folders.get(key)
+    if (folder) folder.rows.push(row)
+    else folders.set(key, { key, name: spelled.get(key) ?? name, rows: [row] })
+  }
+  const sorted = [...folders.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }))
+  return { pinned, folders: sorted, loose }
+}
+
+/** Every folder name in use, for a feed's settings to offer. */
+export function folderNames(rows: readonly FeedRow[]): string[] {
+  return [...folderSpellings(rows).values()].sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }))
 }
 
 /** The feeds search: a feed's name, its group and its host's name. */

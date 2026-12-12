@@ -4,7 +4,9 @@ import {
   feedCurl,
   feedRows,
   feedsPath,
+  feedSections,
   feedsUnread,
+  folderNames,
   matchingFeeds,
   maskedToken,
   mergedReports,
@@ -13,6 +15,7 @@ import {
   parseReport,
   parseReports,
   plainPreview,
+  pulseReportTarget,
   feedStoreKey,
   reportLinkOpens,
   reportPrompt,
@@ -102,6 +105,19 @@ describe('Inbox feeds as the plugin lists them', () => {
   })
 })
 
+describe('A Pulse card about a report', () => {
+  it('names its profile, feed and report from its subject (plugin 0.260.0)', () => {
+    expect(pulseReportTarget('feed:work:f_0123456789ab:r_0123456789abcdef')).toEqual({
+      profile: 'work',
+      feedId: 'f_0123456789ab',
+      reportId: 'r_0123456789abcdef'
+    })
+    for (const other of [undefined, '', 'job:default:3', 'feed::f_0123456789ab:r_0123456789abcdef', 'feed:work:f_0123456789ab:r_x']) {
+      expect(pulseReportTarget(other)).toBeNull()
+    }
+  })
+})
+
 describe('Feeds of several stores', () => {
   const here: FeedStore = { host: null, profile: 'default' }
   const far: FeedStore = { host: 'https://nas.example', profile: 'default', label: 'NAS' }
@@ -133,6 +149,44 @@ describe('Feeds of several stores', () => {
     ])
     expect(orderedFeeds(rows).map(r => r.feed.name)).toEqual(['Pinned', 'Beta', 'Alpha', 'zeta', 'Quiet'])
     expect(feedsUnread(rows)).toBe(1)
+  })
+
+  it('lists feeds sharing a group under one folder, across stores and casings; pinned on top and muted outside', () => {
+    const rows = feedRows([
+      {
+        store: here,
+        feeds: [
+          feed('f_000000000001', 'Backups', { group: 'Servers', unread: 2 }),
+          feed('f_000000000002', 'Weather'),
+          feed('f_000000000003', 'Deploys', { group: 'Servers', pinned: true }),
+          feed('f_000000000004', 'Noisy', { group: 'Servers', muted: true, unread: 5 })
+        ]
+      },
+      { store: far, feeds: [feed('f_000000000005', 'Backups', { group: ' servers ' }), feed('f_000000000006', 'CI', { group: 'Builds' })] }
+    ])
+    const parts = feedSections(rows)
+    expect(parts.pinned.map(r => r.feed.name)).toEqual(['Deploys'])
+    expect(parts.folders.map(f => f.name)).toEqual(['Builds', 'Servers'])
+    expect(parts.folders[1].rows.map(r => r.store.label ?? null)).toEqual([null, 'NAS'])
+    expect(parts.loose.map(r => r.feed.name)).toEqual(['Weather'])
+    expect(folderNames(rows)).toEqual(['Builds', 'Servers'])
+  })
+
+  it('keeps a folder’s name steady while unread counts reorder its feeds', () => {
+    const spelled = (unreadFirst: number, unreadSecond: number) =>
+      feedRows([
+        {
+          store: here,
+          feeds: [
+            feed('f_000000000001', 'Backups', { group: 'Servers', unread: unreadFirst }),
+            feed('f_000000000002', 'Uptime', { group: 'servers', unread: unreadSecond })
+          ]
+        }
+      ])
+    for (const rows of [spelled(0, 3), spelled(3, 0)]) {
+      expect(feedSections(rows).folders.map(f => f.name)).toEqual(['Servers'])
+      expect(folderNames(rows)).toEqual(['Servers'])
+    }
   })
 
   it('lists several stores’ reports newest first', () => {

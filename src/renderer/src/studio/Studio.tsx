@@ -2,25 +2,31 @@
  * The Studio window: the productions the person opened, and one production
  * with its Stage, its Cut and the person's changes beside them.
  */
-import { useCallback, useEffect, useState } from 'react'
-import { secs, type Change, type ProductionEntry, type StudioView } from '@shared/studio'
+import { useEffect, useRef, useState } from 'react'
+import { STUDIO_FPS, shownState, type Anchor, type CutState, type StudioView } from '@shared/studio'
 import { t } from '@shared/i18n'
+import { useOwnFiles } from './own'
 import { host } from './api'
 import { Board } from './Board'
 import { Cut, type CutFocus } from './Cut'
+import { Home } from './Home'
 import { codexToml } from './layout'
-import { Side } from './Side'
+import { Ic } from './icons'
+import { faceColor, Side } from './Side'
 import { Stage, type StageFocus } from './Stage'
+import { Shelf } from './Shelf'
+import type { Here } from './Film'
 
 const LAST = 'conduit.studio.last'
 const DETAIL = 'conduit.studio.detail'
+const SIDE = 'conduit.studio.side'
 
-/** Under the production's name: how many scenes and how long the Working Cut runs. */
+/** Under the production's name: how long the Working Cut runs and how many shots it has. */
 function summary(v: StudioView): string {
   const n = v.plan.scenes.length
   const frames = v.cuts.working?.frames ?? 0
-  const scenes = n === 1 ? t('1 scene') : t('{n} scenes', { n })
-  return frames ? `${scenes} · ${secs(frames, v.cuts.working?.fps)} s` : scenes
+  const shots = n === 1 ? t('1 shot') : t('{n} shots', { n })
+  return frames ? `${clock(frames, v.cuts.working?.fps ?? STUDIO_FPS)} · ${shots}` : shots
 }
 
 export function StudioApp() {
@@ -32,7 +38,7 @@ export function StudioApp() {
     setId(next)
   }
   useEffect(() => host().onShow?.(next => open(next)), [])
-  return id ? <Production key={id} id={id} onHome={() => open(null)} /> : <Home onOpen={open} />
+  return id ? <Production key={id} id={id} onHome={() => open(null)} /> : <HomePage onOpen={open} />
 }
 
 /** A code box with a Copy button; a second press starts the "Copied" window again. */
@@ -61,9 +67,53 @@ export function CopyBlock({ code }: { code: string }) {
 }
 
 /**
+ * What happened in the production, newest first: renders, sends, what agents did. Kept to inspect, never in the way:
+ * it opens from the More menu, so the side panel stays the conversation.
+ */
+export function ActivitySheet({ log, onClose }: { log: StudioView['log']; onClose: () => void }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    addEventListener('keydown', onKey)
+    return () => removeEventListener('keydown', onKey)
+  }, [onClose])
+  const day = (ms: number) => new Date(ms).toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' })
+  return (
+    <div className="sheet-back" onMouseDown={e => e.target === e.currentTarget && onClose()}>
+      <div className="sheet activity-sheet" role="dialog" aria-modal="true" aria-label={t('Activity')}>
+        <header>
+          <b className="grow">{t('Activity')}</b>
+          <button className="x" title={t('Close')} onClick={onClose}>
+            ×
+          </button>
+        </header>
+        {log.length ? (
+          <ol className="log">
+            {log.flatMap((l, i) => [
+              ...(i === 0 || day(log[i - 1].t) !== day(l.t)
+                ? [
+                    <li key={`day-${l.t}-${i}`} className="day">
+                      {day(l.t)}
+                    </li>
+                  ]
+                : []),
+              <li key={`${l.t}-${i}`}>
+                <time>{new Date(l.t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time>
+                <span>{l.m}</span>
+              </li>
+            ])}
+          </ol>
+        ) : (
+          <div className="dim empty">{t('No activity yet.')}</div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+/**
  * Every way an agent comes in, as peers: the one MCP config for every
  * production (JSON for Claude and other MCP apps, TOML for Codex), Hermes
- * bots through the plugin, and inside a production Codex started by Studio.
+ * bots through the plugin, and inside a production Codex or Claude Code started by Studio.
  */
 function AgentsSheet({ id, onClose }: { id?: string; onClose: () => void }) {
   const [config, setConfig] = useState('')
@@ -91,12 +141,13 @@ function AgentsSheet({ id, onClose }: { id?: string; onClose: () => void }) {
           <h4>Claude Code · Claude desktop · {t('other MCP apps')}</h4>
           <p className="dim">{t('Paste into the app’s MCP settings. Claude Code gets your changes the moment you send them.')}</p>
           <CopyBlock code={config} />
+          {id ? <StartAgent id={id} which="claude" /> : null}
         </section>
         <section className="way">
           <h4>Codex</h4>
           <p className="dim">{t('Paste into ~/.codex/config.toml, then restart Codex or the ChatGPT app. Codex gets your changes when it next checks.')}</p>
           <CopyBlock code={codexToml(config)} />
-          {id ? <StartCodex id={id} /> : null}
+          {id ? <StartAgent id={id} which="codex" /> : null}
         </section>
         <section className="way">
           <h4>{t('Hermes bots')}</h4>
@@ -107,35 +158,39 @@ function AgentsSheet({ id, onClose }: { id?: string; onClose: () => void }) {
   )
 }
 
-/** Codex, started by Studio in the production's folder: it gets changes at once, and picks up its thread after a restart. */
-function StartCodex({ id }: { id: string }) {
+/**
+ * Codex or Claude Code, started by Studio in the production's folder: it gets changes at once, and picks up its
+ * thread after a restart.
+ */
+function StartAgent({ id, which }: { id: string; which: 'codex' | 'claude' }) {
+  const name = which === 'codex' ? 'Codex' : 'Claude Code'
   const [can, setCan] = useState<{ ok: boolean; version?: string; why?: string } | null>(null)
   const [ask, setAsk] = useState('')
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState<string | null>(null)
   useEffect(() => {
     void host()
-      .act(id, { op: 'codex-check' })
+      .act(id, { op: which === 'codex' ? 'codex-check' : 'claude-check' })
       .then(r => setCan((r.ok as { ok: boolean; version?: string; why?: string } | undefined) ?? { ok: false, why: r.error }))
-  }, [id])
+  }, [id, which])
   if (!can?.ok) return null
   const start = async () => {
     setBusy(true)
-    const r = await host().act(id, { op: 'codex-start', text: ask })
+    const r = await host().act(id, { op: which === 'codex' ? 'codex-start' : 'claude-start', text: ask })
     const out = r.ok as { ok: boolean; why?: string } | undefined
     setBusy(false)
     if (out?.ok) {
       setAsk('')
-      setSaid(t('Codex is on it. Its work shows on the Stage and in the activity.'))
-    } else setSaid(t('Codex didn’t start: {why}', { why: out?.why ?? r.error ?? '' }))
+      setSaid(t('{name} is on it. Its work shows on the Stage, and it talks to you in the Room.', { name }))
+    } else setSaid(t('{name} didn’t start: {why}', { name, why: out?.why ?? r.error ?? '' }))
   }
   return (
     <details className="codex">
-      <summary>{t('Or start Codex {version} here, so your changes reach it right away', { version: can.version ?? '' })}</summary>
-      <p className="dim">{t('It works only inside this production’s folder.')}</p>
-      <textarea rows={2} value={ask} placeholder={t('What should Codex do first? (optional)')} onChange={e => setAsk(e.target.value)} />
+      <summary>{t('Or start {name} {version} here, so your changes reach it right away', { name, version: can.version ?? '' })}</summary>
+      <p className="dim">{which === 'codex' ? t('It works only inside this production’s folder.') : t('It runs on your Claude sign-in, edits only inside this production’s folder, and runs no commands.')}</p>
+      <textarea rows={2} value={ask} placeholder={t('What should {name} do first? (optional)', { name })} onChange={e => setAsk(e.target.value)} />
       <button className="on" disabled={busy} onClick={() => void start()}>
-        {busy ? t('Starting Codex…') : t('Start Codex')}
+        {busy ? t('Starting {name}…', { name }) : t('Start {name}', { name })}
       </button>
       {said ? <p className="dim">{said}</p> : null}
     </details>
@@ -163,85 +218,35 @@ function OffTip() {
   )
 }
 
-const opened = (ms: number) => {
-  const d = Math.round((Date.now() - ms) / 86_400_000)
-  return d < 1 ? t('Opened today') : d === 1 ? t('Opened yesterday') : t('Opened {n} days ago', { n: d })
-}
-
-function Home({ onOpen }: { onOpen: (id: string) => void }) {
-  const [list, setList] = useState<(ProductionEntry & { missing: boolean })[]>([])
+function HomePage({ onOpen }: { onOpen: (id: string) => void }) {
   const [agents, setAgents] = useState(false)
-  const load = useCallback(() => void host().list().then(setList), [])
-  useEffect(() => {
-    load()
-    return host().onChanged(load)
-  }, [load])
   return (
-    <div className="home">
-      <header>
-        <b>{t('Conduit Studio')}</b>
-        <span className="grow" />
-        <button className="ghost" onClick={() => setAgents(true)}>
-          {t('Bring in an agent')}
-        </button>
-        <button className="on" onClick={() => void host().openFolder().then(id => id && onOpen(id))}>
-          {t('Open folder…')}
-        </button>
-      </header>
-      <main>
-        <p className="intro">{t('Make a video with your agents: watch their work live on the Stage, review the whole film in the Cut, and tell them what you want on exact frames. A production is a folder with the scene project in it.')}</p>
-        <OffTip />
-        {list.length ? (
-          <div className="prods">
-            {list.map(p => (
-              <div
-                className={'prod' + (p.missing ? ' missing' : '')}
-                key={p.id}
-                role="button"
-                tabIndex={p.missing ? -1 : 0}
-                aria-disabled={p.missing}
-                onClick={() => !p.missing && void host().open(p.id).then(id => id && onOpen(id))}
-                onKeyDown={e => (e.key === 'Enter' || e.key === ' ') && !p.missing && (e.preventDefault(), void host().open(p.id).then(id => id && onOpen(id)))}
-              >
-                <span className="tile" aria-hidden="true">
-                  {Array.from(p.title.trim())[0]?.toUpperCase() ?? '·'}
-                </span>
-                <div className="grow words">
-                  <b>{p.title}</b>
-                  <span className="dim path" title={p.folder}>
-                    {p.folder}
-                  </span>
-                  <span className="dim">{p.missing ? t('folder not found') : opened(p.opened)}</span>
-                </div>
-                <button
-                  className="x"
-                  title={t('Remove from this list (the folder stays)')}
-                  onClick={e => {
-                    e.stopPropagation()
-                    void host().forget(p.id).then(load)
-                  }}
-                >
-                  ×
-                </button>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div className="dim empty">{t('No productions yet. Open the folder your agent builds the video in.')}</div>
-        )}
-      </main>
+    <>
+      <Home onOpen={onOpen} onAgents={() => setAgents(true)} tip={<OffTip />} />
       {agents ? <AgentsSheet onClose={() => setAgents(false)} /> : null}
-    </div>
+    </>
   )
 }
 
 function Production({ id, onHome }: { id: string; onHome: () => void }) {
   const [v, setV] = useState<StudioView | null>(null)
   const [missing, setMissing] = useState(false)
-  const [tab, setTab] = useState<'board' | 'stage' | 'cut' | null>(null)
+  const [tab, setTab] = useState<'board' | 'stage' | 'cut' | 'shelf' | null>(null)
+  const [shelfFocus, setShelfFocus] = useState<{ seq: number; id: string } | null>(null)
+  const openShelf = (id: string) => (setTab('shelf'), setShelfFocus({ seq: Date.now(), id }))
+  // files made elsewhere, dropped anywhere or pasted: on the shelf as the person's, shown there
+  const own = useOwnFiles(id, ids => openShelf(ids[0]))
   const [to, setTo] = useState<string | undefined>()
   const [agents, setAgents] = useState(false)
+  const [activity, setActivity] = useState(false)
   const [setup, setSetup] = useState(false)
+  const [more, setMore] = useState(false)
+  // the side panel folds away so the footage gets the width; the choice stays
+  const [sideOpen, setSideOpen] = useState(() => localStorage.getItem(SIDE) !== '0')
+  const showSide = (on: boolean) => {
+    localStorage.setItem(SIDE, on ? '1' : '0')
+    setSideOpen(on)
+  }
   // Overview: the film; Detail: the film with the sources behind it, what it uses and what it leaves out
   const [detail, setDetail] = useState(() => localStorage.getItem(DETAIL) === '1')
   const showDetail = (on: boolean) => {
@@ -252,6 +257,9 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
   const [cutFocus, setCutFocus] = useState<CutFocus | null>(null)
   /** Why an answer to a render command's ask didn't take (its answers file couldn't be written), for the person. */
   const [askFailed, setAskFailed] = useState<string | null>(null)
+  // the Working Cut the Stage or the Cut shows (one a newer cut may wait behind): what Approve cut approves
+  const [shownCut, setShownCut] = useState<CutState | undefined>(undefined)
+  const [here, setHere] = useState<Here | null>(null)
 
   useEffect(() => {
     let frame = 0
@@ -275,9 +283,13 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
       .act(id, { op: 'command', key, allow })
       .then(r => setAskFailed(r.error ?? null))
   }
+  // until the person picks, changes go to an agent Studio can wake (a bot, Claude Code, a Codex it started), not a chat that only checks when told
+  const [picked, setPicked] = useState(false)
+  const reachable = live.find(a => a.live) ?? live[0]
   useEffect(() => {
-    if (!to || !live.some(a => a.id === to)) setTo(live[0]?.id)
-  }, [live, to])
+    if (!to || !live.some(a => a.id === to) || (!picked && reachable && reachable.id !== to && !live.find(a => a.id === to)?.live)) setTo(reachable?.id)
+  }, [live, to, picked, reachable])
+  const pickTo = (id: string) => (setPicked(true), setTo(id))
 
   if (missing)
     return (
@@ -292,67 +304,88 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
   // the Board is where a production with beats and nothing made yet starts; otherwise the Stage
   const shown = tab ?? (v.board.length && !v.plan.scenes.length ? 'board' : 'stage')
 
-  const jump = (ch: Change) => {
+  const jump = (ch: Anchor) => {
     if (ch.beat) return setTab('board')
-    if (ch.cutFrames && ch.cut) {
+    // the Working Cut's changes open on the Stage's film; a pass or the Approved Cut needs the Cut
+    if (ch.cutFrames && ch.cut === 'working' && v.cuts.working?.file) {
+      setTab('stage')
+      setStageFocus({ seq: Date.now(), change: ch })
+    } else if (ch.cutFrames && ch.cut) {
       setTab('cut')
       setCutFocus({ seq: Date.now(), cut: ch.cut, frames: ch.cutFrames as [number, number], track: ch.track ?? 'picture' })
     } else if (ch.scene) {
       setTab('stage')
       if (v.stageScene !== ch.scene) void host().act(v.id, { op: 'stage', scene: ch.scene })
-      setStageFocus({ seq: Date.now(), t: ch.t ?? 0 })
+      setStageFocus({ seq: Date.now(), t: ch.t ?? 0, live: !v.cuts.working?.items.some(x => x.id === ch.scene) || ch.seenIn === 'the live Stage' })
     }
   }
+  // a batch's two passes side by side in the Cut, at the frame the note was made on
+  const compareBatch = (before: string, after: string, frames: [number, number]) => {
+    setTab('cut')
+    setCutFocus({ seq: Date.now(), cut: before, frames, track: 'picture', compare: after })
+  }
   const empty = !v.plan.scenes.length && !v.stageScene
+  // shelf versions nobody has decided on yet, the newest of each slot
+  const waiting = new Set(v.shelf.filter(e => !e.approved && !e.declined && !v.shelf.some(x => x.slot === e.slot && (x.approved || x.version > e.version))).map(e => e.slot)).size
 
   return (
     <div className="studio">
       <header>
-        <button className="x back" title={t('All productions')} onClick={onHome}>
-          ‹
+        <button className="x back" title={t('All productions')} aria-label={t('All productions')} onClick={onHome}>
+          <Ic n="chevl" s={18} />
         </button>
         <div className="title">
-          <b>{v.title}</b>
-          <span className="dim">{summary(v)}</span>
+          <b title={v.title}>{v.title}</b>
+          <span className="sub">{summary(v)}</span>
         </div>
-        <span className="grow" />
-        <div className="tabs seg" role="tablist">
-          {(['board', 'stage', 'cut'] as const).map(k => (
+        <nav className="places" role="tablist" aria-label={t('Places in the production')}>
+          {(['board', 'stage', 'cut', 'shelf'] as const).map(k => (
             <button key={k} role="tab" aria-selected={shown === k} className={shown === k ? 'on' : ''} onClick={() => setTab(k)}>
-              {k === 'board' ? t('Board@@studio') : k === 'stage' ? t('Stage@@studio') : t('Cut@@studio')}
+              {k === 'board' ? t('Board@@studio') : k === 'stage' ? t('Stage@@studio') : k === 'cut' ? t('Cut@@studio') : t('Shelf@@studio')}
+              {k === 'shelf' && waiting ? <span className="n" title={t('{n} waiting for you', { n: waiting })}>{waiting}</span> : null}
             </button>
           ))}
-        </div>
-        {shown === 'cut' ? (
-          <div className="tabs seg minor" role="group" aria-label={t('How much to show')}>
-            <button className={detail ? '' : 'on'} title={t('The film')} onClick={() => showDetail(false)}>
-              {t('Overview')}
-            </button>
-            <button className={detail ? 'on' : ''} title={t('The film with its sources: what it uses and what it leaves out')} onClick={() => showDetail(true)}>
-              {t('Detail')}
-            </button>
-          </div>
-        ) : null}
+        </nav>
         <span className="grow" />
         <button className="faces" title={t('Bring in an agent')} onClick={() => setAgents(true)}>
           {live.length ? (
             live.map(a => (
-              <span key={a.id} className={`face ${a.state}`} title={`${a.name}${a.status ? ' · ' + a.status : ''}`}>
+              <span key={a.id} className={`face ${shownState(a)}`} style={{ ['--face' as string]: faceColor(a.name) }} title={`${a.name}${a.status ? ' · ' + a.status : ''}`}>
                 {Array.from(a.name)[0]?.toUpperCase()}
               </span>
             ))
           ) : (
             <span className="none">{t('Bring in an agent')}</span>
           )}
-          <span className="plus" aria-hidden="true">
-            +
-          </span>
+          <Ic n="plus" s={14} className="plus" />
         </button>
-        <button className={'ghost' + (setup ? ' pressed' : '')} onClick={() => setSetup(!setup)}>
-          {t('Scenes…')}
-        </button>
-        <button className="ghost" title={v.folder} onClick={() => void host().act(v.id, { op: 'reveal' })}>
-          {t('Show folder')}
+        <ApproveCut v={v} shown={shownCut} />
+        <div className="menu-anchor">
+          <button className="ghost round" title={t('More')} aria-label={t('More')} aria-expanded={more} onClick={() => setMore(!more)}>
+            <Ic n="dots" s={16} />
+          </button>
+          {more ? (
+            <>
+              <div className="menu-back" onMouseDown={() => setMore(false)} />
+              <div className="menu" role="menu" style={{ right: 0, top: 38 }}>
+                <button role="menuitem" onClick={() => (setMore(false), setSetup(!setup))}>
+                  {setup ? t('Hide scene setup') : t('Scenes…')}
+                </button>
+                <button role="menuitem" title={v.folder} onClick={() => (setMore(false), void host().act(v.id, { op: 'reveal' }))}>
+                  {t('Show folder')}
+                </button>
+                <button role="menuitem" onClick={() => (setMore(false), setAgents(true))}>
+                  {t('Bring in an agent')}
+                </button>
+                <button role="menuitem" onClick={() => (setMore(false), setActivity(true))}>
+                  {t('Activity')}
+                </button>
+              </div>
+            </>
+          ) : null}
+        </div>
+        <button className={'ghost round' + (sideOpen ? ' pressed' : '')} title={sideOpen ? t('Hide the side panel') : t('Show the side panel')} aria-label={sideOpen ? t('Hide the side panel') : t('Show the side panel')} aria-pressed={sideOpen} onClick={() => showSide(!sideOpen)}>
+          <Ic n="panel" s={16} />
         </button>
       </header>
       {v.problem ? <div className="problem">{v.problem}</div> : null}
@@ -385,52 +418,131 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
           </div>
         ))}
       {setup || (empty && shown !== 'board') ? <SceneSetup v={v} /> : null}
-      <main>
+      <main className={sideOpen ? '' : 'side-shut'}>
         {shown === 'board' ? (
           <Board
             v={v}
             to={to}
             onScene={scene => {
-              if (v.stageScene !== scene) void host().act(v.id, { op: 'stage', scene })
+              const inFilm = !!v.cuts.working?.file && v.cuts.working.items.some(x => x.id === scene)
+              if (!inFilm && v.stageScene !== scene) void host().act(v.id, { op: 'stage', scene })
               setTab('stage')
-              setStageFocus({ seq: Date.now(), t: 0 })
+              setStageFocus({ seq: Date.now(), scene, t: 0, live: !inFilm })
             }}
           />
         ) : shown === 'stage' ? (
-          <Stage v={v} to={to} focus={stageFocus} />
+          <Stage v={v} to={to} focus={stageFocus} onHere={setHere} onShown={setShownCut} />
+        ) : shown === 'shelf' ? (
+          <Shelf
+            v={v}
+            focus={shelfFocus}
+            onStage={scene => {
+              setTab('stage')
+              setStageFocus({ seq: Date.now(), scene, t: 0, live: false })
+            }}
+          />
         ) : (
           <Cut
             v={v}
             to={to}
             detail={detail}
+            onDetail={showDetail}
             focus={cutFocus}
+            onShown={setShownCut}
             onStage={(scene, at) => {
-              if (v.stageScene !== scene) void host().act(v.id, { op: 'stage', scene })
+              const inFilm = !!v.cuts.working?.file && v.cuts.working.items.some(x => x.id === scene)
+              if (!inFilm && v.stageScene !== scene) void host().act(v.id, { op: 'stage', scene })
               setTab('stage')
-              setStageFocus({ seq: Date.now(), t: at })
+              setStageFocus({ seq: Date.now(), scene, t: at, live: !inFilm })
             }}
           />
         )}
-        <Side v={v} to={to} onTo={setTo} onJump={jump} onAgents={() => setAgents(true)} />
+        {sideOpen ? <Side v={v} to={to} here={shown === 'stage' ? here : null} onTo={pickTo} onJump={jump} onAgents={() => setAgents(true)} onCompare={compareBatch} onShelf={openShelf} shownKey={shownCut?.key} /> : <span />}
       </main>
       {agents ? <AgentsSheet id={v.id} onClose={() => setAgents(false)} /> : null}
+      {activity ? <ActivitySheet log={v.log} onClose={() => setActivity(false)} /> : null}
+      {own.dragging ? (
+        <div className="drop-over" aria-hidden="true">
+          <div>
+            <Ic n="shelf" s={28} />
+            <b>{t('Drop to put it on the shelf')}</b>
+            <span className="dim">{t('Stills, clips and sounds you made elsewhere. They stay yours, approved.')}</span>
+          </div>
+        </div>
+      ) : null}
+      {own.said ? (
+        <div className="drop-said" role="status">
+          {own.said}
+        </div>
+      ) : null}
     </div>
   )
 }
 
-function SceneSetup({ v }: { v: StudioView }) {
+/** A length as people read it: 0:33, 5:12, 1:02:07. */
+export function clock(frames: number, fps: number): string {
+  const all = Math.round(frames / fps)
+  const h = Math.floor(all / 3600)
+  const m = Math.floor((all % 3600) / 60)
+  const sec = String(all % 60).padStart(2, '0')
+  return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`
+}
+
+/** Approves the Working Cut as it plays; once every shot in it is approved, says so instead. */
+/** Approves the Working Cut as the window shows it (`shown`, which may be one a newer cut waits behind). */
+function ApproveCut({ v, shown }: { v: StudioView; shown: CutState | undefined }) {
+  const [error, setError] = useState('')
+  const cut = shown?.key ? shown : v.cuts.working
+  // a broken shot can't be approved, so it doesn't keep the button up
+  const items = (cut?.items ?? []).filter(it => !it.broken)
+  if (!items.length) return null
+  const approved = items.every(it => v.scenes[it.id]?.approved === it.hash)
+  if (approved)
+    return (
+      <span className="chip approved-chip" title={t('Every shot in the Working Cut is approved')}>
+        <Ic n="check" s={13} />
+        {t('Approved')}
+      </span>
+    )
+  return (
+    <button
+      className="outline"
+      title={error || t('Approve every shot as the Working Cut plays it now')}
+      onClick={() => void host().act(v.id, { op: 'approve-cut', key: cut?.key }).then(r => setError(r.error ?? ''))}
+    >
+      <Ic n="check" s={14} style={{ display: 'inline-block', verticalAlign: '-2px', marginRight: 6 }} />
+      {t('Approve cut')}
+    </button>
+  )
+}
+
+export function SceneSetup({ v }: { v: StudioView }) {
   const [url, setUrl] = useState(v.page)
+  // the address an agent sets while this is open shows here too, unless the person is typing one of their own
+  const synced = useRef(v.page)
+  useEffect(() => {
+    setUrl(u => (u === synced.current ? v.page : u))
+    synced.current = v.page
+  }, [v.page])
   const music = v.plan.music
+  // the page is only for scenes made in code: a production of clips has no use for it
+  const inCode = !v.plan.scenes.length || v.plan.scenes.some(s => !s.file && !s.render)
+  // a blank address or the text null is no page: Studio keeps the one it has
+  const saveable = !!url.trim() && url.trim() !== 'null' && url.trim() !== v.page.trim()
+  const save = () => saveable && void host().act(v.id, { op: 'configure', sceneUrl: url.trim() })
   return (
     <div className="setup">
       <p>{t('A scene is a page your agent serves (a dev server such as Vite), or a video clip: footage or a generated shot. Ask your agent to join Conduit Studio and it sets up the scenes, or add clips yourself.')}</p>
-      <div className="row">
-        <span className="dim">{t('Scene page address')}</span>
-        <input className="grow" value={url} onChange={e => setUrl(e.target.value)} onKeyDown={e => e.key === 'Enter' && void host().act(v.id, { op: 'configure', sceneUrl: url })} />
-        <button className="on" disabled={url === v.page} onClick={() => void host().act(v.id, { op: 'configure', sceneUrl: url })}>
-          {t('Save')}
-        </button>
-      </div>
+      {!inCode ? <p className="dim">{t('Every shot here is a clip or made by a render command, so no scene page is needed.')}</p> : null}
+      {inCode ? (
+        <div className="row">
+          <span className="dim">{t('Scene page address')}</span>
+          <input className="grow" aria-label={t('Scene page address')} value={url} onChange={e => setUrl(e.target.value)} onKeyDown={e => e.key === 'Enter' && save()} />
+          <button className="on" disabled={!saveable} onClick={save}>
+            {t('Save')}
+          </button>
+        </div>
+      ) : null}
       <div className="row">
         <button onClick={() => void host().act(v.id, { op: 'add-clips' })}>{t('Add clips…')}</button>
         <button onClick={() => void host().act(v.id, { op: 'music' })}>{music ? t('Music: {name}', { name: music.split(/[\\/]/).pop() ?? music }) : t('Music…')}</button>

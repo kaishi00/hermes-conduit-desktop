@@ -15,6 +15,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import type { Writable } from 'node:stream'
+import { STRIP_H, STRIP_W, type Param } from '../../shared/studio'
 
 /** Frames per GOP: the smallest piece a Cut copies untouched. */
 export const GOP = 15
@@ -61,6 +62,15 @@ function capture(cmd: string, args: string[]): Promise<Buffer> {
     p.on('error', reject)
     p.on('close', code => (code === 0 ? resolve(Buffer.concat(out)) : reject(new Error(err.slice(-300).trim() || `exit ${code}`))))
   })
+}
+
+/** A file's sound as mono 32-bit float samples at the rate given. */
+export async function decodeMono(tools: Tools, file: string, rate: number, span?: { from: number; seconds: number }): Promise<Float32Array> {
+  const window = span ? ['-ss', String(span.from), '-t', String(span.seconds)] : []
+  const b = await capture(tools.ffmpeg, ['-hide_banner', '-loglevel', 'error', ...window, '-i', file, '-vn', '-ac', '1', '-ar', String(rate), '-f', 'f32le', '-'])
+  const out = new Float32Array(b.length >> 2)
+  for (let i = 0; i < out.length; i++) out[i] = b.readFloatLE(i * 4)
+  return out
 }
 
 /** How many video frames a file has (counted, not estimated). */
@@ -239,12 +249,111 @@ export function layout(items: Pick<AssemblyItem, 'in' | 'out' | 'xfadeIn'>[]): {
   return { starts, frames: f }
 }
 
+/** A sound under the Cut, placed: from `start` (the Cut's frame), its file's in to out seconds, its level and fades. */
+export interface SoundClip {
+  file: string
+  start: number
+  in?: number
+  out?: number
+  /** dB, a constant or keys from the sound's own start. */
+  gain?: Param
+  fadeIn?: number
+  fadeOut?: number
+}
+
+/** The music's level and fades (seconds), and the sounds under the Cut. */
+export interface Mix {
+  /** dB, a constant or keys from the Cut's first frame. */
+  musicGain?: Param
+  musicFadeIn?: number
+  musicFadeOut?: number
+  clips?: SoundClip[]
+}
+
+const mixed = (m: Mix | undefined): boolean => !!m && (!!m.musicGain || !!m.musicFadeIn || !!m.musicFadeOut || !!m.clips?.length)
+
 /** What a Cut is made of; the music by its file's size and time too, so a new mix at the same path is a new Cut. */
-export function cutKey(items: AssemblyItem[], music: string | null, musicIn = 0, fps = 30): string {
+export function cutKey(items: AssemblyItem[], music: string | null, musicIn = 0, fps = 30, mix?: Mix): string {
   return createHash('sha1')
-    .update(JSON.stringify([items.map(i => [basename(i.file), i.in, i.out, i.xfadeIn || 0]), music || '', musicStamp(music), ...(music && musicIn > 0 ? [musicIn] : []), ...(fps !== 30 ? [rateArg(fps)] : [])]))
+    .update(
+      JSON.stringify([
+        items.map(i => [basename(i.file), i.in, i.out, i.xfadeIn || 0]),
+        music || '',
+        musicStamp(music),
+        ...(music && musicIn > 0 ? [musicIn] : []),
+        ...(fps !== 30 ? [rateArg(fps)] : []),
+        // a Cut without sounds or levels keeps the key it had before they could be set
+        ...(mixed(mix) ? [{ ...mix, clips: mix!.clips?.map(c => ({ ...c, file: c.file, stamp: musicStamp(c.file) })) }] : [])
+      ])
+    )
     .digest('hex')
     .slice(0, 12)
+}
+
+/** An ease as an FFmpeg expression of u (0..1). */
+function easeExpr(e: string | undefined, u: string): string {
+  switch (e) {
+    case 'hold':
+      return '0'
+    case 'easeIn':
+      return `pow(${u},3)`
+    case 'easeOut':
+      return `(1-pow(1-${u},3))`
+    case 'easeInOut':
+      return `if(lt(${u},0.5),4*pow(${u},3),1-pow(2-2*${u},3)/2)`
+    default:
+      return u
+  }
+}
+
+/** A level in dB as FFmpeg's volume filter: a constant, or its keys eased frame by frame over the sound's own time. */
+export function volumeFilter(gain: Param | undefined): string {
+  if (gain === undefined || gain === 0) return ''
+  if (typeof gain === 'number') return `volume=${gain}dB`
+  const k = gain
+  const n = (x: number) => +x.toFixed(6)
+  let expr = String(n(k[k.length - 1].v))
+  for (let i = k.length - 1; i > 0; i--) {
+    const a = k[i - 1]
+    const b = k[i]
+    const u = `((t-${n(a.t)})/${n(b.t - a.t)})`
+    expr = `if(lt(t,${n(b.t)}),${n(a.v)}+${n(b.v - a.v)}*${easeExpr(a.ease, u)},${expr})`
+  }
+  expr = `if(lt(t,${n(k[0].t)}),${n(k[0].v)},${expr})`
+  return `volume=volume='pow(10,(${expr})/20)':eval=frame`
+}
+
+/** The filter that mixes the music and the sounds under a Cut `len` seconds long; the inputs from 1 on. */
+export function mixFilter(music: boolean, mix: Mix | undefined, len: number, fps: number): string {
+  const chains: string[] = []
+  const fmt = 'aformat=sample_rates=48000:channel_layouts=stereo'
+  const fades = (fi: number | undefined, fo: number | undefined, d: number) =>
+    [fi ? `afade=t=in:st=0:d=${fi.toFixed(3)}` : '', fo ? `afade=t=out:st=${Math.max(0, d - fo).toFixed(3)}:d=${fo.toFixed(3)}` : ''].filter(Boolean)
+  let i = 1
+  if (music) {
+    chains.push(`[${i}:a]${[fmt, volumeFilter(mix?.musicGain), ...fades(mix?.musicFadeIn, mix?.musicFadeOut, len)].filter(Boolean).join(',')}[s${i}]`)
+    i++
+  }
+  for (const c of mix?.clips ?? []) {
+    const at = c.start / fps
+    const d = c.out !== undefined ? c.out - (c.in ?? 0) : Math.max(0, len - at)
+    chains.push(
+      `[${i}:a]${[
+        `atrim=start=${(c.in ?? 0).toFixed(6)}${c.out !== undefined ? `:end=${c.out.toFixed(6)}` : ''}`,
+        'asetpts=PTS-STARTPTS',
+        fmt,
+        volumeFilter(c.gain),
+        ...fades(c.fadeIn, c.fadeOut, d),
+        at > 0 ? `adelay=delays=${Math.round(at * 1000)}:all=1` : ''
+      ]
+        .filter(Boolean)
+        .join(',')}[s${i}]`
+    )
+    i++
+  }
+  const n = i - 1
+  const ins = Array.from({ length: n }, (_, k) => `[s${k + 1}]`).join('')
+  return `${chains.join(';')};${ins}amix=inputs=${n}:normalize=0:duration=longest:dropout_transition=0,atrim=end=${len.toFixed(6)}[mix]`
 }
 
 export function musicStamp(music: string | null): string {
@@ -268,8 +377,8 @@ export interface Assembly {
 }
 
 /** A Cut from scene renders; the same items and music give the same file, made once. */
-export async function assemble(tools: Tools, partsDir: string, outDir: string, items: AssemblyItem[], music: string | null, musicIn = 0, fps = 30): Promise<Assembly> {
-  const key = cutKey(items, music, musicIn, fps)
+export async function assemble(tools: Tools, partsDir: string, outDir: string, items: AssemblyItem[], music: string | null, musicIn = 0, fps = 30, mix?: Mix): Promise<Assembly> {
+  const key = cutKey(items, music, musicIn, fps, mix)
   const out = join(outDir, `cut-${key}.mp4`)
   const { starts, frames } = layout(items)
   if (existsSync(out)) return { file: out, frames, starts, key, reused: true, parts: 0, reencoded: 0 }
@@ -285,17 +394,23 @@ export async function assemble(tools: Tools, partsDir: string, outDir: string, i
   }
   const list = out + '.txt'
   writeFileSync(list, parts.map(p => `file '${p.replace(/\\/g, '/').replace(/'/g, "'\\''")}'\n`).join(''))
-  const video = music ? out + '.v.mp4' : out + '.tmp.mp4'
+  const sound = !!music || !!mix?.clips?.length
+  const video = sound ? out + '.v.mp4' : out + '.tmp.mp4'
   try {
     await ff(tools, ['-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', '-movflags', '+faststart', video])
-    if (music) {
+    const len = frames / fps
+    if (music && !mixed(mix)) {
       // the score starts on frame 0 (from `musicIn` seconds into the song) and stops at the last frame; the video's bytes are copied untouched
-      await ff(tools, ['-i', video, ...(musicIn > 0 ? ['-ss', musicIn.toFixed(3)] : []), '-i', music, '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-t', (frames / fps).toFixed(6), '-movflags', '+faststart', out + '.tmp.mp4'])
+      await ff(tools, ['-i', video, ...(musicIn > 0 ? ['-ss', musicIn.toFixed(3)] : []), '-i', music, '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-t', len.toFixed(6), '-movflags', '+faststart', out + '.tmp.mp4'])
+    } else if (sound) {
+      // the music and the sounds under it, each at its place and level, mixed as they are (never made quieter to fit)
+      const ins = [...(music ? [...(musicIn > 0 ? ['-ss', musicIn.toFixed(3)] : []), '-i', music] : []), ...(mix?.clips ?? []).flatMap(c => ['-i', c.file])]
+      await ff(tools, ['-i', video, ...ins, '-filter_complex', mixFilter(!!music, mix, len, fps), '-map', '0:v', '-map', '[mix]', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-t', len.toFixed(6), '-movflags', '+faststart', out + '.tmp.mp4'])
     }
     renameSync(out + '.tmp.mp4', out)
   } finally {
     rmSync(list, { force: true })
-    if (music) rmSync(video, { force: true })
+    if (sound) rmSync(video, { force: true })
   }
   return { file: out, frames, starts, key, reused: false, parts: parts.length, reencoded: parts.filter(p => !p.includes('.gops')).length }
 }
@@ -304,6 +419,24 @@ export async function assemble(tools: Tools, partsDir: string, outDir: string, i
 export async function frameOf(tools: Tools, file: string, frame: number, out: string, fps = 30): Promise<string> {
   const g0 = Math.floor(frame / GOP) * GOP
   await ff(tools, ['-ss', (g0 / fps).toFixed(6), '-i', file, '-vf', `select=eq(n\\,${frame - g0})`, '-frames:v', '1', out])
+  return out
+}
+
+/** A still for Home's card: one frame of a file, 640 wide, as a JPEG (written beside, then moved in, so a reader never sees half of it). */
+export async function poster(tools: Tools, file: string, frame: number, out: string, fps = 30): Promise<string> {
+  const tmp = `${out}.${process.pid}.${Date.now()}.jpg`
+  try {
+    await ff(tools, ['-ss', (frame / fps).toFixed(6), '-i', file, '-frames:v', '1', '-vf', 'scale=640:-2', '-q:v', '4', tmp])
+    renameSync(tmp, out)
+  } finally {
+    rmSync(tmp, { force: true })
+  }
+  return out
+}
+
+/** A frame with a picture laid over it at its own size (what the person drew on it, transparent elsewhere), as a PNG. */
+export async function drawOver(tools: Tools, frame: string, over: string, out: string): Promise<string> {
+  await ff(tools, ['-i', frame, '-i', over, '-filter_complex', '[1:v][0:v]scale2ref[o][f];[f][o]overlay=format=auto', '-frames:v', '1', out])
   return out
 }
 
@@ -320,6 +453,32 @@ export async function contactSheet(tools: Tools, file: string, frames: number[],
     '-vf', `select=${pick},scale=${o.width & ~1}:-2,tile=${cols}x${rows}:padding=4:color=0x111111`,
     '-frames:v', '1', '-fps_mode', 'vfr', '-f', 'image2pipe', '-c:v', 'mjpeg', '-q:v', '3', '-'
   ])
+}
+
+/**
+ * A render's filmstrip, for the shot strips: every `every`th frame (at most four a second, at most 240 tiles) letterboxed
+ * into STRIP_W×STRIP_H tiles in one row of one JPEG. The strips draw from it instead of seeking the video, so an
+ * 80-shot Cut scrolls and zooms without a decoder per still.
+ */
+export async function filmstrip(tools: Tools, file: string, out: string, frames: number, fps: number): Promise<{ every: number; count: number }> {
+  const every = Math.max(1, Math.round(fps / 4), Math.ceil(frames / 240))
+  const count = Math.max(1, Math.ceil(Math.max(1, frames) / every))
+  const tmp = `${out}.part`
+  // a stopped run leaves no half-written picture behind
+  await ff(tools, [
+    '-i', file, '-an',
+    '-vf', `select=not(mod(n\\,${every})),scale=${STRIP_W}:${STRIP_H}:force_original_aspect_ratio=decrease,pad=${STRIP_W}:${STRIP_H}:(ow-iw)/2:(oh-ih)/2:color=black,tile=${count}x1`,
+    '-frames:v', '1', '-fps_mode', 'vfr', '-q:v', '5', '-f', 'image2', '-c:v', 'mjpeg', tmp
+  ]).catch(e => {
+    try {
+      rmSync(tmp, { force: true })
+    } catch {
+      /* a locked .part is left for next time: the FFmpeg error is the one to report */
+    }
+    throw e
+  })
+  renameSync(tmp, out)
+  return { every, count }
 }
 
 /** Loudness per frame (0..1) of a file's audio, for the music lane. */

@@ -74,7 +74,8 @@ function who() {
   return JSON.stringify({
     kind: process.env.STUDIO_AGENT_KIND || (s || process.env.CLAUDE_CODE_MESSAGING_SOCKET ? 'claude-code' : 'mcp'),
     name: NAME || undefined,
-    sessionId: (s && (s.sessionId || s.id)) || process.env.STUDIO_SESSION_ID || undefined,
+    // an agent Studio started (Codex, Claude Code) is known by the key Studio gave it, whatever session it reports
+    sessionId: process.env.STUDIO_SESSION_ID || (s && (s.sessionId || s.id)) || undefined,
     pid: (s && s.pid) || process.ppid,
     version: (s && s.version) || undefined,
     socket: process.env.CLAUDE_CODE_MESSAGING_SOCKET || undefined,

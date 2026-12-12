@@ -16,7 +16,7 @@ import { mkdirSync, rmSync, statSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { basename, extname, join } from 'node:path'
-import type { Agent } from '../../shared/studio'
+import { STUDIO_CLAUDE, type Agent } from '../../shared/studio'
 import { streamToFile } from '../hostFiles'
 import type { AgentReach, Image } from './production'
 import type { AgentInfo } from './server'
@@ -32,6 +32,9 @@ const TOOLS: Record<string, string> = {
   join: 'studio_join',
   notes: 'studio_notes',
   ack: 'studio_ack',
+  reply: 'studio_reply',
+  need: 'studio_need',
+  suggest: 'studio_suggest',
   status: 'studio_status',
   publish: 'studio_publish',
   find: 'studio_find',
@@ -40,7 +43,8 @@ const TOOLS: Record<string, string> = {
   board: 'studio_board',
   sources: 'studio_sources',
   transcript: 'studio_transcript',
-  frames: 'studio_frames'
+  frames: 'studio_frames',
+  rhythm: 'studio_rhythm'
 }
 
 /** What the relay needs of a dashboard connection (main's Connection). */
@@ -353,17 +357,19 @@ export interface CodexReach {
   poke(a: Agent, text: string): Promise<{ ok: boolean; why?: string }>
 }
 
-export function reachWith(local: AgentReach, relay: () => HermesRelay | null, codex: () => CodexReach | null = () => null): AgentReach {
+export function reachWith(local: AgentReach, relay: () => HermesRelay | null, codex: () => CodexReach | null = () => null, claude: () => CodexReach | null = () => null): AgentReach {
+  // Codex, or a Claude Code Studio started (known by the key it gave it): reached through the host that runs it
+  const started = (a: Agent) => (a.kind === 'codex' ? codex() : a.kind === 'claude-code' && a.sessionId?.startsWith(STUDIO_CLAUDE) ? claude() : null)
   return {
     capabilities(a) {
       if (a.kind === 'hermes') return relay()?.capabilities(a) ?? { live: false, why: 'it gets changes when it next checks' }
-      const c = a.kind === 'codex' ? codex() : null
+      const c = started(a)
       if (c) return c.capabilities(a)
       return local.capabilities(a)
     },
     poke(a, text) {
       if (a.kind === 'hermes') return relay()?.poke(a, text) ?? Promise.resolve({ ok: false, why: 'Studio is off' })
-      const c = a.kind === 'codex' ? codex() : null
+      const c = started(a)
       if (c) return c.poke(a, text)
       return local.poke(a, text)
     }

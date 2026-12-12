@@ -7,13 +7,13 @@ import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { execFileSync, spawn } from 'node:child_process'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { Production, type AgentReach, type SceneRenderer } from '../src/main/studio/production'
-import { StudioServer, STUDIO_TOOLS, type AgentInfo, type StudioHub } from '../src/main/studio/server'
+import { DATA_DIR, POSTER, Production, glanceOf, type AgentReach, type SceneRenderer } from '../src/main/studio/production'
+import { StudioServer, STUDIO_TOOLS, argsFromText, type AgentInfo, type StudioHub } from '../src/main/studio/server'
 import { HermesRelay, capped, forRemote, reachWith, remoteMessage, type HermesLink, type StudioCall } from '../src/main/studio/hermes'
 import { KIT_FILE } from '../src/main/studio/kit'
 import { listSources, readCopies, unusedRanges } from '../src/main/studio/sources'
 import { cutKey } from '../src/main/studio/media'
-import { describeAnchor, studioFileUrl, type Agent } from '../src/shared/studio'
+import { STRIP_H, STRIP_W, describeAnchor, passAfter, passBefore, stripOf, studioFileUrl, type Agent } from '../src/shared/studio'
 
 const PNG = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000', 'hex')
 
@@ -154,6 +154,109 @@ describe('changes are collected and sent together', () => {
     expect(pokes.at(-1)?.agent).toBe(next.id)
   })
 
+  it('never re-sends to an agent no poke reaches, so Activity is not flooded', async () => {
+    const { p, pokes, live } = production()
+    const a = p.join({ kind: 'mcp', name: 'Desktop chat' })
+    live.set(a.id, false)
+    await p.addChange({ where: 'stage', t: 1, text: 'Brighter', now: true, to: a.id })
+    const note = p.view('', null).notes[0]
+    note.created -= 600_000
+    const logged = p.view('', null).log.length
+    for (let i = 0; i < 5; i++) await p.repoke()
+    expect(pokes).toHaveLength(0)
+    expect(p.view('', null).log.length).toBe(logged)
+  })
+
+  it('moves an open note to another agent, which opens it afresh', async () => {
+    const { p, pokes, live } = production()
+    const chat = p.join({ kind: 'mcp', name: 'Desktop chat' })
+    live.set(chat.id, false)
+    const bot = p.join({ kind: 'claude-code', sessionId: 'abcdef123456', name: 'Claude' })
+    await p.addChange({ where: 'stage', t: 1, text: 'Brighter', now: true, to: chat.id })
+    p.openNotes(chat.id)
+    p.reassign('N-1', bot.id)
+    await settle()
+    expect(pokes.at(-1)?.agent).toBe(bot.id)
+    expect(p.openNotes(chat.id).notes).toHaveLength(0)
+    const mine = p.openNotes(bot.id).notes
+    expect(mine.map(n => n.id)).toEqual(['N-1'])
+  })
+})
+
+describe('notes are threads the person and the agent both answer in Studio', () => {
+  it('keeps an agent question on the note, open, and the person answer reaches the agent at once', async () => {
+    const { p, pokes } = production()
+    const a = p.join({ kind: 'claude-code', sessionId: 'abcdef123456', name: 'Claude' })
+    await p.addChange({ where: 'stage', t: 1, text: 'The clip holds too long', now: true, to: a.id })
+    expect(p.say(a.id, 'N-1', 'Trim it to the beat at 2.4 s, or cut it out?')).not.toBeNull()
+    const n = p.view('', null).notes[0]
+    expect(n.status).toBe('opened')
+    expect(n.thread).toEqual([{ by: a.id, text: 'Trim it to the beat at 2.4 s, or cut it out?', t: expect.any(Number) }])
+    await p.answerNote('N-1', 'Trim it to the beat')
+    expect(pokes.at(-1)!.text).toContain('Eric answered on N-1')
+    expect(pokes.at(-1)!.text).toContain('"Trim it to the beat"')
+    const open = p.openNotes(a.id).notes[0]
+    expect(open.thread).toEqual([
+      { by: 'you', text: 'Trim it to the beat at 2.4 s, or cut it out?' },
+      { by: 'Eric', text: 'Trim it to the beat' }
+    ])
+  })
+
+  it('opens a closed note again when the person answers it, and the closing line stays on the thread', async () => {
+    const { p, pokes } = production()
+    const a = p.join({ kind: 'claude-code', sessionId: 'abcdef123456', name: 'Claude' })
+    await p.addChange({ where: 'stage', t: 1, text: 'Warmer', now: true, to: a.id })
+    p.openNotes(a.id)
+    await p.ack(a.id, 'N-1', 'Warmed the grade by 300 K')
+    expect(p.openNotes(a.id).notes).toHaveLength(0)
+    await p.answerNote('N-1', 'Too orange now')
+    const n = p.view('', null).notes[0]
+    expect(n.status).toBe('sent')
+    expect(n.thread!.map(x => [x.by, x.text, x.done ?? false])).toEqual([
+      [a.id, 'Warmed the grade by 300 K', true],
+      ['you', 'Too orange now', false]
+    ])
+    expect(pokes.at(-1)!.agent).toBe(a.id)
+    expect(p.openNotes(a.id).notes.map(x => x.id)).toEqual(['N-1'])
+  })
+
+  it('lets an agent start a thread on the whole film, which waits on nobody until the person answers', async () => {
+    const { p, pokes } = production()
+    const a = p.join({ kind: 'claude-code', sessionId: 'abcdef123456', name: 'Claude' })
+    const n = p.say(a.id, undefined, 'The cut runs 2:14; want me to bring it under 2:00?')!
+    expect(n).toMatchObject({ by: a.id, to: a.id, status: 'done', film: true })
+    expect(p.openNotes(a.id).notes).toHaveLength(0)
+    await p.answerNote(n.id, 'Yes, lose the second market shot')
+    expect(pokes).toHaveLength(1)
+    expect(p.openNotes(a.id).notes[0]).toMatchObject({ id: n.id, started_by: 'you', whole_film: true })
+  })
+
+  it('refuses an answer on a note that is not the agent own', async () => {
+    const { p } = production()
+    const a = p.join({ kind: 'claude-code', sessionId: 'abcdef123456', name: 'Claude' })
+    const b = p.join({ kind: 'claude-code', sessionId: '99999999ffff', name: 'Other' })
+    await p.addChange({ where: 'stage', t: 1, text: 'Warmer', now: true, to: a.id })
+    expect(p.say(b.id, 'N-1', 'mine now')).toBeNull()
+    expect(p.say(a.id, undefined, '   ')).toBeNull()
+  })
+
+  it('moves the Stage off a scene the plan dropped, and keeps a scene shown before it is added', () => {
+    const { p } = production()
+    p.setPlanFrom({ page: 'http://127.0.0.1:5173/', scenes: [{ id: 'clip2_1_prob4' }] }, { files: true, by: 'Tester' })
+    expect(p.view('', null).stageScene).toBe('clip2_1_prob4')
+    // an agent renames its scenes: the Stage follows the plan rather than a scene nothing lists
+    p.setPlanFrom({ page: 'http://127.0.0.1:5173/', scenes: [{ id: 'c01' }, { id: 'c02' }] }, { files: true, by: 'Tester' })
+    expect(p.view('', null).stageScene).toBe('c01')
+    // an empty plan on the way doesn't make the scene it dropped look like one shown ahead of its plan
+    p.setPlanFrom({ page: 'http://127.0.0.1:5173/', scenes: [] }, { files: true, by: 'Tester' })
+    p.setPlanFrom({ page: 'http://127.0.0.1:5173/', scenes: [{ id: 'c02' }] }, { files: true, by: 'Tester' })
+    expect(p.view('', null).stageScene).toBe('c02')
+    // a scene shown on the Stage before it is in the plan stays while the plan changes around it
+    p.setStage({ scene: 'draft' })
+    p.setPlanFrom({ page: 'http://127.0.0.1:5173/', scenes: [{ id: 'c01' }, { id: 'c03' }] }, { files: true, by: 'Tester' })
+    expect(p.view('', null).stageScene).toBe('draft')
+  })
+
   it('closes a note once and answers with the frames as they look now', async () => {
     const { p } = production()
     p.setStage({ scene: 'intro', dur: 5 })
@@ -189,6 +292,223 @@ const hasFfmpeg = (() => {
     return false
   }
 })()
+
+describe('an agent suggests on the picture, and the person decides', () => {
+  it.skipIf(!hasFfmpeg)('points at a frame in blue, tries a plan change with a pass before it, and keeps it or undoes it', async () => {
+    const folder = tmp()
+    const { p, pokes } = production(folder, { tools: true })
+    for (const [f, c] of [['a.mp4', 'red'], ['b.mp4', 'blue']]) execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', `color=c=${c}:s=320x180:r=30`, '-t', '1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(folder, f)])
+    p.setPlan({ page: null, scenes: [{ id: 'a', file: 'a.mp4' }, { id: 'b', file: 'b.mp4' }], music: null })
+    const ready = async (n: number) => {
+      for (let i = 0; i < 300 && p.view('', null).cuts.working?.items.length !== n; i++) await new Promise(r => setTimeout(r, 100))
+    }
+    await ready(2)
+    const nahida = p.join({ kind: 'hermes', name: 'Nahida', profile: 'nahida' })
+    // a box on the frame half a second in, and a plan change Studio checks before it waits
+    const s1 = await p.suggest(nahida.id, { text: 'The red shot holds too long: take the blue one out?', at_s: 0.5, box: [0.25, 0.25, 0.5, 0.5], plan: { remove: ['b'] } }, { files: false })
+    expect(s1).toMatchObject({ by: nahida.id, to: nahida.id, status: 'done', cut: 'working', cutFrames: [15, 15], suggest: { state: 'open' } })
+    expect(s1.mark).toMatchObject({ tool: 'region', w: 1920, h: 1080, pts: [[480, 270], [1440, 810]] })
+    expect(describeAnchor(s1)).toContain('the region 960×540 at 480,270 on the frame at 0.50 s')
+    expect(s1.frame).toBeTruthy()
+    expect(p.view('', null).changes).toHaveLength(0)
+    expect(pokes).toHaveLength(0)
+    // nothing changes until the person tries it
+    expect(p.plan().scenes.map(x => x.id)).toEqual(['a', 'b'])
+    await expect(p.suggest(nahida.id, { text: 'x', plan: { remove: ['nope'] } }, { files: false })).rejects.toThrow()
+    await expect(p.suggest(nahida.id, { text: 'x', plan: { scenes: [] } }, { files: false })).rejects.toThrow(/only, not scenes/)
+    await expect(p.suggest(nahida.id, { text: 'x', plan: { scenes: [], remove: ['b'] } }, { files: false })).rejects.toThrow(/only, not scenes/)
+    await expect(p.suggest(nahida.id, { text: 'x', plan: {} }, { files: false })).rejects.toThrow(/changes nothing/)
+    await expect(p.suggest(nahida.id, { text: 'x', at_s: 0.5, point: [2, 0] }, { files: false })).rejects.toThrow(/fraction/)
+    await expect(p.suggest(nahida.id, { text: 'x', at_s: 0.2, to_s: 0.8, point: [0.5, 0.5] }, { files: false })).rejects.toThrow(/one frame/)
+    await expect(p.suggest(nahida.id, { text: 'x', at_s: 0.8, to_s: 0.2 }, { files: false })).rejects.toThrow(/after at_s/)
+    await expect(p.suggest(nahida.id, { text: ' ' }, { files: false })).rejects.toThrow(/text/)
+
+    p.trySuggestion(s1.id)
+    expect(p.plan().scenes.map(x => x.id)).toEqual(['a'])
+    const before = passBefore(p.view('', null).passes, s1.id)
+    expect(before?.items.map(x => x.id)).toEqual(['a', 'b'])
+    await ready(1)
+    // Undo puts the plan back as it was
+    await p.dismissSuggestion(s1.id)
+    expect(p.plan().scenes.map(x => x.id)).toEqual(['a', 'b'])
+    expect(p.view('', null).notes.find(n => n.id === s1.id)?.suggest?.state).toBe('dismissed')
+    expect(() => p.keepSuggestion(s1.id)).toThrow(/already decided/)
+    await ready(2)
+
+    // one kept without trying first is made, and the agent hears what was decided
+    const s2 = await p.suggest(nahida.id, { text: 'Crossfade into blue', at_s: 0.9, to_s: 1.5, plan: { edit: [{ id: 'b', xfade_s: 0.2 }] } }, { files: false })
+    expect(s2.cutFrames).toEqual([27, 45])
+    expect(s2.mark).toBeUndefined()
+    p.keepSuggestion(s2.id)
+    expect(p.plan().scenes.find(x => x.id === 'b')?.xfadeIn).toBeTruthy()
+    const notes = p.openNotes(nahida.id)
+    expect(notes.suggestion_decisions).toEqual([
+      { id: s2.id, text: 'Crossfade into blue', decision: 'kept' },
+      { id: s1.id, text: 'The red shot holds too long: take the blue one out?', decision: 'dismissed' }
+    ])
+    expect(p.openNotes(nahida.id).suggestion_decisions).toBeUndefined()
+  }, 60_000)
+
+  it('refuses to try one made on a plan that changed since, and sends what the person says when they dismiss it', async () => {
+    const folder = tmp()
+    const { p, pokes } = production(folder)
+    writeFileSync(join(folder, 'a.mp4'), 'x')
+    writeFileSync(join(folder, 'b.mp4'), 'x')
+    p.setPlan({ page: null, scenes: [{ id: 'a', file: 'a.mp4' }, { id: 'b', file: 'b.mp4' }], music: null })
+    const nahida = p.join({ kind: 'hermes', name: 'Nahida', profile: 'nahida' })
+    const s1 = await p.suggest(nahida.id, { text: 'Drop the second shot', plan: { remove: ['b'] } }, { files: false })
+    expect(s1).toMatchObject({ film: true, suggest: { state: 'open' } })
+    p.setPlanFrom({ edit: [{ id: 'a', in_s: 0.1 }] }, { files: false, by: 'Eric' })
+    expect(() => p.trySuggestion(s1.id)).toThrow(/plan changed since/)
+    await p.dismissSuggestion(s1.id, 'Keep both, just shorter')
+    const n = p.view('', null).notes.find(x => x.id === s1.id)!
+    expect(n.suggest?.state).toBe('dismissed')
+    expect(n.thread?.at(-1)).toMatchObject({ by: 'you', text: 'Keep both, just shorter' })
+    expect(pokes.at(-1)?.text).toContain('Keep both, just shorter')
+    // a note with no plan change only points, and can't be tried
+    const s2 = await p.suggest(nahida.id, { text: 'The end card could breathe' }, { files: false })
+    expect(() => p.trySuggestion(s2.id)).toThrow(/not waiting to be tried/)
+  })
+
+  it('tries a local agent’s suggestion that names a file here, and keeps nothing when the plan moved after the try', async () => {
+    const folder = tmp()
+    const { p } = production(folder)
+    for (const f of ['a.mp4', 'b.mp4', 'a2.mp4']) writeFileSync(join(folder, f), f)
+    p.setPlan({ page: null, scenes: [{ id: 'a', file: 'a.mp4' }, { id: 'b', file: 'b.mp4' }], music: null })
+    const claude = p.join({ kind: 'claude-code', name: 'Claude' })
+    const hermes = p.join({ kind: 'hermes', name: 'Nahida', profile: 'nahida' })
+    // a bot elsewhere can't name a file on this computer; an agent here can, and the person can try it
+    await expect(p.suggest(hermes.id, { text: 'x', plan: { edit: [{ id: 'a', file: 'a2.mp4' }] } }, { files: false })).rejects.toThrow()
+    const s1 = await p.suggest(claude.id, { text: 'The second take of the opening is warmer', plan: { edit: [{ id: 'a', file: 'a2.mp4' }] } }, { files: true })
+    p.trySuggestion(s1.id)
+    expect(p.plan().scenes[0].file).toBe('a2.mp4')
+    expect(p.view('', null).notes.find(n => n.id === s1.id)?.suggest?.stale).toBeUndefined()
+    // something else changes the plan before Keep: the agent isn't told its change stands
+    p.setPlanFrom({ edit: [{ id: 'b', in_s: 0.1 }] }, { files: false, by: 'Eric' })
+    expect(() => p.keepSuggestion(s1.id)).toThrow(/plan changed since you tried/)
+    expect(p.view('', null).notes.find(n => n.id === s1.id)?.suggest).toMatchObject({ state: 'trying', stale: true })
+    // Dismiss still decides it: the plan stands as it is, and the agent hears its change may still be there
+    await p.dismissSuggestion(s1.id)
+    expect(p.plan().scenes.map(x => x.file)).toEqual(['a2.mp4', 'b.mp4'])
+    expect(p.openNotes(claude.id).suggestion_decisions).toEqual([{ id: s1.id, text: 'The second take of the opening is warmer', decision: 'dismissed', still_in_plan: expect.stringContaining('not taken back out') }])
+    // a try the plan refuses (its file went) changes nothing and stays to be decided
+    const s2 = await p.suggest(claude.id, { text: 'Use the old take', plan: { edit: [{ id: 'b', file: 'a.mp4' }] } }, { files: true })
+    rmSync(join(folder, 'a.mp4'))
+    expect(() => p.trySuggestion(s2.id)).toThrow()
+    expect(p.plan().scenes[1].file).toBe('b.mp4')
+    expect(p.view('', null).notes.find(n => n.id === s2.id)?.suggest?.state).toBe('open')
+  })
+})
+
+describe('the person adds what they made elsewhere', () => {
+  it('puts a dropped file on the shelf as theirs, approved, and refuses what isn’t a still, clip or sound', async () => {
+    const folder = tmp()
+    const { p } = production(folder)
+    const out = tmp()
+    writeFileSync(join(out, 'lantern_sky-final.png'), 'png')
+    writeFileSync(join(out, 'notes.txt'), 'x')
+    const e = await p.addOwn(join(out, 'lantern_sky-final.png'))
+    expect(e).toMatchObject({ slot: 'lantern sky final', title: 'lantern sky final', by: 'Eric', mine: true, approved: true, version: 1 })
+    // copied into the production: the file elsewhere can go
+    expect(e.file.startsWith(join(folder, '.conduit-studio'))).toBe(true)
+    rmSync(join(out, 'lantern_sky-final.png'))
+    expect(existsSync(e.file)).toBe(true)
+    await expect(p.addOwn(join(out, 'notes.txt'))).rejects.toThrow(/stills, clips and sounds/)
+    await expect(p.addOwn(e.file)).rejects.toThrow(/already Studio/)
+    // a pasted picture is written, added and the scratch copy removed
+    const pasted = await p.addOwnBytes('image.png', new Uint8Array([1, 2, 3]))
+    expect(pasted).toMatchObject({ mine: true, approved: true, kind: 'png', bytes: 3 })
+  })
+
+  it('fills what an agent needs with the person’s file, and tells the agent at once and in its notes', async () => {
+    const folder = tmp()
+    const { p, pokes } = production(folder)
+    const nahida = p.join({ kind: 'hermes', name: 'Nahida', profile: 'nahida' })
+    expect(() => p.need(nahida.id, { slot: 'Lantern sky' })).toThrow(/prompt/)
+    expect(() => p.need(nahida.id, { slot: 'Lantern sky', prompt: 'x', kind: 'gif' })).toThrow(/kind/)
+    const n = p.need(nahida.id, { slot: 'Lantern sky', prompt: 'A night sky full of paper lanterns, warm, soft focus', shape: '16:9' })
+    // asking again for the slot updates the open ask
+    const again = p.need(nahida.id, { slot: 'Lantern sky', prompt: 'A night sky full of paper lanterns, drifting up', kind: 'video', seconds: 4 })
+    expect(again.id).toBe(n.id)
+    expect(p.view('', null).needs).toEqual([expect.objectContaining({ slot: 'Lantern sky', kind: 'video', seconds: 4, prompt: 'A night sky full of paper lanterns, drifting up', by: nahida.id })])
+    expect(again.shape).toBeUndefined()
+    // another agent asking for the same slot shares the ask, and hears its answer too
+    const furina = p.join({ kind: 'hermes', name: 'Furina', profile: 'furina' })
+    expect(p.need(furina.id, { slot: 'Lantern sky', prompt: 'Lanterns over the river' }).id).toBe(n.id)
+    expect(p.view('', null).needs).toHaveLength(1)
+    const out = tmp()
+    writeFileSync(join(out, 'gen_0042.mp4'), 'clip')
+    // a file of another kind doesn't fill it
+    writeFileSync(join(out, 'song.mp3'), 'sound')
+    await expect(p.addOwn(join(out, 'song.mp3'), { need: n.id })).rejects.toThrow(/needs a clip/)
+    expect(p.view('', null).needs[0].filled).toBeUndefined()
+    const e = await p.addOwn(join(out, 'gen_0042.mp4'), { need: n.id })
+    expect(e).toMatchObject({ slot: 'Lantern sky', title: 'Lantern sky', mine: true, approved: true })
+    expect(p.view('', null).needs[0]).toMatchObject({ filled: e.id, by: nahida.id, also: [furina.id] })
+    expect(pokes.slice(-2).map(x => x.agent).sort()).toEqual([nahida.id, furina.id].sort())
+    expect(p.openNotes(furina.id).needs_answered).toEqual([{ slot: 'Lantern sky', answer: 'Eric gave it: shelf version 1, approved' }])
+    expect(p.openNotes(nahida.id).needs_answered).toEqual([{ slot: 'Lantern sky', answer: 'Eric gave it: shelf version 1, approved' }])
+    expect(p.openNotes(nahida.id).needs_answered).toBeUndefined()
+    await expect(p.addOwn(join(out, 'gen_0042.mp4'), { need: n.id })).rejects.toThrow(/no longer needed/)
+    // one the person says isn't needed is answered so
+    const card = p.need(nahida.id, { slot: 'End card', prompt: 'Conduit logo on black' })
+    p.dropNeed(card.id)
+    expect(p.openNotes(nahida.id).needs_answered).toEqual([{ slot: 'End card', answer: 'not needed' }])
+  })
+
+  it('adds what lands in the Inbox folder once it stops changing, and moves it to Added', async () => {
+    const folder = tmp()
+    const { p } = production(folder)
+    const inbox = p.inbox()
+    writeFileSync(join(inbox, 'storyboard 3.jpg'), 'jpg')
+    writeFileSync(join(inbox, 'readme.txt'), 'x')
+    const old = new Date(Date.now() - 10_000)
+    utimesSync(join(inbox, 'storyboard 3.jpg'), old, old)
+    p.importInbox()
+    for (let i = 0; i < 50 && !existsSync(join(inbox, 'Added', 'storyboard 3.jpg')); i++) await new Promise(r => setTimeout(r, 20))
+    expect(p.view('', null).shelf).toEqual([expect.objectContaining({ title: 'storyboard 3', mine: true })])
+    expect(readdirSync(inbox).sort()).toEqual(['Added', 'readme.txt'])
+    // its clips aren't footage of the film
+    writeFileSync(join(inbox, 'take.mp4'), 'x')
+    p.rescan()
+    expect(p.view('', null).sources.map(s => s.file)).not.toContain('Inbox/take.mp4')
+  })
+
+  it('leaves a file the shelf refused in the Inbox, and tries it again only once it changes', async () => {
+    const folder = tmp()
+    const { p } = production(folder)
+    const inbox = p.inbox()
+    const f = join(inbox, 'huge.mp4')
+    writeFileSync(f, 'x')
+    const old = new Date(Date.now() - 10_000)
+    utimesSync(f, old, old)
+    const add = vi.spyOn(p, 'addOwn').mockRejectedValue(new Error('That file is too large for the shelf.'))
+    const said = () => p.view('', null).log.filter(l => l.m.includes("couldn't add huge.mp4"))
+    p.importInbox()
+    for (let i = 0; i < 50 && !said().length; i++) await new Promise(r => setTimeout(r, 20))
+    p.importInbox()
+    p.importInbox()
+    await new Promise(r => setTimeout(r, 30))
+    expect(add).toHaveBeenCalledTimes(1)
+    expect(said()).toHaveLength(1)
+    expect(existsSync(f)).toBe(true)
+    // the person replaced it: tried again
+    const older = new Date(Date.now() - 5_000)
+    utimesSync(f, older, older)
+    p.importInbox()
+    expect(add).toHaveBeenCalledTimes(2)
+    await new Promise(r => setTimeout(r, 30))
+    // a file another app held for a moment is tried again on the next scan
+    const busy = Object.assign(new Error('resource busy or locked'), { code: 'EBUSY' })
+    const oldest = new Date(Date.now() - 8_000)
+    utimesSync(f, oldest, oldest)
+    add.mockRejectedValue(busy)
+    p.importInbox()
+    await new Promise(r => setTimeout(r, 30))
+    p.importInbox()
+    expect(add).toHaveBeenCalledTimes(4)
+  })
+})
 
 describe('clip scenes', () => {
   it('adds clips in order with ids from their names, and music', () => {
@@ -272,6 +592,307 @@ describe('clip scenes', () => {
     expect(n.scene_ranges[1].clip_from_s).toBe(+(n.scene_ranges[1].from_frame / 30).toFixed(3))
   }, 30_000)
 
+  it.skipIf(!hasFfmpeg)('gives Home a poster from the middle of the first shot and a glance at what the production holds', async () => {
+    const folder = tmp()
+    const { p } = production(folder, { tools: true })
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=320x180:r=30', '-t', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(folder, 'a.mp4')])
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=320x180:r=30', '-t', '1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(folder, 'b.mp4')])
+    expect(glanceOf(folder)).toBeNull()
+    p.setPlan({ page: null, scenes: [{ id: 'a', file: 'a.mp4' }, { id: 'b', file: 'b.mp4' }], music: null })
+    const pic = join(folder, DATA_DIR, POSTER)
+    for (let i = 0; i < 200 && !(p.view('', null).cuts.working?.items.length === 2 && existsSync(pic)); i++) await new Promise(r => setTimeout(r, 100))
+    // 640 wide, and red: the first shot's middle, not the blue second shot
+    expect(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', pic], { encoding: 'utf8' }).trim()).toBe('640,360')
+    const px = execFileSync('ffmpeg', ['-v', 'error', '-i', pic, '-vf', 'format=rgb24,crop=1:1:320:180', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'])
+    expect(px[0]).toBeGreaterThan(180)
+    expect(px[2]).toBeLessThan(80)
+    await p.addChange({ where: 'cut', cut: 'working', range: [10, 20], text: 'Warmer' })
+    await new Promise(r => setTimeout(r, 80))
+    const g = glanceOf(folder)!
+    expect(g).toMatchObject({ shots: 2, approved: 0, drafts: 1, passes: 0 })
+    expect(g.seconds).toBeCloseTo(3, 1)
+    expect(g.poster).toBe(statSync(pic).mtimeMs)
+  }, 40_000)
+
+  it.skipIf(!hasFfmpeg)('makes each render a filmstrip the strips draw from, and the approved cut from the working one in one step', async () => {
+    const folder = tmp()
+    const { p } = production(folder, { tools: true })
+    // 2 s at 30 fps: a tile every 8 frames (about four a second)
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=s=320x180:r=30', '-t', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(folder, 'a.mp4')])
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=320x180:r=30', '-t', '1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(folder, 'b.mp4')])
+    p.setPlan({ page: null, scenes: [{ id: 'a', file: 'a.mp4' }, { id: 'b', file: 'b.mp4' }], music: null })
+    const stripped = () => Object.values(p.view('', null).scenes).filter(sc => sc.renders.at(-1)?.strip).length
+    for (let i = 0; i < 200 && !(stripped() === 2 && p.view('', null).cuts.working?.items.length === 2); i++) await new Promise(r => setTimeout(r, 100))
+    const a = p.view('', null).scenes.a.renders.at(-1)!
+    expect(a.strip).toEqual({ every: 8, count: 8 })
+    expect(existsSync(stripOf(a.file))).toBe(true)
+    // one row of 128×72 tiles
+    const probe = execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', stripOf(a.file)]).toString().trim()
+    expect(probe).toBe(`${8 * STRIP_W},${STRIP_H}`)
+    // Approve cut approves every shot as the window shows the Working Cut, once: a newer one made while the person
+    // watched (here, a only) waits behind Load, and approving what they watched approves both shots they saw
+    const seen = p.view('', null).cuts.working!
+    p.setPlan({ page: null, scenes: [{ id: 'a', file: 'a.mp4' }], music: null })
+    for (let i = 0; i < 200 && p.view('', null).cuts.working?.items.length !== 1; i++) await new Promise(r => setTimeout(r, 100))
+    expect(p.approveCut(seen.key)).toBe(2)
+    const v = p.view('', null)
+    expect(seen.items.every(it => v.scenes[it.id].approved === it.hash)).toBe(true)
+    expect(p.approveCut()).toBe(0)
+    // a cut the window names that Studio no longer keeps is refused, never swapped for the newer one
+    expect(() => p.approveCut('0123456789ab')).toThrow(/gone/)
+    // and the shots a kept cut shows stay when newer renders of them push past the last four
+    const sc = (p as any).s.scenes.b
+    const held = seen.items.find(it => it.id === 'b')!.hash
+    sc.approved = null
+    sc.renders = [sc.renders.find((r: any) => r.hash === held), ...[1, 2, 3, 4].map(n => ({ ...sc.renders[0], hash: `newer${n}`, file: join(folder, `newer${n}.mp4`) }))]
+    ;(p as any).prune(sc)
+    expect(sc.renders.some((r: any) => r.hash === held)).toBe(true)
+  }, 40_000)
+
+  it.skipIf(!hasFfmpeg)('names the sounds a range of the sound lane covers, placed as the Cut plays them', async () => {
+    const folder = tmp()
+    const { p } = production(folder, { tools: true })
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=black:s=320x180:r=30', '-t', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(folder, 'a.mp4')])
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=320x180:r=30', '-t', '1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(folder, 'b.mp4')])
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=f=440:d=0.5', '-y', join(folder, 'door.wav')])
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'anoisesrc=d=3:a=0.05', '-y', join(folder, 'room.wav')])
+    p.setPlan({ page: null, scenes: [{ id: 'a', file: 'a.mp4' }, { id: 'b', file: 'b.mp4' }], music: null, audio: [{ id: 'room', file: 'room.wav' }, { id: 'door', file: 'door.wav', scene: 'b', at: 0.2 }] })
+    for (let i = 0; i < 300 && !(p.view('', null).cuts.working?.items.length === 2 && p.view('', null).cuts.working?.file); i++) await new Promise(r => setTimeout(r, 100))
+    await p.probeSources()
+    const w = p.view('', null).cuts.working!
+    const b0 = w.starts![1]
+    // a range late in shot b: the room tone has ended (3 s into a 3 s Cut), the door plays from b's start + 0.2 s
+    const at = b0 + 9
+    const ch = await p.addChange({ where: 'cut', cut: 'working', cutKey: w.key, range: [at, at + 3], track: 'sound', kind: 'change', text: 'softer door' })
+    expect(ch.track).toBe('sound')
+    expect(ch.sounds).toEqual([
+      { id: 'room', file: 'room.wav', from_s: 0, to_s: 3 },
+      { id: 'door', file: 'door.wav', from_s: +((b0 + 6) / 30).toFixed(3), to_s: +((b0 + 21) / 30).toFixed(3) }
+    ])
+    expect(describeAnchor(ch)).toContain('the sounds room, door at')
+    const a = p.join({ kind: 'mcp', name: 'Tester' })
+    await p.addChange({ where: 'cut', cut: 'working', cutKey: w.key, range: [0, 3], track: 'sound', kind: 'change', text: 'quieter room', now: true, to: a.id })
+    const n = p.openNotes(a.id).notes[0] as Record<string, any>
+    expect(n.sounds).toEqual([{ id: 'room', file: 'room.wav', from_s: 0, to_s: 3 }])
+  }, 40_000)
+
+  it.skipIf(!hasFfmpeg)('anchors a mark, a join and a whole-film note to the Working Cut the window shows, and draws the mark on its frame', async () => {
+    const folder = tmp()
+    const { p } = production(folder, { tools: true })
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=black:s=320x180:r=30', '-t', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(folder, 'a.mp4')])
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=320x180:r=30', '-t', '1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(folder, 'b.mp4')])
+    p.setPlan({ page: null, scenes: [{ id: 'a', file: 'a.mp4' }, { id: 'b', file: 'b.mp4' }], music: null })
+    for (let i = 0; i < 300 && p.view('', null).cuts.working?.items.length !== 2; i++) await new Promise(r => setTimeout(r, 100))
+    const first = p.view('', null).cuts.working!
+    // what the window draws, at the Cut's own size: transparent, but for a gold box where the person marked
+    const [W, H] = execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', first.file!]).toString().trim().split(',').map(Number)
+    const k = W / 320
+    const over = join(folder, 'over.png')
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', `color=c=0xe0ab47:s=${40 * k}x${40 * k},format=rgba,pad=${W}:${H}:${100 * k}:${50 * k}:color=black@0`, '-frames:v', '1', '-y', over])
+    const mark = { tool: 'region' as const, pts: [[100 * k, 50 * k], [140 * k, 90 * k]], w: W, h: H }
+    const ch = await p.addChange({ where: 'cut', cut: 'working', cutKey: first.key, frame: 10, kind: 'change', text: 'brighter here', mark, overlay: readFileSync(over).toString('base64') })
+    expect(ch.mark).toEqual(mark)
+    expect(ch.cutFrames).toEqual([10, 10])
+    expect(describeAnchor(ch)).toContain(`the region ${40 * k}×${40 * k} at ${100 * k},${50 * k} on the frame at 0.33 s`)
+    const px = (file: string, x: number, y: number) => [...execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-vf', `crop=1:1:${x}:${y}`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'])]
+    const gold = px(ch.frame!, 120 * k, 70 * k)
+    expect(Math.abs(gold[0] - 0xe0) + Math.abs(gold[1] - 0xab) + Math.abs(gold[2] - 0x47)).toBeLessThan(30)
+    expect(px(ch.frame!, 10, 10).every(c => c < 30)).toBe(true)
+    // a mark the window can't describe is left out, and a picture that isn't a PNG leaves the frame as it was
+    const bad = await p.addChange({ where: 'cut', cut: 'working', frame: 12, kind: 'change', text: 'x', mark: { tool: 'lasso', pts: [[1, 1]], w: W, h: H }, overlay: 'bm90IGEgcG5n' })
+    expect(bad.mark).toBeUndefined()
+    expect(px(bad.frame!, 120 * k, 70 * k).every(c => c < 30)).toBe(true)
+    // a join: a few frames either side of where the shot after it starts, both shots named
+    const j = await p.addChange({ where: 'cut', cut: 'working', join: 1, kind: 'change', text: 'crossfade here' })
+    expect(j.join).toEqual(['a', 'b'])
+    expect(j.cutFrames).toEqual([57, 63])
+    expect(j.sceneParts!.map(x => x.scene)).toEqual(['a', 'b'])
+    expect(describeAnchor(j)).toMatch(/^the join from a into b, /)
+    // the whole film
+    const f = await p.addChange({ where: 'film', kind: 'change', text: 'warmer overall' })
+    expect(f).toMatchObject({ film: true, cut: 'working', cutKey: first.key })
+    expect(describeAnchor(f)).toBe('the whole film (the Working Cut)')
+    // a newer Working Cut (the shots swapped) doesn't move what the person saw on the one still shown
+    p.setPlan({ page: null, scenes: [{ id: 'b', file: 'b.mp4' }, { id: 'a', file: 'a.mp4' }], music: null })
+    for (let i = 0; i < 300 && p.view('', null).cuts.working?.items[0]?.id !== 'b'; i++) await new Promise(r => setTimeout(r, 100))
+    const seen = await p.addChange({ where: 'cut', cut: 'working', cutKey: first.key, frame: 70, kind: 'change', text: 'on the blue' })
+    expect(seen.cutKey).toBe(first.key)
+    expect(seen.sceneParts).toEqual([expect.objectContaining({ scene: 'b', from_frame: 10, to_frame: 10 })])
+    const now = await p.addChange({ where: 'cut', cut: 'working', frame: 70, kind: 'change', text: 'on the newest' })
+    expect(now.sceneParts![0].scene).toBe('a')
+  }, 60_000)
+
+  it.skipIf(!hasFfmpeg)('keeps the cut a batch was sent on and the cut once the agent closed it, as passes to compare', async () => {
+    const folder = tmp()
+    const { p } = production(folder, { tools: true })
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=s=320x180:r=24', '-t', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(folder, 'a.mp4')])
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'smptebars=s=320x180:r=24', '-t', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(folder, 'b.mp4')])
+    p.setPlanFrom({ rate: 24, scenes: [{ id: 'a', file: 'a.mp4' }, { id: 'b', file: 'b.mp4' }] }, { files: true, by: 'Tester' })
+    for (let i = 0; i < 300 && p.view('', null).cuts.working?.items.length !== 2; i++) await new Promise(r => setTimeout(r, 100))
+    const sentOn = p.view('', null).cuts.working!.key
+    const a = p.join({ kind: 'claude-code', sessionId: 'abcdef123456', name: 'Claude' })
+    await p.addChange({ where: 'film', kind: 'change', text: 'Bars first' })
+    await p.submit(null, a.id)
+    expect(p.view('', null).passes).toEqual([expect.objectContaining({ auto: 'before', batch: 'B-1', key: sentOn })])
+    // the agent changes the plan, then closes the note while the new cut is still being made
+    p.setPlanFrom({ rate: 24, scenes: [{ id: 'b', file: 'b.mp4' }, { id: 'a', file: 'a.mp4' }] }, { files: true, by: 'Claude' })
+    await p.ack(a.id, 'N-1', 'Bars first now')
+    for (let i = 0; i < 300 && p.view('', null).passes.length < 2; i++) await new Promise(r => setTimeout(r, 100))
+    const [before, after] = p.view('', null).passes
+    expect(after).toMatchObject({ auto: 'after', batch: 'B-1' })
+    expect(after.items[0].id).toBe('b')
+    expect(after.key).not.toBe(before.key)
+    // a batch on the same cut with nothing changed on the picture adds no pass
+    await p.addChange({ where: 'film', kind: 'change', text: 'Is the end right?' })
+    await p.submit(null, a.id)
+    await p.ack(a.id, 'N-2', 'Yes, nothing to change')
+    await settle()
+    expect(p.view('', null).passes).toHaveLength(2)
+    // that batch was sent on the "after" cut, which stands as its "before"
+    expect(passBefore(p.view('', null).passes, 'B-2')?.id).toBe(after.id)
+  }, 60_000)
+
+  it.skipIf(!hasFfmpeg)('keeps the cut the person was watching as the before, a new after when a closed note reopens, and one after for batches closed on the same cut', async () => {
+    const folder = tmp()
+    const { p } = production(folder, { tools: true })
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=s=320x180:r=24', '-t', '1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(folder, 'a.mp4')])
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'smptebars=s=320x180:r=24', '-t', '1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(folder, 'b.mp4')])
+    const plan = async (ids: string[]) => {
+      const was = p.view('', null).cuts.working?.key
+      p.setPlanFrom({ rate: 24, scenes: ids.map(id => ({ id, file: id === 'b' ? 'b.mp4' : 'a.mp4' })) }, { files: true, by: 'Claude' })
+      for (let i = 0; i < 300 && (p.view('', null).cuts.working?.key === was || p.view('', null).cuts.working?.items.length !== ids.length); i++) await new Promise(r => setTimeout(r, 100))
+      return p.view('', null).cuts.working!.key!
+    }
+    const settled = async (n: number) => {
+      for (let i = 0; i < 300 && p.view('', null).passes.length < n; i++) await new Promise(r => setTimeout(r, 100))
+    }
+    const k1 = await plan(['a', 'b'])
+    const a = p.join({ kind: 'claude-code', sessionId: 'abcdef123456', name: 'Claude' })
+    // the change is made on K1; a newer cut lands before it goes out
+    await p.addChange({ where: 'film', kind: 'change', text: 'Bars first' })
+    const k2 = await plan(['b', 'a'])
+    expect(k2).not.toBe(k1)
+    await p.submit(null, a.id)
+    expect(passBefore(p.view('', null).passes, 'B-1')?.key).toBe(k1)
+    const k3 = await plan(['b'])
+    await p.ack(a.id, 'N-1', 'Bars only')
+    await settled(2)
+    expect(passAfter(p.view('', null).passes, 'B-1')?.key).toBe(k3)
+    // the person answers on the closed note: once the agent closes it again, the newer cut is its after
+    await p.answerNote('N-1', 'Put the test card back after the bars')
+    const k4 = await plan(['b', 'c'])
+    await p.ack(a.id, 'N-1', 'Test card after the bars')
+    await settled(3)
+    expect(passAfter(p.view('', null).passes, 'B-1')?.key).toBe(k4)
+    // two batches sent on one cut and closed on the same new one share its after
+    await p.addChange({ where: 'film', kind: 'change', text: 'Shorter' })
+    await p.submit(null, a.id)
+    await p.addChange({ where: 'film', kind: 'change', text: 'Test card first' })
+    await p.submit(null, a.id)
+    const k5 = await plan(['c'])
+    await p.ack(a.id, 'N-2', 'Shorter')
+    await p.ack(a.id, 'N-3', 'Test card only')
+    await settled(4)
+    await settle()
+    expect(passAfter(p.view('', null).passes, 'B-2')?.key).toBe(k5)
+    expect(passAfter(p.view('', null).passes, 'B-3')?.key).toBe(k5)
+    expect(p.view('', null).passes.filter(x => x.key === k5)).toHaveLength(1)
+    // a Talk note sent now while a newer cut waits behind the one on screen: the one on screen is the before
+    const k6 = await plan(['a'])
+    await p.addChange({ where: 'film', kind: 'change', text: 'Back to the test card?', now: true, to: a.id, cutKey: k5 })
+    expect(passBefore(p.view('', null).passes, 'B-4')?.key).toBe(k5)
+    expect(k6).not.toBe(k5)
+    // once newer cuts push K5 out of the ones Studio remembers, its kept pass is still the before of a note made on it
+    for (const ids of [['a', 'c'], ['c', 'a'], ['c', 'b'], ['a', 'b', 'c'], ['c', 'b', 'a'], ['b', 'a', 'c'], ['b', 'c', 'a']]) await plan(ids)
+    await p.addChange({ where: 'film', kind: 'change', text: 'Was the test card better?', now: true, to: a.id, cutKey: k5 })
+    expect(p.view('', null).notes.find(n => n.text === 'Was the test card better?')?.cutKey).toBe(k5)
+    expect(passBefore(p.view('', null).passes, 'B-5')?.key).toBe(k5)
+    // a cut that's gone and was never kept: the note keeps its key and has no before, never the newest cut as a stand-in
+    await p.addChange({ where: 'film', kind: 'change', text: 'And the very first version?', now: true, to: a.id, cutKey: 'gone-cut' })
+    expect(p.view('', null).notes.find(n => n.text === 'And the very first version?')?.cutKey).toBe('gone-cut')
+    expect(passBefore(p.view('', null).passes, 'B-6')).toBeUndefined()
+  }, 180_000)
+
+  it.skipIf(!hasFfmpeg)('finds the music\'s beats once, and says how far each cut is from the nearest one', async () => {
+    const folder = tmp()
+    const { p } = production(folder, { tools: true })
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=s=320x180:r=24', '-t', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(folder, 'a.mp4')])
+    // a click every half second (120 BPM), starting a quarter second in
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', "aevalsrc='if(gte(t,0.25)*lt(mod(t-0.25,0.5),0.02),sin(2*PI*900*t)*exp(-mod(t-0.25,0.5)*200),0)':s=44100:d=8", '-y', join(folder, 'click.wav')])
+    p.setPlanFrom({ rate: 24, scenes: [{ id: 'a', file: 'a.mp4', out_s: 1.3 }, { id: 'b', file: 'a.mp4', in_s: 0.2, out_s: 1.6 }], music: 'click.wav', musicIn: 0.25 }, { files: true, by: 'Tester' })
+    for (let i = 0; i < 300 && p.view('', null).cuts.working?.items.length !== 2; i++) await new Promise(r => setTimeout(r, 100))
+    const r = (await p.rhythmView({}, { files: true })) as { bpm: number; steadiness: number; beats_s: number[]; cuts: { before: string; after: string; at_s: number; beat_s: number; off_s: number; off_frames: number }[] }
+    expect(Math.abs(r.bpm - 120)).toBeLessThan(1.5)
+    expect(r.steadiness).toBeGreaterThan(0.3)
+    // the song is cut in at its first click, so the Cut's beats fall on its half seconds
+    for (const t of r.beats_s) expect(Math.abs(t - Math.round(t * 2) / 2)).toBeLessThan(0.03)
+    expect(r.cuts).toHaveLength(1)
+    expect(r.cuts[0]).toMatchObject({ before: 'a', after: 'b' })
+    expect(r.cuts[0].at_s).toBeCloseTo(1.292, 2)
+    expect(Math.abs(r.cuts[0].beat_s - 1.5)).toBeLessThan(0.03)
+    expect(r.cuts[0].off_frames).toBe(Math.round(r.cuts[0].off_s * 24))
+    // found once: kept in the production's beats folder
+    expect(readdirSync(join(folder, '.conduit-studio', 'beats'))).toHaveLength(1)
+    const own = (await p.rhythmView({ source: 'click.wav', to_s: 2 }, { files: true })) as { beats_s: number[] }
+    expect(own.beats_s[0]).toBeCloseTo(0.25, 1)
+    // a stretch further in reads from there, in the file's own seconds
+    const later = (await p.rhythmView({ source: 'click.wav', from_s: 4, to_s: 7 }, { files: true })) as { beats_s: number[] }
+    expect(later.beats_s[0]).toBeGreaterThanOrEqual(4)
+    for (const t of later.beats_s) expect(Math.abs(t - 0.25 - Math.round((t - 0.25) * 2) / 2)).toBeLessThan(0.03)
+    const lane = await p.rhythmFrames()
+    expect(lane.beats.slice(0, 2).map(f => Math.round(f / 12))).toEqual([0, 1])
+    // a pass keeps its own rate and cut-in: after the plan moves to 30 fps its beats still count at 24
+    const pass = p.savePass('at 24')!
+    p.setPlanFrom({ rate: 30, scenes: [{ id: 'a', file: 'a.mp4', out_s: 1.3 }, { id: 'b', file: 'a.mp4', in_s: 0.2, out_s: 1.6 }], music: 'click.wav', musicIn: 0.25 }, { files: true, by: 'Tester' })
+    for (let i = 0; i < 300 && p.view('', null).cuts.working?.fps !== 30; i++) await new Promise(r => setTimeout(r, 100))
+    expect((await p.rhythmFrames(pass.id)).beats.slice(0, 2).map(f => Math.round(f / 12))).toEqual([0, 1])
+    expect((await p.rhythmFrames('working')).beats.slice(0, 2).map(f => Math.round(f / 15))).toEqual([0, 1])
+    await expect(p.rhythmView({ source: 'nope.wav' }, { files: true })).rejects.toThrow(/no source/)
+  }, 60_000)
+
+  it.skipIf(!hasFfmpeg)('makes a scene with operations, a still and the sounds under the Cut, and a changed value reuses the scene’s picture', async () => {
+    const folder = tmp()
+    const { p } = production(folder, { tools: true })
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=s=320x180:r=24', '-t', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(folder, 'a.mp4')])
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=160x90', '-frames:v', '1', '-y', join(folder, 'card.png')])
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=f=440:d=1', '-y', join(folder, 'hit.wav')])
+    const ready = async (frames: number) => {
+      for (let i = 0; i < 300 && p.view('', null).cuts.working?.frames !== frames; i++) await new Promise(r => setTimeout(r, 100))
+      return p.view('', null).cuts.working!
+    }
+    p.setPlanFrom(
+      {
+        rate: 24,
+        scenes: [
+          { id: 'a', file: 'a.mp4', in_s: 0.5, out_s: 1.5, ops: [{ op: 'speed', rate: 2 }, { op: 'flip', h: true }, { op: 'transform', scale: [{ t: 0, v: 1 }, { t: 0.5, v: 1.2, ease: 'easeInOut' }] }] },
+          { id: 'card', file: 'card.png', out_s: 0.5, ops: [{ op: 'dip', color: '#ffffff', amount: [{ t: 0, v: 1 }, { t: 0.25, v: 0 }] }] }
+        ],
+        audio: [{ file: 'hit.wav', scene: 'card', at: 0.1, gain: [{ t: 0, v: 0 }, { t: 0.3, v: -12 }] }]
+      },
+      { files: true, by: 'Tester' }
+    )
+    // a second of clip at twice the speed is 12 frames; the still half a second
+    const w = await ready(24)
+    expect(w.items.map(i => [i.id, i.in, i.out])).toEqual([
+      ['a', 0, 12],
+      ['card', 0, 12]
+    ])
+    expect(p.planView().scenes[0]).toMatchObject({ made_by_studio: true, ops: [{ id: 'speed1' }, { id: 'flip1' }, { id: 'transform1' }] })
+    const streams = String(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type', '-of', 'csv=p=0', w.file!])).trim().split('\n')
+    expect(streams).toContain('audio')
+    const sc = (p as unknown as { s: { scenes: Record<string, { renders: { base?: string; file: string }[] }> } }).s.scenes.a
+    const base = sc.renders.at(-1)!.base!
+    // one value changed alone: a new version of the scene, made from the same picture (not prepared again)
+    const v = p.planView().version
+    p.setPlanFrom({ base_version: v, set: [{ scene: 'a', op: 'transform1', param: 'scale', value: 1.5 }] }, { files: true, by: 'Tester' })
+    for (let i = 0; i < 300 && sc.renders.length < 2; i++) await new Promise(r => setTimeout(r, 100))
+    expect(sc.renders).toHaveLength(2)
+    expect(sc.renders[1].base).toBe(base)
+    expect(existsSync(join(folder, '.conduit-studio', 'renders', `base-a-${base}.mp4`))).toBe(true)
+    // made against the plan before that change: refused
+    expect(() => p.setPlanFrom({ base_version: v, set: [{ scene: 'a', op: 'transform1', param: 'scale', value: 1.1 }] }, { files: true, by: 'Tester' })).toThrow(/changed since/)
+  }, 90_000)
+
   it.skipIf(!hasFfmpeg)('keeps the Cut at its old rate until its scenes are made at the new one', async () => {
     const folder = tmp()
     const { p } = production(folder, { tools: true })
@@ -293,7 +914,7 @@ describe('clip scenes', () => {
     expect(w).toMatchObject({ frames: 48, fps: 24 })
   }, 60_000)
 
-  it.skipIf(!hasFfmpeg)('counts a render for the current version at the plan’s rate when it records no rate (made before renders did)', async () => {
+  it.skipIf(!hasFfmpeg)('reads the rate of a render that records none (made before renders did) and counts it at that rate', async () => {
     const folder = tmp()
     const first = production(folder, { tools: true }).p
     for (const n of ['a', 'b'])
@@ -311,6 +932,32 @@ describe('clip scenes', () => {
     p.setPlanFrom({ rate: 24, scenes: [{ id: 'a', file: 'a.mp4' }, { id: 'b', file: 'b.mp4' }] }, { files: true, by: 'Tester' })
     for (let i = 0; i < 300 && p.view('', null).cuts.working?.frames !== 96; i++) await new Promise(r => setTimeout(r, 50))
     expect(p.view('', null).cuts.working).toMatchObject({ frames: 96, fps: 24 })
+  }, 60_000)
+
+  it.skipIf(!hasFfmpeg)('reads the rate of an older render that records none, so a Cut at another rate never takes it', async () => {
+    const folder = tmp()
+    const first = production(folder, { tools: true }).p
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=s=320x180:r=24', '-t', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(folder, 'a.mp4')])
+    first.setPlanFrom({ rate: 24, scenes: [{ id: 'a', file: 'a.mp4' }] }, { files: true, by: 'Tester' })
+    for (let i = 0; i < 200 && first.view('', null).cuts.working?.frames !== 48; i++) await new Promise(r => setTimeout(r, 50))
+    first.close()
+    const file = join(folder, '.conduit-studio', 'state.json')
+    const st = JSON.parse(readFileSync(file, 'utf8')) as { scenes: Record<string, { renders: { fps?: number }[] }> }
+    for (const sc of Object.values(st.scenes)) for (const r of sc.renders) delete r.fps
+    writeFileSync(file, JSON.stringify(st))
+    // back at 30: the old render is another version's and records no rate; it's read as 24, never taken as 30
+    const { p } = production(folder, { tools: true })
+    p.setPlanFrom({ rate: 30, scenes: [{ id: 'a', file: 'a.mp4' }] }, { files: true, by: 'Tester' })
+    const seen: string[] = []
+    for (let i = 0; i < 1000 && p.view('', null).cuts.working?.frames !== 60; i++) {
+      const w = p.view('', null).cuts.working
+      if (w?.frames) seen.push(`${w.frames}@${w.fps ?? 30}`)
+      await new Promise(r => setTimeout(r, 20))
+    }
+    expect(p.view('', null).cuts.working).toMatchObject({ frames: 60 })
+    expect(seen.filter(x => x !== '48@24' && x !== '60@30')).toEqual([])
+    const renders = (p as unknown as { s: { scenes: Record<string, { renders: { fps?: number }[] }> } }).s.scenes.a.renders
+    expect(renders.map(r => r.fps)).toEqual([24, 30])
   }, 60_000)
 
   it.skipIf(!hasFfmpeg)('makes a Cut at the footage’s own rate, shows its frames and a contact sheet, and clears out Cuts nothing shows', async () => {
@@ -453,6 +1100,23 @@ describe('clip scenes', () => {
     expect(tries()).toBeUndefined()
   })
 
+  it('clears out old Cuts it can delete and keeps going past one it cannot', () => {
+    const folder = tmp()
+    const { p } = production(folder)
+    const cuts = join(folder, '.conduit-studio', 'cuts')
+    mkdirSync(cuts, { recursive: true })
+    const when = new Date(Date.now() - 120_000)
+    // a Cut something still has open: here a folder by that name, which a plain delete refuses everywhere
+    const held = join(cuts, 'cut-aaaaaaaaaaaa.mp4')
+    mkdirSync(held)
+    const gone = join(cuts, 'cut-bbbbbbbbbbbb.mp4')
+    writeFileSync(gone, 'old cut')
+    for (const f of [held, gone]) utimesSync(f, when, when)
+    expect(() => (p as any).tidy()).not.toThrow()
+    expect(existsSync(gone)).toBe(false)
+    expect(existsSync(held)).toBe(true)
+  })
+
   it('says again when a clip scene is pointed from one missing file to another, whatever its id', () => {
     const { p } = production()
     const said = () => p.view('', null).log.filter(l => l.m.includes('no video file at'))
@@ -577,6 +1241,176 @@ describe('the shelf', () => {
     expect(p.publish('Nahida', join(src, 'a.png'), { title: 'Card', slot: 'Closing card' }).unchanged).toBe(true)
     expect(p.shelfItems()).toHaveLength(2)
   })
+
+  it('keeps what an agent says was approved in its chat apart until the person confirms it', () => {
+    const { p } = production()
+    const src = tmp()
+    writeFileSync(join(src, 'a.png'), 'one')
+    writeFileSync(join(src, 'b.png'), 'two')
+    const a = p.publish('Nahida', join(src, 'a.png'), { title: 'Sky', slot: 'Sky', saidApproved: true })
+    const b = p.publish('Nahida', join(src, 'b.png'), { title: 'Sea', slot: 'Sea' })
+    expect(p.shelfItems().find(e => e.id === a.id)).toMatchObject({ saidApproved: true, approved: false })
+    // the same file again, now said approved: marked, not a new version
+    expect(p.publish('Nahida', join(src, 'b.png'), { title: 'Sea', slot: 'Sea', saidApproved: true }).unchanged).toBe(true)
+    expect(p.shelfItems().find(e => e.id === b.id)?.saidApproved).toBe(true)
+    expect(p.confirmSaid()).toBe(2)
+    expect(p.shelfItems().every(e => e.approved && !e.saidApproved)).toBe(true)
+    expect(p.confirmSaid()).toBe(0)
+  })
+
+  it('confirms the newest version said approved in a slot, and an approval clears what was said of the others', () => {
+    const { p } = production()
+    const src = tmp()
+    for (const f of ['a', 'b', 'c']) writeFileSync(join(src, f + '.png'), f)
+    const v1 = p.publish('Nahida', join(src, 'a.png'), { title: 'Sky', slot: 'Sky', saidApproved: true })
+    const v2 = p.publish('Nahida', join(src, 'b.png'), { title: 'Sky', slot: 'Sky', saidApproved: true })
+    expect(p.confirmSaid()).toBe(1)
+    expect(p.pickAsset('Sky')?.id).toBe(v2.id)
+    expect(p.shelfItems().find(e => e.id === v1.id)).toMatchObject({ approved: false, saidApproved: false })
+    const v3 = p.publish('Nahida', join(src, 'c.png'), { title: 'Sky', slot: 'Sky', saidApproved: true })
+    p.approveAsset(v1.id)
+    expect(p.shelfItems().find(e => e.id === v3.id)?.saidApproved).toBe(false)
+    expect(p.confirmSaid()).toBe(0)
+    expect(p.pickAsset('Sky')?.id).toBe(v1.id)
+  })
+
+  it('tells the agent that made a version when the person turns it down, and what was decided since it last looked', async () => {
+    const { p, pokes, live } = production()
+    const nahida = p.join({ kind: 'hermes', name: 'Nahida', profile: 'nahida' })
+    live.set(nahida.id, true)
+    const src = tmp()
+    writeFileSync(join(src, 'a.png'), 'one')
+    writeFileSync(join(src, 'b.png'), 'two')
+    const a = p.publish('Nahida', join(src, 'a.png'), { title: 'Sky', slot: 'Sky', agent: nahida.id })
+    const b = p.publish('Nahida', join(src, 'b.png'), { title: 'Sky', slot: 'Sky', agent: nahida.id })
+    expect(p.makerOf(a)).toBe(nahida.id)
+    await p.declineAsset(a.id, 'too dark')
+    p.approveAsset(b.id)
+    await settle()
+    const note = p.view('', null).notes.find(n => n.asset?.id === a.id)
+    expect(note).toMatchObject({ asset: { id: a.id, version: 1 }, to: nahida.id, text: 'Turned down: too dark' })
+    expect(pokes.some(x => x.agent === nahida.id)).toBe(true)
+    expect(p.shelfItems().find(e => e.id === a.id)).toMatchObject({ declined: true, approved: false })
+    const first = p.openNotes(nahida.id)
+    expect(first.shelf_decisions).toEqual([
+      { slot: 'Sky', version: 2, title: 'Sky', decision: 'approved' },
+      { slot: 'Sky', version: 1, title: 'Sky', decision: 'turned down' }
+    ])
+    expect(p.openNotes(nahida.id).shelf_decisions).toBeUndefined()
+  })
+
+  it.skipIf(!hasFfmpeg)('draws what the person marked on a still, and keeps the frame of a clip where they stopped', async () => {
+    const folder = tmp()
+    const { p } = production(folder, { tools: true })
+    const src = tmp()
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=black:s=320x180', '-frames:v', '1', '-y', join(src, 'still.png')])
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=320x180:r=30', '-t', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(src, 'clip.mp4')])
+    const still = p.publish('Nahida', join(src, 'still.png'), { title: 'Sky', slot: 'Sky' })
+    const clip = p.publish('Nahida', join(src, 'clip.mp4'), { title: 'Sea', slot: 'Sea' })
+    const over = join(src, 'over.png')
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=0xe0ab47:s=40x40,format=rgba,pad=320:180:100:50:color=black@0', '-frames:v', '1', '-y', over])
+    const mark = { tool: 'region' as const, pts: [[100, 50], [140, 90]], w: 320, h: 180 }
+    const ch = await p.addChange({ where: 'shelf', asset: still.id, kind: 'change', text: 'a moon here', mark, overlay: readFileSync(over).toString('base64') })
+    expect(ch.mark).toEqual(mark)
+    const px = (file: string, x: number, y: number) => [...execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-vf', `crop=1:1:${x}:${y}`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'])]
+    const gold = px(ch.frame!, 120, 70)
+    expect(Math.abs(gold[0] - 0xe0) + Math.abs(gold[1] - 0xab) + Math.abs(gold[2] - 0x47)).toBeLessThan(30)
+    expect(px(ch.frame!, 10, 10).every(c => c < 30)).toBe(true)
+    expect(ch.frame).not.toBe(still.file)
+    const at = await p.addChange({ where: 'shelf', asset: clip.id, kind: 'change', text: 'slower here', t: 1 })
+    expect(at.t).toBe(1)
+    expect(at.frame).toBeTruthy()
+    const blue = px(at.frame!, 10, 10)
+    expect(blue[2]).toBeGreaterThan(150)
+    // a portrait clip marked where they stopped: the frame is its own size, and the mark lands where they drew it
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=180x320:r=30', '-t', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(src, 'tall.mp4')])
+    const tall = p.publish('Nahida', join(src, 'tall.mp4'), { title: 'Tower', slot: 'Tower' })
+    const overTall = join(src, 'over-tall.png')
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=0xe0ab47:s=40x40,format=rgba,pad=180:320:60:200:color=black@0', '-frames:v', '1', '-y', overTall])
+    const tallMark = { tool: 'region' as const, pts: [[60, 200], [100, 240]], w: 180, h: 320 }
+    const marked = await p.addChange({ where: 'shelf', asset: tall.id, kind: 'change', text: 'a window here', t: 1, mark: tallMark, overlay: readFileSync(overTall).toString('base64') })
+    expect(String(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', marked.frame!])).trim()).toBe('180,320')
+    const lit = px(marked.frame!, 80, 220)
+    expect(Math.abs(lit[0] - 0xe0) + Math.abs(lit[1] - 0xab) + Math.abs(lit[2] - 0x47)).toBeLessThan(40)
+    expect(px(marked.frame!, 10, 10)[2]).toBeGreaterThan(150)
+  }, 30_000)
+
+  it('tells an agent that joined again under a new id what was decided about what it published before', () => {
+    const { p, gone } = production()
+    const src = tmp()
+    writeFileSync(join(src, 'a.png'), 'one')
+    const first = p.join({ kind: 'claude-code', sessionId: 'aaaaaaaaaaaa', name: 'Claude' })
+    const e = p.publish('Claude', join(src, 'a.png'), { title: 'Card', slot: 'Card', agent: first.id })
+    // its session ended, and it came back in a new one
+    gone.add(first.id)
+    const again = p.join({ kind: 'claude-code', sessionId: 'bbbbbbbbbbbb', name: 'Claude' })
+    expect(again.id).not.toBe(first.id)
+    p.approveAsset(e.id)
+    expect(p.openNotes(again.id).shelf_decisions).toEqual([{ slot: 'Card', version: 1, title: 'Card', decision: 'approved' }])
+  })
+
+  it('tells an agent that joined again under a new id what was decided about its suggestions, and nothing it already read', async () => {
+    const { p, gone } = production()
+    const first = p.join({ kind: 'claude-code', sessionId: 'aaaaaaaaaaaa', name: 'Claude' })
+    const read = await p.suggest(first.id, { text: 'Trim the ending' }, { files: true })
+    await p.dismissSuggestion(read.id)
+    expect(p.openNotes(first.id).suggestion_decisions).toHaveLength(1)
+    const s = await p.suggest(first.id, { text: 'A slower opening' }, { files: true })
+    gone.add(first.id)
+    const again = p.join({ kind: 'claude-code', sessionId: 'bbbbbbbbbbbb', name: 'Claude' })
+    expect(p.view('', null).notes.find(n => n.id === s.id)).toMatchObject({ by: again.id, to: again.id })
+    await p.dismissSuggestion(s.id)
+    expect(p.openNotes(again.id).suggestion_decisions).toEqual([{ id: s.id, text: 'A slower opening', decision: 'dismissed' }])
+  })
+
+  it('moves a suggestion the person answered on, and what the agent said under it, to the agent that joined again', async () => {
+    const { p, gone } = production()
+    const first = p.join({ kind: 'claude-code', sessionId: 'aaaaaaaaaaaa', name: 'Claude' })
+    const s = await p.suggest(first.id, { text: 'A slower opening' }, { files: true })
+    p.say(first.id, s.id, 'Two more seconds on the sky')
+    await p.answerNote(s.id, 'Why the sky?')
+    gone.add(first.id)
+    const again = p.join({ kind: 'claude-code', sessionId: 'bbbbbbbbbbbb', name: 'Claude' })
+    const n = p.view('', null).notes.find(x => x.id === s.id)
+    expect(n).toMatchObject({ by: again.id, to: again.id })
+    expect(n?.thread?.map(x => x.by)).toEqual([again.id, 'you'])
+    await p.dismissSuggestion(s.id)
+    expect(p.openNotes(again.id).suggestion_decisions).toEqual([{ id: s.id, text: 'A slower opening', decision: 'dismissed' }])
+  })
+
+  it('moves what an agent asked for, and its own threads on the whole film, to the agent that joined again', async () => {
+    const folder = tmp()
+    const { p, gone, pokes } = production(folder)
+    const first = p.join({ kind: 'claude-code', sessionId: 'aaaaaaaaaaaa', name: 'Claude' })
+    const furina = p.join({ kind: 'hermes', name: 'Furina', profile: 'furina' })
+    const w = p.need(furina.id, { slot: 'Lantern sky', prompt: 'Lanterns over the river' })
+    p.need(first.id, { slot: 'Lantern sky', prompt: 'A night sky full of paper lanterns' })
+    const own = p.need(first.id, { slot: 'End card', prompt: 'Conduit logo on black' })
+    const said = p.say(first.id, undefined, 'Should the ending hold longer?')!
+    gone.add(first.id)
+    const again = p.join({ kind: 'claude-code', sessionId: 'bbbbbbbbbbbb', name: 'Claude' })
+    expect(p.view('', null).needs.find(x => x.id === w.id)).toMatchObject({ by: furina.id, also: [again.id] })
+    expect(p.view('', null).needs.find(x => x.id === own.id)).toMatchObject({ by: again.id })
+    expect(p.view('', null).notes.find(n => n.id === said.id)).toMatchObject({ by: again.id, to: again.id })
+    // the person answers its thread: it reaches the agent as it is now
+    await p.answerNote(said.id, 'Yes, two more seconds')
+    expect(p.openNotes(again.id).notes.map(n => n.id)).toContain(said.id)
+    const out = tmp()
+    writeFileSync(join(out, 'card.png'), 'png')
+    await p.addOwn(join(out, 'card.png'), { need: own.id })
+    expect(pokes.at(-1)?.agent).toBe(again.id)
+    expect(p.openNotes(again.id).needs_answered).toEqual([{ slot: 'End card', answer: 'Eric gave it: shelf version 1, approved' }])
+  })
+
+  it('finds the maker by name when it published without an id, and none once it left', async () => {
+    const { p } = production()
+    const src = tmp()
+    writeFileSync(join(src, 'a.png'), 'one')
+    const e = p.publish('Furina', join(src, 'a.png'), { title: 'Card', slot: 'Card' })
+    expect(p.makerOf(e)).toBeNull()
+    const furina = p.join({ kind: 'hermes', name: 'Furina', profile: 'furina' })
+    expect(p.makerOf(e)).toBe(furina.id)
+  })
 })
 
 describe('the MCP server', () => {
@@ -661,6 +1495,51 @@ describe('the MCP server', () => {
     expect(p.plan().rate).toBeUndefined()
   })
 
+  it('takes a scene’s operations as a stack, names each, changes one value alone, and says what a wrong one should be', async () => {
+    for (const f of ['a.mp4', 'logo.png', 'hit.wav']) writeFileSync(join(cwd, f), f)
+    const ops = [
+      { op: 'flip', h: true },
+      { op: 'crop', left: 40 },
+      { op: 'transform', id: 'push', scale: [{ t: 0, v: 1 }, { t: 4, v: 1.15, ease: 'easeInOut' }], anchorX: -200 },
+      { op: 'speed', rate: [{ t: 0, v: 1 }, { t: 1, v: 1.4 }] },
+      { op: 'layer', file: 'logo.png', at: 1, blend: 'screen', opacity: [{ t: 0, v: 0 }, { t: 0.5, v: 1 }] },
+      { op: 'dip', color: '#FFFFFF', amount: [{ t: 0, v: 1 }, { t: 0.1, v: 0 }] }
+    ]
+    const r = await call('studio_plan', { scenes: [{ id: 'a', file: 'a.mp4', ops }], audio: [{ file: 'hit.wav', scene: 'a', at: 1.2, gain: -6 }], musicGain: [{ t: 0, v: 0 }, { t: 2, v: -9 }] })
+    expect(r.error).toBeFalsy()
+    const got = p.plan()
+    expect(got.scenes[0].ops!.map(o => o.id)).toEqual(['flip1', 'crop1', 'push', 'speed1', 'layer1', 'dip1'])
+    expect(got.scenes[0].ops![5]).toMatchObject({ color: '#ffffff' })
+    expect(got.audio).toEqual([{ id: 'sound1', file: 'hit.wav', scene: 'a', at: 1.2, gain: -6 }])
+    expect(r.json.version).toMatch(/^\w{10}$/)
+    expect(r.json.scenes[0].made_by_studio).toBe(true)
+    // one value, by scene and operation id; and a sound's
+    const s = await call('studio_plan', { base_version: r.json.version, set: [{ scene: 'a', op: 'push', param: 'scale', value: 1.3 }, { sound: 'sound1', param: 'gain', value: [{ t: 0, v: 0 }, { t: 0.2, v: -20 }] }] })
+    expect(s.error).toBeFalsy()
+    expect(p.plan().scenes[0].ops![2]).toMatchObject({ id: 'push', scale: 1.3, anchorX: -200 })
+    expect(p.plan().audio![0].gain).toEqual([{ t: 0, v: 0 }, { t: 0.2, v: -20 }])
+    expect(p.plan().scenes[0].ops![4]).toMatchObject({ file: 'logo.png' }) // a layer keeps its picture
+    // made against the plan before that: refused, nothing changed
+    expect((await call('studio_plan', { base_version: r.json.version, set: [{ scene: 'a', op: 'push', param: 'scale', value: 2 }] })).text).toMatch(/changed since/)
+    expect(p.plan().scenes[0].ops![2]).toMatchObject({ scale: 1.3 })
+    const wrong = async (args: Record<string, unknown>) => (await call('studio_plan', args)).text
+    expect(await wrong({ set: [{ scene: 'a', op: 'nope', param: 'scale', value: 1 }] })).toMatch(/no operation nope \(it has flip1, crop1, push/)
+    expect(await wrong({ set: [{ scene: 'a', op: 'push', param: 'color', value: 1 }] })).toMatch(/transform has no color/)
+    expect(await wrong({ set: [{ scene: 'a', op: 'push', param: 'scale', value: 99 }] })).toMatch(/0.01 to 20/)
+    expect(await wrong({ edit: [{ id: 'a', ops: [{ op: 'blur' }] }] })).toMatch(/op is one of/)
+    expect(await wrong({ edit: [{ id: 'a', ops: [{ op: 'transform', x: [{ t: 1, v: 0 }, { t: 1, v: 5 }] }] }] })).toMatch(/two keys at 1 s/)
+    expect(await wrong({ edit: [{ id: 'a', ops: [{ op: 'transform', x: [{ t: 0, v: 0, ease: 'bounce' }] }] }] })).toMatch(/easeInOut/)
+    expect(await wrong({ edit: [{ id: 'a', ops: [{ op: 'flip' }] }] })).toMatch(/flip h/)
+    expect(await wrong({ edit: [{ id: 'a', ops: [{ op: 'dip', color: 'white', amount: 1 }] }] })).toMatch(/#rrggbb/)
+    expect(await wrong({ edit: [{ id: 'a', ops: [{ op: 'remap', src: 2 }] }] })).toMatch(/two or more/)
+    expect(await wrong({ edit: [{ id: 'a', ops: [{ op: 'layer', file: 'nope.png' }] }] })).toMatch(/not a video or a still/)
+    expect(await wrong({ audio: [{ file: 'hit.wav', scene: 'nope' }] })).toMatch(/no scene nope/)
+    expect(await wrong({ edit: [{ id: 'card', file: 'logo.png' }] })).toMatch(/still shows for as long as its out/)
+    // null takes the stack away
+    await call('studio_plan', { edit: [{ id: 'a', ops: null }] })
+    expect(p.plan().scenes[0].ops).toBeUndefined()
+  })
+
   it('reads a cut.json from before times had rates as frames at 30 fps', () => {
     writeFileSync(join(cwd, 'a.mp4'), 'a')
     mkdirSync(join(cwd, '.conduit-studio'), { recursive: true })
@@ -700,6 +1579,102 @@ describe('the MCP server', () => {
     expect(await server.rpc({ jsonrpc: '2.0', method: 'notifications/initialized' }, {})).toBeNull()
   })
 
+  it('answers a client with an older copy of studio_plan plainly', async () => {
+    // the join answer carries the plan's fields and the ops as Studio takes them now
+    const j = await call('studio_join')
+    const ref = j.json.plan_reference as string
+    expect(ref).toContain('in_s')
+    expect(ref).toContain('ops: ')
+    expect(ref).toContain('speed {rate}')
+    writeFileSync(join(cwd, 'a.mp4'), 'take')
+    p.setPlanFrom({ scenes: [{ id: 'a', file: 'a.mp4' }] }, { files: true, by: 'Claude' })
+    // a list sent as text says so, rather than complaining about an id
+    expect(() => p.setPlanFrom({ edit: '[{"id":"a","out_s":1}]' }, { files: true, by: 'Claude' })).toThrow(/edit came as text/)
+    expect(() => p.setPlanFrom({ scenes: '[]' }, { files: true, by: 'Claude' })).toThrow(/scenes came as text/)
+    expect(() => p.setPlanFrom({ edit: ['{"id":"a"}'] }, { files: true, by: 'Claude' })).toThrow(/edit 1 is text/)
+    expect(() => p.setPlanFrom({ scenes: ['a'] }, { files: true, by: 'Claude' })).toThrow(/scene 1 is text/)
+    // null clears the page; so does the text "null" an older copy sends for it
+    p.setPlanFrom({ page: 'http://localhost:5173/' }, { files: true, by: 'Claude' })
+    expect(p.plan().page).toBe('http://localhost:5173/')
+    p.setPlanFrom({ page: 'null' }, { files: true, by: 'Claude' })
+    expect(p.plan().page).toBeNull()
+    p.setPlanFrom({ page: 'http://localhost:5173/' }, { files: true, by: 'Claude' })
+    p.setPlanFrom({ page: null }, { files: true, by: 'Claude' })
+    expect(p.plan().page).toBeNull()
+    expect(JSON.parse(readFileSync(join(cwd, '.conduit-studio', 'cut.json'), 'utf8')).page).toBeNull()
+  })
+
+  it('reads a scene page saved as the text "null" as no page, and never saves one', () => {
+    const folder = tmp()
+    mkdirSync(join(folder, '.conduit-studio'), { recursive: true })
+    writeFileSync(join(folder, '.conduit-studio', 'state.json'), JSON.stringify({ v: 1, id: 'nullpage', title: 'Anime', sceneUrl: 'null' }))
+    const { p } = production(folder)
+    expect(p.view('', null).page).toBe('http://127.0.0.1:5173/')
+    p.configure({ sceneUrl: 'null' })
+    p.configure({ sceneUrl: '  ' })
+    expect(p.view('', null).page).toBe('http://127.0.0.1:5173/')
+    p.configure({ sceneUrl: 'http://localhost:3000/' })
+    expect(p.view('', null).page).toBe('http://localhost:3000/')
+  })
+
+  it('takes a list an older tool copy sent as JSON text, says when it is not, and names scenes a replace dropped', async () => {
+    await call('studio_join')
+    writeFileSync(join(cwd, 'a.mp4'), 'take')
+    await call('studio_plan', { scenes: [{ id: 'a', file: 'a.mp4' }, { id: 'b', file: 'a.mp4' }, { id: 'c', file: 'a.mp4' }] })
+    // edit, and ops inside it, as text: parsed when it is valid JSON of that shape
+    const ok = await call('studio_plan', { edit: '[{"id":"a","out_s":1.5,"ops":"[{\\"op\\":\\"flip\\",\\"h\\":true}]"}]', musicFadeIn: 'null' })
+    expect(ok.error).toBeFalsy()
+    const a = p.plan().scenes.find(x => x.id === 'a')!
+    expect(a.out).toEqual({ value: 1.5, rate: 1 })
+    expect(a.ops?.[0]).toMatchObject({ op: 'flip', h: true })
+    // text that is not a list says so, never a complaint about an id
+    const bad = await call('studio_plan', { edit: 'a: out 1.5' })
+    expect(bad.error).toBe(true)
+    expect(bad.text).toContain('edit arrived as text, not a list')
+    // a whole-plan replace names what it took out
+    const r = await call('studio_plan', { scenes: [{ id: 'a', file: 'a.mp4' }] })
+    expect(r.json.dropped).toEqual(['b', 'c'])
+    expect((await call('studio_plan')).json.dropped).toBeUndefined()
+    // a field that also takes text: "null" is none and a JSON list is the list, other text stays text
+    const schema = { type: 'object', properties: { music: { type: ['string', 'null'] }, set: { type: 'array', items: { type: 'object', properties: { value: { type: ['number', 'string', 'array'] } } } } } }
+    expect(argsFromText(schema, { music: 'null', set: [{ value: '[{"t":0,"v":1}]' }] })).toEqual({ music: null, set: [{ value: [{ t: 0, v: 1 }] }] })
+    expect(argsFromText(schema, { music: 'song.wav', set: [{ value: '[not json' }, { value: 'ease' }] })).toEqual({ music: 'song.wav', set: [{ value: '[not json' }, { value: 'ease' }] })
+  })
+
+  it('says where the Working Cut plays a moment of a source a note points at', () => {
+    ;(p as any).sources = () => [{ file: 'fight.mp4', name: 'fight', uses: [{ scene: 'b', from_s: 10, to_s: 20 }] }]
+    // b plays 10 s of fight.mp4 from 10 s into the Cut; c crossfades a second over b's end
+    ;(p as any).s.cuts.working = { key: 'k', file: join(cwd, 'cut.mp4'), frames: 870, starts: [0, 300, 570], items: [{ id: 'a', in: 0, out: 300 }, { id: 'b', in: 300, out: 600 }, { id: 'c', in: 0, out: 300, xfadeIn: 30 }], missing: [], at: 1 }
+    const s = (p as any).sourceAnchor(join(cwd, 'fight.mp4'), 15, 15)
+    expect(s.in_cut).toEqual([{ scene: 'b', cut_s: 15 }])
+    expect(describeAnchor({ source: s })).toContain('used in b, at 15.00 s of the Working Cut')
+    // b's last moments still play at their own pace under the crossfade, not squeezed into the time before it
+    expect((p as any).sourceAnchor(join(cwd, 'fight.mp4'), 19.9, 19.9).in_cut).toEqual([{ scene: 'b', cut_s: 19.9 }])
+    // a moment the Cut doesn't use says so
+    expect((p as any).sourceAnchor(join(cwd, 'fight.mp4'), 30, 30).in_cut).toBeUndefined()
+    // a Cut that records no rate was assembled at 30, whatever the plan's rate is now
+    const plan = (p as any).plan.bind(p)
+    ;(p as any).plan = () => ({ ...plan(), rate: 24 })
+    expect((p as any).sourceAnchor(join(cwd, 'fight.mp4'), 15, 15).in_cut).toEqual([{ scene: 'b', cut_s: 15 }])
+    // a retimed scene has no one place for a source moment: left out, not guessed
+    ;(p as any).plan = () => ({ ...plan(), scenes: [{ id: 'a' }, { id: 'b', file: 'fight.mp4', ops: [{ op: 'speed', rate: 2 }] }] })
+    expect((p as any).sourceAnchor(join(cwd, 'fight.mp4'), 15, 15).in_cut).toBeUndefined()
+    ;(p as any).plan = plan
+  })
+
+  it("closes a note with frames of the note's own scene, not the Stage's shorter one", async () => {
+    const you = (await call('studio_join')).json.you as string
+    const st = (p as any).s
+    st.stage = { ...st.stage, scene: 'short', dur: 5.04 }
+    st.scenes.long = { id: 'long', hash: 'h', version: 1, renders: [{ hash: 'h', version: 1, file: join(cwd, 'long.mp4'), frames: 900, at: 1, fps: 30 }], approved: null, error: null }
+    const asked: number[][] = []
+    ;(p as any).shots = async (_id: string, ts: number[]) => (asked.push(ts), ts.map(() => Buffer.from('x')))
+    st.notes.push({ id: 'N-9', text: 'tighter', to: you, status: 'sent', created: 1, scene: 'long', t: 20.5 })
+    const ack = await call('studio_ack', { id: 'N-9', summary: 'done' })
+    expect(asked[0]).toContain(20.5)
+    expect(ack.content.some(c => c.type === 'text' && !!c.text?.includes('now, long at 20.50 s (frame 615) = the frame of the note'))).toBe(true)
+  })
+
   it('joins the agent on its first call and hands it its notes with pictures', async () => {
     const join1 = await call('studio_join')
     expect(join1.json.brief).toContain('Conduit Studio')
@@ -710,6 +1685,54 @@ describe('the MCP server', () => {
     expect(notes.content.some(c => c.type === 'image')).toBe(true)
     const ack = await call('studio_ack', { id: notes.json.notes[0].id, summary: 'done' })
     expect(ack.error).toBeFalsy()
+  })
+
+  it('keeps the steps an agent reports with its status, and when the work started', async () => {
+    const you = (await call('studio_join')).json.you as string
+    const r = await call('studio_status', {
+      text: 'Cutting the chorus',
+      steps: [
+        { text: 'Read the notes', state: 'done' },
+        { text: 'Cut the chorus', state: 'now', progress: 1.7 },
+        { text: 'Render', state: 'next', progress: 0.5 },
+        { text: '   ', state: 'now' },
+        { text: 'Odd', state: 'later' },
+      ],
+    })
+    expect(r.error).toBeFalsy()
+    const a = p.agentById(you)!
+    expect(a.status).toBe('Cutting the chorus')
+    // a step with no words is dropped, an unknown state reads as still to come;
+    // progress is only kept on the step underway, at most 1
+    expect(a.steps).toEqual([
+      { text: 'Read the notes', state: 'done' },
+      { text: 'Cut the chorus', state: 'now', progress: 1 },
+      { text: 'Render', state: 'next' },
+      { text: 'Odd', state: 'next' },
+    ])
+    const since = a.since
+    expect(since).toBeGreaterThan(0)
+    // the next update in the same run keeps when it started
+    await call('studio_status', { text: 'Rendering', steps: [{ text: 'Cut the chorus', state: 'done' }, { text: 'Render', state: 'now', progress: 0.25 }] })
+    expect(p.agentById(you)!.since).toBe(since)
+    // a status with no steps leaves the steps as they were
+    await call('studio_status', { text: 'Rendering, nearly there' })
+    expect(p.agentById(you)!.steps).toHaveLength(2)
+    expect(p.agentById(you)!.since).toBe(since)
+    // a new list with none done, left unfinished, is a new piece of work with its own start
+    await call('studio_status', { text: 'Starting the outro', steps: [{ text: 'Find the last line', state: 'now' }, { text: 'Trim', state: 'next' }] })
+    const outro = p.agentById(you)!.since
+    expect(outro).toBeGreaterThan(since!)
+    // a revised list with a step put in front, sharing the rest, is the same work
+    await call('studio_status', { text: 'Reading first', steps: [{ text: 'Read the lyrics', state: 'now' }, { text: 'Find the last line', state: 'next' }, { text: 'Trim', state: 'next' }] })
+    expect(p.agentById(you)!.since).toBe(outro)
+    // its first step sent again, still underway, keeps that start
+    await call('studio_status', { text: 'Still looking', steps: [{ text: 'Find the last line', state: 'now', progress: 0.5 }, { text: 'Trim', state: 'next' }] })
+    expect(p.agentById(you)!.since).toBe(outro)
+    // an empty list clears them
+    await call('studio_status', { text: 'Idle', steps: [] })
+    expect(p.agentById(you)!.steps).toBeUndefined()
+    expect(p.agentById(you)!.since).toBeUndefined()
   })
 
   it('joins a production by its name, wherever the agent works, and keeps its later calls there', async () => {
@@ -758,6 +1781,9 @@ describe('the MCP server', () => {
     const pub = await call('studio_publish', { path: 'art/bg.png', title: 'Background', slot: 'Closing card' })
     expect(pub.json.version).toBe(1)
     expect((await call('studio_find', { query: 'closing' })).json.assets).toHaveLength(1)
+    // the same file again, said approved in the agent's chat: marked for the person to confirm, never approved
+    expect((await call('studio_publish', { path: 'art/bg.png', title: 'Background', slot: 'Closing card', approved_in_chat: true })).json.unchanged).toBe(true)
+    expect(p.shelfItems()[0]).toMatchObject({ saidApproved: true, approved: false })
     expect((await call('studio_fetch', { slot: 'Closing card', dest: '../../x.png' })).error).toBe(true)
     const got = await call('studio_fetch', { slot: 'Closing card', dest: 'public/card.png' })
     expect(readFileSync(got.json.wrote, 'utf8')).toBe('pixels')
@@ -1172,6 +2198,17 @@ describe('Hermes bots through their plugin', () => {
     expect(await hp.call('board', { beats: [{ id: 'a', title: 't'.repeat(121) }] })).toMatchObject({ ok: false, message: expect.stringContaining('title at most 120') })
     expect(await hp.call('board', { beats: [{ id: 'a', title: 'A', refs: Array.from({ length: 13 }, () => 'Mug photo') }] })).toMatchObject({ ok: false, message: expect.stringContaining('at most 12 shelf slots') })
     expect(await hp.call('board', { beats: [{ id: 'a', title: 'A', what: 'w'.repeat(2001) }] })).toMatchObject({ ok: false })
+    expect(p.board()).toHaveLength(2)
+    // the idea, said alone, keeps the beats; null clears it; too long is refused
+    const said = await hp.call('board', { idea: 'Hands make a mug from wet clay. Warm, slow, 20 seconds.' })
+    expect(said.data?.idea).toBe('Hands make a mug from wet clay. Warm, slow, 20 seconds.')
+    expect(p.view('', null).idea).toBe('Hands make a mug from wet clay. Warm, slow, 20 seconds.')
+    expect(p.board()).toHaveLength(2)
+    await hp.call('board', { beats: [{ id: 'open', title: 'Hands on clay', what: 'Close on wet hands shaping the mug', refs: ['Mug photo'] }, { id: 'end', title: 'The finished mug', scene: 'end' }] })
+    expect(p.view('', null).idea).toBe('Hands make a mug from wet clay. Warm, slow, 20 seconds.')
+    expect(await hp.call('board', { idea: 'i'.repeat(601) })).toMatchObject({ ok: false, message: expect.stringContaining('at most 600') })
+    await hp.call('board', { idea: null })
+    expect(p.view('', null).idea).toBe('')
     expect(p.board()).toHaveLength(2)
     const ch = await p.addChange({ where: 'board', beat: 'open', text: 'Slower, and warmer light' })
     expect(ch.beat).toEqual({ id: 'open', title: 'Hands on clay' })

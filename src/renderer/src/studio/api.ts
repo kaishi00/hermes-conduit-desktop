@@ -1,39 +1,57 @@
 /** What the Studio window's preload offers (src/preload/studio.ts), and small helpers its parts share. */
-import type { ChangeKind, CutState, Pass, Plan, ProductionEntry, StudioView, Track } from '@shared/studio'
+import type { ChangeKind, CutState, FrameMark, Pass, Plan, ProductionCard, StudioView, Track } from '@shared/studio'
 
 export type Act =
   | { op: 'configure'; title?: string; sceneUrl?: string }
   | { op: 'plan'; plan: Plan }
   | { op: 'stage'; scene?: string; w?: number; h?: number; dur?: number }
-  | { op: 'change'; where: 'stage' | 'cut' | 'shelf' | 'source' | 'board'; beat?: string; source?: string; seconds?: [number, number]; scene?: string; kind?: ChangeKind; text?: string; t?: number; box?: number[] | null; object?: string | null; moves?: number[][] | null; inside?: { object: string; moves: number[][] }[] | null; cut?: string; frame?: number; range?: [number, number] | null; track?: Track; asset?: string; now?: boolean; to?: string }
+  | { op: 'change'; where: 'stage' | 'cut' | 'shelf' | 'source' | 'board' | 'film'; cutKey?: string; mark?: FrameMark; overlay?: string; join?: number; beat?: string; source?: string; seconds?: [number, number]; scene?: string; kind?: ChangeKind; text?: string; t?: number; box?: number[] | null; object?: string | null; moves?: number[][] | null; inside?: { object: string; moves: number[][] }[] | null; cut?: string; frame?: number; range?: [number, number] | null; track?: Track; asset?: string; now?: boolean; to?: string }
   | { op: 'change-edit'; id: string; text?: string; kind?: ChangeKind }
   | { op: 'change-remove'; id: string }
   | { op: 'submit'; ids: string[] | null; to: string | null }
   | { op: 'approve-scene'; id: string; hash: string }
+  | { op: 'approve-cut'; key?: string }
   | { op: 'save-pass'; name: string }
   | { op: 'approve-asset'; id: string }
   | { op: 'command'; key: string; allow: boolean }
   | { op: 'reassign'; note: string; to: string }
+  | { op: 'answer'; note: string; text: string }
+  | { op: 'decline-asset'; id: string; why?: string }
+  | { op: 'try-suggestion'; note: string }
+  | { op: 'keep-suggestion'; note: string }
+  | { op: 'dismiss-suggestion'; note: string; why?: string }
+  | { op: 'confirm-said' }
   | { op: 'forget-agent'; agent: string }
   | { op: 'peaks'; cut: string }
   | { op: 'hold'; t: number }
   | { op: 'showing'; file: string | null }
+  | { op: 'rhythm'; cut?: string }
   | { op: 'reveal' }
   | { op: 'add-clips' }
+  | { op: 'add-own'; paths?: string[]; need?: string }
+  | { op: 'add-own-bytes'; name: string; bytes: Uint8Array; need?: string }
+  | { op: 'inbox' }
+  | { op: 'drop-need'; id: string }
   | { op: 'music' }
   | { op: 'no-music' }
   | { op: 'transcript'; source: string }
   | { op: 'codex-check' }
   | { op: 'codex-start'; text?: string }
   | { op: 'codex-stop' }
+  | { op: 'claude-check' }
+  | { op: 'claude-start'; text?: string }
 
 export interface StudioHost {
-  list(): Promise<(ProductionEntry & { open: boolean; missing: boolean })[]>
+  list(): Promise<ProductionCard[]>
+  /** A production's poster as a data address, or null before its first Working Cut. */
+  poster(id: string): Promise<string | null>
   openFolder(): Promise<string | null>
   open(id: string): Promise<string | null>
   forget(id: string): Promise<void>
   view(id: string): Promise<StudioView | null>
   act(id: string, a: Act): Promise<{ ok?: unknown; error?: string }>
+  /** Where a file dropped on the window is on disk ('' when it isn't a file there). */
+  pathOf?(f: File): string
   mcpConfig(): Promise<string | null>
   language(): Promise<string>
   /** Settings in Conduit's main window, on the switch that turns Studio off. */
