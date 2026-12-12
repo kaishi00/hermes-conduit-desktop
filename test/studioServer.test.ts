@@ -336,7 +336,7 @@ describe('clip scenes', () => {
     expect(w).toMatchObject({ frames: 48, fps: 24 })
   }, 60_000)
 
-  it.skipIf(!hasFfmpeg)('counts a render for the current version at the plan’s rate when it records no rate (made before renders did)', async () => {
+  it.skipIf(!hasFfmpeg)('reads the rate of a render that records none (made before renders did) and counts it at that rate', async () => {
     const folder = tmp()
     const first = production(folder, { tools: true }).p
     for (const n of ['a', 'b'])
@@ -354,6 +354,32 @@ describe('clip scenes', () => {
     p.setPlanFrom({ rate: 24, scenes: [{ id: 'a', file: 'a.mp4' }, { id: 'b', file: 'b.mp4' }] }, { files: true, by: 'Tester' })
     for (let i = 0; i < 300 && p.view('', null).cuts.working?.frames !== 96; i++) await new Promise(r => setTimeout(r, 50))
     expect(p.view('', null).cuts.working).toMatchObject({ frames: 96, fps: 24 })
+  }, 60_000)
+
+  it.skipIf(!hasFfmpeg)('reads the rate of an older render that records none, so a Cut at another rate never takes it', async () => {
+    const folder = tmp()
+    const first = production(folder, { tools: true }).p
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=s=320x180:r=24', '-t', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(folder, 'a.mp4')])
+    first.setPlanFrom({ rate: 24, scenes: [{ id: 'a', file: 'a.mp4' }] }, { files: true, by: 'Tester' })
+    for (let i = 0; i < 200 && first.view('', null).cuts.working?.frames !== 48; i++) await new Promise(r => setTimeout(r, 50))
+    first.close()
+    const file = join(folder, '.conduit-studio', 'state.json')
+    const st = JSON.parse(readFileSync(file, 'utf8')) as { scenes: Record<string, { renders: { fps?: number }[] }> }
+    for (const sc of Object.values(st.scenes)) for (const r of sc.renders) delete r.fps
+    writeFileSync(file, JSON.stringify(st))
+    // back at 30: the old render is another version's and records no rate; it's read as 24, never taken as 30
+    const { p } = production(folder, { tools: true })
+    p.setPlanFrom({ rate: 30, scenes: [{ id: 'a', file: 'a.mp4' }] }, { files: true, by: 'Tester' })
+    const seen: string[] = []
+    for (let i = 0; i < 1000 && p.view('', null).cuts.working?.frames !== 60; i++) {
+      const w = p.view('', null).cuts.working
+      if (w?.frames) seen.push(`${w.frames}@${w.fps ?? 30}`)
+      await new Promise(r => setTimeout(r, 20))
+    }
+    expect(p.view('', null).cuts.working).toMatchObject({ frames: 60 })
+    expect(seen.filter(x => x !== '48@24' && x !== '60@30')).toEqual([])
+    const renders = (p as unknown as { s: { scenes: Record<string, { renders: { fps?: number }[] }> } }).s.scenes.a.renders
+    expect(renders.map(r => r.fps)).toEqual([24, 30])
   }, 60_000)
 
   it.skipIf(!hasFfmpeg)('makes a Cut at the footage’s own rate, shows its frames and a contact sheet, and clears out Cuts nothing shows', async () => {

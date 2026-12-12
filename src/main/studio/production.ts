@@ -18,6 +18,7 @@ import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'nod
 import {
   STILL,
   STUDIO_FPS,
+  STUDIO_RATES,
   composes,
   cutRate,
   describeAnchor,
@@ -188,6 +189,9 @@ export class Production extends EventEmitter {
   /** The folder's video and audio files, found at each rescan. */
   private media: string[] = []
   private probing: Promise<void> | null = null
+  private probingRenders: Promise<void> | null = null
+  /** Render files whose rate FFprobe couldn't tell: not asked again while this production is open. */
+  private rateUnknown = new Set<string>()
 
   private trust: CommandTrust
   /** Render commands running now, stopped when the production closes. */
@@ -570,6 +574,41 @@ export class Production extends EventEmitter {
       if (found) this.push()
     })().finally(() => (this.probing = null))
     return this.probing
+  }
+
+  /**
+   * Reads the rate of every render that records none (made before renders recorded theirs, at whatever rate the plan
+   * had then) from its file, once, so a Cut never takes it at a rate it wasn't made at; then makes the Cuts again.
+   */
+  probeRenders(): Promise<void> {
+    if (this.probingRenders) return this.probingRenders
+    this.probingRenders = (async () => {
+      const tools = this.deps.tools()
+      if (!tools) return
+      let found = false
+      for (const sc of Object.values(this.s.scenes))
+        for (const r of sc.renders) {
+          if (r.fps !== undefined || this.rateUnknown.has(r.file)) continue
+          const rate = await probeRate(tools, r.file).catch(() => null)
+          // Studio renders only at its own rates: the nearest one, so a rounded rate reads as the rate it was made at
+          const near = rate ? STUDIO_RATES.find(x => Math.abs(x - rate) < 0.01) : undefined
+          if (near === undefined) {
+            this.rateUnknown.add(r.file)
+            continue
+          }
+          // the record may have been replaced while FFprobe read the file
+          const now = this.s.scenes[sc.id]?.renders
+          const i = now?.findIndex(x => x.file === r.file && x.fps === undefined) ?? -1
+          if (!now || i < 0) continue
+          now[i] = { ...now[i], fps: near }
+          found = true
+        }
+      if (!found) return
+      this.save()
+      void this.rebuild('working').catch(e => this.log('Working Cut failed: ' + (e as Error).message))
+      void this.rebuild('approved').catch(e => this.log('Approved Cut failed: ' + (e as Error).message))
+    })().finally(() => (this.probingRenders = null))
+    return this.probingRenders
   }
 
   sources(): SourceInfo[] {
@@ -1141,6 +1180,7 @@ export class Production extends EventEmitter {
     let changed = false
     this.media = this.walk(this.folder).filter(f => VIDEO_FILE.test(f) || SOURCE_AUDIO.test(f))
     void this.probeSources()
+    void this.probeRenders()
     const plan = this.plan()
     // a new mix saved over the music file is a new Working Cut
     // so does a new take of a sound under it
@@ -1243,8 +1283,8 @@ export class Production extends EventEmitter {
     this.push()
     try {
       const had = sc.renders.find(r => r.hash === hash)
-      // a reused render that records no rate takes the one its hash was made at; a recorded rate stands
-      const atFps = (r: Render): Render => ({ ...r, version: sc.version, ...(r.fps === undefined && fps !== STUDIO_FPS ? { fps } : {}) })
+      // a reused render keeps the rate it records (one that records none is read from its file by probeRenders)
+      const atFps = (r: Render): Render => ({ ...r, version: sc.version })
       if (had && had === sc.renders.at(-1)) sc.renders = [...sc.renders.slice(0, -1), atFps(had)]
       else if (had) {
         sc.renders = [...sc.renders.filter(r => r !== had), atFps(had)]
@@ -1321,7 +1361,7 @@ export class Production extends EventEmitter {
             this.log(`${id}: changed while Studio made it, starting again`)
             this.enqueue(id)
           } else {
-            sc.renders.push({ hash, version: sc.version, file: out, frames, ...(fps !== STUDIO_FPS ? { fps } : {}), at: this.now(), ...(made ? { base, baseFrames } : {}) })
+            sc.renders.push({ hash, version: sc.version, file: out, frames, fps, at: this.now(), ...(made ? { base, baseFrames } : {}) })
             sc.error = null
             this.log(`${id} v${sc.version} ${made ? 'made' : clip ? 'prepared' : spec ? 'rendered by its command' : 'rendered'} in ${((this.now() - t0) / 1000).toFixed(1)} s`)
             this.prune(sc)
@@ -1431,13 +1471,13 @@ export class Production extends EventEmitter {
     const otherRate: string[] = []
     const plan = this.plan()
     const fps = this.fps(plan)
-    // a render for the scene's current version is at this rate whatever it records: the version's hash carries the
-    // rate, and a render made before renders recorded theirs has none
-    const atRate = (r: Render, current?: string) => (r.fps === undefined && r.hash === current) || (r.fps ?? STUDIO_FPS) === fps
+    // a render that records no rate (made before renders recorded theirs) waits for probeRenders to read it from its
+    // file: the scene's hash can't vouch for it, since a clip's is read again only some time after the rate changes
+    const atRate = (r: Render) => r.fps === fps
     for (const p of plan.scenes) {
       const sc = this.s.scenes[p.id]
       const mine = kind === 'working' ? sc?.renders : sc?.renders.filter(x => x.hash === sc.approved)
-      const r = mine?.filter(x => atRate(x, sc?.hash)).at(-1)
+      const r = mine?.filter(atRate).at(-1)
       if (!r) {
         missing.push(p.id)
         if (mine?.length) otherRate.push(p.id)
