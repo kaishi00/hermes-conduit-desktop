@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { codexToml, stripSpans, stripStills, tickStep } from '../src/renderer/src/studio/layout'
+import { codexToml, cutDifferences, stripSpans, stripStills, tickStep } from '../src/renderer/src/studio/layout'
 
 const item = (id: string, inF: number, out: number, xfadeIn = 0) => ({ id, hash: id, version: 1, in: inF, out, xfadeIn })
 
@@ -55,5 +55,23 @@ describe('Studio layout', () => {
     expect(stripStills({ in: 30, out: 40, width: 20, height: 64, strip: { every: 8, count: 15 } })).toEqual([{ tile: 4, x: 0, w: 20 }])
     // a trimmed shot from deep in a render: tiles stop at the last one made
     expect(stripStills({ in: 100, out: 200, width: 120, height: 64, strip: { every: 8, count: 15 } })[0].tile).toBe(14)
+  })
+})
+
+describe('what changed between two Cuts', () => {
+  const item = (id: string, version: number, len: number) => ({ id, hash: `${id}${version}`, version, in: 0, out: len, xfadeIn: 0 })
+  it('names shots added and taken out, other versions and shots held longer or shorter, in the film\'s order', () => {
+    const a = { fps: 30, starts: [0, 90, 150, 240], items: [item('open', 1, 90), item('wet', 2, 60), item('talk', 3, 90), item('card', 1, 60)] }
+    const b = { fps: 30, items: [item('open', 1, 90), item('wet', 1, 36), item('cut', 1, 30), item('talk', 3, 120)] }
+    expect(cutDifferences(a, b)).toEqual([
+      { scene: 'wet', frame: 90, kind: 'version', version: [2, 1] },
+      { scene: 'wet', frame: 90, kind: 'longer', seconds: 0.8 },
+      { scene: 'talk', frame: 150, kind: 'shorter', seconds: 1 },
+      { scene: 'cut', frame: 150, kind: 'removed' },
+      { scene: 'card', frame: 240, kind: 'added' }
+    ])
+  })
+  it('compares lengths at each Cut\'s own rate', () => {
+    expect(cutDifferences({ fps: 24, starts: [0], items: [item('x', 1, 48)] }, { fps: 30, items: [item('x', 1, 60)] })).toEqual([])
   })
 })

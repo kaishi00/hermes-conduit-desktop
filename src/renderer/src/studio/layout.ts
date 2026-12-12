@@ -105,3 +105,45 @@ export function codexToml(json: string): string {
     return ''
   }
 }
+
+/** One way a Cut differs from another it's compared with, at the frame it happens in the first. */
+export interface CutDifference {
+  scene: string
+  /** Where it is in the first Cut (for a shot only the other has: where it would have been). */
+  frame: number
+  kind: 'added' | 'removed' | 'version' | 'longer' | 'shorter'
+  /** The versions, for 'version'; the change in seconds, for 'longer' and 'shorter'. */
+  version?: [number, number]
+  seconds?: number
+}
+
+/**
+ * What's different in Cut `a` from Cut `b`, shot by shot in `a`'s order: shots only `a` has, shots only `b` has,
+ * another version of a shot, and a shot held longer or shorter (by a tenth of a second or more). Shots match by
+ * scene; a scene used twice matches in order.
+ */
+export function cutDifferences(a: Pick<CutState, 'items' | 'starts' | 'fps'>, b: Pick<CutState, 'items' | 'fps'>): CutDifference[] {
+  const fa = a.fps ?? 30
+  const fb = b.fps ?? 30
+  const out: CutDifference[] = []
+  const left = b.items.map((it, i) => ({ it, i }))
+  const take = (id: string) => {
+    const k = left.findIndex(x => x.it.id === id)
+    return k < 0 ? null : left.splice(k, 1)[0]
+  }
+  a.items.forEach((it, i) => {
+    const frame = a.starts?.[i] ?? 0
+    const m = take(it.id)
+    if (!m) return void out.push({ scene: it.id, frame, kind: 'added' })
+    if (m.it.hash !== it.hash && m.it.version !== it.version) out.push({ scene: it.id, frame, kind: 'version', version: [it.version, m.it.version] })
+    const d = Math.round(((it.out - it.in) / fa - (m.it.out - m.it.in) / fb) * 10) / 10
+    if (Math.abs(d) >= 0.1) out.push({ scene: it.id, frame, kind: d > 0 ? 'longer' : 'shorter', seconds: Math.abs(d) })
+  })
+  // a shot only b has sits where the shot before it in b sits in a
+  for (const { it, i } of left) {
+    const before = b.items.slice(0, i).reverse().find(x => a.items.some(y => y.id === x.id))
+    const j = before ? a.items.findIndex(y => y.id === before.id) : -1
+    out.push({ scene: it.id, frame: j < 0 ? 0 : (a.starts?.[j + 1] ?? a.starts?.[j] ?? 0), kind: 'removed' })
+  }
+  return out.sort((x, y) => x.frame - y.frame)
+}
