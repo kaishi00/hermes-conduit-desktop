@@ -42,6 +42,7 @@ import {
   type ScenePart,
   type SceneState,
   type Segment,
+  type Render,
   type ShelfItem,
   type SourceInfo,
   type StudioView,
@@ -416,6 +417,7 @@ export class Production extends EventEmitter {
         return !!l && l.s === 0 && l.stamp === this.stampOf(abs)
       },
       cutFrames: this.s.cuts.working?.frames ?? 0,
+      cutFps: this.s.cuts.working?.frames ? (this.s.cuts.working.fps ?? STUDIO_FPS) : undefined,
       hasTranscript: abs => hasTranscript(this.data, this.folder, abs),
       rate: abs => {
         const l = this.lengths.get(abs)
@@ -1011,7 +1013,7 @@ export class Production extends EventEmitter {
           this.log(`${id}: newer save while rendering, starting again`)
           this.enqueue(id)
         } else {
-          sc.renders.push({ hash, version: sc.version, file: out, frames: (r as { frames: number }).frames, at: this.now() })
+          sc.renders.push({ hash, version: sc.version, file: out, frames: (r as { frames: number }).frames, ...(this.fps() !== STUDIO_FPS ? { fps: this.fps() } : {}), at: this.now() })
           sc.error = null
           this.log(`${id} v${sc.version} ${clip ? 'prepared' : 'rendered'} in ${((this.now() - t0) / 1000).toFixed(1)} s`)
           this.prune(sc)
@@ -1042,16 +1044,21 @@ export class Production extends EventEmitter {
 
   // ---- the three Cuts
 
-  private items(kind: 'working' | 'approved'): { out: (CutItem & { file: string })[]; missing: string[] } {
+  private items(kind: 'working' | 'approved'): { out: (CutItem & { file: string })[]; missing: string[]; otherRate: string[] } {
     const out: (CutItem & { file: string })[] = []
     const missing: string[] = []
+    // scenes whose only renders were made at another rate: a Cut at this rate waits for them
+    const otherRate: string[] = []
     const plan = this.plan()
     const fps = this.fps(plan)
+    const atRate = (r: Render) => (r.fps ?? STUDIO_FPS) === fps
     for (const p of plan.scenes) {
       const sc = this.s.scenes[p.id]
-      const r = kind === 'working' ? sc?.renders.at(-1) : sc?.renders.find(x => x.hash === sc.approved)
+      const mine = kind === 'working' ? sc?.renders : sc?.renders.filter(x => x.hash === sc.approved)
+      const r = mine?.filter(atRate).at(-1)
       if (!r) {
         missing.push(p.id)
+        if (mine?.length) otherRate.push(p.id)
         continue
       }
       const a = Math.min(Math.max(0, p.in ? framesAt(p.in, fps) : 0), Math.max(0, r.frames - 1))
@@ -1060,7 +1067,7 @@ export class Production extends EventEmitter {
       const x = out.length && p.xfadeIn ? framesAt(p.xfadeIn, fps) : 0
       out.push({ id: p.id, hash: r.hash, version: r.version, file: r.file, in: a, out: b, xfadeIn: x, behind, broken: behind && !!sc.error })
     }
-    return { out, missing }
+    return { out, missing, otherRate }
   }
 
   /** One rebuild per Cut at a time; a request while one runs reruns it after, so the newest state always wins. */
@@ -1085,7 +1092,9 @@ export class Production extends EventEmitter {
 
   private async rebuildOnce(kind: 'working' | 'approved'): Promise<void> {
     const tools = this.deps.tools()
-    const { out, missing } = this.items(kind)
+    const { out, missing, otherRate } = this.items(kind)
+    // after the rate changes, the Cut there is stays, at its own rate, until its scenes exist at the new one
+    if (otherRate.length && this.s.cuts[kind]?.key) return this.push()
     if (!out.length || !tools) {
       this.s.cuts[kind] = { items: [], missing, at: this.now() }
       return this.push()

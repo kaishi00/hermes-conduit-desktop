@@ -63,6 +63,8 @@ export interface SourceInputs {
   foldCase?: boolean
   /** The Working Cut's length in frames, for the music's used stretch. */
   cutFrames: number
+  /** The rate the Working Cut was assembled at (the plan's when none is given). */
+  cutFps?: number
   hasTranscript: (abs: string) => boolean
   /** A video's own frame rate by absolute path, where known. */
   rate?: (abs: string) => number | null
@@ -103,7 +105,7 @@ export function listSources(i: SourceInputs): SourceInfo[] {
       }
       if (i.plan.music && same(absOf(i.folder, i.plan.music), abs)) {
         const from = Math.max(0, i.plan.musicIn ?? 0)
-        const to = from + i.cutFrames / fpsOf(i.plan)
+        const to = from + i.cutFrames / (i.cutFps ?? fpsOf(i.plan))
         uses.push({ scene: 'music', from_s: round(from), to_s: round(seconds != null ? Math.min(seconds, to) : to) })
       }
       const shelf = i.shelf.find(e => same(resolve(e.file), abs))

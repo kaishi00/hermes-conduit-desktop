@@ -272,6 +272,27 @@ describe('clip scenes', () => {
     expect(n.scene_ranges[1].clip_from_s).toBe(+(n.scene_ranges[1].from_frame / 30).toFixed(3))
   }, 30_000)
 
+  it.skipIf(!hasFfmpeg)('keeps the Cut at its old rate until its scenes are made at the new one', async () => {
+    const folder = tmp()
+    const { p } = production(folder, { tools: true })
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=s=320x180:r=24', '-t', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(folder, 'a.mp4')])
+    p.setPlanFrom({ scenes: [{ id: 'a', file: 'a.mp4' }] }, { files: true, by: 'Tester' })
+    for (let i = 0; i < 200 && p.view('', null).cuts.working?.frames !== 60; i++) await new Promise(r => setTimeout(r, 50))
+    expect(p.view('', null).cuts.working).toMatchObject({ frames: 60 })
+    // to the footage's 24 fps: every Cut on the way is two seconds long at its own rate, never 30 fps frames played at 24
+    p.setPlanFrom({ rate: 24, scenes: [{ id: 'a', file: 'a.mp4' }] }, { files: true, by: 'Tester' })
+    const seen: string[] = []
+    for (let i = 0; i < 200 && p.view('', null).cuts.working?.fps !== 24; i++) {
+      const w = p.view('', null).cuts.working
+      if (w?.frames) seen.push(`${w.frames}@${w.fps ?? 30}`)
+      await new Promise(r => setTimeout(r, 20))
+    }
+    const w = p.view('', null).cuts.working!
+    seen.push(`${w.frames}@${w.fps ?? 30}`)
+    expect(new Set(seen)).toEqual(new Set(seen.filter(x => x === '60@30' || x === '48@24')))
+    expect(w).toMatchObject({ frames: 48, fps: 24 })
+  }, 60_000)
+
   it.skipIf(!hasFfmpeg)('makes a Cut at the footage’s own rate, shows its frames and a contact sheet, and clears out Cuts nothing shows', async () => {
     const folder = tmp()
     const { p } = production(folder, { tools: true })
