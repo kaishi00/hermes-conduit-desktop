@@ -81,7 +81,8 @@ export function Stage({ v, to, focus }: { v: StudioView; to: string | undefined;
   )
 
   // every new address is a new load: wait for its page to answer before showing it, whatever the last one did
-  useEffect(() => {
+  // (before paint, so a refused address never flashes Chromium's white error page)
+  useLayoutEffect(() => {
     setReadyAt(0)
     setBroken(null)
     setSlow(false)
@@ -202,6 +203,7 @@ export function Stage({ v, to, focus }: { v: StudioView; to: string | undefined;
     cmd('objects', { t: timeRef.current })
   }
 
+  const codePage = !!v.page && v.sceneUrl.startsWith(v.page)
   const ago = readyAt ? Math.round((Date.now() - readyAt) / 1000) : null
   const sceneIds = [...new Set([v.stageScene, ...v.plan.scenes.map(s => s.id)].filter((x): x is string => !!x))]
   const what = sel?.object
@@ -268,10 +270,11 @@ export function Stage({ v, to, focus }: { v: StudioView; to: string | undefined;
               {t('Newer version on the Stage · Go live')}
             </button>
           ) : null}
-          {!readyAt && !broken ? (
+          {!readyAt && !broken && !(mode === 'hold' && held?.url) ? (
             <div className="stage-wait">
-              <strong>{slow ? t('Waiting for the scene page at {url}', { url: v.sceneUrl }) : t('Connecting…')}</strong>
-              {slow ? <span>{t('Nothing answers there yet. The agent writing the scenes starts its dev server; ask it to if this stays.')}</span> : null}
+              {/* a clip plays from Studio's own server, whose address carries its key: never shown, and no dev server to blame */}
+              <strong>{!slow ? t('Connecting…') : codePage ? t('Waiting for the scene page at {url}', { url: v.page }) : t('Studio is still making this clip.')}</strong>
+              {slow && codePage ? <span>{t('Nothing answers there yet. The agent writing the scenes starts its dev server; ask it to if this stays.')}</span> : null}
             </div>
           ) : null}
         </div>

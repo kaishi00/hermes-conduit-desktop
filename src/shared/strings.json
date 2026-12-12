@@ -63808,5 +63808,20 @@
     "tr": "{count} okunmamış",
     "zh-Hans": "{count} 条未读",
     "zh-Hant": "{count} 則未讀"
+  },
+  "Studio is still making this clip.": {
+    "de": "Studio erstellt diesen Clip noch.",
+    "es": "Studio todavía está preparando este clip.",
+    "fr": "Studio prépare encore ce clip.",
+    "id": "Studio masih membuat klip ini.",
+    "it": "Studio sta ancora preparando questa clip.",
+    "ja": "Studio はまだこのクリップを作成中です。",
+    "ko": "Studio가 아직 이 클립을 만드는 중입니다.",
+    "pl": "Studio wciąż przygotowuje ten klip.",
+    "pt-BR": "O Studio ainda está preparando este clipe.",
+    "ru": "Studio ещё готовит этот клип.",
+    "tr": "Studio bu klibi hâlâ hazırlıyor.",
+    "zh-Hans": "Studio 仍在制作这个片段。",
+    "zh-Hant": "Studio 仍在製作這個片段。"
   }
 }
