@@ -234,7 +234,7 @@ export const STUDIO_TOOLS = [
           items: { type: 'object', properties: { scene: { type: 'string' }, op: { type: 'string' }, sound: { type: 'string' }, param: { type: 'string' }, value: { type: ['number', 'array', 'string', 'boolean', 'null'] } }, required: ['param'] }
         },
         base_version: { type: 'string', description: 'the plan version (from the last answer) this change is made against: refused if the plan changed since, so two agents never undo each other' },
-        page: { type: 'string', description: 'the scene page\'s address (your dev server)' }
+        page: { type: ['string', 'null'], description: 'the scene page\'s address (your dev server); null for none' }
       }
     }
   },
@@ -316,6 +316,29 @@ export const STUDIO_TOOLS = [
 ] as const
 
 type Out = Record<string, unknown> & { images?: Image[] }
+
+/**
+ * studio_plan's fields as Studio takes them now, in words. A chat can keep the tool definitions it started with
+ * (claude.ai does: a restart brings new tools, not changed ones), so the join answer carries this, where any
+ * client reaches it.
+ */
+export function planReference(): string {
+  type Prop = { type?: unknown; description?: string; items?: { properties?: Record<string, Prop> } }
+  const plan = STUDIO_TOOLS.find(t => t.name === 'studio_plan')!.inputSchema.properties as unknown as Record<string, Prop>
+  const line = (k: string, v: Prop) => `${k}${v.description ? `: ${v.description}` : ''}`
+  const scene = plan.scenes.items!.properties!
+  const edit = plan.edit.items!.properties!
+  return [
+    'studio_plan as Studio takes it now. Your copy of the tool may be older; these fields work whatever it shows. Send lists as lists and null as null, never as text.',
+    'Fields: ' + Object.entries(plan).map(([k, v]) => line(k, v)).join(' | '),
+    'A scene (in scenes, or in edit, which also takes after): ' +
+      Object.entries({ ...scene, ...edit })
+        .filter(([k]) => k !== 'ops')
+        .map(([k, v]) => line(k, scene[k] ?? v))
+        .join(' | '),
+    `ops: ${OPS.description}`
+  ].join('\n')
+}
 
 export class StudioServer {
   readonly key = randomBytes(24).toString('hex')
@@ -545,7 +568,9 @@ export class StudioServer {
     const str = (k: string) => (typeof a[k] === 'string' ? (a[k] as string) : undefined)
     switch (name) {
       case 'studio_join':
-        return remote ? { production: p.title, you: agent, brief: p.brief(true) } : { production: p.title, folder: p.folder, you: agent, brief: p.brief() }
+        return remote
+          ? { production: p.title, you: agent, brief: p.brief(true), plan_reference: planReference() }
+          : { production: p.title, folder: p.folder, you: agent, brief: p.brief(), plan_reference: planReference() }
       case 'studio_notes':
         return p.openNotes(agent) as unknown as Out
       case 'studio_ack': {

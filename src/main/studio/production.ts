@@ -297,7 +297,7 @@ export class Production extends EventEmitter {
       // a plain number (cut.json before times had rates, or one written by hand) is frames at the Cut's rate
       const time = (v: unknown): RationalTime | undefined => timeOf(v, rate ?? STUDIO_FPS)
       const plan: Plan = {
-        page: typeof p.page === 'string' ? p.page : null,
+        page: pageOf(p.page) ?? null,
         scenes: Array.isArray(p.scenes)
           ? p.scenes
               .filter(x => x && typeof x.id === 'string')
@@ -964,10 +964,15 @@ export class Production extends EventEmitter {
     }
     const fields = (raw: unknown) => (raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>
     if (a.scenes !== undefined && (a.edit !== undefined || a.remove !== undefined)) throw new Error('send the whole plan in scenes, or change it with edit and remove, not both')
+    // a client with an older copy of this tool can send a list it doesn't know as text: say that, not what's wrong inside it
+    for (const k of ['scenes', 'edit'] as const) {
+      if (typeof a[k] === 'string') throw new EditError(`${k} came as text; send it as a list of scene objects like [{ "id": "c2", "out_s": 4.8 }], not a string of JSON`)
+    }
     if (a.scenes !== undefined) {
       if (!Array.isArray(a.scenes) || a.scenes.length > MAX_SCENES) throw new Error(`scenes is a list of at most ${MAX_SCENES} scenes`)
       const seen = new Set<string>()
       plan.scenes = a.scenes.map((raw, i) => {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new EditError(`scene ${i + 1} is ${typeof raw === 'string' ? 'text' : 'not an object'}; each scene is an object like { "id": "c2", "file": "Clips/c2.mp4" }`)
         const sc = sceneFrom(fields(raw), `scene ${i + 1}`)
         if (seen.has(sc.id)) throw new Error(`scene ${sc.id} is in the plan twice`)
         seen.add(sc.id)
@@ -985,6 +990,7 @@ export class Production extends EventEmitter {
       const edits = Array.isArray(a.edit) ? a.edit : [a.edit]
       if (edits.length > MAX_SCENES) throw new Error(`edit is at most ${MAX_SCENES} scenes`)
       for (const [n, raw] of edits.entries()) {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new EditError(`edit ${n + 1} is ${typeof raw === 'string' ? 'text' : 'not an object'}; each edit is an object like { "id": "c2", "out_s": 4.8 }`)
         const x = fields(raw)
         const id = typeof x.id === 'string' ? x.id.trim() : ''
         const at = plan.scenes.findIndex(sc => sc.id === id)
@@ -1022,7 +1028,11 @@ export class Production extends EventEmitter {
     }
     // values changed alone, by scene and operation (or sound) id
     if (a.set !== undefined) plan = applySet(plan, a.set, { fileOf })
-    if (typeof a.page === 'string' && o.files) plan.page = a.page
+    if (a.page !== undefined && o.files) {
+      // null clears it; a client whose older schema only took text sends "null" for that
+      if (a.page !== null && typeof a.page !== 'string') throw new Error('page is the scene page’s address, or null for none')
+      plan.page = pageOf(a.page) ?? null
+    }
     this.log(`${o.by} changed the Cut's plan`)
     // the music's level and fades, and the sounds under the Cut
     this.setPlan(planSound(plan, a, { strict: true, fileOf }))
@@ -1715,14 +1725,22 @@ export class Production extends EventEmitter {
     const shown = new Set([this.s.cuts.working?.file, this.s.cuts.approved?.file, ...this.s.passes.map(p => p.file)].filter((x): x is string => !!x).map(f => basename(f)))
     if (this.watched) shown.add(this.watched)
     const cuts = join(this.data, 'cuts')
-    for (const f of safeList(cuts)) if (/^cut-\w+\.mp4$/.test(f) && !shown.has(f) && old(join(cuts, f))) rmSync(join(cuts, f), { force: true })
+    // a file something still has open (Windows refuses to delete it) stays until a later tidy: never fail the Cut over it
+    const remove = (f: string, recursive = false) => {
+      try {
+        rmSync(f, { force: true, recursive })
+      } catch {
+        /* next time */
+      }
+    }
+    for (const f of safeList(cuts)) if (/^cut-\w+\.mp4$/.test(f) && !shown.has(f) && old(join(cuts, f))) remove(join(cuts, f))
     const renders = new Set(Object.values(this.s.scenes).flatMap(sc => sc.renders.map(r => basename(r.file, '.mp4'))))
     for (const p of this.s.passes) for (const i of p.items) renders.add(`${i.id}-${i.hash}`)
     const parts = join(this.data, 'parts')
     for (const f of safeList(parts)) {
       // a piece is named by the render (or for a crossfade, both renders) it was cut from
       const live = [...renders].some(r => f.startsWith(r + '_') || f.startsWith(r + '.') || f.startsWith(`x_${r}_`) || f.includes(`_${r}_`))
-      if (!live && old(join(parts, f))) rmSync(join(parts, f), { recursive: true, force: true })
+      if (!live && old(join(parts, f))) remove(join(parts, f), true)
     }
   }
 
@@ -2425,6 +2443,9 @@ export class Production extends EventEmitter {
     return f.startsWith(this.data + sep) && existsSync(f) ? f : null
   }
 }
+
+/** A plan's page address: none for null, blank or the text "null" (what a client sends for null when its copy of the tool only takes text). */
+const pageOf = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() && v.trim() !== 'null' ? v.trim() : undefined)
 
 export const sceneOf = (url: string): string | null => {
   try {

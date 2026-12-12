@@ -559,6 +559,23 @@ describe('clip scenes', () => {
     expect(tries()).toBeUndefined()
   })
 
+  it('clears out old Cuts it can delete and keeps going past one it cannot', () => {
+    const folder = tmp()
+    const { p } = production(folder)
+    const cuts = join(folder, '.conduit-studio', 'cuts')
+    mkdirSync(cuts, { recursive: true })
+    const when = new Date(Date.now() - 120_000)
+    // a Cut something still has open: here a folder by that name, which a plain delete refuses everywhere
+    const held = join(cuts, 'cut-aaaaaaaaaaaa.mp4')
+    mkdirSync(held)
+    const gone = join(cuts, 'cut-bbbbbbbbbbbb.mp4')
+    writeFileSync(gone, 'old cut')
+    for (const f of [held, gone]) utimesSync(f, when, when)
+    expect(() => (p as any).tidy()).not.toThrow()
+    expect(existsSync(gone)).toBe(false)
+    expect(existsSync(held)).toBe(true)
+  })
+
   it('says again when a clip scene is pointed from one missing file to another, whatever its id', () => {
     const { p } = production()
     const said = () => p.view('', null).log.filter(l => l.m.includes('no video file at'))
@@ -849,6 +866,31 @@ describe('the MCP server', () => {
     const list = (await server.rpc({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, {})) as { result: { tools: { name: string }[] } }
     expect(list.result.tools.map(t => t.name)).toEqual(STUDIO_TOOLS.map(t => t.name))
     expect(await server.rpc({ jsonrpc: '2.0', method: 'notifications/initialized' }, {})).toBeNull()
+  })
+
+  it('answers a client with an older copy of studio_plan plainly', async () => {
+    // the join answer carries the plan's fields and the ops as Studio takes them now
+    const j = await call('studio_join')
+    const ref = j.json.plan_reference as string
+    expect(ref).toContain('in_s')
+    expect(ref).toContain('ops: ')
+    expect(ref).toContain('speed {rate}')
+    writeFileSync(join(cwd, 'a.mp4'), 'take')
+    p.setPlanFrom({ scenes: [{ id: 'a', file: 'a.mp4' }] }, { files: true, by: 'Claude' })
+    // a list sent as text says so, rather than complaining about an id
+    expect(() => p.setPlanFrom({ edit: '[{"id":"a","out_s":1}]' }, { files: true, by: 'Claude' })).toThrow(/edit came as text/)
+    expect(() => p.setPlanFrom({ scenes: '[]' }, { files: true, by: 'Claude' })).toThrow(/scenes came as text/)
+    expect(() => p.setPlanFrom({ edit: ['{"id":"a"}'] }, { files: true, by: 'Claude' })).toThrow(/edit 1 is text/)
+    expect(() => p.setPlanFrom({ scenes: ['a'] }, { files: true, by: 'Claude' })).toThrow(/scene 1 is text/)
+    // null clears the page; so does the text "null" an older copy sends for it
+    p.setPlanFrom({ page: 'http://localhost:5173/' }, { files: true, by: 'Claude' })
+    expect(p.plan().page).toBe('http://localhost:5173/')
+    p.setPlanFrom({ page: 'null' }, { files: true, by: 'Claude' })
+    expect(p.plan().page).toBeNull()
+    p.setPlanFrom({ page: 'http://localhost:5173/' }, { files: true, by: 'Claude' })
+    p.setPlanFrom({ page: null }, { files: true, by: 'Claude' })
+    expect(p.plan().page).toBeNull()
+    expect(JSON.parse(readFileSync(join(cwd, '.conduit-studio', 'cut.json'), 'utf8')).page).toBeNull()
   })
 
   it('joins the agent on its first call and hands it its notes with pictures', async () => {
