@@ -32,7 +32,7 @@ import { Markdown } from './Markdown'
 import { viewerKind } from './FileViewer'
 import { useMouseBack } from '../state/mouseBack'
 import { saveHostFile, sayIfFailed } from '../state/saveMedia'
-import { ask, askText } from '../state/dialogs'
+import { usePageDialogs } from '../state/dialogs'
 import { useFittedMenu } from '../state/menuFit'
 import { NO_TABS, closeTab, closeTabsUnder, renameTabs, showTab, updateTab, type FolderTabs } from '../state/folderTabs'
 
@@ -95,6 +95,8 @@ const FOCUS_REFRESH_GAP = 5000
  * Hermes' own, and offers no search or changes.
  */
 export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, onClose, tabs, embedded = false, shown: onScreen = true }: Props) {
+  // Its questions go with it: a late Delete or Replace never reaches another Hermes (issue 1646).
+  const { ask, askText } = usePageDialogs()
   const host = useContext(SummaryHost)
   const [plugin, setPlugin] = useState<boolean | null>(null)
   const [listings, setListings] = useState<Record<string, Listed>>({})

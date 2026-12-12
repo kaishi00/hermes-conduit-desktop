@@ -8,7 +8,7 @@
  * The text keeps the shape the system boxes took: its first paragraph is the
  * heading and the rest, after a blank line, the body.
  */
-import { useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 
 export interface DialogOptions {
   /** The confirm button's label; OK when left out. */
@@ -75,6 +75,31 @@ export const tell = (message: string, options: DialogOptions = {}) =>
 /** A line of text, or null when cancelled. */
 export const askText = (message: string, initial = '', options: DialogOptions = {}) =>
   open<string | null>(null, options.signal, (id, settle) => ({ id, kind: 'text', ...dialogText(message), initial, options, settle }))
+
+/**
+ * `ask` and `askText` tied to the calling component: when it goes (a shown-dashboard switch remounts the
+ * page, as do sign-out and lock), its open question cancels as Esc would, so no late answer runs the step it
+ * guarded on whichever Hermes is shown by then (issue 1646, the rule #1241/#1322/#1459 apply page by page).
+ * A caller's own `signal` is left out on purpose: the component's is the one that matters.
+ */
+export function usePageDialogs() {
+  const gone = useRef<AbortController | null>(null)
+  if (!gone.current) gone.current = new AbortController()
+  useEffect(() => {
+    // A remount (React's development double mount included) asks under a new signal.
+    if (!gone.current || gone.current.signal.aborted) gone.current = new AbortController()
+    const mine = gone.current
+    return () => mine.abort()
+  }, [])
+  return useMemo(
+    () => ({
+      ask: (message: string, options: Omit<DialogOptions, 'signal'> = {}) => ask(message, { ...options, signal: gone.current?.signal }),
+      askText: (message: string, initial = '', options: Omit<DialogOptions, 'signal'> = {}) =>
+        askText(message, initial, { ...options, signal: gone.current?.signal })
+    }),
+    []
+  )
+}
 
 /** The dialog in front, if any. */
 export function useFrontDialog(): Dialog | null {
