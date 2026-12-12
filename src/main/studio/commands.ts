@@ -26,8 +26,9 @@ const MAX_ARG = 2000
 const MAX_INPUTS = 200
 /** Inputs bigger than this are known by their size and time, not read whole at every scan. */
 const READ_UP_TO = 32 << 20
-/** The log kept per render, its last part. */
+/** The log kept per render: once it passes four times this, it is cut back to this much, its newest part. */
 const LOG_KEEP = 256 << 10
+const LOG_ROLL = LOG_KEEP * 4
 
 /** Checks an agent's render block; throws with what's wrong. Paths in inputs stay inside the production's folder. */
 export function cleanRender(raw: unknown, folder: string): RenderSpec {
@@ -128,14 +129,38 @@ export interface Run {
 export const QUIET_LIMIT_MS = 10 * 60_000
 
 export function runCommand(cmd: string, args: string[], o: { cwd: string; log: string; onProgress: (p: number) => void; quietMs?: number }): Run {
-  writeFileSync(o.log, `$ ${commandLine({ cmd, args })}\n`)
+  const head = `$ ${commandLine({ cmd, args })}\n`
+  writeFileSync(o.log, head)
   const win = process.platform === 'win32'
   const p = win
     ? spawn([cmd, ...args].map(winQuote).join(' '), { cwd: o.cwd, shell: true, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
     : spawn(cmd, args, { cwd: o.cwd, stdio: ['ignore', 'pipe', 'pipe'], detached: true })
-  let size = 0
+  let written = Buffer.byteLength(head)
   let tail = ''
   let hung = false
+  /**
+   * Adds output to the log, and once the log passes LOG_ROLL rewrites it with its newest LOG_KEEP instead, so the
+   * file always ends with the latest output: a render that fails after megabytes of progress lines shows its
+   * failure, not the middle of its run.
+   */
+  const write = (s: string) => {
+    if (written + Buffer.byteLength(s) > LOG_ROLL) {
+      try {
+        const kept = readFileSync(o.log, 'utf8')
+        // from the first whole line in the part kept, so the log starts at a line of its own
+        const from = Math.max(0, kept.length - LOG_KEEP)
+        const cut = kept.indexOf('\n', from)
+        const rest = cut >= 0 && cut < kept.length - 1 ? kept.slice(cut + 1) : kept.slice(from)
+        const note = '[... earlier output dropped]\n'
+        writeFileSync(o.log, note + rest)
+        written = Buffer.byteLength(note) + Buffer.byteLength(rest)
+      } catch {
+        written = 0
+      }
+    }
+    appendFileSync(o.log, s)
+    written += Buffer.byteLength(s)
+  }
   const quietMs = o.quietMs ?? QUIET_LIMIT_MS
   let quiet: NodeJS.Timeout | null = null
   const watch = () => {
@@ -149,8 +174,7 @@ export function runCommand(cmd: string, args: string[], o: { cwd: string; log: s
     watch()
     const s = String(d)
     tail = (tail + s).slice(-4000)
-    size += d.length
-    if (size < LOG_KEEP * 4) appendFileSync(o.log, s)
+    write(s)
     for (const line of s.split(/[\r\n]+/)) {
       const at = progressOf(line)
       if (at !== null) o.onProgress(at)

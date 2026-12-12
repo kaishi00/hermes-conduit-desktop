@@ -400,6 +400,9 @@ export class Production extends EventEmitter {
     const sc = this.s.scenes[id]
     if (this.job?.id === id) return `rendering (${Math.round(this.job.progress * 100)}%)`
     if (sc?.error) return `failed: ${sc.error}`
+    // an input that isn't there stops the scene rendering at all, so its last render would read as the current one
+    const missing = this.missingClips.get(id)
+    if (missing) return `waiting for ${missing}, which isn't there`
     if (sc?.renders.some(r => r.hash === sc.hash)) return `rendered (v${sc.version})`
     return this.queue.includes(id) ? 'queued' : 'not rendered yet'
   }
@@ -1208,6 +1211,16 @@ export class Production extends EventEmitter {
    */
   private async runRender(id: string, spec: RenderSpec, hash: string, job: { id: string; progress: number }): Promise<'made' | 'stale' | 'held'> {
     const sc = this.s.scenes[id]
+    const plan = this.plan()
+    const scene = plan.scenes.find(x => x.id === id)
+    if (!scene) return 'held'
+    // {to} with no out in the scene would fill as an empty argument, which the tool then reports as its own failure
+    if (!scene.out && spec.args.some(a => a.includes('{to}'))) {
+      const why = 'its command uses {to}, but the scene has no out'
+      if (sc.error !== why) this.log(`${id}: ${why}`)
+      sc.error = why
+      return 'held'
+    }
     const key = commandKey(spec)
     const said = this.answer(key)
     if (said?.allowed !== true) {
@@ -1218,9 +1231,6 @@ export class Production extends EventEmitter {
     }
     const raw = this.rawFile(id, hash, spec)
     if (existsSync(raw)) return 'made'
-    const plan = this.plan()
-    const scene = plan.scenes.find(x => x.id === id)
-    if (!scene) return 'held'
     const ext = spec.ext ?? 'mp4'
     const part = raw.slice(0, -ext.length) + 'part.' + ext
     rmSync(part, { force: true })

@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { cleanRender, commandKey, commandLine, fill, progressOf, renderHash, runCommand } from '../src/main/studio/commands'
 import { Production, memoryTrust, type AgentReach, type CommandTrust, type SceneRenderer } from '../src/main/studio/production'
+import { fileTrust, folderKey } from '../src/main/studio/trust'
 
 const hasFfmpeg = (() => {
   try {
@@ -66,6 +67,19 @@ describe('render blocks', () => {
     expect(progressOf('nothing here')).toBeNull()
   })
 
+  it.skipIf(process.platform === 'win32')('keeps the newest part of a long log, so a failure at its end is in the log', async () => {
+    const d = tmp()
+    const log = join(d, 'long.log')
+    // megabytes of progress lines, then the line that says how it ended
+    const res = await runCommand('sh', ['-c', 'i=1; while [ $i -le 60000 ]; do echo "rendered $i of 60000, painted at some length"; i=$((i+1)); done; echo "Error: the renderer stopped"'], { cwd: d, log, onProgress: () => {} }).done
+    expect(res.ok).toBe(true)
+    const text = readFileSync(log, 'utf8')
+    expect(text.trimEnd().split('\n').at(-1)).toBe('Error: the renderer stopped')
+    expect(text).toContain('[... earlier output dropped]')
+    // the tool wrote about 3 MB; the log holds its newest part, not its first megabyte
+    expect(Buffer.byteLength(text)).toBeLessThan(1_400_000)
+  }, 60_000)
+
   it('a render is its command, the placeholders and what its inputs hold', () => {
     const folder = tmp()
     writeFileSync(join(folder, 'a.html'), 'one')
@@ -94,6 +108,51 @@ const until = async (ok: () => boolean, ms = 20_000) => {
   for (const end = Date.now() + ms; !ok() && Date.now() < end; ) await new Promise(r => setTimeout(r, 100))
   return ok()
 }
+
+describe('the answers to render commands', () => {
+  it('keeps them under one key for the same folder spelled in another case, where case tells no folders apart', () => {
+    const d = tmp()
+    const file = join(d, 'commands.json')
+    const trust = fileTrust(() => file, 'darwin')
+    trust.set('/Users/Ada/Film', 'k1', { line: 'a {out}', allowed: true, at: 1 })
+    // the same folder opened as /Users/ada/film is the same folder there, so its command is not asked again
+    expect(trust.get('/users/ada/FILM', 'k1')?.allowed).toBe(true)
+    expect(JSON.parse(readFileSync(file, 'utf8'))[folderKey('/Users/Ada/Film', 'darwin')].k1.allowed).toBe(true)
+    // where a file system tells them apart, so does Studio
+    expect(folderKey('/tmp/Film', 'linux')).toBe(resolve('/tmp/Film'))
+    expect(folderKey('/tmp/Film', 'linux')).not.toBe(folderKey('/tmp/film', 'linux'))
+  })
+
+  it('answers from the file a second run wrote, and reads an answer the file gained since', () => {
+    const d = tmp()
+    const file = join(d, 'commands.json')
+    const one = fileTrust(() => file)
+    one.set('/p', 'k1', { line: 'x {out}', allowed: false, at: 1 })
+    // the app started again: a fresh store answers from the file, not from nothing
+    const two = fileTrust(() => file)
+    expect(two.get('/p', 'k1')?.allowed).toBe(false)
+    // an answer written by a second run since is read, not the one in memory
+    const all = JSON.parse(readFileSync(file, 'utf8'))
+    all[folderKey('/p')].k2 = { line: 'y {out}', allowed: true, at: 2 }
+    writeFileSync(file, JSON.stringify(all))
+    expect(one.get('/p', 'k2')?.allowed).toBe(true)
+    expect(two.get('/p', 'k2')?.allowed).toBe(true)
+  })
+})
+
+describe('a scene whose command cannot be filled', () => {
+  it('says {to} needs an out, rather than handing the tool an empty flag', async () => {
+    const folder = tmp()
+    const p = production(folder)
+    p.setPlanFrom({ scenes: [{ id: 'r', render: { cmd: 'sh', args: ['-c', 'touch ran', '-to', '{to}', '{out}'] } }] }, { files: true, by: 'Claude' })
+    expect(await until(() => !!p.view('', null).scenes.r?.error)).toBe(true)
+    expect(p.view('', null).scenes.r.error).toContain('uses {to}, but the scene has no out')
+    // allowing it changes nothing: the plan itself can't run
+    expect(p.answerCommand(p.view('', null).commands[0].key, true)).toBe(true)
+    await new Promise(r => setTimeout(r, 300))
+    expect(existsSync(join(folder, 'ran'))).toBe(false)
+  }, 20_000)
+})
 
 describe.skipIf(!hasFfmpeg || process.platform === 'win32')('a scene another tool renders', () => {
   it('waits for the person to allow its command, renders, renders again when an input changes, and says why it failed', async () => {
@@ -199,5 +258,25 @@ describe.skipIf(!hasFfmpeg || process.platform === 'win32')('a scene another too
     p.answerCommand(p.view('', null).commands.find(c => c.allowed === null)!.key, true)
     expect(await until(() => (p.view('', null).cuts.working?.frames ?? 0) === 12)).toBe(true)
     expect(p.view('', null).cuts.working!.items[0]).toMatchObject({ in: 0, out: 12 })
+  }, 60_000)
+
+  it("says an input is missing rather than that its last render stands", async () => {
+    const folder = tmp()
+    const p = production(folder)
+    writeFileSync(join(folder, 'colour.txt'), 'red')
+    const script = join(folder, 'draw.sh')
+    writeFileSync(script, '#!/bin/sh\nset -e\nffmpeg -v error -f lavfi -i "color=c=$(cat colour.txt):s=$2:r=$3" -t 1 -pix_fmt yuv420p -y "$1"\n')
+    execFileSync('chmod', ['+x', script])
+    p.setPlanFrom({ rate: 24, scenes: [{ id: 'card', render: { cmd: './draw.sh', args: ['{out}', '{w}x{h}', '{fps}'], inputs: ['colour.txt'] } }] }, { files: true, by: 'Claude' })
+    expect(await until(() => p.view('', null).commands.length === 1)).toBe(true)
+    p.answerCommand(p.view('', null).commands[0].key, true)
+    expect(await until(() => p.view('', null).scenes.card.renders.length === 1)).toBe(true)
+    const state = () => (p.planView().scenes[0] as { render_state: string }).render_state
+    expect(state()).toMatch(/rendered/)
+    // the input is gone: the scene keeps its old version, and the agent is told why nothing renders
+    rmSync(join(folder, 'colour.txt'))
+    p.rescan()
+    expect(await until(() => /isn't there/.test(state()))).toBe(true)
+    expect(state()).toBe("waiting for colour.txt, which isn't there")
   }, 60_000)
 })
