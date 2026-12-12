@@ -36,6 +36,11 @@ describe('how an agent starts the Studio bridge', () => {
     expect(found).toEqual(['C:\\Program Files\\nodejs\\node.exe', 'C:\\tools\\node.exe'])
   })
 
+  it('skips relative and drive-relative PATH folders and an empty ProgramFiles, so the config never names a relative node.exe', () => {
+    const found = nodeCandidates({ ProgramFiles: '', Path: ['.', 'bin', '\\foo', 'C:\\tools', '\\\\server\\share\\node'].join(win32.delimiter) }, () => true)
+    expect(found).toEqual(['C:\\Program Files\\nodejs\\node.exe', 'C:\\tools\\node.exe', '\\\\server\\share\\node\\node.exe'])
+  })
+
   it('takes the first Node 18 or later that answers', async () => {
     const versions: Record<string, string | null> = { old: 'v16.20.2', broken: null, good: 'v24.18.0', later: 'v22.1.0' }
     expect(await findNode(['old', 'broken', 'good', 'later'], async n => versions[n])).toBe('good')
@@ -44,6 +49,9 @@ describe('how an agent starts the Studio bridge', () => {
 
   it('checks Node with only the variables a Codex Work chat passes', () => {
     expect(workChatEnv({ Path: 'p', SystemRoot: 'C:\\WINDOWS', USERPROFILE: 'C:\\Users\\Me', ELECTRON_RUN_AS_NODE: '1' })).toEqual({ Path: 'p', SystemRoot: 'C:\\WINDOWS' })
+    // Windows' environment answers PATH and Path alike: the variable goes once, as Path
+    expect(workChatEnv({ Path: 'p', PATH: 'p' })).toEqual({ Path: 'p' })
+    expect(workChatEnv({ PATH: '/usr/bin' })).toEqual({ Path: '/usr/bin' })
   })
 
   it('ships a launcher that runs the bridge under Conduit.exe one folder up, with CRLF lines for cmd.exe', () => {

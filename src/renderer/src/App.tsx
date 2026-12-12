@@ -331,7 +331,7 @@ import { fallbackAfterUnpin, launchInstead, pinnedSections, readRailLayout, reso
 import { CallTranscriptSheet } from './components/CallTranscriptSheet'
 import { loadChatCalls, type CallTranscript, type ChatCall } from './state/voiceCalls'
 import { LANGUAGES, LANGUAGE_NAMES, t } from '@shared/i18n'
-import { ask, askText, tell } from './state/dialogs'
+import { ask, askText, tell, useDialogsEndWithPage } from './state/dialogs'
 import { isNewChatUrl, newChatLink, NEW_CHAT_PREVIEW_MAX, type NewChatLink } from '@shared/linkUrls'
 import { Select } from './components/Select'
 import { ChatWidthSetting } from './components/ChatWidthSetting'
@@ -625,6 +625,8 @@ function Shell({
     if (connected && status.url) void refreshPlugins(status.url)
   }, [connected, status.url])
   useEffect(() => () => unloadAllPlugins(), [])
+  // A question still up when this page goes (a dashboard switch, sign-out, lock) goes with it (issue 1646).
+  useDialogsEndWithPage()
   const selectRailSection = useCallback((target: RailSection) => {
     // Studio is a window of its own, beside the chats
     if (target === 'studio') return window.conduit.openStudio()
