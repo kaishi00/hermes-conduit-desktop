@@ -244,6 +244,20 @@ export interface Render {
   /** For a scene Studio makes from its picture: that picture's version, and its frames. */
   base?: string
   baseFrames?: number
+  /** Its filmstrip (`stripOf(file)`): every `every`th frame from the first, `count` tiles of STRIP_W×STRIP_H in one row. */
+  strip?: { every: number; count: number }
+}
+
+/** A filmstrip tile: small enough that a five-minute Cut's strip is a few megabytes of JPEG. */
+export const STRIP_W = 128
+export const STRIP_H = 72
+
+/** Where a render's filmstrip is kept: beside it. */
+export const stripOf = (file: string): string => `${file}.strip.jpg`
+
+/** The tile of a render's filmstrip nearest a frame of the render. */
+export function stripTile(strip: { every: number; count: number }, frame: number): number {
+  return Math.max(0, Math.min(strip.count - 1, Math.round(frame / strip.every)))
 }
 
 export interface SceneState {

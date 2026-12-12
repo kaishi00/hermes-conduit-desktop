@@ -3,24 +3,26 @@
  * with its Stage, its Cut and the person's changes beside them.
  */
 import { useCallback, useEffect, useState } from 'react'
-import { secs, type Change, type ProductionEntry, type StudioView } from '@shared/studio'
+import { STUDIO_FPS, type Change, type ProductionEntry, type StudioView } from '@shared/studio'
 import { t } from '@shared/i18n'
 import { host } from './api'
 import { Board } from './Board'
 import { Cut, type CutFocus } from './Cut'
 import { codexToml } from './layout'
-import { Side } from './Side'
+import { Ic } from './icons'
+import { faceColor, Side } from './Side'
 import { Stage, type StageFocus } from './Stage'
 
 const LAST = 'conduit.studio.last'
 const DETAIL = 'conduit.studio.detail'
+const SIDE = 'conduit.studio.side'
 
-/** Under the production's name: how many scenes and how long the Working Cut runs. */
+/** Under the production's name: how long the Working Cut runs and how many shots it has. */
 function summary(v: StudioView): string {
   const n = v.plan.scenes.length
   const frames = v.cuts.working?.frames ?? 0
-  const scenes = n === 1 ? t('1 scene') : t('{n} scenes', { n })
-  return frames ? `${scenes} · ${secs(frames, v.cuts.working?.fps)} s` : scenes
+  const shots = n === 1 ? t('1 shot') : t('{n} shots', { n })
+  return frames ? `${clock(frames, v.cuts.working?.fps ?? STUDIO_FPS)} · ${shots}` : shots
 }
 
 export function StudioApp() {
@@ -242,6 +244,13 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
   const [to, setTo] = useState<string | undefined>()
   const [agents, setAgents] = useState(false)
   const [setup, setSetup] = useState(false)
+  const [more, setMore] = useState(false)
+  // the side panel folds away so the footage gets the width; the choice stays
+  const [sideOpen, setSideOpen] = useState(() => localStorage.getItem(SIDE) !== '0')
+  const showSide = (on: boolean) => {
+    localStorage.setItem(SIDE, on ? '1' : '0')
+    setSideOpen(on)
+  }
   // Overview: the film; Detail: the film with the sources behind it, what it uses and what it leaves out
   const [detail, setDetail] = useState(() => localStorage.getItem(DETAIL) === '1')
   const showDetail = (on: boolean) => {
@@ -300,21 +309,21 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
   return (
     <div className="studio">
       <header>
-        <button className="x back" title={t('All productions')} onClick={onHome}>
-          ‹
+        <button className="x back" title={t('All productions')} aria-label={t('All productions')} onClick={onHome}>
+          <Ic n="chevl" s={18} />
         </button>
         <div className="title">
-          <b>{v.title}</b>
-          <span className="dim">{summary(v)}</span>
+          <b title={v.title}>{v.title}</b>
+          <span className="sub">{summary(v)}</span>
         </div>
-        <span className="grow" />
-        <div className="tabs seg" role="tablist">
+        <nav className="places" role="tablist" aria-label={t('Places in the production')}>
           {(['board', 'stage', 'cut'] as const).map(k => (
             <button key={k} role="tab" aria-selected={shown === k} className={shown === k ? 'on' : ''} onClick={() => setTab(k)}>
               {k === 'board' ? t('Board@@studio') : k === 'stage' ? t('Stage@@studio') : t('Cut@@studio')}
             </button>
           ))}
-        </div>
+        </nav>
+        <span className="grow" />
         {shown === 'cut' ? (
           <div className="tabs seg minor" role="group" aria-label={t('How much to show')}>
             <button className={detail ? '' : 'on'} title={t('The film')} onClick={() => showDetail(false)}>
@@ -325,26 +334,42 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
             </button>
           </div>
         ) : null}
-        <span className="grow" />
         <button className="faces" title={t('Bring in an agent')} onClick={() => setAgents(true)}>
           {live.length ? (
             live.map(a => (
-              <span key={a.id} className={`face ${a.state}`} title={`${a.name}${a.status ? ' · ' + a.status : ''}`}>
+              <span key={a.id} className={`face ${a.state}`} style={{ ['--face' as string]: faceColor(a.name) }} title={`${a.name}${a.status ? ' · ' + a.status : ''}`}>
                 {Array.from(a.name)[0]?.toUpperCase()}
               </span>
             ))
           ) : (
             <span className="none">{t('Bring in an agent')}</span>
           )}
-          <span className="plus" aria-hidden="true">
-            +
-          </span>
+          <Ic n="plus" s={14} className="plus" />
         </button>
-        <button className={'ghost' + (setup ? ' pressed' : '')} onClick={() => setSetup(!setup)}>
-          {t('Scenes…')}
-        </button>
-        <button className="ghost" title={v.folder} onClick={() => void host().act(v.id, { op: 'reveal' })}>
-          {t('Show folder')}
+        <ApproveCut v={v} />
+        <div className="menu-anchor">
+          <button className="ghost round" title={t('More')} aria-label={t('More')} aria-expanded={more} onClick={() => setMore(!more)}>
+            <Ic n="dots" s={16} />
+          </button>
+          {more ? (
+            <>
+              <div className="menu-back" onMouseDown={() => setMore(false)} />
+              <div className="menu" role="menu" style={{ right: 0, top: 38 }}>
+                <button role="menuitem" onClick={() => (setMore(false), setSetup(!setup))}>
+                  {setup ? t('Hide scene setup') : t('Scenes…')}
+                </button>
+                <button role="menuitem" title={v.folder} onClick={() => (setMore(false), void host().act(v.id, { op: 'reveal' }))}>
+                  {t('Show folder')}
+                </button>
+                <button role="menuitem" onClick={() => (setMore(false), setAgents(true))}>
+                  {t('Bring in an agent')}
+                </button>
+              </div>
+            </>
+          ) : null}
+        </div>
+        <button className={'ghost round' + (sideOpen ? ' pressed' : '')} title={sideOpen ? t('Hide the side panel') : t('Show the side panel')} aria-label={sideOpen ? t('Hide the side panel') : t('Show the side panel')} aria-pressed={sideOpen} onClick={() => showSide(!sideOpen)}>
+          <Ic n="panel" s={16} />
         </button>
       </header>
       {v.problem ? <div className="problem">{v.problem}</div> : null}
@@ -376,7 +401,7 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
           </div>
         ))}
       {setup || (empty && shown !== 'board') ? <SceneSetup v={v} /> : null}
-      <main>
+      <main className={sideOpen ? '' : 'side-shut'}>
         {shown === 'board' ? (
           <Board
             v={v}
@@ -402,10 +427,39 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
             }}
           />
         )}
-        <Side v={v} to={to} onTo={setTo} onJump={jump} onAgents={() => setAgents(true)} />
+        {sideOpen ? <Side v={v} to={to} onTo={setTo} onJump={jump} onAgents={() => setAgents(true)} /> : <span />}
       </main>
       {agents ? <AgentsSheet id={v.id} onClose={() => setAgents(false)} /> : null}
     </div>
+  )
+}
+
+/** A length as people read it: 0:33, 5:12, 1:02:07. */
+export function clock(frames: number, fps: number): string {
+  const all = Math.round(frames / fps)
+  const h = Math.floor(all / 3600)
+  const m = Math.floor((all % 3600) / 60)
+  const sec = String(all % 60).padStart(2, '0')
+  return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`
+}
+
+/** Approves the Working Cut as it plays; once every shot in it is approved, says so instead. */
+function ApproveCut({ v }: { v: StudioView }) {
+  const items = v.cuts.working?.items ?? []
+  if (!items.length) return null
+  const approved = items.every(it => v.scenes[it.id]?.approved === it.hash)
+  if (approved)
+    return (
+      <span className="chip approved-chip" title={t('Every shot in the Working Cut is approved')}>
+        <Ic n="check" s={13} />
+        {t('Approved')}
+      </span>
+    )
+  return (
+    <button className="outline" title={t('Approve every shot as the Working Cut plays it now')} onClick={() => void host().act(v.id, { op: 'approve-cut' })}>
+      <Ic n="check" s={14} style={{ display: 'inline-block', verticalAlign: '-2px', marginRight: 6 }} />
+      {t('Approve cut')}
+    </button>
   )
 }
 

@@ -28,6 +28,7 @@ import {
   seconds as secondsOf,
   scenePartsOf,
   statusFor,
+  stripOf,
   type Agent,
   type AgentKind,
   type AgentView,
@@ -57,7 +58,7 @@ import {
 import { compose, frameMap } from './compose'
 import { EditError, applySet, planSound, sceneOps, type FileOf } from './edits'
 import { BEAT_SR, findBeats, nearest, type Beats } from './beats'
-import { assemble, clipFrames, conform, contactSheet, decodeMono, frameOf, layout, musicStamp, peaks, probeFrames, probeRate, probeSeconds, type Mix, type SoundClip, type Tools } from './media'
+import { assemble, clipFrames, conform, contactSheet, decodeMono, filmstrip, frameOf, layout, musicStamp, peaks, probeFrames, probeRate, probeSeconds, type Mix, type SoundClip, type Tools } from './media'
 import { cleanRender, commandKey, commandLine, fill, logTail, renderHash, rendersRange, runCommand, type Run, type Vars } from './commands'
 import { AUDIO_FILE as SOURCE_AUDIO, FOLDS_CASE, VIDEO_FILE, absOf, hasTranscript, listSources, planPath, readCopies, readTranscript, samePath, writeCopies, writeTranscript } from './sources'
 /** The most of a file the beat finder reads at once (seconds): a song whole, a long clip in stretches. */
@@ -195,6 +196,9 @@ export class Production extends EventEmitter {
   private probingRenders: Promise<void> | null = null
   /** Render files whose rate FFprobe couldn't tell: not asked again while this production is open. */
   private rateUnknown = new Set<string>()
+  private stripping: Promise<void> | null = null
+  private stripAgain = false
+  private stripFailed = new Set<string>()
 
   private trust: CommandTrust
   /** Render commands running now, stopped when the production closes. */
@@ -612,6 +616,51 @@ export class Production extends EventEmitter {
       void this.rebuild('approved').catch(e => this.log('Approved Cut failed: ' + (e as Error).message))
     })().finally(() => (this.probingRenders = null))
     return this.probingRenders
+  }
+
+  /**
+   * Makes the filmstrip of every render that has none, one at a time beside the renders (renders from before
+   * filmstrips existed, and each new one): the shot strips draw their stills from it.
+   */
+  stripRenders(): Promise<void> {
+    if (this.stripping) {
+      this.stripAgain = true
+      return this.stripping
+    }
+    this.stripping = (async () => {
+      this.stripAgain = false
+      const tools = this.deps.tools()
+      if (!tools) return
+      // a file is tried once a pass: renders that share a file share its filmstrip
+      const tried = new Set<string>()
+      for (;;) {
+        this.stripAgain = false
+        const next = Object.values(this.s.scenes)
+          .flatMap(sc => sc.renders.map(r => ({ id: sc.id, r })))
+          .find(({ r }) => !r.strip && !tried.has(r.file) && !this.stripFailed.has(r.file) && existsSync(r.file))
+        if (!next || this.closed) return
+        const { id, r } = next
+        tried.add(r.file)
+        const out = stripOf(r.file)
+        try {
+          const strip = await filmstrip(tools, r.file, out, r.frames, r.fps ?? STUDIO_FPS)
+          if (this.closed) return
+          // the render may have been pruned or replaced while FFmpeg made it
+          let used = false
+          for (const sc of Object.values(this.s.scenes))
+            sc.renders = sc.renders.map(x => (x.file === r.file ? ((used = true), { ...x, strip }) : x))
+          if (!used) rmSync(out, { force: true })
+          else this.push()
+        } catch (e) {
+          this.stripFailed.add(r.file)
+          this.log(`no filmstrip for ${id} v${r.version}: ${(e as Error).message.slice(0, 160)}`)
+        }
+      }
+    })().finally(() => {
+      this.stripping = null
+      if (this.stripAgain && !this.closed) void this.stripRenders()
+    })
+    return this.stripping
   }
 
   sources(): SourceInfo[] {
@@ -1302,6 +1351,7 @@ export class Production extends EventEmitter {
     this.media = this.walk(this.folder).filter(f => VIDEO_FILE.test(f) || SOURCE_AUDIO.test(f))
     void this.probeSources()
     void this.probeRenders().catch(e => this.log("can't read a render's rate: " + (e as Error).message))
+    void this.stripRenders()
     const plan = this.plan()
     // a new mix saved over the music file is a new Working Cut
     // so does a new take of a sound under it
@@ -1486,6 +1536,7 @@ export class Production extends EventEmitter {
             sc.error = null
             this.log(`${id} v${sc.version} ${made ? 'made' : clip ? 'prepared' : spec ? 'rendered by its command' : 'rendered'} in ${((this.now() - t0) / 1000).toFixed(1)} s`)
             this.prune(sc)
+            void this.stripRenders()
           }
         }
       }
@@ -1511,6 +1562,7 @@ export class Production extends EventEmitter {
     sc.renders = sc.renders.filter(r => !drop.includes(r))
     for (const r of drop) {
       rmSync(r.file, { force: true })
+      rmSync(stripOf(r.file), { force: true })
       // what a command wrote for that version, and its log
       for (const f of safeList(join(this.data, 'renders'))) if (f.startsWith(`cmd-${sc.id}-${r.hash}.`)) rmSync(join(this.data, 'renders', f), { force: true })
     }
@@ -1743,6 +1795,26 @@ export class Production extends EventEmitter {
     this.push()
     void this.rebuild('approved').catch(e => this.log('Approved Cut failed: ' + (e as Error).message))
     return true
+  }
+
+  /**
+   * Approves the Working Cut as it plays now: every shot's render in it becomes that shot's approved one, so the
+   * Approved Cut is this cut. Shots the cut shows from an older render (their files moved on) are approved as shown.
+   */
+  approveCut(): number {
+    const items = this.s.cuts.working?.items ?? []
+    let n = 0
+    for (const it of items) {
+      const sc = this.s.scenes[it.id]
+      if (!sc || it.broken || !sc.renders.some(r => r.hash === it.hash) || sc.approved === it.hash) continue
+      sc.approved = it.hash
+      n++
+    }
+    if (!n) return 0
+    this.log(n === 1 ? 'approved the Working Cut (1 shot changed)' : `approved the Working Cut (${n} shots changed)`)
+    this.push()
+    void this.rebuild('approved').catch(e => this.log('Approved Cut failed: ' + (e as Error).message))
+    return n
   }
 
   savePass(name: string): Pass | null {

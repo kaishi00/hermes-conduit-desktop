@@ -9,6 +9,7 @@ import { useState, type ReactNode } from 'react'
 import { STUDIO_FPS, studioFileUrl, type Change, type StudioView } from '@shared/studio'
 import { t } from '@shared/i18n'
 import { host } from './api'
+import { Ic } from './icons'
 import { kindWord } from './KindSwitch'
 
 const AUDIO = /^(mp3|wav|m4a|aac|ogg|flac)$/
@@ -74,6 +75,16 @@ function Section({ id, title, count, empty, children }: { id: string; title: str
   )
 }
 
+const TAB = 'conduit.studio.sideTab'
+
+/** What an agent is doing, in the face colour it keeps across the window. */
+export function faceColor(name: string): string {
+  const palette = ['#e39a78', '#8fd39a', '#e0ab47', '#b9a2f0', '#78c6d9', '#f0a3c0']
+  let h = 0
+  for (const ch of name) h = (h * 31 + ch.codePointAt(0)!) >>> 0
+  return palette[h % palette.length]
+}
+
 export function Side({ v, to, onTo, onJump, onAgents }: { v: StudioView; to: string | undefined; onTo: (id: string) => void; onJump: (ch: Change) => void; onAgents: () => void }) {
   const act = (a: Parameters<ReturnType<typeof host>['act']>[1]) => void host().act(v.id, a)
   const open = v.changes.filter(c => c.status !== 'sent')
@@ -84,30 +95,40 @@ export function Side({ v, to, onTo, onJump, onAgents }: { v: StudioView; to: str
   const live = v.agents.filter(a => a.state !== 'gone')
   const gone = v.agents.filter(a => a.state === 'gone')
   const [error, setError] = useState('')
+  // the person's pick stays; until they pick, open changes come first
+  const [picked, setPicked] = useState<'changes' | 'room' | null>(() => (localStorage.getItem(TAB) as 'changes' | 'room' | null) ?? null)
+  const tab = picked ?? (open.length ? 'changes' : 'room')
+  const pick = (next: 'changes' | 'room') => {
+    localStorage.setItem(TAB, next)
+    setPicked(next)
+  }
+  const target = live.find(a => a.id === to)
 
   const card = (ch: Change) => (
-    <div className="card ch" key={ch.id}>
+    <div className={`card ch k-${ch.kind}`} key={ch.id}>
       <div className="row top">
-        {ch.frame ? <img src={studioFileUrl(v, ch.frame) ?? ''} alt="" title={t('Go there')} onClick={() => onJump(ch)} /> : null}
-        <div className="grow">
-          <div className="row">
-            <div className="kind">
-              {(['change', 'keep', 'look'] as const).map(k => (
-                <button key={k} className={`k-${k}${ch.kind === k ? ' on' : ''}`} onClick={() => act({ op: 'change-edit', id: ch.id, kind: k })}>
-                  {kindWord(k)}
-                </button>
-              ))}
-            </div>
-            <span className="grow" />
-            <button className="x" title={t('Remove')} onClick={() => act({ op: 'change-remove', id: ch.id })}>
-              ×
-            </button>
-          </div>
-          <div className="dim where">{where(ch)}</div>
+        {ch.frame ? (
+          <button className="crop" title={t('Go there')} onClick={() => onJump(ch)}>
+            <img src={studioFileUrl(v, ch.frame) ?? ''} alt="" />
+          </button>
+        ) : null}
+        <div className="grow where" title={where(ch)}>
+          {where(ch)}
         </div>
+        <button className="x" title={t('Remove')} aria-label={t('Remove')} onClick={() => act({ op: 'change-remove', id: ch.id })}>
+          <Ic n="x" s={14} />
+        </button>
+      </div>
+      <div className="kind" role="group" aria-label={t('What it is')}>
+        {(['change', 'keep', 'look'] as const).map(k => (
+          <button key={k} className={`k-${k}${ch.kind === k ? ' on' : ''}`} aria-pressed={ch.kind === k} onClick={() => act({ op: 'change-edit', id: ch.id, kind: k })}>
+            {kindWord(k)}
+          </button>
+        ))}
       </div>
       <textarea
         defaultValue={ch.text}
+        rows={2}
         placeholder={ch.kind === 'change' ? t('What should change?') : ch.kind === 'keep' ? t('Why keep it (optional)') : t('A note to yourself (not sent)')}
         onBlur={e => e.target.value !== ch.text && act({ op: 'change-edit', id: ch.id, text: e.target.value })}
       />
@@ -120,143 +141,167 @@ export function Side({ v, to, onTo, onJump, onAgents }: { v: StudioView; to: str
   const stateWord = (s: string) => (s === 'working' ? t('working') : s === 'waiting' ? t('has open changes') : s === 'idle' ? t('idle') : t('session ended'))
 
   return (
-    <aside className="side">
-      <div className="side-scroll">
-        <div className="yours">
-          <h3>
-            {t('Your changes')}
-            {ready ? <span className="count on">{ready}</span> : null}
-          </h3>
+    <aside className="side" aria-label={t('Your changes and the room')}>
+      <div className="side-tabs" role="tablist">
+        <button role="tab" aria-selected={tab === 'changes'} className={tab === 'changes' ? 'on' : ''} onClick={() => pick('changes')}>
+          {t('Your changes')}
+          {open.length ? <span className={'count' + (ready ? ' on' : '')}>{open.length}</span> : null}
+        </button>
+        <button role="tab" aria-selected={tab === 'room'} className={tab === 'room' ? 'on' : ''} onClick={() => pick('room')}>
+          {t('Room')}
+          {live.some(a => a.state === 'working') ? <span className="live-dot" title={t('An agent is working')} /> : null}
+        </button>
+      </div>
+      {tab === 'changes' ? (
+        <div className="side-scroll" role="tabpanel">
           {open.length ? null : <div className="dim empty">{t('Nothing waiting. Hold a frame on the Stage, select a range on the Cut or the music, or use something on the shelf, and choose Add.')}</div>}
           {drafts.map(card)}
           {ready < drafts.length ? <div className="dim">{t('{n} still need a line on what to do.', { n: drafts.length - ready })}</div> : null}
-          {kept.length ? <div className="dim group">{t('Pinned · agents keep these')}</div> : null}
+          {kept.length ? (
+            <div className="group">
+              <Ic n="lock" s={12} />
+              {t('Pinned · agents keep these')}
+            </div>
+          ) : null}
           {kept.map(card)}
-          {looks.length ? <div className="dim group">{t('Just looking · not sent')}</div> : null}
+          {looks.length ? <div className="group">{t('Just looking · not sent')}</div> : null}
           {looks.map(card)}
         </div>
-        {live.length || gone.length ? (
-          <Section id="agents" title={t('Agents')} count={live.length}>
-            {live.map(a => (
-              <div className="agent" key={a.id}>
-                <span className={`face ${a.state}`}>{Array.from(a.name)[0]?.toUpperCase()}</span>
+      ) : (
+        <div className="side-scroll" role="tabpanel">
+          {live.length ? (
+            live.map(a => (
+              <div className={`agent ${a.state}`} key={a.id}>
+                <span className={`face ${a.state}`} style={{ ['--face' as string]: faceColor(a.name) }}>
+                  {Array.from(a.name)[0]?.toUpperCase()}
+                </span>
                 <div className="grow">
                   <div className="row">
                     <b className="grow">{a.name}</b>
-                    <span className="dim">{stateWord(a.state)}</span>
+                    <span className={a.state === 'working' ? 'state blue' : 'state'}>{stateWord(a.state)}</span>
                   </div>
-                  {a.status ? <div>{a.status}</div> : null}
+                  {a.status ? <div className="status">{a.status}</div> : null}
                   <div className="dim small">{agentLine(a)}</div>
                 </div>
               </div>
-            ))}
-            {gone.length ? (
-              <div className="ended">
-                <span className="dim small">{t('Ended:')}</span>
-                {gone.map(a => (
-                  <span key={a.id} className="chip" title={a.name}>
-                    <span className="name">{a.name}</span>
-                    <button className="x" title={t('forget')} aria-label={`${t('forget')} ${a.name}`} onClick={() => act({ op: 'forget-agent', agent: a.id })}>
-                      ×
-                    </button>
-                  </span>
-                ))}
-              </div>
-            ) : null}
-          </Section>
-        ) : null}
-
-        <Section id="sent" title={t('Sent')} count={v.notes.length} empty={!v.notes.length}>
-          {v.notes.length ? (
-            v.notes.slice(0, 30).map(n => (
-              <div className="card note row top" key={n.id}>
-                {n.frame ? <img src={studioFileUrl(v, n.frame) ?? ''} alt="" /> : null}
-                <div className="grow">
-                  <div className="row">
-                    <b>{n.id}</b>
-                    <span className="dim grow">
-                      {n.scene ?? ''} {n.t != null ? `${n.t.toFixed(2)} s` : ''}
-                      {n.batch ? ` · ${n.batch}` : ''}
-                    </span>
-                    <span className={`st ${n.status}`}>{n.status === 'done' ? t('done') : n.status === 'opened' ? t('agent is on it') : t('sent')}</span>
-                  </div>
-                  <div>{n.text}</div>
-                  {n.reply ? (
-                    <div className="reply">↳ {n.reply}</div>
-                  ) : (
-                    <div className="dim">
-                      {n.delivery ?? ''}
-                      {n.status !== 'done' && (!n.to || !live.some(a => a.id === n.to)) && live.length ? (
-                        <select defaultValue="" onChange={e => act({ op: 'reassign', note: n.id, to: e.target.value })}>
-                          <option value="" disabled>
-                            {t('send to…')}
-                          </option>
-                          {live.map(a => (
-                            <option key={a.id} value={a.id}>
-                              {a.name}
-                            </option>
-                          ))}
-                        </select>
-                      ) : null}
-                    </div>
-                  )}
-                </div>
-              </div>
             ))
           ) : (
-            <div className="dim empty">{t('Nothing sent yet.')}</div>
+            <div className="agent none">
+              <div className="grow dim">{t('No agent is in this production yet.')}</div>
+              <button onClick={onAgents}>{t('Bring in an agent')}</button>
+            </div>
           )}
-        </Section>
-
-        <Section id="shelf" title={t('Shelf')} count={v.shelf.length} empty={!v.shelf.length}>
-          {v.shelf.length ? (
-            v.shelf.map(e => (
-              <div className="card shelf row" key={e.id}>
-                {PICTURE.test(e.kind) ? <img src={studioFileUrl(v, e.file) ?? ''} alt="" /> : e.kind === 'mp4' ? <video src={studioFileUrl(v, e.file) ?? ''} muted /> : <span className="chip">{e.kind}</span>}
-                <div className="grow">
-                  <b>{e.title}</b> <span className="dim">v{e.version}</span>
-                  <div className="dim">
-                    {e.by} · {ago(e.created)}
-                    {e.note ? ` · ${e.note}` : ''}
-                  </div>
-                </div>
-                <div className="col">
-                  {e.approved ? (
-                    <span className="st done">{t('approved')}</span>
-                  ) : (
-                    <button onClick={() => act({ op: 'approve-asset', id: e.id })}>{t('Approve')}</button>
-                  )}
-                  <button title={t('Add a change that uses this')} onClick={() => act({ op: 'change', where: 'shelf', asset: e.id, text: AUDIO.test(e.kind) ? t('Use this as the music instead') : t('Use this') })}>
-                    {t('Use it…')}
+          {gone.length ? (
+            <div className="ended">
+              <span className="dim small">{t('Ended:')}</span>
+              {gone.map(a => (
+                <span key={a.id} className="chip" title={a.name}>
+                  <span className="name">{a.name}</span>
+                  <button className="x" title={t('forget')} aria-label={`${t('forget')} ${a.name}`} onClick={() => act({ op: 'forget-agent', agent: a.id })}>
+                    ×
                   </button>
-                </div>
-              </div>
-            ))
-          ) : (
-            <div className="dim empty">{t('Nothing published yet.')}</div>
-          )}
-        </Section>
-
-        <Section id="activity" title={t('Activity')} empty={!v.log.length}>
-          {v.log.length ? (
-            <ol className="log">
-              {v.log.slice(0, 30).map((l, i) => (
-                <li key={`${l.t}-${i}`}>
-                  <time>{new Date(l.t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time>
-                  <span>{l.m}</span>
-                </li>
+                </span>
               ))}
-            </ol>
-          ) : (
-            <div className="dim empty">{t('No activity yet.')}</div>
-          )}
-        </Section>
-      </div>
+            </div>
+          ) : null}
+
+          <Section id="sent" title={t('Sent')} count={v.notes.length} empty={!v.notes.length}>
+            {v.notes.length ? (
+              v.notes.slice(0, 30).map(n => (
+                <div className="card note row top" key={n.id}>
+                  {n.frame ? (
+                    <span className="crop">
+                      <img src={studioFileUrl(v, n.frame) ?? ''} alt="" />
+                    </span>
+                  ) : null}
+                  <div className="grow">
+                    <div className="row">
+                      <b>{n.id}</b>
+                      <span className="dim grow">
+                        {n.scene ?? ''} {n.t != null ? `${n.t.toFixed(2)} s` : ''}
+                        {n.batch ? ` · ${n.batch}` : ''}
+                      </span>
+                      <span className={`st ${n.status}`}>{n.status === 'done' ? t('done') : n.status === 'opened' ? t('agent is on it') : t('sent')}</span>
+                    </div>
+                    <div className="text">{n.text}</div>
+                    {n.reply ? (
+                      <div className="reply">↳ {n.reply}</div>
+                    ) : (
+                      <div className="dim">
+                        {n.delivery ?? ''}
+                        {n.status !== 'done' && (!n.to || !live.some(a => a.id === n.to)) && live.length ? (
+                          <select defaultValue="" onChange={e => act({ op: 'reassign', note: n.id, to: e.target.value })}>
+                            <option value="" disabled>
+                              {t('send to…')}
+                            </option>
+                            {live.map(a => (
+                              <option key={a.id} value={a.id}>
+                                {a.name}
+                              </option>
+                            ))}
+                          </select>
+                        ) : null}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ))
+            ) : (
+              <div className="dim empty">{t('Nothing sent yet.')}</div>
+            )}
+          </Section>
+
+          <Section id="shelf" title={t('Shelf')} count={v.shelf.length} empty={!v.shelf.length}>
+            {v.shelf.length ? (
+              v.shelf.map(e => (
+                <div className="card shelf row" key={e.id}>
+                  {PICTURE.test(e.kind) ? <img src={studioFileUrl(v, e.file) ?? ''} alt="" /> : e.kind === 'mp4' ? <video src={studioFileUrl(v, e.file) ?? ''} muted /> : <span className="chip">{e.kind}</span>}
+                  <div className="grow">
+                    <b>{e.title}</b> <span className="dim">v{e.version}</span>
+                    <div className="dim">
+                      {e.by} · {ago(e.created)}
+                      {e.note ? ` · ${e.note}` : ''}
+                    </div>
+                  </div>
+                  <div className="col">
+                    {e.approved ? (
+                      <span className="st done">{t('approved')}</span>
+                    ) : (
+                      <button onClick={() => act({ op: 'approve-asset', id: e.id })}>{t('Approve')}</button>
+                    )}
+                    <button title={t('Add a change that uses this')} onClick={() => act({ op: 'change', where: 'shelf', asset: e.id, text: AUDIO.test(e.kind) ? t('Use this as the music instead') : t('Use this') })}>
+                      {t('Use it…')}
+                    </button>
+                  </div>
+                </div>
+              ))
+            ) : (
+              <div className="dim empty">{t('Nothing published yet.')}</div>
+            )}
+          </Section>
+
+          <Section id="activity" title={t('Activity')} empty={!v.log.length}>
+            {v.log.length ? (
+              <ol className="log">
+                {v.log.slice(0, 30).map((l, i) => (
+                  <li key={`${l.t}-${i}`}>
+                    <time>{new Date(l.t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time>
+                    <span>{l.m}</span>
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <div className="dim empty">{t('No activity yet.')}</div>
+            )}
+          </Section>
+        </div>
+      )}
       {drafts.length ? (
         <div className="send">
           {error ? <div className="stale">{error}</div> : null}
-          <div className="row">
-            {live.length > 1 ? (
+          {live.length > 1 ? (
+            <label className="row to">
+              <span className="dim">{t('To')}</span>
               <select value={to ?? ''} title={t('Who gets them')} onChange={e => onTo(e.target.value)}>
                 {live.map(a => (
                   <option key={a.id} value={a.id}>
@@ -264,22 +309,24 @@ export function Side({ v, to, onTo, onJump, onAgents }: { v: StudioView; to: str
                   </option>
                 ))}
               </select>
-            ) : live.length ? (
-              <span className="chip">{t('to {name}', { name: live[0].name })}</span>
-            ) : (
-              <button onClick={onAgents}>{t('Bring in an agent')}</button>
-            )}
+            </label>
+          ) : null}
+          {live.length ? (
             <button
-              className="on grow"
+              className="on send-all"
               disabled={!ready || !to}
               onClick={async () => {
                 const r = await host().act(v.id, { op: 'submit', ids: null, to: to ?? null })
                 setError(r.error ?? '')
               }}
             >
-              {ready === 1 ? t('Send 1 change') : t('Send {n} changes together', { n: ready })}
+              {ready === 1 ? t('Send 1 change to {name}', { name: target?.name ?? '' }) : t('Send {n} changes to {name}', { n: ready, name: target?.name ?? '' })}
             </button>
-          </div>
+          ) : (
+            <button className="on send-all" onClick={onAgents}>
+              {t('Bring in an agent')}
+            </button>
+          )}
         </div>
       ) : null}
     </aside>
