@@ -100,6 +100,18 @@ describe('render blocks', () => {
     expect(Buffer.byteLength(text)).toBeLessThan(1_400_000)
   }, 60_000)
 
+  it.skipIf(process.platform === 'win32')('cuts a log of \\r\\n lines after the pair, not between them', async () => {
+    const d = tmp()
+    const log = join(d, 'crlf.log')
+    // a tool that ends its progress lines with \\r\\n: a break in two bytes
+    const res = await runCommand('sh', ['-c', 'i=1; while [ $i -le 60000 ]; do printf "rendered %d of 60000, painted at some length\\r\\n" $i; i=$((i+1)); done; printf "Error: the renderer stopped\\n"'], { cwd: d, log, onProgress: () => {} }).done
+    expect(res.ok).toBe(true)
+    const text = readFileSync(log, 'utf8')
+    // the kept part opens on the next line itself, not on the empty remains of the pair
+    expect(text.split('\n')[1]).toMatch(/^rendered \d+ of 60000, painted at some length\r?$/)
+    expect(text).toContain('[... earlier output dropped]')
+  }, 60_000)
+
   it('a render is its command, the placeholders and what its inputs hold', () => {
     const folder = tmp()
     writeFileSync(join(folder, 'a.html'), 'one')
@@ -177,6 +189,22 @@ describe('the answers to render commands', () => {
       chmodSync(file, 0o600)
     }
     // the read that failed was not kept: the next ask reads the file, with the answer the person made before
+    expect(trust.get('/p', 'k1')?.allowed).toBe(false)
+    expect(trust.get('/p', 'k2')).toBeUndefined()
+  })
+
+  it('keeps an answer it could not write out of the answers it reads', () => {
+    const d = tmp()
+    const file = join(d, 'commands.json')
+    const trust = fileTrust(() => file)
+    trust.set('/p', 'k1', { line: 'x {out}', allowed: false, at: 1 })
+    // the write fails (no room, or a lock on the name): the answer given meanwhile is not read back as if kept
+    mkdirSync(file + '.tmp')
+    try {
+      expect(() => trust.set('/p', 'k2', { line: 'y {out}', allowed: true, at: 2 })).toThrow()
+    } finally {
+      rmSync(file + '.tmp', { recursive: true })
+    }
     expect(trust.get('/p', 'k1')?.allowed).toBe(false)
     expect(trust.get('/p', 'k2')).toBeUndefined()
   })

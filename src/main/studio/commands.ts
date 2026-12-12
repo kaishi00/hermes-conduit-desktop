@@ -153,7 +153,8 @@ export function runCommand(cmd: string, args: string[], o: { cwd: string; log: s
         // the kept part starts at a line of its own, \r progress lines included; where the window holds no break
         // at all it starts where the window does, so the log is still cut back rather than growing forever
         const next = firstBreak(kept, from)
-        const at = next >= 0 && next < kept.length - 1 ? next + 1 : from
+        // a \r\n pair is one break: the kept part starts after both, not between them
+        const at = next >= 0 && next < kept.length - 1 ? (kept[next] === 13 && kept[next + 1] === 10 ? next + 2 : next + 1) : from
         const note = Buffer.from('[... earlier output dropped]\n')
         writeFileSync(o.log, Buffer.concat([note, kept.subarray(at)]))
         written = note.length + kept.length - at

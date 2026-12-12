@@ -105,6 +105,13 @@ const PICTURE = /\.(png|jpe?g|webp|gif)$/i
 export const CLIP = /\.(mp4|mov|m4v|webm|mkv|avi)$/i
 /** The most scenes a plan holds. */
 export const MAX_SCENES = 400
+
+/**
+ * Why a scene's command can't be filled in and run, if it can't: a {to} with no out would reach the tool as an
+ * empty argument, which it then reports as its own confusing failure. The one place the window and the agent read it.
+ */
+const cannotFill = (sc: PlanScene, r: Pick<RenderSpec, 'args'>): string | null =>
+  !sc.out && (r.args ?? []).some(a => a.includes('{to}')) ? 'its command uses {to}, but the scene has no out' : null
 const AUDIO_FILE = /\.(mp3|wav|m4a|aac|ogg|flac)$/i
 
 export interface ProductionDeps {
@@ -397,7 +404,8 @@ export class Production extends EventEmitter {
     const id = scene.id
     const sc = this.s.scenes[id]
     // a plan that can't run says so before the person is asked: allowing the command would not help either
-    if (!scene.out && spec.args.some(a => a.includes('{to}'))) return 'its command uses {to}, but the scene has no out'
+    const unrun = cannotFill(scene, spec)
+    if (unrun) return unrun
     // an input that isn't there stops the scene rendering at all, so its last render would read as the current one,
     // and a failure from an earlier run as the reason nothing new comes
     const missing = this.missingClips.get(id)
@@ -1219,10 +1227,10 @@ export class Production extends EventEmitter {
     const scene = plan.scenes.find(x => x.id === id)
     if (!scene) return 'held'
     // {to} with no out in the scene would fill as an empty argument, which the tool then reports as its own failure
-    if (!scene.out && spec.args.some(a => a.includes('{to}'))) {
-      const why = 'its command uses {to}, but the scene has no out'
-      if (sc.error !== why) this.log(`${id}: ${why}`)
-      sc.error = why
+    const unrun = cannotFill(scene, spec)
+    if (unrun) {
+      if (sc.error !== unrun) this.log(`${id}: ${unrun}`)
+      sc.error = unrun
       return 'held'
     }
     const key = commandKey(spec)
