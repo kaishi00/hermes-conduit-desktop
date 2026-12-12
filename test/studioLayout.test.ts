@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { codexToml, cutDifferences, stripSpans, stripStills, tickStep } from '../src/renderer/src/studio/layout'
+import { boardRows, codexToml, cutDifferences, stripSpans, stripStills, tickStep } from '../src/renderer/src/studio/layout'
 
 const item = (id: string, inF: number, out: number, xfadeIn = 0) => ({ id, hash: id, version: 1, in: inF, out, xfadeIn })
 
@@ -73,5 +73,25 @@ describe('what changed between two Cuts', () => {
   })
   it('compares lengths at each Cut\'s own rate', () => {
     expect(cutDifferences({ fps: 24, starts: [0], items: [item('x', 1, 48)] }, { fps: 30, items: [item('x', 1, 60)] })).toEqual([])
+  })
+})
+
+describe('the Board\'s rows', () => {
+  const cut = { items: ['s1', 's2', 's3', 's4', 's5', 's6'].map(id => ({ id, hash: id, version: 1, in: 0, out: 30, xfadeIn: 0 })) }
+  it('gives each beat the shots from its scene up to the next beat\'s, and a row to shots before the first', () => {
+    const board = [
+      { id: 'b1', title: 'Arrival', scene: 's3' },
+      { id: 'b2', title: 'Reveal', scene: 's5' },
+      { id: 'b3', title: 'End card' }
+    ]
+    expect(boardRows(board, cut).map(r => [r.beat?.id ?? null, r.shots])).toEqual([
+      [null, [0, 1]],
+      ['b1', [2, 3]],
+      ['b2', [4, 5]],
+      ['b3', []]
+    ])
+  })
+  it('shows the film shot by shot when no beats were laid', () => {
+    expect(boardRows([], cut, 4).map(r => r.shots)).toEqual([[0, 1, 2, 3], [4, 5]])
   })
 })

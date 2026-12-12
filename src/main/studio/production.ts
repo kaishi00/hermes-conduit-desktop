@@ -123,6 +123,8 @@ const SHOT = /\.(mp4|mov|m4v|webm|mkv|avi|png|jpe?g|webp|bmp|tiff?)$/i
 const SOUND = /\.(mp3|wav|m4a|aac|ogg|flac|mp4|mov|m4v|webm|mkv|avi)$/i
 /** The most scenes a plan holds. */
 export const MAX_SCENES = 400
+/** The Board's idea: the film in a sentence or two. */
+export const MAX_IDEA = 600
 const AUDIO_FILE = /\.(mp3|wav|m4a|aac|ogg|flac)$/i
 
 export interface ProductionDeps {
@@ -901,9 +903,21 @@ export class Production extends EventEmitter {
   }
 
   /** The Board as an agent reads it: each beat with how far its scene got. */
-  boardView(): { beats: object[] } {
+  /** The film in a sentence or two, as an agent put it on the Board: what happens, its look, its length. */
+  idea(): string {
+    try {
+      const j = JSON.parse(readFileSync(join(this.data, 'board.json'), 'utf8')) as { idea?: unknown }
+      return typeof j.idea === 'string' ? j.idea.trim().slice(0, MAX_IDEA) : ''
+    } catch {
+      return ''
+    }
+  }
+
+  boardView(): { idea?: string; beats: object[] } {
     const plan = this.plan()
+    const idea = this.idea()
     return {
+      ...(idea ? { idea } : {}),
       beats: this.board().map(b => {
         const sc = b.scene ? this.s.scenes[b.scene] : undefined
         const inPlan = !!b.scene && plan.scenes.some(x => x.id === b.scene)
@@ -913,16 +927,22 @@ export class Production extends EventEmitter {
     }
   }
 
-  /** An agent lays out the Board (the whole list, in order). Refs name shelf slots; a beat's scene names a plan scene. */
-  setBoardFrom(beats: unknown, by: string): { beats: object[] } {
-    const { beats: next, problem } = cleanBeats(beats, by)
+  /**
+   * An agent lays out the Board (the whole list, in order), or says the idea, or both; what it leaves out stays.
+   * Refs name shelf slots; a beat's scene names a plan scene.
+   */
+  setBoardFrom(beats: unknown, by: string, idea?: unknown): { idea?: string; beats: object[] } {
+    if (idea !== undefined && idea !== null && typeof idea !== 'string') throw new Error('idea is the film in a sentence or two, as text')
+    const said = typeof idea === 'string' ? idea.trim() : idea === null ? '' : this.idea()
+    if (said.length > MAX_IDEA) throw new Error(`idea is at most ${MAX_IDEA} characters`)
+    const { beats: next, problem } = beats === undefined ? { beats: this.board(), problem: null } : cleanBeats(beats, by)
     if (problem) throw new Error(problem)
     const slots = new Set(this.s.shelf.map(x => x.slot))
     const unknown = [...new Set(next.flatMap(b => b.refs ?? []).filter(r => !slots.has(r)))]
     if (unknown.length) throw new Error(`no shelf slot named ${unknown.map(x => `“${x}”`).join(', ')}: publish it first, or leave it out of refs`)
     mkdirSync(this.data, { recursive: true })
-    writeFileSync(join(this.data, 'board.json'), JSON.stringify({ beats: next }, null, 1))
-    this.log(`${by} laid out the Board (${next.length} beat${next.length === 1 ? '' : 's'})`)
+    writeFileSync(join(this.data, 'board.json'), JSON.stringify({ ...(said ? { idea: said } : {}), beats: next }, null, 1))
+    this.log(beats === undefined ? `${by} said the idea on the Board` : `${by} laid out the Board (${next.length} beat${next.length === 1 ? '' : 's'})`)
     this.push()
     return this.boardView()
   }
@@ -2605,6 +2625,7 @@ export class Production extends EventEmitter {
       shelf: this.s.shelf,
       sources: this.sources(),
       board: this.board(),
+      idea: this.idea(),
       agents: Object.values(this.s.agents).map(full => {
         // reachability needs the inbox key; the view never carries it
         const c = this.deps.reach.capabilities(full)

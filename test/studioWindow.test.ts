@@ -54,6 +54,7 @@ const view = (log: { t: number; m: string }[]): StudioView =>
     shelf: [],
     sources: [],
     board: [],
+    idea: '',
     agents: [],
     log,
     queue: [],
