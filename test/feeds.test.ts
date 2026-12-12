@@ -158,6 +158,23 @@ describe('Feeds of several stores', () => {
     expect(folderNames(rows)).toEqual(['Builds', 'Servers'])
   })
 
+  it('keeps a folder’s name steady while unread counts reorder its feeds', () => {
+    const spelled = (unreadFirst: number, unreadSecond: number) =>
+      feedRows([
+        {
+          store: here,
+          feeds: [
+            feed('f_000000000001', 'Backups', { group: 'Servers', unread: unreadFirst }),
+            feed('f_000000000002', 'Uptime', { group: 'servers', unread: unreadSecond })
+          ]
+        }
+      ])
+    for (const rows of [spelled(0, 3), spelled(3, 0)]) {
+      expect(feedSections(rows).folders.map(f => f.name)).toEqual(['Servers'])
+      expect(folderNames(rows)).toEqual(['Servers'])
+    }
+  })
+
   it('lists several stores’ reports newest first', () => {
     const report = (id: string, at: number) => parseReport({ id, feed: 'f_000000000001', title: id, at })!
     const rows = mergedReports([

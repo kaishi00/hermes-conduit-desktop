@@ -8,7 +8,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { t } from '@shared/i18n'
 import type { InboxItem } from '../state/inbox'
-import { feedRowKey, feedSections, matchingFeeds, orderedFeeds, type FeedFolder, type FeedRow, type FeedStore } from '../state/feeds'
+import { feedRowKey, feedSections, folderKey, matchingFeeds, orderedFeeds, type FeedFolder, type FeedRow, type FeedStore } from '../state/feeds'
 import { FeedReports, FeedSettingsSheet, NewFeedSheet, type FeedScope, type FeedsHandle } from './Feeds'
 import { Icon } from './icons'
 import { PageLoading } from './PageLoading'
@@ -88,6 +88,14 @@ export function Inbox({
   const scope: FeedScope | null =
     shown.kind === 'all' ? { kind: 'all' } : shown.kind === 'feed' ? { kind: 'feed', row: feeds.rows.find(row => row.key === shown.key)! } : null
   const jobsUnread = items.filter(item => item.unread).length
+  // Pinned feeds, each folder, then the feeds in none; a search lists feeds flat, so needs none of it.
+  const parts = useMemo(() => (query ? null : feedSections(feeds.rows)), [feeds.rows, query])
+  // The feed shown opens its folder (picked, made in one, or moved into one), so the side list always marks it.
+  const shownRow = shown.kind === 'feed' ? feeds.rows.find(row => row.key === shown.key) : undefined
+  const shownFolder = shownRow && !shownRow.feed.pinned && !shownRow.feed.muted ? folderKey(shownRow.feed.group) : ''
+  useEffect(() => {
+    if (shownFolder) setOpenFolders(was => (was.has(shownFolder) ? was : new Set([...was, shownFolder])))
+  }, [shownFolder, shownRow?.key])
   const refresh = () => {
     if (available) onRefresh()
     feeds.reload()
@@ -176,8 +184,6 @@ export function Inbox({
 
   const active = ordered.filter(row => !row.feed.muted)
   const muted = ordered.filter(row => row.feed.muted)
-  // Pinned feeds, each folder, then the feeds in none; a search lists feeds flat.
-  const parts = feedSections(feeds.rows)
   const toggleFolder = (key: string) =>
     setOpenFolders(was => {
       const next = new Set(was)
@@ -263,7 +269,7 @@ export function Inbox({
                 </div>
               )
             ) : (
-              <ul role="list">{query ? active.map(feedButton) : [...parts.pinned.map(feedButton), ...parts.folders.map(folderItem), ...parts.loose.map(feedButton)]}</ul>
+              <ul role="list">{!parts ? active.map(feedButton) : [...parts.pinned.map(feedButton), ...parts.folders.map(folderItem), ...parts.loose.map(feedButton)]}</ul>
             )}
             {muted.length ? (
               <>
