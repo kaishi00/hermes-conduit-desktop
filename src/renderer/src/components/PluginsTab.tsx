@@ -211,25 +211,34 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
     })
   }, [load])
 
-  // The dashboard's list read again once its own cache has let go of the change (HUB_CACHE_MS).
+  // The dashboard's list read again once its own cache has let go of the change (HUB_CACHE_MS). A
+  // bot switch keeps it: it reads whichever bot is shown then, so a quick switch back to the bot the
+  // change was made on still gets the list without it. Only leaving the tab drops it.
   const settleRead = useRef<ReturnType<typeof setTimeout> | null>(null)
-  useEffect(
-    () => () => {
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
       if (settleRead.current) clearTimeout(settleRead.current)
-    },
-    [profile]
-  )
+      settleRead.current = null
+    }
+  }, [])
 
   /** Whether the bot a change was started on is still the one on screen: its outcome is drawn only there. */
   const stillOn = (asked: string) => shownProfile.current === asked
 
-  async function act(name: string, run: () => Promise<void>) {
+  /**
+   * Runs a change for the bot on screen. `run` is told whether that bot is still shown, since its
+   * outcome is drawn only there.
+   */
+  async function act(name: string, run: (shown: () => boolean) => Promise<void>) {
     const asked = profile
     setBusy(name)
     setNote(null)
     let failed = false
     try {
-      await run()
+      await run(() => stillOn(asked))
     } catch (e) {
       failed = true
       void tell(message(e))
@@ -239,9 +248,11 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
       // A refused change changed nothing: the dashboard's list is read at once to put back what the
       // switch or the row drew ahead of it. Either way it's read again once its cache has let go of
       // this change or an earlier one (HUB_CACHE_MS).
-      void latestLoad.current(false, failed)
-      if (settleRead.current) clearTimeout(settleRead.current)
-      settleRead.current = setTimeout(() => void latestLoad.current(false), HUB_CACHE_MS)
+      if (mounted.current) {
+        void latestLoad.current(false, failed)
+        if (settleRead.current) clearTimeout(settleRead.current)
+        settleRead.current = setTimeout(() => void latestLoad.current(false), HUB_CACHE_MS)
+      }
     }
   }
 
@@ -260,38 +271,40 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
     })
 
   const update = (plugin: InstalledPlugin, accept = false) =>
-    act(plugin.name, async () => {
+    act(plugin.name, async shown => {
       const outcome = parseUpdate(await managePlugins(rpc, profile, 'update', { name: plugin.folder, ...(accept ? { accept_capabilities: true } : {}) }))
       if (outcome.kind === 'consent') {
-        if (await confirm(`${t('Plugin requires approval for {name}', { name: plugin.name })}\n\n${outcome.lines.join('\n')}`)) {
+        // Approved after another bot came on screen: nothing is sent for the one no longer shown.
+        if ((await confirm(`${t('Plugin requires approval for {name}', { name: plugin.name })}\n\n${outcome.lines.join('\n')}`)) && shown()) {
           setBusy(null)
           await update(plugin, true)
         }
         return
       }
       if (outcome.kind === 'upToDate') {
-        if (stillOn(profile)) setNote(t('{name} is up to date.', { name: plugin.name }))
+        if (shown()) setNote(t('{name} is up to date.', { name: plugin.name }))
       } else if (outcome.restart) setRestart(true)
     })
 
   const remove = async (plugin: InstalledPlugin) => {
-    if (!(await confirm(t('Remove {name}?', { name: plugin.name }), { confirm: t('Remove'), destructive: true }))) return
-    void act(plugin.name, async () => {
-      const asked = profile
+    const asked = profile
+    if (!(await confirm(t('Remove {name}?', { name: plugin.name }), { confirm: t('Remove'), destructive: true })) || !stillOn(asked)) return
+    void act(plugin.name, async shown => {
       await managePlugins(rpc, profile, 'remove', { name: plugin.folder })
       // Gone from the list at once: the dashboard's own list still holds it for a few seconds. Not
       // from another bot's list drawn since, which may have a plugin of the same name.
-      if (stillOn(asked)) setInstalled(list => list && list.filter(p => p.name !== plugin.name))
+      if (shown()) setInstalled(list => list && list.filter(p => p.name !== plugin.name))
       setRestart(true)
     })
   }
 
   const install = async (entry: CatalogPlugin) => {
-    if (!(await confirm(t('Install {name}?', { name: entry.title })))) return
-    void act(entry.name, async () => {
+    const asked = profile
+    if (!(await confirm(t('Install {name}?', { name: entry.title }))) || !stillOn(asked)) return
+    void act(entry.name, async shown => {
       const outcome = parseInstall(await managePlugins(rpc, profile, 'install', installParams(entry)), entry)
       if (outcome.restart) setRestart(true)
-      if (!stillOn(profile)) return
+      if (!shown()) return
       setNote(
         outcome.missingEnv.length
           ? t('{name} is installed. It needs {keys} set before it works.', { name: outcome.name, keys: outcome.missingEnv.join(', ') })

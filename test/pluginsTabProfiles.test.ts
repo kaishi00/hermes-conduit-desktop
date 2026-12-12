@@ -33,6 +33,11 @@ const CATALOG = {
 }
 let hub: unknown = { plugins: [] }
 let listed: unknown = { plugins: [] }
+// An install held until the test lets it answer, and a toggle Hermes refuses.
+let installGate: Promise<void> | null = null
+let refuseToggle = false
+// A confirmation held until the test answers it.
+let askGate: Promise<boolean> | null = null
 
 const http = vi.fn(async (_method: string, path: string) => {
   reads.push(path)
@@ -43,7 +48,11 @@ const http = vi.fn(async (_method: string, path: string) => {
 const rpc = vi.fn(async (method: string, params: Record<string, unknown>) => {
   calls.push({ method, ...params })
   if (params.action === 'list') return params.profile === 'raiden' ? new Promise(() => undefined) : listed
-  if (params.action === 'install') return { ok: true, plugin_name: 'claude_sdk', restart_required: false }
+  if (params.action === 'install') {
+    if (installGate) await installGate
+    return { ok: true, plugin_name: 'claude_sdk', restart_required: false }
+  }
+  if (params.action === 'toggle' && refuseToggle) throw new Error('Hermes refused it.')
   return { ok: true }
 })
 
@@ -55,7 +64,7 @@ vi.mock('../src/renderer/src/gateway', () => ({
   GatewayError: class extends Error {}
 }))
 vi.mock('../src/renderer/src/state/dialogs', () => ({
-  ask: async () => true,
+  ask: async () => (askGate ? askGate : true),
   tell: async () => undefined
 }))
 
@@ -98,9 +107,13 @@ beforeEach(() => {
   calls.length = 0
   hub = { plugins: [] }
   listed = { plugins: [] }
+  installGate = null
+  refuseToggle = false
+  askGate = null
   localStorage.clear()
 })
 afterEach(() => {
+  vi.useRealTimers()
   setLargeStore(null)
   document.body.replaceChildren()
 })
@@ -214,5 +227,139 @@ describe('Plugins for a bot that is not the default profile', () => {
     } finally {
       view.unmount()
     }
+  })
+})
+
+const NAHIDA_SDK = {
+  hub: {
+    plugins: [{ name: 'claude_sdk', source: 'user', runtime_status: 'enabled', can_remove: true, path: '/h/profiles/nahida/plugins/claude_sdk' }]
+  },
+  listed: {
+    plugins: [{ name: 'claude_sdk', key: 'claude_sdk', install_dir: '/h/profiles/nahida/plugins/claude_sdk', catalog_name: 'claude-subscription-directsdk' }]
+  }
+}
+const hubReads = (profile: string) => reads.filter(p => p === `/api/dashboard/plugins/hub?profile=${profile}`).length
+
+describe("A change's outcome across a bot switch", () => {
+  it('an install still running when another bot comes on screen draws its note and busy row on neither', async () => {
+    let answer = () => undefined as void
+    installGate = new Promise<void>(resolve => (answer = resolve))
+    const view = await mount('nahida')
+    try {
+      const row = () => [...view.host.querySelectorAll('.cap-row-block')].find(r => r.textContent?.includes('Claude Subscription SDK')) as HTMLElement
+      await act(async () => button(row(), 'Install').click())
+      await settle()
+      expect(button(row(), 'Installing')).toBeDefined()
+      view.rerender('raiden')
+      await settle()
+      // Raiden's row is Raiden's own: not busy with Nahida's install.
+      expect(button(row(), 'Install').disabled).toBe(false)
+      await act(async () => answer())
+      await settle()
+      await settle()
+      expect(calls).toContainEqual(expect.objectContaining({ action: 'install', profile: 'nahida' }))
+      expect(view.host.textContent).not.toContain('is installed')
+      expect(button(row(), 'Install').disabled).toBe(false)
+    } finally {
+      view.unmount()
+    }
+  })
+
+  it('a Remove confirmed after another bot came on screen removes nothing', async () => {
+    hub = NAHIDA_SDK.hub
+    listed = NAHIDA_SDK.listed
+    let answer = (_yes: boolean) => undefined as void
+    askGate = new Promise<boolean>(resolve => (answer = resolve))
+    const view = await mount('nahida')
+    try {
+      await act(async () => button(view.host, 'claude_sdk').click())
+      await settle()
+      await act(async () => button(view.host, 'Remove').click())
+      await settle()
+      view.rerender('raiden')
+      await settle()
+      await act(async () => answer(true))
+      await settle()
+      await settle()
+      expect(calls.filter(c => c.action === 'remove')).toEqual([])
+    } finally {
+      view.unmount()
+    }
+  })
+
+  it("closes the open plugin on a switch: the next bot's row isn't opened as the last one's", async () => {
+    hub = NAHIDA_SDK.hub
+    listed = NAHIDA_SDK.listed
+    const view = await mount('nahida')
+    try {
+      await act(async () => button(view.host, 'claude_sdk').click())
+      await settle()
+      expect(button(view.host, 'Remove')).toBeDefined()
+      view.rerender('raiden')
+      await settle()
+      expect(button(view.host, 'Remove')).toBeUndefined()
+    } finally {
+      view.unmount()
+    }
+  })
+
+  it("reads the list again once the hub's cache lets go, even after a switch away and back", async () => {
+    hub = NAHIDA_SDK.hub
+    listed = NAHIDA_SDK.listed
+    const view = await mount('nahida')
+    vi.useFakeTimers()
+    try {
+      await act(async () => view.host.querySelector<HTMLInputElement>('input[role="switch"][aria-label="claude_sdk"]')!.click())
+      await settle()
+      view.rerender('raiden')
+      await settle()
+      view.rerender('nahida')
+      await settle()
+      const before = hubReads('nahida')
+      await act(async () => vi.advanceTimersByTime(5_500))
+      await settle()
+      expect(hubReads('nahida')).toBe(before + 1)
+    } finally {
+      view.unmount()
+    }
+  })
+
+  it('a refused change reads the list at once to put the row back, and again after the cache', async () => {
+    hub = NAHIDA_SDK.hub
+    listed = NAHIDA_SDK.listed
+    refuseToggle = true
+    const view = await mount('nahida')
+    vi.useFakeTimers()
+    try {
+      const before = hubReads('nahida')
+      const toggle = () => view.host.querySelector<HTMLInputElement>('input[role="switch"][aria-label="claude_sdk"]')!
+      await act(async () => toggle().click())
+      await settle()
+      await settle()
+      expect(hubReads('nahida')).toBe(before + 1)
+      expect(toggle().checked).toBe(true)
+      await act(async () => vi.advanceTimersByTime(5_500))
+      await settle()
+      expect(hubReads('nahida')).toBe(before + 2)
+    } finally {
+      view.unmount()
+    }
+  })
+
+  it('a change that settles after the tab has closed reads nothing more', async () => {
+    let answer = () => undefined as void
+    installGate = new Promise<void>(resolve => (answer = resolve))
+    const view = await mount('nahida')
+    vi.useFakeTimers()
+    const row = [...view.host.querySelectorAll('.cap-row-block')].find(r => r.textContent?.includes('Claude Subscription SDK')) as HTMLElement
+    await act(async () => button(row, 'Install').click())
+    await settle()
+    view.unmount()
+    const before = reads.length
+    answer()
+    for (let i = 0; i < 10; i++) await Promise.resolve()
+    vi.advanceTimersByTime(5_500)
+    for (let i = 0; i < 10; i++) await Promise.resolve()
+    expect(reads.length).toBe(before)
   })
 })
