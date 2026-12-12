@@ -20,6 +20,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { AgentKind } from '../../shared/studio'
 import { KIT_FILE, KIT_SOURCE } from './kit'
+import { EditError } from './edits'
 import type { Image, Production } from './production'
 
 export interface AgentInfo {
@@ -96,7 +97,7 @@ const PARAM = {
 const OPS = {
   type: ['array', 'null'],
   description:
-    "Studio's own operations on the scene, in order, replacing its list (null for none; change one value with set). Every number is a constant or keys [{t, v, ease}], t in seconds into the scene (into the layer, for a layer's placement); ease linear (unless set), easeIn, easeOut, easeInOut or hold. Timing ops pick which source frame each frame shows, in their order: speed {rate} (2 is twice as fast; keys ramp it), reverse, freeze {at: seconds in the clip, for: seconds}, remap {src: keys of seconds in the clip, the last key the scene's end; may go back}. Picture ops then work on the frame in their order: flip {h, v}, crop {left, right, top, bottom: pixels}, transform {x, y (pixels from the centre, right and down), scale (1 as it fits), rotate (degrees, clockwise), anchorX, anchorY (the point it scales and turns about, pixels from the picture's centre), opacity}, shake {amount: pixels, freq: a second, seed}, dip {color: #rrggbb, amount 0 to 1: key it for a flash or a dip to black}, layer {asset or file: a video with alpha or a still; at: seconds into the scene; in: into its own file; for: how long; fit none, contain or cover; blend normal, add, screen or multiply; and a transform's placement}. Pixels are the production's. Each op has an id (given, or its name and a number) for set. Colour, keying, text and effects belong to the tools that render scenes",
+    "Studio's own operations on the scene, in order, replacing its list (null for none; change one value with set). Every number is a constant or keys [{t, v, ease}], t in seconds into the scene (into the layer, for a layer's placement); ease linear (unless set), easeIn, easeOut, easeInOut or hold. Timing ops pick which source frame each frame shows, in their order: speed {rate} (2 is twice as fast; keys ramp it), reverse, freeze {at: seconds in the clip, for: seconds}, remap {src: keys of seconds in the clip, the last key the scene's end; may go back}. Picture ops then work on the frame in their order: flip {h, v}, crop {left, right, top, bottom: pixels}, transform {x, y (pixels from the centre, right and down), scale (1 as it fits), rotate (degrees, clockwise), anchorX, anchorY (the point it scales and turns about, pixels from the picture's centre), opacity}, shake {amount: pixels, freq: a second, seed}, dip {color: #rrggbb, amount 0 to 1: key it for a flash or a dip to black}, layer {asset or file: a video with alpha or a still; at: seconds into the scene; in: into its own file; for: how long; fit none, contain or cover; blend normal, add, screen or multiply; and a transform's placement}. Pixels are the production's. freeze and a speed under 1 lengthen the scene, so they also hold a clip shorter than its slot: freeze {at: its last moment, for: 0.17} takes a 0.5 s card to 0.67 s. Each op has an id (given, or its name and a number) for set. Colour, keying, text and effects belong to the tools that render scenes",
   items: {
     type: 'object',
     properties: {
@@ -234,7 +235,7 @@ export const STUDIO_TOOLS = [
           items: { type: 'object', properties: { scene: { type: 'string' }, op: { type: 'string' }, sound: { type: 'string' }, param: { type: 'string' }, value: { type: ['number', 'array', 'string', 'boolean', 'null'] } }, required: ['param'] }
         },
         base_version: { type: 'string', description: 'the plan version (from the last answer) this change is made against: refused if the plan changed since, so two agents never undo each other' },
-        page: { type: 'string', description: 'the scene page\'s address (your dev server)' }
+        page: { type: ['string', 'null'], description: 'the scene page\'s address (your dev server); null for none' }
       }
     }
   },
@@ -316,6 +317,81 @@ export const STUDIO_TOOLS = [
 ] as const
 
 type Out = Record<string, unknown> & { images?: Image[] }
+
+type SchemaLike = { type?: string | readonly string[]; items?: SchemaLike; properties?: Record<string, SchemaLike> }
+
+/**
+ * An older copy of a tool (a chat keeps the definitions it started with) sends a field it doesn't know, or knows
+ * by an older shape, as text: a list or object written as JSON is taken as that, "null" as null where null is one of
+ * its kinds, and anything else is refused saying it came as text, never as a complaint about what's inside. Where
+ * text is one of its kinds too, only "null" and a JSON list (where a list is) are taken; other text stays text.
+ */
+export function argsFromText(schema: SchemaLike, args: Record<string, unknown>): Record<string, unknown> {
+  const fix = (s: SchemaLike | undefined, v: unknown, path: string): unknown => {
+    if (!s) return v
+    const kinds: readonly string[] = Array.isArray(s.type) ? s.type : typeof s.type === 'string' ? [s.type] : []
+    const list = kinds.includes('array')
+    const obj = kinds.includes('object')
+    if (typeof v === 'string' && kinds.includes('string')) {
+      // a field that also takes text: "null" for none, and a list written as JSON, are what an older copy meant
+      if (v.trim() === 'null' && kinds.includes('null')) return null
+      if (list && v.trim().startsWith('[')) {
+        try {
+          const parsed: unknown = JSON.parse(v)
+          if (Array.isArray(parsed)) v = parsed
+        } catch {
+          // text that only looks like a list stays text
+        }
+      }
+    } else if (typeof v === 'string') {
+      if (v.trim() === 'null' && kinds.includes('null')) return null
+      if (list || obj) {
+        const what = list ? 'a list' : 'an object'
+        let parsed: unknown
+        try {
+          parsed = JSON.parse(v)
+        } catch {
+          throw new EditError(`${path} arrived as text, not ${what}; send ${what} itself`)
+        }
+        const fits = (list && Array.isArray(parsed)) || (obj && !!parsed && typeof parsed === 'object' && !Array.isArray(parsed))
+        if (!fits) throw new EditError(`${path} arrived as text, not ${what}; send ${what} itself`)
+        v = parsed
+      }
+    }
+    if (Array.isArray(v) && s.items) return v.map((x, i) => fix(s.items, x, `${path} ${i + 1}`))
+    if (v && typeof v === 'object' && !Array.isArray(v) && s.properties) {
+      const o = { ...(v as Record<string, unknown>) }
+      for (const [k, sub] of Object.entries(s.properties)) if (k in o) o[k] = fix(sub, o[k], path ? `${path} ${k}` : k)
+      return o
+    }
+    return v
+  }
+  return fix(schema, args, '') as Record<string, unknown>
+}
+
+/**
+ * studio_plan's fields as Studio takes them now, in words. A chat can keep the tool definitions it started with
+ * (claude.ai does: a restart brings new tools, not changed ones), so the join answer carries this, where any
+ * client reaches it.
+ */
+export function planReference(): string {
+  type Prop = { type?: unknown; description?: string; items?: { properties?: Record<string, Prop> } }
+  const plan = STUDIO_TOOLS.find(t => t.name === 'studio_plan')!.inputSchema.properties as unknown as Record<string, Prop>
+  const line = (k: string, v: Prop) => `${k}${v.description ? `: ${v.description}` : ''}`
+  // the schema is kept by hand: a missing node leaves its part out rather than fail every join
+  const scene = plan.scenes?.items?.properties ?? {}
+  const edit = plan.edit?.items?.properties ?? {}
+  return [
+    'studio_plan as Studio takes it now. Your copy of the tool may be older; these fields work whatever it shows. Send lists as lists and null as null, never as text.',
+    'Fields: ' + Object.entries(plan).map(([k, v]) => line(k, v)).join(' | '),
+    'A scene (in scenes, or in edit, which also takes after): ' +
+      Object.entries({ ...scene, ...edit })
+        .filter(([k]) => k !== 'ops')
+        .map(([k, v]) => line(k, scene[k] ?? v))
+        .join(' | '),
+    `ops: ${OPS.description}`
+  ].join('\n')
+}
 
 export class StudioServer {
   readonly key = randomBytes(24).toString('hex')
@@ -538,14 +614,18 @@ export class StudioServer {
     return { production: p, out: await this.run(p, name, a, info) }
   }
 
-  private async run(p: Production, name: string, a: Record<string, unknown>, info: AgentInfo): Promise<Out> {
+  private async run(p: Production, name: string, raw: Record<string, unknown>, info: AgentInfo): Promise<Out> {
+    const tool = STUDIO_TOOLS.find(t => t.name === name)
+    const a = tool ? argsFromText(tool.inputSchema as SchemaLike, raw) : raw
     const remote = info.kind === 'hermes'
     const agent = this.ensure(p, info, name === 'studio_join')
     const cwd = !remote && info.cwd && isAbsolute(info.cwd) ? info.cwd : p.folder
     const str = (k: string) => (typeof a[k] === 'string' ? (a[k] as string) : undefined)
     switch (name) {
       case 'studio_join':
-        return remote ? { production: p.title, you: agent, brief: p.brief(true) } : { production: p.title, folder: p.folder, you: agent, brief: p.brief() }
+        return remote
+          ? { production: p.title, you: agent, brief: p.brief(true), plan_reference: planReference() }
+          : { production: p.title, folder: p.folder, you: agent, brief: p.brief(), plan_reference: planReference() }
       case 'studio_notes':
         return p.openNotes(agent) as unknown as Out
       case 'studio_ack': {
@@ -605,9 +685,14 @@ export class StudioServer {
       case 'studio_board':
         if (a.beats !== undefined) return p.setBoardFrom(a.beats, p.touch(agent)?.name ?? 'an agent') as unknown as Out
         return p.boardView() as unknown as Out
-      case 'studio_plan':
+      case 'studio_plan': {
+        const before = p.plan().scenes.map(x => x.id)
         if (['scenes', 'edit', 'remove', 'rate', 'music', 'page', 'musicIn', 'musicGain', 'musicFadeIn', 'musicFadeOut', 'audio', 'set'].some(k => a[k] !== undefined)) p.setPlanFrom(a, { files: !remote, by: p.touch(agent)?.name ?? 'an agent' })
-        return p.planView() as unknown as Out
+        // a whole-plan replace (or a remove) says which scenes it took out, so a dropped one is never a surprise
+        const now = new Set(p.plan().scenes.map(x => x.id))
+        const dropped = before.filter(id => !now.has(id))
+        return { ...(p.planView() as unknown as Out), ...(dropped.length ? { dropped } : {}) }
+      }
       case 'studio_rhythm':
         return (await p.rhythmView(a, { files: !remote })) as unknown as Out
       case 'studio_frames':

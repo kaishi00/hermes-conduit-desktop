@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { execFileSync, spawn } from 'node:child_process'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Production, type AgentReach, type SceneRenderer } from '../src/main/studio/production'
-import { StudioServer, STUDIO_TOOLS, type AgentInfo, type StudioHub } from '../src/main/studio/server'
+import { StudioServer, STUDIO_TOOLS, argsFromText, type AgentInfo, type StudioHub } from '../src/main/studio/server'
 import { HermesRelay, capped, forRemote, reachWith, remoteMessage, type HermesLink, type StudioCall } from '../src/main/studio/hermes'
 import { KIT_FILE } from '../src/main/studio/kit'
 import { listSources, readCopies, unusedRanges } from '../src/main/studio/sources'
@@ -657,6 +657,23 @@ describe('clip scenes', () => {
     expect(tries()).toBeUndefined()
   })
 
+  it('clears out old Cuts it can delete and keeps going past one it cannot', () => {
+    const folder = tmp()
+    const { p } = production(folder)
+    const cuts = join(folder, '.conduit-studio', 'cuts')
+    mkdirSync(cuts, { recursive: true })
+    const when = new Date(Date.now() - 120_000)
+    // a Cut something still has open: here a folder by that name, which a plain delete refuses everywhere
+    const held = join(cuts, 'cut-aaaaaaaaaaaa.mp4')
+    mkdirSync(held)
+    const gone = join(cuts, 'cut-bbbbbbbbbbbb.mp4')
+    writeFileSync(gone, 'old cut')
+    for (const f of [held, gone]) utimesSync(f, when, when)
+    expect(() => (p as any).tidy()).not.toThrow()
+    expect(existsSync(gone)).toBe(false)
+    expect(existsSync(held)).toBe(true)
+  })
+
   it('says again when a clip scene is pointed from one missing file to another, whatever its id', () => {
     const { p } = production()
     const said = () => p.view('', null).log.filter(l => l.m.includes('no video file at'))
@@ -947,6 +964,89 @@ describe('the MCP server', () => {
     const list = (await server.rpc({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, {})) as { result: { tools: { name: string }[] } }
     expect(list.result.tools.map(t => t.name)).toEqual(STUDIO_TOOLS.map(t => t.name))
     expect(await server.rpc({ jsonrpc: '2.0', method: 'notifications/initialized' }, {})).toBeNull()
+  })
+
+  it('answers a client with an older copy of studio_plan plainly', async () => {
+    // the join answer carries the plan's fields and the ops as Studio takes them now
+    const j = await call('studio_join')
+    const ref = j.json.plan_reference as string
+    expect(ref).toContain('in_s')
+    expect(ref).toContain('ops: ')
+    expect(ref).toContain('speed {rate}')
+    writeFileSync(join(cwd, 'a.mp4'), 'take')
+    p.setPlanFrom({ scenes: [{ id: 'a', file: 'a.mp4' }] }, { files: true, by: 'Claude' })
+    // a list sent as text says so, rather than complaining about an id
+    expect(() => p.setPlanFrom({ edit: '[{"id":"a","out_s":1}]' }, { files: true, by: 'Claude' })).toThrow(/edit came as text/)
+    expect(() => p.setPlanFrom({ scenes: '[]' }, { files: true, by: 'Claude' })).toThrow(/scenes came as text/)
+    expect(() => p.setPlanFrom({ edit: ['{"id":"a"}'] }, { files: true, by: 'Claude' })).toThrow(/edit 1 is text/)
+    expect(() => p.setPlanFrom({ scenes: ['a'] }, { files: true, by: 'Claude' })).toThrow(/scene 1 is text/)
+    // null clears the page; so does the text "null" an older copy sends for it
+    p.setPlanFrom({ page: 'http://localhost:5173/' }, { files: true, by: 'Claude' })
+    expect(p.plan().page).toBe('http://localhost:5173/')
+    p.setPlanFrom({ page: 'null' }, { files: true, by: 'Claude' })
+    expect(p.plan().page).toBeNull()
+    p.setPlanFrom({ page: 'http://localhost:5173/' }, { files: true, by: 'Claude' })
+    p.setPlanFrom({ page: null }, { files: true, by: 'Claude' })
+    expect(p.plan().page).toBeNull()
+    expect(JSON.parse(readFileSync(join(cwd, '.conduit-studio', 'cut.json'), 'utf8')).page).toBeNull()
+  })
+
+  it('takes a list an older tool copy sent as JSON text, says when it is not, and names scenes a replace dropped', async () => {
+    await call('studio_join')
+    writeFileSync(join(cwd, 'a.mp4'), 'take')
+    await call('studio_plan', { scenes: [{ id: 'a', file: 'a.mp4' }, { id: 'b', file: 'a.mp4' }, { id: 'c', file: 'a.mp4' }] })
+    // edit, and ops inside it, as text: parsed when it is valid JSON of that shape
+    const ok = await call('studio_plan', { edit: '[{"id":"a","out_s":1.5,"ops":"[{\\"op\\":\\"flip\\",\\"h\\":true}]"}]', musicFadeIn: 'null' })
+    expect(ok.error).toBeFalsy()
+    const a = p.plan().scenes.find(x => x.id === 'a')!
+    expect(a.out).toEqual({ value: 1.5, rate: 1 })
+    expect(a.ops?.[0]).toMatchObject({ op: 'flip', h: true })
+    // text that is not a list says so, never a complaint about an id
+    const bad = await call('studio_plan', { edit: 'a: out 1.5' })
+    expect(bad.error).toBe(true)
+    expect(bad.text).toContain('edit arrived as text, not a list')
+    // a whole-plan replace names what it took out
+    const r = await call('studio_plan', { scenes: [{ id: 'a', file: 'a.mp4' }] })
+    expect(r.json.dropped).toEqual(['b', 'c'])
+    expect((await call('studio_plan')).json.dropped).toBeUndefined()
+    // a field that also takes text: "null" is none and a JSON list is the list, other text stays text
+    const schema = { type: 'object', properties: { music: { type: ['string', 'null'] }, set: { type: 'array', items: { type: 'object', properties: { value: { type: ['number', 'string', 'array'] } } } } } }
+    expect(argsFromText(schema, { music: 'null', set: [{ value: '[{"t":0,"v":1}]' }] })).toEqual({ music: null, set: [{ value: [{ t: 0, v: 1 }] }] })
+    expect(argsFromText(schema, { music: 'song.wav', set: [{ value: '[not json' }, { value: 'ease' }] })).toEqual({ music: 'song.wav', set: [{ value: '[not json' }, { value: 'ease' }] })
+  })
+
+  it('says where the Working Cut plays a moment of a source a note points at', () => {
+    ;(p as any).sources = () => [{ file: 'fight.mp4', name: 'fight', uses: [{ scene: 'b', from_s: 10, to_s: 20 }] }]
+    // b plays 10 s of fight.mp4 from 10 s into the Cut; c crossfades a second over b's end
+    ;(p as any).s.cuts.working = { key: 'k', file: join(cwd, 'cut.mp4'), frames: 870, starts: [0, 300, 570], items: [{ id: 'a', in: 0, out: 300 }, { id: 'b', in: 300, out: 600 }, { id: 'c', in: 0, out: 300, xfadeIn: 30 }], missing: [], at: 1 }
+    const s = (p as any).sourceAnchor(join(cwd, 'fight.mp4'), 15, 15)
+    expect(s.in_cut).toEqual([{ scene: 'b', cut_s: 15 }])
+    expect(describeAnchor({ source: s })).toContain('used in b, at 15.00 s of the Working Cut')
+    // b's last moments still play at their own pace under the crossfade, not squeezed into the time before it
+    expect((p as any).sourceAnchor(join(cwd, 'fight.mp4'), 19.9, 19.9).in_cut).toEqual([{ scene: 'b', cut_s: 19.9 }])
+    // a moment the Cut doesn't use says so
+    expect((p as any).sourceAnchor(join(cwd, 'fight.mp4'), 30, 30).in_cut).toBeUndefined()
+    // a Cut that records no rate was assembled at 30, whatever the plan's rate is now
+    const plan = (p as any).plan.bind(p)
+    ;(p as any).plan = () => ({ ...plan(), rate: 24 })
+    expect((p as any).sourceAnchor(join(cwd, 'fight.mp4'), 15, 15).in_cut).toEqual([{ scene: 'b', cut_s: 15 }])
+    // a retimed scene has no one place for a source moment: left out, not guessed
+    ;(p as any).plan = () => ({ ...plan(), scenes: [{ id: 'a' }, { id: 'b', file: 'fight.mp4', ops: [{ op: 'speed', rate: 2 }] }] })
+    expect((p as any).sourceAnchor(join(cwd, 'fight.mp4'), 15, 15).in_cut).toBeUndefined()
+    ;(p as any).plan = plan
+  })
+
+  it("closes a note with frames of the note's own scene, not the Stage's shorter one", async () => {
+    const you = (await call('studio_join')).json.you as string
+    const st = (p as any).s
+    st.stage = { ...st.stage, scene: 'short', dur: 5.04 }
+    st.scenes.long = { id: 'long', hash: 'h', version: 1, renders: [{ hash: 'h', version: 1, file: join(cwd, 'long.mp4'), frames: 900, at: 1, fps: 30 }], approved: null, error: null }
+    const asked: number[][] = []
+    ;(p as any).shots = async (_id: string, ts: number[]) => (asked.push(ts), ts.map(() => Buffer.from('x')))
+    st.notes.push({ id: 'N-9', text: 'tighter', to: you, status: 'sent', created: 1, scene: 'long', t: 20.5 })
+    const ack = await call('studio_ack', { id: 'N-9', summary: 'done' })
+    expect(asked[0]).toContain(20.5)
+    expect(ack.content.some(c => c.type === 'text' && !!c.text?.includes('now, long at 20.50 s (frame 615) = the frame of the note'))).toBe(true)
   })
 
   it('joins the agent on its first call and hands it its notes with pictures', async () => {

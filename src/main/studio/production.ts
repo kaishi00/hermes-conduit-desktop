@@ -18,6 +18,7 @@ import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'nod
 import {
   STILL,
   STUDIO_FPS,
+  TIMING_OPS,
   STUDIO_RATES,
   cleanMark,
   composes,
@@ -306,7 +307,7 @@ export class Production extends EventEmitter {
       // a plain number (cut.json before times had rates, or one written by hand) is frames at the Cut's rate
       const time = (v: unknown): RationalTime | undefined => timeOf(v, rate ?? STUDIO_FPS)
       const plan: Plan = {
-        page: typeof p.page === 'string' ? p.page : null,
+        page: pageOf(p.page) ?? null,
         scenes: Array.isArray(p.scenes)
           ? p.scenes
               .filter(x => x && typeof x.id === 'string')
@@ -1030,10 +1031,15 @@ export class Production extends EventEmitter {
     }
     const fields = (raw: unknown) => (raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>
     if (a.scenes !== undefined && (a.edit !== undefined || a.remove !== undefined)) throw new Error('send the whole plan in scenes, or change it with edit and remove, not both')
+    // a client with an older copy of this tool can send a list it doesn't know as text: say that, not what's wrong inside it
+    for (const k of ['scenes', 'edit'] as const) {
+      if (typeof a[k] === 'string') throw new EditError(`${k} came as text; send it as a list of scene objects like [{ "id": "c2", "out_s": 4.8 }], not a string of JSON`)
+    }
     if (a.scenes !== undefined) {
       if (!Array.isArray(a.scenes) || a.scenes.length > MAX_SCENES) throw new Error(`scenes is a list of at most ${MAX_SCENES} scenes`)
       const seen = new Set<string>()
       plan.scenes = a.scenes.map((raw, i) => {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new EditError(`scene ${i + 1} is ${typeof raw === 'string' ? 'text' : 'not an object'}; each scene is an object like { "id": "c2", "file": "Clips/c2.mp4" }`)
         const sc = sceneFrom(fields(raw), `scene ${i + 1}`)
         if (seen.has(sc.id)) throw new Error(`scene ${sc.id} is in the plan twice`)
         seen.add(sc.id)
@@ -1051,6 +1057,7 @@ export class Production extends EventEmitter {
       const edits = Array.isArray(a.edit) ? a.edit : [a.edit]
       if (edits.length > MAX_SCENES) throw new Error(`edit is at most ${MAX_SCENES} scenes`)
       for (const [n, raw] of edits.entries()) {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new EditError(`edit ${n + 1} is ${typeof raw === 'string' ? 'text' : 'not an object'}; each edit is an object like { "id": "c2", "out_s": 4.8 }`)
         const x = fields(raw)
         const id = typeof x.id === 'string' ? x.id.trim() : ''
         const at = plan.scenes.findIndex(sc => sc.id === id)
@@ -1088,7 +1095,11 @@ export class Production extends EventEmitter {
     }
     // values changed alone, by scene and operation (or sound) id
     if (a.set !== undefined) plan = applySet(plan, a.set, { fileOf })
-    if (typeof a.page === 'string' && o.files) plan.page = a.page
+    if (a.page !== undefined && o.files) {
+      // null clears it; a client whose older schema only took text sends "null" for that
+      if (a.page !== null && typeof a.page !== 'string') throw new Error('page is the scene page’s address, or null for none')
+      plan.page = pageOf(a.page) ?? null
+    }
     this.log(`${o.by} changed the Cut's plan`)
     // the music's level and fades, and the sounds under the Cut
     this.setPlan(planSound(plan, a, { strict: true, fileOf }))
@@ -1098,8 +1109,22 @@ export class Production extends EventEmitter {
     const file = planPath(this.folder, abs)
     const src = this.sources().find(x => x.file === file)
     const r = (n: number) => Math.round(Math.max(0, n) * 1000) / 1000
-    const usedBy = (src?.uses ?? []).filter(u => u.from_s < Math.max(to, from + 0.001) && u.to_s > from).map(u => u.scene)
-    return { file, name: src?.name ?? basename(abs), ...(src?.asset ? { asset: { slot: src.asset.slot, version: src.asset.version } } : {}), from_s: r(from), to_s: r(to), used_by: usedBy, ...(scene ? { scene } : {}) }
+    const uses = (src?.uses ?? []).filter(u => u.from_s < Math.max(to, from + 0.001) && u.to_s > from)
+    // where the Working Cut plays that moment: a clip plays its source at its own pace from the scene's start, so the
+    // moment lands that far in (at the rate the Cut was assembled at); a retimed scene (speed, reverse, freeze, remap)
+    // has no such place, so it's left out rather than guessed
+    const w = this.s.cuts.working
+    const fps = w?.fps ?? STUDIO_FPS
+    const plan = this.plan()
+    const inCut = uses.flatMap(u => {
+      const i = w?.items.findIndex(it => it.id === u.scene) ?? -1
+      if (!w?.starts || i < 0 || from < u.from_s || from > u.to_s) return []
+      if (plan.scenes.find(x => x.id === u.scene)?.ops?.some(o => TIMING_OPS.includes(o.op))) return []
+      const len = w.items[i].out - w.items[i].in
+      const f = Math.min(Math.max(0, len - 1), Math.round((from - u.from_s) * fps))
+      return [{ scene: u.scene, cut_s: r((w.starts[i] + f) / fps) }]
+    })
+    return { file, name: src?.name ?? basename(abs), ...(src?.asset ? { asset: { slot: src.asset.slot, version: src.asset.version } } : {}), from_s: r(from), to_s: r(to), used_by: uses.map(u => u.scene), ...(inCut.length ? { in_cut: inCut } : {}), ...(scene ? { scene } : {}) }
   }
 
   /** Puts clips at the end of the Cut's plan, in the order given, one scene each. */
@@ -1808,14 +1833,22 @@ export class Production extends EventEmitter {
     const shown = new Set([this.s.cuts.working?.file, this.s.cuts.approved?.file, ...this.s.passes.map(p => p.file)].filter((x): x is string => !!x).map(f => basename(f)))
     if (this.watched) shown.add(this.watched)
     const cuts = join(this.data, 'cuts')
-    for (const f of safeList(cuts)) if (/^cut-\w+\.mp4$/.test(f) && !shown.has(f) && old(join(cuts, f))) rmSync(join(cuts, f), { force: true })
+    // a file something still has open (Windows refuses to delete it) stays until a later tidy: never fail the Cut over it
+    const remove = (f: string, recursive = false) => {
+      try {
+        rmSync(f, { force: true, recursive })
+      } catch {
+        /* next time */
+      }
+    }
+    for (const f of safeList(cuts)) if (/^cut-\w+\.mp4$/.test(f) && !shown.has(f) && old(join(cuts, f))) remove(join(cuts, f))
     const renders = new Set(Object.values(this.s.scenes).flatMap(sc => sc.renders.map(r => basename(r.file, '.mp4'))))
     for (const p of this.s.passes) for (const i of p.items) renders.add(`${i.id}-${i.hash}`)
     const parts = join(this.data, 'parts')
     for (const f of safeList(parts)) {
       // a piece is named by the render (or for a crossfade, both renders) it was cut from
       const live = [...renders].some(r => f.startsWith(r + '_') || f.startsWith(r + '.') || f.startsWith(`x_${r}_`) || f.includes(`_${r}_`))
-      if (!live && old(join(parts, f))) rmSync(join(parts, f), { recursive: true, force: true })
+      if (!live && old(join(parts, f))) remove(join(parts, f), true)
     }
   }
 
@@ -2019,8 +2052,10 @@ export class Production extends EventEmitter {
   /** After a fix: the note's moment, the edges of the tweens near it and a few frames either side, as they look now. */
   private async checkFrames(n: Note): Promise<Image[]> {
     if (n.t == null || !n.scene) return []
-    const dur = this.s.stage.dur || 1e9
-    const fps = this.fps()
+    // the length of the note's own scene as it renders now (the Stage may be showing another, shorter one)
+    const r = this.s.scenes[n.scene]?.renders.at(-1)
+    const fps = r?.fps ?? this.fps()
+    const dur = r?.frames ? r.frames / fps : this.s.stage.scene === n.scene && this.s.stage.dur ? this.s.stage.dur : 1e9
     const snap = (x: number) => Math.max(0, Math.min(dur - 1 / fps, Math.round(x * fps) / fps))
     const ts = [n.t]
     for (const [a, b] of n.moves || n.inside?.flatMap(i => i.moves) || []) if (b >= n.t - 1.5 && a <= n.t + 1.5) ts.push(a, b)
@@ -2028,7 +2063,7 @@ export class Production extends EventEmitter {
     const uniq = [...new Set(ts.map(snap))].sort((x, y) => x - y).slice(0, 5)
     const shots = await this.shots(n.scene, uniq, { box: n.box, scale: 0.5, jpeg: true })
     return uniq.map((t, i) => ({
-      caption: `now, ${t.toFixed(2)} s (frame ${Math.round(t * fps)})${t === snap(n.t!) ? ' = the frame of the note' : ''}`,
+      caption: `now, ${n.scene} at ${t.toFixed(2)} s (frame ${Math.round(t * fps)})${t === snap(n.t!) ? ' = the frame of the note' : ''}`,
       b64: shots[i].toString('base64'),
       mime: 'image/jpeg'
     }))
@@ -2430,7 +2465,7 @@ export class Production extends EventEmitter {
         .join(' ')
     return [
       `You are working on "${this.s.title}" in Conduit Studio, in the folder ${this.folder}.`,
-      `${cap(this.person)} watches your scene live on the Stage (${this.s.sceneUrl}); every save shows within a second, and Studio renders each saved version into the Working Cut by itself. The Cut's plan is ${join(DATA_DIR, 'cut.json')}: { "page": the scene page's address (your dev server; Studio adds ?s=<scene id>), "scenes": [{ "id", "file" (a video clip, for a scene that is footage or a generated shot rather than code), "in", "out", "xfadeIn" }] in order, "music": a file in this folder or null, "rate": the Cut's frames a second (${this.fps()} now) }. A time is { "value", "rate" }: a clip's own frames ({ "value": 37, "rate": 24 }), or seconds ({ "value": 1.5, "rate": 1 }); a plain number is frames at the Cut's rate. Edit it to change the Cut, or use studio_plan, which also changes one scene at a time (edit, remove) and one value alone (set). Studio itself flips, crops, moves, retimes, shakes, dips and lays pictures over a scene (a scene's "ops"; studio_plan says how), so change those numbers rather than render the shot again. A new or regenerated clip is a new file: point the scene's "file" at it and Studio shows it as the scene's next version.`,
+      `${cap(this.person)} watches your scene live on the Stage (${this.s.sceneUrl}); every save shows within a second, and Studio renders each saved version into the Working Cut by itself. The Cut's plan is ${join(DATA_DIR, 'cut.json')}: { "page": the scene page's address (your dev server; Studio adds ?s=<scene id>), "scenes": [{ "id", "file" (a video clip, for a scene that is footage or a generated shot rather than code), "in", "out", "xfadeIn" }] in order, "music": a file in this folder or null, "rate": the Cut's frames a second (${this.fps()} now) }. A time is { "value", "rate" }: a clip's own frames ({ "value": 37, "rate": 24 }), or seconds ({ "value": 1.5, "rate": 1 }); a plain number is frames at the Cut's rate. Edit it to change the Cut, or use studio_plan, which also changes one scene at a time (edit, remove) and one value alone (set). Studio itself flips, crops, moves, retimes, shakes, dips and lays pictures over a scene (a scene's "ops"; plan_reference in studio_join's answer says how, whatever your copy of studio_plan shows), so change those numbers rather than render the shot again. A new or regenerated clip is a new file: point the scene's "file" at it and Studio shows it as the scene's next version.`,
       `A scene shows on the Stage once its page calls the Studio hook: copy it into the project with studio_kit and call attachStudio({ tl, dur, seek }) after the timeline is built.`,
       `A scene made by another tool (Remotion, HyperFrames, Blender, an FFmpeg script, ComfyUI) can name the command that renders it: "render": { "cmd", "args" with {out} where the file goes, and any of {fps} {w} {h} {from} {to} {scene}, "inputs": the files it reads }. Studio runs it in this folder once ${this.person} allows that command line, renders again when an input changes, and shows its log when it fails; use the tool's own renderer this way rather than baking files by hand.`,
       `${cap(this.person)} sends changes, often several at once (a batch): call studio_notes when told changes are waiting, or after finishing a task. Treat a batch as one set of decisions, resolve how they interact yourself, never undo anything under "keep", and close each note with studio_ack and one line on what you changed.`,
@@ -2602,6 +2637,9 @@ export class Production extends EventEmitter {
     return f.startsWith(this.data + sep) && existsSync(f) ? f : null
   }
 }
+
+/** A plan's page address: none for null, blank or the text "null" (what a client sends for null when its copy of the tool only takes text). */
+const pageOf = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() && v.trim() !== 'null' ? v.trim() : undefined)
 
 export const sceneOf = (url: string): string | null => {
   try {

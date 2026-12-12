@@ -336,7 +336,7 @@ export interface Anchor {
   /** A beat on the Board the person pointed at. */
   beat?: { id: string; title: string }
   /** A stretch of a source file the person picked: footage, a take, the original song. */
-  source?: { file: string; name: string; asset?: { slot: string; version: number }; from_s: number; to_s: number; used_by: string[]; scene?: string }
+  source?: { file: string; name: string; asset?: { slot: string; version: number }; from_s: number; to_s: number; used_by: string[]; in_cut?: { scene: string; cut_s: number }[]; scene?: string }
   /** The frame the person saw (a file in the production), and the last frame of a range. */
   frame?: string | null
   frame2?: string | null
@@ -544,7 +544,11 @@ export function describeAnchor(c: Anchor): string {
     const s = c.source
     const when = s.to_s > s.from_s ? `${s.from_s.toFixed(2)}–${s.to_s.toFixed(2)} s` : `${s.from_s.toFixed(2)} s`
     const where = s.asset ? `${s.asset.slot} v${s.asset.version} on the shelf` : s.file
-    const used = s.used_by.length ? `used in ${s.used_by.join(', ')}` : 'not in the Cut'
+    const used = s.in_cut?.length
+      ? s.in_cut.map(u => `used in ${u.scene}, at ${u.cut_s.toFixed(2)} s of the Working Cut`).join('; ')
+      : s.used_by.length
+        ? `used in ${s.used_by.join(', ')}`
+        : 'not in the Cut'
     return `${when} of the source ${s.name} (${where}; ${used})${s.scene ? `, for ${s.scene}` : ''}`
   }
   if (c.asset) return `${c.asset.title} v${c.asset.version} from the shelf`
