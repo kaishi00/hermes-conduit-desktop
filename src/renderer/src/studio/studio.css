@@ -545,6 +545,21 @@ button.ghost.pressed {
   padding: 20px;
   text-align: center;
 }
+.stage-wait {
+  flex-direction: column;
+  gap: 6px;
+  /* the Stage is black in either theme, so its words are light in either */
+  background: #000;
+  color: rgba(235, 235, 245, 0.55);
+}
+.stage-wait strong {
+  color: rgba(235, 235, 245, 0.85);
+  font-weight: 500;
+}
+.stage-wait span {
+  max-width: 46ch;
+  font-size: 12px;
+}
 
 .compose {
   display: flex;
