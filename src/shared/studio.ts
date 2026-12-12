@@ -573,8 +573,8 @@ export function itemAt(cut: Pick<CutState, 'starts' | 'items'>, frame: number): 
 /**
  * The plan's sounds under a Cut, each on the frames it plays (the one after its last), as the Cut assembles them: one
  * on a scene starts with that scene, the rest count from the Cut's first frame. A sound plays its file from `in` to
- * `out`, or to the file's end (`secondsOf`, null while unread: then to the Cut's end). A sound whose scene isn't in
- * this Cut is left out, as the Cut leaves it out.
+ * `out`, or to the file's end (`secondsOf`, null while unread). A sound with no `out` whose length isn't read yet waits,
+ * rather than seem to run to the Cut's end; one whose scene isn't in this Cut is left out, as the Cut leaves it out.
  */
 export function soundsIn(
   plan: Pick<Plan, 'audio'>,
@@ -589,7 +589,8 @@ export function soundsIn(
     if (c.scene && k < 0) return
     const from = (k >= 0 ? (cut.starts?.[k] ?? 0) : 0) + Math.round((c.at ?? 0) * fps)
     const until = c.out ?? secondsOf(c.file)
-    const to = until == null ? end : Math.min(end, from + Math.max(1, Math.round((until - (c.in ?? 0)) * fps)))
+    if (until == null) return
+    const to = Math.min(end, from + Math.max(1, Math.round((until - (c.in ?? 0)) * fps)))
     if (from >= end || to <= from) return
     out.push({ i, ...(c.id ? { id: c.id } : {}), file: c.file, from, to })
   })

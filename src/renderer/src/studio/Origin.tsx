@@ -4,7 +4,7 @@
  * either side of it. A shot written in code says so. Nothing is edited here: a pick composes a change.
  */
 import { useEffect, useRef, useState } from 'react'
-import { STUDIO_FPS, type CutState, type StudioView } from '@shared/studio'
+import { STILL, STUDIO_FPS, type CutState, type StudioView } from '@shared/studio'
 import { t } from '@shared/i18n'
 import { sourceUrl } from './api'
 import { Filmstrip } from './Filmstrip'
@@ -18,6 +18,7 @@ export interface SourcePick {
   scene: string
 }
 
+const base = (file: string) => file.split(/[\\/]/).pop() ?? file
 const n1 = (s: number) => (Math.round(s * 10) / 10).toString()
 /** Shots either side of the one under the playhead in the strip at the bottom. */
 const AROUND = 2
@@ -40,15 +41,17 @@ export function Origin({ v, c, at, onSeek, onUse, onSource }: { v: StudioView; c
   // another shot (or another take behind it) starts on its first stretch left out
   useEffect(() => setPickI(0), [src?.file, it?.id])
   const showAt = stretch ? stretch[0] : (uses[0]?.from_s ?? 0)
+  // keyed on the file, not the source: every production update brings a fresh one, and must not stop a playing preview
+  const videoFile = src?.kind === 'video' ? src.file : null
   useEffect(() => {
     const el = preview.current
-    if (!el || !src || src.kind !== 'video') return
+    if (!el || !videoFile) return
     el.pause()
     stopAt.current = null
     const go = () => (el.currentTime = showAt + 0.05)
     if (el.readyState >= 1) go()
     else el.addEventListener('loadedmetadata', go, { once: true })
-  }, [src, showAt])
+  }, [videoFile, showAt])
 
   const playUnused = () => {
     const el = preview.current
@@ -144,9 +147,11 @@ export function Origin({ v, c, at, onSeek, onUse, onSource }: { v: StudioView; c
       ) : (
         <div className="o-body code">
           <p>
-            {scene?.file
-              ? t('Shot {n} is {file}. Its length is being read.', { n, file: scene.file.split(/[\\/]/).pop() ?? scene.file })
-              : t('Shot {n} is made by the scene {scene}, not from footage.', { n, scene: it.id })}
+            {!scene?.file
+              ? t('Shot {n} is made by the scene {scene}, not from footage.', { n, scene: it.id })
+              : STILL.test(scene.file)
+                ? t('Shot {n} is the still {file}, held as long as the shot runs.', { n, file: base(scene.file) })
+                : t('Shot {n} is {file}, which isn’t among the folder’s videos.', { n, file: base(scene.file) })}
           </p>
           <p className="dim">{t('v{v} · {s} s in the film', { v: it.version, s: ((it.out - it.in) / fps).toFixed(2) })}</p>
         </div>

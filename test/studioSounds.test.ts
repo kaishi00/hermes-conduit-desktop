@@ -12,11 +12,10 @@ describe('the sound lane', () => {
     ])
   })
 
-  it('stops a sound at the Cut\'s end, runs one of unknown length to it, and leaves out one whose scene is not in the Cut', () => {
+  it("stops a sound at the Cut's end, leaves out one whose length isn't read yet (it waits) and one whose scene is not in the Cut", () => {
     const got = soundsIn({ audio: [{ file: 'long.wav', at: 8 }, { file: 'new.wav' }, { file: 'gone.wav', scene: 'z' }, { file: 'late.wav', at: 20 }] }, cut, f => (f === 'long.wav' ? 60 : null))
     expect(got).toEqual([
-      { i: 0, file: 'long.wav', from: 240, to: 300 },
-      { i: 1, file: 'new.wav', from: 0, to: 300 }
+      { i: 0, file: 'long.wav', from: 240, to: 300 }
     ])
   })
 

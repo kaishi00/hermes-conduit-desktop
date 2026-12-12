@@ -229,9 +229,8 @@ export function Timeline({ v, c, liveKey, pick, other, frame, playing, rng, join
     return k
   }, [v.changes])
   const lengths = useMemo(() => new Map(v.sources.map(x => [x.file, x.seconds])), [v.sources])
-  // a sound whose length isn't read yet waits rather than seem to run to the end
   const sounds = useMemo(
-    () => (c && music === 'lane' ? soundsIn(v.plan, c, f => lengths.get(f) ?? null).filter(x => v.plan.audio?.[x.i]?.out != null || lengths.get(x.file) != null) : []),
+    () => (c && music === 'lane' ? soundsIn(v.plan, c, f => lengths.get(f) ?? null) : []),
     [c, v.plan, lengths, music]
   )
   const songName = v.plan.music ? (v.sources.find(x => x.file === v.plan.music)?.name ?? v.plan.music.split(/[\\/]/).pop() ?? '') : ''
@@ -414,7 +413,7 @@ export function Timeline({ v, c, liveKey, pick, other, frame, playing, rng, join
             <div
               className="sound"
               onPointerDown={e => {
-                if (e.target !== e.currentTarget) return
+                if (e.button !== 0 || e.target !== e.currentTarget) return
                 e.currentTarget.setPointerCapture(e.pointerId)
                 const f = frameAt(e.clientX)
                 dragFrom.current = f
