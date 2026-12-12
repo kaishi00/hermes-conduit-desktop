@@ -55,6 +55,85 @@ export interface RenderSpec {
   ext?: 'mov' | 'webm' | 'mkv'
 }
 
+/** How a keyed value moves from one key to the next (hold stays until the next key). */
+export const STUDIO_EASES = ['linear', 'easeIn', 'easeOut', 'easeInOut', 'hold'] as const
+export type Ease = (typeof STUDIO_EASES)[number]
+
+/** A key of a value: at t seconds (into the scene, the layer or the sound it belongs to) it is v. */
+export interface ParamKey {
+  t: number
+  v: number
+  ease?: Ease
+}
+
+/** Every number an operation takes: a constant, or keys it moves through (holding before the first and after the last). */
+export type Param = number | ParamKey[]
+
+/** Where a picture sits and how it moves: in the production's pixels, from the frame's centre; scale 1 as it fits. */
+export interface Placement {
+  x?: Param
+  y?: Param
+  scale?: Param
+  /** Degrees, clockwise. */
+  rotate?: Param
+  /** The point it scales and turns about, in the production's pixels from the picture's centre. */
+  anchorX?: Param
+  anchorY?: Param
+  /** 0 to 1. */
+  opacity?: Param
+}
+
+export const STUDIO_BLENDS = ['normal', 'add', 'screen', 'multiply'] as const
+export type Blend = (typeof STUDIO_BLENDS)[number]
+
+/**
+ * One of Studio's own operations on a scene (Eric, 2026-12-11: Studio owns the operations every editor has;
+ * colour, keying, text and effects belong to tools). A scene's ops are a stack: the timing ones (speed, reverse,
+ * freeze, remap) decide which source frame each frame shows, in their order; the picture ones (flip, crop,
+ * transform, shake, dip, layer) then work on the frame, in theirs. Each has an id, so one value is changed alone.
+ */
+export type Op =
+  | { op: 'speed'; id?: string; rate: Param }
+  | { op: 'reverse'; id?: string }
+  /** The source's frame at `at` (seconds in it) held for `for` seconds. */
+  | { op: 'freeze'; id?: string; at: number; for: number }
+  /** Where the source is (seconds in it) at each moment of the scene: keys, the last one the scene's end. */
+  | { op: 'remap'; id?: string; src: Param }
+  | { op: 'flip'; id?: string; h?: boolean; v?: boolean }
+  /** Pixels taken off each edge (the production's), black where they were. */
+  | { op: 'crop'; id?: string; left?: Param; right?: Param; top?: Param; bottom?: Param }
+  | ({ op: 'transform'; id?: string } & Placement)
+  /** Camera shake of up to `amount` pixels, `freq` times a second; key the amount to make it die away. */
+  | { op: 'shake'; id?: string; amount: Param; freq?: Param; seed?: number }
+  /** The frame mixed toward a colour (#rrggbb): a flash, or a dip to black between scenes. */
+  | { op: 'dip'; id?: string; color: string; amount: Param }
+  /**
+   * A picture over the frame so far: a video (with alpha: ProRes 4444, WebM VP9, PNG MOV) or a still, from `at`
+   * (seconds into the scene), its own `in`, for `for` (its length, or to the scene's end for a still). Its
+   * placement's keys count from its own start.
+   */
+  | ({ op: 'layer'; id?: string; file: string; at?: number; in?: number; for?: number; fit?: 'none' | 'contain' | 'cover'; blend?: Blend } & Placement)
+
+export type OpName = Op['op']
+export const TIMING_OPS: readonly OpName[] = ['speed', 'reverse', 'freeze', 'remap']
+
+/**
+ * A sound under the Cut: a stretch of an audio (or video) file starting at `at` seconds, on the Cut's time, or the
+ * scene's when `scene` names one (so it moves with the scene); `gain` in dB (keys count from its own start),
+ * faded in and out.
+ */
+export interface AudioClip {
+  id?: string
+  file: string
+  at?: number
+  scene?: string
+  in?: number
+  out?: number
+  gain?: Param
+  fadeIn?: number
+  fadeOut?: number
+}
+
 /** A command line a production wants to run, and whether the person allowed it (null: not asked yet). */
 export interface CommandAsk {
   key: string
@@ -77,6 +156,8 @@ export interface PlanScene {
   xfadeIn?: RationalTime
   /** A command renders it (a scene from another tool); none for a clip or a scene written in code here. */
   render?: RenderSpec
+  /** Studio's own operations on it, in order. */
+  ops?: Op[]
 }
 
 export interface Plan {
@@ -89,7 +170,17 @@ export interface Plan {
   musicIn?: number
   /** The Cut's frame rate (STUDIO_RATES); STUDIO_FPS when none. */
   rate?: number
+  /** The music's level in dB (0 as it is; keys count from the Cut's first frame), and its fades in and out, in seconds. */
+  musicGain?: Param
+  musicFadeIn?: number
+  musicFadeOut?: number
+  /** Sounds under the Cut: effects, a voice, room tone. */
+  audio?: AudioClip[]
 }
+
+/** Whether a scene is made by Studio from its picture: moved, retimed, layered or a still (a picture file). */
+export const STILL = /\.(png|jpe?g|webp|bmp|tiff?)$/i
+export const composes = (sc: PlanScene): boolean => !!sc.ops?.length || (!!sc.file && STILL.test(sc.file))
 
 /** A beat on the Board: what happens there, the shelf pictures it leans on, and the scene that makes it once there is one. */
 export interface Beat {
@@ -106,7 +197,7 @@ export interface Beat {
 
 /** A stretch of a source file, in the source's own seconds. */
 export interface SourceUse {
-  /** The scene that uses it, or 'music' for the Cut's music. */
+  /** The scene that uses it, 'music' for the Cut's music, or a sound under the Cut by its id (and its scene). */
   scene: string
   from_s: number
   to_s: number
@@ -150,6 +241,9 @@ export interface Render {
   /** The frame rate it was made at (STUDIO_FPS when none): a Cut at another rate doesn't use it. */
   fps?: number
   at: number
+  /** For a scene Studio makes from its picture: that picture's version, and its frames. */
+  base?: string
+  baseFrames?: number
 }
 
 export interface SceneState {

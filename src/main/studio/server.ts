@@ -87,6 +87,53 @@ const RENDER = {
   properties: { cmd: { type: 'string' }, args: { type: 'array', items: { type: 'string' } }, inputs: { type: 'array', items: { type: 'string' } }, ext: { type: 'string', enum: ['mp4', 'mov', 'webm', 'mkv'] } }
 } as const
 
+/** A number an operation takes: a constant, or keys of { t (seconds), v, ease }. */
+const PARAM = {
+  type: ['number', 'array'],
+  items: { type: 'object', properties: { t: { type: 'number' }, v: { type: 'number' }, ease: { type: 'string', enum: ['linear', 'easeIn', 'easeOut', 'easeInOut', 'hold'] } }, required: ['t', 'v'] }
+} as const
+/** A scene's stack of Studio's own operations; every field any op takes, op saying which apply. */
+const OPS = {
+  type: ['array', 'null'],
+  description:
+    "Studio's own operations on the scene, in order, replacing its list (null for none; change one value with set). Every number is a constant or keys [{t, v, ease}], t in seconds into the scene (into the layer, for a layer's placement); ease linear (unless set), easeIn, easeOut, easeInOut or hold. Timing ops pick which source frame each frame shows, in their order: speed {rate} (2 is twice as fast; keys ramp it), reverse, freeze {at: seconds in the clip, for: seconds}, remap {src: keys of seconds in the clip, the last key the scene's end; may go back}. Picture ops then work on the frame in their order: flip {h, v}, crop {left, right, top, bottom: pixels}, transform {x, y (pixels from the centre, right and down), scale (1 as it fits), rotate (degrees, clockwise), anchorX, anchorY (the point it scales and turns about, pixels from the picture's centre), opacity}, shake {amount: pixels, freq: a second, seed}, dip {color: #rrggbb, amount 0 to 1: key it for a flash or a dip to black}, layer {asset or file: a video with alpha or a still; at: seconds into the scene; in: into its own file; for: how long; fit none, contain or cover; blend normal, add, screen or multiply; and a transform's placement}. Pixels are the production's. Each op has an id (given, or its name and a number) for set. Colour, keying, text and effects belong to the tools that render scenes",
+  items: {
+    type: 'object',
+    properties: {
+      op: { type: 'string', enum: ['speed', 'reverse', 'freeze', 'remap', 'flip', 'crop', 'transform', 'shake', 'dip', 'layer'] },
+      id: { type: 'string' },
+      rate: PARAM,
+      at: { type: 'number' },
+      for: { type: 'number' },
+      in: { type: 'number' },
+      src: PARAM,
+      h: { type: 'boolean' },
+      v: { type: 'boolean' },
+      left: PARAM,
+      right: PARAM,
+      top: PARAM,
+      bottom: PARAM,
+      x: PARAM,
+      y: PARAM,
+      scale: PARAM,
+      rotate: PARAM,
+      anchorX: PARAM,
+      anchorY: PARAM,
+      opacity: PARAM,
+      amount: PARAM,
+      freq: PARAM,
+      seed: { type: 'number' },
+      color: { type: 'string' },
+      asset: { type: 'string' },
+      version: { type: 'number' },
+      file: { type: 'string' },
+      fit: { type: 'string', enum: ['none', 'contain', 'cover'] },
+      blend: { type: 'string', enum: ['normal', 'add', 'screen', 'multiply'] }
+    },
+    required: ['op']
+  }
+} as const
+
 export const STUDIO_TOOLS = [
   {
     name: 'studio_join',
@@ -138,14 +185,14 @@ export const STUDIO_TOOLS = [
   {
     name: 'studio_plan',
     description:
-      "Read the Cut's plan, or change it. Scenes play in order, each a scene written in code (just its id), a clip (from the shelf, asset: its slot, optionally version, or a file in this folder), or a scene another tool renders (render: its command, which the person allows once per production; the plan answers how each stands). A scene's in and out are where it starts and stops in its clip: in_s and out_s in seconds, or in and out as the clip's own frames, { value: 37, rate: 24 } (a plain number is frames at the Cut's rate). xfade_s crossfades it over the scene before. The Cut runs at rate frames a second (30 unless set; set it to the footage's rate, which studio_sources gives, so cuts land on its exact frames). Change one or a few scenes with edit (each scene's id and only what changes; after places it, or a new scene) and take scenes out with remove; scenes replaces the whole plan. music is a shelf audio slot or a file, or null. The plan keeps the exact version it names, so a newer version on the shelf never replaces one silently. Answers with the plan, each time as given and in seconds.",
+      "Read the Cut's plan, or change it. Scenes play in order, each a scene written in code (just its id), a clip or a still (from the shelf, asset: its slot, optionally version, or a file in this folder; a still shows for out_s seconds), or a scene another tool renders (render: its command, which the person allows once per production; the plan answers how each stands). A scene's in and out are where it starts and stops in its clip: in_s and out_s in seconds, or in and out as the clip's own frames, { value: 37, rate: 24 } (a plain number is frames at the Cut's rate). xfade_s crossfades it over the scene before. Studio itself flips, crops, moves, retimes, shakes, dips and lays pictures over a scene (ops), so change those numbers here rather than render the shot again; colour, keying, text animation and effects belong to the tools that render scenes. The Cut runs at rate frames a second (30 unless set; set it to the footage's rate, which studio_sources gives, so cuts land on its exact frames). Change one or a few scenes with edit (each scene's id and only what changes; after places it, or a new scene) and take scenes out with remove; scenes replaces the whole plan. music is a shelf audio slot or a file, or null, at musicGain dB with musicFadeIn and musicFadeOut seconds; audio is the sounds under the Cut (effects, a voice), each placed at seconds into the Cut, or into a scene so it moves with it. The plan keeps the exact version it names, so a newer version on the shelf never replaces one silently. Answers with the plan, each time as given and in seconds, and its version: send it back as base_version so a change made against an older plan is refused.",
     inputSchema: {
       type: 'object',
       properties: {
         edit: {
           type: 'array',
           description: 'scenes to change or add, by id: only the fields given change (null clears one); after: the scene it follows ("" or null for first); a new scene without after goes at the end',
-          items: { type: 'object', properties: { id: { type: 'string' }, after: { type: ['string', 'null'] }, asset: { type: 'string' }, version: { type: 'number' }, file: { type: 'string' }, in_s: { type: ['number', 'null'] }, out_s: { type: ['number', 'null'] }, xfade_s: { type: ['number', 'null'] }, in: TIME, out: TIME, xfadeIn: TIME, render: RENDER }, required: ['id'] }
+          items: { type: 'object', properties: { id: { type: 'string' }, after: { type: ['string', 'null'] }, asset: { type: 'string' }, version: { type: 'number' }, file: { type: 'string' }, in_s: { type: ['number', 'null'] }, out_s: { type: ['number', 'null'] }, xfade_s: { type: ['number', 'null'] }, in: TIME, out: TIME, xfadeIn: TIME, render: RENDER, ops: OPS }, required: ['id'] }
         },
         remove: { type: 'array', items: { type: 'string' }, description: 'ids of scenes to take out of the plan' },
         scenes: {
@@ -164,7 +211,8 @@ export const STUDIO_TOOLS = [
               in: { ...TIME, description: 'first frame: the clip’s own, { value, rate }, or a number at the Cut’s rate' },
               out: { ...TIME, description: 'the frame after the last' },
               xfadeIn: { ...TIME, description: 'crossfade from the scene before' },
-              render: RENDER
+              render: RENDER,
+              ops: OPS
             },
             required: ['id']
           }
@@ -172,6 +220,20 @@ export const STUDIO_TOOLS = [
         rate: { type: 'number', description: "the Cut's frames a second: 23.976, 24, 25, 29.97, 30, 48, 50, 59.94 or 60" },
         music: { type: ['string', 'null'], description: 'a shelf audio slot or a file in this folder; null for none' },
         musicIn: { type: 'number', description: 'seconds into the song the Cut\'s first frame plays (where the song is cut in)' },
+        musicGain: { ...PARAM, type: ['number', 'array', 'null'], description: "the music's level in dB, -60 to 24 (0 as it is), or keys [{t: seconds into the Cut, v: dB}] to duck it under a line" },
+        musicFadeIn: { type: ['number', 'null'], description: 'seconds the music fades in over from the first frame' },
+        musicFadeOut: { type: ['number', 'null'], description: 'seconds the music fades out over before the last frame' },
+        audio: {
+          type: ['array', 'null'],
+          description: "the sounds under the Cut, replacing the list (null for none; change one value with set): each a shelf asset or a file (audio, or a video's sound), at seconds into the Cut, or into scene (its id) so it moves with it; in and out seconds in its own file; gain dB, or keys [{t: seconds into the sound, v: dB}]; fadeIn and fadeOut seconds; an id (given, or sound1, sound2…). Mixed as they are, never made quieter to fit",
+          items: { type: 'object', properties: { id: { type: 'string' }, asset: { type: 'string' }, version: { type: 'number' }, file: { type: 'string' }, scene: { type: 'string' }, at: { type: 'number' }, in: { type: 'number' }, out: { type: 'number' }, gain: PARAM, fadeIn: { type: 'number' }, fadeOut: { type: 'number' } } }
+        },
+        set: {
+          type: 'array',
+          description: 'values changed alone, each { scene, op (the operation\'s id), param, value } or { sound (its id), param, value }; value a number, keys [{t, v, ease}], or null to take it away. E.g. { "scene": "s12", "op": "transform1", "param": "scale", "value": [{"t":0,"v":1},{"t":3,"v":1.1,"ease":"easeInOut"}] }',
+          items: { type: 'object', properties: { scene: { type: 'string' }, op: { type: 'string' }, sound: { type: 'string' }, param: { type: 'string' }, value: { type: ['number', 'array', 'string', 'boolean', 'null'] } }, required: ['param'] }
+        },
+        base_version: { type: 'string', description: 'the plan version (from the last answer) this change is made against: refused if the plan changed since, so two agents never undo each other' },
         page: { type: 'string', description: 'the scene page\'s address (your dev server)' }
       }
     }
@@ -531,7 +593,7 @@ export class StudioServer {
         if (a.beats !== undefined) return p.setBoardFrom(a.beats, p.touch(agent)?.name ?? 'an agent') as unknown as Out
         return p.boardView() as unknown as Out
       case 'studio_plan':
-        if (['scenes', 'edit', 'remove', 'rate', 'music', 'page', 'musicIn'].some(k => a[k] !== undefined)) p.setPlanFrom(a, { files: !remote, by: p.touch(agent)?.name ?? 'an agent' })
+        if (['scenes', 'edit', 'remove', 'rate', 'music', 'page', 'musicIn', 'musicGain', 'musicFadeIn', 'musicFadeOut', 'audio', 'set'].some(k => a[k] !== undefined)) p.setPlanFrom(a, { files: !remote, by: p.touch(agent)?.name ?? 'an agent' })
         return p.planView() as unknown as Out
       case 'studio_frames':
         return (await p.framesFor(a)) as unknown as Out
