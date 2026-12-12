@@ -21,6 +21,7 @@ import {
   feedStoreKey,
   feedsPath,
   feedsUnread,
+  folderNames,
   maskedToken,
   mergedReports,
   parseFeedAnswer,
@@ -737,8 +738,21 @@ export function FeedSettingsSheet({ feeds, row, dashboardUrl, onClose }: { feeds
             <input value={name} maxLength={80} onChange={e => setName(e.target.value)} onBlur={() => void saveText()} />
           </label>
           <label className="field">
-            {t('Group')}
-            <input value={group} maxLength={40} placeholder={t('None')} onChange={e => setGroup(e.target.value)} onBlur={() => void saveText()} />
+            {t('Folder')}
+            <input
+              value={group}
+              maxLength={40}
+              placeholder={t('None')}
+              list="feed-folders"
+              onChange={e => setGroup(e.target.value)}
+              onBlur={() => void saveText()}
+            />
+            {/* The folders in use on any store the Inbox reads, offered as it's typed in. */}
+            <datalist id="feed-folders">
+              {folderNames(feeds.rows).map(folder => (
+                <option key={folder} value={folder} />
+              ))}
+            </datalist>
           </label>
           <label className="toggle">
             <input type="checkbox" role="switch" checked={feed.pinned} onChange={e => void save({ pinned: e.target.checked })} />

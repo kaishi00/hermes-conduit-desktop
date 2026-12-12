@@ -19982,6 +19982,26 @@ button.rail-brand-button:hover {
 .inbox-box-name .meta {
   font-size: 11.5px;
 }
+.inbox-folder-chevron {
+  flex-shrink: 0;
+  width: 11px;
+  height: 11px;
+  margin-right: -4px;
+  color: var(--text-dim, var(--muted));
+  transition: transform 0.15s ease;
+}
+.inbox-folder.open .inbox-folder-chevron {
+  transform: rotate(90deg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .inbox-folder-chevron {
+    transition: none;
+  }
+}
+.inbox-mailbox ul.inbox-folder-feeds {
+  margin-top: 2px;
+  padding-left: 18px;
+}
 .inbox-count {
   flex-shrink: 0;
   min-width: 18px;

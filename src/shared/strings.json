@@ -63239,20 +63239,20 @@
     "zh-Hans": "给脚本或服务一个订阅源，它的报告就会送到这里，每份单独标为已读。",
     "zh-Hant": "給腳本或服務一個訂閱源，它的報告就會送到這裡，每份各自標為已讀。"
   },
-  "Group": {
-    "de": "Gruppe",
-    "es": "Grupo",
-    "fr": "Groupe",
-    "id": "Grup",
-    "it": "Gruppo",
-    "ja": "グループ",
-    "ko": "그룹",
-    "pl": "Grupa",
-    "pt-BR": "Grupo",
-    "ru": "Группа",
-    "tr": "Grup",
-    "zh-Hans": "分组",
-    "zh-Hant": "群組"
+  "Folder": {
+    "de": "Ordner",
+    "es": "Carpeta",
+    "fr": "Dossier",
+    "id": "Folder",
+    "it": "Cartella",
+    "ja": "フォルダ",
+    "ko": "폴더",
+    "pl": "Folder",
+    "pt-BR": "Pasta",
+    "ru": "Папка",
+    "tr": "Klasör",
+    "zh-Hans": "文件夹",
+    "zh-Hant": "檔案夾"
   },
   "Hermes in that profile can read this feed's reports.": {
     "de": "Hermes in diesem Profil kann die Berichte dieses Feeds lesen.",
