@@ -14534,21 +14534,6 @@
     "zh-Hans": "“{profile}”配置文件已关闭 Hermes 的 conduit_push 插件。请在 Hermes 主机上将 conduit_push 添加到该配置文件 config.yaml 的 plugins.enabled 中（并将其从 plugins.disabled 中移除），然后重启 Hermes。",
     "zh-Hant": "「{profile}」設定檔已關閉 Hermes 的 conduit_push 外掛。請在 Hermes 主機上將 conduit_push 加入該設定檔 config.yaml 的 plugins.enabled（並將其從 plugins.disabled 移除），然後重新啟動 Hermes。"
   },
-  "Hermes installs plugins for the host's default profile. Switch to it to change them.": {
-    "de": "Hermes installiert Plugins für das Standardprofil des Hosts. Wechsle dorthin, um sie zu ändern.",
-    "es": "Hermes instala los plugins para el perfil predeterminado del host. Cambia a él para modificarlos.",
-    "fr": "Hermes installe les plugins pour le profil par défaut de l'hôte. Passez-y pour les modifier.",
-    "id": "Hermes memasang plugin untuk profil default host. Beralih ke profil itu untuk mengubahnya.",
-    "it": "Hermes installa i plugin per il profilo predefinito dell'host. Passa a quel profilo per modificarli.",
-    "ja": "Hermes はホストのデフォルトプロファイルにプラグインをインストールします。変更するにはそのプロファイルに切り替えてください。",
-    "ko": "Hermes는 호스트의 기본 프로필에 플러그인을 설치합니다. 변경하려면 기본 프로필로 전환하세요.",
-    "pl": "Hermes instaluje wtyczki dla domyślnego profilu hosta. Przełącz się na niego, aby je zmienić.",
-    "pt-BR": "O Hermes instala plugins para o perfil padrão do host. Mude para ele para alterá-los.",
-    "ru": "Hermes устанавливает плагины для профиля хоста по умолчанию. Переключитесь на него, чтобы изменить их.",
-    "tr": "Hermes eklentileri ana makinenin varsayılan profiline yükler. Değiştirmek için o profile geçin.",
-    "zh-Hans": "Hermes 会为主机的默认档案安装插件。切换到默认档案即可更改。",
-    "zh-Hant": "Hermes 會為主機的預設設定檔安裝外掛。切換到預設設定檔即可更改。"
-  },
   "Hermes is looking back…": {
     "de": "Hermes blickt zurück…",
     "es": "Hermes está repasando…",
@@ -14668,21 +14653,6 @@
     "tr": "Hermes henüz geri gelmedi",
     "zh-Hans": "Hermes 尚未恢复",
     "zh-Hant": "Hermes 尚未恢復"
-  },
-  "Hermes keeps plugin settings for the host's default profile. Switch to it to change them.": {
-    "de": "Hermes speichert Plugin-Einstellungen für das Standardprofil des Hosts. Wechsle zu ihm, um sie zu ändern.",
-    "es": "Hermes guarda los ajustes de los plugins en el perfil predeterminado del host. Cámbiate a él para modificarlos.",
-    "fr": "Hermes conserve les réglages des plugins pour le profil par défaut de l'hôte. Passez-y pour les modifier.",
-    "id": "Hermes menyimpan pengaturan plugin untuk profil default host. Beralihlah ke profil itu untuk mengubahnya.",
-    "it": "Hermes conserva le impostazioni dei plugin per il profilo predefinito dell'host. Passa a quel profilo per modificarle.",
-    "ja": "Hermes はプラグイン設定をホストのデフォルトプロファイルに保存します。変更するにはそのプロファイルに切り替えてください。",
-    "ko": "Hermes는 플러그인 설정을 호스트의 기본 프로필에 보관합니다. 변경하려면 그 프로필로 전환하세요.",
-    "pl": "Hermes przechowuje ustawienia wtyczek dla domyślnego profilu hosta. Przełącz się na niego, aby je zmienić.",
-    "pt-BR": "O Hermes guarda as configurações dos plugins no perfil padrão do host. Mude para ele para alterá-las.",
-    "ru": "Hermes хранит настройки плагинов в профиле хоста по умолчанию. Переключитесь на него, чтобы изменить их.",
-    "tr": "Hermes eklenti ayarlarını sunucunun varsayılan profilinde tutar. Değiştirmek için o profile geçin.",
-    "zh-Hans": "Hermes 将插件设置保存在主机的默认配置文件中。切换到该配置文件即可更改。",
-    "zh-Hant": "Hermes 將外掛設定保存在主機的預設設定檔中。切換到該設定檔即可變更。"
   },
   "Hermes lets one app use a chat at a time. When a chat is open in Hermes Desktop or a terminal, Conduit takes it over when you send. Calls always take it over; turn this off to be asked first when you type.": {
     "de": "Hermes lässt immer nur eine App einen Chat nutzen. Ist ein Chat in Hermes Desktop oder einem Terminal geöffnet, übernimmt Conduit ihn beim Senden. Anrufe übernehmen ihn immer; schalte dies aus, um beim Tippen vorher gefragt zu werden.",
@@ -67168,5 +67138,35 @@
     "tr": "Denedikten sonra plan değişti, bu yüzden reddetmek planı olduğu gibi bırakır.",
     "zh-Hans": "试用之后计划有了变化，所以忽略它会让计划保持现状。",
     "zh-Hant": "試用之後計畫有了變化，所以忽略它會讓計畫維持現狀。"
+  },
+  "Browse all {count} plugins": {
+    "de": "Alle {count} Plugins durchsuchen",
+    "es": "Explorar los {count} plugins",
+    "fr": "Parcourir les {count} plugins",
+    "id": "Jelajahi semua {count} plugin",
+    "it": "Sfoglia tutti i {count} plugin",
+    "ja": "{count} 個のプラグインをすべて見る",
+    "ko": "플러그인 {count}개 모두 보기",
+    "pl": "Przeglądaj wszystkie wtyczki ({count})",
+    "pt-BR": "Ver todos os {count} plugins",
+    "ru": "Все плагины ({count})",
+    "tr": "{count} eklentinin tümüne göz at",
+    "zh-Hans": "浏览全部 {count} 个插件",
+    "zh-Hant": "瀏覽全部 {count} 個外掛"
+  },
+  "Tier": {
+    "de": "Stufe",
+    "es": "Nivel",
+    "fr": "Niveau",
+    "id": "Tingkat",
+    "it": "Livello",
+    "ja": "ティア",
+    "ko": "등급",
+    "pl": "Poziom",
+    "pt-BR": "Nível",
+    "ru": "Уровень",
+    "tr": "Seviye",
+    "zh-Hans": "等级",
+    "zh-Hant": "等級"
   }
 }

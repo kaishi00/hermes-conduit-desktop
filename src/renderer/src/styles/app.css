@@ -12181,6 +12181,14 @@ button.cap-row-text {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+/* The catalog's Featured / Browse All switch and Browse All's tier and category. */
+.plugin-browse-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 10px;
+}
 .plugin-picture {
   width: 40px;
   height: 40px;

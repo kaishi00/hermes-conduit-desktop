@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { t } from '@shared/i18n'
 import { gateway } from '../gateway'
+import { scoped } from '../state/capabilities'
 import { isDirty, parseFields, planSave, type PluginSettingField } from '../state/pluginSettings'
 import { Select } from './Select'
 
@@ -8,20 +9,19 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 /**
  * A plugin's own settings in its Plugins row, after the phone's: the fields
- * its manifest declares, saved together. A secret is asked for, written to
- * the profile's `.env`, and never shown or kept here.
+ * its manifest declares, saved together, for the bot on screen (each keeps its
+ * own). A secret is asked for, written to that profile's `.env`, and never
+ * shown or kept here.
  */
 export function PluginSettingsForm({
   pluginKey,
   row,
   profile,
-  canManage,
   onSaved
 }: {
   pluginKey: string
   row: unknown
   profile: string
-  canManage: boolean
   onSaved: () => void
 }) {
   const [fields, setFields] = useState<PluginSettingField[]>(() => parseFields(row))
@@ -51,7 +51,7 @@ export function PluginSettingsForm({
     const written: string[] = []
     try {
       for (const [key, v] of Object.entries(plan.secrets).sort(([a], [b]) => a.localeCompare(b))) {
-        await gateway.http('PUT', '/api/env', { key, value: v })
+        await gateway.http('PUT', scoped('/api/env', profile), { key, value: v, profile })
         written.push(key)
       }
       if (Object.keys(plan.values).length) {
@@ -74,7 +74,7 @@ export function PluginSettingsForm({
     }
   }
 
-  const disabled = !canManage || saving
+  const disabled = saving
   return (
     <div className="plugin-settings">
       <h3>{t('Settings')}</h3>
@@ -116,15 +116,11 @@ export function PluginSettingsForm({
         </div>
       ))}
       {note ? <p className={note.ok ? 'meta' : 'error-text'}>{note.text}</p> : null}
-      {canManage ? (
-        <div className="pset-actions">
-          <button className="secondary" disabled={saving || !isDirty(fields, draft)} onClick={() => void save()}>
-            {saving ? t('Saving…') : t('Save Settings')}
-          </button>
-        </div>
-      ) : (
-        <p className="meta">{t("Hermes keeps plugin settings for the host's default profile. Switch to it to change them.")}</p>
-      )}
+      <div className="pset-actions">
+        <button className="secondary" disabled={saving || !isDirty(fields, draft)} onClick={() => void save()}>
+          {saving ? t('Saving…') : t('Save Settings')}
+        </button>
+      </div>
     </div>
   )
 }

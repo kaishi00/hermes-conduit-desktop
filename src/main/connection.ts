@@ -1476,9 +1476,15 @@ export function httpErrorText(detail: unknown, status: number): string {
   return `HTTP ${status}`
 }
 
-/** A compression's summary is an LLM call over the whole chat: it gets the wait Hermes' own clients give it (660 s). */
+const PLUGIN_INSTALL_TIMEOUT_MS = 180_000
+
+/**
+ * A compression's summary is an LLM call over the whole chat: it gets the wait Hermes' own clients give it (660 s).
+ * A plugin install or update clones and scans a repository: three minutes, as its dashboard route had.
+ */
 export function rpcTimeoutMs(method: string, params: Record<string, unknown>): number {
   if (method === 'session.compress' || (method === 'session.mutate' && params.operation === 'compress')) return COMPRESS_TIMEOUT_MS
+  if (method === 'plugins.manage' && (params.action === 'install' || params.action === 'update')) return Math.max(PLUGIN_INSTALL_TIMEOUT_MS, uploadTimeoutMs(params))
   return uploadTimeoutMs(params)
 }
 

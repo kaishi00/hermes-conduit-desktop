@@ -53,9 +53,23 @@ beforeEach(() => {
         return { ok: true, result: { consent_required: true, delta_lines: ['Adds a tool'] } }
       return { ok: true, result: {} }
     },
-    // Main sends an unpinned call to the dashboard shown when it is sent.
-    rpcOutcome: async (method: string) => {
+    // Main sends an unpinned call to the dashboard shown when it is sent; a pinned one only to its own.
+    rpcOutcome: async (method: string, params?: Record<string, unknown>, pinnedHost?: string) => {
+      const action = params?.action
+      const change = method === 'plugins.manage' && action !== 'list'
+      if (pinnedHost !== undefined && pinnedHost !== shown) {
+        refused.push(`RPC ${method}${change ? ` ${String(action)}` : ''}`)
+        return { ok: false, error: 'That Hermes is no longer shown.' }
+      }
       rpcs.push({ host: shown, method })
+      if (change) {
+        const path = `plugins.manage ${String(action)} ${String(params?.name ?? params?.key ?? params?.catalog_name)}`
+        pins.push({ method: 'RPC', path, host: pinnedHost ?? shown })
+        writes.push({ host: shown, path })
+        // A plugin update first asks for consent; its acceptance is a second call, the one behind the dialog.
+        if (action === 'update' && params?.accept_capabilities !== true) return { ok: true, result: { consent_required: true, delta_lines: ['Adds a tool'] } }
+        return { ok: true, result: { ok: true } }
+      }
       return { ok: false, error: 'unavailable', reason: 'CONNECTORS_UNAVAILABLE' }
     }
   }
@@ -185,7 +199,7 @@ const byText = (selector: string, needle: string) => {
   return found
 }
 
-const pluginWrites = () => writes.filter(write => write.path.startsWith('/api/dashboard/agent-plugins'))
+const pluginWrites = () => writes.filter(write => write.path.startsWith('plugins.manage '))
 
 /** A row's name is its expanded header's button, which also carries the badges and the description. */
 const rowButton = (name: string) => {
@@ -240,9 +254,9 @@ describe('Plugins tab destructive asks across a shown-dashboard switch (desktop#
       expect(document.body.textContent).toContain('Remove plugin-on-a?')
       act(() => byText('button.primary.destructive', 'Remove').click())
       await settle()
-      expect(pluginWrites()).toEqual([{ host: HOST_A, path: '/api/dashboard/agent-plugins/plugin-on-a' }])
+      expect(pluginWrites()).toEqual([{ host: HOST_A, path: 'plugins.manage remove plugin-on-a' }])
       // Pinned to the instance's own dashboard, so main could refuse it had the shown one changed.
-      expect(pins.filter(pin => pin.method === 'DELETE')).toEqual([{ method: 'DELETE', path: '/api/dashboard/agent-plugins/plugin-on-a', host: HOST_A }])
+      expect(pins.filter(pin => pin.path.startsWith('plugins.manage remove'))).toEqual([{ method: 'RPC', path: 'plugins.manage remove plugin-on-a', host: HOST_A }])
     } finally {
       act(() => root.unmount())
       act(() => dialogs.unmount())
@@ -262,14 +276,14 @@ describe('Plugins tab destructive asks across a shown-dashboard switch (desktop#
       await settle()
       expect(document.body.textContent).toContain('Plugin requires approval for plugin-on-a')
       // The update request itself went to A, before the consent was asked.
-      expect(pluginWrites()).toEqual([{ host: HOST_A, path: '/api/dashboard/agent-plugins/plugin-on-a/update' }])
+      expect(pluginWrites()).toEqual([{ host: HOST_A, path: 'plugins.manage update plugin-on-a' }])
 
       shown = HOST_B
       draw(HOST_B)
       await settle()
       // The consent died with A's tab: no acceptance re-POST, on B or anywhere.
       expect(document.body.textContent).not.toContain('Plugin requires approval for plugin-on-a')
-      expect(pluginWrites()).toEqual([{ host: HOST_A, path: '/api/dashboard/agent-plugins/plugin-on-a/update' }])
+      expect(pluginWrites()).toEqual([{ host: HOST_A, path: 'plugins.manage update plugin-on-a' }])
     } finally {
       act(() => root.unmount())
       act(() => dialogs.unmount())
@@ -287,7 +301,7 @@ describe('Plugins tab destructive asks across a shown-dashboard switch (desktop#
       const toggle = document.querySelector<HTMLInputElement>('input[role="switch"]')!
       act(() => toggle.click())
       await settle()
-      expect(refused.some(call => call.startsWith('POST /api/dashboard/agent-plugins/'))).toBe(true)
+      expect(refused.some(call => call.startsWith('RPC plugins.manage toggle'))).toBe(true)
       // Nothing of A's plugin was enabled or disabled on B; the refusal is shown, not swallowed.
       expect(pluginWrites()).toEqual([])
       const dialogs = await mountDialogs()

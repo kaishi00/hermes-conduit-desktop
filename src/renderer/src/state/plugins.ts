@@ -2,8 +2,11 @@
  * Settings > Skills & tools > Plugins, after the phone's (CapabilitiesStore's
  * plugins, AgentPluginRow, PluginCatalogEntry): the agent plugins Hermes has,
  * from `/api/dashboard/plugins/hub`, and its curated catalog, from
- * `/api/dashboard/plugins/catalog`. Hermes' plugin routes act on the
- * dashboard's own (default) profile, so other profiles only read.
+ * `/api/dashboard/plugins/catalog`. Each bot keeps its own plugins (its
+ * profile's plugins folder and switches): installs, switches, updates and
+ * removals go through the gateway's `plugins.manage` for the profile on
+ * screen, since Hermes' dashboard routes act on the dashboard's own profile
+ * only (Eric, 2026-12-12: installed on Furina, missing on Nahida).
  */
 export const HUB_PATH = '/api/dashboard/plugins/hub'
 export const CATALOG_PATH = '/api/dashboard/plugins/catalog'
@@ -26,7 +29,6 @@ export async function readCatalog(http: Http): Promise<unknown> {
     return http('GET', CATALOG_PATH, undefined, 30_000)
   }
 }
-export const INSTALL_PATH = '/api/dashboard/agent-plugins/install'
 
 export interface InstalledPlugin {
   name: string
@@ -195,20 +197,110 @@ export const filterInstalled = (plugins: InstalledPlugin[], query: string) => pl
 
 const RANK: Record<Tier, number> = { official: 0, verified: 1, community: 2 }
 
-/** Not installed yet, official first, then verified, then A-Z. */
-export const filterCatalog = (catalog: CatalogPlugin[], query: string) =>
-  catalog
-    .filter(p => !p.installed && has(query, p.title, p.name, p.description))
-    .sort((a, b) => RANK[a.tier] - RANK[b.tier] || a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }))
+const byTrust = (a: CatalogPlugin, b: CatalogPlugin) => RANK[a.tier] - RANK[b.tier] || a.title.localeCompare(b.title, undefined, { sensitivity: 'base' })
 
-/** The catalog entry an installed plugin came from, by name or folder. */
-export const sourceEntry = (plugin: InstalledPlugin, catalog: CatalogPlugin[]) =>
-  catalog.find(e => e.installed && (e.name === plugin.name || e.name === plugin.folder))
+/**
+ * What the profile on screen has from the catalog. Hermes' catalog marks what the dashboard's own
+ * profile has, so for each bot it's read from its own plugins: `plugins.manage list`'s rows name the
+ * catalog entry each came from (`catalog_name`, from its install record) and whether that entry has
+ * moved on (`update_available`); a plugin without a record counts by its name and folder, as Hermes
+ * matches. Before that list answers, the catalog's marks stand in on the default profile only.
+ */
+export interface ProfileCatalog {
+  /** Catalog names this profile has installed. */
+  have: Set<string> | null
+  /** Catalog names whose pin moved past this profile's install. */
+  updates: Set<string> | null
+  /** An installed plugin's catalog name, by its name or folder. */
+  source: Map<string, string>
+}
 
-/** A plugin's route: each part of its name encoded on its own. */
-export const pluginPath = (name: string) => `/api/dashboard/agent-plugins/${name.split('/').filter(Boolean).map(encodeURIComponent).join('/')}`
+export function profileCatalog(installed: InstalledPlugin[] | null, manage: unknown, profile: string): ProfileCatalog {
+  const rows = ((manage ?? {}) as Row).plugins
+  const list = Array.isArray(rows) ? rows.filter((r): r is Row => !!r && typeof r === 'object') : null
+  const source = new Map<string, string>()
+  if (!list) {
+    if (profile === 'default') return { have: null, updates: null, source }
+    return { have: new Set((installed ?? []).flatMap(p => [p.name, p.folder])), updates: new Set(), source }
+  }
+  const have = new Set<string>()
+  const updates = new Set<string>()
+  for (const r of list) {
+    const catalogName = str(r.catalog_name)
+    const folder = str(r.install_dir).split(/[\\/]/).filter(Boolean).pop() ?? ''
+    const names = [str(r.name), str(r.key), folder].filter(Boolean)
+    for (const n of names) have.add(n)
+    if (!catalogName) continue
+    have.add(catalogName)
+    if (r.update_available === true) updates.add(catalogName)
+    for (const n of names) source.set(n, catalogName)
+  }
+  for (const p of installed ?? []) have.add(p.name).add(p.folder)
+  return { have, updates, source }
+}
 
-export const installBody = (entry: CatalogPlugin) => ({ identifier: '', catalog_name: entry.name, enable: true })
+const installedIn = (entry: CatalogPlugin, mine?: ProfileCatalog) => (mine?.have ? mine.have.has(entry.name) : entry.installed)
+
+/** Not installed on this profile yet, official first, then verified, then A-Z. */
+export const filterCatalog = (catalog: CatalogPlugin[], query: string, mine?: ProfileCatalog) =>
+  catalog.filter(p => !installedIn(p, mine) && has(query, p.title, p.name, p.description)).sort(byTrust)
+
+/** The catalog entry an installed plugin came from: its install record's name, else its name or folder. */
+export function sourceEntry(plugin: InstalledPlugin, catalog: CatalogPlugin[], mine?: ProfileCatalog) {
+  const recorded = mine?.source.get(plugin.name) ?? mine?.source.get(plugin.folder)
+  if (recorded) return catalog.find(e => e.name === recorded)
+  return catalog.find(e => (mine?.have ? true : e.installed) && (e.name === plugin.name || e.name === plugin.folder))
+}
+
+/** Whether this profile's copy of a catalog plugin is behind the catalog. */
+export const updateAvailable = (entry: CatalogPlugin, mine?: ProfileCatalog) => (mine?.updates ? mine.updates.has(entry.name) : entry.updateAvailable)
+
+/**
+ * Desktop's curated picks (catalog-curation.json, as the phone's
+ * CapabilityPluginFilter.curatedFeatured has them), then official plugins with a picture: the
+ * shelf the catalog opens on, so the tab never draws its three thousand entries at once.
+ */
+export const CURATED_FEATURED = ['claude-subscription-directsdk', 'hermes-memory-wiki', 'blender', 'touchdesigner', 'hermes-telegram-business']
+export const SHELF_SIZE = 8
+/** Browse All and a search draw this many at a time, with Show More for the next. */
+export const CATALOG_PAGE = 40
+
+export function featured(available: CatalogPlugin[], limit = SHELF_SIZE): CatalogPlugin[] {
+  const picks = CURATED_FEATURED.flatMap(name => available.find(e => e.name === name) ?? [])
+  for (const entry of available) {
+    if (picks.length >= limit) break
+    if (entry.tier === 'official' && entry.image && !picks.includes(entry)) picks.push(entry)
+  }
+  // A small catalog fills the shelf in trust order.
+  for (const entry of available) {
+    if (picks.length >= limit) break
+    if (!picks.includes(entry)) picks.push(entry)
+  }
+  return picks.slice(0, limit)
+}
+
+/** The tiers present, in trust order, and the categories, A-Z: Browse All's two filters. */
+export const catalogTiers = (catalog: CatalogPlugin[]) => (['official', 'verified', 'community'] as Tier[]).filter(t => catalog.some(e => e.tier === t))
+export const catalogCategories = (catalog: CatalogPlugin[]) =>
+  [...new Set(catalog.map(e => e.category).filter(Boolean))].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }))
+
+/** Browse All's list: a tier and a category narrow it. */
+export const browseCatalog = (available: CatalogPlugin[], tier: Tier | '', category: string) =>
+  available.filter(e => (!tier || e.tier === tier) && (!category || e.category === category))
+
+export type ManageRpc = (method: string, params: Record<string, unknown>) => Promise<unknown>
+
+/** One of the gateway's plugin actions, for the profile on screen (its own plugins folder and switches). */
+export const managePlugins = (rpc: ManageRpc, profile: string, action: 'install' | 'toggle' | 'update' | 'remove', params: Record<string, unknown>) =>
+  rpc('plugins.manage', { ...params, action, profile })
+
+export const installParams = (entry: CatalogPlugin) => ({ catalog_name: entry.name, enable: true })
+
+/**
+ * The dashboard keeps its plugin list for 5 s (`_PLUGINS_HUB_CACHE_TTL_SECONDS`) and only its own
+ * routes clear it, so after a `plugins.manage` change the list is read again once that has passed.
+ */
+export const HUB_CACHE_MS = 5_500
 
 export interface InstallOutcome {
   name: string
