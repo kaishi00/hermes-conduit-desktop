@@ -44,6 +44,11 @@ export interface Ring {
   state: 'ringing' | 'answered' | 'declined' | 'missed'
   /** No iPhone is paired with its profile: a miss here is this computer's to tell Hermes. */
   reportsMiss: boolean
+  /**
+   * A scheduled job's run placed it with what it found (done, failed, stopped): the run's chat takes no messages,
+   * so the call's requests run in a new chat (hermes-conduit issue 4376). An older plugin leaves it out.
+   */
+  scheduled: boolean
 }
 
 const STATES = ['ringing', 'answered', 'declined', 'missed'] as const
@@ -72,7 +77,8 @@ export function ringsFrom(body: unknown, profile?: string): { rings: Ring[]; now
         sessionIds: Array.isArray(e.session_ids) ? e.session_ids.filter((s): s is string => typeof s === 'string' && !!s) : [],
         at: e.at,
         state: (STATES as readonly string[]).includes(str(e.state)) ? (e.state as Ring['state']) : 'ringing',
-        reportsMiss
+        reportsMiss,
+        scheduled: e.scheduled === true
       }
     ]
   })

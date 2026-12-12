@@ -12,8 +12,12 @@ import {
   readBack,
   replyPrompt,
   requestWords,
-  sessionAnswer
+  sessionAnswer,
+  turnPrompt,
+  NO_REPLY
 } from '../src/renderer/src/state/gptLive'
+import { lastFailureOf, lastReplyOf } from '../src/renderer/src/state/transcriptReads'
+import type { TranscriptItem } from '../src/renderer/src/state/transcript'
 
 describe('GPT-Live on the host', () => {
   it('reads the subscription and the API key readiness', () => {
@@ -187,5 +191,22 @@ describe('voices and the time limit', () => {
     expect(limitTitle(60, 'en')).toBe('1 hr')
     expect(limitTitle(20, 'en')).toBe('20 min')
     expect(sessionAnswer({ ok: true, auth: 'api', transport: { type: 'webrtc', sdp: 'v=0' }, voice: 'marin' }, 'api').voice).toBe('marin')
+  })
+})
+
+describe('a request Hermes refused (hermes-conduit issue 4376)', () => {
+  it('tells the model why, rather than that no reply came', () => {
+    const items: TranscriptItem[] = [
+      { kind: 'user', key: 'u1', text: 'Book the table' },
+      { kind: 'notice', key: 'n1', text: 'This chat belongs to a scheduled task and runs only that.', tone: 'error' }
+    ] as TranscriptItem[]
+    const failure = lastFailureOf(items)
+    expect(failure).toBe('This chat belongs to a scheduled task and runs only that.')
+    expect(turnPrompt(lastReplyOf(items), failure)).toContain("Hermes couldn't run that request")
+    expect(turnPrompt(lastReplyOf(items), failure)).toContain('runs only that.')
+    expect(turnPrompt(null, null)).toBe(NO_REPLY)
+    expect(turnPrompt('Booked for eight.', failure)).toContain('Booked for eight.')
+    // A failure before the latest request isn't this request's.
+    expect(lastFailureOf([...items, { kind: 'user', key: 'u2', text: 'Again' } as TranscriptItem])).toBeNull()
   })
 })

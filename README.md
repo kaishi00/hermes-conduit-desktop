@@ -326,7 +326,10 @@ releases; a release only releases.
   `.conduit-studio` folder in it (`production.ts`); scenes render in an
   offscreen window (`render.ts`) and FFmpeg assembles the Cut on exact frames
   (`media.ts`). Agents reach it through a local MCP server on 127.0.0.1
-  behind a key (`server.ts`) and the stdio bridge `resources/studio-mcp.js`.
+  behind a key (`server.ts`) and the stdio bridge `resources/studio-mcp.js`,
+  which Windows runs under Node when installed, else through
+  `resources/studio-mcp.cmd`, since the Codex app's Work chats drop a
+  config's env (`bridgeLaunch.ts`).
   Its window is `src/renderer/src/studio`, with its own preload
   (`src/preload/studio.ts`).
 
