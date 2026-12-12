@@ -9,14 +9,19 @@ import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'no
 import { dirname, resolve } from 'node:path'
 import type { CommandAnswer, CommandTrust } from './production'
 
+type All = Record<string, Record<string, CommandAnswer>>
+
 /**
  * The key a production's answers are kept under: its resolved path, its case folded on Windows and macOS, where
- * two spellings of one folder's path are the same folder. Studio only reads the answers of the folder it opened,
- * so folding case can't hand one production another's answer; not folding it would ask again for every command.
+ * two spellings of one folder's path are the same folder, and its accents in one shape on macOS, whose file
+ * system tells no normalization apart either. Studio only reads the answers of the folder it opened, so folding
+ * can't hand one production another's answer; not folding it would ask again for every command.
  */
 export function folderKey(folder: string, platform: NodeJS.Platform = process.platform): string {
   const abs = resolve(folder)
-  return platform === 'win32' || platform === 'darwin' ? abs.toLowerCase() : abs
+  if (platform === 'win32') return abs.toLowerCase()
+  if (platform === 'darwin') return abs.normalize('NFD').toLowerCase()
+  return abs
 }
 
 /**
@@ -24,7 +29,7 @@ export function folderKey(folder: string, platform: NodeJS.Platform = process.pl
  * and not when this module is imported. `platform` is there for the systems' case rules to be tested.
  */
 export function fileTrust(where: () => string, platform: NodeJS.Platform = process.platform): CommandTrust {
-  let cache: { stamp: string; all: Record<string, Record<string, CommandAnswer>> } | null = null
+  let cache: { stamp: string; all: All } | null = null
   /** Size and time of the file, which say whether what is in memory is still what is on disk. */
   const stamp = (file: string): string => {
     try {
@@ -34,17 +39,37 @@ export function fileTrust(where: () => string, platform: NodeJS.Platform = proce
       return ''
     }
   }
-  const read = (file: string): Record<string, Record<string, CommandAnswer>> => {
+  /**
+   * What the file holds. `failed` when it is there and can't be read: the answers it holds are then unknown, so
+   * nothing may be written back over them.
+   */
+  const load = (file: string): { all: All } | { failed: string } => {
+    let text: string
+    try {
+      text = readFileSync(file, 'utf8')
+    } catch (e) {
+      // no answers yet is no failure; a file that is there and can't be read is one
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return { all: {} }
+      return { failed: String((e as Error).message || e) }
+    }
+    try {
+      const parsed = JSON.parse(text) as unknown
+      // a file that isn't the shape Studio writes (hand-edited, someone else's) holds no answers: ask again
+      return { all: parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as All) : {} }
+    } catch {
+      // one that isn't JSON at all holds no answer Studio could read anyway
+      return { all: {} }
+    }
+  }
+  const read = (file: string): All => {
     const at = stamp(file)
     if (cache && cache.stamp === at) return cache.all
-    let all: Record<string, Record<string, CommandAnswer>> = {}
-    try {
-      all = JSON.parse(readFileSync(file, 'utf8')) as Record<string, Record<string, CommandAnswer>>
-    } catch {
-      // no answers yet, or one that can't be read: ask again rather than run anything
-    }
-    cache = { stamp: at, all }
-    return all
+    const got = load(file)
+    // a read that failed says nothing about what the file holds: answer nothing now, and keep nothing, so the
+    // next ask reads the disk again instead of trusting an empty store
+    if ('failed' in got) return {}
+    cache = { stamp: at, all: got.all }
+    return got.all
   }
   return {
     get(folder, key) {
@@ -52,7 +77,11 @@ export function fileTrust(where: () => string, platform: NodeJS.Platform = proce
     },
     set(folder, key, answer) {
       const file = where()
-      const all = read(file)
+      const at = stamp(file)
+      const got = cache && cache.stamp === at ? { all: cache.all } : load(file)
+      // answers that can't be read are not written over with what this one answer alone would make of them
+      if ('failed' in got) throw new Error(`the answers to render commands can't be written: ${got.failed}`)
+      const all = got.all
       ;(all[folderKey(folder, platform)] ||= {})[key] = answer
       mkdirSync(dirname(file), { recursive: true })
       writeFileSync(file + '.tmp', JSON.stringify(all, null, 1))

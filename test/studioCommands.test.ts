@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -15,6 +15,9 @@ const hasFfmpeg = (() => {
     return false
   }
 })()
+
+/** A permission change can't be made on Windows, and not as root, which may read a file whatever its mode. */
+const noChmod = process.platform === 'win32' || (typeof process.getuid === 'function' && process.getuid() === 0)
 
 const dirs: string[] = []
 const alive: Production[] = []
@@ -76,6 +79,8 @@ describe('render blocks', () => {
     const text = readFileSync(log, 'utf8')
     expect(text.trimEnd().split('\n').at(-1)).toBe('Error: the renderer stopped')
     expect(text).toContain('[... earlier output dropped]')
+    // where the log was cut it starts a whole line, not the rest of one
+    expect(text.split('\n')[1]).toMatch(/^rendered \d+ of 60000, painted at some length$/)
     // the tool wrote about 3 MB; the log holds its newest part, not its first megabyte
     expect(Buffer.byteLength(text)).toBeLessThan(1_400_000)
   }, 60_000)
@@ -121,6 +126,9 @@ describe('the answers to render commands', () => {
     // where a file system tells them apart, so does Studio
     expect(folderKey('/tmp/Film', 'linux')).toBe(resolve('/tmp/Film'))
     expect(folderKey('/tmp/Film', 'linux')).not.toBe(folderKey('/tmp/film', 'linux'))
+    // macOS tells no normalization apart either: the composed and the decomposed é name one folder
+    expect(folderKey('/Users/Ada/caf\u00e9', 'darwin')).toBe(folderKey('/Users/Ada/cafe\u0301', 'darwin'))
+    expect(folderKey('/tmp/caf\u00e9', 'linux')).not.toBe(folderKey('/tmp/cafe\u0301', 'linux'))
   })
 
   it('answers from the file a second run wrote, and reads an answer the file gained since', () => {
@@ -137,6 +145,39 @@ describe('the answers to render commands', () => {
     writeFileSync(file, JSON.stringify(all))
     expect(one.get('/p', 'k2')?.allowed).toBe(true)
     expect(two.get('/p', 'k2')?.allowed).toBe(true)
+  })
+
+  it.skipIf(noChmod)('reads the file again after a read that failed, and never writes over answers it could not read', () => {
+    const d = tmp()
+    const file = join(d, 'commands.json')
+    writeFileSync(file, JSON.stringify({ [folderKey('/p')]: { k1: { line: 'x {out}', allowed: false, at: 1 } } }))
+    const trust = fileTrust(() => file)
+    // the file can't be read (a sync client holding it, a permission that changed): nothing is answered, and the
+    // answers it holds are not replaced by what the one answer given meanwhile would make of them
+    chmodSync(file, 0o000)
+    try {
+      expect(trust.get('/p', 'k1')).toBeUndefined()
+      expect(() => trust.set('/p', 'k2', { line: 'y {out}', allowed: true, at: 2 })).toThrow(/can't be written/)
+    } finally {
+      chmodSync(file, 0o600)
+    }
+    // the read that failed was not kept: the next ask reads the file, with the answer the person made before
+    expect(trust.get('/p', 'k1')?.allowed).toBe(false)
+    expect(trust.get('/p', 'k2')).toBeUndefined()
+  })
+
+  it('treats a file that is not the shape it writes as no answers, rather than dropping them', () => {
+    const d = tmp()
+    const file = join(d, 'commands.json')
+    // valid JSON, but not an answers file: null and a list are what a hand-edit or another program leave
+    for (const junk of ['null', '5', '"x"', '[]']) {
+      writeFileSync(file, junk)
+      const trust = fileTrust(() => file)
+      expect(trust.get('/p', 'k')).toBeUndefined()
+      expect(() => trust.set('/p', 'k', { line: 'x {out}', allowed: true, at: 1 })).not.toThrow()
+      expect(trust.get('/p', 'k')?.allowed).toBe(true)
+      expect(JSON.parse(readFileSync(file, 'utf8'))[folderKey('/p')].k.allowed).toBe(true)
+    }
   })
 })
 

@@ -141,25 +141,27 @@ export function runCommand(cmd: string, args: string[], o: { cwd: string; log: s
   /**
    * Adds output to the log, and once the log passes LOG_ROLL rewrites it with its newest LOG_KEEP instead, so the
    * file always ends with the latest output: a render that fails after megabytes of progress lines shows its
-   * failure, not the middle of its run.
+   * failure, not the middle of its run. Counted in bytes, and cut at a line's start, so a log of any script reads
+   * as whole lines.
    */
   const write = (s: string) => {
-    if (written + Buffer.byteLength(s) > LOG_ROLL) {
+    const add = Buffer.from(s)
+    if (written + add.length > LOG_ROLL) {
       try {
-        const kept = readFileSync(o.log, 'utf8')
-        // from the first whole line in the part kept, so the log starts at a line of its own
+        const kept = readFileSync(o.log)
         const from = Math.max(0, kept.length - LOG_KEEP)
-        const cut = kept.indexOf('\n', from)
-        const rest = cut >= 0 && cut < kept.length - 1 ? kept.slice(cut + 1) : kept.slice(from)
-        const note = '[... earlier output dropped]\n'
-        writeFileSync(o.log, note + rest)
-        written = Buffer.byteLength(note) + Buffer.byteLength(rest)
+        // the kept part starts at a whole line: the first one in it, or the last one before it when it has none
+        const next = kept.indexOf(10, from)
+        const at = next >= 0 && next < kept.length - 1 ? next + 1 : Math.max(0, kept.lastIndexOf(10, from) + 1)
+        const note = Buffer.from('[... earlier output dropped]\n')
+        writeFileSync(o.log, Buffer.concat([note, kept.subarray(at)]))
+        written = note.length + kept.length - at
       } catch {
         written = 0
       }
     }
-    appendFileSync(o.log, s)
-    written += Buffer.byteLength(s)
+    appendFileSync(o.log, add)
+    written += add.length
   }
   const quietMs = o.quietMs ?? QUIET_LIMIT_MS
   let quiet: NodeJS.Timeout | null = null
