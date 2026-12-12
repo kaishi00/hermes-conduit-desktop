@@ -66,6 +66,8 @@ export function Cut({
   const b = useRef<HTMLVideoElement>(null)
   const goTo = useRef<number | null>(null)
 
+  // a cut is never compared with itself: picking the one being compared with drops the comparison
+  useEffect(() => setCmp(x => (x === pick ? '' : x)), [pick])
   const other = cmp ? cutOf(v, cmp) : undefined
   // a Working Cut that changed while the person watches never swaps under them; it offers itself
   const { c, live, newer, show } = useShownCut(v, pick, !paused || frame > 0)
@@ -120,7 +122,7 @@ export function Cut({
   useEffect(() => {
     if (!focus) return
     setPick(focus.cut)
-    setTimeout(() => {
+    const timer = setTimeout(() => {
       a.current?.pause()
       // clamp to the cut being jumped to: this render's total is the one shown before
       const n = cutOf(v, focus.cut)?.frames ?? total
@@ -129,6 +131,7 @@ export function Cut({
       setFrame(f)
       setRng(focus.frames[1] > focus.frames[0] ? { a: focus.frames[0], b: focus.frames[1], track: focus.track } : null)
     }, 50)
+    return () => clearTimeout(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focus])
 

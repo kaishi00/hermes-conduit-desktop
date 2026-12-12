@@ -53,7 +53,7 @@ function where(v: StudioView, ch: Anchor): string {
     const shots = [...new Set(parts.map(p => shotOf(v, p.scene)))]
     const shot = shots.length > 2 ? `${shots[0]} → ${shots[shots.length - 1]}` : shots.join(', ')
     const span = a === b ? tc(a, fps) : `${tc(a, fps)}–${tc(b + 1, fps)}`
-    return `${ch.track === 'music' ? t('Music') + ' · ' : ''}${shot} · ${span}${ch.mark ? ' · ' + markWord(ch.mark.tool) : ''}${pass}`
+    return `${ch.track === 'music' ? t('Music') + ' · ' : ch.track === 'sound' ? t('Sound') + ' · ' : ''}${shot} · ${span}${ch.mark ? ' · ' + markWord(ch.mark.tool) : ''}${pass}`
   }
   return `${ch.object || (ch.box ? t('region') : t('frame'))} · ${(ch.t ?? 0).toFixed(2)} s · ${ch.scene ?? ''} v${ch.sceneVersion ?? ''} · ${t('Stage@@studio')}`
 }
