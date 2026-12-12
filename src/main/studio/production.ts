@@ -32,6 +32,7 @@ import {
   stripOf,
   type Agent,
   type AgentKind,
+  type AgentStep,
   type AgentView,
   type Anchor,
   type Beat,
@@ -2537,9 +2538,24 @@ export class Production extends EventEmitter {
     }
   }
 
-  setStatus(agentId: string, text: string): void {
+  /**
+   * What an agent says it's doing: a line, and its steps for this piece of work when it gives them (left as they
+   * were when it doesn't; an empty list clears them). A piece of work starts when steps arrive with none done
+   * after none or all were done.
+   */
+  setStatus(agentId: string, text: string, steps?: AgentStep[]): void {
     const a = this.s.agents[agentId]
-    if (a) a.status = text
+    if (!a) return
+    const changed = a.status !== text
+    a.status = text
+    if (steps) {
+      const before = a.steps ?? []
+      const fresh = !before.length || before.every(x => x.state === 'done')
+      if (!steps.length) delete a.steps
+      else a.steps = steps
+      if (steps.length && (fresh || !a.since)) a.since = this.now()
+      if (!steps.length) delete a.since
+    } else if (!a.steps?.length && (changed || !a.since)) a.since = this.now()
     this.push()
   }
 

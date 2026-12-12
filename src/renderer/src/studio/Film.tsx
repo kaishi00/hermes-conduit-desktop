@@ -201,11 +201,15 @@ export function Film({ v, to, focus, onHere, onShown, toggle }: { v: StudioView;
       : rng && c
         ? `${rng.track === 'music' ? t('Music') + ' · ' : ''}${span(rng.a, rng.b)} · ${shotNo(itemAt(c, rng.a)?.i ?? 0)}${(itemAt(c, rng.b)?.i ?? 0) !== (itemAt(c, rng.a)?.i ?? 0) ? ' → ' + ((itemAt(c, rng.b)?.i ?? 0) + 1) : ''}`
         : ''
+  // an agent at work, as it last said: the person sees it live while they watch, and that it carries on while they hold
+  const working = v.agents.find(a => a.state === 'working' && a.status)
   const status = !c?.file
     ? ''
     : held && here
       ? t('Holding shot {n} v{v} at {time}', { n: here.i + 1, v: here.item.version, time: `${timecode(frame, fps).clock}:${timecode(frame, fps).frames}` })
-      : t('Playing the Working Cut')
+      : working
+        ? t('Live · {name}: {status}', { name: working.name, status: working.status! })
+        : t('Playing the Working Cut')
 
   return (
     <section className="studio-view film-view">
@@ -255,6 +259,7 @@ export function Film({ v, to, focus, onHere, onShown, toggle }: { v: StudioView;
         <Timecode frame={frame} fps={fps} of={total} />
         <span className="grow" />
         {toggle}
+        {held && working ? <span className="film-chip gold small">{t('Holding · {name} keeps working', { name: working.name })}</span> : null}
         {paused ? (
           <button className="pill" title={t('Play on from here, with the newest cut')} onClick={follow}>
             {t('Follow again')} <span className="kbd">F</span>
