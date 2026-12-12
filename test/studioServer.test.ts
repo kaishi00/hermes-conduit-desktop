@@ -161,6 +161,10 @@ describe('changes are collected and sent together', () => {
     // an agent renames its scenes: the Stage follows the plan rather than a scene nothing lists
     p.setPlanFrom({ page: 'http://127.0.0.1:5173/', scenes: [{ id: 'c01' }, { id: 'c02' }] }, { files: true, by: 'Tester' })
     expect(p.view('', null).stageScene).toBe('c01')
+    // an empty plan on the way doesn't make the scene it dropped look like one shown ahead of its plan
+    p.setPlanFrom({ page: 'http://127.0.0.1:5173/', scenes: [] }, { files: true, by: 'Tester' })
+    p.setPlanFrom({ page: 'http://127.0.0.1:5173/', scenes: [{ id: 'c02' }] }, { files: true, by: 'Tester' })
+    expect(p.view('', null).stageScene).toBe('c02')
     // a scene shown on the Stage before it is in the plan stays while the plan changes around it
     p.setStage({ scene: 'draft' })
     p.setPlanFrom({ page: 'http://127.0.0.1:5173/', scenes: [{ id: 'c01' }, { id: 'c03' }] }, { files: true, by: 'Tester' })

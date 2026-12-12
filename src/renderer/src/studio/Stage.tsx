@@ -35,6 +35,8 @@ export function Stage({ v, to, focus }: { v: StudioView; to: string | undefined;
   const [held, setHeld] = useState<{ url: string | null; version: number | undefined } | null>(null)
   const [readyAt, setReadyAt] = useState(0)
   const [broken, setBroken] = useState<string | null>(null)
+  // a page that hasn't answered in a few seconds is likely not being served
+  const [slow, setSlow] = useState(false)
   const [objects, setObjects] = useState<SceneObject[]>([])
   const [sel, setSel] = useState<Selection>(null)
   const [drag, setDrag] = useState<{ x: number; y: number; x2: number; y2: number } | null>(null)
@@ -78,6 +80,15 @@ export function Stage({ v, to, focus }: { v: StudioView; to: string | undefined;
     [cmd, v, version]
   )
 
+  // every new address is a new load: wait for its page to answer before showing it, whatever the last one did
+  useEffect(() => {
+    setReadyAt(0)
+    setBroken(null)
+    setSlow(false)
+    const id = setTimeout(() => setSlow(true), 4000)
+    return () => clearTimeout(id)
+  }, [v.sceneUrl])
+
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
       if (e.source !== frame.current?.contentWindow) return
@@ -108,7 +119,7 @@ export function Stage({ v, to, focus }: { v: StudioView; to: string | undefined;
           setPlaying(true)
         }
       }
-      if (m.studio === 'error') setBroken(m.message ?? '')
+      if (m.studio === 'error') setBroken(m.message || t('Scene broken'))
       if (m.studio === 'objects') setObjects(m.list ?? [])
     }
     addEventListener('message', onMessage)
@@ -259,8 +270,8 @@ export function Stage({ v, to, focus }: { v: StudioView; to: string | undefined;
           ) : null}
           {!readyAt && !broken ? (
             <div className="stage-wait">
-              <strong>{t('Waiting for the scene page at {url}', { url: v.sceneUrl })}</strong>
-              <span>{t('Nothing answers there yet. The agent writing the scenes starts its dev server; ask it to if this stays.')}</span>
+              <strong>{slow ? t('Waiting for the scene page at {url}', { url: v.sceneUrl }) : t('Connecting…')}</strong>
+              {slow ? <span>{t('Nothing answers there yet. The agent writing the scenes starts its dev server; ask it to if this stays.')}</span> : null}
             </div>
           ) : null}
         </div>
