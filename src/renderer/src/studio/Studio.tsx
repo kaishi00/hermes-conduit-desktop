@@ -2,12 +2,13 @@
  * The Studio window: the productions the person opened, and one production
  * with its Stage, its Cut and the person's changes beside them.
  */
-import { useCallback, useEffect, useState } from 'react'
-import { STUDIO_FPS, shownState, type Anchor, type CutState, type ProductionEntry, type StudioView } from '@shared/studio'
+import { useEffect, useState } from 'react'
+import { STUDIO_FPS, shownState, type Anchor, type CutState, type StudioView } from '@shared/studio'
 import { t } from '@shared/i18n'
 import { host } from './api'
 import { Board } from './Board'
 import { Cut, type CutFocus } from './Cut'
+import { Home } from './Home'
 import { codexToml } from './layout'
 import { Ic } from './icons'
 import { faceColor, Side } from './Side'
@@ -35,7 +36,7 @@ export function StudioApp() {
     setId(next)
   }
   useEffect(() => host().onShow?.(next => open(next)), [])
-  return id ? <Production key={id} id={id} onHome={() => open(null)} /> : <Home onOpen={open} />
+  return id ? <Production key={id} id={id} onHome={() => open(null)} /> : <HomePage onOpen={open} />
 }
 
 /** A code box with a Copy button; a second press starts the "Copied" window again. */
@@ -166,75 +167,13 @@ function OffTip() {
   )
 }
 
-const opened = (ms: number) => {
-  const d = Math.round((Date.now() - ms) / 86_400_000)
-  return d < 1 ? t('Opened today') : d === 1 ? t('Opened yesterday') : t('Opened {n} days ago', { n: d })
-}
-
-function Home({ onOpen }: { onOpen: (id: string) => void }) {
-  const [list, setList] = useState<(ProductionEntry & { missing: boolean })[]>([])
+function HomePage({ onOpen }: { onOpen: (id: string) => void }) {
   const [agents, setAgents] = useState(false)
-  const load = useCallback(() => void host().list().then(setList), [])
-  useEffect(() => {
-    load()
-    return host().onChanged(load)
-  }, [load])
   return (
-    <div className="home">
-      <header>
-        <b>{t('Conduit Studio')}</b>
-        <span className="grow" />
-        <button className="ghost" onClick={() => setAgents(true)}>
-          {t('Bring in an agent')}
-        </button>
-        <button className="on" onClick={() => void host().openFolder().then(id => id && onOpen(id))}>
-          {t('Open folder…')}
-        </button>
-      </header>
-      <main>
-        <p className="intro">{t('Make a video with your agents: watch their work live on the Stage, review the whole film in the Cut, and tell them what you want on exact frames. A production is a folder with the scene project in it.')}</p>
-        <OffTip />
-        {list.length ? (
-          <div className="prods">
-            {list.map(p => (
-              <div
-                className={'prod' + (p.missing ? ' missing' : '')}
-                key={p.id}
-                role="button"
-                tabIndex={p.missing ? -1 : 0}
-                aria-disabled={p.missing}
-                onClick={() => !p.missing && void host().open(p.id).then(id => id && onOpen(id))}
-                onKeyDown={e => (e.key === 'Enter' || e.key === ' ') && !p.missing && (e.preventDefault(), void host().open(p.id).then(id => id && onOpen(id)))}
-              >
-                <span className="tile" aria-hidden="true">
-                  {Array.from(p.title.trim())[0]?.toUpperCase() ?? '·'}
-                </span>
-                <div className="grow words">
-                  <b>{p.title}</b>
-                  <span className="dim path" title={p.folder}>
-                    {p.folder}
-                  </span>
-                  <span className="dim">{p.missing ? t('folder not found') : opened(p.opened)}</span>
-                </div>
-                <button
-                  className="x"
-                  title={t('Remove from this list (the folder stays)')}
-                  onClick={e => {
-                    e.stopPropagation()
-                    void host().forget(p.id).then(load)
-                  }}
-                >
-                  ×
-                </button>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div className="dim empty">{t('No productions yet. Open the folder your agent builds the video in.')}</div>
-        )}
-      </main>
+    <>
+      <Home onOpen={onOpen} onAgents={() => setAgents(true)} tip={<OffTip />} />
       {agents ? <AgentsSheet onClose={() => setAgents(false)} /> : null}
-    </div>
+    </>
   )
 }
 
