@@ -20,7 +20,7 @@ function summary(v: StudioView): string {
   const n = v.plan.scenes.length
   const frames = v.cuts.working?.frames ?? 0
   const scenes = n === 1 ? t('1 scene') : t('{n} scenes', { n })
-  return frames ? `${scenes} · ${secs(frames)} s` : scenes
+  return frames ? `${scenes} · ${secs(frames, v.cuts.working?.fps)} s` : scenes
 }
 
 export function StudioApp() {

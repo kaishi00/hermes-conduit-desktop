@@ -24,7 +24,8 @@ function where(ch: Change): string {
   if (ch.asset) return t('{title} v{v} · shelf', { title: ch.asset.title, v: ch.asset.version })
   if (ch.cutFrames) {
     const [a, b] = ch.cutFrames
-    const span = a === b ? `${(a / STUDIO_FPS).toFixed(2)} s` : `${(a / STUDIO_FPS).toFixed(2)}–${((b + 1) / STUDIO_FPS).toFixed(2)} s`
+    const fps = ch.fps ?? STUDIO_FPS
+    const span = a === b ? `${(a / fps).toFixed(2)} s` : `${(a / fps).toFixed(2)}–${((b + 1) / fps).toFixed(2)} s`
     return `${ch.track === 'music' ? t('Music') + ' · ' : ''}${span} · ${(ch.seenIn ?? '').replace(/^the /, '')} · ${(ch.sceneParts ?? []).map(p => `${p.scene} v${p.version}`).join(', ')}`
   }
   return `${ch.object || (ch.box ? t('region') : t('frame'))} · ${(ch.t ?? 0).toFixed(2)} s · ${ch.scene ?? ''} v${ch.sceneVersion ?? ''} · ${t('Stage@@studio')}`

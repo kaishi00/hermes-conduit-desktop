@@ -86,7 +86,7 @@ function who() {
 }
 
 const send = m => process.stdout.write(JSON.stringify(m) + '\n')
-const down = 'Conduit is not running, or its Studio is off. Ask the person to open Conduit; your changes wait until then.'
+const down = 'Conduit Studio is not running: ask the person to open Conduit (with Studio on in Settings) and a production in it. Your changes wait until then.'
 // A Studio that takes the call and never answers is not away: its fallback says so, so the agent asks again
 // instead of waiting for Conduit to be opened.
 const SLOW = 'Conduit Studio took too long to answer; try again in a moment.'

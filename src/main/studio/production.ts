@@ -17,7 +17,12 @@ import { copyFileSync, createReadStream, existsSync, mkdirSync, readFileSync, re
 import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import {
   STUDIO_FPS,
+  cutRate,
   describeAnchor,
+  fpsOf,
+  itemAt,
+  framesAt,
+  seconds as secondsOf,
   scenePartsOf,
   statusFor,
   type Agent,
@@ -32,16 +37,19 @@ import {
   type Note,
   type Pass,
   type Plan,
+  type PlanScene,
+  type RationalTime,
   type ScenePart,
   type SceneState,
   type Segment,
+  type Render,
   type ShelfItem,
   type SourceInfo,
   type StudioView,
   type Track
 } from '../../shared/studio'
-import { assemble, clipFrames, conform, frameOf, musicStamp, peaks, probeFrames, probeSeconds, type Tools } from './media'
-import { AUDIO_FILE as SOURCE_AUDIO, VIDEO_FILE, absOf, hasTranscript, listSources, planPath, readTranscript, writeTranscript } from './sources'
+import { assemble, clipFrames, conform, contactSheet, frameOf, musicStamp, peaks, probeFrames, probeRate, probeSeconds, type Tools } from './media'
+import { AUDIO_FILE as SOURCE_AUDIO, FOLDS_CASE, VIDEO_FILE, absOf, hasTranscript, listSources, planPath, readCopies, readTranscript, samePath, writeCopies, writeTranscript } from './sources'
 
 export const DATA_DIR = '.conduit-studio'
 
@@ -51,7 +59,7 @@ export interface RenderResult {
 }
 export interface SceneRenderer {
   /** Renders every frame of the scene at `url` into `out`; `stale` when isStale() turned true meanwhile. */
-  render(url: string, out: string, opts: { tools: Tools; size: { w: number; h: number }; isStale: () => boolean; onProgress: (p: number) => void }): Promise<RenderResult | { stale: true } | { size: { w: number; h: number } }>
+  render(url: string, out: string, opts: { tools: Tools; size: { w: number; h: number }; fps: number; isStale: () => boolean; onProgress: (p: number) => void }): Promise<RenderResult | { stale: true } | { size: { w: number; h: number } }>
   /** PNG (or JPEG when `jpeg`) frames of the live scene page at exact times, `box` outlined in red. */
   frames(url: string, times: number[], opts: { box?: number[] | null; scale?: number; jpeg?: boolean; size: { w: number; h: number } }): Promise<Buffer[]>
 }
@@ -93,6 +101,8 @@ const AUDIO = /^(mp3|wav|m4a|aac|ogg|flac)$/
 const PICTURE = /\.(png|jpe?g|webp|gif)$/i
 /** What a clip scene may be: a video file. */
 export const CLIP = /\.(mp4|mov|m4v|webm|mkv|avi)$/i
+/** The most scenes a plan holds. */
+export const MAX_SCENES = 400
 const AUDIO_FILE = /\.(mp3|wav|m4a|aac|ogg|flac)$/i
 
 export interface ProductionDeps {
@@ -107,6 +117,8 @@ export interface ProductionDeps {
   person?: string
   /** The Stage's player page for a clip scene (served by Studio's local server). */
   clipPage?: (production: string, scene: string) => string
+  /** Whether the file system ignores case in paths (tests set it; else Windows and the Mac do). */
+  foldCase?: boolean
 }
 
 export class Production extends EventEmitter {
@@ -134,7 +146,7 @@ export class Production extends EventEmitter {
   /** The last thing board.json broke, so it is logged once. */
   private boardProblem: string | null = null
   /** Sources' lengths by path, read again when a file's size or time changes. */
-  private lengths = new Map<string, { stamp: string; s: number }>()
+  private lengths = new Map<string, { stamp: string; s: number; rate?: number | null }>()
   /** The folder's video and audio files, found at each rescan. */
   private media: string[] = []
   private probing: Promise<void> | null = null
@@ -158,6 +170,10 @@ export class Production extends EventEmitter {
   }
   private get person(): string {
     return this.deps.person || 'the person directing'
+  }
+  /** Whether two paths name the same source, folded where the file system ignores case. */
+  private get folds(): boolean {
+    return this.deps.foldCase ?? FOLDS_CASE
   }
 
   // ---- state on disk
@@ -219,15 +235,36 @@ export class Production extends EventEmitter {
   plan(): Plan {
     try {
       const p = JSON.parse(readFileSync(join(this.data, 'cut.json'), 'utf8')) as Plan
+      const rate = cutRate(p.rate)
+      // a plain number (cut.json before times had rates, or one written by hand) is frames at the Cut's rate
+      const time = (v: unknown): RationalTime | undefined => timeOf(v, rate ?? STUDIO_FPS)
       return {
         page: typeof p.page === 'string' ? p.page : null,
-        scenes: Array.isArray(p.scenes) ? p.scenes.filter(x => x && typeof x.id === 'string').map(x => (typeof x.file === 'string' && x.file ? x : { ...x, file: undefined })) : [],
+        scenes: Array.isArray(p.scenes)
+          ? p.scenes
+              .filter(x => x && typeof x.id === 'string')
+              .map(x => {
+                const sc: PlanScene = { id: x.id }
+                if (typeof x.file === 'string' && x.file) sc.file = x.file
+                for (const k of ['in', 'out', 'xfadeIn'] as const) {
+                  const t = time(x[k])
+                  if (t) sc[k] = t
+                }
+                return sc
+              })
+          : [],
         music: p.music ?? null,
-        ...(typeof p.musicIn === 'number' && p.musicIn > 0 ? { musicIn: p.musicIn } : {})
+        ...(typeof p.musicIn === 'number' && p.musicIn > 0 ? { musicIn: p.musicIn } : {}),
+        ...(rate ? { rate } : {})
       }
     } catch {
       return { page: null, scenes: [], music: null }
     }
+  }
+
+  /** The Cut's frame rate: every render and Cut is made at it. */
+  fps(plan: Plan = this.plan()): number {
+    return fpsOf(plan)
   }
 
   setPlan(plan: Plan): void {
@@ -307,8 +344,9 @@ export class Production extends EventEmitter {
   }
 
   /** The plan as an agent reads it: each clip from the shelf named by its slot and version, others by their file. */
-  planView(): { page: string | null; musicIn: number; scenes: object[]; music: object | null } {
+  planView(): { page: string | null; rate: number; musicIn: number; scenes: object[]; music: object | null } {
     const plan = this.plan()
+    const s4 = (t: RationalTime | undefined) => (t ? Math.round(secondsOf(t) * 1e4) / 1e4 : undefined)
     const shelfOf = (f: string | null | undefined) => {
       if (!f) return null
       const abs = resolve(isAbsolute(f) ? f : join(this.folder, f))
@@ -320,8 +358,10 @@ export class Production extends EventEmitter {
     }
     return {
       page: plan.page ?? null,
+      rate: this.fps(plan),
       musicIn: plan.musicIn ?? 0,
-      scenes: plan.scenes.map(x => ({ id: x.id, ...(x.file ? named(x.file) : {}), in: x.in, out: x.out, xfadeIn: x.xfadeIn })),
+      // each time as it was given (a clip's own frames, or seconds), and in seconds
+      scenes: plan.scenes.map(x => ({ id: x.id, ...(x.file ? named(x.file) : {}), in: x.in, out: x.out, xfadeIn: x.xfadeIn, in_s: s4(x.in), out_s: s4(x.out), xfade_s: s4(x.xfadeIn) })),
       music: plan.music ? named(plan.music) : null
     }
   }
@@ -349,7 +389,8 @@ export class Production extends EventEmitter {
         const stamp = this.stampOf(abs)
         if (!stamp || this.lengths.get(abs)?.stamp === stamp) continue
         try {
-          this.lengths.set(abs, { stamp, s: await probeSeconds(tools, abs) })
+          const len = await probeSeconds(tools, abs)
+          this.lengths.set(abs, { stamp, s: len, rate: VIDEO_FILE.test(abs) ? await probeRate(tools, abs).catch(() => null) : null })
           found = true
         } catch {
           this.lengths.set(abs, { stamp, s: 0 })
@@ -376,8 +417,56 @@ export class Production extends EventEmitter {
         return !!l && l.s === 0 && l.stamp === this.stampOf(abs)
       },
       cutFrames: this.s.cuts.working?.frames ?? 0,
-      hasTranscript: abs => hasTranscript(this.data, this.folder, abs)
+      cutFps: this.s.cuts.working?.frames ? (this.s.cuts.working.fps ?? STUDIO_FPS) : undefined,
+      hasTranscript: abs => hasTranscript(this.data, this.folder, abs),
+      rate: abs => {
+        const l = this.lengths.get(abs)
+        return l && l.stamp === this.stampOf(abs) ? (l.rate ?? null) : null
+      },
+      copies: new Map(Object.entries(readCopies(this.data, this.folds)).map(([c, of]) => [absOf(this.folder, c), absOf(this.folder, of)])),
+      foldCase: this.folds
     })
+  }
+
+  /**
+   * Marks files as copies of another (an upscale, a second export of the same clip): the sources list shows the
+   * one kept, with its copies under it. `of` null unmarks a file.
+   */
+  markCopies(marks: unknown, o: { files: boolean; by: string }): void {
+    if (!Array.isArray(marks) || !marks.length || marks.length > 500) throw new Error('copies is a list of { file, of } (at most 500): file is a copy of of; of null unmarks it')
+    const fold = this.folds
+    const copies = readCopies(this.data, fold)
+    /** The key a path is kept under, however its case is spelled. */
+    const keyOf = (p: string) => Object.keys(copies).find(k => samePath(k, p, fold))
+    const name = (v: unknown, what: string) => {
+      if (typeof v !== 'string' || !v.trim()) throw new Error(`${what} names a source as sources lists it`)
+      return planPath(this.folder, this.sourceFile(v, o.files))
+    }
+    for (const [n, raw] of marks.entries()) {
+      const m = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+      const file = name(m.file, `copy ${n + 1}: file`)
+      if (m.of === null) {
+        const k = keyOf(file)
+        if (k !== undefined) delete copies[k]
+        continue
+      }
+      let of = name(m.of, `copy ${n + 1}: of`)
+      // a copy of a copy is a copy of the file kept
+      for (let i = 0; i < 20; i++) {
+        const k = keyOf(of)
+        if (k === undefined) break
+        of = copies[k]
+      }
+      if (samePath(of, file, fold)) throw new Error(`copy ${n + 1}: ${file} can't be a copy of itself`)
+      const old = keyOf(file)
+      if (old !== undefined) delete copies[old]
+      copies[file] = of
+      // what pointed at this file as the one kept now points at the one it copies
+      for (const [k, v] of Object.entries(copies)) if (samePath(v, file, fold)) copies[k] = of
+    }
+    writeCopies(this.data, copies)
+    this.log(`${o.by} marked ${marks.length} source${marks.length === 1 ? '' : 's'} as copies`)
+    this.push()
   }
 
   /**
@@ -484,22 +573,81 @@ export class Production extends EventEmitter {
       if (!existsSync(abs) || !kinds.test(abs)) throw new Error(`${f} is not ${what} in this folder`)
       return relOf(abs)
     }
+    if (a.rate !== undefined) {
+      const r = cutRate(a.rate)
+      if (!r) throw new Error('rate is the Cut’s frames a second: 23.976, 24, 25, 29.97, 30, 48, 50, 59.94 or 60')
+      if (r === STUDIO_FPS) delete plan.rate
+      else plan.rate = r
+    }
+    const fps = this.fps(plan)
+    /** One scene from an agent's fields, over `base` (the scene as it is, for an edit). */
+    const sceneFrom = (x: Record<string, unknown>, label: string, base?: PlanScene): PlanScene => {
+      const id = base?.id ?? (typeof x.id === 'string' ? x.id.trim() : '')
+      if (!/^[\w-]{1,64}$/.test(id)) throw new Error(`${label}: id is 1 to 64 letters, digits, - or _`)
+      const sc: PlanScene = { ...base, id }
+      if ((typeof x.asset === 'string' && x.asset) || (typeof x.file === 'string' && x.file)) {
+        sc.file = typeof x.asset === 'string' && x.asset ? asset(x.asset, x.version, CLIP, 'a clip') : local(x.file as string, CLIP, 'a clip')
+      } else if (x.file === null || x.asset === null) delete sc.file
+      if (!sc.file && !o.files) throw new Error(`scene ${id}: name its clip with asset (a shelf slot)`)
+      for (const [k, ks] of [['in', 'in_s'], ['out', 'out_s'], ['xfadeIn', 'xfade_s']] as const) {
+        if (x[k] !== undefined && x[ks] !== undefined) throw new Error(`scene ${id}: give ${k} or ${ks}, not both`)
+        const v = x[ks] !== undefined ? x[ks] : x[k]
+        if (v === undefined) continue
+        if (v === null) {
+          delete sc[k]
+          continue
+        }
+        // seconds stay seconds; a plain number is frames at the Cut's rate; { value, rate } is kept as given (a clip's own frames)
+        const t = x[ks] !== undefined ? (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? { value: Math.round(v * 1e6) / 1e6, rate: 1 } : undefined) : timeOf(v, fps)
+        if (!t) throw new Error(`scene ${id}: ${x[ks] !== undefined ? `${ks} is seconds, 0 or more` : `${k} is frames at the Cut’s ${fps} fps, or { value, rate } (a clip’s own frames, e.g. { "value": 37, "rate": 24 })`}`)
+        if (k === 'xfadeIn' && t.value === 0) delete sc.xfadeIn
+        else sc[k] = t
+      }
+      if (sc.in && sc.out && secondsOf(sc.out) <= secondsOf(sc.in)) throw new Error(`scene ${id}: out must come after in`)
+      return sc
+    }
+    const fields = (raw: unknown) => (raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>
+    if (a.scenes !== undefined && (a.edit !== undefined || a.remove !== undefined)) throw new Error('send the whole plan in scenes, or change it with edit and remove, not both')
     if (a.scenes !== undefined) {
-      if (!Array.isArray(a.scenes) || a.scenes.length > 400) throw new Error('scenes is a list of at most 400 scenes')
+      if (!Array.isArray(a.scenes) || a.scenes.length > MAX_SCENES) throw new Error(`scenes is a list of at most ${MAX_SCENES} scenes`)
       const seen = new Set<string>()
       plan.scenes = a.scenes.map((raw, i) => {
-        const x = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
-        const id = typeof x.id === 'string' ? x.id.trim() : ''
-        if (!/^[\w-]{1,64}$/.test(id)) throw new Error(`scene ${i + 1}: id is 1 to 64 letters, digits, - or _`)
-        if (seen.has(id)) throw new Error(`scene ${id} is in the plan twice`)
-        seen.add(id)
-        const file = typeof x.asset === 'string' && x.asset ? asset(x.asset, x.version, CLIP, 'a clip') : typeof x.file === 'string' && x.file ? local(x.file, CLIP, 'a clip') : undefined
-        if (!file && !o.files) throw new Error(`scene ${id}: name its clip with asset (a shelf slot)`)
-        const inF = num(x.in)
-        const outF = num(x.out)
-        if (inF !== undefined && outF !== undefined && outF <= inF) throw new Error(`scene ${id}: out must come after in`)
-        return { id, ...(file ? { file } : {}), ...(inF !== undefined ? { in: inF } : {}), ...(outF !== undefined ? { out: outF } : {}), ...(num(x.xfadeIn) ? { xfadeIn: num(x.xfadeIn) } : {}) }
+        const sc = sceneFrom(fields(raw), `scene ${i + 1}`)
+        if (seen.has(sc.id)) throw new Error(`scene ${sc.id} is in the plan twice`)
+        seen.add(sc.id)
+        return sc
       })
+    }
+    if (a.remove !== undefined) {
+      const ids = Array.isArray(a.remove) ? a.remove : [a.remove]
+      for (const id of ids) {
+        if (typeof id !== 'string' || !plan.scenes.some(x => x.id === id)) throw new Error(`there is no scene ${String(id)} to remove; plan lists them`)
+        plan.scenes = plan.scenes.filter(x => x.id !== id)
+      }
+    }
+    if (a.edit !== undefined) {
+      const edits = Array.isArray(a.edit) ? a.edit : [a.edit]
+      if (edits.length > MAX_SCENES) throw new Error(`edit is at most ${MAX_SCENES} scenes`)
+      for (const [n, raw] of edits.entries()) {
+        const x = fields(raw)
+        const id = typeof x.id === 'string' ? x.id.trim() : ''
+        const at = plan.scenes.findIndex(sc => sc.id === id)
+        const sc = sceneFrom(x, `edit ${n + 1}`, at >= 0 ? plan.scenes[at] : undefined)
+        if (at >= 0 && x.after === undefined) {
+          plan.scenes[at] = sc
+          continue
+        }
+        if (at >= 0) plan.scenes.splice(at, 1)
+        // after: a scene's id puts it just after that scene, null or "" first; a new scene with none goes at the end
+        if (x.after === undefined) plan.scenes.push(sc)
+        else if (x.after === null || x.after === '') plan.scenes.unshift(sc)
+        else {
+          const i = plan.scenes.findIndex(y => y.id === x.after)
+          if (i < 0) throw new Error(`edit ${n + 1}: there is no scene ${String(x.after)} to put ${id} after`)
+          plan.scenes.splice(i + 1, 0, sc)
+        }
+      }
+      if (plan.scenes.length > MAX_SCENES) throw new Error(`the plan holds at most ${MAX_SCENES} scenes`)
     }
     if (a.music !== undefined) {
       const m = a.music
@@ -667,7 +815,13 @@ export class Production extends EventEmitter {
 
   /** A clip's version: its content at the production's frame size. */
   private clipVersion(sum: string): string {
-    return createHash('sha1').update(`${this.s.stage.w}x${this.s.stage.h} clip ${sum}`).digest('hex').slice(0, 12)
+    return createHash('sha1').update(`${this.s.stage.w}x${this.s.stage.h}${this.rateTag()} clip ${sum}`).digest('hex').slice(0, 12)
+  }
+
+  /** The Cut's rate as part of what a render shows; nothing at 30 fps, so renders from before rates were a setting stay. */
+  private rateTag(plan: Plan = this.plan()): string {
+    const fps = this.fps(plan)
+    return fps === STUDIO_FPS ? '' : ` @${fps}`
   }
 
   /** The version of the file a clip scene names now, if it has been read; null while it's read or missing. */
@@ -719,7 +873,7 @@ export class Production extends EventEmitter {
     const owned = new Set(ids.map(own).filter(Boolean))
     for (const id of ids) {
       // the frame size is part of what a render shows
-      const h = createHash('sha1').update(`${this.s.stage.w}x${this.s.stage.h}`)
+      const h = createHash('sha1').update(`${this.s.stage.w}x${this.s.stage.h}${this.rateTag(plan)}`)
       for (const f of files) if (sums[f] && (!owned.has(f) || f === own(id))) h.update(relative(this.folder, f) + sums[f])
       out[id] = h.digest('hex').slice(0, 12)
     }
@@ -823,6 +977,8 @@ export class Production extends EventEmitter {
     const job = (this.job = { id, progress: 0 })
     const sc = this.s.scenes[id]
     const hash = sc.hash
+    // the hash carries the rate, so the file this job makes or finds is at the rate read now, whatever the plan says later
+    const fps = this.fps()
     const t0 = this.now()
     const out = join(this.data, 'renders', `${id}-${hash}.mp4`)
     const url = this.sceneUrl(id)
@@ -840,10 +996,11 @@ export class Production extends EventEmitter {
         const r = existsSync(out)
           ? { frames: await probeFrames(tools, out) }
           : clip
-            ? { frames: await conform(tools, clip, out, this.s.stage) }
+            ? { frames: await conform(tools, clip, out, this.s.stage, fps) }
             : await this.deps.renderer.render(url, out, {
               tools,
               size: this.s.stage,
+              fps,
               isStale: () => this.s.scenes[id].hash !== hash || this.sceneUrl(id) !== url || this.closed,
               onProgress: p => {
                 job.progress = p
@@ -858,7 +1015,7 @@ export class Production extends EventEmitter {
           this.log(`${id}: newer save while rendering, starting again`)
           this.enqueue(id)
         } else {
-          sc.renders.push({ hash, version: sc.version, file: out, frames: (r as { frames: number }).frames, at: this.now() })
+          sc.renders.push({ hash, version: sc.version, file: out, frames: (r as { frames: number }).frames, ...(fps !== STUDIO_FPS ? { fps } : {}), at: this.now() })
           sc.error = null
           this.log(`${id} v${sc.version} ${clip ? 'prepared' : 'rendered'} in ${((this.now() - t0) / 1000).toFixed(1)} s`)
           this.prune(sc)
@@ -889,22 +1046,30 @@ export class Production extends EventEmitter {
 
   // ---- the three Cuts
 
-  private items(kind: 'working' | 'approved'): { out: (CutItem & { file: string })[]; missing: string[] } {
+  private items(kind: 'working' | 'approved'): { out: (CutItem & { file: string })[]; missing: string[]; otherRate: string[] } {
     const out: (CutItem & { file: string })[] = []
     const missing: string[] = []
-    for (const p of this.plan().scenes) {
+    // scenes whose only renders were made at another rate: a Cut at this rate waits for them
+    const otherRate: string[] = []
+    const plan = this.plan()
+    const fps = this.fps(plan)
+    const atRate = (r: Render) => (r.fps ?? STUDIO_FPS) === fps
+    for (const p of plan.scenes) {
       const sc = this.s.scenes[p.id]
-      const r = kind === 'working' ? sc?.renders.at(-1) : sc?.renders.find(x => x.hash === sc.approved)
+      const mine = kind === 'working' ? sc?.renders : sc?.renders.filter(x => x.hash === sc.approved)
+      const r = mine?.filter(atRate).at(-1)
       if (!r) {
         missing.push(p.id)
+        if (mine?.length) otherRate.push(p.id)
         continue
       }
-      const a = Math.max(0, p.in || 0)
-      const b = Math.min(r.frames, p.out ?? r.frames)
+      const a = Math.min(Math.max(0, p.in ? framesAt(p.in, fps) : 0), Math.max(0, r.frames - 1))
+      const b = Math.max(a + 1, Math.min(r.frames, p.out ? framesAt(p.out, fps) : r.frames))
       const behind = kind === 'working' && sc.hash !== r.hash
-      out.push({ id: p.id, hash: r.hash, version: r.version, file: r.file, in: a, out: b, xfadeIn: out.length ? p.xfadeIn || 0 : 0, behind, broken: behind && !!sc.error })
+      const x = out.length && p.xfadeIn ? framesAt(p.xfadeIn, fps) : 0
+      out.push({ id: p.id, hash: r.hash, version: r.version, file: r.file, in: a, out: b, xfadeIn: x, behind, broken: behind && !!sc.error })
     }
-    return { out, missing }
+    return { out, missing, otherRate }
   }
 
   /** One rebuild per Cut at a time; a request while one runs reruns it after, so the newest state always wins. */
@@ -929,25 +1094,66 @@ export class Production extends EventEmitter {
 
   private async rebuildOnce(kind: 'working' | 'approved'): Promise<void> {
     const tools = this.deps.tools()
-    const { out, missing } = this.items(kind)
+    const { out, missing, otherRate } = this.items(kind)
+    // after the rate changes, the Cut there is stays, at its own rate, until its scenes exist at the new one
+    if (otherRate.length && this.s.cuts[kind]?.key) return this.push()
     if (!out.length || !tools) {
       this.s.cuts[kind] = { items: [], missing, at: this.now() }
       return this.push()
     }
     const t0 = this.now()
-    const a = await assemble(tools, join(this.data, 'parts'), join(this.data, 'cuts'), out, this.musicFile(), this.plan().musicIn ?? 0)
+    const fps = this.fps()
+    const a = await assemble(tools, join(this.data, 'parts'), join(this.data, 'cuts'), out, this.musicFile(), this.plan().musicIn ?? 0, fps)
     const prev = this.s.cuts[kind]
     this.s.cuts[kind] = {
       key: a.key,
       file: a.file,
       frames: a.frames,
+      ...(fps !== STUDIO_FPS ? { fps } : {}),
       starts: a.starts,
       items: out.map(({ file: _f, ...i }) => i),
       missing,
       at: prev?.key === a.key ? prev.at : this.now()
     }
     if (!a.reused) this.log(`${kind === 'working' ? 'Working' : 'Approved'} Cut assembled in ${((this.now() - t0) / 1000).toFixed(1)} s (${a.reencoded} of ${a.parts} pieces re-encoded)`)
+    this.tidy()
     this.push()
+  }
+
+  /** The Cut file the Studio window plays, which tidy leaves while it is held there (a newer one only offers itself). */
+  private watched: string | null = null
+
+  showing(file: string | null): true {
+    this.watched = file ? basename(file) : null
+    return true
+  }
+
+  /**
+   * Takes away Cuts nothing shows any more (a plan's every change made one: a production of 62 clips had about
+   * 1 GB of them after one plan) and the pieces of renders that are gone. A file a minute old or newer is left,
+   * since a rebuild of the other Cut may have just made it, and so is the one the window is still playing.
+   */
+  private tidy(): void {
+    const old = (f: string) => {
+      try {
+        // the file system's clock, not the production's
+        return Date.now() - statSync(f).mtimeMs > 60_000
+      } catch {
+        return false
+      }
+    }
+    const shown = new Set([this.s.cuts.working?.file, this.s.cuts.approved?.file, ...this.s.passes.map(p => p.file)].filter((x): x is string => !!x).map(f => basename(f)))
+    if (this.watched) shown.add(this.watched)
+    const cuts = join(this.data, 'cuts')
+    for (const f of safeList(cuts)) if (/^cut-\w+\.mp4$/.test(f) && !shown.has(f) && old(join(cuts, f))) rmSync(join(cuts, f), { force: true })
+    const renders = new Set(Object.values(this.s.scenes).flatMap(sc => sc.renders.map(r => basename(r.file, '.mp4'))))
+    for (const p of this.s.passes) for (const i of p.items) renders.add(`${i.id}-${i.hash}`)
+    const parts = join(this.data, 'parts')
+    for (const f of safeList(parts)) {
+      // a piece is named by the render (or for a crossfade, both renders) it was cut from
+      const live = [...renders].some(r => f.startsWith(r + '_') || f.startsWith(r + '.') || f.startsWith(`x_${r}_`) || f.includes(`_${r}_`))
+      if (!live && old(join(parts, f))) rmSync(join(parts, f), { recursive: true, force: true })
+    }
   }
 
   cutById(id: string | undefined): CutState | Pass | undefined {
@@ -984,7 +1190,7 @@ export class Production extends EventEmitter {
     const c = this.cutById(cutId)
     const tools = this.deps.tools()
     if (!c?.file || !c.key || !tools) return []
-    if (!this.peakCache.has(c.key)) this.peakCache.set(c.key, peaks(tools, c.file, c.frames ?? 0).catch(() => []))
+    if (!this.peakCache.has(c.key)) this.peakCache.set(c.key, peaks(tools, c.file, c.frames ?? 0, c.fps ?? STUDIO_FPS).catch(() => []))
     return this.peakCache.get(c.key)!
   }
 
@@ -1006,23 +1212,98 @@ export class Production extends EventEmitter {
     const tools = this.deps.tools()
     if (!tools || !c.file) throw new Error('that Cut is not ready')
     const tmp = join(this.data, 'frames', `tmp-${tag}.png`)
-    const file = this.keepFrame(readFileSync(await frameOf(tools, c.file, f, tmp)))
+    const file = this.keepFrame(readFileSync(await frameOf(tools, c.file, f, tmp, c.fps ?? STUDIO_FPS)))
     rmSync(tmp, { force: true })
     return file
+  }
+
+  /**
+   * Frames of a Cut for an agent to look at: at given seconds, each from its scene's own files at the
+   * production's full size where those are what the Cut shows (else the Cut's own frame), or a contact sheet of
+   * a stretch, from the Cut itself.
+   */
+  async framesFor(a: Record<string, unknown>): Promise<{ cut: string; fps: number; seconds: number; frames: object[]; images: Image[] }> {
+    const id = typeof a.cut === 'string' && a.cut.trim() ? a.cut.trim() : 'working'
+    const pass = this.s.passes.find(p => p.id === id || p.name === id)
+    const c = pass ?? this.cutById(id)
+    const name = this.cutName(pass ? pass.id : id)
+    // a Working or Approved Cut that isn't made yet isn't an unknown name: it just isn't assembled
+    if (!c && (id === 'working' || id === 'approved')) {
+      // without FFmpeg it could never assemble, so the tool is the blocker, not the waiting
+      if (!this.deps.tools()) throw new Error('Studio needs FFmpeg for that')
+      throw new Error(`${name} isn't assembled yet`)
+    }
+    if (!c) throw new Error(`no Cut called ${id}: working, approved, or a saved pass by its name`)
+    const tools = this.deps.tools()
+    if (!tools) throw new Error('Studio needs FFmpeg for that')
+    if (!c.file || !c.frames || !c.starts) throw new Error(`${name} isn't assembled yet`)
+    const fps = c.fps ?? STUDIO_FPS
+    const len = c.frames / fps
+    const frameAt = (t: number) => Math.max(0, Math.min(c.frames! - 1, Math.floor(t * fps + 1e-6)))
+    const where = (f: number) => {
+      const at = itemAt(c, f)
+      if (!at) return { frame: f, time_s: +(f / fps).toFixed(4) }
+      const { item, offset } = at
+      return { frame: f, time_s: +(f / fps).toFixed(4), scene: item.id, version: item.version, scene_s: +((item.in + offset) / fps).toFixed(4), ...(offset < item.xfadeIn ? { crossfade: true } : {}) }
+    }
+    const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
+    if (a.at_s !== undefined) {
+      const times = (Array.isArray(a.at_s) ? a.at_s : [a.at_s]).map(num)
+      if (!times.length || times.length > 12 || times.some(t => t === undefined || t < 0)) throw new Error('at_s is a time in the Cut in seconds, or a list of at most 12')
+      const frames: object[] = []
+      const images: Image[] = []
+      for (const t of times as number[]) {
+        const f = frameAt(t)
+        const w = where(f)
+        const at = itemAt(c, f)
+        const sc = at ? this.s.scenes[at.item.id] : undefined
+        // the scene's own files are the Cut's only while they're the render it shows; a crossfade's frame is the Cut's
+        const own = a.full !== false && at && !('crossfade' in w) && sc?.hash === at.item.hash
+        let buf: Buffer | undefined
+        if (own) buf = (await this.shots(at.item.id, [(at.item.in + at.offset) / fps], { jpeg: true }).catch(() => []))[0]
+        const shot = !!buf
+        const from = shot ? `from ${at!.item.id}'s own ${this.isClip(at!.item.id) ? 'clip' : 'scene'} at ${this.s.stage.w}×${this.s.stage.h}` : `from the Cut at its preview size`
+        if (!buf) {
+          const tmp = join(this.data, 'frames', `tmp-look-${f}.png`)
+          buf = readFileSync(await frameOf(tools, c.file, f, tmp, fps))
+          rmSync(tmp, { force: true })
+        }
+        frames.push({ ...w, picture: from })
+        images.push({ caption: `${name} at ${w.time_s.toFixed(2)} s (frame ${f} at ${+fps.toFixed(3)} fps)${'scene' in w ? `: ${w.scene} v${w.version}, ${w.scene_s.toFixed(2)} s into it${'crossfade' in w ? ', in the crossfade' : ''}` : ''}, ${from}`, b64: buf.toString('base64'), mime: shot ? 'image/jpeg' : 'image/png' })
+      }
+      return { cut: name, fps, seconds: +len.toFixed(4), frames, images }
+    }
+    const from = Math.max(0, num(a.from_s) ?? 0)
+    const to = Math.min(len, num(a.to_s) ?? len)
+    if (!(to > from)) throw new Error(`from_s and to_s are a stretch of ${name} in seconds (it is ${len.toFixed(2)} s long)`)
+    const count = Math.round(num(a.count) ?? 12)
+    if (count < 1 || count > 48) throw new Error('count is how many frames the contact sheet holds, 1 to 48')
+    const fs = [...new Set(Array.from({ length: count }, (_, k) => frameAt(from + ((k + 0.5) * (to - from)) / count)))]
+    const cols = fs.length <= 4 ? fs.length : fs.length <= 16 ? 4 : 6
+    const sheet = await contactSheet(tools, c.file, fs, { cols, width: 320 })
+    const frames = fs.map(where)
+    return {
+      cut: name,
+      fps,
+      seconds: +len.toFixed(4),
+      frames,
+      images: [{ caption: `${name}, ${from.toFixed(2)}–${to.toFixed(2)} s: ${fs.length} frames, ${cols} across, left to right then down, at ${frames.map(x => x.time_s.toFixed(2)).join(', ')} s`, b64: sheet.toString('base64'), mime: 'image/jpeg' }]
+    }
   }
 
   /** After a fix: the note's moment, the edges of the tweens near it and a few frames either side, as they look now. */
   private async checkFrames(n: Note): Promise<Image[]> {
     if (n.t == null || !n.scene) return []
     const dur = this.s.stage.dur || 1e9
-    const snap = (x: number) => Math.max(0, Math.min(dur - 1 / STUDIO_FPS, Math.round(x * STUDIO_FPS) / STUDIO_FPS))
+    const fps = this.fps()
+    const snap = (x: number) => Math.max(0, Math.min(dur - 1 / fps, Math.round(x * fps) / fps))
     const ts = [n.t]
     for (const [a, b] of n.moves || n.inside?.flatMap(i => i.moves) || []) if (b >= n.t - 1.5 && a <= n.t + 1.5) ts.push(a, b)
-    ts.push(n.t - 10 / STUDIO_FPS, n.t + 10 / STUDIO_FPS)
+    ts.push(n.t - 10 / fps, n.t + 10 / fps)
     const uniq = [...new Set(ts.map(snap))].sort((x, y) => x - y).slice(0, 5)
     const shots = await this.shots(n.scene, uniq, { box: n.box, scale: 0.5, jpeg: true })
     return uniq.map((t, i) => ({
-      caption: `now, ${t.toFixed(2)} s (frame ${Math.round(t * STUDIO_FPS)})${t === snap(n.t!) ? ' = the frame of the note' : ''}`,
+      caption: `now, ${t.toFixed(2)} s (frame ${Math.round(t * fps)})${t === snap(n.t!) ? ' = the frame of the note' : ''}`,
       b64: shots[i].toString('base64'),
       mime: 'image/jpeg'
     }))
@@ -1084,20 +1365,22 @@ export class Production extends EventEmitter {
       const parts = scenePartsOf(c, f0, f1)
       // the scene the range is mostly in names the change: a crossfade's few frames of the shot before shouldn't
       const first = parts.reduce<(typeof parts)[number] | undefined>((m, p) => (!m || p.to_frame - p.from_frame > m.to_frame - m.from_frame ? p : m), undefined)
+      const fps = c.fps ?? STUDIO_FPS
       Object.assign(ch, {
         seenIn: this.cutName(b.cut!),
         cut: b.cut,
         cutKey: c.key,
         cutFrames: [f0, f1],
+        ...(fps !== STUDIO_FPS ? { fps } : {}),
         sceneParts: parts,
         scene: first?.scene,
         sceneVersion: first?.version,
-        t: (first?.from_frame ?? 0) / STUDIO_FPS
+        t: (first?.from_frame ?? 0) / fps
       })
       ch.frame = await this.cutFrame(c, f0, ch.id + 'a')
       if (f1 > f0) ch.frame2 = await this.cutFrame(c, f1, ch.id + 'b')
       if (ch.track === 'music') {
-        ch.musicRange = [+(f0 / STUDIO_FPS).toFixed(3), +((f1 + 1) / STUDIO_FPS).toFixed(3)]
+        ch.musicRange = [+(f0 / fps).toFixed(3), +((f1 + 1) / fps).toFixed(3)]
         ch.musicFile = this.musicFile()
         // and where that is in the song itself, which may be cut in later than its start
         const plan = this.plan()
@@ -1128,7 +1411,7 @@ export class Production extends EventEmitter {
       const r = sc?.renders.at(-1)
       const tools = this.deps.tools()
       if (r && tools) {
-        const [shot] = await clipFrames(tools, r.file, [r.frames / STUDIO_FPS / 2], { size: this.s.stage, jpeg: true }).catch(() => [])
+        const [shot] = await clipFrames(tools, r.file, [r.frames / this.fps() / 2], { size: this.s.stage, jpeg: true }).catch(() => [])
         if (shot) ch.frame = this.keepFrame(shot, '.jpg')
       }
       if (!ch.frame) {
@@ -1392,7 +1675,7 @@ export class Production extends EventEmitter {
       return [
         `You are working on "${this.s.title}" in Conduit Studio, on ${this.person}'s computer, with conduit_studio. The production and its files stay there; a file reaches it only when you publish it.`,
         `${cap(this.person)} watches each scene on the Stage and the assembled film in the Cut: the Working Cut shows the newest version of every scene, the Approved Cut what they approved.`,
-        `The Cut is a plan of scenes in order: read it with action=plan; change it with plan and scenes=[{ "id", "asset": a shelf clip's slot, "version" (optional), "in", "out" (frames at ${STUDIO_FPS} fps), "xfadeIn" (frames) }] and music=a shelf audio slot or null. To add a generated shot or footage, publish the file (action=publish, a slot saying what it is for), then put its slot in the plan. A new take is a new version: publish it to the same slot, then point the scene at it. The plan keeps the version it names, so nothing ${this.person} approved is replaced behind their back.`,
+        `The Cut is a plan of scenes in order, at ${this.fps()} fps (rate changes it; sources gives each clip's own rate, and a Cut at the footage's rate cuts on its exact frames): read it with action=plan. Change one scene with edit=[{ "id", what changes, "after": the scene it follows }] and take scenes out with remove=[ids]; scenes=[...] replaces the whole plan. A scene is { "id", "asset": a shelf clip's slot, "version" (optional), "in_s", "out_s": where it starts and stops in its clip, in seconds (or "in", "out" as the clip's own frames: { "value": 37, "rate": 24 }), "xfade_s": a crossfade from the scene before }; music=a shelf audio slot or null. To add a generated shot or footage, publish the file (action=publish, a slot saying what it is for), then put its slot in the plan. A new take is a new version: publish it to the same slot, then point the scene at it. The plan keeps the version it names, so nothing ${this.person} approved is replaced behind their back.`,
         `${cap(this.person)} sends changes on exact frames, often several at once (a batch): call notes when told changes are waiting, or after finishing a task. The answer has pictures of the frames they mean. Treat a batch as one set of decisions, resolve how they interact yourself, never undo anything under "keep", and close each with ack and one line on what you changed; ack answers with the frames as they look now: check them.`,
         `Find other agents' work with find and copy it here with fetch. sources lists the footage and audio, which stretches the Cut uses and which it leaves out; transcript reads or writes a source's transcript, so ${this.person} can point at lines. board reads or lays out the beats, when ${this.person} wants to plan first. Say what you are doing with status.`,
         pins.length ? `Pinned now: ${pins.map(describeAnchor).join('; ')}.` : ''
@@ -1401,7 +1684,7 @@ export class Production extends EventEmitter {
         .join(' ')
     return [
       `You are working on "${this.s.title}" in Conduit Studio, in the folder ${this.folder}.`,
-      `${cap(this.person)} watches your scene live on the Stage (${this.s.sceneUrl}); every save shows within a second, and Studio renders each saved version into the Working Cut by itself. The Cut's plan is ${join(DATA_DIR, 'cut.json')}: { "page": the scene page's address (your dev server; Studio adds ?s=<scene id>), "scenes": [{ "id", "file" (a video clip, for a scene that is footage or a generated shot rather than code), "in", "out" (frames at ${STUDIO_FPS} fps), "xfadeIn" (frames) }] in order, "music": a file in this folder or null }. Edit it to change the Cut. A new or regenerated clip is a new file: point the scene's "file" at it and Studio shows it as the scene's next version.`,
+      `${cap(this.person)} watches your scene live on the Stage (${this.s.sceneUrl}); every save shows within a second, and Studio renders each saved version into the Working Cut by itself. The Cut's plan is ${join(DATA_DIR, 'cut.json')}: { "page": the scene page's address (your dev server; Studio adds ?s=<scene id>), "scenes": [{ "id", "file" (a video clip, for a scene that is footage or a generated shot rather than code), "in", "out", "xfadeIn" }] in order, "music": a file in this folder or null, "rate": the Cut's frames a second (${this.fps()} now) }. A time is { "value", "rate" }: a clip's own frames ({ "value": 37, "rate": 24 }), or seconds ({ "value": 1.5, "rate": 1 }); a plain number is frames at the Cut's rate. Edit it to change the Cut, or use studio_plan, which also changes one scene at a time (edit, remove). A new or regenerated clip is a new file: point the scene's "file" at it and Studio shows it as the scene's next version.`,
       `A scene shows on the Stage once its page calls the Studio hook: copy it into the project with studio_kit and call attachStudio({ tl, dur, seek }) after the timeline is built.`,
       `${cap(this.person)} sends changes, often several at once (a batch): call studio_notes when told changes are waiting, or after finishing a task. Treat a batch as one set of decisions, resolve how they interact yourself, never undo anything under "keep", and close each note with studio_ack and one line on what you changed.`,
       `Put finished assets on the shelf with studio_publish; find other agents' work with studio_find and copy it into your project with studio_fetch. studio_sources lists the footage and audio and what the Cut leaves out; studio_transcript reads or writes a source's transcript; studio_board reads or lays out the beats, when ${this.person} wants to plan first.`,
@@ -1411,15 +1694,15 @@ export class Production extends EventEmitter {
       .join(' ')
   }
 
-  /** A Cut range's scene parts, each clip's with the file and the seconds of it the range uses (Studio's frames are 30 fps; a clip's own may not be). */
-  private withClips(parts: ScenePart[] | undefined): (ScenePart & { clip_file?: string; clip_from_s?: number; clip_to_s?: number })[] | undefined {
+  /** A Cut range's scene parts, each clip's with the file and the seconds of it the range uses (the Cut's frames, at `fps`, may not be the clip's own). */
+  private withClips(parts: ScenePart[] | undefined, fps: number = STUDIO_FPS): (ScenePart & { clip_file?: string; clip_from_s?: number; clip_to_s?: number })[] | undefined {
     if (!parts) return undefined
     const scenes = this.plan().scenes
     return parts.map(p => {
       const file = scenes.find(x => x.id === p.scene)?.file
       if (!file) return p
       const abs = isAbsolute(file) ? file : join(this.folder, file)
-      return { ...p, clip_file: existsSync(abs) ? abs : file, clip_from_s: +(p.from_frame / STUDIO_FPS).toFixed(3), clip_to_s: +((p.to_frame + 1) / STUDIO_FPS).toFixed(3) }
+      return { ...p, clip_file: existsSync(abs) ? abs : file, clip_from_s: +(p.from_frame / fps).toFixed(3), clip_to_s: +((p.to_frame + 1) / fps).toFixed(3) }
     })
   }
 
@@ -1447,10 +1730,12 @@ export class Production extends EventEmitter {
         scene: n.scene,
         scene_version_seen: n.sceneVersion,
         time_s: n.t,
-        frame: n.t != null ? Math.round(n.t * STUDIO_FPS) : undefined,
+        // a Cut note with no `fps` was assembled at 30; a stage note's seconds are the production's, as it renders
+        frame: n.t != null ? Math.round(n.t * (n.fps ?? (n.cutFrames ? STUDIO_FPS : this.fps()))) : undefined,
         track: n.track,
         cut_frames: n.cutFrames,
-        scene_ranges: this.withClips(n.sceneParts),
+        ...(n.cutFrames ? { cut_fps: n.fps ?? STUDIO_FPS } : {}),
+        scene_ranges: this.withClips(n.sceneParts, n.fps),
         music_range_s: n.musicRange,
         music_file: n.musicFile ?? undefined,
         source: n.source ?? undefined,
@@ -1463,7 +1748,7 @@ export class Production extends EventEmitter {
           ? { clip_file: this.clipFile(n.scene!) ?? this.plan().scenes.find(x => x.id === n.scene)?.file, clip_time_s: n.t }
           : { scene_url: n.scene ? this.sceneUrl(n.scene) : this.s.sceneUrl })
       })),
-      keep: pins.map(c => ({ id: c.id, what: describeAnchor(c), why: c.text || undefined, scene_ranges: this.withClips(c.sceneParts), track: c.track, object: c.object ?? undefined, region_px: c.box ?? undefined, asset: c.asset, source: c.source ?? undefined })),
+      keep: pins.map(c => ({ id: c.id, what: describeAnchor(c), why: c.text || undefined, scene_ranges: this.withClips(c.sceneParts, c.fps), track: c.track, object: c.object ?? undefined, region_px: c.box ?? undefined, asset: c.asset, source: c.source ?? undefined })),
       images: [
         ...mine.flatMap(n => this.noteImages(n)),
         ...pins.flatMap(c => this.image(c.frame, `${c.id} (keep, do not change): ${describeAnchor(c)}${c.box ? ', the part to keep outlined in red' : ''}`))
@@ -1571,6 +1856,24 @@ export const sceneOf = (url: string): string | null => {
 }
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
+
+/** A time as the plan keeps it: { value, rate } as given, or a plain number of frames at `fps`; undefined for anything else. */
+export function timeOf(v: unknown, fps: number): RationalTime | undefined {
+  if (typeof v === 'number') return Number.isFinite(v) && v >= 0 ? { value: v, rate: fps } : undefined
+  if (!v || typeof v !== 'object') return undefined
+  const t = v as Record<string, unknown>
+  const value = Number(t.value)
+  const rate = Number(t.rate)
+  return Number.isFinite(value) && value >= 0 && Number.isFinite(rate) && rate > 0 && rate < 1e6 ? { value, rate } : undefined
+}
+
+function safeList(dir: string): string[] {
+  try {
+    return readdirSync(dir)
+  } catch {
+    return []
+  }
+}
 
 const MAX_BEATS = 200
 const BEAT_REFS = 12

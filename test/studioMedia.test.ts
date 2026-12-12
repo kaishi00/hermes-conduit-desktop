@@ -6,7 +6,10 @@ import { mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { assemble, clipFrames, conform, cutKey, ENCODE, FPS, layout, probeFrames, type Tools } from '../src/main/studio/media'
+import { assemble, clipFrames, conform, cutKey, encodeArgs, layout, probeFrames, type Tools } from '../src/main/studio/media'
+
+const FPS = 30
+const ENCODE = encodeArgs(FPS)
 
 const has = (cmd: string) => {
   try {
@@ -62,7 +65,7 @@ describe.skipIf(!has('ffmpeg') || !has('ffprobe'))('Cut assembly', () => {
     const src = join(dir, 'shot24.mp4')
     execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=s=320x240:r=24', '-t', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', src])
     const out = join(dir, 'shot24-conformed.mp4')
-    expect(await conform(tools, src, out, { w: 1920, h: 1080 })).toBe(2 * FPS)
+    expect(await conform(tools, src, out, { w: 1920, h: 1080 }, FPS)).toBe(2 * FPS)
     const dims = execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', out]).toString().trim()
     expect(dims).toBe('960,540')
     const [png] = await clipFrames(tools, src, [1], { size: { w: 1920, h: 1080 }, box: [100, 100, 200, 100], scale: 0.25 })

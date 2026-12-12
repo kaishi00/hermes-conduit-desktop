@@ -127,6 +127,8 @@ export function Sources({ v, scene, to }: { v: StudioView; scene: string | null;
         <span className="grow" />
         <span className="dim">
           {src?.seconds ? s2(src.seconds) : src?.lengthUnknown ? t('Its length can’t be read') : t('Reading its length…')}
+          {src?.rate ? ` · ${t('{fps} fps', { fps: +src.rate.toFixed(3) })}` : ''}
+          {src?.copies?.length ? ` · ${src.copies.length === 1 ? t('1 copy') : t('{n} copies', { n: src.copies.length })}` : ''}
           {src?.uses.length ? ` · ${t('used in {scenes}', { scenes: src.uses.map(u => (u.scene === 'music' ? t('Music') : u.scene)).join(', ') })}` : ''}
         </span>
       </div>

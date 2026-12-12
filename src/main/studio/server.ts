@@ -76,6 +76,9 @@ const MIME: Record<string, string> = {
 export const STUDIO_INSTRUCTIONS =
   'Conduit Studio: the person directing watches your scene live and sends changes on exact frames, often several at once. When told Studio changes are waiting, call studio_notes. Close each with studio_ack. Use studio_kit once to add the scene hook, studio_publish and studio_fetch for the shared shelf.'
 
+/** A time in a scene: the clip's own frames as { value, rate }, or a number of frames at the Cut's rate. */
+const TIME = { type: ['number', 'object'], properties: { value: { type: 'number' }, rate: { type: 'number' } } } as const
+
 export const STUDIO_TOOLS = [
   {
     name: 'studio_join',
@@ -127,10 +130,16 @@ export const STUDIO_TOOLS = [
   {
     name: 'studio_plan',
     description:
-      'Read the Cut\'s plan, or change it: scenes in order, each a scene written in code (just its id) or a clip, from the shelf (asset: its slot, optionally version) or a file in this folder, with in and out frames at 30 fps and a crossfade from the scene before; music is a shelf audio slot or a file, or null. The plan keeps the exact version it names, so a newer version on the shelf never replaces one silently.',
+      "Read the Cut's plan, or change it. Scenes play in order, each a scene written in code (just its id) or a clip: from the shelf (asset: its slot, optionally version) or a file in this folder. A scene's in and out are where it starts and stops in its clip: in_s and out_s in seconds, or in and out as the clip's own frames, { value: 37, rate: 24 } (a plain number is frames at the Cut's rate). xfade_s crossfades it over the scene before. The Cut runs at rate frames a second (30 unless set; set it to the footage's rate, which studio_sources gives, so cuts land on its exact frames). Change one or a few scenes with edit (each scene's id and only what changes; after places it, or a new scene) and take scenes out with remove; scenes replaces the whole plan. music is a shelf audio slot or a file, or null. The plan keeps the exact version it names, so a newer version on the shelf never replaces one silently. Answers with the plan, each time as given and in seconds.",
     inputSchema: {
       type: 'object',
       properties: {
+        edit: {
+          type: 'array',
+          description: 'scenes to change or add, by id: only the fields given change (null clears one); after: the scene it follows ("" or null for first); a new scene without after goes at the end',
+          items: { type: 'object', properties: { id: { type: 'string' }, after: { type: ['string', 'null'] }, asset: { type: 'string' }, version: { type: 'number' }, file: { type: 'string' }, in_s: { type: ['number', 'null'] }, out_s: { type: ['number', 'null'] }, xfade_s: { type: ['number', 'null'] }, in: TIME, out: TIME, xfadeIn: TIME }, required: ['id'] }
+        },
+        remove: { type: 'array', items: { type: 'string' }, description: 'ids of scenes to take out of the plan' },
         scenes: {
           type: 'array',
           description: 'the whole plan, replacing it',
@@ -141,13 +150,17 @@ export const STUDIO_TOOLS = [
               asset: { type: 'string', description: 'a shelf clip, by slot' },
               version: { type: 'number' },
               file: { type: 'string', description: 'a clip in this folder' },
-              in: { type: 'number', description: 'first frame' },
-              out: { type: 'number', description: 'frame after the last' },
-              xfadeIn: { type: 'number', description: 'crossfade from the scene before, in frames' }
+              in_s: { type: 'number', description: 'where it starts in its clip, in seconds' },
+              out_s: { type: 'number', description: 'where it stops in its clip, in seconds' },
+              xfade_s: { type: 'number', description: 'crossfade from the scene before, in seconds' },
+              in: { ...TIME, description: 'first frame: the clip’s own, { value, rate }, or a number at the Cut’s rate' },
+              out: { ...TIME, description: 'the frame after the last' },
+              xfadeIn: { ...TIME, description: 'crossfade from the scene before' }
             },
             required: ['id']
           }
         },
+        rate: { type: 'number', description: "the Cut's frames a second: 23.976, 24, 25, 29.97, 30, 48, 50, 59.94 or 60" },
         music: { type: ['string', 'null'], description: 'a shelf audio slot or a file in this folder; null for none' },
         musicIn: { type: 'number', description: 'seconds into the song the Cut\'s first frame plays (where the song is cut in)' },
         page: { type: 'string', description: 'the scene page\'s address (your dev server)' }
@@ -155,10 +168,33 @@ export const STUDIO_TOOLS = [
     }
   },
   {
+    name: 'studio_frames',
+    description:
+      "Look at a Cut: its frames at given seconds (at_s, up to 12), each from its scene's own clip or page at the production's full size when that is what the Cut shows, or a contact sheet of a stretch (from_s, to_s, count up to 48) from the Cut itself. Each picture says which scene and how far into it. Check a trim, a crossfade or a whole pass without copying the Cut anywhere.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        cut: { type: 'string', description: 'working (default), approved, or a saved pass by its name' },
+        at_s: { type: ['number', 'array'], items: { type: 'number' }, description: 'seconds in the Cut' },
+        full: { type: 'boolean', description: 'false: the Cut’s own frames at its preview size, as assembled' },
+        from_s: { type: 'number' },
+        to_s: { type: 'number' },
+        count: { type: 'number', description: 'frames on the contact sheet (default 12)' }
+      }
+    }
+  },
+  {
     name: 'studio_sources',
     description:
-      "The production's footage and audio: every clip and song in the plan, on the shelf and in the folder, how long each is, which stretches the Cut uses (by scene, or the music) and which it leaves out, and whether it has a transcript. Use it to find a better take or an unused moment, and to read what the person means when a change points at a source.",
-    inputSchema: { type: 'object', properties: {} }
+      "The production's footage and audio: every clip and song in the plan, on the shelf and in the folder, how long each is, a video's own frame rate, which stretches the Cut uses (by scene, or the music) and which it leaves out, and whether it has a transcript. Use it to find a better take or an unused moment, and to read what the person means when a change points at a source. query and kind narrow the list. copies marks files that are the same clip as another (an upscale, a second export): the list then shows only the one kept, with its copies, unless the plan uses a copy.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'only sources whose name or file has these words' },
+        kind: { type: 'string', enum: ['video', 'audio'] },
+        copies: { type: 'array', description: 'file is a copy of of (of null unmarks it)', items: { type: 'object', properties: { file: { type: 'string' }, of: { type: ['string', 'null'] } }, required: ['file', 'of'] } }
+      }
+    }
   },
   {
     name: 'studio_transcript',
@@ -465,17 +501,31 @@ export class StudioServer {
       case 'studio_status':
         p.setStatus(agent, (str('text') ?? '').slice(0, 200))
         return { ok: true }
-      case 'studio_sources':
+      case 'studio_sources': {
+        if (a.copies !== undefined) p.markCopies(a.copies, { files: !remote, by: p.touch(agent)?.name ?? 'an agent' })
+        const words = (str('query') ?? '').toLowerCase().split(/\s+/).filter(Boolean)
+        const kind = str('kind')
+        const all = p.sources()
+        const shown = all.filter(x => (!kind || x.kind === kind) && words.every(w => `${x.name} ${x.file}`.toLowerCase().includes(w)))
+        const hidden = all.reduce((n, x) => n + (x.copies?.length ?? 0), 0)
         // a bot elsewhere gets the paths as the plan writes them, never this computer's
-        return { sources: p.sources().map(x => (remote ? { ...x, file: isAbsolute(x.file) ? basename(x.file) : x.file } : x)) }
+        const local = (f: string) => (remote && isAbsolute(f) ? basename(f) : f)
+        return {
+          sources: shown.map(x => ({ ...x, file: local(x.file), ...(x.copies ? { copies: x.copies.map(local) } : {}) })),
+          ...(shown.length < all.length ? { left_out: `${all.length - shown.length} of ${all.length} sources don't match` } : {}),
+          ...(hidden ? { copies_hidden: hidden } : {})
+        }
+      }
       case 'studio_transcript':
         return p.transcript(str('source') ?? '', a.segments, { files: !remote, by: p.touch(agent)?.name ?? 'an agent' }) as unknown as Out
       case 'studio_board':
         if (a.beats !== undefined) return p.setBoardFrom(a.beats, p.touch(agent)?.name ?? 'an agent') as unknown as Out
         return p.boardView() as unknown as Out
       case 'studio_plan':
-        if (a.scenes !== undefined || a.music !== undefined || a.page !== undefined || a.musicIn !== undefined) p.setPlanFrom(a, { files: !remote, by: p.touch(agent)?.name ?? 'an agent' })
+        if (['scenes', 'edit', 'remove', 'rate', 'music', 'page', 'musicIn'].some(k => a[k] !== undefined)) p.setPlanFrom(a, { files: !remote, by: p.touch(agent)?.name ?? 'an agent' })
         return p.planView() as unknown as Out
+      case 'studio_frames':
+        return (await p.framesFor(a)) as unknown as Out
       case 'studio_kit': {
         if (remote) throw new Error('Scenes written in code need an agent on the person\'s computer for now: publish clips and lay them out with plan.')
         const dest = resolve(cwd, str('dest') ?? join('src', KIT_FILE))

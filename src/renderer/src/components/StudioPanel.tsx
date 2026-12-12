@@ -79,7 +79,7 @@ export function StudioPanel({ view, host, profile, tabs, onClose }: { view: Stud
     const r = await window.conduit.studioBesideNote(view.id, { frame, text: words, host, profile }).catch((e: Error) => ({ ok: false, why: e.message }))
     if (r.ok) {
       setText('')
-      setSaid(t('Sent with the frame at {time} s.', { time: (frame / STUDIO_FPS).toFixed(2) }))
+      setSaid(t('Sent with the frame at {time} s.', { time: (frame / (cut?.fps ?? STUDIO_FPS)).toFixed(2) }))
     } else setSaid(r.why ?? t('That didn’t go.'))
   }
   return (
@@ -100,13 +100,13 @@ export function StudioPanel({ view, host, profile, tabs, onClose }: { view: Stud
       </div>
       <div className="studio-beside-body">
         {src ? (
-          <video ref={video} className="studio-beside-cut" controls playsInline onTimeUpdate={e => setFrame(Math.floor(e.currentTarget.currentTime * STUDIO_FPS))} />
+          <video ref={video} className="studio-beside-cut" controls playsInline onTimeUpdate={e => setFrame(Math.floor(e.currentTarget.currentTime * (cut?.fps ?? STUDIO_FPS)))} />
         ) : (
           <div className="studio-beside-empty">{view.problem ?? t('No Working Cut yet: it appears once a scene is rendered.')}</div>
         )}
         {src ? (
           <div className="studio-beside-where">
-            {t('Working Cut')} · {(frame / STUDIO_FPS).toFixed(2)} s{item ? ` · ${item.id} v${item.version}` : ''}
+            {t('Working Cut')} · {(frame / (cut?.fps ?? STUDIO_FPS)).toFixed(2)} s{item ? ` · ${item.id} v${item.version}` : ''}
           </div>
         ) : null}
         {src ? (

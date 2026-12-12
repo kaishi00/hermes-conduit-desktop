@@ -65,7 +65,16 @@ export function Cut({ v, to, detail, focus, onStage }: { v: StudioView; to: stri
   const c = shown?.pick === pick ? shown.cut : live
   const newer = pick === 'working' && !!live?.key && !!c?.key && c.key !== live.key
   const total = c?.frames || 1
+  // a Cut's frames count at the rate it was assembled at
+  const fps = c?.fps ?? STUDIO_FPS
+  const fpsB = other?.fps ?? STUDIO_FPS
   const src = fileUrl(v, c)
+  // the Cut file the person is watching stays on disk until the window lets it go, even once a newer one is made
+  const held = c?.file ?? null
+  useEffect(() => {
+    void host().act(v.id, { op: 'showing', file: held })
+    return () => void host().act(v.id, { op: 'showing', file: null })
+  }, [v.id, held])
 
   useEffect(() => {
     const el = a.current
@@ -125,10 +134,10 @@ export function Cut({ v, to, detail, focus, onStage }: { v: StudioView; to: stri
     return () => ro.disconnect()
   }, [peaks, c?.key])
 
-  const fr = () => Math.round((a.current?.currentTime ?? 0) * STUDIO_FPS + 1e-3)
+  const fr = () => Math.round((a.current?.currentTime ?? 0) * fps + 1e-3)
   const seekTo = (f: number) => {
     if (!a.current) return
-    a.current.currentTime = Math.max(0, Math.min(total - 1, f)) / STUDIO_FPS + 0.001
+    a.current.currentTime = Math.max(0, Math.min(total - 1, f)) / fps + 0.001
     setFrame(Math.max(0, Math.min(total - 1, f)))
   }
   const frameAt = (el: HTMLElement, x: number) => {
@@ -143,7 +152,7 @@ export function Cut({ v, to, detail, focus, onStage }: { v: StudioView; to: stri
     const p = itemAt(c, fr())
     const j = other.items.findIndex(x => x.id === p?.item.id)
     if (!p || j < 0) return vb.pause()
-    const want = (other.starts[j] + Math.min(p.offset, other.items[j].out - other.items[j].in - 1)) / STUDIO_FPS
+    const want = (other.starts[j] + Math.min(p.offset, other.items[j].out - other.items[j].in - 1)) / fpsB
     if (hard || Math.abs(vb.currentTime - want) > 0.08) vb.currentTime = want + 0.001
     if (a.current && a.current.paused !== vb.paused) (a.current.paused ? vb.pause() : void vb.play().catch(() => {}))
   }
@@ -156,7 +165,7 @@ export function Cut({ v, to, detail, focus, onStage }: { v: StudioView; to: stri
       // clamp to the cut being jumped to: this render's total is the one shown before
       const n = cutOf(v, focus.cut)?.frames ?? total
       const f = Math.max(0, Math.min(n - 1, focus.frames[0]))
-      if (a.current) a.current.currentTime = f / STUDIO_FPS + 0.001
+      if (a.current) a.current.currentTime = f / (cutOf(v, focus.cut)?.fps ?? fps) + 0.001
       setFrame(f)
       setRng(focus.frames[1] > focus.frames[0] ? { a: focus.frames[0], b: focus.frames[1], track: focus.track } : null)
     }, 50)
@@ -165,7 +174,7 @@ export function Cut({ v, to, detail, focus, onStage }: { v: StudioView; to: stri
 
   const here = c ? itemAt(c, frame) : null
   const spans = c ? stripSpans(c) : []
-  const step = tickStep(total / STUDIO_FPS, stripPx)
+  const step = tickStep(total / fps, stripPx)
   const item = here?.item
   const sc = item ? v.scenes[item.id] : undefined
 
@@ -179,8 +188,8 @@ export function Cut({ v, to, detail, focus, onStage }: { v: StudioView; to: stri
         if (el.paused) void el.play()
         else el.pause()
       }
-      if (e.key === 'ArrowLeft') (el.pause(), seekTo(fr() - (e.shiftKey ? STUDIO_FPS : 1)))
-      if (e.key === 'ArrowRight') (el.pause(), seekTo(fr() + (e.shiftKey ? STUDIO_FPS : 1)))
+      if (e.key === 'ArrowLeft') (el.pause(), seekTo(fr() - (e.shiftKey ? Math.round(fps) : 1)))
+      if (e.key === 'ArrowRight') (el.pause(), seekTo(fr() + (e.shiftKey ? Math.round(fps) : 1)))
       if (e.key === 'n') (el.pause(), setRng(null), setComposing(true))
       if (e.key === 'i' || e.key === 'o') {
         const f = fr()
@@ -217,7 +226,7 @@ export function Cut({ v, to, detail, focus, onStage }: { v: StudioView; to: stri
   const what = !c
     ? ''
     : rng
-      ? `${rng.track === 'music' ? t('Music') + ' ' : ''}${(rng.a / STUDIO_FPS).toFixed(2)}–${((rng.b + 1) / STUDIO_FPS).toFixed(2)} s · ${pa?.item.id ?? ''}${pb && pb.item.id !== pa?.item.id ? ' → ' + pb.item.id : ''}`
+      ? `${rng.track === 'music' ? t('Music') + ' ' : ''}${(rng.a / fps).toFixed(2)}–${((rng.b + 1) / fps).toFixed(2)} s · ${pa?.item.id ?? ''}${pb && pb.item.id !== pa?.item.id ? ' → ' + pb.item.id : ''}`
       : `${cutName(v, pick)} · ${pa?.item.id ?? ''} v${pa?.item.version ?? ''} · ${t('frame {f}', { f: (pa?.item.in ?? 0) + (pa?.offset ?? 0) })}`
   const info =
     pick === 'working'
@@ -273,7 +282,7 @@ export function Cut({ v, to, detail, focus, onStage }: { v: StudioView; to: stri
           />
           <span className="lbl">
             {cutName(v, pick)}
-            {c?.frames ? ` · ${(c.frames / STUDIO_FPS).toFixed(2)} s` : ''}
+            {c?.frames ? ` · ${(c.frames / fps).toFixed(2)} s` : ''}
           </span>
         </div>
         {other ? (
@@ -281,7 +290,7 @@ export function Cut({ v, to, detail, focus, onStage }: { v: StudioView; to: stri
             <video ref={b} playsInline muted />
             <span className="lbl">
               {cutName(v, cmp)}
-              {other.frames ? ` · ${(other.frames / STUDIO_FPS).toFixed(2)} s` : ''}
+              {other.frames ? ` · ${(other.frames / fpsB).toFixed(2)} s` : ''}
             </span>
           </div>
         ) : null}
@@ -353,11 +362,11 @@ export function Cut({ v, to, detail, focus, onStage }: { v: StudioView; to: stri
                 key={`${it.id}-${i}`}
                 className={'sc' + (behind ? (broken ? ' broken' : ' behind') : '') + (here?.i === i ? ' sel' : '') + (changed ? ' changed' : '')}
                 style={{ left: `${(span.from / total) * 100}%`, width: `${((span.to - span.from) / total) * 100}%` }}
-                title={`${it.id} v${it.version} · ${((it.out - it.in) / STUDIO_FPS).toFixed(2)} s · ${state}${broken ? '\n' + s!.error : ''}`}
+                title={`${it.id} v${it.version} · ${((it.out - it.in) / fps).toFixed(2)} s · ${state}${broken ? '\n' + s!.error : ''}`}
               >
                 <span className="film" aria-hidden="true">
                   {Array.from({ length: thumbs }, (_, k) => (
-                    <video key={k} src={`${src}#t=${((span.from + ((k + 0.5) * (span.to - span.from)) / thumbs) / STUDIO_FPS).toFixed(3)}`} preload="metadata" muted playsInline />
+                    <video key={k} src={`${src}#t=${((span.from + ((k + 0.5) * (span.to - span.from)) / thumbs) / fps).toFixed(3)}`} preload="metadata" muted playsInline />
                   ))}
                 </span>
                 <span className="tag">
@@ -417,8 +426,8 @@ export function Cut({ v, to, detail, focus, onStage }: { v: StudioView; to: stri
         </div>
         <span />
         <div className="ruler" aria-hidden="true">
-          {Array.from({ length: Math.floor(total / STUDIO_FPS / step) + 1 }, (_, k) => k * step).map(sec => (
-            <span key={sec} style={{ left: `${((sec * STUDIO_FPS) / total) * 100}%` }}>
+          {Array.from({ length: Math.floor(total / fps / step) + 1 }, (_, k) => k * step).map(sec => (
+            <span key={sec} style={{ left: `${((sec * fps) / total) * 100}%` }}>
               {step < 1 ? sec.toFixed(1) : `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, '0')}`}
             </span>
           ))}
@@ -433,11 +442,11 @@ export function Cut({ v, to, detail, focus, onStage }: { v: StudioView; to: stri
           ⟩
         </button>
         <span className="tc left">
-          {t('{s} s · frame {f}', { s: (frame / STUDIO_FPS).toFixed(2), f: frame })}
+          {t('{s} s · frame {f}', { s: (frame / fps).toFixed(2), f: frame })}
           {here ? ` · ${here.item.id} v${here.item.version} ${t('frame {f}', { f: here.item.in + here.offset })}` : ''}
         </span>
         <span className="grow" />
-        <button disabled={!item} onClick={() => item && here && onStage(item.id, (item.in + here.offset) / STUDIO_FPS)}>
+        <button disabled={!item} onClick={() => item && here && onStage(item.id, (item.in + here.offset) / fps)}>
           {t('Open on Stage')}
         </button>
         <button disabled={!item || sc?.approved === item.hash} onClick={() => item && void host().act(v.id, { op: 'approve-scene', id: item.id, hash: item.hash })}>

@@ -11,7 +11,7 @@
  */
 import { BrowserWindow, session } from 'electron'
 import { rmSync, renameSync } from 'node:fs'
-import { FPS, encoder, previewSize } from './media'
+import { encoder, previewSize } from './media'
 import type { SceneRenderer } from './production'
 
 const PARTITION = 'studio-render'
@@ -89,23 +89,23 @@ const mark = (p: Page, box: number[] | null | undefined) =>
 
 export function electronSceneRenderer(): SceneRenderer {
   return {
-    async render(url, out, { tools, size, isStale, onProgress }) {
+    async render(url, out, { tools, size, fps, isStale, onProgress }) {
       const p = await open(url, size)
       const tmp = out + '.part.mp4'
       try {
         const own = (await p.win.webContents.executeJavaScript('({ w: window.__studio.w, h: window.__studio.h })', true)) as { w?: number; h?: number }
         if (own.w && own.h && (own.w !== size.w || own.h !== size.h)) return { size: { w: own.w, h: own.h } }
         const dur = Number(await p.win.webContents.executeJavaScript('window.__studio.dur', true))
-        const frames = Math.round(dur * FPS)
+        const frames = Math.round(dur * fps)
         if (!(frames > 0)) throw new Error('the scene reports no duration')
-        const enc = encoder(tools, tmp, previewSize(size))
+        const enc = encoder(tools, tmp, previewSize(size), fps)
         for (let i = 0; i < frames; i++) {
           if (isStale() || p.win.isDestroyed()) {
             await enc.abort()
             rmSync(tmp, { force: true })
             return { stale: true }
           }
-          await seek(p, i / FPS)
+          await seek(p, i / fps)
           const img = await within(p.win.webContents.capturePage(), SEEK_MS, 'the scene page stopped drawing')
           await enc.frame(img.toJPEG(88))
           if (i % 30 === 0) onProgress(i / frames)
