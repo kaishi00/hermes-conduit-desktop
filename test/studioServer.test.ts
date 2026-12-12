@@ -324,6 +324,33 @@ describe('clip scenes', () => {
     expect(sc.renders.some((r: any) => r.hash === held)).toBe(true)
   }, 40_000)
 
+  it.skipIf(!hasFfmpeg)('names the sounds a range of the sound lane covers, placed as the Cut plays them', async () => {
+    const folder = tmp()
+    const { p } = production(folder, { tools: true })
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=black:s=320x180:r=30', '-t', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(folder, 'a.mp4')])
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=320x180:r=30', '-t', '1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(folder, 'b.mp4')])
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=f=440:d=0.5', '-y', join(folder, 'door.wav')])
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'anoisesrc=d=3:a=0.05', '-y', join(folder, 'room.wav')])
+    p.setPlan({ page: null, scenes: [{ id: 'a', file: 'a.mp4' }, { id: 'b', file: 'b.mp4' }], music: null, audio: [{ id: 'room', file: 'room.wav' }, { id: 'door', file: 'door.wav', scene: 'b', at: 0.2 }] })
+    for (let i = 0; i < 300 && !(p.view('', null).cuts.working?.items.length === 2 && p.view('', null).cuts.working?.file); i++) await new Promise(r => setTimeout(r, 100))
+    await p.probeSources()
+    const w = p.view('', null).cuts.working!
+    const b0 = w.starts![1]
+    // a range late in shot b: the room tone has ended (3 s into a 3 s Cut), the door plays from b's start + 0.2 s
+    const at = b0 + 9
+    const ch = await p.addChange({ where: 'cut', cut: 'working', cutKey: w.key, range: [at, at + 3], track: 'sound', kind: 'change', text: 'softer door' })
+    expect(ch.track).toBe('sound')
+    expect(ch.sounds).toEqual([
+      { id: 'room', file: 'room.wav', from_s: 0, to_s: 3 },
+      { id: 'door', file: 'door.wav', from_s: +((b0 + 6) / 30).toFixed(3), to_s: +((b0 + 21) / 30).toFixed(3) }
+    ])
+    expect(describeAnchor(ch)).toContain('the sounds room, door at')
+    const a = p.join({ kind: 'mcp', name: 'Tester' })
+    await p.addChange({ where: 'cut', cut: 'working', cutKey: w.key, range: [0, 3], track: 'sound', kind: 'change', text: 'quieter room', now: true, to: a.id })
+    const n = p.openNotes(a.id).notes[0] as Record<string, any>
+    expect(n.sounds).toEqual([{ id: 'room', file: 'room.wav', from_s: 0, to_s: 3 }])
+  }, 40_000)
+
   it.skipIf(!hasFfmpeg)('anchors a mark, a join and a whole-film note to the Working Cut the window shows, and draws the mark on its frame', async () => {
     const folder = tmp()
     const { p } = production(folder, { tools: true })

@@ -145,7 +145,7 @@ export const STUDIO_TOOLS = [
   {
     name: 'studio_notes',
     description:
-      "Get the person's open changes for you, oldest first, plus what they pinned (keep: never undo these). Notes that share a batch were decided together: read them all and work out how they affect each other before changing anything. Each has the exact time and frame, the text, the scene ranges or music range it covers, the object pointed at (a CSS selector, with the times the timeline moves it), a pixel region, or what they marked on the frame (marked_px: a point, a circle, a drawn line or a region, in that frame's pixels), a join between two shots, or the whole film, and the picture of that frame (inline, a region outlined in red, a mark drawn in gold).",
+      "Get the person's open changes for you, oldest first, plus what they pinned (keep: never undo these). Notes that share a batch were decided together: read them all and work out how they affect each other before changing anything. Each has the exact time and frame, the text, the scene ranges or music range it covers (or the sounds under the Cut a range of the sound lane covers: sounds, by id or file), the object pointed at (a CSS selector, with the times the timeline moves it), a pixel region, or what they marked on the frame (marked_px: a point, a circle, a drawn line or a region, in that frame's pixels), a join between two shots, or the whole film, and the picture of that frame (inline, a region outlined in red, a mark drawn in gold).",
     inputSchema: { type: 'object', properties: {} }
   },
   {
