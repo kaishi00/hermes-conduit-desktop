@@ -54,15 +54,17 @@ import {
   type SceneState,
   type Segment,
   type Render,
+  slotVersion,
   type ShelfItem,
   type SourceInfo,
   type StudioView,
-  type Track
+  type Track,
+  type ProductionGlance
 } from '../../shared/studio'
 import { compose, frameMap } from './compose'
 import { EditError, applySet, planSound, sceneOps, type FileOf } from './edits'
 import { BEAT_SR, findBeats, nearest, type Beats } from './beats'
-import { assemble, clipFrames, conform, contactSheet, decodeMono, drawOver, filmstrip, frameOf, layout, musicStamp, peaks, probeFrames, probeRate, probeSeconds, type Mix, type SoundClip, type Tools } from './media'
+import { assemble, clipFrames, conform, contactSheet, decodeMono, drawOver, filmstrip, frameOf, layout, musicStamp, peaks, poster, probeFrames, probeRate, probeSeconds, type Mix, type SoundClip, type Tools } from './media'
 import { cleanRender, commandKey, commandLine, fill, logTail, renderHash, rendersRange, runCommand, type Run, type Vars } from './commands'
 import { AUDIO_FILE as SOURCE_AUDIO, FOLDS_CASE, VIDEO_FILE, absOf, hasTranscript, listSources, planPath, readCopies, readTranscript, samePath, writeCopies, writeTranscript } from './sources'
 /** The most of a file the beat finder reads at once (seconds): a song whole, a long clip in stretches. */
@@ -110,6 +112,52 @@ interface State {
   log: { t: number; m: string }[]
 }
 
+/** Home's picture of a production, in its `.conduit-studio`. */
+export const POSTER = 'poster.jpg'
+
+const glances = new Map<string, { m: number; g: Omit<ProductionGlance, 'poster'> }>()
+
+/** Drops what Home remembered of a production taken off its list. */
+export const forgetGlance = (folder: string): boolean => glances.delete(folder)
+
+/**
+ * What Home says about a production without opening it: read from its saved state (again only once the file
+ * changes), so a list of 50 stays cheap. Null for a folder Studio hasn't saved in.
+ */
+export function glanceOf(folder: string): ProductionGlance | null {
+  const data = join(folder, DATA_DIR)
+  const at = (f: string) => {
+    try {
+      return statSync(join(data, f)).mtimeMs
+    } catch {
+      return null
+    }
+  }
+  const m = at('state.json')
+  if (m === null) return null
+  const pic = at(POSTER)
+  const had = glances.get(folder)
+  if (had?.m === m) return { ...had.g, poster: pic }
+  try {
+    const s = JSON.parse(readFileSync(join(data, 'state.json'), 'utf8')) as Partial<State>
+    const w = s.cuts?.working
+    const items = w?.items ?? []
+    const g = {
+      title: typeof s.title === 'string' ? s.title : basename(folder),
+      shots: items.length + (w?.missing?.length ?? 0),
+      approved: items.filter(i => !!i.hash && s.scenes?.[i.id]?.approved === i.hash).length,
+      seconds: w?.frames ? w.frames / (w.fps ?? STUDIO_FPS) : 0,
+      drafts: (s.changes ?? []).filter(c => c.status === 'draft').length,
+      passes: (s.passes ?? []).length,
+      edited: m
+    }
+    glances.set(folder, { m, g })
+    return { ...g, poster: pic }
+  } catch {
+    return null
+  }
+}
+
 /** An agent counts as working this long after its last call. */
 const WORKING_MS = 8000
 const IGNORED_DIR = /^(node_modules|dist|out|renders?|\.git|\.vite|\.conduit-studio|\.next|\.cache)$/
@@ -124,6 +172,8 @@ const SHOT = /\.(mp4|mov|m4v|webm|mkv|avi|png|jpe?g|webp|bmp|tiff?)$/i
 const SOUND = /\.(mp3|wav|m4a|aac|ogg|flac|mp4|mov|m4v|webm|mkv|avi)$/i
 /** The most scenes a plan holds. */
 export const MAX_SCENES = 400
+/** The Board's idea: the film in a sentence or two. */
+export const MAX_IDEA = 600
 const AUDIO_FILE = /\.(mp3|wav|m4a|aac|ogg|flac)$/i
 
 export interface ProductionDeps {
@@ -642,6 +692,12 @@ export class Production extends EventEmitter {
    * Makes the filmstrip of every render that has none, one at a time beside the renders (renders from before
    * filmstrips existed, and each new one): the shot strips draw their stills from it.
    */
+  /** A file's length as read, while the file is still the one read (null while unread or replaced since). */
+  private secondsOf(abs: string): number | null {
+    const l = this.lengths.get(abs)
+    return l && l.s > 0 && l.stamp === this.stampOf(abs) ? l.s : null
+  }
+
   stripRenders(): Promise<void> {
     if (this.stripping) {
       this.stripAgain = true
@@ -689,10 +745,7 @@ export class Production extends EventEmitter {
       plan: this.plan(),
       shelf: this.s.shelf,
       folderFiles: this.media,
-      seconds: abs => {
-        const l = this.lengths.get(abs)
-        return l && l.s > 0 && l.stamp === this.stampOf(abs) ? l.s : null
-      },
+      seconds: abs => this.secondsOf(abs),
       lengthUnknown: abs => {
         if (!this.deps.tools()) return true
         const l = this.lengths.get(abs)
@@ -902,9 +955,21 @@ export class Production extends EventEmitter {
   }
 
   /** The Board as an agent reads it: each beat with how far its scene got. */
-  boardView(): { beats: object[] } {
+  /** The film in a sentence or two, as an agent put it on the Board: what happens, its look, its length. */
+  idea(): string {
+    try {
+      const j = JSON.parse(readFileSync(join(this.data, 'board.json'), 'utf8')) as { idea?: unknown }
+      return typeof j.idea === 'string' ? j.idea.trim().slice(0, MAX_IDEA) : ''
+    } catch {
+      return ''
+    }
+  }
+
+  boardView(): { idea?: string; beats: object[] } {
     const plan = this.plan()
+    const idea = this.idea()
     return {
+      ...(idea ? { idea } : {}),
       beats: this.board().map(b => {
         const sc = b.scene ? this.s.scenes[b.scene] : undefined
         const inPlan = !!b.scene && plan.scenes.some(x => x.id === b.scene)
@@ -914,16 +979,22 @@ export class Production extends EventEmitter {
     }
   }
 
-  /** An agent lays out the Board (the whole list, in order). Refs name shelf slots; a beat's scene names a plan scene. */
-  setBoardFrom(beats: unknown, by: string): { beats: object[] } {
-    const { beats: next, problem } = cleanBeats(beats, by)
+  /**
+   * An agent lays out the Board (the whole list, in order), or says the idea, or both; what it leaves out stays.
+   * Refs name shelf slots; a beat's scene names a plan scene.
+   */
+  setBoardFrom(beats: unknown, by: string, idea?: unknown): { idea?: string; beats: object[] } {
+    if (idea !== undefined && idea !== null && typeof idea !== 'string') throw new Error('idea is the film in a sentence or two, as text')
+    const said = typeof idea === 'string' ? idea.trim() : idea === null ? '' : this.idea()
+    if (said.length > MAX_IDEA) throw new Error(`idea is at most ${MAX_IDEA} characters`)
+    const { beats: next, problem } = beats === undefined ? { beats: this.board(), problem: null } : cleanBeats(beats, by)
     if (problem) throw new Error(problem)
     const slots = new Set(this.s.shelf.map(x => x.slot))
     const unknown = [...new Set(next.flatMap(b => b.refs ?? []).filter(r => !slots.has(r)))]
     if (unknown.length) throw new Error(`no shelf slot named ${unknown.map(x => `“${x}”`).join(', ')}: publish it first, or leave it out of refs`)
     mkdirSync(this.data, { recursive: true })
-    writeFileSync(join(this.data, 'board.json'), JSON.stringify({ beats: next }, null, 1))
-    this.log(`${by} laid out the Board (${next.length} beat${next.length === 1 ? '' : 's'})`)
+    writeFileSync(join(this.data, 'board.json'), JSON.stringify({ ...(said ? { idea: said } : {}), beats: next }, null, 1))
+    this.log(beats === undefined ? `${by} said the idea on the Board` : `${by} laid out the Board (${next.length} beat${next.length === 1 ? '' : 's'})`)
     this.push()
     return this.boardView()
   }
@@ -1806,8 +1877,30 @@ export class Production extends EventEmitter {
       at: prev?.key === a.key ? prev.at : this.now()
     }
     if (!a.reused) this.log(`${kind === 'working' ? 'Working' : 'Approved'} Cut assembled in ${((this.now() - t0) / 1000).toFixed(1)} s (${a.reencoded} of ${a.parts} pieces re-encoded)`)
+    if (kind === 'working' && (prev?.key !== a.key || !existsSync(join(this.data, POSTER)))) this.writePoster(tools, a.file, a.starts, a.frames, fps)
     this.tidy()
     this.push()
+  }
+
+  /** Home's picture of the film: the middle of its first shot, made after the Working Cut changes (one at a time; the newest asked wins). */
+  private posterRun: Promise<void> | null = null
+  private posterNext: (() => Promise<void>) | null = null
+  private writePoster(tools: Tools, file: string, starts: number[], frames: number, fps: number): void {
+    const end = starts.length > 1 ? starts[1] : frames
+    const frame = Math.max(0, Math.min(frames - 1, Math.floor(((starts[0] ?? 0) + end) / 2)))
+    this.posterNext = () => poster(tools, file, frame, join(this.data, POSTER), fps).then(
+      () => void this.emit('change'),
+      () => undefined
+    )
+    if (this.posterRun) return
+    this.posterRun = (async () => {
+      while (this.posterNext && !this.closed) {
+        const next = this.posterNext
+        this.posterNext = null
+        await next()
+      }
+      this.posterRun = null
+    })()
   }
 
   /** The Cut file the Studio window plays, which tidy leaves while it is held there (a newer one only offers itself). */
@@ -2164,8 +2257,7 @@ export class Production extends EventEmitter {
       if (f1 > f0) ch.frame2 = await this.cutFrame(c, f1, ch.id + 'b')
       if (ch.track === 'sound') {
         // the sounds the range covers, placed as this Cut plays them
-        const lengths = (file: string) => this.lengths.get(absOf(this.folder, file))?.s || null
-        const hit = soundsIn(this.plan(), c, lengths).filter(x => x.to > f0 && x.from <= f1)
+        const hit = soundsIn(this.plan(), c, file => this.secondsOf(absOf(this.folder, file))).filter(x => x.to > f0 && x.from <= f1)
         if (hit.length) ch.sounds = hit.map(x => ({ ...(x.id ? { id: x.id } : {}), file: x.file, from_s: +(x.from / fps).toFixed(3), to_s: +(x.to / fps).toFixed(3) }))
       }
       if (ch.track === 'music') {
@@ -2204,7 +2296,7 @@ export class Production extends EventEmitter {
         if (shot) ch.frame = this.keepFrame(shot, '.jpg')
       }
       if (!ch.frame) {
-        const ref = beat.refs?.map(slot => this.s.shelf.filter(x => x.slot === slot).at(-1)).find(x => x && PICTURE.test(x.file))
+        const ref = beat.refs?.map(slot => slotVersion(this.s.shelf.filter(x => x.slot === slot))).find(x => x && PICTURE.test(x.file))
         if (ref) ch.frame = ref.file
       }
     } else if (b.where === 'shelf') {
@@ -2367,7 +2459,7 @@ export class Production extends EventEmitter {
 
   pickAsset(slot: string, version?: number): ShelfItem | undefined {
     const all = this.s.shelf.filter(e => e.slot === slot || e.title === slot)
-    return version ? all.find(e => e.version === version) : (all.find(e => e.approved) ?? [...all].sort((a, b) => b.version - a.version)[0])
+    return version ? all.find(e => e.version === version) : slotVersion(all)
   }
 
   // ---- agents
@@ -2642,6 +2734,7 @@ export class Production extends EventEmitter {
       shelf: this.s.shelf,
       sources: this.sources(),
       board: this.board(),
+      idea: this.idea(),
       agents: Object.values(this.s.agents).map(full => {
         // reachability needs the inbox key; the view never carries it
         const c = this.deps.reach.capabilities(full)

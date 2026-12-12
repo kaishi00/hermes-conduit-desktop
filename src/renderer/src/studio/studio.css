@@ -613,55 +613,296 @@ button.ghost.pressed {
   justify-self: start;
 }
 
-/* Home: a card per production */
-.prods {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 10px;
+/* Home: the production last worked on, large; the ways to start; a card per production with a still from its film */
+.home main {
+  padding: 22px clamp(18px, 3vw, 44px) 32px;
 }
-.prod {
+.h-name {
   display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 12px;
-  border-radius: 12px;
-  background: var(--glass);
-  border: 1px solid var(--glass-line);
-  cursor: pointer;
+  flex-direction: column;
+  line-height: 1.25;
+  /* lines up with the page below */
+  padding-left: calc(clamp(18px, 3vw, 44px) - 10px);
 }
-.prod:hover {
-  background: var(--surface-hover);
+.h-name .dim {
+  font-size: 12px;
 }
-.prod.missing {
-  opacity: 0.6;
-  cursor: default;
+.home header .on {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
-.prod .tile {
-  flex: none;
-  width: 44px;
-  height: 44px;
-  border-radius: 10px;
+.h-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(320px, 1fr);
+  gap: clamp(18px, 2vw, 28px);
+  align-items: stretch;
+}
+.h-top.alone {
+  grid-template-columns: minmax(0, 640px);
+}
+.h-hero {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  max-height: 62vh;
+  border-radius: 16px;
+  overflow: hidden;
+  background: var(--screen);
+  border: 1px solid var(--hair-2);
+}
+.h-hero-pic,
+.h-pic {
+  position: absolute;
+  inset: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 19px;
-  font-weight: 600;
-  color: var(--accent-ink);
-  background: var(--accent-fill);
+  background: radial-gradient(120% 90% at 30% 20%, var(--raised-2), var(--screen));
 }
-.prod .words {
+.h-hero-pic img,
+.h-pic img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.h-letter {
+  font-size: clamp(40px, 6vw, 96px);
+  font-weight: 650;
+  color: var(--ink-4);
+}
+.h-hero-words {
+  position: absolute;
+  inset: auto 0 0 0;
+  padding: clamp(16px, 2vw, 26px);
+  padding-top: 90px;
+  background: linear-gradient(to top, rgba(6, 6, 7, 0.92), rgba(6, 6, 7, 0.6) 55%, transparent);
+}
+.h-hero h1 {
+  margin: 8px 0 12px;
+  font-size: clamp(26px, 2.6vw, 40px);
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.h-chips {
   display: flex;
-  flex-direction: column;
-  gap: 1px;
+  flex-wrap: wrap;
+  gap: 6px;
 }
-.prod .words b,
-.prod .path {
+.h-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  background: rgba(10, 10, 12, 0.72);
+  border: 1px solid var(--hair-2);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.home main {
-  max-width: 980px;
+.h-chip.aura {
+  color: var(--blue-text);
+  border-color: var(--blue-line);
+}
+.h-chip.aura i {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--blue);
+  box-shadow: 0 0 8px var(--blue);
+}
+.h-chip.gold {
+  color: var(--gold-text);
+  border-color: var(--gold-line);
+}
+.h-go {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+.h-continue {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 18px;
+  border-radius: 999px;
+  border: 0;
+  font-weight: 600;
+  font-size: 14.5px;
+  background: var(--gold);
+  color: var(--gold-ink);
+}
+.h-continue:hover {
+  filter: brightness(1.08);
+}
+.h-go .h-meta {
+  color: var(--ink-2);
+  font-size: 13.5px;
+}
+.h-start {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.h-start h2 {
+  margin: 4px 0 0;
+  font-size: clamp(22px, 1.8vw, 28px);
+}
+.h-start > p {
+  margin: 0 0 6px;
+  line-height: 1.5;
+}
+.h-way {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  text-align: left;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--raised);
+  border: 1px solid var(--hair-2);
+  color: var(--ink);
+  transition: background var(--hover-time), border-color var(--hover-time);
+}
+.h-way:hover {
+  background: var(--raised-2);
+  border-color: var(--gold-line);
+}
+.h-way > span:last-child {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  line-height: 1.45;
+}
+.h-ic {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--raised-2);
+  color: var(--ink-2);
+}
+.h-list {
+  margin-top: clamp(22px, 3vw, 38px);
+}
+.h-head {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 12px;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.h-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 18px;
+}
+.h-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  cursor: pointer;
+  border-radius: 12px;
+  outline-offset: 3px;
+}
+.h-card .h-pic {
+  position: relative;
+  inset: auto;
+  aspect-ratio: 16 / 9;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--hair-2);
+  margin-bottom: 6px;
+  transition: border-color var(--hover-time);
+}
+.h-card:hover .h-pic {
+  border-color: var(--gold-line);
+}
+.h-card .h-letter {
+  font-size: 44px;
+}
+.h-card.missing {
+  cursor: default;
+  opacity: 0.55;
+}
+.h-words {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.h-words b {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.h-meta {
+  font-size: 12.5px;
+}
+.h-tag {
+  flex: none;
+  font-size: 11.5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--raised-2);
+  color: var(--ink-2);
+}
+.h-tag.done {
+  background: var(--gold-soft);
+  color: var(--gold-text);
+}
+.h-tag.aura {
+  background: var(--blue-soft);
+  color: var(--blue-text);
+}
+.h-forget {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  opacity: 0;
+  background: rgba(10, 10, 12, 0.75);
+  transition: opacity var(--hover-time);
+}
+.h-card:hover .h-forget,
+.h-forget:focus-visible {
+  opacity: 1;
+}
+@media (max-width: 1100px) {
+  .h-top {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .h-hero {
+    max-height: 52vh;
+  }
+}
+@media (min-width: 1800px) {
+  .h-top {
+    grid-template-columns: minmax(0, 1.4fr) minmax(440px, 1fr);
+  }
+  .h-hero {
+    max-height: 56vh;
+  }
+  .h-grid {
+    grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  }
+}
+/* on a very wide screen the page keeps a width you can read across, centred */
+.home main > * {
+  max-width: 2200px;
+  margin-inline: auto;
 }
 .tabs {
   display: flex;
@@ -1702,96 +1943,314 @@ button.link-inline {
 }
 
 /* The Board (Board.tsx): the beats in order, a card each. */
+/* the Board: the idea and who's on what beside the film, beat by beat; the shelf under it */
 .board {
-  flex: 1;
+  gap: 14px;
+}
+.b-main {
+  display: flex;
+  gap: 28px;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+.b-side {
+  flex: 0 0 300px;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  min-width: 0;
+}
+.b-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.b-block p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.b-cap {
+  font-size: 12.5px;
+  color: var(--ink-3);
+}
+.b-idea {
+  font-size: 19px !important;
+  line-height: 1.35 !important;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+.b-meter {
+  display: grid;
+  grid-template-columns: 76px 1fr auto;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+.b-meter i {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.b-meter i b {
+  display: block;
+  height: 100%;
+  background: var(--gold);
+  border-radius: 2px;
+}
+.b-meter.aura i b {
+  background: var(--blue);
+  box-shadow: 0 0 8px var(--blue);
+}
+.b-agent {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.b-agent .face {
+  flex: none;
+}
+.b-who {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-size: 12.5px;
+}
+.b-who b {
+  font-size: 13.5px;
+  font-weight: 500;
+}
+.b-who span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.aura-text {
+  color: var(--blue-text);
+}
+.b-film {
+  flex: 1 1 0;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  gap: 10px;
+  min-height: 0;
 }
-.board.empty {
-  padding: 40px 24px;
-  text-align: center;
+.b-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 12.5px;
 }
-.board .beats {
-  flex: 1;
-  overflow: auto;
-  padding: 14px;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 12px;
-  align-content: start;
+.b-nobeats {
+  margin: 0;
+  font-size: 12.5px;
 }
-.board .beat {
+.b-rows {
   display: flex;
   flex-direction: column;
-  align-items: stretch;
-  text-align: left;
-  padding: 0;
-  border-radius: 10px;
-  border: 1px solid var(--line);
-  background: var(--glass);
-  overflow: hidden;
+  gap: 8px;
+  overflow: auto;
+  min-height: 0;
+  padding-right: 4px;
+}
+.b-row {
+  display: grid;
+  grid-template-columns: minmax(150px, 190px) 1fr auto;
+  align-items: center;
+  gap: 16px;
+  padding: 8px 18px 8px 14px;
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow: 0 0 0 1px var(--hair);
+}
+.b-row.on {
+  box-shadow: 0 0 0 1.5px var(--gold-line);
+}
+.b-words {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  cursor: default;
+}
+.b-words[role='button'] {
   cursor: pointer;
 }
-.board .beat.on {
-  outline: 2px solid var(--accent);
+.b-words b {
+  font-size: 14.5px;
+  font-weight: 600;
 }
-.board .beat .still {
-  aspect-ratio: 16 / 9;
-  background: #000;
-  display: grid;
-  place-items: center;
+.b-words span {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ink-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
-.board .beat .still video,
-.board .beat .still img {
+.b-shots {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--hair-2) transparent;
+  padding: 2px;
+}
+.b-shots.many .b-shot {
+  width: 128px;
+  height: 72px;
+}
+.b-shot {
+  position: relative;
+  width: 176px;
+  height: 99px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--hair-2);
+  flex: none;
+}
+.b-shot:hover:not(:disabled) {
+  background: var(--surface);
+  box-shadow: 0 0 0 1.5px var(--ink-3);
+}
+.b-shot .film {
+  position: absolute;
+  inset: 0;
+}
+.b-shot .film .still {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background-repeat: no-repeat;
+}
+.b-shot.working {
+  box-shadow: 0 0 0 2px var(--blue), 0 0 18px color-mix(in srgb, var(--blue) 45%, transparent);
+}
+.b-shot.behind .film {
+  opacity: 0.5;
+}
+.b-n {
+  position: absolute;
+  left: 7px;
+  top: 5px;
+  z-index: 2;
+  font-size: 12px;
+  font-weight: 600;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+}
+.b-shot .badge {
+  left: 6px;
+  bottom: 6px;
+}
+.b-shot.planned {
+  display: flex;
+  align-items: flex-end;
+  border: 1px dashed var(--hair-2);
+  box-shadow: none;
+  background: transparent;
+}
+.b-shot.planned img {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
+  opacity: 0.35;
 }
-.board .beat .still .n {
-  color: var(--text-3);
-  font-size: 22px;
+.b-plan {
+  position: relative;
+  padding: 6px 8px;
+  font-size: 11.5px;
+  color: var(--ink-3);
 }
-.board .beat .words {
-  width: 100%;
-  box-sizing: border-box;
-  padding: 8px 10px 10px;
+.b-when {
+  font-size: 13px;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  text-align: right;
+}
+.b-shelf {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 8px;
+  flex: none;
 }
-.board .beat .beat-what {
-  color: var(--text-2);
+.b-shelf-row {
+  display: flex;
+  gap: 14px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+.b-asset {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 150px;
+  flex: none;
   font-size: 12px;
 }
-.board .beat .state {
-  font-size: 11px;
-  color: var(--text-3);
+.b-asset b {
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.board .beat .state.approved {
-  color: #5fb47a;
+.b-thumb {
+  display: block;
+  height: 84px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--hair);
 }
-.board .beat .state.error {
-  color: #e05d5d;
-}
-.board .beat .refs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-.board .beat .refs img {
-  width: 36px;
-  height: 36px;
+.b-thumb img,
+.b-thumb video {
+  width: 100%;
+  height: 100%;
   object-fit: cover;
-  border-radius: 4px;
+  display: block;
 }
-.board .beat b,
-.board .beat .beat-what,
-.board .beat .state {
-  white-space: normal;
-  overflow: visible;
-  text-overflow: clip;
+.b-sound {
+  display: flex;
+  height: 100%;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--gold-text);
+  border: 1px dashed var(--gold-line);
+  border-radius: 8px;
+  font-size: 12.5px;
+  padding: 0 8px;
+  text-align: center;
+}
+/* a narrow window: the idea and who's on what go above the film */
+.board {
+  container-type: inline-size;
+}
+@container (max-width: 980px) {
+  .b-main {
+    flex-direction: column;
+    gap: 16px;
+  }
+  .b-side {
+    flex: none;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 18px 28px;
+  }
+  .b-side .b-block {
+    flex: 1 1 240px;
+  }
 }
 
 /* a render command waiting for the person's OK: the whole command line, then the two answers */
@@ -2737,4 +3196,7 @@ button.gold-soft:hover:not(:disabled) {
 }
 .diff.removed .tc {
   color: var(--problem);
+}
+.home .tip {
+  margin-bottom: 18px;
 }

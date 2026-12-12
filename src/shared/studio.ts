@@ -447,6 +447,10 @@ export interface ShelfItem {
   bytes: number
 }
 
+/** The version of a shelf slot that stands for it: the approved one, else the newest. */
+export const slotVersion = (all: ShelfItem[]): ShelfItem | undefined =>
+  all.find(e => e.approved) ?? all.reduce<ShelfItem | undefined>((b, e) => (!b || e.version > b.version ? e : b), undefined)
+
 export type AgentKind = 'claude-code' | 'hermes' | 'mcp' | 'codex'
 
 export interface Agent {
@@ -539,6 +543,8 @@ export interface StudioView {
   shelf: ShelfItem[]
   sources: SourceInfo[]
   board: Beat[]
+  /** The film in a sentence or two, as an agent put it on the Board ('' when none). */
+  idea: string
   agents: AgentView[]
   log: { t: number; m: string }[]
   queue: string[]
@@ -556,6 +562,31 @@ export interface ProductionEntry {
   title: string
   folder: string
   opened: number
+}
+
+/** What Home shows of a production, read from its saved state. */
+export interface ProductionGlance {
+  title: string
+  /** Shots in the Working Cut (rendered or not), and how many of them have their current render approved. */
+  shots: number
+  approved: number
+  seconds: number
+  /** Changes written and not sent yet. */
+  drafts: number
+  passes: number
+  /** When Studio last saved it, and when its poster was made (null: none yet). */
+  edited: number
+  poster: number | null
+}
+
+/** A production on Home: the list's entry, what it holds, and (while it is open) what is happening in it now. */
+export interface ProductionCard extends ProductionEntry {
+  open: boolean
+  missing: boolean
+  glance: ProductionGlance | null
+  /** Open productions only: what Studio is rendering, and the agents working now. */
+  rendering?: { id: string; progress: number } | null
+  working?: { id: string; name: string; doing?: string }[]
 }
 
 /** Seconds as the Studio shows them, for a frame at `fps`. */

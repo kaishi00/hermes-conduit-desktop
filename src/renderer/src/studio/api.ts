@@ -1,5 +1,5 @@
 /** What the Studio window's preload offers (src/preload/studio.ts), and small helpers its parts share. */
-import type { ChangeKind, CutState, FrameMark, Pass, Plan, ProductionEntry, StudioView, Track } from '@shared/studio'
+import type { ChangeKind, CutState, FrameMark, Pass, Plan, ProductionCard, StudioView, Track } from '@shared/studio'
 
 export type Act =
   | { op: 'configure'; title?: string; sceneUrl?: string }
@@ -30,7 +30,9 @@ export type Act =
   | { op: 'codex-stop' }
 
 export interface StudioHost {
-  list(): Promise<(ProductionEntry & { open: boolean; missing: boolean })[]>
+  list(): Promise<ProductionCard[]>
+  /** A production's poster as a data address, or null before its first Working Cut. */
+  poster(id: string): Promise<string | null>
   openFolder(): Promise<string | null>
   open(id: string): Promise<string | null>
   forget(id: string): Promise<void>
