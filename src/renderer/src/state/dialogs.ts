@@ -132,7 +132,11 @@ export function cancelFrontDialog(): boolean {
   return true
 }
 
-/** Cancels every open dialog (tests, a window that's closing). */
+/**
+ * Cancels every open dialog, questions and notices alike: the Shell's page ending (useDialogsEndWithPage), a window
+ * that's closing, tests. A question a gone page would ask only after an await asks through usePageDialogs, so it
+ * isn't asked at all.
+ */
 export function dismissAllDialogs() {
   for (const dialog of [...queue]) {
     if (dialog.kind === 'ask') dialog.settle(false)

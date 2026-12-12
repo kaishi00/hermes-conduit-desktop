@@ -16,7 +16,7 @@ import {
   type SetupChoice,
   type SetupResult
 } from '../state/roomSetup'
-import { ask } from '../state/dialogs'
+import { usePageDialogs } from '../state/dialogs'
 
 interface Outcome {
   text: string
@@ -32,6 +32,8 @@ interface Outcome {
  * API server until it runs or says why not.
  */
 export function RoomSetupSection({ host, profile, profileName, conduitProfile }: { host: string; profile: string; profileName: string; conduitProfile: boolean }) {
+  // The restart question comes after Hermes answers: a section gone by then (a dashboard switch) asks nothing (issue 1646).
+  const { ask } = usePageDialogs()
   const client = useRef(roomSetupClient((method, path, body, timeoutMs) => gateway.http(method, path, body, timeoutMs), conduitProfile))
   client.current = roomSetupClient((method, path, body, timeoutMs) => gateway.http(method, path, body, timeoutMs), conduitProfile)
   const key = `${host}|${profile}`

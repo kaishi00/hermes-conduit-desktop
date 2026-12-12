@@ -7,8 +7,8 @@
  */
 import { StrictMode, act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
-import { describe, expect, it } from 'vitest'
-import { ask, askText, dismissAllDialogs, useDialogsEndWithPage } from '../src/renderer/src/state/dialogs'
+import { afterEach, describe, expect, it } from 'vitest'
+import { ask, askText, dismissAllDialogs, useDialogsEndWithPage, usePageDialogs } from '../src/renderer/src/state/dialogs'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -17,19 +17,38 @@ function Page() {
   return null
 }
 
+let pageAsk: ((message: string) => Promise<boolean>) | null = null
+
+/** A page component inside the Shell, asking through its own lifetime. */
+function Asker() {
+  pageAsk = usePageDialogs().ask
+  return null
+}
+
 function mount() {
   const container = document.createElement('div')
   document.body.append(container)
   const root = createRoot(container)
   // StrictMode as the app runs: its development double mount must not cancel a question asked after it.
-  act(() => root.render(createElement(StrictMode, null, createElement(Page))))
-  return { unmount: () => act(() => root.unmount()) }
+  act(() => root.render(createElement(StrictMode, null, createElement(Page), createElement(Asker))))
+  return {
+    unmount: () => {
+      act(() => root.unmount())
+      container.remove()
+    }
+  }
 }
+
+afterEach(() => {
+  dismissAllDialogs()
+  pageAsk = null
+})
 
 describe("the Shell's questions end with it (issue 1646)", () => {
   it('cancels every open question, signalled or not, when the page goes', async () => {
     const page = mount()
-    const answers = Promise.all([ask('Discard changes?', { destructive: true }), askText('Rename', 'notes.md')])
+    const signal = new AbortController().signal
+    const answers = Promise.all([ask('Discard changes?', { destructive: true }), askText('Rename', 'notes.md', { signal })])
     page.unmount()
     expect(await answers).toEqual([false, null])
   })
@@ -48,5 +67,21 @@ describe("the Shell's questions end with it (issue 1646)", () => {
     dismissAllDialogs()
     expect(await answer).toBe(false)
     page.unmount()
+  })
+
+  it("doesn't ask a gone page's question that comes after an await", async () => {
+    const page = mount()
+    const stale = pageAsk!
+    page.unmount()
+    // Hermes answers after the switch: the old page's follow-up question asks nothing on the new one.
+    expect(await stale('Restart the gateway now?')).toBe(false)
+    const next = mount()
+    let settled = false
+    void ask('Delete project?').then(() => (settled = true))
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+    expect(settled).toBe(false)
+    next.unmount()
   })
 })
