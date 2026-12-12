@@ -1,5 +1,5 @@
 /** Pure helpers for the Studio window's layout and its Bring in an agent sheet. */
-import { itemAt, stripTile, type CutItem, type CutState } from '../../../shared/studio'
+import { itemAt, stripTile, type Beat, type CutItem, type CutState } from '../../../shared/studio'
 
 /** Where each item sits on the strip: from its start to the next one's (crossfades overlap, so lengths alone overrun the Cut). */
 export function stripSpans(c: Pick<CutState, 'items'> & Partial<Pick<CutState, 'starts' | 'frames'>>): { from: number; to: number }[] {
@@ -146,4 +146,34 @@ export function cutDifferences(a: Pick<CutState, 'items' | 'starts' | 'fps'>, b:
     out.push({ scene: it.id, frame: j < 0 ? 0 : (a.starts?.[j + 1] ?? a.starts?.[j] ?? 0), kind: 'removed' })
   }
   return out.sort((x, y) => x.frame - y.frame)
+}
+
+/** A row of the Board: a beat and the Working Cut's shots that make it (indexes), or shots without a beat. */
+export interface BoardRow {
+  beat: Beat | null
+  shots: number[]
+}
+
+/**
+ * The Board's rows: each beat with the Working Cut's shots from its scene up to the next beat's (shots before the
+ * first beat with a scene get a row of their own), or, with no beats, the film in rows of `per` shots.
+ */
+export function boardRows(board: Beat[], c: Pick<CutState, 'items'> | undefined, per = 8): BoardRow[] {
+  const items = c?.items ?? []
+  if (!board.length) {
+    const rows: BoardRow[] = []
+    for (let i = 0; i < items.length; i += per) rows.push({ beat: null, shots: items.slice(i, i + per).map((_, k) => i + k) })
+    return rows
+  }
+  // where each beat's scene starts in the film, in film order
+  const at = board.map(b => (b.scene ? items.findIndex(x => x.id === b.scene) : -1))
+  const starts = [...new Set(at.filter(i => i >= 0))].sort((x, y) => x - y)
+  const until = (i: number) => starts.find(s => s > i) ?? items.length
+  const rows: BoardRow[] = []
+  if (starts.length && starts[0] > 0) rows.push({ beat: null, shots: Array.from({ length: starts[0] }, (_, k) => k) })
+  board.forEach((b, k) => {
+    const i = at[k]
+    rows.push({ beat: b, shots: i < 0 ? [] : Array.from({ length: until(i) - i }, (_, n) => i + n) })
+  })
+  return rows
 }

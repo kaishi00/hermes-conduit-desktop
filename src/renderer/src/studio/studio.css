@@ -1702,96 +1702,314 @@ button.link-inline {
 }
 
 /* The Board (Board.tsx): the beats in order, a card each. */
+/* the Board: the idea and who's on what beside the film, beat by beat; the shelf under it */
 .board {
-  flex: 1;
+  gap: 14px;
+}
+.b-main {
+  display: flex;
+  gap: 28px;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+.b-side {
+  flex: 0 0 300px;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  min-width: 0;
+}
+.b-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.b-block p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.b-cap {
+  font-size: 12.5px;
+  color: var(--ink-3);
+}
+.b-idea {
+  font-size: 19px !important;
+  line-height: 1.35 !important;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+.b-meter {
+  display: grid;
+  grid-template-columns: 76px 1fr auto;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+.b-meter i {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.b-meter i b {
+  display: block;
+  height: 100%;
+  background: var(--gold);
+  border-radius: 2px;
+}
+.b-meter.aura i b {
+  background: var(--blue);
+  box-shadow: 0 0 8px var(--blue);
+}
+.b-agent {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.b-agent .face {
+  flex: none;
+}
+.b-who {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-size: 12.5px;
+}
+.b-who b {
+  font-size: 13.5px;
+  font-weight: 500;
+}
+.b-who span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.aura-text {
+  color: var(--blue-text);
+}
+.b-film {
+  flex: 1 1 0;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  gap: 10px;
+  min-height: 0;
 }
-.board.empty {
-  padding: 40px 24px;
-  text-align: center;
+.b-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 12.5px;
 }
-.board .beats {
-  flex: 1;
-  overflow: auto;
-  padding: 14px;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 12px;
-  align-content: start;
+.b-nobeats {
+  margin: 0;
+  font-size: 12.5px;
 }
-.board .beat {
+.b-rows {
   display: flex;
   flex-direction: column;
-  align-items: stretch;
-  text-align: left;
-  padding: 0;
-  border-radius: 10px;
-  border: 1px solid var(--line);
-  background: var(--glass);
-  overflow: hidden;
+  gap: 8px;
+  overflow: auto;
+  min-height: 0;
+  padding-right: 4px;
+}
+.b-row {
+  display: grid;
+  grid-template-columns: minmax(150px, 190px) 1fr auto;
+  align-items: center;
+  gap: 16px;
+  padding: 8px 18px 8px 14px;
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow: 0 0 0 1px var(--hair);
+}
+.b-row.on {
+  box-shadow: 0 0 0 1.5px var(--gold-line);
+}
+.b-words {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  cursor: default;
+}
+.b-words[role='button'] {
   cursor: pointer;
 }
-.board .beat.on {
-  outline: 2px solid var(--accent);
+.b-words b {
+  font-size: 14.5px;
+  font-weight: 600;
 }
-.board .beat .still {
-  aspect-ratio: 16 / 9;
-  background: #000;
-  display: grid;
-  place-items: center;
+.b-words span {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ink-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
-.board .beat .still video,
-.board .beat .still img {
+.b-shots {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--hair-2) transparent;
+  padding: 2px;
+}
+.b-shots.many .b-shot {
+  width: 128px;
+  height: 72px;
+}
+.b-shot {
+  position: relative;
+  width: 176px;
+  height: 99px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--hair-2);
+  flex: none;
+}
+.b-shot:hover:not(:disabled) {
+  background: var(--surface);
+  box-shadow: 0 0 0 1.5px var(--ink-3);
+}
+.b-shot .film {
+  position: absolute;
+  inset: 0;
+}
+.b-shot .film .still {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background-repeat: no-repeat;
+}
+.b-shot.working {
+  box-shadow: 0 0 0 2px var(--blue), 0 0 18px color-mix(in srgb, var(--blue) 45%, transparent);
+}
+.b-shot.behind .film {
+  opacity: 0.5;
+}
+.b-n {
+  position: absolute;
+  left: 7px;
+  top: 5px;
+  z-index: 2;
+  font-size: 12px;
+  font-weight: 600;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+}
+.b-shot .badge {
+  left: 6px;
+  bottom: 6px;
+}
+.b-shot.planned {
+  display: flex;
+  align-items: flex-end;
+  border: 1px dashed var(--hair-2);
+  box-shadow: none;
+  background: transparent;
+}
+.b-shot.planned img {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
+  opacity: 0.35;
 }
-.board .beat .still .n {
-  color: var(--text-3);
-  font-size: 22px;
+.b-plan {
+  position: relative;
+  padding: 6px 8px;
+  font-size: 11.5px;
+  color: var(--ink-3);
 }
-.board .beat .words {
-  width: 100%;
-  box-sizing: border-box;
-  padding: 8px 10px 10px;
+.b-when {
+  font-size: 13px;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  text-align: right;
+}
+.b-shelf {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 8px;
+  flex: none;
 }
-.board .beat .beat-what {
-  color: var(--text-2);
+.b-shelf-row {
+  display: flex;
+  gap: 14px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+.b-asset {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 150px;
+  flex: none;
   font-size: 12px;
 }
-.board .beat .state {
-  font-size: 11px;
-  color: var(--text-3);
+.b-asset b {
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.board .beat .state.approved {
-  color: #5fb47a;
+.b-thumb {
+  display: block;
+  height: 84px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--hair);
 }
-.board .beat .state.error {
-  color: #e05d5d;
-}
-.board .beat .refs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-.board .beat .refs img {
-  width: 36px;
-  height: 36px;
+.b-thumb img,
+.b-thumb video {
+  width: 100%;
+  height: 100%;
   object-fit: cover;
-  border-radius: 4px;
+  display: block;
 }
-.board .beat b,
-.board .beat .beat-what,
-.board .beat .state {
-  white-space: normal;
-  overflow: visible;
-  text-overflow: clip;
+.b-sound {
+  display: flex;
+  height: 100%;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--gold-text);
+  border: 1px dashed var(--gold-line);
+  border-radius: 8px;
+  font-size: 12.5px;
+  padding: 0 8px;
+  text-align: center;
+}
+/* a narrow window: the idea and who's on what go above the film */
+.board {
+  container-type: inline-size;
+}
+@container (max-width: 980px) {
+  .b-main {
+    flex-direction: column;
+    gap: 16px;
+  }
+  .b-side {
+    flex: none;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 18px 28px;
+  }
+  .b-side .b-block {
+    flex: 1 1 240px;
+  }
 }
 
 /* a render command waiting for the person's OK: the whole command line, then the two answers */
