@@ -12,7 +12,7 @@ import {
   DATA_CHANNEL,
   NOTHING_TO_READ,
   NOTHING_TO_SEND,
-  NO_REPLY,
+  turnPrompt,
   GPT_LIVE_UNCONFIRMED,
   reportGptLiveAdmission,
   RECONNECT_GRACE_MS,
@@ -44,7 +44,6 @@ import {
   sendsMemory,
   sendsPersona,
   readBack,
-  replyPrompt,
   requestWords,
   sessionAnswer,
   teachesPhoneReads,
@@ -92,6 +91,8 @@ interface Props {
   turnsDone: number
   /** The chat's newest reply. */
   lastReply: string | null
+  /** Why the request's turn failed, when it gave no reply: the model tells it (hermes-conduit issue 4376). */
+  lastFailure?: string | null
   onEnd: () => void
   /** The mode menu under the call's status, which moves the call to another mode. */
   modeMenu?: ReactNode
@@ -155,6 +156,7 @@ export function GptLiveCall({
   running,
   turnsDone,
   lastReply,
+  lastFailure,
   onEnd,
   modeMenu,
   pictureControls,
@@ -927,12 +929,12 @@ export function GptLiveCall({
       active.current = null
       chatRequest.current = null
       syncWork()
-      append(lastReply?.trim() ? replyPrompt(lastReply) : NO_REPLY, 'speakable', current.id)
+      append(turnPrompt(lastReply, lastFailure), 'speakable', current.id)
       pump()
       return
     }
     // Never started (the chat refused it): let it go, so the call isn't stuck.
-  }, [running, turnsDone, lastReply])
+  }, [running, turnsDone, lastReply, lastFailure])
 
   const toggleMute = () => {
     const next = !muted
