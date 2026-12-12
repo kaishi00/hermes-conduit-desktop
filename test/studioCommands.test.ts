@@ -1,10 +1,11 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { cleanRender, commandKey, commandLine, fill, progressOf, renderHash, runCommand } from '../src/main/studio/commands'
 import { Production, memoryTrust, type AgentReach, type CommandTrust, type SceneRenderer } from '../src/main/studio/production'
+import { fileTrust, folderKey } from '../src/main/studio/trust'
 
 const hasFfmpeg = (() => {
   try {
@@ -14,6 +15,9 @@ const hasFfmpeg = (() => {
     return false
   }
 })()
+
+/** A permission change can't be made on Windows, and not as root, which may read a file whatever its mode. */
+const noChmod = process.platform === 'win32' || (typeof process.getuid === 'function' && process.getuid() === 0)
 
 const dirs: string[] = []
 const alive: Production[] = []
@@ -66,6 +70,62 @@ describe('render blocks', () => {
     expect(progressOf('nothing here')).toBeNull()
   })
 
+  it.skipIf(process.platform === 'win32')('keeps the newest part of a long log, so a failure at its end is in the log', async () => {
+    const d = tmp()
+    const log = join(d, 'long.log')
+    // megabytes of progress lines, then the line that says how it ended
+    const res = await runCommand('sh', ['-c', 'i=1; while [ $i -le 60000 ]; do echo "rendered $i of 60000, painted at some length"; i=$((i+1)); done; echo "Error: the renderer stopped"'], { cwd: d, log, onProgress: () => {} }).done
+    expect(res.ok).toBe(true)
+    const text = readFileSync(log, 'utf8')
+    expect(text.trimEnd().split('\n').at(-1)).toBe('Error: the renderer stopped')
+    expect(text).toContain('[... earlier output dropped]')
+    // where the log was cut it starts a whole line, not the rest of one
+    expect(text.split('\n')[1]).toMatch(/^rendered \d+ of 60000, painted at some length$/)
+    // the tool wrote about 3 MB; the log holds its newest part, not its first megabyte
+    expect(Buffer.byteLength(text)).toBeLessThan(1_400_000)
+  }, 60_000)
+
+  it.skipIf(process.platform === 'win32')('cuts back a log of carriage-return progress lines too', async () => {
+    const d = tmp()
+    const log = join(d, 'cr.log')
+    // FFmpeg's -stats and other progress bars move one line with \r and never end it with \n
+    const res = await runCommand('sh', ['-c', 'i=1; while [ $i -le 60000 ]; do printf "frame %d of 60000, painted at some length\\r" $i; i=$((i+1)); done; printf "Error: the renderer stopped\\n"'], { cwd: d, log, onProgress: () => {} }).done
+    expect(res.ok).toBe(true)
+    const text = readFileSync(log, 'utf8')
+    // the progress is one \r-moved line, and the log still ends with how the run ended
+    expect(text.trimEnd().endsWith('Error: the renderer stopped')).toBe(true)
+    // and the kept part starts at one of its segments, not in the middle of one
+    expect(text.split('\n')[1]).toMatch(/^frame \d+ of 60000, painted at some length/)
+    // a \r line is a line: the log is still cut back, not kept whole for its missing \n
+    expect(Buffer.byteLength(text)).toBeLessThan(1_400_000)
+  }, 60_000)
+
+  it.skipIf(process.platform === 'win32')('cuts back a log with no line break in its newest part, at the window itself', async () => {
+    const d = tmp()
+    const log = join(d, 'oneline.log')
+    // a tool that prints its progress as one line, broken nowhere: the window holds no line break to cut at
+    const res = await runCommand('sh', ['-c', 'i=1; while [ $i -le 60000 ]; do printf "frame %d of 60000, painted at some length " $i; i=$((i+1)); done; printf "\\nError: the renderer stopped\\n"'], { cwd: d, log, onProgress: () => {} }).done
+    expect(res.ok).toBe(true)
+    const text = readFileSync(log, 'utf8')
+    // it starts wherever the window does, and it is still cut back and still ends with how the run ended
+    expect(text.trimEnd().endsWith('Error: the renderer stopped')).toBe(true)
+    // the cut opens on a fragment of the one line, not on the log's first megabyte
+    expect(text.split('\n')[1]).toMatch(/frame \d+ of 60000/)
+    expect(Buffer.byteLength(text)).toBeLessThan(1_400_000)
+  }, 60_000)
+
+  it.skipIf(process.platform === 'win32')('cuts a log of \\r\\n lines after the pair, not between them', async () => {
+    const d = tmp()
+    const log = join(d, 'crlf.log')
+    // a tool that ends its progress lines with \\r\\n: a break in two bytes
+    const res = await runCommand('sh', ['-c', 'i=1; while [ $i -le 60000 ]; do printf "rendered %d of 60000, painted at some length\\r\\n" $i; i=$((i+1)); done; printf "Error: the renderer stopped\\n"'], { cwd: d, log, onProgress: () => {} }).done
+    expect(res.ok).toBe(true)
+    const text = readFileSync(log, 'utf8')
+    // the kept part opens on the next line itself, not on the empty remains of the pair
+    expect(text.split('\n')[1]).toMatch(/^rendered \d+ of 60000, painted at some length\r?$/)
+    expect(text).toContain('[... earlier output dropped]')
+  }, 60_000)
+
   it('a render is its command, the placeholders and what its inputs hold', () => {
     const folder = tmp()
     writeFileSync(join(folder, 'a.html'), 'one')
@@ -94,6 +154,111 @@ const until = async (ok: () => boolean, ms = 20_000) => {
   for (const end = Date.now() + ms; !ok() && Date.now() < end; ) await new Promise(r => setTimeout(r, 100))
   return ok()
 }
+
+describe('the answers to render commands', () => {
+  it('keeps them under one key for the same folder spelled in another case, where case tells no folders apart', () => {
+    const d = tmp()
+    const file = join(d, 'commands.json')
+    const trust = fileTrust(() => file, 'darwin')
+    trust.set('/Users/Ada/Film', 'k1', { line: 'a {out}', allowed: true, at: 1 })
+    // the same folder opened as /Users/ada/film is the same folder there, so its command is not asked again
+    expect(trust.get('/users/ada/FILM', 'k1')?.allowed).toBe(true)
+    expect(JSON.parse(readFileSync(file, 'utf8'))[folderKey('/Users/Ada/Film', 'darwin')].k1.allowed).toBe(true)
+    // where a file system tells them apart, so does Studio
+    expect(folderKey('/tmp/Film', 'linux')).toBe(resolve('/tmp/Film'))
+    expect(folderKey('/tmp/Film', 'linux')).not.toBe(folderKey('/tmp/film', 'linux'))
+    // macOS tells no normalization apart either: the composed and the decomposed é name one folder
+    expect(folderKey('/Users/Ada/caf\u00e9', 'darwin')).toBe(folderKey('/Users/Ada/cafe\u0301', 'darwin'))
+    expect(folderKey('/tmp/caf\u00e9', 'linux')).not.toBe(folderKey('/tmp/cafe\u0301', 'linux'))
+  })
+
+  it('answers from the file a second run wrote, and reads an answer the file gained since', () => {
+    const d = tmp()
+    const file = join(d, 'commands.json')
+    const one = fileTrust(() => file)
+    one.set('/p', 'k1', { line: 'x {out}', allowed: false, at: 1 })
+    // the app started again: a fresh store answers from the file, not from nothing
+    const two = fileTrust(() => file)
+    expect(two.get('/p', 'k1')?.allowed).toBe(false)
+    // an answer written by a second run since is read, not the one in memory
+    const all = JSON.parse(readFileSync(file, 'utf8'))
+    all[folderKey('/p')].k2 = { line: 'y {out}', allowed: true, at: 2 }
+    writeFileSync(file, JSON.stringify(all))
+    expect(one.get('/p', 'k2')?.allowed).toBe(true)
+    expect(two.get('/p', 'k2')?.allowed).toBe(true)
+  })
+
+  it.skipIf(noChmod)('reads the file again after a read that failed, and never writes over answers it could not read', () => {
+    const d = tmp()
+    const file = join(d, 'commands.json')
+    writeFileSync(file, JSON.stringify({ [folderKey('/p')]: { k1: { line: 'x {out}', allowed: false, at: 1 } } }))
+    const trust = fileTrust(() => file)
+    // the file can't be read (a sync client holding it, a permission that changed): nothing is answered, and the
+    // answers it holds are not replaced by what the one answer given meanwhile would make of them
+    chmodSync(file, 0o000)
+    try {
+      expect(trust.get('/p', 'k1')).toBeUndefined()
+      expect(() => trust.set('/p', 'k2', { line: 'y {out}', allowed: true, at: 2 })).toThrow(/can't be written/)
+    } finally {
+      chmodSync(file, 0o600)
+    }
+    // the read that failed was not kept: the next ask reads the file, with the answer the person made before
+    expect(trust.get('/p', 'k1')?.allowed).toBe(false)
+    expect(trust.get('/p', 'k2')).toBeUndefined()
+  })
+
+  it('keeps an answer it could not write out of the answers it reads', () => {
+    const d = tmp()
+    const file = join(d, 'commands.json')
+    const trust = fileTrust(() => file)
+    trust.set('/p', 'k1', { line: 'x {out}', allowed: false, at: 1 })
+    // the write fails (no room, or a lock on the name): the answer given meanwhile is not read back as if kept
+    mkdirSync(file + '.tmp')
+    try {
+      expect(() => trust.set('/p', 'k2', { line: 'y {out}', allowed: true, at: 2 })).toThrow()
+    } finally {
+      rmSync(file + '.tmp', { recursive: true })
+    }
+    expect(trust.get('/p', 'k1')?.allowed).toBe(false)
+    expect(trust.get('/p', 'k2')).toBeUndefined()
+  })
+
+  it('treats a file that is not the shape it writes as no answers, rather than dropping them', () => {
+    const d = tmp()
+    const file = join(d, 'commands.json')
+    // valid JSON, but not an answers file: null and a list are what a hand-edit or another program leave
+    for (const junk of ['null', '5', '"x"', '[]']) {
+      writeFileSync(file, junk)
+      const trust = fileTrust(() => file)
+      expect(trust.get('/p', 'k')).toBeUndefined()
+      expect(() => trust.set('/p', 'k', { line: 'x {out}', allowed: true, at: 1 })).not.toThrow()
+      expect(trust.get('/p', 'k')?.allowed).toBe(true)
+      expect(JSON.parse(readFileSync(file, 'utf8'))[folderKey('/p')].k.allowed).toBe(true)
+    }
+    // a folder's entry that isn't what Studio writes is replaced rather than merged into
+    writeFileSync(file, JSON.stringify({ [folderKey('/p')]: 'junk' }))
+    const trust = fileTrust(() => file)
+    expect(() => trust.set('/p', 'k', { line: 'x {out}', allowed: false, at: 1 })).not.toThrow()
+    expect(trust.get('/p', 'k')?.allowed).toBe(false)
+    expect(JSON.parse(readFileSync(file, 'utf8'))[folderKey('/p')].k.allowed).toBe(false)
+  })
+})
+
+describe('a scene whose command cannot be filled', () => {
+  it('says {to} needs an out, rather than handing the tool an empty flag', async () => {
+    const folder = tmp()
+    const p = production(folder)
+    p.setPlanFrom({ scenes: [{ id: 'r', render: { cmd: 'sh', args: ['-c', 'touch ran', '-to', '{to}', '{out}'] } }] }, { files: true, by: 'Claude' })
+    expect(await until(() => !!p.view('', null).scenes.r?.error)).toBe(true)
+    expect(p.view('', null).scenes.r.error).toContain('uses {to}, but the scene has no out')
+    // and the agent reads that before anyone is asked to allow a command that could not run
+    expect((p.planView().scenes[0] as { render_state: string }).render_state).toContain('uses {to}, but the scene has no out')
+    // allowing it changes nothing: the plan itself can't run
+    expect(p.answerCommand(p.view('', null).commands[0].key, true)).toBe(true)
+    await new Promise(r => setTimeout(r, 300))
+    expect(existsSync(join(folder, 'ran'))).toBe(false)
+  }, 20_000)
+})
 
 describe.skipIf(!hasFfmpeg || process.platform === 'win32')('a scene another tool renders', () => {
   it('waits for the person to allow its command, renders, renders again when an input changes, and says why it failed', async () => {
@@ -203,5 +368,43 @@ describe.skipIf(!hasFfmpeg || process.platform === 'win32')('a scene another too
     p.answerCommand(p.view('', null).commands.find(c => c.allowed === null)!.key, true)
     expect(await until(() => (p.view('', null).cuts.working?.frames ?? 0) === 12)).toBe(true)
     expect(p.view('', null).cuts.working!.items[0]).toMatchObject({ in: 0, out: 12 })
+  }, 60_000)
+
+  it("says an input is missing rather than that its last render stands", async () => {
+    const folder = tmp()
+    const p = production(folder)
+    writeFileSync(join(folder, 'colour.txt'), 'red')
+    const script = join(folder, 'draw.sh')
+    writeFileSync(script, '#!/bin/sh\nset -e\nffmpeg -v error -f lavfi -i "color=c=$(cat colour.txt):s=$2:r=$3" -t 1 -pix_fmt yuv420p -y "$1"\n')
+    execFileSync('chmod', ['+x', script])
+    p.setPlanFrom({ rate: 24, scenes: [{ id: 'card', render: { cmd: './draw.sh', args: ['{out}', '{w}x{h}', '{fps}'], inputs: ['colour.txt'] } }] }, { files: true, by: 'Claude' })
+    expect(await until(() => p.view('', null).commands.length === 1)).toBe(true)
+    p.answerCommand(p.view('', null).commands[0].key, true)
+    expect(await until(() => p.view('', null).scenes.card.renders.length === 1)).toBe(true)
+    const state = () => (p.planView().scenes[0] as { render_state: string }).render_state
+    expect(state()).toMatch(/rendered/)
+    // the input is gone: the scene keeps its old version, and the agent is told why nothing renders
+    rmSync(join(folder, 'colour.txt'))
+    p.rescan()
+    expect(await until(() => /isn't there/.test(state()))).toBe(true)
+    expect(state()).toBe("waiting for colour.txt, which isn't there")
+  }, 60_000)
+
+  it('names an input that was never there before it asks the person to allow the command', async () => {
+    const folder = tmp()
+    const p = production(folder)
+    const script = join(folder, 'draw.sh')
+    writeFileSync(script, '#!/bin/sh\nset -e\ntouch ran\n')
+    execFileSync('chmod', ['+x', script])
+    // the input never existed, so allowing the command would only spend an approval on a scene that still can't run:
+    // the agent hears what is missing, not that it waits for Eric
+    p.setPlanFrom({ rate: 24, scenes: [{ id: 'card', render: { cmd: './draw.sh', args: ['{out}'], inputs: ['colour.txt'] } }] }, { files: true, by: 'Claude' })
+    p.rescan()
+    const state = () => (p.planView().scenes[0] as { render_state: string }).render_state
+    expect(await until(() => /isn't there/.test(state()))).toBe(true)
+    expect(state()).toBe("waiting for colour.txt, which isn't there")
+    // the ask is still in the window, with no answer yet
+    expect(p.view('', null).commands).toEqual([{ key: expect.any(String), line: './draw.sh {out}', allowed: null, scenes: ['card'] }])
+    expect(existsSync(join(folder, 'ran'))).toBe(false)
   }, 60_000)
 })

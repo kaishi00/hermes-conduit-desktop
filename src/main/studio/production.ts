@@ -106,6 +106,13 @@ const PICTURE = /\.(png|jpe?g|webp|gif)$/i
 export const CLIP = /\.(mp4|mov|m4v|webm|mkv|avi)$/i
 /** The most scenes a plan holds. */
 export const MAX_SCENES = 400
+
+/**
+ * Why a scene's command can't be filled in and run, if it can't: a {to} with no out would reach the tool as an
+ * empty argument, which it then reports as its own confusing failure. The one place the window and the agent read it.
+ */
+const cannotFill = (sc: PlanScene, r: Pick<RenderSpec, 'args'>): string | null =>
+  !sc.out && (r.args ?? []).some(a => a.includes('{to}')) ? 'its command uses {to}, but the scene has no out' : null
 const AUDIO_FILE = /\.(mp3|wav|m4a|aac|ogg|flac)$/i
 
 export interface ProductionDeps {
@@ -400,15 +407,21 @@ export class Production extends EventEmitter {
   }
 
   /** How a scene's command stands, as an agent reads it. */
-  private renderState(id: string, spec: RenderSpec): string {
+  private renderState(scene: PlanScene, spec: RenderSpec): string {
+    const id = scene.id
+    const sc = this.s.scenes[id]
+    // a plan that can't run says so before the person is asked: allowing the command would not help either
+    const unrun = cannotFill(scene, spec)
+    if (unrun) return unrun
     const said = this.answer(commandKey(spec))
+    const missing = this.missingClips.get(id)
+    // a render that is running is what the scene is doing, whatever has happened to its inputs meanwhile
+    if (said?.allowed === true && this.job?.id === id) return `rendering (${Math.round(this.job.progress * 100)}%)`
+    // an input that isn't there stops the scene rendering at all: saying so is more use than an approval it would not
+    // spare, than the last run's failure, or than a last render that would read as the current one
+    if (missing) return `waiting for ${missing}, which isn't there`
     if (!said) return `waiting for ${this.person} to allow the command`
     if (!said.allowed) return `${this.person} didn't allow the command`
-    const sc = this.s.scenes[id]
-    if (this.job?.id === id) return `rendering (${Math.round(this.job.progress * 100)}%)`
-    // a missing input is newer news than the last run's error: nothing reruns until it's back
-    const gone = this.missingClips.get(id)
-    if (gone) return `waiting for ${gone}, which isn't there`
     if (sc?.error) return `failed: ${sc.error}`
     if (sc?.renders.some(r => r.hash === sc.hash)) return `rendered (v${sc.version})`
     return this.queue.includes(id) ? 'queued' : 'not rendered yet'
@@ -486,7 +499,7 @@ export class Production extends EventEmitter {
       scenes: plan.scenes.map(x => ({
         id: x.id,
         ...(x.file ? named(x.file) : {}),
-        ...(x.render ? { render: x.render, render_state: this.renderState(x.id, x.render) } : {}),
+        ...(x.render ? { render: x.render, render_state: this.renderState(x, x.render) } : {}),
         in: x.in,
         out: x.out,
         xfadeIn: x.xfadeIn,
@@ -1234,6 +1247,16 @@ export class Production extends EventEmitter {
    */
   private async runRender(id: string, spec: RenderSpec, hash: string, job: { id: string; progress: number }): Promise<'made' | 'stale' | 'held'> {
     const sc = this.s.scenes[id]
+    const plan = this.plan()
+    const scene = plan.scenes.find(x => x.id === id)
+    if (!scene) return 'held'
+    // {to} with no out in the scene would fill as an empty argument, which the tool then reports as its own failure
+    const unrun = cannotFill(scene, spec)
+    if (unrun) {
+      if (sc.error !== unrun) this.log(`${id}: ${unrun}`)
+      sc.error = unrun
+      return 'held'
+    }
     const key = commandKey(spec)
     const said = this.answer(key)
     if (said?.allowed !== true) {
@@ -1244,9 +1267,6 @@ export class Production extends EventEmitter {
     }
     const raw = this.rawFile(id, hash, spec)
     if (existsSync(raw)) return 'made'
-    const plan = this.plan()
-    const scene = plan.scenes.find(x => x.id === id)
-    if (!scene) return 'held'
     const ext = spec.ext ?? 'mp4'
     const part = raw.slice(0, -ext.length) + 'part.' + ext
     rmSync(part, { force: true })
