@@ -12,6 +12,7 @@ import { codexToml } from './layout'
 import { Ic } from './icons'
 import { faceColor, Side } from './Side'
 import { Stage, type StageFocus } from './Stage'
+import type { Here } from './Film'
 
 const LAST = 'conduit.studio.last'
 const DETAIL = 'conduit.studio.detail'
@@ -259,7 +260,9 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
   }
   const [stageFocus, setStageFocus] = useState<StageFocus | null>(null)
   const [cutFocus, setCutFocus] = useState<CutFocus | null>(null)
+  // the Working Cut the Stage or the Cut shows (one a newer cut may wait behind): what Approve cut approves
   const [shownCut, setShownCut] = useState<CutState | undefined>(undefined)
+  const [here, setHere] = useState<Here | null>(null)
 
   useEffect(() => {
     let frame = 0
@@ -296,13 +299,17 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
 
   const jump = (ch: Change) => {
     if (ch.beat) return setTab('board')
-    if (ch.cutFrames && ch.cut) {
+    // the Working Cut's changes open on the Stage's film; a pass or the Approved Cut needs the Cut
+    if (ch.cutFrames && ch.cut === 'working' && v.cuts.working?.file) {
+      setTab('stage')
+      setStageFocus({ seq: Date.now(), change: ch })
+    } else if (ch.cutFrames && ch.cut) {
       setTab('cut')
       setCutFocus({ seq: Date.now(), cut: ch.cut, frames: ch.cutFrames as [number, number], track: ch.track ?? 'picture' })
     } else if (ch.scene) {
       setTab('stage')
       if (v.stageScene !== ch.scene) void host().act(v.id, { op: 'stage', scene: ch.scene })
-      setStageFocus({ seq: Date.now(), t: ch.t ?? 0 })
+      setStageFocus({ seq: Date.now(), t: ch.t ?? 0, live: !v.cuts.working?.items.some(x => x.id === ch.scene) || ch.seenIn === 'the live Stage' })
     }
   }
   const empty = !v.plan.scenes.length && !v.stageScene
@@ -347,7 +354,7 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
           )}
           <Ic n="plus" s={14} className="plus" />
         </button>
-        <ApproveCut v={v} shown={shown === 'cut' ? shownCut : undefined} />
+        <ApproveCut v={v} shown={shownCut} />
         <div className="menu-anchor">
           <button className="ghost round" title={t('More')} aria-label={t('More')} aria-expanded={more} onClick={() => setMore(!more)}>
             <Ic n="dots" s={16} />
@@ -408,13 +415,14 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
             v={v}
             to={to}
             onScene={scene => {
-              if (v.stageScene !== scene) void host().act(v.id, { op: 'stage', scene })
+              const inFilm = !!v.cuts.working?.file && v.cuts.working.items.some(x => x.id === scene)
+              if (!inFilm && v.stageScene !== scene) void host().act(v.id, { op: 'stage', scene })
               setTab('stage')
-              setStageFocus({ seq: Date.now(), t: 0 })
+              setStageFocus({ seq: Date.now(), scene, t: 0, live: !inFilm })
             }}
           />
         ) : shown === 'stage' ? (
-          <Stage v={v} to={to} focus={stageFocus} />
+          <Stage v={v} to={to} focus={stageFocus} onHere={setHere} onShown={setShownCut} />
         ) : (
           <Cut
             v={v}
@@ -423,13 +431,14 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
             focus={cutFocus}
             onShown={setShownCut}
             onStage={(scene, at) => {
-              if (v.stageScene !== scene) void host().act(v.id, { op: 'stage', scene })
+              const inFilm = !!v.cuts.working?.file && v.cuts.working.items.some(x => x.id === scene)
+              if (!inFilm && v.stageScene !== scene) void host().act(v.id, { op: 'stage', scene })
               setTab('stage')
-              setStageFocus({ seq: Date.now(), t: at })
+              setStageFocus({ seq: Date.now(), scene, t: at, live: !inFilm })
             }}
           />
         )}
-        {sideOpen ? <Side v={v} to={to} onTo={setTo} onJump={jump} onAgents={() => setAgents(true)} /> : <span />}
+        {sideOpen ? <Side v={v} to={to} here={shown === 'stage' ? here : null} onTo={setTo} onJump={jump} onAgents={() => setAgents(true)} /> : <span />}
       </main>
       {agents ? <AgentsSheet id={v.id} onClose={() => setAgents(false)} /> : null}
     </div>

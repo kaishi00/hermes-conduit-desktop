@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, w
 import { homedir } from 'node:os'
 import { delimiter, join, resolve } from 'node:path'
 import { t } from '../../shared/i18n'
-import type { ChangeKind, Plan, ProductionEntry, StudioView, Track } from '../../shared/studio'
+import type { ChangeKind, FrameMark, Plan, ProductionEntry, StudioView, Track } from '../../shared/studio'
 import { resolvedLanguage } from '../settings'
 import { keepWindowPlace, openingPlace } from '../windowPlaces'
 import { pcControlState } from '../pcControl'
@@ -397,7 +397,7 @@ type Act =
   | { op: 'configure'; title?: string; sceneUrl?: string }
   | { op: 'plan'; plan: Plan }
   | { op: 'stage'; scene?: string; w?: number; h?: number; dur?: number }
-  | { op: 'change'; where: 'stage' | 'cut' | 'shelf' | 'source' | 'board'; beat?: string; source?: string; seconds?: [number, number]; scene?: string; kind?: ChangeKind; text?: string; t?: number; box?: number[] | null; object?: string | null; moves?: number[][] | null; inside?: { object: string; moves: number[][] }[] | null; cut?: string; frame?: number; range?: [number, number] | null; track?: Track; asset?: string; now?: boolean; to?: string }
+  | { op: 'change'; where: 'stage' | 'cut' | 'shelf' | 'source' | 'board' | 'film'; cutKey?: string; mark?: FrameMark; overlay?: string; join?: number; beat?: string; source?: string; seconds?: [number, number]; scene?: string; kind?: ChangeKind; text?: string; t?: number; box?: number[] | null; object?: string | null; moves?: number[][] | null; inside?: { object: string; moves: number[][] }[] | null; cut?: string; frame?: number; range?: [number, number] | null; track?: Track; asset?: string; now?: boolean; to?: string }
   | { op: 'change-edit'; id: string; text?: string; kind?: ChangeKind }
   | { op: 'change-remove'; id: string }
   | { op: 'submit'; ids: string[] | null; to: string | null }

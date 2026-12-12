@@ -11,11 +11,32 @@ import { t } from '@shared/i18n'
 import { host } from './api'
 import { Ic } from './icons'
 import { kindWord } from './KindSwitch'
+import { timecode } from './Timecode'
+import type { Here } from './Film'
 
 const AUDIO = /^(mp3|wav|m4a|aac|ogg|flac)$/
 const PICTURE = /^(png|jpe?g|webp|gif)$/
 
-function where(ch: Change): string {
+/** A shot as the person knows it: its number in the Working Cut (the scene's id when it isn't in it). */
+const shotOf = (v: StudioView, scene: string | undefined): string => {
+  const i = scene ? (v.cuts.working?.items.findIndex(x => x.id === scene) ?? -1) : -1
+  return i >= 0 ? t('Shot {n}', { n: i + 1 }) : (scene ?? '')
+}
+const tc = (f: number, fps: number) => {
+  const x = timecode(f, fps)
+  return `${x.clock}:${x.frames}`
+}
+const markWord = (k: string) => (k === 'point' ? t('point') : k === 'circle' ? t('circle') : k === 'draw' ? t('drawing') : t('region'))
+
+/** Whether a change is on the frame the film is held at: made there, or on the same frame of the same shot. */
+export function onFrame(ch: Change, here: Here): boolean {
+  if (ch.film || !ch.cutFrames) return false
+  if (ch.cutKey === here.cutKey) return ch.cutFrames[0] <= here.frame && here.frame <= ch.cutFrames[1]
+  return !!ch.sceneParts?.some(p => p.scene === here.scene && p.from_frame <= here.sceneFrame && here.sceneFrame <= p.to_frame)
+}
+
+function where(v: StudioView, ch: Change): string {
+  if (ch.film) return t('The whole film')
   if (ch.beat) return `${ch.beat.title} · ${t('Board@@studio')}`
   if (ch.source) {
     const s = ch.source
@@ -26,8 +47,13 @@ function where(ch: Change): string {
   if (ch.cutFrames) {
     const [a, b] = ch.cutFrames
     const fps = ch.fps ?? STUDIO_FPS
-    const span = a === b ? `${(a / fps).toFixed(2)} s` : `${(a / fps).toFixed(2)}–${((b + 1) / fps).toFixed(2)} s`
-    return `${ch.track === 'music' ? t('Music') + ' · ' : ''}${span} · ${(ch.seenIn ?? '').replace(/^the /, '')} · ${(ch.sceneParts ?? []).map(p => `${p.scene} v${p.version}`).join(', ')}`
+    const pass = ch.cut && ch.cut !== 'working' ? ` · ${(ch.seenIn ?? '').replace(/^the /, '')}` : ''
+    if (ch.join) return `${t('Join {a} into {b}', { a: shotOf(v, ch.join[0]), b: shotOf(v, ch.join[1]) })} · ${tc(a, fps)}${pass}`
+    const parts = ch.sceneParts ?? []
+    const shots = [...new Set(parts.map(p => shotOf(v, p.scene)))]
+    const shot = shots.length > 2 ? `${shots[0]} → ${shots[shots.length - 1]}` : shots.join(', ')
+    const span = a === b ? tc(a, fps) : `${tc(a, fps)}–${tc(b + 1, fps)}`
+    return `${ch.track === 'music' ? t('Music') + ' · ' : ''}${shot} · ${span}${ch.mark ? ' · ' + markWord(ch.mark.tool) : ''}${pass}`
   }
   return `${ch.object || (ch.box ? t('region') : t('frame'))} · ${(ch.t ?? 0).toFixed(2)} s · ${ch.scene ?? ''} v${ch.sceneVersion ?? ''} · ${t('Stage@@studio')}`
 }
@@ -85,7 +111,7 @@ export function faceColor(name: string): string {
   return palette[h % palette.length]
 }
 
-export function Side({ v, to, onTo, onJump, onAgents }: { v: StudioView; to: string | undefined; onTo: (id: string) => void; onJump: (ch: Change) => void; onAgents: () => void }) {
+export function Side({ v, to, here, onTo, onJump, onAgents }: { v: StudioView; to: string | undefined; here: Here | null; onTo: (id: string) => void; onJump: (ch: Change) => void; onAgents: () => void }) {
   const act = (a: Parameters<ReturnType<typeof host>['act']>[1]) => void host().act(v.id, a)
   const open = v.changes.filter(c => c.status !== 'sent')
   const drafts = open.filter(c => c.kind === 'change')
@@ -103,6 +129,16 @@ export function Side({ v, to, onTo, onJump, onAgents }: { v: StudioView; to: str
     setPicked(next)
   }
   const target = live.find(a => a.id === to)
+  const [filmNote, setFilmNote] = useState<string | null>(null)
+  const addFilmNote = async () => {
+    if (!filmNote?.trim()) return setFilmNote(null)
+    const r = await host().act(v.id, { op: 'change', where: 'film', kind: 'change', text: filmNote })
+    if (r.error) return setError(r.error)
+    setFilmNote(null)
+  }
+  // while the film is held, what's on that frame comes first
+  const onHere = here ? open.filter(c => onFrame(c, here)) : []
+  const rest = (list: Change[]) => list.filter(c => !onHere.includes(c))
 
   const card = (ch: Change) => (
     <div className={`card ch k-${ch.kind}`} key={ch.id}>
@@ -112,8 +148,8 @@ export function Side({ v, to, onTo, onJump, onAgents }: { v: StudioView; to: str
             <img src={studioFileUrl(v, ch.frame) ?? ''} alt="" />
           </button>
         ) : null}
-        <div className="grow where" title={where(ch)}>
-          {where(ch)}
+        <div className="grow where" title={where(v, ch)}>
+          {where(v, ch)}
         </div>
         <button className="x" title={t('Remove')} aria-label={t('Remove')} onClick={() => act({ op: 'change-remove', id: ch.id })}>
           <Ic n="x" s={14} />
@@ -155,17 +191,44 @@ export function Side({ v, to, onTo, onJump, onAgents }: { v: StudioView; to: str
       {tab === 'changes' ? (
         <div className="side-scroll" role="tabpanel">
           {open.length ? null : <div className="dim empty">{t('Nothing waiting. Hold a frame on the Stage, select a range on the Cut or the music, or use something on the shelf, and choose Add.')}</div>}
-          {drafts.map(card)}
+          {onHere.length ? <div className="group">{t('On this frame')}</div> : null}
+          {onHere.map(card)}
+          {onHere.length && rest(drafts).length ? <div className="group">{t('Elsewhere')}</div> : null}
+          {rest(drafts).map(card)}
           {ready < drafts.length ? <div className="dim">{t('{n} still need a line on what to do.', { n: drafts.length - ready })}</div> : null}
-          {kept.length ? (
+          {rest(kept).length ? (
             <div className="group">
               <Ic n="lock" s={12} />
               {t('Pinned · agents keep these')}
             </div>
           ) : null}
-          {kept.map(card)}
-          {looks.length ? <div className="group">{t('Just looking · not sent')}</div> : null}
-          {looks.map(card)}
+          {rest(kept).map(card)}
+          {rest(looks).length ? <div className="group">{t('Just looking · not sent')}</div> : null}
+          {rest(looks).map(card)}
+          {v.cuts.working?.file ? (
+            filmNote === null ? (
+              <button className="ghost film-note" onClick={() => setFilmNote('')}>
+                <Ic n="plus" s={13} />
+                {t('Add a note for the whole film')}
+              </button>
+            ) : (
+              <div className="card ch k-change">
+                <div className="where">{t('The whole film')}</div>
+                <textarea
+                  autoFocus
+                  rows={2}
+                  value={filmNote}
+                  placeholder={t('What should change across the film? Enter adds it')}
+                  onChange={e => setFilmNote(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter' && !e.shiftKey) (e.preventDefault(), void addFilmNote())
+                    if (e.key === 'Escape') setFilmNote(null)
+                  }}
+                  onBlur={() => void addFilmNote()}
+                />
+              </div>
+            )
+          ) : null}
         </div>
       ) : (
         <div className="side-scroll" role="tabpanel">
