@@ -1,5 +1,5 @@
 /** Pure helpers for the Studio window's layout and its Bring in an agent sheet. */
-import type { CutState } from '../../../shared/studio'
+import { stripTile, type CutState } from '../../../shared/studio'
 
 /** Where each item sits on the strip: from its start to the next one's (crossfades overlap, so lengths alone overrun the Cut). */
 export function stripSpans(c: Pick<CutState, 'items'> & Partial<Pick<CutState, 'starts' | 'frames'>>): { from: number; to: number }[] {
@@ -8,6 +8,9 @@ export function stripSpans(c: Pick<CutState, 'items'> & Partial<Pick<CutState, '
   return starts.map((from, i) => ({ from, to: i + 1 < starts.length ? starts[i + 1] : end }))
 }
 
+/** The picture strip's height, px: studio.css's .strip is this tall (test/studioTokens.test.ts holds them together). */
+export const STRIP_PX_H = 64
+
 /** Seconds between ruler ticks: about one every 90 px. */
 export function tickStep(seconds: number, px: number): number {
   const want = (seconds * 90) / Math.max(1, px)
@@ -15,12 +18,18 @@ export function tickStep(seconds: number, px: number): number {
 }
 
 /**
- * How many stills a span of the Cut's strip shows: about one per 96 px of the span's own width,
- * and at most about 24 frames across the whole strip (each is a video element seeking the Cut file).
- * Always at least one, never more than eight.
+ * The stills a shot's span on a strip shows, from its render's filmstrip: one per tile-width of the span (at the
+ * strip's height, 16:9), each the filmstrip tile nearest the middle of its part of the shot, and where in the
+ * filmstrip image that tile sits. Never fewer than one, so a short shot keeps a picture.
  */
-export function stripThumbs(spanWidth: number, stripPx: number): number {
-  return Math.max(1, Math.min(8, Math.round(spanWidth / Math.max(96, stripPx / 24))))
+export function stripStills(o: { in: number; out: number; width: number; height: number; strip: { every: number; count: number } }): { tile: number; x: number; w: number }[] {
+  const tw = (o.height * 16) / 9
+  const n = Math.max(1, Math.round(o.width / tw))
+  const w = o.width / n
+  return Array.from({ length: n }, (_, k) => {
+    const frame = o.in + ((k + 0.5) * (o.out - o.in)) / n
+    return { tile: stripTile(o.strip, frame), x: k * w, w }
+  })
 }
 
 /** The add-once config as Codex's ~/.codex/config.toml wants it (TOML; JSON strings are valid TOML basic strings). */

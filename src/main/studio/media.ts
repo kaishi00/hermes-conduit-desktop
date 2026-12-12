@@ -15,7 +15,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import type { Writable } from 'node:stream'
-import type { Param } from '../../shared/studio'
+import { STRIP_H, STRIP_W, type Param } from '../../shared/studio'
 
 /** Frames per GOP: the smallest piece a Cut copies untouched. */
 export const GOP = 15
@@ -435,6 +435,32 @@ export async function contactSheet(tools: Tools, file: string, frames: number[],
     '-vf', `select=${pick},scale=${o.width & ~1}:-2,tile=${cols}x${rows}:padding=4:color=0x111111`,
     '-frames:v', '1', '-fps_mode', 'vfr', '-f', 'image2pipe', '-c:v', 'mjpeg', '-q:v', '3', '-'
   ])
+}
+
+/**
+ * A render's filmstrip, for the shot strips: every `every`th frame (at most four a second, at most 240 tiles) letterboxed
+ * into STRIP_W×STRIP_H tiles in one row of one JPEG. The strips draw from it instead of seeking the video, so an
+ * 80-shot Cut scrolls and zooms without a decoder per still.
+ */
+export async function filmstrip(tools: Tools, file: string, out: string, frames: number, fps: number): Promise<{ every: number; count: number }> {
+  const every = Math.max(1, Math.round(fps / 4), Math.ceil(frames / 240))
+  const count = Math.max(1, Math.ceil(Math.max(1, frames) / every))
+  const tmp = `${out}.part`
+  // a stopped run leaves no half-written picture behind
+  await ff(tools, [
+    '-i', file, '-an',
+    '-vf', `select=not(mod(n\\,${every})),scale=${STRIP_W}:${STRIP_H}:force_original_aspect_ratio=decrease,pad=${STRIP_W}:${STRIP_H}:(ow-iw)/2:(oh-ih)/2:color=black,tile=${count}x1`,
+    '-frames:v', '1', '-fps_mode', 'vfr', '-q:v', '5', '-f', 'image2', '-c:v', 'mjpeg', tmp
+  ]).catch(e => {
+    try {
+      rmSync(tmp, { force: true })
+    } catch {
+      /* a locked .part is left for next time: the FFmpeg error is the one to report */
+    }
+    throw e
+  })
+  renameSync(tmp, out)
+  return { every, count }
 }
 
 /** Loudness per frame (0..1) of a file's audio, for the music lane. */

@@ -8,6 +8,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { fpsOf, studioFileUrl, type ChangeKind, type StudioView } from '@shared/studio'
 import { t } from '@shared/i18n'
+import { Ic } from './icons'
+import { Timecode } from './Timecode'
 import { host } from './api'
 import { KindSwitch } from './KindSwitch'
 
@@ -297,22 +299,27 @@ export function Stage({ v, to, focus }: { v: StudioView; to: string | undefined;
             {t('Hold frame')}
           </button>
         </div>
-        <button
-          onClick={() => {
-            if (mode === 'hold') return follow()
-            cmd(playing ? 'pause' : 'play')
-            playingRef.current = !playing
-            setPlaying(!playing)
-          }}
-        >
-          {playing ? '❚❚' : '▶'}
-        </button>
-        <button title={t('Previous frame')} onClick={() => step(-1)}>
-          ⟨
-        </button>
-        <button title={t('Next frame')} onClick={() => step(1)}>
-          ⟩
-        </button>
+        <div className="transport">
+          <button className="round ghost" title={t('Previous frame')} aria-label={t('Previous frame')} onClick={() => step(-1)}>
+            <Ic n="back" s={15} />
+          </button>
+          <button
+            className="round play"
+            title={playing ? t('Pause') : t('Play')}
+            aria-label={playing ? t('Pause') : t('Play')}
+            onClick={() => {
+              if (mode === 'hold') return follow()
+              cmd(playing ? 'pause' : 'play')
+              playingRef.current = !playing
+              setPlaying(!playing)
+            }}
+          >
+            <Ic n={playing ? 'pause' : 'play'} s={17} />
+          </button>
+          <button className="round ghost" title={t('Next frame')} aria-label={t('Next frame')} onClick={() => step(1)}>
+            <Ic n="fwd" s={15} />
+          </button>
+        </div>
         <input
           className="scrub"
           type="range"
@@ -330,7 +337,7 @@ export function Stage({ v, to, focus }: { v: StudioView; to: string | undefined;
           }}
           onPointerUp={() => mode === 'hold' && void hold(timeRef.current)}
         />
-        <span className="tc">{t('{s} s · frame {f}', { s: time.toFixed(2), f: Math.round(time * fpsOf(v.plan)) })}</span>
+        <Timecode frame={time * fpsOf(v.plan)} fps={fpsOf(v.plan)} of={size.dur * fpsOf(v.plan)} />
         <span className={'chip' + (broken ? ' bad' : readyAt ? ' live' : '')}>
           {broken ? t('Scene broken') : readyAt ? t('Live · {scene} v{version} · updated {ago}', { scene: v.stageScene ?? '', version, ago: ago! < 3 ? t('just now') : t('{n} s ago', { n: ago! }) }) : t('Connecting…')}
         </span>

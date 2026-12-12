@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { codexToml, stripSpans, stripThumbs, tickStep } from '../src/renderer/src/studio/layout'
+import { codexToml, stripSpans, stripStills, tickStep } from '../src/renderer/src/studio/layout'
 
 const item = (id: string, inF: number, out: number, xfadeIn = 0) => ({ id, hash: id, version: 1, in: inF, out, xfadeIn })
 
@@ -42,21 +42,18 @@ describe('Studio layout', () => {
     expect(codexToml('not json')).toBe('')
   })
 
-  it('gives a narrow span of the strip one still at least, and more as the span widens', () => {
-    // a 400 px strip: about one still per 96 px of the span, and a span too short for even that still gets one
-    expect(stripThumbs(40, 400)).toBe(1)
-    expect(stripThumbs(100, 400)).toBe(1)
-    expect(stripThumbs(300, 400)).toBe(3)
-    // a 1200 px strip, a span half of it: 600 / 96
-    expect(stripThumbs(600, 1200)).toBe(6)
+  it('draws a span of the strip from its render filmstrip, one still per tile width, each from its own part of the shot', () => {
+    // a 64 px strip shows 16:9 stills about 114 px wide; a 340 px span holds three
+    const strip = { every: 8, count: 15 }
+    const st = stripStills({ in: 0, out: 120, width: 340, height: 64, strip })
+    expect(st.map(s => s.tile)).toEqual([3, 8, 13])
+    expect(st[1].x).toBeCloseTo(340 / 3)
+    expect(st[2].w).toBeCloseTo(340 / 3)
   })
 
-  it('caps a wide span at eight stills, and never drops a short scene', () => {
-    // a span the whole strip wide would ask for 13: eight is where the eight videos end
-    expect(stripThumbs(1200, 1200)).toBe(8)
-    expect(stripThumbs(1200, 96)).toBe(8)
-    // many short scenes on one strip: each still has a frame of its own, none is left without
-    const short = Array.from({ length: 24 }, () => stripThumbs(50, 1200))
-    expect(short).toEqual(Array.from({ length: 24 }, () => 1))
+  it('keeps one still on a span narrower than a tile, and never reads past the filmstrip', () => {
+    expect(stripStills({ in: 30, out: 40, width: 20, height: 64, strip: { every: 8, count: 15 } })).toEqual([{ tile: 4, x: 0, w: 20 }])
+    // a trimmed shot from deep in a render: tiles stop at the last one made
+    expect(stripStills({ in: 100, out: 200, width: 120, height: 64, strip: { every: 8, count: 15 } })[0].tile).toBe(14)
   })
 })

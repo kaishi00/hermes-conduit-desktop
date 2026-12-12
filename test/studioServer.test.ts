@@ -13,7 +13,7 @@ import { HermesRelay, capped, forRemote, reachWith, remoteMessage, type HermesLi
 import { KIT_FILE } from '../src/main/studio/kit'
 import { listSources, readCopies, unusedRanges } from '../src/main/studio/sources'
 import { cutKey } from '../src/main/studio/media'
-import { describeAnchor, studioFileUrl, type Agent } from '../src/shared/studio'
+import { STRIP_H, STRIP_W, describeAnchor, stripOf, studioFileUrl, type Agent } from '../src/shared/studio'
 
 const PNG = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000', 'hex')
 
@@ -288,6 +288,41 @@ describe('clip scenes', () => {
     expect(n.scene_ranges.map((r: any) => r.clip_file)).toEqual([join(folder, 'a.mp4'), join(folder, 'b.mp4')])
     expect(n.scene_ranges[1].clip_from_s).toBe(+(n.scene_ranges[1].from_frame / 30).toFixed(3))
   }, 30_000)
+
+  it.skipIf(!hasFfmpeg)('makes each render a filmstrip the strips draw from, and the approved cut from the working one in one step', async () => {
+    const folder = tmp()
+    const { p } = production(folder, { tools: true })
+    // 2 s at 30 fps: a tile every 8 frames (about four a second)
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=s=320x180:r=30', '-t', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(folder, 'a.mp4')])
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=320x180:r=30', '-t', '1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(folder, 'b.mp4')])
+    p.setPlan({ page: null, scenes: [{ id: 'a', file: 'a.mp4' }, { id: 'b', file: 'b.mp4' }], music: null })
+    const stripped = () => Object.values(p.view('', null).scenes).filter(sc => sc.renders.at(-1)?.strip).length
+    for (let i = 0; i < 200 && !(stripped() === 2 && p.view('', null).cuts.working?.items.length === 2); i++) await new Promise(r => setTimeout(r, 100))
+    const a = p.view('', null).scenes.a.renders.at(-1)!
+    expect(a.strip).toEqual({ every: 8, count: 8 })
+    expect(existsSync(stripOf(a.file))).toBe(true)
+    // one row of 128×72 tiles
+    const probe = execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', stripOf(a.file)]).toString().trim()
+    expect(probe).toBe(`${8 * STRIP_W},${STRIP_H}`)
+    // Approve cut approves every shot as the window shows the Working Cut, once: a newer one made while the person
+    // watched (here, a only) waits behind Load, and approving what they watched approves both shots they saw
+    const seen = p.view('', null).cuts.working!
+    p.setPlan({ page: null, scenes: [{ id: 'a', file: 'a.mp4' }], music: null })
+    for (let i = 0; i < 200 && p.view('', null).cuts.working?.items.length !== 1; i++) await new Promise(r => setTimeout(r, 100))
+    expect(p.approveCut(seen.key)).toBe(2)
+    const v = p.view('', null)
+    expect(seen.items.every(it => v.scenes[it.id].approved === it.hash)).toBe(true)
+    expect(p.approveCut()).toBe(0)
+    // a cut the window names that Studio no longer keeps is refused, never swapped for the newer one
+    expect(() => p.approveCut('0123456789ab')).toThrow(/gone/)
+    // and the shots a kept cut shows stay when newer renders of them push past the last four
+    const sc = (p as any).s.scenes.b
+    const held = seen.items.find(it => it.id === 'b')!.hash
+    sc.approved = null
+    sc.renders = [sc.renders.find((r: any) => r.hash === held), ...[1, 2, 3, 4].map(n => ({ ...sc.renders[0], hash: `newer${n}`, file: join(folder, `newer${n}.mp4`) }))]
+    ;(p as any).prune(sc)
+    expect(sc.renders.some((r: any) => r.hash === held)).toBe(true)
+  }, 40_000)
 
   it.skipIf(!hasFfmpeg)('finds the music\'s beats once, and says how far each cut is from the nearest one', async () => {
     const folder = tmp()
