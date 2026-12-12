@@ -539,6 +539,31 @@ export interface ProductionEntry {
   opened: number
 }
 
+/** What Home shows of a production, read from its saved state. */
+export interface ProductionGlance {
+  title: string
+  /** Shots in the Working Cut (rendered or not), and how many of them have their current render approved. */
+  shots: number
+  approved: number
+  seconds: number
+  /** Changes written and not sent yet. */
+  drafts: number
+  passes: number
+  /** When Studio last saved it, and when its poster was made (null: none yet). */
+  edited: number
+  poster: number | null
+}
+
+/** A production on Home: the list's entry, what it holds, and (while it is open) what is happening in it now. */
+export interface ProductionCard extends ProductionEntry {
+  open: boolean
+  missing: boolean
+  glance: ProductionGlance | null
+  /** Open productions only: what Studio is rendering, and the agents working now. */
+  rendering?: { id: string; progress: number } | null
+  working?: { name: string; doing?: string }[]
+}
+
 /** Seconds as the Studio shows them, for a frame at `fps`. */
 export const secs = (frame: number, fps: number = STUDIO_FPS): string => (frame / fps).toFixed(2)
 
