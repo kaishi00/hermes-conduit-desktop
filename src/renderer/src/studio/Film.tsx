@@ -131,9 +131,12 @@ export function Film({ v, to, focus, onHere, onShown, toggle }: { v: StudioView;
       setRng({ a: at[0], b: at[1], track: focus.change?.track ?? 'picture' })
       setComposing(false)
     } else setRng(null)
-    setTimeout(() => seekTo(at![0]), 30)
+    const jump = setTimeout(() => seekTo(at![0]), 30)
+    // a newer focus (or leaving) cancels a jump not made yet
+    return () => clearTimeout(jump)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focus])
+  useEffect(() => () => clearTimeout(scrubTimer.current), [])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

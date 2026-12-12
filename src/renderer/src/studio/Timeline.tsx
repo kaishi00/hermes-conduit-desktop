@@ -10,7 +10,7 @@ import { STUDIO_FPS, type CutState, type StudioView, type Track } from '@shared/
 import { t } from '@shared/i18n'
 import { host } from './api'
 import { Filmstrip } from './Filmstrip'
-import { STRIP_PX_H, stripSpans, tickStep, timelineLabels } from './layout'
+import { STRIP_PX_H, placeOf, stripSpans, tickStep, timelineLabels } from './layout'
 
 export type Range = { a: number; b: number; track: Track } | null
 
@@ -210,7 +210,13 @@ export function Timeline({ v, c, liveKey, pick, other, frame, playing, rng, join
   const step = tickStep(total / fps, W)
   const ticks: number[] = []
   for (let s = Math.max(0, Math.floor((f0 / fps) / step) * step); s * fps <= Math.min(total, f1); s += step) ticks.push(s)
-  const marks = v.changes.filter(ch => ch.cutFrames && ch.cut === pick && ch.kind !== 'look' && ch.status !== 'sent' && !ch.film)
+  // each change where it falls in the Cut shown: by its shots when the film was re-cut since, as the side panel places it
+  const marks = v.changes
+    .filter(ch => ch.cutFrames && ch.cut === pick && ch.kind !== 'look' && ch.status !== 'sent' && !ch.film)
+    .flatMap(ch => {
+      const f = placeOf(ch, c)
+      return f ? [{ ...ch, cutFrames: f }] : []
+    })
   const pct = (f: number) => `${(f / total) * 100}%`
 
   const endRange = (min: number) => {
@@ -252,6 +258,7 @@ export function Timeline({ v, c, liveKey, pick, other, frame, playing, rng, join
           <div
             className="strip"
             onPointerDown={e => {
+              if (e.button !== 0) return
               e.currentTarget.setPointerCapture(e.pointerId)
               if (e.shiftKey) {
                 const at = snapAt(e.clientX, e.altKey)
@@ -330,6 +337,7 @@ export function Timeline({ v, c, liveKey, pick, other, frame, playing, rng, join
           <div
             className="music"
             onPointerDown={e => {
+              if (e.button !== 0) return
               e.currentTarget.setPointerCapture(e.pointerId)
               const f = snapAt(e.clientX, e.altKey)
               dragFrom.current = f

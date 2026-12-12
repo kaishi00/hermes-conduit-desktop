@@ -40,7 +40,7 @@ export function Compose({
         placeholder={placeholder}
         onChange={e => onText(e.target.value)}
         onKeyDown={e => {
-          if (e.key === 'Enter') onAdd(e.ctrlKey || e.metaKey)
+          if (e.key === 'Enter' && !busy) onAdd(e.ctrlKey || e.metaKey)
           if (e.key === 'Escape') onCancel()
         }}
       />

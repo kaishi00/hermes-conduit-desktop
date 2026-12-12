@@ -100,6 +100,8 @@ export function Held({ v, c, frame, size, to, label }: { v: StudioView; c: CutSt
   }
 
   const add = async (d: Draft, now: boolean): Promise<boolean> => {
+    // a second Enter while the first is still on its way adds nothing twice
+    if (sending.current.has(d.id)) return false
     if (d.kind === 'change' && !d.text.trim()) return (setDrafts(ds => ds.map(x => (x.id === d.id ? { ...x, hint: t('Write what should change') } : x))), false)
     if (now && !to) return (setDrafts(ds => ds.map(x => (x.id === d.id ? { ...x, hint: t('No agent to send it to yet') } : x))), false)
     sending.current.add(d.id)
@@ -234,6 +236,7 @@ export function Held({ v, c, frame, size, to, label }: { v: StudioView; c: CutSt
                     onKeyDown={e => {
                       if (e.key === 'Enter' && !e.shiftKey) {
                         e.preventDefault()
+                        if (busy) return
                         setBusy(true)
                         void add(d, e.ctrlKey || e.metaKey).finally(() => setBusy(false))
                       }

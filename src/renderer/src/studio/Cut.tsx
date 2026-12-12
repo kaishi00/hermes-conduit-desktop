@@ -38,6 +38,7 @@ export function Cut({ v, to, detail, focus, onStage, onShown }: { v: StudioView;
   const [kind, setKind] = useState<ChangeKind>('change')
   const [text, setText] = useState('')
   const [hint, setHint] = useState('')
+  const [busy, setBusy] = useState(false)
   const a = useRef<HTMLVideoElement>(null)
   const b = useRef<HTMLVideoElement>(null)
   const goTo = useRef<number | null>(null)
@@ -139,9 +140,13 @@ export function Cut({ v, to, detail, focus, onStage, onShown }: { v: StudioView;
   })
 
   const add = async (now: boolean) => {
+    if (busy) return
     if (kind === 'change' && !text.trim()) return setHint(t('Write what should change'))
     if (now && !to) return setHint(t('No agent to send it to yet'))
-    const r = await host().act(v.id, { op: 'change', where: 'cut', cut: pick, cutKey: c?.key, frame: fr(), range: rng ? [rng.a, rng.b] : null, track: rng?.track ?? 'picture', kind, text, now, to })
+    setBusy(true)
+    const r = await host()
+      .act(v.id, { op: 'change', where: 'cut', cut: pick, cutKey: c?.key, frame: fr(), range: rng ? [rng.a, rng.b] : null, track: rng?.track ?? 'picture', kind, text, now, to })
+      .finally(() => setBusy(false))
     if (r.error) return setHint(r.error)
     setText('')
     setHint('')
@@ -288,6 +293,7 @@ export function Cut({ v, to, detail, focus, onStage, onShown }: { v: StudioView;
           onAdd={now => void add(now)}
           onCancel={() => (setComposing(false), setRng(null))}
           placeholder={t('What should change here? Enter adds it to your changes')}
+          busy={busy}
         >
           {rng ? (
             <button onClick={() => (setKind('change'), setText(rng.track === 'music' ? t('Take this part of the song out') : t('Take this out')))}>{t('Remove this')}</button>
