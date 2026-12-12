@@ -42,12 +42,13 @@ vi.mock('../src/renderer/src/gateway', () => ({
   GatewayError: class extends Error {}
 }))
 
-vi.mock('../src/renderer/src/state/dialogs', () => ({
-  ask: async (message: string) => {
+vi.mock('../src/renderer/src/state/dialogs', () => {
+  const ask = async (message: string) => {
     state.asked.push(message)
     return state.answer
   }
-}))
+  return { ask, usePageDialogs: () => ({ ask }) }
+})
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
