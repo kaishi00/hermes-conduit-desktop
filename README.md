@@ -90,8 +90,9 @@ finished pictures, clips and sounds on the production's **shelf**, and a
 newer version never replaces one you approved.
 
 Any agent that speaks MCP joins: Studio's home screen copies an MCP server
-entry to paste into Claude Code, Claude Desktop or another client (it runs
-Conduit's own executable; no Node needed). Claude Code sessions hear your
+entry to paste into Claude Code, Claude Desktop or another client (no Node
+needed: it runs Conduit's own executable, or on Windows Node when it's
+installed; copy it again after removing or switching that Node). Claude Code sessions hear your
 changes the moment you send them; other clients pick them up on their next
 turn. Renders need FFmpeg on the computer (`winget install Gyan.FFmpeg`,
 `brew install ffmpeg`, or your package manager).

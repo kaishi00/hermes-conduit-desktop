@@ -21,13 +21,15 @@ export interface BridgeEntry {
 
 /** The variables the Codex app's Work chats give an MCP server: a launcher that works with these works there. */
 export function workChatEnv(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
-  const keep = ['LOCALAPPDATA', 'Path', 'PATH', 'PATHEXT', 'SHELL', 'SystemDrive', 'SystemRoot', 'TEMP', 'TMP']
-  return Object.fromEntries(keep.flatMap(k => (env[k] ? [[k, env[k]!]] : [])))
+  const keep = ['LOCALAPPDATA', 'PATHEXT', 'SHELL', 'SystemDrive', 'SystemRoot', 'TEMP', 'TMP']
+  const path = env.Path ?? env.PATH
+  return { ...Object.fromEntries(keep.flatMap(k => (env[k] ? [[k, env[k]!]] : []))), ...(path ? { Path: path } : {}) }
 }
 
 /** Where node.exe may be on a Windows PC (Windows paths, wherever this runs): Node's installer (and nvm-windows' link) first, then PATH. */
 export function nodeCandidates(env: NodeJS.ProcessEnv = process.env, exists: (f: string) => boolean = existsSync): string[] {
-  const dirs = [win32.join(env.ProgramFiles ?? 'C:\\Program Files', 'nodejs'), ...(env.Path ?? env.PATH ?? '').split(win32.delimiter).filter(Boolean)]
+  // only absolute folders: a relative one would put a path in the config that the agent resolves from its own folder
+  const dirs = [win32.join(env.ProgramFiles || 'C:\\Program Files', 'nodejs'), ...(env.Path ?? env.PATH ?? '').split(win32.delimiter)].filter(d => win32.isAbsolute(d))
   const out: string[] = []
   for (const dir of dirs) {
     let file = win32.join(dir, 'node.exe')

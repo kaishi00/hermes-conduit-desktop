@@ -234,8 +234,21 @@ export function foundThroughHome(): boolean {
   }
 }
 
-/** Node 18+ on a Windows PC, found when Studio starts; the bridge runs under it there (bridgeLaunch.ts). */
+/** Node 18+ on a Windows PC, found each time Studio starts; the bridge runs under it there (bridgeLaunch.ts). */
 let bridgeNode: string | null = null
+let nodeProbe: Promise<void> = Promise.resolve()
+let nodeProbeRun = 0
+
+/** Forgets the Node found before and, when Studio starts, looks again; a look that a stop or a newer start overtook is dropped. */
+function probeNode(look: boolean): void {
+  bridgeNode = null
+  const run = ++nodeProbeRun
+  nodeProbe = Promise.resolve()
+  if (!look || process.platform !== 'win32' || !app.isPackaged) return
+  nodeProbe = findNode().then(n => {
+    if (run === nodeProbeRun) bridgeNode = n
+  }, () => {})
+}
 
 /** The MCP config an agent on this computer adds once to reach Studio; only Studio's own Codex names a production. */
 export function mcpConfig(productionId?: string): object {
@@ -485,7 +498,7 @@ export function startStudio(): Promise<void> {
       }
     })
     void findTools()
-    if (process.platform === 'win32') void findNode().then(n => (bridgeNode = n))
+    probeNode(true)
     // a note nobody opened in two minutes gets one more poke while its agent sits idle
     repokeTimer = setInterval(() => {
       for (const p of productions.values()) void p.repoke().catch(() => {})
@@ -507,6 +520,7 @@ export async function stopStudio(): Promise<void> {
   productions.clear()
   if (repokeTimer) clearInterval(repokeTimer)
   repokeTimer = null
+  probeNode(false)
   relay?.stop()
   relay = null
   codex?.stop()
@@ -561,7 +575,8 @@ function registerStudioIpc(): void {
   })
   ipcMain.handle(STUDIO_IPC.language, e => (live(e) ? resolvedLanguage() : 'en'))
   // one config for every production, added once: the agent picks the production when it joins
-  ipcMain.handle(STUDIO_IPC.mcpConfig, e => (live(e) ? JSON.stringify(mcpConfig(), null, 2) : null))
+  // the config a person pastes once names Node only after the look for it is done
+  ipcMain.handle(STUDIO_IPC.mcpConfig, async e => (live(e) ? (await nodeProbe, JSON.stringify(mcpConfig(), null, 2)) : null))
   app.on('before-quit', () => {
     for (const p of productions.values()) p.close()
     server?.stop()
