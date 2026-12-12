@@ -60,4 +60,13 @@ describe('the scene setup, drawn', () => {
     await act(async () => save().click())
     expect(act$).toHaveBeenCalledWith('p1', { op: 'configure', sceneUrl: 'http://localhost:3000' })
   })
+
+  it('takes an address an agent sets once the person has cleared the field, rather than keeping it blank', () => {
+    draw(view('http://localhost:5173', [{ id: 'a' }]))
+    // the person clears it to type another and hasn't yet: the field is untouched, not an address of their own
+    type('')
+    expect(input()?.value).toBe('')
+    draw(view('http://localhost:4000', [{ id: 'a' }]))
+    expect(input()?.value).toBe('http://localhost:4000')
+  })
 })

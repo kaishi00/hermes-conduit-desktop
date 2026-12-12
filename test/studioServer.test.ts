@@ -811,6 +811,14 @@ describe('clip scenes', () => {
     await p.addChange({ where: 'film', kind: 'change', text: 'And the very first version?', now: true, to: a.id, cutKey: 'gone-cut' })
     expect(p.view('', null).notes.find(n => n.text === 'And the very first version?')?.cutKey).toBe('gone-cut')
     expect(passBefore(p.view('', null).passes, 'B-6')).toBeUndefined()
+    // and with no before there is nothing for an after to compare with: closing it on a newer cut keeps no pass,
+    // rather than an orphan "after" that takes one of the twenty auto-pass slots
+    const n6 = p.view('', null).notes.find(n => n.batch === 'B-6')!
+    await plan(['c', 'b'])
+    await p.ack(a.id, n6.id, 'The first version stands')
+    await new Promise(r => setTimeout(r, 300))
+    expect(passAfter(p.view('', null).passes, 'B-6')).toBeUndefined()
+    expect(p.view('', null).passes.some(x => x.batch === 'B-6')).toBe(false)
   }, 180_000)
 
   it.skipIf(!hasFfmpeg)('finds the music\'s beats once, and says how far each cut is from the nearest one', async () => {

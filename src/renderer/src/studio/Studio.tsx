@@ -512,7 +512,8 @@ export function SceneSetup({ v }: { v: StudioView }) {
   // the address an agent sets while this is open shows here too, unless the person is typing one of their own
   const synced = useRef(v.page)
   useEffect(() => {
-    setUrl(u => (u === synced.current ? v.page : u))
+    // a field the person cleared counts as untouched: an address an agent sets then still shows here
+    setUrl(u => (u === synced.current || !u.trim() ? v.page : u))
     synced.current = v.page
   }, [v.page])
   const music = v.plan.music

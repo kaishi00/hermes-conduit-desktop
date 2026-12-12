@@ -87,6 +87,12 @@ export function claudeEnv(env: NodeJS.ProcessEnv, extra: Record<string, string>)
 /** The oldest Claude Code with every flag a turn uses (--input-format, --strict-mcp-config). */
 export const MIN_CLAUDE = [1, 0, 0] as const
 
+/**
+ * A turn running longer than this is stopped and answered: a `claude -p` that prints its failure result and then
+ * hangs would otherwise hold the session, and every turn the person sends after it would queue behind it forever.
+ */
+export const TURN_LIMIT_MS = 20 * 60_000
+
 export function claudeVersion(c: ClaudeCommand): Promise<string | null> {
   return new Promise(done => {
     execFile(c.command, [...c.prefix, '--version'], { env: claudeEnv(process.env, c.env), timeout: 20_000, windowsHide: true }, (err, out) => done(err ? null : String(out).trim()))
@@ -127,6 +133,8 @@ export interface ClaudeOptions {
   sessionId?: string
   events: { log(line: string): void; changed(): void; session(id: string | null): void }
   spawnFn?: (command: string, args: string[], opts: { cwd: string; env: NodeJS.ProcessEnv }) => ChildProcessWithoutNullStreams
+  /** How long one turn may run before it is stopped; TURN_LIMIT_MS unless a caller says otherwise. */
+  turnLimitMs?: number
 }
 
 /** One Claude Code conversation on one production: a process per turn, turns one after another. */
@@ -179,6 +187,17 @@ export class ClaudeSession {
       let err = ''
       let failed = ''
       let heard = false
+      // a turn that prints its failure and then hangs never closes: killing it answers the person and frees the
+      // session, so what they send next runs instead of queueing behind a process that will never finish
+      const limitMs = this.o.turnLimitMs ?? TURN_LIMIT_MS
+      let timedOut = false
+      const limit = setTimeout(() => {
+        timedOut = true
+        if (proc.exitCode === null) proc.kill('SIGKILL')
+        const why = `Claude Code didn't finish its turn (it ran for ${Math.round(limitMs / 60_000) || 1} min); Studio stopped it`
+        this.o.events.log(why)
+        answer({ ok: false, why })
+      }, limitMs)
       proc.stdout.setEncoding('utf8')
       proc.stdout.on('data', (d: string) => {
         buf += d
@@ -209,6 +228,7 @@ export class ClaudeSession {
       let errored = false
       proc.on('error', e => {
         errored = true
+        clearTimeout(limit)
         this.proc = null
         this.o.events.log(`Claude Code didn’t start: ${e.message}`)
         answer({ ok: false, why: e.message })
@@ -216,23 +236,25 @@ export class ClaudeSession {
       })
       // on close, not exit: by then stdout and stderr are drained, so the turn's last lines (why it failed) are in
       proc.on('close', code => {
+        clearTimeout(limit)
         if (errored) return
         this.proc = null
         // only when the saved conversation itself is gone (history cleared, another computer): a turn that failed for
-        // another reason (signed out, no credits) keeps it, to pick up again once that's fixed
+        // another reason (signed out, no credits) keeps it, to pick up again once that's fixed. A turn Studio stopped
+        // itself is answered already, and starting a new conversation for it would lose what it was doing
         const gone = /no conversation found/i.test(`${failed}\n${err}`)
-        if ((code !== 0 || failed) && resumed && gone && !heard && !fresh && !this.ended) {
+        if (!timedOut && (code !== 0 || failed) && resumed && gone && !heard && !fresh && !this.ended) {
           this.o.events.log(`Claude Code couldn’t pick up its conversation (${failed || `it stopped (${code})`}); starting a new one`)
           this.sessionId = null
           this.o.events.session(null)
           void this.turn(text, true).then(answer)
           return
         }
-        if (code !== 0 || failed) {
+        if (!timedOut && (code !== 0 || failed)) {
           const why = failed || err.trim().split('\n').at(-1) || `it stopped (${code})`
           this.o.events.log(`Claude Code: ${why}`)
           answer({ ok: false, why })
-        } else answer({ ok: true })
+        } else if (!timedOut) answer({ ok: true })
         this.o.events.changed()
         // what came in meanwhile goes as one turn
         if (!this.ended && this.queued.length) void this.turn(this.queued.splice(0).join('\n\n'))
@@ -290,6 +312,8 @@ export class ClaudeHost {
       mcp: (productionId: string, key: string) => McpEntry
       find?: () => Promise<{ found: ClaudeFound | null; why: string }>
       spawnFn?: ClaudeOptions['spawnFn']
+      /** How long one turn may run before Studio stops it; TURN_LIMIT_MS unless a caller says otherwise. */
+      turnLimitMs?: number
     }
   ) {}
 
@@ -328,7 +352,8 @@ export class ClaudeHost {
       key,
       sessionId: saved?.sessionId ?? undefined,
       events: { log: line => p.log(line), changed: () => p.changed(), session: id => save(p.data, key, id) },
-      spawnFn: this.deps.spawnFn
+      spawnFn: this.deps.spawnFn,
+      turnLimitMs: this.deps.turnLimitMs
     })
     this.sessions.set(p.id, s)
     return s

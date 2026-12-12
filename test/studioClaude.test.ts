@@ -27,6 +27,12 @@ process.stdin.on('end', () => {
     out({ type: 'result', subtype: 'error_during_execution', is_error: true, result: fail, session_id: session })
     process.exit(1)
   }
+  if (process.env.FAKE_FAIL === 'hang-resume' && at >= 0) {
+    // a resumed turn that prints its failure result and then hangs: it never closes by itself
+    out({ type: 'result', subtype: 'error_during_execution', is_error: true, result: 'it broke', session_id: session })
+    setInterval(() => {}, 1000)
+    return
+  }
   setTimeout(() => {
     out({ type: 'assistant', message: { content: [{ type: 'text', text: 'done' }] }, session_id: session })
     out({ type: 'result', subtype: 'success', is_error: false, result: 'done', session_id: session })
@@ -45,7 +51,7 @@ afterEach(() => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true })
 })
 
-function setup(turnMs = 40, fail = '', extra: { gate?: Promise<void>; spawnFn?: ConstructorParameters<typeof ClaudeHost>[0]['spawnFn'] } = {}) {
+function setup(turnMs = 40, fail = '', extra: { gate?: Promise<void>; spawnFn?: ConstructorParameters<typeof ClaudeHost>[0]['spawnFn']; turnLimitMs?: number } = {}) {
   const dir = tmp()
   const script = join(dir, 'claude.js')
   writeFileSync(script, FAKE)
@@ -62,7 +68,8 @@ function setup(turnMs = 40, fail = '', extra: { gate?: Promise<void>; spawnFn?: 
       await extra.gate
       return { found: { command: process.execPath, prefix: [script], env: { FAKE_LOG: log, FAKE_TURN_MS: String(turnMs), FAKE_FAIL: fail }, version: '2.1.0' }, why: '' }
     },
-    spawnFn: extra.spawnFn
+    spawnFn: extra.spawnFn,
+    turnLimitMs: extra.turnLimitMs
   })
   const calls = () =>
     readFileSync(log, 'utf8')
@@ -169,6 +176,26 @@ describe('Claude Code started by Studio', () => {
     expect(later.lines.some(l => l.includes('couldn’t pick up its conversation'))).toBe(false)
     later.host.stop()
   })
+
+  it('stops a turn that prints its failure and then hangs, so what comes next is not stuck behind it', async () => {
+    const { host, p, calls, settle, lines } = setup(40, 'hang-resume', { turnLimitMs: 400 })
+    expect(await host.start(p, '')).toEqual({ ok: true })
+    await settle(1)
+    const agent = { id: 'a1', kind: 'claude-code', name: 'Claude', sessionId: savedClaude(p.data)!.key } as Agent
+    // the resumed turn prints its error result and then hangs: a turn limit answers it instead of waiting for a close
+    const turn = await Promise.race([host.poke(agent, p, 'B-1 is waiting'), new Promise(r => setTimeout(() => r('hung' as const), 5000))])
+    expect(turn).not.toBe('hung')
+    expect(turn).toMatchObject({ ok: false })
+    expect((turn as { why?: string }).why).toContain("didn't finish its turn")
+    expect(lines.some(l => l.includes("didn't finish its turn"))).toBe(true)
+    // the session is free again: what the person sends next runs, rather than queueing behind the hung process
+    const next = await Promise.race([host.start(p, 'Try again'), new Promise(r => setTimeout(() => r('hung' as const), 5000))])
+    expect(next).not.toBe('hung')
+    await settle(3)
+    expect(calls()).toHaveLength(3)
+    expect(calls()[2].text).toBe('Try again')
+    host.stop()
+  }, 20_000)
   it('makes one session for a Start and a poke that come in while Claude Code is being found, and none once Studio stopped', async () => {
     let open!: () => void
     const gate = new Promise<void>(r => (open = r))

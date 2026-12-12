@@ -2069,10 +2069,12 @@ export class Production extends EventEmitter {
    */
   private passBefore(batch: string, seenKey: string | undefined): void {
     const w = seenKey ? this.cutSeen('working', seenKey) : this.s.cuts.working
-    ;(this.s.after ??= []).push(batch)
     // a cut gone from memory may still be kept as a pass: that exact cut, never a newer stand-in
     const key = w?.key ?? (seenKey && this.s.passes.some(x => x.key === seenKey) ? seenKey : undefined)
+    // a batch sent on no cut at all has no before to compare an after with: queueing it would give it an orphan
+    // "after" pass once a cut is kept, and take one of the twenty auto-pass slots for nothing
     if (!key) return
+    ;(this.s.after ??= []).push(batch)
     const last = [...this.s.passes].reverse().find(x => x.key === key)
     if (last) (last.beforeFor ??= []).push(batch)
     else if (w) this.savePass(`Before ${batch}`, { when: 'before', batch }, w)
