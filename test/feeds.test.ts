@@ -13,6 +13,7 @@ import {
   parseReport,
   parseReports,
   plainPreview,
+  pulseReportTarget,
   feedStoreKey,
   reportLinkOpens,
   reportPrompt,
@@ -99,6 +100,19 @@ describe('Inbox feeds as the plugin lists them', () => {
     )
     // All unread leaves muted feeds out on the host.
     expect(feedsPath(null, ['reports'], { unread: true, unmuted: true })).toBe('/api/plugins/conduit_push/feeds/reports?limit=50&unread=true&unmuted=true')
+  })
+})
+
+describe('A Pulse card about a report', () => {
+  it('names its profile, feed and report from its subject (plugin 0.260.0)', () => {
+    expect(pulseReportTarget('feed:work:f_0123456789ab:r_0123456789abcdef')).toEqual({
+      profile: 'work',
+      feedId: 'f_0123456789ab',
+      reportId: 'r_0123456789abcdef'
+    })
+    for (const other of [undefined, '', 'job:default:3', 'feed::f_0123456789ab:r_0123456789abcdef', 'feed:work:f_0123456789ab:r_x']) {
+      expect(pulseReportTarget(other)).toBeNull()
+    }
   })
 })
 

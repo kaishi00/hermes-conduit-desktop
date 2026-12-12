@@ -63793,5 +63793,20 @@
     "tr": "{count} okunmamış",
     "zh-Hans": "{count} 条未读",
     "zh-Hant": "{count} 則未讀"
+  },
+  "Open Report": {
+    "de": "Bericht öffnen",
+    "es": "Abrir informe",
+    "fr": "Ouvrir le rapport",
+    "id": "Buka Laporan",
+    "it": "Apri resoconto",
+    "ja": "レポートを開く",
+    "ko": "리포트 열기",
+    "pl": "Otwórz raport",
+    "pt-BR": "Abrir relatório",
+    "ru": "Открыть отчёт",
+    "tr": "Raporu Aç",
+    "zh-Hans": "打开报告",
+    "zh-Hant": "開啟報告"
   }
 }

@@ -20085,6 +20085,12 @@ button.rail-brand-button:hover {
   max-height: 86vh;
   overflow-y: auto;
 }
+/* A report opened from a Pulse card, over the page. */
+.feed-report-sheet {
+  width: min(680px, 92vw);
+  max-height: 86vh;
+  overflow-y: auto;
+}
 .feed-settings {
   display: flex;
   flex-direction: column;

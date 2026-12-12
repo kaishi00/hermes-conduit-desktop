@@ -25,6 +25,19 @@ const REPORT_ID = /^r_[0-9a-f]{16}$/
 export const isFeedId = (id: unknown): id is string => typeof id === 'string' && FEED_ID.test(id)
 export const isReportId = (id: unknown): id is string => typeof id === 'string' && REPORT_ID.test(id)
 
+/**
+ * The report a Pulse card is about (plugin 0.260.0, pulse_feeds): its subject, "feed:<profile>:<feed id>:<report id>";
+ * null for any other. The store is the one whose Pulse the card is on.
+ */
+export function pulseReportTarget(subject: string | undefined): { profile: string; feedId: string; reportId: string } | null {
+  const parts = (subject ?? '').split(':')
+  if (parts.length < 4 || parts[0] !== 'feed') return null
+  const reportId = parts[parts.length - 1]
+  const feedId = parts[parts.length - 2]
+  const profile = parts.slice(1, -2).join(':')
+  return profile && isFeedId(feedId) && isReportId(reportId) ? { profile, feedId, reportId } : null
+}
+
 export interface FeedSummary {
   id: string
   name: string
