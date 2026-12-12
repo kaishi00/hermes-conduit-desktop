@@ -1,0 +1,332 @@
+/**
+ * Inbox feeds, after the phone's Feeds.swift (hermes-conduit: Inbox feeds):
+ * read-only streams the person's own scripts and services post reports to (a
+ * backup job, Home Assistant, a server check) through the plugin's feed
+ * listener (capability `feeds`, plugin 0.256+). A feed has its own unread
+ * count; a report keeps the fields its sender wrote (title, Markdown body,
+ * severity, links) and stays unread until it's opened or marked. Feeds live
+ * in each profile's plugin store, so one with the same name on two hosts
+ * stays two feeds.
+ */
+
+export const FEEDS_PATH = '/api/plugins/conduit_push/feeds'
+export const FEEDS_CAPABILITY = 'feeds'
+
+export type FeedSeverity = 'info' | 'warning' | 'critical'
+export const SEVERITIES: readonly FeedSeverity[] = ['info', 'warning', 'critical']
+/** How a feed's new reports reach the phone; a critical report notifies on Badge only too. */
+export type FeedPush = 'off' | 'badge' | 'notify' | 'time-sensitive'
+export const PUSHES: readonly FeedPush[] = ['off', 'badge', 'notify', 'time-sensitive']
+/** Where the host's one listener answers: like the dashboard, this host only, or the network. */
+export type FeedBind = 'auto' | 'local' | 'network'
+
+const FEED_ID = /^f_[0-9a-f]{12}$/
+const REPORT_ID = /^r_[0-9a-f]{16}$/
+export const isFeedId = (id: unknown): id is string => typeof id === 'string' && FEED_ID.test(id)
+export const isReportId = (id: unknown): id is string => typeof id === 'string' && REPORT_ID.test(id)
+
+export interface FeedSummary {
+  id: string
+  name: string
+  group: string
+  token: string
+  /** Seconds since 1970 until which the old token still works, after a rotate that kept it. */
+  oldTokenUntil: number | null
+  pinned: boolean
+  muted: boolean
+  push: FeedPush
+  keepDays: number
+  reports: number
+  unread: number
+  criticalUnread: number
+  latest: { title: string; severity: FeedSeverity; at: number } | null
+  /** The path its senders post to; null when the listener can't reach its profile. */
+  path: string | null
+}
+
+export interface FeedLink {
+  title: string
+  url: string
+}
+
+export interface FeedReport {
+  id: string
+  feed: string
+  feedName: string
+  at: number
+  title: string
+  body: string
+  severity: FeedSeverity
+  links: FeedLink[]
+  read: boolean
+}
+
+export interface FeedListener {
+  enabled: boolean
+  port: number
+  bind: FeedBind
+  /** The address it binds; 127.0.0.1 is the host only. */
+  host: string
+  state: 'listening' | 'taken' | 'off'
+}
+
+type Row = Record<string, unknown>
+const isRow = (value: unknown): value is Row => !!value && typeof value === 'object' && !Array.isArray(value)
+const str = (value: unknown) => (typeof value === 'string' ? value : '')
+const num = (value: unknown, fallback: number) => (typeof value === 'number' && Number.isFinite(value) ? value : fallback)
+const seconds = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null)
+const severity = (value: unknown): FeedSeverity => (SEVERITIES.includes(value as FeedSeverity) ? (value as FeedSeverity) : 'info')
+
+export function parseFeed(raw: unknown): FeedSummary | null {
+  if (!isRow(raw) || !isFeedId(raw.id) || typeof raw.name !== 'string') return null
+  const latest = isRow(raw.latest) && typeof raw.latest.title === 'string' ? raw.latest : null
+  return {
+    id: raw.id,
+    name: raw.name,
+    group: str(raw.group),
+    token: str(raw.token),
+    oldTokenUntil: seconds(raw.old_token_until),
+    pinned: raw.pinned === true,
+    muted: raw.muted === true,
+    push: PUSHES.includes(raw.push as FeedPush) ? (raw.push as FeedPush) : 'badge',
+    keepDays: num(raw.keep_days, 30),
+    reports: num(raw.reports, 0),
+    unread: num(raw.unread, 0),
+    criticalUnread: num(raw.critical_unread, 0),
+    latest: latest ? { title: str(latest.title), severity: severity(latest.severity), at: seconds(latest.at) ?? 0 } : null,
+    path: typeof raw.path === 'string' && raw.path ? raw.path : null
+  }
+}
+
+/** Only the web: a sender's link never opens another app's scheme. */
+function parseLink(raw: unknown): FeedLink | null {
+  if (!isRow(raw) || typeof raw.url !== 'string') return null
+  try {
+    const url = new URL(raw.url)
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null
+  } catch {
+    return null
+  }
+  return { url: raw.url, title: str(raw.title).trim() || raw.url }
+}
+
+export function parseReport(raw: unknown): FeedReport | null {
+  if (!isRow(raw) || !isReportId(raw.id) || typeof raw.feed !== 'string' || typeof raw.title !== 'string') return null
+  return {
+    id: raw.id,
+    feed: raw.feed,
+    feedName: str(raw.feed_name),
+    at: seconds(raw.at) ?? 0,
+    title: raw.title,
+    body: str(raw.body),
+    severity: severity(raw.severity),
+    links: (Array.isArray(raw.links) ? raw.links : []).map(parseLink).filter((link): link is FeedLink => link !== null),
+    read: raw.read === true
+  }
+}
+
+export function parseListener(raw: unknown): FeedListener {
+  const row = isRow(raw) ? raw : {}
+  const bind = row.bind === 'local' || row.bind === 'network' ? row.bind : 'auto'
+  const state = row.state === 'listening' || row.state === 'taken' ? row.state : 'off'
+  return { enabled: row.enabled === true, port: num(row.port, 8650), bind, host: str(row.host) || '127.0.0.1', state }
+}
+
+/** `GET /feeds`: the profile's feeds and the host's listener. Null for an answer that isn't the plugin's. */
+export function parseFeeds(response: unknown): { feeds: FeedSummary[]; listener: FeedListener } | null {
+  if (!isRow(response) || response.ok === false || !Array.isArray(response.feeds)) return null
+  return { feeds: response.feeds.map(parseFeed).filter((feed): feed is FeedSummary => feed !== null), listener: parseListener(response.listener) }
+}
+
+/** `GET /feeds/reports`: a page, newest first, and the cursor for the next. */
+export function parseReports(response: unknown): { reports: FeedReport[]; next: string | null } | null {
+  if (!isRow(response) || response.ok === false || !Array.isArray(response.reports)) return null
+  return { reports: response.reports.map(parseReport).filter((report): report is FeedReport => report !== null), next: typeof response.next === 'string' && response.next ? response.next : null }
+}
+
+/** The one feed in a create, change or rotate answer. */
+export const parseFeedAnswer = (response: unknown): FeedSummary | null => (isRow(response) ? parseFeed(response.feed) : null)
+export const parseReportAnswer = (response: unknown): FeedReport | null => (isRow(response) ? parseReport(response.report) : null)
+
+export interface ReportQuery {
+  feed?: string | null
+  unread?: boolean
+  severity?: FeedSeverity | null
+  /** Every feed's but a muted one's, as All unread reads them. */
+  unmuted?: boolean
+  before?: string | null
+  limit?: number
+}
+
+/** `/feeds`, or a route under it, as `profile`; `query` for the reports list. */
+export function feedsPath(profile: string | null | undefined, parts: readonly string[] = [], query?: ReportQuery): string {
+  let path = FEEDS_PATH
+  for (const part of parts) path += `/${encodeURIComponent(part)}`
+  const asked = new URLSearchParams()
+  if (query) {
+    asked.set('limit', String(query.limit ?? 50))
+    if (query.feed) asked.set('feed', query.feed)
+    if (query.unread) asked.set('unread', 'true')
+    if (query.severity) asked.set('severity', query.severity)
+    if (query.unmuted) asked.set('unmuted', 'true')
+    if (query.before) asked.set('before', query.before)
+  }
+  if (profile && profile !== 'default') asked.set('profile', profile)
+  const text = asked.toString()
+  return text ? `${path}?${text}` : path
+}
+
+// --- The stores ---------------------------------------------------------------------
+
+/** One profile's feeds: on this dashboard (`host` null) or another combined one. */
+export interface FeedStore {
+  host: string | null
+  profile: string
+  /** The profile's, the bot's or the dashboard's name; none for the profile in use. */
+  label?: string
+}
+
+export interface FeedRow {
+  key: string
+  store: FeedStore
+  feed: FeedSummary
+}
+
+export interface ReportRow {
+  key: string
+  store: FeedStore
+  report: FeedReport
+}
+
+export const feedStoreKey = (store: FeedStore) => `${store.host ?? ''}\u0000${store.profile.toLowerCase()}`
+export const feedRowKey = (store: FeedStore, id: string) => `${feedStoreKey(store)}\u0000${id}`
+
+/** Every store's feeds as rows, a store listed twice read once. */
+export function feedRows(stores: readonly { store: FeedStore; feeds: readonly FeedSummary[] }[]): FeedRow[] {
+  const rows: FeedRow[] = []
+  const seen = new Set<string>()
+  for (const { store, feeds } of stores) {
+    for (const feed of feeds) {
+      const key = feedRowKey(store, feed.id)
+      if (seen.has(key)) continue
+      seen.add(key)
+      rows.push({ key, store, feed })
+    }
+  }
+  return rows
+}
+
+/** What All unread counts, and the rail's badge with it: every feed's unread but a muted one's. */
+export const feedsUnread = (rows: readonly FeedRow[]) => rows.reduce((sum, row) => sum + (row.feed.muted ? 0 : row.feed.unread), 0)
+
+/** The list's order, as the phone's: pinned, then the rest, then muted; within each, unread first, then by name. */
+export function orderedFeeds(rows: readonly FeedRow[]): FeedRow[] {
+  const rank = (row: FeedRow) => (row.feed.muted ? 2 : row.feed.pinned ? 0 : 1)
+  return [...rows].sort((a, b) => {
+    if (rank(a) !== rank(b)) return rank(a) - rank(b)
+    if (a.feed.unread > 0 !== b.feed.unread > 0) return a.feed.unread > 0 ? -1 : 1
+    return a.feed.name.localeCompare(b.feed.name, undefined, { numeric: true, sensitivity: 'base' }) || a.key.localeCompare(b.key)
+  })
+}
+
+/** The feeds search: a feed's name, its group and its host's name. */
+export function matchingFeeds(rows: readonly FeedRow[], query: string): FeedRow[] {
+  const words = query.trim().toLowerCase()
+  if (!words) return [...rows]
+  return rows.filter(row => [row.feed.name, row.feed.group, row.store.label ?? ''].some(value => value.toLowerCase().includes(words)))
+}
+
+/** Reports of several stores as one list, newest first. */
+export function mergedReports(pages: readonly { store: FeedStore; reports: readonly FeedReport[] }[]): ReportRow[] {
+  const rows: ReportRow[] = []
+  const seen = new Set<string>()
+  for (const { store, reports } of pages) {
+    for (const report of reports) {
+      const key = feedRowKey(store, report.id)
+      if (seen.has(key)) continue
+      seen.add(key)
+      rows.push({ key, store, report })
+    }
+  }
+  return rows.sort((a, b) => b.report.at - a.report.at || a.key.localeCompare(b.key))
+}
+
+/**
+ * What a list read a page at a time per store shows, newest first: a store
+ * with more pages (a cursor) hides nothing older than its oldest report
+ * read, so another store's older ones wait for that store's next page.
+ */
+export function shownReports(rows: readonly ReportRow[], cursors: ReadonlyMap<string, string>): ReportRow[] {
+  const floor = pagingFloor(rows, cursors)
+  return floor === null ? [...rows] : rows.filter(row => row.report.at >= floor)
+}
+
+/** The oldest report read of each store with more pages: the newest of those, or null when none has more. */
+export function pagingFloor(rows: readonly ReportRow[], cursors: ReadonlyMap<string, string>): number | null {
+  let floor: number | null = null
+  for (const key of cursors.keys()) {
+    let oldest: number | null = null
+    for (const row of rows) if (feedStoreKey(row.store) === key && (oldest === null || row.report.at < oldest)) oldest = row.report.at
+    if (oldest !== null && (floor === null || oldest > floor)) floor = oldest
+  }
+  return floor
+}
+
+/** The stores whose next page comes next: those whose oldest report read is the floor. */
+export function storesToPage(rows: readonly ReportRow[], cursors: ReadonlyMap<string, string>): string[] {
+  const floor = pagingFloor(rows, cursors)
+  if (floor === null) return [...cursors.keys()]
+  return [...cursors.keys()].filter(key => {
+    const ats = rows.filter(row => feedStoreKey(row.store) === key).map(row => row.report.at)
+    return ats.length === 0 || Math.min(...ats) === floor
+  })
+}
+
+/** A link a report's body may open: the web only, as its links. */
+export function reportLinkOpens(href: string | null | undefined): boolean {
+  return /^https?:\/\//i.test(href ?? '')
+}
+
+// --- Sending reports ------------------------------------------------------------------
+
+const hostOf = (url: string | null | undefined) => {
+  try {
+    return url ? new URL(url).hostname.replace(/^\[|\]$/g, '') : null
+  } catch {
+    return null
+  }
+}
+
+/** The address a sender posts to: the dashboard's host at the listener's port, or this host only when it listens on loopback. */
+export function feedAddress(path: string, listener: FeedListener, dashboardUrl: string | null | undefined): string {
+  const hostOnly = listener.host === '127.0.0.1' || listener.host === 'localhost'
+  const host = hostOnly ? '127.0.0.1' : listener.host === '0.0.0.0' ? (hostOf(dashboardUrl) ?? '127.0.0.1') : listener.host
+  const shown = host.includes(':') ? `[${host}]` : host
+  return `http://${shown}:${listener.port}${path}`
+}
+
+/** A line to paste in a terminal or a script that posts one report. */
+export const feedCurl = (address: string, token: string) =>
+  `curl -H "Authorization: Bearer ${token}" -H "Content-Type: application/json" -d '{"title": "Hello from my script", "severity": "info"}' ${address}`
+
+/** A report's body as one plain line for its row: the Markdown's marks dropped, its lines run together. */
+export const plainPreview = (body: string) =>
+  body
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/^\s{0,3}(?:#{1,6}\s+|>\s?|[-*+]\s+|\d+[.)]\s+)/gm, '')
+    .replace(/\*+|`+|~~|(?<!\w)_+|_+(?!\w)/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+
+/** A token shown in a list: its last four characters. */
+export const maskedToken = (token: string) => '•'.repeat(12) + token.slice(-4)
+
+/** Ask Hermes's draft about a report, as the phone's feedReportPrompt; `intro` is the translated first line, `severityTitle` the severity's name. */
+export function reportPrompt(report: FeedReport, intro: string, severityTitle: string): string {
+  const lines = [intro, '', `${report.title} (${severityTitle})`]
+  const body = report.body.trim()
+  if (body) lines.push('', body.slice(0, 4000))
+  for (const link of report.links) lines.push(link.title === link.url ? link.url : `${link.title}: ${link.url}`)
+  lines.push('')
+  return lines.join('\n')
+}

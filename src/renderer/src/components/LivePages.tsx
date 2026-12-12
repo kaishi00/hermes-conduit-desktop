@@ -59,6 +59,11 @@ const httpFor = (store: Pick<PageStore, 'host'>): PageHttp => dashboardHttp(stor
  * reply's card wait on it; an ask that couldn't tell is asked again.
  */
 export function useLivePagesServed(connected: boolean, host: string | undefined, kept: readonly KeptHost[]): { own: boolean | null; far: readonly string[] } {
+  return usePluginServed(connected, host, kept, PAGES_CAPABILITY)
+}
+
+/** Whether this dashboard's plugin, and each other combined dashboard's, reports `capability` (Live Pages' `pages`, Inbox feeds' `feeds`). */
+export function usePluginServed(connected: boolean, host: string | undefined, kept: readonly KeptHost[], capability: string): { own: boolean | null; far: readonly string[] } {
   const [own, setOwn] = useState<{ host: string | undefined; served: boolean } | null>(null)
   const [far, setFar] = useState<Record<string, boolean>>({})
   useEffect(() => {
@@ -68,7 +73,7 @@ export function useLivePagesServed(connected: boolean, host: string | undefined,
     const read = (attempt: number) => {
       void askPluginStatus(() => gateway.http('GET', STATUS_PATH)).then(status => {
         if (!live) return
-        if (status) return setOwn({ host, served: status.state === 'reported' && serves(status, [PAGES_CAPABILITY]) })
+        if (status) return setOwn({ host, served: status.state === 'reported' && serves(status, [capability]) })
         timer = window.setTimeout(() => read(attempt + 1), askAgainMs(attempt))
       })
     }
@@ -77,7 +82,7 @@ export function useLivePagesServed(connected: boolean, host: string | undefined,
       live = false
       window.clearTimeout(timer)
     }
-  }, [connected, host])
+  }, [connected, host, capability])
   const liveUrls = kept
     .filter(h => h.state === 'live')
     .map(h => h.url)
@@ -92,21 +97,21 @@ export function useLivePagesServed(connected: boolean, host: string | undefined,
         .then(outcome => {
           if (!live || !outcome.ok) return
           const status = pluginStatus(outcome.result)
-          if (status.state === 'reported') setFar(current => ({ ...current, [url]: serves(status, [PAGES_CAPABILITY]) }))
+          if (status.state === 'reported') setFar(current => ({ ...current, [url]: serves(status, [capability]) }))
         })
         .catch(() => undefined)
     }
     return () => {
       live = false
     }
-  }, [liveUrls])
+  }, [liveUrls, capability])
   const farServed = useMemo(() => Object.keys(far).filter(url => far[url]), [far])
   return { own: own && own.host === host ? own.served : null, far: farServed }
 }
 
 /** Another dashboard's profiles, read again after KEPT_PROFILES_MAX_AGE_MS as its artifacts' are. */
 const farProfileNames = new Map<string, { names: string[]; at: number }>()
-async function farProfiles(url: string): Promise<string[]> {
+export async function farProfiles(url: string): Promise<string[]> {
   const last = farProfileNames.get(url)
   if (last && Date.now() - last.at <= KEPT_PROFILES_MAX_AGE_MS) return last.names
   const listed = await window.conduit.keptHttp(url, '/api/profiles').catch(() => null)
