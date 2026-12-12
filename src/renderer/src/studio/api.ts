@@ -12,6 +12,7 @@ export type Act =
   | { op: 'approve-scene'; id: string; hash: string }
   | { op: 'save-pass'; name: string }
   | { op: 'approve-asset'; id: string }
+  | { op: 'command'; key: string; allow: boolean }
   | { op: 'reassign'; note: string; to: string }
   | { op: 'forget-agent'; agent: string }
   | { op: 'peaks'; cut: string }

@@ -8,9 +8,9 @@
  * folder and nothing is uploaded anywhere.
  */
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell, type IpcMainInvokeEvent } from 'electron'
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { delimiter, join } from 'node:path'
+import { delimiter, join, resolve } from 'node:path'
 import { t } from '../../shared/i18n'
 import type { ChangeKind, Plan, ProductionEntry, StudioView, Track } from '../../shared/studio'
 import { resolvedLanguage } from '../settings'
@@ -18,7 +18,7 @@ import { keepWindowPlace, openingPlace } from '../windowPlaces'
 import { pcControlState } from '../pcControl'
 import { HermesRelay, reachWith, type HermesLink } from './hermes'
 import { toolVersion, type Tools } from './media'
-import { DATA_DIR, Production } from './production'
+import { DATA_DIR, Production, type CommandAnswer, type CommandTrust } from './production'
 import { CodexHost, savedThread, type CodexProduction } from './codex'
 import { bridgeEntry, findNode } from './bridgeLaunch'
 import { localReach } from './reach'
@@ -53,6 +53,34 @@ export const studioHome = () => {
   return join(base, 'Conduit Studio')
 }
 const registryFile = () => join(dataDir(), 'registry.json')
+const trustFile = () => join(dataDir(), 'commands.json')
+
+/**
+ * The person's answers to render commands, by production folder: in Conduit's own data folder, so a production
+ * folder that arrives from someone else can't carry its own permission to run a command.
+ */
+const commandTrust: CommandTrust = {
+  get(folder, key) {
+    try {
+      const all = JSON.parse(readFileSync(trustFile(), 'utf8')) as Record<string, Record<string, CommandAnswer>>
+      return all[resolve(folder)]?.[key]
+    } catch {
+      return undefined
+    }
+  },
+  set(folder, key, answer) {
+    let all: Record<string, Record<string, CommandAnswer>> = {}
+    try {
+      all = JSON.parse(readFileSync(trustFile(), 'utf8'))
+    } catch {
+      // first answer
+    }
+    ;(all[resolve(folder)] ||= {})[key] = answer
+    mkdirSync(dataDir(), { recursive: true })
+    writeFileSync(trustFile() + '.tmp', JSON.stringify(all, null, 1))
+    renameSync(trustFile() + '.tmp', trustFile())
+  }
+}
 export const endpointFile = () => join(dataDir(), 'endpoint.json')
 /**
  * The same address in the home folder: a packaged app (Claude desktop on Windows) gives what it starts a
@@ -158,7 +186,7 @@ function retitle(p: Production): void {
 
 function openProduction(folder: string): Production {
   for (const p of productions.values()) if (p.folder === folder) return p
-  const p = new Production({ folder, tools: () => tools, renderer: electronSceneRenderer(), reach, clipPage: (id, scene) => server?.clipPage(id, scene) ?? 'about:blank' })
+  const p = new Production({ folder, tools: () => tools, renderer: electronSceneRenderer(), reach, trust: commandTrust, clipPage: (id, scene) => server?.clipPage(id, scene) ?? 'about:blank' })
   p.on('change', () => {
     studioWindow?.webContents.send(STUDIO_IPC.changed, p.id)
     besideChanged(p.id)
@@ -376,6 +404,7 @@ type Act =
   | { op: 'approve-scene'; id: string; hash: string }
   | { op: 'save-pass'; name: string }
   | { op: 'approve-asset'; id: string }
+  | { op: 'command'; key: string; allow: boolean }
   | { op: 'reassign'; note: string; to: string }
   | { op: 'forget-agent'; agent: string }
   | { op: 'peaks'; cut: string }
@@ -420,6 +449,9 @@ async function act(id: string, a: Act): Promise<unknown> {
       return p.savePass(a.name)
     case 'approve-asset':
       return p.approveAsset(a.id)
+    case 'command':
+      // only the person answers, here in Studio's window: an agent can't allow its own command
+      return p.answerCommand(String(a.key), a.allow === true)
     case 'reassign':
       return p.reassign(a.note, a.to)
     case 'forget-agent': {

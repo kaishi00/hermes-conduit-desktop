@@ -293,6 +293,26 @@ describe('clip scenes', () => {
     expect(w).toMatchObject({ frames: 48, fps: 24 })
   }, 60_000)
 
+  it.skipIf(!hasFfmpeg)('counts a render for the current version at the plan’s rate when it records no rate (made before renders did)', async () => {
+    const folder = tmp()
+    const first = production(folder, { tools: true }).p
+    for (const n of ['a', 'b'])
+      execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=s=320x180:r=24', '-t', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(folder, `${n}.mp4`)])
+    first.setPlanFrom({ rate: 24, scenes: [{ id: 'a', file: 'a.mp4' }] }, { files: true, by: 'Tester' })
+    for (let i = 0; i < 200 && first.view('', null).cuts.working?.frames !== 48; i++) await new Promise(r => setTimeout(r, 50))
+    first.close()
+    // as an earlier build left it: its renders say nothing of their rate
+    const file = join(folder, '.conduit-studio', 'state.json')
+    const st = JSON.parse(readFileSync(file, 'utf8')) as { scenes: Record<string, { renders: { fps?: number }[] }> }
+    for (const sc of Object.values(st.scenes)) for (const r of sc.renders) delete r.fps
+    writeFileSync(file, JSON.stringify(st))
+    // a scene added now renders and records 24; the earlier one's render still counts, so the Cut grows
+    const { p } = production(folder, { tools: true })
+    p.setPlanFrom({ rate: 24, scenes: [{ id: 'a', file: 'a.mp4' }, { id: 'b', file: 'b.mp4' }] }, { files: true, by: 'Tester' })
+    for (let i = 0; i < 300 && p.view('', null).cuts.working?.frames !== 96; i++) await new Promise(r => setTimeout(r, 50))
+    expect(p.view('', null).cuts.working).toMatchObject({ frames: 96, fps: 24 })
+  }, 60_000)
+
   it.skipIf(!hasFfmpeg)('makes a Cut at the footage’s own rate, shows its frames and a contact sheet, and clears out Cuts nothing shows', async () => {
     const folder = tmp()
     const { p } = production(folder, { tools: true })

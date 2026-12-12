@@ -42,6 +42,28 @@ export const seconds = (t: RationalTime): number => t.value / t.rate
 /** A time as whole frames at `fps`: exact when the rates agree, else the nearest frame. */
 export const framesAt = (t: RationalTime, fps: number): number => Math.round((t.value * fps) / t.rate + 1e-9)
 
+/**
+ * A command that renders a scene: Studio fills in {out} {fps} {w} {h} {from} {to} {scene}, runs it in the
+ * production's folder once the person has allowed that command line, and takes the file it writes as the scene's
+ * next version. inputs are the files it reads: when one changes, the scene renders again.
+ */
+export interface RenderSpec {
+  cmd: string
+  args: string[]
+  inputs?: string[]
+  /** The file the command writes, when not an MP4. */
+  ext?: 'mov' | 'webm' | 'mkv'
+}
+
+/** A command line a production wants to run, and whether the person allowed it (null: not asked yet). */
+export interface CommandAsk {
+  key: string
+  line: string
+  allowed: boolean | null
+  /** The scenes that use it. */
+  scenes: string[]
+}
+
 /** A scene in the Cut's plan. In and out are in the scene's own time: a clip's from its first frame, a code scene's from its start. */
 export interface PlanScene {
   id: string
@@ -53,6 +75,8 @@ export interface PlanScene {
   out?: RationalTime
   /** How long this scene crossfades over the one before it. */
   xfadeIn?: RationalTime
+  /** A command renders it (a scene from another tool); none for a clip or a scene written in code here. */
+  render?: RenderSpec
 }
 
 export interface Plan {
@@ -311,6 +335,8 @@ export interface StudioView {
   files: string
   /** FFmpeg missing, or what else stops renders. */
   problem: string | null
+  /** The render commands the plan names, each with the person's answer. */
+  commands: CommandAsk[]
 }
 
 export interface ProductionEntry {
