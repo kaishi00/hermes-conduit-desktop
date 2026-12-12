@@ -2074,3 +2074,132 @@ button.link-inline {
     bottom: 18px;
   }
 }
+
+/* the Room: what each agent is doing, step by step, and what was said */
+.steps {
+  list-style: none;
+  margin: 8px 0 6px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+}
+.steps li {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  color: var(--ink-3);
+}
+.steps li.now {
+  color: var(--ink);
+}
+.steps li.done {
+  color: var(--ink-2);
+}
+.steps .step-mark {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-top: 2px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1.5px solid var(--ink-4);
+  color: var(--ink-2);
+}
+.steps li.done .step-mark {
+  border: 0;
+}
+.steps li.now .step-mark {
+  border: 0;
+  background: var(--blue);
+  box-shadow: 0 0 8px var(--blue);
+  transform: scale(0.6);
+}
+.bar-line {
+  display: block;
+  height: 3px;
+  margin: 6px 0 2px;
+  border-radius: 3px;
+  background: var(--raised-2);
+  overflow: hidden;
+}
+.bar-line i {
+  display: block;
+  height: 100%;
+  background: var(--blue);
+  border-radius: 3px;
+  transition: width var(--panel-time) var(--spring);
+}
+.studio-work .face {
+  display: grid;
+  place-items: center;
+  color: var(--room);
+}
+.feed {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 6px 2px 4px;
+}
+.said {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  font-size: 13.5px;
+}
+.said .face {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--room);
+  background: var(--face, var(--ink-3));
+}
+.said .face.you {
+  background: var(--gold);
+  color: var(--gold-ink);
+}
+.said .who {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12.5px;
+  margin-bottom: 2px;
+}
+.said .who .st {
+  margin-left: auto;
+}
+.said .text {
+  color: var(--ink);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.said .anchor {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 6px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  color: var(--gold-text);
+  background: rgba(224, 171, 71, 0.12);
+  border: 1px solid rgba(224, 171, 71, 0.3);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.said .card.shelf {
+  margin-top: 6px;
+}
+.film-chip.small {
+  font-size: 12px;
+  padding: 4px 10px;
+}

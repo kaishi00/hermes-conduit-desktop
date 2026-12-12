@@ -464,6 +464,30 @@ export interface Agent {
   joined: number
   lastCall: number
   status?: string | null
+  /** The agent's plan for the piece of work it's on, in order, as it last said (studio_status). */
+  steps?: AgentStep[]
+  /** When it started on that piece of work. */
+  since?: number
+}
+
+/** One step of what an agent is doing: done, the one it's on now (with how far, 0 to 1, when it knows), or next. */
+export interface AgentStep {
+  text: string
+  state: 'done' | 'now' | 'next'
+  progress?: number
+}
+
+/** Steps as an agent may send them: at most 12, each a line of words in a known state; anything else is left out. */
+export function cleanSteps(x: unknown): AgentStep[] | undefined {
+  if (!Array.isArray(x)) return undefined
+  return x
+    .filter((s): s is { text: string; state?: unknown; progress?: unknown } => !!s && typeof s === 'object' && typeof (s as { text?: unknown }).text === 'string' && !!(s as { text: string }).text.trim())
+    .slice(0, 12)
+    .map(s => {
+      const state = s.state === 'done' || s.state === 'now' || s.state === 'next' ? s.state : 'next'
+      const p = Number(s.progress)
+      return { text: s.text.trim().slice(0, 140), state, ...(state === 'now' && s.progress != null && Number.isFinite(p) ? { progress: Math.max(0, Math.min(1, p)) } : {}) }
+    })
 }
 
 export interface AgentView extends Omit<Agent, 'token'> {
