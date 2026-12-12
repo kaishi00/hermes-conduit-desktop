@@ -11,6 +11,17 @@ export function lastReplyOf(items: readonly TranscriptItem[]): string | null {
   return null
 }
 
+/** Why the chat's last turn failed (its error notice), when it gave no reply; null otherwise. */
+export function lastFailureOf(items: readonly TranscriptItem[]): string | null {
+  for (let i = items.length - 1; i >= 0; i--) {
+    const item = items[i]!
+    if (item.kind === 'user') return null
+    if (item.kind === 'assistant' && item.text.trim()) return null
+    if (item.kind === 'notice' && item.tone === 'error' && item.text.trim()) return item.text
+  }
+  return null
+}
+
 /**
  * An artifact's Show in Chat: the item of the message it came from (row
  * `messageId`), else the last one before it, since a tool call keeps no row

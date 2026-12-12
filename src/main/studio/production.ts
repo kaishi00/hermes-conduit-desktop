@@ -47,6 +47,7 @@ import {
   type ScenePart,
   type SceneState,
   type Segment,
+  type Render,
   type ShelfItem,
   type SourceInfo,
   type StudioView,
@@ -57,7 +58,7 @@ import { EditError, applySet, planSound, sceneOps, type FileOf } from './edits'
 import { BEAT_SR, findBeats, nearest, type Beats } from './beats'
 import { assemble, clipFrames, conform, contactSheet, decodeMono, frameOf, layout, musicStamp, peaks, probeFrames, probeRate, probeSeconds, type Mix, type SoundClip, type Tools } from './media'
 import { cleanRender, commandKey, commandLine, fill, logTail, renderHash, rendersRange, runCommand, type Run, type Vars } from './commands'
-import { AUDIO_FILE as SOURCE_AUDIO, VIDEO_FILE, absOf, hasTranscript, listSources, planPath, readCopies, readTranscript, writeCopies, writeTranscript } from './sources'
+import { AUDIO_FILE as SOURCE_AUDIO, FOLDS_CASE, VIDEO_FILE, absOf, hasTranscript, listSources, planPath, readCopies, readTranscript, samePath, writeCopies, writeTranscript } from './sources'
 /** The most of a file the beat finder reads at once (seconds): a song whole, a long clip in stretches. */
 export const BEAT_SPAN_S = 600
 
@@ -137,6 +138,8 @@ export interface ProductionDeps {
    * Left out (tests), the answers live in memory.
    */
   trust?: CommandTrust
+  /** Whether the file system ignores case in paths (tests set it; else Windows and the Mac do). */
+  foldCase?: boolean
 }
 
 export interface CommandTrust {
@@ -213,6 +216,10 @@ export class Production extends EventEmitter {
   }
   private get person(): string {
     return this.deps.person || 'the person directing'
+  }
+  /** Whether two paths name the same source, folded where the file system ignores case. */
+  private get folds(): boolean {
+    return this.deps.foldCase ?? FOLDS_CASE
   }
 
   // ---- state on disk
@@ -432,6 +439,9 @@ export class Production extends EventEmitter {
     if (!said.allowed) return `${this.person} didn't allow the command`
     const sc = this.s.scenes[id]
     if (this.job?.id === id) return `rendering (${Math.round(this.job.progress * 100)}%)`
+    // a missing input is newer news than the last run's error: nothing reruns until it's back
+    const gone = this.missingClips.get(id)
+    if (gone) return `waiting for ${gone}, which isn't there`
     if (sc?.error) return `failed: ${sc.error}`
     if (sc?.renders.some(r => r.hash === sc.hash)) return `rendered (v${sc.version})`
     return this.queue.includes(id) ? 'queued' : 'not rendered yet'
@@ -581,12 +591,14 @@ export class Production extends EventEmitter {
         return !!l && l.s === 0 && l.stamp === this.stampOf(abs)
       },
       cutFrames: this.s.cuts.working?.frames ?? 0,
+      cutFps: this.s.cuts.working?.frames ? (this.s.cuts.working.fps ?? STUDIO_FPS) : undefined,
       hasTranscript: abs => hasTranscript(this.data, this.folder, abs),
       rate: abs => {
         const l = this.lengths.get(abs)
         return l && l.stamp === this.stampOf(abs) ? (l.rate ?? null) : null
       },
-      copies: new Map(Object.entries(readCopies(this.data)).map(([c, of]) => [absOf(this.folder, c), absOf(this.folder, of)]))
+      copies: new Map(Object.entries(readCopies(this.data, this.folds)).map(([c, of]) => [absOf(this.folder, c), absOf(this.folder, of)])),
+      foldCase: this.folds
     })
   }
 
@@ -596,7 +608,10 @@ export class Production extends EventEmitter {
    */
   markCopies(marks: unknown, o: { files: boolean; by: string }): void {
     if (!Array.isArray(marks) || !marks.length || marks.length > 500) throw new Error('copies is a list of { file, of } (at most 500): file is a copy of of; of null unmarks it')
-    const copies = readCopies(this.data)
+    const fold = this.folds
+    const copies = readCopies(this.data, fold)
+    /** The key a path is kept under, however its case is spelled. */
+    const keyOf = (p: string) => Object.keys(copies).find(k => samePath(k, p, fold))
     const name = (v: unknown, what: string) => {
       if (typeof v !== 'string' || !v.trim()) throw new Error(`${what} names a source as sources lists it`)
       return planPath(this.folder, this.sourceFile(v, o.files))
@@ -605,16 +620,23 @@ export class Production extends EventEmitter {
       const m = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
       const file = name(m.file, `copy ${n + 1}: file`)
       if (m.of === null) {
-        delete copies[file]
+        const k = keyOf(file)
+        if (k !== undefined) delete copies[k]
         continue
       }
       let of = name(m.of, `copy ${n + 1}: of`)
       // a copy of a copy is a copy of the file kept
-      for (let i = 0; copies[of] && i < 20; i++) of = copies[of]
-      if (of === file) throw new Error(`copy ${n + 1}: ${file} can't be a copy of itself`)
+      for (let i = 0; i < 20; i++) {
+        const k = keyOf(of)
+        if (k === undefined) break
+        of = copies[k]
+      }
+      if (samePath(of, file, fold)) throw new Error(`copy ${n + 1}: ${file} can't be a copy of itself`)
+      const old = keyOf(file)
+      if (old !== undefined) delete copies[old]
       copies[file] = of
       // what pointed at this file as the one kept now points at the one it copies
-      for (const [k, v] of Object.entries(copies)) if (v === file) copies[k] = of
+      for (const [k, v] of Object.entries(copies)) if (samePath(v, file, fold)) copies[k] = of
     }
     writeCopies(this.data, copies)
     this.log(`${o.by} marked ${marks.length} source${marks.length === 1 ? '' : 's'} as copies`)
@@ -1334,15 +1356,19 @@ export class Production extends EventEmitter {
     const job = (this.job = { id, progress: 0 })
     const sc = this.s.scenes[id]
     const hash = sc.hash
+    // the hash carries the rate, so the file this job makes or finds is at the rate read now, whatever the plan says later
+    const fps = this.fps()
     const t0 = this.now()
     const out = join(this.data, 'renders', `${id}-${hash}.mp4`)
     const url = this.sceneUrl(id)
     this.push()
     try {
       const had = sc.renders.find(r => r.hash === hash)
-      if (had && had === sc.renders.at(-1)) had.version = sc.version
+      // a reused render that records no rate takes the one its hash was made at; a recorded rate stands
+      const atFps = (r: Render): Render => ({ ...r, version: sc.version, ...(r.fps === undefined && fps !== STUDIO_FPS ? { fps } : {}) })
+      if (had && had === sc.renders.at(-1)) sc.renders = [...sc.renders.slice(0, -1), atFps(had)]
       else if (had) {
-        sc.renders = [...sc.renders.filter(r => r !== had), { ...had, version: sc.version }]
+        sc.renders = [...sc.renders.filter(r => r !== had), atFps(had)]
         sc.error = null
         this.log(`${id} v${sc.version} is the same as an earlier render, reused`)
       } else {
@@ -1377,11 +1403,11 @@ export class Production extends EventEmitter {
             : existsSync(baseOut)
               ? { frames: await probeFrames(tools, baseOut) }
               : clip || raw
-                ? { frames: await conform(tools, (clip ?? raw)!, baseOut, this.s.stage, this.fps()) }
+                ? { frames: await conform(tools, (clip ?? raw)!, baseOut, this.s.stage, fps) }
                 : await this.deps.renderer.render(url, baseOut, {
               tools,
               size: this.s.stage,
-              fps: this.fps(),
+              fps,
               isStale: () => this.baseOf(id) !== base || this.sceneUrl(id) !== url || this.closed,
               onProgress: p => {
                 job.progress = p
@@ -1404,7 +1430,7 @@ export class Production extends EventEmitter {
               scene: rangeOf(p, spec),
               files: Object.fromEntries((p.ops ?? []).flatMap(op => (op.op === 'layer' ? [[op.id!, absOf(this.folder, op.file)]] : []))),
               stage: this.s.stage,
-              fps: this.fps(plan),
+              fps,
               isStale: () => this.s.scenes[id]?.hash !== hash || this.closed,
               onProgress: x => {
                 job.progress = x
@@ -1416,7 +1442,7 @@ export class Production extends EventEmitter {
             this.log(`${id}: changed while Studio made it, starting again`)
             this.enqueue(id)
           } else {
-            sc.renders.push({ hash, version: sc.version, file: out, frames, at: this.now(), ...(made ? { base, baseFrames } : {}) })
+            sc.renders.push({ hash, version: sc.version, file: out, frames, ...(fps !== STUDIO_FPS ? { fps } : {}), at: this.now(), ...(made ? { base, baseFrames } : {}) })
             sc.error = null
             this.log(`${id} v${sc.version} ${made ? 'made' : clip ? 'prepared' : spec ? 'rendered by its command' : 'rendered'} in ${((this.now() - t0) / 1000).toFixed(1)} s`)
             this.prune(sc)
@@ -1519,16 +1545,23 @@ export class Production extends EventEmitter {
 
   // ---- the three Cuts
 
-  private items(kind: 'working' | 'approved'): { out: (CutItem & { file: string })[]; missing: string[] } {
+  private items(kind: 'working' | 'approved'): { out: (CutItem & { file: string })[]; missing: string[]; otherRate: string[] } {
     const out: (CutItem & { file: string })[] = []
     const missing: string[] = []
+    // scenes whose only renders were made at another rate: a Cut at this rate waits for them
+    const otherRate: string[] = []
     const plan = this.plan()
     const fps = this.fps(plan)
+    // a render for the scene's current version is at this rate whatever it records: the version's hash carries the
+    // rate, and a render made before renders recorded theirs has none
+    const atRate = (r: Render, current?: string) => (r.fps === undefined && r.hash === current) || (r.fps ?? STUDIO_FPS) === fps
     for (const p of plan.scenes) {
       const sc = this.s.scenes[p.id]
-      const r = kind === 'working' ? sc?.renders.at(-1) : sc?.renders.find(x => x.hash === sc.approved)
+      const mine = kind === 'working' ? sc?.renders : sc?.renders.filter(x => x.hash === sc.approved)
+      const r = mine?.filter(x => atRate(x, sc?.hash)).at(-1)
       if (!r) {
         missing.push(p.id)
+        if (mine?.length) otherRate.push(p.id)
         continue
       }
       // a command that rendered only the scene's stretch wrote a file that starts at its in and stops at its out
@@ -1540,7 +1573,7 @@ export class Production extends EventEmitter {
       const x = out.length && p.xfadeIn ? framesAt(p.xfadeIn, fps) : 0
       out.push({ id: p.id, hash: r.hash, version: r.version, file: r.file, in: a, out: b, xfadeIn: x, behind, broken: behind && !!sc.error })
     }
-    return { out, missing }
+    return { out, missing, otherRate }
   }
 
   /** The music's level and fades and the sounds under a Cut, each placed on its frames (one on a scene moves with it). */
@@ -1589,7 +1622,9 @@ export class Production extends EventEmitter {
 
   private async rebuildOnce(kind: 'working' | 'approved'): Promise<void> {
     const tools = this.deps.tools()
-    const { out, missing } = this.items(kind)
+    const { out, missing, otherRate } = this.items(kind)
+    // after the rate changes, the Cut there is stays, at its own rate, until its scenes exist at the new one
+    if (otherRate.length && this.s.cuts[kind]?.key) return this.push()
     if (!out.length || !tools) {
       this.s.cuts[kind] = { items: [], missing, at: this.now() }
       return this.push()
@@ -1721,8 +1756,14 @@ export class Production extends EventEmitter {
     const id = typeof a.cut === 'string' && a.cut.trim() ? a.cut.trim() : 'working'
     const pass = this.s.passes.find(p => p.id === id || p.name === id)
     const c = pass ?? this.cutById(id)
-    if (!c) throw new Error(`no Cut called ${id}: working, approved, or a saved pass by its name`)
     const name = this.cutName(pass ? pass.id : id)
+    // a Working or Approved Cut that isn't made yet isn't an unknown name: it just isn't assembled
+    if (!c && (id === 'working' || id === 'approved')) {
+      // without FFmpeg it could never assemble, so the tool is the blocker, not the waiting
+      if (!this.deps.tools()) throw new Error('Studio needs FFmpeg for that')
+      throw new Error(`${name} isn't assembled yet`)
+    }
+    if (!c) throw new Error(`no Cut called ${id}: working, approved, or a saved pass by its name`)
     const tools = this.deps.tools()
     if (!tools) throw new Error('Studio needs FFmpeg for that')
     if (!c.file || !c.frames || !c.starts) throw new Error(`${name} isn't assembled yet`)
@@ -2228,7 +2269,8 @@ export class Production extends EventEmitter {
         scene: n.scene,
         scene_version_seen: n.sceneVersion,
         time_s: n.t,
-        frame: n.t != null ? Math.round(n.t * (n.fps ?? this.fps())) : undefined,
+        // a Cut note with no `fps` was assembled at 30; a stage note's seconds are the production's, as it renders
+        frame: n.t != null ? Math.round(n.t * (n.fps ?? (n.cutFrames ? STUDIO_FPS : this.fps()))) : undefined,
         track: n.track,
         cut_frames: n.cutFrames,
         ...(n.cutFrames ? { cut_fps: n.fps ?? STUDIO_FPS } : {}),

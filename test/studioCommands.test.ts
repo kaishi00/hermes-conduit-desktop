@@ -127,6 +127,10 @@ describe.skipIf(!hasFfmpeg || process.platform === 'win32')('a scene another too
     p.rescan()
     expect(await until(() => /stopped/.test(p.view('', null).scenes.card.error ?? ''))).toBe(true)
     expect(p.view('', null).scenes.card.error).toMatch(/frame 1\/2|not-a-colour|Invalid|Unable/i)
+    // an input gone: the agent hears what the command waits for, not the last run's result
+    rmSync(join(folder, 'color.txt'))
+    p.rescan()
+    expect((p.planView().scenes[0] as { render_state: string }).render_state).toBe("waiting for color.txt, which isn't there")
   }, 60_000)
 
   it('stops a running command when the production closes, so quitting leaves nothing behind', async () => {

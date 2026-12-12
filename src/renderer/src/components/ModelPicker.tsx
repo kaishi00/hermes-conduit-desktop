@@ -9,7 +9,7 @@ import { modelHidden, visibleProviders } from '../state/modelVisibility'
 import { EditModelsButton, ModelVisibilityEditor } from './ModelVisibilityEditor'
 import { useModelCatalog, type ModelCatalog } from '../state/modelCatalog'
 import { ModelCatalogNote, RefreshModelsButton } from './ModelCatalogNote'
-import { ask } from '../state/dialogs'
+import { usePageDialogs } from '../state/dialogs'
 import { ModelCard, PickRow, ProviderHeader, QuickPickTiles, ReasoningSteps, SwitchRow, TypedIdRow } from './ModelSheet'
 import { APPROVAL_MODES, approvalModeOf, approvalModeTitle, type ApprovalMode } from '../state/approvalMode'
 
@@ -41,6 +41,8 @@ interface Props {
  * isn't offered on a hidden provider or as a hidden model.
  */
 export function ModelPicker({ chat, profile, defaultModel, onClose, setModel, setReasoning, setSpeed, setYolo, setApprovalMode }: Props) {
+  // Asked after Hermes answers: a picker gone by then (a dashboard switch) asks nothing (issue 1646).
+  const { ask } = usePageDialogs()
   const [query, setQuery] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
   const [note, setNote] = useState<{ text: string; tone: 'error' | 'info' } | null>(null)

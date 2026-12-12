@@ -20,6 +20,7 @@ import { HermesRelay, reachWith, type HermesLink } from './hermes'
 import { toolVersion, type Tools } from './media'
 import { DATA_DIR, Production, type CommandAnswer, type CommandTrust } from './production'
 import { CodexHost, savedThread, type CodexProduction } from './codex'
+import { bridgeEntry, findNode } from './bridgeLaunch'
 import { localReach } from './reach'
 import { electronSceneRenderer } from './render'
 import { StudioServer, type AgentInfo } from './server'
@@ -261,23 +262,42 @@ export function foundThroughHome(): boolean {
   }
 }
 
+/** Node 18+ on a Windows PC, found each time Studio starts; the bridge runs under it there (bridgeLaunch.ts). */
+let bridgeNode: string | null = null
+let nodeProbe: Promise<void> = Promise.resolve()
+let nodeProbeRun = 0
+
+/** Forgets the Node found before and, when Studio starts or its config is copied, looks again; a look that a stop or a newer start overtook is dropped. */
+function probeNode(look: boolean): void {
+  bridgeNode = null
+  const run = ++nodeProbeRun
+  nodeProbe = Promise.resolve()
+  if (!look || process.platform !== 'win32' || !app.isPackaged) return
+  nodeProbe = findNode().then(n => {
+    if (run === nodeProbeRun) bridgeNode = n
+  }, () => {})
+}
+
 /** The MCP config an agent on this computer adds once to reach Studio; only Studio's own Codex names a production. */
 export function mcpConfig(productionId?: string): object {
   // Main is bundled into out/main, so resources/ is two folders up however the app was started.
   const bridge = app.isPackaged ? join(process.resourcesPath, 'studio-mcp.js') : join(__dirname, '../../resources', 'studio-mcp.js')
   return {
     mcpServers: {
-      'conduit-studio': {
-        command: process.execPath,
-        args: [bridge],
+      'conduit-studio': bridgeEntry({
+        platform: process.platform,
+        packaged: app.isPackaged,
+        execPath: process.execPath,
+        bridge,
+        node: bridgeNode,
+        comspec: process.env.ComSpec,
         env: {
-          ELECTRON_RUN_AS_NODE: '1',
           // the installed app is found through the home folder's copy, so the config a person adds once names no
           // data file; a dev run, another data folder or an unwritable home names its own (and Studio's Codex)
           ...(productionId || !foundThroughHome() ? { STUDIO_ENDPOINT: endpointFile() } : {}),
           ...(productionId ? { STUDIO_PRODUCTION: productionId } : {})
         }
-      }
+      })
     }
   }
 }
@@ -513,6 +533,7 @@ export function startStudio(): Promise<void> {
       }
     })
     void findTools()
+    probeNode(true)
     // a note nobody opened in two minutes gets one more poke while its agent sits idle
     repokeTimer = setInterval(() => {
       for (const p of productions.values()) void p.repoke().catch(() => {})
@@ -534,6 +555,7 @@ export async function stopStudio(): Promise<void> {
   productions.clear()
   if (repokeTimer) clearInterval(repokeTimer)
   repokeTimer = null
+  probeNode(false)
   relay?.stop()
   relay = null
   codex?.stop()
@@ -588,7 +610,13 @@ function registerStudioIpc(): void {
   })
   ipcMain.handle(STUDIO_IPC.language, e => (live(e) ? resolvedLanguage() : 'en'))
   // one config for every production, added once: the agent picks the production when it joins
-  ipcMain.handle(STUDIO_IPC.mcpConfig, e => (live(e) ? JSON.stringify(mcpConfig(), null, 2) : null))
+  // each copy looks for Node again, so a Node removed or switched since Studio started isn't handed out
+  ipcMain.handle(STUDIO_IPC.mcpConfig, async e => {
+    if (!live(e)) return null
+    probeNode(true)
+    await nodeProbe
+    return JSON.stringify(mcpConfig(), null, 2)
+  })
   app.on('before-quit', () => {
     for (const p of productions.values()) p.close()
     server?.stop()

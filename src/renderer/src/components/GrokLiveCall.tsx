@@ -8,7 +8,7 @@ import { askedQuestionsForCall } from '../state/askedForCalls'
 import { stopReading } from '../state/readAloud'
 import { rebaseRequestCount, rebaseSideChatRequest } from '../state/sideChatRequest'
 import type { TranscriptItem } from '../state/transcript'
-import { MEMORY_PATH, NO_REPLY, PERSONALITY_PATH, memoryText, personaText, replyPrompt, withProfile } from '../state/gptLive'
+import { MEMORY_PATH, NO_REPLY, PERSONALITY_PATH, memoryText, personaText, turnPrompt, withProfile } from '../state/gptLive'
 import {
   ASK_THREAD,
   BAD_ARGUMENTS,
@@ -77,6 +77,8 @@ interface Props {
   turnsDone: number
   /** The chat's newest reply. */
   lastReply: string | null
+  /** Why the request's turn failed, when it gave no reply: the model tells it (hermes-conduit issue 4376). */
+  lastFailure?: string | null
   onEnd: () => void
   /** The mode menu under the call's status, which moves the call to another mode. */
   modeMenu?: ReactNode
@@ -133,6 +135,7 @@ export function GrokLiveCall({
   running,
   turnsDone,
   lastReply,
+  lastFailure,
   onEnd,
   modeMenu,
   pictureControls,
@@ -785,7 +788,7 @@ export function GrokLiveCall({
       active.current = null
       chatRequest.current = null
       syncWork()
-      updates.current.push(lastReply?.trim() ? replyPrompt(lastReply) : NO_REPLY)
+      updates.current.push(turnPrompt(lastReply, lastFailure))
       pump()
       return
     }
@@ -800,7 +803,7 @@ export function GrokLiveCall({
       }
     }, SEND_STALL_MS)
     return () => window.clearTimeout(timer)
-  }, [running, turnsDone, lastReply])
+  }, [running, turnsDone, lastReply, lastFailure])
 
   // What Hermes waits on in the chat: told once the conversation is quiet, and answered only with the user's words.
   useEffect(() => {
