@@ -606,7 +606,7 @@ export class Production extends EventEmitter {
           now[i] = { ...now[i], fps: near }
           found = true
         }
-      if (!found) return
+      if (!found || this.closed) return
       this.save()
       void this.rebuild('working').catch(e => this.log('Working Cut failed: ' + (e as Error).message))
       void this.rebuild('approved').catch(e => this.log('Approved Cut failed: ' + (e as Error).message))
@@ -1301,7 +1301,7 @@ export class Production extends EventEmitter {
     let changed = false
     this.media = this.walk(this.folder).filter(f => VIDEO_FILE.test(f) || SOURCE_AUDIO.test(f))
     void this.probeSources()
-    void this.probeRenders()
+    void this.probeRenders().catch(e => this.log("can't read a render's rate: " + (e as Error).message))
     const plan = this.plan()
     // a new mix saved over the music file is a new Working Cut
     // so does a new take of a sound under it
