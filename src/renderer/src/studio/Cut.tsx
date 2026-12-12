@@ -12,7 +12,7 @@ import { STUDIO_FPS, cutFileUrl, itemAt, type ChangeKind, type CutState, type St
 import { t } from '@shared/i18n'
 import { cutOf, host } from './api'
 import { Compose } from './Compose'
-import { carry, useReportShown, useShownCut } from './film'
+import { carry, useReportShown, useShownCut } from './shownCut'
 import { Ic } from './icons'
 import { Timecode } from './Timecode'
 import { Timeline, type Range } from './Timeline'
