@@ -202,14 +202,21 @@ export function Held({ v, c, frame, size, to, label }: { v: StudioView; c: CutSt
           {drawing ? <Shape m={drawing} /> : null}
         </svg>
         {theirs.map(n => {
-          // its words sit under the top left of what it points at
+          // its words sit under what it points at while there's room below for three lines, else over it, else (a
+          // region about as tall as the picture) inside its top
           const [bx, by, , bh] = markBox(n.mark)
-          const px = bx
-          const py = n.mark.tool === 'point' ? by : by + bh
-          const left = px / size.w
+          const bottom = (by + bh) / size.h
+          const top = by / size.h
+          const place = bottom <= 0.6 ? 'below' : top >= 0.25 ? 'above' : 'inside'
+          const left = bx / size.w
           const name = v.agents.find(a => a.id === n.by)?.name ?? ''
           return (
-            <div key={n.id} className={'sg-label' + (left > 0.7 ? ' to-left' : '') + (py / size.h > 0.78 ? ' above' : '')} style={{ left: `${left * 100}%`, top: `${(py / size.h) * 100}%` }} title={n.text}>
+            <div
+              key={n.id}
+              className={'sg-label' + (left > 0.7 ? ' to-left' : '') + (place === 'below' ? '' : ' ' + place)}
+              style={{ left: `${left * 100}%`, top: `${(place === 'below' ? bottom : top) * 100}%` }}
+              title={n.text}
+            >
               <b>{name}</b> {n.text}
             </div>
           )

@@ -331,7 +331,7 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
           <span className="sub">{summary(v)}</span>
         </div>
         <nav className="places" role="tablist" aria-label={t('Places in the production')}>
-          {(['board', 'stage', 'cut', 'shelf'] as const).map(k => (
+          {(['board', 'shelf', 'stage', 'cut'] as const).map(k => (
             <button key={k} role="tab" aria-selected={shown === k} className={shown === k ? 'on' : ''} onClick={() => setTab(k)}>
               {k === 'board' ? t('Board@@studio') : k === 'stage' ? t('Stage@@studio') : k === 'cut' ? t('Cut@@studio') : t('Shelf@@studio')}
               {k === 'shelf' && waiting ? <span className="n" title={t('{n} waiting for you', { n: waiting })}>{waiting}</span> : null}

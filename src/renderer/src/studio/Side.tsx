@@ -336,13 +336,17 @@ export function Side({
             {feed.length ? null : <div className="dim empty">{t('Nothing sent yet.')}</div>}
             {feed.map(x =>
               x.kind === 'shelf' ? (
-                <div className="said" key={x.key}>
-                  <span className="face" style={{ ['--face' as string]: faceColor(x.e.by) }}>
-                    {Array.from(x.e.by)[0]?.toUpperCase()}
-                  </span>
+                <div className={'said' + (x.e.mine ? ' mine' : '')} key={x.key}>
+                  {x.e.mine ? (
+                    <span className="face you">{Array.from(t('You'))[0]?.toUpperCase()}</span>
+                  ) : (
+                    <span className="face" style={{ ['--face' as string]: faceColor(x.e.by) }}>
+                      {Array.from(x.e.by)[0]?.toUpperCase()}
+                    </span>
+                  )}
                   <div className="grow">
                     <div className="who">
-                      <b>{x.e.by}</b> <span className="dim">{ago(x.e.created)}</span>
+                      <b>{x.e.mine ? t('You') : x.e.by}</b> <span className="dim">{ago(x.e.created)}</span>
                     </div>
                     {x.e.note ? <div className="text">{x.e.note}</div> : null}
                     <div className="card shelf row">
@@ -449,6 +453,7 @@ export function Thread({
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [unfolded, setUnfolded] = useState(false)
   const agent = v.agents.find(a => a.id === n.to)
   const send = async () => {
     if (!text.trim() || busy) return
@@ -487,6 +492,22 @@ export function Thread({
   // the cuts Studio kept around this note's batch: what it was sent on, and what came back
   const before = n.batch ? passBefore(v.passes, n.batch) : undefined
   const after = n.batch ? passAfter(v.passes, n.batch) : undefined
+  // a closed thread folds to one line, so a long list stays readable; opened, it can fold again
+  const closed = !open && !deciding
+  const last = n.thread?.at(-1)
+  if (closed && !unfolded)
+    return (
+      <button
+        className={'thread folded' + (n.by ? ' theirs' : '') + (sg ? ' suggestion' : '')}
+        aria-expanded={false}
+        title={last ? `${last.by === 'you' ? t('You') : nameOf(last.by)}: ${last.text}` : n.text}
+        onClick={() => setUnfolded(true)}
+      >
+        {face(n.by ?? 'you')}
+        <span className="text grow">{n.text}</span>
+        {sg ? <span className={`st sg-${sg.state}`}>{suggestWord(sg.state)}</span> : <span className="st done">{t('done')}</span>}
+      </button>
+    )
   return (
     <div className={'thread' + (n.by ? ' theirs' : '') + (sg ? ' suggestion' : '')}>
       <div className={'said' + (n.by ? '' : ' mine')}>
@@ -496,6 +517,11 @@ export function Thread({
             <b>{n.by ? nameOf(n.by) : t('You')}</b> <span className="dim">{ago(n.created)}</span>
             {n.by ? null : <span className={`st ${n.status}`}>{n.status === 'done' ? t('done') : n.status === 'opened' ? t('agent is on it') : t('sent')}</span>}
             {sg ? <span className={`st sg-${sg.state}`}>{suggestWord(sg.state)}</span> : null}
+            {closed ? (
+              <button className="ghost fold" aria-expanded={true} onClick={() => setUnfolded(false)}>
+                {t('Show less')}
+              </button>
+            ) : null}
           </div>
           <div className="text">{n.text}</div>
           {frame ? (

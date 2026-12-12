@@ -3192,6 +3192,37 @@ button.gold-soft:hover:not(:disabled) {
   background: var(--raised);
   border: 1px solid var(--hair);
 }
+.thread.folded {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  width: 100%;
+  text-align: left;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+.thread.folded:hover {
+  border-color: var(--line-strong);
+}
+.thread.folded .text {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--ink-2);
+}
+.thread.folded .face {
+  width: 20px;
+  height: 20px;
+  font-size: 10px;
+  flex: none;
+}
+.thread .fold {
+  padding: 0 6px;
+  font-size: 11.5px;
+}
 .thread.theirs {
   border-color: var(--blue-line);
   background: linear-gradient(var(--blue-soft), var(--blue-soft)), var(--raised);
@@ -3601,6 +3632,13 @@ button.danger {
 }
 .sg-label.above {
   --sy: calc(-100% - 16px);
+}
+.sg-label.inside {
+  --sx: 8px;
+  --sy: 0px;
+}
+.sg-label.inside.to-left {
+  --sx: calc(-100% - 20px);
 }
 .sg-label b {
   color: var(--aura);

@@ -18,7 +18,7 @@ import { Compose } from './Compose'
 import { carry, useReportShown, useShownCut } from './shownCut'
 import { Ic } from './icons'
 import { Origin, type SourcePick } from './Origin'
-import { cutDifferences } from './layout'
+import { cutDifferences, isOlder } from './layout'
 import { Timecode } from './Timecode'
 import { Timeline, type Range } from './Timeline'
 import { Sources } from './Sources'
@@ -363,7 +363,7 @@ export function Cut({
         ) : null}
         {!c?.file ? <div className="cut-empty">{pick === 'approved' ? t('Nothing approved yet. Approve a scene version in the Working Cut.') : v.problem ? v.problem : t('Rendering the first versions…')}</div> : null}
       </div>
-      {other && c ? <Differences v={v} a={c} b={other} aName={cutName(v, pick)} bName={cutName(v, cmp)} onSeek={f => (a.current?.pause(), seekTo(f))} /> : null}
+      {other && c ? <Differences v={v} a={c} b={other} aName={cutName(v, pick)} bName={cutName(v, cmp)} older={isOlder(v, pick, cmp)} onSeek={f => (a.current?.pause(), seekTo(f))} /> : null}
       <Timeline
         v={v}
         c={c}
@@ -459,13 +459,26 @@ function SelectionBar({ words, onClear, children }: { words: string; onClear: ()
   )
 }
 
-/** What's different in the Cut shown from the one beside it: shots added or taken out, other versions, lengths. */
-function Differences({ v, a, b, aName, bName, onSeek }: { v: StudioView; a: CutState; b: CutState; aName: string; bName: string; onSeek: (frame: number) => void }) {
+/**
+ * What's different in the Cut shown from the one beside it: shots added or taken out, other versions, lengths. When
+ * the one shown is the earlier (a batch's before, beside its after), it says what changed going to the later one.
+ */
+export function Differences({ v, a, b, aName, bName, older, onSeek }: { v: StudioView; a: CutState; b: CutState; aName: string; bName: string; older?: boolean; onSeek: (frame: number) => void }) {
   const diffs = cutDifferences(a, b)
   const fps = a.fps ?? STUDIO_FPS
   const shot = (id: string) => a.items.findIndex(x => x.id === id) + 1
   const words = (d: (typeof diffs)[number]) =>
-    d.kind === 'added'
+    older
+      ? d.kind === 'added'
+        ? t('Shot {n} is taken out', { n: shot(d.scene) })
+        : d.kind === 'removed'
+          ? t('{scene} is new', { scene: d.scene })
+          : d.kind === 'version'
+            ? t('Shot {n}: v{a}, was v{b}', { n: shot(d.scene), a: d.version![1], b: d.version![0] })
+            : d.kind === 'longer'
+              ? t('Shot {n} {s} s shorter', { n: shot(d.scene), s: d.seconds! })
+              : t('Shot {n} held {s} s longer', { n: shot(d.scene), s: d.seconds! })
+      : d.kind === 'added'
       ? t('Shot {n} is new here', { n: shot(d.scene) })
       : d.kind === 'removed'
         ? t('{scene} is taken out', { scene: d.scene })
@@ -477,7 +490,7 @@ function Differences({ v, a, b, aName, bName, onSeek }: { v: StudioView; a: CutS
   const mmss = (f: number) => `${Math.floor(f / fps / 60)}:${String(Math.floor((f / fps) % 60)).padStart(2, '0')}`
   return (
     <div className="diffs">
-      <b>{t('What’s different in {a} from {b}', { a: aName, b: bName })}</b>
+      <b>{older ? t('What changed from {a} to {b}', { a: aName, b: bName }) : t('What’s different in {a} from {b}', { a: aName, b: bName })}</b>
       {diffs.length ? (
         diffs.slice(0, 40).map((d, k) => (
           <button key={k} className={`diff ${d.kind}`} title={v.scenes[d.scene] ? `${d.scene} v${v.scenes[d.scene].version}` : d.scene} onClick={() => onSeek(d.frame)}>

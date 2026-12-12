@@ -192,3 +192,14 @@ export function agoOf(ms: number, now: number): [number, 'now' | 'min' | 'h' | '
   if (m < 24 * 60) return [Math.floor(m / 60), 'h']
   return [Math.floor(m / (24 * 60)), 'day']
 }
+
+/**
+ * Whether the cut shown came before the one beside it: passes in the order they were kept, the Working Cut after them
+ * all. The Approved Cut has no place in that order.
+ */
+export function isOlder(v: { passes: { id: string }[] }, shown: string, beside: string): boolean {
+  const at = (id: string) => (id === 'working' ? Infinity : v.passes.findIndex(p => p.id === id))
+  const a = at(shown)
+  const b = at(beside)
+  return a >= 0 && b >= 0 && a < b
+}

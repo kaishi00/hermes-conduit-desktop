@@ -150,7 +150,7 @@ const reach = reachWith(
 )
 
 function asCodexProduction(p: Production): CodexProduction {
-  return { id: p.id, title: p.title, folder: p.folder, data: p.data, log: line => p.log(line), changed: () => p.changed() }
+  return { id: p.id, title: p.title, folder: p.folder, data: p.data, log: line => p.log(line), changed: () => p.changed(), turnEnded: key => p.turnEnded(key) }
 }
 
 /** The open production a Codex or Claude Code agent belongs to, by the thread or session Studio kept for it. */

@@ -400,6 +400,21 @@ describe('an agent suggests on the picture, and the person decides', () => {
   })
 })
 
+describe('an agent Studio runs', () => {
+  it('drops what it said it was doing once its turn ends, and leaves other agents’ words alone', () => {
+    const { p } = production(tmp())
+    const claude = p.join({ kind: 'claude-code', sessionId: 'studio-claude-abc', name: 'Claude' })
+    const bot = p.join({ kind: 'hermes', sessionId: 'bot-1', name: 'Nahida' })
+    p.setStatus(claude.id, 'Looking at the first shot', [{ text: 'Look', state: 'now' }, { text: 'Trim', state: 'next' }])
+    p.setStatus(bot.id, 'Ready')
+    p.turnEnded('studio-claude-abc')
+    const agents = p.view('', null).agents
+    expect(agents.find(x => x.id === claude.id)).toMatchObject({ status: null })
+    expect(agents.find(x => x.id === claude.id)?.steps).toBeUndefined()
+    expect(agents.find(x => x.id === bot.id)?.status).toBe('Ready')
+  })
+})
+
 describe('the person adds what they made elsewhere', () => {
   it('puts a dropped file on the shelf as theirs, approved, and refuses what isn’t a still, clip or sound', async () => {
     const folder = tmp()
@@ -409,6 +424,8 @@ describe('the person adds what they made elsewhere', () => {
     writeFileSync(join(out, 'notes.txt'), 'x')
     const e = await p.addOwn(join(out, 'lantern_sky-final.png'))
     expect(e).toMatchObject({ slot: 'lantern sky final', title: 'lantern sky final', by: 'Eric', mine: true, approved: true, version: 1 })
+    // the Activity sheet is the person's: it says they added it, not their name as agents know it
+    expect(p.view('', null).log.map(x => x.m)).toContain('You added lantern sky final v1')
     // copied into the production: the file elsewhere can go
     expect(e.file.startsWith(join(folder, '.conduit-studio'))).toBe(true)
     rmSync(join(out, 'lantern_sky-final.png'))
@@ -750,6 +767,16 @@ describe('clip scenes', () => {
     expect(p.view('', null).passes).toHaveLength(2)
     // that batch was sent on the "after" cut, which stands as its "before"
     expect(passBefore(p.view('', null).passes, 'B-2')?.id).toBe(after.id)
+    // a question sent on the cut on screen while a change made before it is still being made: the agent answers and
+    // changes nothing, so no after (the cut that lands meanwhile shows the earlier change, not this answer)
+    const shown = p.view('', null).cuts.working!.key
+    p.setPlanFrom({ rate: 24, scenes: [{ id: 'a', file: 'a.mp4' }] }, { files: true, by: 'Claude' })
+    await p.addChange({ where: 'film', kind: 'change', text: 'Why the bars?', now: true, to: a.id, cutKey: shown })
+    await p.ack(a.id, 'N-3', 'They set the mood')
+    for (let i = 0; i < 300 && p.view('', null).cuts.working?.key === shown; i++) await new Promise(r => setTimeout(r, 100))
+    await settle()
+    expect(passBefore(p.view('', null).passes, 'B-3')?.key).toBe(shown)
+    expect(passAfter(p.view('', null).passes, 'B-3')).toBeUndefined()
   }, 60_000)
 
   it.skipIf(!hasFfmpeg)('keeps the cut the person was watching as the before, a new after when a closed note reopens, and one after for batches closed on the same cut', async () => {
@@ -822,11 +849,13 @@ describe('clip scenes', () => {
     // the person answers on that closed note and the agent closes it again on a newer cut: still no after, since the
     // answer path must not resurrect one for a batch with no before either
     await p.answerNote(n6.id, 'Keep it as it was')
+    // the film changes while the note is open: an after queued for it now would compare against a cut it never had
+    await plan(['b'])
     await p.ack(a.id, n6.id, 'As it was')
-    // a newer cut built after it gives an orphan after its chance to land, if the answer path had queued one
-    await plan(['c', 'b'])
-    await new Promise(r => setTimeout(r, 600))
-    expect(p.view('', null).passes.some(x => x.batch === 'B-6')).toBe(false)
+    // a further cut built after the close gives a queued after its chance to land
+    await plan(['a', 'c'])
+    await new Promise(r => setTimeout(r, 800))
+    expect(p.view('', null).passes.some(x => x.batch === 'B-6' || x.afterFor?.includes('B-6'))).toBe(false)
   }, 180_000)
 
   it.skipIf(!hasFfmpeg)('finds the music\'s beats once, and says how far each cut is from the nearest one', async () => {

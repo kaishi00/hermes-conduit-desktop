@@ -21,6 +21,7 @@ let ActivitySheet: (p: ActivityProps) => null
 
 const SIDE = '../src/renderer/src/studio/Side'
 const STUDIO = '../src/renderer/src/studio/Studio'
+const CUT = '../src/renderer/src/studio/Cut'
 
 beforeEach(async () => {
   ;(window as unknown as { studio: unknown }).studio = {}
@@ -120,13 +121,40 @@ describe('the Studio window, drawn', () => {
     ])
     expect(element.querySelector('.steps [role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('40')
     expect(element.textContent).toContain('2 of 3')
+    // a closed thread is one line, its last line in the tooltip; a click opens it whole
+    const folded = element.querySelector('.feed .thread.folded') as HTMLButtonElement
+    expect(folded.textContent).toContain('Warmer overall')
+    expect(folded.getAttribute('aria-expanded')).toBe('false')
+    expect(folded.title).toBe('Ana: Warmed the grade')
+    expect(element.querySelector('.feed .thread .answer')).toBeNull()
+    act(() => folded.click())
     const said = [...element.querySelectorAll('.feed .said .text')].map(x => x.textContent)
     expect(said).toEqual(['Warmer overall', 'Warmed the grade'])
     // a thread sits where its last line was said: the answer came after the shelf item, so the thread is below it
     expect(element.querySelector('.feed')!.textContent!.indexOf('Glow')).toBeLessThan(element.querySelector('.feed')!.textContent!.indexOf('Warmer overall'))
     expect([...element.querySelectorAll('.thread .st.done')].map(x => x.textContent)).toEqual(['done', 'closed it'])
     expect(element.querySelector('.thread .answer textarea')?.getAttribute('placeholder')).toBe('Answer to open it again')
+    // and folds again
+    act(() => (element.querySelector('.thread .fold') as HTMLButtonElement).click())
+    expect(element.querySelector('.feed .thread.folded')).not.toBeNull()
     localStorage.removeItem('conduit.studio.sideTab')
+  })
+
+  it('says what changed going from a batch’s before to its after, the way the person reads it', async () => {
+    const { Differences } = (await import(/* @vite-ignore */ CUT)) as { Differences: (p: Record<string, unknown>) => null }
+    const it2 = (id: string, out: number) => ({ id, hash: id, version: 1, in: 0, out, xfadeIn: 0 })
+    // the before (shown) holds shot 2 for 60 frames; the after holds it for 30 and drops shot 3
+    const before = { fps: 30, starts: [0, 30, 90], items: [it2('a', 30), it2('b', 60), it2('c', 30)] }
+    const after = { fps: 30, starts: [0, 30], items: [it2('a', 30), it2('b', 30)] }
+    const v = { scenes: {} } as unknown as StudioView
+    const draw = (older: boolean) => act(() => root.render(createElement(Differences, { v, a: before, b: after, aName: 'Before B-1', bName: 'After B-1', older, onSeek: () => {} })))
+    draw(true)
+    expect(element.textContent).toContain('What changed from Before B-1 to After B-1')
+    expect(element.textContent).toContain('Shot 2 1 s shorter')
+    expect(element.textContent).toContain('Shot 3 is taken out')
+    // two cuts with no order between them keep the plain comparison
+    draw(false)
+    expect(element.textContent).toContain('Shot 2 held 1 s longer')
   })
 
   it('starts the Copied window again on a second press, not on the first press’s clock', async () => {

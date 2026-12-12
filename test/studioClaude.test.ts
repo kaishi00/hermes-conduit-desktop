@@ -61,7 +61,8 @@ function setup(turnMs = 40, fail = '', extra: { gate?: Promise<void>; spawnFn?: 
   const data = join(folder, '.conduit-studio')
   const lines: string[] = []
   let changes = 0
-  const p = { id: 'p1', title: 'Opening', folder, data, log: (l: string) => lines.push(l), changed: () => changes++ }
+  const ended: string[] = []
+  const p = { id: 'p1', title: 'Opening', folder, data, log: (l: string) => lines.push(l), changed: () => changes++, turnEnded: (key: string) => ended.push(key) }
   const host = new ClaudeHost({
     mcp: (_id, key) => ({ command: 'conduit', args: ['studio-mcp.js'], env: { STUDIO_SESSION_ID: key } }),
     find: async () => {
@@ -80,7 +81,7 @@ function setup(turnMs = 40, fail = '', extra: { gate?: Promise<void>; spawnFn?: 
     for (let i = 0; i < 100 && calls().length < n; i++) await new Promise(r => setTimeout(r, 20))
     await new Promise(r => setTimeout(r, 120))
   }
-  return { host, p, calls, settle, lines, changes: () => changes }
+  return { host, p, calls, settle, lines, ended, changes: () => changes }
 }
 
 describe('Claude Code started by Studio', () => {
@@ -120,7 +121,7 @@ describe('Claude Code started by Studio', () => {
   })
 
   it('sends what comes in during a turn as the next turn, together', async () => {
-    const { host, p, calls, settle } = setup(300)
+    const { host, p, calls, settle, ended } = setup(300)
     await host.start(p, '')
     const agent = { id: 'a1', kind: 'claude-code', name: 'Claude', sessionId: savedClaude(p.data)!.key } as Agent
     expect(host.capabilities(agent, p).busy).toBe(true)
@@ -130,6 +131,8 @@ describe('Claude Code started by Studio', () => {
     await new Promise(r => setTimeout(r, 400))
     expect(calls()).toHaveLength(2)
     expect(calls()[1].text).toBe('B-1 is waiting\n\nB-2 is waiting')
+    // idle only once the last turn ends: what it said it was doing is over then, not between turns
+    expect(ended).toEqual([agent.sessionId])
     host.stop()
   })
 

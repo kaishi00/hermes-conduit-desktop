@@ -1,10 +1,19 @@
 import { describe, expect, it } from 'vitest'
-import { agoOf, boardRows, codexToml, cutDifferences, mmss, stripSpans, stripStills, tickStep } from '../src/renderer/src/studio/layout'
+import { agoOf, boardRows, codexToml, cutDifferences, isOlder, mmss, stripSpans, stripStills, tickStep } from '../src/renderer/src/studio/layout'
 import { slotVersion, type ShelfItem } from '../src/shared/studio'
 
 const item = (id: string, inF: number, out: number, xfadeIn = 0) => ({ id, hash: id, version: 1, in: inF, out, xfadeIn })
 
 describe('Studio layout', () => {
+  it('orders passes as they were kept, the Working Cut after them all, the Approved Cut outside the order', () => {
+    const v = { passes: [{ id: 'P-1' }, { id: 'P-2' }] }
+    expect(isOlder(v, 'P-1', 'P-2')).toBe(true)
+    expect(isOlder(v, 'P-2', 'working')).toBe(true)
+    expect(isOlder(v, 'working', 'P-1')).toBe(false)
+    expect(isOlder(v, 'approved', 'P-1')).toBe(false)
+    expect(isOlder(v, 'P-1', 'approved')).toBe(false)
+  })
+
   it('lays the strip out by where each scene starts, so a crossfade does not stretch it past the Cut', () => {
     // a 75-frame scene, then a 75-frame scene crossfading in over 8 frames: the Cut is 142 frames
     const c = { frames: 142, starts: [0, 67], items: [item('c13', 15, 90), item('c14', 0, 75, 8)] }

@@ -123,6 +123,8 @@ interface State {
   log: { t: number; m: string }[]
   /** batches whose "after" pass waits for the agent to close them and the Working Cut to settle. */
   after?: string[]
+  /** what the film was made of when each of those batches went out (or was opened again): unchanged, it gets no after. */
+  afterFrom?: Record<string, string>
 }
 
 /** Home's picture of a production, in its `.conduit-studio`. */
@@ -1503,7 +1505,7 @@ export class Production extends EventEmitter {
     const plan = this.plan()
     // a new mix saved over the music file is a new Working Cut
     // so does a new take of a sound under it
-    const music = [musicStamp(this.musicFile(plan)), ...(plan.audio ?? []).map(c => musicStamp(absOf(this.folder, c.file)))].join(' ')
+    const music = this.musicStamps(plan)
     if (this.musicSeen !== null && music !== this.musicSeen) {
       this.log('the music changed')
       void this.rebuild('working').catch(e => this.log('Working Cut failed: ' + (e as Error).message))
@@ -2074,10 +2076,32 @@ export class Production extends EventEmitter {
     // a batch sent on no cut at all has no before to compare an after with: queueing it would give it an orphan
     // "after" pass once a cut is kept, and take one of the twenty auto-pass slots for nothing
     if (!key) return
-    ;(this.s.after ??= []).push(batch)
+    this.awaitAfter(batch)
     const last = [...this.s.passes].reverse().find(x => x.key === key)
     if (last) (last.beforeFor ??= []).push(batch)
     else if (w) this.savePass(`Before ${batch}`, { when: 'before', batch }, w)
+  }
+
+  /**
+   * A batch now waits for its "after", from what the film is made of now: the plan and every scene's source, not the
+   * cut on screen, which may still be rendering an earlier change.
+   */
+  private awaitAfter(batch: string): void {
+    if (!this.s.after?.includes(batch)) (this.s.after ??= []).push(batch)
+    ;(this.s.afterFrom ??= {})[batch] = this.madeOf()
+  }
+
+  private madeOf(): string {
+    const scenes = Object.values(this.s.scenes)
+      .map(sc => `${sc.id}:${sc.hash}`)
+      .sort()
+      .join(',')
+    return createHash('sha1').update(`${this.planVersion()}|${scenes}|${this.musicStamps(this.plan())}`).digest('hex').slice(0, 12)
+  }
+
+  /** The music's and every sound's file as it is now: a new mix saved over one is a new Working Cut. */
+  private musicStamps(plan: Plan): string {
+    return [musicStamp(this.musicFile(plan)), ...(plan.audio ?? []).map(c => musicStamp(absOf(this.folder, c.file)))].join(' ')
   }
 
   /**
@@ -2092,16 +2116,20 @@ export class Production extends EventEmitter {
       const notes = this.s.notes.filter(n => n.batch === batch)
       if (notes.some(n => n.status !== 'done')) continue
       this.s.after = this.s.after.filter(x => x !== batch)
+      const from = this.s.afterFrom?.[batch]
+      if (this.s.afterFrom) delete this.s.afterFrom[batch]
       changed = true
       if (!w?.key) continue
-      // the agent changed nothing on the picture: no after
-      if (beforePassOf(this.s.passes, batch)?.key === w.key) continue
+      // the agent changed nothing on the picture: no after (nor one that only shows a change made before it went out
+      // and still rendering then)
+      if (beforePassOf(this.s.passes, batch)?.key === w.key || from === this.madeOf()) continue
       // a cut already kept (another batch closed on it too) is this batch's after as well
       const kept = [...this.s.passes].reverse().find(x => x.key === w.key)
       if (kept) {
         if (!kept.afterFor?.includes(batch)) (kept.afterFor ??= []).push(batch)
       } else this.savePass(`After ${batch}`, { when: 'after', batch })
     }
+    if (!this.s.after.length) delete this.s.afterFrom
     // saved here, whoever called: a failed rebuild runs this with no push of its own
     if (changed) this.push()
   }
@@ -2563,7 +2591,7 @@ export class Production extends EventEmitter {
       Object.assign(n, { status: 'sent', opened: undefined, closed: undefined, pokes: 0 })
       // its batch gets a new after once the agent closes it again, but only when it has a before to compare with:
       // a batch sent on a cut that's gone and was never kept has none, and an after for it would compare nothing
-      if (n.batch && beforePassOf(this.s.passes, n.batch) && !this.s.after?.includes(n.batch)) (this.s.after ??= []).push(n.batch)
+      if (n.batch && beforePassOf(this.s.passes, n.batch)) this.awaitAfter(n.batch)
     }
     this.log(`you answered on ${n.id}`)
     await this.deliver([n], line)
@@ -2773,7 +2801,9 @@ export class Production extends EventEmitter {
   }
 
   /** Puts a file on the shelf; the same bytes again in a slot are no new version. */
-  publish(by: string, file: string, o: { title: string; slot?: string; note?: string; agent?: string; saidApproved?: boolean }): ShelfItem & { unchanged?: boolean } {
+  publish(by: string, file: string, o: { title: string; slot?: string; note?: string; agent?: string; saidApproved?: boolean; mine?: boolean }): ShelfItem & { unchanged?: boolean } {
+    // the Activity sheet is the person's: their own files read as theirs, not as the name agents know them by
+    const who = o.mine ? 'You' : by
     const buf = readFileSync(file)
     const sha = createHash('sha1').update(buf).digest('hex').slice(0, 12)
     const ext = extname(file).toLowerCase() || '.bin'
@@ -2786,7 +2816,7 @@ export class Production extends EventEmitter {
         dup.saidApproved = true
         this.push()
       }
-      this.log(`${by} published ${o.title} again: same file as v${dup.version}`)
+      this.log(`${who} ${o.mine ? 'added' : 'published'} ${o.title} again: same file as v${dup.version}`)
       return { ...dup, unchanged: true }
     }
     const dest = join(this.data, 'shelf', sha + ext)
@@ -2805,10 +2835,11 @@ export class Production extends EventEmitter {
       file: dest,
       bytes: buf.length,
       ...(o.agent ? { agent: o.agent } : {}),
-      ...(o.saidApproved ? { saidApproved: true } : {})
+      ...(o.saidApproved ? { saidApproved: true } : {}),
+      ...(o.mine ? { mine: true } : {})
     }
     this.s.shelf.unshift(e)
-    this.log(`${by} published ${o.title} v${e.version}`)
+    this.log(`${who} ${o.mine ? 'added' : 'published'} ${o.title} v${e.version}`)
     this.push()
     return e
   }
@@ -2839,13 +2870,13 @@ export class Production extends EventEmitter {
     if (need && !NEED_FILE[need.kind].includes(extname(file).slice(1).toLowerCase())) throw new Error(`This needs ${need.kind === 'video' ? 'a clip' : need.kind === 'audio' ? 'a sound' : 'a still'} (${NEED_FILE[need.kind].join(', ')}).`)
     const title = basename(file, extname(file)).replace(/[_-]+/g, ' ').trim() || basename(file)
     const slot = need?.slot ?? o.slot ?? title
-    const e = this.publish(this.person, file, { title: need ? slot : title, slot })
+    const e = this.publish(this.person, file, { title: need ? slot : title, slot, mine: true })
     const own = this.s.shelf.find(x => x.id === e.id)!
     own.mine = true
     this.approveAsset(own.id)
     if (need) {
       Object.assign(need, { filled: own.id, decided: this.now() })
-      this.log(`${cap(this.person)} gave ${slot}, which ${this.s.agents[need.by]?.name ?? 'an agent'} needed`)
+      this.log(`You gave ${slot}, which ${this.s.agents[need.by]?.name ?? 'an agent'} needed`)
       // every agent that asked hears now, on a thread of its own about that version
       for (const to of [need.by, ...(need.also ?? [])])
         await this.addChange({ where: 'shelf', asset: own.id, kind: 'change', text: `Here is ${slot}, the one you needed. Use it.`, now: true, to }).catch(err => this.log(`couldn't tell ${this.s.agents[to]?.name ?? 'an agent'} about ${slot}: ${(err as Error).message}`))
@@ -3233,6 +3264,19 @@ export class Production extends EventEmitter {
       if (steps.length && (fresh || !a.since)) a.since = this.now()
       if (!steps.length) delete a.since
     } else if (!a.steps?.length && (changed || !a.since)) a.since = this.now()
+    this.push()
+  }
+
+  /**
+   * A turn of an agent Studio runs ended with nothing after it: the process is idle, so what it last said it was doing
+   * (and steps it left unfinished) is over, not still underway.
+   */
+  turnEnded(key: string): void {
+    const a = Object.values(this.s.agents).find(x => x.sessionId === key)
+    if (!a || (!a.status && !a.steps?.length)) return
+    a.status = null
+    delete a.steps
+    delete a.since
     this.push()
   }
 

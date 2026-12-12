@@ -2,26 +2,35 @@ import { answerKeeper, keptAnswer } from '../state/keptAnswers'
 import { keptLarge, largeKeeper } from '../state/keptLarge'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
-import { gateway, shownHostHttp } from '../gateway'
+import { gateway, shownHostHttp, shownHostRpc } from '../gateway'
 import { startRestart } from '../state/hostActions'
 import {
+  browseCatalog,
+  CATALOG_PAGE,
   CATALOG_PATH,
+  catalogCategories,
+  catalogTiers,
   catalogToKeep,
+  featured,
+  HUB_CACHE_MS,
   HUB_PATH,
-  INSTALL_PATH,
   filterCatalog,
   filterInstalled,
-  installBody,
+  installParams,
+  managePlugins,
   parseCatalog,
   parseInstall,
   parseInstalled,
   parseUpdate,
+  profileCatalog,
   readCatalog,
-  pluginPath,
   sourceEntry,
+  updateAvailable,
   type CatalogPlugin,
-  type InstalledPlugin
+  type InstalledPlugin,
+  type Tier
 } from '../state/plugins'
+import { Select } from './Select'
 import { scoped } from '../state/capabilities'
 import { settingsRow } from '../state/pluginSettings'
 import { PluginSettingsForm } from './PluginSettingsForm'
@@ -43,9 +52,11 @@ function Switch({ label, checked, disabled, onChange }: { label: string; checked
 const tierTitle = (tier: CatalogPlugin['tier']) => (tier === 'official' ? t('Official') : tier === 'verified' ? t('Verified') : t('Community'))
 
 /**
- * The Plugins tab, after the phone's: installed plugins with their switch,
- * Update and Remove, then the catalog's plugins not installed yet, each
- * with what it adds and Install. Only the default profile changes them.
+ * The Plugins tab, after the phone's: the bot's installed plugins with their
+ * switch, Update and Remove, then the catalog's plugins it doesn't have yet,
+ * each with what it adds and Install: a shelf of featured ones, Browse All
+ * with its tier and category, and a search, a page at a time. Every bot
+ * manages its own (its profile's plugins).
  */
 /** A kept answer read the way Hermes' is, or null when there's none or it no longer parses. */
 function keptList<T>(path: string, parse: (raw: unknown) => T): T | null {
@@ -69,7 +80,11 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
   const [note, setNote] = useState<string | null>(null)
   // Hermes' own plugin list, for each plugin's settings form; none on a Hermes without it.
   const [manage, setManage] = useState<unknown>(null)
-  const canManage = profile === 'default'
+  // Browse All (else the featured shelf), its filters, and how many pages of the list are drawn.
+  const [browsing, setBrowsing] = useState(false)
+  const [tier, setTier] = useState<Tier | ''>('')
+  const [category, setCategory] = useState('')
+  const [pages, setPages] = useState(1)
 
   const generation = useRef(0)
   /**
@@ -78,6 +93,7 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
    * tabs' `pinned(host)`). Reads and writes alike, since `act` re-reads after a switch.
    */
   const http = useMemo(() => (host ? shownHostHttp(host) : gateway.http), [host])
+  const rpc = useMemo(() => (host ? shownHostRpc(host) : (method: string, params: Record<string, unknown>) => gateway.rpc(method, params)), [host])
   /**
    * The confirmation this instance has up, if any. Answering one after the shown dashboard changed
    * would remove, install or update on the dashboard now shown, so the dialog dies with the tab
@@ -100,7 +116,13 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
   /** The load whose catalog answer was drawn, so a kept one read later never covers it. */
   const catalogAnswered = useRef(0)
 
-  const load = useCallback(async () => {
+  /**
+   * The bot's own plugins: the dashboard's list, and the gateway's, which names each one's catalog
+   * entry and carries its settings. `withCatalog` reads the catalog too: a change to one bot's
+   * plugins leaves the catalog as it is, since what each bot has comes from these two. Right after a
+   * change only the gateway's list is read: the dashboard's still holds the old answer (HUB_CACHE_MS).
+   */
+  const load = useCallback(async (withCatalog = true, withHub = true) => {
     // Another profile's answer landing late is dropped, not drawn under this one.
     const mine = ++generation.current
     const current = () => generation.current === mine
@@ -112,7 +134,7 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
     // Each answer is drawn the moment it lands: the installed list comes from the hub and
     // must not wait on the catalog, which is the slower of the two on a large host
     // (desktop#444).
-    const hubRead = http('GET', scoped(HUB_PATH, profile)).then(
+    const hubRead = !withHub ? Promise.resolve() : http('GET', scoped(HUB_PATH, profile)).then(
       value => {
         if (!current()) return
         try {
@@ -126,7 +148,7 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
         if (current()) setError(`${t("Couldn't load agent plugins")} ${message(reason)}`)
       }
     )
-    const catalogRead = readCatalog((method, path, body, timeout) => http(method, path, body, timeout)).then(
+    const catalogRead = !withCatalog ? Promise.resolve() : readCatalog((method, path, body, timeout) => http(method, path, body, timeout)).then(
       value => {
         // A read a newer load replaced says nothing: it would draw over the newer one's answer.
         if (!current()) return
@@ -144,7 +166,7 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
         if (current()) setCatalogFailed(true)
       }
     )
-    const manageRead = gateway.rpc('plugins.manage', { action: 'list', profile }).then(
+    const manageRead = rpc('plugins.manage', { action: 'list', profile }).then(
       value => {
         if (current()) setManage(value)
       },
@@ -153,21 +175,33 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
       }
     )
     await Promise.allSettled([hubRead, catalogRead, manageRead])
-  }, [profile, http])
+  }, [profile, http, rpc])
 
   // The load of the profile on screen now: a change that settles after a profile switch reloads that one.
   const latestLoad = useRef(load)
   latestLoad.current = load
 
+  // The catalog drawn now, and the bot on screen now, for answers that land after a switch.
+  const catalogShown = useRef(catalog)
+  catalogShown.current = catalog
+  const shownProfile = useRef(profile)
+  shownProfile.current = profile
+
   useEffect(() => {
-    // What the tab listed last time on this dashboard and profile, until Hermes answers again.
+    // What the tab listed last time on this dashboard and profile, until Hermes answers again. The
+    // last bot's own list, outcome and busy row go: they'd stand in for this one's until it answers.
     setInstalled(keptList(scoped(HUB_PATH, profile), parseInstalled))
+    setManage(null)
+    setNote(null)
+    setBusy(null)
+    setOpen(null)
     const asked = generation.current + 1
     void load()
     // The kept catalog comes from IndexedDB, so it may land after Hermes' answer: it's drawn only
-    // while none has come for this load.
+    // while none has come for this load, and not parsed at all over one already drawn (a bot switch).
+    if (catalogShown.current) return
     void keptLarge(CATALOG_PATH).then(kept => {
-      if (kept === undefined || generation.current !== asked || catalogAnswered.current === asked) return
+      if (kept === undefined || catalogShown.current || generation.current !== asked || catalogAnswered.current === asked) return
       try {
         const list = parseCatalog(kept)
         setCatalog(current => current ?? list)
@@ -177,30 +211,57 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
     })
   }, [load])
 
+  // The dashboard's list read again once its own cache has let go of the change (HUB_CACHE_MS).
+  const settleRead = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(
+    () => () => {
+      if (settleRead.current) clearTimeout(settleRead.current)
+    },
+    [profile]
+  )
+
+  /** Whether the bot a change was started on is still the one on screen: its outcome is drawn only there. */
+  const stillOn = (asked: string) => shownProfile.current === asked
+
   async function act(name: string, run: () => Promise<void>) {
+    const asked = profile
     setBusy(name)
     setNote(null)
+    let failed = false
     try {
       await run()
     } catch (e) {
+      failed = true
       void tell(message(e))
     } finally {
-      setBusy(null)
-      void latestLoad.current()
+      // After a switch the busy row is the new bot's own (the switch cleared this one's).
+      if (stillOn(asked)) setBusy(null)
+      // A refused change changed nothing: the dashboard's list is read at once to put back what the
+      // switch or the row drew ahead of it. Either way it's read again once its cache has let go of
+      // this change or an earlier one (HUB_CACHE_MS).
+      void latestLoad.current(false, failed)
+      if (settleRead.current) clearTimeout(settleRead.current)
+      settleRead.current = setTimeout(() => void latestLoad.current(false), HUB_CACHE_MS)
     }
+  }
+
+  /** A row of Hermes' own list for a plugin, by key, name or folder: the canonical key a switch names. */
+  const manageKey = (plugin: InstalledPlugin) => {
+    const row = settingsRow(manage, plugin.name, plugin.folder)
+    return typeof row?.key === 'string' && row.key ? row.key : plugin.name
   }
 
   const flip = (plugin: InstalledPlugin, on: boolean) =>
     act(plugin.name, async () => {
       setInstalled(list => list && list.map(p => (p.name === plugin.name ? { ...p, status: on ? 'enabled' : 'disabled' } : p)))
-      await http('POST', `${pluginPath(plugin.name)}/${on ? 'enable' : 'disable'}`, {}, 60_000)
+      const answer = (await managePlugins(rpc, profile, 'toggle', { key: manageKey(plugin), enable: on })) as { restart_required?: unknown } | null
       // Turning one off waits for a restart; on loads it live when the gateway can.
-      if (!on) setRestart(true)
+      if (!on || answer?.restart_required === true) setRestart(true)
     })
 
   const update = (plugin: InstalledPlugin, accept = false) =>
     act(plugin.name, async () => {
-      const outcome = parseUpdate(await http('POST', `${pluginPath(plugin.folder)}/update`, accept ? { accept_capabilities: true } : {}, 180_000))
+      const outcome = parseUpdate(await managePlugins(rpc, profile, 'update', { name: plugin.folder, ...(accept ? { accept_capabilities: true } : {}) }))
       if (outcome.kind === 'consent') {
         if (await confirm(`${t('Plugin requires approval for {name}', { name: plugin.name })}\n\n${outcome.lines.join('\n')}`)) {
           setBusy(null)
@@ -208,14 +269,19 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
         }
         return
       }
-      if (outcome.kind === 'upToDate') setNote(t('{name} is up to date.', { name: plugin.name }))
-      else if (outcome.restart) setRestart(true)
+      if (outcome.kind === 'upToDate') {
+        if (stillOn(profile)) setNote(t('{name} is up to date.', { name: plugin.name }))
+      } else if (outcome.restart) setRestart(true)
     })
 
   const remove = async (plugin: InstalledPlugin) => {
     if (!(await confirm(t('Remove {name}?', { name: plugin.name }), { confirm: t('Remove'), destructive: true }))) return
     void act(plugin.name, async () => {
-      await http('DELETE', pluginPath(plugin.folder), undefined, 60_000)
+      const asked = profile
+      await managePlugins(rpc, profile, 'remove', { name: plugin.folder })
+      // Gone from the list at once: the dashboard's own list still holds it for a few seconds. Not
+      // from another bot's list drawn since, which may have a plugin of the same name.
+      if (stillOn(asked)) setInstalled(list => list && list.filter(p => p.name !== plugin.name))
       setRestart(true)
     })
   }
@@ -223,8 +289,9 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
   const install = async (entry: CatalogPlugin) => {
     if (!(await confirm(t('Install {name}?', { name: entry.title })))) return
     void act(entry.name, async () => {
-      const outcome = parseInstall(await http('POST', INSTALL_PATH, installBody(entry), 180_000), entry)
+      const outcome = parseInstall(await managePlugins(rpc, profile, 'install', installParams(entry)), entry)
       if (outcome.restart) setRestart(true)
+      if (!stillOn(profile)) return
       setNote(
         outcome.missingEnv.length
           ? t('{name} is installed. It needs {keys} set before it works.', { name: outcome.name, keys: outcome.missingEnv.join(', ') })
@@ -232,6 +299,14 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
       )
     })
   }
+
+  // What this bot has from the catalog, and the catalog's entries it doesn't have yet, matching the search.
+  const mine = useMemo(() => profileCatalog(installed, manage, profile), [installed, manage, profile])
+  const available = useMemo(() => filterCatalog(catalog ?? [], query, mine), [catalog, query, mine])
+  const tiers = useMemo(() => catalogTiers(available), [available])
+  const categories = useMemo(() => catalogCategories(available), [available])
+  // A new list starts at its first page.
+  useEffect(() => setPages(1), [query, browsing, tier, category, profile])
 
   // The desktop plugins come from another read, usually back long before
   // Hermes' own list: they show without waiting for it.
@@ -243,10 +318,12 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
       </>
     )
   const shown = filterInstalled(installed ?? [], query)
-  const available = filterCatalog(catalog ?? [], query)
+  const searching = !!query.trim()
+  // The catalog's three thousand entries are never drawn at once: the shelf, or a page of Browse All or of a search.
+  const list = searching ? available : browsing ? browseCatalog(available, tier, category) : featured(available)
+  const drawn = searching || browsing ? list.slice(0, pages * CATALOG_PAGE) : list
   return (
     <>
-      {!canManage ? <p className="meta">{t("Hermes installs plugins for the host's default profile. Switch to it to change them.")}</p> : null}
       {restart ? (
         <div className="cap-restart">
           <span>{t('Restart the gateway to apply plugin changes.')}</span>
@@ -272,7 +349,7 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
         {installed?.length && !shown.length ? <p className="meta">{t('No matching plugins')}</p> : null}
         {shown.map(plugin => {
           const expanded = open === `i:${plugin.name}`
-          const entry = catalog ? sourceEntry(plugin, catalog) : undefined
+          const entry = catalog ? sourceEntry(plugin, catalog, mine) : undefined
           return (
             <div key={plugin.name} className={`cap-row-block${plugin.status === 'enabled' ? '' : ' off'}`}>
               <div className="cap-row">
@@ -283,7 +360,7 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
                       plugin.version ? `v${plugin.version}` : '',
                       plugin.source,
                       plugin.status === 'inactive' ? t('Installed but not running') : '',
-                      entry?.updateAvailable ? t('Update available') : ''
+                      entry && updateAvailable(entry, mine) ? t('Update available') : ''
                     ]
                       .filter(Boolean)
                       .join(' · ')}
@@ -293,7 +370,7 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
                 <Switch
                   label={plugin.name}
                   checked={plugin.status === 'enabled'}
-                  disabled={!canManage || busy === plugin.name}
+                  disabled={busy === plugin.name}
                   onChange={on => void flip(plugin, on)}
                 />
               </div>
@@ -310,15 +387,17 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
                     const row = settingsRow(manage, plugin.name, plugin.folder)
                     return row ? (
                       <PluginSettingsForm
+                        key={`${profile}:${plugin.name}`}
+                        rpc={rpc}
+                        http={(method, path, body) => http(method, path, body, 30_000)}
                         pluginKey={typeof row.key === 'string' && row.key ? row.key : plugin.name}
                         row={row}
                         profile={profile}
-                        canManage={canManage}
-                        onSaved={() => void load()}
+                        onSaved={() => void latestLoad.current(false, false)}
                       />
                     ) : null
                   })()}
-                  {canManage && (plugin.canUpdate || plugin.canRemove) ? (
+                  {plugin.canUpdate || plugin.canRemove ? (
                     <div className="pset-actions">
                       {plugin.canUpdate ? (
                         <button className="secondary" disabled={busy === plugin.name} onClick={() => void update(plugin)}>
@@ -344,8 +423,44 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
         <p className="meta">{t("Reviewed plugins from Hermes' catalog.")}</p>
         {catalogFailed && !catalog ? <p className="meta">{t("Couldn't load the catalog.")}</p> : null}
         {!catalog && !catalogFailed ? <PageLoading /> : null}
-        {catalog && !available.length ? <p className="meta">{t('No matching plugins')}</p> : null}
-        {available.map(entry => {
+        {catalog && available.length && !searching ? (
+          <div className="plugin-browse-bar">
+            <div className="segmented" role="group" aria-label={t('Plugin catalog')}>
+              <button aria-pressed={!browsing} onClick={() => setBrowsing(false)}>
+                {t('Featured')}
+              </button>
+              <button aria-pressed={browsing} onClick={() => setBrowsing(true)}>
+                {t('Browse all {count} plugins', { count: available.length })}
+              </button>
+            </div>
+            {browsing ? (
+              <>
+                {tiers.length > 1 ? (
+                  <Select value={tier} aria-label={t('Tier')} onChange={picked => setTier(picked as Tier | '')}>
+                    <option value="">{t('All')}</option>
+                    {tiers.map(value => (
+                      <option key={value} value={value}>
+                        {tierTitle(value)}
+                      </option>
+                    ))}
+                  </Select>
+                ) : null}
+                {categories.length > 1 ? (
+                  <Select value={category} aria-label={t('Category')} onChange={setCategory}>
+                    <option value="">{t('All Categories')}</option>
+                    {categories.map(value => (
+                      <option key={value} value={value}>
+                        {value}
+                      </option>
+                    ))}
+                  </Select>
+                ) : null}
+              </>
+            ) : null}
+          </div>
+        ) : null}
+        {catalog && !list.length ? <p className="meta">{t('No matching plugins')}</p> : null}
+        {drawn.map(entry => {
           const expanded = open === `c:${entry.name}`
           return (
             <div key={entry.name} className="cap-row-block">
@@ -356,7 +471,7 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
                   <span className="cap-badge">{[tierTitle(entry.tier), entry.maintainer, entry.category].filter(Boolean).join(' · ')}</span>
                   {entry.description && !expanded ? <span className="meta cap-clamp">{entry.description}</span> : null}
                 </button>
-                <button className="secondary" disabled={!canManage || busy === entry.name} onClick={() => install(entry)}>
+                <button className="secondary" disabled={busy === entry.name} onClick={() => install(entry)}>
                   {busy === entry.name ? t('Installing…') : t('Install')}
                 </button>
               </div>
@@ -376,6 +491,13 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
             </div>
           )
         })}
+        {drawn.length < list.length ? (
+          <div className="pset-actions">
+            <button className="secondary" onClick={() => setPages(n => n + 1)}>
+              {t('Show {count} more', { count: Math.min(CATALOG_PAGE, list.length - drawn.length) })}
+            </button>
+          </div>
+        ) : null}
       </section>
     </>
   )
