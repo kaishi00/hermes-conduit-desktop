@@ -29,6 +29,7 @@ import {
   framesAt,
   seconds as secondsOf,
   scenePartsOf,
+  soundsIn,
   statusFor,
   stripOf,
   type Agent,
@@ -2161,6 +2162,12 @@ export class Production extends EventEmitter {
       })
       ch.frame = await this.cutFrame(c, f0, ch.id + 'a', mark ? b.overlay : undefined)
       if (f1 > f0) ch.frame2 = await this.cutFrame(c, f1, ch.id + 'b')
+      if (ch.track === 'sound') {
+        // the sounds the range covers, placed as this Cut plays them
+        const lengths = (file: string) => this.lengths.get(absOf(this.folder, file))?.s || null
+        const hit = soundsIn(this.plan(), c, lengths).filter(x => x.to > f0 && x.from <= f1)
+        if (hit.length) ch.sounds = hit.map(x => ({ ...(x.id ? { id: x.id } : {}), file: x.file, from_s: +(x.from / fps).toFixed(3), to_s: +(x.to / fps).toFixed(3) }))
+      }
       if (ch.track === 'music') {
         ch.musicRange = [+(f0 / fps).toFixed(3), +((f1 + 1) / fps).toFixed(3)]
         ch.musicFile = this.musicFile()
@@ -2526,6 +2533,7 @@ export class Production extends EventEmitter {
         ...(n.cutFrames ? { cut_fps: n.fps ?? STUDIO_FPS } : {}),
         scene_ranges: this.withClips(n.sceneParts, n.fps),
         music_range_s: n.musicRange,
+        sounds: n.sounds,
         music_file: n.musicFile ?? undefined,
         source: n.source ?? undefined,
         asset: n.asset ? { ...n.asset, file: this.s.shelf.find(e => e.id === n.asset!.id)?.file } : undefined,
@@ -2540,7 +2548,7 @@ export class Production extends EventEmitter {
           ? { clip_file: this.clipFile(n.scene!) ?? this.plan().scenes.find(x => x.id === n.scene)?.file, clip_time_s: n.t }
           : { scene_url: n.scene ? this.sceneUrl(n.scene) : this.s.sceneUrl })
       })),
-      keep: pins.map(c => ({ id: c.id, what: describeAnchor(c), why: c.text || undefined, scene_ranges: this.withClips(c.sceneParts, c.fps), track: c.track, object: c.object ?? undefined, region_px: c.box ?? undefined, marked_px: c.mark ? { tool: c.mark.tool, points: c.mark.pts, frame_size: [c.mark.w, c.mark.h] } : undefined, asset: c.asset, source: c.source ?? undefined })),
+      keep: pins.map(c => ({ id: c.id, what: describeAnchor(c), why: c.text || undefined, scene_ranges: this.withClips(c.sceneParts, c.fps), track: c.track, sounds: c.sounds, object: c.object ?? undefined, region_px: c.box ?? undefined, marked_px: c.mark ? { tool: c.mark.tool, points: c.mark.pts, frame_size: [c.mark.w, c.mark.h] } : undefined, asset: c.asset, source: c.source ?? undefined })),
       images: [
         ...mine.flatMap(n => this.noteImages(n)),
         ...pins.flatMap(c => this.image(c.frame, `${c.id} (keep, do not change): ${describeAnchor(c)}${c.box ? ', the part to keep outlined in red' : ''}${c.mark ? ', the part to keep marked in gold' : ''}`))
@@ -2576,7 +2584,7 @@ export class Production extends EventEmitter {
   /**
    * What an agent says it's doing: a line, and its steps for this piece of work when it gives them (left as they
    * were when it doesn't; an empty list clears them). A piece of work starts when steps arrive after none or all
-   * were done, or arrive with none done as a new list (another first step, or after some were done).
+   * were done, or arrive with none done as a new list (no step in common with the last, or after some were done).
    */
   setStatus(agentId: string, text: string, steps?: AgentStep[]): void {
     const a = this.s.agents[agentId]
@@ -2585,7 +2593,8 @@ export class Production extends EventEmitter {
     a.status = text
     if (steps) {
       const before = a.steps ?? []
-      const restart = !steps.some(x => x.state === 'done') && (before.some(x => x.state === 'done') || before[0]?.text !== steps[0]?.text)
+      // a revised list that shares a step with the last one is the same work (a step reworded or put in front)
+      const restart = !steps.some(x => x.state === 'done') && (before.some(x => x.state === 'done') || !steps.some(x => before.some(y => y.text === x.text)))
       const fresh = !before.length || before.every(x => x.state === 'done') || restart
       if (!steps.length) delete a.steps
       else a.steps = steps

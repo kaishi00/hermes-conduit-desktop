@@ -3,7 +3,7 @@
  * with its Stage, its Cut and the person's changes beside them.
  */
 import { useCallback, useEffect, useState } from 'react'
-import { STUDIO_FPS, type Anchor, type CutState, type ProductionEntry, type StudioView } from '@shared/studio'
+import { STUDIO_FPS, shownState, type Anchor, type CutState, type ProductionEntry, type StudioView } from '@shared/studio'
 import { t } from '@shared/i18n'
 import { host } from './api'
 import { Board } from './Board'
@@ -332,20 +332,10 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
           ))}
         </nav>
         <span className="grow" />
-        {shown === 'cut' ? (
-          <div className="tabs seg minor" role="group" aria-label={t('How much to show')}>
-            <button className={detail ? '' : 'on'} title={t('The film')} onClick={() => showDetail(false)}>
-              {t('Overview')}
-            </button>
-            <button className={detail ? 'on' : ''} title={t('The film with its sources: what it uses and what it leaves out')} onClick={() => showDetail(true)}>
-              {t('Detail')}
-            </button>
-          </div>
-        ) : null}
         <button className="faces" title={t('Bring in an agent')} onClick={() => setAgents(true)}>
           {live.length ? (
             live.map(a => (
-              <span key={a.id} className={`face ${a.state}`} style={{ ['--face' as string]: faceColor(a.name) }} title={`${a.name}${a.status ? ' · ' + a.status : ''}`}>
+              <span key={a.id} className={`face ${shownState(a)}`} style={{ ['--face' as string]: faceColor(a.name) }} title={`${a.name}${a.status ? ' · ' + a.status : ''}`}>
                 {Array.from(a.name)[0]?.toUpperCase()}
               </span>
             ))
@@ -428,6 +418,7 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
             v={v}
             to={to}
             detail={detail}
+            onDetail={showDetail}
             focus={cutFocus}
             onShown={setShownCut}
             onStage={(scene, at) => {

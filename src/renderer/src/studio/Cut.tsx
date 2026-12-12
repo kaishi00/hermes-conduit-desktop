@@ -1,19 +1,24 @@
 /**
- * The Cut: the whole film, assembled from the scenes' renders. The Working
- * Cut is the newest render of every scene (a scene striped when its files
- * are newer than its render), the Approved Cut only approved versions, and
- * saved passes never change. The strip and the music lane are for seeing
- * and saying: a press seeks, a Shift-drag (or I and O) selects a range of
- * the picture, a drag on the music selects part of the song, and a
- * selection composes a change. Nothing is edited here.
+ * The Cut: the whole film, assembled from the scenes' renders, for looking
+ * at, picking and saying, never editing. The Working Cut is the newest
+ * render of every shot (one striped when its files are newer than its
+ * render), the Approved Cut only approved versions, and saved passes never
+ * change; one can play beside another. Beside the film, where the shot under
+ * the playhead comes from: the take, what the film uses of it and what it
+ * leaves out. Under it, the picture, the music and the sounds, each a lane:
+ * a press seeks, a Shift-drag (or I and O) selects a range of the picture, a
+ * drag on the music or a press on a sound selects it, and a selection offers
+ * Change…, Keep or Other takes.
  */
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { STUDIO_FPS, cutFileUrl, itemAt, type ChangeKind, type CutState, type StudioView, type Track } from '@shared/studio'
 import { t } from '@shared/i18n'
 import { cutOf, host } from './api'
 import { Compose } from './Compose'
 import { carry, useReportShown, useShownCut } from './shownCut'
 import { Ic } from './icons'
+import { Origin, type SourcePick } from './Origin'
+import { cutDifferences } from './layout'
 import { Timecode } from './Timecode'
 import { Timeline, type Range } from './Timeline'
 import { Sources } from './Sources'
@@ -28,7 +33,23 @@ export interface CutFocus {
 const cutName = (v: StudioView, id: string) => (id === 'working' ? t('Working Cut') : id === 'approved' ? t('Approved Cut') : (v.passes.find(p => p.id === id)?.name ?? id))
 const fileUrl = cutFileUrl
 
-export function Cut({ v, to, detail, focus, onStage, onShown }: { v: StudioView; to: string | undefined; detail: boolean; focus: CutFocus | null; onStage: (scene: string, t: number) => void; onShown?: (c: CutState | undefined) => void }) {
+export function Cut({
+  v,
+  to,
+  detail,
+  onDetail,
+  focus,
+  onStage,
+  onShown
+}: {
+  v: StudioView
+  to: string | undefined
+  detail: boolean
+  onDetail: (on: boolean) => void
+  focus: CutFocus | null
+  onStage: (scene: string, t: number) => void
+  onShown?: (c: CutState | undefined) => void
+}) {
   const [pick, setPick] = useState('working')
   const [cmp, setCmp] = useState('')
   const [frame, setFrame] = useState(0)
@@ -39,6 +60,8 @@ export function Cut({ v, to, detail, focus, onStage, onShown }: { v: StudioView;
   const [text, setText] = useState('')
   const [hint, setHint] = useState('')
   const [busy, setBusy] = useState(false)
+  // a stretch of the take behind a shot, offered from "Where shot N comes from"
+  const [srcPick, setSrcPick] = useState<SourcePick | null>(null)
   const a = useRef<HTMLVideoElement>(null)
   const b = useRef<HTMLVideoElement>(null)
   const goTo = useRef<number | null>(null)
@@ -125,33 +148,41 @@ export function Cut({ v, to, detail, focus, onStage, onShown }: { v: StudioView;
       }
       if (e.key === 'ArrowLeft') (el.pause(), seekTo(fr() - (e.shiftKey ? Math.round(fps) : 1)))
       if (e.key === 'ArrowRight') (el.pause(), seekTo(fr() + (e.shiftKey ? Math.round(fps) : 1)))
-      if (e.key === 'n') (el.pause(), setRng(null), setComposing(true))
+      if (e.key === 'n') (el.pause(), setRng(null), setSrcPick(null), setComposing(true))
       if (e.key === 'i' || e.key === 'o') {
         const f = fr()
         const track = rng?.track ?? 'picture'
-        const next = e.key === 'i' ? { a: f, b: Math.max(f, rng?.b ?? f), track } : { a: Math.min(f, rng?.a ?? f), b: f, track }
-        setRng(next)
-        if (next.b > next.a) setComposing(true)
+        setRng(e.key === 'i' ? { a: f, b: Math.max(f, rng?.b ?? f), track } : { a: Math.min(f, rng?.a ?? f), b: f, track })
       }
-      if (e.key === 'Escape') (setComposing(false), setRng(null))
+      if (e.key === 'Escape') (setComposing(false), setRng(null), setSrcPick(null))
     }
     addEventListener('keydown', onKey)
     return () => removeEventListener('keydown', onKey)
   })
 
-  const add = async (now: boolean) => {
+  const add = async (now: boolean, as: ChangeKind = kind) => {
     if (busy) return
-    if (kind === 'change' && !text.trim()) return setHint(t('Write what should change'))
+    if (as === 'change' && !text.trim()) return setHint(t('Write what should change'))
     if (now && !to) return setHint(t('No agent to send it to yet'))
+    const words = as === kind ? text : ''
     setBusy(true)
-    const r = await host()
-      .act(v.id, { op: 'change', where: 'cut', cut: pick, cutKey: c?.key, frame: fr(), range: rng ? [rng.a, rng.b] : null, track: rng?.track ?? 'picture', kind, text, now, to })
-      .finally(() => setBusy(false))
+    const r = await (srcPick
+      ? host().act(v.id, { op: 'change', where: 'source', source: srcPick.file, seconds: [srcPick.a, srcPick.b], scene: srcPick.scene, kind: as, text: words, now, to })
+      : host().act(v.id, { op: 'change', where: 'cut', cut: pick, cutKey: c?.key, frame: fr(), range: rng ? [rng.a, rng.b] : null, track: rng?.track ?? 'picture', kind: as, text: words, now, to })
+    ).finally(() => setBusy(false))
     if (r.error) return setHint(r.error)
     setText('')
     setHint('')
     setComposing(false)
     setRng(null)
+    setSrcPick(null)
+  }
+  const compose = (k: ChangeKind, words = '') => {
+    a.current?.pause()
+    setKind(k)
+    setText(words)
+    setHint('')
+    setComposing(true)
   }
 
   const cuts: [string, string][] = [
@@ -161,32 +192,98 @@ export function Cut({ v, to, detail, focus, onStage, onShown }: { v: StudioView;
   ]
   const pa = c && rng ? itemAt(c, rng.a) : here
   const pb = c && rng ? itemAt(c, rng.b) : null
-  const what = !c
+  const what = srcPick
+    ? `${srcPick.name} · ${srcPick.a.toFixed(2)}–${srcPick.b.toFixed(2)} s · ${t('for shot {n}', { n: (c?.items.findIndex(x => x.id === srcPick.scene) ?? -1) + 1 })}`
+    : !c
     ? ''
     : rng
       ? `${rng.track === 'music' ? t('Music') + ' ' : ''}${(rng.a / fps).toFixed(2)}–${((rng.b + 1) / fps).toFixed(2)} s · ${pa?.item.id ?? ''}${pb && pb.item.id !== pa?.item.id ? ' → ' + pb.item.id : ''}`
       : `${cutName(v, pick)} · ${pa?.item.id ?? ''} v${pa?.item.version ?? ''} · ${t('frame {f}', { f: (pa?.item.in ?? 0) + (pa?.offset ?? 0) })}`
+  const shots = v.cuts.working?.items ?? []
+  const approvedN = shots.filter(x => v.scenes[x.id]?.approved).length
   const info =
     pick === 'working'
-      ? v.rendering
-        ? t('Rendering {scene} {pct}%', { scene: v.rendering.id, pct: Math.round(v.rendering.progress * 100) })
-        : v.queue.length
-          ? t('{n} waiting to render', { n: v.queue.length })
-          : t('Up to date with the Stage')
+      ? `${t('Working shows the newest playable version of every shot, approved or not.')} ${
+          v.rendering ? t('Rendering {scene} {pct}%', { scene: v.rendering.id, pct: Math.round(v.rendering.progress * 100) }) : v.queue.length ? t('{n} waiting to render', { n: v.queue.length }) : t('Up to date with the Stage')
+        }`
       : pick === 'approved'
-        ? t('Only approved versions')
+        ? t('Approved plays only the versions you approved: {n} of {m} shots.', { n: approvedN, m: shots.length })
         : t('Saved {when} · never changes', { when: new Date(c?.at ?? 0).toLocaleString() })
+  const isPass = pick !== 'working' && pick !== 'approved'
+  // the selection, in words, for the bar that offers what to do with it
+  const selWords = (() => {
+    if (!c || !rng || composing) return ''
+    const secsSel = ((rng.b - rng.a + 1) / fps).toFixed(1)
+    if (rng.track === 'music') return t('{s} s of the song selected', { s: secsSel })
+    if (rng.track === 'sound') return t('{s} s of the sound selected', { s: secsSel })
+    const i = itemAt(c, rng.a)?.i ?? 0
+    const j = itemAt(c, rng.b)?.i ?? i
+    return i === j ? t('{s} s selected in shot {n}', { s: secsSel, n: i + 1 }) : t('{s} s selected in shots {a} to {b}', { s: secsSel, a: i + 1, b: j + 1 })
+  })()
 
   return (
     <section className="studio-view">
-      <div className="bar">
-        <select value={pick} title={t('Which Cut')} onChange={e => (setPick(e.target.value), setRng(null))}>
-          {cuts.map(([id, name]) => (
-            <option key={id} value={id}>
-              {name}
-            </option>
-          ))}
-        </select>
+      <div className="bar cut-bar">
+        <div className="seg cut-tabs" role="tablist" aria-label={t('Which Cut')}>
+          <button role="tab" aria-selected={pick === 'working'} className={pick === 'working' ? 'on' : ''} onClick={() => (setPick('working'), setRng(null))}>
+            {t('Working')}
+          </button>
+          <button role="tab" aria-selected={pick === 'approved'} className={pick === 'approved' ? 'on' : ''} onClick={() => (setPick('approved'), setRng(null))}>
+            {t('Approved')}
+            {shots.length ? <span className="n">{`${approvedN}/${shots.length}`}</span> : null}
+          </button>
+          <button
+            role="tab"
+            aria-selected={isPass}
+            className={isPass ? 'on' : ''}
+            disabled={!v.passes.length}
+            title={v.passes.length ? undefined : t('Save a pass to keep the Working Cut exactly as it is now')}
+            onClick={() => (setPick(v.passes[v.passes.length - 1].id), setRng(null))}
+          >
+            {t('Passes')}
+            {v.passes.length ? <span className="n">{v.passes.length}</span> : null}
+          </button>
+        </div>
+        {isPass ? (
+          <select value={pick} aria-label={t('Which pass')} onChange={e => (setPick(e.target.value), setRng(null))}>
+            {v.passes.map(p => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        ) : null}
+        <span className="dim cut-info" title={info}>
+          {info}
+        </span>
+        <span className="grow" />
+        <span className="legend" aria-hidden="true">
+          <span>
+            <i className="dot gold" />
+            {t('Approved')}
+          </span>
+          <span>
+            <i className="dot aura" />
+            {t('Agent working')}
+          </span>
+          <span>
+            <Ic n="lock" s={11} />
+            {t('Kept')}
+          </span>
+        </span>
+        <label className="cmp">
+          <Ic n="compare" s={14} />
+          <select value={cmp} aria-label={t('Compare with')} title={t('Compare with')} onChange={e => setCmp(e.target.value)}>
+            <option value="">{t('Compare with…')}</option>
+            {cuts
+              .filter(([id]) => id !== pick)
+              .map(([id, name]) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+          </select>
+        </label>
         <button
           title={t('Keep the Working Cut exactly as it is now')}
           disabled={!v.cuts.working?.items.length}
@@ -194,19 +291,14 @@ export function Cut({ v, to, detail, focus, onStage, onShown }: { v: StudioView;
         >
           {t('Save pass')}
         </button>
-        <span className="dim">{t('Compare with')}</span>
-        <select value={cmp} onChange={e => setCmp(e.target.value)}>
-          <option value="">{t('nothing')}</option>
-          {cuts
-            .filter(([id]) => id !== pick)
-            .map(([id, name]) => (
-              <option key={id} value={id}>
-                {name}
-              </option>
-            ))}
-        </select>
-        <span className="grow" />
-        <span className="dim">{info}</span>
+        <div className="seg minor" role="group" aria-label={t('How much to show')}>
+          <button className={detail ? '' : 'on'} title={t('The film')} onClick={() => onDetail(false)}>
+            {t('Overview')}
+          </button>
+          <button className={detail ? 'on' : ''} title={t('The film with its sources: what it uses and what it leaves out')} onClick={() => onDetail(true)}>
+            {t('Detail')}
+          </button>
+        </div>
       </div>
       <div className="cut-wrap">
         <div className="player">
@@ -225,13 +317,22 @@ export function Cut({ v, to, detail, focus, onStage, onShown }: { v: StudioView;
         </div>
         {other ? (
           <div className="player">
-            <video ref={b} playsInline muted />
+            <video ref={b} playsInline muted onLoadedMetadata={() => syncB(true)} />
             <span className="lbl">
               {cutName(v, cmp)}
               {other.frames ? ` · ${(other.frames / fpsB).toFixed(2)} s` : ''}
             </span>
           </div>
-        ) : null}
+        ) : (
+          <Origin
+            v={v}
+            c={c}
+            at={here?.i ?? null}
+            onSeek={f => (a.current?.pause(), seekTo(f))}
+            onUse={p => (setRng(null), setSrcPick(p), compose('change', t('Use this in shot {n}', { n: (c?.items.findIndex(x => x.id === p.scene) ?? -1) + 1 })))}
+            onSource={() => onDetail(true)}
+          />
+        )}
         {newer ? (
           <button className="newer" onClick={() => ((goTo.current = carry(c, live, fr())), show())}>
             {t('Newer Working Cut ready · Load')}
@@ -239,6 +340,7 @@ export function Cut({ v, to, detail, focus, onStage, onShown }: { v: StudioView;
         ) : null}
         {!c?.file ? <div className="cut-empty">{pick === 'approved' ? t('Nothing approved yet. Approve a scene version in the Working Cut.') : v.problem ? v.problem : t('Rendering the first versions…')}</div> : null}
       </div>
+      {other && c ? <Differences v={v} a={c} b={other} aName={cutName(v, pick)} bName={cutName(v, cmp)} onSeek={f => (a.current?.pause(), seekTo(f))} /> : null}
       <Timeline
         v={v}
         c={c}
@@ -253,9 +355,21 @@ export function Cut({ v, to, detail, focus, onStage, onShown }: { v: StudioView;
         onSeek={f => (a.current?.pause(), seekTo(f))}
         onRange={(r, done) => {
           a.current?.pause()
+          setSrcPick(null)
           setRng(r)
-          if (done && r) (seekTo(r.a), setComposing(true))
+          if (done && r) seekTo(r.a)
         }}
+        over={
+          selWords ? (
+            <SelectionBar words={selWords} onClear={() => setRng(null)}>
+              <button className="gold" onClick={() => compose('change')}>
+                {t('Change…')}
+              </button>
+              <button onClick={() => void add(false, 'keep')}>{t('Keep')}</button>
+              {rng?.track === 'picture' ? <button onClick={() => compose('change', t('Show me other takes for this'))}>{t('Other takes')}</button> : null}
+            </SelectionBar>
+          ) : null
+        }
       />
       <div className="bar">
         <div className="transport">
@@ -278,11 +392,11 @@ export function Cut({ v, to, detail, focus, onStage, onShown }: { v: StudioView;
         <button disabled={!item || sc?.approved === item.hash} onClick={() => item && void host().act(v.id, { op: 'approve-scene', id: item.id, hash: item.hash })}>
           {item && sc?.approved === item.hash ? t('v{v} approved', { v: item.version }) : t('Approve this version')}
         </button>
-        <button title="n" disabled={!c?.file} onClick={() => (a.current?.pause(), setRng(null), setComposing(true))}>
+        <button title="n" disabled={!c?.file} onClick={() => (setRng(null), setSrcPick(null), compose('change'))}>
           {t('Note this frame')}
         </button>
       </div>
-      <div className="dim hint">{t('Shift-drag on the strip, or press I and O, to select a range of the picture. Drag on the music to select part of the song.')}</div>
+      <div className="dim hint">{t('Shift-drag on the picture, or press I and O, to select a range. Drag on the music, or press a sound, to select it.')}</div>
       {composing && c?.file ? (
         <Compose
           kind={kind}
@@ -291,17 +405,64 @@ export function Cut({ v, to, detail, focus, onStage, onShown }: { v: StudioView;
           text={text}
           onText={setText}
           onAdd={now => void add(now)}
-          onCancel={() => (setComposing(false), setRng(null))}
+          onCancel={() => (setComposing(false), setRng(null), setSrcPick(null))}
           placeholder={t('What should change here? Enter adds it to your changes')}
           busy={busy}
         >
           {rng ? (
-            <button onClick={() => (setKind('change'), setText(rng.track === 'music' ? t('Take this part of the song out') : t('Take this out')))}>{t('Remove this')}</button>
+            <button onClick={() => (setKind('change'), setText(rng.track === 'music' ? t('Take this part of the song out') : rng.track === 'sound' ? t('Take this sound out') : t('Take this out')))}>{t('Remove this')}</button>
           ) : null}
         </Compose>
       ) : null}
       {detail ? <Sources v={v} scene={item?.id ?? null} to={to} /> : null}
       {c?.missing.length ? <div className="missing">{t('Not in this Cut yet: {scenes}', { scenes: c.missing.join(', ') })}</div> : null}
     </section>
+  )
+}
+
+/** What a selection on the timeline can become: a change in words, a pin, or a request for other takes. */
+function SelectionBar({ words, onClear, children }: { words: string; onClear: () => void; children: ReactNode }) {
+  return (
+    <div className="sel-bar" role="toolbar" aria-label={words}>
+      <b>{words}</b>
+      {children}
+      <button className="round ghost" title={t('Clear the selection')} aria-label={t('Clear the selection')} onClick={onClear}>
+        <Ic n="x" s={12} />
+      </button>
+    </div>
+  )
+}
+
+/** What's different in the Cut shown from the one beside it: shots added or taken out, other versions, lengths. */
+function Differences({ v, a, b, aName, bName, onSeek }: { v: StudioView; a: CutState; b: CutState; aName: string; bName: string; onSeek: (frame: number) => void }) {
+  const diffs = cutDifferences(a, b)
+  const fps = a.fps ?? STUDIO_FPS
+  const shot = (id: string) => a.items.findIndex(x => x.id === id) + 1
+  const words = (d: (typeof diffs)[number]) =>
+    d.kind === 'added'
+      ? t('Shot {n} is new here', { n: shot(d.scene) })
+      : d.kind === 'removed'
+        ? t('{scene} is taken out', { scene: d.scene })
+        : d.kind === 'version'
+          ? t('Shot {n}: v{a}, was v{b}', { n: shot(d.scene), a: d.version![0], b: d.version![1] })
+          : d.kind === 'longer'
+            ? t('Shot {n} held {s} s longer', { n: shot(d.scene), s: d.seconds! })
+            : t('Shot {n} {s} s shorter', { n: shot(d.scene), s: d.seconds! })
+  const mmss = (f: number) => `${Math.floor(f / fps / 60)}:${String(Math.floor((f / fps) % 60)).padStart(2, '0')}`
+  return (
+    <div className="diffs">
+      <b>{t('What’s different in {a} from {b}', { a: aName, b: bName })}</b>
+      {diffs.length ? (
+        diffs.slice(0, 40).map((d, k) => (
+          <button key={k} className={`diff ${d.kind}`} title={v.scenes[d.scene] ? `${d.scene} v${v.scenes[d.scene].version}` : d.scene} onClick={() => onSeek(d.frame)}>
+            <span className="tc">{mmss(d.frame)}</span>
+            {words(d)}
+          </button>
+        ))
+      ) : (
+        <span className="dim">{t('Same shots, same versions, same lengths.')}</span>
+      )}
+      {diffs.length > 40 ? <span className="dim">{t('and {n} more', { n: diffs.length - 40 })}</span> : null}
+    </div>
   )
 }

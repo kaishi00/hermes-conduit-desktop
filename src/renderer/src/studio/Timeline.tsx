@@ -3,13 +3,16 @@
  * filmstrips, the joins between them and the music under them, on one clock. It zooms (Ctrl or Cmd and the wheel
  * around the pointer, or the slider) and draws only what's on screen, so a five-minute film of 80 shots stays as
  * quick as ten. A press seeks, a Shift-drag selects a range of the picture, a drag on the music selects part of the
- * song (snapping to its beats, Alt to place freely), and a press on a join picks the join.
+ * song (snapping to its beats, Alt to place freely), and a press on a join picks the join. On the Cut each lane is
+ * named (the picture, the music, the sounds under it), a press on a sound selects it, and each shot says where it
+ * stands: approved, the agent rendering it, a version newer than the approved one, or kept.
  */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { STUDIO_FPS, type CutState, type StudioView, type Track } from '@shared/studio'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { STUDIO_FPS, soundsIn, type CutState, type StudioView, type Track } from '@shared/studio'
 import { t } from '@shared/i18n'
 import { host } from './api'
 import { Filmstrip } from './Filmstrip'
+import { Ic } from './icons'
 import { STRIP_PX_H, placeOf, stripSpans, tickStep, timelineLabels } from './layout'
 
 export type Range = { a: number; b: number; track: Track } | null
@@ -34,9 +37,11 @@ export interface TimelineProps {
   onJoin?: (i: number) => void
   /** 'line': the music as a thin line under the shots (the Stage); 'lane': a lane of its own (the Cut). */
   music: 'line' | 'lane'
+  /** Floats over the timeline's top edge: the Cut's selection bar. */
+  over?: ReactNode
 }
 
-export function Timeline({ v, c, liveKey, pick, other, frame, playing, rng, join, onSeek, onRange, onJoin, music }: TimelineProps) {
+export function Timeline({ v, c, liveKey, pick, other, frame, playing, rng, join, onSeek, onRange, onJoin, music, over }: TimelineProps) {
   const total = c?.frames || 1
   const fps = c?.fps ?? STUDIO_FPS
   const scroller = useRef<HTMLDivElement>(null)
@@ -217,6 +222,18 @@ export function Timeline({ v, c, liveKey, pick, other, frame, playing, rng, join
       const f = placeOf(ch, c)
       return f ? [{ ...ch, cutFrames: f }] : []
     })
+  // the shots a pin in force keeps
+  const kept = useMemo(() => {
+    const k = new Set<string>()
+    for (const ch of v.changes) if (ch.kind === 'keep' && ch.status === 'kept') for (const id of [ch.scene, ...(ch.sceneParts ?? []).map(p => p.scene)]) if (id) k.add(id)
+    return k
+  }, [v.changes])
+  const lengths = useMemo(() => new Map(v.sources.map(x => [x.file, x.seconds])), [v.sources])
+  const sounds = useMemo(
+    () => (c && music === 'lane' ? soundsIn(v.plan, c, f => lengths.get(f) ?? null) : []),
+    [c, v.plan, lengths, music]
+  )
+  const songName = v.plan.music ? (v.sources.find(x => x.file === v.plan.music)?.name ?? v.plan.music.split(/[\\/]/).pop() ?? '') : ''
   const pct = (f: number) => `${(f / total) * 100}%`
 
   const endRange = (min: number) => {
@@ -226,8 +243,36 @@ export function Timeline({ v, c, liveKey, pick, other, frame, playing, rng, join
     onRange(rng, true)
   }
 
+  const lanes = music === 'lane'
   return (
     <div className={`tl ${music}`}>
+      {over}
+      <div className="tl-row">
+      {lanes ? (
+        <div className="lane-names" aria-hidden="true">
+          <div className="ln ln-picture">
+            <Ic n="film" s={14} />
+            <span>
+              <b>{t('Picture')}</b>
+              {items.length === 1 ? t('1 shot') : t('{n} shots', { n: items.length })}
+            </span>
+          </div>
+          <div className="ln ln-music">
+            <Ic n="wave" s={14} />
+            <span>
+              <b>{t('Music')}</b>
+              {songName || t('None yet')}
+            </span>
+          </div>
+          <div className="ln ln-sound">
+            <Ic n="layers" s={14} />
+            <span>
+              <b>{t('Sound')}</b>
+              {sounds.length === 1 ? t('1 sound') : sounds.length ? t('{n} sounds', { n: sounds.length }) : t('None yet')}
+            </span>
+          </div>
+        </div>
+      ) : null}
       <div
         className="tl-scroll"
         ref={scroller}
@@ -306,7 +351,7 @@ export function Timeline({ v, c, liveKey, pick, other, frame, playing, rng, join
                   title={`${i + 1} · ${titles.get(it.id) ?? it.id} · ${it.id} v${it.version} · ${((it.out - it.in) / fps).toFixed(2)} s · ${state}${broken ? '\n' + s!.error : ''}`}
                 >
                   <Filmstrip v={v} item={it} width={w} height={STRIP_PX_H} />
-                  {s?.approved === it.hash && w > 26 ? <span className="ok">✓</span> : null}
+                  <ShotBadge w={w} rendering={rendering ? (v.rendering?.progress ?? 0) : null} broken={broken ? s!.version : null} approved={s?.approved === it.hash} newer={!!s?.approved && s.approved !== it.hash} kept={kept.has(it.id)} version={it.version} />
                 </div>
               )
             })}
@@ -328,7 +373,7 @@ export function Timeline({ v, c, liveKey, pick, other, frame, playing, rng, join
                   ))
               : null}
             {marks
-              .filter(m => m.track !== 'music' && m.cutFrames![1] >= f0 && m.cutFrames![0] <= f1)
+              .filter(m => (m.track ?? 'picture') === 'picture' && m.cutFrames![1] >= f0 && m.cutFrames![0] <= f1)
               .map(m => (
                 <div key={m.id} className={`mark ${m.kind}`} style={{ left: pct(m.cutFrames![0]), width: `max(3px, ${((m.cutFrames![1] - m.cutFrames![0] + 1) / total) * 100}%)` }} title={`${m.id}: ${m.text}`} />
               ))}
@@ -354,7 +399,7 @@ export function Timeline({ v, c, liveKey, pick, other, frame, playing, rng, join
             <canvas ref={canvas} style={{ width: vw }} />
             {music === 'lane' ? (
               <span className="lab" style={{ left: sl + 8 }}>
-                {v.plan.music ? t('Music · drag to select a range (snaps to beats; Alt to place freely)') : t('No music in the Cut yet')}
+                {v.plan.music ? t('Drag to select part of the song (snaps to beats; Alt to place freely)') : t('No music in the Cut yet')}
               </span>
             ) : null}
             {marks
@@ -364,8 +409,60 @@ export function Timeline({ v, c, liveKey, pick, other, frame, playing, rng, join
               ))}
             {rng?.track === 'music' ? <div className="rng" style={{ left: pct(rng.a), width: pct(rng.b - rng.a + 1) }} /> : null}
           </div>
+          {lanes ? (
+            <div
+              className="sound"
+              onPointerDown={e => {
+                if (e.button !== 0 || e.target !== e.currentTarget) return
+                e.currentTarget.setPointerCapture(e.pointerId)
+                const f = frameAt(e.clientX)
+                dragFrom.current = f
+                onRange({ a: f, b: f, track: 'sound' }, false)
+                onSeek(f)
+              }}
+              onPointerMove={e => {
+                if (dragFrom.current == null || rng?.track !== 'sound') return
+                const f = frameAt(e.clientX)
+                onRange({ a: Math.min(dragFrom.current, f), b: Math.max(dragFrom.current, f), track: 'sound' }, false)
+              }}
+              onPointerUp={() => endRange(3)}
+            >
+              {sounds
+                .filter(x => x.to >= f0 && x.from <= f1)
+                .map(x => {
+                  const name = x.id ?? x.file.split(/[\\/]/).pop() ?? x.file
+                  return (
+                    <button
+                      key={`${x.i}-${x.from}`}
+                      className={'snd' + (rng?.track === 'sound' && rng.a === x.from && rng.b === x.to - 1 ? ' on' : '')}
+                      style={{ left: xOf(x.from), width: Math.max(4, xOf(x.to) - xOf(x.from)) }}
+                      title={`${name} · ${(x.from / fps).toFixed(2)}–${(x.to / fps).toFixed(2)} s`}
+                      onPointerDown={e => {
+                        e.stopPropagation()
+                        onSeek(x.from)
+                        onRange({ a: x.from, b: x.to - 1, track: 'sound' }, true)
+                      }}
+                    >
+                      {name}
+                    </button>
+                  )
+                })}
+              {!sounds.length ? (
+                <span className="lab" style={{ left: sl + 8 }}>
+                  {t('No sounds under the Cut yet')}
+                </span>
+              ) : null}
+              {marks
+                .filter(m => m.track === 'sound')
+                .map(m => (
+                  <div key={m.id} className={`mark ${m.kind}`} style={{ left: pct(m.cutFrames![0]), width: pct(m.cutFrames![1] - m.cutFrames![0] + 1) }} title={`${m.id}: ${m.text}`} />
+                ))}
+              {rng?.track === 'sound' ? <div className="rng" style={{ left: pct(rng.a), width: pct(rng.b - rng.a + 1) }} /> : null}
+            </div>
+          ) : null}
           <div className="head" style={{ left: xOf(frame) }} />
         </div>
+      </div>
       </div>
       <div className="tl-zoom">
         <button className="round ghost" title={t('Zoom out')} aria-label={t('Zoom out')} disabled={zoom <= 1} onClick={() => zoomTo(zoom / 1.6)}>
@@ -389,6 +486,31 @@ export function Timeline({ v, c, liveKey, pick, other, frame, playing, rng, join
       </div>
     </div>
   )
+}
+
+/**
+ * Where a shot stands, on its tile when the tile has room: the agent rendering it (blue, with how far), broken,
+ * approved (gold), a version newer than the approved one, kept; otherwise just its version.
+ */
+function ShotBadge({ w, rendering, broken, approved, newer, kept, version }: { w: number; rendering: number | null; broken: number | null; approved: boolean; newer: boolean; kept: boolean; version: number }) {
+  if (w < 30) return approved ? <span className="badge tiny ok" aria-hidden="true" /> : rendering != null ? <span className="badge tiny working" aria-hidden="true" /> : null
+  const room = w >= 96
+  if (rendering != null) return <span className="badge working">{room ? t('Rendering {pct}%', { pct: Math.round(rendering * 100) }) : `${Math.round(rendering * 100)}%`}</span>
+  if (broken != null) return <span className="badge broken">{t('v{v} broken', { v: broken })}</span>
+  if (kept && room) return (
+    <span className="badge kept">
+      <Ic n="lock" s={10} />
+      {t('Kept')}
+    </span>
+  )
+  if (approved) return (
+    <span className="badge ok">
+      <Ic n="check" s={10} />
+      {`v${version}`}
+    </span>
+  )
+  if (newer) return <span className="badge newer">{room ? t('New v{v}', { v: version }) : `v${version}`}</span>
+  return <span className="badge">{`v${version}`}</span>
 }
 
 /** The index of the shot a frame is in. */
