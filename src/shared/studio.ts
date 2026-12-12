@@ -147,6 +147,8 @@ export interface Render {
   version: number
   file: string
   frames: number
+  /** The frame rate it was made at (STUDIO_FPS when none): a Cut at another rate doesn't use it. */
+  fps?: number
   at: number
 }
 

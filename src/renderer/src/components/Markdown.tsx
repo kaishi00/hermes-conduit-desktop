@@ -458,14 +458,36 @@ const components: Components = {
   } as object)
 }
 
-/** A reply's markdown. Its text tags draw (htmlInReplies), other raw HTML stays text; links open in the browser, links to chats in the app. */
-export const Markdown = memo(function Markdown({ text }: { text: string }) {
+// Text an outside sender wrote (an Inbox feed's report): no directive draws a card or runs a plugin, and
+// nothing is fetched on open (no picture, no mosaic of them, no link's site icon), so a report can't tell
+// its sender who read it or when. A picture's alt text stays, as a link to it when it's on the web.
+const sentPlugins: Options['remarkPlugins'] = [...replySyntaxPlugins, remarkHtmlTags]
+const sentLink = (href: string, children: ReactNode) => (
+  <a href={href} target="_blank" rel="noreferrer">
+    {children}
+  </a>
+)
+const sentComponents: Components = {
+  ...components,
+  a: ({ href, children }) => (typeof href === 'string' && href ? sentLink(href, children) : <>{children}</>),
+  p: ({ node: _node, children, ...props }) => <p {...props}>{children}</p>,
+  img: ({ src, alt }) => {
+    const name = alt || t('Image')
+    return typeof src === 'string' && /^https?:\/\//i.test(src) ? sentLink(src, name) : alt ? <>{alt}</> : null
+  }
+}
+
+/**
+ * A reply's markdown. Its text tags draw (htmlInReplies), other raw HTML stays text; links open in the browser, links to chats in the app.
+ * `sent`: an outside sender's text, drawn without directives or fetched pictures (above).
+ */
+export const Markdown = memo(function Markdown({ text, sent = false }: { text: string; sent?: boolean }) {
   return (
     <ReactMarkdown
-      remarkPlugins={plugins}
+      remarkPlugins={sent ? sentPlugins : plugins}
       rehypePlugins={rehypePlugins}
       urlTransform={urlTransform}
-      components={components}
+      components={sent ? sentComponents : components}
     >
       {withMathMarked(withFoldsApart(text))}
     </ReactMarkdown>

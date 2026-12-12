@@ -43,10 +43,11 @@ export function keptRpcWritable(method: string, params: Record<string, unknown>)
  * dropdown reach every combined dashboard), its Conduit plugin's update, which Settings >
  * Conduit plugin starts there (Eric, 2026-11-28), its Live Pages, which the Live Pages list deletes
  * and whose own data a page opened from it saves (Eric, 2026-12-08: the list reaches every combined
- * dashboard), and a chat's pin flag, synced pinned order (`keptPinWritable`, issue 1427) or synced chat categories
+ * dashboard), its Inbox feeds, which the Inbox creates, changes, deletes and marks read in place (Eric,
+ * 2026-12-11: feeds reach every combined dashboard), and a chat's pin flag, synced pinned order (`keptPinWritable`, issue 1427) or synced chat categories
  * (issue 3899).
  */
-export const KEPT_WRITE_PATHS: readonly string[] = ['/api/cron/jobs', '/api/plugins/kanban/', '/api/plugins/conduit_push/self/update', '/api/plugins/conduit_push/pages/']
+export const KEPT_WRITE_PATHS: readonly string[] = ['/api/cron/jobs', '/api/plugins/kanban/', '/api/plugins/conduit_push/self/update', '/api/plugins/conduit_push/pages/', '/api/plugins/conduit_push/feeds']
 const KEPT_WRITE_METHODS: readonly string[] = ['POST', 'PUT', 'PATCH', 'DELETE']
 const KEPT_PIN_SESSION_KEYS = new Set(['pinned', 'profile', 'request_id', 'expected_revision', 'expected_generation'])
 const KEPT_PIN_PREFS_KEYS = new Set(['installation_id', 'device', 'changes'])

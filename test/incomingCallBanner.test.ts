@@ -41,7 +41,7 @@ beforeAll(async () => {
   ;({ IncomingCall } = (await import(/* @vite-ignore */ path)) as { IncomingCall: unknown })
 })
 
-const ring: Ring = { id: 'r1', profile: 'atlas', kind: 'approval', name: 'Atlas', heading: '', body: '', reason: 'A command needs your OK', title: 'Trip to Lisbon', sessionIds: ['s1'], at: 1, state: 'ringing', reportsMiss: false }
+const ring: Ring = { id: 'r1', profile: 'atlas', kind: 'approval', name: 'Atlas', heading: '', body: '', reason: 'A command needs your OK', title: 'Trip to Lisbon', sessionIds: ['s1'], at: 1, state: 'ringing', reportsMiss: false, scheduled: false }
 const bot = { name: 'atlas', title: 'Atlas', pinned: false, hidden: false, isDefault: false, hasAvatar: true, face: 0 }
 
 let root: Root | null = null

@@ -109,6 +109,8 @@ describe('render blocks', () => {
     const text = readFileSync(log, 'utf8')
     // it starts wherever the window does, and it is still cut back and still ends with how the run ended
     expect(text.trimEnd().endsWith('Error: the renderer stopped')).toBe(true)
+    // the cut opens on a fragment of the one line, not on the log's first megabyte
+    expect(text.split('\n')[1]).toMatch(/frame \d+ of 60000/)
     expect(Buffer.byteLength(text)).toBeLessThan(1_400_000)
   }, 60_000)
 
@@ -290,6 +292,10 @@ describe.skipIf(!hasFfmpeg || process.platform === 'win32')('a scene another too
     p.rescan()
     expect(await until(() => /stopped/.test(p.view('', null).scenes.card.error ?? ''))).toBe(true)
     expect(p.view('', null).scenes.card.error).toMatch(/frame 1\/2|not-a-colour|Invalid|Unable/i)
+    // an input gone: the agent hears what the command waits for, not the last run's result
+    rmSync(join(folder, 'color.txt'))
+    p.rescan()
+    expect((p.planView().scenes[0] as { render_state: string }).render_state).toBe("waiting for color.txt, which isn't there")
   }, 60_000)
 
   it('stops a running command when the production closes, so quitting leaves nothing behind', async () => {
@@ -382,5 +388,23 @@ describe.skipIf(!hasFfmpeg || process.platform === 'win32')('a scene another too
     p.rescan()
     expect(await until(() => /isn't there/.test(state()))).toBe(true)
     expect(state()).toBe("waiting for colour.txt, which isn't there")
+  }, 60_000)
+
+  it('names an input that was never there before it asks the person to allow the command', async () => {
+    const folder = tmp()
+    const p = production(folder)
+    const script = join(folder, 'draw.sh')
+    writeFileSync(script, '#!/bin/sh\nset -e\ntouch ran\n')
+    execFileSync('chmod', ['+x', script])
+    // the input never existed, so allowing the command would only spend an approval on a scene that still can't run:
+    // the agent hears what is missing, not that it waits for Eric
+    p.setPlanFrom({ rate: 24, scenes: [{ id: 'card', render: { cmd: './draw.sh', args: ['{out}'], inputs: ['colour.txt'] } }] }, { files: true, by: 'Claude' })
+    p.rescan()
+    const state = () => (p.planView().scenes[0] as { render_state: string }).render_state
+    expect(await until(() => /isn't there/.test(state()))).toBe(true)
+    expect(state()).toBe("waiting for colour.txt, which isn't there")
+    // the ask is still in the window, with no answer yet
+    expect(p.view('', null).commands).toEqual([{ key: expect.any(String), line: './draw.sh {out}', allowed: null, scenes: ['card'] }])
+    expect(existsSync(join(folder, 'ran'))).toBe(false)
   }, 60_000)
 })

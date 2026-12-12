@@ -6,7 +6,7 @@ import { isPastedTextName, type StagedAttachment } from '../state/attachments'
 import { changePath, listPath, parseListing, parsePreview, readTextPath } from '../state/workspace'
 import { askPluginStatus, askAgainMs, serves, STATUS_PATH } from '../state/plugin'
 import { WORKSPACE_FILES_CAPABILITY, canEditPath, editRoot, editVersion, isConfiguration } from '../state/artifactEditing'
-import { ask } from '../state/dialogs'
+import { usePageDialogs } from '../state/dialogs'
 import { Markdown } from './Markdown'
 import { PageFrame, pageAddress } from './PagePreview'
 import { inSelectMenu } from './Select'
@@ -73,6 +73,8 @@ export type ViewedBytes = Pick<StagedAttachment, 'name' | 'mime' | 'base64'>
  * says it is loading, or couldn't be opened, until they're here.
  */
 export function FileViewer({ file, name, onClose }: { file: ViewedFile; name: string; onClose: () => void }) {
+  // Its questions go with it: a late Replace never saves over another Hermes' file (issue 1646).
+  const { ask } = usePageDialogs()
   const staged = 'staged' in file ? file.staged : null
   const path = 'path' in file ? file.path : ''
   const profile = 'path' in file ? file.profile : undefined
