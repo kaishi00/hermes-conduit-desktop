@@ -35,7 +35,9 @@ import { ContextPanel } from './components/ContextPanel'
 import { RoomView } from './components/RoomView'
 import { Tasks } from './components/Tasks'
 import { Inbox } from './components/Inbox'
-import { LivePages, LivePagesContext, useLivePagesServed } from './components/LivePages'
+import { LivePages, LivePagesContext, useLivePagesServed, usePluginServed } from './components/LivePages'
+import { useFeeds } from './components/Feeds'
+import { FEEDS_CAPABILITY, type FeedStore } from './state/feeds'
 import { ownStores } from './state/livePages'
 import { PulseHostChips, PulsePage } from './components/PulsePage'
 import { PulseSettings } from './components/PulseSettings'
@@ -222,6 +224,8 @@ import {
   takeProfileAfterSwitch,
   keptWorkKey,
   takeRoomAfterSwitch,
+  newChatAfterSwitch,
+  takeNewChatAfterSwitch,
   useKeptBots,
   useKeptWork,
   useKeptRooms,
@@ -1083,9 +1087,13 @@ function Shell({
   )
   const pageSearch = useMemo(() => ({ connected, stores: pageStores, served: livePages.own, farHosts: livePages.far }), [connected, pageStores, livePages.own, livePages.far])
   const livePagesHere = useMemo(() => ({ served: livePages.own, onAll: () => setSection('pages') }), [livePages.own])
+  // Inbox feeds (hermes-conduit: Inbox feeds): the same stores as Live Pages, on every dashboard whose plugin keeps feeds.
+  const feedsServed = usePluginServed(connected, status.url, keptHosts, FEEDS_CAPABILITY)
+  const feeds = useFeeds(connected, pageStores, feedsServed.own, feedsServed.far)
+  const inboxOffered = inbox.available || feeds.offered
   const visiblePinnedRail = useMemo(
-    () => pinnedRail.filter(s => (s === 'inbox' ? inbox.available : s === 'pages' ? pagesAvailable : s === 'studio' ? studioOn : true)),
-    [pinnedRail, inbox.available, pagesAvailable, studioOn]
+    () => pinnedRail.filter(s => (s === 'inbox' ? inboxOffered : s === 'pages' ? pagesAvailable : s === 'studio' ? studioOn : true)),
+    [pinnedRail, inboxOffered, pagesAvailable, studioOn]
   )
   pinnedRailRef.current = visiblePinnedRail
   useEffect(() => {
@@ -1284,14 +1292,17 @@ function Shell({
     botChat: selected.botChat === true || !!openBotChat,
     ...(selected.id ? {} : { draft: selected.draft })
   })
-  /** Starts a call in the chat on screen, keeping that chat as the call's own; `ringId` when it answers Hermes' call. */
-  const startCallHere = (ringId?: string) => {
+  /**
+   * Starts a call in the chat on screen, keeping that chat as the call's own; `ringId` when it answers Hermes' call,
+   * `scheduled` when a scheduled job's run placed it (its requests then run in a new chat; hermes-conduit issue 4376).
+   */
+  const startCallHere = (ringId?: string, scheduled = false) => {
     if (!connected || chatCall.calling) return
     setCallTurnsDone(0)
     callWasRunning.current = false
     setBridgeCall(null)
     setCallTarget(callTargetForSelection())
-    chatCall.start(ringId)
+    chatCall.start(ringId, scheduled)
   }
   /** Brings the call's chat back on screen, from wherever the reader went. */
   const openCallChat = () => {
@@ -1447,12 +1458,12 @@ function Shell({
   // CallChatBridge while that chat is off screen; only End call, another bot's
   // dashboard or quitting the app ends it.
   // A call from Hermes answered here: its chat opens, then the call starts in it.
-  const answeredCall = useRef<{ id: string; ring: string } | null>(null)
+  const answeredCall = useRef<{ id: string; ring: string; scheduled: boolean } | null>(null)
   useEffect(() => {
     const answered = answeredCall.current
     if (!answered || answered.id !== selected.id || section !== 'chats') return
     answeredCall.current = null
-    startCallHere(answered.ring)
+    startCallHere(answered.ring, answered.scheduled)
   }, [selected.id, selected.profile, section])
   // Edit Bot closes when another section opens.
   /** Edit profile from Settings or the profile strip: the section to go back to, and a switch to Bots that keeps the editor. */
@@ -3371,6 +3382,22 @@ function Shell({
     setSection('bots')
     setNewBot(true)
   }, [connected, statusUrl, roster.bots])
+  // Ask Hermes about a feed's report: a new chat in the profile that keeps the feed, on the dashboard that keeps it.
+  const askAboutFeedReport = useCallback(
+    async (store: FeedStore, text: string) => {
+      const chat = { text, profile: store.profile, sends: false }
+      if (!store.host || store.host === statusUrl) return void openNewChatLink(chat)
+      if (!(await switchEndingCall(hostName(store.host)))) return
+      newChatAfterSwitch(store.host, chat)
+      switchCarrying(store.host)
+    },
+    [openNewChatLink, statusUrl]
+  )
+  useEffect(() => {
+    if (!connected || roster.bots === undefined) return
+    const chat = takeNewChatAfterSwitch(statusUrl)
+    if (chat) void openNewChatLink(chat)
+  }, [connected, statusUrl, roster.bots, openNewChatLink])
   const createBotElsewhere = useCallback(async (url: string, bot: NewBotCarry) => {
     if (!(await switchEndingCall(hostName(url)))) return
     newBotAfterSwitch(url, bot)
@@ -3638,11 +3665,11 @@ function Shell({
     const profile = known?.profile ?? call.profile
     if (selected.id === id && section === 'chats' && (selected.profile ?? '') === (profile ?? '')) {
       if (!calling) {
-        startCallHere(call.id)
+        startCallHere(call.id, call.scheduled)
       }
       return
     }
-    answeredCall.current = { id, ring: call.id }
+    answeredCall.current = { id, ring: call.id, scheduled: call.scheduled }
     setSelected({ id, profile, title: known?.title ?? call.title })
     setSection('chats')
   }
@@ -3963,8 +3990,8 @@ function Shell({
           showSidebarButton={(section === 'chats' || section === 'room' || section === 'bots') && listHidden}
           onShowSidebar={() => hideList(false)}
           pulseUnseen={pulse.feed?.unseen ?? 0}
-          inboxUnread={inbox.unreadCount}
-          inboxAvailable={inbox.available}
+          inboxUnread={inbox.unreadCount + feeds.unread}
+          inboxAvailable={inboxOffered}
           pagesAvailable={pagesAvailable}
           studioOn={studioOn}
           needsCount={needsCount}
@@ -4597,6 +4624,9 @@ function Shell({
               if (item.unread) void inbox.markRead(item.sessionId, true)
             }}
             onToggleRead={item => void inbox.markRead(item.sessionId, item.unread)}
+            feeds={feeds}
+            dashboardUrl={status.url ?? null}
+            onAskFeed={askAboutFeedReport}
           />
         ) : section === 'plugin' ? (
           <HermesPluginPage path={pluginPath} />

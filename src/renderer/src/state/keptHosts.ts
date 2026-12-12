@@ -25,6 +25,7 @@ import { WORK, botDoing, parseWork } from './work'
 import { STATUS_PATH, pluginStatus } from './plugin'
 import { DASHBOARD_PROFILES_CAPABILITY } from './dashboardProfile'
 import type { BotWork } from './useWork'
+import type { NewChatLink } from '../../../shared/linkUrls'
 import { keepsFor } from './savedHosts'
 import { keptWaitsCounted } from '../../../shared/dashboardWindows'
 
@@ -901,6 +902,22 @@ export function takeNewBotAfterSwitch(host: string, now = Date.now()): NewBotCar
   return bot
 }
 
+/** A new chat to start on another combined host, with its words (Inbox feeds' Ask Hermes on a report kept there). */
+let pendingNewChat: { host: string; chat: NewChatLink; at: number } | null = null
+
+export function newChatAfterSwitch(host: string, chat: NewChatLink, now = Date.now()): void {
+  pendingNewChat = { host, chat, at: now }
+}
+
+/** The new chat to start on `host`; one whose switch didn't land in `AFTER_SWITCH_MS` is dropped. */
+export function takeNewChatAfterSwitch(host: string, now = Date.now()): NewChatLink | null {
+  if (expired(pendingNewChat, now)) pendingNewChat = null
+  if (!pendingNewChat || pendingNewChat.host !== host) return null
+  const chat = pendingNewChat.chat
+  pendingNewChat = null
+  return chat
+}
+
 /**
  * A switch the main window didn't make (its Hermes has a window of its own, which came forward instead) carries
  * nothing: what waited for it is dropped, so a later switch there doesn't open it.
@@ -910,6 +927,7 @@ export function forgetAfterSwitch(host: string): void {
   if (pendingBot?.host === host) pendingBot = null
   if (pendingProfile?.host === host) pendingProfile = null
   if (pendingNewBot?.host === host) pendingNewBot = null
+  if (pendingNewChat?.host === host) pendingNewChat = null
 }
 
 /** The launch list's rows: the combined group, two or more, is one row where its first member stands. */

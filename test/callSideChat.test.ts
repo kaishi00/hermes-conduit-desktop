@@ -89,6 +89,15 @@ describe('the side chat’s first request', () => {
   })
 })
 
+describe("a scheduled run's call's first request", () => {
+  it('says the run placed it and takes no messages (hermes-conduit issue 4376)', () => {
+    const block = sideChatContextBlock('User: Watch the deploy', 'Deploy watch', true)
+    expect(block).toContain('placed by the scheduled job run "Deploy watch", whose chat takes no messages')
+    expect(block).toContain('User: Watch the deploy')
+    expect(sideChatContextBlock('User: x', '', true)).toContain("placed by a scheduled job's run")
+  })
+})
+
 describe('saving a side chat call', () => {
   it('names the side chat with the home, so the host recaps the call there', () => {
     const turns = [{ role: 'user' as const, text: 'hi', at: 1 }]

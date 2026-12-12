@@ -11,7 +11,7 @@ import { Production, type AgentReach, type SceneRenderer } from '../src/main/stu
 import { StudioServer, STUDIO_TOOLS, type AgentInfo, type StudioHub } from '../src/main/studio/server'
 import { HermesRelay, capped, forRemote, reachWith, remoteMessage, type HermesLink, type StudioCall } from '../src/main/studio/hermes'
 import { KIT_FILE } from '../src/main/studio/kit'
-import { listSources, unusedRanges } from '../src/main/studio/sources'
+import { listSources, readCopies, unusedRanges } from '../src/main/studio/sources'
 import { cutKey } from '../src/main/studio/media'
 import { describeAnchor, studioFileUrl, type Agent } from '../src/shared/studio'
 
@@ -47,7 +47,7 @@ function fakes() {
   return { renderer, reach, pokes, live, gone }
 }
 
-function production(folder = tmp(), o: { tools?: boolean } = {}) {
+function production(folder = tmp(), o: { tools?: boolean; foldCase?: boolean } = {}) {
   const f = fakes()
   let t = 1_000_000
   const p = new Production({
@@ -58,6 +58,7 @@ function production(folder = tmp(), o: { tools?: boolean } = {}) {
     watch: false,
     now: () => (t += 1000),
     person: 'Eric',
+    foldCase: o.foldCase,
     clipPage: (id, scene) => `http://127.0.0.1:1/p/${id}/clip/${scene}?k=key`
   })
   alive.push(p)
@@ -270,6 +271,27 @@ describe('clip scenes', () => {
     expect(n.scene_ranges.map((r: any) => r.clip_file)).toEqual([join(folder, 'a.mp4'), join(folder, 'b.mp4')])
     expect(n.scene_ranges[1].clip_from_s).toBe(+(n.scene_ranges[1].from_frame / 30).toFixed(3))
   }, 30_000)
+
+  it.skipIf(!hasFfmpeg)('keeps the Cut at its old rate until its scenes are made at the new one', async () => {
+    const folder = tmp()
+    const { p } = production(folder, { tools: true })
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=s=320x180:r=24', '-t', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(folder, 'a.mp4')])
+    p.setPlanFrom({ scenes: [{ id: 'a', file: 'a.mp4' }] }, { files: true, by: 'Tester' })
+    for (let i = 0; i < 200 && p.view('', null).cuts.working?.frames !== 60; i++) await new Promise(r => setTimeout(r, 50))
+    expect(p.view('', null).cuts.working).toMatchObject({ frames: 60 })
+    // to the footage's 24 fps: every Cut on the way is two seconds long at its own rate, never 30 fps frames played at 24
+    p.setPlanFrom({ rate: 24, scenes: [{ id: 'a', file: 'a.mp4' }] }, { files: true, by: 'Tester' })
+    const seen: string[] = []
+    for (let i = 0; i < 200 && p.view('', null).cuts.working?.fps !== 24; i++) {
+      const w = p.view('', null).cuts.working
+      if (w?.frames) seen.push(`${w.frames}@${w.fps ?? 30}`)
+      await new Promise(r => setTimeout(r, 20))
+    }
+    const w = p.view('', null).cuts.working!
+    seen.push(`${w.frames}@${w.fps ?? 30}`)
+    expect(new Set(seen)).toEqual(new Set(seen.filter(x => x === '60@30' || x === '48@24')))
+    expect(w).toMatchObject({ frames: 48, fps: 24 })
+  }, 60_000)
 
   it.skipIf(!hasFfmpeg)('makes a Cut at the footage’s own rate, shows its frames and a contact sheet, and clears out Cuts nothing shows', async () => {
     const folder = tmp()
@@ -1302,5 +1324,76 @@ describe('sources: what the Cut uses and what it leaves out', () => {
     const song = join(p.folder, 'song.wav')
     expect(cutKey([item], song, 0)).toBe(cutKey([item], song))
     expect(cutKey([item], song, 12)).not.toBe(cutKey([item], song))
+  })
+})
+
+// Studio step 1's leftovers (desktop#1649): nothing misbehaves in normal use, but each answer is wrong in a corner
+describe('a note made before the Cut had a rate', () => {
+  it.skipIf(!hasFfmpeg)('stays in the frames of the Cut it was made on after the Cut moves to 24 fps', async () => {
+    const folder = tmp()
+    const { p } = production(folder, { tools: true })
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=s=320x180:r=30', '-t', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(folder, 'a.mp4')])
+    p.setPlan({ page: null, scenes: [{ id: 'a', file: 'a.mp4' }], music: null })
+    for (let i = 0; i < 200 && !(p.view('', null).cuts.working?.file && p.view('', null).cuts.working?.frames); i++) await new Promise(r => setTimeout(r, 100))
+    const a = p.join({ kind: 'mcp', name: 'Tester' })
+    // no `fps` on the note: the Cut was assembled at 30, which is how its frames count
+    await p.addChange({ where: 'cut', cut: 'working', range: [10, 20], text: 'Tighter here', now: true, to: a.id })
+    // the plan then moves to 24; the note's own numbers must agree with each other
+    p.setPlanFrom({ rate: 24 }, { files: true, by: 'Tester' })
+    const n = p.openNotes(a.id).notes[0] as Record<string, any>
+    expect(n.cut_frames).toEqual([10, 20])
+    expect(n.cut_fps).toBe(30)
+    expect(n.frame).toBe(10)
+    expect(n.frame).toBe(Math.round(n.time_s * 30))
+  }, 40_000)
+
+  it('names a Cut that is not made yet as not assembled, not as an unknown one', async () => {
+    // without FFmpeg the Cut can never assemble, so the tool is what to name
+    const { p } = production()
+    await expect(p.framesFor({ at_s: [0] })).rejects.toThrow('Studio needs FFmpeg for that')
+    const made = production(undefined, { tools: true }).p
+    await expect(made.framesFor({ at_s: [0] })).rejects.toThrow("the Working Cut isn't assembled yet")
+    await expect(made.framesFor({ cut: 'approved', at_s: [0] })).rejects.toThrow("the Approved Cut isn't assembled yet")
+    // a pass that was never saved is still an unknown name
+    await expect(made.framesFor({ cut: 'take 3', at_s: [0] })).rejects.toThrow(/no Cut called take 3/)
+  })
+
+  it('counts a stage note at the production’s rate, not at 30', async () => {
+    const { p } = production()
+    p.setStage({ scene: 'intro', dur: 5 })
+    p.setPlanFrom({ rate: 24 }, { files: true, by: 'Tester' })
+    const a = p.join({ kind: 'mcp', name: 'Tester' })
+    await p.addChange({ where: 'stage', t: 1.5, text: 'Bigger', now: true, to: a.id })
+    const n = p.openNotes(a.id).notes[0] as Record<string, any>
+    // no Cut frames on it: its seconds are scene seconds, and the scene renders at the production's rate
+    expect(n.cut_frames).toBeUndefined()
+    expect(n.frame).toBe(36)
+  })
+})
+
+describe('copies where the file system ignores case', () => {
+  it('reads a pointer that only differs in case as the same file', () => {
+    const data = tmp()
+    writeFileSync(join(data, 'sources.json'), JSON.stringify({ copies: { 'A.mp4': 'a.MP4', 'b.mp4': 'keep.mp4' } }))
+    // macOS and Windows see one file there: it is not a copy of itself
+    expect(readCopies(data, true)).toEqual({ 'b.mp4': 'keep.mp4' })
+    expect(readCopies(data, false)).toEqual({ 'A.mp4': 'a.MP4', 'b.mp4': 'keep.mp4' })
+  })
+
+  it('treats a copy marked with another spelling as itself, and points older pointers at the file it copies', () => {
+    const folder = tmp()
+    const { p } = production(folder, { foldCase: true })
+    for (const f of ['clip9.mp4', 'Clip9.mp4', 'keep9.mp4', 'x9.mp4']) writeFileSync(join(folder, f), f)
+    p.rescan()
+    // one source, however the folder spells it
+    expect(p.sources().filter(x => x.file.toLowerCase() === 'clip9.mp4')).toHaveLength(1)
+    expect(() => p.markCopies([{ file: 'clip9.mp4', of: 'Clip9.mp4' }], { files: true, by: 'Tester' })).toThrow(/itself/)
+    p.markCopies([{ file: 'x9.mp4', of: 'clip9.mp4' }], { files: true, by: 'Tester' })
+    p.markCopies([{ file: 'Clip9.mp4', of: 'keep9.mp4' }], { files: true, by: 'Tester' })
+    // the older pointer at clip9.mp4 follows the file its copy now copies
+    expect(readCopies(join(folder, '.conduit-studio'), true)).toEqual({ 'x9.mp4': 'keep9.mp4', 'Clip9.mp4': 'keep9.mp4' })
+    // and unmarking by another spelling clears it
+    p.markCopies([{ file: 'clip9.mp4', of: null }], { files: true, by: 'Tester' })
+    expect(readCopies(join(folder, '.conduit-studio'), true)).toEqual({ 'x9.mp4': 'keep9.mp4' })
   })
 })
