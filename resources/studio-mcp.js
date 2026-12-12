@@ -1,7 +1,8 @@
 // Conduit Studio's MCP server for agents on this computer: a stdio bridge to
 // Studio's local server in the running Conduit app. No dependencies; start it
-// with Conduit's own executable and ELECTRON_RUN_AS_NODE=1 (Conduit's Studio
-// page copies the whole config), or with any Node 18+.
+// with any Node 18+, with Conduit's own executable and ELECTRON_RUN_AS_NODE=1,
+// or on Windows with studio-mcp.cmd beside it, which sets that itself
+// (Conduit's Studio page copies the whole config).
 //
 // It tells Studio who the agent is: the Claude Code session that started it
 // (whose inbox lets Studio say "changes are waiting" at once), or a plain MCP
