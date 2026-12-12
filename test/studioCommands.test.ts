@@ -85,6 +85,21 @@ describe('render blocks', () => {
     expect(Buffer.byteLength(text)).toBeLessThan(1_400_000)
   }, 60_000)
 
+  it.skipIf(process.platform === 'win32')('cuts back a log of carriage-return progress lines too', async () => {
+    const d = tmp()
+    const log = join(d, 'cr.log')
+    // FFmpeg's -stats and other progress bars move one line with \r and never end it with \n
+    const res = await runCommand('sh', ['-c', 'i=1; while [ $i -le 60000 ]; do printf "frame %d of 60000, painted at some length\\r" $i; i=$((i+1)); done; printf "Error: the renderer stopped\\n"'], { cwd: d, log, onProgress: () => {} }).done
+    expect(res.ok).toBe(true)
+    const text = readFileSync(log, 'utf8')
+    // the progress is one \r-moved line, and the log still ends with how the run ended
+    expect(text.trimEnd().endsWith('Error: the renderer stopped')).toBe(true)
+    // and the kept part starts at one of its segments, not in the middle of one
+    expect(text.split('\n')[1]).toMatch(/^frame \d+ of 60000, painted at some length/)
+    // a \r line is a line: the log is still cut back, not kept whole for its missing \n
+    expect(Buffer.byteLength(text)).toBeLessThan(1_400_000)
+  }, 60_000)
+
   it('a render is its command, the placeholders and what its inputs hold', () => {
     const folder = tmp()
     writeFileSync(join(folder, 'a.html'), 'one')
@@ -178,6 +193,12 @@ describe('the answers to render commands', () => {
       expect(trust.get('/p', 'k')?.allowed).toBe(true)
       expect(JSON.parse(readFileSync(file, 'utf8'))[folderKey('/p')].k.allowed).toBe(true)
     }
+    // a folder's entry that isn't what Studio writes is replaced rather than merged into
+    writeFileSync(file, JSON.stringify({ [folderKey('/p')]: 'junk' }))
+    const trust = fileTrust(() => file)
+    expect(() => trust.set('/p', 'k', { line: 'x {out}', allowed: false, at: 1 })).not.toThrow()
+    expect(trust.get('/p', 'k')?.allowed).toBe(false)
+    expect(JSON.parse(readFileSync(file, 'utf8'))[folderKey('/p')].k.allowed).toBe(false)
   })
 })
 
@@ -188,6 +209,8 @@ describe('a scene whose command cannot be filled', () => {
     p.setPlanFrom({ scenes: [{ id: 'r', render: { cmd: 'sh', args: ['-c', 'touch ran', '-to', '{to}', '{out}'] } }] }, { files: true, by: 'Claude' })
     expect(await until(() => !!p.view('', null).scenes.r?.error)).toBe(true)
     expect(p.view('', null).scenes.r.error).toContain('uses {to}, but the scene has no out')
+    // and the agent reads that before anyone is asked to allow a command that could not run
+    expect((p.planView().scenes[0] as { render_state: string }).render_state).toContain('uses {to}, but the scene has no out')
     // allowing it changes nothing: the plan itself can't run
     expect(p.answerCommand(p.view('', null).commands[0].key, true)).toBe(true)
     await new Promise(r => setTimeout(r, 300))

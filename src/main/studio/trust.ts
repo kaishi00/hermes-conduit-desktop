@@ -82,7 +82,10 @@ export function fileTrust(where: () => string, platform: NodeJS.Platform = proce
       // answers that can't be read are not written over with what this one answer alone would make of them
       if ('failed' in got) throw new Error(`the answers to render commands can't be written: ${got.failed}`)
       const all = got.all
-      ;(all[folderKey(folder, platform)] ||= {})[key] = answer
+      const under = folderKey(folder, platform)
+      // a folder's entry that isn't what Studio writes (a hand-edit) is replaced, not merged into
+      if (!all[under] || typeof all[under] !== 'object' || Array.isArray(all[under])) all[under] = {}
+      all[under][key] = answer
       mkdirSync(dirname(file), { recursive: true })
       writeFileSync(file + '.tmp', JSON.stringify(all, null, 1))
       renameSync(file + '.tmp', file)

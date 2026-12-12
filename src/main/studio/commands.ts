@@ -150,9 +150,10 @@ export function runCommand(cmd: string, args: string[], o: { cwd: string; log: s
       try {
         const kept = readFileSync(o.log)
         const from = Math.max(0, kept.length - LOG_KEEP)
-        // the kept part starts at a whole line: the first one in it, or the last one before it when it has none
-        const next = kept.indexOf(10, from)
-        const at = next >= 0 && next < kept.length - 1 ? next + 1 : Math.max(0, kept.lastIndexOf(10, from) + 1)
+        // the kept part starts at a line of its own, \r progress lines included; where the window holds no break
+        // at all it starts where the window does, so the log is still cut back rather than growing forever
+        const next = firstBreak(kept, from)
+        const at = next >= 0 && next < kept.length - 1 ? next + 1 : from
         const note = Buffer.from('[... earlier output dropped]\n')
         writeFileSync(o.log, Buffer.concat([note, kept.subarray(at)]))
         written = note.length + kept.length - at
@@ -209,6 +210,13 @@ export function runCommand(cmd: string, args: string[], o: { cwd: string; log: s
   }
   watch()
   return { done, stop }
+}
+
+/** The first line break in `buf` at or after `from`: a \n, or a \r, which tools' progress bars end their lines with. */
+const firstBreak = (buf: Buffer, from: number): number => {
+  const nl = buf.indexOf(10, from)
+  const cr = buf.indexOf(13, from)
+  return nl < 0 ? cr : cr < 0 ? nl : Math.min(nl, cr)
 }
 
 /** The last lines of a render's log, for the person and the agent. */

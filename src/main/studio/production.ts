@@ -393,16 +393,20 @@ export class Production extends EventEmitter {
   }
 
   /** How a scene's command stands, as an agent reads it. */
-  private renderState(id: string, spec: RenderSpec): string {
+  private renderState(scene: PlanScene, spec: RenderSpec): string {
+    const id = scene.id
+    const sc = this.s.scenes[id]
+    // a plan that can't run says so before the person is asked: allowing the command would not help either
+    if (!scene.out && spec.args.some(a => a.includes('{to}'))) return 'its command uses {to}, but the scene has no out'
+    // an input that isn't there stops the scene rendering at all, so its last render would read as the current one,
+    // and a failure from an earlier run as the reason nothing new comes
+    const missing = this.missingClips.get(id)
+    if (missing) return `waiting for ${missing}, which isn't there`
     const said = this.answer(commandKey(spec))
     if (!said) return `waiting for ${this.person} to allow the command`
     if (!said.allowed) return `${this.person} didn't allow the command`
-    const sc = this.s.scenes[id]
     if (this.job?.id === id) return `rendering (${Math.round(this.job.progress * 100)}%)`
     if (sc?.error) return `failed: ${sc.error}`
-    // an input that isn't there stops the scene rendering at all, so its last render would read as the current one
-    const missing = this.missingClips.get(id)
-    if (missing) return `waiting for ${missing}, which isn't there`
     if (sc?.renders.some(r => r.hash === sc.hash)) return `rendered (v${sc.version})`
     return this.queue.includes(id) ? 'queued' : 'not rendered yet'
   }
@@ -479,7 +483,7 @@ export class Production extends EventEmitter {
       scenes: plan.scenes.map(x => ({
         id: x.id,
         ...(x.file ? named(x.file) : {}),
-        ...(x.render ? { render: x.render, render_state: this.renderState(x.id, x.render) } : {}),
+        ...(x.render ? { render: x.render, render_state: this.renderState(x, x.render) } : {}),
         in: x.in,
         out: x.out,
         xfadeIn: x.xfadeIn,
