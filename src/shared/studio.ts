@@ -346,6 +346,8 @@ export interface Anchor {
   join?: [string, string]
   /** A note on the whole film, not one place in it. */
   film?: boolean
+  /** The sounds under the Cut a range on its sound lane covers, by their place in the plan's audio and where they play, in the Cut's seconds. */
+  sounds?: { id?: string; file: string; from_s: number; to_s: number }[]
 }
 
 export const MARK_TOOLS = ['point', 'circle', 'draw', 'region'] as const
@@ -547,6 +549,32 @@ export function itemAt(cut: Pick<CutState, 'starts' | 'items'>, frame: number): 
   return { i, item: cut.items[i], offset: frame - starts[i] }
 }
 
+/**
+ * The plan's sounds under a Cut, each on the frames it plays (the one after its last), as the Cut assembles them: one
+ * on a scene starts with that scene, the rest count from the Cut's first frame. A sound plays its file from `in` to
+ * `out`, or to the file's end (`secondsOf`, null while unread: then to the Cut's end). A sound whose scene isn't in
+ * this Cut is left out, as the Cut leaves it out.
+ */
+export function soundsIn(
+  plan: Pick<Plan, 'audio'>,
+  cut: Pick<CutState, 'starts' | 'items' | 'frames' | 'fps'>,
+  secondsOf: (file: string) => number | null
+): { i: number; id?: string; file: string; from: number; to: number }[] {
+  const fps = cut.fps ?? STUDIO_FPS
+  const end = cut.frames ?? 0
+  const out: { i: number; id?: string; file: string; from: number; to: number }[] = []
+  ;(plan.audio ?? []).forEach((c, i) => {
+    const k = c.scene ? cut.items.findIndex(x => x.id === c.scene) : -1
+    if (c.scene && k < 0) return
+    const from = (k >= 0 ? (cut.starts?.[k] ?? 0) : 0) + Math.round((c.at ?? 0) * fps)
+    const until = c.out ?? secondsOf(c.file)
+    const to = until == null ? end : Math.min(end, from + Math.max(1, Math.round((until - (c.in ?? 0)) * fps)))
+    if (from >= end || to <= from) return
+    out.push({ i, ...(c.id ? { id: c.id } : {}), file: c.file, from, to })
+  })
+  return out
+}
+
 /** The scenes and scene frames a range of Cut frames covers (both ends included). */
 export function scenePartsOf(cut: Pick<CutState, 'starts' | 'items'>, f0: number, f1: number): ScenePart[] {
   if (f1 < f0) [f0, f1] = [f1, f0]
@@ -575,7 +603,8 @@ export function describeAnchor(c: Anchor): string {
   if (c.film) return `the whole film (${c.seenIn ?? 'the Cut'})`
   if (c.cutFrames) {
     const [a, b] = c.cutFrames
-    const track = c.track === 'music' ? 'the music at ' : c.track === 'sound' ? 'the sound at ' : ''
+    const named = c.sounds?.length ? `the sound${c.sounds.length > 1 ? 's' : ''} ${c.sounds.map(x => x.id ?? x.file).join(', ')} at ` : 'the sound at '
+    const track = c.track === 'music' ? 'the music at ' : c.track === 'sound' ? named : ''
     const fps = c.fps ?? STUDIO_FPS
     const when = a === b ? `${secs(a, fps)} s` : `${secs(a, fps)}–${secs(b + 1, fps)} s`
     const parts = (c.sceneParts ?? []).map(p => `${p.scene} v${p.version} frames ${p.from_frame}${p.to_frame > p.from_frame ? '–' + p.to_frame : ''}`).join(', ')
