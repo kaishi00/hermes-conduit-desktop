@@ -28,6 +28,7 @@ import {
   seconds as secondsOf,
   scenePartsOf,
   statusFor,
+  stripOf,
   type Agent,
   type AgentKind,
   type AgentView,
@@ -57,7 +58,7 @@ import {
 import { compose, frameMap } from './compose'
 import { EditError, applySet, planSound, sceneOps, type FileOf } from './edits'
 import { BEAT_SR, findBeats, nearest, type Beats } from './beats'
-import { assemble, clipFrames, conform, contactSheet, decodeMono, frameOf, layout, musicStamp, peaks, probeFrames, probeRate, probeSeconds, type Mix, type SoundClip, type Tools } from './media'
+import { assemble, clipFrames, conform, contactSheet, decodeMono, filmstrip, frameOf, layout, musicStamp, peaks, probeFrames, probeRate, probeSeconds, type Mix, type SoundClip, type Tools } from './media'
 import { cleanRender, commandKey, commandLine, fill, logTail, renderHash, rendersRange, runCommand, type Run, type Vars } from './commands'
 import { AUDIO_FILE as SOURCE_AUDIO, FOLDS_CASE, VIDEO_FILE, absOf, hasTranscript, listSources, planPath, readCopies, readTranscript, samePath, writeCopies, writeTranscript } from './sources'
 /** The most of a file the beat finder reads at once (seconds): a song whole, a long clip in stretches. */
@@ -193,8 +194,15 @@ export class Production extends EventEmitter {
   private media: string[] = []
   private probing: Promise<void> | null = null
   private probingRenders: Promise<void> | null = null
+  /** The scenes the plan listed when it last changed (null until the production first reads it). */
+  private planIds: Set<string> | null = null
+  /** Every scene a plan has listed since the production opened: one dropped from it isn't a scene shown ahead of its plan. */
+  private listed = new Set<string>()
   /** Render files whose rate FFprobe couldn't tell: not asked again while this production is open. */
   private rateUnknown = new Set<string>()
+  private stripping: Promise<void> | null = null
+  private stripAgain = false
+  private stripFailed = new Set<string>()
 
   private trust: CommandTrust
   /** Render commands running now, stopped when the production closes. */
@@ -352,6 +360,18 @@ export class Production extends EventEmitter {
   /** The plan changed (here, or an agent edited cut.json): follow its page, render what it lists, reassemble. */
   private planChanged(): void {
     const plan = this.plan()
+    const ids = new Set(plan.scenes.map(x => x.id))
+    // the Stage leaves a scene the plan dropped (an agent renaming its scenes, say) for the plan's first: left there it
+    // reads as a scene written in code, renders against the scene page at every save and shows a page nothing serves.
+    // A scene shown before it's added to the plan stays until the production is opened again
+    const st = this.s.stage.scene
+    if (st && plan.scenes[0] && !ids.has(st) && (!this.planIds || this.listed.has(st))) {
+      this.s.stage.scene = plan.scenes[0].id
+      if (!this.isClip(plan.scenes[0].id)) this.s.sceneUrl = this.sceneUrl(plan.scenes[0].id)
+      this.log(`the Stage moved to ${plan.scenes[0].id}: ${st} isn't in the plan`)
+    }
+    this.planIds = ids
+    for (const id of ids) this.listed.add(id)
     if (plan.page && plan.page !== this.pageOf(this.s.sceneUrl)) {
       const first = this.s.stage.scene ?? plan.scenes[0]?.id ?? null
       this.s.sceneUrl = plan.page
@@ -612,6 +632,51 @@ export class Production extends EventEmitter {
       void this.rebuild('approved').catch(e => this.log('Approved Cut failed: ' + (e as Error).message))
     })().finally(() => (this.probingRenders = null))
     return this.probingRenders
+  }
+
+  /**
+   * Makes the filmstrip of every render that has none, one at a time beside the renders (renders from before
+   * filmstrips existed, and each new one): the shot strips draw their stills from it.
+   */
+  stripRenders(): Promise<void> {
+    if (this.stripping) {
+      this.stripAgain = true
+      return this.stripping
+    }
+    this.stripping = (async () => {
+      this.stripAgain = false
+      const tools = this.deps.tools()
+      if (!tools) return
+      // a file is tried once a pass: renders that share a file share its filmstrip
+      const tried = new Set<string>()
+      for (;;) {
+        this.stripAgain = false
+        const next = Object.values(this.s.scenes)
+          .flatMap(sc => sc.renders.map(r => ({ id: sc.id, r })))
+          .find(({ r }) => !r.strip && !tried.has(r.file) && !this.stripFailed.has(r.file) && existsSync(r.file))
+        if (!next || this.closed) return
+        const { id, r } = next
+        tried.add(r.file)
+        const out = stripOf(r.file)
+        try {
+          const strip = await filmstrip(tools, r.file, out, r.frames, r.fps ?? STUDIO_FPS)
+          if (this.closed) return
+          // the render may have been pruned or replaced while FFmpeg made it
+          let used = false
+          for (const sc of Object.values(this.s.scenes))
+            sc.renders = sc.renders.map(x => (x.file === r.file ? ((used = true), { ...x, strip }) : x))
+          if (!used) rmSync(out, { force: true })
+          else this.push()
+        } catch (e) {
+          this.stripFailed.add(r.file)
+          this.log(`no filmstrip for ${id} v${r.version}: ${(e as Error).message.slice(0, 160)}`)
+        }
+      }
+    })().finally(() => {
+      this.stripping = null
+      if (this.stripAgain && !this.closed) void this.stripRenders()
+    })
+    return this.stripping
   }
 
   sources(): SourceInfo[] {
@@ -1319,9 +1384,12 @@ export class Production extends EventEmitter {
 
   rescan(): void {
     let changed = false
+    // a filmstrip that failed (a file briefly locked, a full disk) gets another try with each look at the folder
+    this.stripFailed.clear()
     this.media = this.walk(this.folder).filter(f => VIDEO_FILE.test(f) || SOURCE_AUDIO.test(f))
     void this.probeSources()
     void this.probeRenders().catch(e => this.log("can't read a render's rate: " + (e as Error).message))
+    void this.stripRenders()
     const plan = this.plan()
     // a new mix saved over the music file is a new Working Cut
     // so does a new take of a sound under it
@@ -1506,6 +1574,7 @@ export class Production extends EventEmitter {
             sc.error = null
             this.log(`${id} v${sc.version} ${made ? 'made' : clip ? 'prepared' : spec ? 'rendered by its command' : 'rendered'} in ${((this.now() - t0) / 1000).toFixed(1)} s`)
             this.prune(sc)
+            void this.stripRenders()
           }
         }
       }
@@ -1525,21 +1594,41 @@ export class Production extends EventEmitter {
   }
 
   /** Keeps the last four renders of a scene, its approved one and any a saved pass uses. */
+  private unremoved = new Set<string>()
+
+  private remove(f: string): boolean {
+    try {
+      rmSync(f, { force: true })
+      return true
+    } catch {
+      return false
+    }
+  }
+
   private prune(sc: SceneState): void {
-    const keep = new Set([sc.approved, ...this.s.passes.flatMap(p => p.items.filter(i => i.id === sc.id).map(i => i.hash))])
+    // a window may still show the Working Cut, or one a newer one replaced: its shots stay as it shows them
+    const cuts = [this.s.cuts.working, ...this.earlier, ...this.s.passes]
+    const keep = new Set([sc.approved, ...cuts.flatMap(c => (c?.items ?? []).filter(i => i.id === sc.id).map(i => i.hash))])
     const drop = sc.renders.slice(0, -4).filter(r => !keep.has(r.hash))
     sc.renders = sc.renders.filter(r => !drop.includes(r))
+    // a file another FFmpeg still reads (a filmstrip of an old render) can't be removed on Windows yet: it's tried
+    // again at the next prune, and a render that worked never reads as failed because of it
+    const inUse = new Set(Object.values(this.s.scenes).flatMap(x => x.renders.flatMap(r => [r.file, stripOf(r.file)])))
+    for (const f of [...this.unremoved]) {
+      // a render made again with the same content took that file back: it isn't left over any more
+      if (inUse.has(f) || this.remove(f)) this.unremoved.delete(f)
+    }
     for (const r of drop) {
-      rmSync(r.file, { force: true })
+      for (const f of [r.file, stripOf(r.file)]) if (!this.remove(f)) this.unremoved.add(f)
       // what a command wrote for that version, and its log
-      for (const f of safeList(join(this.data, 'renders'))) if (f.startsWith(`cmd-${sc.id}-${r.hash}.`)) rmSync(join(this.data, 'renders', f), { force: true })
+      for (const f of safeList(join(this.data, 'renders'))) if (f.startsWith(`cmd-${sc.id}-${r.hash}.`)) this.remove(join(this.data, 'renders', f))
     }
     // the pictures Studio made scenes from, once no version kept is made from them
     const bases = new Set([...sc.renders.map(r => r.base), this.bases[sc.id]].filter(Boolean))
     for (const r of drop) {
       if (!r.base || bases.has(r.base)) continue
-      rmSync(join(this.data, 'renders', `base-${sc.id}-${r.base}.mp4`), { force: true })
-      for (const f of safeList(join(this.data, 'renders'))) if (f.startsWith(`cmd-${sc.id}-${r.base}.`)) rmSync(join(this.data, 'renders', f), { force: true })
+      this.remove(join(this.data, 'renders', `base-${sc.id}-${r.base}.mp4`))
+      for (const f of safeList(join(this.data, 'renders'))) if (f.startsWith(`cmd-${sc.id}-${r.base}.`)) this.remove(join(this.data, 'renders', f))
     }
   }
 
@@ -1686,6 +1775,8 @@ export class Production extends EventEmitter {
     // after the rate changes, the Cut there is stays, at its own rate, until its scenes exist at the new one
     if (otherRate.length && this.s.cuts[kind]?.key) return this.push()
     if (!out.length || !tools) {
+      const was = this.s.cuts[kind]
+      if (kind === 'working' && was?.key && was.file) this.remember(was)
       this.s.cuts[kind] = { items: [], missing, at: this.now() }
       return this.push()
     }
@@ -1694,6 +1785,7 @@ export class Production extends EventEmitter {
     const fps = this.fps(plan)
     const a = await assemble(tools, join(this.data, 'parts'), join(this.data, 'cuts'), out, this.musicFile(plan), plan.musicIn ?? 0, fps, this.mixOf(plan, out))
     const prev = this.s.cuts[kind]
+    if (kind === 'working' && prev?.key && prev.file && prev.key !== a.key) this.remember(prev)
     this.s.cuts[kind] = {
       key: a.key,
       file: a.file,
@@ -1754,6 +1846,25 @@ export class Production extends EventEmitter {
     }
   }
 
+  /**
+   * The Working Cuts made before this one, newest last (a few, in memory): a window may still be showing one while
+   * a newer one waits, and what the person does there applies to what they saw, not to the newer Cut.
+   */
+  private earlier: CutState[] = []
+
+  private remember(c: CutState): void {
+    this.earlier = [...this.earlier.filter(x => x.key !== c.key), c].slice(-6)
+  }
+
+  /** The Cut a window shows: by id, or a Working Cut that was replaced while the window kept showing it (by its key). */
+  private cutSeen(id: string | undefined, key: string | undefined): CutState | Pass | undefined {
+    const c = this.cutById(id)
+    if (id !== 'working' || !key || c?.key === key) return c
+    // one no longer kept is gone: never the newer one in its place
+    const old = this.earlier.find(x => x.key === key)
+    return old?.file && existsSync(old.file) ? old : undefined
+  }
+
   cutById(id: string | undefined): CutState | Pass | undefined {
     return id === 'working' || id === 'approved' ? this.s.cuts[id] : this.s.passes.find(p => p.id === id)
   }
@@ -1771,6 +1882,33 @@ export class Production extends EventEmitter {
     this.push()
     void this.rebuild('approved').catch(e => this.log('Approved Cut failed: ' + (e as Error).message))
     return true
+  }
+
+  /**
+   * Approves the Working Cut as it plays now: every shot's render in it becomes that shot's approved one, so the
+   * Approved Cut is this cut. Shots the cut shows from an older render (their files moved on) are approved as shown.
+   */
+  /**
+   * Approves every shot as the window shows the Working Cut: `key` names the one the person watched, which may be one
+   * a newer Working Cut replaced while it played (that one waits behind Load), never the unseen newer one.
+   */
+  approveCut(key?: string): number {
+    const seen = this.cutSeen('working', key)
+    // the cut the person watched is no longer kept: never approve the newer one in its place
+    if (!seen) throw new EditError('That cut is gone now. Show the newer cut, then approve it.')
+    const items = seen.items ?? []
+    let n = 0
+    for (const it of items) {
+      const sc = this.s.scenes[it.id]
+      if (!sc || it.broken || !sc.renders.some(r => r.hash === it.hash) || sc.approved === it.hash) continue
+      sc.approved = it.hash
+      n++
+    }
+    if (!n) return 0
+    this.log(n === 1 ? 'approved the Working Cut (1 shot changed)' : `approved the Working Cut (${n} shots changed)`)
+    this.push()
+    void this.rebuild('approved').catch(e => this.log('Approved Cut failed: ' + (e as Error).message))
+    return n
   }
 
   savePass(name: string): Pass | null {

@@ -8,6 +8,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { fpsOf, studioFileUrl, type ChangeKind, type StudioView } from '@shared/studio'
 import { t } from '@shared/i18n'
+import { Ic } from './icons'
+import { Timecode } from './Timecode'
 import { host } from './api'
 import { KindSwitch } from './KindSwitch'
 
@@ -35,6 +37,8 @@ export function Stage({ v, to, focus }: { v: StudioView; to: string | undefined;
   const [held, setHeld] = useState<{ url: string | null; version: number | undefined } | null>(null)
   const [readyAt, setReadyAt] = useState(0)
   const [broken, setBroken] = useState<string | null>(null)
+  // a page that hasn't answered in a few seconds is likely not being served
+  const [slow, setSlow] = useState(false)
   const [objects, setObjects] = useState<SceneObject[]>([])
   const [sel, setSel] = useState<Selection>(null)
   const [drag, setDrag] = useState<{ x: number; y: number; x2: number; y2: number } | null>(null)
@@ -78,6 +82,16 @@ export function Stage({ v, to, focus }: { v: StudioView; to: string | undefined;
     [cmd, v, version]
   )
 
+  // every new address is a new load: wait for its page to answer before showing it, whatever the last one did
+  // (before paint, so a refused address never flashes Chromium's white error page)
+  useLayoutEffect(() => {
+    setReadyAt(0)
+    setBroken(null)
+    setSlow(false)
+    const id = setTimeout(() => setSlow(true), 4000)
+    return () => clearTimeout(id)
+  }, [v.sceneUrl])
+
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
       if (e.source !== frame.current?.contentWindow) return
@@ -108,7 +122,7 @@ export function Stage({ v, to, focus }: { v: StudioView; to: string | undefined;
           setPlaying(true)
         }
       }
-      if (m.studio === 'error') setBroken(m.message ?? '')
+      if (m.studio === 'error') setBroken(m.message || t('Scene broken'))
       if (m.studio === 'objects') setObjects(m.list ?? [])
     }
     addEventListener('message', onMessage)
@@ -191,6 +205,7 @@ export function Stage({ v, to, focus }: { v: StudioView; to: string | undefined;
     cmd('objects', { t: timeRef.current })
   }
 
+  const codePage = !!v.page && v.sceneUrl.startsWith(v.page)
   const ago = readyAt ? Math.round((Date.now() - readyAt) / 1000) : null
   const sceneIds = [...new Set([v.stageScene, ...v.plan.scenes.map(s => s.id)].filter((x): x is string => !!x))]
   const what = sel?.object
@@ -203,7 +218,13 @@ export function Stage({ v, to, focus }: { v: StudioView; to: string | undefined;
     <section className="studio-view">
       <div className="stage-wrap" ref={wrap}>
         <div className="stage" style={{ width: size.w * scale, height: size.h * scale }}>
-          <iframe ref={frame} src={v.sceneUrl} title={t('Stage@@studio')} style={{ width: size.w, height: size.h, transform: `scale(${scale})` }} />
+          {/* hidden until the page says it's ready: a dev server that isn't running shows Chromium's white error page */}
+          <iframe
+            ref={frame}
+            src={v.sceneUrl}
+            title={t('Stage@@studio')}
+            style={{ width: size.w, height: size.h, transform: `scale(${scale})`, visibility: readyAt || broken ? 'visible' : 'hidden' }}
+          />
           {mode === 'hold' && held?.url ? <img className="held" src={held.url} alt="" /> : null}
           {mode === 'hold' ? (
             <div
@@ -251,7 +272,13 @@ export function Stage({ v, to, focus }: { v: StudioView; to: string | undefined;
               {t('Newer version on the Stage · Go live')}
             </button>
           ) : null}
-          {!readyAt && !broken ? <div className="stage-wait">{t('Waiting for the scene page at {url}', { url: v.sceneUrl })}</div> : null}
+          {!readyAt && !broken && !(mode === 'hold' && held?.url) ? (
+            <div className="stage-wait">
+              {/* a clip plays from Studio's own server, whose address carries its key: never shown, and no dev server to blame */}
+              <strong>{!slow ? t('Connecting…') : codePage ? t('Waiting for the scene page at {url}', { url: v.page }) : t('Studio is still making this clip.')}</strong>
+              {slow && codePage ? <span>{t('Nothing answers there yet. The agent writing the scenes starts its dev server; ask it to if this stays.')}</span> : null}
+            </div>
+          ) : null}
         </div>
       </div>
       <div className="bar">
@@ -272,22 +299,27 @@ export function Stage({ v, to, focus }: { v: StudioView; to: string | undefined;
             {t('Hold frame')}
           </button>
         </div>
-        <button
-          onClick={() => {
-            if (mode === 'hold') return follow()
-            cmd(playing ? 'pause' : 'play')
-            playingRef.current = !playing
-            setPlaying(!playing)
-          }}
-        >
-          {playing ? '❚❚' : '▶'}
-        </button>
-        <button title={t('Previous frame')} onClick={() => step(-1)}>
-          ⟨
-        </button>
-        <button title={t('Next frame')} onClick={() => step(1)}>
-          ⟩
-        </button>
+        <div className="transport">
+          <button className="round ghost" title={t('Previous frame')} aria-label={t('Previous frame')} onClick={() => step(-1)}>
+            <Ic n="back" s={15} />
+          </button>
+          <button
+            className="round play"
+            title={playing ? t('Pause') : t('Play')}
+            aria-label={playing ? t('Pause') : t('Play')}
+            onClick={() => {
+              if (mode === 'hold') return follow()
+              cmd(playing ? 'pause' : 'play')
+              playingRef.current = !playing
+              setPlaying(!playing)
+            }}
+          >
+            <Ic n={playing ? 'pause' : 'play'} s={17} />
+          </button>
+          <button className="round ghost" title={t('Next frame')} aria-label={t('Next frame')} onClick={() => step(1)}>
+            <Ic n="fwd" s={15} />
+          </button>
+        </div>
         <input
           className="scrub"
           type="range"
@@ -305,7 +337,7 @@ export function Stage({ v, to, focus }: { v: StudioView; to: string | undefined;
           }}
           onPointerUp={() => mode === 'hold' && void hold(timeRef.current)}
         />
-        <span className="tc">{t('{s} s · frame {f}', { s: time.toFixed(2), f: Math.round(time * fpsOf(v.plan)) })}</span>
+        <Timecode frame={time * fpsOf(v.plan)} fps={fpsOf(v.plan)} of={size.dur * fpsOf(v.plan)} />
         <span className={'chip' + (broken ? ' bad' : readyAt ? ' live' : '')}>
           {broken ? t('Scene broken') : readyAt ? t('Live · {scene} v{version} · updated {ago}', { scene: v.stageScene ?? '', version, ago: ago! < 3 ? t('just now') : t('{n} s ago', { n: ago! }) }) : t('Connecting…')}
         </span>

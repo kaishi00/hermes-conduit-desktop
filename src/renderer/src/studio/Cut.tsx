@@ -12,8 +12,12 @@ import { STUDIO_FPS, cutFileUrl, itemAt, type ChangeKind, type CutState, type St
 import { t } from '@shared/i18n'
 import { cutOf, host } from './api'
 import { KindSwitch } from './KindSwitch'
-import { stripSpans, stripThumbs, tickStep } from './layout'
+import { Filmstrip } from './Filmstrip'
+import { Ic } from './icons'
+import { Timecode } from './Timecode'
+import { STRIP_PX_H, stripSpans, tickStep } from './layout'
 import { Sources } from './Sources'
+
 
 export interface CutFocus {
   seq: number
@@ -27,7 +31,7 @@ type Range = { a: number; b: number; track: Track } | null
 const cutName = (v: StudioView, id: string) => (id === 'working' ? t('Working Cut') : id === 'approved' ? t('Approved Cut') : (v.passes.find(p => p.id === id)?.name ?? id))
 const fileUrl = cutFileUrl
 
-export function Cut({ v, to, detail, focus, onStage }: { v: StudioView; to: string | undefined; detail: boolean; focus: CutFocus | null; onStage: (scene: string, t: number) => void }) {
+export function Cut({ v, to, detail, focus, onStage, onShown }: { v: StudioView; to: string | undefined; detail: boolean; focus: CutFocus | null; onStage: (scene: string, t: number) => void; onShown?: (c: CutState | undefined) => void }) {
   const [pick, setPick] = useState('working')
   const [cmp, setCmp] = useState('')
   const [frame, setFrame] = useState(0)
@@ -66,6 +70,12 @@ export function Cut({ v, to, detail, focus, onStage }: { v: StudioView; to: stri
   }, [live, pick])
   const c = shown?.pick === pick ? shown.cut : live
   const newer = pick === 'working' && !!live?.key && !!c?.key && c.key !== live.key
+  // Approve cut in the header approves the Working Cut the person is watching, not a newer one waiting
+  const shownWorking = pick === 'working' ? c : undefined
+  useEffect(() => {
+    onShown?.(shownWorking)
+  }, [shownWorking, onShown])
+  useEffect(() => () => onShown?.(undefined), [onShown])
   const total = c?.frames || 1
   // a Cut's frames count at the rate it was assembled at
   const fps = c?.fps ?? STUDIO_FPS
@@ -376,8 +386,6 @@ export function Cut({ v, to, detail, focus, onStage }: { v: StudioView; to: stri
           {(c?.items ?? []).map((it, i) => {
             const span = spans[i]
             const w = ((span.to - span.from) / total) * stripPx
-            // at most about 24 frames across the whole strip: each is a video element seeking the Cut file
-            const thumbs = src ? stripThumbs(w, stripPx) : 0
             const s = v.scenes[it.id]
             const behind = pick === 'working' && !!s && s.hash !== it.hash
             const broken = behind && !!s?.error
@@ -399,11 +407,7 @@ export function Cut({ v, to, detail, focus, onStage }: { v: StudioView; to: stri
                 style={{ left: `${(span.from / total) * 100}%`, width: `${((span.to - span.from) / total) * 100}%` }}
                 title={`${it.id} v${it.version} · ${((it.out - it.in) / fps).toFixed(2)} s · ${state}${broken ? '\n' + s!.error : ''}`}
               >
-                <span className="film" aria-hidden="true">
-                  {Array.from({ length: thumbs }, (_, k) => (
-                    <video key={k} src={`${src}#t=${((span.from + ((k + 0.5) * (span.to - span.from)) / thumbs) / fps).toFixed(3)}`} preload="metadata" muted playsInline />
-                  ))}
-                </span>
+                <Filmstrip v={v} item={it} width={w} height={STRIP_PX_H} />
                 <span className="tag">
                   <b>
                     {it.id} v{it.version}
@@ -469,17 +473,19 @@ export function Cut({ v, to, detail, focus, onStage }: { v: StudioView; to: stri
         </div>
       </div>
       <div className="bar">
-        <button onClick={() => (a.current?.paused ? void a.current.play() : a.current?.pause())}>{paused ? '▶' : '❚❚'}</button>
-        <button title={t('Previous frame')} onClick={() => (a.current?.pause(), seekTo(fr() - 1))}>
-          ⟨
-        </button>
-        <button title={t('Next frame')} onClick={() => (a.current?.pause(), seekTo(fr() + 1))}>
-          ⟩
-        </button>
-        <span className="tc left">
-          {t('{s} s · frame {f}', { s: (frame / fps).toFixed(2), f: frame })}
-          {here ? ` · ${here.item.id} v${here.item.version} ${t('frame {f}', { f: here.item.in + here.offset })}` : ''}
-        </span>
+        <div className="transport">
+          <button className="round ghost" title={t('Previous frame')} aria-label={t('Previous frame')} onClick={() => (a.current?.pause(), seekTo(fr() - 1))}>
+            <Ic n="back" s={15} />
+          </button>
+          <button className="round play" title={paused ? t('Play') : t('Pause')} aria-label={paused ? t('Play') : t('Pause')} onClick={() => (a.current?.paused ? void a.current.play() : a.current?.pause())}>
+            <Ic n={paused ? 'play' : 'pause'} s={17} />
+          </button>
+          <button className="round ghost" title={t('Next frame')} aria-label={t('Next frame')} onClick={() => (a.current?.pause(), seekTo(fr() + 1))}>
+            <Ic n="fwd" s={15} />
+          </button>
+        </div>
+        <Timecode frame={frame} fps={fps} of={total} />
+        {here ? <span className="dim tn">{`${here.item.id} v${here.item.version} · ${t('frame {f}', { f: here.item.in + here.offset })}`}</span> : null}
         <span className="grow" />
         <button disabled={!item} onClick={() => item && here && onStage(item.id, (item.in + here.offset) / fps)}>
           {t('Open on Stage')}
