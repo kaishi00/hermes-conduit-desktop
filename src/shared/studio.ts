@@ -539,6 +539,8 @@ export interface StudioView {
   shelf: ShelfItem[]
   sources: SourceInfo[]
   board: Beat[]
+  /** The film in a sentence or two, as an agent put it on the Board ('' when none). */
+  idea: string
   agents: AgentView[]
   log: { t: number; m: string }[]
   queue: string[]

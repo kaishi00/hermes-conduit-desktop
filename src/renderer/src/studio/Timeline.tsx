@@ -493,7 +493,7 @@ export function Timeline({ v, c, liveKey, pick, other, frame, playing, rng, join
  * Where a shot stands, on its tile when the tile has room: the agent rendering it (blue, with how far), broken,
  * approved (gold), a version newer than the approved one, kept; otherwise just its version.
  */
-function ShotBadge({ w, rendering, broken, approved, newer, kept, version }: { w: number; rendering: number | null; broken: number | null; approved: boolean; newer: boolean; kept: boolean; version: number }) {
+export function ShotBadge({ w, rendering, broken, approved, newer, kept, version }: { w: number; rendering: number | null; broken: number | null; approved: boolean; newer: boolean; kept: boolean; version: number }) {
   if (w < 30) return approved ? <span className="badge tiny ok" aria-hidden="true" /> : rendering != null ? <span className="badge tiny working" aria-hidden="true" /> : null
   const room = w >= 96
   if (rendering != null) return <span className="badge working">{room ? t('Rendering {pct}%', { pct: Math.round(rendering * 100) }) : `${Math.round(rendering * 100)}%`}</span>
