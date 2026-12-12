@@ -36,9 +36,9 @@ describe('how an agent starts the Studio bridge', () => {
     expect(found).toEqual(['C:\\Program Files\\nodejs\\node.exe', 'C:\\tools\\node.exe'])
   })
 
-  it('skips relative PATH folders and an empty ProgramFiles, so the config never names a relative node.exe', () => {
-    const found = nodeCandidates({ ProgramFiles: '', Path: ['.', 'bin', 'C:\\tools'].join(win32.delimiter) }, () => true)
-    expect(found).toEqual(['C:\\Program Files\\nodejs\\node.exe', 'C:\\tools\\node.exe'])
+  it('skips relative and drive-relative PATH folders and an empty ProgramFiles, so the config never names a relative node.exe', () => {
+    const found = nodeCandidates({ ProgramFiles: '', Path: ['.', 'bin', '\\foo', 'C:\\tools', '\\\\server\\share\\node'].join(win32.delimiter) }, () => true)
+    expect(found).toEqual(['C:\\Program Files\\nodejs\\node.exe', 'C:\\tools\\node.exe', '\\\\server\\share\\node\\node.exe'])
   })
 
   it('takes the first Node 18 or later that answers', async () => {

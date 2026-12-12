@@ -28,8 +28,9 @@ export function workChatEnv(env: NodeJS.ProcessEnv = process.env): Record<string
 
 /** Where node.exe may be on a Windows PC (Windows paths, wherever this runs): Node's installer (and nvm-windows' link) first, then PATH. */
 export function nodeCandidates(env: NodeJS.ProcessEnv = process.env, exists: (f: string) => boolean = existsSync): string[] {
-  // only absolute folders: a relative one would put a path in the config that the agent resolves from its own folder
-  const dirs = [win32.join(env.ProgramFiles || 'C:\\Program Files', 'nodejs'), ...(env.Path ?? env.PATH ?? '').split(win32.delimiter)].filter(d => win32.isAbsolute(d))
+  // only folders with a drive or a share: a relative or drive-relative one (`.`, `\\foo`) would put a path in the
+  // config that the agent resolves from its own folder or drive
+  const dirs = [win32.join(env.ProgramFiles || 'C:\\Program Files', 'nodejs'), ...(env.Path ?? env.PATH ?? '').split(win32.delimiter)].filter(d => /^([a-z]:[\\/]|\\\\)/i.test(d))
   const out: string[] = []
   for (const dir of dirs) {
     let file = win32.join(dir, 'node.exe')

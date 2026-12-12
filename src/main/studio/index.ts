@@ -239,7 +239,7 @@ let bridgeNode: string | null = null
 let nodeProbe: Promise<void> = Promise.resolve()
 let nodeProbeRun = 0
 
-/** Forgets the Node found before and, when Studio starts, looks again; a look that a stop or a newer start overtook is dropped. */
+/** Forgets the Node found before and, when Studio starts or its config is copied, looks again; a look that a stop or a newer start overtook is dropped. */
 function probeNode(look: boolean): void {
   bridgeNode = null
   const run = ++nodeProbeRun
@@ -575,8 +575,13 @@ function registerStudioIpc(): void {
   })
   ipcMain.handle(STUDIO_IPC.language, e => (live(e) ? resolvedLanguage() : 'en'))
   // one config for every production, added once: the agent picks the production when it joins
-  // the config a person pastes once names Node only after the look for it is done
-  ipcMain.handle(STUDIO_IPC.mcpConfig, async e => (live(e) ? (await nodeProbe, JSON.stringify(mcpConfig(), null, 2)) : null))
+  // each copy looks for Node again, so a Node removed or switched since Studio started isn't handed out
+  ipcMain.handle(STUDIO_IPC.mcpConfig, async e => {
+    if (!live(e)) return null
+    probeNode(true)
+    await nodeProbe
+    return JSON.stringify(mcpConfig(), null, 2)
+  })
   app.on('before-quit', () => {
     for (const p of productions.values()) p.close()
     server?.stop()
