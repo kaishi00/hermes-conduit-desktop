@@ -85,6 +85,48 @@ describe('the Studio window, drawn', () => {
     expect(element.textContent).not.toContain('No activity yet.')
   })
 
+  it('keeps an agent’s unfinished steps in the Room between its calls, and lists what was said oldest first', () => {
+    localStorage.setItem('conduit.studio.sideTab', 'room')
+    const now = Date.now()
+    const v = {
+      ...view([]),
+      agents: [
+        {
+          id: 'a1',
+          name: 'Ana',
+          kind: 'mcp',
+          // more than 8 s since its last call: idle, but mid-step
+          state: 'idle',
+          live: true,
+          why: '',
+          status: 'Rendering shot 7',
+          since: now - 40_000,
+          steps: [
+            { text: 'Read the notes', state: 'done' },
+            { text: 'Render shot 7', state: 'now', progress: 0.4 },
+            { text: 'Check the join', state: 'next' }
+          ]
+        }
+      ],
+      notes: [{ id: 'N-1', where: 'film', text: 'Warmer overall', created: now - 30_000, status: 'done', to: 'a1', reply: 'Warmed the grade', closed: now - 10_000 }],
+      rendering: { id: 's07', progress: 0.5 },
+      shelf: [{ id: 'e1', slot: 'Glow', title: 'Glow', kind: 'txt', file: 'glow.txt', version: 1, by: 'Ana', created: now - 20_000, approved: false }]
+    } as unknown as StudioView
+    drawSide(v)
+    const steps = [...element.querySelectorAll('.steps li')].map(li => [li.className, li.textContent])
+    expect(steps).toEqual([
+      ['done', 'Read the notes'],
+      ['now', 'Render shot 7'],
+      ['next', 'Check the join']
+    ])
+    expect(element.querySelector('.steps [role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('40')
+    expect(element.textContent).toContain('2 of 3')
+    const said = [...element.querySelectorAll('.feed .said .text')].map(x => x.textContent)
+    expect(said).toEqual(['Warmer overall', 'Warmed the grade'])
+    expect(element.querySelector('.feed')!.textContent!.indexOf('Glow')).toBeGreaterThan(element.querySelector('.feed')!.textContent!.indexOf('Warmer overall'))
+    localStorage.removeItem('conduit.studio.sideTab')
+  })
+
   it('starts the Copied window again on a second press, not on the first press’s clock', async () => {
     vi.useFakeTimers()
     Object.defineProperty(navigator, 'clipboard', { value: { writeText: async () => {} }, configurable: true })

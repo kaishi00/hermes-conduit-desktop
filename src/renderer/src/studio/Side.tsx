@@ -6,7 +6,7 @@
  * what happened.
  */
 import { useState, type ReactNode } from 'react'
-import { STUDIO_FPS, studioFileUrl, type Anchor, type Change, type Note, type ShelfItem, type StudioView } from '@shared/studio'
+import { STUDIO_FPS, onWork, studioFileUrl, type Anchor, type Change, type Note, type ShelfItem, type StudioView } from '@shared/studio'
 import { t } from '@shared/i18n'
 import { host } from './api'
 import { Ic } from './icons'
@@ -250,15 +250,15 @@ export function Side({ v, to, here, onTo, onJump, onAgents }: { v: StudioView; t
                 </span>
                 <div className="grow">
                   <div className="row">
-                    <b className="grow">{a.status && a.state === 'working' ? a.status : a.name}</b>
-                    {a.steps?.length && a.state === 'working' ? (
+                    <b className="grow">{a.status && onWork(a) ? a.status : a.name}</b>
+                    {a.steps?.length && onWork(a) ? (
                       <span className="state blue">{t('{n} of {m}', { n: Math.min(a.steps.length, a.steps.filter(x => x.state === 'done').length + 1), m: a.steps.length })}</span>
                     ) : (
                       <span className={a.state === 'working' ? 'state blue' : 'state'}>{stateWord(a.state)}</span>
                     )}
                   </div>
-                  {a.status && a.state === 'working' ? <div className="dim small">{a.name}</div> : a.status ? <div className="status">{a.status}</div> : null}
-                  {a.steps?.length && a.state === 'working' ? (
+                  {a.status && onWork(a) ? <div className="dim small">{a.name}</div> : a.status ? <div className="status">{a.status}</div> : null}
+                  {a.steps?.length && onWork(a) ? (
                     <ol className="steps">
                       {a.steps.map((x, i) => (
                         <li key={i} className={x.state}>
@@ -268,7 +268,7 @@ export function Side({ v, to, here, onTo, onJump, onAgents }: { v: StudioView; t
                           <span className="grow">
                             {x.text}
                             {x.state === 'now' && x.progress != null ? (
-                              <span className="bar-line" role="progressbar" aria-valuenow={Math.round(x.progress * 100)} aria-valuemin={0} aria-valuemax={100}>
+                              <span className="bar-line" role="progressbar" aria-label={x.text} aria-valuenow={Math.round(x.progress * 100)} aria-valuemin={0} aria-valuemax={100}>
                                 <i style={{ width: `${x.progress * 100}%` }} />
                               </span>
                             ) : null}
@@ -278,7 +278,7 @@ export function Side({ v, to, here, onTo, onJump, onAgents }: { v: StudioView; t
                     </ol>
                   ) : null}
                   <div className="dim small">
-                    {a.since && a.state === 'working' ? `${t('Started {ago}', { ago: ago(a.since) })} · ` : ''}
+                    {a.since && onWork(a) ? `${t('Started {ago}', { ago: ago(a.since) })} · ` : ''}
                     {agentLine(a)}
                   </div>
                 </div>
@@ -315,7 +315,7 @@ export function Side({ v, to, here, onTo, onJump, onAgents }: { v: StudioView; t
                   {v.rendering ? <span className="state blue">{Math.round(v.rendering.progress * 100)}%</span> : null}
                 </div>
                 {v.rendering ? (
-                  <span className="bar-line" role="progressbar" aria-valuenow={Math.round(v.rendering.progress * 100)} aria-valuemin={0} aria-valuemax={100}>
+                  <span className="bar-line" role="progressbar" aria-label={t('Rendering {shot}', { shot: shotOf(v, v.rendering.id) || v.rendering.id })} aria-valuenow={Math.round(v.rendering.progress * 100)} aria-valuemin={0} aria-valuemax={100}>
                     <i style={{ width: `${v.rendering.progress * 100}%` }} />
                   </span>
                 ) : null}

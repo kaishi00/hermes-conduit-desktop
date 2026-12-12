@@ -490,6 +490,13 @@ export function cleanSteps(x: unknown): AgentStep[] | undefined {
     })
 }
 
+/**
+ * Whether an agent is on a piece of work: calling Studio now, or with steps it hasn't finished (a long step goes
+ * minutes between calls, and its steps stay up until it says they're done or it leaves).
+ */
+export const onWork = (a: { state: AgentView['state']; steps?: AgentStep[] }): boolean =>
+  a.state === 'working' || (a.state !== 'gone' && !!a.steps?.some(x => x.state !== 'done'))
+
 export interface AgentView extends Omit<Agent, 'token'> {
   state: 'working' | 'idle' | 'waiting' | 'gone'
   /** Whether a note reaches it at once, and why not. */

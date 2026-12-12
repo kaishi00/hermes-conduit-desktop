@@ -2540,8 +2540,8 @@ export class Production extends EventEmitter {
 
   /**
    * What an agent says it's doing: a line, and its steps for this piece of work when it gives them (left as they
-   * were when it doesn't; an empty list clears them). A piece of work starts when steps arrive with none done
-   * after none or all were done.
+   * were when it doesn't; an empty list clears them). A piece of work starts when steps arrive after none or all
+   * were done, or arrive with none done as a new list (another first step, or after some were done).
    */
   setStatus(agentId: string, text: string, steps?: AgentStep[]): void {
     const a = this.s.agents[agentId]
@@ -2550,7 +2550,8 @@ export class Production extends EventEmitter {
     a.status = text
     if (steps) {
       const before = a.steps ?? []
-      const fresh = !before.length || before.every(x => x.state === 'done')
+      const restart = !steps.some(x => x.state === 'done') && (before.some(x => x.state === 'done') || before[0]?.text !== steps[0]?.text)
+      const fresh = !before.length || before.every(x => x.state === 'done') || restart
       if (!steps.length) delete a.steps
       else a.steps = steps
       if (steps.length && (fresh || !a.since)) a.since = this.now()

@@ -987,13 +987,19 @@ describe('the MCP server', () => {
     const since = a.since
     expect(since).toBeGreaterThan(0)
     // the next update in the same run keeps when it started
-    await new Promise(res => setTimeout(res, 5))
     await call('studio_status', { text: 'Rendering', steps: [{ text: 'Cut the chorus', state: 'done' }, { text: 'Render', state: 'now', progress: 0.25 }] })
     expect(p.agentById(you)!.since).toBe(since)
     // a status with no steps leaves the steps as they were
     await call('studio_status', { text: 'Rendering, nearly there' })
     expect(p.agentById(you)!.steps).toHaveLength(2)
     expect(p.agentById(you)!.since).toBe(since)
+    // a new list with none done, left unfinished, is a new piece of work with its own start
+    await call('studio_status', { text: 'Starting the outro', steps: [{ text: 'Find the last line', state: 'now' }, { text: 'Trim', state: 'next' }] })
+    const outro = p.agentById(you)!.since
+    expect(outro).toBeGreaterThan(since!)
+    // its first step sent again, still underway, keeps that start
+    await call('studio_status', { text: 'Still looking', steps: [{ text: 'Find the last line', state: 'now', progress: 0.5 }, { text: 'Trim', state: 'next' }] })
+    expect(p.agentById(you)!.since).toBe(outro)
     // an empty list clears them
     await call('studio_status', { text: 'Idle', steps: [] })
     expect(p.agentById(you)!.steps).toBeUndefined()
