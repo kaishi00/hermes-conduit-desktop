@@ -2,13 +2,13 @@
  * The Inbox: Hermes' scheduled-job deliveries and, where a plugin keeps them,
  * Inbox feeds (hermes-conduit: Inbox feeds), after the phone's V2InboxPage and
  * V2FeedsMailbox. With feeds it's a mailbox: All unread, Scheduled jobs and
- * each feed down the side (pinned first, muted last, searched past eight),
+ * each feed down the side (pinned first, then each folder, muted last, searched past eight),
  * the one picked beside it.
  */
 import { useEffect, useMemo, useState } from 'react'
 import { t } from '@shared/i18n'
 import type { InboxItem } from '../state/inbox'
-import { feedRowKey, matchingFeeds, orderedFeeds, type FeedRow, type FeedStore } from '../state/feeds'
+import { feedRowKey, feedSections, matchingFeeds, orderedFeeds, type FeedFolder, type FeedRow, type FeedStore } from '../state/feeds'
 import { FeedReports, FeedSettingsSheet, NewFeedSheet, type FeedScope, type FeedsHandle } from './Feeds'
 import { Icon } from './icons'
 import { PageLoading } from './PageLoading'
@@ -68,6 +68,8 @@ export function Inbox({
   const [query, setQuery] = useState('')
   const [settings, setSettings] = useState<FeedRow | null>(null)
   const [creating, setCreating] = useState(false)
+  // The folders opened in the side list, closed to begin with.
+  const [openFolders, setOpenFolders] = useState<ReadonlySet<string>>(() => new Set())
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 60_000)
@@ -174,6 +176,35 @@ export function Inbox({
 
   const active = ordered.filter(row => !row.feed.muted)
   const muted = ordered.filter(row => row.feed.muted)
+  // Pinned feeds, each folder, then the feeds in none; a search lists feeds flat.
+  const parts = feedSections(feeds.rows)
+  const toggleFolder = (key: string) =>
+    setOpenFolders(was => {
+      const next = new Set(was)
+      if (!next.delete(key)) next.add(key)
+      return next
+    })
+  const folderItem = (folder: FeedFolder) => {
+    const open = openFolders.has(folder.key)
+    const unread = folder.rows.reduce((sum, row) => sum + row.feed.unread, 0)
+    return (
+      <li key={`folder:${folder.key}`}>
+        <button className={open ? 'inbox-box inbox-folder open' : 'inbox-box inbox-folder'} aria-expanded={open} onClick={() => toggleFolder(folder.key)}>
+          <Icon name="chevron" className="inbox-folder-chevron" />
+          <Icon name="folder" className="inbox-box-icon" />
+          <span className="inbox-box-name">
+            <span>{folder.name}</span>
+          </span>
+          <FeedCount count={unread} critical={folder.rows.some(row => row.feed.criticalUnread > 0)} />
+        </button>
+        {open ? (
+          <ul role="list" className="inbox-folder-feeds">
+            {folder.rows.map(feedButton)}
+          </ul>
+        ) : null}
+      </li>
+    )
+  }
   const feedButton = (row: FeedRow) => (
     <li key={row.key}>
       <button className={shown.kind === 'feed' && shown.key === row.key ? 'inbox-box on' : 'inbox-box'} onClick={() => setPicked({ kind: 'feed', key: row.key })}>
@@ -232,7 +263,7 @@ export function Inbox({
                 </div>
               )
             ) : (
-              <ul role="list">{active.map(feedButton)}</ul>
+              <ul role="list">{query ? active.map(feedButton) : [...parts.pinned.map(feedButton), ...parts.folders.map(folderItem), ...parts.loose.map(feedButton)]}</ul>
             )}
             {muted.length ? (
               <>

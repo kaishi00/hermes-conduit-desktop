@@ -4,7 +4,9 @@ import {
   feedCurl,
   feedRows,
   feedsPath,
+  feedSections,
   feedsUnread,
+  folderNames,
   matchingFeeds,
   maskedToken,
   mergedReports,
@@ -133,6 +135,27 @@ describe('Feeds of several stores', () => {
     ])
     expect(orderedFeeds(rows).map(r => r.feed.name)).toEqual(['Pinned', 'Beta', 'Alpha', 'zeta', 'Quiet'])
     expect(feedsUnread(rows)).toBe(1)
+  })
+
+  it('lists feeds sharing a group under one folder, across stores and casings; pinned on top and muted outside', () => {
+    const rows = feedRows([
+      {
+        store: here,
+        feeds: [
+          feed('f_000000000001', 'Backups', { group: 'Servers', unread: 2 }),
+          feed('f_000000000002', 'Weather'),
+          feed('f_000000000003', 'Deploys', { group: 'Servers', pinned: true }),
+          feed('f_000000000004', 'Noisy', { group: 'Servers', muted: true, unread: 5 })
+        ]
+      },
+      { store: far, feeds: [feed('f_000000000005', 'Backups', { group: ' servers ' }), feed('f_000000000006', 'CI', { group: 'Builds' })] }
+    ])
+    const parts = feedSections(rows)
+    expect(parts.pinned.map(r => r.feed.name)).toEqual(['Deploys'])
+    expect(parts.folders.map(f => f.name)).toEqual(['Builds', 'Servers'])
+    expect(parts.folders[1].rows.map(r => r.store.label ?? null)).toEqual([null, 'NAS'])
+    expect(parts.loose.map(r => r.feed.name)).toEqual(['Weather'])
+    expect(folderNames(rows)).toEqual(['Builds', 'Servers'])
   })
 
   it('lists several stores’ reports newest first', () => {

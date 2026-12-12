@@ -229,6 +229,54 @@ export function orderedFeeds(rows: readonly FeedRow[]): FeedRow[] {
   })
 }
 
+/** Feeds that share a folder (their group name), listed together. */
+export interface FeedFolder {
+  /** One folder for every casing of a name. */
+  key: string
+  /** As the first of its feeds in the list's order spells it. */
+  name: string
+  /** Its feeds, in the list's order: none pinned or muted. */
+  rows: FeedRow[]
+}
+
+export const folderKey = (name: string) => name.trim().toLowerCase()
+
+/**
+ * The feeds list's parts, as on the phone (FeedsListModel.sections): pinned feeds on top, wherever their folder,
+ * each folder of the rest, then the feeds in none. A folder is the feeds sharing a group name, any casing, on any
+ * store the Inbox reads. Muted feeds stay out: they have a section of their own.
+ */
+export function feedSections(rows: readonly FeedRow[]): { pinned: FeedRow[]; folders: FeedFolder[]; loose: FeedRow[] } {
+  const active = orderedFeeds(rows).filter(row => !row.feed.muted)
+  const pinned = active.filter(row => row.feed.pinned)
+  const folders = new Map<string, FeedFolder>()
+  const loose: FeedRow[] = []
+  for (const row of active) {
+    if (row.feed.pinned) continue
+    const name = row.feed.group.trim()
+    if (!name) {
+      loose.push(row)
+      continue
+    }
+    const key = folderKey(name)
+    const folder = folders.get(key)
+    if (folder) folder.rows.push(row)
+    else folders.set(key, { key, name, rows: [row] })
+  }
+  const sorted = [...folders.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }))
+  return { pinned, folders: sorted, loose }
+}
+
+/** Every folder name in use, for a feed's settings to offer. */
+export function folderNames(rows: readonly FeedRow[]): string[] {
+  const seen = new Map<string, string>()
+  for (const row of orderedFeeds(rows)) {
+    const name = row.feed.group.trim()
+    if (name && !seen.has(folderKey(name))) seen.set(folderKey(name), name)
+  }
+  return [...seen.values()].sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }))
+}
+
 /** The feeds search: a feed's name, its group and its host's name. */
 export function matchingFeeds(rows: readonly FeedRow[], query: string): FeedRow[] {
   const words = query.trim().toLowerCase()
