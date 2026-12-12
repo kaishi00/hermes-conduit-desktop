@@ -8,6 +8,9 @@ export function stripSpans(c: Pick<CutState, 'items'> & Partial<Pick<CutState, '
   return starts.map((from, i) => ({ from, to: i + 1 < starts.length ? starts[i + 1] : end }))
 }
 
+/** The picture strip's height, px: studio.css's .strip is this tall (test/studioTokens.test.ts holds them together). */
+export const STRIP_PX_H = 64
+
 /** Seconds between ruler ticks: about one every 90 px. */
 export function tickStep(seconds: number, px: number): number {
   const want = (seconds * 90) / Math.max(1, px)

@@ -446,11 +446,15 @@ export async function filmstrip(tools: Tools, file: string, out: string, frames:
   const every = Math.max(1, Math.round(fps / 4), Math.ceil(frames / 240))
   const count = Math.max(1, Math.ceil(Math.max(1, frames) / every))
   const tmp = `${out}.part`
+  // a stopped run leaves no half-written picture behind
   await ff(tools, [
     '-i', file, '-an',
     '-vf', `select=not(mod(n\\,${every})),scale=${STRIP_W}:${STRIP_H}:force_original_aspect_ratio=decrease,pad=${STRIP_W}:${STRIP_H}:(ow-iw)/2:(oh-ih)/2:color=black,tile=${count}x1`,
     '-frames:v', '1', '-fps_mode', 'vfr', '-q:v', '5', '-f', 'image2', '-c:v', 'mjpeg', tmp
-  ])
+  ]).catch(e => {
+    rmSync(tmp, { force: true })
+    throw e
+  })
   renameSync(tmp, out)
   return { every, count }
 }

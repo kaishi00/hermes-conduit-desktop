@@ -1,7 +1,7 @@
 /** Studio's line icons: one stroke weight, drawn in the text colour around them. */
 import type { CSSProperties, ReactElement } from 'react'
 
-const P: Record<string, ReactElement> = {
+const P = {
   play: <path d="M7 5l12 7-12 7z" fill="currentColor" stroke="none" />,
   pause: <path d="M8 5v14M16 5v14" />,
   back: <path d="M11 6l-6 6 6 6M19 6l-6 6 6 6" />,
@@ -88,7 +88,7 @@ const P: Record<string, ReactElement> = {
       <path d="M16 5.5a3.5 3.5 0 010 7M18 14c1.8.6 3 2.2 3.5 5" />
     </>
   )
-}
+} satisfies Record<string, ReactElement>
 
 export type StudioIcon = keyof typeof P
 

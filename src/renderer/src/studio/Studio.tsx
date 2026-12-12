@@ -3,7 +3,7 @@
  * with its Stage, its Cut and the person's changes beside them.
  */
 import { useCallback, useEffect, useState } from 'react'
-import { STUDIO_FPS, type Change, type ProductionEntry, type StudioView } from '@shared/studio'
+import { STUDIO_FPS, type Change, type CutState, type ProductionEntry, type StudioView } from '@shared/studio'
 import { t } from '@shared/i18n'
 import { host } from './api'
 import { Board } from './Board'
@@ -259,6 +259,7 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
   }
   const [stageFocus, setStageFocus] = useState<StageFocus | null>(null)
   const [cutFocus, setCutFocus] = useState<CutFocus | null>(null)
+  const [shownCut, setShownCut] = useState<CutState | undefined>(undefined)
 
   useEffect(() => {
     let frame = 0
@@ -346,7 +347,7 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
           )}
           <Ic n="plus" s={14} className="plus" />
         </button>
-        <ApproveCut v={v} />
+        <ApproveCut v={v} shown={shown === 'cut' ? shownCut : undefined} />
         <div className="menu-anchor">
           <button className="ghost round" title={t('More')} aria-label={t('More')} aria-expanded={more} onClick={() => setMore(!more)}>
             <Ic n="dots" s={16} />
@@ -420,6 +421,7 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
             to={to}
             detail={detail}
             focus={cutFocus}
+            onShown={setShownCut}
             onStage={(scene, at) => {
               if (v.stageScene !== scene) void host().act(v.id, { op: 'stage', scene })
               setTab('stage')
@@ -444,8 +446,12 @@ export function clock(frames: number, fps: number): string {
 }
 
 /** Approves the Working Cut as it plays; once every shot in it is approved, says so instead. */
-function ApproveCut({ v }: { v: StudioView }) {
-  const items = v.cuts.working?.items ?? []
+/** Approves the Working Cut as the window shows it (`shown`, which may be one a newer cut waits behind). */
+function ApproveCut({ v, shown }: { v: StudioView; shown: CutState | undefined }) {
+  const [error, setError] = useState('')
+  const cut = shown?.key ? shown : v.cuts.working
+  // a broken shot can't be approved, so it doesn't keep the button up
+  const items = (cut?.items ?? []).filter(it => !it.broken)
   if (!items.length) return null
   const approved = items.every(it => v.scenes[it.id]?.approved === it.hash)
   if (approved)
@@ -456,7 +462,11 @@ function ApproveCut({ v }: { v: StudioView }) {
       </span>
     )
   return (
-    <button className="outline" title={t('Approve every shot as the Working Cut plays it now')} onClick={() => void host().act(v.id, { op: 'approve-cut' })}>
+    <button
+      className="outline"
+      title={error || t('Approve every shot as the Working Cut plays it now')}
+      onClick={() => void host().act(v.id, { op: 'approve-cut', key: cut?.key }).then(r => setError(r.error ?? ''))}
+    >
       <Ic n="check" s={14} style={{ display: 'inline-block', verticalAlign: '-2px', marginRight: 6 }} />
       {t('Approve cut')}
     </button>

@@ -15,11 +15,9 @@ import { KindSwitch } from './KindSwitch'
 import { Filmstrip } from './Filmstrip'
 import { Ic } from './icons'
 import { Timecode } from './Timecode'
-import { stripSpans, tickStep } from './layout'
+import { STRIP_PX_H, stripSpans, tickStep } from './layout'
 import { Sources } from './Sources'
 
-/** The picture strip's height, px (studio.css .strip). */
-const STRIP_PX_H = 64
 
 export interface CutFocus {
   seq: number
@@ -33,7 +31,7 @@ type Range = { a: number; b: number; track: Track } | null
 const cutName = (v: StudioView, id: string) => (id === 'working' ? t('Working Cut') : id === 'approved' ? t('Approved Cut') : (v.passes.find(p => p.id === id)?.name ?? id))
 const fileUrl = cutFileUrl
 
-export function Cut({ v, to, detail, focus, onStage }: { v: StudioView; to: string | undefined; detail: boolean; focus: CutFocus | null; onStage: (scene: string, t: number) => void }) {
+export function Cut({ v, to, detail, focus, onStage, onShown }: { v: StudioView; to: string | undefined; detail: boolean; focus: CutFocus | null; onStage: (scene: string, t: number) => void; onShown?: (c: CutState | undefined) => void }) {
   const [pick, setPick] = useState('working')
   const [cmp, setCmp] = useState('')
   const [frame, setFrame] = useState(0)
@@ -72,6 +70,12 @@ export function Cut({ v, to, detail, focus, onStage }: { v: StudioView; to: stri
   }, [live, pick])
   const c = shown?.pick === pick ? shown.cut : live
   const newer = pick === 'working' && !!live?.key && !!c?.key && c.key !== live.key
+  // Approve cut in the header approves the Working Cut the person is watching, not a newer one waiting
+  const shownWorking = pick === 'working' ? c : undefined
+  useEffect(() => {
+    onShown?.(shownWorking)
+  }, [shownWorking, onShown])
+  useEffect(() => () => onShown?.(undefined), [onShown])
   const total = c?.frames || 1
   // a Cut's frames count at the rate it was assembled at
   const fps = c?.fps ?? STUDIO_FPS

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { contrast, parseHex } from '../src/renderer/src/state/appearance'
+import { STRIP_PX_H } from '../src/renderer/src/studio/layout'
 
 // Studio's colours as studio.css sets them (its first :root block)
 const css = readFileSync(join(__dirname, '../src/renderer/src/studio/studio.css'), 'utf8')
@@ -47,5 +48,11 @@ describe('Studio colours', () => {
 
   it('keeps gold ink readable on a gold button', () => {
     expect(contrast(rgb('gold-ink'), rgb('gold'))).toBeGreaterThanOrEqual(7)
+  })
+
+  it('draws the strip at the height its stills are cut for', () => {
+    // Filmstrip sizes and crops each still for STRIP_PX_H: a taller or shorter strip would show them misplaced
+    const rule = /\n\.strip \{[^}]*\}/.exec(css)?.[0] ?? ''
+    expect(rule).toContain(`height: ${STRIP_PX_H}px`)
   })
 })

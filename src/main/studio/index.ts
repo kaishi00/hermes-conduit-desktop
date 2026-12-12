@@ -402,7 +402,7 @@ type Act =
   | { op: 'change-remove'; id: string }
   | { op: 'submit'; ids: string[] | null; to: string | null }
   | { op: 'approve-scene'; id: string; hash: string }
-  | { op: 'approve-cut' }
+  | { op: 'approve-cut'; key?: string }
   | { op: 'save-pass'; name: string }
   | { op: 'approve-asset'; id: string }
   | { op: 'command'; key: string; allow: boolean }
@@ -448,7 +448,7 @@ async function act(id: string, a: Act): Promise<unknown> {
     case 'approve-scene':
       return p.approveScene(a.id, a.hash)
     case 'approve-cut':
-      return p.approveCut()
+      return p.approveCut(typeof a.key === 'string' ? a.key : undefined)
     case 'save-pass':
       return p.savePass(a.name)
     case 'approve-asset':

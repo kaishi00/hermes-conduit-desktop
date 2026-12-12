@@ -287,10 +287,14 @@ describe('clip scenes', () => {
     // one row of 128×72 tiles
     const probe = execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', stripOf(a.file)]).toString().trim()
     expect(probe).toBe(`${8 * STRIP_W},${STRIP_H}`)
-    // Approve cut approves every shot as the Working Cut shows it, once
-    expect(p.approveCut()).toBe(2)
+    // Approve cut approves every shot as the window shows the Working Cut, once: a newer one made while the person
+    // watched (here, a only) waits behind Load, and approving what they watched approves both shots they saw
+    const seen = p.view('', null).cuts.working!
+    p.setPlan({ page: null, scenes: [{ id: 'a', file: 'a.mp4' }], music: null })
+    for (let i = 0; i < 200 && p.view('', null).cuts.working?.items.length !== 1; i++) await new Promise(r => setTimeout(r, 100))
+    expect(p.approveCut(seen.key)).toBe(2)
     const v = p.view('', null)
-    expect(v.cuts.working!.items.every(it => v.scenes[it.id].approved === it.hash)).toBe(true)
+    expect(seen.items.every(it => v.scenes[it.id].approved === it.hash)).toBe(true)
     expect(p.approveCut()).toBe(0)
   }, 40_000)
 

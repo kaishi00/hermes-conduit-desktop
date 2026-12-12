@@ -1348,6 +1348,8 @@ export class Production extends EventEmitter {
 
   rescan(): void {
     let changed = false
+    // a filmstrip that failed (a file briefly locked, a full disk) gets another try with each look at the folder
+    this.stripFailed.clear()
     this.media = this.walk(this.folder).filter(f => VIDEO_FILE.test(f) || SOURCE_AUDIO.test(f))
     void this.probeSources()
     void this.probeRenders().catch(e => this.log("can't read a render's rate: " + (e as Error).message))
@@ -1556,15 +1558,28 @@ export class Production extends EventEmitter {
   }
 
   /** Keeps the last four renders of a scene, its approved one and any a saved pass uses. */
+  private unremoved = new Set<string>()
+
+  private remove(f: string): boolean {
+    try {
+      rmSync(f, { force: true })
+      return true
+    } catch {
+      return false
+    }
+  }
+
   private prune(sc: SceneState): void {
     const keep = new Set([sc.approved, ...this.s.passes.flatMap(p => p.items.filter(i => i.id === sc.id).map(i => i.hash))])
     const drop = sc.renders.slice(0, -4).filter(r => !keep.has(r.hash))
     sc.renders = sc.renders.filter(r => !drop.includes(r))
+    // a file another FFmpeg still reads (a filmstrip of an old render) can't be removed on Windows yet: it's tried
+    // again at the next prune, and a render that worked never reads as failed because of it
+    for (const f of [...this.unremoved]) if (this.remove(f)) this.unremoved.delete(f)
     for (const r of drop) {
-      rmSync(r.file, { force: true })
-      rmSync(stripOf(r.file), { force: true })
+      for (const f of [r.file, stripOf(r.file)]) if (!this.remove(f)) this.unremoved.add(f)
       // what a command wrote for that version, and its log
-      for (const f of safeList(join(this.data, 'renders'))) if (f.startsWith(`cmd-${sc.id}-${r.hash}.`)) rmSync(join(this.data, 'renders', f), { force: true })
+      for (const f of safeList(join(this.data, 'renders'))) if (f.startsWith(`cmd-${sc.id}-${r.hash}.`)) this.remove(join(this.data, 'renders', f))
     }
     // the pictures Studio made scenes from, once no version kept is made from them
     const bases = new Set([...sc.renders.map(r => r.base), this.bases[sc.id]].filter(Boolean))
@@ -1726,6 +1741,7 @@ export class Production extends EventEmitter {
     const fps = this.fps(plan)
     const a = await assemble(tools, join(this.data, 'parts'), join(this.data, 'cuts'), out, this.musicFile(plan), plan.musicIn ?? 0, fps, this.mixOf(plan, out))
     const prev = this.s.cuts[kind]
+    if (kind === 'working' && prev?.key && prev.file && prev.key !== a.key) this.remember(prev)
     this.s.cuts[kind] = {
       key: a.key,
       file: a.file,
@@ -1778,6 +1794,24 @@ export class Production extends EventEmitter {
     }
   }
 
+  /**
+   * The Working Cuts made before this one, newest last (a few, in memory): a window may still be showing one while
+   * a newer one waits, and what the person does there applies to what they saw, not to the newer Cut.
+   */
+  private earlier: CutState[] = []
+
+  private remember(c: CutState): void {
+    this.earlier = [...this.earlier.filter(x => x.key !== c.key), c].slice(-6)
+  }
+
+  /** The Cut a window shows: by id, or a Working Cut that was replaced while the window kept showing it (by its key). */
+  private cutSeen(id: string | undefined, key: string | undefined): CutState | Pass | undefined {
+    const c = this.cutById(id)
+    if (id !== 'working' || !key || c?.key === key) return c
+    const old = this.earlier.find(x => x.key === key)
+    return old?.file && existsSync(old.file) ? old : c
+  }
+
   cutById(id: string | undefined): CutState | Pass | undefined {
     return id === 'working' || id === 'approved' ? this.s.cuts[id] : this.s.passes.find(p => p.id === id)
   }
@@ -1801,8 +1835,12 @@ export class Production extends EventEmitter {
    * Approves the Working Cut as it plays now: every shot's render in it becomes that shot's approved one, so the
    * Approved Cut is this cut. Shots the cut shows from an older render (their files moved on) are approved as shown.
    */
-  approveCut(): number {
-    const items = this.s.cuts.working?.items ?? []
+  /**
+   * Approves every shot as the window shows the Working Cut: `key` names the one the person watched, which may be one
+   * a newer Working Cut replaced while it played (that one waits behind Load), never the unseen newer one.
+   */
+  approveCut(key?: string): number {
+    const items = this.cutSeen('working', key)?.items ?? []
     let n = 0
     for (const it of items) {
       const sc = this.s.scenes[it.id]

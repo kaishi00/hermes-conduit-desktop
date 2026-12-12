@@ -374,6 +374,20 @@ header .places {
   gap: 4px;
   align-items: stretch;
 }
+/* a narrow window: the places sit in the bar's flow, so the agents and Approve cut never cover them */
+@media (max-width: 1180px) {
+  header .places {
+    position: static;
+    transform: none;
+    margin: 0 auto;
+  }
+  header .places + .grow {
+    display: none;
+  }
+  header .title {
+    max-width: 200px;
+  }
+}
 header .places button {
   position: relative;
   background: none;
