@@ -226,6 +226,7 @@ export function Film({ v, to, focus, onHere, onShown, toggle }: { v: StudioView;
             onPause={() => (setPaused(true), setFrame(fr()))}
             onSeeked={() => setFrame(fr())}
             onEnded={() => setPaused(true)}
+            onClick={() => !paused && pause()}
           />
           {held && c && here ? <Held v={v} c={c} frame={frame} size={size} to={to} label={shotNo(here.i)} /> : null}
           {status ? (
@@ -247,7 +248,10 @@ export function Film({ v, to, focus, onHere, onShown, toggle }: { v: StudioView;
           <div className="film-progress" style={{ width: `${(frame / Math.max(1, total - 1)) * 100}%` }} />
         </div>
       </div>
-      <div className="bar">
+      <div className="bar three">
+        <div className="bar-l">
+          <Timecode frame={frame} fps={fps} of={total} />
+        </div>
         <div className="transport">
           <button className="round ghost" title={t('Previous frame')} aria-label={t('Previous frame')} onClick={() => (pause(), seekTo(fr() - 1))}>
             <Ic n="back" s={15} />
@@ -259,8 +263,7 @@ export function Film({ v, to, focus, onHere, onShown, toggle }: { v: StudioView;
             <Ic n="fwd" s={15} />
           </button>
         </div>
-        <Timecode frame={frame} fps={fps} of={total} />
-        <span className="grow" />
+        <div className="bar-r">
         {toggle}
         {held && working ? <span className="film-chip gold small">{t('Holding · {name} keeps working', { name: working.name })}</span> : null}
         {paused ? (
@@ -272,6 +275,7 @@ export function Film({ v, to, focus, onHere, onShown, toggle }: { v: StudioView;
             <Ic n="hold" s={13} /> {t('Hold frame')} <span className="kbd">H</span>
           </button>
         )}
+        </div>
       </div>
       <Timeline
         v={v}

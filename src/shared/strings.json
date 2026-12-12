@@ -61079,6 +61079,21 @@
     "zh-Hans": "显示文件夹",
     "zh-Hant": "顯示資料夾"
   },
+  "Every shot here is a clip, so no scene page is needed.": {
+    "de": "Jede Einstellung hier ist ein Clip, daher wird keine Szenenseite gebraucht.",
+    "es": "Cada plano aquí es un clip, así que no hace falta una página de escena.",
+    "fr": "Chaque plan ici est un clip, aucune page de scène n’est donc nécessaire.",
+    "id": "Setiap shot di sini adalah klip, jadi halaman adegan tidak diperlukan.",
+    "it": "Ogni inquadratura qui è una clip, quindi non serve una pagina della scena.",
+    "ja": "ここのショットはすべてクリップなので、シーンページは不要です。",
+    "ko": "여기의 모든 샷은 클립이므로 장면 페이지가 필요 없습니다.",
+    "pl": "Każde ujęcie tutaj to klip, więc strona sceny nie jest potrzebna.",
+    "pt-BR": "Todo plano aqui é um clipe, então não é preciso uma página de cena.",
+    "ru": "Каждый план здесь — клип, поэтому страница сцены не нужна.",
+    "tr": "Buradaki her çekim bir klip, bu yüzden sahne sayfası gerekmiyor.",
+    "zh-Hans": "这里的每个镜头都是片段，因此不需要场景页面。",
+    "zh-Hant": "這裡的每個鏡頭都是片段，因此不需要場景頁面。"
+  },
   "Scene page address": {
     "de": "Adresse der Szenenseite",
     "es": "Dirección de la página de escena",

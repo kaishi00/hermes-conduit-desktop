@@ -374,7 +374,11 @@ export function Cut({
           ) : null
         }
       />
-      <div className="bar">
+      <div className="bar three">
+        <div className="bar-l">
+          <Timecode frame={frame} fps={fps} of={total} />
+          {here ? <span className="dim tn">{`${here.item.id} v${here.item.version} · ${t('frame {f}', { f: here.item.in + here.offset })}`}</span> : null}
+        </div>
         <div className="transport">
           <button className="round ghost" title={t('Previous frame')} aria-label={t('Previous frame')} onClick={() => (a.current?.pause(), seekTo(fr() - 1))}>
             <Ic n="back" s={15} />
@@ -386,9 +390,7 @@ export function Cut({
             <Ic n="fwd" s={15} />
           </button>
         </div>
-        <Timecode frame={frame} fps={fps} of={total} />
-        {here ? <span className="dim tn">{`${here.item.id} v${here.item.version} · ${t('frame {f}', { f: here.item.in + here.offset })}`}</span> : null}
-        <span className="grow" />
+        <div className="bar-r">
         <button disabled={!item} onClick={() => item && here && onStage(item.id, (item.in + here.offset) / fps)}>
           {t('Open on Stage')}
         </button>
@@ -398,6 +400,7 @@ export function Cut({
         <button title="n" disabled={!c?.file} onClick={() => (setRng(null), setSrcPick(null), compose('change'))}>
           {t('Note this frame')}
         </button>
+        </div>
       </div>
       <div className="dim hint">{t('Shift-drag on the picture, or press I and O, to select a range. Drag on the music, or press a sound, to select it.')}</div>
       {composing && c?.file ? (

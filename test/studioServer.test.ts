@@ -1040,6 +1040,19 @@ describe('the MCP server', () => {
     expect(JSON.parse(readFileSync(join(cwd, '.conduit-studio', 'cut.json'), 'utf8')).page).toBeNull()
   })
 
+  it('reads a scene page saved as the text "null" as no page, and never saves one', () => {
+    const folder = tmp()
+    mkdirSync(join(folder, '.conduit-studio'), { recursive: true })
+    writeFileSync(join(folder, '.conduit-studio', 'state.json'), JSON.stringify({ v: 1, id: 'nullpage', title: 'Anime', sceneUrl: 'null' }))
+    const { p } = production(folder)
+    expect(p.view('', null).page).toBe('http://127.0.0.1:5173/')
+    p.configure({ sceneUrl: 'null' })
+    p.configure({ sceneUrl: '  ' })
+    expect(p.view('', null).page).toBe('http://127.0.0.1:5173/')
+    p.configure({ sceneUrl: 'http://localhost:3000/' })
+    expect(p.view('', null).page).toBe('http://localhost:3000/')
+  })
+
   it('takes a list an older tool copy sent as JSON text, says when it is not, and names scenes a replace dropped', async () => {
     await call('studio_join')
     writeFileSync(join(cwd, 'a.mp4'), 'take')
