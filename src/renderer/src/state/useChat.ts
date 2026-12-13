@@ -72,7 +72,7 @@ import type { Attachment } from './text'
 import { mcpReloadFailure, reloadAsked, reloadMcp, reloadSkills } from './reload'
 import { undoChat, undoCount, undoTarget } from './undo'
 import { catalogChanged } from './useCommands'
-import { helpText, parseSlashCommand, parseSlashResult, wantsDispatch, type SlashCommand, type SlashResult } from './slash'
+import { composerSlash, helpText, parseSlashCommand, parseSlashResult, wantsDispatch, type SlashCommand, type SlashResult } from './slash'
 import { t } from '../../../shared/i18n'
 import { lostRows, queueFrom, refusalMeansSettled, resendWords, type QueuedPrompt } from './chatQueue'
 import { forwardedRow, type LiveWork } from './liveWork'
@@ -1432,7 +1432,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
         // Into a running turn on the Webapp, the chat's busy mode decides (busyMode.ts): the Webapp queues every
         // send, and `hermes dashboard` applies the mode to the send itself. Files always wait their turn.
         if (sessionAuthority && !createdStoredId && !attachments.length && transcriptRef.current.running && !lostRows(queueRef.current).length) {
-          const taken = await sendIntoRunningTurn(sendRpc, path => sendHttp('GET', path), sid, params.text as string, profile)
+          const taken = await sendIntoRunningTurn(sendRpc, path => sendHttp('GET', path), sid, params.text as string, profile, options.busyMode)
           if (taken) {
             dispatch({ type: 'corrected', key, steer: taken === 'steer' })
             setTakeover(null)
@@ -1665,6 +1665,18 @@ export function useChat(storedId: string | null, profile: string | undefined, se
       const scoped = (params: Record<string, unknown>) => (profile ? { ...params, profile } : params)
 
       if (name === 'model' && !arg) return { kind: 'model', created }
+
+      // `/steer <message>` and `/queue <message>`: Hermes' slash.exec refuses both for an app's chat, so the
+      // composer sends the words itself, with that one send's mode (slash.ts composerSlash, busyMode.ts).
+      const composer = composerSlash(name, arg)
+      if (composer) {
+        if (composer.type === 'note') {
+          output(composer.text)
+          return done
+        }
+        const went = await send(composer.text, [], composer.text, { busyMode: composer.mode })
+        return went === false ? { kind: 'unsent' } : done
+      }
 
       // Side agents answer on the chat as an event; through slash.exec the answer would be lost.
       if ((name === 'btw' || name === 'background' || name === 'bg') && arg) {

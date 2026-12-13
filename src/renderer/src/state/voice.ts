@@ -7,6 +7,7 @@
  */
 import { t } from '../../../shared/i18n'
 import { gateway } from '../gateway'
+import type { BusyMode } from './busyMode'
 import { withSpokenCards } from './desktopCards'
 import { withPagesSaid } from './htmlInReplies'
 
@@ -50,6 +51,8 @@ export interface VoiceWords {
 export interface SendExtras {
   /** A voice message's words, still being transcribed: the text sent stands in until they come. */
   voiceWords?: VoiceWords
+  /** This one send's busy mode, over the chat's setting: a typed `/queue <message>` or `/steer <message>` (slash.ts). */
+  busyMode?: BusyMode
 }
 
 /** A sent voice message's length and words, or null for any other message. */

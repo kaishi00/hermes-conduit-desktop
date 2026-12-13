@@ -40,18 +40,22 @@ export async function profileBusyMode(read: ConfigRead, profile?: string): Promi
  * `stopped` when the words were a stop phrase that ended the chat's voice chat,
  * null when it should go as an ordinary send (Queue, no turn running any
  * more, or a refusal, which Hermes gives before the words reach the turn).
+ * `mode` is a one-message override of the profile's setting, as a typed
+ * `/queue <message>` or `/steer <message>` sends it (slash.ts): it is taken
+ * as it is, without reading the profile.
  */
 export async function sendIntoRunningTurn(
   rpc: Rpc,
   read: ConfigRead,
   sessionId: string,
   text: string,
-  profile?: string
+  profile?: string,
+  mode?: BusyMode
 ): Promise<'steer' | 'redirect' | 'stopped' | null> {
-  const mode = await profileBusyMode(read, profile)
-  if (mode === 'queue') return null
+  const taken = mode ?? (await profileBusyMode(read, profile))
+  if (taken === 'queue') return null
   try {
-    const answer = await turnControl<{ status?: unknown; voice_stopped?: unknown } | null>(rpc, mode === 'steer' ? 'session.steer' : 'session.redirect', sessionId, {
+    const answer = await turnControl<{ status?: unknown; voice_stopped?: unknown } | null>(rpc, taken === 'steer' ? 'session.steer' : 'session.redirect', sessionId, {
       profile,
       text,
       authority: true
@@ -61,7 +65,7 @@ export async function sendIntoRunningTurn(
     // A turn whose agent is still starting takes the words as queued: it reads them once it's up.
     const status = answer?.status
     if (status !== 'queued' && status !== 'redirected') return null
-    return mode === 'steer' ? 'steer' : 'redirect'
+    return taken === 'steer' ? 'steer' : 'redirect'
   } catch (e) {
     if (e instanceof GatewayError && e.reason) return null
     throw e

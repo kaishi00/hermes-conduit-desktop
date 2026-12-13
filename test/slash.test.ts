@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { question } from '../src/renderer/src/state/stepSummaries'
 import {
   botChatResetRefused,
+  composerSlash,
   helpText,
   isResetCommand,
   looksLikeSlashCommand,
@@ -159,5 +160,41 @@ describe("a call's send while its chat is off screen (desktop#804)", () => {
     expect(offScreenCallRefusal(true, [{}], '/new')).toBe('This bot chat never resets. Remove the attachments to compact it instead.')
     expect(offScreenCallRefusal(false, [], 'What is /etc for?')).toBeNull()
     expect(offScreenCallRefusal(false, [], 'Hello')).toBeNull()
+  })
+})
+
+describe('a typed /queue or /steer (desktop issue 1694)', () => {
+  it('sends the message with that one send’s mode, never as a command', () => {
+    expect(composerSlash('queue', 'Summarize the previous reply')).toEqual({ type: 'message', text: 'Summarize the previous reply', mode: 'queue' })
+    expect(composerSlash('q', 'Summarize the previous reply')).toEqual({ type: 'message', text: 'Summarize the previous reply', mode: 'queue' })
+    expect(composerSlash('steer', 'keep it short')).toEqual({ type: 'message', text: 'keep it short', mode: 'steer' })
+    expect(composerSlash('s', 'keep it short')).toEqual({ type: 'message', text: 'keep it short', mode: 'steer' })
+    // The words go as typed: a command in them is queued, not run.
+    expect(composerSlash('queue', '/compact')).toEqual({ type: 'message', text: '/compact', mode: 'queue' })
+    // `/queue add <message>` adds the message, as the phone reads it.
+    expect(composerSlash('queue', 'add the files')).toEqual({ type: 'message', text: 'the files', mode: 'queue' })
+    expect(composerSlash('queue', 'list the files')).toEqual({ type: 'message', text: 'list the files', mode: 'queue' })
+  })
+
+  it('answers with its usage when it has no message, and says what it can’t do', () => {
+    const empty = composerSlash('queue', '  ')
+    expect(empty?.type).toBe('note')
+    expect(empty?.type === 'note' ? empty.text : '').toContain('Usage: /queue <message>')
+    const emptySteer = composerSlash('steer', '')
+    expect(emptySteer?.type === 'note' ? emptySteer.text : '').toContain('Usage: /steer <message>')
+    expect(composerSlash('queue', 'add ')).toEqual(empty)
+    // Hermes' queue management is not Conduit's: it only adds a message.
+    for (const word of ['list', 'edit', 'rm', 'move', 'clear']) {
+      const answer = composerSlash('queue', word)
+      expect(answer?.type).toBe('note')
+      expect(answer?.type === 'note' ? answer.text : '').toContain('Conduit can only add to the queue')
+    }
+    expect(composerSlash('queue', 'Clear the backlog')).toEqual({ type: 'message', text: 'Clear the backlog', mode: 'queue' })
+  })
+
+  it('leaves every other command to Hermes', () => {
+    expect(composerSlash('undo', '')).toBeNull()
+    expect(composerSlash('model', 'glm-5')).toBeNull()
+    expect(composerSlash('', '')).toBeNull()
   })
 })

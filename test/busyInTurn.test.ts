@@ -160,6 +160,64 @@ describe('a message into a running turn on the Webapp', () => {
   })
 })
 
+describe('a typed /queue or /steer (desktop issue 1694)', () => {
+  const submitted = () => sent('prompt.submit').map(call => call.params.text)
+
+  it('queues its message whatever the chat’s busy mode is, without reading the profile', async () => {
+    busy = 'interrupt'
+    const hook = await runningChat()
+    await act(async () => {
+      await hook.result().command('/queue Summarize the previous reply in one sentence')
+    })
+    expect(reads).toEqual([])
+    expect(sent('session.redirect')).toEqual([])
+    expect(sent('session.steer')).toEqual([])
+    expect(submitted()).toEqual(['Summarize the previous reply in one sentence'])
+    // What the chat shows is the message, not the command: it waits in the queued dock as a Queue send does.
+    expect((hook.result().transcript.held ?? []).map(held => held.item.text)).toEqual(['Summarize the previous reply in one sentence'])
+  })
+
+  it('steers its message whatever the chat’s busy mode is, without reading the profile', async () => {
+    busy = 'interrupt'
+    const hook = await runningChat()
+    await act(async () => {
+      await hook.result().command('/steer keep it short')
+    })
+    expect(reads).toEqual([])
+    expect(sent('session.redirect')).toEqual([])
+    expect(sent('session.steer')[0]?.params).toMatchObject({ session_id: 'live-a', text: 'keep it short', execution_generation: 7 })
+    expect(sent('prompt.submit')).toEqual([])
+    expect(hook.result().transcript.items.find(i => i.kind === 'user')).toMatchObject({ text: 'keep it short', steer: true })
+  })
+
+  it('sends its message straight away when the chat isn’t running', async () => {
+    const hook = renderHook(chatOnWebapp, {})
+    mounted.push(hook)
+    await settle()
+    await act(async () => {
+      await hook.result().command('/queue next one')
+    })
+    expect(reads).toEqual([])
+    expect(sent('session.steer')).toEqual([])
+    expect(submitted()).toEqual(['next one'])
+  })
+
+  it('answers with its usage when it carries no message, and never sends the command words', async () => {
+    const hook = await runningChat()
+    await act(async () => {
+      await hook.result().command('/queue')
+    })
+    await act(async () => {
+      await hook.result().command('/queue list')
+    })
+    expect(sent('prompt.submit')).toEqual([])
+    expect(sent('session.redirect')).toEqual([])
+    const notes = hook.result().transcript.items.filter(i => i.kind === 'output').map(i => (i.kind === 'output' ? i.text : ''))
+    expect(notes.some(text => text.includes('Usage: /queue <message>'))).toBe(true)
+    expect(notes.some(text => text.includes('Conduit can only add to the queue'))).toBe(true)
+  })
+})
+
 describe('the Webapp names what it acts on', () => {
   it('Stop names the running turn', async () => {
     const hook = await runningChat()

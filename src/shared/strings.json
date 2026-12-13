@@ -4034,6 +4034,21 @@
     "zh-Hans": "点击想让{bot}查看的内容。标记会随下一条消息一起发送。",
     "zh-Hant": "點按想讓{bot}查看的內容。標記會隨下一則訊息一起傳送。"
   },
+  "Conduit can only add to the queue. Use /queue <message> to queue one.": {
+    "de": "Conduit kann nur zur Warteschlange hinzufügen. Mit /queue <Nachricht> reihst du eine ein.",
+    "es": "Conduit solo puede añadir a la cola. Usa /queue <mensaje> para poner uno en cola.",
+    "fr": "Conduit peut seulement ajouter à la file. Utilisez /queue <message> pour en ajouter un.",
+    "id": "Conduit hanya bisa menambah ke antrean. Gunakan /queue <pesan> untuk mengantrekan pesan.",
+    "it": "Conduit può solo aggiungere alla coda. Usa /queue <messaggio> per accodarne uno.",
+    "ja": "Conduit はキューへの追加のみできます。/queue <メッセージ> で追加してください。",
+    "ko": "Conduit는 대기열에 추가만 할 수 있습니다. /queue <메시지>로 추가하세요.",
+    "pl": "Conduit może tylko dodawać do kolejki. Użyj /queue <wiadomość>, aby dodać wiadomość.",
+    "pt-BR": "O Conduit só pode adicionar à fila. Use /queue <mensagem> para enfileirar uma.",
+    "ru": "Conduit может только добавлять в очередь. Используйте /queue <сообщение>, чтобы добавить сообщение.",
+    "tr": "Conduit yalnızca kuyruğa ekleyebilir. Eklemek için /queue <mesaj> kullanın.",
+    "zh-Hans": "Conduit 只能向队列添加消息。使用 /queue <消息> 添加一条。",
+    "zh-Hant": "Conduit 只能向佇列新增訊息。使用 /queue <訊息> 新增一則。"
+  },
   "Conduit can only force a restart for a gateway that systemd runs. Run hermes gateway stop, then hermes gateway start, on the host.": {
     "de": "Conduit kann einen Neustart nur für ein Gateway erzwingen, das systemd ausführt. Führe auf dem Host hermes gateway stop und danach hermes gateway start aus.",
     "es": "Conduit solo puede forzar un reinicio de un gateway que ejecuta systemd. Ejecuta hermes gateway stop y luego hermes gateway start en el host.",
@@ -37213,6 +37228,36 @@
     "tr": "Kullanım",
     "zh-Hans": "用量",
     "zh-Hant": "用量"
+  },
+  "Usage: /queue <message>. Sends the message as the next turn once the running reply finishes.": {
+    "de": "Verwendung: /queue <Nachricht>. Sendet die Nachricht als nächsten Zug, sobald die laufende Antwort fertig ist.",
+    "es": "Uso: /queue <mensaje>. Envía el mensaje como el siguiente turno cuando termine la respuesta en curso.",
+    "fr": "Utilisation : /queue <message>. Envoie le message comme tour suivant une fois la réponse en cours terminée.",
+    "id": "Penggunaan: /queue <pesan>. Mengirim pesan sebagai giliran berikutnya setelah balasan yang berjalan selesai.",
+    "it": "Uso: /queue <messaggio>. Invia il messaggio come turno successivo al termine della risposta in corso.",
+    "ja": "使い方：/queue <メッセージ>。実行中の返信が終わったら、次のターンとしてメッセージを送ります。",
+    "ko": "사용법: /queue <메시지>. 진행 중인 응답이 끝나면 다음 차례로 메시지를 보냅니다.",
+    "pl": "Użycie: /queue <wiadomość>. Wysyła wiadomość jako następną turę po zakończeniu trwającej odpowiedzi.",
+    "pt-BR": "Uso: /queue <mensagem>. Envia a mensagem como o próximo turno quando a resposta em andamento terminar.",
+    "ru": "Использование: /queue <сообщение>. Отправляет сообщение следующим ходом, когда текущий ответ завершится.",
+    "tr": "Kullanım: /queue <mesaj>. Süren yanıt bitince mesajı sonraki tur olarak gönderir.",
+    "zh-Hans": "用法：/queue <消息>。在当前回复结束后，将消息作为下一轮发送。",
+    "zh-Hant": "用法：/queue <訊息>。在目前回覆結束後，將訊息作為下一輪傳送。"
+  },
+  "Usage: /steer <message>. Sends the message into the running reply without stopping it.": {
+    "de": "Verwendung: /steer <Nachricht>. Sendet die Nachricht in die laufende Antwort, ohne sie zu stoppen.",
+    "es": "Uso: /steer <mensaje>. Envía el mensaje a la respuesta en curso sin detenerla.",
+    "fr": "Utilisation : /steer <message>. Envoie le message dans la réponse en cours sans l’arrêter.",
+    "id": "Penggunaan: /steer <pesan>. Mengirim pesan ke balasan yang sedang berjalan tanpa menghentikannya.",
+    "it": "Uso: /steer <messaggio>. Invia il messaggio nella risposta in corso senza interromperla.",
+    "ja": "使い方：/steer <メッセージ>。実行中の返信を止めずにメッセージを送ります。",
+    "ko": "사용법: /steer <메시지>. 진행 중인 응답을 멈추지 않고 메시지를 보냅니다.",
+    "pl": "Użycie: /steer <wiadomość>. Wysyła wiadomość do trwającej odpowiedzi bez jej zatrzymywania.",
+    "pt-BR": "Uso: /steer <mensagem>. Envia a mensagem para a resposta em andamento sem interrompê-la.",
+    "ru": "Использование: /steer <сообщение>. Отправляет сообщение в текущий ответ, не останавливая его.",
+    "tr": "Kullanım: /steer <mesaj>. Mesajı süren yanıtı durdurmadan ona gönderir.",
+    "zh-Hans": "用法：/steer <消息>。将消息发送到正在进行的回复中，不会停止它。",
+    "zh-Hant": "用法：/steer <訊息>。將訊息傳送到進行中的回覆，不會停止它。"
   },
   "Use Hermes default": {
     "de": "Hermes-Standard verwenden",

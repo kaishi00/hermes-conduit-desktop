@@ -134,6 +134,38 @@ export function suggestCommands(commands: SlashCommand[], typed: string, limit =
   return [...starts, ...alias, ...inside].slice(0, limit)
 }
 
+/** `/steer` and `/queue`, which Hermes' `slash.exec` refuses for an app's chat: the composer's own, for this one message. */
+const COMPOSER_COMMANDS = new Set(['steer', 's', 'queue', 'q'])
+
+/** Hermes' `/queue` management words, which Conduit can't run: it only adds to the queue. */
+const QUEUE_MANAGEMENT = new Set(['list', 'edit', 'rm', 'move', 'clear'])
+
+/** What a typed `/steer` or `/queue` sends, or the note it answers with instead (its usage, or that only a message can be queued). */
+export type ComposerSlash = { type: 'message'; text: string; mode: 'steer' | 'queue' } | { type: 'note'; text: string }
+
+/**
+ * A typed `/steer <message>` or `/queue <message>`, as the phone runs both: the message goes through the
+ * composer's own send with that one send's mode, never through slash-command execution (so `/queue /compact`
+ * queues those words rather than running them). `/queue add <message>` adds the message too; Hermes' queue
+ * management (`/queue list`, …) is not Conduit's, and says so. Null for every other command.
+ */
+export function composerSlash(name: string, arg: string): ComposerSlash | null {
+  if (!COMPOSER_COMMANDS.has(name)) return null
+  const steer = name === 'steer' || name === 's'
+  const typed = arg.trim()
+  const usage = steer
+    ? t('Usage: /steer <message>. Sends the message into the running reply without stopping it.')
+    : t('Usage: /queue <message>. Sends the message as the next turn once the running reply finishes.')
+  if (!typed) return { type: 'note', text: usage }
+  let message = typed
+  const word = /^\S+/.exec(typed)![0]
+  if (!steer && word.toLowerCase() === 'add') message = typed.slice(word.length).trim()
+  // `/queue list` alone is Hermes' queue management; `/queue list the files` is a message to queue.
+  else if (!steer && word.length === typed.length && QUEUE_MANAGEMENT.has(word.toLowerCase()))
+    return { type: 'note', text: t('Conduit can only add to the queue. Use /queue <message> to queue one.') }
+  return message ? { type: 'message', text: message, mode: steer ? 'steer' : 'queue' } : { type: 'note', text: usage }
+}
+
 /** What `slash.exec` or `command.dispatch` asked for. */
 export type SlashResult =
   | { type: 'output'; output: string }
