@@ -4,6 +4,7 @@ import { approvalView, clarifyQuestions, lockedAnswers, type ClarifyQuestion } f
 import { inputAnswer, inputPromptView, type InputPromptView } from '../state/inputPrompts'
 import { answeredOnHermesCard, lockAnswer } from '../state/lockAnswer'
 import { answering, markExpired, noteLocked, type ExpiredQuestion } from '../state/expiredQuestions'
+import { useScrollReach } from '../state/scrollReach'
 import { Icon } from './icons'
 import { t } from '@shared/i18n'
 
@@ -18,6 +19,9 @@ function ApprovalCard({ request, chatTitle }: { request: PendingRequest; chatTit
   const view = approvalView(request.params)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // A reason or a command taller than its box scrolls; a keyboard reaches it only while it does (issue 1746).
+  const reason = useScrollReach<HTMLParagraphElement>(t('Approval details'), view.description)
+  const command = useScrollReach<HTMLPreElement>(t('Command'), view.command)
 
   const answer = async (choice: string) => {
     setBusy(choice)
@@ -42,8 +46,14 @@ function ApprovalCard({ request, chatTitle }: { request: PendingRequest; chatTit
           {chatTitle ? <span className="ask-chat"> · {chatTitle}</span> : null}
         </span>
       </header>
-      <p className="ask-text ask-reason">{view.description}</p>
-      {view.command ? <pre className="ask-command">{view.command}</pre> : null}
+      <p className="ask-text ask-reason" ref={reason.ref} {...reason.reach}>
+        {view.description}
+      </p>
+      {view.command ? (
+        <pre className="ask-command" ref={command.ref} {...command.reach}>
+          {view.command}
+        </pre>
+      ) : null}
       <div className="ask-actions">
         {view.choices.map(c => (
           <button key={c.choice} className={`ask-btn ${c.tone}`} disabled={busy !== null} onClick={() => void answer(c.choice)}>

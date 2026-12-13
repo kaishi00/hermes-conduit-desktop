@@ -1979,6 +1979,21 @@
     "zh-Hans": "外观",
     "zh-Hant": "外觀"
   },
+  "Approval details": {
+    "de": "Details zur Freigabe",
+    "es": "Detalles de la aprobación",
+    "fr": "Détails de l’approbation",
+    "id": "Detail persetujuan",
+    "it": "Dettagli dell'approvazione",
+    "ja": "承認の詳細",
+    "ko": "승인 세부 정보",
+    "pl": "Szczegóły zatwierdzenia",
+    "pt-BR": "Detalhes da aprovação",
+    "ru": "Подробности разрешения",
+    "tr": "Onay ayrıntıları",
+    "zh-Hans": "批准详情",
+    "zh-Hant": "核准詳情"
+  },
   "Approval mode": {
     "de": "Freigabemodus",
     "es": "Modo de aprobación",

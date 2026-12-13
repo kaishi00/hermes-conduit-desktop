@@ -15,21 +15,34 @@ function blockFor(selector: string): string {
 // a hundred lines. The card keeps its line breaks and indents, and scrolls past a
 // few lines so Approve and Deny stay on it.
 describe('approval description line breaks', () => {
-  it('keeps the line breaks of an ask card’s text', () => {
+  it('keeps the line breaks of an ask card’s text, and breaks a long word rather than let it out', () => {
     expect(blockFor('.ask-text')).toMatch(/white-space\s*:\s*pre-wrap\b/)
+    expect(blockFor('.ask-text')).toMatch(/overflow-wrap\s*:\s*anywhere\b/)
   })
 
   it('scrolls a long approval reason on the chat’s and the room’s card', () => {
     expect(blockFor('.ask-reason')).toMatch(/max-height\s*:/)
     expect(blockFor('.ask-reason')).toMatch(/overflow\s*:\s*auto\b/)
-    expect(source('RequestCard.tsx')).toContain('className="ask-text ask-reason">{view.description}')
-    expect(source('RoomView.tsx')).toContain('className="ask-text ask-reason">{approval.description}')
+    expect(source('RequestCard.tsx')).toContain('className="ask-text ask-reason"')
+    expect(source('RoomView.tsx')).toContain('className="ask-text ask-reason"')
   })
 
   it('keeps the line breaks of a workstream approval on the Work panel, and scrolls a long one', () => {
     const body = blockFor('.work-approval-text')
     expect(body).toMatch(/white-space\s*:\s*pre-wrap\b/)
+    expect(body).toMatch(/overflow-wrap\s*:\s*anywhere\b/)
     expect(body).toMatch(/max-height\s*:/)
-    expect(source('WorkPanel.tsx')).toContain('className="work-approval-text">{item.approval.description}')
+    expect(body).toMatch(/overflow\s*:\s*auto\b/)
+    expect(source('WorkPanel.tsx')).toContain('className="work-approval-text"')
+  })
+
+  // Issue 1746: the boxes that scroll are tab stops only while they overflow (state/scrollReach.ts).
+  it('hands each scrolling box to the keyboard reach hook', () => {
+    for (const file of ['RequestCard.tsx', 'RoomView.tsx', 'WorkPanel.tsx']) expect(source(file)).toContain('useScrollReach')
+    expect(source('RequestCard.tsx')).toMatch(/className="ask-command" ref=\{command\.ref\}/)
+    expect(source('RoomView.tsx')).toMatch(/className="ask-command" ref=\{command\.ref\}/)
+    expect(source('WorkPanel.tsx')).toMatch(/className="work-approval-text" ref=\{approvalText\.ref\}/)
+    expect(source('RequestCard.tsx')).toMatch(/className="ask-text ask-reason" ref=\{reason\.ref\}/)
+    expect(source('RoomView.tsx')).toMatch(/className="ask-text ask-reason" ref=\{reason\.ref\}/)
   })
 })

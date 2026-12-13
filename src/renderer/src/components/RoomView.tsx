@@ -42,6 +42,7 @@ import { BytesViewer } from "./FileViewer";
 import { t } from "@shared/i18n";
 import { JumpToLatest } from "./JumpToLatest"
 import { atEnd, keepEndInView } from "../state/scrollEnd";
+import { useScrollReach } from "../state/scrollReach";
 import { keepPlaceOnScale } from "../state/chatScale";
 import { Spinner } from "./Spinner";
 
@@ -107,6 +108,9 @@ function RoomApprovalCard({
 }) {
   const sending = answer?.state === "sending" || answer?.state === "sent";
   const failure = answer?.state === "failed" ? answer.message : null;
+  // A reason or a command taller than its box scrolls; a keyboard reaches it only while it does (issue 1746).
+  const reason = useScrollReach<HTMLParagraphElement>(t("Approval details"), approval.description);
+  const command = useScrollReach<HTMLPreElement>(t("Command"), approval.command);
   return (
     <section className="ask room-approval" aria-label={t("Approval needed")}>
       <header className="ask-head">
@@ -119,8 +123,16 @@ function RoomApprovalCard({
         </span>
         {sending ? <Spinner /> : null}
       </header>
-      {approval.description ? <p className="ask-text ask-reason">{approval.description}</p> : null}
-      {approval.command ? <pre className="ask-command">{approval.command}</pre> : null}
+      {approval.description ? (
+        <p className="ask-text ask-reason" ref={reason.ref} {...reason.reach}>
+          {approval.description}
+        </p>
+      ) : null}
+      {approval.command ? (
+        <pre className="ask-command" ref={command.ref} {...command.reach}>
+          {approval.command}
+        </pre>
+      ) : null}
       <div className="ask-actions">
         <button
           className="ask-btn primary"
