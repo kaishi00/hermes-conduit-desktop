@@ -115,12 +115,35 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
   const restartRequest = (method: 'GET' | 'POST', path: string) => http(method, path, method === 'POST' ? {} : undefined, 30_000)
   /** The load whose catalog answer was drawn, so a kept one read later never covers it. */
   const catalogAnswered = useRef(0)
+  /**
+   * The catalog read still out, shared by the loads that want one: the route can hang for a long
+   * time, and every change and settle read would otherwise start another read of the same ~10 MB
+   * answer (desktop#1696). The answer goes to whichever load is current when it lands.
+   */
+  const catalogOut = useRef<Promise<unknown> | null>(null)
+
+  /**
+   * The catalog's answer: the one still out if there is one, else a read started now. Two loads in
+   * a row therefore share a single read instead of stacking a second one on a hanging route.
+   */
+  const catalogAnswer = useCallback(() => {
+    const out = catalogOut.current
+    if (out) return out
+    const read = readCatalog((method, path, body, timeout) => http(method, path, body, timeout))
+    catalogOut.current = read
+    const done = () => {
+      if (catalogOut.current === read) catalogOut.current = null
+    }
+    void read.then(done, done)
+    return read
+  }, [http])
 
   /**
    * The bot's own plugins: the dashboard's list, and the gateway's, which names each one's catalog
    * entry and carries its settings. `withCatalog` reads the catalog too: a change to one bot's
-   * plugins leaves the catalog as it is, since what each bot has comes from these two. Right after a
-   * change only the gateway's list is read: the dashboard's still holds the old answer (HUB_CACHE_MS).
+   * plugins leaves the catalog as it is while one is drawn, since what each bot has comes from
+   * these two. Right after a change only the gateway's list is read: the dashboard's still holds
+   * the old answer (HUB_CACHE_MS).
    */
   const load = useCallback(async (withCatalog = true, withHub = true) => {
     // Another profile's answer landing late is dropped, not drawn under this one.
@@ -148,7 +171,7 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
         if (current()) setError(`${t("Couldn't load agent plugins")} ${message(reason)}`)
       }
     )
-    const catalogRead = !withCatalog ? Promise.resolve() : readCatalog((method, path, body, timeout) => http(method, path, body, timeout)).then(
+    const catalogRead = !withCatalog ? Promise.resolve() : catalogAnswer().then(
       value => {
         // A read a newer load replaced says nothing: it would draw over the newer one's answer.
         if (!current()) return
@@ -175,7 +198,7 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
       }
     )
     await Promise.allSettled([hubRead, catalogRead, manageRead])
-  }, [profile, http, rpc])
+  }, [profile, http, rpc, catalogAnswer])
 
   // The load of the profile on screen now: a change that settles after a profile switch reloads that one.
   const latestLoad = useRef(load)
@@ -226,10 +249,11 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
   }, [])
 
   /**
-   * The bot's lists read again after a change, and the catalog too while none has been drawn: a
-   * change that lands while the first catalog read is out replaces that load, and its answer with it.
+   * The bot's lists read again after a change, and the catalog too until one answer has been drawn:
+   * a kept catalog can be drawn while Hermes' read is still out, and a change then replaces that
+   * load, so the catalog is asked again and takes the read still out rather than the kept one.
    */
-  const reload = (withHub = true) => latestLoad.current(!catalogShown.current, withHub)
+  const reload = (withHub = true) => latestLoad.current(!catalogShown.current || catalogAnswered.current === 0, withHub)
 
   /** Whether the bot a change was started on is still the one on screen: its outcome is drawn only there. */
   const stillOn = (asked: string) => shownProfile.current === asked
