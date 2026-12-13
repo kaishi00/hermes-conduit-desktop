@@ -75,6 +75,12 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
   const [error, setError] = useState<string | null>(null)
   const [catalogFailed, setCatalogFailed] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
+  /**
+   * The plugin whose confirm dialog is up. A dialog has no focus trap, so behind its backdrop Save
+   * Settings is still a Tab stop: held from the click, a removal can't be overtaken by a save it
+   * would leave writing to a plugin that's gone (issue 1768).
+   */
+  const [askOn, setAskOn] = useState<string | null>(null)
   const [open, setOpen] = useState<string | null>(null)
   const [restart, setRestart] = useState(false)
   const [note, setNote] = useState<string | null>(null)
@@ -217,6 +223,7 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
     setManage(null)
     setNote(null)
     setBusy(null)
+    setAskOn(null)
     setOpen(null)
     const asked = generation.current + 1
     void load()
@@ -318,7 +325,16 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
 
   const remove = async (plugin: InstalledPlugin) => {
     const asked = profile
-    if (!(await confirm(t('Remove {name}?', { name: plugin.name }), { confirm: t('Remove'), destructive: true })) || !stillOn(asked)) return
+    // Held from the click, not from the removal: the confirm has no focus trap, so Save Settings
+    // behind it is still reachable by Tab, and a save landing after the removal would write to a
+    // plugin that's gone. Cleared on cancel here, and on a bot switch by the effect above.
+    setAskOn(plugin.name)
+    const confirmed = await confirm(t('Remove {name}?', { name: plugin.name }), { confirm: t('Remove'), destructive: true })
+    if (!confirmed || !stillOn(asked)) {
+      if (stillOn(asked)) setAskOn(null)
+      return
+    }
+    // `act` takes the busy lock before the dialog's is let go, so the row is never held by neither.
     void act(plugin.name, async shown => {
       await managePlugins(rpc, profile, 'remove', { name: plugin.folder })
       // Gone from the list at once: the dashboard's own list still holds it for a few seconds. Not
@@ -326,6 +342,7 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
       if (shown()) setInstalled(list => list && list.filter(p => p.name !== plugin.name))
       setRestart(true)
     })
+    setAskOn(null)
   }
 
   const install = async (entry: CatalogPlugin) => {
@@ -428,17 +445,19 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
                   {entry ? <CatalogFacts entry={entry} /> : null}
                   {(() => {
                     const row = settingsRow(manage, plugin.name, plugin.folder)
+                    // A change of this plugin in flight, or its confirm dialog up: both shut the row.
+                    const held = busy === plugin.name || askOn === plugin.name
                     const actions =
                       plugin.canUpdate || plugin.canRemove
                         ? (saving: boolean) => (
                             <span className="plugin-manage-actions">
                               {plugin.canUpdate ? (
-                                <button className="secondary" disabled={saving || busy === plugin.name} onClick={() => void update(plugin)}>
+                                <button className="secondary" disabled={saving || held} onClick={() => void update(plugin)}>
                                   {busy === plugin.name ? t('Working…') : t('Update')}
                                 </button>
                               ) : null}
                               {plugin.canRemove ? (
-                                <button className="secondary danger" disabled={saving || busy === plugin.name} onClick={() => remove(plugin)}>
+                                <button className="secondary danger" disabled={saving || held} onClick={() => remove(plugin)}>
                                   {t('Remove')}
                                 </button>
                               ) : null}
@@ -455,7 +474,7 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
                         profile={profile}
                         onSaved={() => void reload(false)}
                         actions={actions}
-                        locked={busy === plugin.name}
+                        locked={held}
                       />
                     ) : actions ? (
                       <PluginActionsRow>{actions(false)}</PluginActionsRow>
