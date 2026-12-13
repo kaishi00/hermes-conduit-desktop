@@ -72,6 +72,7 @@ import type { Attachment } from './text'
 import { mcpReloadFailure, reloadAsked, reloadMcp, reloadSkills } from './reload'
 import { undoChat, undoCount, undoTarget } from './undo'
 import { catalogChanged } from './useCommands'
+import { applyQueuePlan } from './queueSlash'
 import { composerSlash, helpText, parseSlashCommand, parseSlashResult, wantsDispatch, type SlashCommand, type SlashResult } from './slash'
 import { t } from '../../../shared/i18n'
 import { lostRows, queueFrom, refusalMeansSettled, resendWords, type QueuedPrompt } from './chatQueue'
@@ -1655,6 +1656,12 @@ export function useChat(storedId: string | null, profile: string | undefined, se
         output(composer.text)
         return { kind: 'done', created: null }
       }
+      // `/queue`, `/queue list`, `rm N`, `edit N …`, `clear`, `move`: on the chat's queue, as the dock's own verbs (queueSlash.ts).
+      if (composer?.type === 'queue') {
+        const verbs = queueVerbsRef.current
+        output(await applyQueuePlan(composer.plan, { rows: queueRef.current, cancel: verbs.cancel, edit: verbs.edit }))
+        return { kind: 'done', created: null }
+      }
       let sid = liveId.current
       let created: string | null = null
       const done: CommandOutcome = { kind: 'done', created: null }
@@ -2045,6 +2052,10 @@ export function useChat(storedId: string | null, profile: string | undefined, se
     },
     [queueVerb]
   )
+
+  /** The dock's Remove from queue and Edit, for a typed `/queue rm` and `/queue edit` (the command runs above them). */
+  const queueVerbsRef = useRef({ cancel: cancelQueued, edit: editQueued })
+  queueVerbsRef.current = { cancel: cancelQueued, edit: editQueued }
 
   /** Send now: into the running turn, as a steer; it never also runs as its own. */
   const sendQueuedNow = useCallback(

@@ -176,19 +176,16 @@ describe('a typed /queue or /steer (desktop issue 1694)', () => {
     expect(composerSlash('queue', 'list the files')).toEqual({ type: 'message', text: 'list the files', mode: 'queue' })
   })
 
-  it('answers with its usage when it has no message, and says what it can’t do', () => {
-    const empty = composerSlash('queue', '  ')
-    expect(empty?.type).toBe('note')
-    expect(empty?.type === 'note' ? empty.text : '').toContain('Usage: /queue <message>')
+  it('answers with its usage when it has no message, and runs Hermes’ queue words on the queue', () => {
     const emptySteer = composerSlash('steer', '')
     expect(emptySteer?.type === 'note' ? emptySteer.text : '').toContain('Usage: /steer <message>')
-    expect(composerSlash('queue', 'add ')).toEqual(empty)
-    // Hermes' queue management is not Conduit's: it only adds a message.
-    for (const word of ['list', 'edit', 'rm', 'move', 'clear']) {
-      const answer = composerSlash('queue', word)
-      expect(answer?.type).toBe('note')
-      expect(answer?.type === 'note' ? answer.text : '').toContain('Conduit can only add to the queue')
-    }
+    const add = composerSlash('queue', 'add ')
+    expect(add?.type === 'queue' && add.plan.kind === 'usage' ? add.plan.text : '').toContain('Usage: /queue <message>')
+    // A bare `/queue` lists the queue, as Hermes' own clients do.
+    expect(composerSlash('queue', '  ')).toEqual({ type: 'queue', plan: { kind: 'list' } })
+    expect(composerSlash('q', 'list')).toEqual({ type: 'queue', plan: { kind: 'list' } })
+    expect(composerSlash('queue', 'rm 2')).toEqual({ type: 'queue', plan: { kind: 'remove', index: 2 } })
+    expect(composerSlash('queue', 'clear')).toEqual({ type: 'queue', plan: { kind: 'clear' } })
     expect(composerSlash('queue', 'Clear the backlog')).toEqual({ type: 'message', text: 'Clear the backlog', mode: 'queue' })
   })
 

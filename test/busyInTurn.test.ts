@@ -213,8 +213,58 @@ describe('a typed /queue or /steer (desktop issue 1694)', () => {
     expect(sent('prompt.submit')).toEqual([])
     expect(sent('session.redirect')).toEqual([])
     const notes = hook.result().transcript.items.filter(i => i.kind === 'output').map(i => (i.kind === 'output' ? i.text : ''))
-    expect(notes.some(text => text.includes('Usage: /queue <message>'))).toBe(true)
-    expect(notes.some(text => text.includes('Conduit can only add to the queue'))).toBe(true)
+    expect(notes.some(text => text.startsWith('Nothing is queued.') && text.includes('Usage: /queue <message> | /queue list'))).toBe(true)
+  })
+
+  it('lists, edits, removes and clears the chat’s queue with Hermes’ words, through the dock’s own verbs', async () => {
+    const pending = [
+      { admission_id: 'adm-1', input_id: 'i1', text: 'first one', status: 'queued', sequence: 1, controls: ['steer', 'replace'] },
+      { admission_id: 'adm-2', input_id: 'i2', text: 'second one', status: 'queued', sequence: 2, controls: ['steer', 'replace'] },
+      { admission_id: 'adm-3', input_id: 'i3', text: 'third one', status: 'queued', sequence: 3, controls: ['steer'] }
+    ]
+    answers['session.resume'] = (params: Record<string, unknown>) =>
+      params.omit_messages
+        ? { ok: true, result: { session_id: String(params.session_id), running, execution_generation: 7 } }
+        : { ok: true, result: { session_id: 'live-a', stored_session_id: 'a', messages: [], pending } }
+    answers['prompt.replace_queued'] = { ok: true, result: { admission_id: 'adm-4' } }
+    answers['prompt.cancel'] = { ok: true, result: { status: 'terminal' } }
+    const hook = await runningChat()
+    const notes = () => hook.result().transcript.items.filter(i => i.kind === 'output').map(i => (i.kind === 'output' ? i.text : ''))
+    await act(async () => {
+      await hook.result().command('/queue')
+    })
+    expect(notes().at(-1)).toBe('Queued (3):\n1. first one\n2. second one\n3. third one')
+    await act(async () => {
+      await hook.result().command('/queue edit 1 the first, reworded')
+    })
+    expect(sent('prompt.replace_queued')[0]?.params).toMatchObject({ session_id: 'live-a', admission_id: 'adm-1', text: 'the first, reworded' })
+    expect(notes().at(-1)).toContain('Updated queue item 1')
+    // Hermes serves no Edit for this one: said, nothing sent.
+    await act(async () => {
+      await hook.result().command('/q edit 2 other words')
+    })
+    expect(sent('prompt.replace_queued')).toHaveLength(1)
+    expect(notes().at(-1)).toContain('can’t edit queue item 2')
+    await act(async () => {
+      await hook.result().command('/queue move 1 2')
+    })
+    expect(notes().at(-1)).toContain('can’t be moved')
+    await act(async () => {
+      await hook.result().command('/queue rm 9')
+    })
+    expect(notes().at(-1)).toBe('Queue item 9 not found. Messages waiting: 2')
+    await act(async () => {
+      await hook.result().command('/queue rm 1')
+    })
+    expect(sent('prompt.cancel').map(c => c.params.admission_id)).toEqual(['adm-2'])
+    expect(notes().at(-1)).toBe('Removed queue item 1: second one')
+    await act(async () => {
+      await hook.result().command('/queue clear')
+    })
+    expect(sent('prompt.cancel').map(c => c.params.admission_id)).toEqual(['adm-2', 'adm-3'])
+    expect(notes().at(-1)).toBe('Removed from the queue: 1')
+    expect(sent('prompt.submit')).toEqual([])
+    expect(sent('slash.exec')).toEqual([])
   })
 
   it('draws its note in a draft chat without making a session for it', async () => {

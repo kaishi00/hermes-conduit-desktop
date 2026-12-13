@@ -8,6 +8,7 @@
  * `slash.exec` refuses them (compress.ts, reload.ts).
  */
 import { t } from '../../../shared/i18n'
+import { planQueueSlash, type QueuePlan } from './queueSlash'
 
 /** `/` at the start, a bare name, then whitespace or the end: `/usr/local` and `run /x` are words. */
 const SLASH_COMMAND = /^\/[^\s/]*(?:\s|$)/
@@ -141,33 +142,29 @@ export function suggestCommands(commands: SlashCommand[], typed: string, limit =
  */
 const COMPOSER_COMMANDS = new Set(['steer', 's', 'queue', 'q'])
 
-/** Hermes' `/queue` management words, which Conduit can't run: it only adds to the queue. */
-const QUEUE_MANAGEMENT = new Set(['list', 'edit', 'rm', 'move', 'clear'])
-
-/** What a typed `/steer` or `/queue` sends, or the note it answers with instead (its usage, or that only a message can be queued). */
-export type ComposerSlash = { type: 'message'; text: string; mode: 'steer' | 'queue' } | { type: 'note'; text: string }
+/** What a typed `/steer` or `/queue` sends, the queue command it runs (queueSlash.ts), or the note it answers with instead. */
+export type ComposerSlash =
+  | { type: 'message'; text: string; mode: 'steer' | 'queue' }
+  | { type: 'note'; text: string }
+  | { type: 'queue'; plan: Exclude<QueuePlan, { kind: 'enqueue' }> }
 
 /**
  * A typed `/steer <message>` or `/queue <message>`, as the phone runs both: the message goes through the
  * composer's own send with that one send's mode, never through slash-command execution (so `/queue /compact`
- * queues those words rather than running them). `/queue add <message>` adds the message too; Hermes' queue
- * management (`/queue list`, …) is not Conduit's, and says so. Null for every other command.
+ * queues those words rather than running them). `/queue add <message>` adds the message too, and Hermes'
+ * management words (`/queue`, `/queue list`, `rm N`, `edit N …`, `clear`, `move`) run on the chat's queue
+ * (queueSlash.ts). Null for every other command.
  */
 export function composerSlash(name: string, arg: string): ComposerSlash | null {
   if (!COMPOSER_COMMANDS.has(name)) return null
-  const steer = name === 'steer' || name === 's'
+  if (name === 'queue' || name === 'q') {
+    const plan = planQueueSlash(arg)
+    return plan.kind === 'enqueue' ? { type: 'message', text: plan.text, mode: 'queue' } : { type: 'queue', plan }
+  }
   const typed = arg.trim()
-  const usage = steer
-    ? t('Usage: /steer <message>. Sends the message into the running reply without stopping it.')
-    : t('Usage: /queue <message>. Sends the message as the next turn once the running reply finishes.')
-  if (!typed) return { type: 'note', text: usage }
-  let message = typed
-  const word = /^\S+/.exec(typed)![0]
-  if (!steer && word.toLowerCase() === 'add') message = typed.slice(word.length).trim()
-  // `/queue list` alone is Hermes' queue management; `/queue list the files` is a message to queue.
-  else if (!steer && word.length === typed.length && QUEUE_MANAGEMENT.has(word.toLowerCase()))
-    return { type: 'note', text: t('Conduit can only add to the queue. Use /queue <message> to queue one.') }
-  return message ? { type: 'message', text: message, mode: steer ? 'steer' : 'queue' } : { type: 'note', text: usage }
+  return typed
+    ? { type: 'message', text: typed, mode: 'steer' }
+    : { type: 'note', text: t('Usage: /steer <message>. Sends the message into the running reply without stopping it.') }
 }
 
 /** What `slash.exec` or `command.dispatch` asked for. */
