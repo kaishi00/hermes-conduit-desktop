@@ -76,11 +76,13 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
   const [catalogFailed, setCatalogFailed] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
   /**
-   * The plugin whose confirm dialog is up. A dialog has no focus trap, so behind its backdrop Save
-   * Settings is still a Tab stop: held from the click, a removal can't be overtaken by a save it
-   * would leave writing to a plugin that's gone (issue 1768).
+   * The confirm dialog this instance has up for a plugin, if any. A dialog has no focus trap, so
+   * behind its backdrop Save Settings is still a Tab stop: held from the click, a removal can't be
+   * overtaken by a save it would leave writing to a plugin that's gone (issue 1768). It is the
+   * dialog's own entry, not its name: a second Remove drops the first dialog (`confirm` aborts the
+   * older ask), and only the hold that dialog took may be let go with it.
    */
-  const [askOn, setAskOn] = useState<string | null>(null)
+  const [askOn, setAskOn] = useState<{ name: string } | null>(null)
   const [open, setOpen] = useState<string | null>(null)
   const [restart, setRestart] = useState(false)
   const [note, setNote] = useState<string | null>(null)
@@ -328,10 +330,13 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
     // Held from the click, not from the removal: the confirm has no focus trap, so Save Settings
     // behind it is still reachable by Tab, and a save landing after the removal would write to a
     // plugin that's gone. Cleared on cancel here, and on a bot switch by the effect above.
-    setAskOn(plugin.name)
+    const mine = { name: plugin.name }
+    setAskOn(mine)
     const confirmed = await confirm(t('Remove {name}?', { name: plugin.name }), { confirm: t('Remove'), destructive: true })
     if (!confirmed || !stillOn(asked)) {
-      if (stillOn(asked)) setAskOn(null)
+      // Only this dialog's hold is let go. A second Remove opened while it was up dropped this
+      // dialog and owns the lock now; taking it away would leave that dialog's Save reachable.
+      if (stillOn(asked)) setAskOn(current => (current === mine ? null : current))
       return
     }
     // `act` takes the busy lock before the dialog's is let go, so the row is never held by neither.
@@ -342,7 +347,7 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
       if (shown()) setInstalled(list => list && list.filter(p => p.name !== plugin.name))
       setRestart(true)
     })
-    setAskOn(null)
+    setAskOn(current => (current === mine ? null : current))
   }
 
   const install = async (entry: CatalogPlugin) => {
@@ -446,7 +451,7 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
                   {(() => {
                     const row = settingsRow(manage, plugin.name, plugin.folder)
                     // A change of this plugin in flight, or its confirm dialog up: both shut the row.
-                    const held = busy === plugin.name || askOn === plugin.name
+                    const held = busy === plugin.name || askOn?.name === plugin.name
                     const actions =
                       plugin.canUpdate || plugin.canRemove
                         ? (saving: boolean) => (
@@ -457,7 +462,7 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
                                 </button>
                               ) : null}
                               {plugin.canRemove ? (
-                                <button className="secondary danger" disabled={saving || held} onClick={() => remove(plugin)}>
+                                <button className="secondary danger" disabled={saving || held} onClick={() => void remove(plugin)}>
                                   {t('Remove')}
                                 </button>
                               ) : null}
