@@ -24,6 +24,7 @@ import {
   folderNames,
   maskedToken,
   mergedReports,
+  rereadReports,
   parseFeedAnswer,
   parseReportAnswer,
   parseFeeds,
@@ -41,7 +42,8 @@ import {
   type FeedSeverity,
   type FeedStore,
   type FeedSummary,
-  type ReportRow
+  type ReportRow,
+  type ReportsAnswer
 } from '../state/feeds'
 import { hostName } from '../state/hostNames'
 import { relativeTime } from '../state/pulseLook'
@@ -235,6 +237,11 @@ export function FeedReports({ feeds, scope, onAsk, onSettings }: ReportsProps) {
   const [opened, setOpened] = useState<ReportRow | null>(null)
   const [loadingMore, setLoadingMore] = useState(false)
   const run = useRef(0)
+  // The rows and cursors as last rendered, for a read that answers later.
+  const loadedNow = useRef(loaded)
+  loadedNow.current = loaded
+  const cursorsNow = useRef(cursors)
+  cursorsNow.current = cursors
   const feedRow = scope.kind === 'feed' ? scope.row : null
   const all = !feedRow
   const unread = all || unreadOnly
@@ -268,31 +275,43 @@ export function FeedReports({ feeds, scope, onAsk, onSettings }: ReportsProps) {
     [scopeKey, unread, severity]
   )
 
+  // Which read the rows on screen answer (the scope and its filters): a store whose read fails keeps its rows only
+  // for the same read, never another filter's.
+  const shownFor = useRef('')
   const load = useCallback(async () => {
     const mine = ++run.current
+    const query = `${scopeKey}\u0000${unread}\u0000${severity ?? ''}`
     setPhase(current => (current === 'loaded' ? current : 'loading'))
     let failure: string | null = null
-    const nextCursors = new Map<string, string>()
-    const pages = await Promise.all(
-      sources.map(async store => {
+    const answers: ReportsAnswer[] = await Promise.all(
+      sources.map(async (store): Promise<ReportsAnswer> => {
         try {
           const page = await readPage(store, null)
-          if (page.next) nextCursors.set(feedStoreKey(store), page.next)
-          return { store, reports: page.reports }
+          return { store, reports: page.reports, next: page.next }
         } catch (error) {
           failure ??= feedFailure(error)
-          return { store, reports: [] }
+          return { store, failed: true }
         }
       })
     )
     if (mine !== run.current) return
-    setReports(mergedReports(pages))
-    setCursors(nextCursors)
-    setPhase(failure && pages.every(page => page.reports.length === 0) ? { failed: failure } : 'loaded')
+    const same = shownFor.current === query
+    shownFor.current = query
+    // Read from the latest rows and cursors (a page Load More added meanwhile included), set together.
+    const next = rereadReports(same ? loadedNow.current : [], same ? cursorsNow.current : new Map(), answers)
+    setReports(next.rows)
+    setCursors(next.cursors)
+    if (failure && next.rows.length === 0) setPhase({ failed: failure })
+    else {
+      setPhase('loaded')
+      // Some store couldn't be read: its rows stay as they were, and the user hears why they didn't update.
+      if (failure) void tell(failure)
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sourcesKey, readPage])
 
   useEffect(() => {
+    shownFor.current = ''
     setOpened(null)
     setReports([])
     setCursors(new Map())

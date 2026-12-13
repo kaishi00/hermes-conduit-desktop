@@ -19,6 +19,7 @@ import {
   feedStoreKey,
   reportLinkOpens,
   reportPrompt,
+  rereadReports,
   shownReports,
   storesToPage,
   type FeedListener,
@@ -213,6 +214,36 @@ describe('Feeds of several stores', () => {
     expect(shownReports(rows, both).map(r => r.report.at)).toEqual([90, 80, 50])
     // None has more: every report shows.
     expect(shownReports(rows, new Map()).map(r => r.report.at)).toEqual([90, 80, 50, 10])
+  })
+
+  it('keeps a store’s rows and cursor when its read fails as the list is read again (desktop#1692)', () => {
+    const report = (id: string, at: number) => parseReport({ id, feed: 'f_000000000001', title: id, at })!
+    const shown = mergedReports([
+      { store: here, reports: [report('r_0000000000000009', 90), report('r_0000000000000007', 70)] },
+      { store: far, reports: [report('r_0000000000000008', 80)] }
+    ])
+    const cursors = new Map([[feedStoreKey(here), '70:r_7'], [feedStoreKey(far), '80:r_8']])
+    // A new report on here; far's read fails: far's 80 and its cursor stay.
+    const again = rereadReports(shown, cursors, [
+      { store: here, reports: [report('r_0000000000000011', 110), report('r_0000000000000009', 90), report('r_0000000000000007', 70)], next: '70:r_7' },
+      { store: far, failed: true }
+    ])
+    expect(again.rows.map(r => r.report.at)).toEqual([110, 90, 80, 70])
+    expect(again.cursors).toEqual(new Map([[feedStoreKey(here), '70:r_7'], [feedStoreKey(far), '80:r_8']]))
+    // Far still pages from where it was: its oldest (80) is the floor, so its page comes next.
+    expect(storesToPage(again.rows, again.cursors)).toEqual([feedStoreKey(far)])
+    // Read fine: each store takes its answer, a store without a next page has no cursor.
+    const fine = rereadReports(shown, cursors, [
+      { store: here, reports: [report('r_0000000000000009', 90)], next: null },
+      { store: far, reports: [report('r_0000000000000008', 80)], next: null }
+    ])
+    expect(fine.rows.map(r => r.report.at)).toEqual([90, 80])
+    expect(fine.cursors.size).toBe(0)
+    // A store the list no longer reads goes; a failed store with nothing shown keeps nothing.
+    const gone = rereadReports(shown, cursors, [{ store: far, failed: true }])
+    expect(gone.rows.map(r => r.report.at)).toEqual([80])
+    expect(gone.cursors).toEqual(new Map([[feedStoreKey(far), '80:r_8']]))
+    expect(rereadReports([], new Map(), [{ store: far, failed: true }])).toEqual({ rows: [], cursors: new Map() })
   })
 
   it('opens a report body’s web links only', () => {

@@ -318,6 +318,37 @@ export function mergedReports(pages: readonly { store: FeedStore; reports: reado
   return rows.sort((a, b) => b.report.at - a.report.at || a.key.localeCompare(b.key))
 }
 
+/** One store's answer when the list is read again: its first page, or a read that failed. */
+export type ReportsAnswer =
+  | { store: FeedStore; reports: readonly FeedReport[]; next: string | null }
+  | { store: FeedStore; failed: true }
+
+/**
+ * The list read again: each store that answered takes its first page and cursor, and one whose read failed
+ * keeps the rows and cursor it had (desktop#1692), as the feeds list keeps a store it can't read. A store the
+ * list no longer reads goes.
+ */
+export function rereadReports(
+  current: readonly ReportRow[],
+  cursors: ReadonlyMap<string, string>,
+  answers: readonly ReportsAnswer[]
+): { rows: ReportRow[]; cursors: Map<string, string> } {
+  const pages: { store: FeedStore; reports: readonly FeedReport[] }[] = []
+  const next = new Map<string, string>()
+  for (const answer of answers) {
+    const key = feedStoreKey(answer.store)
+    if ('failed' in answer) {
+      pages.push({ store: answer.store, reports: current.filter(row => feedStoreKey(row.store) === key).map(row => row.report) })
+      const kept = cursors.get(key)
+      if (kept) next.set(key, kept)
+    } else {
+      pages.push({ store: answer.store, reports: answer.reports })
+      if (answer.next) next.set(key, answer.next)
+    }
+  }
+  return { rows: mergedReports(pages), cursors: next }
+}
+
 /**
  * What a list read a page at a time per store shows, newest first: a store
  * with more pages (a cursor) hides nothing older than its oldest report
