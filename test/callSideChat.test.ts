@@ -2,9 +2,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const http = vi.fn()
-vi.mock('../src/renderer/src/gateway', () => ({
-  gateway: { http: (...args: unknown[]) => http(...args) }
-}))
+vi.mock('../src/renderer/src/gateway', () => {
+  class GatewayError extends Error {
+    constructor(message: string, readonly code?: number) {
+      super(message)
+    }
+  }
+  return { gateway: { http: (...args: unknown[]) => http(...args) }, GatewayError }
+})
 
 import { callWantsSideChat, CONTINUE_WINDOW_MS, continuingSideChat, homeLines, isLongChat, rememberedSideChat, rememberSideChat, RESUME_SIDE_CHAT_CAPABILITY, sideChatContextBlock, sideChatWords, SIDE_CHAT_CAPABILITY } from '../src/renderer/src/state/callSideChat'
 import { saveBody } from '../src/renderer/src/state/voiceSave'
@@ -135,5 +140,9 @@ describe('the last call\'s side chat (Eric, 2026-12-13)', () => {
     http.mockRejectedValueOnce(new Error('down'))
     expect(await continuingSideChat('default', 'home', 50)).toBe('side-1')
     expect(await continuingSideChat('default', 'nowhere', 50)).toBeNull()
+    // Hermes has no row for it: gone, so a new one.
+    const { GatewayError } = await import('../src/renderer/src/gateway')
+    http.mockRejectedValueOnce(new GatewayError('not found', 404))
+    expect(await continuingSideChat('default', 'home', 50)).toBeNull()
   })
 })

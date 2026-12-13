@@ -16,8 +16,15 @@ let long = true
 let later = false
 let answerLater: ((on: boolean) => void) | null = null
 const asked: (string | null | undefined)[] = []
+// The side chat the home's last call ran in, when a new call goes on there (`continuingSideChat`); none by default.
+let goOn: string | null = null
+const continuedFrom: string[] = []
 vi.mock('../src/renderer/src/state/callSideChat', async original => ({
   ...(await original<typeof import('../src/renderer/src/state/callSideChat')>()),
+  continuingSideChat: async (_profile: string | undefined, home: string) => {
+    continuedFrom.push(home)
+    return goOn
+  },
   callWantsSideChat: async (_profile: string | undefined, chatId: string | null | undefined) => {
     asked.push(chatId)
     if (!later) return long
@@ -180,6 +187,8 @@ afterEach(() => {
   holdSend = null
   sideRuns = false
   bridgeEmit = null
+  goOn = null
+  continuedFrom.length = 0
 })
 
 describe("a long chat's call runs its requests in a side chat (notifier issue 1247)", () => {
@@ -389,6 +398,36 @@ describe("a long chat's call runs its requests in a side chat (notifier issue 12
     expect(notices).toHaveLength(1)
     expect(homeSends).toEqual([])
     expect(sideSends.filter(text => text.includes('And that'))).toEqual([])
+    view.unmount()
+  })
+
+  it('goes on in the last call’s side chat within the hour: no home turns, and its leftovers follow it there', async () => {
+    localStorage.setItem('conduit.voiceMode', 'gpt')
+    localStorage.setItem(consentKey('gpt'), 'true')
+    const view = mount()
+    act(() => view.call().start())
+    await settle()
+    act(() => void drawn?.onSay('First'))
+    await settle()
+    expect(drawn?.sideChatId).toBe('side-1')
+    expect(localStorage.getItem('conduit.voice.callSideChats')).toContain('side-1')
+    pending.push('Then this', 'And that')
+    act(() => view.call().end())
+    await settle()
+    // Called again: the home's last side chat goes on (Eric, 2026-12-13).
+    goOn = 'side-1'
+    act(() => view.call().start())
+    await settle()
+    expect(continuedFrom).toContain('chat-1')
+    expect(notices).toEqual([])
+    expect(drawn?.requestChatId).toBe('side-1')
+    expect(drawn?.sideChatId).toBe('side-1')
+    const before = sideSends.length
+    act(() => void drawn?.onSay('Where were we'))
+    await settle()
+    const said = sideSends.slice(before).find(text => text.includes('Where were we'))
+    expect(said).toBeDefined()
+    expect(said).not.toContain('which is long, so its requests run here')
     view.unmount()
   })
 

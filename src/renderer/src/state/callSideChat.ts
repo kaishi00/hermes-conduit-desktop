@@ -7,7 +7,7 @@
  * recaps the call to it (`side_chat_id` on the save). The side chat is filed
  * under the home as one of the call's jobs. A short chat is joined as before.
  */
-import { gateway } from '../gateway'
+import { gateway, GatewayError } from '../gateway'
 import { parseSessionUsage, sessionUsagePath, type ContextWindow } from './context'
 import { STATUS_PATH, pluginStatus } from './plugin'
 import { dashboardProfilePath } from './dashboardProfile'
@@ -146,9 +146,15 @@ export function rememberedSideChat(profile: string | undefined, home: string, no
 export async function continuingSideChat(profile: string | undefined, home: string, wait = USAGE_WAIT_MS): Promise<string | null> {
   const side = rememberedSideChat(profile, home)
   if (!side) return null
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const gone = Symbol('gone')
   const usage = await Promise.race([
-    gateway.http('GET', sessionUsagePath(side, profile), undefined, wait).catch(() => null),
-    new Promise<null>(resolve => setTimeout(() => resolve(null), wait))
-  ])
+    gateway
+      .http('GET', sessionUsagePath(side, profile), undefined, wait)
+      // Hermes has no row for it (deleted elsewhere): a new side chat, not a dead one for the rest of the hour.
+      .catch((error: unknown) => (error instanceof GatewayError && error.code === 404 ? gone : null)),
+    new Promise<null>(resolve => (timer = setTimeout(() => resolve(null), wait)))
+  ]).finally(() => clearTimeout(timer))
+  if (usage === gone) return null
   return usage && parseSessionUsage(usage).compressions > 0 ? null : side
 }
