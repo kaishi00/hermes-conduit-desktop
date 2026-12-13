@@ -43,6 +43,8 @@ let refuseToggle = false
 let askGate: Promise<boolean> | null = null
 // The catalog held until the test lets it answer, and an update that asks for consent first.
 let catalogGate: Promise<void> | null = null
+/** The catalog's route failing, until the test lets it answer. */
+let catalogFails = false
 let updateAsksConsent = false
 
 const http = vi.fn(async (_method: string, path: string) => {
@@ -50,6 +52,7 @@ const http = vi.fn(async (_method: string, path: string) => {
   if (path.startsWith('/api/dashboard/plugins/hub')) return hub
   if (path === '/api/plugins/conduit_push/plugin-catalog') {
     if (catalogGate) await catalogGate
+    if (catalogFails) throw Object.assign(new Error('Bad Gateway'), { code: 502 })
     return catalogBody
   }
   throw Object.assign(new Error('Not Found'), { code: 404 })
@@ -122,6 +125,7 @@ beforeEach(() => {
   refuseToggle = false
   askGate = null
   catalogGate = null
+  catalogFails = false
   updateAsksConsent = false
   localStorage.clear()
 })
@@ -378,8 +382,9 @@ describe("A change's outcome across a bot switch", () => {
   it("doesn't stay on the kept catalog when a change lands before Hermes' read answers", async () => {
     hub = NAHIDA_SDK.hub
     listed = NAHIDA_SDK.listed
-    // What the tab kept last time it was open on this dashboard.
-    await largeKeeper(CATALOG_PATH)({ entries: [{ name: 'kept-only', title: 'Kept Only', tier: 'community' }] })
+    // What the tab kept last time it was open on this dashboard. The memory store's put is written
+    // by the time the keeper returns, so there's nothing to await.
+    largeKeeper(CATALOG_PATH)({ entries: [{ name: 'kept-only', title: 'Kept Only', tier: 'community' }] })
     let answer = () => undefined as void
     catalogGate = new Promise<void>(resolve => (answer = resolve))
     catalogBody = { entries: [{ name: 'fresh-only', title: 'Fresh Only', tier: 'community' }] }
@@ -400,6 +405,48 @@ describe("A change's outcome across a bot switch", () => {
       expect(drawn('Fresh Only')).toBe(true)
       // Taking the read still out, not a second one of the same ~10 MB answer.
       expect(reads.filter(p => p.includes('catalog')).length).toBe(1)
+    } finally {
+      view.unmount()
+    }
+  })
+
+  it("a switch that lands on the read still out takes its answer instead of reading again", async () => {
+    let answer = () => undefined as void
+    catalogGate = new Promise<void>(resolve => (answer = resolve))
+    const view = await mount('nahida')
+    try {
+      const catalogReads = () => reads.filter(p => p.includes('catalog')).length
+      expect(catalogReads()).toBe(1)
+      view.rerender('raiden')
+      await settle()
+      catalogGate = null
+      await act(async () => answer())
+      await settle()
+      await settle()
+      // The catalog is the same for every bot on this dashboard: one read serves both.
+      expect(catalogReads()).toBe(1)
+      expect(view.host.querySelectorAll('.cap-row-block').length).toBeGreaterThan(0)
+    } finally {
+      view.unmount()
+    }
+  })
+
+  it('a failed catalog read is read again on the next change, and its answer drawn', async () => {
+    hub = NAHIDA_SDK.hub
+    listed = NAHIDA_SDK.listed
+    catalogFails = true
+    const view = await mount('nahida')
+    try {
+      const catalogReads = () => reads.filter(p => p.includes('catalog')).length
+      expect(view.host.textContent?.toLowerCase()).toContain("couldn't load the catalog")
+      expect(catalogReads()).toBe(1)
+      // The failure is not kept as the answer: the next change reads the catalog again.
+      catalogFails = false
+      await act(async () => view.host.querySelector<HTMLInputElement>('input[role="switch"][aria-label="claude_sdk"]')!.click())
+      await settle()
+      await settle()
+      expect(catalogReads()).toBe(2)
+      expect([...view.host.querySelectorAll('.cap-row-block')].some(r => r.textContent?.includes('Plugin 0'))).toBe(true)
     } finally {
       view.unmount()
     }
