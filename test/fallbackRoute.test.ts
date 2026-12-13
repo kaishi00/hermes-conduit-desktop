@@ -27,7 +27,8 @@ describe('fallback route (hermes-conduit 4432)', () => {
 
   it("falls back to the usage's model on a gateway without session.info", async () => {
     const { rpc, calls } = rpcAnswering({ 'session.usage': { usage: { model: 'glm-5' } } })
-    expect(await readFallbackRoute(rpc, 's1')).toEqual({ model: 'glm-5' })
+    // The provider key rides along so the chat's merge clears the main one (desktop#1705).
+    expect(await readFallbackRoute(rpc, 's1')).toStrictEqual({ model: 'glm-5', provider: undefined })
     expect(calls).toEqual(['session.info', 'session.usage'])
   })
 
