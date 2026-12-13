@@ -37,12 +37,14 @@ describe('approval description line breaks', () => {
   })
 
   // Issue 1746: the boxes that scroll are tab stops only while they overflow (state/scrollReach.ts).
-  it('hands each scrolling box to the keyboard reach hook', () => {
+  it('hands each scrolling box to the keyboard reach hook, spread on the box', () => {
     for (const file of ['RequestCard.tsx', 'RoomView.tsx', 'WorkPanel.tsx']) expect(source(file)).toContain('useScrollReach')
-    expect(source('RequestCard.tsx')).toMatch(/className="ask-command" ref=\{command\.ref\}/)
-    expect(source('RoomView.tsx')).toMatch(/className="ask-command" ref=\{command\.ref\}/)
-    expect(source('WorkPanel.tsx')).toMatch(/className="work-approval-text" ref=\{approvalText\.ref\}/)
-    expect(source('RequestCard.tsx')).toMatch(/className="ask-text ask-reason" ref=\{reason\.ref\}/)
-    expect(source('RoomView.tsx')).toMatch(/className="ask-text ask-reason" ref=\{reason\.ref\}/)
+    // The spread is what puts the tab stop on the box: the ref alone carries nothing.
+    const spread = (start: string) => new RegExp(`className="${start}" ref=\\{\\w+\\.ref\\} \\{\\.\\.\\.\\w+\\.reach\\}`)
+    expect(source('RequestCard.tsx')).toMatch(spread('ask-text ask-reason'))
+    expect(source('RequestCard.tsx')).toMatch(spread('ask-command'))
+    expect(source('RoomView.tsx')).toMatch(spread('ask-text ask-reason'))
+    expect(source('RoomView.tsx')).toMatch(spread('ask-command'))
+    expect(source('WorkPanel.tsx')).toMatch(spread('work-approval-text'))
   })
 })
