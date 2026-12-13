@@ -20,6 +20,8 @@ import {
   reportLinkOpens,
   reportPrompt,
   rereadReports,
+  reportsReadKey,
+  reportsReadOutcome,
   shownReports,
   storesToPage,
   type FeedListener,
@@ -244,6 +246,16 @@ describe('Feeds of several stores', () => {
     expect(gone.rows.map(r => r.report.at)).toEqual([80])
     expect(gone.cursors).toEqual(new Map([[feedStoreKey(far), '80:r_8']]))
     expect(rereadReports([], new Map(), [{ store: far, failed: true }])).toEqual({ rows: [], cursors: new Map() })
+  })
+
+  it('keeps a failed store’s rows only for the same read, and says why in a line unless nothing is left (desktop#1692)', () => {
+    const key = reportsReadKey('all', true, null)
+    expect(reportsReadKey('all', true, null)).toBe(key)
+    for (const other of [reportsReadKey('all', true, 'critical'), reportsReadKey('all', false, null), reportsReadKey('feed-1', true, null)]) expect(other).not.toBe(key)
+    expect(reportsReadOutcome(3, null)).toEqual({ phase: 'loaded', stale: null })
+    expect(reportsReadOutcome(3, 'NAS is offline')).toEqual({ phase: 'loaded', stale: 'NAS is offline' })
+    expect(reportsReadOutcome(0, 'NAS is offline')).toEqual({ phase: { failed: 'NAS is offline' }, stale: null })
+    expect(reportsReadOutcome(0, null)).toEqual({ phase: 'loaded', stale: null })
   })
 
   it('opens a report body’s web links only', () => {

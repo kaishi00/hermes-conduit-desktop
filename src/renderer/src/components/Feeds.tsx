@@ -25,6 +25,8 @@ import {
   maskedToken,
   mergedReports,
   rereadReports,
+  reportsReadKey,
+  reportsReadOutcome,
   parseFeedAnswer,
   parseReportAnswer,
   parseFeeds,
@@ -283,7 +285,7 @@ export function FeedReports({ feeds, scope, onAsk, onSettings }: ReportsProps) {
   const shownFor = useRef('')
   const load = useCallback(async () => {
     const mine = ++run.current
-    const query = `${scopeKey}\u0000${unread}\u0000${severity ?? ''}`
+    const query = reportsReadKey(scopeKey, unread, severity)
     setPhase(current => (current === 'loaded' ? current : 'loading'))
     let failure: string | null = null
     const answers: ReportsAnswer[] = await Promise.all(
@@ -304,8 +306,9 @@ export function FeedReports({ feeds, scope, onAsk, onSettings }: ReportsProps) {
     const next = rereadReports(same ? loadedNow.current : [], same ? cursorsNow.current : new Map(), answers)
     setReports(next.rows)
     setCursors(next.cursors)
-    setPhase(failure && next.rows.length === 0 ? { failed: failure } : 'loaded')
-    setStale(next.rows.length > 0 ? failure : null)
+    const outcome = reportsReadOutcome(next.rows.length, failure)
+    setPhase(outcome.phase)
+    setStale(outcome.stale)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sourcesKey, readPage])
 
@@ -333,14 +336,17 @@ export function FeedReports({ feeds, scope, onAsk, onSettings }: ReportsProps) {
         if (!store || !before) continue
         const page = await readPage(store, before)
         if (mine !== run.current) return
-        setReports(current => mergedReports([
-          ...current.map(row => ({ store: row.store, reports: [row.report] })),
-          { store, reports: page.reports }
-        ]))
+        // Written through to the refs too, so a read again answering before the next render keeps this page.
+        setReports(current => {
+          const merged = mergedReports([...current.map(row => ({ store: row.store, reports: [row.report] })), { store, reports: page.reports }])
+          loadedNow.current = merged
+          return merged
+        })
         setCursors(current => {
           const changed = new Map(current)
           if (page.next) changed.set(key, page.next)
           else changed.delete(key)
+          cursorsNow.current = changed
           return changed
         })
       }

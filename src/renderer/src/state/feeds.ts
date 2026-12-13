@@ -349,6 +349,18 @@ export function rereadReports(
   return { rows: mergedReports(pages), cursors: next }
 }
 
+/** Which read a report list's rows answer: its scope and filters. A failed store keeps its rows only for the same one. */
+export const reportsReadKey = (scope: string, unread: boolean, severity: FeedSeverity | null) => `${scope}\u0000${unread ? 1 : 0}\u0000${severity ?? ''}`
+
+/**
+ * After a read: the failed page when nothing is left to show, else the list, with a line saying why some store's
+ * rows didn't update (desktop#1692). A line, not a dialog: the list reads again on every new report.
+ */
+export function reportsReadOutcome(shown: number, failure: string | null): { phase: 'loaded' | { failed: string }; stale: string | null } {
+  if (failure && shown === 0) return { phase: { failed: failure }, stale: null }
+  return { phase: 'loaded', stale: failure }
+}
+
 /**
  * What a list read a page at a time per store shows, newest first: a store
  * with more pages (a cursor) hides nothing older than its oldest report
