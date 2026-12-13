@@ -94,7 +94,11 @@ const str = (value: unknown) => (typeof value === 'string' ? value : '')
 export const GIT_BASH_NEEDED = 'Git for Windows is needed to run commands on this computer. Install it from https://git-scm.com/download/win, then restart Conduit.'
 export const BASH_NEEDED = 'Bash is needed to run commands on this computer. Install it, then restart Conduit.'
 const NOT_ALLOWED = 'Run on this computer is turned off for this bot in Conduit.'
-const NO_OWNER = 'This Hermes doesn’t say which bot is asking. Update Hermes to 1.0.3 or newer to run on this computer.'
+// Hermes words a refusal as "The user's computer did not allow this action (<message>)" and a 'no' as
+// "The user declined to let you … on their computer (<reason>)": both say where the fix is, so the bot
+// doesn't send the user to update the wrong app or to Hermes Desktop's settings (live test, 12-13).
+const NO_OWNER = 'Hermes on the server is too old to say which bot is asking. Update Hermes on the server to 1.0.3 or newer; Conduit for desktop needs no update.'
+export const OFF_REASON = 'Run on this computer is off for this bot in Conduit for desktop; the user turns it on in Conduit’s Settings, Browser page'
 
 /**
  * Judges every `device.*` request, for the dashboard (`host`) it came over
@@ -170,7 +174,7 @@ export class DeviceAuthority {
     if ('refused' in who) {
       // Off for this bot is a no Hermes words as "turned off", not an error.
       const refused = who.refused as { ok: false; code: number; message: string }
-      return refused.message === NOT_ALLOWED ? { ok: true, result: { denied: true, reason: 'off' } } : refused
+      return refused.message === NOT_ALLOWED ? { ok: true, result: { denied: true, reason: OFF_REASON } } : refused
     }
     const sessionId = str(params.session_id)
     const key = `${who.key}\n${sessionId}`
@@ -189,7 +193,7 @@ export class DeviceAuthority {
       if (gone) return { ok: true, result: { denied: true, reason: 'no answer' } }
     }
     // Answered while it waited: a chat that was let in, or a bot that was unticked.
-    if (!this.allowed(host, who.profile)) return { ok: true, result: { denied: true, reason: 'off' } }
+    if (!this.allowed(host, who.profile)) return { ok: true, result: { denied: true, reason: OFF_REASON } }
     const kept = this.liveSessionGrant(who.key, sessionId)
     if (kept) return { ok: true, result: { grant: kept.grant, scope: 'session', expires_in_s: kept.expiresIn } }
     const close = new AbortController()

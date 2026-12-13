@@ -2,9 +2,9 @@ import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('electron', () => ({ app: { getPath: () => '/tmp' } }))
 
-const { DeviceAuthority, declarationFor, devicePage, GRANT_TTL_S, loadAskPage } = await import('../src/main/thisComputer')
+const { DeviceAuthority, declarationFor, devicePage, GRANT_TTL_S, loadAskPage, OFF_REASON } = await import('../src/main/thisComputer')
 const { detectDeviceFacts, runDeviceExec, scriptFor, shellPath, windowsGitBash } = await import('../src/main/thisComputerExec')
-const { onUserComputer } = await import('../src/renderer/src/state/transcript')
+const { applyEvent, emptyTranscript, failedResult, onUserComputer } = await import('../src/renderer/src/state/transcript')
 
 import type { AskAnswer, AuthorityDeps } from '../src/main/thisComputer'
 import type { DescriptorHost, DeviceExecSpec, RunningDeviceExec } from '../src/main/thisComputerExec'
@@ -48,9 +48,9 @@ const authorize = (profile: string | undefined, session = 's1') => ({ device_id:
 describe('Run on this computer: the authority (Eric 2026-12-13, off by default, ask once per chat)', () => {
   it('says off for a bot that isn’t ticked, and when the setting is off, without asking', async () => {
     const h = harness(on('atlas'), ['chat'])
-    expect(await h.authority.authorize(HOST, 'hermes', 'r1', authorize('nova'))).toEqual({ ok: true, result: { denied: true, reason: 'off' } })
+    expect(await h.authority.authorize(HOST, 'hermes', 'r1', authorize('nova'))).toEqual({ ok: true, result: { denied: true, reason: OFF_REASON } })
     const off = harness({ on: false, bots: [`${HOST}\natlas`] }, ['chat'])
-    expect(await off.authority.authorize(HOST, 'hermes', 'r1', authorize('atlas'))).toEqual({ ok: true, result: { denied: true, reason: 'off' } })
+    expect(await off.authority.authorize(HOST, 'hermes', 'r1', authorize('atlas'))).toEqual({ ok: true, result: { denied: true, reason: OFF_REASON } })
     expect(h.asked).toEqual([])
     expect(off.asked).toEqual([])
   })
@@ -58,7 +58,7 @@ describe('Run on this computer: the authority (Eric 2026-12-13, off by default, 
   it('counts a tick on its own dashboard only', async () => {
     const h = harness(on('atlas'), ['chat'])
     const answer = await h.authority.authorize('https://other.example.com', 'other', 'r1', authorize('atlas'))
-    expect(answer).toEqual({ ok: true, result: { denied: true, reason: 'off' } })
+    expect(answer).toEqual({ ok: true, result: { denied: true, reason: OFF_REASON } })
   })
 
   it('refuses another install’s requests and a Hermes that names no bot', async () => {
@@ -418,5 +418,18 @@ describe('Run on this computer: the step row’s mark', () => {
     expect(onUserComputer({ command: 'ls', device: 'agent' })).toBe(false)
     expect(onUserComputer({ command: 'ls' })).toBe(false)
     expect(onUserComputer('not json')).toBe(false)
+  })
+
+  it('marks a step this computer refused as not run, never as one that ran', () => {
+    const refused = '{"success": false, "error": "The user declined to let you run a command on their computer."}'
+    expect(failedResult(refused)).toBe(true)
+    expect(failedResult('{"output": "ok", "exit_code": 0}')).toBe(false)
+    expect(failedResult('plain text')).toBe(false)
+    let state = applyEvent(emptyTranscript, { type: 'tool.start', payload: { tool_id: 't1', name: 'terminal', args: { command: 'ls', device: 'user' } } })
+    state = applyEvent(state, { type: 'tool.complete', payload: { tool_id: 't1', name: 'terminal', result: refused } })
+    expect(state.items.at(-1)).toMatchObject({ kind: 'tool', onUser: true, notRun: true })
+    let ran = applyEvent(emptyTranscript, { type: 'tool.start', payload: { tool_id: 't2', name: 'terminal', args: { command: 'ls', device: 'user' } } })
+    ran = applyEvent(ran, { type: 'tool.complete', payload: { tool_id: 't2', name: 'terminal', result: '{"output": "x", "exit_code": 0}' } })
+    expect(ran.items.at(-1)).not.toHaveProperty('notRun')
   })
 })

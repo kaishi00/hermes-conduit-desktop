@@ -139,6 +139,8 @@ export interface ToolItem {
   board?: Board
   /** Hermes ran it on this computer (Run on this computer: its `device` argument was "user"). */
   onUser?: boolean
+  /** Asked to run on this computer and refused (Hermes' {"success": false} result): nothing ran here. */
+  notRun?: true
   /** The call's arguments and result, cut to a readable length, for the card's details. */
   args?: string
   result?: string
@@ -148,6 +150,17 @@ export interface ToolItem {
 
 /** A tool's arguments or result as the card's details show them: JSON indented, long text cut. */
 /** Whether a call's arguments send it to the user's computer (Hermes' `device="user"`, main/thisComputer.ts). */
+/** A tool result Hermes marks as failed: `{"success": false, …}`. */
+export function failedResult(result: unknown): boolean {
+  if (result && typeof result === 'object') return (result as { success?: unknown }).success === false
+  if (typeof result !== 'string' || !result.trimStart().startsWith('{')) return false
+  try {
+    return failedResult(JSON.parse(result))
+  } catch {
+    return false
+  }
+}
+
 export function onUserComputer(args: unknown): boolean {
   if (args && typeof args === 'object') return (args as { device?: unknown }).device === 'user'
   if (typeof args !== 'string') return false
@@ -715,7 +728,7 @@ export function fromHistory(rows: HistoryRow[]): TranscriptItem[] {
           context: row.context ?? undefined,
           status: 'done',
           at,
-          ...(onUserComputer(given) ? { onUser: true as const } : {}),
+          ...(onUserComputer(given) ? { onUser: true as const, ...(failedResult(rowText(row)) ? { notRun: true as const } : {}) } : {}),
           // A show that answered only {ok: true} drew the cards it was given.
           board: boardFrom(shownName, rowText(row), given) ?? undefined,
           args,
@@ -950,7 +963,7 @@ export function applyEvent(state: TranscriptState, event: { type: string; payloa
               summary: str(payload.summary) ?? item.summary,
               board: boardFrom(item.name, payload.result, payload.args) ?? item.board,
               args: toolDetail(payload.args) ?? item.args,
-              ...(onUserComputer(payload.args) ? { onUser: true as const } : {}),
+              ...(onUserComputer(payload.args) || item.onUser ? { onUser: true as const, ...(failedResult(payload.result) ? { notRun: true as const } : {}) } : {}),
               result: toolDetail(payload.result) ?? item.result,
               // No duration from Hermes: the time it ran here, so the card's count lands on a time instead of vanishing.
               durationS: typeof payload.duration_s === 'number' ? payload.duration_s : (item.durationS ?? ranFor(item))

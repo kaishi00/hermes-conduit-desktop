@@ -1099,6 +1099,11 @@ a:hover {
   margin-left: 4px;
 }
 
+/* Asked to run here and refused: nothing ran on this computer. */
+.card-place.not-run {
+  color: var(--text-3);
+}
+
 .card-detail {
   font-family: var(--mono);
   font-size: 12px;

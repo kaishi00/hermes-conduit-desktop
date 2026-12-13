@@ -1161,7 +1161,7 @@ const Item = memo(function Item({
           <span className="card-body">
             <span className="card-title">
               {sentTo ? (done ? t('Messaged {name}', { name: sentTo }) : t('Messaging {name}…', { name: sentTo })) : toolItemTitle(item)}{' '}
-              {item.onUser ? <span className="card-place">{t('On this computer')}</span> : null}{' '}
+              {item.notRun ? <span className="card-place not-run">{t('Not run on this computer')}</span> : item.onUser ? <span className="card-place">{t('On this computer')}</span> : null}{' '}
               {item.durationS != null ? (
                 <span className="time">{item.durationS.toFixed(1)}s</span>
               ) : !done && item.at != null ? (
