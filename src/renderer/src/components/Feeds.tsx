@@ -231,6 +231,9 @@ export function FeedReports({ feeds, scope, onAsk, onSettings }: ReportsProps) {
   const [loaded, setReports] = useState<ReportRow[]>([])
   const [cursors, setCursors] = useState<ReadonlyMap<string, string>>(new Map())
   const [phase, setPhase] = useState<'loading' | 'loaded' | { failed: string }>('loading')
+  // Why the rows shown didn't all update: a store whose last read failed keeps the reports it had (#1692). A line
+  // over the list, not a dialog, since the list reads again on every new report while that store stays down.
+  const [stale, setStale] = useState<string | null>(null)
   const [unreadOnly, setUnreadOnly] = useState(false)
   const [severity, setSeverity] = useState<FeedSeverity | null>(null)
   // The report open beside the list: kept on its own, so a list read again without it (read now, so out of All unread) leaves it open.
@@ -301,17 +304,14 @@ export function FeedReports({ feeds, scope, onAsk, onSettings }: ReportsProps) {
     const next = rereadReports(same ? loadedNow.current : [], same ? cursorsNow.current : new Map(), answers)
     setReports(next.rows)
     setCursors(next.cursors)
-    if (failure && next.rows.length === 0) setPhase({ failed: failure })
-    else {
-      setPhase('loaded')
-      // Some store couldn't be read: its rows stay as they were, and the user hears why they didn't update.
-      if (failure) void tell(failure)
-    }
+    setPhase(failure && next.rows.length === 0 ? { failed: failure } : 'loaded')
+    setStale(next.rows.length > 0 ? failure : null)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sourcesKey, readPage])
 
   useEffect(() => {
     shownFor.current = ''
+    setStale(null)
     setOpened(null)
     setReports([])
     setCursors(new Map())
@@ -447,6 +447,15 @@ export function FeedReports({ feeds, scope, onAsk, onSettings }: ReportsProps) {
           {!all && !filtered ? <p className="meta">{t('Reports your scripts and services post to this feed show here. Its address and token are in Settings.')}</p> : null}
         </div>
       ) : (
+        <>
+        {stale ? (
+          <p className="meta feed-reports-stale" role="status">
+            {stale}{' '}
+            <button className="link" onClick={() => void load()}>
+              {t('Try Again')}
+            </button>
+          </p>
+        ) : null}
         <ul className="inbox-list" role="list">
           {reports.map(row => (
             <li key={row.key} className={row.report.read ? 'inbox-row feed-report-row' : 'inbox-row feed-report-row unread'}>
@@ -473,6 +482,7 @@ export function FeedReports({ feeds, scope, onAsk, onSettings }: ReportsProps) {
             </li>
           ))}
         </ul>
+        </>
       )}
       {cursors.size > 0 && reports.length > 0 ? (
         <button className="secondary feed-more" disabled={loadingMore} onClick={() => void loadMore()}>
