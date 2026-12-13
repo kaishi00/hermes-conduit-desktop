@@ -408,3 +408,26 @@
 .plugin-attach .codicon {
   font-size: 16px;
 }
+
+/* A plugin page's one footer row: Update and Remove grouped at the start, Save Settings at the end. */
+.plugin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.plugin-manage-actions {
+  display: flex;
+  gap: 8px;
+}
+.plugin-actions .plugin-save {
+  margin-left: auto;
+  height: 34px;
+  padding: 0 16px;
+  border-radius: 17px;
+  font-size: 14px;
+}
+.plugin-settings .plugin-actions {
+  margin-top: 4px;
+}

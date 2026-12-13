@@ -33,7 +33,7 @@ import {
 import { Select } from './Select'
 import { scoped } from '../state/capabilities'
 import { settingsRow } from '../state/pluginSettings'
-import { PluginSettingsForm } from './PluginSettingsForm'
+import { PluginActionsRow, PluginSettingsForm } from './PluginSettingsForm'
 import { ask, tell } from '../state/dialogs'
 import { PageLoading } from './PageLoading'
 import { DesktopPluginsSection } from './DesktopPluginsSection'
@@ -428,6 +428,21 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
                   {entry ? <CatalogFacts entry={entry} /> : null}
                   {(() => {
                     const row = settingsRow(manage, plugin.name, plugin.folder)
+                    const actions =
+                      plugin.canUpdate || plugin.canRemove ? (
+                        <span className="plugin-manage-actions">
+                          {plugin.canUpdate ? (
+                            <button className="secondary" disabled={busy === plugin.name} onClick={() => void update(plugin)}>
+                              {busy === plugin.name ? t('Working…') : t('Update')}
+                            </button>
+                          ) : null}
+                          {plugin.canRemove ? (
+                            <button className="secondary danger" disabled={busy === plugin.name} onClick={() => remove(plugin)}>
+                              {t('Remove')}
+                            </button>
+                          ) : null}
+                        </span>
+                      ) : null
                     return row ? (
                       <PluginSettingsForm
                         key={`${profile}:${plugin.name}`}
@@ -437,23 +452,12 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
                         row={row}
                         profile={profile}
                         onSaved={() => void reload(false)}
+                        actions={actions}
                       />
+                    ) : actions ? (
+                      <PluginActionsRow>{actions}</PluginActionsRow>
                     ) : null
                   })()}
-                  {plugin.canUpdate || plugin.canRemove ? (
-                    <div className="pset-actions">
-                      {plugin.canUpdate ? (
-                        <button className="secondary" disabled={busy === plugin.name} onClick={() => void update(plugin)}>
-                          {busy === plugin.name ? t('Working…') : t('Update')}
-                        </button>
-                      ) : null}
-                      {plugin.canRemove ? (
-                        <button className="secondary danger" disabled={busy === plugin.name} onClick={() => remove(plugin)}>
-                          {t('Remove')}
-                        </button>
-                      ) : null}
-                    </div>
-                  ) : null}
                 </div>
               ) : null}
             </div>

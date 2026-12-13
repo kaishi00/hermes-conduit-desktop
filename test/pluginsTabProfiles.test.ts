@@ -452,6 +452,46 @@ describe("A change's outcome across a bot switch", () => {
     }
   })
 
+  it("ends an open plugin in one footer row: Update and Remove grouped, Save Settings last (Eric 2026-12-13: they stacked in two rows)", async () => {
+    hub = NAHIDA_SDK.hub
+    listed = {
+      plugins: [
+        {
+          ...NAHIDA_SDK.listed.plugins[0],
+          settings_schema: [{ key: 'upstream_proxy', label: 'Upstream CONNECT proxy', type: 'string' }]
+        }
+      ]
+    }
+    const view = await mount('nahida')
+    try {
+      await act(async () => button(view.host, 'claude_sdk').click())
+      await settle()
+      const rows = view.host.querySelectorAll('.plugin-actions')
+      expect(rows).toHaveLength(1)
+      expect([...rows[0].querySelectorAll('button')].map(b => b.textContent?.trim())).toEqual(['Update', 'Remove', 'Save Settings'])
+      expect(rows[0].querySelector('.plugin-manage-actions')?.textContent).toBe('UpdateRemove')
+      expect(button(view.host, 'Save Settings').className).toContain('primary')
+      expect(button(view.host, 'Remove').className).toContain('danger')
+    } finally {
+      view.unmount()
+    }
+  })
+
+  it('a plugin with no settings still has Update and Remove in that row', async () => {
+    hub = NAHIDA_SDK.hub
+    listed = NAHIDA_SDK.listed
+    const view = await mount('nahida')
+    try {
+      await act(async () => button(view.host, 'claude_sdk').click())
+      await settle()
+      const rows = view.host.querySelectorAll('.plugin-actions')
+      expect(rows).toHaveLength(1)
+      expect([...rows[0].querySelectorAll('button')].map(b => b.textContent?.trim())).toEqual(['Update', 'Remove'])
+    } finally {
+      view.unmount()
+    }
+  })
+
   it("closes the open plugin on a switch: the next bot's row isn't opened as the last one's", async () => {
     hub = NAHIDA_SDK.hub
     listed = NAHIDA_SDK.listed

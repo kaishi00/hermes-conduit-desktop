@@ -334,7 +334,7 @@ describe('Plugins tab destructive asks across a shown-dashboard switch (desktop#
       })
       // Main has switched; the window has not drawn the switch yet, so this page is still A's.
       shown = HOST_B
-      act(() => byText('button.secondary', 'Save Settings').click())
+      act(() => byText('button.plugin-save', 'Save Settings').click())
       await settle()
       expect(refused).toContain('RPC plugins.manage settings')
       expect(pluginWrites()).toEqual([])
@@ -359,7 +359,7 @@ describe('Plugins tab destructive asks across a shown-dashboard switch (desktop#
       })
       // Main has switched; the window has not drawn the switch yet, so this page is still A's.
       shown = HOST_B
-      act(() => byText('button.secondary', 'Save Settings').click())
+      act(() => byText('button.plugin-save', 'Save Settings').click())
       await settle()
       expect(refused.some(call => call.startsWith('PUT /api/env'))).toBe(true)
       expect(writes.filter(w => w.path.startsWith('/api/env'))).toEqual([])
