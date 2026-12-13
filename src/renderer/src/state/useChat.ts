@@ -15,6 +15,7 @@ import { asksForResume, chatGoneLine, isRuntimeGone } from './runtimeGone'
 import { noteChatGone } from './needsYou'
 import { WAITING_CHANGED } from './lockAnswer'
 import { gateway, GatewayError, pinnedHttp, pinnedRpc } from '../gateway'
+import { isFallbackStatus, readFallbackRoute } from './fallbackRoute'
 import { approvalsOff, noteApprovalModeSaved, onApprovalModeSaved, readApprovalMode, readAuthorityApprovalMode, type ApprovalMode } from './approvalMode'
 import { updateConfig, withValue } from './profileConfig'
 import { forgetTranscripts, keepTranscript, keptOlderAt, keptTranscript, keyOf } from './transcriptCache'
@@ -878,6 +879,15 @@ export function useChat(storedId: string | null, profile: string | undefined, se
             if (readOver(transcriptRef.current)) gapPending.current = true
             else void reloadHistoryRef.current().then(() => readContext(liveId.current ?? event.session_id ?? ""))
           }
+        }
+        // Hermes moved the turn to its fallback model: the chip shows the model now answering (hermes-conduit 4432).
+        if (event.type === 'status.update' && isFallbackStatus(event.payload)) {
+          const sid = event.session_id
+          void readFallbackRoute(gateway.rpc.bind(gateway), sid)
+            .then(route => {
+              if (route && liveId.current === sid) setChat(c => ({ ...c, ...route }))
+            })
+            .catch(() => undefined)
         }
         // The agent writing again means its compression, if any, is over (a `compacting` with no `compacted` after it).
         if (event.type === 'message.start' || event.type === 'message.delta' || event.type === 'tool.start') hermesCompressed(notesKey.current)
