@@ -514,16 +514,27 @@ const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;
 /** The card shows this much of an action's content, so its page stays well under Chromium's 2 MB URL cap. */
 export const ASK_DETAIL_MAX = 200_000
 const ASK_SUMMARY_MAX = 2_000
+/**
+ * The action line wraps to three lines. At the card's 13 px, a wide glyph leaves
+ * room for 32 of them on a line, so a summary longer than that can't be sure to
+ * fit and goes whole into the box below.
+ */
+const ASK_LINE_CHARS = 32
+const ASK_LINE_MAX = ASK_LINE_CHARS * 3
 
 /** The ask's page: who, which Hermes, the action and everything it runs or writes, in Conduit's colors. */
 export function devicePage(ask: DeviceAsk): string {
   const initial = esc((ask.bot.trim()[0] ?? '?').toUpperCase())
-  const shown = ask.detail.length > ASK_DETAIL_MAX ? `${ask.detail.slice(0, ASK_DETAIL_MAX)}\n… ${t('{count} more characters not shown', { count: ask.detail.length - ASK_DETAIL_MAX })}` : ask.detail
+  const note = (count: number) => `\n… ${t('{count} more characters not shown', { count })}`
+  const shown = ask.detail.length > ASK_DETAIL_MAX ? ask.detail.slice(0, ASK_DETAIL_MAX) + note(ask.detail.length - ASK_DETAIL_MAX) : ask.detail
   // A long summary shows its head on the line; the rest is in the box below (the detail, or the summary whole).
   const cut = ask.summary.length > ASK_SUMMARY_MAX
   const summary = cut ? `${ask.summary.slice(0, ASK_SUMMARY_MAX)}…` : ask.summary
-  const boxed = shown || (cut ? ask.summary.slice(0, ASK_DETAIL_MAX) : '')
-  const detail = boxed && (cut || boxed !== ask.summary) ? `<pre>${esc(boxed)}</pre>` : ''
+  const whole = ask.summary.length > ASK_DETAIL_MAX ? ask.summary.slice(0, ASK_DETAIL_MAX) + note(ask.summary.length - ASK_DETAIL_MAX) : ask.summary
+  // A summary with no box of its own that the line can't hold entirely still gets one, with the note when it's cut too.
+  const spill = ask.summary.length > ASK_LINE_MAX
+  const boxed = shown || (spill ? whole : '')
+  const detail = boxed && (spill || boxed !== ask.summary) ? `<pre>${esc(boxed)}</pre>` : ''
   return `<!doctype html><meta charset="utf-8"><title>Conduit</title><style>
 :root{color-scheme:dark;--card:#16181f;--line:rgba(255,255,255,.12);--text:#fff;--text-3:rgba(235,235,245,.6);--soft:rgba(255,255,255,.07);--accent:#e0ab47;--ink:#1a1408}
 @media (prefers-color-scheme: light){:root{color-scheme:light;--card:#fff;--line:rgba(0,0,0,.14);--text:#111318;--text-3:rgba(60,60,67,.65);--soft:rgba(0,0,0,.05)}}
@@ -535,7 +546,7 @@ html,body{margin:0;height:100%;background:transparent;font:13px -apple-system,Bl
 h1{margin:2px 0 0;font-size:16px;font-weight:600;line-height:1.3}
 .body{flex:1;min-height:0;display:flex;flex-direction:column;margin:10px 0 12px}
 p{margin:4px 0 0;color:var(--text-3);line-height:1.4}
-p.what{color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+p.what{color:var(--text);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;overflow-wrap:anywhere}
 pre{flex:1;min-height:0;overflow:auto;margin:8px 0 0;padding:8px 10px;border-radius:10px;background:var(--soft);border:1px solid var(--line);font:12px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-word}
 .actions{display:flex;justify-content:flex-end;gap:8px}
 a{text-decoration:none;padding:7px 14px;border-radius:10px;font-weight:600;-webkit-user-select:none}

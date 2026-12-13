@@ -138,6 +138,33 @@ describe('Run on this computer: the authority (Eric 2026-12-13, off by default, 
     expect(await one).toEqual({ ok: true, result: { denied: true, reason: 'no answer' } })
   })
 
+  it('leaves a request waiting behind its own chat’s card alone when another dashboard withdraws that id', async () => {
+    const two = 'https://two.example.com'
+    const h = harness({ on: true, bots: [`${HOST}\natlas`, `${two}\natlas`] })
+    const deps = (h.authority as unknown as { deps: AuthorityDeps }).deps
+    const signals: AbortSignal[] = []
+    deps.ask = (_ask, signal) => {
+      signals.push(signal)
+      return new Promise<AskAnswer>(resolve => signal.addEventListener('abort', () => resolve('deny')))
+    }
+    const one = h.authority.authorize(HOST, 'hermes', 'c1', authorize('atlas'))
+    const twoFirst = h.authority.authorize(two, 'two', 'r0', authorize('atlas'))
+    // Two numbers its own requests, so its 'c1' waits (not on screen) behind its chat's card.
+    const twoWaiting = h.authority.authorize(two, 'two', 'c1', authorize('atlas'))
+    await Promise.resolve()
+    expect(signals).toHaveLength(2)
+    h.authority.cancelRequest(HOST, 'c1')
+    expect(await one).toEqual({ ok: true, result: { denied: true, reason: 'no answer' } })
+    // Its own chat's card answered away: the waiting request still gets a card of its own.
+    h.authority.cancelRequest(two, 'r0')
+    expect(await twoFirst).toEqual({ ok: true, result: { denied: true, reason: 'no answer' } })
+    await Promise.resolve()
+    expect(signals).toHaveLength(3)
+    expect(signals[2].aborted).toBe(false)
+    h.authority.closeAsksOf(two)
+    expect(await twoWaiting).toEqual({ ok: true, result: { denied: true, reason: 'no answer' } })
+  })
+
   it('asks once for a burst of actions in one chat', async () => {
     const h = harness(on('atlas'), ['chat'])
     const [a, b] = await Promise.all([h.authority.authorize(HOST, 'hermes', 'r1', authorize('atlas')), h.authority.authorize(HOST, 'hermes', 'r2', authorize('atlas'))])
@@ -284,6 +311,19 @@ describe('Run on this computer: what a Hermes is told', () => {
       expect(page).toContain(`<pre>${long}</pre>`)
       expect(page).toContain(`<p class="what">${long.slice(0, 2000)}…</p>`)
     }
+  })
+
+  it('boxes a summary too long for the action line, and counts what even the box leaves out', () => {
+    const page = (summary: string) => devicePage({ bot: 'atlas', hermes: 'h', summary, detail: '' })
+    expect(page('Run a command: ls')).not.toContain('<pre>')
+    expect(page('x'.repeat(96))).not.toContain('<pre>')
+    const spills = 'x'.repeat(97)
+    expect(page(spills)).toContain(`<pre>${spills}</pre>`)
+    expect(page(spills)).toContain(`<p class="what">${spills}</p>`)
+    const huge = 'y'.repeat(200_001)
+    expect(page(huge)).toContain(`<pre>${'y'.repeat(200_000)}\n… 1 more characters not shown</pre>`)
+    // The line wraps to three lines instead of a single ellipsised one.
+    expect(page('Run a command: ls')).toContain('-webkit-line-clamp:3')
   })
 })
 
