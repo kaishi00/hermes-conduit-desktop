@@ -13,6 +13,8 @@ let listeners: ((event: Event) => void)[] = []
 let infoReads = 0
 /** Answers the fallback's session.info; held until released when set. */
 let holdInfo: Promise<void> | null = null
+/** What the fallback's session.info names; swapped by the tests that need a half route. */
+let infoAnswer: Record<string, unknown> = { model: 'glm-5', provider: 'zai' }
 
 beforeEach(() => {
   forgetTranscripts()
@@ -21,6 +23,7 @@ beforeEach(() => {
   listeners = []
   infoReads = 0
   holdInfo = null
+  infoAnswer = { model: 'glm-5', provider: 'zai' }
   ;(window as unknown as { conduit: unknown }).conduit = {
     rpcOutcome: async (method: string, params: Record<string, unknown>) => {
       if (method === 'session.resume') {
@@ -30,7 +33,7 @@ beforeEach(() => {
       if (method === 'session.info') {
         infoReads += 1
         if (holdInfo) await holdInfo
-        return { ok: true, result: { model: 'glm-5', provider: 'zai' } }
+        return { ok: true, result: infoAnswer }
       }
       return { ok: true, result: {} }
     },
@@ -88,5 +91,29 @@ describe('model chip on a fallback (hermes-conduit 4432)', () => {
     await act(async () => release())
     await settle()
     expect(hook.result().chat.model).toBe('picked-model')
+  })
+
+  it("leaves a route whose provider alone changed while the read was out (desktop#1705)", async () => {
+    let release = () => {}
+    holdInfo = new Promise<void>(resolve => (release = resolve))
+    const hook = mount()
+    await settle()
+    await emit({ type: 'status.update', session_id: 'live-a', payload: { kind: 'fallback' } })
+    // Same model, another provider: still a newer route than the one asked for.
+    await emit({ type: 'session.info', session_id: 'live-a', payload: { model: 'main-model', provider: 'other' } })
+    await act(async () => release())
+    await settle()
+    expect(hook.result().chat.model).toBe('main-model')
+    expect(hook.result().chat.provider).toBe('other')
+  })
+
+  it("clears the main provider when the fallback's route names none (desktop#1705)", async () => {
+    infoAnswer = { model: 'glm-5' }
+    const hook = mount()
+    await settle()
+    expect(hook.result().chat.provider).toBe('main')
+    await emit({ type: 'status.update', session_id: 'live-a', payload: { kind: 'fallback' } })
+    expect(hook.result().chat.model).toBe('glm-5')
+    expect(hook.result().chat.provider).toBeUndefined()
   })
 })

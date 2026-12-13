@@ -44,6 +44,27 @@ describe('fallback route (hermes-conduit 4432)', () => {
     expect(await readFallbackRoute(rpc, 's1')).toEqual({ model: 'glm-5', provider: 'zai' })
   })
 
+  it("takes the usage's provider beside the model when the info row names only the usage's (desktop#1705)", async () => {
+    const { rpc, calls } = rpcAnswering({ 'session.info': { usage: { model: 'glm-5', provider: 'zai' } } })
+    expect(await readFallbackRoute(rpc, 's1')).toStrictEqual({ model: 'glm-5', provider: 'zai' })
+    expect(calls).toEqual(['session.info'])
+  })
+
+  it('asks the usage for a provider the info leaves out, once (desktop#1705)', async () => {
+    const { rpc, calls } = rpcAnswering({ 'session.info': { model: 'glm-5' }, 'session.usage': { usage: { provider: 'zai' } } })
+    expect(await readFallbackRoute(rpc, 's1')).toStrictEqual({ model: 'glm-5', provider: 'zai' })
+    expect(calls).toEqual(['session.info', 'session.usage'])
+  })
+
+  it('clears the provider when neither answer names one, never leaving the main route beside it (desktop#1705)', async () => {
+    const { rpc, calls } = rpcAnswering({ 'session.info': { model: 'glm-5' }, 'session.usage': {} })
+    const route = await readFallbackRoute(rpc, 's1')
+    expect(route).toStrictEqual({ model: 'glm-5', provider: undefined })
+    expect(calls).toEqual(['session.info', 'session.usage'])
+    // The chat merges the route over its own settings, so the key has to be there to clear one.
+    expect({ model: 'main-model', provider: 'main', ...route }).toStrictEqual({ model: 'glm-5', provider: undefined })
+  })
+
   it('says nothing when Hermes names no route', async () => {
     const { rpc } = rpcAnswering({ 'session.info': {}, 'session.usage': {} })
     expect(await readFallbackRoute(rpc, 's1')).toBeNull()
