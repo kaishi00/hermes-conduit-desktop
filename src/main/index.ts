@@ -64,6 +64,8 @@ import { stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { hostFileName, hostFilePath, dataUrlBytes, streamToFile, isDashboardPage, kanbanAttachmentPath, chatExportPath, chatExportName, copyDown } from './hostFiles'
 import { Connection, DISPLAY_SOCKET_PATH } from './connection'
+import { GENUI_SCHEME_PRIVILEGES, isGenuiContents } from './genuiWindow'
+import { registerGenuiIpc } from './genuiIpc'
 import { Pairing } from './pairing'
 import { PhoneSignIn } from './phoneSignIn'
 import { createFileStore } from './store'
@@ -1119,6 +1121,12 @@ function saveFailure(error: unknown): string {
 }
 
 function registerIpc(): void {
+  registerGenuiIpc({
+    mainContents: () => mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null,
+    shownHost: () => shownHost,
+    connectionOf,
+    boardPreload: join(__dirname, '../preload/genuiBoard.js')
+  })
   // Elsewhere Electron's default menu would take Ctrl+0 and Ctrl+Plus for zoom: the window reads them for the chat's text size.
   Menu.setApplicationMenu(process.platform === 'darwin' ? macMenu() : null)
   ipcMain.on(IPC.openStudio, (_event, productionId: unknown) => openStudio(typeof productionId === 'string' ? productionId : undefined))
@@ -2240,7 +2248,7 @@ if (!app.requestSingleInstanceLock()) {
   })
   app.on('will-quit', () => globalShortcut.unregisterAll())
   app.setAppUserModelId('dev.conduit.desktop')
-  registerPageScheme(FILE_SCHEME_PRIVILEGES, HOST_PAGE_PRIVILEGES, WAKE_MODEL_PRIVILEGES)
+  registerPageScheme(FILE_SCHEME_PRIVILEGES, HOST_PAGE_PRIVILEGES, WAKE_MODEL_PRIVILEGES, GENUI_SCHEME_PRIVILEGES)
   // Before ready, as Chromium needs: acceleration off draws the window in software from the start (desktop#816).
   applyGraphicsChoice()
   watchGraphics(() => send(IPC.graphicsChanged, null))
@@ -2256,6 +2264,7 @@ if (!app.requestSingleInstanceLock()) {
     watchNewWindows()
     // Every window's text gets the right-click menu: the main window, chat windows, Quick Ask, Bot's Screen.
     app.on('web-contents-created', (_event, contents) => {
+      if (isGenuiContents(contents)) return
       watchEditMenu(contents)
       // Wayland's compositors don't pass global grabs to apps: the window with the keyboard answers the same keys,
       // through the same debounce as a global registration that does work (hotkey.ts).

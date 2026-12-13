@@ -4,6 +4,8 @@
  * and passes events on to the window.
  */
 import { randomUUID } from 'node:crypto'
+import { readGenuiPageResponse, type GenuiPageResponse } from './genuiPageResponse'
+import { readGenuiHistory, validConversation, validProfile } from './genuiOwner'
 import { COMPRESS_TIMEOUT_MS } from '../shared/compressTimeout'
 import {
   ANSWERED_REQUEST_METHODS,
@@ -808,6 +810,117 @@ export class Connection {
     const result = await this.client.request<T>(method, sent, rpcTimeoutMs(method, sent))
     this.noteChat(sent, result, askedAt)
     return result
+  }
+
+  /** A main-only snapshot of the exact authenticated connection generation.
+   * Once revoked (including on observed credential replacement), never rebind. */
+  bindGenuiConnection(): { isCurrent: () => boolean; revoke: () => void; signal: AbortSignal } | null {
+    const saved = this.saved
+    const client = this.client
+    const generation = this.generation
+    const token = this.openToken
+    const cookies = saved?.cookies
+    const grant = saved?.oidc
+    const sessionToken = saved?.token
+    const headers = saved?.headers
+    const stop = new AbortController()
+    const revoke = () => stop.abort()
+    const isCurrent = () => {
+      if (!saved || !client || this.saved !== saved || this.client !== client ||
+          this.generation !== generation || this.status.phase !== 'open' || this.locked ||
+          this.openToken !== token || saved.cookies !== cookies || saved.oidc !== grant ||
+          saved.token !== sessionToken || saved.headers !== headers) revoke()
+      return !stop.signal.aborted
+    }
+    if (!isCurrent()) return null
+    return Object.freeze({ isCurrent, revoke, signal: stop.signal })
+  }
+
+  /** Main-only reader for a single board/profile on this connection generation. */
+  bindGenuiPage(blockId: string, profile: string, remoteImages = false): {
+    isCurrent: () => boolean
+    revoke: () => void
+    read: (signal?: AbortSignal) => Promise<GenuiPageResponse>
+  } | null {
+    if (typeof remoteImages !== 'boolean' || typeof blockId !== 'string' || blockId.length !== 8 || !/^[0-9a-f]{8}$/.test(blockId) || !validProfile(profile)) return null
+    const binding = this.bindGenuiConnection()
+    if (!binding) return null
+    const { isCurrent, revoke } = binding
+    return Object.freeze({
+      isCurrent,
+      revoke,
+      read: async (signal?: AbortSignal) => {
+        if (!isCurrent() || signal?.aborted) throw new Error('GenUI page unavailable')
+        const page = await this.genuiPage(blockId, profile, signal ? AbortSignal.any([binding.signal, signal]) : binding.signal, remoteImages)
+        if (!isCurrent() || signal?.aborted) throw new Error('GenUI page unavailable')
+        return page
+      }
+    })
+  }
+
+  /** The exact GenUI page GET, using only this already-established sign-in.
+   * This is a transport primitive for trusted main-process callers, NOT a
+   * document capability. The caller must establish conversation/profile ownership.
+   * Refuse redirects and stale connections; no sign-in renewal, retry or fallback
+   * to an implicit profile on this path. Ordinary HTTP behavior is unchanged.
+   */
+  async genuiPage(blockId: string, profile: string, signal?: AbortSignal, remoteImages = false): Promise<GenuiPageResponse> {
+    const unavailable = (): never => { throw new Error('GenUI page unavailable') }
+    // Restrict this initial transport to explicit, simple profile names. A future
+    // caller must resolve the effective profile, not accept one from page content.
+    if (typeof remoteImages !== 'boolean' || typeof blockId !== 'string' || blockId.length !== 8 || !/^[0-9a-f]{8}$/.test(blockId) ||
+        !validProfile(profile)) return unavailable()
+    const query = new URLSearchParams({ profile })
+    if (remoteImages) query.set('images', '1')
+    return this.genuiRead(`/api/plugins/hermes-genui/blocks/${blockId}/page?${query}`, 'text/html', response => readGenuiPageResponse(response, remoteImages), signal)
+  }
+
+  /** Main-only transcript evidence, not an arbitrary authenticated proxy. */
+  async genuiHistory(conversation: string, profile: string, signal?: AbortSignal): Promise<unknown> {
+    if (!validConversation(conversation) || !validProfile(profile)) throw new Error('GenUI page unavailable')
+    const query = new URLSearchParams({ order: 'latest', limit: '100', inline_images: 'false', profile })
+    return this.genuiRead(`/api/sessions/${encodeURIComponent(conversation)}/messages?${query}`, 'application/json', readGenuiHistory, signal)
+  }
+
+  private async genuiRead<T>(path: string, accept: string, consume: (response: Response) => Promise<T>, signal?: AbortSignal): Promise<T> {
+    const unavailable = (): never => { throw new Error('GenUI page unavailable') }
+    const saved = this.saved
+    const client = this.client
+    const generation = this.generation
+    const deadline = requestSignal(signal)
+    const current = () => this.saved === saved && this.client === client && this.generation === generation &&
+      this.status.phase === 'open' && !this.locked && !deadline.aborted
+    if (!saved || !client || !current()) return unavailable()
+    try {
+      const headers: Record<string, string> = { Accept: accept, ...CONDUIT_HEADERS }
+      if (saved.method === 'password' || saved.method === 'browser') {
+        const cookie = cookieHeader(saved.cookies ?? {})
+        if (cookie) headers.Cookie = cookie
+      }
+      if ((saved.method === 'browser' || saved.method === 'open') && this.openToken) {
+        headers[SESSION_TOKEN_HEADER] = this.openToken
+      }
+      if (saved.method === 'token' && saved.token) headers[SESSION_TOKEN_HEADER] = saved.token
+      if (saved.method === 'oidc') {
+        const grant = saved.oidc
+        const url = new URL(saved.url)
+        if (url.protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) return unavailable()
+        if (!grant?.access_token || !Number.isFinite(grant.expires_at) || grant.expires_at * 1000 <= Date.now() + 60_000) return unavailable()
+        headers.Authorization = `Bearer ${grant.access_token}`
+      }
+      if (!headers.Cookie && !headers[SESSION_TOKEN_HEADER] && !headers.Authorization) return unavailable()
+      if (!current()) return unavailable()
+      const response = await this.fetchFor(saved)(endpoint(saved.url, path), {
+        method: 'GET', headers, redirect: 'manual', signal: deadline, cache: 'no-store'
+      })
+      if (!current()) {
+        if (response.body && !response.body.locked) void response.body.cancel().catch(() => undefined)
+        return unavailable()
+      }
+      const page = await consume(response)
+      if (!current()) return unavailable()
+      return page
+    } catch { return unavailable() }
   }
 
   /**

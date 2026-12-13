@@ -17,7 +17,7 @@ export default defineConfig({
   },
   define: { __APP_VERSION__: JSON.stringify(version) },
   test: {
-    include: ['test/**/*.test.ts'],
+    include: ['test/**/*.test.ts', 'test/**/*.test.mjs'],
     environment: 'node',
     // axe-core's rules on whatever a renderer test draws (test/accessibilitySetup.ts).
     setupFiles: ['./test/accessibilitySetup.ts'],

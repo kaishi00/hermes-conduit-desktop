@@ -346,6 +346,16 @@ export function Composer({
         setReferences(draft.references ?? [])
         setReplyTo(draft.replyTo)
       },
+      insertGenuiDraft: words => {
+        if (shownKey.current !== storeKey) return false
+        const kept = shownDraft.current
+        const next = kept.text ? `${kept.text}\n\n${words}` : words
+        if (next.length > 256 * 1024 || new TextEncoder().encode(next).length > 256 * 1024) return false
+        // Same synchronous draft ref used for unmount/leave; preserve attachments, references and reply.
+        shownDraft.current = { ...kept, text: next }
+        setText(next)
+        return true
+      },
       typeIn: words => {
         // Kept now too, so a chat change before the next render saves the words rather than the field before them.
         const kept = shownDraft.current

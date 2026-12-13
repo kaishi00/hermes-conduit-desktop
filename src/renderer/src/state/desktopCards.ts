@@ -60,6 +60,15 @@ export function richUiId(directive: Directive): string | null {
   return directive.name === 'richui' && id && /^ru-[0-9a-f]{12}$/.test(id) ? id : null
 }
 
+/** Only the current GenUI board directive, not arbitrary attributes or versions.
+ * Check the original spelling: attributesOf would collapse duplicate ids.
+ * Recognition is not authority to retrieve a page or enable host actions.
+ */
+export function genuiId(directive: Directive): string | null {
+  if (directive.name !== 'blocks') return null
+  return /^::blocks\{[ \t]*id="([0-9a-f]{8})"[ \t]*\}$/.exec(directive.source)?.[1] ?? null
+}
+
 export interface CardContent {
   title: string
   summary: string
@@ -241,7 +250,7 @@ export function remarkDesktopCards() {
         } else if (part.name !== BOARD)
           next.push({
             type: 'desktopCard',
-            data: { hName: 'desktop-card', hProperties: { dataName: part.name, dataSource: part.source, dataId: richUiId(part) ?? '' } }
+            data: { hName: 'desktop-card', hProperties: { dataName: part.name, dataSource: part.source, dataId: richUiId(part) ?? '', ...(genuiId(part) ? { dataGenuiId: genuiId(part) } : {}) } }
           })
       }
     }

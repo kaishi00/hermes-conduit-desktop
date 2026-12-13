@@ -1,4 +1,5 @@
 import { ROOM_RULES_CAPABILITY } from './state/roomChoices'
+import { focusedGenuiOwner } from '@shared/genuiFocus'
 import type { SendExtras } from './state/voice'
 import { approvalMark } from './state/approvalMode'
 import { profileFollowingOpenChat } from './state/openChatProfile'
@@ -114,6 +115,7 @@ import { dropFromSavedOrder, PREFS_PATH } from './state/pinnedOrder'
 import { useKeptBeside } from './state/useKeptBeside'
 import { useFollowUps, usePredictions } from './state/usePredictions'
 import { SummaryHost } from './state/useStepSummaries'
+import { genuiDraftReceiver } from './state/genuiDraftReceiver'
 import { chatDraft, claimedDraftKey, composerDrafts } from './state/composerDrafts'
 import { dropHost } from './state/composerHistory'
 import { openElsewhereMessage, owner } from './state/chatTakeover'
@@ -1137,6 +1139,19 @@ function Shell({
   const lastBenchRoot = useRef<string | null>(null)
   const { root: benchRoot, waiting: benchWaiting } = benchPlace(chatFolder, loading, lastBenchRoot.current)
   const benchShown = section === 'chats' && !!benchRoot && benchOpen && !dockedChat
+  const genuiFocus = focusedGenuiOwner({ visible: connected && section === 'chats' && !dockedChat && !benchShown && !loading && !error,
+    host: status.url, selectedId: selected.id, selectedProfile: selected.profile, openedId: chat.storedId, openedProfile: chat.profile })
+  const genuiHost = genuiFocus?.host, genuiProfile = genuiFocus?.profile, genuiConversation = genuiFocus?.conversation
+  // The kept transcript may remain mounted under another section. Revoke in
+  // layout-effect cleanup, not just when an individual card happens to unmount.
+  useLayoutEffect(() => {
+    const focus = genuiHost && genuiProfile && genuiConversation ? { host: genuiHost, profile: genuiProfile, conversation: genuiConversation } : null
+    const epoch = crypto.randomUUID()
+    const receive = genuiDraftReceiver(focus, epoch, composerDrafts, (id, inserted) => window.conduit.genuiDraftAck?.(id, inserted))
+    const stop = window.conduit.onGenuiDraft?.(receive)
+    window.conduit.genuiFocus?.(focus, epoch)
+    return () => { stop?.(); window.conduit.genuiFocus?.(null) }
+  }, [genuiHost, genuiProfile, genuiConversation])
   // Held through the open, even off the Chats screen, so coming back mid-open still finds the bench's place (benchHold).
   lastBenchRoot.current = benchHold(benchRoot, benchShown, loading, lastBenchRoot.current)
   const showBench = useCallback((open: boolean) => {
@@ -4228,6 +4243,7 @@ function Shell({
                     <LiveTranscript
                       store={transcriptStore}
                       chatId={selected.id || undefined}
+                      genuiHost={genuiHost}
                       keepsPlace={keepsPlace}
                       loading={loading}
                       error={error}

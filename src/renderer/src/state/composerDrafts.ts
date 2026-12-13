@@ -44,7 +44,15 @@ export const chatDraft = (profile: string | undefined, id: string | null | undef
  * names the bot for a New Chat that was sent from while still bot-less, and a chat's id stays its own when a profile is
  * learned late. The words and the sends still out belong to that draft, so they follow the key (desktop#1130's review).
  */
-export const sameDraftTab = (a: string, b: string) => a !== b && a.slice(a.lastIndexOf('\u0000')) === b.slice(b.lastIndexOf('\u0000'))
+export function sameDraftTab(a: string, b: string): boolean {
+  // A roster may learn a previously unknown profile, not rename one known
+  // owner to another. Identical session IDs on distinct hosts or profiles
+  // are not evidence that their drafts belong together.
+  const [host, kind, profile, ...id] = a.split('\u0000')
+  const [nextHost, nextKind, nextProfile, ...nextId] = b.split('\u0000')
+  return host === nextHost && kind === 'chat' && nextKind === 'chat' && profile === '' &&
+    !!nextProfile && id.length > 0 && id.join('\u0000') === nextId.join('\u0000')
+}
 
 /**
  * The draft a send from a New Chat just made, for the composer to take over: only while that chat is the one open, so a
@@ -60,6 +68,8 @@ export interface ShownComposer {
   putBack: (draft: ComposerDraft) => void
   /** Words added where the caret is, or at the end. */
   typeIn: (words: string) => void
+  /** GenUI only: acknowledge an insertion into this still-mounted composer. */
+  insertGenuiDraft?: (words: string) => boolean
 }
 
 /** The same words, files, references and reply: files and references by identity, as the composer keeps them. */
@@ -214,6 +224,12 @@ export class DraftStore {
     this.changed(from)
     if (moved) this.save(to, joinDrafts(moved, this.drafts.get(to) ?? { text: '', attachments: [], replyTo: null }))
     return this.peek(to)
+  }
+
+  /** Never stash a board action in a hidden draft or redirect it to another key. */
+  insertGenuiDraft(key: string, words: string): boolean {
+    if (!words.trim() || words.length > 256 * 1024) return false
+    return this.shown.get(key)?.at(-1)?.insertGenuiDraft?.(words) === true
   }
 
   /** A dictation's words join its chat's draft: typed into the composer showing it, or added to the kept draft. */

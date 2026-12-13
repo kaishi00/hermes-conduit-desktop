@@ -9,7 +9,7 @@ import { withMathMarked } from '../src/renderer/src/state/replyMath'
 
 // The reply's Markdown as Markdown.tsx draws it (the same rewrites, parser and plugin list), a card standing in for DesktopCard.
 const card = ({ node }: { node?: { properties?: Record<string, unknown> } }) =>
-  createElement('span', { className: 'desktop-card' }, `${node?.properties?.dataName}:${node?.properties?.dataId}`)
+  createElement('span', { className: 'desktop-card', 'data-genui-id': node?.properties?.dataGenuiId as string | undefined }, `${node?.properties?.dataName}:${node?.properties?.dataId}`)
 const html = (text: string) =>
   renderToStaticMarkup(
     createElement(
@@ -124,5 +124,39 @@ describe('cards made for Hermes Desktop', () => {
     const fencedClose = '<details>Click\n::richui{id="x"}\n\n```\n</details>\n```'
     expect(html(fencedClose)).not.toContain('desktop-card')
     expect(withSpokenCards(fencedClose)).toBe(fencedClose)
+  })
+})
+
+// A GenUI id is separate from rich-ui's id. In this stage it is metadata only:
+// the existing DesktopCard fallback remains the actual presentation.
+describe('GenUI board recognition (no page retrieval)', () => {
+  it('marks only a valid current board for later GenUI presentation', () => {
+    const drawn = html('Before\n\n::blocks{id="abcdef12"}\n\nAfter')
+    expect(drawn).toContain('data-genui-id="abcdef12"')
+    expect(drawn).toContain('>blocks:</span>')
+    expect(drawn).toContain('Before')
+    expect(drawn).toContain('After')
+    expect(html('::blocks{ id="01234567" }')).toContain('data-genui-id="01234567"')
+  })
+
+  it.each([
+    '::blocks{id="ABCDEF12"}',
+    '::blocks{id="abcdef1"}',
+    '::blocks{id="abcdef123"}',
+    '::blocks{id="../etc"}',
+    '::blocks{id="abcdef12" id="12345678"}',
+    '::blocks{id="abcdef12" version="1"}',
+    '::blocks{id="abcdef12" profile="beta"}',
+    '::blocks{id="abcdef12"',
+    '::blocks{}',
+    '::richui{id="abcdef12"}',
+    'a::blocks{id="abcdef12"}',
+    '`::blocks{id="abcdef12"}`',
+    '```\n::blocks{id="abcdef12"}\n```',
+    '> ::blocks{id="abcdef12"}',
+    '| a |\n| - |\n| ::blocks{id="abcdef12"} |',
+    '[::blocks{id="abcdef12"}](https://example.org)',
+  ])('does not mark unsupported or example text: %s', text => {
+    expect(html(text)).not.toContain('data-genui-id=')
   })
 })

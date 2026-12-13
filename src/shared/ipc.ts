@@ -247,7 +247,34 @@ export interface HotkeyState {
   registered: boolean
 }
 
+export interface GenuiFocus {
+  host: string
+  profile: string
+  conversation: string
+}
+
+export interface GenuiOpenRequest extends GenuiFocus {
+  board: string
+  token: string
+}
+
+/** Host-issued request, scoped to one visible composer lifetime. */
+export interface GenuiDraftRequest {
+  id: string
+  epoch: string
+  focus: GenuiFocus
+  text: string
+}
 export interface ConduitApi {
+  /** Only the trusted main transcript may request a drawing; no HTML or bridge crosses IPC. */
+  genuiFocus?(focus: GenuiFocus | null, epoch?: string): void
+  onGenuiDraft?(listener: (request: GenuiDraftRequest) => void): () => void
+  genuiDraftAck?(id: string, inserted: boolean): void
+  genuiOpen?(request: GenuiOpenRequest, theme?: import('./pageTheme').PageTheme, inline?: boolean, remoteImages?: boolean): Promise<boolean>
+  genuiLayout?(token: string, slot: import('./genuiInline').GenuiSlot | null): void
+  onGenuiHeight?(listener: (token: string, height: number) => void): () => void
+  onGenuiInlineClosed?(listener: (token: string) => void): () => void
+  genuiClose?(token: string): void
   platform: Platform
   /** The OS's own version ("27.0.0" on macOS 27): its window buttons' size follows it. */
   systemVersion?: string
@@ -898,6 +925,15 @@ export const IPC = {
   saveChatExport: 'conduit:save-chat-export',
   keptRpc: 'conduit:kept-rpc',
   reconnect: 'conduit:reconnect',
+  genuiFocus: 'conduit:genui-focus',
+  genuiOpen: 'conduit:genui-open',
+  genuiLayout: 'conduit:genui-layout',
+  genuiHeight: 'conduit:genui-height',
+  genuiInlineClosed: 'conduit:genui-inline-closed',
+  genuiClose: 'conduit:genui-close',
+  genuiBoardChat: 'conduit:genui-board-chat',
+  genuiDraftRequest: 'conduit:genui-draft-request',
+  genuiDraftAck: 'conduit:genui-draft-ack',
   rpc: 'conduit:rpc',
   http: 'conduit:http',
   httpCancel: 'conduit:http-cancel',

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, basename } from 'node:path'
@@ -1556,5 +1557,366 @@ describe('a dashboard signed in through the sign-in window', () => {
   it('says so when this build has no sign-in window', async () => {
     const connection = new Connection({ fetch: async () => json({}), store: createHostList(() => {}, { hosts: [], active: null }), createSocket: () => { throw new Error('none') }, onStatus: () => {}, onEvent: () => {} })
     expect(await connection.signIn({ url, method: 'browser' })).toEqual({ ok: false, error: 'Browser sign-in is unavailable.' })
+  })
+})
+
+describe('GenUI exact page transport (main only)', () => {
+  const host = 'https://genui.example.com'
+  const route = '/api/plugins/hermes-genui/blocks/1234abcd/page'
+  const renderer = '(()=>{})()'
+  const digest = createHash('sha256').update(renderer).digest('base64')
+  const csp = `default-src 'none'; script-src 'sha256-${digest}'; style-src 'unsafe-inline'; connect-src 'none'; img-src 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'`
+  const html = '<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n' +
+    `<meta http-equiv="Content-Security-Policy" content="${csp.replaceAll("'", '&#x27;')}">\n` +
+    '<meta name="viewport" content="width=device-width, initial-scale=1">\n<meta name="referrer" content="no-referrer">\n<title>GenUI board</title>\n</head>\n<body>\n<div id="hb-standalone-root"></div>\n' +
+    '<script id="hb-standalone-data" type="application/json">[{"type":"text","text":"fixture"}]</script>\n' +
+    '<script id="hb-standalone-state" type="application/json">{"boardVersion":1,"current":true,"state":{}}</script>\n' +
+    `<script>${renderer}</script>\n</body>\n</html>\n`
+  const pageHeaders = { 'content-type': 'text/html; charset=utf-8', 'x-hermes-genui-page': '1',
+    'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'content-security-policy': csp }
+  const page = () => new Response(html, { headers: pageHeaders })
+
+  async function opened(method: SavedConnection['method'] = 'token', answer: () => Response | Promise<Response> = page, history: () => Response | Promise<Response> = () => json({ messages: [] })) {
+    const saved: SavedConnection = { url: host, method, headers: { 'X-Test-Proxy': 'fixture' },
+      ...(method === 'token' ? { token: 'token-fixture' } : {}),
+      ...(method === 'password' ? { cookies: { hermes_session: 'password-fixture' }, username: 'fixture', password: 'fixture' } : {}),
+      ...(method === 'browser' ? { cookies: { proxy: 'browser-fixture' } } : {}),
+      ...(method === 'oidc' ? { oidc: { access_token: 'oidc-fixture', refresh_token: 'refresh-fixture', expires_at: Date.now() / 1000 + 3600, provider: 'fixture' } } : {}) }
+    const store = createHostList(() => {}, { hosts: [saved], active: host })
+    const seen: { url: string; init: RequestInit }[] = []
+    const requests: string[] = []
+    const sockets: FakeSocket[] = []
+    const fetchImpl: Fetch = async (input, init = {}) => {
+      const url = new URL(String(input))
+      requests.push(url.pathname)
+      if (url.pathname === route) { seen.push({ url: url.href, init }); return answer() }
+      if (url.pathname === '/api/sessions/fixture-chat/messages') { seen.push({ url: url.href, init }); return history() }
+      if (url.pathname === '/api/status') return json({ auth_required: false })
+      if (url.pathname === '/') return new Response('<script>window.__HERMES_SESSION_TOKEN__ = "open-fixture"</script>')
+      if (url.pathname === '/api/auth/ws-ticket') return json({ ticket: 'fixture' })
+      return json({})
+    }
+    const connection = new Connection({ fetch: fetchImpl, store, createSocket: (url, headers) => {
+      const socket = new FakeSocket(url, headers); sockets.push(socket); return socket as unknown as WebSocketLike
+    }, onStatus: () => {}, onEvent: () => {}, setTimeout: () => 0, clearTimeout: () => {} })
+    await connection.restore()
+    expect(connection.current().phase).toBe('open')
+    return { connection, seen, requests, sockets, saved }
+  }
+
+  it('refuses the current-profile alias on every GenUI entry point', async () => {
+    const h = await opened()
+    try {
+      expect(h.connection.bindGenuiPage('1234abcd', 'current')).toBeNull()
+      await expect(h.connection.genuiPage('1234abcd', 'current')).rejects.toThrow('GenUI page unavailable')
+      await expect(h.connection.genuiHistory('fixture-chat', 'current')).rejects.toThrow('GenUI page unavailable')
+      expect(h.seen).toHaveLength(0)
+    } finally { h.connection.close() }
+  })
+  it('revokes connection focus across close and restore even with the same host', async () => {
+    const h = await opened()
+    try {
+      const old = h.connection.bindGenuiConnection()!
+      expect(old.isCurrent()).toBe(true)
+      h.connection.close()
+      await h.connection.restore()
+      expect(old.isCurrent()).toBe(false)
+      expect(old.signal.aborted).toBe(true)
+      const fresh = h.connection.bindGenuiConnection()!
+      expect(fresh.isCurrent()).toBe(true)
+      fresh.revoke()
+      expect(fresh.isCurrent()).toBe(false)
+    } finally { h.connection.close() }
+  })
+  it('reads only the exact authenticated stored transcript, with explicit profile and no redirects', async () => {
+    const h = await opened('token', page, () => json({ messages: [{ role: 'assistant', text: '::blocks{id="1234abcd"}' }] }))
+    try {
+      await expect(h.connection.genuiHistory('fixture-chat', 'beta')).resolves.toEqual({ messages: [{ role: 'assistant', text: '::blocks{id="1234abcd"}' }] })
+      expect(h.seen).toHaveLength(1)
+      expect(h.seen[0]!.url).toBe(host + '/api/sessions/fixture-chat/messages?order=latest&limit=100&inline_images=false&profile=beta')
+      expect(h.seen[0]!.init).toMatchObject({ method: 'GET', redirect: 'manual', cache: 'no-store' })
+      expect(new Headers(h.seen[0]!.init.headers).get('accept')).toBe('application/json')
+      expect(new Headers(h.seen[0]!.init.headers).get('x-hermes-session-token')).toBe('token-fixture')
+    } finally { h.connection.close() }
+  })
+  it('rejects invalid transcript selectors before dispatch', async () => {
+    const h = await opened()
+    try {
+      await expect(h.connection.genuiHistory('../fixture-chat', 'default')).rejects.toThrow('GenUI page unavailable')
+      await expect(h.connection.genuiHistory('fixture-chat', 'default&profile=beta')).rejects.toThrow('GenUI page unavailable')
+      expect(h.seen).toHaveLength(0)
+    } finally { h.connection.close() }
+  })
+  it('does not follow or retry a refused history read', async () => {
+    const h = await opened('password', page, () => new Response('{}', { status: 302, headers: { location: 'https://other.invalid/' } }))
+    try {
+      await expect(h.connection.genuiHistory('fixture-chat', 'default')).rejects.toThrow('GenUI page unavailable')
+      expect(h.seen).toHaveLength(1)
+      expect(h.seen[0]!.init.redirect).toBe('manual')
+    } finally { h.connection.close() }
+  })
+  it('discards transcript evidence after same-host replacement', async () => {
+    const answer = Promise.withResolvers<Response>()
+    const h = await opened('token', page, () => answer.promise)
+    try {
+      const rejected = expect(h.connection.genuiHistory('fixture-chat', 'default')).rejects.toThrow('GenUI page unavailable')
+      expect(h.seen).toHaveLength(1)
+      h.connection.close(); await h.connection.restore()
+      answer.resolve(json({ messages: [] }))
+      await rejected
+    } finally { h.connection.close() }
+  })
+
+  it('returns edited version metadata through the same bound authenticated GET', async () => {
+    const edited = html.replace('[{"type":"text","text":"fixture"}]', '{"blocks":[{"type":"text","text":"fixture"}],"version":2}').replace('"boardVersion":1', '"boardVersion":2')
+    const h = await opened('token', () => new Response(edited, { headers: pageHeaders }))
+    try {
+      const reader = h.connection.bindGenuiPage('1234abcd', 'beta')!
+      await expect(reader.read()).resolves.toEqual({ html: edited, csp, boardVersion: 2 })
+      expect(h.seen).toHaveLength(1)
+      expect(h.seen[0]!.url).toBe(host + route + '?profile=beta')
+      expect(h.seen[0]!.init.method).toBe('GET')
+    } finally { h.connection.close() }
+  })
+
+
+  it('binds an explicitly opted-in photo page to the exact authenticated route', async () => {
+    const photoCsp = csp.replace("img-src 'none'", 'img-src https:')
+    const photoHtml = html.replace(csp.replaceAll("'", '&#x27;'), photoCsp.replaceAll("'", '&#x27;')).replace('id="hb-standalone-root"', 'id="hb-standalone-root" data-remote-images="1"')
+    const headers = new Headers(pageHeaders)
+    headers.set('content-security-policy', photoCsp)
+    const h = await opened('token', () => new Response(photoHtml, { headers }))
+    try {
+      const reader = h.connection.bindGenuiPage('1234abcd', 'beta', true)!
+      await expect(reader.read()).resolves.toEqual({ html: photoHtml, csp: photoCsp, boardVersion: 1, remoteImages: true, imageBoardJson: '[{"type":"text","text":"fixture"}]' })
+      expect(h.seen.map(r => r.url)).toEqual([host + route + '?profile=beta&images=1'])
+      expect(h.seen[0]!.init).toMatchObject({ method: 'GET', redirect: 'manual', cache: 'no-store' })
+      expect(new Headers(h.seen[0]!.init.headers).get('x-hermes-session-token')).toBe('token-fixture')
+      reader.revoke()
+      await expect(reader.read()).rejects.toThrow('GenUI page unavailable')
+      expect(h.seen).toHaveLength(1)
+    } finally { h.connection.close() }
+  })
+  it('rejects a default-off response to a photo request without retry', async () => {
+    const h = await opened()
+    try {
+      await expect(h.connection.genuiPage('1234abcd', 'beta', undefined, true)).rejects.toThrow('GenUI page unavailable')
+      expect(h.seen.map(r => r.url)).toEqual([host + route + '?profile=beta&images=1'])
+    } finally { h.connection.close() }
+  })
+  it('rejects malformed photo permission before dispatch', async () => {
+    const h = await opened()
+    try {
+      const invalid = 'true' as unknown as boolean
+      expect(h.connection.bindGenuiPage('1234abcd', 'beta', invalid)).toBeNull()
+      await expect(h.connection.genuiPage('1234abcd', 'beta', undefined, invalid)).rejects.toThrow('GenUI page unavailable')
+      expect(h.seen).toHaveLength(0)
+    } finally { h.connection.close() }
+  })
+
+  it('exposes an exact route reader', () => {
+    // This intentionally fails before the implementation, without sending a request.
+    expect(typeof Connection.prototype.genuiPage).toBe('function')
+  })
+
+  it.each(['token', 'password', 'browser', 'open', 'oidc'] as const)('uses only the established %s credential and an explicit profile', async method => {
+    const h = await opened(method)
+    try {
+      await expect(h.connection.genuiPage('1234abcd', 'beta')).resolves.toEqual({ html, csp, boardVersion: 1 })
+      expect(h.seen).toHaveLength(1)
+      const request = h.seen[0]!
+      expect(request.url).toBe(host + route + '?profile=beta')
+      expect(request.init).toMatchObject({ method: 'GET', redirect: 'manual', cache: 'no-store' })
+      expect(request.init.body).toBeUndefined()
+      expect(request.init.signal).toBeInstanceOf(AbortSignal)
+      const headers = new Headers(request.init.headers)
+      expect(headers.get('accept')).toBe('text/html')
+      expect(headers.get('x-test-proxy')).toBe('fixture')
+      expect(headers.get('cookie')).toBe(method === 'password' ? 'hermes_session=password-fixture' : method === 'browser' ? 'proxy=browser-fixture' : null)
+      expect(headers.get('authorization')).toBe(method === 'oidc' ? 'Bearer oidc-fixture' : null)
+      expect(headers.get('x-hermes-session-token')).toBe(method === 'token' ? 'token-fixture' : method === 'open' || method === 'browser' ? 'open-fixture' : null)
+    } finally { h.connection.close() }
+  })
+
+  it.each([['../board', 'default'], ['1234ABCD', 'default'], ['1234abcd?x', 'default'], ['1234abcd', ''], ['1234abcd', 'beta&profile=default'], ['1234abcd', '../beta'], ['1234abcd', 'beta\n']])('rejects invalid route inputs (%s, %s) before dispatch', async (id, profile) => {
+    const h = await opened()
+    try { await expect(h.connection.genuiPage(id, profile)).rejects.toThrow('GenUI page unavailable'); expect(h.seen).toHaveLength(0) }
+    finally { h.connection.close() }
+  })
+
+  it.each([301, 302, 307, 308, 401, 403])('does not follow or retry a page refusal (%s)', async status => {
+    const h = await opened('password', () => new Response('fixture refusal', { status, headers: { location: 'https://other.example.com/' } }))
+    try {
+      await expect(h.connection.genuiPage('1234abcd', 'default')).rejects.toThrow('GenUI page unavailable')
+      expect(h.seen).toHaveLength(1)
+      expect(h.seen[0]!.init.redirect).toBe('manual')
+      expect(h.seen[0]!.url).toBe(host + route + '?profile=default')
+      expect(h.requests).not.toContain('/auth/password-login')
+    } finally { h.connection.close() }
+  })
+
+  it('refuses before dispatch after close or cancellation', async () => {
+    const h = await opened()
+    try {
+      const controller = new AbortController(); controller.abort()
+      await expect(h.connection.genuiPage('1234abcd', 'default', controller.signal)).rejects.toThrow('GenUI page unavailable')
+      h.connection.close()
+      await expect(h.connection.genuiPage('1234abcd', 'default')).rejects.toThrow('GenUI page unavailable')
+      expect(h.seen).toHaveLength(0)
+    } finally { h.connection.close() }
+  })
+
+  it('discards headers that arrive after a same-host replacement', async () => {
+    const answer = Promise.withResolvers<Response>()
+    const h = await opened('token', () => answer.promise)
+    try {
+      const reading = h.connection.genuiPage('1234abcd', 'default')
+      const rejected = expect(reading).rejects.toThrow('GenUI page unavailable')
+      expect(h.seen).toHaveLength(1)
+      h.connection.close()
+      await h.connection.restore()
+      expect(h.connection.current().phase).toBe('open')
+      answer.resolve(page())
+      await rejected
+    } finally { h.connection.close() }
+  })
+
+  it('discards a body completed after its connection closes', async () => {
+    let body!: ReadableStreamDefaultController<Uint8Array>
+    const stream = new ReadableStream<Uint8Array>({ start(c) { body = c } })
+    const h = await opened('token', () => new Response(stream, { headers: pageHeaders }))
+    try {
+      const reading = h.connection.genuiPage('1234abcd', 'default')
+      const rejected = expect(reading).rejects.toThrow('GenUI page unavailable')
+      await until(() => stream.locked)
+      expect(stream.locked).toBe(true)
+      h.connection.close()
+      body.enqueue(new TextEncoder().encode(html)); body.close()
+      await rejected
+    } finally { h.connection.close() }
+  })
+
+  it('rejects a response completed after external cancellation', async () => {
+    const answer = Promise.withResolvers<Response>()
+    const h = await opened('token', () => answer.promise)
+    try {
+      const controller = new AbortController()
+      const reading = h.connection.genuiPage('1234abcd', 'default', controller.signal)
+      const rejected = expect(reading).rejects.toThrow('GenUI page unavailable')
+      controller.abort(); answer.resolve(page())
+      await rejected
+      expect(h.seen[0]!.init.signal?.aborted).toBe(true)
+    } finally { h.connection.close() }
+  })
+
+  it('sanitizes transport errors and rejects unexpected HTML', async () => {
+    const h = await opened('token', () => { throw new Error('private fixture detail') })
+    const bad = await opened('token', () => new Response('<html>login</html>'))
+    try {
+      await expect(h.connection.genuiPage('1234abcd', 'default')).rejects.toThrow(/^GenUI page unavailable$/)
+      await expect(bad.connection.genuiPage('1234abcd', 'default')).rejects.toThrow(/^GenUI page unavailable$/)
+    } finally { h.connection.close(); bad.connection.close() }
+  })
+
+  it('exposes a revocable bound page reader', () => {
+    expect(typeof Connection.prototype.bindGenuiPage).toBe('function')
+  })
+
+  it('binds one exact board and profile and supports a fresh read', async () => {
+    const h = await opened()
+    try {
+      const reader = h.connection.bindGenuiPage('1234abcd', 'beta')!
+      expect(reader.isCurrent()).toBe(true)
+      expect(Object.keys(reader).sort()).toEqual(['isCurrent', 'read', 'revoke'])
+      expect(Object.isFrozen(reader)).toBe(true)
+      await expect(reader.read()).resolves.toEqual({ html, csp, boardVersion: 1 })
+      await expect(reader.read()).resolves.toEqual({ html, csp, boardVersion: 1 })
+      expect(h.seen.map(r => r.url)).toEqual([host + route + '?profile=beta', host + route + '?profile=beta'])
+    } finally { h.connection.close() }
+  })
+
+  it('refuses invalid binding inputs and closed connections', async () => {
+    const h = await opened()
+    try {
+      expect(h.connection.bindGenuiPage('1234ABCD', 'beta')).toBeNull()
+      expect(h.connection.bindGenuiPage('1234abcd', 'beta&profile=default')).toBeNull()
+      expect(h.connection.bindGenuiPage('1234abcd', '')).toBeNull()
+      h.connection.close()
+      expect(h.connection.bindGenuiPage('1234abcd', 'beta')).toBeNull()
+      expect(h.seen).toHaveLength(0)
+    } finally { h.connection.close() }
+  })
+
+  it('never revives a reader after same-host close and restore', async () => {
+    const h = await opened()
+    try {
+      const old = h.connection.bindGenuiPage('1234abcd', 'beta')!
+      h.connection.close()
+      await h.connection.restore()
+      expect(old.isCurrent()).toBe(false)
+      await expect(old.read()).rejects.toThrow('GenUI page unavailable')
+      expect(h.seen).toHaveLength(0)
+      const fresh = h.connection.bindGenuiPage('1234abcd', 'beta')!
+      await expect(fresh.read()).resolves.toEqual({ html, csp, boardVersion: 1 })
+      expect(h.seen).toHaveLength(1)
+    } finally { h.connection.close() }
+  })
+
+  it('invalidates a reader when the socket is handed to another connection', async () => {
+    const h = await opened()
+    try {
+      const reader = h.connection.bindGenuiPage('1234abcd', 'beta')!
+      const handed = h.connection.handOver()
+      expect(handed).not.toBeNull()
+      try {
+        expect(reader.isCurrent()).toBe(false)
+        await expect(reader.read()).rejects.toThrow('GenUI page unavailable')
+        expect(h.seen).toHaveLength(0)
+      } finally { handed?.client.close() }
+    } finally { h.connection.close() }
+  })
+
+  it('revokes a pending read and cannot issue another request', async () => {
+    const answer = Promise.withResolvers<Response>()
+    const h = await opened('token', () => answer.promise)
+    try {
+      const reader = h.connection.bindGenuiPage('1234abcd', 'beta')!
+      const pending = expect(reader.read()).rejects.toThrow('GenUI page unavailable')
+      expect(h.seen).toHaveLength(1)
+      reader.revoke()
+      reader.revoke()
+      expect(reader.isCurrent()).toBe(false)
+      expect(h.seen[0]!.init.signal?.aborted).toBe(true)
+      answer.resolve(page())
+      await pending
+      await expect(reader.read()).rejects.toThrow('GenUI page unavailable')
+      expect(h.seen).toHaveLength(1)
+    } finally { h.connection.close() }
+  })
+
+  it('cancellation of one read does not revoke the whole reader', async () => {
+    const h = await opened()
+    try {
+      const reader = h.connection.bindGenuiPage('1234abcd', 'beta')!
+      const stop = new AbortController(); stop.abort()
+      await expect(reader.read(stop.signal)).rejects.toThrow('GenUI page unavailable')
+      expect(h.seen).toHaveLength(0)
+      expect(reader.isCurrent()).toBe(true)
+      await expect(reader.read()).resolves.toEqual({ html, csp, boardVersion: 1 })
+      expect(h.seen).toHaveLength(1)
+    } finally { h.connection.close() }
+  })
+
+  it('revoking one reader does not affect a separately bound reader', async () => {
+    const h = await opened()
+    try {
+      const a = h.connection.bindGenuiPage('1234abcd', 'beta')!
+      const b = h.connection.bindGenuiPage('1234abcd', 'default')!
+      a.revoke()
+      expect(a.isCurrent()).toBe(false)
+      expect(b.isCurrent()).toBe(true)
+      await expect(b.read()).resolves.toEqual({ html, csp, boardVersion: 1 })
+      expect(h.seen.map(r => r.url)).toEqual([host + route + '?profile=default'])
+    } finally { h.connection.close() }
   })
 })

@@ -13,6 +13,7 @@ import { withMathMarked } from '../state/replyMath'
 import { rememberSvgBlockView, svgBlockView, svgPicture } from '../state/svgReply'
 import { rehypeTextDirection } from '../state/textDirection'
 import { DesktopCard } from './DesktopCard'
+import { GenuiOpen } from './GenuiOpen'
 import { PluginDirective } from './PluginDirective'
 import { pulseAddedText } from '../state/pulseAdded'
 import { isMermaidClass, MermaidDiagram } from './MermaidDiagram'
@@ -435,7 +436,9 @@ const components: Components = {
       const name = String(p.dataName ?? '')
       const source = String(p.dataSource ?? '')
       // A plugin that is on and claims the name draws it (PluginDirective); else the card.
-      return <PluginDirective name={name} source={source} fallback={<DesktopCard name={name} source={source} id={String(p.dataId ?? '')} />} />
+      const fallback = <><DesktopCard name={name} source={source} id={String(p.dataId ?? '')} />
+        {typeof p.dataGenuiId === 'string' ? <GenuiOpen board={p.dataGenuiId} /> : null}</>
+      return <PluginDirective name={name} source={source} fallback={fallback} />
     },
     // Another shape Hermes Desktop reads as a directive: the claiming plugin draws it, else it is the text written.
     'plugin-directive': ({ node }: { node?: { properties?: Record<string, unknown> } }) => {

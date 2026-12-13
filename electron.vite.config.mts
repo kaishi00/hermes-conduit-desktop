@@ -25,7 +25,8 @@ export default defineConfig({
           googleSignIn: resolve(__dirname, 'src/preload/googleSignIn.ts'),
           benchPage: resolve(__dirname, 'src/preload/benchPage.ts'),
           // the Studio window's own: the Stage frames an agent's scene page beside it (src/main/studio/index.ts)
-          studio: resolve(__dirname, 'src/preload/studio.ts')
+          studio: resolve(__dirname, 'src/preload/studio.ts'),
+          genuiBoard: resolve(__dirname, 'src/preload/genuiBoard.ts')
         }
       }
     }

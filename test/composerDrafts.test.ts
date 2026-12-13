@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DraftStore, chatDraft, claimedDraftKey, draftStoreKey, isEmptyDraft, joinDrafts } from '../src/renderer/src/state/composerDrafts'
+import { genuiDraftReceiver } from '../src/renderer/src/state/genuiDraftReceiver'
 import type { WorkspaceReference } from '../src/renderer/src/state/workspaceReferences'
 
 const words = (text: string) => ({ text, attachments: [], replyTo: null })
@@ -118,5 +119,63 @@ describe('the draft a New Chat’s send made (desktop#1130)', () => {
 
   it('claims nothing without a send', () => {
     expect(claimedDraftKey(null, { id: 's1' })).toBeNull()
+  })
+})
+
+
+describe('GenUI draft admission', () => {
+  it('refuses an absent composer without creating a hidden draft', () => {
+    const store = new DraftStore()
+    expect(store.insertGenuiDraft('absent', 'board words')).toBe(false)
+    expect(store.peek('absent')).toBeNull()
+  })
+  it('routes to the exact host, profile and chat only', () => {
+    const store = new DraftStore(), called: string[] = []
+    const a = draftStoreKey('https://a', chatDraft('beta', 'same'))
+    const b = draftStoreKey('https://a', chatDraft('default', 'same'))
+    store.show(a, { putBack: () => {}, typeIn: () => {}, insertGenuiDraft: words => { called.push(words); return true } })
+    expect(store.insertGenuiDraft(b, 'wrong')).toBe(false)
+    expect(store.insertGenuiDraft(a, 'right')).toBe(true)
+    expect(called).toEqual(['right'])
+  })
+  it('refuses after the composer unmounts', () => {
+    const store = new DraftStore()
+    const remove = store.show('one', { putBack: () => {}, typeIn: () => {}, insertGenuiDraft: () => true })
+    remove()
+    expect(store.insertGenuiDraft('one', 'late')).toBe(false)
+  })
+  it('requires an explicit affirmative insertion receipt', () => {
+    const store = new DraftStore()
+    store.show('one', { putBack: () => {}, typeIn: () => {}, insertGenuiDraft: () => false })
+    expect(store.insertGenuiDraft('one', 'refused')).toBe(false)
+    store.show('one', { putBack: () => {}, typeIn: () => {} })
+    expect(store.insertGenuiDraft('one', 'not supported')).toBe(false)
+  })
+  it('rejects empty and oversized words before reaching the composer', () => {
+    const store = new DraftStore(); let count = 0
+    store.show('one', { putBack: () => {}, typeIn: () => {}, insertGenuiDraft: () => { count++; return true } })
+    expect(store.insertGenuiDraft('one', '   ')).toBe(false)
+    expect(store.insertGenuiDraft('one', 'x'.repeat(256 * 1024 + 1))).toBe(false)
+    expect(count).toBe(0)
+  })
+})
+
+
+describe('GenUI focus-lifetime draft receiver', () => {
+  const focus = { host: 'https://one', profile: 'beta', conversation: 'same' }
+  const request = { id: 'id', epoch: 'epoch', focus, text: 'board text' }
+  it('acknowledges only one insertion, refusing replay and wrong epoch/profile', () => {
+    const store = new DraftStore(), inserted: string[] = [], receipts: unknown[] = []
+    store.show(draftStoreKey(focus.host, chatDraft(focus.profile, focus.conversation)), { putBack: () => {}, typeIn: () => {}, insertGenuiDraft: words => { inserted.push(words); return true } })
+    const receive = genuiDraftReceiver(focus, 'epoch', store, (id, ok) => receipts.push([id, ok]))
+    receive({ ...request, epoch: 'stale' }); receive({ ...request, focus: { ...focus, profile: 'default' } }); receive(request); receive(request)
+    expect(inserted).toEqual(['board text']); expect(receipts).toEqual([['id', true]])
+  })
+  it('does not acknowledge an exception as a definite refusal', () => {
+    const store = new DraftStore(), receipts: unknown[] = []
+    store.show(draftStoreKey(focus.host, chatDraft(focus.profile, focus.conversation)), { putBack: () => {}, typeIn: () => {}, insertGenuiDraft: () => { throw new Error('uncertain') } })
+    const receive = genuiDraftReceiver(focus, 'epoch', store, (id, ok) => receipts.push([id, ok]))
+    receive(request); receive(request)
+    expect(receipts).toEqual([])
   })
 })

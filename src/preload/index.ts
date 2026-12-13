@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import { genuiApi } from './genui'
 import type { BrowserAsk, BrowserClosed, BrowserGoAhead, BrowserNote, BrowserState } from '../shared/sharedBrowser'
 import {
   IPC,
@@ -72,6 +73,7 @@ class RpcError extends Error {
 }
 
 const api: ConduitApi = {
+  ...genuiApi,
   platform: process.platform as Platform,
   systemVersion: process.getSystemVersion(),
   language: ipcRenderer.sendSync(IPC.language) as ConduitApi['language'],

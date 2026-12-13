@@ -21,6 +21,7 @@ import { heldStart, nearTop, olderStart, registerRowOpener, rowElement, rowIndex
 import { WorkLinkCard, WorkLinks } from './WorkLinkCard'
 import { linkNamedRefs, linkSessionRefs, splitWorkLinks, workLinkTarget } from '../state/workLinks'
 import { Markdown, StreamingMarkdown } from './Markdown'
+import { GenuiOwner, GenuiAssistant } from './GenuiOpen'
 import { useCronReportsOpenInFull } from '../state/cronReports'
 import { GatewayPicture, PictureGallery, PictureImage, PictureMosaic, PictureProfile, gatewaySource, pictureFrom, useGatewaySources } from './Picture'
 import { chatPictures } from '../state/chatPictures'
@@ -1088,7 +1089,9 @@ const Item = memo(function Item({
             </span>
           ) : null}
           <ReplyItemKey.Provider value={item.key}>
-            <Reply text={item.text} streaming={item.streaming} boards={boards} />
+            <GenuiAssistant.Provider value={!item.streaming}>
+              <Reply text={item.text} streaming={item.streaming} boards={boards} />
+            </GenuiAssistant.Provider>
           </ReplyItemKey.Provider>
           {onFollowUp && followUps?.length ? <BoardFollowUps next={followUps} onFollowUp={onFollowUp} /> : null}
           <ReactionChips reactions={item.reactions ?? []} author={author} onPick={onReact} />
@@ -1433,6 +1436,7 @@ export function Transcript({
   display = DEFAULT_DISPLAY,
   sessionId,
   chatId,
+  genuiHost,
   calls,
   onOpenCall,
   followedUp,
@@ -1471,6 +1475,8 @@ export function Transcript({
   sessionId?: string
   /** The chat's own id where one pane draws chat after chat, so each opens at its newest rows. */
   chatId?: string
+  /** Explicit host from the main chat view; absent in other surfaces. */
+  genuiHost?: string
   /** Voice calls saved with this chat, each drawn as a card where it started. */
   calls?: ChatCall[]
   onOpenCall?: (callId: string) => void
@@ -2034,6 +2040,7 @@ export function Transcript({
   }
 
   return (
+    <GenuiOwner.Provider value={genuiHost && chatId && profile ? { host: genuiHost, profile, conversation: chatId } : null}>
     <PictureProfile.Provider value={profile}>
       <MediaPlace.Provider value={mediaChat}>
       <DirectivePlace.Provider value={directivePlace}>
@@ -2102,6 +2109,7 @@ export function Transcript({
       </DirectivePlace.Provider>
       </MediaPlace.Provider>
     </PictureProfile.Provider>
+    </GenuiOwner.Provider>
   )
 }
 
