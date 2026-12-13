@@ -2515,6 +2515,42 @@ button.link-inline {
   overflow: visible;
   pointer-events: none;
 }
+.marks .mark-n circle {
+  fill: var(--gold);
+}
+.marks .mark-n text {
+  fill: #1a1408;
+  font-weight: 700;
+}
+.mark-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.mark-list li {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.mark-list .anchor {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.mark-list .mark-num {
+  display: inline-grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  border-radius: 8px;
+  background: var(--gold);
+  color: #1a1408;
+  font-size: 10.5px;
+  font-weight: 700;
+}
 .marks .shape {
   fill: none;
   stroke: var(--gold);
@@ -2528,8 +2564,13 @@ button.link-inline {
   stroke-dasharray: 7 5;
   fill: rgba(224, 171, 71, 0.08);
 }
-.marks .shape.faint {
+.marks .shape.faint,
+.marks .mark-n.faint {
   opacity: 0.6;
+}
+.marks.looking {
+  pointer-events: none;
+  cursor: auto;
 }
 .pin {
   position: absolute;
@@ -3613,6 +3654,38 @@ figcaption.st-new {
   font-size: 12px;
 }
 /* the frame a clip shows, at its own rate, under its player */
+.frame-ticks {
+  position: relative;
+  flex: 1 1 220px;
+  min-width: 120px;
+  height: 18px;
+  margin: 0 10px;
+  border-bottom: 1px solid var(--hair-2);
+}
+.frame-ticks .tick {
+  position: absolute;
+  bottom: -1px;
+  transform: translateX(-50%);
+  min-width: 16px;
+  height: 16px;
+  padding: 0 3px;
+  border-radius: 8px;
+  background: var(--gold);
+  color: #1a1408;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 16px;
+  opacity: 0.75;
+}
+.frame-ticks .tick.on,
+.frame-ticks .tick:hover {
+  opacity: 1;
+}
+/* ticks on nearby frames overlap: the one under the pointer comes to the front */
+.frame-ticks .tick:hover,
+.frame-ticks .tick:focus-visible {
+  z-index: 1;
+}
 .frame-bar {
   display: flex;
   align-items: center;

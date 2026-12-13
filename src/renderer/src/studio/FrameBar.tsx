@@ -15,9 +15,13 @@ type FrameVideo = HTMLVideoElement & {
 
 export { lastFrame }
 
+/** Clips paused by a move to a frame: their pause is the move's, never parked back on the frame that was showing. */
+const moving = new WeakSet<HTMLVideoElement>()
+
 /** Moves a clip to frame `f` (kept within it) and pauses it there. */
 export function goToFrame(video: HTMLVideoElement, f: number, fps: number): void {
   const last = Number.isFinite(video.duration) ? lastFrame(video.duration, fps) : Infinity
+  if (!video.paused) moving.add(video)
   video.pause()
   video.currentTime = frameTime(Math.min(Math.max(0, f), last), fps)
 }
@@ -29,7 +33,11 @@ export function stepKey(key: string, video: HTMLVideoElement | null, fps: number
   return true
 }
 
-export function FrameBar({ video, fps, src }: { video: RefObject<HTMLVideoElement | null>; fps: number | undefined; src: string }) {
+/**
+ * `marks`: a note's numbered marks by the frame each is on, drawn as ticks along the clip that go to their frame, so a
+ * mark made far from where the player is now is found again.
+ */
+export function FrameBar({ video, fps, src, marks }: { video: RefObject<HTMLVideoElement | null>; fps: number | undefined; src: string; marks?: { n: number; f: number }[] }) {
   const [frame, setFrame] = useState(0)
   const [seconds, setSeconds] = useState(0)
   const [typed, setTyped] = useState<string | null>(null)
@@ -38,6 +46,8 @@ export function FrameBar({ video, fps, src }: { video: RefObject<HTMLVideoElemen
     const v = video.current as FrameVideo | null
     if (!v || !fps) return
     let id: number | null = null
+    // the last frame presented while it played: on a pause the player's time can sit a frame short of the picture
+    let shown: number | null = null
     // the frame on screen while it plays (where Chromium says which it presented), else at each move
     const read = (time = v.currentTime) => {
       setFrame(clipFrame(time, fps, v.duration))
@@ -47,17 +57,32 @@ export function FrameBar({ video, fps, src }: { video: RefObject<HTMLVideoElemen
     const watch = () => {
       if (!v.requestVideoFrameCallback) return
       id = v.requestVideoFrameCallback((_now, meta) => {
+        if (!v.paused) shown = meta.mediaTime
         read(meta.mediaTime)
         watch()
       })
     }
     const now = () => read()
-    const events = ['loadedmetadata', 'seeked', 'timeupdate', 'pause', 'durationchange'] as const
+    // paused while playing: parked on the frame on screen, so the number, the picture and a note all say the same frame
+    // a move to a frame (a tick, a mark, a step, the box) while it played goes where it was sent
+    const paused = () => {
+      if (moving.delete(v)) shown = null
+      if (shown === null) return read()
+      const f = clipFrame(shown, fps, v.duration)
+      shown = null
+      goToFrame(v, f, fps)
+    }
+    const played = () => (shown = null)
+    const events = ['loadedmetadata', 'seeked', 'timeupdate', 'durationchange'] as const
     for (const e of events) v.addEventListener(e, now)
+    v.addEventListener('pause', paused)
+    v.addEventListener('play', played)
     read()
     watch()
     return () => {
       for (const e of events) v.removeEventListener(e, now)
+      v.removeEventListener('pause', paused)
+      v.removeEventListener('play', played)
       if (id !== null) v.cancelVideoFrameCallback?.(id)
     }
   }, [video, fps, src])
@@ -99,6 +124,20 @@ export function FrameBar({ video, fps, src }: { video: RefObject<HTMLVideoElemen
       <span className="dim small tn">
         {last !== null ? t('of 0–{last} · {fps} fps', { last, fps: rate }) : t('{fps} fps', { fps: rate })}
       </span>
+      {marks?.length && last ? (
+        <div className="frame-ticks" aria-label={t('Marks along the clip')}>
+          {/* one tick a frame, naming every mark on it, so marks on one frame never hide each other */}
+          {[...new Set(marks.map(m => m.f))].map(f => {
+            const ns = marks.filter(m => m.f === f).map(m => m.n)
+            const label = ns.length > 1 ? t('Marks {n} at frame {f}', { n: ns.join(', '), f }) : t('Mark {n} at frame {f}', { n: ns[0], f })
+            return (
+              <button key={f} className={'tick' + (f === frame ? ' on' : '')} style={{ left: `${(Math.min(f, last) / last) * 100}%` }} title={label} aria-label={label} onClick={() => go(f)}>
+                {ns.join('·')}
+              </button>
+            )
+          })}
+        </div>
+      ) : null}
     </div>
   )
 }

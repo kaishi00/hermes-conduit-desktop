@@ -1054,6 +1054,8 @@ export interface ThisComputerState extends ThisComputerSettings {
   /** The shell commands run with ("Git Bash (not installed)" when there's none). */
   shell: string
   shellReady: boolean
+  /** Hermes may also see and use the screen: Control from Hermes' driver is downloaded. */
+  screen: boolean
   platform: 'windows' | 'mac' | 'linux'
   /** Commands running here now, and asks on screen. */
   running: number

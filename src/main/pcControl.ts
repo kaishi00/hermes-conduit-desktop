@@ -25,6 +25,7 @@ import { choosePcControl, pcControlSettings } from './settings'
 import { adoptBareBots, pcAllowKey, pcAllowed } from '../shared/pcControl'
 
 import { STOP_KEYS, claimStopKeys, releaseStopKeys } from './pcControlKeys'
+import { deviceFactsChanged } from './thisComputer'
 
 export { STOP_KEYS }
 /** The bar stays this long after the last action. */
@@ -35,6 +36,9 @@ type Notify = (state: PcControlState) => void
 
 let notify: Notify = () => undefined
 let onStopped: () => void = () => undefined
+/** Screen commands Run on this computer has running now, and who hears a Stop that ends them. */
+let screenUses = 0
+let onScreenStopped: () => void = () => undefined
 let downloading: { progress: number } | null = null
 let failed = false
 let active: { bot: string; host: string; chat: string } | null = null
@@ -83,9 +87,10 @@ export function pcControlState(): PcControlState {
 
 const changed = () => notify(pcControlState())
 
-export function initPcControl(listeners: { notify: Notify; stopped: () => void }) {
+export function initPcControl(listeners: { notify: Notify; stopped: () => void; screenStopped?: () => void }) {
   notify = listeners.notify
   onStopped = listeners.stopped
+  onScreenStopped = listeners.screenStopped ?? (() => undefined)
 }
 
 export function setPcControl(change: Partial<PcControlSettings> & { bot?: unknown; adopt?: unknown }): PcControlState {
@@ -131,6 +136,8 @@ export async function installPcDriver(): Promise<PcControlState> {
   }
   downloading = null
   changed()
+  // Run on this computer offers the screen too, now the driver is here.
+  deviceFactsChanged()
   return pcControlState()
 }
 
@@ -140,7 +147,34 @@ export function deletePcDriver(): PcControlState {
   downloading = null
   failed = false
   changed()
+  deviceFactsChanged()
   return pcControlState()
+}
+
+/**
+ * Run on this computer: a bot on another computer's Hermes is using the screen (its computer_use
+ * runs Conduit's driver through a command). The same bar shows who, and its Stop ends that too.
+ */
+export function showScreenBar(botName: string, host: string) {
+  // Held while the command runs, with no timer, as during Control from Hermes' own actions. Counted
+  // only once the bar exists: one that couldn't be drawn leaves nothing for a later Stop to end.
+  showBar(botName, host, '')
+  screenUses++
+}
+
+/**
+ * A screen command ended: the bar lingers as after any action, once none is running. One the user
+ * stopped (Run on this computer's Stop, turning it off, or unticking the bot) takes the bar away at once, unless a
+ * Control from Hermes action still holds it.
+ */
+export function endScreenBar(stopped = false) {
+  screenUses = Math.max(0, screenUses - 1)
+  if (screenUses || !bar) return
+  if (stopped && !running) {
+    active = null
+    hideBar()
+    changed()
+  } else holdBar()
 }
 
 const ASK_URL = 'conduit-ask://'
@@ -333,8 +367,8 @@ export async function runPcRequest(request: PcRequest): Promise<Record<string, u
     stopDriver()
     return { ok: false, ...(grant ? { grant } : {}), code: 'driver', message: `The driver failed: ${(error as Error).message}` }
   } finally {
-    holdBar()
     running--
+    holdBar()
     if (!running) {
       const waiting = idleWaiters
       idleWaiters = []
@@ -351,6 +385,12 @@ export function stopControl(tell = true) {
   active = null
   executor?.forget()
   hideBar()
+  // Any Stop, the phone's and turning it off included, ends a bot using the screen through Run on
+  // this computer too: its bar is gone, so it mustn't keep going without one.
+  if (screenUses) {
+    screenUses = 0
+    onScreenStopped()
+  }
   // Turned off: the driver process goes too, and starts again when it's next needed.
   if (!pcControlSettings().on) {
     executor = null
@@ -457,6 +497,9 @@ export function barOutOfCapture<T>(capture: () => Promise<T>): Promise<T> {
 
 function holdBar() {
   if (barTimer) clearTimeout(barTimer)
+  barTimer = null
+  // A screen command or another action still running keeps the bar with no timer; the last to end arms this.
+  if (screenUses || running) return
   barTimer = setTimeout(() => {
     active = null
     hideBar()

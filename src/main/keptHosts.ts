@@ -293,7 +293,7 @@ export class KeptHosts {
       windowRequest: (method, params, id) => (this.kept.get(url)?.connection === connection ? (this.deps.windowRequest?.(url, method, params, id) ?? null) : null),
       onHermesName: this.deps.onHermesName,
       userDevice: this.deps.userDevice,
-      deviceRequest: (u, hermes, method, params, id) => (this.kept.get(url)?.connection === connection ? (this.deps.deviceRequest?.(u, hermes, method, params, id) ?? null) : null),
+      deviceRequest: (u, hermes, method, params, id, botName) => (this.kept.get(url)?.connection === connection ? (this.deps.deviceRequest?.(u, hermes, method, params, id, botName) ?? null) : null),
       deviceCancel: this.deps.deviceCancel,
       deviceClosed: this.deps.deviceClosed,
       refusedWaits: true,

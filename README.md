@@ -60,7 +60,10 @@ it on and tick a bot (per dashboard); each chat asks you first (Allow Once,
 Allow in This Chat or Don't Allow), Hermes' own approvals still apply, and
 Stop there takes every chat's permission back and ends what's running.
 Commands run as you with bash (Git Bash on Windows, from Git for Windows),
-and the step shows "On this computer" in the chat.
+and the step shows "On this computer" in the chat. Once Control from
+Hermes' driver is downloaded, those bots' `computer_use` can see and use the
+screen too, through that driver: the same bar shows who, and its Stop ends
+that and every chat's permission.
 
 The side panel's **Browser** is a browser you and your bot share: real
 pages with tabs, an address bar and sign-ins that stay, beside the chat or

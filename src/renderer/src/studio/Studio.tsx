@@ -14,7 +14,7 @@ import { codexToml } from './layout'
 import { Ic } from './icons'
 import { faceColor, Side } from './Side'
 import { Stage, type StageFocus } from './Stage'
-import { Shelf } from './Shelf'
+import { Shelf, shelfJump, type ShelfFocus } from './Shelf'
 import type { Here } from './Film'
 
 const LAST = 'conduit.studio.last'
@@ -233,8 +233,9 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
   const [v, setV] = useState<StudioView | null>(null)
   const [missing, setMissing] = useState(false)
   const [tab, setTab] = useState<'board' | 'stage' | 'cut' | 'shelf' | null>(null)
-  const [shelfFocus, setShelfFocus] = useState<{ seq: number; id: string } | null>(null)
-  const openShelf = (id: string) => (setTab('shelf'), setShelfFocus({ seq: Date.now(), id }))
+  const [shelfFocus, setShelfFocus] = useState<ShelfFocus | null>(null)
+  // a mark in the Room opens its clip on the shelf at the moment it was drawn, with that note's marks drawn there
+  const openShelf = (id: string, t?: number, note?: string) => (setTab('shelf'), setShelfFocus({ seq: Date.now(), id, ...(t !== undefined ? { t } : {}), ...(note ? { note } : {}) }))
   // files made elsewhere, dropped anywhere or pasted: on the shelf as the person's, shown there
   const own = useOwnFiles(id, ids => openShelf(ids[0]))
   const [to, setTo] = useState<string | undefined>()
@@ -312,8 +313,11 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
   // the Board is where a production with beats and nothing made yet starts; otherwise the Stage
   const shown = tab ?? (v.board.length && !v.plan.scenes.length ? 'board' : 'stage')
 
-  const jump = (ch: Anchor) => {
+  const jump = (ch: Anchor & { id?: string }) => {
     if (ch.beat) return setTab('board')
+    // a note made on the shelf goes back to its version there, at its moment, its marks drawn
+    const shelf = shelfJump(ch)
+    if (shelf) return openShelf(shelf.id, shelf.t, shelf.note)
     // the Working Cut's changes open on the Stage's film; a pass or the Approved Cut needs the Cut
     if (ch.cutFrames && ch.cut === 'working' && v.cuts.working?.file) {
       setTab('stage')

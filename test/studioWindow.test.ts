@@ -295,3 +295,37 @@ describe('the Studio window, drawn', () => {
     expect(button().textContent).toBe('Copy')
   })
 })
+
+describe('the Cut’s Save video menu', () => {
+  it('closes on Escape, but leaves Escape to a sheet opened over it', async () => {
+    const { Cut } = (await import(/* @vite-ignore */ CUT)) as { Cut: (p: Record<string, unknown>) => null }
+    ;(window as unknown as { studio: unknown }).studio = { act: async () => ({ ok: null }), showing: async () => true }
+    const v = { ...view([]), cuts: { working: { key: 'w1', file: '/films/opening/.conduit-studio/cut-w1.mp4', frames: 48, starts: [0], items: [], missing: [], at: 1 } } } as unknown as StudioView
+    act(() => root.render(createElement(Cut, { v, to: undefined, detail: false, onDetail: noop, focus: null, onStage: noop })))
+    const save = () => [...element.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent?.startsWith('Save video'))!
+    const open = () => element.querySelector('[role="menu"]') !== null
+    const escape = () => act(() => void document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+    act(() => save().click())
+    expect(open()).toBe(true)
+    escape()
+    expect(open()).toBe(false)
+    // a note started on the Cut (n), then the menu
+    const composing = () => element.querySelector('.compose') !== null
+    act(() => void document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'n', bubbles: true })))
+    expect(composing()).toBe(true)
+    act(() => save().click())
+    // a sheet (Agents, Activity) opened over the menu takes this Escape; the menu and the note stay under it
+    const sheet = document.createElement('div')
+    sheet.className = 'sheet-back'
+    document.body.append(sheet)
+    try {
+      escape()
+      expect(open()).toBe(true)
+      expect(composing()).toBe(true)
+    } finally {
+      sheet.remove()
+    }
+    escape()
+    expect(open()).toBe(false)
+  })
+})

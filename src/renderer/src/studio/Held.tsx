@@ -25,16 +25,29 @@ interface Draft {
 }
 
 const toolIcon: Record<MarkTool, StudioIcon> = { point: 'pin', circle: 'circle', draw: 'pen', region: 'region' }
-const toolWord = (k: MarkTool) => (k === 'point' ? t('Point') : k === 'circle' ? t('Circle') : k === 'draw' ? t('Draw') : t('Region'))
+export const toolWord = (k: MarkTool) => (k === 'point' ? t('Point') : k === 'circle' ? t('Circle') : k === 'draw' ? t('Draw') : t('Region'))
 
 /** The mark as a picture the size of the frame, transparent but for the mark: what the agent sees drawn on the frame. */
 export function markPng(m: FrameMark): string | undefined {
+  return marksPng([{ m }])
+}
+
+/** Marks on one frame as one picture, each with its number beside it when it has one (a note's several marks). */
+export function marksPng(ms: { m: FrameMark; n?: number }[]): string | undefined {
+  const first = ms[0]?.m
+  if (!first) return undefined
   const cv = document.createElement('canvas')
-  cv.width = m.w
-  cv.height = m.h
+  cv.width = first.w
+  cv.height = first.h
   const g = cv.getContext('2d')
   if (!g) return undefined
+  for (const { m, n } of ms) drawMark(g, scaled(m, first), n)
+  return cv.toDataURL('image/png').split(',')[1]
+}
+
+function drawMark(g: CanvasRenderingContext2D, m: FrameMark, n?: number): void {
   const lw = Math.max(3, Math.round(m.w / 320))
+  g.save()
   g.strokeStyle = '#e0ab47'
   g.fillStyle = '#e0ab47'
   g.lineWidth = lw
@@ -63,15 +76,30 @@ export function markPng(m: FrameMark): string | undefined {
     m.pts.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])))
     g.stroke()
   }
-  return cv.toDataURL('image/png').split(',')[1]
+  if (n !== undefined) {
+    // the number in a gold disc where the window draws its pin, so the words can say "1" and "2"
+    const [px, py] = pinOf(m)
+    const r = Math.max(11, Math.round(m.w / 90))
+    g.setLineDash([])
+    g.beginPath()
+    g.arc(px, py, r, 0, Math.PI * 2)
+    g.fill()
+    g.shadowBlur = 0
+    g.fillStyle = '#1a1408'
+    g.font = `700 ${Math.round(r * 1.25)}px system-ui, sans-serif`
+    g.textAlign = 'center'
+    g.textBaseline = 'middle'
+    g.fillText(String(n), px, py + 1)
+  }
+  g.restore()
 }
 
 /** A mark drawn on a frame of another size, at this one. */
-const scaled = (m: FrameMark, to: { w: number; h: number }): FrameMark =>
+export const scaled = (m: FrameMark, to: { w: number; h: number }): FrameMark =>
   m.w === to.w && m.h === to.h ? m : { ...m, pts: m.pts.map(([x, y]) => [(x * to.w) / m.w, (y * to.h) / m.h]), w: to.w, h: to.h }
 
 /** Where a mark's number sits: the point itself, else the top right of what was marked. */
-const pinOf = (m: FrameMark): [number, number] => {
+export const pinOf = (m: FrameMark): [number, number] => {
   const [x, y, w] = markBox(m)
   return m.tool === 'point' ? [x, y] : [x + w, y]
 }

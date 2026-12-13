@@ -8,7 +8,7 @@
  * (the log) is kept behind More > Activity, not here.
  */
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
-import { STUDIO_FPS, lastSaid, roomTalk, type AgentView, onWork, passAfter, passBefore, shownState, stepCount, studioFileUrl, type Anchor, type Change, type Note, type ShelfItem, type StudioView } from '@shared/studio'
+import { STUDIO_FPS, clipFrame, lastSaid, roomTalk, type AgentView, onWork, passAfter, passBefore, shownState, stepCount, studioFileUrl, type Anchor, type Change, type Note, type ShelfItem, type ShelfMark, type StudioView } from '@shared/studio'
 import { t } from '@shared/i18n'
 import { host } from './api'
 import { Ic } from './icons'
@@ -16,7 +16,7 @@ import { kindWord } from './KindSwitch'
 import { timecode } from './Timecode'
 import type { Here } from './Film'
 import { stateWord as shelfWord } from './Shelf'
-import { Shape } from './Held'
+import { Shape, toolWord } from './Held'
 
 const AUDIO = /^(mp3|wav|m4a|aac|ogg|flac)$/
 const PICTURE = /^(png|jpe?g|webp|gif)$/
@@ -106,7 +106,7 @@ export function Side({
   onJump: (ch: Anchor) => void
   onAgents: () => void
   onCompare: (before: string, after: string, frames: [number, number]) => void
-  onShelf: (id: string) => void
+  onShelf: (id: string, t?: number, note?: string) => void
   /** The panel's width as the person drags its edge (null: back to the usual width). */
   onWidth?: (w: number | null) => void
 }) {
@@ -192,7 +192,7 @@ export function Side({
         </div>
       </div>
     ) : (
-      <Thread key={x.key} v={v} n={x.n} live={live} nameOf={nameOf} onJump={onJump} onCompare={onCompare} />
+      <Thread key={x.key} v={v} n={x.n} live={live} nameOf={nameOf} onJump={onJump} onCompare={onCompare} onMark={x.n.asset ? m => onShelf(x.n.asset!.id, m.t, x.n.id) : undefined} />
     )
   // beside a bot's film chat: what the shelf got, and other agents' whole-film threads (the bot's own are in its chat)
   const beside = chatWith || streamWith ? feed.filter(x => x.kind === 'shelf' || (x.n.by ?? x.n.to) !== (chatWith ?? streamWith)!.id).slice(-60) : []
@@ -356,7 +356,7 @@ export function Side({
           ) : null}
           {threads.length ? <div className="group">{t('Sent and suggested')}</div> : null}
           {threads.map(n => (
-            <Thread key={n.id} v={v} n={n} live={live} nameOf={nameOf} onJump={onJump} onCompare={onCompare} />
+            <Thread key={n.id} v={v} n={n} live={live} nameOf={nameOf} onJump={onJump} onCompare={onCompare} onMark={n.asset ? m => onShelf(n.asset!.id, m.t, n.id) : undefined} />
           ))}
         </div>
       ) : chatWith || streamWith ? (
@@ -486,12 +486,15 @@ export function Thread({
   live,
   nameOf,
   onJump,
-  onCompare
+  onCompare,
+  onMark
 }: {
   v: StudioView
   n: Note
   live: StudioView['agents']
   nameOf: (id: string | null) => string
+  /** a note's numbered marks on a shelf clip: the review shows the frame each was drawn on. */
+  onMark?: (m: ShelfMark) => void
   /** where a note points and its before and after; the shelf's review leaves them out (it is already there). */
   onJump?: (ch: Anchor) => void
   onCompare?: (before: string, after: string, frames: [number, number]) => void
@@ -592,6 +595,22 @@ export function Thread({
               {where(v, n)}
             </button>
           )}
+          {n.marks && n.marks.length > 1 ? (
+            <ol className="mark-list" aria-label={t('Marks')}>
+              {n.marks.map(m => {
+                const f = typeof m.t === 'number' && n.fps ? clipFrame(m.t, n.fps) : undefined
+                return (
+                  <li key={m.n}>
+                    <button className="anchor" disabled={!onMark} title={!onMark ? undefined : m.t !== undefined ? t('Show this frame') : t('Review it on the shelf')} onClick={() => onMark?.(m)}>
+                      <span className="mark-num">{m.n}</span>
+                      {toolWord(m.mark.tool)}
+                      {f !== undefined ? <span className="dim">{t('frame {f}', { f })}</span> : typeof m.t === 'number' ? <span className="dim">{`${m.t.toFixed(2)} s`}</span> : null}
+                    </button>
+                  </li>
+                )
+              })}
+            </ol>
+          ) : null}
         </div>
       </div>
       {(n.thread ?? []).map((x, i) => (

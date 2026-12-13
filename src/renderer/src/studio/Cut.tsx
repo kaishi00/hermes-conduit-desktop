@@ -11,7 +11,7 @@
  * Change…, Keep or Other takes.
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { STUDIO_FPS, cutFileUrl, itemAt, type ChangeKind, type CutState, type Pass, type StudioView, type Track } from '@shared/studio'
+import { EXPORT_STOPPED, STUDIO_FPS, cutFileUrl, itemAt, type ChangeKind, type CutState, type Pass, type StudioView, type Track } from '@shared/studio'
 import { t } from '@shared/i18n'
 import { cutOf, host } from './api'
 import { Compose } from './Compose'
@@ -177,6 +177,8 @@ export function Cut({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (/INPUT|SELECT|TEXTAREA/.test((e.target as HTMLElement).tagName)) return
+      // a sheet over the Studio (Agents, Activity) has the keys: its Escape never drops the Cut's selection or note
+      if (document.querySelector('.sheet-back')) return
       const el = a.current
       if (!el) return
       if (e.key === ' ') {
@@ -197,6 +199,20 @@ export function Cut({
     addEventListener('keydown', onKey)
     return () => removeEventListener('keydown', onKey)
   })
+
+  // an open Save video menu takes Escape for itself, before any box or the Cut's keys see it: the selection stays
+  useEffect(() => {
+    if (!saveMenu) return
+    const onKey = (e: KeyboardEvent) => {
+      // a sheet opened over it (Agents, Activity) is the top layer: its Escape is the sheet's
+      if (e.key !== 'Escape' || document.querySelector('.sheet-back')) return
+      e.stopPropagation()
+      e.preventDefault()
+      setSaveMenu(false)
+    }
+    addEventListener('keydown', onKey, true)
+    return () => removeEventListener('keydown', onKey, true)
+  }, [saveMenu])
 
   const add = async (now: boolean, as: ChangeKind = kind) => {
     if (busy) return
@@ -495,17 +511,24 @@ export function Cut({
       </div>
       {ex && exportBusy ? (
         <div className="hint export-note dim" role="status">
-          {t('Exporting the {cut} at full quality… {n}%', { cut: ex.cut === 'approved' ? t('Approved Cut') : t('Working Cut'), n: Math.round(ex.progress * 100) })}
-          <button className="ghost" onClick={() => void host().act(v.id, { op: 'export-stop' })}>
-            {t('Stop')}
-          </button>
+          {ex.stopping ? (
+            // the step under way finishes first (a shot's conform, the final assemble), so say Stop was heard
+            t('Stopping the export…')
+          ) : (
+            <>
+              {t('Exporting the {cut} at full quality… {n}%', { cut: ex.cut === 'approved' ? t('Approved Cut') : t('Working Cut'), n: Math.round(ex.progress * 100) })}
+              <button className="ghost" onClick={() => void host().act(v.id, { op: 'export-stop' })}>
+                {t('Stop')}
+              </button>
+            </>
+          )}
         </div>
       ) : savedNote ? (
         // this click's own word (a refusal before the Save dialog, a saved copy) comes before an earlier outcome
         <div className={'hint saved-note' + (savedNote.failed ? ' stale' : ' dim')} role="status">
           {savedNote.text}
         </div>
-      ) : ex && exportSeen !== exportKey && ex.error !== 'Stopped' ? (
+      ) : ex && exportSeen !== exportKey && ex.error !== EXPORT_STOPPED ? (
         <div className={'hint export-note' + (ex.error ? ' stale' : ' dim')} role="status">
           {ex.error
             ? t('The export didn’t finish: {why}', { why: ex.error })

@@ -116,7 +116,7 @@ vi.mock('../src/main/settings', () => ({
   pcControlSettings: () => ({ on: true, name: '', bots: ['https://a.example\ndefault'], id: 'computer-1' })
 }))
 
-import { askPage, askPc, barOutOfCapture, barPage, closePcAsk, pcControlState, runPcRequest, setPcControl, stopControl } from '../src/main/pcControl'
+import { askPage, askPc, barOutOfCapture, barPage, closePcAsk, endScreenBar, initPcControl, pcControlState, runPcRequest, setPcControl, showScreenBar, stopControl } from '../src/main/pcControl'
 import type { PcRequest } from '../src/shared/ipc'
 
 const request = (session: string, extra: Partial<PcRequest> = {}): PcRequest => ({
@@ -481,5 +481,74 @@ describe('the allow list, per dashboard', () => {
     drive.path = '/driver'
     await expect(runPcRequest(request('s30', { needs_ok: false, host: 'https://b.example' }))).resolves.toEqual({ ok: false, code: 'off' })
     expect(drive.runs).toHaveLength(0)
+  })
+})
+
+describe('the bar for Run on this computer', () => {
+  const liveBars = () => windows.filter(w => w.options.title === 'Conduit control' && !w.destroyed)
+
+  it('holds the bar past the minute while a screen command runs, and lingers only after the last ends', () => {
+    vi.useFakeTimers()
+    try {
+      stopControl(false)
+      showScreenBar('Furina', 'Home')
+      showScreenBar('Furina', 'Home')
+      vi.advanceTimersByTime(120_000)
+      expect(liveBars()).toHaveLength(1)
+      endScreenBar()
+      vi.advanceTimersByTime(120_000)
+      expect(liveBars()).toHaveLength(1)
+      endScreenBar()
+      vi.advanceTimersByTime(59_000)
+      expect(liveBars()).toHaveLength(1)
+      vi.advanceTimersByTime(2_000)
+      expect(liveBars()).toHaveLength(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps the bar past the minute while a Control from Hermes action still runs', async () => {
+    stopControl(false)
+    drive.path = '/driver'
+    const run = runPcRequest(request('long', { needs_ok: false, action: 'wait', args: {} }))
+    await tick()
+    vi.useFakeTimers()
+    try {
+      // A screen command ends while the action still runs: no timer yet.
+      showScreenBar('Furina', 'Home')
+      endScreenBar()
+      vi.advanceTimersByTime(120_000)
+      expect(liveBars()).toHaveLength(1)
+    } finally {
+      vi.useRealTimers()
+    }
+    drive.runs[0].done()
+    await run
+    stopControl(false)
+  })
+
+  it('takes the bar away at once when the user stopped the command', () => {
+    stopControl(false)
+    showScreenBar('Furina', 'Home')
+    endScreenBar(true)
+    expect(liveBars()).toHaveLength(0)
+  })
+
+  it('any Stop ends screen use too, once, and a later Stop finds none', () => {
+    const screenStopped = vi.fn()
+    initPcControl({ notify: () => undefined, stopped: () => undefined, screenStopped })
+    try {
+      stopControl(false)
+      expect(screenStopped).not.toHaveBeenCalled()
+      showScreenBar('Furina', 'Home')
+      stopControl(false)
+      expect(screenStopped).toHaveBeenCalledTimes(1)
+      expect(liveBars()).toHaveLength(0)
+      stopControl(false)
+      expect(screenStopped).toHaveBeenCalledTimes(1)
+    } finally {
+      initPcControl({ notify: () => undefined, stopped: () => undefined })
+    }
   })
 })

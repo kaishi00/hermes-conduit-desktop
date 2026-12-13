@@ -2568,6 +2568,15 @@ main.needs h1 {
   margin: 0;
   font-size: 15px;
   line-height: 21px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* An approval's reason can run to a hundred lines (issue 1675): it scrolls, as the
+   command does, so the buttons stay on the card. */
+.ask-reason {
+  max-height: 220px;
+  overflow: auto;
 }
 
 .ask-command {
@@ -9301,6 +9310,13 @@ a.file-link:hover {
   padding: 8px;
   border-radius: 8px;
   background: color-mix(in srgb, var(--warning) 10%, transparent);
+}
+
+.work-approval-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 220px;
+  overflow: auto;
 }
 
 .work-approval code {

@@ -22,9 +22,11 @@ import {
   TIMING_OPS,
   STUDIO_RATES,
   cleanMark,
+  MAX_MARKS,
   composes,
   cutRate,
   clipFrame,
+  EXPORT_STOPPED,
   frameTime,
   lastFrame,
   describeAnchor,
@@ -43,6 +45,7 @@ import {
   AUTO_PASSES,
   SUGGEST_PLAN_KEYS,
   type FrameMark,
+  type ShelfMark,
   lastSaid,
   passBefore as beforePassOf,
   type Anchor,
@@ -1326,6 +1329,16 @@ export class Production extends EventEmitter {
     this.push()
   }
 
+  /**
+   * Resolves once the background work under way has ended (a render, a Cut build, a probe, a strip, the poster, an export), at most `ms`
+   * later: after close() nothing new starts, so then the production's folder can go without FFmpeg still writing in it.
+   */
+  async settled(ms = 15_000): Promise<void> {
+    const end = Date.now() + ms
+    const busy = () => this.job || this.probing || this.probingRenders || this.stripping || this.posterRun || this.exportBusy() || Object.values(this.building).some(b => b.run)
+    while (busy() && Date.now() < end) await new Promise(r => setTimeout(r, 20))
+  }
+
   close(): void {
     this.closed = true
     // a render command's process tree outlives the app unless it's stopped now: on quit the 500 ms check never comes
@@ -1994,14 +2007,15 @@ export class Production extends EventEmitter {
       () => undefined
     )
     if (this.posterRun) return
+    // cleared once the run has ended, never inside it: a run that ends at once (closed meanwhile) would otherwise clear
+    // it before it is set, and stay set for good
     this.posterRun = (async () => {
       while (this.posterNext && !this.closed) {
         const next = this.posterNext
         this.posterNext = null
         await next()
       }
-      this.posterRun = null
-    })()
+    })().finally(() => (this.posterRun = null))
   }
 
   /** The Cut file the Studio window plays, which tidy leaves while it is held there (a newer one only offers itself). */
@@ -2019,7 +2033,11 @@ export class Production extends EventEmitter {
 
   /** Stops the export under way, if any; its files are taken away. */
   cancelExport(): void {
-    if (this.exporting && !this.exporting.done && !this.exporting.error) this.exportStop = true
+    if (this.exporting && !this.exporting.done && !this.exporting.error) {
+      this.exportStop = true
+      this.exporting.stopping = true
+      this.push()
+    }
   }
 
   /**
@@ -2079,6 +2097,8 @@ export class Production extends EventEmitter {
         step(1)
         full.push({ ...item, file })
       }
+      // a Stop during the last shot's conform: never assembled for nothing
+      if (stopped()) throw new Error('stopped')
       state.progress = 0.96
       this.push()
       // a Cut assembled before Cuts kept their mix takes the plan's
@@ -2090,10 +2110,12 @@ export class Production extends EventEmitter {
       Object.assign(state, { progress: 1, done: true, file: dest, ...(fromPreview.length ? { fromPreview } : {}) })
       this.log(`${kind === 'working' ? 'Working' : 'Approved'} Cut exported at ${this.s.stage.w}×${this.s.stage.h} to ${dest}${fromPreview.length ? ` (${fromPreview.join(', ')} from ${fromPreview.length > 1 ? 'their previews' : 'its preview'})` : ''}`)
     } catch (e) {
-      const why = stopped() ? 'Stopped' : String((e as Error).message || e).slice(0, 300)
+      const why = stopped() ? EXPORT_STOPPED : String((e as Error).message || e).slice(0, 300)
       Object.assign(state, { error: why })
       if (!this.exportStop) this.log(`Export failed: ${why}`)
     } finally {
+      // whichever way it ended, it isn't stopping any more
+      delete state.stopping
       this.exportStop = false
       rmSync(dir, { recursive: true, force: true })
       this.push()
@@ -2566,6 +2588,16 @@ export class Production extends EventEmitter {
   }
 
   private noteImages(n: Note): Image[] {
+    if (n.marks && n.marks.length > 1) {
+      // one picture per frame marked, each with the marks drawn on it, numbered as the note numbers them
+      const seen = new Map<string, number[]>()
+      for (const m of n.marks) if (m.frame) seen.set(m.frame, [...(seen.get(m.frame) ?? []), m.n])
+      return [...seen].flatMap(([file, ns]) => {
+        const m = n.marks!.find(x => x.n === ns[0])!
+        const at = typeof m.t === 'number' ? ` at ${m.t.toFixed(2)} s${n.fps ? ` (frame ${clipFrame(m.t, n.fps)}, from 0)` : ''}` : ''
+        return this.image(file, `${n.id}: the frame ${this.person} saw${at}, with mark${ns.length > 1 ? 's' : ''} ${ns.join(', ')} drawn in gold and numbered`)
+      })
+    }
     return [
       ...this.image(n.frame, `${n.id}: the frame ${this.person} saw (${describeAnchor(n)})${n.frame2 ? ', first frame of the range' : ''}${n.box ? ', the region outlined in red' : ''}${n.mark ? `, what ${this.person} marked drawn in gold` : ''}`),
       ...this.image(n.frame2, `${n.id}: last frame of the range`)
@@ -2603,6 +2635,8 @@ export class Production extends EventEmitter {
     /** where 'cut': what the person marked on the held frame, and the same drawn as a transparent PNG (base64) at the frame's size. */
     mark?: unknown
     overlay?: string
+    /** where 'shelf': several numbered marks, each at the moment of a clip it was drawn at, the first of each moment with the drawing of every mark there (a PNG, base64). */
+    marks?: unknown
     /** where 'cut': the join picked, as the index of the shot after it. */
     join?: number
     now?: boolean
@@ -2706,13 +2740,55 @@ export class Production extends EventEmitter {
     } else if (b.where === 'shelf') {
       const e = this.s.shelf.find(x => x.id === b.asset)
       if (!e) throw new Error('no such asset on the shelf')
-      const mark = cleanMark(b.mark)
-      let at = !PICTURE.test(e.file) && !AUDIO.test(e.kind) && typeof b.t === 'number' && b.t >= 0 ? b.t : undefined
+      const timed = !PICTURE.test(e.file) && !AUDIO.test(e.kind)
       // the clip's own rate, so the frame the agent hears is the one the person saw (never the Cut's rate)
-      const read = at !== undefined && VIDEO_FILE.test(e.file) ? this.probed(absOf(this.folder, e.file)) : null
+      const read = timed && VIDEO_FILE.test(e.file) ? this.probed(absOf(this.folder, e.file)) : null
       const rate = read?.rate ?? null
       // paused at the very end, the player sits past the last frame: the note is at the last frame they saw
-      if (at !== undefined && rate && read && read.s > 0) at = Math.min(at, frameTime(lastFrame(read.s, rate), rate))
+      const moment = (t: unknown) => {
+        if (!timed || typeof t !== 'number' || !(t >= 0)) return undefined
+        return rate && read && read.s > 0 ? Math.min(t, frameTime(lastFrame(read.s, rate), rate)) : t
+      }
+      // FFmpeg's -ss drops every frame that starts before it, and the player parks mid-frame: the picture is taken a
+      // quarter frame before the start of the frame the person saw, so it is that frame and never the next
+      const grab = (t: number | undefined) => (t === undefined || !rate ? t : Math.max(0, (clipFrame(t, rate) - 0.25) / rate))
+      // several marks: each on the moment it was drawn at, numbered in the order drawn
+      const many = (Array.isArray(b.marks) ? b.marks : [])
+        .slice(0, MAX_MARKS)
+        .map(x => ({ n: (x as { n?: unknown })?.n, mark: cleanMark((x as { mark?: unknown })?.mark), t: moment((x as { t?: unknown })?.t), overlay: (x as { overlay?: unknown })?.overlay }))
+        .filter((x): x is { n: unknown; mark: FrameMark; t: number | undefined; overlay: unknown } => !!x.mark)
+      if (many.length > 1) {
+        const frameOfMark = (t: number | undefined) => (t === undefined ? 'still' : rate ? String(clipFrame(t, rate)) : t.toFixed(3))
+        const pictures = new Map<string, string | null>()
+        const marks: ShelfMark[] = []
+        for (const [i, m] of many.entries()) {
+          const key = frameOfMark(m.t)
+          if (!pictures.has(key)) {
+            // the drawing of every mark at this moment comes with the first of them
+            const overlay = typeof m.overlay === 'string' ? m.overlay : undefined
+            const pic = await this.assetFrame(e, grab(m.t), `${ch.id}-${pictures.size + 1}`, overlay, { w: m.mark.w, h: m.mark.h }).catch(() => null)
+            pictures.set(key, pic ?? (PICTURE.test(e.file) ? e.file : null))
+          }
+          // the numbers the person saw on the picture (a removed mark leaves its number unused), else the order drawn
+          const n = Number.isInteger(m.n) && (m.n as number) >= 1 && (m.n as number) <= 99 && !marks.some(x => x.n === m.n) ? (m.n as number) : i + 1
+          marks.push({ n: marks.some(x => x.n === n) ? Math.max(...marks.map(x => x.n)) + 1 : n, mark: m.mark, ...(m.t !== undefined ? { t: m.t } : {}), frame: pictures.get(key) ?? null })
+        }
+        Object.assign(ch, {
+          seenIn: 'the shelf',
+          track: b.track ?? 'picture',
+          asset: { id: e.id, slot: e.slot, title: e.title, version: e.version, kind: e.kind, by: e.by },
+          frame: marks[0].frame ?? null,
+          mark: marks[0].mark,
+          marks,
+          ...(marks[0].t !== undefined ? { t: marks[0].t } : {}),
+          ...(rate ? { fps: rate } : {})
+        })
+        return ch
+      }
+      const one = many[0]
+      const mark = one ? one.mark : cleanMark(b.mark)
+      if (one && typeof one.overlay === 'string') b = { ...b, overlay: one.overlay }
+      const at = one ? one.t : moment(b.t)
       Object.assign(ch, {
         seenIn: 'the shelf',
         track: b.track ?? (AUDIO.test(e.kind) ? 'music' : 'picture'),
@@ -2724,7 +2800,7 @@ export class Production extends EventEmitter {
       })
       // what the person marked on the picture, or the frame of a clip they stopped at, drawn as they saw it
       // a clip's frame is taken at the size the person marked it at (its own), so the drawing lands where they drew it
-      if (mark || at !== undefined) ch.frame = (await this.assetFrame(e, at, ch.id, mark ? b.overlay : undefined, mark ? { w: mark.w, h: mark.h } : undefined).catch(() => null)) ?? ch.frame
+      if (mark || at !== undefined) ch.frame = (await this.assetFrame(e, grab(at), ch.id, mark ? b.overlay : undefined, mark ? { w: mark.w, h: mark.h } : undefined).catch(() => null)) ?? ch.frame
     } else {
       const sc = this.s.stage.scene ?? undefined
       const [buf] = await this.shots(sc, [b.t ?? 0], { box: b.box })
@@ -3536,7 +3612,11 @@ export class Production extends EventEmitter {
         object_moves_at_s: n.moves ?? undefined,
         region_px: n.box ?? undefined,
         objects_in_region: n.inside ?? undefined,
-        marked_px: n.mark ? { tool: n.mark.tool, points: n.mark.pts, frame_size: [n.mark.w, n.mark.h] } : undefined,
+        marked_px: n.mark && !(n.marks && n.marks.length > 1) ? { tool: n.mark.tool, points: n.mark.pts, frame_size: [n.mark.w, n.mark.h] } : undefined,
+        marks:
+          n.marks && n.marks.length > 1
+            ? n.marks.map(m => ({ n: m.n, tool: m.mark.tool, points: m.mark.pts, frame_size: [m.mark.w, m.mark.h], at_s: m.t, frame: typeof m.t === 'number' && n.fps ? clipFrame(m.t, n.fps) : undefined }))
+            : undefined,
         join: n.join ? { from: n.join[0], into: n.join[1] } : undefined,
         whole_film: n.film || undefined,
         ...(this.isClip(n.scene)

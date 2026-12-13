@@ -42,7 +42,7 @@ import {
 import { cleanHeaders, httpsIssue, proxyFetch, withProxyHeaders, type ProxyHeaders } from './proxyHeaders'
 import { t } from '../shared/i18n'
 import { isDownloadPath, isMissingRoutePage } from './hostFiles'
-import { addressNamesNothing } from '../shared/hostNames'
+import { addressNamesNothing, hostDisplayName } from '../shared/hostNames'
 import { differsOnlyByScheme, hostOnOtherScheme } from '../shared/hostAddress'
 import { describeConnectionFailure } from './connectionFailure'
 import { OidcError, canRevokeAt, oidcLogin, refreshOidc, revokeOidc, type OidcGrant } from './oidc'
@@ -148,7 +148,7 @@ export interface ConnectionDeps {
    */
   userDevice?: (url: string, profiles: () => Promise<string[]>) => Promise<UserDeviceDeclaration | null>
   /** A `device.*` request's answer, for the dashboard it came over; null for any other request. */
-  deviceRequest?: (url: string, hermes: string, method: string, params: Record<string, unknown>, id: string) => Promise<UserDeviceAnswer<object>> | null
+  deviceRequest?: (url: string, hermes: string, method: string, params: Record<string, unknown>, id: string, botName?: (profile: string) => string) => Promise<UserDeviceAnswer<object>> | null
   /** Hermes withdrew a request (answered, timed out, its turn stopped): a `device.authorize` card goes. */
   deviceCancel?: (url: string, id: string) => void
   /** This dashboard's socket closed: its `device.authorize` cards go with their requests. */
@@ -206,6 +206,8 @@ export interface HandedSocket {
   pending: Waiting[]
   /** The profile each chat's calls named, so a prompt waiting across the hand-over is still answered in it. */
   profiles?: [string, string][]
+  /** Its bots' display names, by profile, so the ask and the bar still name them after the hand-over. */
+  botTitles?: [string, string][]
 }
 
 /** The chats whose profile a connection keeps for answering the authority's prompts. */
@@ -705,7 +707,7 @@ export class Connection {
   handOver(): HandedSocket | null {
     const { client, saved } = this
     if (this.status.phase !== 'open' || !client || !saved) return null
-    const handed: HandedSocket = { url: saved.url, client, openToken: this.openToken, sessionAuthority: this.status.sessionAuthority, readied: this.readied.has(client), pending: [...this.pending.values()], profiles: this.profilesHost === saved.url ? [...this.profiles] : [] }
+    const handed: HandedSocket = { url: saved.url, client, openToken: this.openToken, sessionAuthority: this.status.sessionAuthority, readied: this.readied.has(client), pending: [...this.pending.values()], profiles: this.profilesHost === saved.url ? [...this.profiles] : [], botTitles: this.botTitlesHost === saved.url ? [...this.botTitles] : [] }
     this.unbindClient()
     this.client = null
     this.pending.clear()
@@ -740,6 +742,12 @@ export class Connection {
     this.attempt = 0
     for (const each of handed.pending) this.pending.set(each.entry.id, each)
     for (const [session, profile] of handed.profiles ?? []) this.noteProfile(session, profile)
+    this.botTitles = new Map(handed.botTitles ?? [])
+    this.botTitlesHost = handed.url
+    // Later declarations (a bot ticked, Hermes asking again) read the bot list for this connection now.
+    if (handed.client instanceof DeviceGatewayClient) handed.client.declare = this.declaration(saved.url, () => handed.client)
+    // A list that hadn't come in when the socket was handed over is read now, not at the next dial.
+    if (!this.botTitles.size) void this.profileNames(handed.client, saved.url).catch(() => undefined)
     // Not sent: the client's state, read as soon as it's attached, says open.
     this.status = { phase: 'connecting', ...this.identityOf(saved), sessionAuthority: handed.sessionAuthority }
     // its gateway.ready came to the Connection that handed it over (or was waited for there)
@@ -1039,6 +1047,29 @@ export class Connection {
     return { phase: this.status.phase, ...this.identityOf(saved), sessionAuthority: this.status.sessionAuthority }
   }
 
+  /** Each bot's display name on the dashboard now open, by profile, from its last profiles.list (the ask and the bar name it). */
+  private botTitles = new Map<string, string>()
+  /** The dashboard botTitles came from: another host's names never name this one's bots. */
+  private botTitlesHost = ''
+
+  /** What `client` declares for Run on this computer, reading the dashboard's bots into this connection. */
+  private declaration(url: string, client: () => JsonRpcGatewayClient): () => Promise<UserDeviceDeclaration | null> {
+    return () => (this.deps.userDevice ? this.deps.userDevice(url, () => this.profileNames(client(), url)) : Promise.resolve(null))
+  }
+
+  /** A dashboard's bots, by profile name, for the declaration's Off list; their display names are kept for the ask. */
+  private async profileNames(client: JsonRpcGatewayClient, url: string): Promise<string[]> {
+    const body = await client.request<{ profiles?: unknown } | null>('profiles.list', {}, 10_000)
+    const list: unknown[] = Array.isArray(body?.profiles) ? body.profiles : []
+    const rows = list.flatMap(row => {
+      const { name, display_name: title } = (row && typeof row === 'object' ? row : {}) as { name?: unknown; display_name?: unknown }
+      return typeof name === 'string' && name ? [{ name, title: typeof title === 'string' ? title.trim() : '' }] : []
+    })
+    this.botTitles = new Map(rows.filter(row => row.title).map(row => [row.name, row.title.slice(0, 80)]))
+    this.botTitlesHost = url
+    return rows.map(row => row.name)
+  }
+
   private identityOf(saved: SavedConnection): Omit<ConnectionStatus, 'phase'> {
     const hosts = this.hosts()
     const here = new URL(saved.url)
@@ -1084,7 +1115,7 @@ export class Connection {
       // mid-turn (the renderer holds that), and a busy Hermes can miss one probe, so every probe gets
       // the second try: a dead socket is found about 8 s later, and a running turn isn't cut off.
       workingSessionCount: () => 1
-    }, (): Promise<UserDeviceDeclaration | null> => (this.deps.userDevice ? this.deps.userDevice(saved.url, () => profileNames(client)) : Promise.resolve(null)))
+    }, this.declaration(saved.url, () => client))
     this.client = client
     this.attach(client, generation)
     // A dial that was cancelled or replaced while it connected leaves no open socket behind.
@@ -1159,7 +1190,8 @@ export class Connection {
       if (this.client !== client) return true
       // Run on this computer: the authority answers, with the error codes Hermes reads.
       const url = this.saved?.url ?? ''
-      const device = this.deps.deviceRequest?.(url, hermesLabel(url), request.method, request.params, request.id)
+      const listed = this.hosts().find(h => h.url === url)
+      const device = this.deps.deviceRequest?.(url, listed ? hostDisplayName(listed) : hermesLabel(url), request.method, request.params, request.id, profile => (this.botTitlesHost === url ? this.botTitles.get(profile) : undefined) ?? profile)
       if (device) {
         void device.then(
           answer => (answer.ok ? request.respond(answer.result as Record<string, unknown>) : request.fail(answer.code, answer.message)),
@@ -1541,7 +1573,8 @@ export function uploadTimeoutMs(params: Record<string, unknown>): number {
 class DeviceGatewayClient extends JsonRpcGatewayClient {
   constructor(
     options: ConstructorParameters<typeof JsonRpcGatewayClient>[0],
-    private readonly declare: () => Promise<UserDeviceDeclaration | null>
+    /** Replaced when another Connection takes the socket up, so its declarations name that one's bots. */
+    public declare: () => Promise<UserDeviceDeclaration | null>
   ) {
     super(options)
   }
@@ -1551,12 +1584,6 @@ class DeviceGatewayClient extends JsonRpcGatewayClient {
   }
 }
 
-/** A dashboard's bots, by profile name, for the declaration's Off list. */
-async function profileNames(client: JsonRpcGatewayClient): Promise<string[]> {
-  const body = await client.request<{ profiles?: unknown } | null>('profiles.list', {}, 10_000)
-  const list: unknown[] = Array.isArray(body?.profiles) ? body.profiles : []
-  return list.map(row => (row && typeof row === 'object' && typeof (row as { name?: unknown }).name === 'string' ? (row as { name: string }).name : '')).filter(Boolean)
-}
 
 /** The Hermes an ask names: its address' host. */
 function hermesLabel(url: string): string {

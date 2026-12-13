@@ -167,12 +167,14 @@ export interface DescriptorHost {
   version: string
   env: NodeJS.ProcessEnv
   appVersion: string
+  /** Control from Hermes' downloaded cua-driver, which also lets a remote Hermes see and use the screen. */
+  cuaDriver: string | null
   exists: (file: string) => boolean
   readText: (file: string) => string
   run: (file: string, args: string[]) => string
 }
 
-export function realDescriptorHost(appVersion: string): DescriptorHost {
+export function realDescriptorHost(appVersion: string, cuaDriver: string | null = null): DescriptorHost {
   return {
     platform: process.platform,
     arch: process.arch,
@@ -184,6 +186,7 @@ export function realDescriptorHost(appVersion: string): DescriptorHost {
     version: os.version(),
     env: process.env,
     appVersion,
+    cuaDriver,
     exists: file => {
       try {
         return statSync(file).isFile()
@@ -261,13 +264,18 @@ export interface DeviceFacts {
   descriptor: Omit<UserDeviceDescriptor, 'mode' | 'off_profiles' | 'connection_id'>
   /** The shell `device.exec` spawns, a native path; null when none is installed. */
   shell: string | null
+  /** The cua-driver Hermes' computer_use calls by name: its folder goes first on the exec PATH. */
+  cuaDriver: string | null
 }
 
 export function detectDeviceFacts(host: DescriptorHost, deviceId: string): DeviceFacts {
   const name = deviceOs(host.platform)
   const shell = name === 'windows' ? windowsGitBash(host) : posixShell(host)
+  // Hermes speaks to the driver through the shell, so it needs both.
+  const cuaDriver = shell ? host.cuaDriver : null
   return {
     shell,
+    cuaDriver,
     descriptor: {
       device_id: deviceId,
       os: name,
@@ -280,9 +288,16 @@ export function detectDeviceFacts(host: DescriptorHost, deviceId: string): Devic
       shell_available: shell !== null,
       cwd: shellPath(host.home, host.platform),
       temp_dir: shellPath(host.tmpdir, host.platform),
-      // Stage 1 offers commands and files; the screen stays Control from Hermes' for now.
-      computer_use: false,
+      // With the driver Control from Hermes downloaded, Hermes may also see and use the screen.
+      computer_use: cuaDriver !== null,
       app_version: host.appVersion
     }
   }
+}
+
+/** The environment commands run with: the driver's folder first on PATH, so `cua-driver` names Conduit's copy. */
+export function deviceExecEnv(env: NodeJS.ProcessEnv, cuaDriver: string | null): NodeJS.ProcessEnv {
+  if (!cuaDriver) return env
+  const key = Object.keys(env).find(name => name.toUpperCase() === 'PATH') ?? 'PATH'
+  return { ...env, [key]: [path.dirname(cuaDriver), env[key]].filter(Boolean).join(path.delimiter) }
 }

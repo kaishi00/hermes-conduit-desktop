@@ -370,6 +370,11 @@ export interface Anchor {
   frame2?: string | null
   /** What the person marked on a held frame of a Cut, in that Cut's pixels (drawn on `frame` too). */
   mark?: FrameMark
+  /**
+   * Several numbered marks on one shelf asset, each on the frame of a clip it was drawn on (`t`), with the picture of
+   * that frame and every mark on it drawn and numbered; `mark`, `t` and `frame` repeat the first.
+   */
+  marks?: ShelfMark[]
   /** The join the person picked: the shot before it and the shot after. */
   join?: [string, string]
   /** A note on the whole film, not one place in it. */
@@ -391,6 +396,18 @@ export interface FrameMark {
   w: number
   h: number
 }
+
+/** One of several numbered marks in a note on a shelf asset: on a clip, the moment it was drawn at. */
+export interface ShelfMark {
+  n: number
+  mark: FrameMark
+  t?: number
+  /** The frame it was drawn on, with every mark of that moment drawn in gold and numbered. */
+  frame?: string | null
+}
+
+/** The most marks one note takes. */
+export const MAX_MARKS = 20
 
 /** A mark as the window may send it: a known tool, finite points inside the frame, at most 400 of them. */
 export function cleanMark(m: unknown): FrameMark | null {
@@ -694,7 +711,12 @@ export interface ExportState {
   error?: string
   /** shots exported from their preview, scaled up: their files changed since the Cut was made. */
   fromPreview?: string[]
+  /** Stop was pressed: the step under way (a shot's conform, the final assemble) finishes before it ends. */
+  stopping?: boolean
 }
+
+/** The `error` of an export the person stopped: no failure, so the Cut bar says nothing of it. */
+export const EXPORT_STOPPED = 'Stopped'
 
 export interface StudioView {
   id: string
@@ -852,11 +874,15 @@ export function describeAnchor(c: Anchor): string {
     return `${when} of the source ${s.name} (${where}; ${used})${s.scene ? `, for ${s.scene}` : ''}`
   }
   if (c.asset) {
+    // a clip read at its own rate also names the frame, counted from 0, as the person sees it in the Shelf
+    const moment = (t: number) => `${t.toFixed(2)} s${c.fps ? ` (frame ${clipFrame(t, c.fps)} at ${c.fps} fps, from 0)` : ''}`
+    if (c.marks && c.marks.length > 1) {
+      const each = c.marks.map(m => `${m.n}: ${describeMark(m.mark)}${typeof m.t === 'number' ? ` at ${moment(m.t)}` : ''}`).join('; ')
+      return `${c.marks.length} numbered marks on ${c.asset.title} v${c.asset.version} from the shelf (${each})`
+    }
     // what the person marked on the picture, or the moment of the clip they stopped at
     const on = c.mark ? `${describeMark(c.mark)} on ` : ''
-    // a clip read at its own rate also names the frame, counted from 0, as the person sees it in the Shelf
-    const frame = typeof c.t === 'number' && c.fps ? ` (frame ${clipFrame(c.t, c.fps)} at ${c.fps} fps, from 0)` : ''
-    const at = typeof c.t === 'number' ? `${c.t.toFixed(2)} s${frame} of ` : ''
+    const at = typeof c.t === 'number' ? `${moment(c.t)} of ` : ''
     return `${on}${at}${c.asset.title} v${c.asset.version} from the shelf`
   }
   if (c.film) return `the whole film (${c.seenIn ?? 'the Cut'})`

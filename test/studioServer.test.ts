@@ -13,7 +13,7 @@ import { HermesRelay, capped, forRemote, reachWith, remoteMessage, type HermesLi
 import { KIT_FILE } from '../src/main/studio/kit'
 import { listSources, readCopies, unusedRanges } from '../src/main/studio/sources'
 import { cutKey } from '../src/main/studio/media'
-import { STRIP_H, STRIP_W, cutCopyName, describeAnchor, passAfter, passBefore, stripOf, studioFileUrl, type Agent } from '../src/shared/studio'
+import { EXPORT_STOPPED, STRIP_H, STRIP_W, cutCopyName, describeAnchor, passAfter, passBefore, stripOf, studioFileUrl, type Agent } from '../src/shared/studio'
 
 const PNG = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000', 'hex')
 
@@ -70,8 +70,9 @@ const settle = () => new Promise(r => setTimeout(r, 60))
 afterEach(async () => {
   await settle()
   for (const p of alive) p.close()
+  // a closed production's last FFmpeg run (a Cut build, a render) can still be writing in its folder: let it end first
+  await Promise.all(alive.map(p => p.settled()))
   alive = []
-  // a closed production's last FFmpeg run can still be writing a file as its folder goes: retry past ENOTEMPTY
   for (const d of dirs) rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
   dirs = []
 })
@@ -1072,7 +1073,11 @@ describe('clip scenes', () => {
     const running = p.exportCut('working', elsewhere)
     expect(p.exportRefusal('working')).toMatch(/already under way/)
     p.cancelExport()
-    expect(await running).toMatchObject({ error: 'Stopped' })
+    // the Cut bar says Stop was heard while the step under way finishes
+    expect(p.view('', null).exporting).toMatchObject({ stopping: true })
+    const ended = await running
+    expect(ended).toMatchObject({ error: EXPORT_STOPPED })
+    expect(ended.stopping).toBeUndefined()
     expect(existsSync(elsewhere)).toBe(false)
     expect(existsSync(join(folder, '.conduit-studio', 'export'))).toBe(false)
     expect(p.exportRefusal('working')).toBeNull()
@@ -1578,6 +1583,68 @@ describe('the shelf', () => {
     // paused at the very end (4 s): the last frame the person saw, 95, never a 96th
     const end = await p.addChange({ where: 'shelf', asset: clip.id, kind: 'change', text: 'end on this', t: 4 })
     expect(describeAnchor(end)).toContain('frame 95 at 24 fps')
+  }, 30_000)
+
+  it.skipIf(!hasFfmpeg)('sends the picture of the frame the person paused on, never the next one', async () => {
+    const folder = tmp()
+    const { p } = production(folder, { tools: true })
+    const src = tmp()
+    // each frame its own grey: frame k is 8k in limited range, about 9.3k once read as full range (frame 12 is 93), lossless
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', "nullsrc=s=64x36:r=24,geq=lum='N*8':cb=128:cr=128", '-t', '1.25', '-c:v', 'libx264', '-qp', '0', '-pix_fmt', 'yuv420p', '-y', join(src, 'ramp.mp4')])
+    const clip = p.publish('Nahida', join(src, 'ramp.mp4'), { title: 'Ramp', slot: 'Ramp' })
+    await p.probeSources()
+    const lum = (file: string) => [...execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-vf', 'crop=1:1:30:18,format=gray', '-f', 'rawvideo', '-'])][0]
+    // the Shelf parks mid-frame (frame 12 at 12.5/24 s), on a frame start, and just short of the next one
+    for (const t of [12.5 / 24, 12 / 24, 12.99 / 24]) {
+      const ch = await p.addChange({ where: 'shelf', asset: clip.id, kind: 'change', text: 'this one', t })
+      expect(Math.abs(lum(ch.frame!) - 93)).toBeLessThan(4)
+    }
+  }, 30_000)
+
+  it.skipIf(!hasFfmpeg)('takes several numbered marks in one shelf note, each on its own frame, with a picture per frame', async () => {
+    const folder = tmp()
+    const { p } = production(folder, { tools: true })
+    const src = tmp()
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=s=320x180:r=24', '-t', '4', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(src, 'clip.mp4')])
+    const nahida = p.join({ kind: 'mcp', sessionId: 'n-1', name: 'Nahida' })
+    const clip = p.publish('Nahida', join(src, 'clip.mp4'), { title: 'Sea', slot: 'Sea', agent: nahida.id })
+    await p.probeSources()
+    const over = join(src, 'over.png')
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=0xe0ab47:s=40x40,format=rgba,pad=320:180:100:50:color=black@0', '-frames:v', '1', '-y', over])
+    const png = readFileSync(over).toString('base64')
+    const box = (x: number) => ({ tool: 'region' as const, pts: [[x, 50], [x + 40, 90]], w: 320, h: 180 })
+    // marks 1 and 3 on frame 12, mark 2 (the person removed none, but numbers are theirs) on frame 48
+    const ch = await p.addChange({
+      where: 'shelf',
+      asset: clip.id,
+      kind: 'change',
+      text: '1 brighter, 2 take this out, 3 softer',
+      marks: [
+        { n: 1, mark: box(100), t: 12.5 / 24, overlay: png },
+        { n: 2, mark: box(200), t: 48.5 / 24, overlay: png },
+        { n: 3, mark: { tool: 'point', pts: [[20, 20]], w: 320, h: 180 }, t: 12.5 / 24 }
+      ]
+    })
+    expect(ch.marks?.map(m => m.n)).toEqual([1, 2, 3])
+    expect(ch.marks?.[0].frame).toBe(ch.marks?.[2].frame) // one picture for the frame both are on
+    expect(ch.marks?.[1].frame).not.toBe(ch.marks?.[0].frame)
+    expect(ch.mark).toEqual(box(100))
+    expect(ch.frame).toBe(ch.marks?.[0].frame)
+    expect(describeAnchor(ch)).toContain('3 numbered marks on Sea v1 from the shelf (1: the region 40×40 at 100,50 at 0.52 s (frame 12 at 24 fps, from 0); 2:')
+    await p.submit([ch.id], nahida.id)
+    const got = p.openNotes(nahida.id)
+    const note = got.notes?.find(n => n.text.startsWith('1 brighter'))
+    expect(note?.marks?.map(m => [m.n, m.frame])).toEqual([[1, 12], [2, 48], [3, 12]])
+    expect(note?.marked_px).toBeUndefined()
+    const pics = got.images?.filter(i => i.caption.startsWith(note!.id)) ?? []
+    expect(pics.map(i => i.caption.replace(/^N-\d+: /, ''))).toEqual([
+      'the frame Eric saw at 0.52 s (frame 12, from 0), with marks 1, 3 drawn in gold and numbered',
+      'the frame Eric saw at 2.02 s (frame 48, from 0), with mark 2 drawn in gold and numbered'
+    ])
+    // a mark that isn't one is dropped; one mark left is the plain single mark
+    const one = await p.addChange({ where: 'shelf', asset: clip.id, kind: 'change', text: 'here', marks: [{ n: 1, mark: box(100), t: 1 }, { n: 2, mark: { tool: 'blob' } }] })
+    expect(one.marks).toBeUndefined()
+    expect(one).toMatchObject({ mark: box(100), t: 1 })
   }, 30_000)
 
   it('names a saved copy of a Cut by film, Cut and day, safely, and copies only a Cut of this production', () => {

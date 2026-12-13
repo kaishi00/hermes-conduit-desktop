@@ -35,6 +35,7 @@ import { timeLabel } from '../state/chats'
 import { answeredAsking } from '../state/lockAnswer'
 import { askedInOf, type AskedIn, type OpenChat } from '../state/expiredQuestions'
 import { useFittedMenu } from '../state/menuFit'
+import { useScrollReach } from '../state/scrollReach'
 import type { WaitingRow } from '../state/needsYou'
 import { Orb } from './Orb'
 
@@ -108,6 +109,8 @@ function WorkCard({
   }, [item.ref, movingFocus])
   const now = doing(item)
   const detailActivity = now && !item.checklist.some(step => step.text === now) ? now : null
+  // A reason taller than its box scrolls; a keyboard reaches it only while it does (issue 1746).
+  const approvalText = useScrollReach<HTMLDivElement>(t('Approval details'), item.approval?.description)
 
   const act = async (action: WorkCardAction, body: Record<string, unknown> = {}) => {
     const ok = await onAct(item.ref, action, body)
@@ -210,7 +213,11 @@ function WorkCard({
       ) : null}
       {item.approval ? (
         <div className="work-approval">
-          {item.approval.description ? <div>{item.approval.description}</div> : null}
+          {item.approval.description ? (
+            <div className="work-approval-text" ref={approvalText.ref} {...approvalText.reach}>
+              {item.approval.description}
+            </div>
+          ) : null}
           {item.approval.command ? <code>{item.approval.command}</code> : null}
           {!item.approval.approvable ? <div className="meta">{t('This card can’t show all of it. Approve it in its chat, or deny it here.')}</div> : null}
           <div className="pset-actions">

@@ -150,12 +150,23 @@ export interface ToolItem {
 
 /** A tool's arguments or result as the card's details show them: JSON indented, long text cut. */
 /** Whether a call's arguments send it to the user's computer (Hermes' `device="user"`, main/thisComputer.ts). */
-/** A tool result Hermes marks as failed: `{"success": false, …}`. */
-export function failedResult(result: unknown): boolean {
-  if (result && typeof result === 'object') return (result as { success?: unknown }).success === false
+/**
+ * Hermes' answer for a step it asked to run on this computer and never ran there: refused at the ask,
+ * by this computer, turned off for the bot since the chat began, or with no computer connected
+ * (hermes-agent tools/user_device/dispatch.py). Its tools put it in `{"success": false, "error"}`;
+ * computer_use puts it in `{"error": "<action> failed: …"}`, so it's found anywhere in the error. A step
+ * that ran and failed (a read of a missing file) has an error too, but not these words: it keeps its mark.
+ */
+const NOT_RUN = /The user declined to let you |The user's computer did not allow this action|The user's computer is not connected right now|The user turned off "Execution on this computer"/
+
+export function refusedOnUser(result: unknown): boolean {
+  if (result && typeof result === 'object') {
+    const { success, error } = result as { success?: unknown; error?: unknown }
+    return success !== true && typeof error === 'string' && NOT_RUN.test(error)
+  }
   if (typeof result !== 'string' || !result.trimStart().startsWith('{')) return false
   try {
-    return failedResult(JSON.parse(result))
+    return refusedOnUser(JSON.parse(result))
   } catch {
     return false
   }
@@ -728,7 +739,7 @@ export function fromHistory(rows: HistoryRow[]): TranscriptItem[] {
           context: row.context ?? undefined,
           status: 'done',
           at,
-          ...(onUserComputer(given) ? { onUser: true as const, ...(failedResult(rowText(row)) ? { notRun: true as const } : {}) } : {}),
+          ...(onUserComputer(given) ? { onUser: true as const, ...(refusedOnUser(rowText(row)) ? { notRun: true as const } : {}) } : {}),
           // A show that answered only {ok: true} drew the cards it was given.
           board: boardFrom(shownName, rowText(row), given) ?? undefined,
           args,
@@ -963,7 +974,7 @@ export function applyEvent(state: TranscriptState, event: { type: string; payloa
               summary: str(payload.summary) ?? item.summary,
               board: boardFrom(item.name, payload.result, payload.args) ?? item.board,
               args: toolDetail(payload.args) ?? item.args,
-              ...(onUserComputer(payload.args) || item.onUser ? { onUser: true as const, ...(failedResult(payload.result) ? { notRun: true as const } : {}) } : {}),
+              ...(onUserComputer(payload.args) || item.onUser ? { onUser: true as const, ...(refusedOnUser(payload.result) ? { notRun: true as const } : {}) } : {}),
               result: toolDetail(payload.result) ?? item.result,
               // No duration from Hermes: the time it ran here, so the card's count lands on a time instead of vanishing.
               durationS: typeof payload.duration_s === 'number' ? payload.duration_s : (item.durationS ?? ranFor(item))
@@ -1315,9 +1326,12 @@ export function attachBoards(
     const renamed = !!named && named.toLowerCase() !== item.name.toLowerCase() && !isWrapperName(item.name) && rawArgs !== undefined
     const given = (renamed ? undefined : item.args) ?? (shownArgs !== undefined ? toolDetail(shownArgs) : undefined)
     const noArgs = (renamed ? undefined : item.noArgs) ?? (verified && given === undefined ? (true as const) : undefined)
-    if ((!named || named === item.name) && board === (item.board ?? null) && result === item.result && given === item.args && noArgs === item.noArgs) return item
+    // A resume that left the call's details out still marks where it ran, and that it was refused there.
+    const onUser = item.onUser || onUserComputer(shownArgs)
+    const notRun = item.notRun || (onUser && answer !== undefined && refusedOnUser(answer))
+    if ((!named || named === item.name) && board === (item.board ?? null) && result === item.result && given === item.args && noArgs === item.noArgs && onUser === !!item.onUser && notRun === !!item.notRun) return item
     changed = true
-    const next: ToolItem = { ...item, ...(named && named !== item.name ? { name: named } : {}), ...(board ? { board } : {}), result, args: given }
+    const next: ToolItem = { ...item, ...(named && named !== item.name ? { name: named } : {}), ...(board ? { board } : {}), ...(onUser ? { onUser: true } : {}), ...(notRun ? { notRun: true as const } : {}), result, args: given }
     if (noArgs) next.noArgs = noArgs
     else delete next.noArgs
     return next
@@ -1358,10 +1372,12 @@ export function withKeptDetails(state: TranscriptState, kept: TranscriptState | 
     // An envelope that named another tool gave that tool's arguments, not this one's.
     const args = diverged ? known.args : (item.args ?? known.args)
     const noArgs = diverged ? known.noArgs : (item.noArgs ?? known.noArgs)
-    if (name === item.name && board === item.board && result === item.result && args === item.args && noArgs === item.noArgs && legacyTitleName === item.legacyTitleName)
+    const onUser = !!(item.onUser || known.onUser)
+    const notRun = !!(item.notRun || known.notRun)
+    if (name === item.name && board === item.board && result === item.result && args === item.args && noArgs === item.noArgs && legacyTitleName === item.legacyTitleName && onUser === !!item.onUser && notRun === !!item.notRun)
       return item
     changed = true
-    const next: ToolItem = { ...item, ...(name !== item.name ? { name } : {}), ...(board ? { board } : {}), ...(legacyTitleName ? { legacyTitleName } : {}), result, args }
+    const next: ToolItem = { ...item, ...(name !== item.name ? { name } : {}), ...(board ? { board } : {}), ...(legacyTitleName ? { legacyTitleName } : {}), ...(onUser ? { onUser: true } : {}), ...(notRun ? { notRun: true as const } : {}), result, args }
     if (noArgs) next.noArgs = noArgs
     else delete next.noArgs
     return next

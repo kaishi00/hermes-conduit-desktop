@@ -47,6 +47,13 @@ export function ThisComputerSetting({ bots, host }: { bots: readonly { name: str
                 : t('Commands need bash, which wasn’t found on this computer.')}
             </p>
           )}
+          {state.on && state.shellReady && (
+            <p className="meta">
+              {state.screen
+                ? t('Bots with Hermes’ computer_use tool can also see and use the screen with Control from Hermes’ driver. Its bar shows who while they do, with Stop.')
+                : t('To let them also see and use the screen, download the driver under Control from Hermes.')}
+            </p>
+          )}
           {(state.running > 0 || state.asking > 0) && (
             <p className="meta">
               {state.running > 0 ? t('Commands running here: {count}', { count: state.running }) : t('A bot is asking to run here')}{' '}
