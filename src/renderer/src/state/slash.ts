@@ -134,7 +134,11 @@ export function suggestCommands(commands: SlashCommand[], typed: string, limit =
   return [...starts, ...alias, ...inside].slice(0, limit)
 }
 
-/** `/steer` and `/queue`, which Hermes' `slash.exec` refuses for an app's chat: the composer's own, for this one message. */
+/**
+ * `/steer` and `/queue`, which Hermes' `slash.exec` refuses for an app's chat: the composer's own, for this one message.
+ * Routed before Hermes on purpose (the phone's `composerRoutedSlashNames` does the same): a quick command, catalog
+ * alias or skill that shares one of these names is shadowed here, and Conduit has no per-name escape for that.
+ */
 const COMPOSER_COMMANDS = new Set(['steer', 's', 'queue', 'q'])
 
 /** Hermes' `/queue` management words, which Conduit can't run: it only adds to the queue. */
