@@ -4397,8 +4397,10 @@ html[data-window='quick'] body {
   min-width: 0;
 }
 
+/* The row ↑ ↓ sits on (desktop 1744): the phone's own 14% accent tint (ComposerBar's SlashSuggestionsOverlay) and an accent bar down the left edge as the marker; a bare 8% white band read like the rows around it, and the command's name keeps the text color so both themes stay legible. */
 .slash-suggestions button.active {
-  background: var(--surface-hover);
+  background: var(--accent-soft);
+  box-shadow: inset 3px 0 0 var(--accent);
 }
 
 .slash-name {
@@ -4414,6 +4416,11 @@ html[data-window='quick'] body {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* The selected row's description comes a step brighter too, so the row reads as one lifted line rather than a band behind dim words. */
+.slash-suggestions button.active .slash-description {
+  color: var(--text-2);
 }
 
 /* The Model panel, over the chat above the composer. */
