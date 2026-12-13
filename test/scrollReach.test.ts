@@ -112,4 +112,16 @@ describe('a box that scrolls is a tab stop only while it overflows (issue 1746)'
     expect(probe().getAttribute('tabindex')).toBe('0')
     done()
   })
+
+  it('lets its observer go when the card unmounts', () => {
+    vi.stubGlobal('ResizeObserver', FakeResizeObserver)
+    box.clientHeight = 220
+    box.scrollHeight = 640
+    const { probe, done } = mount('A hundred lines')
+    expect(probe().getAttribute('tabindex')).toBe('0')
+    expect(resized).not.toBeNull()
+    done()
+    // Nothing left watching the box, so nothing calls setReached on a card that is gone.
+    expect(resized).toBeNull()
+  })
 })

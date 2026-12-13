@@ -40,7 +40,9 @@ describe('approval description line breaks', () => {
   it('hands each scrolling box to the keyboard reach hook, spread on the box', () => {
     for (const file of ['RequestCard.tsx', 'RoomView.tsx', 'WorkPanel.tsx']) expect(source(file)).toContain('useScrollReach')
     // The spread is what puts the tab stop on the box: the ref alone carries nothing.
-    const spread = (start: string) => new RegExp(`className="${start}" ref=\\{\\w+\\.ref\\} \\{\\.\\.\\.\\w+\\.reach\\}`)
+    // Named once and back-referenced, so a box crossed onto another hook's reach
+    // (`ref={command.ref} {...reason.reach}`) reads as the bug it is.
+    const spread = (start: string) => new RegExp(`className="${start}" ref=\\{(\\w+)\\.ref\\} \\{\\.\\.\\.\\1\\.reach\\}`)
     expect(source('RequestCard.tsx')).toMatch(spread('ask-text ask-reason'))
     expect(source('RequestCard.tsx')).toMatch(spread('ask-command'))
     expect(source('RoomView.tsx')).toMatch(spread('ask-text ask-reason'))
