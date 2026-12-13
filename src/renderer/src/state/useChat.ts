@@ -1647,6 +1647,14 @@ export function useChat(storedId: string | null, profile: string | undefined, se
         }
       }
       if (name === 'model' && !arg && isDraft()) return { kind: 'model', created: null }
+      // `/steer <message>` and `/queue <message>`: Hermes' slash.exec refuses both for an app's chat, so the
+      // composer sends the words itself, with that one send's mode (slash.ts composerSlash, busyMode.ts).
+      // Its note needs no session: a bare `/queue` in a draft chat creates nothing.
+      const composer = composerSlash(name, arg)
+      if (composer?.type === 'note') {
+        output(composer.text)
+        return { kind: 'done', created: null }
+      }
       let sid = liveId.current
       let created: string | null = null
       const done: CommandOutcome = { kind: 'done', created: null }
@@ -1666,14 +1674,8 @@ export function useChat(storedId: string | null, profile: string | undefined, se
 
       if (name === 'model' && !arg) return { kind: 'model', created }
 
-      // `/steer <message>` and `/queue <message>`: Hermes' slash.exec refuses both for an app's chat, so the
-      // composer sends the words itself, with that one send's mode (slash.ts composerSlash, busyMode.ts).
-      const composer = composerSlash(name, arg)
+      // `/steer <message>` and `/queue <message>`, the message itself: sent with that one send's mode.
       if (composer) {
-        if (composer.type === 'note') {
-          output(composer.text)
-          return done
-        }
         const went = await send(composer.text, [], composer.text, { busyMode: composer.mode })
         return went === false ? { kind: 'unsent' } : done
       }

@@ -216,6 +216,23 @@ describe('a typed /queue or /steer (desktop issue 1694)', () => {
     expect(notes.some(text => text.includes('Usage: /queue <message>'))).toBe(true)
     expect(notes.some(text => text.includes('Conduit can only add to the queue'))).toBe(true)
   })
+
+  it('draws its note in a draft chat without making a session for it', async () => {
+    const draft = () => {
+      const chat = useChat(null, undefined, true, true, false, undefined, 'h1')
+      return { ...chat, transcript: useTranscript(chat.transcriptStore) }
+    }
+    const hook = renderHook(draft, {})
+    mounted.push(hook)
+    await settle()
+    await act(async () => {
+      await hook.result().command('/queue')
+    })
+    expect(sent('session.create')).toEqual([])
+    expect(sent('prompt.submit')).toEqual([])
+    const notes = hook.result().transcript.items.filter(i => i.kind === 'output').map(i => (i.kind === 'output' ? i.text : ''))
+    expect(notes.some(text => text.includes('Usage: /queue <message>'))).toBe(true)
+  })
 })
 
 describe('the Webapp names what it acts on', () => {
