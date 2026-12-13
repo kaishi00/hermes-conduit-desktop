@@ -28,6 +28,8 @@ export const SESSION_TIMEOUT_MS = 40_000
 export const DATA_CHANNEL = 'oai-events'
 /** The most UTF-8 bytes one context append may carry. */
 export const APPEND_MAX_BYTES = 500
+/** Leads each frameless briefing piece, within the 500 bytes: the phone's own text. */
+export const FRAMELESS_BRIEFING_PREFIX = "[Background instructions only. Don't respond.] "
 /** How long GPT-Live has, after the answer, to start the session. */
 export const START_TIMEOUT_MS = 15_000
 /**
@@ -73,6 +75,12 @@ export interface SessionAnswer {
   billing: Billing
   /** The host put the briefing into the session. */
   briefingApplied: boolean
+  /**
+   * What of the briefing the host's session couldn't take, sent once the call starts: the plugin
+   * seeds the start of a briefing too long for Codex's budget (hermes-conduit issues 4342, 4445).
+   * Only with briefingApplied.
+   */
+  briefingRest: string | null
   dialect: Dialect
   /** The voice the host started the call with; null from a host that doesn't say. */
   voice: string | null
@@ -94,12 +102,15 @@ export function sessionAnswer(response: unknown, billing: Billing): SessionAnswe
   const sdp = str(transport.sdp)
   if (transport.type !== 'webrtc' || !sdp || !sdp.startsWith('v=0')) throw new Error(t('Hermes returned an invalid GPT-Live answer.'))
   const ga = billing === 'api' || r.events === 'ga'
+  // Codex's GA endpoint drops the request's instructions: the briefing goes after the start there.
+  const applied = r.briefing_applied === true && !(billing === 'subscription' && r.events === 'ga')
+  const rest = applied ? str(r.briefing_rest) : null
   return {
     sdp,
     sessionId: str(((r.session ?? {}) as Row).id),
     billing,
-    // Codex's GA endpoint drops the request's instructions: the briefing goes after the start there.
-    briefingApplied: r.briefing_applied === true && !(billing === 'subscription' && r.events === 'ga'),
+    briefingApplied: applied,
+    briefingRest: rest?.trim() ? rest : null,
     dialect: ga ? 'ga' : 'frameless',
     voice: str(r.voice)
   }
@@ -287,11 +298,14 @@ export function appendMessages(text: string, channel: Channel, delegationId: str
   }
   const id = channel === 'instructions' ? null : delegationId
   const wire = channel === 'instructions' ? 'commentary' : channel
-  return chunks(text).map(chunk => {
+  // The briefing as commentary: each piece says it's background, or the model may answer each one
+  // aloud (the phone's framelessBriefingChunkPrefix, issue 4091).
+  const prefix = channel === 'instructions' ? FRAMELESS_BRIEFING_PREFIX : ''
+  return chunks(text, APPEND_MAX_BYTES - encoder.encode(prefix).length).map(chunk => {
     const message: Record<string, unknown> = {
       type: id ? 'delegation.context.append' : 'session.context.append',
       channel: wire,
-      content: [{ type: 'input_text', text: chunk }]
+      content: [{ type: 'input_text', text: prefix + chunk }]
     }
     if (id) message.delegation_item_id = id
     return message

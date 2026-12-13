@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   TurnAssembler,
   appendMessages,
+  APPEND_MAX_BYTES,
+  FRAMELESS_BRIEFING_PREFIX,
   availability,
   briefing,
   chunks,
@@ -39,9 +41,13 @@ describe('GPT-Live on the host', () => {
       sessionId: 's1',
       billing: 'subscription',
       briefingApplied: true,
+      briefingRest: null,
       dialect: 'frameless',
       voice: null
     })
+    // Issues 4342, 4445: the session took the start of the briefing; the rest goes after the start.
+    expect(sessionAnswer({ ...answer, briefing_rest: '[Style: warm.]' }, 'subscription')).toMatchObject({ briefingApplied: true, briefingRest: '[Style: warm.]' })
+    expect(sessionAnswer({ ...answer, briefing_applied: false, briefing_rest: 'x' }, 'subscription')).toMatchObject({ briefingRest: null })
     // Codex's GA endpoint drops the request's briefing.
     expect(sessionAnswer({ ...answer, events: 'ga' }, 'subscription')).toMatchObject({ dialect: 'ga', briefingApplied: false })
     expect(() => sessionAnswer(answer, 'api')).toThrow()
@@ -101,9 +107,14 @@ describe('what Conduit sends', () => {
       { type: 'delegation.context.append', channel: 'speakable', content: [{ type: 'input_text', text: 'Hi' }], delegation_item_id: 'd1' }
     ])
     // The frameless events have no instructions append: the briefing goes as session commentary.
+    // Each piece says it's background, or the model may answer it aloud (issue 4091).
     expect(appendMessages('Rules', 'instructions', 'd1', 'frameless')).toEqual([
-      { type: 'session.context.append', channel: 'commentary', content: [{ type: 'input_text', text: 'Rules' }] }
+      { type: 'session.context.append', channel: 'commentary', content: [{ type: 'input_text', text: `${FRAMELESS_BRIEFING_PREFIX}Rules` }] }
     ])
+    const long = appendMessages('a'.repeat(1_000), 'instructions', null, 'frameless')
+    const texts = long.map(m => ((m.content as { text: string }[])[0]).text)
+    expect(texts.every(t => t.startsWith(FRAMELESS_BRIEFING_PREFIX) && new TextEncoder().encode(t).length <= APPEND_MAX_BYTES)).toBe(true)
+    expect(texts.map(t => t.slice(FRAMELESS_BRIEFING_PREFIX.length)).join('')).toBe('a'.repeat(1_000))
   })
 
   it('seeds the chat’s latest turns within the phone’s budget', () => {

@@ -844,7 +844,9 @@ export function GptLiveCall({
       } catch (e) {
         throw new SessionRefused(e instanceof Error ? e.message : String(e))
       }
-      trace.current?.step(`Session answered (${answer.dialect} events, briefing ${answer.briefingApplied ? 'applied' : 'sent after start'})`)
+      trace.current?.step(
+        `Session answered (${answer.dialect} events, briefing ${answer.briefingApplied ? (answer.briefingRest ? `applied in part, ${answer.briefingRest.length} characters after start` : 'applied') : 'sent after start'})`
+      )
       if (over() || pc.current !== peer) return
       dialect.current = answer.dialect
       // What Conduit sends shows the read rules as this host's next call would get them (desktop#363).
@@ -853,8 +855,9 @@ export function GptLiveCall({
       setNote(voiceNote(voice, answer.voice))
       await peer.setRemoteDescription({ type: 'answer', sdp: answer.sdp })
       // Given with the session where the host takes it; otherwise once it starts.
-      if (!answer.briefingApplied) {
-        const late = teachesPhoneReads(billing, answer.dialect) ? briefedText : briefed(false)
+      // Or only what the session couldn't take (issues 4342, 4445).
+      const late = !answer.briefingApplied ? (teachesPhoneReads(billing, answer.dialect) ? briefedText : briefed(false)) : answer.briefingRest
+      if (late) {
         const sendBriefing = () => pc.current === peer && append(late, 'instructions', null)
         if (dc.readyState === 'open') sendBriefing()
         else dc.addEventListener('open', sendBriefing, { once: true })
