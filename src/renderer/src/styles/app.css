@@ -2555,6 +2555,8 @@ main.needs h1 {
   margin: 0;
   font-size: 15px;
   line-height: 21px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .ask-command {
@@ -9288,6 +9290,11 @@ a.file-link:hover {
   padding: 8px;
   border-radius: 8px;
   background: color-mix(in srgb, var(--warning) 10%, transparent);
+}
+
+.work-approval > div:not(.pset-actions) {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .work-approval code {
