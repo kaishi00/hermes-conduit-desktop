@@ -15,7 +15,7 @@ import { SEND_REFUSED } from '../state/slash'
 import { TranscriptStore, useTranscriptValue } from '../state/transcriptStore'
 import { emptyTranscript, type TranscriptItem } from '../state/transcript'
 import type { ContextWindow } from '../state/context'
-import { callWantsSideChat, homeLines, sideChatContextBlock, sideChatWords } from '../state/callSideChat'
+import { callWantsSideChat, continuingSideChat, homeLines, rememberSideChat, sideChatContextBlock, sideChatWords } from '../state/callSideChat'
 import { CallChatBridge, type CallChatData } from './CallChatBridge'
 import type { StagedAttachment } from '../state/attachments'
 import type { HeaderCall } from './ChatHeader'
@@ -229,8 +229,35 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
     sideTitle.current = title ?? ''
     // A resumed call asks for the capability that recaps its new turns to its
     // home; a host without it keeps the call in the chat.
-    void callWantsSideChat(profile, chatId, context, undefined, resume).then(answer, () => answer(false))
+    const home = chatId
+    void callWantsSideChat(profile, home, context, undefined, resume)
+      .then(async on => {
+        if (!on) return answer(false)
+        // The side chat of the home's last call within the hour goes on, its home's turns not sent again (Eric,
+        // 2026-12-13): the call's chat from the start, as a new side chat is after its first request.
+        const going = await continuingSideChat(profile, home).catch(() => null)
+        if (going && sideDecision.current?.token === token) {
+          setSideId(going)
+          sideContext.current = ''
+          sideContextHome.current = null
+        }
+        answer(true)
+      })
+      .catch(() => answer(false))
   }, [sideAsk])
+  // A side chat call's side chat, kept for its home's next call: noted as it is known and again as the call ends.
+  const sideKept = useRef<{ home: string; side: string } | null>(null)
+  useEffect(() => {
+    if (side && !sideOwn && sideId && chatId) {
+      sideKept.current = { home: chatId, side: sideId }
+      rememberSideChat(profile, chatId, sideId)
+    }
+  }, [side, sideOwn, sideId])
+  useEffect(() => {
+    if (calling || !sideKept.current) return
+    rememberSideChat(profile, sideKept.current.home, sideKept.current.side)
+    sideKept.current = null
+  }, [calling])
   const start = (ring?: string, fromRun = false) => {
     const mode = voiceMode()
     setCallMode(mode)
