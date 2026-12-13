@@ -14369,6 +14369,21 @@
     "zh-Hans": "Hermes 没有说明原因。",
     "zh-Hant": "Hermes 沒有說明原因。"
   },
+  "Hermes didn't send this agent's output.": {
+    "de": "Hermes hat die Ausgabe dieses Agenten nicht gesendet.",
+    "es": "Hermes no envió la salida de este agente.",
+    "fr": "Hermes n’a pas envoyé la sortie de cet agent.",
+    "id": "Hermes tidak mengirim keluaran agen ini.",
+    "it": "Hermes non ha inviato l’output di questo agente.",
+    "ja": "Hermes はこのエージェントの出力を送信しませんでした。",
+    "ko": "Hermes가 이 에이전트의 출력을 보내지 않았습니다.",
+    "pl": "Hermes nie przesłał wyniku tego agenta.",
+    "pt-BR": "O Hermes não enviou a saída deste agente.",
+    "ru": "Hermes не прислал вывод этого агента.",
+    "tr": "Hermes bu ajanın çıktısını göndermedi.",
+    "zh-Hans": "Hermes 未发送此智能体的输出。",
+    "zh-Hant": "Hermes 未傳送此代理程式的輸出。"
+  },
   "Hermes didn't start the install.": {
     "de": "Hermes hat die Installation nicht gestartet.",
     "es": "Hermes no inició la instalación.",
@@ -23488,21 +23503,6 @@
     "tr": "Çıktı",
     "zh-Hans": "输出",
     "zh-Hant": "輸出"
-  },
-  "Output appears here once the agent writes some.": {
-    "de": "Die Ausgabe erscheint hier, sobald der Agent etwas schreibt.",
-    "es": "La salida aparecerá aquí cuando el agente escriba algo.",
-    "fr": "La sortie s’affichera ici dès que l’agent écrira quelque chose.",
-    "id": "Keluaran muncul di sini setelah agen menulis sesuatu.",
-    "it": "L’output apparirà qui quando l’agente scriverà qualcosa.",
-    "ja": "エージェントが何か書き込むと、ここに出力が表示されます。",
-    "ko": "에이전트가 무언가를 작성하면 여기에 출력이 표시됩니다.",
-    "pl": "Wynik pojawi się tutaj, gdy agent coś napisze.",
-    "pt-BR": "A saída aparece aqui assim que o agente escrever algo.",
-    "ru": "Вывод появится здесь, как только агент что-нибудь напишет.",
-    "tr": "Ajan bir şey yazdığında çıktı burada görünür.",
-    "zh-Hans": "智能体写出内容后，输出会显示在这里。",
-    "zh-Hant": "代理程式寫出內容後，輸出會顯示在這裡。"
   },
   "Page": {
     "de": "Seite",

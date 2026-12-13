@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { agentFromEvent, elapsed, merged, parseRoster, withRoster } from '../src/renderer/src/state/agents'
+import { agentFromEvent, elapsed, isBareHandlerError, merged, parseRoster, storedTranscriptTail, withRoster } from '../src/renderer/src/state/agents'
 
 describe('delegate agents', () => {
   it('reads a subagent event as its card, named by its id', () => {
@@ -40,5 +40,52 @@ describe('delegate agents', () => {
     expect(elapsed(42)).toBe('42s')
     expect(elapsed(65)).toBe('1m 05s')
     expect(elapsed(3700)).toBe('1h 01m')
+  })
+})
+
+describe('stored transcript fallback (issue 4360)', () => {
+  it('reads what the agent said and the tools it ran, without the goal', () => {
+    expect(
+      storedTranscriptTail({
+        available: true,
+        next_cursor: null,
+        rows: [
+          { row_kind: 'message', role: 'user', text: 'Synthetic child' },
+          { row_kind: 'message', role: 'assistant', text: 'Reading the files.' },
+          { row_kind: 'message', role: 'tool', name: 'read_file', text: '{}' },
+          { row_kind: 'compaction', role: 'system', text: 'Summary' },
+          { row_kind: 'message', role: 'assistant', text: 'Found it.' }
+        ]
+      })
+    ).toEqual({ text: 'Reading the files.\n\n› read_file\n\nFound it.', truncated: false })
+  })
+
+  it('keeps a user row when the page starts after the goal', () => {
+    expect(
+      storedTranscriptTail({
+        available: true,
+        next_cursor: 'older',
+        rows: [
+          { role: 'user', text: 'Check the tests too' },
+          { role: 'assistant', text: 'On it.' }
+        ]
+      })
+    ).toEqual({ text: 'Check the tests too\n\nOn it.', truncated: true })
+  })
+
+  it('is null when Hermes has nothing', () => {
+    expect(storedTranscriptTail({ available: false, rows: [] })).toBeNull()
+    expect(storedTranscriptTail({ available: true, rows: [{ role: 'user', text: 'Goal only' }] })).toBeNull()
+    expect(storedTranscriptTail(null)).toBeNull()
+  })
+})
+
+describe('roster retry (issue 4363)', () => {
+  it('retries only a bare handler error', () => {
+    expect(isBareHandlerError({ code: -32000 })).toBe(true)
+    expect(isBareHandlerError({ code: -32603 })).toBe(true)
+    expect(isBareHandlerError({ code: -32000, reason: 'permission_denied' })).toBe(false)
+    expect(isBareHandlerError({ code: 4001 })).toBe(false)
+    expect(isBareHandlerError(new Error('offline'))).toBe(false)
   })
 })

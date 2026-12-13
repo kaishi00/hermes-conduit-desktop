@@ -50,7 +50,7 @@ export function AgentCard({ agent, now, steer, stop, tail }: { agent: DelegateAg
         <div className="meta">{[agent.model, active && agent.tool ? t('Using {tool}', { tool: agent.tool }) : null].filter(Boolean).join(' · ')}</div>
       ) : null}
       {agent.summary || agent.line ? <div className="agent-line">{agent.summary ?? agent.line}</div> : null}
-      {output !== null ? <pre className="agent-output">{output || t('Output appears here once the agent writes some.')}</pre> : null}
+      {output ? <pre className="agent-output">{output}</pre> : null}
       {active ? (
         <form
           className="agent-steer"
@@ -86,6 +86,8 @@ export function AgentCard({ agent, now, steer, stop, tail }: { agent: DelegateAg
               void run(async () => {
                 const answer = await tail(agent.id)
                 setOutput(answer ? (answer.truncated ? `…${answer.text}` : answer.text) : '')
+                // Never an empty box beside a card that shows activity (issue 4360).
+                if (!answer) setNote(t("Hermes didn't send this agent's output."))
               })
             }
           >

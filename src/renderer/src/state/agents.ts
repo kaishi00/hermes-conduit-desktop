@@ -149,3 +149,44 @@ export function elapsed(seconds: number): string {
   if (m < 60) return `${m}m ${String(s % 60).padStart(2, '0')}s`
   return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`
 }
+
+/**
+ * A failed roster read worth one more try: Hermes' bare handler errors (`-32000` from the legacy dispatcher,
+ * `-32603` from the WebSocket one) with no structured reason, as the phone retries them. A refusal isn't.
+ */
+export function isBareHandlerError(e: unknown): boolean {
+  const { code, reason } = (e ?? {}) as { code?: unknown; reason?: unknown }
+  return !reason && (code === -32000 || code === -32603)
+}
+
+/**
+ * `session.transcript` with `subagent_id` (newest rows first-page, oldest first within it) as the live tail
+ * reads: what the agent said, and each tool it ran on a `›` line. When the page reaches the transcript's start
+ * (no `next_cursor`), its first user row is the goal the card already shows; system and compaction rows are
+ * bookkeeping. Both are left out. Null when Hermes has none (issue 4360).
+ */
+export function storedTranscriptTail(raw: unknown): { text: string; truncated: boolean } | null {
+  const answer = (raw ?? {}) as Row
+  if (answer.available !== true || !Array.isArray(answer.rows)) return null
+  const older = typeof answer.next_cursor === 'string' && answer.next_cursor !== ''
+  let skippedGoal = older
+  const lines: string[] = []
+  for (const r of answer.rows) {
+    const row = r && typeof r === 'object' ? (r as Row) : null
+    if (!row || (str(row.row_kind) || 'message') !== 'message') continue
+    const text = str(row.text)
+    if (row.role === 'user') {
+      if (!skippedGoal) {
+        skippedGoal = true
+        continue
+      }
+      if (text) lines.push(text)
+    } else if (row.role === 'assistant') {
+      if (text) lines.push(text)
+    } else if (row.role === 'tool') {
+      const name = str(row.name)
+      if (name) lines.push(`› ${name}`)
+    }
+  }
+  return lines.length ? { text: lines.join('\n\n'), truncated: older } : null
+}

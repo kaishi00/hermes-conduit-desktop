@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { gateway } from '../gateway'
-import { agentFromEvent, isActive, merged, parseRoster, withRoster, type DelegateAgent } from './agents'
+import { agentFromEvent, isActive, isBareHandlerError, merged, parseRoster, storedTranscriptTail, withRoster, type DelegateAgent } from './agents'
 import { isRunningProcess, killFailure, parseProcesses, seenRunningProcesses, type BackgroundProcess } from './processes'
 
 /**
  * The delegate agents of the open chat: built from its `subagent.*` events,
  * and from `subagent.list` as it opens, reconnects, ends a turn, and every
- * 15 s while one is still running, so a missed end frame can't leave a card
- * running. Another chat starts with none. The background processes the
+ * 15 s while a turn or one of them is still running, so a missed start frame
+ * can't hide an agent and a missed end frame can't leave a card running. Another chat starts with none. The background processes the
  * chat started (`process.list`) are read at the same times.
  */
 export function useAgents(liveId: string | null, connected: boolean, running: boolean) {
@@ -18,14 +18,22 @@ export function useAgents(liveId: string | null, connected: boolean, running: bo
   // Process ids are session-scoped: another chat starts with an empty set.
   const seenRunning = useRef({ liveId, ids: new Set<string>() })
 
-  const readRoster = useCallback(async () => {
+  const readRoster = useCallback(async (retry = false) => {
     const sid = current.current
     if (!sid) return
     try {
       const roster = parseRoster(await gateway.rpc('subagent.list', { session_id: sid }))
       if (roster && current.current === sid) setAgents(cards => withRoster(cards, roster))
-    } catch {
-      // A Hermes without the roster leaves the cards as they are.
+    } catch (e) {
+      // A Hermes without the roster leaves the cards as they are. As the
+      // chat opens, a bare handler error (Hermes' -32000 or -32603, no
+      // structured reason) is tried once more after 3 s, as the phone does
+      // (issue 4363).
+      if (retry && isBareHandlerError(e)) {
+        await new Promise(resolve => setTimeout(resolve, 3_000))
+        if (current.current === sid) return readRoster(false)
+        return
+      }
     }
     try {
       const listed = parseProcesses(await gateway.rpc('process.list', { session_id: sid }))
@@ -41,7 +49,7 @@ export function useAgents(liveId: string | null, connected: boolean, running: bo
   useEffect(() => {
     setAgents([])
     setProcesses([])
-    if (liveId && connected) void readRoster()
+    if (liveId && connected) void readRoster(true)
   }, [liveId, connected, readRoster])
 
   useEffect(
@@ -68,7 +76,9 @@ export function useAgents(liveId: string | null, connected: boolean, running: bo
     wasRunning.current = running
   }, [running, readRoster])
 
-  const anyActive = agents.some(isActive) || processes.some(isRunningProcess)
+  // While a turn runs too: it may start an agent whose start frame this
+  // chat never hears, and the roster gives it a card (issue 4363).
+  const anyActive = running || agents.some(isActive) || processes.some(isRunningProcess)
   useEffect(() => {
     if (!anyActive || !connected) return
     const timer = setInterval(() => void readRoster(), 15_000)
@@ -93,12 +103,31 @@ export function useAgents(liveId: string | null, connected: boolean, running: bo
     [readRoster]
   )
 
+  /**
+   * The end of one agent's live transcript, null when Hermes has none.
+   * Hermes answers `subagent.tail` only for the exact session that spawned
+   * the agent, while `subagent.list` also names agents the chat reached
+   * through a resume, a compression or a reconnect, so when the tail has
+   * nothing the agent's own stored transcript is read by the roster's rule
+   * (issue 4360).
+   */
   const tail = useCallback(async (id: string): Promise<{ text: string; truncated: boolean } | null> => {
     const sid = current.current
     if (!sid) return null
-    const answer = (await gateway.rpc('subagent.tail', { session_id: sid, subagent_id: id })) as { available?: unknown; text?: unknown; truncated?: unknown }
-    if (answer?.available !== true || typeof answer.text !== 'string') return null
-    return { text: answer.text, truncated: answer.truncated === true }
+    try {
+      const answer = (await gateway.rpc('subagent.tail', { session_id: sid, subagent_id: id })) as { available?: unknown; text?: unknown; truncated?: unknown }
+      if (answer?.available === true && typeof answer.text === 'string' && answer.text) return { text: answer.text, truncated: answer.truncated === true }
+    } catch {
+      // The stored transcript below may still have it.
+    }
+    if (current.current !== sid) return null
+    try {
+      return storedTranscriptTail(
+        await gateway.rpc('session.transcript', { session_id: sid, subagent_id: id, order: 'latest', limit: 40 })
+      )
+    } catch {
+      return null
+    }
   }, [])
 
   /** Ends one background process. Null when it went, else why it couldn't. */
