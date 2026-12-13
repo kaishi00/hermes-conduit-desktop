@@ -505,7 +505,7 @@ function askDevice(ask: DeviceAsk, signal: AbortSignal): Promise<AskAnswer> {
       win.focus()
       win.flashFrame(true)
     })
-    void win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(devicePage(ask))).catch(() => answer('deny'))
+    loadAskPage(win, ask, answer)
   })
 }
 
@@ -522,20 +522,40 @@ const ASK_SUMMARY_MAX = 2_000
 const ASK_LINE_CHARS = 32
 const ASK_LINE_MAX = ASK_LINE_CHARS * 3
 
+/**
+ * Half a character where a cut split a pair makes `encodeURIComponent` throw (`URIError`), so the
+ * ask would be refused with no card and its hidden window left open. Text that was never whole
+ * (a lone half already in it) is replaced the same way, rather than carried into the URL.
+ */
+const scrubbed = (s: string) => s.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '\uFFFD')
+
+/**
+ * Loads the ask's page. A page that won't build (an ask with no text, or text the URL can't carry)
+ * is a no, so the window is taken away instead of staying hidden behind its open step.
+ */
+export function loadAskPage(win: Pick<BrowserWindow, 'loadURL'>, ask: DeviceAsk, answer: (value: AskAnswer) => void): void {
+  try {
+    void win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(devicePage(ask))).catch(() => answer('deny'))
+  } catch {
+    answer('deny')
+  }
+}
+
 /** The ask's page: who, which Hermes, the action and everything it runs or writes, in Conduit's colors. */
 export function devicePage(ask: DeviceAsk): string {
   const initial = esc((ask.bot.trim()[0] ?? '?').toUpperCase())
   const note = (count: number) => `\n… ${t('{count} more characters not shown', { count })}`
-  const shown = ask.detail.length > ASK_DETAIL_MAX ? ask.detail.slice(0, ASK_DETAIL_MAX) + note(ask.detail.length - ASK_DETAIL_MAX) : ask.detail
+  const atMost = (s: string, max: number) => (s.length > max ? s.slice(0, max) + note(s.length - max) : s)
+  const shown = atMost(ask.detail, ASK_DETAIL_MAX)
   // A long summary shows its head on the line; the rest is in the box below (the detail, or the summary whole).
   const cut = ask.summary.length > ASK_SUMMARY_MAX
   const summary = cut ? `${ask.summary.slice(0, ASK_SUMMARY_MAX)}…` : ask.summary
-  const whole = ask.summary.length > ASK_DETAIL_MAX ? ask.summary.slice(0, ASK_DETAIL_MAX) + note(ask.summary.length - ASK_DETAIL_MAX) : ask.summary
-  // A summary with no box of its own that the line can't hold entirely still gets one, with the note when it's cut too.
+  // The box carries a summary the line can't hold ahead of a detail of its own, both within the page's one budget.
   const spill = ask.summary.length > ASK_LINE_MAX
-  const boxed = shown || (spill ? whole : '')
+  const separate = ask.detail.length > 0 && ask.detail !== ask.summary
+  const boxed = spill ? atMost(separate ? `${ask.summary}\n\n${ask.detail}` : ask.summary, ASK_DETAIL_MAX) : shown
   const detail = boxed && (spill || boxed !== ask.summary) ? `<pre>${esc(boxed)}</pre>` : ''
-  return `<!doctype html><meta charset="utf-8"><title>Conduit</title><style>
+  return scrubbed(`<!doctype html><meta charset="utf-8"><title>Conduit</title><style>
 :root{color-scheme:dark;--card:#16181f;--line:rgba(255,255,255,.12);--text:#fff;--text-3:rgba(235,235,245,.6);--soft:rgba(255,255,255,.07);--accent:#e0ab47;--ink:#1a1408}
 @media (prefers-color-scheme: light){:root{color-scheme:light;--card:#fff;--line:rgba(0,0,0,.14);--text:#111318;--text-3:rgba(60,60,67,.65);--soft:rgba(0,0,0,.05)}}
 html,body{margin:0;height:100%;background:transparent;font:13px -apple-system,BlinkMacSystemFont,'Segoe UI Variable','Segoe UI',system-ui,sans-serif;color:var(--text);overflow:hidden}
@@ -553,7 +573,7 @@ a{text-decoration:none;padding:7px 14px;border-radius:10px;font-weight:600;-webk
 a.no,a.once{color:var(--text);background:var(--soft);border:1px solid var(--line)}
 a.yes{color:var(--ink);background:var(--accent)}
 a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-</style><div class="card"><div class="top"><div class="face">${initial}</div><div><p class="kicker">${esc(t('Run on this computer'))}</p><h1>${esc(t('Allow {bot} to work on this computer?', { bot: ask.bot }))}</h1></div></div><div class="body"><p>${esc(t('Hermes: {host}', { host: ask.hermes }))}</p><p class="what">${esc(summary)}</p>${detail}</div><div class="actions"><a class="no" href="${ASK_URL}deny" autofocus>${esc(t('Don’t Allow'))}</a><a class="once" href="${ASK_URL}once">${esc(t('Allow Once'))}</a><a class="yes" href="${ASK_URL}chat">${esc(t('Allow in This Chat'))}</a></div></div>`
+</style><div class="card"><div class="top"><div class="face">${initial}</div><div><p class="kicker">${esc(t('Run on this computer'))}</p><h1>${esc(t('Allow {bot} to work on this computer?', { bot: ask.bot }))}</h1></div></div><div class="body"><p>${esc(t('Hermes: {host}', { host: ask.hermes }))}</p><p class="what">${esc(summary)}</p>${detail}</div><div class="actions"><a class="no" href="${ASK_URL}deny" autofocus>${esc(t('Don’t Allow'))}</a><a class="once" href="${ASK_URL}once">${esc(t('Allow Once'))}</a><a class="yes" href="${ASK_URL}chat">${esc(t('Allow in This Chat'))}</a></div></div>`)
 }
 
 /** Hermes asked this app something on a dashboard's socket: a `device.*` request's answer, or null for any other. */

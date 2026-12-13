@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('electron', () => ({ app: { getPath: () => '/tmp' } }))
 
-const { DeviceAuthority, declarationFor, devicePage, GRANT_TTL_S } = await import('../src/main/thisComputer')
+const { DeviceAuthority, declarationFor, devicePage, GRANT_TTL_S, loadAskPage } = await import('../src/main/thisComputer')
 const { detectDeviceFacts, runDeviceExec, scriptFor, shellPath, windowsGitBash } = await import('../src/main/thisComputerExec')
 const { onUserComputer } = await import('../src/renderer/src/state/transcript')
 
@@ -324,6 +324,62 @@ describe('Run on this computer: what a Hermes is told', () => {
     expect(page(huge)).toContain(`<pre>${'y'.repeat(200_000)}\n… 1 more characters not shown</pre>`)
     // The line wraps to three lines instead of a single ellipsised one.
     expect(page('Run a command: ls')).toContain('-webkit-line-clamp:3')
+  })
+
+  // Review of #1735 (both reviewers): with a detail of its own, a summary past three lines lost its
+  // tail, because the box held only the detail.
+  it('boxes a summary past three lines beside a detail of its own, within one page budget', () => {
+    const summary = 'z'.repeat(300)
+    const detail = '#!/bin/sh\necho hi'
+    expect(devicePage({ bot: 'atlas', hermes: 'h', summary, detail })).toContain(`<pre>${summary}\n\n${detail}</pre>`)
+    // Both are cut together, so the page keeps one budget and still counts what neither shows.
+    const long = 'a'.repeat(150_000)
+    const script = 'b'.repeat(150_000 - 8) + 'TAILMARK'
+    const joined = `${long}\n\n${script}`
+    const page = devicePage({ bot: 'atlas', hermes: 'h', summary: long, detail: script })
+    expect(page).toContain(joined.slice(0, 200_000))
+    expect(page).not.toContain('TAILMARK')
+    expect(page).toContain('more characters not shown</pre>')
+  })
+
+  // Review of #1735 (Muse Ember): a cut through a pair leaves half a character, and encodeURIComponent
+  // throws on one, so the ask was refused with no card and its hidden window left behind.
+  it('leaves no half character for the URL to choke on', () => {
+    const ask = (detail: string) => ({ bot: 'atlas', hermes: 'h', summary: 'Run', detail })
+    // A pair straddling the cut: 199,999 characters then a two-unit emoji.
+    const split = ask('x'.repeat(199_999) + '😀')
+    expect(split.detail.length).toBeGreaterThan(200_000)
+    expect(() => encodeURIComponent(devicePage(split))).not.toThrow()
+    // A whole page keeps its emoji.
+    expect(devicePage(ask('echo 😀'))).toContain('echo 😀')
+    // A half that was never whole is replaced, not carried on.
+    expect(() => encodeURIComponent(devicePage(ask('a\uD800b')))).not.toThrow()
+  })
+
+  it('a page that won’t build is a no, never a window left hidden', async () => {
+    const ask = { bot: 'atlas', hermes: 'h', summary: 'Run', detail: 'ls' }
+    const answers: AskAnswer[] = []
+    const answer = (value: AskAnswer) => answers.push(value)
+    let loaded = ''
+    loadAskPage({ loadURL: async url => void (loaded = url) }, ask, answer)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(loaded.startsWith('data:text/html;charset=utf-8,')).toBe(true)
+    expect(answers).toEqual([])
+    // Building the URL throws (as a lone half did before it was scrubbed).
+    loadAskPage(
+      {
+        loadURL: () => {
+          throw new URIError('URI malformed')
+        }
+      },
+      ask,
+      answer
+    )
+    expect(answers).toEqual(['deny'])
+    // So does a load that never lands.
+    loadAskPage({ loadURL: () => Promise.reject(new Error('gone')) }, ask, answer)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(answers).toEqual(['deny', 'deny'])
   })
 })
 
