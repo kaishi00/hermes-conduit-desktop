@@ -119,7 +119,7 @@ function RoomApprovalCard({
         </span>
         {sending ? <Spinner /> : null}
       </header>
-      {approval.description ? <p className="ask-text">{approval.description}</p> : null}
+      {approval.description ? <p className="ask-text ask-reason">{approval.description}</p> : null}
       {approval.command ? <pre className="ask-command">{approval.command}</pre> : null}
       <div className="ask-actions">
         <button

@@ -210,7 +210,7 @@ function WorkCard({
       ) : null}
       {item.approval ? (
         <div className="work-approval">
-          {item.approval.description ? <div>{item.approval.description}</div> : null}
+          {item.approval.description ? <div className="work-approval-text">{item.approval.description}</div> : null}
           {item.approval.command ? <code>{item.approval.command}</code> : null}
           {!item.approval.approvable ? <div className="meta">{t('This card can’t show all of it. Approve it in its chat, or deny it here.')}</div> : null}
           <div className="pset-actions">

@@ -42,7 +42,7 @@ function ApprovalCard({ request, chatTitle }: { request: PendingRequest; chatTit
           {chatTitle ? <span className="ask-chat"> · {chatTitle}</span> : null}
         </span>
       </header>
-      <p className="ask-text">{view.description}</p>
+      <p className="ask-text ask-reason">{view.description}</p>
       {view.command ? <pre className="ask-command">{view.command}</pre> : null}
       <div className="ask-actions">
         {view.choices.map(c => (
