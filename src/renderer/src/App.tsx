@@ -2471,7 +2471,7 @@ function Shell({
         return SEND_REFUSED
       }
       if (looksLikeSlashCommand(text) && !attachments.length) {
-        const outcome = await command(text, commands, { botChat })
+        const outcome = await command(text, commands, { botChat, mentionNote: words => withMentionNote(words, roster.bots, selected.profile ?? 'default') })
         if (outcome.kind === 'unsent') return false
         if (outcome.kind === 'new') return newChat()
         if (outcome.kind === 'model') setModelOpen(true)

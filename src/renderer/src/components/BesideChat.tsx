@@ -174,7 +174,7 @@ export function BesideChatPane({
   const onSend = useCallback(
     async (text: string, attachments: StagedAttachment[] = [], extras: SendExtras = {}) => {
       if (looksLikeSlashCommand(text) && !attachments.length) {
-        const outcome = await command(text, commands)
+        const outcome = await command(text, commands, { mentionNote: words => withMentionNote(words, roster.bots, profile) })
         if (outcome.kind === 'unsent') return false
         // A new chat is the chat column's: this pane keeps its chat.
         if (outcome.kind === 'new') notice(t('Start a new chat from the chat list. This chat stays open.'), 'info')

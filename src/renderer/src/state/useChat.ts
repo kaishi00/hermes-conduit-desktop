@@ -1588,7 +1588,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
    * `botChat`: the chat is a bot's one Bot Chat, which never resets, so `/new` compacts it instead.
    */
   const command = useCallback(
-    async (text: string, commands: SlashCommand[] = [], options: { botChat?: boolean } = {}): Promise<CommandOutcome> => {
+    async (text: string, commands: SlashCommand[] = [], options: { botChat?: boolean; mentionNote?: (text: string) => string } = {}): Promise<CommandOutcome> => {
       const asTyped = text.trim()
       let typed = asTyped
       let { name, arg } = parseSlashCommand(typed)
@@ -1660,7 +1660,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
       if (composer?.type === 'queue') {
         const verbs = queueVerbsRef.current
         const pinned = liveId.current
-        output(await applyQueuePlan(composer.plan, { rows: queueRef.current, cancel: row => verbs.cancel(row, pinned), edit: verbs.edit }))
+        output(await applyQueuePlan(composer.plan, { rows: queueRef.current, cancel: row => verbs.cancel(row, pinned), edit: (row, text) => verbs.edit(row, options.mentionNote?.(text) ?? text) }))
         return { kind: 'done', created: null }
       }
       let sid = liveId.current

@@ -746,7 +746,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
         return SEND_REFUSED
       }
       if (looksLikeSlashCommand(text) && !attachments.length) {
-        const outcome = await command(text, commands, { botChat })
+        const outcome = await command(text, commands, { botChat, mentionNote: words => withMentionNote(words, roster.bots, profile ?? 'default') })
         if (outcome.kind === 'unsent') return false
         // A new chat starts in the main window; this one keeps its chat.
         if (outcome.kind === 'new') {
