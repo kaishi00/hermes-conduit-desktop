@@ -1659,7 +1659,8 @@ export function useChat(storedId: string | null, profile: string | undefined, se
       // `/queue`, `/queue list`, `rm N`, `edit N …`, `clear`, `move`: on the chat's queue, as the dock's own verbs (queueSlash.ts).
       if (composer?.type === 'queue') {
         const verbs = queueVerbsRef.current
-        output(await applyQueuePlan(composer.plan, { rows: queueRef.current, cancel: verbs.cancel, edit: verbs.edit }))
+        const pinned = liveId.current
+        output(await applyQueuePlan(composer.plan, { rows: queueRef.current, cancel: row => verbs.cancel(row, pinned), edit: verbs.edit }))
         return { kind: 'done', created: null }
       }
       let sid = liveId.current
@@ -2012,8 +2013,9 @@ export function useChat(storedId: string | null, profile: string | undefined, se
   )
 
   /** Runs one of the queue dock's verbs on the open chat; Hermes' refusal is thrown for the dock to say. */
-  const queueVerb = useCallback(async <T = Record<string, unknown>>(method: string, row: QueuedPrompt, extra: Record<string, unknown> = {}): Promise<T> => {
-    const sid = liveId.current
+  const queueVerb = useCallback(async <T = Record<string, unknown>>(method: string, row: QueuedPrompt, extra: Record<string, unknown> = {}, pinned?: string | null): Promise<T> => {
+    // A typed `/queue clear` pins the chat it began in, so a switch mid-batch can't send the rest elsewhere.
+    const sid = pinned ?? liveId.current
     if (!sid) throw new Error(t('Not connected to Hermes.'))
     const params: Record<string, unknown> = { session_id: sid, admission_id: row.admissionId, ...extra }
     // Another profile's chat (a Bot Chat) is found only under its profile: without it Hermes answers not_found.
@@ -2032,8 +2034,8 @@ export function useChat(storedId: string | null, profile: string | undefined, se
 
   /** Remove from queue: it never runs. */
   const cancelQueued = useCallback(
-    async (row: QueuedPrompt) => {
-      await queueVerb('prompt.cancel', row)
+    async (row: QueuedPrompt, pinned?: string | null) => {
+      await queueVerb('prompt.cancel', row, {}, pinned)
       dispatch({ type: 'dropped', admission: row.admissionId })
     },
     [queueVerb]

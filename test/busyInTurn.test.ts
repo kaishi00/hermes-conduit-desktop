@@ -234,6 +234,12 @@ describe('a typed /queue or /steer (desktop issue 1694)', () => {
       await hook.result().command('/queue')
     })
     expect(notes().at(-1)).toBe('Queued (3):\n1. first one\n2. second one\n3. third one')
+    // The same words again: said, nothing sent.
+    await act(async () => {
+      await hook.result().command('/queue edit 1 first one')
+    })
+    expect(sent('prompt.replace_queued')).toEqual([])
+    expect(notes().at(-1)).toBe('Queue item 1 already says that.')
     await act(async () => {
       await hook.result().command('/queue edit 1 the first, reworded')
     })

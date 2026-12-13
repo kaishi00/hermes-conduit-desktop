@@ -67604,6 +67604,21 @@
     "zh-Hans": "Hermes 无法编辑第 {index} 项。请移除它，再把新内容加入队列。",
     "zh-Hant": "Hermes 無法編輯第 {index} 項。請移除它，再把新內容加入佇列。"
   },
+  "Queue item {index} already says that.": {
+    "de": "Eintrag {index} lautet bereits so.",
+    "es": "El elemento {index} ya dice eso.",
+    "fr": "L’élément {index} dit déjà cela.",
+    "id": "Item antrean {index} sudah berisi itu.",
+    "it": "L’elemento {index} dice già questo.",
+    "ja": "キューの {index} 番はすでにその内容です。",
+    "ko": "대기열 {index}번은 이미 그 내용입니다.",
+    "pl": "Pozycja {index} już tak brzmi.",
+    "pt-BR": "O item {index} da fila já diz isso.",
+    "ru": "Элемент {index} уже так и звучит.",
+    "tr": "Kuyruk öğesi {index} zaten bunu söylüyor.",
+    "zh-Hans": "第 {index} 项已经是这段内容。",
+    "zh-Hant": "第 {index} 項已經是這段內容。"
+  },
   "Updated queue item {index}. It moves to the back of the line: {preview}": {
     "de": "Eintrag {index} aktualisiert. Er rückt ans Ende der Warteschlange: {preview}",
     "es": "Se actualizó el elemento {index}. Pasa al final de la cola: {preview}",

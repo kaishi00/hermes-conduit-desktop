@@ -129,6 +129,8 @@ export async function applyQueuePlan(plan: Exclude<QueuePlan, { kind: 'enqueue' 
       if (!row) return notFound(plan.index)
       if (readOnly) return changes()
       if (!row.canEdit) return t('Hermes can’t edit queue item {index}. Remove it and queue the new words instead.', { index: String(plan.index) })
+      // The same words again change nothing; the dock's Edit sends nothing for them either.
+      if (plan.text.trim() === row.text.trim()) return t('Queue item {index} already says that.', { index: String(plan.index) })
       try {
         await surface.edit(row, plan.text)
       } catch (e) {
