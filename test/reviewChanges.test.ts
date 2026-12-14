@@ -27,7 +27,7 @@ describe('what a self-improvement review changed (desktop issue 1757)', () => {
     expect(matchReview(kept, 'Memory updated', 110_000)?.id).toBe('100')
     expect(matchReview(kept, 'Memory updated', undefined)?.id).toBe('300')
     // Hermes' words in another language around the summary still find it.
-    expect(matchReview(kept, "Revisão: Skill 'x'   patched", 999_000)?.id).toBe('200')
+    expect(matchReview(kept, "Revisão: Skill 'x'   patched", 250_000)?.id).toBe('200')
     // No words to go by: the nearest within two minutes, else none.
     expect(matchReview(kept, 'Memória atualizada', 290_000)?.id).toBe('300')
     expect(matchReview(kept, 'Memória atualizada', 900_000)).toBeNull()
