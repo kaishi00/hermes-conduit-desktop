@@ -182,6 +182,7 @@ describe('several quotes: copy, merge, jump (issue 1672)', () => {
     expect(addingQuote([{ author: 'H', text: 'q', comment: 'Mine' }], { author: 'H', text: 'q', comment: 'Why?' })[0].comment).toBe('Mine\n\nWhy?')
     expect(addingQuote([{ author: 'H', text: 'q', comment: 'Mine' }], { author: 'H', text: 'q' })[0].comment).toBe('Mine')
     expect(addingQuote([{ author: 'H', text: 'q', source: 'row-3' }], { author: 'H', text: 'q' })).toHaveLength(1)
+    expect(addingQuote([{ author: 'H', text: 'q', comment: 'Mine' }], { author: 'H', text: 'q', source: 'row-3', passage: true })).toEqual([{ author: 'H', text: 'q', comment: 'Mine', source: 'row-3', passage: true }])
     expect(addingQuote([{ author: 'H', text: 'q', source: 'row-3' }], { author: 'H', text: 'q', source: 'row-9' })).toHaveLength(2)
   })
 

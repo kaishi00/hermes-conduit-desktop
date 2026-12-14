@@ -260,16 +260,21 @@ export function parseQuotedMessage(content: string, author: string): { quotes: R
 }
 
 /** The composer's quotes with `quote` added: a passage or message already there isn't added twice. */
+/** Where `quote` already waits in `quotes`, or -1. A quote given back by /undo has no row: it's the same as one quoted again from its reply. */
+export function quoteIndex(quotes: readonly ReplyReference[], quote: ReplyReference): number {
+  return quotes.findIndex(q => q.text === quote.text && (q.source === quote.source || !q.source || !quote.source))
+}
+
 export function addingQuote(quotes: readonly ReplyReference[], quote: ReplyReference): ReplyReference[] {
-  // A quote given back by /undo has no row: it's the same as one quoted again from its reply.
-  const index = quotes.findIndex(q => q.text === quote.text && (q.source === quote.source || !q.source || !quote.source))
+  const index = quoteIndex(quotes, quote)
   if (index < 0) return [...quotes, quote]
+  // Quoted again from its reply: the chip takes the row, so its mark shows.
+  const placed = !quotes[index].source && quote.source ? { ...quotes[index], source: quote.source, passage: quote.passage } : quotes[index]
   // Quoted again: one chip, keeping both comments.
   const here = quotes[index].comment?.trim() ?? ''
   const incoming = quote.comment?.trim() ?? ''
-  if (!incoming || incoming === here) return [...quotes]
   const next = [...quotes]
-  next[index] = { ...quotes[index], comment: here ? `${quotes[index].comment}\n\n${quote.comment}` : quote.comment }
+  next[index] = !incoming || incoming === here ? placed : { ...placed, comment: here ? `${quotes[index].comment}\n\n${quote.comment}` : quote.comment }
   return next
 }
 

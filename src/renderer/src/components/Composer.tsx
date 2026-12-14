@@ -21,7 +21,7 @@ import { SummaryHost } from '../state/useStepSummaries'
 import { ClipInbox, indexedClipStore, keepsAfter, memoryClipStore, withRetries, type DictationClip } from '../state/dictationClips'
 import { botMentionChoices, filterMentionChoices, insertingMention, mentionQueryAt, mentionTag, type MentionChoice } from '../state/botMentions'
 import type { Bot } from '../state/bots'
-import { addingQuote, carriesReply, excerpt, insertQuote, quotedMessage, type QuoteRequest, type ReplyReference } from '../state/quote'
+import { addingQuote, carriesReply, quoteIndex, excerpt, insertQuote, quotedMessage, type QuoteRequest, type ReplyReference } from '../state/quote'
 import type { QuoteDesk } from '../state/quoteDesk'
 import { ask } from '../state/dialogs'
 import { FileViewer } from './FileViewer'
@@ -408,7 +408,7 @@ export function Composer({
       const next = manyQuotes ? addingQuote(quotesRef.current, quote.reply) : [quote.reply]
       setQuotes(next)
       if (manyQuotes) {
-        setEditingQuote(next.findIndex(q => q.text === quote.reply.text && q.source === quote.reply.source))
+        setEditingQuote(quoteIndex(next, quote.reply))
         return
       }
     } else if ('insert' in quote) {
