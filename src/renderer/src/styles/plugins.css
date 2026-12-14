@@ -431,7 +431,3 @@
 .plugin-settings .plugin-actions {
   margin-top: 4px;
 }
-.plugin-actions .secondary:disabled {
-  opacity: 0.5;
-  cursor: default;
-}

@@ -1559,14 +1559,24 @@ a:hover {
   font-weight: 600;
 }
 
+/* The size of .secondary, so a Save beside its Cancel matches it; the sign-in and lock screens' lone button is taller. */
 .primary {
-  height: 40px;
-  padding: 0 18px;
-  border-radius: 20px;
+  height: 34px;
+  padding: 0 16px;
+  border-radius: 17px;
   border: 0;
   background: var(--accent-fill);
   color: var(--accent-ink);
   font-weight: 600;
+  font-size: 14px;
+}
+
+.signin-card .primary,
+.locked-screen .primary {
+  height: 40px;
+  padding: 0 18px;
+  border-radius: 20px;
+  font-size: inherit;
 }
 
 .primary:disabled {
@@ -3125,10 +3135,6 @@ html[data-window='quick'] body {
   align-self: auto;
 }
 
-.room-draft-actions .primary {
-  height: 34px;
-  padding: 0 18px;
-}
 
 .draft-error {
   flex: 1;
@@ -5754,11 +5760,6 @@ html[data-window='quick'] body {
   align-items: center;
 }
 
-.job-actions .primary {
-  height: 34px;
-  padding: 0 18px;
-  border-radius: 17px;
-}
 
 .secondary.danger {
   color: var(--danger);
@@ -7439,11 +7440,6 @@ html[data-window='quick'] body {
   gap: 8px;
 }
 
-.pulse-actions .primary {
-  height: 34px;
-  padding: 0 16px;
-  font-size: 14px;
-}
 
 .pulse-actions .secondary {
   align-self: center;
@@ -11755,11 +11751,6 @@ button.cap-row-text {
   justify-content: flex-end;
   gap: 8px;
   margin-top: 14px;
-}
-/* .primary is sized for the sign-in's full-width button: here it matches Not Now. */
-.consent-actions .primary {
-  height: 34px;
-  padding: 0 18px;
 }
 .consent-row {
   display: flex;
@@ -19868,7 +19859,7 @@ button.rail-brand-button:hover {
 .inbox-row-title {
   font-size: 13.5px;
   font-weight: 500;
-  color: var(--text-muted, var(--muted));
+  color: var(--text-3);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -19893,14 +19884,14 @@ button.rail-brand-button:hover {
   margin-left: auto;
   flex-shrink: 0;
   font-size: 11.5px;
-  color: var(--text-dim, var(--muted));
+  color: var(--text-3);
   font-variant-numeric: tabular-nums;
 }
 
 .inbox-row-preview {
   font-size: 12.5px;
   line-height: 1.45;
-  color: var(--text-dim, var(--muted));
+  color: var(--text-3);
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -20266,7 +20257,7 @@ button.rail-brand-button:hover {
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  color: var(--text-dim, var(--muted));
+  color: var(--text-3);
 }
 .inbox-box {
   width: 100%;
@@ -20293,7 +20284,7 @@ button.rail-brand-button:hover {
   flex-shrink: 0;
   width: 15px;
   height: 15px;
-  color: var(--text-dim, var(--muted));
+  color: var(--text-3);
 }
 .inbox-box-name {
   flex: 1;
@@ -20314,7 +20305,7 @@ button.rail-brand-button:hover {
   width: 11px;
   height: 11px;
   margin-right: -4px;
-  color: var(--text-dim, var(--muted));
+  color: var(--text-3);
   transition: transform 0.15s ease;
 }
 .inbox-folder.open .inbox-folder-chevron {
@@ -20340,7 +20331,7 @@ button.rail-brand-button:hover {
   text-align: center;
   font-variant-numeric: tabular-nums;
   background: var(--surface);
-  color: var(--text-muted, var(--muted));
+  color: var(--text-3);
 }
 .inbox-count.critical {
   background: var(--danger);
