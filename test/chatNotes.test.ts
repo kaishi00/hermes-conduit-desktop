@@ -387,6 +387,39 @@ describe('withChatNotes', () => {
     expect(withChatNotes(state(row('row-1'), row('row-2')), chatNotes('e')).items.map(i => i.key)).toEqual(['row-1', 'row-2', 'note-e'])
   })
 
+  it('keeps a note run after a finished live reply after that reply, through a compaction (desktop#1758)', () => {
+    // The turn ended and named the reply's stored row; the reply is still drawn under its live key.
+    const reply = { kind: 'assistant', key: 'a-7', text: 'Approved call 42, but dialing failed', rowId: 8 } as TranscriptItem
+    rememberChatNotes('p', state(row('row-1'), reply, { kind: 'output', key: 'note-p', command: '/phone status 42', text: 'approved', format: 'plain' }))
+    expect(chatNotes('p')).toEqual([
+      { key: 'note-p', after: 'row-8', afterSays: 'assistant\tApproved call 42, but dialing failed', command: '/phone status 42', text: 'approved', format: 'plain' }
+    ])
+    // Three days of turns later, a compaction folds row 8 in: the note goes above the summary, not to the end.
+    const compacted = withChatNotes(state(row('row-30'), row('row-31'), row('row-32')), chatNotes('p'))
+    expect(compacted.items.map(i => i.key)).toEqual(['note-p', 'row-30', 'row-31', 'row-32'])
+  })
+
+  it('gives a kept note with no place the place it is drawn in once it has one (desktop#1758)', () => {
+    const live = { kind: 'assistant', key: 'a-9', text: 'live reply' } as TranscriptItem
+    const output = { kind: 'output', key: 'note-q', text: 'q', format: 'plain' } as TranscriptItem
+    rememberChatNotes('q', state(row('row-1'), live, output))
+    expect(chatNotes('q')[0]).not.toHaveProperty('after')
+    // Read again: the reply is stored now and the note is drawn after it.
+    rememberChatNotes('q', state(row('row-1'), { ...row('row-2'), text: 'stored reply' } as TranscriptItem, output))
+    expect(chatNotes('q')).toEqual([{ key: 'note-q', after: 'row-2', afterSays: 'user\tstored reply', text: 'q', format: 'plain' }])
+    // Two more turns: it stays after that row instead of dropping below them.
+    expect(withChatNotes(state(row('row-1'), row('row-2'), row('row-3'), row('row-4')), chatNotes('q')).items.map(i => i.key)).toEqual([
+      'row-1',
+      'row-2',
+      'note-q',
+      'row-3',
+      'row-4'
+    ])
+    // A note that has a place keeps it, wherever a later draw shows it.
+    rememberChatNotes('q', state(row('row-5'), output))
+    expect(chatNotes('q')[0]).toMatchObject({ after: 'row-2' })
+  })
+
   it('skips a kept note that is missing what it draws', () => {
     localStorage.setItem('conduit.chatNotes.v1', JSON.stringify([['f', [{ key: 'note-f' }, { key: 'note-g', text: 'g', format: 'plain' }]]]))
     expect(chatNotes('f').map(n => n.key)).toEqual(['note-g'])

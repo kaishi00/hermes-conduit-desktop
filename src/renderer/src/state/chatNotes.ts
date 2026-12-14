@@ -115,8 +115,11 @@ const SAYS_CHARS = 400
 /** A stored row as a note finds it again after a compaction re-stores it: its kind and its first words. */
 function rowSays(item: TranscriptItem): string | undefined {
   if (!isRow(item)) return undefined
-  const text = (item as { text?: unknown }).text
-  return typeof text === 'string' && text.trim() ? `${item.kind}\t${text.trim().slice(0, SAYS_CHARS)}` : undefined
+  return saysOf(item.kind, (item as { text?: unknown }).text)
+}
+
+function saysOf(kind: string, text: unknown): string | undefined {
+  return typeof text === 'string' && text.trim() ? `${kind}\t${text.trim().slice(0, SAYS_CHARS)}` : undefined
 }
 
 // Output labeled with a reset command is the Bot Chat's immediate explanation:
@@ -133,9 +136,12 @@ export function withoutResetReceipts(state: TranscriptState): TranscriptState {
 }
 
 /**
- * The output items `state` draws, each with the stored row it follows. One
- * drawn after a message Hermes hadn't stored yet (a live turn's, under its
- * live key) goes at the end, never above that message once it's stored.
+ * The output items `state` draws, each with the stored row it follows. A
+ * live turn's message that knows its stored row (`rowId`, from the turn's
+ * end) counts as that row: a note run right after a reply follows the reply,
+ * which is drawn under its live key until the chat is read again
+ * (desktop#1758). One drawn after a message Hermes hadn't stored yet goes at
+ * the end, never above that message once it's stored.
  */
 function notesIn(state: TranscriptState): ChatNote[] {
   const found: ChatNote[] = []
@@ -151,6 +157,10 @@ function notesIn(state: TranscriptState): ChatNote[] {
       after = item.key
       afterSays = rowSays(item)
       pastStored = false
+    } else if ((item.kind === 'user' || item.kind === 'assistant') && item.rowId) {
+      after = `row-${item.rowId}`
+      afterSays = saysOf(item.kind, item.text)
+      pastStored = false
     } else if (item.kind === 'user' || item.kind === 'assistant') {
       pastStored = true
     }
@@ -158,16 +168,30 @@ function notesIn(state: TranscriptState): ChatNote[] {
   return found
 }
 
-/** Keeps the notes the chat draws now, with those it kept before that it doesn't draw. */
+/**
+ * Keeps the notes the chat draws now, with those it kept before that it
+ * doesn't draw. A kept note with no place (it came while its row wasn't
+ * stored yet, or while the chat was off screen) takes the place it's drawn
+ * in now that it has one, so the next read puts it back there rather than
+ * at the end, below every turn since (desktop#1758).
+ */
 export function rememberChatNotes(chat: string, state: TranscriptState): void {
   const drawn = notesIn(state)
   if (!drawn.length) return
   const store = load()
   const kept = store.notes.get(chat) ?? []
+  const placed = new Map(drawn.filter(note => typeof note.after === 'string').map(note => [note.key, note]))
+  let changed = false
+  const updated = kept.map(note => {
+    const now = note.after === undefined ? placed.get(note.key) : undefined
+    if (!now) return note
+    changed = true
+    return { ...note, after: now.after, ...(now.afterSays ? { afterSays: now.afterSays } : {}) }
+  })
   const known = new Set(kept.map(note => note.key))
   const fresh = drawn.filter(note => !known.has(note.key))
-  if (!fresh.length) return
-  store.notes.set(chat, [...kept, ...fresh])
+  if (!fresh.length && !changed) return
+  store.notes.set(chat, [...updated, ...fresh])
   save(store, chat)
 }
 
