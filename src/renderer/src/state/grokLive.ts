@@ -131,7 +131,8 @@ export function sessionUpdate(text: string, voice?: string | null, recall = fals
     instructions: text,
     // Fast replies: this is a conversation, the work goes to Hermes.
     reasoning: { effort: 'none' },
-    turn_detection: { type: 'server_vad', silence_duration_ms: 700, prefix_padding_ms: 300 },
+    // xAI's own threshold missed speech at arm's length on a phone's speaker (issue 4480); 0.5, as Qwen Live sends.
+    turn_detection: { type: 'server_vad', threshold: 0.5, silence_duration_ms: 700, prefix_padding_ms: 300 },
     audio: {
       input: { format: { type: 'audio/pcm', rate: SAMPLE_RATE }, transcription: { model: TRANSCRIPTION_MODEL } },
       output: { format: { type: 'audio/pcm', rate: SAMPLE_RATE } }

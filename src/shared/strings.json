@@ -69883,5 +69883,50 @@
     "tr": "Alıntı {n} için yorum",
     "zh-Hans": "对引用 {n} 的评论",
     "zh-Hant": "對引用 {n} 的評論"
+  },
+  "Changed": {
+    "de": "Geändert",
+    "es": "Cambiado",
+    "fr": "Modifié",
+    "id": "Diubah",
+    "it": "Modificato",
+    "ja": "変更",
+    "ko": "변경됨",
+    "pl": "Zmienione",
+    "pt-BR": "Alterado",
+    "ru": "Изменено",
+    "tr": "Değiştirildi",
+    "zh-Hans": "已更改",
+    "zh-Hant": "已變更"
+  },
+  "Removed": {
+    "de": "Entfernt",
+    "es": "Eliminado",
+    "fr": "Supprimé",
+    "id": "Dihapus",
+    "it": "Rimosso",
+    "ja": "削除",
+    "ko": "삭제됨",
+    "pl": "Usunięte",
+    "pt-BR": "Removido",
+    "ru": "Удалено",
+    "tr": "Kaldırıldı",
+    "zh-Hans": "已移除",
+    "zh-Hant": "已移除"
+  },
+  "Was: {text}": {
+    "de": "Vorher: {text}",
+    "es": "Antes: {text}",
+    "fr": "Avant : {text}",
+    "id": "Sebelumnya: {text}",
+    "it": "Prima: {text}",
+    "ja": "変更前: {text}",
+    "ko": "이전: {text}",
+    "pl": "Wcześniej: {text}",
+    "pt-BR": "Antes: {text}",
+    "ru": "Было: {text}",
+    "tr": "Önceki: {text}",
+    "zh-Hans": "之前：{text}",
+    "zh-Hant": "之前：{text}"
   }
 }

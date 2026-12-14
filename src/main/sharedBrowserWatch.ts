@@ -47,6 +47,9 @@ export function watchInPage(doc: Document, holder: WatchHolder, stage: string, t
   const win = doc.defaultView
   const top = doc.documentElement
   if (!win || !top) return
+  // On the page, a control inside an open shadow root included: the hands reach those (desktop#1617).
+  const onPage = (node: Node | null | undefined): boolean =>
+    !!node && (doc.contains(node) || (node.isConnected && node.getRootNode({ composed: true }) === doc))
 
   interface Mark {
     el: Element
@@ -173,7 +176,7 @@ export function watchInPage(doc: Document, holder: WatchHolder, stage: string, t
     const now = Date.now()
     const live: Mark[] = []
     for (const mark of drawn.marks) {
-      if (!doc.contains(mark.el) || (mark.until && now >= mark.until)) {
+      if (!onPage(mark.el) || (mark.until && now >= mark.until)) {
         drop(mark)
         continue
       }
@@ -186,7 +189,7 @@ export function watchInPage(doc: Document, holder: WatchHolder, stage: string, t
     }
     drawn.marks = live
     if (drawn.ringOn) {
-      if (doc.contains(drawn.ringOn)) place(drawn.ring, drawn.ringOn.getBoundingClientRect(), 4)
+      if (onPage(drawn.ringOn)) place(drawn.ring, drawn.ringOn.getBoundingClientRect(), 4)
       else {
         drawn.ringOn = null
         drawn.ring.classList.remove('on')
@@ -231,7 +234,7 @@ export function watchInPage(doc: Document, holder: WatchHolder, stage: string, t
     drawn.idle = win.setTimeout(rest, ms)
   }
 
-  const aimed = holder.aimed && doc.contains(holder.aimed) ? holder.aimed : null
+  const aimed = holder.aimed && onPage(holder.aimed) ? holder.aimed : null
 
   if (stage === 'aim') {
     if (!aimed) return
@@ -279,7 +282,7 @@ export function watchInPage(doc: Document, holder: WatchHolder, stage: string, t
     raise()
     const refs = new Map<Element, string>()
     for (const bound of holder.book || []) refs.set(bound.el, bound.ref)
-    const field = (holder.field || []).filter(el => doc.contains(el))
+    const field = (holder.field || []).filter(el => onPage(el))
     if (stage === 'hold') {
       take(mark => mark.kind === 'pin')
       const pinned = new Set(drawn.marks.map(mark => mark.el))

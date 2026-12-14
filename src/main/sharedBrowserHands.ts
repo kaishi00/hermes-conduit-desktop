@@ -302,6 +302,9 @@ export const HIDE_SECRETS = `(function () {
       try { inner = frames[j].contentDocument; } catch (err) { inner = null; }
       if (inner && inner !== doc) { hideIn(inner); }
     }
+    // A component's open shadow root: the hands reach fields there (desktop#1617), so the picture hides them too.
+    var all = doc.querySelectorAll('*');
+    for (var k = 0; k < all.length; k++) { if (all[k].shadowRoot) { hideIn(all[k].shadowRoot); } }
   };
   hideIn(document);
   return new Promise(function (done) {
@@ -336,9 +339,22 @@ let engine: string | null = null
  * Windows check of desktop#917 on a Wikipedia article, 2026-11-30: the preview card showed, and the answer
  * had the next nine citation links instead). On such a page it meets what is on screen first. `ENGINE_READS`
  * is all it reads of the page, so that is all it is handed.
+ *
+ * What it is handed for the page also reaches into the page's open shadow roots, which `querySelectorAll`
+ * never enters: a page built of web components (Google's, desktop#1617) has every control inside one, so the
+ * look found nothing while the page's words read fine. A control there is visible by the same tests, with
+ * what is under its middle found through the shadow roots it sits in. And a look that finds nothing on a page
+ * that has finished loading says so, and says when what it shows is inside frames, which the hands can't
+ * reach into yet, instead of the engine's "may still be loading".
  */
 export const INVENTORY_MAX = 120
 export const ENGINE_READS = ['contains', 'defaultView', 'location', 'querySelector', 'querySelectorAll', 'title']
+/** The engine's note for a look that found nothing, which a page that has finished loading doesn't keep. */
+export const ENGINE_EMPTY = 'No interactive elements found — the page may still be loading.'
+/** A loaded page whose look found nothing, with frames on it (desktop#1617). */
+export const IN_FRAMES = 'Nothing on the page itself can be clicked or typed into, and it has finished loading: what it shows is inside frames, pages of their own within this one, and the hands can’t list or press anything inside a frame yet. Ask the user to do this step.'
+/** A loaded page whose look found nothing, and no frames (desktop#1617). */
+export const NOTHING_HERE = 'Nothing on this page can be clicked or typed into, and it has finished loading. Something that looks like a control here is drawn in a way the hands can’t reach (a closed component or a canvas): ask the user to do this step.'
 export const LIST_FULL = `This lists ${INVENTORY_MAX} controls, the most a look holds, and the page has more: those on screen come first, so scroll to bring others into the list. A ref that left the list is still on the page.`
 export function engineSource(): string {
   engine ??= `(function (doc, holder, action) {
@@ -356,7 +372,39 @@ export function engineSource(): string {
   };
   var visibility = (${visibilityKit.toString()})(doc, doc.defaultView);
   var plainVisible = visibility.visible;
+  // A shadow root's host, so a walk up from a control inside a component goes on past it.
+  var above = function (node) { return node.parentNode || node.host || null; };
+  var holds = function (outer, inner) {
+    for (var n = inner; n; n = above(n)) { if (n === outer) { return true; } }
+    return false;
+  };
+  var inShadow = function (el) { var root = el.getRootNode ? el.getRootNode() : doc; return root !== doc && !!root.host; };
+  // The engine's test for a control in a shadow root, which it can't make: its closest() and the page's
+  // elementFromPoint both stop at the component's edge, so the control looked buried under its own host.
+  var shadowVisible = function (el) {
+    if (!visibility.shown(el)) { return false; }
+    for (var n = el; n; ) {
+      if (n.closest && n.closest('[aria-hidden="true"], [inert]')) { return false; }
+      var root = n.getRootNode ? n.getRootNode() : null;
+      n = root && root.host ? root.host : null;
+    }
+    var view = doc.defaultView;
+    var rect = el.getBoundingClientRect();
+    if (rect.width < 3 || rect.height < 3) { return false; }
+    if (rect.bottom <= 0 || rect.right <= 0) { return !!view && rect.bottom + view.scrollY > 0 && rect.right + view.scrollX > 0; }
+    var x = rect.left + rect.width / 2;
+    var y = rect.top + rect.height / 2;
+    if (!view || typeof doc.elementFromPoint !== 'function' || x < 0 || y < 0 || x >= view.innerWidth || y >= view.innerHeight) { return true; }
+    var over = doc.elementFromPoint(x, y);
+    while (over && over.shadowRoot && typeof over.shadowRoot.elementFromPoint === 'function') {
+      var deeper = over.shadowRoot.elementFromPoint(x, y);
+      if (!deeper || deeper === over) { break; }
+      over = deeper;
+    }
+    return !!over && (holds(el, over) || holds(over, el));
+  };
   visibility.visible = function (el) {
+    if (inShadow(el)) { return shadowVisible(el); }
     if (plainVisible(el)) { return true; }
     var view = doc.defaultView;
     if (!view) { return false; }
@@ -367,14 +415,42 @@ export function engineSource(): string {
     return visibility.shown(el) && !el.closest('[aria-hidden="true"], [inert]');
   };
   var kit = { naming: naming, identity: (${identityKit.toString()})(naming), visibility: visibility };
+  // The page's open shadow roots, nested ones too, found once a call.
+  var roots = null;
+  var shadowRoots = function () {
+    if (roots) { return roots; }
+    roots = [];
+    var walk = function (root) {
+      var all = root.querySelectorAll('*');
+      for (var i = 0; i < all.length; i++) {
+        var inner = all[i].shadowRoot;
+        if (inner) { roots.push(inner); walk(inner); }
+      }
+    };
+    walk(doc);
+    return roots;
+  };
+  var deepAll = function (selector) {
+    var found = doc.querySelectorAll(selector);
+    var inner = shadowRoots();
+    if (!inner.length) { return found; }
+    var all = Array.prototype.slice.call(found);
+    for (var i = 0; i < inner.length; i++) { all = all.concat(Array.prototype.slice.call(inner[i].querySelectorAll(selector))); }
+    return all;
+  };
   var page = {
-    contains: function (node) { return doc.contains(node); },
+    contains: function (node) { return doc.contains(node) || (!!node && node.isConnected === true && node.getRootNode({ composed: true }) === doc); },
     get defaultView() { return doc.defaultView; },
     get location() { return doc.location; },
     get title() { return doc.title; },
-    querySelector: function (selector) { return doc.querySelector(selector); },
+    querySelector: function (selector) {
+      var el = doc.querySelector(selector);
+      var inner = el ? [] : shadowRoots();
+      for (var i = 0; !el && i < inner.length; i++) { el = inner[i].querySelector(selector); }
+      return el;
+    },
     querySelectorAll: function (selector) {
-      var all = doc.querySelectorAll(selector);
+      var all = deepAll(selector);
       var view = doc.defaultView;
       if (all.length <= ${INVENTORY_MAX} || !view) { return all; }
       // More than a look holds: only then can the list have left any out, and only then is it put in this order.
@@ -395,7 +471,17 @@ export function engineSource(): string {
       return near.concat(far);
     }
   };
-  return (${actInPageCore.toString()})(page, holder, action, kit);
+  var result = (${actInPageCore.toString()})(page, holder, action, kit);
+  if (result && result.note === ${JSON.stringify(ENGINE_EMPTY)} && doc.readyState === 'complete') {
+    var frames = 0;
+    var boxes = deepAll('iframe, frame, embed, object');
+    for (var f = 0; f < boxes.length; f++) {
+      var box = boxes[f].getBoundingClientRect();
+      if (box.width >= 40 && box.height >= 40 && visibility.shown(boxes[f])) { frames++; }
+    }
+    result.note = frames ? ${JSON.stringify(IN_FRAMES)} : ${JSON.stringify(NOTHING_HERE)};
+  }
+  return result;
 })`
   return engine
 }
@@ -440,6 +526,12 @@ function preamble(who: string): string {
     try { watchFn(document, holder, stage, text, ${JSON.stringify(who)}); } catch (err) {}
   };
   var wait = function (ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); };
+  // The element with the keys, inside the component that has them: the page's activeElement names only its host.
+  var deepActive = function () {
+    var a = document.activeElement;
+    while (a && a.shadowRoot && a.shadowRoot.activeElement) { a = a.shadowRoot.activeElement; }
+    return a;
+  };
   // A short name for an element, as the bot's results say it. Never a field's value.
   var nameOf = function (el) {
     if (!el || !el.tagName) { return ''; }
@@ -531,10 +623,10 @@ function locateScript(who: string, action: HandsAction, focus: boolean, press: P
     return script(
       who,
       `  var locate = null;
-  var el = document.activeElement;
+  var el = deepActive();
   if (${JSON.stringify(!!action.selector)} && el && el !== document.body) {
     if (${JSON.stringify(looksOnly)}) { el = document.body; }
-    else if (el.blur) { el.blur(); el = document.activeElement; }
+    else if (el.blur) { el.blur(); el = deepActive(); }
   }
   if (!el || el === document.documentElement) { el = document.body; }
   holder.aimed = el;
@@ -585,7 +677,7 @@ function focusProbeScript(who: string): string {
   return script(
     who,
     `  var aimed = holder.aimed;
-  var active = document.activeElement;
+  var active = deepActive();
   var tag = aimed && aimed.tagName ? aimed.tagName : '';
   var editable = !!(aimed && (aimed.isContentEditable === true || tag === 'INPUT' || tag === 'TEXTAREA'));
   return Promise.resolve(JSON.stringify({
@@ -600,7 +692,7 @@ function focusProbeScript(who: string): string {
 /** How long the field with the keys is, and whether it has a selection to replace. */
 const FIELD_STATE_SCRIPT = `(function () {
     try {
-      var el = document.activeElement;
+      var el = document.activeElement; while (el && el.shadowRoot && el.shadowRoot.activeElement) { el = el.shadowRoot.activeElement; }
       if (!el) { return JSON.stringify({ success: true, field: false, len: -1 }); }
       var value = '';
       var hasStart = false;
@@ -620,7 +712,7 @@ function directSetScript(value: string): string {
   const literal = JSON.stringify(value)
   return `(function () {
     try {
-      var el = document.activeElement;
+      var el = document.activeElement; while (el && el.shadowRoot && el.shadowRoot.activeElement) { el = el.shadowRoot.activeElement; }
       if (!el) { return JSON.stringify({ success: false, error: 'no focused field' }); }
       var setVal = null;
       if (el.tagName === 'TEXTAREA') { setVal = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set; }
@@ -1210,8 +1302,11 @@ export async function landed(page: HandsPage, acted: string, note = 'That opened
     if (!blank(result)) return withPointer(page, { ...result, acted, note: [note, result.note].filter(Boolean).join(' '), success: true })
     // A page of words or pictures with nothing to press (an article, a "thank you") is drawn all the same:
     // it is given a moment for controls to come, and then it is the page.
-    if (drawn === true && Date.now() >= began + WORDS_WAIT_MS) return withPointer(page, { ...result, acted, note: `${note} ${NOTHING_TO_PRESS}`, success: true })
-    if (Date.now() >= began + DRAW_WAIT_MS) return withPointer(page, { ...result, acted, note: STILL_DRAWING, success: true })
+    // Once waited for, a loaded page the look found nothing on, or found in frames, says so: calling elements
+    // again won't change that.
+    const verdict = result.note === IN_FRAMES || result.note === NOTHING_HERE ? result.note : null
+    if (drawn === true && Date.now() >= began + WORDS_WAIT_MS) return withPointer(page, { ...result, acted, note: `${note} ${verdict ?? NOTHING_TO_PRESS}`, success: true })
+    if (Date.now() >= began + DRAW_WAIT_MS) return withPointer(page, { ...result, acted, note: verdict ?? STILL_DRAWING, success: true })
     await sleep(250)
   }
 }

@@ -55,6 +55,7 @@ import { Orb } from './Orb'
 import { MediaPlace, mediaChatParts, PluginToolMedia, ReplyItemKey, toolMediaFor, useToolMediaScope, type MediaChat } from './PluginToolMedia'
 import { $toolMediaClaims } from '../plugins/toolMedia'
 import { DirectivePlace } from './PluginDirective'
+import { ReviewChangesWhenOpen } from './ReviewChanges'
 import { FoldChat, foldChatKey, foldChoice, foldKeys, noteFoldToggle, rememberFold, runFoldKeys, thoughtFoldKeys, useFoldChat } from '../state/foldChoices'
 
 export interface MessageMenuItem {
@@ -1328,6 +1329,7 @@ const Item = memo(function Item({
               ))}
             </ul>
           ) : null}
+          <ReviewChangesWhenOpen body={item.body} at={item.at} />
         </details>
       )
     case 'notice':

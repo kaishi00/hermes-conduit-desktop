@@ -30,8 +30,24 @@ export const DATA_CHANNEL = 'oai-events'
 export const APPEND_MAX_BYTES = 500
 /** Leads each frameless briefing piece, within the 500 bytes: the phone's own text. */
 export const FRAMELESS_BRIEFING_PREFIX = "[Background instructions only. Don't respond.] "
-/** How long GPT-Live has, after the answer, to start the session. */
+/**
+ * How long GPT-Live has, after the answer, to start the session. A WebRTC connection still negotiating then
+ * gets this long again, once: on cellular through a VPN, ICE alone can take 12 s (issue 4487, as on the phone).
+ */
 export const START_TIMEOUT_MS = 15_000
+/** The least time session.started has once WebRTC connects: a late connection isn't failed a moment later. */
+export const START_AFTER_CONNECT_MS = 10_000
+
+/** When the start watchdog fires once WebRTC has connected: never sooner than its time after the connection. */
+export function startDeadlineAfterConnect(deadline: number, now: number): number {
+  return Math.max(deadline, now + START_AFTER_CONNECT_MS)
+}
+
+/** What the start watchdog does when its deadline passes with no session.started. */
+export function startDeadlinePassed(connected: boolean, extended: boolean): 'wait longer' | 'no connection' | 'not started' {
+  if (connected) return 'not started'
+  return extended ? 'no connection' : 'wait longer'
+}
 /**
  * How long WebRTC's temporary "disconnected" may last before the call opens a new session (the phone's
  * reconnectGrace). A changed network address never comes back on its own: GPT-Live takes no ICE restart.

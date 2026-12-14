@@ -10,6 +10,7 @@ import { setPictureHost } from '../state/gatewayPictures'
 import { useRequests } from '../state/useNeedsYou'
 import { Composer } from './Composer'
 import { Transcript, prefillRequest } from './Transcript'
+import { ReviewChatContext } from './ReviewChanges'
 import { t } from '@shared/i18n'
 import type { QuoteRequest } from '../state/quote'
 import { looksLikeSlashCommand } from '../state/slash'
@@ -282,7 +283,12 @@ function QuickChat({ status, onNew }: { status: ConnectionStatus; onNew: () => v
           </>
         ) : null}
       </div>
-      {started ? <Transcript state={transcript} loading={loading} error={error} requests={openRequests} onQuote={setQuote} quoteDesk={quoteDesk} /> : null}
+      {started ? (
+        // A review card here lists what its review changed (issue 1757).
+        <ReviewChatContext.Provider value={{ profile: place.profile || 'default', sessionIds: [chat.storedId, chat.liveId].filter((id): id is string => !!id) }}>
+          <Transcript state={transcript} loading={loading} error={error} requests={openRequests} onQuote={setQuote} quoteDesk={quoteDesk} />
+        </ReviewChatContext.Provider>
+      ) : null}
       <Composer
         placeholder={t('Ask Hermes anything…')}
         running={transcript.running}

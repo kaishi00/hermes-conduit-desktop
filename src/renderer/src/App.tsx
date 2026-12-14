@@ -82,6 +82,7 @@ import { BROWSER_COLUMN, askedDraft, browserBounds, readBrowserOpen, shownBrowse
 import { SharedBrowserPanel } from './components/SharedBrowser'
 import { browserHeaderButton, useBrowserOpens } from './state/browserButton'
 import { FileLinks } from './components/Markdown'
+import { ReviewChatContext } from './components/ReviewChanges'
 import { WorkLinks, type WorkLinkActions } from './components/WorkLinkCard'
 import { readChatAhead } from './state/readAhead'
 import { usePulse } from './state/usePulse'
@@ -1194,6 +1195,10 @@ function Shell({
     notice: text => notice(text, 'info')
   })
   const openPath = fileLinks?.open ?? null
+  const reviewChatIds = [selected.id, chat.storedId, chat.liveId].filter((id): id is string => !!id)
+  const reviewChatKey = reviewChatIds.join('\n')
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const reviewChat = useMemo(() => ({ profile: selected.profile ?? 'default', sessionIds: reviewChatIds }), [selected.profile, reviewChatKey])
   // Each reply's end reads the open folders again: the agent may have changed files.
   const [turnsDone, setTurnsDone] = useState(0)
   // The chat's call (components/ChatCall.tsx), drawn over the chat below. A call belongs to the chat it
@@ -4231,6 +4236,7 @@ function Shell({
               {/* A question the bot asked here that waits past its turn. */}
               <AskedQuestionBar rows={askedHere} onChanged={() => void waiting.refresh()} liveId={chat.liveId} />
               <FileLinks.Provider value={fileLinks}>
+                <ReviewChatContext.Provider value={reviewChat}>
                 <LivePagesContext.Provider value={livePagesHere}>
                 <WorkLinks.Provider value={workLinkActions}>
                   <ConnectionActionsContext.Provider value={connectionActions}>
@@ -4267,6 +4273,7 @@ function Shell({
                   </ConnectionActionsContext.Provider>
                 </WorkLinks.Provider>
                 </LivePagesContext.Provider>
+                </ReviewChatContext.Provider>
               </FileLinks.Provider>
               <PanelPresence edge="pop">
                 {pinSheet ? (

@@ -22,6 +22,8 @@ import {
   SESSION_PATH,
   SESSION_TIMEOUT_MS,
   START_TIMEOUT_MS,
+  startDeadlineAfterConnect,
+  startDeadlinePassed,
   TurnAssembler,
   WAITING_FOR_CHAT,
   appendMessages,
@@ -772,6 +774,26 @@ export function GptLiveCall({
       sessionUp.current = false
       const peer = new RTCPeerConnection()
       pc.current = peer
+      // The start watchdog: fails the session at `deadline` unless session.started comes first (issue 4487).
+      let connected = false
+      let extended = false
+      let deadline = 0
+      const armStart = (at: number) => {
+        deadline = at
+        window.clearTimeout(startTimer)
+        startTimer = window.setTimeout(() => {
+          if (over() || pc.current !== peer || sessionUp.current) return
+          const next = startDeadlinePassed(connected, extended)
+          if (next === 'wait longer') {
+            extended = true
+            trace.current?.step('WebRTC still connecting, waiting longer')
+            return armStart(Date.now() + START_TIMEOUT_MS)
+          }
+          trace.current?.step(next === 'not started' ? 'No session.started in time' : 'No WebRTC connection in time')
+          if (attempt !== null) retry(attempt, notStartedMessage(voice, billing))
+          else fail(notStartedMessage(voice, billing))
+        }, Math.max(0, at - Date.now()))
+      }
       stream.getAudioTracks().forEach(track => peer.addTrack(track, stream))
       peer.ontrack = event => {
         const audio = speaker.current ?? new Audio()
@@ -784,6 +806,12 @@ export function GptLiveCall({
         if (pc.current !== peer) return
         trace.current?.step(`Connection ${peer.connectionState}`)
         window.clearTimeout(dropTimer)
+        if (peer.connectionState === 'connected' && !connected) {
+          connected = true
+          // A connection that came up late still gets its time to start. It can only connect once the answer is
+          // applied, when the watchdog is armed, so `deadline` is set: the check is belt and braces.
+          if (deadline && !sessionUp.current) armStart(startDeadlineAfterConnect(deadline, Date.now()))
+        }
         if (peer.connectionState === 'failed') dropped()
         // WebRTC's temporary state: a blip comes back by itself, a changed network never does.
         else if (peer.connectionState === 'disconnected') dropTimer = window.setTimeout(() => pc.current === peer && dropped(), RECONNECT_GRACE_MS)
@@ -862,11 +890,7 @@ export function GptLiveCall({
         if (dc.readyState === 'open') sendBriefing()
         else dc.addEventListener('open', sendBriefing, { once: true })
       }
-      startTimer = window.setTimeout(() => {
-        if (over() || pc.current !== peer || sessionUp.current) return
-        if (attempt !== null) retry(attempt, notStartedMessage(voice, billing))
-        else fail(notStartedMessage(voice, billing))
-      }, START_TIMEOUT_MS)
+      armStart(Date.now() + START_TIMEOUT_MS)
     }
 
     const connect = async () => {

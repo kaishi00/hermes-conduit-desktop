@@ -10873,6 +10873,47 @@ button.cap-row-text {
   padding-left: 18px;
   color: var(--text-2);
 }
+/* What a review changed (desktop issue 1757): by what happened, each with Open for its file. */
+.review-changes {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+.review-group {
+  display: grid;
+  gap: 4px;
+}
+.review-group-label {
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--text-2);
+}
+.review-change {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+.review-change-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.review-change-place {
+  font-weight: 600;
+}
+.review-change-before {
+  color: var(--text-2);
+}
+.review-file-sheet {
+  width: min(900px, 92vw);
+  height: min(720px, 86vh);
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
 .cron-report {
   max-width: 560px;
   display: grid;

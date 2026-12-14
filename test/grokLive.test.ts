@@ -45,6 +45,7 @@ describe('Grok Live session', () => {
     expect(update.session.voice).toBe('eve')
     expect(update.session.audio.input.format).toEqual({ type: 'audio/pcm', rate: 24000 })
     expect(update.session.turn_detection.type).toBe('server_vad')
+    expect(update.session.turn_detection.threshold).toBe(0.5)
     const names = update.session.tools.map((tool: Record<string, string>) => tool.name ?? tool.type)
     expect(names).toEqual([
       'web_search',
