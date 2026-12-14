@@ -259,7 +259,7 @@ function AccountName({
         <button className="secondary" disabled={working} onClick={onCancel}>
           {t('Cancel')}
         </button>
-        <button disabled={working || !typed || !!problem} onClick={() => void submit()}>
+        <button className="primary" disabled={working || !typed || !!problem} onClick={() => void submit()}>
           {account ? t('Save') : t('Sign In')}
         </button>
       </div>
@@ -414,10 +414,11 @@ export function HostedAppPage({ apps, slug, onBack }: { apps: HostedApps; slug: 
                   >
                     {t('Stop Waiting')}
                   </button>
-                  {apps.signInPage ? <button onClick={apps.wake}>{t('Done')}</button> : null}
+                  {apps.signInPage ? <button className="primary" onClick={apps.wake}>{t('Done')}</button> : null}
                 </>
               ) : (
                 <button
+                  className="primary"
                   disabled={app.connected ? !canAct : !canAddAccount}
                   onClick={() => apps.signIn(slug, { repairing: needsReconnect(app) ? app.accounts[0]?.connectionId : undefined })}
                 >

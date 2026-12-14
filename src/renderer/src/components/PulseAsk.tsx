@@ -63,7 +63,7 @@ export function PulseAsk({ onAdded, onCancel }: Props) {
         <button type="button" className="secondary" onClick={onCancel}>
           {t('Cancel')}
         </button>
-        <button type="submit" disabled={!body || sending}>
+        <button type="submit" className="primary" disabled={!body || sending}>
           {t('Add')}
         </button>
       </div>

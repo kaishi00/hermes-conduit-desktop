@@ -1,5 +1,5 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, relative, sep } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 const renderer = join(__dirname, '../src/renderer/src')
@@ -12,9 +12,10 @@ function files(dir: string, ext: string): string[] {
   })
 }
 
-const css = files(renderer, '.css')
-  .map(path => readFileSync(path, 'utf8'))
-  .join('\n')
+// The main window's stylesheets (main.tsx); the Studio window styles every button itself (studio/studio.css).
+const css = ['theme.css', 'app.css', 'plugins.css'].map(name => readFileSync(join(renderer, 'styles', name), 'utf8')).join('\n')
+const mainWindow = files(renderer, '.tsx').filter(path => !path.startsWith(join(renderer, 'studio') + sep))
+const named = (path: string) => relative(renderer, path).split(sep).join('/')
 const defined = new Set([...css.matchAll(/\.([A-Za-z_][\w-]*)/g)].map(match => match[1]))
 
 function rule(selector: string): string {
@@ -27,14 +28,39 @@ describe('buttons draw in the app’s styles', () => {
   // Inbox, its feeds and Live Pages once used iconbtn and btn, which no stylesheet defined, so Chromium drew grey boxes.
   it('gives every button with a written class list at least one class a stylesheet defines', () => {
     const bare: string[] = []
-    for (const path of files(renderer, '.tsx')) {
+    for (const path of mainWindow) {
       const source = readFileSync(path, 'utf8')
       for (const match of source.matchAll(/<button\b[^>]*?\sclassName="([^"]+)"/gs)) {
         const classes = match[1].split(/\s+/).filter(Boolean)
-        if (!classes.some(name => defined.has(name))) bare.push(`${path.slice(renderer.length + 1)}: ${match[1]}`)
+        if (!classes.some(name => defined.has(name))) bare.push(`${named(path)}: ${match[1]}`)
       }
     }
     expect(bare).toEqual([])
+  })
+
+  // A button with no class draws as Chromium's grey box unless a rule styles it through its parent:
+  // a menu's items, a segmented control's or a tab strip's (role or aria-pressed), and these, each styled by its parent.
+  const styledByParent: Record<string, number> = {
+    'App.tsx': 2, // .banner button
+    'components/AskDashboard.tsx': 2, // .dashboard-choice li button
+    'components/BoardView.tsx': 5, // .shown-table, .shown-person-actions button
+    'components/CallCards.tsx': 1, // .screen-card button
+    'components/DeviceReports.tsx': 3, // .banner button
+    'components/KanbanBoard.tsx': 1, // .lane-folded button
+    'components/ModelVisibilityEditor.tsx': 2 // .visibility-all button
+  }
+
+  it('gives a button with no class one only where its parent styles it', () => {
+    const counts: Record<string, number> = {}
+    for (const path of mainWindow) {
+      const source = readFileSync(path, 'utf8')
+      for (const match of source.matchAll(/<button\b((?:[^>]|=>)*?)>/gs)) {
+        if (/className|role=|aria-pressed|aria-selected/.test(match[1])) continue
+        const name = named(path)
+        counts[name] = (counts[name] ?? 0) + 1
+      }
+    }
+    expect(counts).toEqual(styledByParent)
   })
 
   it('makes a filled button the size of the pill beside it, so a Save matches its Cancel', () => {

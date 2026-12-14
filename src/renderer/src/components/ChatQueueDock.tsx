@@ -146,7 +146,7 @@ export function ChatQueueDock({
                 <button type="submit" className="primary" disabled={!editing.text.trim()}>
                   {t('Save')}
                 </button>
-                <button type="button" onClick={() => setEditing(null)}>
+                <button type="button" className="secondary" onClick={() => setEditing(null)}>
                   {t('Cancel')}
                 </button>
               </div>
@@ -251,7 +251,7 @@ export function ChatQueueDock({
                   {t('Resend')}
                 </button>
               ) : null}
-              <button disabled={busy} title={t('Lets the messages waiting behind it go on.')} onClick={() => void act(row, () => onDiscard(row))}>
+              <button className="secondary" disabled={busy} title={t('Lets the messages waiting behind it go on.')} onClick={() => void act(row, () => onDiscard(row))}>
                 {t('Discard')}
               </button>
             </div>

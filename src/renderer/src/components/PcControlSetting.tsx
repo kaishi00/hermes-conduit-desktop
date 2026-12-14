@@ -50,18 +50,18 @@ export function PcControlSetting({ state, bots, host }: { state: PcControlState 
           {state.on && state.driver === 'downloading' && <p className="meta">{t('Downloading the driver… {percent}%', { percent: Math.round(state.progress * 100) })}</p>}
           {state.on && (state.driver === 'failed' || state.driver === 'missing') && (
             <p className="meta">
-              {t('The driver couldn’t be downloaded.')} <button onClick={() => void window.conduit.pcControl.install()}>{t('Try Again')}</button>
+              {t('The driver couldn’t be downloaded.')} <button className="link" onClick={() => void window.conduit.pcControl.install()}>{t('Try Again')}</button>
             </p>
           )}
           {!state.on && state.driver === 'ready' && (
             <p className="meta">
-              {t('The driver is still downloaded.')} <button onClick={() => void window.conduit.pcControl.deleteDriver()}>{t('Delete It')}</button>
+              {t('The driver is still downloaded.')} <button className="link" onClick={() => void window.conduit.pcControl.deleteDriver()}>{t('Delete It')}</button>
             </p>
           )}
           {state.active && (
             <p className="meta">
               {t('{bot} is controlling this computer', { bot: state.active.bot })}
-              {state.active.host ? ` · ${state.active.host}` : ''} <button onClick={() => window.conduit.pcControl.stop()}>{t('Stop')}</button>
+              {state.active.host ? ` · ${state.active.host}` : ''} <button className="link" onClick={() => window.conduit.pcControl.stop()}>{t('Stop')}</button>
             </p>
           )}
         </dd>

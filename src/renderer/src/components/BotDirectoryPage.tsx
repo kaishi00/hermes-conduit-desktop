@@ -140,7 +140,7 @@ export function BotDirectoryPage({ profile, onBack }: { profile?: string; onBack
                       <button className="secondary" onClick={() => setPicking(null)}>
                         {t('Cancel')}
                       </button>
-                      <button disabled={!picked.length || saving !== null} onClick={() => void save(rule, 'selected', picked)}>
+                      <button className="primary" disabled={!picked.length || saving !== null} onClick={() => void save(rule, 'selected', picked)}>
                         {t('Save')}
                       </button>
                     </div>

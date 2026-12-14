@@ -5851,7 +5851,7 @@ function DashboardWindowAway({ url }: { url: string }) {
   return (
     <div className="dashboard-window-away">
       <p>{t('Sign in to {name} in Conduit’s main window, then open it here again.', { name: hostName(url) })}</p>
-      <button onClick={() => window.conduit.window.close()}>{t('Close')}</button>
+      <button className="primary" onClick={() => window.conduit.window.close()}>{t('Close')}</button>
     </div>
   )
 }

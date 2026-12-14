@@ -210,7 +210,7 @@ export function BotHolds({ bot, botName, host }: { bot: string; botName: string;
                       <button className="secondary" onClick={() => setPicking(null)}>
                         {t('Cancel')}
                       </button>
-                      <button disabled={!picked.length || busy === hold.id} onClick={() => void setVisibility(hold, 'selected', picked)}>
+                      <button className="primary" disabled={!picked.length || busy === hold.id} onClick={() => void setVisibility(hold, 'selected', picked)}>
                         {t('Save')}
                       </button>
                     </div>

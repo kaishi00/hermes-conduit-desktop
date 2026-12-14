@@ -57,7 +57,7 @@ export function ThisComputerSetting({ bots, host }: { bots: readonly { name: str
           {(state.running > 0 || state.asking > 0) && (
             <p className="meta">
               {state.running > 0 ? t('Commands running here: {count}', { count: state.running }) : t('A bot is asking to run here')}{' '}
-              <button onClick={() => window.conduit.thisComputer.stop()}>{t('Stop')}</button>
+              <button className="link" onClick={() => window.conduit.thisComputer.stop()}>{t('Stop')}</button>
             </p>
           )}
         </dd>

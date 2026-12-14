@@ -39,7 +39,7 @@ export function LoginItemSetting() {
         ) : (
           <>
             <p className="meta">{t('Windows opens this copy at sign-in when Conduit is turned on under Startup apps.')}</p>
-            <button onClick={() => window.conduit.loginItem.openSystemSettings()}>{t('Open Startup Apps')}</button>
+            <button className="secondary" onClick={() => window.conduit.loginItem.openSystemSettings()}>{t('Open Startup Apps')}</button>
           </>
         )}
       </dd>

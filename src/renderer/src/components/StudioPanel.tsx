@@ -92,7 +92,7 @@ export function StudioPanel({ view, host, profile, tabs, onClose }: { view: Stud
           {view.title}
         </span>
         <span className="spacer" />
-        <button className="link studio-beside-open" onClick={() => window.conduit.openStudio(view.id)}>
+        <button className="link" onClick={() => window.conduit.openStudio(view.id)}>
           {t('Open Studio')}
         </button>
         <button className="staged-remove" aria-label={t('Close')} title={t('Close')} onClick={onClose}>
@@ -124,7 +124,7 @@ export function StudioPanel({ view, host, profile, tabs, onClose }: { view: Stud
                 }
               }}
             />
-            <button disabled={!text.trim()} onClick={() => void send()}>
+            <button className="primary" disabled={!text.trim()} onClick={() => void send()}>
               {t('Send')}
             </button>
           </div>

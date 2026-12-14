@@ -33,7 +33,7 @@ export function StudioSetting({ on, onChange }: { on: boolean; onChange: (on: bo
           </p>
           {on ? (
             <p className="meta">
-              <button onClick={() => window.conduit.openStudio()}>{t('Open Studio')}</button>
+              <button className="link" onClick={() => window.conduit.openStudio()}>{t('Open Studio')}</button>
             </p>
           ) : null}
         </dd>

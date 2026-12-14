@@ -38,7 +38,7 @@ export function GraphicsSetting() {
         {state.saveFailed && <p className="error-text">{t("Couldn't save")}</p>}
         {state.restartNeeded && (
           <p className="meta">
-            {t('This applies when Conduit restarts.')} <button onClick={() => window.conduit.restartApp()}>{t('Restart Now')}</button>
+            {t('This applies when Conduit restarts.')} <button className="link" onClick={() => window.conduit.restartApp()}>{t('Restart Now')}</button>
           </p>
         )}
       </dd>
