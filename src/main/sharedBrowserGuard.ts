@@ -130,7 +130,19 @@ export const PRESS_PROBE = `function (el, key, typing) {
       if (node.tagName === 'TEXTAREA') { return /\\S/.test(node.value || ''); }
       return node.isContentEditable === true && /\\S/.test(node.innerText || node.textContent || '');
     };
-    var formOf = function (node) { return node ? (node.form || (node.closest ? node.closest('form') : null)) : null; };
+    // A form around a component counts for a control inside it, and a form's fields inside its components count
+    // for the form: the hands reach controls in open shadow roots (desktop#1617).
+    var formOf = function (node) { return node ? (node.form || closestOf(node, 'form')) : null; };
+    var within = function (root, selector) {
+      var scopes = [root];
+      var found = [];
+      for (var r = 0; r < scopes.length && r < 200; r++) {
+        found = found.concat(Array.prototype.slice.call(scopes[r].querySelectorAll(selector)));
+        var every = scopes[r].querySelectorAll('*');
+        for (var e = 0; e < every.length; e++) { if (every[e].shadowRoot) { scopes.push(every[e].shadowRoot); } }
+      }
+      return found;
+    };
     var several = function (text) {
       text = String(text || '');
       if (/\\S\\s+\\S/.test(text)) { return true; }
@@ -152,36 +164,27 @@ export const PRESS_PROBE = `function (el, key, typing) {
         if ((form.getAttribute('role') || '').toLowerCase() === 'search') { return false; }
         // A form that says it only asks for a page (a search, a filter) sends nothing in.
         if ((form.getAttribute('method') || '').toLowerCase() === 'get') { return false; }
-        if (form.querySelector('input[type="password"]')) { return false; }
+        if (within(form, 'input[type="password"]').length) { return false; }
       }
       return true;
     };
     var formWrites = function (form) {
       if (!form) { return false; }
-      var parts = form.querySelectorAll('textarea, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]');
+      var parts = within(form, 'textarea, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]');
       for (var i = 0; i < parts.length; i++) { if (written(parts[i])) { return true; } }
-      var lines = form.querySelectorAll('input');
+      var lines = within(form, 'input');
       for (var j = 0; j < lines.length && j < 200; j++) { if (several(lines[j].value) && prose(lines[j])) { return true; } }
       return false;
     };
     // Words about to be typed first: 0 none, 1 a single word, 2 several.
     var typed = typing === true ? 2 : (typing === 1 || typing === 2 ? typing : 0);
     var submitOf = function (form) {
-      return form ? form.querySelector('button:not([type]), button[type="submit"], input[type="submit"], input[type="image"]') : null;
+      return form ? within(form, 'button:not([type]), button[type="submit"], input[type="submit"], input[type="image"]')[0] || null : null;
     };
     var pays = (function () {
       if (/(^|[\\/_.-])(checkout|payments?|pay|billing|purchase|place-?order|order-?(review|confirm|confirmation|summary))([\\/_.-]|$)/i.test(view.location.pathname)) { return true; }
       // The page and its open shadow roots, nested ones too: the hands reach controls there (desktop#1617).
-      var scopes = [doc];
-      for (var r = 0; r < scopes.length && r < 200; r++) {
-        var every = scopes[r].querySelectorAll('*');
-        for (var e = 0; e < every.length; e++) { if (every[e].shadowRoot) { scopes.push(every[e].shadowRoot); } }
-      }
-      var gather = function (selector) {
-        var found = [];
-        for (var s = 0; s < scopes.length; s++) { found = found.concat(Array.prototype.slice.call(scopes[s].querySelectorAll(selector))); }
-        return found;
-      };
+      var gather = function (selector) { return within(doc, selector); };
       var inputs = gather('input');
       for (var i = 0; i < inputs.length && i < 400; i++) { if (secretKind(inputs[i]) === 'card') { return true; } }
       var frames = gather('iframe[src]');

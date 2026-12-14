@@ -196,6 +196,20 @@ describe('what the page says a press lands on', () => {
     expect(run(icon.querySelector('span'), '', false)).toMatchObject({ control: 'button', label: expect.stringContaining('Place order') })
   })
 
+  it('reads the form around a component and the form’s fields inside its components (desktop#1617 review)', () => {
+    // A button inside a component, in a form around it, with words written in the form.
+    document.body.innerHTML = '<form method="post"><textarea>Ship it on Friday</textarea><send-bar></send-bar></form>'
+    const bar = document.querySelector('send-bar')!.attachShadow({ mode: 'open' })
+    bar.innerHTML = '<button>Go</button>'
+    expect(run(bar.querySelector('button'), '', false)).toMatchObject({ submits: true, writes: true })
+    // A plain submit button, with the words in a component's editor inside the form.
+    document.body.innerHTML = '<form method="post"><comment-editor></comment-editor><button id="go">Go</button></form>'
+    const editor = document.querySelector('comment-editor')!.attachShadow({ mode: 'open' })
+    editor.innerHTML = '<textarea></textarea>'
+    editor.querySelector('textarea')!.value = 'Looks good to me'
+    expect(run($('#go'), '', false)).toMatchObject({ submits: true, writes: true })
+  })
+
   it('knows a page that takes a payment by a card field inside a component (desktop#1617 review)', () => {
     document.body.innerHTML = '<pay-form></pay-form><button id="b">Continue</button>'
     const outer = document.querySelector('pay-form')!.attachShadow({ mode: 'open' })

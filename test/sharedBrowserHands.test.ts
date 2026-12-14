@@ -690,6 +690,12 @@ describe('a page that has loaded and not drawn yet', () => {
     const late = landed(framed, 'went back')
     await vi.advanceTimersByTimeAsync(6000)
     expect((await late).note).toBe(IN_FRAMES)
+    // A loaded page with nothing to use and no frames says that too, once waited for.
+    const bare = fakePage()
+    bare.run = async code => (code.includes(SETTLE_PROBE) ? AT_REST : JSON.stringify({ success: true, elements: [], title: 'Notice', drawn: true, note: NOTHING_HERE }))
+    const plain = landed(bare, 'went back')
+    await vi.advanceTimersByTimeAsync(1500)
+    expect((await plain).note).toBe(`That opened another page: this is what is on it. ${NOTHING_HERE}`)
   })
 
   it('says it is still drawing when nothing came in time', async () => {
@@ -785,7 +791,8 @@ describe('what a page is asked, run for real', () => {
       Object.defineProperty(document, 'readyState', { value: 'complete', configurable: true })
       const done = landed(realPage(), 'reloaded the page', RELOADED)
       await vi.advanceTimersByTimeAsync(1500)
-      expect(await done).toMatchObject({ success: true, note: `${RELOADED} ${NOTHING_TO_PRESS}` })
+      // The engine's look says a loaded page has nothing to use, and that stands after the wait (desktop#1617).
+      expect(await done).toMatchObject({ success: true, note: `${RELOADED} ${NOTHING_HERE}` })
     } finally {
       vi.useRealTimers()
       delete (document as unknown as Record<string, unknown>).readyState
@@ -1081,6 +1088,20 @@ describe('the bot’s pointer and marks', () => {
     watchInPage(document, holder, 'strike')
     watchInPage(document, holder, 'unpin')
     watchInPage(document, holder, 'clear')
+    expect(document.querySelector('conduit-watch')).toBeNull()
+  })
+
+  it('aims at a control inside a component, and keeps its pin (desktop#1617 review)', () => {
+    document.body.innerHTML = '<app-dialog></app-dialog>'
+    const root = document.querySelector('app-dialog')!.attachShadow({ mode: 'open' })
+    root.innerHTML = '<button>OK</button>'
+    const ok = root.querySelector('button')!
+    watchInPage(document, { aimed: ok }, 'aim', undefined, 'Hermes')
+    expect(document.querySelector('conduit-watch')).not.toBeNull()
+    watchInPage(document, {}, 'clear')
+    // Taken off the page, it is no longer aimed at: nothing is built.
+    const gone = document.createElement('button')
+    watchInPage(document, { aimed: gone }, 'aim', undefined, 'Hermes')
     expect(document.querySelector('conduit-watch')).toBeNull()
   })
 
