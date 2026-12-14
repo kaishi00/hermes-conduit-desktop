@@ -482,10 +482,17 @@ export function reasonTitle(reason: string): string {
   }
 }
 
-export type Rest = 'later_today' | 'tomorrow' | 'next_week'
+export type Rest = 'half_hour' | 'later_today' | 'tomorrow' | 'next_week'
 export const RESTS: Rest[] = ['later_today', 'tomorrow', 'next_week']
 
+export function restChoices(capabilities: readonly string[] | null): Rest[] {
+  return capabilities?.includes('pulse_rest') && capabilities.includes('pulse_half_hour')
+    ? ['half_hour', ...RESTS]
+    : RESTS
+}
+
 export function restTitle(rest: Rest): string {
+  if (rest === 'half_hour') return t('+30 minutes')
   return rest === 'later_today' ? t('Later today') : rest === 'tomorrow' ? t('Tomorrow') : t('Next week')
 }
 

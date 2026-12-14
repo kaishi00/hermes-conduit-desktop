@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { actionMessage, backText, doItBots, doItMessage, doItOpensOwnChat, canAct, inProgressText, isInProgress, withTapHere, canBeDone, canPutAwayForGood, clearedTitle, heading, layout, lookedText, parseFeed } from '../src/renderer/src/state/pulse'
+import { restChoices, restTitle, actionMessage, backText, doItBots, doItMessage, doItOpensOwnChat, canAct, inProgressText, isInProgress, withTapHere, canBeDone, canPutAwayForGood, clearedTitle, heading, layout, lookedText, parseFeed } from '../src/renderer/src/state/pulse'
+
+describe('Pulse Not now', () => {
+  it('keeps existing choices until both capabilities are reported', () => {
+    const legacy = ['later_today', 'tomorrow', 'next_week']
+    for (const caps of [null, [], ['pulse_rest'], ['pulse_half_hour']]) {
+      expect(restChoices(caps)).toEqual(legacy)
+    }
+    expect(restChoices(['pulse_rest', 'pulse_half_hour'])).toEqual(['half_hour', ...legacy])
+    expect(restTitle('half_hour')).toBe('+30 minutes')
+    expect(restChoices(null)).toEqual(legacy)
+  })
+})
 
 const raw = {
   cards: [

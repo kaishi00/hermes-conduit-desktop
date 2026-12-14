@@ -17474,6 +17474,21 @@
     "zh-Hans": "上次运行",
     "zh-Hant": "上次執行"
   },
+  "+30 minutes": {
+    "de": "+30 Minuten",
+    "es": "+30 minutos",
+    "fr": "+30 minutes",
+    "id": "+30 menit",
+    "it": "+30 minuti",
+    "ja": "30分後",
+    "ko": "30분 후",
+    "pl": "+30 minut",
+    "pt-BR": "+30 minutos",
+    "ru": "+30 минут",
+    "tr": "+30 dakika",
+    "zh-Hans": "30 分钟后",
+    "zh-Hant": "30 分鐘後"
+  },
   "Later today": {
     "de": "Später heute",
     "es": "Más tarde hoy",
