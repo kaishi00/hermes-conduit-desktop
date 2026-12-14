@@ -17,7 +17,7 @@ import { Icon, type IconName } from './icons'
 import { JumpToLatest } from './JumpToLatest'
 import { atEnd, keepEndInView } from '../state/scrollEnd'
 import { chatPlaces, type ChatPlace } from '../state/chatPlaces'
-import { heldStart, nearTop, olderStart, registerRowOpener, rowElement, rowIndex, rowKey, rowWindow, scrollStep, showLatest, startAt } from '../state/rowWindow'
+import { drawnRowElement, heldStart, nearTop, olderStart, registerRowOpener, rowElement, rowIndex, rowKey, rowWindow, scrollStep, showLatest, startAt } from '../state/rowWindow'
 import { WorkLinkCard, WorkLinks } from './WorkLinkCard'
 import { linkNamedRefs, linkSessionRefs, splitWorkLinks, workLinkTarget } from '../state/workLinks'
 import { Markdown, StreamingMarkdown } from './Markdown'
@@ -31,7 +31,7 @@ import { FileViewer, viewerKind } from './FileViewer'
 import { locale, t } from '@shared/i18n'
 import { sentTime } from '../state/sentTime'
 import { replySelection } from '../state/replySelection'
-import { blockquote, copyableReply, excerpt, holdsPassage, ownWords, parsePartsEnvelope, parseQuotedMessage, parseReplyEnvelope, sameQuotedText, type QuotedPart, type QuoteRequest, type ReplyReference } from '../state/quote'
+import { blockquote, copyableReply, excerpt, holdsPassage, parsePartsEnvelope, parseQuotedMessage, parseReplyEnvelope, sameQuotedText, type QuotedPart, type QuoteRequest, type ReplyReference } from '../state/quote'
 import { useQuoteMarks, type QuoteDesk, type QuoteMark } from '../state/quoteDesk'
 import { BoardFollowUps, BoardView } from './BoardView'
 import { LivePageCard } from './LivePages'
@@ -334,7 +334,8 @@ function QuoteMarks({ marks, scroller, inner, rows, onEdit }: { marks: QuoteMark
       const ranges: Range[] = []
       const next: { n: number; x: number; y: number }[] = []
       for (const mark of marks) {
-        const row = rowElement(container, mark.source)
+        // Only a drawn row: a mark never opens the window or unpins the reader from the latest.
+        const row = drawnRowElement(container, mark.source)
         if (!row) continue
         const range = mark.passage ? passageRange(row, mark.text) : null
         if (mark.passage && !range) continue
@@ -1138,7 +1139,7 @@ const Item = memo(function Item({
       const envelope = parts ? null : parseReplyEnvelope(item.text)
       const words = parts ? parts.message : envelope ? envelope.message : item.text
       // Copy and Edit and resend keep the comments: a message can be comments alone.
-      const written = parts ? ownWords(item.text) : words
+      const written = parts ? [...parts.parts.map(p => p.comment), parts.message].filter(w => w.trim()).join('\n\n') : words
       const voice = parseVoiceMessage(words)
       // A voice message's audio is the message itself, not a file beside it.
       const files = voice ? item.attachments?.filter(a => !baseName(a.value).includes(VOICE_FILE_PREFIX)) : item.attachments

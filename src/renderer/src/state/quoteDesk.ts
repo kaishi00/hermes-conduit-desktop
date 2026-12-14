@@ -1,7 +1,7 @@
 /**
  * The quotes waiting in a chat's composer, shared with its transcript (issue 1672): the transcript marks each quoted
  * passage with the number of its chip, and a click on a mark opens that chip's comment, as the composer's own click does.
- * One desk per chat pane (the main chat, a chat window, the chat beside it, Quick ask), made where the pane draws both.
+ * One desk per chat pane that quotes (the main chat, a chat window, Quick ask), made where the pane draws both.
  */
 import { useState, useSyncExternalStore } from 'react'
 import type { ReplyReference } from './quote'

@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest'
 import {
+  drawnRowElement,
   heldStart,
   rowKey,
   nearTop,
@@ -234,5 +235,22 @@ describe("the transcript's scroll listener (desktop#467)", () => {
   it('keeps the window a jump drew until it lands, wherever the scroller is', () => {
     expect(scrollStep({ ...at, jumping: true, atEnd: true })).toEqual({ follows: false })
     expect(scrollStep({ ...at, jumping: true, scrollTop: 0, start: 0 })).toEqual({ follows: false })
+  })
+})
+
+describe('drawnRowElement (issue 1672)', () => {
+  it('finds a drawn row without opening the window or counting a jump', () => {
+    const container = document.createElement('div')
+    const drawn = document.createElement('div')
+    drawn.setAttribute('data-key', 'here')
+    container.append(drawn)
+    const asked: string[] = []
+    let jumps = 0
+    const off = registerRowOpener(container, key => (asked.push(key), false), () => {}, () => jumps++)
+    expect(drawnRowElement(container, 'here')).toBe(drawn)
+    expect(drawnRowElement(container, 'gone')).toBeNull()
+    expect(asked).toEqual([])
+    expect(jumps).toBe(0)
+    off()
   })
 })

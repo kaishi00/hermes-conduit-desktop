@@ -389,7 +389,8 @@ export function Composer({
   }, [text, attachments, references, quotes])
 
   // The transcript marks the quotes waiting here; a mark's click opens its comment.
-  useEffect(() => quoteDesk?.publish(quotes), [quoteDesk, quotes])
+  // Before paint: a chat switch never measures the last chat's quotes against the new chat's rows.
+  useLayoutEffect(() => quoteDesk?.publish(quotes), [quoteDesk, quotes])
   useEffect(() => () => quoteDesk?.publish([]), [quoteDesk])
   useEffect(() => quoteDesk?.onEdit(n => setEditingQuote(n - 1 < quotesRef.current.length ? n - 1 : null)), [quoteDesk])
 
