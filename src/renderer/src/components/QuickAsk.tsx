@@ -38,6 +38,19 @@ import { confirmGatewayRestart } from './HostActions'
 /** The quick window's padding above and below the field (.quick). */
 const QUICK_PADDING = 16
 
+/**
+ * The quick window's Esc (issues 1757, 1789): a modal sheet over the chat, such as a review's file in the
+ * Folder's editor, answers Esc itself, so the window stays; so does a running turn and the open bot menu.
+ * Answers whether this key hides the window, and looks the sheet up only when Esc arrives, never on every
+ * keydown the window sees.
+ */
+export function quickAskKey(event: KeyboardEvent, state: { running: boolean; pickerOpen: boolean }): boolean {
+  if (event.key !== 'Escape' || state.running || state.pickerOpen) return false
+  if (document.querySelector('[role="dialog"][aria-modal="true"]')) return false
+  event.preventDefault()
+  return true
+}
+
 export function QuickAsk() {
   const [status, setStatus] = useState<ConnectionStatus | null>(null)
   const [round, setRound] = useState(0)
@@ -103,10 +116,7 @@ function QuickChat({ status, onNew }: { status: ConnectionStatus; onNew: () => v
   useEffect(() => {
     const mac = window.conduit.platform === 'darwin'
     const onKey = (event: KeyboardEvent) => {
-      // A sheet over the chat (a review's file in the Folder's editor) keeps its Esc: the window stays.
-      const sheetOpen = !!document.querySelector('[role="dialog"][aria-modal="true"]')
-      if (event.key === 'Escape' && !running.current && !pickerOpen.current && !sheetOpen) {
-        event.preventDefault()
+      if (quickAskKey(event, { running: running.current, pickerOpen: pickerOpen.current })) {
         window.conduit.hideQuickAsk()
       } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'n') {
         event.preventDefault()
