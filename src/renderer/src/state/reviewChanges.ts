@@ -69,7 +69,7 @@ const squash = (text: string) => text.replace(/\s+/g, ' ').trim()
 
 /**
  * The kept review a card shows: one whose summary the card's text holds (Hermes may have put its words in another
- * language around it), nearest the card's time; else, with no summary to go by, the nearest within two minutes.
+ * language around it), nearest the card's time and within ten minutes of it; else the nearest within two minutes.
  * A card with no time (one read back from the chat) takes the newest that matches.
  */
 export function matchReview(reviews: readonly KeptReview[], body: string | undefined, at: number | undefined): KeptReview | null {
@@ -77,8 +77,10 @@ export function matchReview(reviews: readonly KeptReview[], body: string | undef
   const distance = (review: KeptReview) => (at === undefined ? 0 : Math.abs(review.at * 1000 - at))
   const nearest = (list: readonly KeptReview[]) => list.reduce<KeptReview | null>((best, r) => (!best || distance(r) < distance(best) ? r : best), null)
   const said = reviews.filter(r => r.summary && text.includes(squash(r.summary)))
-  if (said.length) return nearest(said)
-  if (at === undefined) return null
+  if (at === undefined) return nearest(said)
+  // "Memory updated" repeats: a card whose own review is gone takes no other one ten minutes away.
+  const sameWords = nearest(said)
+  if (sameWords && distance(sameWords) <= 600_000) return sameWords
   const near = nearest(reviews)
   return near && distance(near) <= 120_000 ? near : null
 }

@@ -32,6 +32,8 @@ describe('what a self-improvement review changed (desktop issue 1757)', () => {
     expect(matchReview(kept, 'Memória atualizada', 290_000)?.id).toBe('300')
     expect(matchReview(kept, 'Memória atualizada', 900_000)).toBeNull()
     expect(matchReview(kept, 'Memória atualizada', undefined)).toBeNull()
+    // A card whose own review has gone takes no other with the same words.
+    expect(matchReview(kept, 'Memory updated', 300_000 + 86_400_000)).toBeNull()
   })
 
   it('groups by what happened and names where each landed', () => {
