@@ -335,8 +335,13 @@ a:hover {
   justify-content: center;
 }
 
-.round:hover {
+.round:hover:not(:disabled) {
   background: var(--surface-hover);
+}
+
+.round:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .chatlist-search {
@@ -2117,6 +2122,11 @@ a:hover {
   font-weight: 600;
   font-size: 14px;
   align-self: flex-start;
+}
+
+.secondary:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 @keyframes spin {
@@ -12116,8 +12126,29 @@ button.cap-row-text {
   white-space: pre-wrap;
 }
 
-/* Live Pages: the section's rows are Inbox's, each with a window glyph and its title in full strength. */
+/* Live Pages: the section's rows are Inbox's, each with a window glyph and its title in full strength,
+   as cards that fill the window in as many columns as fit. */
+.live-pages-section .needs-inner {
+  max-width: none;
+}
+
+.inbox-list.live-pages-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 10px;
+}
+
+.live-pages-list .live-page-row {
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.live-pages-list .live-page-row:hover {
+  background: var(--surface-hover, var(--surface));
+}
+
 .live-pages-search {
+  max-width: 480px;
   margin: 0 0 10px;
   padding-left: 0;
   padding-right: 0;
@@ -20199,14 +20230,15 @@ button.rail-brand-button:hover {
   white-space: nowrap;
 }
 
-/* Inbox feeds (components/Feeds.tsx, hermes-conduit: Inbox feeds): the Inbox as a mailbox, its boxes beside the one picked. */
+/* Inbox feeds (components/Feeds.tsx, hermes-conduit: Inbox feeds): the Inbox as a mailbox, its boxes beside the one picked,
+   across the whole window as a mail app's are; the boxes keep their own scroll beside a long list of reports. */
 .inbox-mailbox-section .needs-inner {
-  max-width: 1080px;
+  max-width: none;
 }
 .inbox-panes {
   display: grid;
-  grid-template-columns: minmax(200px, 260px) minmax(0, 1fr);
-  gap: 20px;
+  grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
+  gap: 24px;
   align-items: start;
 }
 .inbox-mailbox {
@@ -20215,6 +20247,10 @@ button.rail-brand-button:hover {
   gap: 4px;
   position: sticky;
   top: 0;
+  max-height: calc(100vh - 120px);
+  overflow-y: auto;
+  padding-right: 16px;
+  border-right: 1px solid var(--line);
 }
 .inbox-mailbox ul {
   list-style: none;
@@ -20322,6 +20358,7 @@ button.rail-brand-button:hover {
 }
 .inbox-no-feeds p {
   margin: 0;
+  white-space: normal;
 }
 .inbox-pane {
   min-width: 0;
@@ -20476,6 +20513,9 @@ button.rail-brand-button:hover {
   }
   .inbox-mailbox {
     position: static;
+    max-height: none;
+    padding-right: 0;
+    border-right: 0;
   }
 }
 .feed-settings-actions .danger {

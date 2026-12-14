@@ -305,7 +305,7 @@ export function LivePageFull({
         ) : loaded && 'failed' in loaded ? (
           <div className="empty">
             <p>{loaded.failed}</p>
-            <button className="btn" onClick={() => setReads(count => count + 1)}>
+            <button className="secondary" onClick={() => setReads(count => count + 1)}>
               {t('Try Again')}
             </button>
           </div>
@@ -375,7 +375,7 @@ function LivePageFailed({ name, message, onRetry }: { name: string; message: str
       </div>
       <div className="meta">
         <p>{message}</p>
-        <button className="btn" onClick={onRetry}>
+        <button className="secondary" onClick={onRetry}>
           {t('Try Again')}
         </button>
       </div>
@@ -608,7 +608,7 @@ export function LivePages({
         <div className="pulse-head">
           <h1>{t('Live Pages')}</h1>
           <span className="spacer" />
-          <button className="iconbtn" aria-label={t('Refresh')} title={t('Refresh')} disabled={!connected || loading} onClick={() => setReload(count => count + 1)}>
+          <button className="round" aria-label={t('Refresh')} title={t('Refresh')} disabled={!connected || loading} onClick={() => setReload(count => count + 1)}>
             <Icon name="refresh" />
           </button>
         </div>
@@ -630,7 +630,7 @@ export function LivePages({
           <div className="empty">
             <p>{t('Live Pages couldn’t load')}</p>
             <p className="meta">{failure.error}</p>
-            <button className="btn" disabled={loading} onClick={() => setReload(count => count + 1)}>
+            <button className="secondary" disabled={loading} onClick={() => setReload(count => count + 1)}>
               {t('Try Again')}
             </button>
           </div>
@@ -662,7 +662,7 @@ export function LivePages({
                     <span className="inbox-row-preview live-page-detail">{detail(row, now)}</span>
                   </span>
                 </button>
-                <button className="iconbtn inbox-read-toggle" aria-label={t('Delete {title}', { title: row.page.title })} title={t('Delete')} onClick={() => void remove(row)}>
+                <button className="staged-remove inbox-read-toggle" aria-label={t('Delete {title}', { title: row.page.title })} title={t('Delete')} onClick={() => void remove(row)}>
                   <Icon name="trash" />
                 </button>
               </li>

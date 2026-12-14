@@ -445,7 +445,7 @@ export function FeedReports({ feeds, scope, onAsk, onSettings }: ReportsProps) {
           {t('Mark All as Read')}
         </button>
         {feedRow ? (
-          <button className="iconbtn" aria-label={t('Settings')} title={t('Settings')} onClick={() => onSettings(feedRow)}>
+          <button className="round" aria-label={t('Settings')} title={t('Settings')} onClick={() => onSettings(feedRow)}>
             <Icon name="settings" />
           </button>
         ) : null}
@@ -456,7 +456,7 @@ export function FeedReports({ feeds, scope, onAsk, onSettings }: ReportsProps) {
         <div className="empty">
           <p>{t("Reports couldn't load")}</p>
           <p className="meta">{phase.failed}</p>
-          <button className="btn" onClick={() => void load()}>
+          <button className="secondary" onClick={() => void load()}>
             {t('Try Again')}
           </button>
         </div>
@@ -491,7 +491,7 @@ export function FeedReports({ feeds, scope, onAsk, onSettings }: ReportsProps) {
                 </span>
               </button>
               <button
-                className="iconbtn inbox-read-toggle"
+                className="staged-remove inbox-read-toggle"
                 aria-label={row.report.read ? t('Mark as Unread') : t('Mark as Read')}
                 title={row.report.read ? t('Mark as Unread') : t('Mark as Read')}
                 onClick={() => void setRead(row, !row.report.read)}
@@ -534,7 +534,7 @@ function FeedReportView({ row, now, onBack, onAsk, onRead }: { row: ReportRow; n
   return (
     <section className="feed-report">
       <div className="feed-reports-head">
-        <button className="iconbtn" aria-label={t('Back')} title={t('Back')} onClick={onBack}>
+        <button className="round" aria-label={t('Back')} title={t('Back')} onClick={onBack}>
           <Icon name="back" />
         </button>
         <span className="meta">{[report.feedName, row.store.label].filter(Boolean).join(' · ')}</span>
@@ -630,7 +630,7 @@ export function FeedReportSheet({ store, reportId, onAsk, onClose }: { store: Fe
         ) : failure ? (
           <div className="empty">
             <p>{failure}</p>
-            <button className="btn" onClick={onClose}>
+            <button className="secondary" onClick={onClose}>
               {t('Close')}
             </button>
           </div>

@@ -112,7 +112,7 @@ export function Inbox({
         ) : !loaded && loadError ? (
           <div className="empty">
             <p>{loadError}</p>
-            <button className="btn" disabled={refreshing} onClick={onRefresh}>
+            <button className="secondary" disabled={refreshing} onClick={onRefresh}>
               {t('Retry')}
             </button>
           </div>
@@ -139,7 +139,7 @@ export function Inbox({
                   </span>
                 </button>
                 <button
-                  className="iconbtn inbox-read-toggle"
+                  className="staged-remove inbox-read-toggle"
                   aria-label={item.unread ? t('Mark as Read') : t('Mark as Unread')}
                   title={item.unread ? t('Mark as Read') : t('Mark as Unread')}
                   onClick={e => {
@@ -161,11 +161,11 @@ export function Inbox({
       <h1>{t('Inbox')}</h1>
       <span className="spacer" />
       {mailbox ? (
-        <button className="iconbtn" aria-label={t('New Feed')} title={t('New Feed')} disabled={!connected || feeds.stores.length === 0} onClick={() => setCreating(true)}>
+        <button className="round" aria-label={t('New Feed')} title={t('New Feed')} disabled={!connected || feeds.stores.length === 0} onClick={() => setCreating(true)}>
           <Icon name="plus" />
         </button>
       ) : null}
-      <button className="iconbtn" aria-label={t('Refresh')} title={t('Refresh')} disabled={!connected || refreshing || feeds.loading} onClick={refresh}>
+      <button className="round" aria-label={t('Refresh')} title={t('Refresh')} disabled={!connected || refreshing || feeds.loading} onClick={refresh}>
         <Icon name="refresh" />
       </button>
     </div>
@@ -263,7 +263,7 @@ export function Inbox({
                 <div className="inbox-no-feeds">
                   <p>{t('No feeds yet')}</p>
                   <p className="meta">{t('Give a script or a service a feed and its reports land here, each read on its own.')}</p>
-                  <button className="btn" disabled={!connected || feeds.stores.length === 0} onClick={() => setCreating(true)}>
+                  <button className="secondary" disabled={!connected || feeds.stores.length === 0} onClick={() => setCreating(true)}>
                     {t('New Feed')}
                   </button>
                 </div>
