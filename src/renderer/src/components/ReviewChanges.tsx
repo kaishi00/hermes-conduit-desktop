@@ -82,25 +82,30 @@ export function ReviewChanges({ body, at }: { body?: string; at?: number }) {
   )
 }
 
+/**
+ * The review-file sheet's Esc: it answers the Folder's own prompt first (New File, Rename, Discard unsaved
+ * changes?), never the sheet under it; else, outside the editor, it closes the sheet.
+ */
+export function reviewSheetKey(event: KeyboardEvent, close: () => void): void {
+  if (event.key !== 'Escape' || event.defaultPrevented || inSelectMenu(event)) return
+  if (cancelFrontDialog()) {
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    return
+  }
+  if (!(event.target as HTMLElement | null)?.closest?.('textarea')) {
+    event.preventDefault()
+    event.stopPropagation()
+    close()
+  }
+}
+
 /** A changed file in the Folder's editor, its folder as the root, over the chat. */
 function ReviewFileSheet({ change, profile, onClose }: { change: ReviewChange; profile: string; onClose: () => void }) {
   const close = useRef(onClose)
   close.current = onClose
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented || inSelectMenu(event)) return
-      // Esc answers the Folder's own prompt first (New File, Rename, Discard unsaved changes?), never the sheet under it.
-      if (cancelFrontDialog()) {
-        event.preventDefault()
-        event.stopImmediatePropagation()
-        return
-      }
-      if (!(event.target as HTMLElement | null)?.closest?.('textarea')) {
-        event.preventDefault()
-        event.stopPropagation()
-        close.current()
-      }
-    }
+    const onKey = (event: KeyboardEvent) => reviewSheetKey(event, () => close.current())
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
   }, [])

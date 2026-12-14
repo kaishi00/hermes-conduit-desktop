@@ -6,6 +6,7 @@ import { useChat } from '../state/useChat'
 import { useTranscript } from '../state/transcriptStore'
 import type { ChatDisplay } from '../state/display'
 import { prefillRequest, Transcript } from './Transcript'
+import { ReviewChatContext } from './ReviewChanges'
 import { useReplySpeeds } from '../state/useReplySpeeds'
 import { RING_FRESH_MS, usePlanLimits } from '../state/planLimits'
 import { Icon } from './icons'
@@ -121,6 +122,11 @@ export function BesideChatPane({
     setFolder
   } = useChat(chat.id, chat.profile, sessionAuthority, connected, false, undefined, host)
   const transcript = useTranscript(transcriptStore)
+  // A review card here lists what its review changed, as in the main column (issue 1757).
+  const reviewChatIds = [chat.id, open.storedId, open.liveId].filter((id): id is string => !!id)
+  const reviewChatKey = reviewChatIds.join('\n')
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const reviewChat = useMemo(() => ({ profile: chat.profile || 'default', sessionIds: reviewChatIds }), [chat.profile, reviewChatKey])
   const replySpeeds = useReplySpeeds(open.storedId ?? open.liveId, chat.profile, connected, transcript.running)
   const commands = useCommands(chat.profile, connected, chatOpening)
   // The ring's provider dot and line, as the chat's own column has (hermes-conduit issue 3847).
@@ -235,6 +241,7 @@ export function BesideChatPane({
         )}
       </div>
       <div className="beside-rows">
+        <ReviewChatContext.Provider value={reviewChat}>
         <Transcript
           state={shown}
           loading={loading}
@@ -246,6 +253,7 @@ export function BesideChatPane({
           sessionId={open.liveId ?? undefined}
           replySpeeds={replySpeeds.rows}
         />
+        </ReviewChatContext.Provider>
       </div>
       <PlanDock plan={chatPlan(work, transcript.plan)} running={transcript.running} chatKey={`beside-${chat.id}`} />
       <LiveWorkDock work={liveWork} running={transcript.running} />
