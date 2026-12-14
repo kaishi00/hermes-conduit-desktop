@@ -282,8 +282,10 @@ export function ownWords(content: string): string {
 
 /** Whether `reply` holds `passage`, whitespace folded: a selection spans lines as drawn (issue 1672). */
 export function holdsPassage(reply: string, passage: string): boolean {
-  const wanted = passage.replace(/\s+/g, ' ').trim()
-  return wanted !== '' && reply.replace(/\s+/g, ' ').includes(wanted)
+  // As a selection reads the words: Markdown's emphasis and code marks aren't drawn.
+  const fold = (text: string) => text.replace(/[*_`~]/g, '').replace(/\s+/g, ' ').trim()
+  const wanted = fold(passage)
+  return wanted !== '' && fold(reply).includes(wanted)
 }
 
 /**

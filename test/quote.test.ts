@@ -185,6 +185,7 @@ describe('several quotes: copy, merge, jump (issue 1672)', () => {
 
   it('finds a passage in the reply it came from, line breaks as drawn', () => {
     expect(holdsPassage('First.\nIt has a passage\nover two lines.', 'a passage over two lines')).toBe(true)
+    expect(holdsPassage('**Keep** your `secrets` safe.', 'Keep your secrets')).toBe(true)
     expect(holdsPassage('First.', 'not here')).toBe(false)
     expect(holdsPassage('First.', '  ')).toBe(false)
   })
