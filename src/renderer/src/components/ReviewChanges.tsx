@@ -6,6 +6,7 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
 import { gateway } from '../gateway'
+import { cancelFrontDialog } from '../state/dialogs'
 import { changeFolder, changePlace, groupChanges, matchReview, parseReviewChanges, reviewChangesPath, type ReviewChange } from '../state/reviewChanges'
 import { FilesPanel } from './FilesPanel'
 import { inSelectMenu } from './Select'
@@ -87,7 +88,14 @@ function ReviewFileSheet({ change, profile, onClose }: { change: ReviewChange; p
   close.current = onClose
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !inSelectMenu(event) && !(event.target as HTMLElement | null)?.closest?.('textarea')) {
+      if (event.key !== 'Escape' || event.defaultPrevented || inSelectMenu(event)) return
+      // Esc answers the Folder's own prompt first (New File, Rename, Discard unsaved changes?), never the sheet under it.
+      if (cancelFrontDialog()) {
+        event.preventDefault()
+        event.stopImmediatePropagation()
+        return
+      }
+      if (!(event.target as HTMLElement | null)?.closest?.('textarea')) {
         event.preventDefault()
         event.stopPropagation()
         close.current()

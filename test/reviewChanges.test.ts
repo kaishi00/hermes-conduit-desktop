@@ -6,6 +6,7 @@ const review = (at: number, summary: string): KeptReview => ({ id: String(at), a
 describe('what a self-improvement review changed (desktop issue 1757)', () => {
   it('asks for every id the chat goes by, on its profile', () => {
     expect(reviewChangesPath(['a', 'b', 'a'], 'work')).toBe('/api/plugins/conduit_push/review-changes?session_id=a&session_id=b&profile=work')
+    expect(reviewChangesPath([], 'default')).toBe('/api/plugins/conduit_push/review-changes')
     expect(reviewChangesPath(['a b'], 'default')).toBe('/api/plugins/conduit_push/review-changes?session_id=a%20b')
   })
 
@@ -26,6 +27,7 @@ describe('what a self-improvement review changed (desktop issue 1757)', () => {
     const kept = [review(300, 'Memory updated'), review(200, "Skill 'x' patched"), review(100, 'Memory updated')]
     expect(matchReview(kept, 'Memory updated', 110_000)?.id).toBe('100')
     expect(matchReview(kept, 'Memory updated', undefined)?.id).toBe('300')
+    expect(matchReview([...kept].reverse(), 'Memory updated', undefined)?.id).toBe('300')
     // Hermes' words in another language around the summary still find it.
     expect(matchReview(kept, "Revisão: Skill 'x'   patched", 250_000)?.id).toBe('200')
     // No words to go by: the nearest within two minutes, else none.

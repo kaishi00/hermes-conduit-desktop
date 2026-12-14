@@ -43,6 +43,7 @@ const str = (value: unknown) => (typeof value === 'string' && value ? value : un
 
 export function reviewChangesPath(sessionIds: readonly string[], profile: string): string {
   const ids = [...new Set(sessionIds.filter(Boolean))]
+  if (!ids.length) return scoped(REVIEW_CHANGES_PATH, profile)
   return scoped(`${REVIEW_CHANGES_PATH}?${ids.map(id => `session_id=${encodeURIComponent(id)}`).join('&')}`, profile)
 }
 
@@ -75,7 +76,7 @@ const squash = (text: string) => text.replace(/\s+/g, ' ').trim()
 export function matchReview(reviews: readonly KeptReview[], body: string | undefined, at: number | undefined): KeptReview | null {
   const text = squash(body ?? '')
   const distance = (review: KeptReview) => (at === undefined ? 0 : Math.abs(review.at * 1000 - at))
-  const nearest = (list: readonly KeptReview[]) => list.reduce<KeptReview | null>((best, r) => (!best || distance(r) < distance(best) ? r : best), null)
+  const nearest = (list: readonly KeptReview[]) => list.reduce<KeptReview | null>((best, r) => (!best || distance(r) < distance(best) || (distance(r) === distance(best) && r.at > best.at) ? r : best), null)
   const said = reviews.filter(r => r.summary && text.includes(squash(r.summary)))
   if (at === undefined) return nearest(said)
   // "Memory updated" repeats: a card whose own review is gone takes no other one ten minutes away.
