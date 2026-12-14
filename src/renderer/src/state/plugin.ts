@@ -40,7 +40,9 @@ export function pluginStatus(body: unknown): PluginStatus {
     loadedVersion: text(json.loaded_version),
     restartNeeded: json.restart_needed === true,
     capabilities: list(json.capabilities),
-    managedBy: typeof json.managed_by === 'string' ? json.managed_by.trim() : null,
+    // Hermes' own managed mode says `managed` with no name (notifier#1474):
+    // still managed, named by nobody, as the phone reads it (issue 1812).
+    managedBy: typeof json.managed_by === 'string' ? json.managed_by.trim() : json.managed === true ? '' : null,
     degraded: list(json.degraded)
   }
 }

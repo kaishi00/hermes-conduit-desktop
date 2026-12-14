@@ -77,7 +77,11 @@ export async function turnOnPluginForNewBot(http: Http, name: string, startsFres
     .then(botPluginState)
     .catch(() => null)
   if (state?.on) return null
-  if (state && !state.canTurnOn) {
+  // A host that manages the plugin refuses the turn-on with its own reason,
+  // which the POST below passes on: config.yaml is the manager's to change
+  // (issue 1812).
+  const managed = status.state === 'reported' && status.managedBy !== null
+  if (state && !state.canTurnOn && !managed) {
     // A dashboard running a profile's own copy can't share it: the bot is
     // told the host steps instead.
     return t(

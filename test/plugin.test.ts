@@ -68,6 +68,10 @@ describe('plugin status', () => {
     expect(updateAvailable(pluginStatus({ version: '0.177.30', loaded_version: '0.177.30' }), '0.177.30')).toBe(false)
     expect(updateAvailable(pluginStatus({ version: '0.177.30', loaded_version: '0.177.28', restart_needed: true }), '0.177.30')).toBe(false)
     expect(updateAvailable(pluginStatus({ version: '0.1', managed_by: 'Hermes Hub' }), '0.177.30')).toBe(false)
+    // Hermes' own managed mode: managed, named by nobody (issue 1812).
+    expect(pluginStatus({ version: '0.1', managed: true })).toMatchObject({ managedBy: '' })
+    expect(updateAvailable(pluginStatus({ version: '0.1', managed: true }), '0.177.30')).toBe(false)
+    expect(pluginStatus({ version: '0.1', managed: false })).toMatchObject({ managedBy: null })
     expect(updateAvailable(pluginStatus({ version: '0.1' }), null)).toBe(false)
   })
 })

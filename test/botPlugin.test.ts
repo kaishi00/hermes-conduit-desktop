@@ -57,11 +57,11 @@ describe('botPluginState', () => {
 })
 
 describe('turnOnPluginForNewBot', () => {
-  const host = (on: boolean, post: () => unknown, canTurnOn = true) => {
+  const host = (on: boolean, post: () => unknown, canTurnOn = true, managed = false) => {
     const calls: string[] = []
     const http = async (method: string, path: string) => {
       calls.push(`${method} ${path}`)
-      if (path === STATUS_PATH) return { ok: true, capabilities: [BOT_PLUGIN] }
+      if (path === STATUS_PATH) return { ok: true, capabilities: [BOT_PLUGIN], ...(managed ? { managed: true } : {}) }
       if (method === 'GET') return { on, can_turn_on: canTurnOn }
       return post()
     }
@@ -107,5 +107,19 @@ describe('turnOnPluginForNewBot', () => {
     expect(fresh.calls).not.toContain(`POST ${BOT_PLUGIN_PATH}`)
     const clone = host(false, () => ({}), false)
     expect(await turnOnPluginForNewBot(clone.http, 'furina', false)).toContain('“furina” profile')
+  })
+  it("passes on a managed host's own reason, never the config.yaml steps", async () => {
+    const managed = host(
+      false,
+      () => {
+        throw new Error("The host manages the Conduit plugin, so it can't be turned on for profiles from Conduit")
+      },
+      false,
+      true
+    )
+    const warning = await turnOnPluginForNewBot(managed.http, 'furina', true)
+    expect(warning).toContain('The host manages the Conduit plugin')
+    expect(warning).not.toContain('config.yaml')
+    expect(managed.calls).toContain(`POST ${BOT_PLUGIN_PATH}`)
   })
 })
