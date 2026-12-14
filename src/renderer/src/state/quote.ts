@@ -261,7 +261,8 @@ export function parseQuotedMessage(content: string, author: string): { quotes: R
 
 /** The composer's quotes with `quote` added: a passage or message already there isn't added twice. */
 export function addingQuote(quotes: readonly ReplyReference[], quote: ReplyReference): ReplyReference[] {
-  const index = quotes.findIndex(q => q.text === quote.text && q.source === quote.source)
+  // A quote given back by /undo has no row: it's the same as one quoted again from its reply.
+  const index = quotes.findIndex(q => q.text === quote.text && (q.source === quote.source || !q.source || !quote.source))
   if (index < 0) return [...quotes, quote]
   // Quoted again: one chip, keeping both comments.
   const here = quotes[index].comment?.trim() ?? ''
@@ -280,6 +281,9 @@ export function ownWords(content: string): string {
   return envelope ? envelope.message : content
 }
 
+/** Shorter passages are too common to find their reply by. */
+const MIN_PASSAGE = 4
+
 /** Whether `reply` holds `passage`, whitespace folded: a selection spans lines as drawn (issue 1672). */
 export function holdsPassage(reply: string, passage: string): boolean {
   // As a selection reads the words: a link as its text, Markdown's emphasis and code marks not drawn.
@@ -290,7 +294,8 @@ export function holdsPassage(reply: string, passage: string): boolean {
       .replace(/\s+/g, ' ')
       .trim()
   const wanted = fold(passage)
-  return wanted !== '' && fold(reply).includes(wanted)
+  // A word or two is in too many replies to say which one it came from.
+  return [...wanted].length >= MIN_PASSAGE && fold(reply).includes(wanted)
 }
 
 /**

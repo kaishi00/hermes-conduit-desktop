@@ -181,6 +181,8 @@ describe('several quotes: copy, merge, jump (issue 1672)', () => {
     expect(addingQuote([{ author: 'H', text: 'q' }], { author: 'H', text: 'q', comment: 'Why?' })).toEqual([{ author: 'H', text: 'q', comment: 'Why?' }])
     expect(addingQuote([{ author: 'H', text: 'q', comment: 'Mine' }], { author: 'H', text: 'q', comment: 'Why?' })[0].comment).toBe('Mine\n\nWhy?')
     expect(addingQuote([{ author: 'H', text: 'q', comment: 'Mine' }], { author: 'H', text: 'q' })[0].comment).toBe('Mine')
+    expect(addingQuote([{ author: 'H', text: 'q', source: 'row-3' }], { author: 'H', text: 'q' })).toHaveLength(1)
+    expect(addingQuote([{ author: 'H', text: 'q', source: 'row-3' }], { author: 'H', text: 'q', source: 'row-9' })).toHaveLength(2)
   })
 
   it('finds a passage in the reply it came from, line breaks as drawn', () => {
@@ -189,5 +191,6 @@ describe('several quotes: copy, merge, jump (issue 1672)', () => {
     expect(holdsPassage('Read [the guide](https://example.com) now.', 'Read the guide now')).toBe(true)
     expect(holdsPassage('First.', 'not here')).toBe(false)
     expect(holdsPassage('First.', '  ')).toBe(false)
+    expect(holdsPassage('It is ok.', 'ok')).toBe(false)
   })
 })
