@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { DraftStore, chatDraft, claimedDraftKey, draftStoreKey, isEmptyDraft, joinDrafts } from '../src/renderer/src/state/composerDrafts'
 import type { WorkspaceReference } from '../src/renderer/src/state/workspaceReferences'
 
-const words = (text: string) => ({ text, attachments: [], replyTo: null })
+const words = (text: string) => ({ text, attachments: [], quotes: [] })
 
 describe('composer drafts', () => {
   it('keeps the newer copy of a workspace reference when a refused send returns the same one', () => {
@@ -60,7 +60,7 @@ describe('composer drafts', () => {
 
   it('counts a quoted reply or a file as a draft', () => {
     expect(isEmptyDraft(words(''))).toBe(true)
-    expect(isEmptyDraft({ text: '', attachments: [], replyTo: { text: 'quoted' } as never })).toBe(false)
+    expect(isEmptyDraft({ text: '', attachments: [], quotes: [{ text: 'quoted' } as never] })).toBe(false)
   })
 })
 
@@ -88,11 +88,11 @@ describe("a New Chat's draft, once the chat has its id (desktop#1130)", () => {
     const store = new DraftStore()
     const file = { id: 'f1' } as never
     const reply = { id: 'r1', text: 'quoted' } as never
-    store.save('fresh', { text: '', attachments: [file], replyTo: reply })
+    store.save('fresh', { text: '', attachments: [file], quotes: [reply] })
     store.carry('fresh', 'chat')
     const kept = store.peek('chat')!
     expect(kept.attachments.map(a => (a as { id: string }).id)).toEqual(['f1'])
-    expect((kept.replyTo as { id: string } | null)?.id).toBe('r1')
+    expect((kept.quotes[0] as unknown as { id: string } | undefined)?.id).toBe('r1')
   })
 
   it('leaves what the chat already keeps alone when nothing waits in the New Chat key', () => {

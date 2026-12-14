@@ -21,7 +21,8 @@ import { SummaryHost } from '../state/useStepSummaries'
 import { ClipInbox, indexedClipStore, keepsAfter, memoryClipStore, withRetries, type DictationClip } from '../state/dictationClips'
 import { botMentionChoices, filterMentionChoices, insertingMention, mentionQueryAt, mentionTag, type MentionChoice } from '../state/botMentions'
 import type { Bot } from '../state/bots'
-import { carriesReply, excerpt, insertQuote, replyEnvelope, type QuoteRequest, type ReplyReference } from '../state/quote'
+import { addingQuote, carriesReply, excerpt, insertQuote, quotedMessage, type QuoteRequest, type ReplyReference } from '../state/quote'
+import type { QuoteDesk } from '../state/quoteDesk'
 import { ask } from '../state/dialogs'
 import { FileViewer } from './FileViewer'
 import { PastedTextEditor } from './PastedTextEditor'
@@ -91,8 +92,10 @@ interface Props {
   checkAttachments?: (attachments: StagedAttachment[]) => string | null
   /** The page on screen in the shared browser beside the chat, which goes with the message until it's left out. */
   browserPage?: { site: string; title: string; working?: boolean; onLeaveOut: () => void; marks?: { n: number; label: string }[]; onUnmark?: (n: number) => void }
-  /** A quote from the transcript: words go in the draft, a whole message becomes the "Replying to" chip. */
+  /** A quote from the transcript: words go in the draft, a message or passage becomes a numbered quote chip. */
   quote?: QuoteRequest | null
+  /** The chat's quote desk: the transcript marks the quotes waiting here, and a mark's click opens its comment (issue 1672). */
+  quoteDesk?: QuoteDesk
   /** Files to stage now (Quick ask's screenshot), once per id. */
   stageFiles?: { id: number; files: File[] } | null
   /** Ask Hermes About Screen beside Attach: takes the screen and stages it (Quick ask); `capturing` while it runs. */
@@ -131,7 +134,10 @@ interface Props {
   commands?: SlashCommand[]
   /** The draft's words as they go, before any reply wraps them (a room's To row puts its picks' tags in front). */
   address?: (draft: string) => string
-  /** The text sent for a draft replying to a message. Defaults to a chat's reply envelope. */
+  /**
+   * The text sent for a draft with quotes. Defaults to a chat's (quotedMessage). With it, the composer holds one quote
+   * with no comment, a new quote taking its place: a room's reply threads under the one message it quotes.
+   */
   wrapReply?: (reply: ReplyReference, draft: string) => string
   /** The microphone: a recording typed out (Dictate) or sent as a voice message, transcribed in this profile. */
   voice?: { profile?: string }
@@ -152,7 +158,9 @@ interface Props {
   pluginPrimary?: boolean
 }
 
-const chatReply = (reply: ReplyReference, draft: string) => replyEnvelope(reply.text, draft)
+/** A quote's hover text: whose words, all of them, and the comment under them. */
+const quoteTitle = (quote: ReplyReference) =>
+  [t('Replying to {name}', { name: quote.author }), quote.text, quote.comment?.trim() ? `${t('Comment')}: ${quote.comment.trim()}` : ''].filter(Boolean).join('\n\n')
 
 /** Hermes dictations whose words haven't reached a draft, kept on this computer (the phone's DictationClipStore). */
 export const dictationClips = new ClipInbox(typeof indexedDB === 'undefined' ? memoryClipStore() : indexedClipStore())
@@ -186,7 +194,8 @@ export function Composer({
   onSuggestion,
   onDraftPause,
   onDrafting,
-  wrapReply = chatReply,
+  wrapReply,
+  quoteDesk,
   address,
   commands,
   onModel,
@@ -253,7 +262,12 @@ export function Composer({
   const [staging, setStaging] = useState(0)
   const [dragging, setDragging] = useState(false)
   const [draggingReference, setDraggingReference] = useState(false)
-  const [replyTo, setReplyTo] = useState<ReplyReference | null>(null)
+  const [quotes, setQuotes] = useState<ReplyReference[]>([])
+  /** The quote whose comment is open, by its place among the chips. */
+  const [editingQuote, setEditingQuote] = useState<number | null>(null)
+  const manyQuotes = !wrapReply
+  const quotesRef = useRef(quotes)
+  quotesRef.current = quotes
   const [highlight, setHighlight] = useState(0)
   const [dismissed, setDismissed] = useState<string | null>(null)
   const area = useRef<HTMLTextAreaElement>(null)
@@ -284,8 +298,8 @@ export function Composer({
   const host = useContext(SummaryHost)
   const promptCacheShown = usePromptCacheInComposer()
   const storeKey = draftStoreKey(host, draftKey ?? focusKey)
-  const shownDraft = useRef<ComposerDraft>({ text: '', attachments: [], replyTo: null })
-  shownDraft.current = { text, attachments, references, replyTo }
+  const shownDraft = useRef<ComposerDraft>({ text: '', attachments: [], quotes: [] })
+  shownDraft.current = { text, attachments, references, quotes }
   const shownKey = useRef(storeKey)
   shownKey.current = storeKey
   // The draft's key before this one, so a chat Hermes names takes the New Chat's words over (desktop#1130).
@@ -335,7 +349,8 @@ export function Composer({
     setAttachments(kept?.attachments ?? [])
     setReferences(kept?.references ?? [])
     setNotice(null)
-    setReplyTo(kept?.replyTo ?? null)
+    setQuotes(kept?.quotes ?? [])
+    setEditingQuote(null)
     // Words coming back to this chat land here while it's on screen, from whichever composer they left (desktop#1112).
     const unshow = composerDrafts.show(storeKey, {
       putBack: returning => {
@@ -344,7 +359,7 @@ export function Composer({
         setText(draft.text)
         setAttachments(draft.attachments)
         setReferences(draft.references ?? [])
-        setReplyTo(draft.replyTo)
+        setQuotes(draft.quotes)
       },
       typeIn: words => {
         // Kept now too, so a chat change before the next render saves the words rather than the field before them.
@@ -366,12 +381,17 @@ export function Composer({
   // Only a change is kept: the first run (and React's dev rerun) has nothing new to keep.
   const keptFields = useRef<unknown[] | null>(null)
   useEffect(() => {
-    const fields = [text, attachments, references, replyTo]
+    const fields = [text, attachments, references, quotes]
     const before = keptFields.current
     keptFields.current = fields
     if (!before || fields.every((field, at) => field === before[at])) return
     composerDrafts.save(storeKey, shownDraft.current)
-  }, [text, attachments, references, replyTo])
+  }, [text, attachments, references, quotes])
+
+  // The transcript marks the quotes waiting here; a mark's click opens its comment.
+  useEffect(() => quoteDesk?.publish(quotes), [quoteDesk, quotes])
+  useEffect(() => () => quoteDesk?.publish([]), [quoteDesk])
+  useEffect(() => quoteDesk?.onEdit(n => setEditingQuote(n - 1 < quotesRef.current.length ? n - 1 : null)), [quoteDesk])
 
   // A quote lands once per request.
   const quoted = useRef<number | null>(null)
@@ -380,9 +400,17 @@ export function Composer({
     quoted.current = quote.id
     if ('draft' in quote) {
       setText(quote.draft)
-      setReplyTo(quote.reply ?? null)
-    } else if ('reply' in quote) setReplyTo(quote.reply)
-    else if ('insert' in quote) {
+      setQuotes(quote.quotes ?? [])
+      setEditingQuote(null)
+    } else if ('reply' in quote) {
+      // A chat's quotes add up, numbered in order, and the new one's comment opens to write in (issue 1672).
+      const next = manyQuotes ? addingQuote(quotesRef.current, quote.reply) : [quote.reply]
+      setQuotes(next)
+      if (manyQuotes) {
+        setEditingQuote(next.findIndex(q => q.text === quote.reply.text && q.source === quote.reply.source))
+        return
+      }
+    } else if ('insert' in quote) {
       const el = area.current
       const at = el ? el.selectionStart : text.length
       const end = el ? el.selectionEnd : text.length
@@ -684,7 +712,7 @@ export function Composer({
 
   // Staged files, a note, a reply chip or the suggestions: a small window makes room for them. The Viewing chip sits in
   // the files' row and isn't counted: the page goes along without being something the user staged.
-  const staged = attachments.length > 0 || references.length > 0 || staging > 0 || !!notice || !!compressing || !!replyTo || !!picked || !!pickedTag || !!showsSlashNote
+  const staged = attachments.length > 0 || references.length > 0 || staging > 0 || !!notice || !!compressing || quotes.length > 0 || !!picked || !!pickedTag || !!showsSlashNote
 
   // While I pause: the draft, asked about once after the chosen pause; its guesses count only while it stays the same.
   const [draftGuess, setDraftGuess] = useState<(DraftGuesses & { draft: string }) | null>(null)
@@ -759,14 +787,15 @@ export function Composer({
     area.current?.focus()
   }
 
-  const hasContent = text.trim().length > 0 || attachments.length > 0 || references.length > 0
+  // A comment on a quote is words to send, with nothing typed under the quotes.
+  const hasContent = text.trim().length > 0 || attachments.length > 0 || references.length > 0 || quotes.some(q => q.comment?.trim())
   // Send waits while a dictation runs, until its words are in the draft to read over (Eric, 2026-10-26).
   const dictating = recorder.recording || transcribing
   const canSend = !disabled && hasContent && staging === 0 && !dictating
 
   // What the composer holds now, for a send that waited on a plugin (below).
-  const held = useRef({ text, storeKey, attachments, references, replyTo, mounted: true })
-  held.current = { text, storeKey, attachments, references, replyTo, mounted: held.current.mounted }
+  const held = useRef({ text, storeKey, attachments, references, quotes, mounted: true })
+  held.current = { text, storeKey, attachments, references, quotes, mounted: held.current.mounted }
   useEffect(() => {
     held.current.mounted = true
     return () => {
@@ -790,7 +819,7 @@ export function Composer({
     const reading = { key: storeKey }
     pluginsReading.current.add(reading)
     // What this call saw, not what the composer holds by now: the two must still agree when the plugins have answered.
-    const asked = { text, storeKey, attachments, references, replyTo }
+    const asked = { text, storeKey, attachments, references, quotes }
     void runComposerMiddleware(contributions, { text })
       .catch(() => ({ text }))
       .then(next => {
@@ -806,14 +835,14 @@ export function Composer({
    * which a send that waited on the plugins passes, since this render's may have moved.
    */
   function sendWords(outgoing: string, sentKey = storeKey) {
-    const replying = replyTo && carriesReply(text, attachments.length > 0)
+    const replying = quotes.length > 0 && carriesReply(text, attachments.length > 0)
     // With an attachment, a slash-prefixed draft goes as a message. Only a dispatched command leaves references staged.
     const sendingReferences = attachments.length || !looksLikeSlashCommand(text) ? references : []
-    const sent: ComposerDraft = { text, attachments, references: sendingReferences, replyTo }
+    const sent: ComposerDraft = { text, attachments, references: sendingReferences, quotes }
     const message = appendWorkspacePaths(outgoing, sendingReferences)
     const words = address ? address(message) : message
     const noted = noteSent(sentKey, text)
-    const outcome = onSend(replying ? wrapReply(replyTo, words.trim()) : words, attachments)
+    const outcome = onSend(replying ? (wrapReply ? wrapReply(quotes[0]!, words.trim()) : quotedMessage(quotes, words.trim())) : words, attachments)
     // A refused send (a bot chat's reset with attachments) gives the draft back too, attachments included.
     // It goes back by its chat, not to this composer, which may have closed or been replaced by then (desktop#1112),
     // and to the chat's own key once Hermes named the chat the send made (desktop#1130).
@@ -836,8 +865,11 @@ export function Composer({
     setAttachments([])
     if (sendingReferences.length) setReferences([])
     setNotice(null)
-    // A slash command leaves the reply attached for the next message.
-    if (replying) setReplyTo(null)
+    // A slash command leaves the quotes attached for the next message.
+    if (replying) {
+      setQuotes([])
+      setEditingQuote(null)
+    }
   }
 
   /**
@@ -1048,7 +1080,7 @@ export function Composer({
       // Another chat opened while the audio was read: it isn't that chat's message. It waits in its own chat's
       // draft, as one that didn't go does, rather than being lost.
       if (previousKey.current !== out.key) {
-        composerDrafts.giveBack(out.key, { text: '', attachments: [file], replyTo: null })
+        composerDrafts.giveBack(out.key, { text: '', attachments: [file], quotes: [] })
         if (file.size > attachmentLimitBytes()) setNotice(voiceTooLargeMessage())
         return
       }
@@ -1076,7 +1108,7 @@ export function Composer({
         const noted = noteSent(out.key, heard)
         const sent = await went
         if (noted && !sent) forgetSent(out.key, heard)
-        if (!sent) composerDrafts.giveBack(out.key, { text: heard, attachments: [file], replyTo: null })
+        if (!sent) composerDrafts.giveBack(out.key, { text: heard, attachments: [file], quotes: [] })
         outSends.current.delete(out)
       })
       setNotice(null)
@@ -1357,15 +1389,62 @@ export function Composer({
           </div>
         ) : null}
         {showsSlashNote ? <div className="composer-notice" role="note">{slashNote}</div> : null}
-        {replyTo ? (
-          <div className="reply-chip" title={replyTo.text}>
+        {quotes.length && editingQuote !== null && quotes[editingQuote] ? (
+          <QuoteEditor
+            key={editingQuote}
+            n={editingQuote + 1}
+            quote={quotes[editingQuote]}
+            onComment={comment => setQuotes(current => current.map((q, i) => (i === editingQuote ? { ...q, comment } : q)))}
+            onRemove={() => {
+              setQuotes(current => current.filter((_, i) => i !== editingQuote))
+              setEditingQuote(null)
+              area.current?.focus()
+            }}
+            onDone={() => {
+              setEditingQuote(null)
+              area.current?.focus()
+            }}
+          />
+        ) : null}
+        {quotes.length && !manyQuotes ? (
+          <div className="reply-chip" title={quotes[0]!.text}>
             <span className="reply-chip-body">
-              <span className="reply-chip-name">{t('Replying to {name}', { name: replyTo.author })}</span>
-              <span className="reply-chip-text">{excerpt(replyTo.text)}</span>
+              <span className="reply-chip-name">{t('Replying to {name}', { name: quotes[0]!.author })}</span>
+              <span className="reply-chip-text">{excerpt(quotes[0]!.text)}</span>
             </span>
-            <button className="staged-remove" aria-label={t('Remove the reply')} onClick={() => setReplyTo(null)}>
+            <button className="staged-remove" aria-label={t('Remove the reply')} onClick={() => setQuotes([])}>
               <Icon name="close" />
             </button>
+          </div>
+        ) : null}
+        {quotes.length && manyQuotes ? (
+          <div className="quote-chips" role="list" aria-label={t('Quotes')}>
+            {quotes.map((q, i) => (
+              <div key={`${i}-${q.source ?? ''}-${q.text.length}`} role="listitem" className={`reply-chip quote-chip${editingQuote === i ? ' editing' : ''}`} title={quoteTitle(q)}>
+                <button
+                  className="quote-chip-open"
+                  aria-label={t('Quote {n}: add or change its comment', { n: i + 1 })}
+                  aria-expanded={editingQuote === i}
+                  onClick={() => setEditingQuote(editingQuote === i ? null : i)}
+                >
+                  <span className="quote-number" aria-hidden="true">{i + 1}</span>
+                  <span className="reply-chip-body">
+                    <span className="reply-chip-text">{excerpt(q.text, 80)}</span>
+                    {q.comment?.trim() ? <span className="quote-chip-comment">{excerpt(q.comment, 60)}</span> : null}
+                  </span>
+                </button>
+                <button
+                  className="staged-remove"
+                  aria-label={t('Remove quote {n}', { n: i + 1 })}
+                  onClick={() => {
+                    setQuotes(current => current.filter((_, at) => at !== i))
+                    setEditingQuote(null)
+                  }}
+                >
+                  <Icon name="close" />
+                </button>
+              </div>
+            ))}
           </div>
         ) : null}
         {offeredClips.map(clip =>
@@ -1797,6 +1876,51 @@ function SuggestedReplies({ replies, onSend, onEdit }: { replies: string[]; onSe
           {reply}
         </button>
       ))}
+    </div>
+  )
+}
+
+/**
+ * A quote's comment, opened from its chip or its mark in the transcript (issue 1672): the whole quote to read, the
+ * comment to write under it, and Remove. Enter or Escape closes it, Shift Enter adds a line, and the comment is kept as
+ * it's typed.
+ */
+function QuoteEditor({ n, quote, onComment, onRemove, onDone }: { n: number; quote: ReplyReference; onComment: (comment: string) => void; onRemove: () => void; onDone: () => void }) {
+  const field = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => {
+    const el = field.current
+    if (!el) return
+    el.focus()
+    el.setSelectionRange(el.value.length, el.value.length)
+  }, [])
+  return (
+    <div className="quote-editor" role="group" aria-label={t('Quote {n}', { n })}>
+      <div className="quote-editor-head">
+        <span className="quote-number" aria-hidden="true">{n}</span>
+        <span className="reply-chip-name">{t('Replying to {name}', { name: quote.author })}</span>
+      </div>
+      <blockquote className="quote-editor-text">{quote.text}</blockquote>
+      <textarea
+        ref={field}
+        className="quote-editor-comment"
+        rows={2}
+        value={quote.comment ?? ''}
+        placeholder={t('Add a comment (optional)')}
+        aria-label={t('Comment on quote {n}', { n })}
+        onChange={e => onComment(e.target.value)}
+        onKeyDown={e => {
+          if (e.nativeEvent.isComposing) return
+          if (e.key === 'Escape' || (e.key === 'Enter' && !e.shiftKey)) {
+            e.preventDefault()
+            e.stopPropagation()
+            onDone()
+          }
+        }}
+      />
+      <div className="quote-editor-actions">
+        <button className="link-button" onClick={onRemove}>{t('Remove')}</button>
+        <button className="primary" onClick={onDone}>{t('Done')}</button>
+      </div>
     </div>
   )
 }

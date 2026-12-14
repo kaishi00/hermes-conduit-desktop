@@ -4326,6 +4326,168 @@ html[data-window='quick'] body {
   gap: 2px;
 }
 
+/* Several quotes waiting to go, each numbered as its mark in the reply (issue 1672). */
+.quote-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 8px;
+}
+
+.quote-chip {
+  flex: 0 1 260px;
+  min-width: 0;
+  margin: 0;
+  padding: 0 6px 0 0;
+  gap: 2px;
+}
+
+.quote-chip.editing {
+  background: var(--surface-hover);
+}
+
+.quote-chip-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 4px 7px 10px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.quote-chip .reply-chip-text {
+  -webkit-line-clamp: 1;
+}
+
+.quote-chip-comment {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text-3);
+  font-style: italic;
+}
+
+.quote-number {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 9px;
+  background: var(--accent-fill);
+  color: var(--accent-ink);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.quoted-part-quote {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+/* A quote's comment, opened from its chip or its mark. */
+.quote-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 0 8px;
+  padding: 10px 12px;
+  border-left: 3px solid var(--accent);
+  border-radius: 10px;
+  background: var(--surface);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.quote-editor-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.quote-editor-text {
+  margin: 0;
+  max-height: 96px;
+  overflow: auto;
+  white-space: pre-wrap;
+  color: var(--text-2);
+}
+
+.quote-editor-comment {
+  width: 100%;
+  resize: vertical;
+  min-height: 40px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg, transparent);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.quote-editor-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 14px;
+}
+
+.quote-editor-actions .link-button {
+  align-self: center;
+}
+
+.quote-editor-actions .primary {
+  height: 28px;
+  padding: 0 14px;
+  border-radius: 14px;
+}
+
+/* The numbered quotes on a sent message, each with its comment. */
+.quoted-parts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 0 6px;
+  padding: 0;
+  list-style: none;
+}
+
+.quoted-part {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.quoted-part-comment {
+  max-width: min(420px, 85%);
+  padding: 7px 12px;
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.quoted-part-comment > :first-child {
+  margin-top: 0;
+}
+
+.quoted-part-comment > :last-child {
+  margin-bottom: 0;
+}
+
 [data-key].flash {
   animation: message-flash 1.4s ease;
 }
@@ -14087,6 +14249,37 @@ button.secondary.danger {
 /* A pinned passage, marked for a moment when the bar or the list goes to it. */
 ::highlight(pinned-passage) {
   background-color: color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+/* The passages waiting in the composer as quotes, with their chips' numbers (issue 1672). */
+::highlight(quote-marks) {
+  background-color: color-mix(in srgb, var(--accent) 24%, transparent);
+}
+
+.transcript-inner {
+  position: relative;
+}
+
+.quote-mark {
+  position: absolute;
+  z-index: 2;
+  transform: translate(-60%, -85%);
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--accent-fill);
+  color: var(--accent-ink);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+}
+
+.quote-mark:hover {
+  filter: brightness(1.08);
 }
 
 .pinned-passage-mark {

@@ -1,4 +1,4 @@
-import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type CSSProperties } from 'react'
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type CSSProperties, type RefObject } from 'react'
 import { useEnterSends } from '../state/returnKey'
 import { drawKeys } from '../state/drawKeys'
 import { chatScaleNow, keepPlaceOnScale, rescaledTop } from '../state/chatScale'
@@ -31,7 +31,8 @@ import { FileViewer, viewerKind } from './FileViewer'
 import { locale, t } from '@shared/i18n'
 import { sentTime } from '../state/sentTime'
 import { replySelection } from '../state/replySelection'
-import { blockquote, copyableReply, excerpt, parseReplyEnvelope, sameQuotedText, type QuoteRequest } from '../state/quote'
+import { blockquote, copyableReply, excerpt, parsePartsEnvelope, parseQuotedMessage, parseReplyEnvelope, sameQuotedText, type QuotedPart, type QuoteRequest, type ReplyReference } from '../state/quote'
+import { useQuoteMarks, type QuoteDesk, type QuoteMark } from '../state/quoteDesk'
 import { BoardFollowUps, BoardView } from './BoardView'
 import { LivePageCard } from './LivePages'
 import { placeBoards, sameBoards, withCurrentLiveCards, type PlacedBoard } from '../state/boards'
@@ -278,6 +279,106 @@ export function QuotedCard({ name, quote, onJump }: { name: string; quote: strin
   )
 }
 
+/**
+ * The numbered quotes on a sent message (issue 1672): a card for each, with the comment the user wrote under it, a
+ * click away from the reply it quoted when that's a whole loaded reply.
+ */
+export function QuotedParts({ name, parts, onJump }: { name: string; parts: QuotedPart[]; onJump: (quote: string) => (() => void) | undefined }) {
+  return (
+    <ol className="quoted-parts" aria-label={t('Replying to {name}', { name })}>
+      {parts.map((part, i) => {
+        const jump = onJump(part.quote)
+        return (
+          <li key={i} className="quoted-part">
+            <button className="quoted-card" title={jump ? t('Show the message') : part.quote} onClick={jump} disabled={!jump}>
+              <span className="quoted-part-quote">
+                <span className="quote-number" aria-hidden="true">{i + 1}</span>
+                <span className="quoted-card-text">{excerpt(part.quote)}</span>
+              </span>
+            </button>
+            {part.comment ? <div className="quoted-part-comment"><Markdown text={part.comment} /></div> : null}
+          </li>
+        )
+      })}
+    </ol>
+  )
+}
+
+/** Every transcript's quote marks, painted as one highlight: two chats can be on screen at once. */
+const quoteMarkRanges = new Map<object, Range[]>()
+const QUOTE_HIGHLIGHT = 'quote-marks'
+function paintQuoteMarks() {
+  const highlights = (CSS as unknown as { highlights?: Map<string, unknown> }).highlights
+  const Mark = (window as unknown as { Highlight?: new (...ranges: Range[]) => unknown }).Highlight
+  if (!highlights || !Mark) return
+  const ranges = [...quoteMarkRanges.values()].flat()
+  if (ranges.length) highlights.set(QUOTE_HIGHLIGHT, new Mark(...ranges))
+  else highlights.delete(QUOTE_HIGHLIGHT)
+}
+
+/**
+ * The quotes waiting in the composer, marked where they stand (issue 1672): a quoted passage lit in its reply with its
+ * chip's number before it, a whole message with its number alone. A number's click opens that quote's comment. A row
+ * the window left out, or a reply no longer showing the passage, has no mark.
+ */
+function QuoteMarks({ marks, scroller, inner, rows, onEdit }: { marks: QuoteMark[]; scroller: RefObject<HTMLDivElement | null>; inner: RefObject<HTMLDivElement | null>; rows: unknown; onEdit: (n: number) => void }) {
+  const [spots, setSpots] = useState<{ n: number; x: number; y: number }[]>([])
+  const owner = useRef({})
+  useLayoutEffect(() => {
+    const container = scroller.current
+    const frame = inner.current
+    if (!container || !frame) return
+    const place = () => {
+      const zoom = parseFloat(getComputedStyle(frame).zoom || '1') || 1
+      const box = frame.getBoundingClientRect()
+      const ranges: Range[] = []
+      const next: { n: number; x: number; y: number }[] = []
+      for (const mark of marks) {
+        const row = rowElement(container, mark.source)
+        if (!row) continue
+        const range = mark.passage ? passageRange(row, mark.text) : null
+        if (mark.passage && !range) continue
+        if (range) ranges.push(range)
+        const at = range ? range.getClientRects()[0] : row.getBoundingClientRect()
+        if (!at) continue
+        next.push({ n: mark.n, x: (at.left - box.left) / zoom, y: (at.top - box.top) / zoom })
+      }
+      if (ranges.length) quoteMarkRanges.set(owner.current, ranges)
+      else quoteMarkRanges.delete(owner.current)
+      paintQuoteMarks()
+      setSpots(was => (was.length === next.length && was.every((s, i) => s.n === next[i]!.n && Math.abs(s.x - next[i]!.x) < 0.5 && Math.abs(s.y - next[i]!.y) < 0.5) ? was : next))
+    }
+    place()
+    if (!marks.length) return
+    const observer = new ResizeObserver(place)
+    observer.observe(frame)
+    return () => observer.disconnect()
+  }, [marks, rows, scroller, inner])
+  useEffect(
+    () => () => {
+      quoteMarkRanges.delete(owner.current)
+      paintQuoteMarks()
+    },
+    []
+  )
+  return (
+    <>
+      {spots.map(spot => (
+        <button
+          key={spot.n}
+          className="quote-mark"
+          style={{ left: spot.x, top: spot.y }}
+          title={t('Quote {n}: add or change its comment', { n: spot.n })}
+          aria-label={t('Quote {n}: add or change its comment', { n: spot.n })}
+          onClick={() => onEdit(spot.n)}
+        >
+          {spot.n}
+        </button>
+      ))}
+    </>
+  )
+}
+
 /** Takes the chat in `container` back to its newest rows, following it again. */
 export function revealLatest(container: HTMLElement | null) {
   showLatest(container)
@@ -402,17 +503,17 @@ function SelectionMenu({ at, items, onClose }: { at: { x: number; y: number }; i
   )
 }
 
-/** Words /undo gave back, for the draft: a message that replied to another gets its "Replying to" chip back. */
+/** Words /undo gave back, for the draft: a message that quoted others gets its quotes back as chips, comments and all. */
 export function prefillRequest(text: string, author: string): QuoteRequest {
-  const envelope = parseReplyEnvelope(text)
-  return envelope
-    ? ({ id: ++quoteIds, draft: envelope.message, reply: { author, text: envelope.quote } } as QuoteRequest)
+  const quoted = parseQuotedMessage(text, author)
+  return quoted
+    ? ({ id: ++quoteIds, draft: quoted.message, quotes: quoted.quotes } as QuoteRequest)
     : ({ id: ++quoteIds, draft: text } as QuoteRequest)
 }
 
 let quoteIds = 0
 /** A fresh quote request. */
-export function quoteRequest(content: { text: string } | { reply: { author: string; text: string } } | { draft: string } | { insert: string }): QuoteRequest {
+export function quoteRequest(content: { text: string } | { reply: ReplyReference } | { draft: string } | { insert: string }): QuoteRequest {
   return { id: ++quoteIds, ...content } as QuoteRequest
 }
 
@@ -1033,14 +1134,16 @@ const Item = memo(function Item({
             {teammate.body ? <Reply text={teammate.body} /> : null}
           </details>
         )
-      const envelope = parseReplyEnvelope(item.text)
-      const words = envelope ? envelope.message : item.text
+      const parts = parsePartsEnvelope(item.text)
+      const envelope = parts ? null : parseReplyEnvelope(item.text)
+      const words = parts ? parts.message : envelope ? envelope.message : item.text
       const voice = parseVoiceMessage(words)
       // A voice message's audio is the message itself, not a file beside it.
       const files = voice ? item.attachments?.filter(a => !baseName(a.value).includes(VOICE_FILE_PREFIX)) : item.attachments
       return (
         <div className={`user${item.pending ? ' pending' : ''}`} data-key={item.key}>
           {envelope ? <QuotedCard name={author} quote={envelope.quote} onJump={jump(envelope.quote)} /> : null}
+          {parts ? <QuotedParts name={author} parts={parts.parts} onJump={jump} /> : null}
           {files?.length ? <AttachmentChips attachments={files} /> : null}
           <UserWords words={words} />
           {/* The agent's reactions to your message; you react only to replies, as on the phone. */}
@@ -1099,7 +1202,7 @@ const Item = memo(function Item({
               text={item.text}
               react={onReact ? { reactions: item.reactions ?? [], onPick: onReact } : undefined}
               menu={[
-                ...(onQuote ? [{ label: t('Quote'), onSelect: () => onQuote(quoteRequest({ reply: { author, text: withoutBoardLines(item.text) } })) }] : []),
+                ...(onQuote ? [{ label: t('Quote'), onSelect: () => onQuote(quoteRequest({ reply: { author, text: withoutBoardLines(item.text), source: item.key } })) }] : []),
                 ...(onBranch ? [{ label: t('Branch'), onSelect: onBranch }] : []),
                 ...(onRetry ? [{ label: t('Retry'), onSelect: onRetry }] : []),
                 ...(pinToggle ? [pinToggle] : []),
@@ -1447,7 +1550,8 @@ export function Transcript({
   olderRows = false,
   onSeekRow,
   keepsPlace,
-  replySpeeds
+  replySpeeds,
+  quoteDesk
 }: {
   state: TranscriptState
   loading: boolean
@@ -1502,7 +1606,11 @@ export function Transcript({
   keepsPlace?: (chat: string, leaving: boolean) => boolean
   /** Settings > Chat > Show reply speed: the chat's reply speeds, while it's on. */
   replySpeeds?: ReplySpeeds
+  /** The chat's quote desk: the quotes waiting in its composer are marked in their replies (issue 1672). */
+  quoteDesk?: QuoteDesk
 }) {
+  const quoteMarks = useQuoteMarks(quoteDesk)
+  const transcriptInner = useRef<HTMLDivElement>(null)
   const [thinkingShown, setThinkingShown] = useState(false)
   const showsThinking = display.thinking === 'show' || (display.thinking === 'on_request' && thinkingShown)
   const hasThinking = display.thinking === 'on_request' && state.items.some(i => i.kind === 'thinking')
@@ -2023,7 +2131,7 @@ export function Transcript({
     const pinnedPassage = pins && reply ? pinForPassage(menu.text, reply, pins.list, state.items) : undefined
     return [
       { label: t('Copy'), onSelect: () => void navigator.clipboard.writeText(menu.text) },
-      ...(onQuote ? [{ label: t('Quote'), onSelect: () => onQuote(quoteRequest({ reply: { author, text: menu.text } })) }] : []),
+      ...(onQuote ? [{ label: t('Quote'), onSelect: () => onQuote(quoteRequest({ reply: { author, text: menu.text, source: menu.key, passage: true } })) }] : []),
       ...(pins && reply
         ? [
             pinnedPassage
@@ -2042,7 +2150,8 @@ export function Transcript({
       <PictureGallery.Provider value={pictureGallery}>
       {pins && barPins.length ? <PinnedReplyBar pins={barPins} jump={jumpToPin} onUnpin={pins.unpin} onLabel={pins.label} onShowAll={pins.showAll} /> : null}
       <div className="transcript" ref={scroller} aria-live="polite" onContextMenu={onContextMenu}>
-        <div className="transcript-inner">
+        <div className="transcript-inner" ref={transcriptInner}>
+          {quoteDesk && quoteMarks.length ? <QuoteMarks marks={quoteMarks} scroller={scroller} inner={transcriptInner} rows={drawn} onEdit={n => quoteDesk.edit(n)} /> : null}
           {loadingOlder && drawnWindow.start === 0 ? <div className="notice">{t('Loading earlier messages…')}</div> : null}
           {loading ? <div className="notice">{t('Loading…')}</div> : null}
           {error ? <div className="notice error">{error}</div> : null}

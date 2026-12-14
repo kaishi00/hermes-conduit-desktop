@@ -108,7 +108,7 @@ describe("plugins' marks on chat rows", () => {
 
 describe('a send that waited on the plugins', () => {
   const files = [{ id: 'f' }]
-  const asked = { text: 'hello', storeKey: 'h|a', attachments: files, references: [], replyTo: null }
+  const asked = { text: 'hello', storeKey: 'h|a', attachments: files, references: [], quotes: [] }
   const now = (change: Partial<typeof asked> & { mounted?: boolean } = {}) => ({ ...asked, mounted: true, ...change })
 
   it('goes when the composer still holds the draft the plugins read', () => {
@@ -122,7 +122,7 @@ describe('a send that waited on the plugins', () => {
     expect(stillTheDraftAsked(asked, now({ attachments: [{ id: 'g' }] }))).toBe(false)
     expect(stillTheDraftAsked(asked, now({ attachments: [] }))).toBe(false)
     expect(stillTheDraftAsked(asked, now({ references: [{ path: '/x' }] as never }))).toBe(false)
-    expect(stillTheDraftAsked(asked, now({ replyTo: { id: 'r' } as never }))).toBe(false)
+    expect(stillTheDraftAsked(asked, now({ quotes: [{ id: 'r' } as never] }))).toBe(false)
     expect(stillTheDraftAsked(asked, now({ storeKey: 'h|b' }))).toBe(false)
     expect(stillTheDraftAsked(asked, now({ mounted: false }))).toBe(false)
   })

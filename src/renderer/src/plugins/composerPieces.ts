@@ -75,7 +75,7 @@ export interface HeldDraft {
   storeKey: string
   attachments: unknown
   references: unknown
-  replyTo: unknown
+  quotes: unknown
 }
 
 /**
@@ -83,7 +83,7 @@ export interface HeldDraft {
  * words, files, references and reply are the ones the plugins read. Anything else and the draft stays as it is now.
  */
 export function stillTheDraftAsked(asked: HeldDraft, now: HeldDraft & { mounted: boolean }): boolean {
-  return now.mounted && now.storeKey === asked.storeKey && now.text === asked.text && sameItems(now.attachments, asked.attachments) && sameItems(now.references, asked.references) && now.replyTo === asked.replyTo
+  return now.mounted && now.storeKey === asked.storeKey && now.text === asked.text && sameItems(now.attachments, asked.attachments) && sameItems(now.references, asked.references) && sameItems(now.quotes, asked.quotes)
 }
 
 /** The same list, or a copy holding the same items (a draft carried to another key is a copy). */

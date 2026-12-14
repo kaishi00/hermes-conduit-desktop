@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { cleanChanges } from '../src/shared/composerDrafts'
 
-const draft = { text: 'half a thought', attachments: [], replyTo: null }
+const draft = { text: 'half a thought', attachments: [], quotes: [] }
 
 describe('a window’s draft changes at the IPC boundary (desktop#1588)', () => {
   it('refuses a change with no key to keep it under, as it refuses an empty host', () => {

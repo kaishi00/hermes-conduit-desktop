@@ -9,7 +9,13 @@ import {
   parseRoomReply,
   replyEnvelope,
   roomReplyText,
-  sameQuotedText
+  sameQuotedText,
+  PARTS_MARKER,
+  addingQuote,
+  parsePartsEnvelope,
+  parseQuotedMessage,
+  partsEnvelope,
+  quotedMessage
 } from '../src/renderer/src/state/quote'
 
 describe('quoting words', () => {
@@ -73,5 +79,84 @@ describe('copying a reply', () => {
     // A real table's row keeps its directive (the drawn reply keeps the row); a lone pipe line is prose.
     expect(copyableReply('| A | B |\n|---|---|\n| C | D ::conduit-board{id="cb-000000000001"} |')).toContain('::conduit-board{')
     expect(copyableReply('| A | B ::conduit-board{id="cb-000000000001"} |')).toBe('| A | B |')
+  })
+})
+
+describe('several quotes, each with a comment (issue 1672)', () => {
+  const quotes = [
+    { author: 'Furina', text: 'The first passage,\nover two lines', comment: 'Why this one?', source: 'a1', passage: true as const },
+    { author: 'Furina', text: 'A second passage', source: 'a2', passage: true as const },
+    { author: 'Furina', text: 'Third', comment: 'Line one\n\nLine two after a gap' }
+  ]
+
+  it('travels as a numbered list of quotes with their comments, then the message', () => {
+    expect(quotedMessage(quotes, 'Thanks!')).toBe(
+      [
+        PARTS_MARKER,
+        '1. > The first passage,',
+        '   > over two lines',
+        '',
+        '   Why this one?',
+        '',
+        '2. > A second passage',
+        '',
+        '3. > Third',
+        '',
+        '   Line one',
+        '',
+        '   Line two after a gap',
+        '',
+        'Thanks!'
+      ].join('\n')
+    )
+  })
+
+  it('reads back as it was sent', () => {
+    const parsed = parsePartsEnvelope(quotedMessage(quotes, 'Thanks!\n\nAnd more.'))
+    expect(parsed).toEqual({
+      parts: [
+        { quote: 'The first passage,\nover two lines', comment: 'Why this one?' },
+        { quote: 'A second passage', comment: '' },
+        { quote: 'Third', comment: 'Line one\n\nLine two after a gap' }
+      ],
+      message: 'Thanks!\n\nAnd more.'
+    })
+  })
+
+  it('numbers past nine with the comment under its own item', () => {
+    const many = Array.from({ length: 11 }, (_, i) => ({ author: 'H', text: `q${i + 1}`, comment: `c${i + 1}` }))
+    const parsed = parsePartsEnvelope(partsEnvelope(many, ''))
+    expect(parsed?.parts).toHaveLength(11)
+    expect(parsed?.parts[10]).toEqual({ quote: 'q11', comment: 'c11' })
+    expect(parsed?.message).toBe('')
+  })
+
+  it('keeps one quote with no comment as the "Replying to" envelope', () => {
+    expect(quotedMessage([{ author: 'H', text: 'Only this' }], 'ok')).toBe(replyEnvelope('Only this', 'ok'))
+    expect(quotedMessage([{ author: 'H', text: 'Only this', comment: 'note' }], 'ok').startsWith(PARTS_MARKER)).toBe(true)
+    expect(quotedMessage([], 'ok')).toBe('ok')
+  })
+
+  it('gives quotes back for /undo, from either envelope', () => {
+    expect(parseQuotedMessage(quotedMessage(quotes.slice(0, 2), 'hi'), 'Furina')).toEqual({
+      quotes: [
+        { author: 'Furina', text: 'The first passage,\nover two lines', comment: 'Why this one?' },
+        { author: 'Furina', text: 'A second passage' }
+      ],
+      message: 'hi'
+    })
+    expect(parseQuotedMessage(replyEnvelope('whole', 'hi'), 'Furina')).toEqual({ quotes: [{ author: 'Furina', text: 'whole' }], message: 'hi' })
+    expect(parseQuotedMessage('plain words', 'Furina')).toBeNull()
+  })
+
+  it("isn't fooled by a message that only starts like one", () => {
+    expect(parsePartsEnvelope(`${PARTS_MARKER}\nno list here`)).toBeNull()
+    expect(parsePartsEnvelope('1. > a list the user typed')).toBeNull()
+  })
+
+  it('adds a passage once, in order', () => {
+    const one = addingQuote([], quotes[0]!)
+    expect(addingQuote(one, { ...quotes[0]! })).toHaveLength(1)
+    expect(addingQuote(one, quotes[1]!).map(q => q.source)).toEqual(['a1', 'a2'])
   })
 })

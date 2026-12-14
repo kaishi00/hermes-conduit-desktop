@@ -26,6 +26,7 @@ import { measurePickerChip } from '../state/quickAskPicker'
 import { popOutRequest } from '../state/chatLineage'
 import { HeaderMenu, useHeaderMenu, type HeaderMenuItem } from './HeaderMenu'
 import { confirmGatewayRestart } from './HostActions'
+import { useQuoteDesk } from '../state/quoteDesk'
 
 /**
  * The quick ask window: one field to ask Hermes something from anywhere,
@@ -228,6 +229,7 @@ function QuickChat({ status, onNew }: { status: ConnectionStatus; onNew: () => v
   // Staged files need the taller window too.
   const [staged, setStaged] = useState(false)
   const [quote, setQuote] = useState<QuoteRequest | null>(null)
+  const quoteDesk = useQuoteDesk()
   const commands = useCommands(undefined, connected)
   // Before a reply, staged files grow the window only as far as the field
   // needs, so no empty space sits above them.
@@ -280,7 +282,7 @@ function QuickChat({ status, onNew }: { status: ConnectionStatus; onNew: () => v
           </>
         ) : null}
       </div>
-      {started ? <Transcript state={transcript} loading={loading} error={error} requests={openRequests} onQuote={setQuote} /> : null}
+      {started ? <Transcript state={transcript} loading={loading} error={error} requests={openRequests} onQuote={setQuote} quoteDesk={quoteDesk} /> : null}
       <Composer
         placeholder={t('Ask Hermes anything…')}
         running={transcript.running}
@@ -307,6 +309,7 @@ function QuickChat({ status, onNew }: { status: ConnectionStatus; onNew: () => v
         dropZone={pane}
         onStagedChange={setStaged}
         quote={quote}
+        quoteDesk={quoteDesk}
         stageFiles={shot}
         screenshot={{ take: () => void screenshot(), capturing }}
       />

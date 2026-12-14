@@ -38,11 +38,11 @@ describe('drafts kept across a quit (issue 4311)', () => {
 
   it('brings back words, a file and a reply in the next launch', async () => {
     const store = windowStore()
-    store.save(key, { text: 'half a thought', attachments: [picture], replyTo: { author: 'Furina', text: 'Earlier' } })
+    store.save(key, { text: 'half a thought', attachments: [picture], quotes: [{ author: 'Furina', text: 'Earlier', comment: 'about this' }] })
     vi.advanceTimersByTime(1000)
     await relaunch()
     const next = windowStore()
-    expect(next.peek(key)).toEqual({ text: 'half a thought', attachments: [picture], replyTo: { author: 'Furina', text: 'Earlier' } })
+    expect(next.peek(key)).toEqual({ text: 'half a thought', attachments: [picture], quotes: [{ author: 'Furina', text: 'Earlier', comment: 'about this' }] })
   })
 
   it('sends a file’s bytes once, then names it by id', () => {
@@ -53,9 +53,9 @@ describe('drafts kept across a quit (issue 4311)', () => {
         sent.push(changes)
       }
     })
-    store.save(key, { text: 'a', attachments: [picture], replyTo: null })
+    store.save(key, { text: 'a', attachments: [picture], quotes: [] })
     store.flush()
-    store.save(key, { text: 'ab', attachments: [picture], replyTo: null })
+    store.save(key, { text: 'ab', attachments: [picture], quotes: [] })
     store.flush()
     const first = sent[0]![0] as Extract<DraftChange, { kind: 'set' }>
     const second = sent[1]![0] as Extract<DraftChange, { kind: 'set' }>
@@ -71,11 +71,11 @@ describe('drafts kept across a quit (issue 4311)', () => {
         sent.push(changes)
       }
     })
-    const draft = { text: 'kept', attachments: [picture], replyTo: null }
+    const draft = { text: 'kept', attachments: [picture], quotes: [] }
     store.save(key, draft)
     store.flush()
     store.save(key, { ...draft })
-    store.save(other, { text: '', attachments: [], replyTo: null })
+    store.save(other, { text: '', attachments: [], quotes: [] })
     store.flush()
     expect(sent).toHaveLength(1)
   })
@@ -88,20 +88,20 @@ describe('drafts kept across a quit (issue 4311)', () => {
         sent.push(changes)
       }
     })
-    store.save(key, { text: 'h', attachments: [], replyTo: null })
+    store.save(key, { text: 'h', attachments: [], quotes: [] })
     vi.advanceTimersByTime(500)
-    store.save(key, { text: 'hi', attachments: [], replyTo: null })
+    store.save(key, { text: 'hi', attachments: [], quotes: [] })
     vi.advanceTimersByTime(500)
     expect(sent).toEqual([])
     store.flush()
-    expect(sent).toEqual([[{ kind: 'set', key, draft: { text: 'hi', attachments: [], replyTo: null } }]])
+    expect(sent).toEqual([[{ kind: 'set', key, draft: { text: 'hi', attachments: [], quotes: [] } }]])
   })
 
   it('forgets a sent draft, and a signed-out host’s drafts and files, every window’s included', async () => {
     const one = windowStore()
     const two = windowStore()
-    one.save(key, { text: 'kept by one', attachments: [picture], replyTo: null })
-    two.save(other, { text: 'on two', attachments: [], replyTo: null })
+    one.save(key, { text: 'kept by one', attachments: [picture], quotes: [] })
+    two.save(other, { text: 'on two', attachments: [], quotes: [] })
     one.flush()
     two.flush()
     main.flushComposerDrafts()
@@ -110,7 +110,7 @@ describe('drafts kept across a quit (issue 4311)', () => {
     two.dropHost('https://one')
     main.flushComposerDrafts()
     expect(readdirSync(files)).toHaveLength(0)
-    two.save(other, { text: '', attachments: [], replyTo: null })
+    two.save(other, { text: '', attachments: [], quotes: [] })
     two.flush()
     main.flushComposerDrafts()
     expect(existsSync(list)).toBe(false)
@@ -120,7 +120,7 @@ describe('drafts kept across a quit (issue 4311)', () => {
 
   it('keeps a host’s drafts under its new address', async () => {
     const store = windowStore()
-    store.save(key, { text: 'moving', attachments: [], replyTo: null })
+    store.save(key, { text: 'moving', attachments: [], quotes: [] })
     store.moveHost('https://one', 'https://new')
     await relaunch()
     const moved = draftStoreKey('https://new', chatDraft('default', 's1'))
@@ -130,8 +130,8 @@ describe('drafts kept across a quit (issue 4311)', () => {
 
   it('leaves out a file whose copy is gone, and keeps only the 12 most recent', async () => {
     const store = windowStore()
-    store.save(key, { text: 'with a file', attachments: [picture], replyTo: null })
-    for (let i = 0; i < 13; i++) store.save(`k${i}`, { text: `draft ${i}`, attachments: [], replyTo: null })
+    store.save(key, { text: 'with a file', attachments: [picture], quotes: [] })
+    for (let i = 0; i < 13; i++) store.save(`k${i}`, { text: `draft ${i}`, attachments: [], quotes: [] })
     store.flush()
     await relaunch()
     const entries: StoredDraftEntry[] = main.composerDraftsForWindow()
@@ -141,7 +141,7 @@ describe('drafts kept across a quit (issue 4311)', () => {
     expect(existsSync(files) ? readdirSync(files) : []).toHaveLength(0)
 
     const again = windowStore()
-    again.save(key, { text: '', attachments: [picture], replyTo: null })
+    again.save(key, { text: '', attachments: [picture], quotes: [] })
     again.flush()
     main.flushComposerDrafts()
     rmSync(files, { recursive: true, force: true })
@@ -150,7 +150,7 @@ describe('drafts kept across a quit (issue 4311)', () => {
 
   it('sets a torn list aside and starts with none, keeping the files it names', async () => {
     const store = windowStore()
-    store.save(key, { text: 'x', attachments: [picture], replyTo: null })
+    store.save(key, { text: 'x', attachments: [picture], quotes: [] })
     store.flush()
     main.flushComposerDrafts()
     writeFileSync(list, '{"drafts":')
@@ -174,14 +174,14 @@ describe('drafts kept across a quit (issue 4311)', () => {
         return main.changeComposerDrafts(copied)
       }
     })
-    store.save(key, { text: 'with a file', attachments: [picture], replyTo: null })
+    store.save(key, { text: 'with a file', attachments: [picture], quotes: [] })
     store.flush()
-    expect(sent[0]![0]).toEqual({ kind: 'set', key, draft: { text: 'with a file', attachments: [{ ...picture }], replyTo: null } })
+    expect(sent[0]![0]).toEqual({ kind: 'set', key, draft: { text: 'with a file', attachments: [{ ...picture }], quotes: [] } })
     // Kept for its words; the file it couldn't write is still in the draft on screen, but the main process has no copy.
     expect(main.composerDraftsForWindow().find(e => e.key === key)?.draft.attachments).toEqual([])
 
     rmSync(files)
-    store.save(key, { text: 'with a file, and more', attachments: [picture], replyTo: null })
+    store.save(key, { text: 'with a file, and more', attachments: [picture], quotes: [] })
     store.flush()
     const again = sent[1]![0] as Extract<DraftChange, { kind: 'set' }>
     expect(again.draft.attachments[0]!.base64).toBe('AQID')
@@ -201,7 +201,7 @@ describe('drafts kept across a quit (issue 4311)', () => {
         return main.changeComposerDrafts(copied)
       }
     })
-    store.save(key, { text: 'with a file', attachments: [picture], replyTo: null })
+    store.save(key, { text: 'with a file', attachments: [picture], quotes: [] })
     store.flush()
     expect(sent).toHaveLength(1)
     rmSync(files)
@@ -225,7 +225,7 @@ describe('drafts kept across a quit (issue 4311)', () => {
         return main.changeComposerDrafts(copied)
       }
     })
-    store.save(key, { text: 'with a file', attachments: [picture], replyTo: null })
+    store.save(key, { text: 'with a file', attachments: [picture], quotes: [] })
     store.flush()
     expect(sent).toHaveLength(1)
     // Edit Connection moves the host while the file is still unkept: the move's own flush fails on the file again.
@@ -240,5 +240,16 @@ describe('drafts kept across a quit (issue 4311)', () => {
     expect((sent[2]![0] as Extract<DraftChange, { kind: 'set' }>).draft.attachments[0]!.base64).toBe('AQID')
     main.flushComposerDrafts()
     expect(readdirSync(files)).toHaveLength(1)
+  })
+})
+
+describe('quotes kept across a quit (issue 1672)', () => {
+  it('reads a draft kept before several quotes as its one quote', async () => {
+    const { cleanDraft } = await import('../src/shared/composerDrafts')
+    expect(cleanDraft({ text: 'hi', attachments: [], replyTo: { author: 'Furina', text: 'Earlier' } })?.quotes).toEqual([{ author: 'Furina', text: 'Earlier' }])
+    expect(cleanDraft({ text: 'hi', attachments: [], replyTo: null })?.quotes).toEqual([])
+    expect(
+      cleanDraft({ text: '', attachments: [], quotes: [{ author: 'F', text: 'a', comment: 'why', source: 'k1', passage: true }, { text: 'no author' }] })?.quotes
+    ).toEqual([{ author: 'F', text: 'a', comment: 'why', source: 'k1', passage: true }])
   })
 })

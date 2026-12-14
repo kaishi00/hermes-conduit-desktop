@@ -3,15 +3,15 @@ import type { ReplyReference } from './quote'
 import type { WorkspaceReference } from './workspaceReferences'
 import type { DraftChange, StoredDraft, StoredDraftEntry } from '../../../shared/composerDrafts'
 
-/** Unsent words, files and a quoted reply, kept for the chat they were typed in. */
+/** Unsent words, files and quotes, kept for the chat they were typed in. */
 export interface ComposerDraft {
   text: string
   attachments: StagedAttachment[]
   references?: WorkspaceReference[]
-  replyTo: ReplyReference | null
+  quotes: ReplyReference[]
 }
 
-export const isEmptyDraft = (draft: ComposerDraft) => !draft.text && draft.attachments.length === 0 && !draft.references?.length && !draft.replyTo
+export const isEmptyDraft = (draft: ComposerDraft) => !draft.text && draft.attachments.length === 0 && !draft.references?.length && !draft.quotes.length
 
 /**
  * Words coming back joined with newer ones already there: the newer words, files and reply stay as they are, and the
@@ -29,7 +29,7 @@ export function joinDrafts(newer: ComposerDraft, returning: ComposerDraft): Comp
     text,
     attachments: [...newer.attachments, ...returning.attachments.filter(a => !ids.has(a.id))],
     ...(references.size ? { references: [...references.values()] } : {}),
-    replyTo: newer.replyTo ?? returning.replyTo
+    quotes: newer.quotes.length ? newer.quotes : returning.quotes
   }
 }
 
@@ -66,7 +66,7 @@ export interface ShownComposer {
 function sameDraft(kept: ComposerDraft | undefined, draft: ComposerDraft): boolean {
   if (!kept) return isEmptyDraft(draft)
   const same = <T>(a: readonly T[] = [], b: readonly T[] = []) => a.length === b.length && a.every((item, at) => item === b[at])
-  return kept.text === draft.text && kept.replyTo === draft.replyTo && same(kept.attachments, draft.attachments) && same(kept.references, draft.references)
+  return kept.text === draft.text && kept.quotes === draft.quotes && same(kept.attachments, draft.attachments) && same(kept.references, draft.references)
 }
 
 /** Where drafts outlive a quit: the main process's list (main/composerDrafts.ts). */
@@ -107,7 +107,7 @@ export class DraftStore {
     for (const { key, draft } of kept.slice(-Math.max(capacity, 0))) {
       const attachments = draft.attachments.flatMap((a): StagedAttachment[] => (a.base64 === undefined ? [] : [{ ...a, base64: a.base64 }]))
       for (const attachment of attachments) this.onDisk.add(attachment)
-      const restored: ComposerDraft = { text: draft.text, attachments, ...(draft.references?.length ? { references: draft.references } : {}), replyTo: draft.replyTo }
+      const restored: ComposerDraft = { text: draft.text, attachments, ...(draft.references?.length ? { references: draft.references } : {}), quotes: draft.quotes }
       if (!isEmptyDraft(restored)) this.drafts.set(key, restored)
     }
   }
@@ -129,7 +129,7 @@ export class DraftStore {
         return { ...rest, base64 }
       }),
       ...(draft.references?.length ? { references: draft.references } : {}),
-      replyTo: draft.replyTo
+      quotes: draft.quotes
     }
   }
 
@@ -200,7 +200,7 @@ export class DraftStore {
     if (isEmptyDraft(draft)) return
     const composer = this.shown.get(key)?.at(-1)
     if (composer) composer.putBack(draft)
-    else this.save(key, joinDrafts(this.drafts.get(key) ?? { text: '', attachments: [], replyTo: null }, draft))
+    else this.save(key, joinDrafts(this.drafts.get(key) ?? { text: '', attachments: [], quotes: [] }, draft))
   }
 
   /**
@@ -212,7 +212,7 @@ export class DraftStore {
     const moved = this.drafts.get(from)
     this.drafts.delete(from)
     this.changed(from)
-    if (moved) this.save(to, joinDrafts(moved, this.drafts.get(to) ?? { text: '', attachments: [], replyTo: null }))
+    if (moved) this.save(to, joinDrafts(moved, this.drafts.get(to) ?? { text: '', attachments: [], quotes: [] }))
     return this.peek(to)
   }
 
@@ -221,7 +221,7 @@ export class DraftStore {
     if (!words) return
     const composer = this.shown.get(key)?.at(-1)
     if (composer) return composer.typeIn(words)
-    const kept = this.drafts.get(key) ?? { text: '', attachments: [], replyTo: null }
+    const kept = this.drafts.get(key) ?? { text: '', attachments: [], quotes: [] }
     this.save(key, { ...kept, text: kept.text ? `${kept.text} ${words}` : words })
   }
 

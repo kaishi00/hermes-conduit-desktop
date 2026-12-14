@@ -27,11 +27,20 @@ export interface StoredReference {
   profile?: string
 }
 
+/** A quote waiting in the composer (issue 1672): the words, whose they are, and the user's comment on them. */
+export interface StoredQuote {
+  author: string
+  text: string
+  comment?: string
+  source?: string
+  passage?: true
+}
+
 export interface StoredDraft {
   text: string
   attachments: StoredAttachment[]
   references?: StoredReference[]
-  replyTo: { author: string; text: string } | null
+  quotes: StoredQuote[]
 }
 
 export interface StoredDraftEntry {
@@ -71,21 +80,33 @@ function cleanReference(raw: unknown): StoredReference | null {
   return { id: r.id, path: r.path, name: r.name, kind: r.kind, ...(str(r.profile) ? { profile: r.profile } : {}) }
 }
 
-/** A draft as sent or read back; null when it isn't one. */
+function cleanQuote(raw: unknown): StoredQuote | null {
+  const q = obj(raw)
+  if (!q || !str(q.author) || !str(q.text)) return null
+  return {
+    author: q.author,
+    text: q.text,
+    ...(str(q.comment) && q.comment ? { comment: q.comment } : {}),
+    ...(str(q.source) && q.source ? { source: q.source } : {}),
+    ...(q.passage === true ? { passage: true as const } : {})
+  }
+}
+
+/** A draft as sent or read back; null when it isn't one. A draft kept before issue 1672 holds one `replyTo`. */
 export function cleanDraft(raw: unknown): StoredDraft | null {
   const d = obj(raw)
   if (!d || !str(d.text) || !Array.isArray(d.attachments)) return null
-  const reply = obj(d.replyTo)
+  const quotes = (Array.isArray(d.quotes) ? d.quotes : d.replyTo ? [d.replyTo] : []).map(cleanQuote).filter((q): q is StoredQuote => !!q)
   const references = Array.isArray(d.references) ? d.references.map(cleanReference).filter((r): r is StoredReference => !!r) : []
   return {
     text: d.text,
     attachments: d.attachments.map(cleanAttachment).filter((a): a is StoredAttachment => !!a),
     ...(references.length ? { references } : {}),
-    replyTo: reply && str(reply.author) && str(reply.text) ? { author: reply.author, text: reply.text } : null
+    quotes
   }
 }
 
-export const isEmptyStoredDraft = (draft: StoredDraft) => !draft.text && !draft.attachments.length && !draft.references?.length && !draft.replyTo
+export const isEmptyStoredDraft = (draft: StoredDraft) => !draft.text && !draft.attachments.length && !draft.references?.length && !draft.quotes.length
 
 /** A window's changes; anything that isn't one is left out. */
 export function cleanChanges(raw: unknown): DraftChange[] {

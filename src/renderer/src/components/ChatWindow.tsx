@@ -86,6 +86,7 @@ import { PANEL_COLUMN, clampWidth, readWidth, shownWindowPanelWidth, writeWidth 
 import { screenKey } from '@shared/screenWindows'
 import { useTurnSurfaceHost } from '../state/useTurnSurfaceHost'
 import { useChatFolder } from './ChatFolder'
+import { useQuoteDesk } from '../state/quoteDesk'
 
 const pageWatched = () => window.conduit.pageWatched()
 const muteHttp = (method: 'GET' | 'PUT', path: string, body?: unknown) => gateway.http(method, path, body)
@@ -328,6 +329,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
   )
   // A docked Pulse card's Do it leaves its words in the message box.
   const [quote, setQuote] = useState<QuoteRequest | null>(() => (request.draft ? quoteRequest({ draft: request.draft }) : null))
+  const quoteDesk = useQuoteDesk()
   // Another card's Do it on the same docked chat points the page here again with new words, so they replace the box's.
   const firstRequest = useRef(request)
   useEffect(() => {
@@ -899,6 +901,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
                 author={botTitle}
                 face={face}
                 onQuote={setQuote}
+                quoteDesk={quoteDesk}
                 onCommand={text => void onSend(text)}
                 display={display}
                 sessionId={chat.liveId ?? undefined}
@@ -984,6 +987,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
           sendNow={sendNow}
           placeholder={t('Message {name}…', { name: botTitle })}
           quote={quote}
+          quoteDesk={quoteDesk}
           commands={commands}
           onModel={
             canPickModel

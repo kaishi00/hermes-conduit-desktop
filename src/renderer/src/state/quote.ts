@@ -137,21 +137,143 @@ export function sameQuotedText(a: string, b: string): boolean {
   return quoted !== '' && quoted === blockquote(b)
 }
 
-/** A whole message attached to the next one as its "Replying to" chip. */
+/**
+ * A quote on its way with the next message: a whole message (the ⋯ menu's Quote) or a passage selected in a reply
+ * (issue 1672). The composer holds several, numbered in order, each with an optional comment.
+ */
 export interface ReplyReference {
   author: string
   text: string
+  /** What the user says about this quote, sent under it. */
+  comment?: string
+  /** The transcript row it came from, where its numbered mark is drawn while it waits. */
+  source?: string
+  /** A passage of that row, marked where it stands; a whole message is marked by its number alone. */
+  passage?: true
+}
+
+/**
+ * Several quotes, or one with a comment, as they travel (issue 1672): a marker line, then each quote as a numbered
+ * list item holding the quote and, under it, the comment, then the user's own words. Plain Markdown, so Hermes and a
+ * Conduit that doesn't parse it read a numbered list of quotes; every Conduit that does draws a numbered card for
+ * each. One quote with no comment keeps REPLY_MARKER's envelope.
+ *
+ *     [Replying to parts of earlier messages]
+ *     1. > the first passage,
+ *        > line by line
+ *
+ *        what the user says about it
+ *
+ *     2. > the second passage
+ *
+ *     the user's message
+ */
+export const PARTS_MARKER = '[Replying to parts of earlier messages]'
+
+/** One numbered quote in a sent message: the quoted words and the comment under them ("" when none). */
+export interface QuotedPart {
+  quote: string
+  comment: string
+}
+
+export function partsEnvelope(parts: readonly { text: string; comment?: string }[], message: string): string {
+  const lines = [PARTS_MARKER]
+  let n = 0
+  for (const part of parts) {
+    const quoted = blockquote(part.text)
+    if (!quoted) continue
+    n++
+    const pad = ' '.repeat(`${n}. `.length)
+    const [first, ...rest] = quoted.split('\n')
+    lines.push(`${n}. ${first}`, ...rest.map(line => pad + line))
+    const comment = commentLines(part.comment)
+    if (comment.length) lines.push('', ...comment.map(line => (line ? pad + line : '')))
+    lines.push('')
+  }
+  if (!n) return message
+  return `${lines.join('\n')}\n${message}`
+}
+
+/** A comment's lines, trailing spaces and surrounding blank lines dropped. */
+function commentLines(comment: string | undefined): string[] {
+  const lines = (comment ?? '').replace(/\r\n/g, '\n').split('\n').map(line => line.replace(/\s+$/, ''))
+  const first = lines.findIndex(line => line !== '')
+  if (first < 0) return []
+  let last = lines.length - 1
+  while (lines[last] === '') last--
+  return lines.slice(first, last + 1)
+}
+
+const unquoted = (line: string) => {
+  const rest = line.slice(1)
+  return rest.startsWith(' ') ? rest.slice(1) : rest
+}
+
+/** A sent message's numbered quotes, their comments and the user's own words, or null when it isn't one. */
+export function parsePartsEnvelope(content: string): { parts: QuotedPart[]; message: string } | null {
+  if (!content.startsWith(`${PARTS_MARKER}\n`)) return null
+  const lines = content.slice(PARTS_MARKER.length + 1).split('\n')
+  const parts: QuotedPart[] = []
+  let i = 0
+  for (;;) {
+    const head = `${parts.length + 1}. `
+    // Items after the first stand after a blank line.
+    if (parts.length && lines[i] === '' && lines[i + 1]?.startsWith(`${head}>`)) i++
+    if (i >= lines.length || !lines[i]!.startsWith(`${head}>`)) break
+    const pad = ' '.repeat(head.length)
+    const quote = [unquoted(lines[i]!.slice(head.length))]
+    i++
+    while (i < lines.length && lines[i]!.startsWith(`${pad}>`)) quote.push(unquoted(lines[i++]!.slice(pad.length)))
+    const comment: string[] = []
+    // The comment: lines indented under the item, after a blank line; blank lines inside it are kept.
+    while (i < lines.length && lines[i] === '') {
+      let next = i
+      while (next < lines.length && lines[next] === '') next++
+      if (next >= lines.length || !lines[next]!.startsWith(pad) || !lines[next]!.trim()) break
+      if (comment.length) for (let blank = i; blank < next; blank++) comment.push('')
+      i = next
+      while (i < lines.length && lines[i]!.startsWith(pad) && lines[i]!.trim()) comment.push(lines[i++]!.slice(pad.length))
+    }
+    parts.push({ quote: quote.join('\n'), comment: comment.join('\n') })
+  }
+  if (!parts.length) return null
+  if (i < lines.length) {
+    if (lines[i] !== '') return null
+    i++
+  }
+  return { parts, message: lines.slice(i).join('\n') }
+}
+
+/** The text a chat sends for `message` with `quotes`: one plain quote as REPLY_MARKER's envelope, more (or a comment) as PARTS_MARKER's. */
+export function quotedMessage(quotes: readonly ReplyReference[], message: string): string {
+  if (!quotes.length) return message
+  if (quotes.length === 1 && !quotes[0]!.comment?.trim()) return replyEnvelope(quotes[0]!.text, message)
+  return partsEnvelope(quotes, message)
+}
+
+/** The quotes a sent message carried, back as the composer holds them (Edit and resend, /undo), with its own words. */
+export function parseQuotedMessage(content: string, author: string): { quotes: ReplyReference[]; message: string } | null {
+  const parts = parsePartsEnvelope(content)
+  if (parts) return { quotes: parts.parts.map(part => ({ author, text: part.quote, ...(part.comment ? { comment: part.comment } : {}) })), message: parts.message }
+  const envelope = parseReplyEnvelope(content)
+  return envelope ? { quotes: [{ author, text: envelope.quote }], message: envelope.message } : null
+}
+
+/** The composer's quotes with `quote` added: a passage or message already there isn't added twice. */
+export function addingQuote(quotes: readonly ReplyReference[], quote: ReplyReference): ReplyReference[] {
+  if (quotes.some(q => q.text === quote.text && q.source === quote.source)) return [...quotes]
+  return [...quotes, quote]
 }
 
 /**
  * Words on their way to the composer; each has its own id, so quoting twice
- * lands twice. `text` is a quote added to the draft, `reply` a whole message
- * as the "Replying to" chip, `draft` words that replace the draft (what
- * /undo takes back).
+ * lands twice. `text` is a quote added to the draft, `reply` a quote added
+ * to the composer's numbered chips, `draft` words that replace the draft and
+ * its quotes (what /undo takes back).
  */
 export type QuoteRequest =
   | { id: number; text: string }
   | { id: number; reply: ReplyReference }
-  | { id: number; draft: string; reply?: ReplyReference }
+  | { id: number; draft: string; quotes?: ReplyReference[] }
   /** Words put in at the caret, as typed: a file's path. */
   | { id: number; insert: string }

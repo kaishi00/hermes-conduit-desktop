@@ -351,7 +351,7 @@ describe('what this computer keeps for a moved host', () => {
 
   it('moves the host’s unsent drafts', () => {
     const drafts = new DraftStore()
-    drafts.save(draftStoreKey(from, 'chat1'), { text: 'hi', attachments: [], replyTo: null })
+    drafts.save(draftStoreKey(from, 'chat1'), { text: 'hi', attachments: [], quotes: [] })
     drafts.moveHost(from, to)
     expect(drafts.peek(draftStoreKey(to, 'chat1'))).toMatchObject({ text: 'hi' })
     expect(drafts.peek(draftStoreKey(from, 'chat1'))).toBeNull()

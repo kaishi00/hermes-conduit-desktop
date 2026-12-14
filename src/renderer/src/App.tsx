@@ -348,6 +348,7 @@ import { DockedPulseFrame } from './components/DockedPulse'
 import { keepsBotChatPlace } from './state/chatPlaces'
 import { botSideScroll, ScrollPane, useBackScroll, useShownAgain } from './state/keptScroll'
 import { dashboardWindowHost } from '@shared/dashboardWindows'
+import { useQuoteDesk } from './state/quoteDesk'
 
 /** A dashboard window's Hermes (the whole app on it, beside the main window); null in the main window. */
 const DASHBOARD_WINDOW = dashboardWindowHost(window.location.hash)
@@ -1075,6 +1076,7 @@ function Shell({
   const botTitle = chatBot?.title ?? 'Hermes'
   const chatFace = useReplyFace(chatBot)
   const [quote, setQuote] = useState<QuoteRequest | null>(null)
+  const quoteDesk = useQuoteDesk()
   // A quote lands in the composer it was made for, not again on the way back to Chats.
   useEffect(() => {
     if (section !== 'chats') setQuote(null)
@@ -4244,6 +4246,7 @@ function Shell({
                       author={botTitle}
                       face={chatFace}
                       onQuote={setQuote}
+                      quoteDesk={quoteDesk}
                       onCommand={text => void onSend(text)}
                       teammates={glowBots}
                       display={chatDisplay}
@@ -4393,6 +4396,7 @@ function Shell({
                 sendNow={sendNow}
                 placeholder={t('Message {name}…', { name: botTitle })}
                 quote={quote}
+                quoteDesk={quoteDesk}
                 commands={commands}
                 onModel={
                   canPickModel
