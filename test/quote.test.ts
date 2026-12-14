@@ -12,6 +12,8 @@ import {
   sameQuotedText,
   PARTS_MARKER,
   addingQuote,
+  holdsPassage,
+  ownWords,
   parsePartsEnvelope,
   parseQuotedMessage,
   partsEnvelope,
@@ -158,5 +160,32 @@ describe('several quotes, each with a comment (issue 1672)', () => {
     const one = addingQuote([], quotes[0]!)
     expect(addingQuote(one, { ...quotes[0]! })).toHaveLength(1)
     expect(addingQuote(one, quotes[1]!).map(q => q.source)).toEqual(['a1', 'a2'])
+  })
+})
+
+describe('several quotes: copy, merge, jump (issue 1672)', () => {
+  it('copies the comments with the message, and a message of comments alone', () => {
+    const sent = quotedMessage(
+      [
+        { author: 'H', text: 'one', comment: 'Why?' },
+        { author: 'H', text: 'two' }
+      ],
+      'Thanks'
+    )
+    expect(ownWords(sent)).toBe('Why?\n\nThanks')
+    expect(ownWords(quotedMessage([{ author: 'H', text: 'q', comment: 'Only this' }], ''))).toBe('Only this')
+    expect(ownWords('plain')).toBe('plain')
+  })
+
+  it('keeps both comments when a quote is added again', () => {
+    expect(addingQuote([{ author: 'H', text: 'q' }], { author: 'H', text: 'q', comment: 'Why?' })).toEqual([{ author: 'H', text: 'q', comment: 'Why?' }])
+    expect(addingQuote([{ author: 'H', text: 'q', comment: 'Mine' }], { author: 'H', text: 'q', comment: 'Why?' })[0].comment).toBe('Mine\n\nWhy?')
+    expect(addingQuote([{ author: 'H', text: 'q', comment: 'Mine' }], { author: 'H', text: 'q' })[0].comment).toBe('Mine')
+  })
+
+  it('finds a passage in the reply it came from, line breaks as drawn', () => {
+    expect(holdsPassage('First.\nIt has a passage\nover two lines.', 'a passage over two lines')).toBe(true)
+    expect(holdsPassage('First.', 'not here')).toBe(false)
+    expect(holdsPassage('First.', '  ')).toBe(false)
   })
 })

@@ -31,7 +31,7 @@ import { FileViewer, viewerKind } from './FileViewer'
 import { locale, t } from '@shared/i18n'
 import { sentTime } from '../state/sentTime'
 import { replySelection } from '../state/replySelection'
-import { blockquote, copyableReply, excerpt, parsePartsEnvelope, parseQuotedMessage, parseReplyEnvelope, sameQuotedText, type QuotedPart, type QuoteRequest, type ReplyReference } from '../state/quote'
+import { blockquote, copyableReply, excerpt, holdsPassage, ownWords, parsePartsEnvelope, parseQuotedMessage, parseReplyEnvelope, sameQuotedText, type QuotedPart, type QuoteRequest, type ReplyReference } from '../state/quote'
 import { useQuoteMarks, type QuoteDesk, type QuoteMark } from '../state/quoteDesk'
 import { BoardFollowUps, BoardView } from './BoardView'
 import { LivePageCard } from './LivePages'
@@ -1137,6 +1137,8 @@ const Item = memo(function Item({
       const parts = parsePartsEnvelope(item.text)
       const envelope = parts ? null : parseReplyEnvelope(item.text)
       const words = parts ? parts.message : envelope ? envelope.message : item.text
+      // Copy and Edit and resend keep the comments: a message can be comments alone.
+      const written = parts ? ownWords(item.text) : words
       const voice = parseVoiceMessage(words)
       // A voice message's audio is the message itself, not a file beside it.
       const files = voice ? item.attachments?.filter(a => !baseName(a.value).includes(VOICE_FILE_PREFIX)) : item.attachments
@@ -1149,11 +1151,11 @@ const Item = memo(function Item({
           {/* The agent's reactions to your message; you react only to replies, as on the phone. */}
           <ReactionChips reactions={item.reactions ?? []} author={author} />
           <span className="time">{item.pending ? t('Sending…') : clock(item.at)}</span>
-          {!item.pending && words.trim() ? (
+          {!item.pending && written.trim() ? (
             <MessageActions
-              copy={voice ? voice.transcript || words : words}
+              copy={voice ? voice.transcript || written : written}
               menu={[
-                ...(onQuote ? [{ label: t('Quote'), onSelect: () => onQuote(quoteRequest({ text: blockquote(words) })) }] : []),
+                ...(onQuote ? [{ label: t('Quote'), onSelect: () => onQuote(quoteRequest({ text: blockquote(written) })) }] : []),
                 ...(onEdit ? [{ label: t('Edit and resend'), onSelect: onEdit }] : [])
               ]}
             />
@@ -1850,7 +1852,11 @@ export function Transcript({
   const stable = useMemo(
     () => ({
       jump: (quote: string) => {
-        const target = latest.current.state.items.find(i => i.kind === 'assistant' && sameQuotedText(withoutBoardLines(i.text), withoutBoardLines(quote)))
+        const replies = latest.current.state.items.filter(i => i.kind === 'assistant')
+        // The whole reply, else the one a selected passage came from.
+        const target =
+          replies.find(i => sameQuotedText(withoutBoardLines(i.text), withoutBoardLines(quote))) ??
+          replies.find(i => holdsPassage(withoutBoardLines(i.text), withoutBoardLines(quote)))
         if (!target) return undefined
         return () => {
           // As a pin's jump does: the window it opens isn't given back as the reader at the bottom's.

@@ -261,8 +261,29 @@ export function parseQuotedMessage(content: string, author: string): { quotes: R
 
 /** The composer's quotes with `quote` added: a passage or message already there isn't added twice. */
 export function addingQuote(quotes: readonly ReplyReference[], quote: ReplyReference): ReplyReference[] {
-  if (quotes.some(q => q.text === quote.text && q.source === quote.source)) return [...quotes]
-  return [...quotes, quote]
+  const index = quotes.findIndex(q => q.text === quote.text && q.source === quote.source)
+  if (index < 0) return [...quotes, quote]
+  // Quoted again: one chip, keeping both comments.
+  const here = quotes[index].comment?.trim() ?? ''
+  const incoming = quote.comment?.trim() ?? ''
+  if (!incoming || incoming === here) return [...quotes]
+  const next = [...quotes]
+  next[index] = { ...quotes[index], comment: here ? `${quotes[index].comment}\n\n${quote.comment}` : quote.comment }
+  return next
+}
+
+/** Everything the user wrote in a sent message: each quote's comment, in order, then the message. What Copy takes. */
+export function ownWords(content: string): string {
+  const parts = parsePartsEnvelope(content)
+  if (parts) return [...parts.parts.map(p => p.comment), parts.message].filter(w => w.trim()).join('\n\n')
+  const envelope = parseReplyEnvelope(content)
+  return envelope ? envelope.message : content
+}
+
+/** Whether `reply` holds `passage`, whitespace folded: a selection spans lines as drawn (issue 1672). */
+export function holdsPassage(reply: string, passage: string): boolean {
+  const wanted = passage.replace(/\s+/g, ' ').trim()
+  return wanted !== '' && reply.replace(/\s+/g, ' ').includes(wanted)
 }
 
 /**
