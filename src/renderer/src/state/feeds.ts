@@ -214,6 +214,29 @@ export interface ReportRow {
 /** One store's answer in the feeds poll: its feeds, feeds not served there, or why it failed. */
 export type FeedsRead = { feeds: FeedSummary[]; listener: FeedListener } | { unserved: true } | { error: string }
 
+/** What `useFeeds` answers (components/Feeds.tsx). Here, where the node typecheck can read the signature. */
+export interface FeedsHandle {
+  /** Whether any store in reach keeps feeds: this dashboard's plugin or another combined one's reports `feeds`. */
+  offered: boolean
+  rows: FeedRow[]
+  listeners: Record<string, FeedListener>
+  /** Every store has answered once. */
+  loaded: boolean
+  loading: boolean
+  /** Set when no store could be read. */
+  failure: string | null
+  /** All unread: every feed's but a muted one's. */
+  unread: number
+  reload: () => void
+  replace: (store: FeedStore, feed: FeedSummary) => void
+  remove: (store: FeedStore, id: string) => void
+  /** Every store read, this dashboard's first: where New Feed can keep one. */
+  stores: FeedStore[]
+}
+
+/** The signature of `useFeeds` in components/Feeds.tsx; a test types its call against the hook through it (issue 1832). */
+export type UseFeeds = (connected: boolean, own: readonly FeedStore[], ownServed: boolean | null, farHosts: readonly string[]) => FeedsHandle
+
 /**
  * How many minute ticks the feeds poll leaves a store alone after `failures` failed or unserved reads in a row: 1, 3,
  * 7, 15, then 31 (about half an hour), so a store that's down isn't read every minute for good.

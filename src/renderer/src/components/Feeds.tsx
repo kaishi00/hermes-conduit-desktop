@@ -48,7 +48,9 @@ import {
   type FeedSeverity,
   type FeedStore,
   type FeedSummary,
+  type FeedsHandle,
   type FeedsRead,
+  type UseFeeds,
   type ReportRow,
   type ReportsAnswer
 } from '../state/feeds'
@@ -82,24 +84,7 @@ const days = (count: number) => new Intl.NumberFormat(locale(), { style: 'unit',
 
 // --- The feeds of every store -----------------------------------------------------------
 
-export interface FeedsHandle {
-  /** Whether any store in reach keeps feeds: this dashboard's plugin or another combined one's reports `feeds`. */
-  offered: boolean
-  rows: FeedRow[]
-  listeners: Record<string, FeedListener>
-  /** Every store has answered once. */
-  loaded: boolean
-  loading: boolean
-  /** Set when no store could be read. */
-  failure: string | null
-  /** All unread: every feed's but a muted one's. */
-  unread: number
-  reload: () => void
-  replace: (store: FeedStore, feed: FeedSummary) => void
-  remove: (store: FeedStore, id: string) => void
-  /** Every store read, this dashboard's first: where New Feed can keep one. */
-  stores: FeedStore[]
-}
+export type { FeedsHandle } from '../state/feeds'
 
 type Read = FeedsRead
 
@@ -107,7 +92,7 @@ type Read = FeedsRead
  * Reads every store's feeds, again each minute and after a change, for the
  * rail's badge and the Inbox. A store that can't be read keeps its rows.
  */
-export function useFeeds(connected: boolean, own: readonly FeedStore[], ownServed: boolean | null, farHosts: readonly string[]): FeedsHandle {
+export const useFeeds: UseFeeds = (connected, own, ownServed, farHosts) => {
   const [reads, setReads] = useState<Record<string, Read>>({})
   const [farStores, setFarStores] = useState<FeedStore[]>([])
   const [loading, setLoading] = useState(false)

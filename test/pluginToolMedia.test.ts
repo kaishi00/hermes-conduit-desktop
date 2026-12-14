@@ -7,6 +7,7 @@ import { $contributions, type Contribution } from '../src/renderer/src/plugins/c
 import { $plugins, type PluginRecord } from '../src/renderer/src/plugins/pluginList'
 import { claimFor, effectiveCall, ownersFrom, producingCall, scannedItems, setToolOwnerReader, toolMediaClaims, TOOL_MEDIA_RENDERER_AREA, type ProducingCall } from '../src/renderer/src/plugins/toolMedia'
 import type { TranscriptItem } from '../src/renderer/src/state/transcript'
+import * as toolMediaNs from '../src/renderer/src/plugins/toolMedia'
 
 // Hermes Desktop's tool media renderers: a plugin draws the files its own package's tools made, nothing else.
 const user = (key: string, text: string): TranscriptItem => ({ kind: 'user', key, text })
@@ -194,5 +195,19 @@ describe('a reply’s file drawn by its plugin', () => {
     const mosaics = element.querySelectorAll('.reply-mosaic')
     expect(mosaics).toHaveLength(1)
     expect(mosaics[0]!.compareDocumentPosition(element.querySelector('[data-plugin-tool-media]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('looks each picture’s claim up once while the reply streams (issue 1832)', async () => {
+    const scan = vi.spyOn(toolMediaNs, 'producingCall')
+    const made = tool('t1', 'sound_fx_generate', '/out/b.png')
+    act(() => $contributions.set([renderer('sound:card', ['sound_fx_generate'], () => createElement('b', { className: 'spectrum' }, 'b'))]))
+    await show([made, reply('r1', '')], 'MEDIA:/out/a.png\nMEDIA:/out/b.png')
+    const first = scan.mock.calls.length
+    expect(first).toBeGreaterThan(0)
+    expect(element.querySelector('[data-plugin-tool-media="sound:card"] .spectrum')).not.toBeNull()
+    // A streaming frame renews the reply and hands a fresh paths array with the same pictures: the scan waits.
+    await show([made, reply('r1', 'One.')], 'MEDIA:/out/a.png\nMEDIA:/out/b.png\n\nOne.')
+    expect(scan.mock.calls.length).toBe(first)
+    scan.mockRestore()
   })
 })

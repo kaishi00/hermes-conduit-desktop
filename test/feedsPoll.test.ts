@@ -2,6 +2,7 @@
 import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderHook, settle } from './hookHarness'
+import type { FeedStore, UseFeeds } from '../src/renderer/src/state/feeds'
 
 // The Inbox feeds poll's wiring (issue 1813's review): a failing store sits out polls but not a Refresh, a hidden
 // window reads nothing until it's shown, and a read overtaken by a newer one counts for nothing.
@@ -15,12 +16,11 @@ vi.mock('../src/renderer/src/gateway', () => ({
 }))
 vi.mock('../src/renderer/src/components/LivePages', () => ({ farProfiles: async () => [] }))
 
-// A variable path keeps the node typecheck off the component's JSX.
+// A variable path keeps the node typecheck off the component's JSX. The cast is `useFeeds`' own
+// signature (state/feeds.ts), so a reordered or renamed parameter fails `pnpm typecheck` here (issue 1832).
 const feedsModule = '../src/renderer/src/components/Feeds'
-const { useFeeds } = (await import(/* @vite-ignore */ feedsModule)) as {
-  useFeeds: (connected: boolean, own: never, ownServed: boolean | null, farHosts: readonly string[]) => { rows: unknown[]; listeners: unknown; stores: unknown; reload: () => void }
-}
-const own = [{ host: null, profile: 'default' }] as never
+const { useFeeds } = (await import(/* @vite-ignore */ feedsModule)) as { useFeeds: UseFeeds }
+const own: readonly FeedStore[] = [{ host: null, profile: 'default' }]
 const failing = () => Promise.reject(Object.assign(new Error('down'), { status: 500 }))
 let hidden = false
 const FEED = 'f_0123456789ab'
