@@ -3,13 +3,13 @@
  * (plugins/toolMedia.ts). Every other file, and a renderer that throws or
  * draws nothing, keeps `fallback`, Conduit's own card or picture.
  */
-import { Component, createContext, Fragment, isValidElement, useContext, useMemo, useSyncExternalStore, type ReactNode } from 'react'
+import { Component, createContext, Fragment, isValidElement, useContext, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react'
 import { gateway } from '../gateway'
 import { readDataUrlPath } from '../state/gatewayPictures'
 import { mediaKind } from '../state/media'
 import { baseName } from '../state/text'
 import type { TranscriptItem } from '../state/transcript'
-import { $toolMediaClaims, $toolOwnersRead, claimFor, claimMatches, effectiveCall, mimeOf, noteUnownedTool, packageOf, producingCall, toolOwners, toolOwnersKnown, type ProducingCall, type ToolMediaClaim } from '../plugins/toolMedia'
+import { $toolMediaClaims, $toolOwnersRead, claimFor, claimMatches, effectiveCall, mimeOf, noteUnownedTool, packageOf, producingCall, scannedItems, toolOwners, toolOwnersKnown, type ProducingCall, type ToolMediaClaim } from '../plugins/toolMedia'
 
 /** The chat a reply sits in, kept current on the one object so a delta doesn't draw every reply again. */
 export interface MediaChat {
@@ -82,10 +82,14 @@ export interface ToolMediaScope {
 
 /**
  * The parts of a chat a media lookup reads, in the order its memo keys them: one place that names them, so a new part
- * reaches every lookup and its keys together (issue 1564's review).
+ * reaches every lookup and its keys together (issue 1564's review). The items are the ones the lookup scans, the same
+ * list while a reply streams, so the scan runs once per new message or finished tool, not per frame (issue 1818).
  */
-export function mediaChatParts(chat: MediaChat | null): [readonly TranscriptItem[] | undefined, string | undefined, string | null] {
-  return [chat?.items, chat?.profile, chat?.sessionId ?? null]
+export function useMediaChatParts(chat: MediaChat | null, key: string | null): [readonly TranscriptItem[] | null, string | undefined, string | null] {
+  const last = useRef<readonly TranscriptItem[] | null>(null)
+  const scanned = chat && key ? scannedItems(chat.items, key, last.current) : null
+  last.current = scanned
+  return [scanned, chat?.profile, chat?.sessionId ?? null]
 }
 
 /** What deciding a reply's files takes: the renderers, the chat and the reply. It draws again when either changes. */
@@ -99,7 +103,8 @@ export function useToolMediaScope(): ToolMediaScope {
 /** The claim and call that draw `path`, or null for the built-in card. */
 export function toolMediaFor({ claims, chat, key }: ToolMediaScope, path: string): { claim: ToolMediaClaim; call: ProducingCall; chat: MediaChat } | null {
   if (!claims.length || !chat || !key) return null
-  const found = producingCall(chat.items, key, path)
+  // `chat.items` is the scanned list (useMediaChatParts), cut at the reply.
+  const found = producingCall(chat.items, null, path)
   if (!found) return null
   const call = effectiveCall(found)
   if (!claims.some(claim => claim.tools.some(pattern => claimMatches(pattern, call.toolName)))) return null
@@ -114,8 +119,13 @@ export function toolMediaFor({ claims, chat, key }: ToolMediaScope, path: string
 export function PluginToolMedia({ path, fallback }: { path: string; fallback: ReactNode }) {
   const { claims, chat, key, owned } = useToolMediaScope()
   // The call behind the file is looked for once per reply and file, not on every draw of the same chat (a nit in #1564).
-  const [items, profile, sessionId] = mediaChatParts(chat)
-  const media = useMemo(() => toolMediaFor({ claims, chat: chat && { items: chat.items, profile, sessionId }, key, owned }, path), [claims, items, profile, sessionId, key, owned, path])
+  const [items, profile, sessionId] = useMediaChatParts(chat, key)
+  const media = useMemo(
+    () => toolMediaFor({ claims, chat: chat && items && { items, profile: chat.profile, sessionId }, key, owned }, path),
+    // `chat` itself is read only for what the parts name.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [claims, items, profile, sessionId, key, owned, path]
+  )
   // A renderer that threw tries again for another file or a new render.
   const tryKey = useMemo(() => ({}), [path, media?.claim.render])
   if (!media) return <>{fallback}</>

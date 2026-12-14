@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { settle } from './hookHarness'
 import { $contributions, type Contribution } from '../src/renderer/src/plugins/contributions'
 import { $plugins, type PluginRecord } from '../src/renderer/src/plugins/pluginList'
-import { claimFor, effectiveCall, ownersFrom, producingCall, setToolOwnerReader, toolMediaClaims, TOOL_MEDIA_RENDERER_AREA, type ProducingCall } from '../src/renderer/src/plugins/toolMedia'
+import { claimFor, effectiveCall, ownersFrom, producingCall, scannedItems, setToolOwnerReader, toolMediaClaims, TOOL_MEDIA_RENDERER_AREA, type ProducingCall } from '../src/renderer/src/plugins/toolMedia'
 import type { TranscriptItem } from '../src/renderer/src/state/transcript'
 
 // Hermes Desktop's tool media renderers: a plugin draws the files its own package's tools made, nothing else.
@@ -16,6 +16,21 @@ const renderer = (id: string, tools: unknown, render: unknown = () => null): Con
 const record = (id: string, packageName?: string): PluginRecord => ({ host: 'h', folder: id, file: { via: 'conduit' }, packageName, enabled: true, state: 'on', id, missing: [], notShown: [] })
 
 describe('the call that made a file', () => {
+  it('scans the same list while only the reply streams, and a new one once a tool finishes (issue 1818)', () => {
+    const u = user('u1', 'make rain')
+    const t = tool('t1', 'sound_fx_generate', '{"path":"/out/a.wav"}')
+    const first = scannedItems([u, t, reply('r1', 'MEDIA:')], 'r1', null)
+    expect(first).toEqual([u, t])
+    // Each streaming frame renews the reply item only: the same list comes back, so the memo doesn't scan again.
+    expect(scannedItems([u, t, reply('r1', 'MEDIA:/out/a.wav')], 'r1', first)).toBe(first)
+    const done = tool('t2', 'read_file', 'read /out/a.wav')
+    const later = scannedItems([u, t, done, reply('r1', 'MEDIA:/out/a.wav')], 'r1', first)
+    expect(later).not.toBe(first)
+    expect(later).toEqual([u, t, done])
+    expect(scannedItems([u, t], 'r9', first)).toBeNull()
+    expect(producingCall(later!, null, '/out/a.wav')?.toolName).toBe('sound_fx_generate')
+  })
+
   it('is the earliest successful call whose result names the whole path, up to the reply', () => {
     const items = [
       tool('t1', 'terminal', 'ls: /out/a.wav.bak'),

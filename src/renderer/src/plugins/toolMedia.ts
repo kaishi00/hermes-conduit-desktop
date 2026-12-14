@@ -134,12 +134,25 @@ export function effectiveCall(call: ProducingCall): ProducingCall {
 }
 
 /**
+ * The items `producingCall` reads for the reply `upTo`: the user and tool items up to it. `before` comes back while
+ * they're the same items, so a memo keyed on the list scans again for a new message or a finished tool, not for each
+ * streaming frame, which renews only the reply (issue 1818). Null when `upTo` isn't in the chat.
+ */
+export function scannedItems(items: readonly TranscriptItem[], upTo: string, before?: readonly TranscriptItem[] | null): readonly TranscriptItem[] | null {
+  const end = items.findIndex(item => item.key === upTo)
+  if (end < 0) return null
+  const next = items.slice(0, end + 1).filter(item => item.kind === 'user' || item.kind === 'tool')
+  return before && before.length === next.length && before.every((item, i) => item === next[i]) ? before : next
+}
+
+/**
  * The call whose result produced `path`, read from the chat up to the item `upTo`. The earliest mention wins, since a
  * file is made once and later calls only name it; a path the user named first has no producer, and a failed call
  * produced nothing.
  */
-export function producingCall(items: readonly TranscriptItem[], upTo: string, path: string): ProducingCall | null {
-  const end = items.findIndex(item => item.key === upTo)
+export function producingCall(items: readonly TranscriptItem[], upTo: string | null, path: string): ProducingCall | null {
+  // Null reads them all: a list `scannedItems` already cut at the reply.
+  const end = upTo === null ? items.length - 1 : items.findIndex(item => item.key === upTo)
   if (end < 0) return null
   const bare = canonical(path, false)
   const windows = WINDOWS_PATH.test(bare)

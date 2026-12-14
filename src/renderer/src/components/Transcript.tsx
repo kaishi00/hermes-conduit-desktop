@@ -52,7 +52,7 @@ import { barOrder, pinFor, pinForPassage, pinnedWhole, refreshed, resolved } fro
 import { delivery, inbound, teammateName, teammateReplies } from '../state/teammateMessages'
 import { ask } from '../state/dialogs'
 import { Orb } from './Orb'
-import { MediaPlace, mediaChatParts, PluginToolMedia, ReplyItemKey, toolMediaFor, useToolMediaScope, type MediaChat } from './PluginToolMedia'
+import { MediaPlace, PluginToolMedia, ReplyItemKey, toolMediaFor, useMediaChatParts, useToolMediaScope, type MediaChat } from './PluginToolMedia'
 import { $toolMediaClaims } from '../plugins/toolMedia'
 import { DirectivePlace } from './PluginDirective'
 import { ReviewChangesWhenOpen } from './ReviewChanges'
@@ -711,9 +711,11 @@ const toolMediaClaimsNow = () => $toolMediaClaims.get()
 function ClaimedPictures({ paths }: { paths: { path: string; name: string }[] }) {
   const { claims, chat, key, owned } = useToolMediaScope()
   // Each picture's claim is looked for once per run and chat, not again on every draw of the same reply (a nit in #1564).
-  const [items, profile, sessionId] = mediaChatParts(chat)
+  const [items, profile, sessionId] = useMediaChatParts(chat, key)
   const claimed = useMemo(
-    () => paths.map(each => !!toolMediaFor({ claims, chat: chat && { items: chat.items, profile, sessionId }, key, owned }, each.path)),
+    () => paths.map(each => !!toolMediaFor({ claims, chat: chat && items && { items, profile: chat.profile, sessionId }, key, owned }, each.path)),
+    // `chat` itself is read only for what the parts name.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [claims, items, profile, sessionId, key, owned, paths]
   )
   if (!claimed.some(Boolean)) return <Mosaic paths={paths} />
