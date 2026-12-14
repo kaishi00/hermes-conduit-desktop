@@ -673,6 +673,25 @@ describe('a page that has loaded and not drawn yet', () => {
     expect(page.scripts.length).toBeLessThan(5)
   })
 
+  it('says a landed page whose controls are all in frames is that, once waited for, not to look again (desktop#1617 review)', async () => {
+    vi.useFakeTimers()
+    const page = fakePage()
+    page.run = async code => {
+      if (code.includes(SETTLE_PROBE)) return AT_REST
+      page.scripts.push('read')
+      return JSON.stringify({ success: true, elements: [], title: 'Triggers', drawn: true, note: IN_FRAMES })
+    }
+    const answer = landed(page, 'clicked link "Triggers"')
+    await vi.advanceTimersByTimeAsync(1500)
+    expect((await answer).note).toBe(`That opened another page: this is what is on it. ${IN_FRAMES}`)
+    // Not drawn by its own words (the frame has them): still given the wait, then told the same.
+    const framed = fakePage()
+    framed.run = async code => (code.includes(SETTLE_PROBE) ? AT_REST : JSON.stringify({ success: true, elements: [], title: '', drawn: false, note: IN_FRAMES }))
+    const late = landed(framed, 'went back')
+    await vi.advanceTimersByTimeAsync(6000)
+    expect((await late).note).toBe(IN_FRAMES)
+  })
+
   it('says it is still drawing when nothing came in time', async () => {
     vi.useFakeTimers()
     const answer = landed(slowPage(Infinity), 'went back')

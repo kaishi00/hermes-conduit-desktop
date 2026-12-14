@@ -137,8 +137,8 @@ export function withoutResetReceipts(state: TranscriptState): TranscriptState {
 
 /**
  * The output items `state` draws, each with the stored row it follows. A
- * live turn's message that knows its stored row (`rowId`, from the turn's
- * end) counts as that row: a note run right after a reply follows the reply,
+ * live turn's message that knows its stored row (`rowId`: a reply's from the
+ * turn's end, a message's from a reaction on it) counts as that row: a note run right after a reply follows the reply,
  * which is drawn under its live key until the chat is read again
  * (desktop#1758). One drawn after a message Hermes hadn't stored yet goes at
  * the end, never above that message once it's stored.

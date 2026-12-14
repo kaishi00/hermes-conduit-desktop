@@ -189,6 +189,14 @@ describe('what the page says a press lands on', () => {
     expect(run(null, '', false)).toBeNull()
   })
 
+  it('knows a page that takes a payment by a card field inside a component (desktop#1617 review)', () => {
+    document.body.innerHTML = '<pay-form></pay-form><button id="b">Continue</button>'
+    const outer = document.querySelector('pay-form')!.attachShadow({ mode: 'open' })
+    outer.innerHTML = '<card-field></card-field>'
+    outer.querySelector('card-field')!.attachShadow({ mode: 'open' }).innerHTML = '<input autocomplete="cc-number">'
+    expect(run($('#b'), '', false)).toMatchObject({ pays: true })
+  })
+
   it('knows a page that takes a payment by its card field or its payment frame, not by a frame with no size', () => {
     document.body.innerHTML = '<button id="b">Continue</button>'
     expect(run($('#b'), '', false)).toMatchObject({ pays: false })

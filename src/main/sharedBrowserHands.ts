@@ -1302,8 +1302,10 @@ export async function landed(page: HandsPage, acted: string, note = 'That opened
     if (!blank(result)) return withPointer(page, { ...result, acted, note: [note, result.note].filter(Boolean).join(' '), success: true })
     // A page of words or pictures with nothing to press (an article, a "thank you") is drawn all the same:
     // it is given a moment for controls to come, and then it is the page.
-    if (drawn === true && Date.now() >= began + WORDS_WAIT_MS) return withPointer(page, { ...result, acted, note: `${note} ${NOTHING_TO_PRESS}`, success: true })
-    if (Date.now() >= began + DRAW_WAIT_MS) return withPointer(page, { ...result, acted, note: STILL_DRAWING, success: true })
+    // Once waited for, a page whose controls are all in frames says so: calling elements again won't change that.
+    const framed = result.note === IN_FRAMES
+    if (drawn === true && Date.now() >= began + WORDS_WAIT_MS) return withPointer(page, { ...result, acted, note: `${note} ${framed ? IN_FRAMES : NOTHING_TO_PRESS}`, success: true })
+    if (Date.now() >= began + DRAW_WAIT_MS) return withPointer(page, { ...result, acted, note: framed ? IN_FRAMES : STILL_DRAWING, success: true })
     await sleep(250)
   }
 }
