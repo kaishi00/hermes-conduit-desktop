@@ -341,7 +341,8 @@ function QuoteMarks({ marks, scroller, inner, rows, onEdit }: { marks: QuoteMark
         const range = mark.passage ? passageRange(row, mark.text) : null
         if (mark.passage && !range) continue
         if (range) ranges.push(range)
-        const at = range ? range.getClientRects()[0] : row.getBoundingClientRect()
+        // A row inside a closed <details> is drawn but has no box: no mark.
+        const at = range ? range.getClientRects()[0] : row.getClientRects()[0]
         if (!at) continue
         next.push({ n: mark.n, x: (at.left - box.left) / zoom, y: (at.top - box.top) / zoom })
       }
