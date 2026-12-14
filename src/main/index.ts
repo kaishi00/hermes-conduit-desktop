@@ -2361,6 +2361,8 @@ function railSectionLabel(section: RailSection): string {
       return t('Inbox')
     case 'pages':
       return t('Live Pages')
+    case 'code':
+      return t('Code')
     case 'studio':
       return t('Studio')
     default:
@@ -2397,7 +2399,7 @@ function macMenu(): Menu {
   }
   const go = currentRailSections.slice(0, DEFAULT_RAIL_SECTIONS.length).map((section, i) => ({
     label: railSectionLabel(section),
-    accelerator: `Cmd+${i + 1}`,
+    accelerator: i < 9 ? `Cmd+${i + 1}` : undefined,
     click: command(`go-${i + 1}` as MenuAction)
   }))
   const template: MenuItemConstructorOptions[] = [
