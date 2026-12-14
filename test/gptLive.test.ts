@@ -16,7 +16,10 @@ import {
   requestWords,
   sessionAnswer,
   turnPrompt,
-  NO_REPLY
+  NO_REPLY,
+  START_AFTER_CONNECT_MS,
+  startDeadlineAfterConnect,
+  startDeadlinePassed
 } from '../src/renderer/src/state/gptLive'
 import { lastFailureOf, lastReplyOf } from '../src/renderer/src/state/transcriptReads'
 import type { TranscriptItem } from '../src/renderer/src/state/transcript'
@@ -219,5 +222,21 @@ describe('a request Hermes refused (hermes-conduit issue 4376)', () => {
     expect(turnPrompt('Booked for eight.', failure)).toContain('Booked for eight.')
     // A failure before the latest request isn't this request's.
     expect(lastFailureOf([...items, { kind: 'user', key: 'u2', text: 'Again' } as TranscriptItem])).toBeNull()
+  })
+})
+
+describe('the start watchdog (issue 4487)', () => {
+  it('gives a connection that came up late its time to start', () => {
+    // Answered at 0, connected at 11.6 s: the 15 s deadline moves to 21.6 s.
+    expect(startDeadlineAfterConnect(15_000, 11_600)).toBe(11_600 + START_AFTER_CONNECT_MS)
+    // Connected early: the first deadline stands.
+    expect(startDeadlineAfterConnect(15_000, 1_000)).toBe(15_000)
+  })
+
+  it('waits once more for a connection still negotiating, then names what never came', () => {
+    expect(startDeadlinePassed(false, false)).toBe('wait longer')
+    expect(startDeadlinePassed(false, true)).toBe('no connection')
+    expect(startDeadlinePassed(true, false)).toBe('not started')
+    expect(startDeadlinePassed(true, true)).toBe('not started')
   })
 })
