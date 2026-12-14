@@ -4,7 +4,10 @@ import { actInPageCore } from '../src/vendor/hermes-preview-act/act-in-page'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { userDid } from '../src/main/sharedBrowserBot'
 import {
+  ENGINE_EMPTY,
   ENGINE_READS,
+  IN_FRAMES,
+  NOTHING_HERE,
   HOVER_NO_CHANGE,
   INVENTORY_MAX,
   LIST_FULL,
@@ -137,6 +140,54 @@ describe('the engine in a page', () => {
       ['inp-email', 'eric@example.com']
     ])
     expect(password).toBeTruthy()
+  })
+
+  it('lists and finds controls inside a page’s open shadow roots, nested ones too (desktop#1617)', () => {
+    document.body.innerHTML = '<a href="/home">Home</a><app-shell></app-shell>'
+    const shell = document.querySelector('app-shell')!.attachShadow({ mode: 'open' })
+    shell.innerHTML = '<div role="dialog"><button aria-label="OK">OK</button></div><app-card></app-card>'
+    const card = shell.querySelector('app-card')!.attachShadow({ mode: 'open' })
+    card.innerHTML = '<input placeholder="Trigger name"><input type="password" value="hunter2">'
+    const run = engine()
+    const holder = {}
+    const result = run(document, holder, { kind: 'elements' })
+    expect(result.elements?.map(element => element.ref)).toEqual(['lnk-home', 'btn-ok', 'inp-trigger-name', 'inp-password'])
+    expect(JSON.stringify(result)).not.toContain('hunter2')
+    // A ref inside a component is found again, and the page still counts it as on the page.
+    expect(run(document, holder, { kind: 'locate', ref: 'btn-ok' }).success).toBe(true)
+    expect(run(document, holder, { kind: 'elements' }).delta?.removed ?? []).toEqual([])
+    // Hidden from screen readers above the component's edge is hidden inside it.
+    document.querySelector('app-shell')!.setAttribute('aria-hidden', 'true')
+    expect(run(document, holder, { kind: 'elements' }).delta?.removed).toEqual(['btn-ok', 'inp-trigger-name', 'inp-password'])
+  })
+
+  it('takes a control in a shadow root as visible when what is under its middle is inside it, and buried when it is not', () => {
+    document.body.innerHTML = '<app-shell></app-shell><div id="scrim"></div>'
+    const shell = document.querySelector('app-shell')!.attachShadow({ mode: 'open' })
+    shell.innerHTML = '<button><span>OK</span></button>'
+    const label = shell.querySelector('span')!
+    let topmost: Element = document.querySelector('app-shell')!
+    ;(document as unknown as { elementFromPoint: unknown }).elementFromPoint = () => topmost
+    ;(shell as unknown as { elementFromPoint: unknown }).elementFromPoint = () => label
+    expect(engine()(document, {}, { kind: 'elements' }).elements?.map(element => element.ref)).toEqual(['btn-ok'])
+    // A scrim over the page has the point, not the component.
+    topmost = document.getElementById('scrim')!
+    expect(engine()(document, {}, { kind: 'elements' }).elements).toEqual([])
+  })
+
+  it('says a loaded page with nothing to use has nothing, or that it is in frames, never that it may still be loading (desktop#1617)', () => {
+    expect(actInPageCore.toString()).toContain(ENGINE_EMPTY)
+    document.body.innerHTML = '<p>Just words</p>'
+    expect(engine()(document, {}, { kind: 'elements' }).note).toBe(NOTHING_HERE)
+    document.body.innerHTML = '<p>A notice</p><iframe></iframe>'
+    at(document.querySelector('iframe')!, { left: 0, top: 0, width: 800, height: 500 })
+    expect(engine()(document, {}, { kind: 'elements' }).note).toBe(IN_FRAMES)
+    Object.defineProperty(document, 'readyState', { value: 'interactive', configurable: true })
+    try {
+      expect(engine()(document, {}, { kind: 'elements' }).note).toBe(ENGINE_EMPTY)
+    } finally {
+      delete (document as unknown as { readyState?: string }).readyState
+    }
   })
 
   it('keeps a ref for what has scrolled out above the window, and drops what is placed off the page', () => {
