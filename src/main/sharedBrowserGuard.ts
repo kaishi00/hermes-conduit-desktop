@@ -108,7 +108,17 @@ export const PRESS_PROBE = `function (el, key, typing) {
     };
     var BUTTONS = 'button, input[type="submit"], input[type="button"], input[type="image"], input[type="reset"], [role="button"], [role="menuitem"], [role="option"], [role="tab"], summary';
     var LINKS = 'a[href], [role="link"]';
-    var pressed = el.closest ? (el.closest(BUTTONS) || el.closest(LINKS)) : null;
+    // Up past a component's edge too: a control inside a shadow root may sit in a button or link around it.
+    var closestOf = function (node, selector) {
+      for (var n = node; n; ) {
+        var hit = n.closest ? n.closest(selector) : null;
+        if (hit) { return hit; }
+        var root = n.getRootNode ? n.getRootNode() : null;
+        n = root && root.host ? root.host : null;
+      }
+      return null;
+    };
+    var pressed = el.closest ? (closestOf(el, BUTTONS) || closestOf(el, LINKS)) : null;
     var isField = function (node) {
       if (!node || !node.tagName) { return false; }
       if (node.isContentEditable === true) { return true; }
