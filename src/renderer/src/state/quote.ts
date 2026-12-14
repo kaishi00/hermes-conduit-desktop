@@ -259,12 +259,12 @@ export function parseQuotedMessage(content: string, author: string): { quotes: R
   return envelope ? { quotes: [{ author, text: envelope.quote }], message: envelope.message } : null
 }
 
-/** The composer's quotes with `quote` added: a passage or message already there isn't added twice. */
 /** Where `quote` already waits in `quotes`, or -1. A quote given back by /undo has no row: it's the same as one quoted again from its reply. */
 export function quoteIndex(quotes: readonly ReplyReference[], quote: ReplyReference): number {
   return quotes.findIndex(q => q.text === quote.text && (q.source === quote.source || !q.source || !quote.source))
 }
 
+/** The composer's quotes with `quote` added: a passage or message already there isn't added twice. Quoted again, it keeps both comments. */
 export function addingQuote(quotes: readonly ReplyReference[], quote: ReplyReference): ReplyReference[] {
   const index = quoteIndex(quotes, quote)
   if (index < 0) return [...quotes, quote]

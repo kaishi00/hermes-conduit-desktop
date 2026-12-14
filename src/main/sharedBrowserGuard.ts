@@ -133,6 +133,11 @@ export const PRESS_PROBE = `function (el, key, typing) {
     // A form around a component counts for a control inside it, and a form's fields inside its components count
     // for the form: the hands reach controls in open shadow roots (desktop#1617).
     var formOf = function (node) { return node ? (node.form || closestOf(node, 'form')) : null; };
+    // A form's own fields, a nested component's included, but never those of a form a component renders inside it:
+    // a sign-in widget's password doesn't make the chat box around it a sign-in.
+    var fieldsOf = function (form, selector) {
+      return within(form, selector).filter(function (node) { return node.form === form || formOf(node) === form; });
+    };
     var within = function (root, selector) {
       var scopes = [root];
       var found = [];
@@ -164,22 +169,22 @@ export const PRESS_PROBE = `function (el, key, typing) {
         if ((form.getAttribute('role') || '').toLowerCase() === 'search') { return false; }
         // A form that says it only asks for a page (a search, a filter) sends nothing in.
         if ((form.getAttribute('method') || '').toLowerCase() === 'get') { return false; }
-        if (within(form, 'input[type="password"]').length) { return false; }
+        if (fieldsOf(form, 'input[type="password"]').length) { return false; }
       }
       return true;
     };
     var formWrites = function (form) {
       if (!form) { return false; }
-      var parts = within(form, 'textarea, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]');
+      var parts = fieldsOf(form, 'textarea, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]');
       for (var i = 0; i < parts.length; i++) { if (written(parts[i])) { return true; } }
-      var lines = within(form, 'input');
+      var lines = fieldsOf(form, 'input');
       for (var j = 0; j < lines.length && j < 200; j++) { if (several(lines[j].value) && prose(lines[j])) { return true; } }
       return false;
     };
     // Words about to be typed first: 0 none, 1 a single word, 2 several.
     var typed = typing === true ? 2 : (typing === 1 || typing === 2 ? typing : 0);
     var submitOf = function (form) {
-      return form ? within(form, 'button:not([type]), button[type="submit"], input[type="submit"], input[type="image"]')[0] || null : null;
+      return form ? fieldsOf(form, 'button:not([type]), button[type="submit"], input[type="submit"], input[type="image"]')[0] || null : null;
     };
     var pays = (function () {
       if (/(^|[\\/_.-])(checkout|payments?|pay|billing|purchase|place-?order|order-?(review|confirm|confirmation|summary))([\\/_.-]|$)/i.test(view.location.pathname)) { return true; }

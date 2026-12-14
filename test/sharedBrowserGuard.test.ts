@@ -210,6 +210,19 @@ describe('what the page says a press lands on', () => {
     expect(run($('#go'), '', false)).toMatchObject({ submits: true, writes: true })
   })
 
+  it('takes a form whose password sits in a component as a sign-in, but not for a form a component renders inside it (#1784 review)', () => {
+    // A sign-in form built of components: its one-line box is not prose, so the press isn't a send.
+    document.body.innerHTML = '<form method="post"><input id="user" aria-label="Your note"><pass-field></pass-field><button id="go">Go</button></form>'
+    document.querySelector('pass-field')!.attachShadow({ mode: 'open' }).innerHTML = '<input type="password">'
+    ;($('#user') as HTMLInputElement).value = 'two words'
+    expect(run($('#go'), '', false)).toMatchObject({ submits: true, writes: false })
+    // A chat form around an account widget that renders its own sign-in form: the chat box is still prose.
+    document.body.innerHTML = '<form method="post"><input id="say" aria-label="Your note"><account-box></account-box><button id="go">Go</button></form>'
+    document.querySelector('account-box')!.attachShadow({ mode: 'open' }).innerHTML = '<form><input type="password"><button>Sign in</button></form>'
+    ;($('#say') as HTMLInputElement).value = 'see you at noon'
+    expect(run($('#go'), '', false)).toMatchObject({ submits: true, writes: true })
+  })
+
   it('knows a page that takes a payment by a card field inside a component (desktop#1617 review)', () => {
     document.body.innerHTML = '<pay-form></pay-form><button id="b">Continue</button>'
     const outer = document.querySelector('pay-form')!.attachShadow({ mode: 'open' })

@@ -12,6 +12,7 @@ import {
   sameQuotedText,
   PARTS_MARKER,
   addingQuote,
+  quoteIndex,
   holdsPassage,
   ownWords,
   parsePartsEnvelope,
@@ -184,6 +185,16 @@ describe('several quotes: copy, merge, jump (issue 1672)', () => {
     expect(addingQuote([{ author: 'H', text: 'q', source: 'row-3' }], { author: 'H', text: 'q' })).toHaveLength(1)
     expect(addingQuote([{ author: 'H', text: 'q', comment: 'Mine' }], { author: 'H', text: 'q', source: 'row-3', passage: true })).toEqual([{ author: 'H', text: 'q', comment: 'Mine', source: 'row-3', passage: true }])
     expect(addingQuote([{ author: 'H', text: 'q', source: 'row-3' }], { author: 'H', text: 'q', source: 'row-9' })).toHaveLength(2)
+  })
+
+  it('finds where a quote waits, as addingQuote merges it', () => {
+    const quotes = [{ author: 'H', text: 'a', source: 'row-1' }, { author: 'H', text: 'q' }]
+    const again = { author: 'H', text: 'q', source: 'row-3', passage: true as const }
+    expect(quoteIndex(quotes, again)).toBe(1)
+    expect(addingQuote(quotes, again)[1]).toEqual({ author: 'H', text: 'q', source: 'row-3', passage: true })
+    const fresh = { author: 'H', text: 'new', source: 'row-4' }
+    expect(quoteIndex(quotes, fresh)).toBe(-1)
+    expect(quoteIndex(addingQuote(quotes, fresh), fresh)).toBe(2)
   })
 
   it('finds a passage in the reply it came from, line breaks as drawn', () => {

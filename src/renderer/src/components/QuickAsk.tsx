@@ -1,7 +1,7 @@
 import { useDashboardProfiles } from '../state/useDashboardProfiles'
 import { glyphs, shortcutFor } from '../state/shortcuts'
 import { pressRecord } from '../state/recordKey'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ConnectionStatus } from '@shared/ipc'
 import { useChat } from '../state/useChat'
 import { useTranscript } from '../state/transcriptStore'
@@ -87,6 +87,11 @@ function QuickChat({ status, onNew }: { status: ConnectionStatus; onNew: () => v
   const transcript = useTranscript(transcriptStore)
   const requests = useRequests()
   const openRequests = requests.filter(r => r.sessionId && r.sessionId === chat.liveId)
+  // A review card here lists what its review changed (issue 1757); kept while the chat's ids stand.
+  const reviewChatIds = [chat.storedId, chat.liveId].filter((id): id is string => !!id)
+  const reviewChatKey = reviewChatIds.join('\n')
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const reviewChat = useMemo(() => ({ profile: place.profile || 'default', sessionIds: reviewChatIds }), [place.profile, reviewChatKey])
   const [shown, setShown] = useState(0)
   const running = useRef(false)
   /** The bot and project menu is open: Esc closes it alone, not the window. */
@@ -99,7 +104,9 @@ function QuickChat({ status, onNew }: { status: ConnectionStatus; onNew: () => v
   useEffect(() => {
     const mac = window.conduit.platform === 'darwin'
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !running.current && !pickerOpen.current) {
+      // A sheet over the chat (a review's file in the Folder's editor) keeps its Esc: the window stays.
+      const sheetOpen = !!document.querySelector('[role="dialog"][aria-modal="true"]')
+      if (event.key === 'Escape' && !running.current && !pickerOpen.current && !sheetOpen) {
         event.preventDefault()
         window.conduit.hideQuickAsk()
       } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'n') {
@@ -284,8 +291,7 @@ function QuickChat({ status, onNew }: { status: ConnectionStatus; onNew: () => v
         ) : null}
       </div>
       {started ? (
-        // A review card here lists what its review changed (issue 1757).
-        <ReviewChatContext.Provider value={{ profile: place.profile || 'default', sessionIds: [chat.storedId, chat.liveId].filter((id): id is string => !!id) }}>
+        <ReviewChatContext.Provider value={reviewChat}>
           <Transcript state={transcript} loading={loading} error={error} requests={openRequests} onQuote={setQuote} quoteDesk={quoteDesk} />
         </ReviewChatContext.Provider>
       ) : null}
