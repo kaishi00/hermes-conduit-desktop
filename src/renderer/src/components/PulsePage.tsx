@@ -4,7 +4,7 @@ import { locale, t } from '@shared/i18n'
 import {
   DOWN_REASONS,
   PULSE_WIDE_MIN,
-  RESTS,
+  restChoices,
   backReason,
   backText,
   inProgressText,
@@ -130,11 +130,14 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
   const [filter, setFilter] = useState<string | null>(null)
   // Add to Pulse (plugin 0.227.0): shown while the plugin takes it; the last one added, for its Undo.
   const [capabilities, setCapabilities] = useState<readonly string[] | null>(null)
-  useEffect(() =>
-    watchPulseCapabilities(
+  useEffect(() => {
+    setCapabilities(null)
+    if (!connected) return
+    return watchPulseCapabilities(
       () => askPluginStatus(() => gateway.http('GET', STATUS_PATH, undefined, 8_000)),
       caps => setCapabilities(caps)
-    ), [connected])
+    )
+  }, [connected])
   const [asking, setAsking] = useState(false)
   const [asked, setAsked] = useState<{ id: number; at: number } | null>(null)
   const takesAsks = availability === 'on' && !!capabilities?.includes(ASKS_CAPABILITY)
@@ -833,7 +836,7 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
               </>
             ) : (
               <>
-                {RESTS.map(rest => (
+                {restChoices(capabilities).map(rest => (
                   <button
                     key={rest}
                     role="menuitem"
@@ -855,7 +858,7 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
                       void act(card, () => pulse.dismiss(card.id, true))
                     }}
                   >
-                    {t("Don't bring it back")}
+                    {t('Skip')} · {t("Don't bring it back")}
                   </button>
                 ) : null}
               </>
