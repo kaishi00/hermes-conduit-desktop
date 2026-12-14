@@ -808,7 +808,8 @@ export function GptLiveCall({
         window.clearTimeout(dropTimer)
         if (peer.connectionState === 'connected' && !connected) {
           connected = true
-          // A connection that came up late still gets its time to start.
+          // A connection that came up late still gets its time to start. It can only connect once the answer is
+          // applied, when the watchdog is armed, so `deadline` is set: the check is belt and braces.
           if (deadline && !sessionUp.current) armStart(startDeadlineAfterConnect(deadline, Date.now()))
         }
         if (peer.connectionState === 'failed') dropped()

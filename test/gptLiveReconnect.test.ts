@@ -426,3 +426,53 @@ describe('a GPT-Live call that drops (issue 3874)', () => {
     act(() => root.unmount())
   })
 })
+
+describe("GPT-Live's start window (issue 4487)", () => {
+  const advance = (ms: number) =>
+    act(async () => {
+      await vi.advanceTimersByTimeAsync(ms)
+    })
+  const connect = (peer: Peer) =>
+    act(() => {
+      peer.connectionState = 'connected'
+      peer.onconnectionstatechange?.()
+    })
+
+  it('gives a connection that came up late its time to start', async () => {
+    vi.useFakeTimers()
+    const { host, root } = await startCall()
+    // As on 5G through Tailscale: WebRTC connects 11.6 s after the answer.
+    await advance(11_600)
+    connect(peers[0]!)
+    // Past the first 15 s deadline, inside the 10 s after the connection.
+    await advance(6_000)
+    expect(host.textContent).not.toContain("GPT-Live didn't start the conversation")
+    deliver(channels[0]!, { type: 'session.started' })
+    await advance(20_000)
+    expect(host.textContent).not.toContain("GPT-Live didn't start the conversation")
+    expect(bodies).toHaveLength(1)
+    act(() => root.unmount())
+  })
+
+  it('waits once more for a connection still negotiating, then fails', async () => {
+    vi.useFakeTimers()
+    const { host, root } = await startCall()
+    await advance(15_100)
+    expect(host.textContent).not.toContain("GPT-Live didn't start the conversation")
+    await advance(15_000)
+    expect(host.textContent).toContain("GPT-Live didn't start the conversation")
+    act(() => root.unmount())
+  })
+
+  it('keeps the first deadline for a connection that came up early', async () => {
+    vi.useFakeTimers()
+    const { host, root } = await startCall()
+    await advance(1_000)
+    connect(peers[0]!)
+    await advance(13_900)
+    expect(host.textContent).not.toContain("GPT-Live didn't start the conversation")
+    await advance(200)
+    expect(host.textContent).toContain("GPT-Live didn't start the conversation")
+    act(() => root.unmount())
+  })
+})
