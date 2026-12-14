@@ -3,7 +3,7 @@ import { useEnterSends } from '../state/returnKey'
 import { drawKeys } from '../state/drawKeys'
 import { chatScaleNow, keepPlaceOnScale, rescaledTop } from '../state/chatScale'
 import { flushSync } from 'react-dom'
-import { cronReportMediaTags, cronReportPreview, joinReplyPictures, mediaKind, splitReply, withoutBoardLines } from '../state/media'
+import { cronReportMediaTags, cronReportPreview, joinReplyPictures, livePageBlockKeys, mediaKind, splitReply, withoutBoardLines } from '../state/media'
 import { PagePreview, ReplyPage } from './PagePreview'
 import { baseName, namesHostFile, type Attachment } from '../state/text'
 import { displayName } from '../state/attachments'
@@ -770,6 +770,7 @@ export const Reply = memo(function Reply({
   // A plugin's directive card hears its chat and whether this reply still streams (PluginDirective).
   const chat = useContext(DirectivePlace)
   const place = useMemo(() => ({ sessionId: chat.sessionId, streaming }), [chat.sessionId, streaming])
+  const livePageKeys = livePageBlockKeys(blocks)
   return (
     <DirectivePlace.Provider value={place}>
       {blocks.map((block, i) =>
@@ -780,7 +781,10 @@ export const Reply = memo(function Reply({
         ) : block.kind === 'preview' ? (
           <PagePreview key={i} path={block.path} name={baseName(block.path)} fallback={<FileCard path={block.path} />} />
         ) : block.kind === 'livePage' ? (
-          <LivePageCard key={`${i}:${block.id}:${block.version ?? ''}`} page={block} />
+          // Keyed by the page, not its place: a block streaming in above it
+          // shifts its index, and a new key would mount it again, reading the
+          // page and reloading its frame mid-reply (issue 1814).
+          <LivePageCard key={livePageKeys[i]} page={block} />
         ) : block.kind === 'page' ? (
           <ReplyPage key={i} html={block.html} ready={block.complete || !streaming} />
         ) : block.kind === 'pictures' ? (

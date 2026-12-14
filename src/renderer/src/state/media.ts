@@ -474,3 +474,21 @@ export function joinReplyPictures(blocks: ReplyBlock[]): ReplyPart[] {
   }
   return parts
 }
+
+/**
+ * Each Live Page block's React key, by the page and its version and how many
+ * times the reply showed that page before, not by the block's place: a block
+ * streaming in above the card shifts its index, and a key from the index
+ * would mount the card again, reading the page and reloading its frame
+ * mid-reply (issue 1814). Other blocks get none.
+ */
+export function livePageBlockKeys(blocks: readonly ({ kind: string } & Partial<{ id: string; version: number | null }>)[]): (string | undefined)[] {
+  const seen = new Map<string, number>()
+  return blocks.map(block => {
+    if (block.kind !== 'livePage' || block.id === undefined) return undefined
+    const page = `${block.id}:${block.version ?? ''}`
+    const n = seen.get(page) ?? 0
+    seen.set(page, n + 1)
+    return `livePage:${page}:${n}`
+  })
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cronReportMediaTags, mediaKind, namingFiles, splitReply } from '../src/renderer/src/state/media'
+import { cronReportMediaTags, livePageBlockKeys, mediaKind, namingFiles, splitReply } from '../src/renderer/src/state/media'
 
 describe('splitReply', () => {
   it('leaves a reply without tags as one block', () => {
@@ -99,5 +99,23 @@ describe('a cron report’s media references (desktop#895)', () => {
 
   it('leaves words with an inline @image: mention alone', () => {
     expect(cronReportMediaTags('see @image:/tmp/a.png here')).toBe('see @image:/tmp/a.png here')
+  })
+})
+
+describe('livePageBlockKeys', () => {
+  it('keys a Live Page by the page, not its place, so a block above it keeps its card (issue 1814)', () => {
+    const page = { kind: 'livePage', id: 'lp-1', version: 2 } as const
+    const before = livePageBlockKeys([{ kind: 'markdown' }, page])
+    const after = livePageBlockKeys([{ kind: 'markdown' }, { kind: 'preview' }, { kind: 'markdown' }, page])
+    expect(before[1]).toBe(after[3])
+    expect(before[0]).toBeUndefined()
+  })
+  it('keeps the same page shown twice apart, and a new version is a new card', () => {
+    const keys = livePageBlockKeys([
+      { kind: 'livePage', id: 'lp-1', version: null },
+      { kind: 'livePage', id: 'lp-1', version: null },
+      { kind: 'livePage', id: 'lp-1', version: 3 }
+    ])
+    expect(new Set(keys).size).toBe(3)
   })
 })
