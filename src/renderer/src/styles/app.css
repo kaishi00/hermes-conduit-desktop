@@ -10706,6 +10706,19 @@ button.cap-row-text {
   letter-spacing: 0.04em;
   color: var(--text-2);
 }
+/* The way to the changes listed under the summary (issue 1757): the card hides the browser's marker,
+   so the row carries the phone's chevron, turned open as a step run's. */
+.review-chevron {
+  width: 14px;
+  height: 14px;
+  align-self: center;
+  margin-left: auto;
+  color: var(--text-3);
+  transition: transform 0.15s ease;
+}
+.review-card[open] > summary .review-chevron {
+  transform: rotate(90deg);
+}
 .review-card ul {
   margin: 6px 0 0;
   padding-left: 18px;

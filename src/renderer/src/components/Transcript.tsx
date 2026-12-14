@@ -1214,6 +1214,8 @@ const Item = memo(function Item({
           <summary>
             <span className="review-label">{t('SELF-IMPROVEMENT REVIEW')}</span>
             <span className="review-summary">{item.summary}</span>
+            {/* The changes are under this row: say so, as the phone's card does (issue 1757). */}
+            {item.details.length ? <Icon name="chevron" className="review-chevron" /> : null}
           </summary>
           {item.details.length ? (
             <ul>
