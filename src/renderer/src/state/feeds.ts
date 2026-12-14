@@ -215,11 +215,11 @@ export interface ReportRow {
 export type FeedsRead = { feeds: FeedSummary[]; listener: FeedListener } | { unserved: true } | { error: string }
 
 /**
- * How many minute ticks the feeds poll leaves a store alone after `failures` failed or unserved reads in a row: none
- * the first time, then 1, 3, 7 and 15, up to half an hour, so a store that's down isn't read every minute for good.
+ * How many minute ticks the feeds poll leaves a store alone after `failures` failed or unserved reads in a row: 1, 3,
+ * 7, 15, then 31 (about half an hour), so a store that's down isn't read every minute for good.
  * A Refresh or a change reads it at once (issue 1813).
  */
-export const feedsBackoffTicks = (failures: number): number => (failures <= 1 ? (failures === 1 ? 1 : 0) : Math.min(2 ** failures - 1, 31))
+export const feedsBackoffTicks = (failures: number): number => Math.min(2 ** Math.max(failures, 0) - 1, 31)
 
 const sameJson = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b)
 

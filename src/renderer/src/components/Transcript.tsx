@@ -712,11 +712,14 @@ function ClaimedPictures({ paths }: { paths: { path: string; name: string }[] })
   const { claims, chat, key, owned } = useToolMediaScope()
   // Each picture's claim is looked for once per run and chat, not again on every draw of the same reply (a nit in #1564).
   const [items, profile, sessionId] = useMediaChatParts(chat, key)
+  // Each streaming frame hands a new `paths` array for the same pictures: keyed by their paths, the scan waits for a
+  // real change (issue 1818's review).
+  const pathsKey = paths.map(each => each.path).join('\u0000')
   const claimed = useMemo(
     () => paths.map(each => !!toolMediaFor({ claims, chat: chat && items && { items, profile: chat.profile, sessionId }, key, owned }, each.path)),
     // `chat` itself is read only for what the parts name.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [claims, items, profile, sessionId, key, owned, paths]
+    [claims, items, profile, sessionId, key, owned, pathsKey]
   )
   if (!claimed.some(Boolean)) return <Mosaic paths={paths} />
   const runs: { claimed: boolean; paths: { path: string; name: string }[] }[] = []

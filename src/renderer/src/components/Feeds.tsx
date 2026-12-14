@@ -176,25 +176,26 @@ export function useFeeds(connected: boolean, own: readonly FeedStore[], ownServe
         [...ownStores, ...far].map(async (store): Promise<[string, Read | null]> => {
           const key = feedStoreKey(store)
           const sitting = failing.current.get(key)
-          if (poll && sitting && sitting.skip > 0) {
-            sitting.skip--
-            return [key, null]
-          }
-          let read: Read
+          if (poll && sitting && sitting.skip > 0) return [key, null]
           try {
-            read = parseFeeds(await http(store)('GET', feedsPath(store.profile))) ?? { error: t('Update the Conduit plugin') }
+            return [key, parseFeeds(await http(store)('GET', feedsPath(store.profile))) ?? { error: t('Update the Conduit plugin') }]
           } catch (error) {
-            read = code(error) === 404 ? { unserved: true } : { error: feedFailure(error) }
+            return [key, code(error) === 404 ? { unserved: true } : { error: feedFailure(error) }]
           }
-          if ('feeds' in read) failing.current.delete(key)
-          else {
-            const failures = (sitting?.failures ?? 0) + 1
-            failing.current.set(key, { failures, skip: feedsBackoffTicks(failures) })
-          }
-          return [key, read]
         })
       )
+      // A read overtaken by a newer one (a Refresh during a poll) counts for nothing, its backoff included.
       if (mine !== run.current) return
+      for (const [key, read] of answers) {
+        const sitting = failing.current.get(key)
+        if (read === null) {
+          if (sitting) sitting.skip--
+        } else if ('feeds' in read) failing.current.delete(key)
+        else {
+          const failures = (sitting?.failures ?? 0) + 1
+          failing.current.set(key, { failures, skip: feedsBackoffTicks(failures) })
+        }
+      }
       setFarStores(current => (sameFeedStores(current, far) ? current : far))
       setReads(current => polledReads(current, answers))
       setLoading(false)

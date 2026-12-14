@@ -83,7 +83,8 @@ export interface ToolMediaScope {
 /**
  * The parts of a chat a media lookup reads, in the order its memo keys them: one place that names them, so a new part
  * reaches every lookup and its keys together (issue 1564's review). The items are the ones the lookup scans, the same
- * list while a reply streams, so the scan runs once per new message or finished tool, not per frame (issue 1818).
+ * list while a reply streams, so the scan runs on the first draw after a new message or a finished tool, not on every
+ * frame (issue 1818).
  */
 export function useMediaChatParts(chat: MediaChat | null, key: string | null): [readonly TranscriptItem[] | null, string | undefined, string | null] {
   const last = useRef<readonly TranscriptItem[] | null>(null)
