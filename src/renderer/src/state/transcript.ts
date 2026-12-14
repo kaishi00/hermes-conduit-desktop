@@ -273,6 +273,8 @@ export interface ReviewItem {
   key: string
   summary: string
   details: string[]
+  /** Hermes' words after the review's prefix, which find what it changed (ReviewChanges, desktop issue 1757). */
+  body?: string
   at?: number
 }
 
@@ -453,7 +455,7 @@ const REVIEW_PREFIX = '💾 self-improvement review:'
  * `💾 Self-improvement review: Memory ➕ … · Skill ✏️ …`, each change a detail.
  * `unprefixed` takes a bare summary, as the live `review.summary` event sends.
  */
-export function reviewFromText(raw: string, unprefixed = false): { summary: string; details: string[] } | null {
+export function reviewFromText(raw: string, unprefixed = false): { summary: string; details: string[]; body: string } | null {
   const text = raw.trim()
   let body: string
   if (text.toLowerCase().startsWith(REVIEW_PREFIX)) body = text.slice(REVIEW_PREFIX.length).trim()
@@ -464,7 +466,7 @@ export function reviewFromText(raw: string, unprefixed = false): { summary: stri
     .split(' · ')
     .map(part => part.trim())
     .filter(part => ['➕', '✏️', '➖'].some(mark => part.includes(mark)))
-  if (!details.length) return { summary: body, details: [] }
+  if (!details.length) return { summary: body, details: [], body }
   const labels = new Set(
     details.flatMap(detail => {
       const lower = detail.toLowerCase()
@@ -477,7 +479,7 @@ export function reviewFromText(raw: string, unprefixed = false): { summary: stri
       : labels.size > 1
         ? t('Memory and skills updated')
         : t('Self-improvement updates saved')
-  return { summary, details }
+  return { summary, details, body }
 }
 
 export interface TranscriptState {
@@ -1054,7 +1056,7 @@ export function applyEvent(state: TranscriptState, event: { type: string; payloa
       if (!review) return state
       const details = Array.isArray(payload.details) ? payload.details.filter((d): d is string => typeof d === 'string' && !!d.trim()) : []
       const all = [...new Set([...review.details, ...details])]
-      return { ...state, items: [...seal(state.items), { kind: 'review', key: nextKey('rv'), summary: review.summary, details: all, at: Date.now() }] }
+      return { ...state, items: [...seal(state.items), { kind: 'review', key: nextKey('rv'), summary: review.summary, details: all, body: review.body, at: Date.now() }] }
     }
     case 'btw.complete':
     case 'background.complete': {

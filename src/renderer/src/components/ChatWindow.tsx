@@ -73,6 +73,7 @@ import { SharedBrowserPanel } from './SharedBrowser'
 import { browserHeaderButton, useBrowserOpens } from '../state/browserButton'
 import { BROWSER_COLUMN, askedDraft, browserBounds, shownBrowserWidth, useChatBrowser } from '../state/sharedBrowser'
 import { FileLinks } from './Markdown'
+import { ReviewChatContext } from './ReviewChanges'
 import { WorkLinks, type WorkLinkActions } from './WorkLinkCard'
 import { openWorkLink } from '../state/workLinks'
 import { readChatAhead } from '../state/readAhead'
@@ -445,6 +446,10 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
     notice: text => notice(text, 'info')
   })
   const openPath = fileLinks?.open ?? null
+  const reviewChatIds = [chatId, chat.storedId, chat.liveId].filter((id): id is string => !!id)
+  const reviewChatKey = reviewChatIds.join('\n')
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const reviewChat = useMemo(() => ({ profile: profile ?? 'default', sessionIds: reviewChatIds }), [profile, reviewChatKey])
   // An artifact's Show in Chat: its message, here.
   const showInChat = useRevealRow(transcriptStore, chatId, chat.storedId, key => requestAnimationFrame(() => revealMessage(pane.current, key)), seekRow)
   // Docked, the chat's call (components/ChatCall.tsx), running here on the chat's own dashboard.
@@ -887,6 +892,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
         )}
         <AskedQuestionBar rows={askedHere} onChanged={() => void waiting.refresh()} liveId={chat.liveId} />
         <FileLinks.Provider value={fileLinks}>
+          <ReviewChatContext.Provider value={reviewChat}>
           <WorkLinks.Provider value={workLinkActions}>
             <ConnectionActionsContext.Provider value={connectionActions}>
               <LiveTranscript
@@ -912,6 +918,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
               />
             </ConnectionActionsContext.Provider>
           </WorkLinks.Provider>
+          </ReviewChatContext.Provider>
         </FileLinks.Provider>
         {contextOpen ? (
           <ContextPanel

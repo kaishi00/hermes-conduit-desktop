@@ -382,12 +382,13 @@ describe('self-improvement reviews', () => {
     const { reviewFromText, fromHistory, applyEvent } = await import('../src/renderer/src/state/transcript')
     expect(reviewFromText('💾 Self-improvement review: Memory ➕ likes tea · Memory ✏️ lives in Paris')).toEqual({
       summary: 'Memory updated',
-      details: ['Memory ➕ likes tea', 'Memory ✏️ lives in Paris']
+      details: ['Memory ➕ likes tea', 'Memory ✏️ lives in Paris'],
+      body: 'Memory ➕ likes tea · Memory ✏️ lives in Paris'
     })
     expect(reviewFromText('💾 Self-improvement review: Memory ➕ a · Skill ➕ b')?.summary).toBe('Memory and skills updated')
-    expect(reviewFromText('💾 Self-improvement review: nothing new')).toEqual({ summary: 'nothing new', details: [] })
+    expect(reviewFromText('💾 Self-improvement review: nothing new')).toEqual({ summary: 'nothing new', details: [], body: 'nothing new' })
     expect(reviewFromText('hello')).toBeNull()
-    expect(reviewFromText('💾 Saved two facts', true)).toEqual({ summary: 'Saved two facts', details: [] })
+    expect(reviewFromText('💾 Saved two facts', true)).toEqual({ summary: 'Saved two facts', details: [], body: 'Saved two facts' })
     const items = fromHistory([
       { role: 'system', content: '💾 Self-improvement review: Skill ➕ deploy' },
       { role: 'system', content: 'other' }
