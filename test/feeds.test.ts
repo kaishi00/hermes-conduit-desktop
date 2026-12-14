@@ -3,6 +3,7 @@ import {
   feedAddress,
   feedCurl,
   feedRows,
+  feedsBackoffTicks,
   feedsPath,
   feedSections,
   feedsUnread,
@@ -10,6 +11,8 @@ import {
   matchingFeeds,
   maskedToken,
   mergedReports,
+  polledReads,
+  sameFeedStores,
   orderedFeeds,
   parseFeeds,
   parseReport,
@@ -340,5 +343,46 @@ describe('Feeds on another combined dashboard', () => {
     expect(takeNewChatAfterSwitch('https://nas.example', 1600)).toBeNull()
     newChatAfterSwitch('https://nas.example', { text: 'Late', sends: false }, 0)
     expect(takeNewChatAfterSwitch('https://nas.example', 10 * 60_000)).toBeNull()
+  })
+})
+
+describe('the feeds poll (issue 1813)', () => {
+  const listener = { enabled: false } as never
+  const feed = (unread: number) => ({ feeds: [{ id: 'f1', unread }], listener }) as never
+
+  it('hands back the same reads when every store answered the same', () => {
+    const current = { a: feed(1), b: { unserved: true as const } }
+    expect(polledReads(current, [['a', feed(1)], ['b', { unserved: true }]])).toBe(current)
+    expect(polledReads(current, [['a', null], ['b', null]])).toBe(current)
+  })
+
+  it('keeps an unchanged store and takes the changed one', () => {
+    const current = { a: feed(1), b: feed(2) }
+    const next = polledReads(current, [['a', feed(1)], ['b', feed(3)]])
+    expect(next).not.toBe(current)
+    expect(next.a).toBe(current.a)
+    expect(next.b).toEqual(feed(3))
+  })
+
+  it("keeps a failing store's last feeds, and the same failure once", () => {
+    const current = { a: feed(1) }
+    expect(polledReads(current, [['a', { error: 'down' }]])).toBe(current)
+    const failed = { a: { error: 'down' } }
+    expect(polledReads(failed, [['a', { error: 'down' }]])).toBe(failed)
+  })
+
+  it('drops a store no longer read', () => {
+    expect(polledReads({ a: feed(1), b: feed(2) }, [['a', feed(1)]])).toEqual({ a: feed(1) })
+  })
+
+  it('backs off a failing store up to half an hour', () => {
+    expect([0, 1, 2, 3, 4, 5, 9].map(feedsBackoffTicks)).toEqual([0, 1, 3, 7, 15, 31, 31])
+  })
+
+  it('names the same stores the same way', () => {
+    const a = { host: 'h', profile: 'p', label: 'H' }
+    expect(sameFeedStores([a], [{ ...a }])).toBe(true)
+    expect(sameFeedStores([a], [{ ...a, label: 'H · p' }])).toBe(false)
+    expect(sameFeedStores([], [a])).toBe(false)
   })
 })

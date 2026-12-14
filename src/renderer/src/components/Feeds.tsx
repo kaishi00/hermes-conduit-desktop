@@ -19,6 +19,7 @@ import {
   feedRowKey,
   feedRows,
   feedStoreKey,
+  feedsBackoffTicks,
   feedsPath,
   feedsUnread,
   folderNames,
@@ -34,8 +35,10 @@ import {
   parseListener,
   parseReports,
   plainPreview,
+  polledReads,
   reportLinkOpens,
   reportPrompt,
+  sameFeedStores,
   shownReports,
   storesToPage,
   type FeedBind,
@@ -45,6 +48,7 @@ import {
   type FeedSeverity,
   type FeedStore,
   type FeedSummary,
+  type FeedsRead,
   type ReportRow,
   type ReportsAnswer
 } from '../state/feeds'
@@ -97,7 +101,7 @@ export interface FeedsHandle {
   stores: FeedStore[]
 }
 
-type Read = { feeds: FeedSummary[]; listener: FeedListener } | { unserved: true } | { error: string }
+type Read = FeedsRead
 
 /**
  * Reads every store's feeds, again each minute and after a change, for the
@@ -109,6 +113,11 @@ export function useFeeds(connected: boolean, own: readonly FeedStore[], ownServe
   const [loading, setLoading] = useState(false)
   const [reloads, setReloads] = useState(0)
   const run = useRef(0)
+  // The next read is the minute's poll (not a Refresh or a change), and a poll came due while the window was hidden.
+  const polled = useRef(false)
+  const missed = useRef(false)
+  // Stores that keep failing: how many in a row, and how many polls they sit out (issue 1813).
+  const failing = useRef(new Map<string, { failures: number; skip: number }>())
   const ownStores = useMemo(() => (ownServed ? [...own] : []), [own, ownServed])
   const ownKey = ownStores.map(store => `${feedStoreKey(store)}\u0000${store.label ?? ''}`).join('\n')
   const farKey = farHosts.join('\n')
@@ -116,21 +125,44 @@ export function useFeeds(connected: boolean, own: readonly FeedStore[], ownServe
 
   useEffect(() => {
     if (!connected || !offered) return
-    const timer = window.setInterval(() => setReloads(count => count + 1), FEEDS_POLL_MS)
-    return () => window.clearInterval(timer)
+    // A hidden window reads nothing; it catches up once when it's shown, if a poll came due meanwhile (issue 1813).
+    const poll = () => {
+      polled.current = true
+      setReloads(count => count + 1)
+    }
+    const timer = window.setInterval(() => {
+      if (document.hidden) missed.current = true
+      else poll()
+    }, FEEDS_POLL_MS)
+    const onVisible = () => {
+      if (document.hidden || !missed.current) return
+      missed.current = false
+      poll()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
   }, [connected, offered])
 
   useEffect(() => {
     if (!connected || !offered) {
       // A read still out belongs to the connection gone: its answers land nowhere.
       run.current++
+      polled.current = false
+      missed.current = false
+      failing.current.clear()
       setReads({})
       setFarStores([])
       setLoading(false)
       return
     }
     const mine = ++run.current
-    setLoading(true)
+    const poll = polled.current
+    polled.current = false
+    // A poll reads in the background: Refresh stays as it was, and an unchanged poll draws nothing.
+    if (!poll) setLoading(true)
     void (async () => {
       const far: FeedStore[] = []
       for (const url of farKey ? farKey.split('\n') : []) {
@@ -138,26 +170,33 @@ export function useFeeds(connected: boolean, own: readonly FeedStore[], ownServe
         for (const profile of await farProfiles(url)) far.push({ host: url, profile, label: profile === 'default' ? name : `${name} · ${profile}` })
       }
       if (mine !== run.current) return
+      const keys = new Set([...ownStores, ...far].map(feedStoreKey))
+      for (const key of [...failing.current.keys()]) if (!keys.has(key)) failing.current.delete(key)
       const answers = await Promise.all(
-        [...ownStores, ...far].map(async (store): Promise<[string, Read]> => {
-          try {
-            const read = parseFeeds(await http(store)('GET', feedsPath(store.profile)))
-            return [feedStoreKey(store), read ?? { error: t('Update the Conduit plugin') }]
-          } catch (error) {
-            return [feedStoreKey(store), code(error) === 404 ? { unserved: true } : { error: feedFailure(error) }]
+        [...ownStores, ...far].map(async (store): Promise<[string, Read | null]> => {
+          const key = feedStoreKey(store)
+          const sitting = failing.current.get(key)
+          if (poll && sitting && sitting.skip > 0) {
+            sitting.skip--
+            return [key, null]
           }
+          let read: Read
+          try {
+            read = parseFeeds(await http(store)('GET', feedsPath(store.profile))) ?? { error: t('Update the Conduit plugin') }
+          } catch (error) {
+            read = code(error) === 404 ? { unserved: true } : { error: feedFailure(error) }
+          }
+          if ('feeds' in read) failing.current.delete(key)
+          else {
+            const failures = (sitting?.failures ?? 0) + 1
+            failing.current.set(key, { failures, skip: feedsBackoffTicks(failures) })
+          }
+          return [key, read]
         })
       )
       if (mine !== run.current) return
-      setFarStores(far)
-      setReads(current => {
-        const next: Record<string, Read> = {}
-        for (const [key, read] of answers) {
-          const last = current[key]
-          next[key] = 'error' in read && last && 'feeds' in last ? last : read
-        }
-        return next
-      })
+      setFarStores(current => (sameFeedStores(current, far) ? current : far))
+      setReads(current => polledReads(current, answers))
       setLoading(false)
     })()
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -211,6 +211,40 @@ export interface ReportRow {
   report: FeedReport
 }
 
+/** One store's answer in the feeds poll: its feeds, feeds not served there, or why it failed. */
+export type FeedsRead = { feeds: FeedSummary[]; listener: FeedListener } | { unserved: true } | { error: string }
+
+/**
+ * How many minute ticks the feeds poll leaves a store alone after `failures` failed or unserved reads in a row: none
+ * the first time, then 1, 3, 7 and 15, up to half an hour, so a store that's down isn't read every minute for good.
+ * A Refresh or a change reads it at once (issue 1813).
+ */
+export const feedsBackoffTicks = (failures: number): number => (failures <= 1 ? (failures === 1 ? 1 : 0) : Math.min(2 ** failures - 1, 31))
+
+const sameJson = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b)
+
+/**
+ * The reads after a poll. A store that answers the same keeps its read, one that fails keeps its last feeds, one not
+ * read this time (null) keeps what it had; and when nothing changed, `current` itself comes back, so an unchanged poll
+ * draws nothing (issue 1813).
+ */
+export function polledReads(current: Readonly<Record<string, FeedsRead>>, answers: readonly (readonly [string, FeedsRead | null])[]): Record<string, FeedsRead> {
+  const next: Record<string, FeedsRead> = {}
+  let changed = false
+  for (const [key, read] of answers) {
+    const last = current[key]
+    const kept = read === null ? last : last && (sameJson(last, read) || ('error' in read && 'feeds' in last)) ? last : read
+    if (kept === undefined) continue
+    next[key] = kept
+    if (kept !== last) changed = true
+  }
+  return changed || Object.keys(next).length !== Object.keys(current).length ? next : (current as Record<string, FeedsRead>)
+}
+
+/** `next`, or `current` when it names the same stores the same way, so a poll that found the same hosts draws nothing. */
+export const sameFeedStores = (current: readonly FeedStore[], next: readonly FeedStore[]): boolean =>
+  current.length === next.length && current.every((store, i) => sameJson(store, next[i]))
+
 export const feedStoreKey = (store: FeedStore) => `${store.host ?? ''}\u0000${store.profile.toLowerCase()}`
 export const feedRowKey = (store: FeedStore, id: string) => `${feedStoreKey(store)}\u0000${id}`
 
