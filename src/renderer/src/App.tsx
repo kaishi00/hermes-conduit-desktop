@@ -316,6 +316,7 @@ import { ReopenChatWindowsSetting } from './components/ReopenChatWindowsSetting'
 import { PcControlSetting } from './components/PcControlSetting'
 import { ThisComputerSetting } from './components/ThisComputerSetting'
 import { StudioSetting } from './components/StudioSetting'
+import { WorkbenchSetting } from './components/WorkbenchSetting'
 import { SharedBrowserSetting } from './components/SharedBrowserSetting'
 import { usePcControl, usePcControlState } from './state/pcControl'
 import { HideDockSetting } from './components/HideDockSetting'
@@ -334,7 +335,7 @@ import { acceleratorComboName, commandFor } from './plugins/commands'
 import { refreshKeptTheme } from './plugins/themes'
 import { $pluginSettingsRequest, openPluginSettings, pluginSettingsPages, pluginSettingsTarget, takePluginSettingsRequest } from './plugins/settingsPages'
 import { PluginSettingsPage } from './components/PluginSettingsPage'
-import { fallbackAfterUnpin, launchInstead, pinnedSections, readRailLayout, resolveInitialSection, setSectionPinned, writeRailLayout, type RailLayout, type RailSection } from './state/railSections'
+import { fallbackAfterUnpin, launchInstead, pinnedSections, readRailLayout, resolveInitialSection, setSectionPinned, visibleRailSections, writeRailLayout, type RailLayout, type RailSection } from './state/railSections'
 import { CallTranscriptSheet } from './components/CallTranscriptSheet'
 import { loadChatCalls, type CallTranscript, type ChatCall } from './state/voiceCalls'
 import { LANGUAGES, LANGUAGE_NAMES, t } from '@shared/i18n'
@@ -537,7 +538,7 @@ export function App() {
   )
 }
 
-type Section = 'bots' | 'room' | 'chats' | 'tasks' | 'pulse' | 'artifacts' | 'inbox' | 'pages' | 'needs' | 'settings' | 'plugin'
+type Section = 'bots' | 'room' | 'chats' | 'tasks' | 'pulse' | 'artifacts' | 'inbox' | 'pages' | 'needs' | 'code' | 'settings' | 'plugin'
 
 const REOPEN_SECTION = 'conduit.reopen-section'
 
@@ -804,9 +805,18 @@ function Shell({
   // Conduit Studio's mode (on unless turned off), and an ask to show its switch in Settings (Studio asked for while off)
   // starts on, as the setting does, so the rail doesn't drop Studio while the answer comes
   const [studioOn, setStudioOn] = useState(true)
-  const [studioRequest, setStudioRequest] = useState<number | null>(null)
+  /** Settings asked for on an opt-in's switch (Studio's, the Workbench's) while it is off: the switch's settings id. */
+  const [switchRequest, setSwitchRequest] = useState<{ id: string; n: number } | null>(null)
   useEffect(() => {
     void window.conduit.studioOn?.().then(setStudioOn, () => undefined)
+  }, [])
+  // The coding Workbench, with the rail's Code (Eric 2026-12-15: like Studio, something people can turn off); starts on,
+  // as the setting does.
+  const [workbenchOn, setWorkbenchOn] = useState(true)
+  useEffect(() => {
+    void window.conduit.workbenchOn?.().then(setWorkbenchOn, () => undefined)
+    // Turned in another window's Settings: this window's rail and Workbench follow at once.
+    return window.conduit.onWorkbenchChanged?.(setWorkbenchOn)
   }, [])
   // The Context panel's All usage: Settings opens on Usage.
   const [usageRequest, setUsageRequest] = useState<number | null>(null)
@@ -917,7 +927,7 @@ function Shell({
     else if (action === 'settings') setSection('settings')
     else if (action === 'studio-settings') {
       setSection('settings')
-      setStudioRequest(Date.now())
+      setSwitchRequest({ id: 'browser.studio', n: Date.now() })
     }
     else if (action === 'shortcuts') setShortcutsOpen(open => !open)
     else if (action === 'record') {
@@ -938,7 +948,7 @@ function Shell({
         hideList(false)
       }
     } else if (action === 'toggle-workbench') {
-      if (section === 'chats' && (chatFolder || benchShown) && !dockedRef.current) showBench(!benchShown)
+      if (workbenchOn && section === 'chats' && (chatFolder || benchShown) && !dockedRef.current) showBench(!benchShown)
     } else if (action === 'search') {
       // On Settings, Search finds a setting: Settings' own field, from any of its pages.
       if (section === 'settings') {
@@ -1113,8 +1123,8 @@ function Shell({
   const feeds = useFeeds(connected, pageStores, feedsServed.own, feedsServed.far)
   const inboxOffered = inbox.available || feeds.offered
   const visiblePinnedRail = useMemo(
-    () => pinnedRail.filter(s => (s === 'inbox' ? inboxOffered : s === 'pages' ? pagesAvailable : s === 'studio' ? studioOn : true)),
-    [pinnedRail, inboxOffered, pagesAvailable, studioOn]
+    () => visibleRailSections(pinnedRail, { inbox: inboxOffered, pages: pagesAvailable, studio: studioOn, workbench: workbenchOn }),
+    [pinnedRail, inboxOffered, pagesAvailable, studioOn, workbenchOn]
   )
   pinnedRailRef.current = visiblePinnedRail
   useEffect(() => {
@@ -1155,7 +1165,14 @@ function Shell({
   // meanwhile, its contents faded, rather than closing and bringing the chat list back for a moment (Eric, 2026-11-26).
   const lastBenchRoot = useRef<string | null>(null)
   const { root: benchRoot, waiting: benchWaiting } = benchPlace(chatFolder, loading, lastBenchRoot.current)
-  const benchShown = section === 'chats' && !!benchRoot && benchOpen && !dockedChat
+  const benchShown = workbenchOn && section === 'chats' && !!benchRoot && benchOpen && !dockedChat
+  // Code shares the drawer, but never the faded placeholder from a previous chat or a docked host.
+  const codeRoot = workbenchOn && section === 'code' && !dockedChat && !loading ? chat.cwd : null
+  // Turned off with Code open (or reopened on it), the window goes to Chats rather than an empty Code.
+  useEffect(() => {
+    if (!workbenchOn && section === 'code') setSection('chats')
+  }, [workbenchOn, section])
+  const workspaceRoot = codeRoot || (benchShown ? benchRoot : null)
   // Held through the open, even off the Chats screen, so coming back mid-open still finds the bench's place (benchHold).
   lastBenchRoot.current = benchHold(benchRoot, benchShown, loading, lastBenchRoot.current)
   const showBench = useCallback((open: boolean) => {
@@ -4002,7 +4019,7 @@ function Shell({
       ) : null}
       <CrashReportBanner />
       <div
-        className="body"
+        className={codeRoot ? 'body code-open' : 'body'}
         style={
           {
             ...(listWidth !== null ? { '--list-width': `${listWidth}px` } : {}),
@@ -4023,6 +4040,11 @@ function Shell({
           inboxAvailable={inboxOffered}
           pagesAvailable={pagesAvailable}
           studioOn={studioOn}
+          workbenchOn={workbenchOn}
+          onWorkbenchSettings={() => {
+            setSection('settings')
+            setSwitchRequest({ id: 'browser.workbench', n: Date.now() })
+          }}
           needsCount={needsCount}
           onSelect={selectRailSection}
           onSettings={() => setSection('settings')}
@@ -4073,8 +4095,8 @@ function Shell({
           }
         />
         {/* Chats stays mounted once shown, hidden while another section is open, so coming back doesn't rebuild every row and the open transcript. */}
-        {chatsShown ? (
-          <KeptPane away={section !== 'chats'} onShown={() => botSideScroll.opened()}>
+        {chatsShown || codeRoot ? (
+          <KeptPane away={section !== 'chats' && !codeRoot} onShown={() => botSideScroll.opened()}>
             {/* The side pane's Bots list opens at the spot it shares with a group chat page's, which may have moved it meanwhile (desktop#256). */}
             {/* Hidden, the list stays mounted, so its search and an open project are there when it comes back. */}
             <div className="list-keeper" ref={chatsListMotion.holder} hidden={!chatsListMotion.present} inert={chatsListMotion.leaving || undefined}>
@@ -4225,7 +4247,7 @@ function Shell({
                     : undefined
                 }
                 bench={
-                  (chatFolder || benchShown) && section === 'chats'
+                  workbenchOn && (chatFolder || benchShown) && section === 'chats'
                     ? {
                         label: benchShown ? t('Hide Workbench') : t('Show Workbench'),
                         title: `${benchShown ? t('Hide Workbench') : t('Show Workbench')} (${navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl+'}B)`,
@@ -4466,11 +4488,13 @@ function Shell({
             ) : null}
             {/* The Workbench and the side panels slide in and out (PanelMotion.tsx). */}
             <PanelPresence edge="end">
-              {benchShown && benchRoot ? (
+              {workspaceRoot ? (
                 <Workbench
-                  root={benchRoot}
+                  root={workspaceRoot}
+                  codeHost={codeRoot ? hostName(status.url ?? '') : undefined}
                   waiting={benchWaiting}
                   profile={selected.profile}
+                  host={status.url}
                   refreshKey={turnsDone}
                   reveal={shownReveal}
                   transcript={transcriptStore}
@@ -4592,7 +4616,15 @@ function Shell({
             />
           </div>
         ) : null}
-        {section === 'chats' ? null : section === 'bots' && newBot ? (
+        {section === 'code' ? (
+          codeRoot ? null : (
+            <main className="bench-empty" aria-label={t('Code')}>
+              <Icon name="terminal" />
+              <p className="meta">{loading ? t('Loading…') : t('Open a chat with a folder on this Hermes host to use the terminal.')}</p>
+              <button className="secondary" onClick={() => selectRailSection('chats')}>{t('Chats')}</button>
+            </main>
+          )
+        ) : section === 'chats' ? null : section === 'bots' && newBot ? (
           <NewBot
             bots={[...(roster.bots ?? []), ...roster.hidden]}
             protocol={roster.protocol}
@@ -4846,8 +4878,10 @@ function Shell({
             onAppearanceRequestTaken={() => setAppearanceRequest(null)}
             studioOn={studioOn}
             onStudioOn={setStudioOn}
-            studioRequest={studioRequest}
-            onStudioRequestTaken={() => setStudioRequest(null)}
+            workbenchOn={workbenchOn}
+            onWorkbenchOn={setWorkbenchOn}
+            switchRequest={switchRequest}
+            onSwitchRequestTaken={() => setSwitchRequest(null)}
             usageRequest={usageRequest}
             onUsageRequestTaken={() => setUsageRequest(null)}
             connectionRequest={connectionRequest}
@@ -5031,8 +5065,10 @@ function Settings({
   onAppearanceRequestTaken,
   studioOn,
   onStudioOn,
-  studioRequest,
-  onStudioRequestTaken,
+  workbenchOn,
+  onWorkbenchOn,
+  switchRequest,
+  onSwitchRequestTaken,
   usageRequest,
   onUsageRequestTaken,
   connectionRequest,
@@ -5076,8 +5112,10 @@ function Settings({
   onAppearanceRequestTaken: () => void
   studioOn: boolean
   onStudioOn: (on: boolean) => void
-  studioRequest: number | null
-  onStudioRequestTaken: () => void
+  workbenchOn: boolean
+  onWorkbenchOn: (on: boolean) => void
+  switchRequest: { id: string; n: number } | null
+  onSwitchRequestTaken: () => void
   /** The Context panel's All usage asked for Usage (hermes-conduit issue 3847). */
   usageRequest: number | null
   onUsageRequestTaken: () => void
@@ -5233,15 +5271,15 @@ function Settings({
     setPage('capabilities')
     onAppsRequestTaken()
   }, [appsRequest, onAppsRequestTaken])
-  // Studio asked for while it is off: Browser & this computer, on its switch.
+  // Studio or Code asked for while its switch is off: Browser & this computer, on that switch.
   useEffect(() => {
-    if (studioRequest === null) return
+    if (switchRequest === null) return
     setPluginPage(null)
-    opened.current = 'browser.studio'
+    opened.current = switchRequest.id
     setPage('browser')
-    setFound({ ids: ['browser.studio'], n: Date.now() })
-    onStudioRequestTaken()
-  }, [studioRequest, onStudioRequestTaken])
+    setFound({ ids: [switchRequest.id], n: Date.now() })
+    onSwitchRequestTaken()
+  }, [switchRequest, onSwitchRequestTaken])
   useEffect(() => {
     if (appearanceRequest === null) return
     setPluginPage(null)
@@ -5770,6 +5808,7 @@ function Settings({
           <PcControlSetting state={pcControlState} bots={bots} host={status.url ?? ''} />
           <ThisComputerSetting bots={bots} host={status.url ?? ''} />
           <StudioSetting on={studioOn} onChange={onStudioOn} />
+          <WorkbenchSetting on={workbenchOn} onChange={onWorkbenchOn} />
           <SharedBrowserSetting bots={bots} host={status.url ?? ''} />
         </SettingsSubpage>
       </>)

@@ -13,7 +13,8 @@ import {
   setupMessage,
   textTurn,
   toolResponse,
-  withoutScheduling
+  withoutScheduling,
+  ThinkingStall
 } from '../src/renderer/src/state/geminiLive'
 import { MAX_SCREEN_CARD_CHARACTERS, joinSpoken, recallAnswer, screenCard, withCard, type ScreenCard } from '../src/renderer/src/state/liveCall'
 import { ACKNOWLEDGEMENT, FIRST_PERSON, TOOL_RUN, briefing as gptBriefing } from '../src/renderer/src/state/gptLive'
@@ -257,5 +258,39 @@ describe('joinSpoken', () => {
     expect(joinSpoken('Let me', ' check')).toBe('Let me check')
     expect(joinSpoken('今日は', 'いい天気')).toBe('今日はいい天気')
     expect(joinSpoken('', 'Hi')).toBe('Hi')
+  })
+})
+
+describe('ThinkingStall', () => {
+  it('calls the second filler of a stretch with no function call a stall', () => {
+    const stall = new ThinkingStall()
+    stall.status(false)
+    expect(stall.turnComplete()).toBe(false)
+    expect(stall.turnComplete()).toBe(true)
+  })
+
+  it('starts each stretch over: fillers and calls do not carry across', () => {
+    const stall = new ThinkingStall()
+    stall.status(false)
+    stall.toolCalled()
+    expect(stall.turnComplete()).toBe(false)
+    expect(stall.turnComplete()).toBe(false)
+    stall.status(true)
+    stall.status(false)
+    expect(stall.turnComplete()).toBe(false)
+    expect(stall.turnComplete()).toBe(true)
+  })
+
+  it('counts nothing while idle, and reset() starts a new connection idle', () => {
+    const stall = new ThinkingStall()
+    expect(stall.turnComplete()).toBe(false)
+    expect(stall.turnComplete()).toBe(false)
+    stall.status(false)
+    expect(stall.turnComplete()).toBe(false)
+    stall.reset()
+    expect(stall.turnComplete()).toBe(false)
+    stall.status(false)
+    expect(stall.turnComplete()).toBe(false)
+    expect(stall.turnComplete()).toBe(true)
   })
 })

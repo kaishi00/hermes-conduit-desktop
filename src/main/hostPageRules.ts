@@ -136,15 +136,35 @@ export function namesThisComputer(url: string): boolean {
 export type BrowserKind = 'host' | 'web'
 
 /**
+ * Who a frame's request asks as, from the frame and its parents (nearest
+ * first): an about:blank, about:srcdoc or blob: frame takes the origin of
+ * the frame that made it, so it asks as the nearest one that names a page.
+ * A blank child of an external frame asks as that frame, never as the host
+ * page around it. Undefined when no frame in the chain names one.
+ */
+export function askingUrl(chain: readonly string[]): string | undefined {
+  return chain.find(url => !!url && !/^(about|blob):/.test(url))
+}
+
+/**
  * A host page's own request that names this computer (a fetch to
  * http://localhost:8000/api, an image from 127.0.0.1): it means the Hermes
  * host's, so an http one goes to that port's host page, through the
  * dashboard, and any other (a socket) is cancelled. Never this computer's.
+ * A page's own request for another Hermes' host page (a fetch or an image
+ * naming another key) is cancelled: each window's host is served to its own
+ * pages only. Where a whole page goes is browserGoes' call, so a mainFrame
+ * load is left to it.
  * Null for a request that names somewhere else.
  */
-export function hostPageRequest(url: string, from: string | undefined): { redirectURL: string } | { cancel: true } | null {
-  if (!namesThisComputer(url)) return null
+export function hostPageRequest(url: string, from: string | undefined, mainFrame = false): { redirectURL: string } | { cancel: true } | null {
   const here = from ? hostPageParts(from) : null
+  if (url.startsWith(`${HOST_PAGE_SCHEME}:`)) {
+    if (mainFrame) return null
+    const target = hostPageParts(url)
+    return target && here && target.key === here.key ? null : { cancel: true }
+  }
+  if (!namesThisComputer(url)) return null
   let parsed: URL
   try {
     parsed = new URL(url)

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { hostPageParts, hostPageUrl, localLink, readAddress, shownAddress } from '../src/shared/browserAddress'
-import { PageCookies, answerHeaders, bodiless, browserFrameStays, browserGoes, errorPage, hostPageRequest, namesThisComputer, pageHeaderPairs, pageStatus } from '../src/main/hostPageRules'
+import { PageCookies, answerHeaders, askingUrl, bodiless, browserFrameStays, browserGoes, errorPage, hostPageRequest, namesThisComputer, pageHeaderPairs, pageStatus } from '../src/main/hostPageRules'
 import { MAX_PAGES, readPages, writePages, type BenchPage } from '../src/renderer/src/state/workbench'
 import { addressFor, addressHere } from '../src/renderer/src/state/browserTabs'
 
@@ -152,6 +152,23 @@ describe('where a Browser tab goes', () => {
     expect(hostPageRequest('http://localhost:8000/', 'https://example.com/')).toEqual({ cancel: true })
     expect(hostPageRequest('https://example.com/', from)).toBeNull()
     expect(hostPageRequest(`${ORIGIN}/x`, from)).toBeNull()
+  })
+
+  it('asks a blank or blob frame’s request as the frame that made it, never past an external one', () => {
+    expect(askingUrl(['about:srcdoc', from])).toBe(from)
+    expect(askingUrl([`blob:${ORIGIN}/abc`, 'about:blank', from])).toBe(from)
+    expect(askingUrl(['about:blank', 'https://example.com/embed', from])).toBe('https://example.com/embed')
+    expect(hostPageRequest(`${ORIGIN}/api`, askingUrl(['about:srcdoc', from]))).toBeNull()
+    expect(hostPageRequest('http://localhost:8000/', askingUrl(['about:blank', 'https://example.com/embed', from]))).toEqual({ cancel: true })
+    expect(askingUrl(['about:blank'])).toBeUndefined()
+  })
+
+  it('cancels a host page’s request for another Hermes’ host page, and leaves a whole page to browserGoes', () => {
+    const other = 'conduit-host-page://5173.ffffffffffff/data.json'
+    expect(hostPageRequest(other, from)).toEqual({ cancel: true })
+    expect(hostPageRequest(other, undefined)).toEqual({ cancel: true })
+    expect(hostPageRequest(other, from, true)).toBeNull()
+    expect(hostPageRequest(`conduit-host-page://8000.${KEY}/api`, from)).toBeNull()
   })
 
   it('never takes a web page to a host page or this computer’s localhost', () => {

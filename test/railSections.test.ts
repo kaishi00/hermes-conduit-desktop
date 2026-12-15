@@ -16,6 +16,7 @@ import {
   serializeRailLayout,
   setSectionPinned,
   shownRailSections,
+  visibleRailSections,
   writeRailLayout
 } from '../src/renderer/src/state/railSections'
 
@@ -30,10 +31,10 @@ function memory() {
 }
 
 describe('railSections layout model', () => {
-  it('pins all seven sections in canonical order by default', () => {
+  it('pins all sections in canonical order by default', () => {
     const layout = parseRailLayout(undefined)
-    expect(pinnedSections(layout)).toEqual(['bots', 'chats', 'tasks', 'pulse', 'artifacts', 'inbox', 'needs', 'pages', 'studio'])
-    expect(RAIL_SECTIONS).toEqual(['bots', 'chats', 'tasks', 'pulse', 'artifacts', 'inbox', 'needs', 'pages', 'studio'])
+    expect(pinnedSections(layout)).toEqual(['bots', 'chats', 'tasks', 'pulse', 'artifacts', 'inbox', 'needs', 'pages', 'studio', 'code'])
+    expect(RAIL_SECTIONS).toEqual(['bots', 'chats', 'tasks', 'pulse', 'artifacts', 'inbox', 'needs', 'pages', 'studio', 'code'])
     expect(isDefaultRailLayout(layout)).toBe(true)
   })
 
@@ -43,24 +44,24 @@ describe('railSections layout model', () => {
 
     const start = parseRailLayout(undefined)
     const withoutPulse = setSectionPinned(start, 'pulse', false)
-    expect(pinnedSections(withoutPulse)).toEqual(['bots', 'chats', 'tasks', 'artifacts', 'inbox', 'needs', 'pages', 'studio'])
+    expect(pinnedSections(withoutPulse)).toEqual(['bots', 'chats', 'tasks', 'artifacts', 'inbox', 'needs', 'pages', 'studio', 'code'])
     expect(isDefaultRailLayout(withoutPulse)).toBe(false)
 
     const triedChats = setSectionPinned(withoutPulse, 'chats', false)
     expect(pinnedSections(triedChats)).toContain('chats')
 
     const corrupted = parseRailLayout(['-chats', '-bots', 'tasks'])
-    expect(pinnedSections(corrupted)).toEqual(['chats', 'tasks', 'pulse', 'artifacts', 'inbox', 'needs', 'pages', 'studio'])
+    expect(pinnedSections(corrupted)).toEqual(['chats', 'tasks', 'pulse', 'artifacts', 'inbox', 'needs', 'pages', 'studio', 'code'])
 
     const restored = setSectionPinned(withoutPulse, 'pulse', true)
-    expect(pinnedSections(restored)).toEqual(['bots', 'chats', 'tasks', 'pulse', 'artifacts', 'inbox', 'needs', 'pages', 'studio'])
+    expect(pinnedSections(restored)).toEqual(['bots', 'chats', 'tasks', 'pulse', 'artifacts', 'inbox', 'needs', 'pages', 'studio', 'code'])
     expect(isDefaultRailLayout(restored)).toBe(true)
   })
 
   it('forgives duplicates, non-strings and missing sections', () => {
     const layout = parseRailLayout(['tasks', '-bots', 'tasks', 'bots', 42, '', '-', null])
-    expect(layout.order).toEqual(['tasks', 'bots', 'chats', 'pulse', 'artifacts', 'inbox', 'needs', 'pages', 'studio'])
-    expect(pinnedSections(layout)).toEqual(['tasks', 'chats', 'pulse', 'artifacts', 'inbox', 'needs', 'pages', 'studio'])
+    expect(layout.order).toEqual(['tasks', 'bots', 'chats', 'pulse', 'artifacts', 'inbox', 'needs', 'pages', 'studio', 'code'])
+    expect(pinnedSections(layout)).toEqual(['tasks', 'chats', 'pulse', 'artifacts', 'inbox', 'needs', 'pages', 'studio', 'code'])
   })
 
   it('preserves unknown tokens from newer builds across edits and moves', () => {
@@ -77,37 +78,38 @@ describe('railSections layout model', () => {
       'inbox',
       'needs',
       'pages',
-      'studio'
+      'studio',
+      'code'
     ])
   })
 
   it('stands an unpinned section in at its stored slot only while active', () => {
     const layout = parseRailLayout(['bots', 'chats', '-tasks', '-pulse', 'artifacts', 'inbox', 'needs'])
-    expect(shownRailSections(layout, 'chats')).toEqual(['bots', 'chats', 'artifacts', 'inbox', 'needs', 'pages', 'studio'])
-    expect(shownRailSections(layout, 'pulse')).toEqual(['bots', 'chats', 'pulse', 'artifacts', 'inbox', 'needs', 'pages', 'studio'])
-    expect(shownRailSections(layout, null)).toEqual(['bots', 'chats', 'artifacts', 'inbox', 'needs', 'pages', 'studio'])
+    expect(shownRailSections(layout, 'chats')).toEqual(['bots', 'chats', 'artifacts', 'inbox', 'needs', 'pages', 'studio', 'code'])
+    expect(shownRailSections(layout, 'pulse')).toEqual(['bots', 'chats', 'pulse', 'artifacts', 'inbox', 'needs', 'pages', 'studio', 'code'])
+    expect(shownRailSections(layout, null)).toEqual(['bots', 'chats', 'artifacts', 'inbox', 'needs', 'pages', 'studio', 'code'])
   })
 
   it('nudges a section past the shown neighbor, over hidden ones, and stops at the ends', () => {
     const start = parseRailLayout(['bots', 'chats', '-tasks', 'pulse', 'artifacts', 'inbox', 'needs'])
     expect(nudgeRailSection(start, 'bots', -1, null)).toBe(start)
-    expect(nudgeRailSection(start, 'studio', 1, null)).toBe(start)
+    expect(nudgeRailSection(start, 'code', 1, null)).toBe(start)
     expect(nudgeRailSection(start, 'tasks', 1, null)).toBe(start)
     const down = nudgeRailSection(start, 'chats', 1, null)
-    expect(pinnedSections(down)).toEqual(['bots', 'pulse', 'chats', 'artifacts', 'inbox', 'needs', 'pages', 'studio'])
+    expect(pinnedSections(down)).toEqual(['bots', 'pulse', 'chats', 'artifacts', 'inbox', 'needs', 'pages', 'studio', 'code'])
     const up = nudgeRailSection(start, 'pulse', -1, null)
-    expect(pinnedSections(up)).toEqual(['bots', 'pulse', 'chats', 'artifacts', 'inbox', 'needs', 'pages', 'studio'])
+    expect(pinnedSections(up)).toEqual(['bots', 'pulse', 'chats', 'artifacts', 'inbox', 'needs', 'pages', 'studio', 'code'])
     // Tasks is on screen though unpinned: it is a neighbor like any other.
-    expect(shownRailSections(nudgeRailSection(start, 'pulse', -1, 'tasks'), 'tasks')).toEqual(['bots', 'chats', 'pulse', 'tasks', 'artifacts', 'inbox', 'needs', 'pages', 'studio'])
+    expect(shownRailSections(nudgeRailSection(start, 'pulse', -1, 'tasks'), 'tasks')).toEqual(['bots', 'chats', 'pulse', 'tasks', 'artifacts', 'inbox', 'needs', 'pages', 'studio', 'code'])
   })
 
   it('moves sections before and after targets and ignores no-ops', () => {
     const start = parseRailLayout(undefined)
     expect(moveRailSection(start, 'bots', 'bots', 'after')).toBe(start)
     const afterTasks = moveRailSection(start, 'bots', 'tasks', 'after')
-    expect(afterTasks.order).toEqual(['chats', 'tasks', 'bots', 'pulse', 'artifacts', 'inbox', 'needs', 'pages', 'studio'])
+    expect(afterTasks.order).toEqual(['chats', 'tasks', 'bots', 'pulse', 'artifacts', 'inbox', 'needs', 'pages', 'studio', 'code'])
     const beforeChats = moveRailSection(afterTasks, 'needs', 'chats', 'before')
-    expect(beforeChats.order).toEqual(['needs', 'chats', 'tasks', 'bots', 'pulse', 'artifacts', 'inbox', 'pages', 'studio'])
+    expect(beforeChats.order).toEqual(['needs', 'chats', 'tasks', 'bots', 'pulse', 'artifacts', 'inbox', 'pages', 'studio', 'code'])
   })
 
   it('falls back to the first pinned section on launch when the launch page is unpinned', () => {
@@ -139,10 +141,21 @@ describe('railSections layout model', () => {
     const custom = setSectionPinned(moveRailSection(parseRailLayout(undefined), 'chats', 'bots', 'before'), 'artifacts', false)
     writeRailLayout(custom, store)
     expect(store.map.has(RAIL_STORAGE_KEY)).toBe(true)
-    expect(serializeRailLayout(readRailLayout(store))).toEqual(['chats', 'bots', 'tasks', 'pulse', '-artifacts', 'inbox', 'needs', 'pages', 'studio'])
+    expect(serializeRailLayout(readRailLayout(store))).toEqual(['chats', 'bots', 'tasks', 'pulse', '-artifacts', 'inbox', 'needs', 'pages', 'studio', 'code'])
 
     writeRailLayout(resetRailLayout(), store)
     expect(store.map.has(RAIL_STORAGE_KEY)).toBe(false)
     expect(isDefaultRailLayout(readRailLayout(store))).toBe(true)
+  })
+})
+
+describe('the rail with a section turned off (Eric 2026-12-15)', () => {
+  const pinned = ['bots', 'chats', 'inbox', 'pages', 'studio', 'code'] as const
+  const on = { inbox: true, pages: true, studio: true, workbench: true }
+  it('draws Code only while the Workbench is on, as Studio while Studio is', () => {
+    expect(visibleRailSections(pinned, on)).toEqual([...pinned])
+    expect(visibleRailSections(pinned, { ...on, workbench: false })).toEqual(['bots', 'chats', 'inbox', 'pages', 'studio'])
+    expect(visibleRailSections(pinned, { ...on, studio: false, workbench: false })).toEqual(['bots', 'chats', 'inbox', 'pages'])
+    expect(visibleRailSections(pinned, { inbox: false, pages: false, studio: true, workbench: true })).toEqual(['bots', 'chats', 'studio', 'code'])
   })
 })
