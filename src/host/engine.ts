@@ -24,12 +24,14 @@ import { Films } from '../main/studio/films'
 import { actOn, NOT_HERE, type Act, type ActHooks } from '../main/studio/acts'
 import { localReach } from '../main/studio/reach'
 import { StudioServer } from '../main/studio/server'
-import { settleMove, takeArrivals } from '../main/studio/move'
+import { freeFolder, settleMove, takeArrivals } from '../main/studio/move'
 
 /** The engine as a computer to the plugin. */
 export const HOST_COMPUTER = { id: 'hermes-host', name: 'Hermes host' } as const
 /** The one Hermes the engine reaches, as its relay and mirror name it. */
 export const HOST_KEY = 'hermes-host'
+/** Passes in a row a film's folder must be missing before the engine lets the film go. */
+const GONE_PASSES = 3
 
 /** No browser here: a scene page renders on a computer. */
 export const hostRenderer: SceneRenderer = {
@@ -65,6 +67,8 @@ export class HostEngine {
   private hooks: ActHooks
   private timer: ReturnType<typeof setInterval> | null = null
   private movesTimer: ReturnType<typeof setInterval> | null = null
+  /** How many passes in a row each open film's folder has been missing. */
+  private goneMisses = new Map<string, number>()
 
   constructor(private deps: HostEngineDeps) {
     const { root, link } = deps
@@ -142,6 +146,35 @@ export class HostEngine {
     this.movesTimer.unref?.()
   }
 
+  /** Lets an open film whose folder went close, with no copy for the phone left behind. */
+  private letGo(p: { id: string; folder: string }): void {
+    this.goneMisses.delete(p.id)
+    this.films.forget(p.id)
+    void this.mirror.forget(p.id, join(p.folder, DATA_DIR)).catch(() => {})
+  }
+
+  /** The ready moves waiting in the engine's moves folder: which film each is for and the folder it asks for. */
+  private pendingArrivals(movesDir: string): { film: string; folder: string }[] {
+    let names: string[] = []
+    try {
+      names = readdirSync(movesDir)
+    } catch {
+      return []
+    }
+    const out: { film: string; folder: string }[] = []
+    for (const name of names) {
+      const dir = join(movesDir, name)
+      if (!existsSync(join(dir, 'ready.json')) || existsSync(join(dir, 'adopted.json')) || existsSync(join(dir, 'failed.json'))) continue
+      try {
+        const m = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8')) as { film?: unknown; folder?: unknown }
+        if (typeof m.film === 'string') out.push({ film: m.film, folder: typeof m.folder === 'string' && m.folder ? m.folder : 'Film' })
+      } catch {
+        // a move whose manifest can't be read is reported by takeArrivals
+      }
+    }
+    return out
+  }
+
   /**
    * A film that arrived whole opens as one of the engine's films, its record already fit for here (move.ts); one the
    * computer took has its copy for the phone dropped and its folder set aside, never deleted, so it has one home again.
@@ -149,17 +182,43 @@ export class HostEngine {
   moves(): void {
     const engineDir = join(this.deps.root, 'engine')
     const movesDir = join(engineDir, 'moves')
-    // every open film whose folder was removed outside Studio closes, its copy for the phone with it, before an
-    // arrival takes a folder (which may be the very one that went, this film's or another's): the film sent is the
-    // one served, nothing of the old one is written over it, and a send of the gone film opens as new rather than
-    // fail for good
+    // every open film whose folder was removed outside Studio closes, its copy for the phone with it, once its folder
+    // has been missing on several passes in a row (a briefly unmounted or renamed folder comes back): the film sent
+    // is the one served, nothing of the old one is written over it, and a send of the gone film opens as new rather
+    // than fail for good
+    for (const id of [...this.goneMisses.keys()]) if (!this.films.open.has(id)) this.goneMisses.delete(id)
+    /** Open films whose folder was missing when this pass began (an arrival may make the folder again). */
+    const goneOpen = new Set<string>()
     for (const p of [...this.films.open.values()]) {
-      if (existsSync(join(p.folder, DATA_DIR))) continue
-      this.films.forget(p.id)
-      void this.mirror.forget(p.id, join(p.folder, DATA_DIR)).catch(() => {})
+      if (existsSync(join(p.folder, DATA_DIR))) {
+        this.goneMisses.delete(p.id)
+        continue
+      }
+      goneOpen.add(p.id)
+      const misses = (this.goneMisses.get(p.id) ?? 0) + 1
+      if (misses < GONE_PASSES) {
+        this.goneMisses.set(p.id, misses)
+        continue
+      }
+      this.letGo(p)
     }
-    const here = (film: string) => this.films.open.has(film) || this.films.known(film) !== undefined
-    for (const a of takeArrivals(movesDir, join(this.deps.root, 'films'), HOST_KEY, here)) {
+    // a send of a gone film, or into its folder name, steps the old open film aside before the arrival moves in: its
+    // close would otherwise write its old record over the one just sent
+    const filmsDir = join(this.deps.root, 'films')
+    const waiting = this.pendingArrivals(movesDir)
+    if (waiting.length) {
+      for (const p of [...this.films.open.values()]) {
+        if (!goneOpen.has(p.id)) continue
+        if (waiting.some(a => a.film === p.id || freeFolder(filmsDir, a.folder) === resolve(p.folder))) this.letGo(p)
+      }
+    }
+    // an open film whose own folder is gone doesn't hold the film id: a send of it opens here rather than be refused
+    const here = (film: string) => {
+      const open = this.films.open.get(film)
+      if (open) return existsSync(join(open.folder, DATA_DIR))
+      return this.films.known(film) !== undefined
+    }
+    for (const a of takeArrivals(movesDir, filmsDir, HOST_KEY, here)) {
       try {
         const p = this.films.openFolder(a.folder)
         settleMove(movesDir, a.move, { film: p.id })
@@ -174,7 +233,6 @@ export class HostEngine {
     } catch {
       return
     }
-    const filmsDir = join(this.deps.root, 'films')
     for (const name of names.filter(n => n.endsWith('.json'))) {
       const id = basename(name, '.json')
       const file = join(releases, name)

@@ -231,10 +231,38 @@ describe('HostEngine', () => {
     expect(existsSync(folder)).toBe(false)
     writeMirror(join(folder, '.conduit-studio'), { done: [], previews: {} })
     expect(existsSync(folder)).toBe(false)
-    // and the next pass lets it go, with no move waiting
+    // and after a few passes that still find it gone, it is let go, with no move waiting
+    engine.moves()
+    engine.moves()
+    expect(engine.films.open.has('c1c2c3c4c5')).toBe(true)
     engine.moves()
     expect(engine.films.open.has('c1c2c3c4c5')).toBe(false)
     expect(engine.films.list().some(e => e.id === 'c1c2c3c4c5')).toBe(false)
+  })
+
+  it('keeps a film whose folder is gone for only one pass, and lets it go after several gone passes', () => {
+    const root = tmp()
+    const engine = new HostEngine({ root, link: plugin(() => ({ ok: true, value: {} })).link, tools: null, watch: false })
+    stops.push(() => engine.stop())
+    const folder = join(root, 'films', 'Back')
+    mkdirSync(join(folder, '.conduit-studio'), { recursive: true })
+    writeFileSync(join(folder, '.conduit-studio', 'state.json'), JSON.stringify({ id: 'b1b2b3b4b5', title: 'Back' }))
+    engine.films.openFolder(folder)
+    // a folder missing for one pass (unmounted or renamed for a moment) comes back: the film stays
+    rmSync(folder, { recursive: true, force: true })
+    engine.moves()
+    mkdirSync(join(folder, '.conduit-studio'), { recursive: true })
+    writeFileSync(join(folder, '.conduit-studio', 'state.json'), JSON.stringify({ id: 'b1b2b3b4b5', title: 'Back' }))
+    engine.moves()
+    rmSync(folder, { recursive: true, force: true })
+    engine.moves()
+    engine.moves()
+    expect(engine.films.open.has('b1b2b3b4b5')).toBe(true)
+    expect(engine.films.list().some(e => e.id === 'b1b2b3b4b5')).toBe(true)
+    // three gone passes in a row: let go
+    engine.moves()
+    expect(engine.films.open.has('b1b2b3b4b5')).toBe(false)
+    expect(engine.films.list().some(e => e.id === 'b1b2b3b4b5')).toBe(false)
   })
 
   it('gives another film sent into a gone film’s folder name its own record, not the gone one', () => {

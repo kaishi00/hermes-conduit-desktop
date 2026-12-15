@@ -91,7 +91,7 @@ import { compose, frameMap } from './compose'
 import { t } from '../../shared/i18n'
 import { EditError, applySet, planSound, sceneOps, type FileOf } from './edits'
 import { BEAT_SR, findBeats, nearest, type Beats } from './beats'
-import { PLAN_DIR, Pages } from './pages'
+import { FOLDER_GONE, PLAN_DIR, Pages } from './pages'
 import { assemble, clipFrames, conform, contactSheet, decodeMono, drawOver, filmstrip, frameOf, layout, musicStamp, peaks, poster, probeFrames, probeRate, probeSeconds, type Mix, type SoundClip, type Tools } from './media'
 import { cleanRender, commandKey, commandLine, fill, logTail, renderHash, rendersRange, runCommand, type Run, type Vars } from './commands'
 import { AUDIO_FILE as SOURCE_AUDIO, FOLDS_CASE, VIDEO_FILE, absOf, hasTranscript, listSources, planPath, readCopies, readTranscript, samePath, writeCopies, writeTranscript } from './sources'
@@ -304,6 +304,8 @@ export class Production extends EventEmitter {
   private musicSeen: string | null = null
   /** The last thing board.json broke, so it is logged once. */
   private boardProblem: string | null = null
+  /** Whether the film already said its folder went and its saves are skipped. */
+  private saidGone = false
   /** Sources' lengths by path, read again when a file's size or time changes. */
   private lengths = new Map<string, { stamp: string; s: number; rate?: number | null }>()
   /** For each scene Studio makes from its picture, that picture's version (the scene's version is it plus the edits). */
@@ -397,7 +399,13 @@ export class Production extends EventEmitter {
   /** Whether the record was written: a folder removed outside Studio has none left to keep. */
   private save(): boolean {
     // never made again here (a save into it, from a timer, would also take the whole process down)
-    if (!existsSync(this.data)) return false
+    if (!existsSync(this.data)) {
+      if (!this.saidGone) {
+        this.saidGone = true
+        this.log('The film’s folder is gone; changes aren’t being saved.')
+      }
+      return false
+    }
     const f = join(this.data, 'state.json')
     // an agent's inbox key stays in memory: the production folder may be synced or committed (the agent gives it again when it rejoins)
     const agents = Object.fromEntries(Object.entries(this.s.agents).map(([k, { token: _t, ...a }]) => [k, a]))
@@ -913,6 +921,7 @@ export class Production extends EventEmitter {
    */
   markCopies(marks: unknown, o: { files: boolean; by: string }): void {
     if (!Array.isArray(marks) || !marks.length || marks.length > 500) throw new Error('copies is a list of { file, of } (at most 500): file is a copy of of; of null unmarks it')
+    if (!existsSync(this.data)) throw new Error(FOLDER_GONE)
     const fold = this.folds
     const copies = readCopies(this.data, fold)
     /** The key a path is kept under, however its case is spelled. */
@@ -1136,6 +1145,7 @@ export class Production extends EventEmitter {
     const slots = new Set(this.s.shelf.map(x => x.slot))
     const unknown = [...new Set(next.flatMap(b => b.refs ?? []).filter(r => !slots.has(r)))]
     if (unknown.length) throw new Error(`no shelf slot named ${unknown.map(x => `“${x}”`).join(', ')}: publish it first, or leave it out of refs`)
+    if (!existsSync(this.data)) throw new Error(FOLDER_GONE)
     mkdirSync(this.data, { recursive: true })
     writeFileSync(join(this.data, 'board.json'), JSON.stringify({ ...(said ? { idea: said } : {}), beats: next }, null, 1))
     this.log(beats === undefined ? `${by} said the idea on the Board` : `${by} laid out the Board (${next.length} beat${next.length === 1 ? '' : 's'})`)

@@ -1,7 +1,7 @@
 // The Plan's pages (Eric, 2026-12-13): the film written down in Markdown files a new agent reads to know what's going
 // on. Start here is handed to every agent that joins, with where the film stands kept on top by Studio; each page
 // keeps its earlier versions, and an edit made against an older page is refused rather than lost.
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -15,6 +15,12 @@ const tmp = () => {
   const d = mkdtempSync(join(tmpdir(), 'studio-plan-'))
   dirs.push(d)
   return d
+}
+
+/** Pages with Studio's data folder already there, as a production opens it. */
+const pagesIn = (folder: string, now: () => number = () => 1) => {
+  mkdirSync(join(folder, '.conduit-studio'), { recursive: true })
+  return new Pages(folder, join(folder, '.conduit-studio'), now)
 }
 
 afterEach(async () => {
@@ -38,7 +44,7 @@ describe('Plan pages on disk', () => {
   it('writes a page as a Markdown file in the Plan folder and keeps each new text as a version, newest first', () => {
     let t = 0
     const folder = tmp()
-    const pages = new Pages(folder, join(folder, '.conduit-studio'), () => (t += 10))
+    const pages = pagesIn(folder, () => (t += 10))
     expect(pages.write('Script', '# Script\n\nShot 1: “Wait!”', 'Nahida')).toEqual({ name: 'Script', created: true })
     expect(readFileSync(join(folder, PLAN_DIR, 'Script.md'), 'utf8')).toBe('# Script\n\nShot 1: “Wait!”')
     pages.write('script', '# Script\n\nShot 1: “Wait for me!”', 'you')
@@ -50,7 +56,7 @@ describe('Plan pages on disk', () => {
 
   it('lists Start here first, then the other starters, then the rest by name', () => {
     const folder = tmp()
-    const pages = new Pages(folder, join(folder, '.conduit-studio'), () => 1)
+    const pages = pagesIn(folder)
     for (const n of ['Song timing', 'Decisions', 'Start here', 'Ark', 'Script']) pages.write(n, `# ${n}`, 'you')
     expect(pages.names()).toEqual(['Start here', 'Script', 'Decisions', 'Ark', 'Song timing'])
   })
@@ -58,7 +64,7 @@ describe('Plan pages on disk', () => {
   it('refuses a save made against a page that changed since, and keeps an outside edit as a version', () => {
     let t = 0
     const folder = tmp()
-    const pages = new Pages(folder, join(folder, '.conduit-studio'), () => (t += 10))
+    const pages = pagesIn(folder, () => (t += 10))
     pages.write('Decisions', 'one', 'Nahida')
     // an agent on this computer writes the file itself
     writeFileSync(join(folder, PLAN_DIR, 'Decisions.md'), 'two')
@@ -74,7 +80,7 @@ describe('Plan pages on disk', () => {
 
   it('keeps the part Studio writes in Start here between its markers, and never counts it as an edit', () => {
     const folder = tmp()
-    const pages = new Pages(folder, join(folder, '.conduit-studio'), () => 1)
+    const pages = pagesIn(folder)
     pages.write('Start here', '# Beyond the Afterglow\n\nA girl chases the last train.', 'Nahida', { facts: ['57 shots'] })
     const disk = readFileSync(join(folder, PLAN_DIR, 'Start here.md'), 'utf8')
     expect(disk.startsWith(FACTS_OPEN)).toBe(true)
@@ -90,7 +96,7 @@ describe('Plan pages on disk', () => {
 
   it('adds to the end of a page with append', () => {
     const folder = tmp()
-    const pages = new Pages(folder, join(folder, '.conduit-studio'), () => 1)
+    const pages = pagesIn(folder)
     pages.append('Decisions', '- Dusk palette until the bridge.', 'Nahida')
     pages.append('Decisions', '- Hana keeps her navy uniform.', 'Nahida')
     expect(pages.read('Decisions')).toBe('- Dusk palette until the bridge.\n\n- Hana keeps her navy uniform.\n')
@@ -98,7 +104,7 @@ describe('Plan pages on disk', () => {
 
   it('keeps the markers as written in a page other than Start here', () => {
     const folder = tmp()
-    const pages = new Pages(folder, join(folder, '.conduit-studio'), () => 1)
+    const pages = pagesIn(folder)
     const text = `# How Start here looks\n\n${FACTS_OPEN}\n- a fact\n${FACTS_CLOSE}\n\nand after.`
     pages.write('Notes on pages', text, 'Nahida')
     expect(pages.read('Notes on pages')).toBe(text)

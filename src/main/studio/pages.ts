@@ -18,6 +18,8 @@ export const MAX_VERSIONS = 40
 const MAX_PAGES = 60
 /** A save refused because the page changed since the writer read it (the window keeps their words). */
 export const PAGE_CHANGED = 'This page changed while you were editing it.'
+/** A film whose folder was removed outside Studio: writers refuse rather than make the folder again. */
+export const FOLDER_GONE = 'This film’s folder is gone; nothing more can be saved in it.'
 
 /** The lines around the part of Start here Studio writes; what's between them is replaced at each update. */
 export const FACTS_OPEN = '<!-- Studio keeps this part up to date from the production. Edits here are replaced. -->'
@@ -66,7 +68,7 @@ export class Pages {
   private readonly versionsDir: string
   constructor(
     folder: string,
-    data: string,
+    private readonly data: string,
     private readonly now: () => number
   ) {
     this.dir = join(folder, PLAN_DIR)
@@ -132,6 +134,7 @@ export class Pages {
   }
 
   private keep(name: string, by: string, text: string): void {
+    if (!existsSync(this.data)) throw new Error(FOLDER_GONE)
     const all = this.versions(name)
     if (all[0]?.text === text) return
     const next = [{ at: this.now(), by, text }, ...all].slice(0, MAX_VERSIONS)
@@ -146,6 +149,7 @@ export class Pages {
    * started from: a page that reads otherwise now is refused, so nobody's edit is lost under someone else's.
    */
   write(rawName: string, text: string, by: string, o: { facts?: string[]; base?: string } = {}): { name: string; created: boolean } {
+    if (!existsSync(this.data)) throw new Error(FOLDER_GONE)
     const name = this.find(rawName) ?? rawName.trim().replace(/\.md$/i, '')
     const problem = pageNameProblem(name)
     if (problem) throw new Error(problem)
