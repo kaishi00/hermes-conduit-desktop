@@ -207,14 +207,39 @@ export function isImageAttachRefusal(error: unknown): boolean {
   return code === 4016 || code === 4018
 }
 
+/**
+ * Hermes' own audio and video extensions (agent/media_input.py AUDIO_EXTENSIONS,
+ * VIDEO_EXTENSIONS): the files `media.attach_bytes` takes (Hermes 1.0.4+), held
+ * for the next prompt as a picture is. Hermes hands one to a model that hears
+ * or watches it (GPT-6.3 Astra) as the clip itself, to any other as a note
+ * naming its path. The phone's HermesClient.nativeClipExtensions.
+ */
+const NATIVE_CLIP_EXTENSIONS = new Set([
+  'wav', 'mp3', 'm4a', 'aac', 'ogg', 'oga', 'opus', 'flac', 'weba', 'aiff', 'aif', 'amr',
+  'mp4', 'mov', 'm4v', 'mkv', 'avi', 'mpeg', 'mpg', '3gp', 'wmv', 'flv', 'webm'
+])
+
+export function isNativeClip(name: string): boolean {
+  const dot = name.lastIndexOf('.')
+  return dot > 0 && NATIVE_CLIP_EXTENSIONS.has(name.slice(dot + 1).toLowerCase())
+}
+
+/** `media.attach_bytes` doesn't exist (a Hermes before 1.0.4) or won't take the file as a clip: it goes as a file. */
+export function isNativeClipRefusal(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code
+  if (code === -32601 || code === 4016 || code === 4018 || code === 4001) return true
+  const message = (error instanceof Error ? error.message : String(error ?? '')).toLowerCase()
+  return message.includes('-32601') || message.includes('method not found') || message.includes('unknown method') || message.includes('no such method')
+}
+
 export type Rpc = <T>(method: string, params: Record<string, unknown>) => Promise<T>
 
 export interface UploadOutcome {
   /** `@file:` lines for the prompt. */
   references: string[]
-  /** Pictures the session authority staged, which the prompt names in `attachments`. */
+  /** Pictures and clips the session authority staged, which the prompt names in `attachments`. */
   images: { path: string; mime: string }[]
-  /** Pictures the dashboard holds for the next message, to take back if the send fails. */
+  /** Pictures and clips the dashboard holds for the next message, to take back if the send fails. */
   heldImagePaths: string[]
 }
 
@@ -228,7 +253,9 @@ export async function uploadAttachments(
   sessionId: string,
   profile: string | undefined,
   authority: boolean,
-  attachments: StagedAttachment[]
+  attachments: StagedAttachment[],
+  /** False for a voice message, whose words the prompt already carries: its audio goes as a file, as Hermes keeps a voice note on speech to text. */
+  nativeClips = true
 ): Promise<UploadOutcome> {
   const outcome: UploadOutcome = { references: [], images: [], heldImagePaths: [] }
   const base = (): Record<string, unknown> => (profile ? { session_id: sessionId, profile } : { session_id: sessionId })
@@ -239,6 +266,19 @@ export async function uploadAttachments(
   }
   try {
     for (const a of attachments) {
+      if (a.kind !== 'image' && nativeClips && isNativeClip(a.name)) {
+        try {
+          const result = await rpc<{ path?: string | null; mime?: string | null }>('media.attach_bytes', { ...base(), content_base64: a.base64, filename: a.name })
+          const path = result?.path ?? ''
+          if (path) {
+            if (authority) outcome.images.push({ path, mime: result.mime || a.mime })
+            else outcome.heldImagePaths.push(path)
+          }
+          continue
+        } catch (error) {
+          if (!isNativeClipRefusal(error)) throw error
+        }
+      }
       if (a.kind !== 'image') {
         await asFile(a)
         continue

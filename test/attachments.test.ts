@@ -142,6 +142,40 @@ describe('uploadAttachments', () => {
     expect(calls.map(c => c.method)).toEqual(['image.attach_bytes', 'file.attach'])
   })
 
+  it('sends audio and video as clips Hermes holds for the prompt, a voice message as a file', async () => {
+    const { rpc, calls } = gateway({
+      'media.attach_bytes': p => ({ attached: true, path: `/img/clip_${p.filename}`, mime: p.filename === 'song.mp3' ? 'audio/mpeg' : 'video/quicktime' }),
+      'file.attach': p => ({ attached: true, ref_text: `@file:/up/${p.name}` })
+    })
+    const song = { ...doc('song.mp3'), mime: 'audio/mpeg' }
+    const walk = { ...doc('walk.MOV'), mime: 'video/quicktime' }
+    const held = await uploadAttachments(rpc, 's1', undefined, false, [song, walk])
+    expect(held).toEqual({ references: [], images: [], heldImagePaths: ['/img/clip_song.mp3', '/img/clip_walk.MOV'] })
+    const named = await uploadAttachments(rpc, 's1', undefined, true, [song])
+    expect(named.images).toEqual([{ path: '/img/clip_song.mp3', mime: 'audio/mpeg' }])
+    const voice = await uploadAttachments(rpc, 's1', undefined, true, [{ ...doc('voice.m4a'), mime: 'audio/mp4' }], false)
+    expect(voice.references).toEqual(['@file:/up/voice.m4a'])
+    expect(calls.map(c => c.method)).toEqual(['media.attach_bytes', 'media.attach_bytes', 'media.attach_bytes', 'file.attach'])
+  })
+
+  it('sends a clip as a file on a Hermes without clips, and fails on any other error', async () => {
+    const old = gateway({
+      'media.attach_bytes': () => {
+        throw Object.assign(new Error('unknown method: media.attach_bytes'), { code: -32601 })
+      },
+      'file.attach': () => ({ attached: true, path: '/up/song.mp3' })
+    })
+    const out = await uploadAttachments(old.rpc, 's1', undefined, false, [{ ...doc('song.mp3'), mime: 'audio/mpeg' }])
+    expect(out.references).toEqual(['@file:/up/song.mp3'])
+    const broken = gateway({
+      'media.attach_bytes': () => {
+        throw Object.assign(new Error('write failed'), { code: 5027 })
+      }
+    })
+    await expect(uploadAttachments(broken.rpc, 's1', undefined, false, [{ ...doc('song.mp3'), mime: 'audio/mpeg' }])).rejects.toThrow('write failed')
+    expect(broken.calls.map(c => c.method)).toEqual(['media.attach_bytes'])
+  })
+
   it('takes back held pictures when a later file fails', async () => {
     const { rpc, calls } = gateway({
       'image.attach_bytes': () => ({ attached: true, path: '/img/cat.png' }),

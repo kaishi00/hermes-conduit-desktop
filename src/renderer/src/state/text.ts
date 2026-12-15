@@ -255,11 +255,56 @@ function footerPictures(raw: string): Attachment[] {
   return images
 }
 
+/**
+ * The lines Hermes 1.0.4 writes in a user turn for an audio file or video sent
+ * as a clip (agent/media_input.py, and the history's projection of them in
+ * tui_gateway/session_history.py): one hint per clip naming its path, a video's
+ * frame group (its label, then its frames' `[screenshot]` or `[image]` lines),
+ * the soundtrack's marker in a saved row, and the notes naming the path when the
+ * model took it as text. None of it is the person's words.
+ */
+const CLIP_HINT_LINE = /^\[(?:Audio|Video) attached at: (.+?)(?: \| [^\]|]*)?\]$/
+const CLIP_NOTE_LINE = /^\[The user attached (?:an audio file|a video) at: (.+)\]$/
+const INBOUND_CLIP_NOTE_LINE =
+  /^\[The user sent (?:an audio file|a video) attachment: '.*?'\. It is saved at: (.+?)\. Its content is not inlined here\..*\]$/
+const VIDEO_FRAMES_LINE = /^\[Video frames from .+\]$/
+const AUDIO_OMITTED_LINE = '[audio omitted: not kept in saved history]'
+
+/** A user turn's clips as sent files (their chips play them), and its words without the lines above, as Hermes Desktop's `liftMediaHints` (the phone's HermesClient.liftClipHints). */
+export function liftClipHints(text: string): { attachments: Attachment[]; text: string } {
+  if (!/ attached at: |\[Video frames from |\[The user (?:attached|sent) a/.test(text)) return { attachments: [], text }
+  const attachments: Attachment[] = []
+  const kept: string[] = []
+  const lines = text.split('\n')
+  let inFrameGroup = false
+  for (const line of lines) {
+    const trimmed = line.trim()
+    const path = (CLIP_HINT_LINE.exec(trimmed)?.[1] ?? CLIP_NOTE_LINE.exec(trimmed)?.[1] ?? INBOUND_CLIP_NOTE_LINE.exec(trimmed)?.[1])?.trim()
+    if (path) {
+      attachments.push({ kind: 'file', value: path })
+      continue
+    }
+    if (VIDEO_FRAMES_LINE.test(trimmed)) {
+      inFrameGroup = true
+      continue
+    }
+    if (trimmed === AUDIO_OMITTED_LINE) continue
+    if (inFrameGroup && STORED_PICTURE_LINE.test(trimmed)) continue
+    inFrameGroup = false
+    kept.push(line)
+  }
+  if (!attachments.length && kept.length === lines.length) return { attachments, text }
+  const rest = kept.join('\n').trim()
+  // A clip sent without words gets Hermes' own caption.
+  return { attachments, text: attachments.length && rest === "What's in this attachment?" ? '' : rest }
+}
+
 /** What Hermes stored around the words, taken off; references inside the words are left as written. */
 function stripStored(raw: string, stored: boolean): { text: string; attachments: Attachment[] } {
-  const withoutFooter = removeContextFooter(removeTurnContext(removeVoiceJobPrefix(raw), stored))
+  const clips = liftClipHints(removeTurnContext(removeVoiceJobPrefix(raw), stored))
+  const withoutFooter = removeContextFooter(clips.text)
   const { attachments, text } = splitLeadingReferences(withoutFooter.trim())
-  return { text: text.trim(), attachments }
+  return { text: text.trim(), attachments: [...attachments, ...clips.attachments] }
 }
 
 /** The last path component, for a chip or card. */

@@ -221,3 +221,32 @@ describe('a list preview with a picture', () => {
     expect(previewText('@image:/h/images/upload_t1.png')).toBe('upload_t1.png')
   })
 })
+
+describe('clips Hermes 1.0.4 sent natively', () => {
+  it('shows the words and the clips as files, never the hints or a video\'s frames', () => {
+    const raw = [
+      'What happens here?',
+      '[Audio attached at: /root/.hermes/cache/images/clip_song.mp3 | 3.1s]',
+      '[Video attached at: /root/.hermes/cache/images/clip_walk.mov | 2m05s]',
+      '[Video frames from /root/.hermes/cache/images/clip_walk.mov | 32 frames; soundtrack]',
+      '[screenshot]',
+      '[screenshot]',
+      '[audio omitted: not kept in saved history]'
+    ].join('\n')
+    expect(cleanUserText(raw)).toEqual({
+      text: 'What happens here?',
+      attachments: [
+        { kind: 'file', value: '/root/.hermes/cache/images/clip_song.mp3' },
+        { kind: 'file', value: '/root/.hermes/cache/images/clip_walk.mov' }
+      ]
+    })
+  })
+
+  it('drops Hermes\' caption on a clip sent alone, and lifts a text-mode note', () => {
+    expect(cleanUserText("What's in this attachment?\n[The user attached an audio file at: /tmp/memo.m4a]")).toEqual({
+      text: '',
+      attachments: [{ kind: 'file', value: '/tmp/memo.m4a' }]
+    })
+    expect(cleanUserText('Nothing attached at: all').text).toBe('Nothing attached at: all')
+  })
+})

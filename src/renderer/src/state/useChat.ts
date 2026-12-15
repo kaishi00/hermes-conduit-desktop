@@ -1411,7 +1411,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
           createdStoredId = made.storedId
         }
         const uploaded = attachments.length
-          ? await uploadAttachments(sendRpc, sid, profile, sessionAuthority, attachments).catch(e => {
+          ? await uploadAttachments(sendRpc, sid, profile, sessionAuthority, attachments, !options.voiceWords).catch(e => {
               throw new Error(t('Attachment failed: {reason}', { reason: e instanceof Error ? e.message : String(e) }))
             })
           : null
