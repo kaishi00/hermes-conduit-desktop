@@ -2,12 +2,27 @@ import { describe, expect, it } from 'vitest'
 import { boardFrom, dialable, mailtoLink, people, placeBoards, sameBoards, share, smsLink, textRecipient, withCurrentLiveCards, type Board } from '../src/renderer/src/state/boards'
 import { namingFiles, splitReply, withoutBoardLines } from '../src/renderer/src/state/media'
 import { copyableReply, sameQuotedText } from '../src/renderer/src/state/quote'
-import { addPendingUser, applyEvent, emptyTranscript } from '../src/renderer/src/state/transcript'
-import type { TranscriptItem, TranscriptState } from '../src/renderer/src/state/transcript'
+import { addPendingUser, applyEvent, emptyTranscript, fromHistory } from '../src/renderer/src/state/transcript'
+import type { ToolItem, TranscriptItem, TranscriptState } from '../src/renderer/src/state/transcript'
 
 const stats = { type: 'stats', title: 'Today', stats: [{ label: 'Steps', value: '8,412' }] }
 // A design review: the one kind this app still leaves to the board's Markdown (it doesn't declare review-cards).
 const review = { type: 'review', title: 'Route', review: { options: [] } }
+
+describe("history rows that name their tool in tool_name alone (a resume's messages)", () => {
+  it('draws a stored conduit_show row as its board, not as a plain step', () => {
+    // session.resume answers the stored rows: `tool_name`, no `name` (Hermes' own row shape).
+    const answer = JSON.stringify({ ok: true, cards: [stats], markdown: '### Today\n\n- **Steps:** 8,412' })
+    const items = fromHistory([{ role: 'tool', tool_call_id: 'call_1', tool_name: 'conduit_show', content: answer } as never])
+    const tool = items.find(item => item.kind === 'tool') as ToolItem
+    expect(tool.name).toBe('tool')
+    expect(tool.board?.cards).toHaveLength(1)
+    expect(tool.result).toBeTruthy()
+    // Any other stored tool keeps its plain step.
+    const other = fromHistory([{ role: 'tool', tool_call_id: 'call_2', tool_name: 'terminal', content: 'ok' } as never])
+    expect((other.find(item => item.kind === 'tool') as ToolItem).board).toBeUndefined()
+  })
+})
 
 describe('a queued prompt between a board and its reply (issue 550)', () => {
   it('keeps a prompt queued through the running turn’s reply events (real applyEvent sequence)', () => {
