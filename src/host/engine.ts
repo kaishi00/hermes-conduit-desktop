@@ -239,6 +239,12 @@ export class HostEngine {
         if (!goneOpen.has(p.id)) continue
         if (waiting.some(a => a.film === p.id || samePath(freeFolder(filmsDir, a.folder), resolve(p.folder), this.folds))) this.letGo(p)
       }
+      // a listed film whose folder is gone gets the same step-aside: otherwise the arrival drops its registry entry on
+      // the folder match, but its copy for the phone is never asked off
+      for (const e of [...this.films.list()]) {
+        if (this.films.open.has(e.id) || !this.listedMisses.has(e.id)) continue
+        if (waiting.some(a => a.film === e.id || samePath(freeFolder(filmsDir, a.folder), resolve(e.folder), this.folds))) this.letGo(e)
+      }
     }
     // an open film whose own folder is gone doesn't hold the film id: a send of it opens here rather than be refused
     const here = (film: string) => {
