@@ -70,30 +70,37 @@ describe('the bench place held through an open (#648)', () => {
 })
 
 describe('the folder Code shows for the chat on screen (#1873)', () => {
-  const kept = (map: Record<string, string>) => (id: string) => map[id]
+  const kept = (map: Record<string, string>) => (id: string | null) => (id ? map[id] : undefined)
   it('uses the chat’s own folder, or the one kept from its last open while the resume is still out', () => {
-    expect(codeFolder('c1', { storedId: 'c1', cwd: '/srv/a' }, kept({}))).toBe('/srv/a')
+    expect(codeFolder('c1', { storedId: 'c1', cwd: '/srv/a' }, false, kept({}))).toBe('/srv/a')
     // Just opened again: the chat state is reset while its resume runs, its folder already known.
-    expect(codeFolder('c1', { storedId: 'c1' }, kept({ c1: '/srv/a' }))).toBe('/srv/a')
-    expect(codeFolder('c1', { storedId: 'c1' }, kept({}))).toBeUndefined()
+    expect(codeFolder('c1', { storedId: 'c1' }, true, kept({ c1: '/srv/a' }))).toBe('/srv/a')
+    expect(codeFolder('c1', { storedId: 'c1' }, true, kept({}))).toBeUndefined()
+    // A resume that answered without a folder falls back to the one kept for it.
+    expect(codeFolder('c1', { storedId: 'c1' }, false, kept({ c1: '/srv/a' }))).toBe('/srv/a')
   })
 
   it('never shows the folder of the chat before it', () => {
     // The frame before the open effect resets the chat state still holds the previous chat and its folder.
-    expect(codeFolder('c2', { storedId: 'c1', cwd: '/srv/a' }, kept({ c1: '/srv/a' }))).toBeUndefined()
-    expect(codeFolder('c2', { storedId: 'c1', cwd: '/srv/a' }, kept({ c1: '/srv/a', c2: '/srv/b' }))).toBe('/srv/b')
+    expect(codeFolder('c2', { storedId: 'c1', cwd: '/srv/a' }, true, kept({ c1: '/srv/a' }))).toBeUndefined()
+    expect(codeFolder('c2', { storedId: 'c1', cwd: '/srv/a' }, true, kept({ c1: '/srv/a', c2: '/srv/b' }))).toBe('/srv/b')
+  })
+
+  it('follows a resume that lands under another stored id than the selection', () => {
+    // openRow can have another id than selected.id when a resume took a different stored id.
+    expect(codeFolder('c2', { storedId: 'b2', cwd: '/srv/b' }, false, kept({}))).toBe('/srv/b')
+    expect(codeFolder('c2', { storedId: 'b2' }, false, kept({ b2: '/srv/b' }))).toBe('/srv/b')
   })
 
   it('starts a new chat draft at the folder picked for it, and never lends it the previous chat’s', () => {
-    expect(codeFolder(null, { storedId: null, cwd: '/srv/draft' }, kept({ c1: '/srv/a' }))).toBe('/srv/draft')
-    expect(codeFolder(null, { storedId: 'c1', cwd: '/srv/a' }, kept({ c1: '/srv/a' }))).toBeUndefined()
+    expect(codeFolder(null, { storedId: null, cwd: '/srv/draft' }, false, kept({ c1: '/srv/a' }))).toBe('/srv/draft')
+    expect(codeFolder(null, { storedId: 'c1', cwd: '/srv/a' }, false, kept({ c1: '/srv/a' }))).toBeUndefined()
   })
 
   it('is what the Code screen and the Workbench read, and the unmount gate the terminal round trip relies on', () => {
     const app = readFileSync(join(__dirname, '../src/renderer/src/App.tsx'), 'utf8')
-    expect(app).toContain(
-      "  if (folderKey && (chat.storedId ?? null) === selected.id && chat.cwd) knownFolders.current.set(folderKey, chat.cwd)\n  const chatFolder = codeFolder(selected.id, chat, id => knownFolders.current.get(`${status.url ?? ''}\\n${id}`))"
-    )
+    expect(app).toContain('const openFolderKey = chatOpening ? null : folderKeyFor(chat.storedId ?? selected.id)')
+    expect(app).toContain('const chatFolder = codeFolder(selected.id, chat, chatOpening, id => {')
     expect(app).toContain("const codeRoot = workbenchOn && section === 'code' && !dockedChat ? (chatFolder ?? null) : null")
     // Leaving Code for Chats with the bench closed lets the Workbench unmount (and its sockets close); the drawer
     // test pins the round trip.

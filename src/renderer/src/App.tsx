@@ -1158,10 +1158,15 @@ function Shell({
   const [benchKeepsList, setBenchKeepsList] = useState(false)
   // A chat's folder as last read, so a chat opened again has its workbench at once, before its resume says.
   const knownFolders = useRef(new Map<string, string>())
-  const folderKey = selected.id ? `${status.url ?? ''}\n${selected.id}` : null
-  // Kept for the chat on screen only: a chat state left over from the one before must not lend it that chat's folder.
-  if (folderKey && (chat.storedId ?? null) === selected.id && chat.cwd) knownFolders.current.set(folderKey, chat.cwd)
-  const chatFolder = codeFolder(selected.id, chat, id => knownFolders.current.get(`${status.url ?? ''}\n${id}`))
+  const folderKeyFor = (id: string | null) => (id ? `${status.url ?? ''}\n${id}` : null)
+  // Kept for the chat whose resume answered, which may carry another stored id than the selection; while the
+  // selected chat is opening, its chat state is still the previous chat's and lends it no folder.
+  const openFolderKey = chatOpening ? null : folderKeyFor(chat.storedId ?? selected.id)
+  if (openFolderKey && chat.cwd) knownFolders.current.set(openFolderKey, chat.cwd)
+  const chatFolder = codeFolder(selected.id, chat, chatOpening, id => {
+    const key = folderKeyFor(id)
+    return key ? knownFolders.current.get(key) : undefined
+  })
   // While another chat or bot opens, its folder isn't known until its resume answers: the workbench keeps its place
   // meanwhile, its contents faded, rather than closing and bringing the chat list back for a moment (Eric, 2026-11-26).
   const lastBenchRoot = useRef<string | null>(null)

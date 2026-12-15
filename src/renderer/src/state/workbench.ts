@@ -147,14 +147,18 @@ export function benchHold(shownRoot: string | null, shown: boolean, loading: boo
 
 /**
  * The folder the Code screen shows for the chat on screen: its open folder, or the folder kept from when it was
- * last open whenever the chat state has no cwd (its resume is still out, or it came back without one). Never the
- * folder of the chat before it, whose chat state lingers for the frame before the open effect resets it.
+ * last open whenever the chat state has no cwd. While the selected chat is opening (no chat state of its own yet,
+ * or the one of the chat before it) only the folder kept for it counts, so the previous chat's folder never shows;
+ * once its resume lands the chat state is authoritative even when it carries another stored id than the selection.
  */
 export function codeFolder(
   selectedId: string | null,
   chat: { storedId?: string | null; cwd?: string },
-  kept: (id: string) => string | undefined
+  opening: boolean,
+  kept: (id: string | null) => string | undefined
 ): string | undefined {
-  const sameChat = (chat.storedId ?? null) === selectedId
-  return (sameChat ? chat.cwd : undefined) ?? (selectedId ? kept(selectedId) : undefined)
+  // A new-chat draft has no stored id: a chat state with one belongs to the chat before it.
+  const belongs = !opening && (selectedId !== null || (chat.storedId ?? null) === null)
+  if (!belongs) return kept(selectedId)
+  return chat.cwd ?? kept(chat.storedId ?? selectedId)
 }
