@@ -40,7 +40,7 @@ import {
   type KeptBrowser
 } from '../shared/sharedBrowser'
 import { writeFileAtomic } from './atomicWrite'
-import { botCloses, closedAddresses, openTabs, sameAddress } from './sharedBrowserBot'
+import { botCloses, closedAddresses, openTabs, sameAddress, tabForBotOpen } from './sharedBrowserBot'
 import { hasOwnMenu, pageMenuTemplate } from './editMenu'
 import { firefoxHeaders, GoogleSignInPages, googleSignInUserAgent, nameAfterLoad, plainUserAgent } from './browserSignInRules'
 import { browserGoes, errorPage, namesThisComputer } from './hostPageRules'
@@ -616,16 +616,17 @@ export class SharedBrowser {
     if (victim) this.close(space.key, victim)
   }
 
-  /** The bot's open: an address it names shows in a tab already on it, else in a new one. */
+  /** The bot's open: an address it names shows in a tab already on it, else in a tab on its site (`tabForBotOpen`), else in a new one. */
   openForBot(key: string, raw: unknown, label?: string): { tabId: string; url: string } | null {
     const url = botAddress(raw)
     if (!url) return null
     const space = this.space(key)
-    const had = space.tabs.find(tab => sameAddress(tab.url, url))
-    if (had) {
+    const found = tabForBotOpen(space.tabs, space.activeId, url)
+    const had = found ? this.tab(space, found.id) : null
+    if (found && had) {
       this.activate(key, had.id)
-      // A tab whose page didn't open is tried again: the bot asked for the page, not for what's left of it.
-      if (had.error) this.load(space, had, url)
+      // Another page of the site loads in its tab; one whose page didn't open is tried again: the bot asked for the page, not for what's left of it.
+      if (!found.same || had.error) this.load(space, had, url)
       return { tabId: had.id, url: had.url }
     }
     const tabId = this.open(key, url, { byBot: true, label })

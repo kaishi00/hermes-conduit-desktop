@@ -22,7 +22,7 @@ import {
   typedAddress,
   type BrowserState
 } from '../src/shared/sharedBrowser'
-import { CLOSED_ADDRESSES_MAX, LATER_OPEN_CHATS, LATER_OPEN_MS, LATER_OPENS_PER_CHAT, LaterOpens, NO_PAGE, PAGE_TEXT_NOTE, PREVIEW_READ_MAX_CHARS, WORKING_BETWEEN_STEPS_MS, WORKING_LINGERS_MS, WorkingLine, answer, botCloses, closedAddresses, failure, openTabs, sameAddress, windowText, withTabs } from '../src/main/sharedBrowserBot'
+import { CLOSED_ADDRESSES_MAX, LATER_OPEN_CHATS, LATER_OPEN_MS, LATER_OPENS_PER_CHAT, LaterOpens, NO_PAGE, PAGE_TEXT_NOTE, PREVIEW_READ_MAX_CHARS, WORKING_BETWEEN_STEPS_MS, WORKING_LINGERS_MS, WorkingLine, answer, botCloses, closedAddresses, failure, openTabs, sameAddress, tabForBotOpen, windowText, withTabs } from '../src/main/sharedBrowserBot'
 import { CHAT_LEAST, PANEL_COLUMN } from '../src/renderer/src/state/columnWidths'
 import { BROWSER_COLUMN, askedDraft, botAtWork, browserBounds, chatNote, clippedBox, coverPoints, drawnBox, reachesOver, shownBrowserWidth, viewedPage } from '../src/renderer/src/state/sharedBrowser'
 import { closedBody, reportBody, surfaceFor } from '../src/renderer/src/state/turnSurface'
@@ -563,6 +563,33 @@ describe('a page the bot opened while its chat was off screen (Eric, 2026-11-30)
     for (let chat = 0; chat <= LATER_OPEN_CHATS; chat++) later.hold(HOST, `chat-${chat}`, 'https://example.com/', undefined, 0)
     expect(later.take(HOST, 'chat-0', 1)).toEqual([])
     expect(later.take(HOST, `chat-${LATER_OPEN_CHATS}`, 1)).toHaveLength(1)
+  })
+})
+
+describe("the tab a bot's open shows in (Eric, 2026-12-14)", () => {
+  const tab = (id: string, url: string, byBot = true) => ({ id, url, byBot })
+
+  it('the tab already on the page, whichever is on screen', () => {
+    const tabs = [tab('a', 'https://example.com/one'), tab('b', 'https://example.com/two/#top')]
+    expect(tabForBotOpen(tabs, 'a', 'https://example.com/two')).toEqual({ id: 'b', same: true })
+  })
+
+  it('another page of a site goes in its tab, the one on screen first, www or not', () => {
+    const tabs = [tab('a', 'https://www.example.com/one'), tab('b', 'https://example.com/two'), tab('c', 'https://other.org/')]
+    expect(tabForBotOpen(tabs, 'a', 'https://example.com/three')).toEqual({ id: 'a', same: false })
+    expect(tabForBotOpen(tabs, 'c', 'https://example.com/three')).toEqual({ id: 'b', same: false })
+  })
+
+  it("off screen, the newest of the bot's tabs on the site, else the newest of the user's", () => {
+    const tabs = [tab('a', 'https://example.com/one'), tab('u', 'https://example.com/mine', false), tab('b', 'https://example.com/two'), tab('u2', 'https://example.com/also-mine', false)]
+    expect(tabForBotOpen(tabs, null, 'https://example.com/three')).toEqual({ id: 'b', same: false })
+    expect(tabForBotOpen([tab('u', 'https://example.com/mine', false), tab('u2', 'https://example.com/also', false)], null, 'https://example.com/three')).toEqual({ id: 'u2', same: false })
+  })
+
+  it('a site no tab shows, a subdomain and a blank tab get a tab of their own', () => {
+    const tabs = [tab('a', 'https://example.com/'), tab('blank', '')]
+    expect(tabForBotOpen(tabs, 'a', 'https://other.org/')).toBeNull()
+    expect(tabForBotOpen(tabs, 'a', 'https://docs.example.com/')).toBeNull()
   })
 })
 

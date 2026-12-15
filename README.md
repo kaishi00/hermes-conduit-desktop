@@ -68,8 +68,9 @@ that and every chat's permission.
 The side panel's **Browser** is a browser you and your bot share: real
 pages with tabs, an address bar and sign-ins that stay, beside the chat or
 in a window of its own. Each bot keeps its own tabs and sign-ins. Browse in
-it yourself, with or without your bot; your bot opens pages there and reads
-the one on screen with Hermes' own in-app browser tools, and a message you
+it yourself, with or without your bot; your bot opens pages there (another
+page of a site it has open loads in that site's tab) and reads the one on
+screen with Hermes' own in-app browser tools, and a message you
 send goes with the page you're on and what you selected on it (the composer's
 Viewing chip; plugin 0.209 or later), so "what does this mean?" needs no
 link. Right-click a page to ask about a selection, a link or a picture.
