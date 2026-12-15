@@ -314,18 +314,30 @@ export function givenBackSource(
   text: string,
   replies: readonly { key: string; text: string }[]
 ): { source: string; passage: boolean; at?: number } | null {
-  const quote = withoutDrawnCards(text)
+  const quotes = quoteForms(text)
   for (let i = replies.length - 1; i >= 0; i--) {
-    if (sameQuotedText(withoutDrawnCards(replies[i]!.text), quote)) return { source: replies[i]!.key, passage: false }
+    const reply = withoutDrawnCards(replies[i]!.text)
+    if (quotes.some(quote => sameQuotedText(reply, quote))) return { source: replies[i]!.key, passage: false }
   }
   for (let i = replies.length - 1; i >= 0; i--) {
     const reply = withoutDrawnCards(replies[i]!.text)
-    if (!holdsPassage(reply, quote)) continue
+    const quote = quotes.find(form => holdsPassage(reply, form))
+    if (quote === undefined) continue
     // A short one is found as a whole line: marked there, not where its letters start a longer word earlier.
     const at = wholeLineShowing(reply, quote)
     return at === undefined ? { source: replies[i]!.key, passage: true } : { source: replies[i]!.key, passage: true, at }
   }
   return null
+}
+
+/**
+ * The forms a quote is looked for in a reply's drawn words: as drawn, and as written when it holds a directive the
+ * drawing keeps as text (in a table cell, a code block or a link label: KEEPS_TEXT; desktop#1907). Without the
+ * second form the directive would be cut from the quote alone while the reply keeps it as words.
+ */
+export function quoteForms(text: string): string[] {
+  const drawn = withoutDrawnCards(text)
+  return drawn === text ? [drawn] : [drawn, text]
 }
 
 /** A Markdown line as it's drawn: without its quote marks, heading, list mark or checkbox. */

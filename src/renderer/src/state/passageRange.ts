@@ -3,11 +3,12 @@
  * and action row), a file link's type label, a board's cards (the reply's text leaves its board line out) and their
  * next-step chips, reaction counts, screen-reader notes (a code block's Copied) and notes, and the cards it draws in
  * place of a file, a page, a work link, a Desktop card or its Pulse line (the reply's source holds those directives
- * instead; desktop#1903). So a showing counts as the reply's text does (a name like `Nova` holds `No`; desktop#1893's
+ * instead; desktop#1903), and a reply page kept as its HTML source when it is too large to serve (`pre.page-source`;
+ * desktop#1907). So a showing counts as the reply's text does (a name like `Nova` holds `No`; desktop#1893's
  * review), and a selection reaching into them keeps only the reply's words (replySelection).
  */
 export const NOT_REPLY_TEXT =
-  '.reply-head, .reply-foot, .message-actions, .message-menu, .read-problem, .followed-up, .file-type, .shown, .shown-next, .reaction-chips, .sr-only, .file-card, .page-preview, .work-links, .desktop-card-wrap, .pulse-added-line'
+  '.reply-head, .reply-foot, .message-actions, .message-menu, .read-problem, .followed-up, .file-type, .shown, .shown-next, .reaction-chips, .sr-only, .file-card, .page-preview, .page-source, .work-links, .desktop-card-wrap, .pulse-added-line'
 
 /** A reply's drawn characters, whitespace aside, each with the text node and offset it stands at. */
 function drawnChars(root: HTMLElement): { chars: string; at: { node: Text; offset: number }[] } {

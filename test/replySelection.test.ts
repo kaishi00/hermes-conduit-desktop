@@ -97,6 +97,7 @@ describe('replySelection', () => {
       '<div class="assistant" data-key="r1"><p>First line</p>' +
       '<div class="file-card"><span>report.pdf</span><button>Open</button></div>' +
       '<div class="page-preview"><div class="page-preview-head"><span>Page</span><button>Open full screen</button></div></div>' +
+      '<pre class="page-source">A page too large to keep</pre>' +
       '<div class="work-links"><button>W3</button></div>' +
       '<span class="desktop-card-wrap"><button>A card</button></span>' +
       '<p>Second line<br></p>' +
@@ -110,7 +111,7 @@ describe('replySelection', () => {
       key: 'r1',
       text: 'First line\n\nSecond line\n\nThird line\n\nThu\t9\nMon\t3'
     })
-    for (const selector of ['.file-card span', '.page-preview-head span', '.work-links button', '.desktop-card-wrap button', '.pulse-added-line']) {
+    for (const selector of ['.file-card span', '.page-preview-head span', '.page-source', '.work-links button', '.desktop-card-wrap button', '.pulse-added-line']) {
       const node = document.querySelector(selector)!.firstChild as Text
       select(node, 0, node, node.length)
       expect(replySelection()).toBeNull()
@@ -118,6 +119,16 @@ describe('replySelection', () => {
     const report = document.querySelector('.file-card span')!.firstChild as Text
     select(first, 0, report, report.length)
     expect(replySelection()).toEqual({ key: 'r1', text: 'First line' })
+  })
+
+  it("puts a tab for every cell boundary, crossing an empty cell (desktop#1907)", () => {
+    document.body.innerHTML =
+      '<div class="assistant" data-key="r1"><table><tr><td>a</td><td></td><td>c</td></tr></table>' +
+      '<div class="reply-foot"><span class="time">14:32</span></div></div>'
+    const a = document.querySelector('td')!.firstChild as Text
+    const time = document.querySelector('.time')!.firstChild as Text
+    select(a, 0, time, time.length)
+    expect(replySelection()).toEqual({ key: 'r1', text: 'a\t\tc' })
   })
 
   it("keeps the blank lines inside a quoted code block (desktop#1903's review)", () => {

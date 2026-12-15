@@ -32,7 +32,7 @@ import { locale, t } from '@shared/i18n'
 import { sentTime } from '../state/sentTime'
 import { passageRange } from '../state/passageRange'
 import { replySelection } from '../state/replySelection'
-import { blockquote, copyableReply, excerpt, givenBackSource, holdsPassage, parsePartsEnvelope, parseQuotedMessage, parseReplyEnvelope, sameQuotedText, type QuotedPart, type QuoteRequest, type ReplyReference } from '../state/quote'
+import { blockquote, copyableReply, excerpt, givenBackSource, holdsPassage, parsePartsEnvelope, parseQuotedMessage, parseReplyEnvelope, quoteForms, sameQuotedText, type QuotedPart, type QuoteRequest, type ReplyReference } from '../state/quote'
 import { useQuoteMarks, type QuoteDesk, type QuoteMark } from '../state/quoteDesk'
 import { BoardFollowUps, BoardView } from './BoardView'
 import { LivePageCard } from './LivePages'
@@ -1853,10 +1853,16 @@ export function Transcript({
       jump: (quote: string) => {
         const replies = latest.current.state.items.filter(i => i.kind === 'assistant')
         // The whole reply, else the one a selected passage came from.
-        const quoteWords = withoutDrawnCards(quote)
+        const forms = quoteForms(quote)
         const target =
-          replies.find(i => sameQuotedText(withoutDrawnCards(i.text), quoteWords)) ??
-          replies.find(i => holdsPassage(withoutDrawnCards(i.text), quoteWords))
+          replies.find(i => {
+            const words = withoutDrawnCards(i.text)
+            return forms.some(form => sameQuotedText(words, form))
+          }) ??
+          replies.find(i => {
+            const words = withoutDrawnCards(i.text)
+            return forms.some(form => holdsPassage(words, form))
+          })
         if (!target) return undefined
         return () => {
           // As a pin's jump does: the window it opens isn't given back as the reader at the bottom's.

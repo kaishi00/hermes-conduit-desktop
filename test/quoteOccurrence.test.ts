@@ -116,6 +116,9 @@ describe('several quotes', () => {
     // A directive the drawing keeps as text (in a quote) is still the reply's words.
     const quoted = { key: 'r6', text: '> First line. ::richui{id="ru-0123456789ab"}' }
     expect(givenBackSource('First line. ::richui{id="ru-0123456789ab"}', [quoted])).toEqual({ source: 'r6', passage: true })
+    // A directive kept as text in a table cell (KEEPS_TEXT) is the reply's words too, though the quote alone would lose it (desktop#1907).
+    const table = { key: 'r7', text: '| Head | Note |\n| --- | --- |\n| First line. ::richui{id="ru-0123456789ab"} Second line. | Other |' }
+    expect(givenBackSource('First line. ::richui{id="ru-0123456789ab"} Second line.', [table])).toEqual({ source: 'r7', passage: true })
   })
 
   it("counts no showing in a file, page, work link, Desktop card or Pulse line (desktop#1903)", () => {
@@ -123,6 +126,7 @@ describe('several quotes', () => {
     row.innerHTML =
       '<div class="file-card"><span>No.pdf</span></div>' +
       '<div class="page-preview"><div class="page-preview-head"><span>No</span></div></div>' +
+      '<pre class="page-source">No source</pre>' +
       '<div class="work-links"><button>No</button></div>' +
       '<span class="desktop-card-wrap"><button>No</button></span>' +
       '<span class="pulse-added-line">No</span>' +

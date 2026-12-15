@@ -74,7 +74,12 @@ function wordsOf(range: Range): string {
     if (!piece || (!piece.trim() && here !== block)) continue
     if (out && block !== undefined && here !== block) {
       const cells = block && here && CELLS.has(block.tagName) && CELLS.has(here.tagName) && block.closest('tr') === here.closest('tr')
-      if (cells) out += '\t'
+      if (cells && block && here) {
+        // A tab for every cell boundary, crossing a cell that holds no text too (`| a |  | c |` reads `a\t\tc`; desktop#1907).
+        const row = block.closest('tr')
+        const crossed = row ? Array.prototype.indexOf.call(row.children, here) - Array.prototype.indexOf.call(row.children, block) : 1
+        out += '\t'.repeat(Math.max(1, crossed))
+      }
       else if (block?.tagName === 'P' || here?.tagName === 'P') {
         // A paragraph-ending `<br>` already put one newline there: the paragraph gap stays two newlines, not three.
         out += '\n'.repeat(Math.max(0, 2 - breaks))
