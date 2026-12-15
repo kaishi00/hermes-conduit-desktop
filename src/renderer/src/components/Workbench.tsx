@@ -137,7 +137,7 @@ export function Workbench({
   useEffect(() => {
     if (pagesRoot.current === root) writePages(root, pages)
   }, [root, pages])
-  // The key host pages name the dashboard on screen by.
+  // The key host pages name this window's Hermes by (a dashboard window's own, else the one on screen).
   useEffect(() => {
     let live = true
     // Another folder may be on another dashboard: its tabs wait for that one's key.
