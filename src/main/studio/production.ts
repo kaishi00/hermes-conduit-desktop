@@ -1327,8 +1327,8 @@ export class Production extends EventEmitter {
    */
   setPlanFrom(a: Record<string, unknown>, o: { files: boolean; by: string }): void {
     const plan = this.planFrom(a, o)
-    this.log(`${o.by} changed the Cut's plan`)
     this.setPlan(plan)
+    this.log(`${o.by} changed the Cut's plan`)
   }
 
   /** The plan an agent's change makes, checked whole, without writing it (a suggestion is checked so before it waits). */
@@ -1521,8 +1521,8 @@ export class Production extends EventEmitter {
       added.push(id)
     }
     if (added.length) {
-      this.log(`added ${added.length} clip${added.length > 1 ? 's' : ''} to the Cut`)
       this.setPlan(plan)
+      this.log(`added ${added.length} clip${added.length > 1 ? 's' : ''} to the Cut`)
     }
     return added
   }
@@ -1531,8 +1531,8 @@ export class Production extends EventEmitter {
     const plan = this.plan()
     const rel = file ? relative(this.folder, file) : null
     plan.music = file && rel ? (rel.startsWith('..') || isAbsolute(rel) ? file : rel.split(sep).join('/')) : null
-    this.log(plan.music ? `music: ${basename(file!)}` : 'no music')
     this.setPlan(plan)
+    this.log(plan.music ? `music: ${basename(file!)}` : 'no music')
   }
 
   configure(o: { title?: string; sceneUrl?: string }): void {
@@ -3320,11 +3320,13 @@ export class Production extends EventEmitter {
   async dismissSuggestion(id: string, why?: string): Promise<Note> {
     const n = this.suggestion(id)
     if (n.suggest.state !== 'open' && n.suggest.state !== 'trying') throw new Error('this suggestion was already decided')
+    // putting the old plan back needs the folder: refused (not taken as "the plan changed"), so the undo can still
+    // happen once the folder is back and the suggestion stays trying meanwhile
+    if (n.suggest.state === 'trying' && !existsSync(this.data)) throw new Error(FOLDER_GONE)
     // undone while nothing else changed the plan since; after that, putting the old plan back would undo the rest too,
     // so the plan stands and the agent hears its change may still be in it
     const stayed = n.suggest.state === 'trying' && n.suggest.tried !== this.planVersion()
     if (n.suggest.state === 'trying' && !stayed) {
-      if (!existsSync(this.data)) throw new Error(FOLDER_GONE)
       writeFileSync(join(this.data, 'cut.json'), n.suggest.was ?? '')
       this.cutRead = null
       this.planChanged()
