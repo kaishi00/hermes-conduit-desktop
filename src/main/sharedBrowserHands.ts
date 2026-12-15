@@ -1427,6 +1427,8 @@ async function drive(page: HandsPage, action: HandsAction, signal: AbortSignal, 
 
   if (action.kind === 'click') {
     await beforeClick?.()
+    // The user may have acted while the picker was being readied: their stop holds the click too.
+    if (signal.aborted) return stopped(reasonOf(signal))
     await clickAt(page)
   } else if (action.kind === 'type') {
     const value = action.text ?? ''

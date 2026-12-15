@@ -157,6 +157,15 @@ describe('the bot’s upload', () => {
     expect(page.files!.toField).not.toHaveBeenCalled()
   })
 
+  it('holds its click when the user acts while the picker is being readied', async () => {
+    const stop = new AbortController()
+    const page = pageWith('<button id="up" data-opens>Upload photo</button>', {
+      byPicker: async press => ({ result: await press(async () => stop.abort('user')), picker: 'none' })
+    })
+    expect(await actOnPage(page, { kind: 'upload', selector: '#up', files: ['/a'] }, stop.signal)).toMatchObject({ success: false })
+    expect(page.sent.some(event => event.type === 'mouseDown')).toBe(false)
+  })
+
   it('catches the picker only once the guard has its say, just before the click goes in', async () => {
     const order: string[] = []
     const page = pageWith('<button id="up" data-opens>Upload photo</button>', {
