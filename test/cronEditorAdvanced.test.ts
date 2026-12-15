@@ -22,7 +22,9 @@ const watch: CronJob = {
   monitorScript: 'changes.sh'
 }
 
-async function draw(job: CronJob | null, keepsMonitors: boolean, installedSkills: string[] | null = ['email', 'docs']) {
+const skill = (name: string, category = '', description = '') => ({ name, description, category, enabled: true, provenance: '', usage: 0, locked: null })
+
+async function draw(job: CronJob | null, keepsMonitors: boolean, installedSkills: ReturnType<typeof skill>[] | null = [skill('email'), skill('docs')]) {
   let skillReads = 0
   const path = '../src/renderer/src/components/ScheduledJobs.tsx'
   const { JobEditor } = (await import(/* @vite-ignore */ path)) as { JobEditor: unknown }
@@ -72,8 +74,8 @@ describe('the scheduled-job editor’s Advanced section (desktop#1406)', () => {
     expect(text(host)).toContain('The monitor runs first, and the bot runs only when its output changes.')
     expect(monitorToggle(host).checked).toBe(true)
     // The profile's skills, with the job's own that the list doesn't have kept.
-    expect([...host.querySelectorAll('.job-skills label')].map(label => label.textContent)).toEqual(['email', 'docs', 'gone'])
-    expect([...host.querySelectorAll<HTMLInputElement>('.job-skills input')].map(input => input.checked)).toEqual([true, false, true])
+    expect([...host.querySelectorAll('.job-skills label')].map(label => label.textContent)).toEqual(['docs', 'email', 'gone'])
+    expect([...host.querySelectorAll<HTMLInputElement>('.job-skills input')].map(input => input.checked)).toEqual([false, true, true])
     expect(text(host)).not.toContain('need Hermes 0.21.6')
     close()
   })
@@ -128,7 +130,7 @@ describe('the scheduled-job editor’s Advanced section (desktop#1406)', () => {
     })
     await settle()
     // Off, but still a row: the job named it when the editor opened.
-    expect([...withJob.host.querySelectorAll('.job-skills label')].map(label => label.textContent)).toEqual(['email', 'docs', 'gone'])
+    expect([...withJob.host.querySelectorAll('.job-skills label')].map(label => label.textContent)).toEqual(['docs', 'email', 'gone'])
     expect(gone.checked).toBe(false)
     withJob.close()
     // The skills read failed: not "no skills yet", and nothing to pick.
@@ -139,6 +141,37 @@ describe('the scheduled-job editor’s Advanced section (desktop#1406)', () => {
     const none = await draw(null, true, [])
     expect(text(none.host)).toContain('No skills yet')
     none.close()
+  })
+
+  it('folds a long list by category, names what’s picked, and opens what a search finds', async () => {
+    const installed = [skill('email', 'productivity', 'Mail triage'), skill('docs', 'productivity'), skill('comfyui', 'creative'), skill('pixel-art', 'creative')]
+    const { host, close } = await draw({ ...watch, skills: ['email'] }, true, installed)
+    const folds = () => [...host.querySelectorAll<HTMLButtonElement>('.job-skills .pset-link')]
+    const rows = () => [...host.querySelectorAll('.job-skills label')].map(label => label.querySelector('.job-skill-text > span')!.textContent)
+    // Folded: each category says how many of its skills the job has, and the picked ones are named above.
+    expect(folds().map(fold => fold.textContent)).toEqual(['Creative0 of 2 on', 'Productivity1 of 2 on'])
+    expect(rows()).toEqual([])
+    expect(host.querySelector('.job-skills-chosen')!.textContent).toBe('email')
+    act(() => folds()[1]!.click())
+    expect(rows()).toEqual(['docs', 'email'])
+    expect(host.querySelector('.job-skills label')!.parentElement!.textContent).toContain('Mail triage')
+    // Each box sits in its own row, beside its name.
+    expect(host.querySelector('.job-skills label > input[type="checkbox"] + .job-skill-text')).not.toBeNull()
+    // A search opens every category it matches, a description included.
+    const search = host.querySelector<HTMLInputElement>('.job-advanced input[type="search"]')!
+    const type = (value: string) =>
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, value)
+        search.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+    type('art')
+    expect(folds()).toEqual([])
+    expect(rows()).toEqual(['pixel-art'])
+    type('triage')
+    expect(rows()).toEqual(['email'])
+    type('nothing like it')
+    expect(text(host)).toContain('No matching skills')
+    close()
   })
 
   it('opens on a job that reads another job’s output, which the editor keeps but cannot change', async () => {

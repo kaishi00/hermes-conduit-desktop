@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { dashboardHttp } from '../gateway'
 import { t } from '../../../shared/i18n'
 import { cronPath, healthVersion, parseDeliveryTargets, parseJob, parseJobs, parseRuns, supportsAdvancedRun, supportsInboxDelivery, withInboxTarget, type CronJob, type CronRun, type DeliveryTarget } from './cron'
-import { parseSkills } from './capabilities'
+import { parseSkills, type Skill } from './capabilities'
 
 export type CronAction = 'pause' | 'resume' | 'trigger'
 
@@ -208,11 +208,11 @@ export function useCron(sources: readonly CronSource[], connected: boolean) {
     return targets ? withInboxTarget(targets, inbox) : []
   }, [])
 
-  /** The profile's installed skills by name, for the editor's picker; null when the read fails, so it isn't read as none. */
-  const skillNames = useCallback(
-    async (owner: string | undefined, host: string | null = null): Promise<string[] | null> => {
+  /** The profile's installed skills, with their categories and descriptions, for the editor's picker; null when the read fails, so it isn't read as none. */
+  const installedSkills = useCallback(
+    async (owner: string | undefined, host: string | null = null): Promise<Skill[] | null> => {
       try {
-        return parseSkills(await dashboardHttp(host)('GET', cronPath('/api/skills', owner))).map(skill => skill.name)
+        return parseSkills(await dashboardHttp(host)('GET', cronPath('/api/skills', owner)))
       } catch {
         return null
       }
@@ -229,5 +229,5 @@ export function useCron(sources: readonly CronSource[], connected: boolean) {
     }
   }, [])
 
-  return { jobs, error, busy, reload: load, act, remove, create, update, runs, deliveryTargets, skillNames, supportsAdvanced, jobProfile: ownerOf }
+  return { jobs, error, busy, reload: load, act, remove, create, update, runs, deliveryTargets, installedSkills, supportsAdvanced, jobProfile: ownerOf }
 }

@@ -38,6 +38,7 @@ import { ProfileColumn } from './ProfileColumn'
 import type { MixedTile } from '../state/botOrder'
 import type { HostBadge } from '../state/keptHosts'
 import { Icon } from './icons'
+import { filterSkills, skillGroups, type Skill } from '../state/capabilities'
 import { REASONING_LEVELS } from '../state/models'
 import { useModelCatalog } from '../state/modelCatalog'
 import { ModelChooser } from './ModelChooser'
@@ -343,7 +344,7 @@ export function ScheduledJobs({ bots, connected, profile, onProfile, tiles = [],
               profile={shownFar ? shownFar.name : profile}
               host={pane.job ? (pane.job.host ?? null) : (shownFar?.host ?? null)}
               loadTargets={cron.deliveryTargets}
-              loadSkills={cron.skillNames}
+              loadSkills={cron.installedSkills}
               supportsAdvanced={cron.supportsAdvanced}
               onCancel={() => setPane(pane.job ? { kind: 'job', key: jobKey(pane.job) } : null)}
               onSave={async (draft, original, owner) => {
@@ -541,6 +542,72 @@ const MODES: { mode: ScheduleMode; label: () => string }[] = [
   { mode: 'custom', label: () => t('Custom') }
 ]
 
+/**
+ * A job's skills: the picked ones named on top, a search, and the rest folded by Hermes' category with how many of each
+ * are picked, as Skills & tools lists them. A search opens every category it matches; with one category there's nothing
+ * to fold.
+ */
+function JobSkillPicker({ choices, chosen, onPick }: { choices: Skill[]; chosen: string[]; onPick: (name: string, on: boolean) => void }) {
+  const [query, setQuery] = useState('')
+  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set())
+  const searching = query.trim() !== ''
+  const groups = skillGroups(filterSkills(choices, query))
+  const folds = !searching && groups.length > 1
+  const rows = (skills: Skill[]) =>
+    skills.map(skill => (
+      <label key={skill.name} className="job-skill" title={skill.description || undefined}>
+        <input type="checkbox" checked={chosen.includes(skill.name)} onChange={e => onPick(skill.name, e.target.checked)} />
+        <span className="job-skill-text">
+          <span>{skill.name}</span>
+          {skill.description ? <span className="meta">{skill.description}</span> : null}
+        </span>
+      </label>
+    ))
+  return (
+    <>
+      {chosen.length ? <span className="meta job-skills-chosen">{chosen.join(' · ')}</span> : null}
+      <input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder={t('Search skills')} aria-label={t('Search skills')} />
+      <div className="job-skills">
+        {!groups.length ? <span className="meta">{t('No matching skills')}</span> : null}
+        {groups.map(group => {
+          if (!folds) {
+            return (
+              <div key={group.category} className="job-skill-group">
+                {searching && groups.length > 1 ? <span className="job-skill-heading">{group.title}</span> : null}
+                {rows(group.skills)}
+              </div>
+            )
+          }
+          const isOpen = open.has(group.category)
+          const picked = group.skills.filter(skill => chosen.includes(skill.name)).length
+          return (
+            <div key={group.category} className="job-skill-group">
+              <button
+                type="button"
+                className="pset-link"
+                aria-expanded={isOpen}
+                onClick={() =>
+                  setOpen(current => {
+                    const next = new Set(current)
+                    if (isOpen) next.delete(group.category)
+                    else next.add(group.category)
+                    return next
+                  })
+                }
+              >
+                <span>{group.title}</span>
+                <span className="meta">{t('{on} of {all} on', { on: String(picked), all: String(group.skills.length) })}</span>
+                <Icon name={isOpen ? 'chevronDown' : 'chevron'} />
+              </button>
+              {isOpen ? rows(group.skills) : null}
+            </div>
+          )
+        })}
+      </div>
+    </>
+  )
+}
+
 export function JobEditor({
   job,
   bots,
@@ -558,7 +625,7 @@ export function JobEditor({
   /** Another combined dashboard the job is on (its models, delivery targets and skills are read there); null for this one. */
   host: string | null
   loadTargets: (owner: string | undefined, host: string | null) => Promise<DeliveryTarget[]>
-  loadSkills: (owner: string | undefined, host: string | null) => Promise<string[] | null>
+  loadSkills: (owner: string | undefined, host: string | null) => Promise<Skill[] | null>
   /** Whether that dashboard keeps change monitors and continuity. */
   supportsAdvanced: (host: string | null) => Promise<boolean>
   onCancel: () => void
@@ -572,7 +639,7 @@ export function JobEditor({
   const [error, setError] = useState<string | null>(null)
   // Null until that dashboard has said whether it keeps change monitors and continuity.
   const [advancedRun, setAdvancedRun] = useState<boolean | null>(null)
-  const [installed, setInstalled] = useState<string[] | null>(null)
+  const [installed, setInstalled] = useState<Skill[] | null>(null)
   const [skillsFailed, setSkillsFailed] = useState(false)
   const [skillsRead, setSkillsRead] = useState(0)
   // Open on a job that already has one of these, so nothing it runs with is hidden.
@@ -599,7 +666,12 @@ export function JobEditor({
 
   // The profile's installed skills, with any the job named when the editor opened (a skill since removed) kept as a
   // row, so one turned off can be turned back on.
-  const skillChoices = useMemo(() => [...new Set([...(installed ?? []), ...original.skills, ...draft.skills])], [installed, original.skills, draft.skills])
+  const skillChoices = useMemo(() => {
+    const listed = installed ?? []
+    const known = new Set(listed.map(skill => skill.name))
+    const kept = [...new Set([...original.skills, ...draft.skills])].filter(name => !known.has(name))
+    return [...listed, ...kept.map(name => ({ name, description: '', category: '', enabled: true, provenance: '', usage: 0, locked: null }))]
+  }, [installed, original.skills, draft.skills])
   const advancedSummary = !draft.runsAgent
     ? t('Script only')
     // What can hold the job back or carry into it is named, even folded.
@@ -835,18 +907,11 @@ export function JobEditor({
             <div className="field">
               <span>{t('Skills')}</span>
               {skillChoices.length ? (
-                <div className="job-skills">
-                  {skillChoices.map(name => (
-                    <label key={name} className="toggle">
-                      <input
-                        type="checkbox"
-                        checked={draft.skills.includes(name)}
-                        onChange={e => setDraft(d => ({ ...d, skills: e.target.checked ? [...d.skills, name] : d.skills.filter(skill => skill !== name) }))}
-                      />
-                      {name}
-                    </label>
-                  ))}
-                </div>
+                <JobSkillPicker
+                  choices={skillChoices}
+                  chosen={draft.skills}
+                  onPick={(name, on) => setDraft(d => ({ ...d, skills: on ? [...d.skills, name] : d.skills.filter(skill => skill !== name) }))}
+                />
               ) : installed ? (
                 <span className="meta">{t('No skills yet')}</span>
               ) : null}

@@ -5996,12 +5996,65 @@ html[data-window='quick'] body {
   padding-top: 14px;
 }
 
+/* A job's skills: categories that fold, each skill a row with its box beside its name (not the field's 40 px input). */
 .job-skills {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px 18px;
+  flex-direction: column;
+  gap: 2px;
   font-weight: 400;
   color: var(--text);
+}
+
+.job-skills-chosen {
+  font-weight: 400;
+}
+
+.job-skill-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.job-skill-group > .pset-link {
+  padding: 6px 0;
+  font-size: 14px;
+}
+
+.job-skill-heading {
+  padding: 8px 0 2px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.job-skill {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 5px 0 5px 4px;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.field .job-skill input[type='checkbox'] {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  padding: 0;
+  accent-color: var(--accent);
+}
+
+.job-skill-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.job-skill-text .meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Tasks: the board ---------------------------------------------------- */
