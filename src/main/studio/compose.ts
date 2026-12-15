@@ -410,7 +410,8 @@ function rawEncoder(tools: Tools, out: string, size: { w: number; h: number }, f
   stdin.on('error', () => {})
   return {
     async frame(b: Uint8Array) {
-      if (!stdin.write(b)) await new Promise(r => stdin.once('drain', r))
+      // a dead FFmpeg never drains: its exit fails the frame, so the compose stops and gives its slot back
+      if (!stdin.write(b)) await Promise.race([new Promise(r => stdin.once('drain', r)), done])
     },
     async finish() {
       stdin.end()
@@ -493,11 +494,15 @@ class Source {
           this.spill.n = this.at - lo + 1
         }
       }
+      if (!this.spill.n) throw new Error('its picture has no frames')
+    } catch (e) {
+      // open never returns this Source to close: its copy goes here
+      this.close()
+      throw e
     } finally {
       this.reader.stop()
     }
     this.at = -1
-    if (!this.spill.n) throw new Error('its picture has no frames')
   }
 
   async frame(n: number): Promise<Buffer> {

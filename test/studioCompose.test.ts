@@ -2,12 +2,12 @@
 // with alpha and audio levels; everything else belongs to tools). Each frame is worked out exactly, so a change
 // of one number gives the same frames every time. The FFmpeg part needs FFmpeg.
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { compose, crop, dip, draw, ease, flip, frameMap, shakeAt, valueAt } from '../src/main/studio/compose'
-import { conform, encodeArgs, probeFrames, type Tools } from '../src/main/studio/media'
+import { conform, encodeArgs, FF_SLOTS, ffSlot, probeFrames, type Tools } from '../src/main/studio/media'
 import type { PlanScene } from '../src/shared/studio'
 
 const s = (v: number) => ({ value: v, rate: 1 })
@@ -230,4 +230,40 @@ describe.skipIf(!has('ffmpeg') || !has('ffprobe'))('composing a scene', () => {
     let calls = 0
     expect(await compose(tools, out, { base: join(dir, 'base.mp4'), scene: { id: 'a', file: 'count.mp4' }, files: {}, stage, fps: 30, isStale: () => ++calls > 3 })).toBe('stale')
   })
+})
+
+describe.skipIf(!has('ffmpeg') || !has('ffprobe'))('compose and the FFmpeg slots', () => {
+  it('finishes in one slot while every other slot is taken', async () => {
+    // all slots but one held for the whole compose: a compose that queued its own FFmpeg on a second slot never ends
+    const release: (() => void)[] = []
+    const held = Array.from({ length: FF_SLOTS - 1 }, () => ffSlot(() => new Promise<void>(r => release.push(r))))
+    const card = join(dir, 'slots-card.png')
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=0x2040c0:s=64x36', '-frames:v', '1', '-y', card])
+    const logo = join(dir, 'slots-logo.png')
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=white:s=8x8', '-frames:v', '1', '-y', logo])
+    const out = join(dir, 'slots.mp4')
+    const n = await Promise.race([
+      compose(tools, out, { base: card, scene: { id: 'c', file: 'card.png', out: s(0.25), ops: [{ op: 'layer', id: 'logo', file: 'logo.png' }] }, files: { logo }, stage: { w: 64, h: 36 }, fps: 24 }),
+      new Promise<'waited'>(r => setTimeout(() => r('waited'), 20_000))
+    ])
+    release.forEach(r => r())
+    await Promise.all(held)
+    expect(n).toBe(6)
+  }, 30_000)
+
+  it.skipIf(process.platform === 'win32')('fails, and gives its slot back, when its encoder dies mid-compose', async () => {
+    // FFmpeg that dies at once when it would encode (reading frames from stdin), and is FFmpeg otherwise
+    const dying = join(dir, 'ffmpeg-dies')
+    writeFileSync(dying, '#!/bin/sh\nprev=\nfor a in "$@"; do [ "$prev" = "-i" ] && [ "$a" = "-" ] && exit 1; prev=$a; done\nexec ffmpeg "$@"\n')
+    chmodSync(dying, 0o755)
+    const card = join(dir, 'dies-card.png')
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=0x2040c0:s=640x360', '-frames:v', '1', '-y', card])
+    // frames bigger than a pipe holds, so the first write waits on a drain that never comes
+    const run = compose({ ffmpeg: dying, ffprobe: 'ffprobe' }, join(dir, 'dies.mp4'), { base: card, scene: { id: 'c', file: 'card.png', out: s(1) }, files: {}, stage: { w: 640, h: 360 }, fps: 24 })
+    const got = await Promise.race([run.then(() => 'made', () => 'failed'), new Promise(r => setTimeout(() => r('waited'), 20_000))])
+    expect(got).toBe('failed')
+    let ran = false
+    await Promise.all(Array.from({ length: FF_SLOTS }, () => ffSlot(async () => (ran = true))))
+    expect(ran).toBe(true)
+  }, 30_000)
 })
