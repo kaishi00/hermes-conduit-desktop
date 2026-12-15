@@ -1853,9 +1853,10 @@ export function Transcript({
       jump: (quote: string) => {
         const replies = latest.current.state.items.filter(i => i.kind === 'assistant')
         // The whole reply, else the one a selected passage came from.
+        const quoteWords = withoutDrawnCards(quote)
         const target =
-          replies.find(i => sameQuotedText(withoutDrawnCards(i.text), withoutDrawnCards(quote))) ??
-          replies.find(i => holdsPassage(withoutDrawnCards(i.text), withoutDrawnCards(quote)))
+          replies.find(i => sameQuotedText(withoutDrawnCards(i.text), quoteWords)) ??
+          replies.find(i => holdsPassage(withoutDrawnCards(i.text), quoteWords))
         if (!target) return undefined
         return () => {
           // As a pin's jump does: the window it opens isn't given back as the reader at the bottom's.

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import ReactMarkdown from 'react-markdown'
-import { pluginName, remarkDesktopCards, richUiContent, richUiId, segments, withSpokenCards } from '../src/renderer/src/state/desktopCards'
+import { pluginName, remarkDesktopCards, richUiContent, richUiId, segments, withSpokenCards, withoutDesktopCards } from '../src/renderer/src/state/desktopCards'
 import { replySyntaxPlugins } from '../src/renderer/src/state/replyMarkdown'
 import { withFoldsApart } from '../src/renderer/src/state/htmlInReplies'
 import { withMathMarked } from '../src/renderer/src/state/replyMath'
@@ -124,5 +124,15 @@ describe('cards made for Hermes Desktop', () => {
     const fencedClose = '<details>Click\n::richui{id="x"}\n\n```\n</details>\n```'
     expect(html(fencedClose)).not.toContain('desktop-card')
     expect(withSpokenCards(fencedClose)).toBe(fencedClose)
+  })
+
+  it('keeps a card inside a compact fold out of the reply’s words, as the drawing draws it (desktop#1903’s review)', () => {
+    // The fold's tag lines are set apart by the drawing, so the line between them is Markdown and its card is not
+    // part of the reply's words. Without that shape it stays in the source as written.
+    expect(withoutDesktopCards('<details>\n<summary>More</summary>\n::richui{id="x"}\n</details>')).toBe('<details>\n<summary>More</summary>\n\n</details>')
+    expect(withoutDesktopCards('<details><summary>S</summary>\n::richui{id="x"}\n</details>')).toBe('<details><summary>S</summary>\n\n</details>')
+    // A directive the drawing keeps as text stays: code, a quote, a table cell and a link's label.
+    for (const kept of ['```\n::richui{id="x"}\n```', '> ::richui{id="x"}', '| a |\n| - |\n| ::richui{id="x"} |', '[::richui{id="x"}](https://example.com)'])
+      expect(withoutDesktopCards(kept)).toBe(kept)
   })
 })

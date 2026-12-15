@@ -136,7 +136,7 @@ export function withSpokenCards(markdown: string): string {
       .join('\n')
   let out = ''
   let at = 0
-  for (const [start, end] of spokenWords(markdown)) {
+  for (const [start, end] of drawnTextRanges(markdown)) {
     if (start < at) continue
     out += `${markdown.slice(at, start)}${say(markdown.slice(start, end))}`
     at = end
@@ -167,11 +167,11 @@ function foldWords(node: SpokenNode, source: string, apart: Set<number>, found: 
   for (let line = first; line < first + lines && !changed; line++) changed = apart.has(line)
   if (!changed) return
   const words = block.replace(/<[^>\n]*>/g, tag => ' '.repeat(tag.length))
-  for (const [from, to] of spokenWords(words, depth + 1)) found.push([from + start, to + start])
+  for (const [from, to] of drawnTextRanges(words, depth + 1)) found.push([from + start, to + start])
 }
 
 /** Where the reply's text sits in the source: every text node the drawing reads, outside what KEEPS_TEXT holds back. */
-function spokenWords(markdown: string, depth = 0): [number, number][] {
+function drawnTextRanges(markdown: string, depth = 0): [number, number][] {
   // Only a reply with a directive in it has anything to say as a card: most replies parse nothing here.
   if (!markdown.includes('::') || depth > 3) return []
   const apart = foldTagLines(markdown)
@@ -258,27 +258,16 @@ export function remarkDesktopCards() {
 export function withoutDesktopCards(text: string): string {
   if (!text.includes('::')) return text
   const cuts: [number, number][] = []
-  const walk = (node: SpokenNode) => {
-    if (!node.children || KEEPS_TEXT.has(node.type)) return
-    for (const child of node.children) {
-      if (child.type !== 'text') {
-        walk(child)
-        continue
-      }
-      const start = child.position?.start.offset
-      const end = child.position?.end.offset
-      if (typeof start !== 'number' || typeof end !== 'number' || !child.value?.includes('::')) continue
-      let at = start
-      for (const part of segments(text.slice(start, end))) {
-        if (typeof part === 'string') at += part.length
-        else {
-          cuts.push([at, at + part.source.length])
-          at += part.source.length
-        }
+  for (const [start, end] of drawnTextRanges(text)) {
+    let at = start
+    for (const part of segments(text.slice(start, end))) {
+      if (typeof part === 'string') at += part.length
+      else {
+        cuts.push([at, at + part.source.length])
+        at += part.source.length
       }
     }
   }
-  walk(replyMarkdownAsWritten(text) as unknown as SpokenNode)
   if (!cuts.length) return text
   let out = ''
   let cursor = 0

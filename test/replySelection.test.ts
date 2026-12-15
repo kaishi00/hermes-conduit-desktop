@@ -119,4 +119,15 @@ describe('replySelection', () => {
     select(first, 0, report, report.length)
     expect(replySelection()).toEqual({ key: 'r1', text: 'First line' })
   })
+
+  it("keeps the blank lines inside a quoted code block (desktop#1903's review)", () => {
+    document.body.innerHTML =
+      '<div class="assistant" data-key="r1"><p>Before</p>' +
+      '<pre>a\n\n\n\nb</pre><p>After</p>' +
+      '<div class="reply-foot"><span class="time">14:32</span></div></div>'
+    const before = document.querySelector('p')!.firstChild as Text
+    const time = document.querySelector('.time')!.firstChild as Text
+    select(before, 0, time, time.length)
+    expect(replySelection()).toEqual({ key: 'r1', text: 'Before\n\na\n\n\n\nb\n\nAfter' })
+  })
 })
