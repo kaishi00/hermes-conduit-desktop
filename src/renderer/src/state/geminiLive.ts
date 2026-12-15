@@ -439,6 +439,17 @@ export const thinkingStalledRecently = (model: string, now = Date.now()): boolea
   return typeof at === 'number' && now - at < STALL_REMEMBERED_MS
 }
 
+/** A stall that wasn't one after all (the model called a function before the fresh session took over). */
+export function clearThinkingStall(model: string): void {
+  try {
+    const rest = stalls()
+    delete rest[stallKey(model)]
+    localStorage.setItem(STALLS_KEY, JSON.stringify(rest))
+  } catch {
+    // The next call starts without thinking, as after a stall.
+  }
+}
+
 export function noteThinkingStall(model: string, now = Date.now()): void {
   try {
     localStorage.setItem(STALLS_KEY, JSON.stringify({ ...stalls(), [stallKey(model)]: now }))

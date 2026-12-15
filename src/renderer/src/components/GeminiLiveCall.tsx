@@ -44,6 +44,7 @@ import {
   geminiThinking,
   modelThinks,
   noteThinkingStall,
+  clearThinkingStall,
   thinkingStalledRecently,
   ThinkingStall,
   geminiVoice,
@@ -275,6 +276,7 @@ export function GeminiLiveCall({
   // Thinking that keeps saying it's checking and never calls a function hands off to a session without it.
   const stall = useRef(new ThinkingStall())
   const thinkingStalled = useRef<(() => void) | null>(null)
+  const stallCancelled = useRef<(() => void) | null>(null)
   const mutedRef = useRef(false)
   const lineId = useRef(0)
   const modelTurn = useRef(false)
@@ -645,6 +647,8 @@ export function GeminiLiveCall({
         closeLines()
         return
       case 'toolCall':
+        // A function call before the fresh session took over: it wasn't a stall, so the call stays on this session.
+        if (recapStalled.current) stallCancelled.current?.()
         stall.current.toolCalled()
         toolCall(event)
         return
@@ -770,6 +774,14 @@ export function GeminiLiveCall({
       if (handoff.current.active) handoff.current.drop()
       if (handoff.current.claim()) startHandoff.current?.(0)
     }
+    stallCancelled.current = () => {
+      trace.current?.step('A function call came after all: staying on the thinking session')
+      handoff.current.drop()
+      clearThinkingStall(model)
+      thinking = geminiThinking()
+      owesRecap.current = false
+      recapStalled.current = false
+    }
     // A new connection after the current one dropped: Gemini resumes the session with its handle; Qwen, with none, starts a new one.
     const reconnect = (next: number) => {
       if (over()) return
@@ -810,6 +822,11 @@ export function GeminiLiveCall({
       thinks.current = thinking !== null
       if (old) window.conduit.liveClose(old)
       trace.current?.step('The next connection took over')
+      // Words the user said while it set up go in the recap too.
+      if (recapStalled.current && heard.current.trim()) {
+        keep('user', heard.current)
+        heard.current = ''
+      }
       // A fresh session (Google lost the old one) hears what was said so far.
       if (owesRecap.current) {
         owesRecap.current = false
