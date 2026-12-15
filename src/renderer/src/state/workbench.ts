@@ -127,7 +127,7 @@ export function writeDrawer(state: DrawerState): void {
  * The folder the workbench shows: the chat's, or while another chat opens and
  * its folder isn't known yet, the one it showed, waiting (Eric, 2026-11-26:
  * switching bots with the bench open flashed the whole window as it closed
- * and opened again). A chat that has no folder once read closes it.
+ * and opened again). With no folder and none kept, the bench closes.
  */
 export function benchPlace(folder: string | undefined, loading: boolean, shown: string | null): { root: string | null; waiting: boolean } {
   if (folder) return { root: folder, waiting: false }
@@ -146,9 +146,9 @@ export function benchHold(shownRoot: string | null, shown: boolean, loading: boo
 }
 
 /**
- * The folder the Code screen shows for the chat on screen: its open folder, or the one kept from when it was last
- * open while its resume is still out. Never the folder of the chat before it, whose chat state lingers for the
- * frame before the open effect resets it.
+ * The folder the Code screen shows for the chat on screen: its open folder, or the folder kept from when it was
+ * last open whenever the chat state has no cwd (its resume is still out, or it came back without one). Never the
+ * folder of the chat before it, whose chat state lingers for the frame before the open effect resets it.
  */
 export function codeFolder(
   selectedId: string | null,

@@ -89,11 +89,14 @@ describe('the folder Code shows for the chat on screen (#1873)', () => {
     expect(codeFolder(null, { storedId: 'c1', cwd: '/srv/a' }, kept({ c1: '/srv/a' }))).toBeUndefined()
   })
 
-  it('is what the Code screen and the Workbench read, and the chat state kept is the selected chat’s own', () => {
+  it('is what the Code screen and the Workbench read, and the unmount gate the terminal round trip relies on', () => {
     const app = readFileSync(join(__dirname, '../src/renderer/src/App.tsx'), 'utf8')
     expect(app).toContain(
       "  if (folderKey && (chat.storedId ?? null) === selected.id && chat.cwd) knownFolders.current.set(folderKey, chat.cwd)\n  const chatFolder = codeFolder(selected.id, chat, id => knownFolders.current.get(`${status.url ?? ''}\\n${id}`))"
     )
     expect(app).toContain("const codeRoot = workbenchOn && section === 'code' && !dockedChat ? (chatFolder ?? null) : null")
+    // Leaving Code for Chats with the bench closed lets the Workbench unmount (and its sockets close); the drawer
+    // test pins the round trip.
+    expect(app).toContain('const workspaceRoot = codeRoot || (benchShown ? benchRoot : null)')
   })
 })
