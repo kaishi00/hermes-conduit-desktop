@@ -137,6 +137,31 @@ export function excludedAfter(state: Pick<PulseSettings, 'excludedProfiles'>, na
 
 export const NUDGES = ['gentle', 'balanced', 'eager']
 
+/**
+ * Whether a settings mount asks the host for Pulse's capabilities itself:
+ * only when the page showing it handed none down. So a Pulse page with its
+ * settings open asks once per connection, not twice (desktop issue 1845).
+ */
+export function settingsAskCapabilities(handedDown: readonly string[] | null | undefined, connected: boolean | undefined): boolean {
+  return handedDown === undefined && !!connected
+}
+
+/** The answer these settings act on: the page's own when it handed one down, else what this mount asked. */
+export function settingsCapabilities(
+  handedDown: readonly string[] | null | undefined,
+  asked: readonly string[] | null
+): readonly string[] | null {
+  return handedDown === undefined ? asked : handedDown
+}
+
+/**
+ * Leave out waits for the plugin's answer while the connection is up and none
+ * has come: the checkboxes are held, and the group says why (desktop issue 1845).
+ */
+export function leaveOutWaits(connected: boolean | undefined, capabilities: readonly string[] | null): boolean {
+  return !!connected && capabilities === null
+}
+
 export function nudgeTitle(level: string): string {
   return level === 'gentle' ? t('Gentle') : level === 'eager' ? t('Eager') : t('Balanced')
 }

@@ -657,7 +657,14 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
         {view !== 'feed' ? (
           <div className="needs-inner">
             {view === 'settings' ? (
-              <PulseSettings onBack={() => setView('feed')} onChanged={() => void pulse.reload()} bots={bots} connected={connected} />
+              <PulseSettings
+                onBack={() => setView('feed')}
+                onChanged={() => void pulse.reload()}
+                bots={bots}
+                connected={connected}
+                // The page's own ask, so the settings don't open a second watcher on the same host (desktop issue 1845).
+                capabilities={capabilities}
+              />
             ) : view === 'learned' ? (
               <PulseLearnedView onBack={() => setView('feed')} onChanged={() => void pulse.reload()} />
             ) : (

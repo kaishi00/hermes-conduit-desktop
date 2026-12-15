@@ -16,12 +16,15 @@ import {
   dayIn,
   exclusionChange,
   kindTitle,
+  leaveOutWaits,
   nextTime,
   nudgeDetail,
   nudgeTitle,
   parseMemory,
   parseSettings,
   profileChoices,
+  settingsAskCapabilities,
+  settingsCapabilities,
   sortedKinds,
   weekdays,
   type MemoryItem,
@@ -44,7 +47,8 @@ export function PulseSettings({
   onBack,
   onChanged,
   bots,
-  connected
+  connected,
+  capabilities: handedDown
 }: {
   onBack: () => void
   onChanged: () => void
@@ -52,6 +56,12 @@ export function PulseSettings({
   bots?: readonly { name: string; title: string; botChatId?: string; hidden?: boolean }[] | null
   /** A reconnect asks again: a plugin restarted behind this page may report new capabilities. */
   connected?: boolean
+  /**
+   * The Pulse page's own capabilities when it shows these settings, so one
+   * ask loop runs per connection rather than one per mount (desktop issue 1845).
+   * Left out, these settings ask the host themselves.
+   */
+  capabilities?: readonly string[] | null
 }) {
   useMouseBack(onBack)
   // Opens on Pulse's state as it last answered on this dashboard (Screens that open on their last answer).
@@ -75,7 +85,12 @@ export function PulseSettings({
   // Leave out pick may send; until they're known the checkboxes wait, so a
   // pick never sends a list read earlier (hermes-conduit issue 3269).
   // Null again while the connection is down, so a pick after a reconnect waits for that plugin's answer.
-  const capabilities = usePulseCapabilities(!!connected, () => askPluginStatus(() => gateway.http('GET', STATUS_PATH, undefined, 8_000)))
+  // A Pulse page showing these settings already holds that answer and hands it
+  // down, so this mount asks only on its own (desktop issue 1845).
+  const asked = usePulseCapabilities(settingsAskCapabilities(handedDown, connected), () =>
+    askPluginStatus(() => gateway.http('GET', STATUS_PATH, undefined, 8_000))
+  )
+  const capabilities = settingsCapabilities(handedDown, asked)
 
   const load = useCallback(async () => {
     try {
@@ -419,20 +434,14 @@ export function PulseSettings({
             {leaveOut.length > 0 ? (
               <>
                 {/* While it reads every profile, single ones can be left out (hermes-conduit issue 3241). */}
-                <div className="pset-leave-out" role="group" aria-label={t('Leave out')}>
-                  <span className="meta">{t('Leave out')}</span>
-                  {leaveOut.map(choice => (
-                    <label className="toggle" key={choice.name}>
-                      <input
-                        type="checkbox"
-                        checked={choice.leftOut}
-                        disabled={saving || capabilities === null}
-                        onChange={e => void change(exclusionChange(state, choice.name, e.target.checked, capabilities ?? []))}
-                      />
-                      {bots?.find(b => b.name === choice.name)?.title ?? choice.name}
-                    </label>
-                  ))}
-                </div>
+                <PulseLeaveOut
+                  choices={leaveOut}
+                  saving={saving}
+                  capabilities={capabilities}
+                  connected={connected}
+                  nameOf={name => bots?.find(b => b.name === name)?.title ?? name}
+                  onChange={(name, leftOut, known) => void change(exclusionChange(state, name, leftOut, known))}
+                />
                 <p className="meta">
                   {t(
                     "Pulse doesn't read the chats, memories or scheduled jobs of a profile you leave out. What it already remembers from one stays until you remove it."
@@ -604,6 +613,55 @@ export function PulseSettings({
             ) : null}
           </section>
         </>
+      ) : null}
+    </div>
+  )
+}
+
+/**
+ * Leave out's profiles, a checkbox each while Pulse reads every profile. The
+ * boxes are held until the plugin says what a pick may send, so a pick never
+ * sends a list read earlier (hermes-conduit issue 3269); while that answer is
+ * on its way the group says why, instead of leaving the boxes dead (desktop
+ * issue 1845).
+ */
+export function PulseLeaveOut({
+  choices,
+  saving,
+  capabilities,
+  connected,
+  nameOf,
+  onChange
+}: {
+  choices: readonly { name: string; leftOut: boolean }[]
+  saving: boolean
+  /** The plugin's capabilities, null until it answers. */
+  capabilities: readonly string[] | null
+  /** Whether the connection is up: only then is an answer on its way. */
+  connected?: boolean
+  /** What to call a profile, as the rest of the app does. */
+  nameOf: (name: string) => string
+  /** A pick, with the capabilities the mount acts on. */
+  onChange: (name: string, leftOut: boolean, capabilities: readonly string[]) => void
+}) {
+  return (
+    <div className="pset-leave-out" role="group" aria-label={t('Leave out')}>
+      <span className="meta">{t('Leave out')}</span>
+      {choices.map(choice => (
+        <label className="toggle" key={choice.name}>
+          <input
+            type="checkbox"
+            checked={choice.leftOut}
+            disabled={saving || capabilities === null}
+            onChange={e => onChange(choice.name, e.target.checked, capabilities ?? [])}
+          />
+          {nameOf(choice.name)}
+        </label>
+      ))}
+      {leaveOutWaits(connected, capabilities) ? (
+        <span className="meta" role="status">
+          {t('Waiting for the plugin to say which profiles it can leave out…')}
+        </span>
       ) : null}
     </div>
   )

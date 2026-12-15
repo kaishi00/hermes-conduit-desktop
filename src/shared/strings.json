@@ -38039,6 +38039,21 @@
     "zh-Hans": "等待中",
     "zh-Hant": "等待中"
   },
+  "Waiting for the plugin to say which profiles it can leave out…": {
+    "de": "Warte, bis das Plugin sagt, welche Profile ausgelassen werden können…",
+    "es": "Esperando a que el plugin diga qué perfiles se pueden excluir…",
+    "fr": "En attente du plugin pour savoir quels profils peuvent être exclus…",
+    "id": "Menunggu plugin menyebutkan profil mana yang bisa dikecualikan…",
+    "it": "In attesa che il plugin dica quali profili si possono escludere…",
+    "ja": "除外できるプロファイルをプラグインが知らせるのを待っています…",
+    "ko": "플러그인이 어떤 프로필을 제외할 수 있는지 알려주기를 기다리는 중…",
+    "pl": "Czekam, aż wtyczka powie, które profile można pominąć…",
+    "pt-BR": "Aguardando o plugin dizer quais perfis podem ser deixados de fora…",
+    "ru": "Ждём, пока плагин сообщит, какие профили можно исключить…",
+    "tr": "Eklentinin hangi profilleri hariç tutabileceğini söylemesi bekleniyor…",
+    "zh-Hans": "正在等待插件说明可以排除哪些配置文件…",
+    "zh-Hant": "正在等待外掛說明可以排除哪些設定檔…"
+  },
   "Waiting for the sign-in…": {
     "de": "Warte auf die Anmeldung…",
     "es": "Esperando el inicio de sesión…",
