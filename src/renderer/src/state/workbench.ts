@@ -144,3 +144,17 @@ export function benchHold(shownRoot: string | null, shown: boolean, loading: boo
   if (shown) return shownRoot
   return loading ? held : null
 }
+
+/**
+ * The folder the Code screen shows for the chat on screen: its open folder, or the one kept from when it was last
+ * open while its resume is still out. Never the folder of the chat before it, whose chat state lingers for the
+ * frame before the open effect resets it.
+ */
+export function codeFolder(
+  selectedId: string | null,
+  chat: { storedId?: string | null; cwd?: string },
+  kept: (id: string) => string | undefined
+): string | undefined {
+  const sameChat = (chat.storedId ?? null) === selectedId
+  return (sameChat ? chat.cwd : undefined) ?? (selectedId ? kept(selectedId) : undefined)
+}

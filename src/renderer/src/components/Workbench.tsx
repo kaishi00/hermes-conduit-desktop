@@ -48,7 +48,10 @@ export function Workbench({
   /** Another chat is opening and its folder isn't known yet: the bench keeps its place, its contents faded. */
   waiting?: boolean
   profile?: string
-  /** This window's Hermes: a switch to another re-asks the host page key, even for the same folder and profile. */
+  /**
+   * This window's Hermes. Switching Hermes remounts the Shell (it is keyed by the Hermes URL), so the host page key
+   * is asked again then; kept in the effect deps for a caller that changes it in place.
+   */
   host?: string | null
   refreshKey: number
   /** A file a reply named: the bench shows it in Files. */
@@ -147,7 +150,8 @@ export function Workbench({
   useEffect(() => {
     if (!code && pagesRoot.current === root) writePages(root, pages)
   }, [root, pages, code])
-  // The key host pages name this window's Hermes by (a dashboard window's own, else the one on screen).
+  // The key host pages name this window's Hermes by (a dashboard window's own, else the one on screen). A switch
+  // to another Hermes remounts the Workbench (Shell is keyed by its URL), so the key is asked on the remount.
   useEffect(() => {
     if (!viewsMounted) return
     let live = true

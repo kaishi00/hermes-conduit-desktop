@@ -99,6 +99,27 @@ describe('Code and the Workbench share the terminal drawer', () => {
     expect(http).toHaveBeenCalledTimes(2)
   })
 
+  it('reopens the socket and replays from the start when the Workbench unmounts and mounts again', async () => {
+    http.mockResolvedValueOnce(list()).mockResolvedValueOnce({ terminal: row('dev-shell') })
+    const first = await mount(true)
+    act(() => buttons(first.host, 'New Terminal')[0]!.click())
+    await settle()
+    expect(opened).toEqual([{ id: 'dev-shell', profile: 'dev', since: '0' }])
+    // Leaving Code for Chats with the bench closed unmounts the Workbench: its socket closes.
+    act(() => first.root.unmount())
+    expect(closed).toEqual(['socket-1'])
+    // Coming back mounts a fresh Workbench: its terminal opens a new socket that replays from the start.
+    http.mockResolvedValue(list('dev-shell'))
+    const second = await mount(true)
+    await settle()
+    expect(opened).toEqual([
+      { id: 'dev-shell', profile: 'dev', since: '0' },
+      { id: 'dev-shell', profile: 'dev', since: '0' }
+    ])
+    act(() => second.root.unmount())
+    expect(closed).toEqual(['socket-1', 'socket-2'])
+  })
+
   it('focuses the shell again on return from another section without reopening the socket', async () => {
     vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] })
     try {

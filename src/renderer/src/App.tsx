@@ -77,7 +77,7 @@ import { baseName, pathForDraft } from './state/workspace'
 import { useLinkOpener } from './state/linkOpener'
 import { HeaderMenu, useHeaderMenu, type HeaderMenuItem } from './components/HeaderMenu'
 import { Workbench } from './components/Workbench'
-import { BENCH_COLUMN, benchHold, benchPlace, readBenchOpen, shownBenchWidth, writeBenchOpen } from './state/workbench'
+import { BENCH_COLUMN, benchHold, benchPlace, codeFolder, readBenchOpen, shownBenchWidth, writeBenchOpen } from './state/workbench'
 import { botPanelKey, readBotPanelTab, writeBotPanelTab } from './state/botPanelTab'
 import { BROWSER_COLUMN, askedDraft, browserBounds, readBrowserOpen, shownBrowserWidth, useChatBrowser, writeBrowserOpen } from './state/sharedBrowser'
 import { SharedBrowserPanel } from './components/SharedBrowser'
@@ -1158,20 +1158,25 @@ function Shell({
   const [benchKeepsList, setBenchKeepsList] = useState(false)
   // A chat's folder as last read, so a chat opened again has its workbench at once, before its resume says.
   const knownFolders = useRef(new Map<string, string>())
-  const folderKey = chat.storedId ? `${status.url ?? ''}\n${chat.storedId}` : null
-  if (folderKey && chat.cwd) knownFolders.current.set(folderKey, chat.cwd)
-  const chatFolder = chat.cwd ?? (folderKey ? knownFolders.current.get(folderKey) : undefined)
+  const folderKey = selected.id ? `${status.url ?? ''}\n${selected.id}` : null
+  // Kept for the chat on screen only: a chat state left over from the one before must not lend it that chat's folder.
+  if (folderKey && (chat.storedId ?? null) === selected.id && chat.cwd) knownFolders.current.set(folderKey, chat.cwd)
+  const chatFolder = codeFolder(selected.id, chat, id => knownFolders.current.get(`${status.url ?? ''}\n${id}`))
   // While another chat or bot opens, its folder isn't known until its resume answers: the workbench keeps its place
   // meanwhile, its contents faded, rather than closing and bringing the chat list back for a moment (Eric, 2026-11-26).
   const lastBenchRoot = useRef<string | null>(null)
   const { root: benchRoot, waiting: benchWaiting } = benchPlace(chatFolder, loading, lastBenchRoot.current)
   const benchShown = workbenchOn && section === 'chats' && !!benchRoot && benchOpen && !dockedChat
-  // Code shares the drawer, but never the faded placeholder from a previous chat or a docked host.
-  const codeRoot = workbenchOn && section === 'code' && !dockedChat && !loading ? chat.cwd : null
+  // Code shares the drawer, but never the faded placeholder from a previous chat or a docked host: it shows the
+  // chat's own folder, or the one kept from its last open, at once while the resume is still out.
+  const codeRoot = workbenchOn && section === 'code' && !dockedChat ? (chatFolder ?? null) : null
   // Turned off with Code open (or reopened on it), the window goes to Chats rather than an empty Code.
   useEffect(() => {
     if (!workbenchOn && section === 'code') setSection('chats')
   }, [workbenchOn, section])
+  // Leaving Code for Chats with the bench closed lets workspaceRoot go null, so the Workbench unmounts and its
+  // terminals' sockets close; coming back mounts a fresh Workbench whose terminals open again and replay from the
+  // start. With the bench open they stay mounted. test/terminalDrawer.test.ts pins that round trip.
   const workspaceRoot = codeRoot || (benchShown ? benchRoot : null)
   // Held through the open, even off the Chats screen, so coming back mid-open still finds the bench's place (benchHold).
   lastBenchRoot.current = benchHold(benchRoot, benchShown, loading, lastBenchRoot.current)
