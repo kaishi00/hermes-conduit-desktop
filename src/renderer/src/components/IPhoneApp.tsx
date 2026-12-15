@@ -208,7 +208,7 @@ export function SignInYourIphone() {
                 }}
               />
               <span>{host.name}</span>
-              {host.sendable ? null : <span className="meta">{t('Sign in on the phone')}</span>}
+              {!host.sendable || host.addressOnly ? <span className="meta">{t('Sign in on the phone')}</span> : null}
             </label>
           ))}
           <button className="primary" disabled={!picked.size} onClick={() => void window.conduit.phoneSignInSend([...picked]).catch((error: Error) => setStage({ kind: 'ended', message: t('Couldn’t send to your iPhone: {reason}', { reason: error.message }), tone: 'error' }))}>

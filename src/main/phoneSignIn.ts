@@ -11,7 +11,8 @@
  * The request (sealed with sealForComputer): {"v":1,"want":"signins","reply":{"inbox","token","key"}}
  * The answer (sealed with sealForPhone, aad inbox = the phone's):
  *   {"v":1,"hosts":[{"url","method":"password"|"token"|"open","username","password","token","name","headers"}]}
- * A host signed in through a browser or single sign-on can't be sent: the phone signs in to it itself.
+ * A host signed in through a browser or single sign-on goes as its address only ("method": "oidc" or
+ * "browser", with its proxy headers): its tokens and cookies stay here, and the phone signs in to it itself.
  */
 import { createHash, randomBytes } from 'node:crypto'
 import type { PhoneSignInEvent, PhoneSignInHost } from '../shared/ipc'
@@ -57,13 +58,18 @@ export function readRequest(text: string): PhoneRequest | null {
   return { inbox, token, key: fromB64u(key) }
 }
 
-/** What the phone is sent for a host, or null for one it signs in to itself. */
+/** True for a host the phone is sent only the address of: its sign-in is this computer's own. */
+export function addressOnly(host: SavedConnection): boolean {
+  return host.method === 'oidc' || host.method === 'browser'
+}
+
+/** What the phone is sent for a host, or null for a saved sign-in missing its secret. */
 export function sendableHost(host: SavedConnection): Record<string, unknown> | null {
   const base: Record<string, unknown> = { url: host.url, method: host.method, name: hostDisplayName(host) }
   if (host.headers && Object.keys(host.headers).length) base.headers = host.headers
   if (host.method === 'password' && host.username && host.password) return { ...base, username: host.username, password: host.password }
   if (host.method === 'token' && host.token) return { ...base, token: host.token }
-  if (host.method === 'open') return base
+  if (host.method === 'open' || addressOnly(host)) return base
   return null
 }
 
@@ -177,7 +183,7 @@ export class PhoneSignIn {
 
   /** The hosts listed for the person to pick, those that can't be sent included. */
   private listed(): PhoneSignInHost[] {
-    return this.deps.hosts().map(h => ({ url: h.url, name: hostDisplayName(h), sendable: sendableHost(h) !== null }))
+    return this.deps.hosts().map(h => ({ url: h.url, name: hostDisplayName(h), sendable: sendableHost(h) !== null, addressOnly: addressOnly(h) }))
   }
 
   private async poll(mine: number): Promise<void> {

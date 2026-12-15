@@ -35,7 +35,7 @@ const HOSTS: SavedConnection[] = [
 describe('PhoneSignIn', () => {
   it('shows the words for the phone’s request, then seals the picked sign-ins to the phone’s inbox', async () => {
     const box = fakeMailbox()
-    const events: { phase: string; words?: string[]; hosts?: { url: string; sendable: boolean }[] }[] = []
+    const events: { phase: string; words?: string[]; hosts?: { url: string; sendable: boolean; addressOnly: boolean }[] }[] = []
     const signIn = new PhoneSignIn({ fetch: box.fetch as never, mailbox: 'https://mail.test', onEvent: e => events.push(e), hosts: () => HOSTS })
     const started = await signIn.start()
     if (!started.ok) throw new Error(started.error)
@@ -54,10 +54,10 @@ describe('PhoneSignIn', () => {
     expect(received.phase).toBe('received')
     const epk = fromB64u(JSON.parse(sealed.toString()).epk)
     expect(received.words).toEqual(pairWords(fromB64u(link.key), epk))
-    expect(received.hosts!.map(h => [h.url, h.sendable])).toEqual([
-      ['https://hermes.example', true],
-      ['https://sso.example', false],
-      ['http://100.64.0.2:9119', true]
+    expect(received.hosts!.map(h => [h.url, h.sendable, h.addressOnly])).toEqual([
+      ['https://hermes.example', true, false],
+      ['https://sso.example', true, true],
+      ['http://100.64.0.2:9119', true, false]
     ])
 
     await signIn.send(['https://hermes.example', 'https://sso.example'])
@@ -66,7 +66,11 @@ describe('PhoneSignIn', () => {
     const opened = openFromComputer(Buffer.from(post.body!), phone, phoneInbox)
     expect(JSON.parse(opened.plaintext.toString())).toEqual({
       v: 1,
-      hosts: [{ url: 'https://hermes.example', method: 'password', name: 'Home', username: 'eric', password: 'pw', headers: { 'CF-Access-Client-Id': 'id', 'CF-Access-Client-Secret': 'secret' } }]
+      hosts: [
+        { url: 'https://hermes.example', method: 'password', name: 'Home', username: 'eric', password: 'pw', headers: { 'CF-Access-Client-Id': 'id', 'CF-Access-Client-Secret': 'secret' } },
+        // A browser sign-in goes as its address only: its cookies stay here.
+        { url: 'https://sso.example', method: 'browser', name: 'sso.example' }
+      ]
     })
     // A box for the phone can't be read as one for a computer.
     expect(() => openFromPhone(Buffer.from(post.body!), phone, phoneInbox)).toThrow()
@@ -157,10 +161,15 @@ describe('PhoneSignIn', () => {
     expect(readRequest('not json')).toBeNull()
   })
 
-  it('sends passwords, tokens and open hosts, never a browser or single sign-on one', () => {
+  it('sends passwords, tokens and open hosts, and a browser or single sign-on one as its address only', () => {
     expect(sendableHost({ url: 'https://a', method: 'token', token: 'tk' })).toMatchObject({ method: 'token', token: 'tk' })
     expect(sendableHost({ url: 'https://a', method: 'password', username: 'u' })).toBeNull()
-    expect(sendableHost({ url: 'https://a', method: 'oidc' })).toBeNull()
+    const oidc = sendableHost({ url: 'https://a', method: 'oidc', oidc: { refreshToken: 'secret' } as never })
+    expect(oidc).toMatchObject({ url: 'https://a', method: 'oidc' })
+    expect(JSON.stringify(oidc)).not.toContain('secret')
+    const browser = sendableHost({ url: 'https://b', method: 'browser', cookies: { sid: 'secret' } as never, headers: { 'X-Proxy': 'p' } })
+    expect(browser).toMatchObject({ url: 'https://b', method: 'browser', headers: { 'X-Proxy': 'p' } })
+    expect(JSON.stringify(browser)).not.toContain('secret')
   })
 
   it('seals each way under its own key', () => {

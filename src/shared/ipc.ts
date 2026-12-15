@@ -139,8 +139,10 @@ export interface PairEvent {
 export interface PhoneSignInHost {
   url: string
   name: string
-  /** False for one signed in through a browser or single sign-on: the phone signs in to it itself. */
+  /** False only for a saved sign-in missing its secret. */
   sendable: boolean
+  /** Signed in through a browser or single sign-on: only its address goes, and the phone signs in to it itself. */
+  addressOnly: boolean
 }
 
 /** How signing a phone in from here is going. */
