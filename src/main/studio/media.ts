@@ -12,6 +12,7 @@
  */
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
+import { availableParallelism } from 'node:os'
 import { existsSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import type { Writable } from 'node:stream'
@@ -40,8 +41,38 @@ export interface Tools {
   ffprobe: string
 }
 
+/**
+ * How many FFmpeg runs (FFprobe's included, and a compose as one) go at once in this process, across every film it
+ * has open: each production renders one scene at a time, but the host's engine opens every film it keeps and each
+ * starts its own (notifier#1569). The rest wait their turn, first come first served.
+ */
+export const FF_SLOTS = Math.max(2, Math.min(3, Math.floor(availableParallelism() / 2)))
+let ffBusy = 0
+const ffWaiting: (() => void)[] = []
+
+/**
+ * Runs `run` in one of the FF_SLOTS. Whatever runs in a slot spawns FFmpeg itself and never waits on another slot,
+ * so a full set of slots always finishes.
+ */
+export async function ffSlot<T>(run: () => Promise<T>): Promise<T> {
+  if (ffBusy < FF_SLOTS) ffBusy++
+  else await new Promise<void>(r => ffWaiting.push(r))
+  try {
+    return await run()
+  } finally {
+    // handed on whole to the next in line, or given back
+    const next = ffWaiting.shift()
+    if (next) next()
+    else ffBusy--
+  }
+}
+
 /** Runs FFmpeg; `input` writes its stdin (frames), and the promise settles when FFmpeg exits. */
 export function ff(tools: Tools, args: string[], input?: (stdin: Writable) => void | Promise<void>): Promise<void> {
+  return ffSlot(() => ffNow(tools, args, input))
+}
+
+function ffNow(tools: Tools, args: string[], input?: (stdin: Writable) => void | Promise<void>): Promise<void> {
   return new Promise((resolve, reject) => {
     const p = spawn(tools.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-y', ...args], { stdio: [input ? 'pipe' : 'ignore', 'ignore', 'pipe'], windowsHide: true })
     let err = ''
@@ -53,6 +84,10 @@ export function ff(tools: Tools, args: string[], input?: (stdin: Writable) => vo
 }
 
 function capture(cmd: string, args: string[]): Promise<Buffer> {
+  return ffSlot(() => captureNow(cmd, args))
+}
+
+function captureNow(cmd: string, args: string[]): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const p = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
     const out: Buffer[] = []

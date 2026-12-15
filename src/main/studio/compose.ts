@@ -10,7 +10,7 @@ import { spawn } from 'node:child_process'
 import { closeSync, openSync, readSync, renameSync, rmSync, writeSync } from 'node:fs'
 import type { Readable, Writable } from 'node:stream'
 import { framesAt, STILL, type Blend, type Ease, type Param, type PlanScene } from '../../shared/studio'
-import { encodeArgs, GOP, previewSize, probeFrames, rateArg, type Tools } from './media'
+import { encodeArgs, ffSlot, GOP, previewSize, probeFrames, rateArg, type Tools } from './media'
 
 // ---- values
 
@@ -547,6 +547,13 @@ const hex = (c: string): [number, number, number] => [parseInt(c.slice(1, 3), 16
 
 /** Makes a scene's frames from its picture and its operations; 'stale' when the scene changed meanwhile, else its frame count. */
 export async function compose(tools: Tools, out: string, o: ComposeIn): Promise<number | 'stale'> {
+  // its length read first, so the slot is held only while this compose's own FFmpeg runs
+  const srcFrames = STILL.test(o.base) ? 1 : await probeFrames(tools, o.base)
+  return ffSlot(() => composeIn(tools, out, o, srcFrames))
+}
+
+/** In one FFmpeg slot: its source, layers and encoder spawn here directly, never through `ff` (which would wait on another). */
+async function composeIn(tools: Tools, out: string, o: ComposeIn, srcFrames: number): Promise<number | 'stale'> {
   const size = previewSize(o.stage, o.full)
   const W = size.w
   const H = size.h
@@ -554,7 +561,6 @@ export async function compose(tools: Tools, out: string, o: ComposeIn): Promise<
   const k = W / o.stage.w
   const fps = o.fps
   const still = STILL.test(o.base)
-  const srcFrames = still ? 1 : await probeFrames(tools, o.base)
   const map = frameMap(o.scene, fps, srcFrames)
   const n = map.length
   const fb = W * H * 3
