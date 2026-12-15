@@ -20,6 +20,7 @@ import {
   likeLastTimeText,
   hasChat,
   heading,
+  freshAfterRead,
   isCleared,
   isHeld,
   isRatable,
@@ -60,7 +61,7 @@ import { ask } from '../state/dialogs'
 import { PulseAsk } from './PulseAsk'
 import { ASKS_CAPABILITY, PULSE } from '../state/pulse'
 import { gateway } from '../gateway'
-import { STATUS_PATH, askPluginStatus, watchPulseCapabilities } from '../state/plugin'
+import { STATUS_PATH, askPluginStatus, usePulseCapabilities } from '../state/plugin'
 import { useFittedMenu } from '../state/menuFit'
 import { savedDoItBot } from '../state/pulseDoItBot'
 import { pulseReportTarget, type FeedStore } from '../state/feeds'
@@ -110,7 +111,6 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
   const [note, setNote] = useState<string | null>(null)
   const [menu, setMenu] = useState<Menu | null>(null)
   const menuFit = useFittedMenu(menu)
-  const seenSent = useRef(false)
   const [view, setView] = useState<'feed' | 'settings' | 'learned' | 'leftOut'>('feed')
   // Back from Pulse's pages lands where the briefs were.
   const pane = useRef<HTMLElement>(null)
@@ -129,15 +129,7 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
   // The filter picked, by its key; All each time the page opens, so a filter never hides a new card.
   const [filter, setFilter] = useState<string | null>(null)
   // Add to Pulse (plugin 0.227.0): shown while the plugin takes it; the last one added, for its Undo.
-  const [capabilities, setCapabilities] = useState<readonly string[] | null>(null)
-  useEffect(() => {
-    setCapabilities(null)
-    if (!connected) return
-    return watchPulseCapabilities(
-      () => askPluginStatus(() => gateway.http('GET', STATUS_PATH, undefined, 8_000)),
-      caps => setCapabilities(caps)
-    )
-  }, [connected])
+  const capabilities = usePulseCapabilities(!!connected, () => askPluginStatus(() => gateway.http('GET', STATUS_PATH, undefined, 8_000)))
   const [asking, setAsking] = useState(false)
   const [asked, setAsked] = useState<{ id: number; at: number } | null>(null)
   const takesAsks = availability === 'on' && !!capabilities?.includes(ASKS_CAPABILITY)
@@ -160,13 +152,13 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
     }
   }
 
+  // A later read's unseen card (back from a rest, or just made) joins New too, and is marked seen (phone issue 4566).
   useEffect(() => {
-    if (!feed || fresh) return
-    setFresh(new Set(feed.cards.filter(card => !card.seenAt && !isCleared(card)).map(card => card.id)))
-    if (!seenSent.current && feed.unseen > 0) {
-      seenSent.current = true
-      void pulse.markSeen().catch(() => undefined)
-    }
+    if (!feed) return
+    const next = freshAfterRead(fresh, feed.cards)
+    if (next === fresh) return
+    setFresh(next)
+    if (feed.unseen > 0) void pulse.markSeen().catch(() => undefined)
   }, [feed, fresh, pulse])
 
   useEffect(() => {

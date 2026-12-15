@@ -210,6 +210,17 @@ const isFound = (card: PulseCard) => isNoticed(card) && card.itemId === undefine
 export const isCleared = (card: PulseCard) =>
   card.doneAt !== undefined || card.dismissedAt !== undefined || (card.kind === 'proposal' && !(card.proposal && proposalIsOpen(card.proposal)))
 
+/**
+ * The cards New lists after a feed read: the ones unseen when the page's first read landed, and any unseen card a
+ * later read brings, as one back from a rest (phone issue 4566). `current` comes back when nothing joins, so the page
+ * draws nothing for an unchanged read.
+ */
+export function freshAfterRead(current: ReadonlySet<number> | null, cards: readonly PulseCard[]): Set<number> {
+  const unseen = cards.filter(card => !card.seenAt && !isCleared(card)).map(card => card.id)
+  if (current && unseen.every(id => current.has(id))) return current as Set<number>
+  return new Set([...(current ?? []), ...unseen])
+}
+
 /** Put away by Not now or Wrong time, and not done meanwhile. */
 export const isResting = (card: PulseCard) => card.dismissedAt !== undefined && card.doneAt === undefined
 

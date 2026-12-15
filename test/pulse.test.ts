@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { restChoices, restTitle, actionMessage, backText, doItBots, doItMessage, doItOpensOwnChat, canAct, inProgressText, isInProgress, withTapHere, canBeDone, canPutAwayForGood, clearedTitle, heading, layout, lookedText, parseFeed } from '../src/renderer/src/state/pulse'
+import { restChoices, restTitle, actionMessage, backText, doItBots, doItMessage, doItOpensOwnChat, canAct, inProgressText, isInProgress, withTapHere, canBeDone, canPutAwayForGood, clearedTitle, freshAfterRead, heading, layout, lookedText, parseFeed } from '../src/renderer/src/state/pulse'
 
 describe('Pulse Not now', () => {
   it('keeps existing choices until both capabilities are reported', () => {
@@ -163,5 +163,21 @@ describe('a card tapped Do it (notifier issue 1234)', () => {
     // Tapped again here after the feed's tap: the newer one shows; an older local tap doesn't replace the feed's.
     expect(withTapHere(card({ created_at: 1795012000 }), 1795013500_000).actedAt).toBe(1795013500_000)
     expect(withTapHere(card({ created_at: 1795012000 }), 1795012500_000).actedAt).toBe(1795013000_000)
+  })
+})
+
+describe('New after a later feed read (phone issue 4566)', () => {
+  const cards = (rows: Record<string, unknown>[]) => parseFeed({ cards: rows.map(row => ({ kind: 'noticed', news: 'x', item_id: null, ...row })) }).cards
+
+  it('lists a card back from a rest during the visit, and keeps the same set when nothing joins', () => {
+    const first = freshAfterRead(null, cards([{ id: 1 }, { id: 2, seen_at: 1795013000 }]))
+    expect([...first]).toEqual([1])
+    // The page marked them seen; the same read again changes nothing.
+    expect(freshAfterRead(first, cards([{ id: 1, seen_at: 1795013100 }, { id: 2, seen_at: 1795013000 }]))).toBe(first)
+    // Card 2 comes back from +30 minutes as unseen: it joins New, card 1 stays.
+    const later = freshAfterRead(first, cards([{ id: 1, seen_at: 1795013100 }, { id: 2 }]))
+    expect([...later].sort()).toEqual([1, 2])
+    // A cleared card never joins.
+    expect(freshAfterRead(first, cards([{ id: 3, dismissed_at: 1795013200 }]))).toBe(first)
   })
 })

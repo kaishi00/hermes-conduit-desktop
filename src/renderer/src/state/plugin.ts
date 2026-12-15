@@ -5,6 +5,8 @@
  * brings, and how a host-run update stands.
  */
 
+import { useEffect, useState } from 'react'
+
 export const STATUS_PATH = '/api/plugins/conduit_push/capabilities'
 export const SELF_UPDATE_PATH = '/api/plugins/conduit_push/self/update'
 export const SELF_UPDATE = 'self-update'
@@ -312,6 +314,22 @@ export const FEATURES: { id: string; capabilities: string[] }[] = [
   { id: 'healthSync', capabilities: ['health-sync'] },
   { id: 'updates', capabilities: ['self-restart'] }
 ]
+
+/**
+ * The Pulse page's capabilities: null until the plugin answers, and null again at once when the connection drops, so a
+ * reconnect to an older plugin never keeps the newer one's (desktop#1805's review).
+ */
+export function usePulseCapabilities(connected: boolean, ask: () => Promise<PluginStatus | null>): readonly string[] | null {
+  const [capabilities, setCapabilities] = useState<readonly string[] | null>(null)
+  useEffect(() => {
+    setCapabilities(null)
+    if (!connected) return
+    return watchPulseCapabilities(ask, caps => setCapabilities(caps))
+    // `ask` is read when the connection comes up, not followed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [connected])
+  return capabilities
+}
 
 /**
  * Ask for Pulse's capabilities until the plugin can answer. `unknown` retries with
