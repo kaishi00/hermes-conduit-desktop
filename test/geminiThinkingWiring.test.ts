@@ -154,6 +154,61 @@ describe('a Gemini Live call with a thinking model', () => {
     act(() => root.unmount())
   })
 
+  // Issue 4588: thinking that keeps saying it's checking and never calls a function hands off to a session without it.
+  it('hands off to a session without thinking when the fillers come with no function call', async () => {
+    const { root } = await mount()
+    await hear({ type: 'open', id: 'live-1' })
+    await hear(frame({ setupComplete: {} }, 'live-1'))
+    await hear(frame({ sessionResumptionUpdate: { newHandle: 'h-1', resumable: true } }, 'live-1'))
+    await hear(frame({ serverContent: { inputTranscription: { text: 'check the traffic' } } }, 'live-1'))
+    // One "let me check" is normal.
+    await hear(frame({ serverContent: { outputTranscription: { text: 'Checking.' }, interactionStatus: 'IN_PROGRESS', turnComplete: true } }, 'live-1'))
+    for (let i = 0; i < 6; i++) await settle()
+    expect(opens).toBe(1)
+    // A second with no function call is the stall.
+    sent = []
+    await hear(frame({ serverContent: { outputTranscription: { text: 'Still checking.' }, interactionStatus: 'IN_PROGRESS', turnComplete: true } }, 'live-1'))
+    for (let i = 0; i < 6; i++) await settle()
+    expect(opens).toBe(2)
+    await hear({ type: 'open', id: 'live-2' })
+    expect(setup()).toContain('"setup"')
+    expect(setup()).not.toContain('thinkingConfig')
+    expect(setup()).not.toContain('h-1')
+    await hear(frame({ setupComplete: {} }, 'live-2'))
+    const recap = turns().at(-1) ?? ''
+    expect(recap).toContain('never called a tool')
+    expect(recap).toContain('User: check the traffic')
+    // The new session runs in fast mode: its tool answers keep scheduling.
+    await hear(frame({ toolCall: { functionCalls: [{ id: 'call-1', name: 'read_last_reply', args: {} }] } }, 'live-2'))
+    expect(answered()).toContain('"scheduling":"WHEN_IDLE"')
+    act(() => root.unmount())
+  })
+
+  it('keeps thinking when its fillers come around a function call', async () => {
+    const { root } = await mount()
+    await hear({ type: 'open', id: 'live-1' })
+    await hear(frame({ setupComplete: {} }, 'live-1'))
+    await hear(frame({ serverContent: { interactionStatus: 'IN_PROGRESS', turnComplete: true } }, 'live-1'))
+    await hear(frame({ toolCall: { functionCalls: [{ id: 'call-1', name: 'read_last_reply', args: {} }] } }, 'live-1'))
+    await hear(frame({ serverContent: { interactionStatus: 'IN_PROGRESS', turnComplete: true } }, 'live-1'))
+    await hear(frame({ serverContent: { interactionStatus: 'IN_PROGRESS', turnComplete: true } }, 'live-1'))
+    for (let i = 0; i < 6; i++) await settle()
+    expect(opens).toBe(1)
+    act(() => root.unmount())
+  })
+
+  it('starts without thinking for a day after it stalled on the model', async () => {
+    const { noteThinkingStall, thinkingStalledRecently, STALL_REMEMBERED_MS } = await import('../src/renderer/src/state/geminiLive')
+    noteThinkingStall('models/gemini-4-live')
+    expect(thinkingStalledRecently('gemini-4-live')).toBe(true)
+    expect(thinkingStalledRecently('gemini-4-live', Date.now() + STALL_REMEMBERED_MS + 1)).toBe(false)
+    const { root } = await mount()
+    await hear({ type: 'open', id: 'live-1' })
+    expect(setup()).toContain('"setup"')
+    expect(setup()).not.toContain('thinkingConfig')
+    act(() => root.unmount())
+  })
+
   it('strips scheduling from a tool answer for a thinking model', async () => {
     const { root } = await mount()
     await hear({ type: 'open', id: 'live-1' })

@@ -43,6 +43,9 @@ import {
   geminiSendsPersona,
   geminiThinking,
   modelThinks,
+  noteThinkingStall,
+  thinkingStalledRecently,
+  ThinkingStall,
   geminiVoice,
   instructions,
   quotaExhausted,
@@ -266,7 +269,12 @@ export function GeminiLiveCall({
   const handoff = useRef(new LiveHandoff(id => window.conduit.liveClose(id)))
   const connection = useRef(0)
   const owesRecap = useRef(false)
+  // The recap is owed because thinking stalled (issue 4588): the new session is asked to run what was asked.
+  const recapStalled = useRef(false)
   const startHandoff = useRef<((next: number) => void) | null>(null)
+  // Thinking that keeps saying it's checking and never calls a function hands off to a session without it.
+  const stall = useRef(new ThinkingStall())
+  const thinkingStalled = useRef<(() => void) | null>(null)
   const mutedRef = useRef(false)
   const lineId = useRef(0)
   const modelTurn = useRef(false)
@@ -583,7 +591,8 @@ export function GeminiLiveCall({
         // A session that started fresh mid-call hears what was said so far.
         if (owesRecap.current) {
           owesRecap.current = false
-          send(textTurn(rejoinPrompt(record.current.map(turn => ({ role: turn.role === 'user' ? 'user' : 'assistant', text: turn.text })))))
+          send(textTurn(rejoinPrompt(record.current.map(turn => ({ role: turn.role === 'user' ? 'user' : 'assistant', text: turn.text })), recapStalled.current ? 'thinkingStalled' : 'broke')))
+          recapStalled.current = false
         }
         if (!ready.current) {
           ready.current = true
@@ -623,8 +632,10 @@ export function GeminiLiveCall({
         return
       case 'working':
         working.current = thinks.current && !event.idle
+        if (thinks.current) stall.current.status(event.idle)
         return
       case 'turnComplete':
+        if (thinks.current && stall.current.turnComplete()) thinkingStalled.current?.()
         modelTurn.current = false
         gate.current.replyEnded()
         keep('user', heard.current)
@@ -634,6 +645,7 @@ export function GeminiLiveCall({
         closeLines()
         return
       case 'toolCall':
+        stall.current.toolCalled()
         toolCall(event)
         return
       case 'toolCancel':
@@ -723,7 +735,7 @@ export function GeminiLiveCall({
       model = opened.model ?? (qwen ? QWEN_MODEL : DEFAULT_MODEL)
       // The voice picked here, else the host's.
       voice = (qwen ? qwenVoice() : geminiVoice()) || opened.voice
-      thinking = qwen || !modelThinks(model) ? null : geminiThinking()
+      thinking = qwen || !modelThinks(model) || thinkingStalledRecently(model) ? null : geminiThinking()
       thinks.current = thinking !== null
       if (qwen) {
         const id = opened.id
@@ -740,6 +752,19 @@ export function GeminiLiveCall({
       openCalls.current.clear()
       // A new connection starts idle.
       working.current = false
+      stall.current.reset()
+    }
+    // Thinking stalled: a fresh session without it takes over while this one serves, and is told what was asked.
+    // A resumed one would keep the stalled setup.
+    thinkingStalled.current = () => {
+      if (qwen || thinking === null || ending.current || over()) return
+      trace.current?.step('Thinking stalled without a function call: going on without thinking')
+      noteThinkingStall(model)
+      thinking = null
+      resumeHandle.current = null
+      owesRecap.current = true
+      recapStalled.current = true
+      if (handoff.current.claim()) startHandoff.current?.(0)
     }
     // A new connection after the current one dropped: Gemini resumes the session with its handle; Qwen, with none, starts a new one.
     const reconnect = (next: number) => {
@@ -778,12 +803,14 @@ export function GeminiLiveCall({
       socket.current = handoff.current.take()
       attempt.current = 0
       replaced()
+      thinks.current = thinking !== null
       if (old) window.conduit.liveClose(old)
       trace.current?.step('The next connection took over')
       // A fresh session (Google lost the old one) hears what was said so far.
       if (owesRecap.current) {
         owesRecap.current = false
-        send(textTurn(rejoinPrompt(record.current.map(turn => ({ role: turn.role === 'user' ? 'user' : 'assistant', text: turn.text })))))
+        send(textTurn(rejoinPrompt(record.current.map(turn => ({ role: turn.role === 'user' ? 'user' : 'assistant', text: turn.text })), recapStalled.current ? 'thinkingStalled' : 'broke')))
+        recapStalled.current = false
       }
       if (!ready.current) {
         ready.current = true
