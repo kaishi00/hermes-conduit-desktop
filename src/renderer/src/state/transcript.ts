@@ -728,6 +728,9 @@ export function fromHistory(rows: HistoryRow[]): TranscriptItem[] {
         // and the phone draw it.
         const wrapper = isWrapperName(row.name) ? unwrappedCall(row.args) : null
         const shownName = wrapper?.name ?? row.name ?? 'tool'
+        // A stored row (a resume's `messages`, an older gateway's) names its tool in `tool_name`
+        // alone: read the board under that name too, or a conduit_show row is drawn as a plain step.
+        const boardName = shownName === 'tool' ? row.tool_name?.trim() || shownName : shownName
         const given = wrapper ? wrapper.arguments : row.args
         const args = toolDetail(given)
         // An older gateway's row with no name keeps the one it gave as tool_name for its title, as live (desktop#844).
@@ -743,7 +746,7 @@ export function fromHistory(rows: HistoryRow[]): TranscriptItem[] {
           at,
           ...(onUserComputer(given) ? { onUser: true as const, ...(refusedOnUser(rowText(row)) ? { notRun: true as const } : {}) } : {}),
           // A show that answered only {ok: true} drew the cards it was given.
-          board: boardFrom(shownName, rowText(row), given) ?? undefined,
+          board: boardFrom(boardName, rowText(row), given) ?? undefined,
           args,
           result: toolDetail(rowText(row)),
           ...(wrapper && args === undefined ? { noArgs: true as const } : {})
