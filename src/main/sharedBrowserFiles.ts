@@ -207,8 +207,13 @@ export function pageFiles(contents: () => WebContents | null): HandsFiles {
           const result = await press(arm)
           if (armed && !opened && !signal?.aborted) {
             let timer: ReturnType<typeof setTimeout> | undefined
-            await Promise.race([came, new Promise<void>(resolve => (timer = setTimeout(resolve, waitMs)))])
+            let stopped: () => void = () => undefined
+            // The user acting ends the wait at once, so their own pickers show again rather than after it.
+            const stop = new Promise<void>(resolve => (stopped = resolve))
+            signal?.addEventListener('abort', stopped, { once: true })
+            await Promise.race([came, stop, new Promise<void>(resolve => (timer = setTimeout(resolve, waitMs)))])
             clearTimeout(timer)
+            signal?.removeEventListener('abort', stopped)
           }
           const caught = opened as { backendNodeId: number; multiple: boolean } | null
           // A press that didn't go in (held, refused, stopped) puts nothing in a picker however one opened.

@@ -23,7 +23,7 @@ function fakeTab(answer: (method: string, params?: Record<string, unknown>) => P
       }
     }
   } as unknown as WebContents
-  const open = (backendNodeId: number) => relay?.(null, 'Page.fileChooserOpened', { backendNodeId, mode: 'selectSingle' })
+  const open = (backendNodeId: number, mode = 'selectSingle') => relay?.(null, 'Page.fileChooserOpened', { backendNodeId, mode })
   return { contents, sent, open }
 }
 
@@ -65,5 +65,24 @@ describe('the bot’s picker', () => {
     const done = await files.byPicker(async arm => (await arm(), tab.open(7), clicked), 10, ['/tmp/a.txt'], new AbortController().signal)
     expect(done.picker).toBe('set')
     expect(tab.sent).toContainEqual({ method: 'DOM.setFileInputFiles', params: { files: ['/tmp/a.txt'], backendNodeId: 7 } })
+  })
+
+  it('ends its wait as soon as the user acts, so their own pickers show again', async () => {
+    const tab = fakeTab(async () => ({}))
+    const stop = new AbortController()
+    const files = pageFiles(() => tab.contents)
+    const started = Date.now()
+    const done = files.byPicker(async arm => (await arm(), clicked), 5_000, ['/tmp/a.txt'], stop.signal)
+    setTimeout(() => stop.abort('user'), 20)
+    expect((await done).picker).toBe('none')
+    expect(Date.now() - started).toBeLessThan(1_000)
+    expect(tab.sent.at(-1)).toEqual({ method: 'Page.setInterceptFileChooserDialog', params: { enabled: false } })
+  })
+
+  it('takes several files only into a picker that takes several', async () => {
+    const one = fakeTab(async () => ({}))
+    expect((await pageFiles(() => one.contents).byPicker(async arm => (await arm(), one.open(3), clicked), 10, ['/a', '/b'])).picker).toBe('one-only')
+    const many = fakeTab(async () => ({}))
+    expect((await pageFiles(() => many.contents).byPicker(async arm => (await arm(), many.open(4, 'selectMultiple'), clicked), 10, ['/a', '/b'])).picker).toBe('set')
   })
 })
