@@ -73,10 +73,15 @@ export function isMissingRoutePage(status: number, contentType: string | null): 
   return (status === 404 || status === 405) && /text\/html/i.test(contentType ?? '')
 }
 
-/** `/api/fs/download`, `/api/fs/read-data-url` or `/api/fs/read-text` for `path`, in a profile's scope when it isn't the default. */
-export function hostFilePath(route: 'download' | 'read-data-url' | 'read-text', path: string, profile?: string): string {
+/**
+ * `/api/fs/download`, `/api/fs/read-data-url` or `/api/fs/read-text` for `path`, in a profile's scope when it
+ * isn't the default. With a chat's `sessionId`, Hermes reads the path as that chat's tools do: a relative one
+ * in the chat's folder, a sandbox's in its sandbox.
+ */
+export function hostFilePath(route: 'download' | 'read-data-url' | 'read-text', path: string, profile?: string, sessionId?: string): string {
   const query = `path=${encodeURIComponent(path)}`
-  return profile && profile !== 'default' ? `/api/fs/${route}?${query}&profile=${encodeURIComponent(profile)}` : `/api/fs/${route}?${query}`
+  const scoped = profile && profile !== 'default' ? `/api/fs/${route}?${query}&profile=${encodeURIComponent(profile)}` : `/api/fs/${route}?${query}`
+  return sessionId ? `${scoped}&session_id=${encodeURIComponent(sessionId)}` : scoped
 }
 
 /** A base64 data URL's bytes, or null when it isn't one. */

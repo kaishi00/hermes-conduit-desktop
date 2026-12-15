@@ -30,7 +30,9 @@ import {
   type GuardLevel,
   type PressProbe
 } from './sharedBrowserGuard'
-import { HIDE_SECRETS, RELOADED, SHOW_SECRETS, actOnPage, actionFrom, landed, restScript, stopped, type HandsGuard, type HandsResult, type StopReason } from './sharedBrowserHands'
+import { HIDE_SECRETS, RELOADED, SHOW_SECRETS, actOnPage, actionFrom, landed, restScript, stopped, type HandsAction, type HandsGuard, type HandsResult, type StopReason } from './sharedBrowserHands'
+import { clearUploads, copyDown, uploadPaths } from './sharedBrowserFiles'
+import { hostFilePath } from './hostFiles'
 import { MARKING_NOTE } from './sharedBrowserMarks'
 import { VOICE_NO_BROWSER, VOICE_READS_OFF, VOICE_READ_CHARS, voiceAsk, voiceDid, voiceLook, voiceRead } from './sharedBrowserVoice'
 import {
@@ -132,6 +134,8 @@ export interface SharedBrowserAppDeps {
   ask?: (host: string, sessionId: string, params: Record<string, unknown>) => UserAsk | null
   /** One call to the Hermes of the dashboard at `host`; rejects when that dashboard isn't connected here. */
   rpc?: (host: string, method: string, params: Record<string, unknown>) => Promise<unknown>
+  /** A file from the dashboard at `host` (a `/api/fs/download` path), to stream; rejects as Connection.download does, or when that dashboard isn't connected here. */
+  download?: (host: string, path: string, signal: AbortSignal) => Promise<Response>
 }
 
 export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBrowserApp {
@@ -778,7 +782,14 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
       pointing.add(key)
       line.began(key, { host: found.host, sessionId: found.sessionId })
       try {
-        result = await actOnPage(hands.page, asked.action, stop.signal, guardFor(found.host, key, found.sessionId, hands.page.who, stop.signal))
+        // An upload's files are copied down from the host first: a refusal there presses nothing.
+        const action = asked.action.kind === 'upload' ? await withFiles(found, asked.action, stop.signal) : asked.action
+        result =
+          'error' in action
+            ? stop.signal.aborted
+              ? stopped(stop.signal.reason === 'paused' || stop.signal.reason === 'user' ? stop.signal.reason : 'cancelled')
+              : { success: false, error: action.error }
+            : await actOnPage(hands.page, action, stop.signal, guardFor(found.host, key, found.sessionId, hands.page.who, stop.signal))
       } catch (error) {
         result = stop.signal.aborted ? stopped('gone') : { success: false, error: `The page rejected the action: ${error instanceof Error ? error.message : String(error)}` }
       } finally {
@@ -794,6 +805,25 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
     if (did?.size) notes.push(userDid(did))
     const note = notes.filter(Boolean).join(' ')
     return note ? { ...result, note } : result
+  }
+
+  /** Where the bot's uploads are copied to on this computer, until the app quits (sharedBrowserFiles.ts). */
+  const uploadsRoot = () => join(app.getPath('temp'), 'conduit-browser-uploads')
+  app.on('will-quit', () => void clearUploads(uploadsRoot()))
+
+  /** An upload with its files copied down from the bot's host, read as the chat's tools read a path; or why not. */
+  const withFiles = async (found: { key: string; host: string; sessionId: string }, action: HandsAction, signal: AbortSignal): Promise<HandsAction | { error: string }> => {
+    const paths = uploadPaths(action.text)
+    if (!Array.isArray(paths)) return paths
+    const download = deps.download
+    const profile = parseBrowserKey(found.key)?.profile
+    if (!download) return { error: 'Conduit for desktop can’t copy files from your host here.' }
+    try {
+      const files = await copyDown(paths, (path, stop) => download(found.host, hostFilePath('download', path, profile, found.sessionId || undefined), stop), uploadsRoot(), signal)
+      return { ...action, files }
+    } catch (error) {
+      return { error: error instanceof Error ? error.message : String(error) }
+    }
   }
 
   const act = (found: { key: string; contentsId: number; host: string; sessionId: string }, params: Record<string, unknown>, id: string | undefined): Promise<Record<string, unknown>> => {

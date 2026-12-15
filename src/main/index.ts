@@ -913,6 +913,11 @@ const sharedBrowser = installSharedBrowser({
   rpc: (host, method, params) => {
     const to = host === shownHost ? connection : keptHosts.connection(host)
     return to ? to.rpc(method, params) : Promise.reject(new Error('not connected'))
+  },
+  // The bot's files for an upload into a page, from the Hermes that has them.
+  download: (host, path, signal) => {
+    const to = host === shownHost ? connection : keptHosts.connection(host)
+    return to ? to.download(path, signal) : Promise.reject(new Error('that dashboard isn’t connected here'))
   }
 })
 

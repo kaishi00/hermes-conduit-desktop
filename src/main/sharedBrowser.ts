@@ -46,6 +46,7 @@ import { firefoxHeaders, GoogleSignInPages, googleSignInUserAgent, nameAfterLoad
 import { browserGoes, errorPage, namesThisComputer } from './hostPageRules'
 import { openedPageServed, serveOpenedPages } from './pages'
 import { realInput, type HandsPage } from './sharedBrowserHands'
+import { pageFiles } from './sharedBrowserFiles'
 import { PASSKEY_WAITING_MESSAGE } from '../preload/passkeyPage'
 import { Traffic } from './sharedBrowserTraffic'
 import { markLabel, marksFrom, marksScript, type MarkCommand, type PageMark } from './sharedBrowserMarks'
@@ -537,7 +538,9 @@ export class SharedBrowser {
         tab.pointer = at
       },
       mac: isMac,
-      who: this.botNames.get(key) ?? ''
+      who: this.botNames.get(key) ?? '',
+      // The bot's files go in through the tab's DevTools protocol, with no picker to answer (sharedBrowserFiles.ts).
+      files: pageFiles(() => (contents.isDestroyed() ? null : contents))
     }
     return { tabId: tab.id, contents, page }
   }

@@ -75,7 +75,10 @@ Viewing chip; plugin 0.209 or later), so "what does this mean?" needs no
 link. Right-click a page to ask about a selection, a link or a picture.
 
 Your bot uses the page too: it clicks, types and scrolls where you can watch,
-with a pointer that carries its name. Your own input always comes first: use
+with a pointer that carries its name. It can upload a file it has into a page,
+straight into the file field or into the picker a button opens, with no
+picker left for you to answer (Conduit copies the file down from your Hermes
+first). Your own input always comes first: use
 the page and the bot stops where it is, and **Pause** above the page holds it
 until you let it go on. It never reads or types into a password or card
 field. Before it presses anything that buys, sends or deletes, Conduit holds
@@ -331,7 +334,8 @@ releases; a release only releases.
   when the chat changes or the browser moves to its own window; Hermes'
   requests for it are answered here (`sharedBrowserApp.ts`). The bot's
   clicks and keys go in as real input (`sharedBrowserHands.ts`, finding
-  what to press with Hermes' own engine, `src/vendor/hermes-preview-act`);
+  what to press with Hermes' own engine, `src/vendor/hermes-preview-act`),
+  and its uploads through the tab's DevTools protocol (`sharedBrowserFiles.ts`);
   `sharedBrowserGuard.ts` decides what is held for your say before it's
   pressed, and `sharedBrowserVault.ts` carries a vault fill to the one page
   it was pinned to.

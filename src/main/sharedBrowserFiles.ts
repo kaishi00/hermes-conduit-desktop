@@ -1,0 +1,189 @@
+/**
+ * The bot's files into a shared browser page (drive_preview action `upload`, which the plugin adds;
+ * hermes-conduit FEATURE_MAP "Shared browser"). Eric, 2026-12-14: the bot "can't upload a copy of a
+ * file they have ... because it opens a file picker", which nobody can answer for it.
+ *
+ * The bot names its files by their paths on the Hermes host. They are copied down to this computer
+ * through the dashboard's own file route, in the chat's scope (Hermes resolves a relative path in the
+ * chat's folder, and refuses its sensitive files), into a folder of Conduit's own. Then the page gets
+ * them through Chromium's DevTools protocol on the tab, as an automated browser's file upload does:
+ * `DOM.setFileInputFiles` on the file field, or on the field a picker the bot's click opened was for,
+ * caught with `Page.setInterceptFileChooserDialog` so it never shows. The copies stay while the app
+ * runs, since a page reads a file when it sends it, not when it's chosen; a day-old upload's are swept
+ * when the next begins, and all of them when the app quits.
+ */
+import { randomBytes } from 'node:crypto'
+import { mkdir, readdir, rm, stat } from 'node:fs/promises'
+import { join } from 'node:path'
+import type { ReadableStream } from 'node:stream/web'
+import type { WebContents } from 'electron'
+import { hostFileName, streamToFile } from './hostFiles'
+import type { HandsFiles } from './sharedBrowserHands'
+
+/** The most files one upload takes. */
+export const MAX_UPLOAD_FILES = 10
+/** The largest file an upload copies down: past it the bot is told, before anything is fetched. */
+export const MAX_UPLOAD_BYTES = 200 * 1024 * 1024
+/** How long a copy is kept once its upload is over a day old. */
+const KEEP_MS = 24 * 60 * 60 * 1000
+
+/** The host paths an upload's `text` names, one per line; an error for none, or too many. */
+export function uploadPaths(text: unknown): string[] | { error: string } {
+  const paths = typeof text === 'string' ? text.split(/\r?\n/).map(line => line.trim()).filter(Boolean) : []
+  if (!paths.length) return { error: 'An upload needs the files: text is each file’s path on your host, one per line.' }
+  if (paths.length > MAX_UPLOAD_FILES) return { error: `An upload takes up to ${MAX_UPLOAD_FILES} files at once.` }
+  return paths
+}
+
+/** What a refused copy tells the bot: Hermes' own words for the file (not found, not readable, sensitive), with its path. */
+export function copyFailure(path: string, error: unknown): string {
+  const said = error instanceof Error && error.message ? error.message : String(error)
+  const page = (error as { page?: unknown } | null)?.page === true
+  if (page) return `Your Hermes has no file route to copy “${path}” from (/api/fs/download): updating Hermes is the fix. Nothing was uploaded.`
+  return `Couldn’t copy “${path}” from your host to put it in the page: ${said.slice(0, 300)}. Nothing was uploaded.`
+}
+
+/**
+ * Copies each host file down into a folder of its own under `root`, under its own name (what the site
+ * sees), and answers their paths here. `download` answers the dashboard's response for a host path.
+ * Throws the first refusal as copyFailure's words; what was copied of a failed upload is removed.
+ */
+export async function copyDown(
+  paths: string[],
+  download: (path: string, signal: AbortSignal) => Promise<Response>,
+  root: string,
+  signal: AbortSignal
+): Promise<string[]> {
+  await sweep(root)
+  const folder = join(root, `${Date.now().toString(36)}-${randomBytes(4).toString('hex')}`)
+  const copies: string[] = []
+  try {
+    for (const [index, path] of paths.entries()) {
+      if (signal.aborted) throw new Error('stopped')
+      let response: Response
+      try {
+        response = await download(path, signal)
+      } catch (error) {
+        throw new Error(copyFailure(path, error))
+      }
+      const size = Number(response.headers.get('content-length') ?? '')
+      if (Number.isFinite(size) && size > MAX_UPLOAD_BYTES) {
+        void response.body?.cancel().catch(() => undefined)
+        throw new Error(`“${path}” is ${Math.round(size / 1024 / 1024)} MB, more than the ${MAX_UPLOAD_BYTES / 1024 / 1024} MB an upload copies down. Nothing was uploaded.`)
+      }
+      if (!response.body) throw new Error(copyFailure(path, 'the host sent no file'))
+      // Each file in a folder of its own, so two of the same name both keep it.
+      const into = join(folder, String(index))
+      await mkdir(into, { recursive: true })
+      const copy = join(into, hostFileName(path))
+      try {
+        await streamToFile(response.body as ReadableStream, copy)
+      } catch (error) {
+        throw new Error(copyFailure(path, error))
+      }
+      copies.push(copy)
+    }
+    return copies
+  } catch (error) {
+    await rm(folder, { recursive: true, force: true }).catch(() => undefined)
+    throw error
+  }
+}
+
+/** The uploads over a day old, gone: their pages have long since sent them, or never will. */
+async function sweep(root: string): Promise<void> {
+  const entries = await readdir(root).catch(() => [] as string[])
+  const now = Date.now()
+  for (const entry of entries) {
+    const where = join(root, entry)
+    const made = await stat(where).then(info => info.mtimeMs).catch(() => now)
+    if (now - made > KEEP_MS) await rm(where, { recursive: true, force: true }).catch(() => undefined)
+  }
+}
+
+/** Every upload's copies, gone (the app quitting: no page is left to read them). */
+export function clearUploads(root: string): Promise<void> {
+  return rm(root, { recursive: true, force: true }).catch(() => undefined)
+}
+
+type Send = (method: string, params?: Record<string, unknown>) => Promise<unknown>
+
+/** The tab's DevTools protocol for `work`, attached for it alone unless something already holds it. */
+async function withProtocol<T>(contents: WebContents, work: (send: Send, on: (listener: (method: string, params: Record<string, unknown>) => void) => () => void) => Promise<T>): Promise<T> {
+  const protocol = contents.debugger
+  const mine = !protocol.isAttached()
+  if (mine) protocol.attach('1.3')
+  const send: Send = (method, params) => protocol.sendCommand(method, params)
+  const listeners = new Set<(method: string, params: Record<string, unknown>) => void>()
+  const relay = (_event: unknown, method: string, params: Record<string, unknown>) => {
+    for (const listener of listeners) listener(method, params ?? {})
+  }
+  protocol.on('message', relay)
+  try {
+    return await work(send, listener => {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    })
+  } finally {
+    protocol.removeListener('message', relay)
+    if (mine && protocol.isAttached() && !contents.isDestroyed()) protocol.detach()
+  }
+}
+
+/** The file field the hands found (sharedBrowserHands.ts fileFieldScript), as the protocol names it. */
+const FIELD = 'window.__conduitActHolder && window.__conduitActHolder.uploadField'
+
+/** A tab's way to take the bot's files: its fields and its pickers, through the DevTools protocol. */
+export function pageFiles(contents: () => WebContents | null): HandsFiles {
+  const tab = (): WebContents => {
+    const page = contents()
+    if (!page || page.isDestroyed()) throw new Error('The page is gone.')
+    return page
+  }
+  return {
+    toField: files =>
+      withProtocol(tab(), async send => {
+        const found = (await send('Runtime.evaluate', { expression: FIELD, returnByValue: false })) as { result?: { objectId?: string; subtype?: string } }
+        const objectId = found.result?.objectId
+        if (!objectId || found.result?.subtype !== 'node') throw new Error('The file field is gone from the page.')
+        try {
+          await send('DOM.setFileInputFiles', { files, objectId })
+        } finally {
+          await send('Runtime.releaseObject', { objectId }).catch(() => undefined)
+        }
+      }),
+    byPicker: (press, waitMs, files) =>
+      withProtocol(tab(), async (send, on) => {
+        let opened: { backendNodeId: number; multiple: boolean } | null = null
+        let arrived: () => void = () => undefined
+        const came = new Promise<void>(resolve => (arrived = resolve))
+        const off = on((method, params) => {
+          if (method !== 'Page.fileChooserOpened' || opened) return
+          const node = params.backendNodeId
+          if (typeof node !== 'number') return
+          opened = { backendNodeId: node, multiple: params.mode === 'selectMultiple' }
+          arrived()
+        })
+        await send('Page.enable')
+        await send('Page.setInterceptFileChooserDialog', { enabled: true })
+        try {
+          const result = await press()
+          if (!opened) {
+            let timer: ReturnType<typeof setTimeout> | undefined
+            await Promise.race([came, new Promise<void>(resolve => (timer = setTimeout(resolve, waitMs)))])
+            clearTimeout(timer)
+          }
+          const caught = opened as { backendNodeId: number; multiple: boolean } | null
+          // A press that didn't go in (held, refused, stopped) puts nothing in a picker however one opened.
+          if (!caught || !result.success) return { result, picker: 'none' as const }
+          if (files.length > 1 && !caught.multiple) return { result, picker: 'one-only' as const }
+          await send('DOM.setFileInputFiles', { files, backendNodeId: caught.backendNodeId })
+          return { result, picker: 'set' as const }
+        } finally {
+          off()
+          // Pickers show again, for the user's own clicks.
+          await send('Page.setInterceptFileChooserDialog', { enabled: false }).catch(() => undefined)
+        }
+      })
+  }
+}

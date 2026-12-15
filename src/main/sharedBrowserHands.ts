@@ -137,12 +137,28 @@ export interface HandsPage {
   mac: boolean
   /** The bot's name, on its pointer. */
   who: string
+  /** Files put into the page's file fields, with no file picker for anyone to answer (sharedBrowserFiles.ts); left out where a page can't take them. */
+  files?: HandsFiles
+}
+
+/**
+ * How the bot's files go into a page: straight into a file field, or into
+ * the file picker a press on the page opens, caught before it shows.
+ */
+export interface HandsFiles {
+  /** Puts `files` (paths on this computer) into the file field the last look found (holder.uploadField). */
+  toField(files: string[]): Promise<void>
+  /**
+   * Runs `press` with the page's file picker caught: a picker it opens within `waitMs` never shows, and takes
+   * `files` in its place ('set'), or none when it takes one file and these are more ('one-only'). 'none' when no picker opened.
+   */
+  byPicker(press: () => Promise<HandsResult>, waitMs: number, files: string[]): Promise<{ result: HandsResult; picker: 'set' | 'one-only' | 'none' }>
 }
 
 /** Why an action in flight stops. */
 export type StopReason = 'user' | 'paused' | 'cancelled' | 'gone'
 
-export type HandsVerb = 'elements' | 'click' | 'hover' | 'type' | 'scroll' | 'press' | 'strobe' | 'pin' | 'hold' | 'unpin'
+export type HandsVerb = 'elements' | 'click' | 'hover' | 'type' | 'scroll' | 'press' | 'strobe' | 'pin' | 'hold' | 'unpin' | 'upload'
 export type NavVerb = 'back' | 'forward' | 'reload'
 
 export interface HandsAction {
@@ -157,12 +173,14 @@ export interface HandsAction {
   max?: number
   full?: boolean
   allowShortcut?: boolean
+  /** An upload: the files it puts in, copied to this computer (the bot names them by their paths on the host, in `text`). */
+  files?: string[]
 }
 
 /** What a press's `text` says to allow a printable key on the page itself, where `allow_shortcut` didn't arrive. */
 export const ALLOW_SHORTCUT_TEXT = 'allow_shortcut'
 
-const VERBS: readonly HandsVerb[] = ['elements', 'click', 'hover', 'type', 'scroll', 'press', 'strobe', 'pin', 'hold', 'unpin']
+const VERBS: readonly HandsVerb[] = ['elements', 'click', 'hover', 'type', 'scroll', 'press', 'strobe', 'pin', 'hold', 'unpin', 'upload']
 const NAVS: readonly NavVerb[] = ['back', 'forward', 'reload']
 
 const text = (value: unknown): string | undefined => (typeof value === 'string' && value ? value : undefined)
@@ -1452,6 +1470,95 @@ async function drive(page: HandsPage, action: HandsAction, signal: AbortSignal, 
   return withPointer(page, { ...result, acted, success: true })
 }
 
+/** How long after the bot's press its page has to open a file picker. */
+export const PICKER_WAIT_MS = 2_000
+export const NO_FILES = 'An upload needs the files: text is each file’s path on your host, one per line.'
+export const NO_FILE_FIELDS = 'This page can’t take files from here (Conduit for desktop couldn’t reach its file fields).'
+export const NO_PICKER =
+  'That was clicked, and no file picker opened, so no file went in. Give the ref of the file field itself, the button that opens the picker, or a CSS selector such as input[type=file] (it may be hidden: that works too).'
+export const ONE_FILE_ONLY = 'That file field takes one file: send each with its own upload, or the one it needs.'
+const fileNames = (files: string[]): string => files.map(file => `“${file.split(/[\\/]/).pop() ?? file}”`).join(', ')
+
+/** The file field the target is or names: itself, the label's control, or the one inside it. Kept as holder.uploadField for the debugger. */
+function fileFieldScript(who: string): string {
+  return script(
+    who,
+    `  var el = holder.aimed;
+  var isFile = function (f) { return !!f && f.tagName === 'INPUT' && String(f.type).toLowerCase() === 'file'; };
+  var field = null;
+  if (isFile(el)) { field = el; }
+  else if (el && el.tagName === 'LABEL' && isFile(el.control)) { field = el.control; }
+  else if (el && el.querySelector) {
+    field = el.querySelector('input[type=file]');
+    if (!field && el.shadowRoot) { field = el.shadowRoot.querySelector('input[type=file]'); }
+  }
+  holder.uploadField = field || null;
+  if (!field) { return Promise.resolve(JSON.stringify({ field: false, success: true })); }
+  var r = field.getBoundingClientRect();
+  return Promise.resolve(JSON.stringify({ field: true, multiple: !!field.multiple, disabled: !!field.disabled, shown: r.width > 0 && r.height > 0, success: true }));`
+  )
+}
+
+/**
+ * An upload (drive_preview action `upload`, which the plugin adds): the bot's files into a file field,
+ * with no picker for anyone to answer. A target that is a file field (or its label, or holds one, a hidden
+ * one too) takes them straight; any other is clicked as the bot's click is, with the picker it opens caught
+ * and handed the files (Eric, 2026-12-14: the bot "can't upload a copy of a file they have... because it
+ * opens a file picker"). Either way it goes past the guard as a press on that target does.
+ */
+async function driveUpload(page: HandsPage, action: HandsAction, signal: AbortSignal, guard?: HandsGuard): Promise<HandsResult> {
+  const files = action.files ?? []
+  if (!files.length) return { success: false, error: NO_FILES }
+  if (!page.files) return { success: false, error: NO_FILE_FIELDS }
+  const click: HandsAction = { kind: 'click', ref: action.ref, selector: action.selector }
+  const located = await trip(page, locateScript(page.who, click, false, ''))
+  if (located.kind === 'failed') return { success: false, error: located.error }
+  if (located.kind === 'silent') return { success: false, error: UNANSWERED }
+  const found = located.result
+  if (!found.success) return found
+  if (signal.aborted) return stopped(reasonOf(signal))
+  const target = String(found.acted ?? '').replace(/^looking at /, '')
+  const fielded = await trip(page, fileFieldScript(page.who))
+  if (fielded.kind !== 'answered') return { success: false, error: fielded.kind === 'failed' ? fielded.error : UNANSWERED }
+  const field = fielded.result as HandsResult & { field?: boolean; multiple?: boolean; disabled?: boolean; shown?: boolean }
+  if (!field.field) {
+    // A button or a drop area that opens the picker: clicked for real, and the picker it opens gets the files.
+    const { result, picker } = await page.files.byPicker(() => drive(page, click, signal, guard), PICKER_WAIT_MS, files)
+    if (!result.success) return result
+    if (picker === 'none') return { ...result, success: false, error: NO_PICKER }
+    if (picker === 'one-only') return { ...result, success: false, error: ONE_FILE_ONLY }
+    const after = await trip(page, finishScript(page.who, SETTLE_MS))
+    const acted = `${result.acted ?? `clicked ${target}`} and put ${fileNames(files)} into the file picker it opened`
+    if (after.kind !== 'answered') return landed(page, acted)
+    const { hit: _hit, ...looked } = after.result as HandsResult & { hit?: unknown }
+    return withPointer(page, { ...looked, acted, success: true })
+  }
+  if (field.disabled) return { success: false, error: `${target || 'That file field'} is disabled.` }
+  if (files.length > 1 && !field.multiple) return { success: false, error: ONE_FILE_ONLY }
+  // Putting files in is a press on the field, to the guard: asked about where the user asks about every press.
+  const landing = (found as { press?: unknown }).press
+  if (guard && landing !== null) {
+    const ruling = await guard(landing, target, undefined)
+    if (ruling.refuse) return ruling.refuse
+    if (signal.aborted) return stopped(reasonOf(signal))
+    // The page may have changed while the user was asked: the field is found again.
+    if (ruling.waited) {
+      const again = await trip(page, locateScript(page.who, click, false, ''))
+      const refound = again.kind === 'answered' && again.result.success ? await trip(page, fileFieldScript(page.who)) : null
+      if (!refound || refound.kind !== 'answered' || !(refound.result as { field?: boolean }).field) return { success: false, error: GUARD_PAGE_CHANGED }
+    }
+  }
+  // The pointer goes to a field that shows, so the user sees where the files went; a hidden one has nowhere to go.
+  if (field.shown && found.point) await glideTo(page, found.point)
+  if (signal.aborted) return stopped(reasonOf(signal))
+  await page.files.toField(files)
+  const after = await trip(page, finishScript(page.who, SETTLE_MS))
+  const acted = `put ${fileNames(files)} into ${target || 'the file field'}`
+  if (after.kind !== 'answered') return landed(page, acted)
+  const { hit: _hit, ...looked } = after.result as HandsResult & { hit?: unknown }
+  return withPointer(page, { ...looked, acted, success: true })
+}
+
 /** Whether anything the bot can use appeared, went or changed since the look before. */
 const changedPage = (result: HandsResult): boolean => {
   if (result.elements) return true
@@ -1528,6 +1635,7 @@ export async function actOnPage(page: HandsPage, action: HandsAction, signal: Ab
     return marked.kind === 'answered' ? withPointer(page, marked.result) : { acted: action.kind, note: NAVIGATED, success: true }
   }
   if (action.kind === 'click' || action.kind === 'hover' || action.kind === 'press' || action.kind === 'type') return drive(page, action, signal, guard)
+  if (action.kind === 'upload') return driveUpload(page, action, signal, guard)
   // A plain scroll is a wheel. A jump to an end isn't (no hand wheels to the bottom of a long page), nor a scroll inside one part.
   if (action.kind === 'scroll' && !action.to && !action.ref && !action.selector) return driveScroll(page, action, signal)
   const scripted = await trip(page, scriptedScript(page.who, action, action.kind === 'elements' ? 0 : SETTLE_MS))
