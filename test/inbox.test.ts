@@ -131,6 +131,24 @@ describe('Hermes scheduled-job Inbox state', () => {
     expect(state.pendingWrites).toEqual({})
   })
 
+  it('leaves the row to the newest write when an older answer comes after it', () => {
+    const scope = inboxScopeKey('https://hermes.local', 'default')
+    const list = {
+      items: [{ sessionId: 's1', jobId: 'j1', jobName: 'Brief', deliveredAt: 100, preview: 'Hi', unread: true, running: false }],
+      unreadCount: 1
+    }
+    let state = applyInboxList(enterInboxScope(initialInboxState(), scope, true), list, scope)
+    const first = beginOptimisticInboxRead(state, 's1', true, scope) // read
+    const second = beginOptimisticInboxRead(first.state, 's1', false, scope) // unread again
+    // The newer answer comes first and settles the row; the older one comes late.
+    state = confirmOptimisticInboxRead(second.state, 's1', true, scope, second.token)
+    const settled = state.readEpoch
+    state = confirmOptimisticInboxRead(state, 's1', false, scope, first.token)
+    expect(state.items[0]?.unread).toBe(true)
+    expect(state.unreadCount).toBe(1)
+    expect(state.readEpoch).toBe(settled + 1)
+  })
+
   it('drops a list asked for before a write settled', () => {
     const scope = inboxScopeKey('https://hermes.local', 'default')
     const list = {

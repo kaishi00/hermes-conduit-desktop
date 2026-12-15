@@ -4471,6 +4471,7 @@ function Shell({
                   root={benchRoot}
                   waiting={benchWaiting}
                   profile={selected.profile}
+                  host={status.url}
                   refreshKey={turnsDone}
                   reveal={shownReveal}
                   transcript={transcriptStore}

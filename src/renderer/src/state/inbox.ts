@@ -249,13 +249,16 @@ function withoutChain(state: InboxState, sessionId: string): Pick<InboxState, 'p
 /**
  * Write `token` answered with the server's `unread`. The row's newest write
  * settles the row; an older one only tells what the server holds now, the
- * newer write's rollback baseline.
+ * newer write's rollback baseline. With no chain left, something newer
+ * already settled the row (the newest write's own answer, or a list showing
+ * what it asked for), so a late answer leaves the row as it is.
  */
 export function confirmOptimisticInboxRead(state: InboxState, sessionId: string, unread: boolean, targetScope: string, token: number): InboxState {
   if (state.scope !== targetScope) return state
   const chain = state.pendingChains[sessionId]
   const readEpoch = state.readEpoch + 1
-  if (chain && chain.token !== token) {
+  if (!chain) return { ...state, readEpoch }
+  if (chain.token !== token) {
     return { ...state, readEpoch, pendingChains: { ...state.pendingChains, [sessionId]: { ...chain, baseline: unread } } }
   }
   return { ...state, ...withUnread(state, sessionId, unread), ...withoutChain(state, sessionId), readEpoch }

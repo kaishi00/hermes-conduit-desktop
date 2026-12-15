@@ -32,6 +32,7 @@ import { Icon } from './icons'
 export function Workbench({
   root,
   profile,
+  host,
   refreshKey,
   reveal,
   transcript,
@@ -44,6 +45,8 @@ export function Workbench({
   /** Another chat is opening and its folder isn't known yet: the bench keeps its place, its contents faded. */
   waiting?: boolean
   profile?: string
+  /** This window's Hermes: a switch to another re-asks the host page key, even for the same folder and profile. */
+  host?: string | null
   refreshKey: number
   /** A file a reply named: the bench shows it in Files. */
   reveal?: { path: string; id: number } | null
@@ -149,7 +152,7 @@ export function Workbench({
     return () => {
       live = false
     }
-  }, [root, profile])
+  }, [root, profile, host])
   const newPage = (url: string | null = null) => {
     if (pagesNow.current.length >= MAX_PAGES) return
     const page: BenchPage = { id: crypto.randomUUID(), url, nav: url ? 1 : 0 }

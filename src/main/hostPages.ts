@@ -87,7 +87,7 @@ export function serveHostPages(dashboardFor: (key: string) => ShownDashboard | n
     } catch {
       // The frame is gone.
     }
-    callback(hostPageRequest(details.url, from) ?? {})
+    callback(hostPageRequest(details.url, from, details.resourceType === 'mainFrame') ?? {})
   })
   hostPages.protocol.handle(HOST_PAGE_SCHEME, async request => {
     const parts = hostPageParts(request.url)
