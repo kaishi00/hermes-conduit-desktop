@@ -137,7 +137,7 @@ describe('the bot’s upload', () => {
   it('clicks a button that opens the page’s picker for real, and the caught picker takes the files', async () => {
     const page = pageWith('<button id="up" data-opens>Upload photo</button>')
     const result = await actOnPage(page, { kind: 'upload', selector: '#up', files: ['/tmp/u/0/me.jpg'] }, live())
-    expect(page.files!.byPicker).toHaveBeenCalledWith(expect.any(Function), expect.any(Number), ['/tmp/u/0/me.jpg'])
+    expect(page.files!.byPicker).toHaveBeenCalledWith(expect.any(Function), expect.any(Number), ['/tmp/u/0/me.jpg'], expect.any(AbortSignal))
     expect(result).toMatchObject({ success: true, acted: 'clicked button "Upload photo" and put “me.jpg” into the file picker it opened' })
     expect(page.sent.map(event => event.type)).toContain('mouseDown')
   })
