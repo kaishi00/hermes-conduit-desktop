@@ -45,7 +45,7 @@ export function ChatQueueDock({
   onDiscard: (row: QueuedPrompt) => Promise<void>
   onResend: (row: QueuedPrompt) => Promise<void>
 }) {
-  const rows = useSettledRows(listed)
+  const rows = useSettledRows(listed, chatKey)
   const [working, setWorking] = useState<Set<string>>(new Set())
   const [notice, setNotice] = useState<string | null>(null)
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null)
@@ -304,26 +304,62 @@ export function ChatQueueDock({
  * The listed rows less a `starting` one (a send Hermes is starting in an idle chat) until it has stood
  * `STARTING_GRACE_MS` since it was first listed: it has started by then, so the dock never flashes above the composer
  * on a send. One still waiting past that (a restart's queue) shows. Each row keeps its own clock, so a later send
- * doesn't lengthen an earlier one's wait.
+ * doesn't lengthen an earlier one's wait. Rows are timed with `performance.now()`, which a wall clock step can't move,
+ * a timer that fires a hair early is armed again, and the hold state clears with the dock's other per-chat state.
  */
-function useSettledRows(rows: QueuedPrompt[]): QueuedPrompt[] {
+function useSettledRows(rows: QueuedPrompt[], chatKey: string): QueuedPrompt[] {
   const [settled, setSettled] = useState<ReadonlySet<string>>(new Set())
   const firstListed = useRef(new Map<string, number>())
-  const now = Date.now()
+  const now = performance.now()
   const waiting = rows.filter(row => row.starting && !settled.has(row.admissionId))
   for (const row of waiting) if (!firstListed.current.has(row.admissionId)) firstListed.current.set(row.admissionId, now)
   const due = waiting.length ? Math.min(...waiting.map(row => firstListed.current.get(row.admissionId)! + STARTING_GRACE_MS)) : null
+  // Another chat starts with nothing held back, together with the dock's other per-chat state.
+  useEffect(() => {
+    setSettled(new Set())
+    firstListed.current.clear()
+  }, [chatKey])
+  // A row the queue no longer lists forgets its settled id and its clock: the structures don't grow with every send.
+  const listedIds = rows.map(row => row.admissionId).join('\n')
+  useEffect(() => {
+    const listed = new Set(rows.map(row => row.admissionId))
+    for (const id of [...firstListed.current.keys()]) if (!listed.has(id)) firstListed.current.delete(id)
+    setSettled(current => {
+      if (!current.size) return current
+      const next = new Set<string>()
+      for (const id of current) if (listed.has(id)) next.add(id)
+      return next.size === current.size ? current : next
+    })
+    // The ids are all that matters: a snapshot listing the same rows again changes nothing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [listedIds])
   useEffect(() => {
     if (due === null) return
-    const timer = setTimeout(() => {
-      const at = Date.now()
-      setSettled(current => {
-        const next = new Set(current)
-        for (const [id, listed] of firstListed.current) if (listed + STARTING_GRACE_MS <= at) next.add(id)
-        return next
-      })
-    }, Math.max(0, due - Date.now()))
+    let timer: ReturnType<typeof setTimeout>
+    const arm = (at: number) => {
+      timer = setTimeout(() => {
+        const firedAt = performance.now()
+        const ready: string[] = []
+        let soonest = Infinity
+        for (const [id, listed] of firstListed.current) {
+          const dueAt = listed + STARTING_GRACE_MS
+          if (dueAt <= firedAt) ready.push(id)
+          else soonest = Math.min(soonest, dueAt)
+        }
+        if (ready.length) {
+          setSettled(current => {
+            const next = new Set(current)
+            for (const id of ready) next.add(id)
+            return next
+          })
+        } else if (soonest !== Infinity) {
+          // Fired before the row's own clock reached its moment: arm again for what is left instead of leaving it hidden.
+          arm(soonest)
+        }
+      }, Math.max(0, at - performance.now()))
+    }
+    arm(due)
     return () => clearTimeout(timer)
-  }, [due])
+  }, [due, chatKey])
   return shownQueue(rows, settled)
 }
