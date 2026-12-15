@@ -653,6 +653,8 @@ export function GeminiLiveCall({
         for (const id of event.ids) openCalls.current.delete(id)
         return
       case 'resumption':
+        // While a fresh session sets up after a stall, the retiring connection's handle must not come back.
+        if (recapStalled.current) return
         if (event.resumable && event.handle) resumeHandle.current = event.handle
         return
       case 'goAway':
@@ -764,6 +766,8 @@ export function GeminiLiveCall({
       resumeHandle.current = null
       owesRecap.current = true
       recapStalled.current = true
+      // A GoAway handoff under way would resume the stalled session with thinking: a fresh one replaces it.
+      if (handoff.current.active) handoff.current.drop()
       if (handoff.current.claim()) startHandoff.current?.(0)
     }
     // A new connection after the current one dropped: Gemini resumes the session with its handle; Qwen, with none, starts a new one.
@@ -823,7 +827,7 @@ export function GeminiLiveCall({
         if (event.type === 'open') window.conduit.liveSend(event.id, JSON.stringify(setupMessage(model, toldNow(), voice, recall, search, { handle: resumeHandle.current }, phoneRef.current.tools, thinking)))
         else if (event.type === 'message') {
           for (const decoded of decode(event.data)) {
-            if (decoded.type === 'resumption' && decoded.resumable && decoded.handle) resumeHandle.current = decoded.handle
+            if (decoded.type === 'resumption' && decoded.resumable && decoded.handle && !recapStalled.current) resumeHandle.current = decoded.handle
             else if (decoded.type === 'ready') return takeOver()
           }
         } else if (event.type === 'close') {

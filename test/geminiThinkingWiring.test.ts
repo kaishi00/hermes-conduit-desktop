@@ -170,10 +170,13 @@ describe('a Gemini Live call with a thinking model', () => {
     await hear(frame({ serverContent: { outputTranscription: { text: 'Still checking.' }, interactionStatus: 'IN_PROGRESS', turnComplete: true } }, 'live-1'))
     for (let i = 0; i < 6; i++) await settle()
     expect(opens).toBe(2)
+    // The retiring connection's newer handle doesn't come back for the new setup to resume.
+    await hear(frame({ sessionResumptionUpdate: { newHandle: 'h-2', resumable: true } }, 'live-1'))
     await hear({ type: 'open', id: 'live-2' })
     expect(setup()).toContain('"setup"')
     expect(setup()).not.toContain('thinkingConfig')
     expect(setup()).not.toContain('h-1')
+    expect(setup()).not.toContain('h-2')
     await hear(frame({ setupComplete: {} }, 'live-2'))
     const recap = turns().at(-1) ?? ''
     expect(recap).toContain('never called a tool')
