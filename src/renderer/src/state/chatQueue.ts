@@ -40,6 +40,12 @@ export interface QueuedPrompt {
    * continuation from its words.
    */
   automated?: boolean
+  /**
+   * Listed while no turn ran and nothing held the queue: Hermes lists every send as `queued` the instant it takes it,
+   * then starts it, so a send into an idle chat is in one `session.info` as waiting. The dock gives such a row a moment
+   * before drawing it (`STARTING_GRACE_MS`), so it doesn't flash above the composer on every send.
+   */
+  starting?: boolean
 }
 
 /** The words Hermes opens a standing goal's next turn with (hermes_cli/goals.py, CONTINUATION_PROMPT_TEMPLATE and its kin). */
@@ -50,8 +56,13 @@ export const isAutomated = (row: QueuedPrompt) => row.automated ?? row.text.star
 const STATUSES: QueueStatus[] = ['queued', 'started', 'unknown', 'terminal']
 const int = (value: unknown) => (typeof value === 'number' && Number.isInteger(value) ? value : undefined)
 
-/** The chat's queue from a snapshot's `pending`, oldest first; null when it has none (the dashboard's, or a `session.info` about something else). */
-export function queueFrom(value: unknown): QueuedPrompt[] | null {
+/**
+ * The chat's queue from a snapshot's `pending`, oldest first; null when it has none (the dashboard's, or a `session.info`
+ * about something else). `snapshot` is the rest of it (`running`, `queue_held`): a snapshot that says no turn runs and
+ * the queue isn't held marks its waiting rows `starting`, unless a row ahead has started or was cut off (as the phone's
+ * AuthorityQueue).
+ */
+export function queueFrom(value: unknown, snapshot?: { running?: unknown; queue_held?: unknown }): QueuedPrompt[] | null {
   if (!Array.isArray(value)) return null
   const rows: QueuedPrompt[] = []
   for (const raw of value) {
@@ -75,8 +86,17 @@ export function queueFrom(value: unknown): QueuedPrompt[] | null {
       ...(row.display_kind === 'hidden' ? { automated: true } : typeof row.automation === 'boolean' ? { automated: row.automation } : {})
     })
   }
+  // Only a Hermes that says no turn runs: one that says nothing keeps every row drawn at once, as before.
+  const starts = snapshot?.running === false && !snapshot.queue_held && !rows.some(row => row.status === 'unknown' || row.status === 'started')
+  if (starts) for (const row of rows) if (row.status === 'queued') row.starting = true
   return rows.sort((a, b) => a.sequence - b.sequence)
 }
+
+/** How long a `starting` row waits before the dock draws it: past this, it's waiting for real (a restart's queue). */
+export const STARTING_GRACE_MS = 1000
+
+/** The rows the dock draws: a `starting` row only once it has stood its moment (`settled`, by admission id). */
+export const shownQueue = (rows: QueuedPrompt[], settled: ReadonlySet<string>) => rows.filter(row => !row.starting || settled.has(row.admissionId))
 
 /** Messages waiting their turn. */
 export const waitingRows = (rows: QueuedPrompt[]) => rows.filter(row => row.status === 'queued' && !row.steering)

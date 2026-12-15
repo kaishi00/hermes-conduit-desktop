@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { GatewayError } from '../src/renderer/src/gateway'
-import { groupQueue, isAutomated, lostRows, queueCounts, queueFrom, queueRefusal, refusalMeansSettled, resendWords, waitingRows, type QueuedPrompt } from '../src/renderer/src/state/chatQueue'
+import { groupQueue, isAutomated, lostRows, queueCounts, queueFrom, queueRefusal, refusalMeansSettled, resendWords, shownQueue, waitingRows, type QueuedPrompt } from '../src/renderer/src/state/chatQueue'
 import { addPendingUser, applyEvent, dropHeld, emptyTranscript, holdSent, reholdEdited, releaseHeld } from '../src/renderer/src/state/transcript'
 
 describe('a chat’s queue on the Webapp', () => {
@@ -18,6 +18,26 @@ describe('a chat’s queue on the Webapp', () => {
     expect(waitingRows(rows).map(r => r.admissionId)).toEqual(['b'])
     // The dashboard's snapshot, or a session.info about something else, says nothing about the queue.
     expect(queueFrom(undefined)).toBeNull()
+  })
+
+  it('holds back a send Hermes lists for an instant in an idle chat, so the dock doesn’t flash on every send', () => {
+    const sent = [{ admission_id: 'a', input_id: 's1', text: 'hello', status: 'queued', sequence: 1, controls: ['steer', 'replace'] }]
+    // Hermes lists every send as queued as it takes it, then starts it: in an idle chat that first session.info says no turn runs.
+    const idle = queueFrom(sent, { running: false, queue_held: false })!
+    expect(idle[0].starting).toBe(true)
+    expect(shownQueue(idle, new Set())).toEqual([])
+    // Still waiting past its moment (a restart's queue): it shows.
+    expect(shownQueue(idle, new Set(['a'])).map(r => r.admissionId)).toEqual(['a'])
+    // Behind a running turn, held by a Stop, or behind a turn that started or was cut off, it waits for real and shows at once.
+    for (const rows of [
+      queueFrom(sent, { running: true }),
+      queueFrom(sent, { running: false, queue_held: true }),
+      queueFrom([...sent, { admission_id: 'z', text: 'cut off', status: 'unknown', sequence: 0 }], { running: false }),
+      queueFrom([...sent, { admission_id: 'r', text: 'running', status: 'started', sequence: 0 }], { running: false })
+    ]) expect(waitingRows(shownQueue(rows!, new Set())).map(r => r.admissionId)).toEqual(['a'])
+    // A Hermes that doesn't say whether a turn runs keeps the rows drawn at once.
+    expect(shownQueue(queueFrom(sent)!, new Set())).toHaveLength(1)
+    expect(shownQueue(queueFrom(sent, {})!, new Set())).toHaveLength(1)
   })
 
   it('tells the gateway’s rows from yours and folds a run of the same automated words, every row kept in order', () => {

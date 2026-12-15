@@ -390,6 +390,8 @@ interface ResumeResult {
   pending_connection?: unknown
   /** The chat's queue, on the Webapp's listener. */
   pending?: unknown
+  /** The queue a Stop held: its rows wait for the user, not for a turn (`queueFrom`). */
+  queue_held?: unknown
 }
 
 /** An open connection card the resume brought back. */
@@ -787,7 +789,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
         // A turn still running is followed from here, and stores its rows as it goes.
         followedLive.current = result.running === true
         // `hermes dashboard` sends no `pending`: the gateway's queue the live-work read gave stays (liveWork.ts).
-        setQueue(kept => queueFrom(result.pending) ?? kept.filter(row => row.readOnly))
+        setQueue(kept => queueFrom(result.pending, result) ?? kept.filter(row => row.readOnly))
         if (!rows) {
           const key = result.stored_session_id ?? storedId
           void loadBoards(state, key, profile, () => ticket === request.current, dispatch, skippedIds(key), ids => rememberRead(key, ids))
@@ -856,7 +858,8 @@ export function useChat(storedId: string | null, profile: string | undefined, se
           // The window Hermes sends with the chat's info (after a compression, a model switch) moves the ring, as on the phone.
           const context = contextFromUsage(usage)
           setChat(c => ({ ...c, ...settings, ...usageOf(event.payload), ...(context ? { context } : {}), cacheWarmUntil: applyPromptCache(c.cacheWarmUntil, cache) }))
-          const rows = queueFrom((event.payload as { pending?: unknown } | undefined)?.pending)
+          const info = event.payload as { pending?: unknown; running?: unknown; queue_held?: unknown } | undefined
+          const rows = queueFrom(info?.pending, info)
           if (rows) setQueue(rows)
           return
         }
@@ -1127,7 +1130,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
       drawnTip.current = tipOf(rows ?? result.messages)
       followedLive.current = result.running === true
       // `hermes dashboard` sends no `pending`: the gateway's queue the live-work read gave stays (liveWork.ts).
-      setQueue(kept => queueFrom(result.pending) ?? kept.filter(row => row.readOnly))
+      setQueue(kept => queueFrom(result.pending, result) ?? kept.filter(row => row.readOnly))
       if (!rows) {
         const key = result.stored_session_id ?? stored
         void loadBoards(state, key, profile, () => ticket === request.current, dispatch, skippedIds(key), ids => rememberRead(key, ids))

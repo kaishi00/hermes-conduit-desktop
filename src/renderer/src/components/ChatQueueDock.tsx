@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { t } from '@shared/i18n'
 import { withoutMentionNote } from '../state/botMentions'
 import { Icon } from './icons'
-import { groupQueue, isAutomated, lostRows, queueCounts, queueRefusal, resendWords, waitingRows, type QueuedPrompt } from '../state/chatQueue'
+import { groupQueue, isAutomated, lostRows, queueCounts, queueRefusal, resendWords, shownQueue, STARTING_GRACE_MS, waitingRows, type QueuedPrompt } from '../state/chatQueue'
 
 /** Past one waiting message the dock shows its rows, or only the one-line summary: remembered for every chat. */
 const EXPANDED_KEY = 'conduit.queueDock.expanded'
@@ -29,7 +29,7 @@ const readExpanded = () => {
  * (Abdullah's report, 2026-12-10, after the phone's).
  */
 export function ChatQueueDock({
-  rows,
+  rows: listed,
   chatKey,
   onSendNow,
   onEdit,
@@ -45,6 +45,7 @@ export function ChatQueueDock({
   onDiscard: (row: QueuedPrompt) => Promise<void>
   onResend: (row: QueuedPrompt) => Promise<void>
 }) {
+  const rows = useSettledRows(listed)
   const [working, setWorking] = useState<Set<string>>(new Set())
   const [notice, setNotice] = useState<string | null>(null)
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null)
@@ -297,4 +298,23 @@ export function ChatQueueDock({
       ) : null}
     </div>
   )
+}
+
+/**
+ * The listed rows less a `starting` one (a send Hermes is starting in an idle chat) until it has stood
+ * `STARTING_GRACE_MS`: it has started by then, so the dock never flashes above the composer on a send. One still
+ * waiting past that (a restart's queue) shows.
+ */
+function useSettledRows(rows: QueuedPrompt[]): QueuedPrompt[] {
+  const [settled, setSettled] = useState<ReadonlySet<string>>(new Set())
+  const starting = rows
+    .filter(row => row.starting && !settled.has(row.admissionId))
+    .map(row => row.admissionId)
+    .join('\n')
+  useEffect(() => {
+    if (!starting) return
+    const timer = setTimeout(() => setSettled(current => new Set([...current, ...starting.split('\n')])), STARTING_GRACE_MS)
+    return () => clearTimeout(timer)
+  }, [starting])
+  return shownQueue(rows, settled)
 }
