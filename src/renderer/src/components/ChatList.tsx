@@ -224,6 +224,7 @@ function searchText(row: ChatRow): string {
 }
 
 const sameProfile = (row: ChatRow, name: string) => (row.profile ?? 'default').toLowerCase() === name.toLowerCase()
+const isDeskChat = (row: ChatRow) => row.sourceKind === 'dds' || row.sourceKind === 'ddc'
 const sameName = (a: string | undefined, b: string | undefined) => (a ?? 'default').toLowerCase() === (b ?? 'default').toLowerCase()
 
 export function ChatList({
@@ -712,7 +713,7 @@ export function ChatList({
   }, [sourcesProfile, otherProfile, shownSources, hiddenSources, searchScope])
   const waitingShown = useMemo(() => inShown.filter(r => waitingIds.has(r.id)).length, [inShown, waitingIds])
   const botName = (row: ChatRow) => {
-    if (!row.profile || row.profile === 'default' || profile) return null
+    if (!row.profile || (!isDeskChat(row) && (row.profile === 'default' || profile))) return null
     return bots?.find(b => b.name === row.profile)?.title ?? row.profile
   }
 
@@ -1578,6 +1579,7 @@ const ChatRowItem = memo(function ChatRowItem({
   hasActions: boolean
   on: RowHandlers
 }) {
+  const deskSource = isDeskChat(row)
   return (
     <div
       ref={drag?.ref}
@@ -1633,7 +1635,14 @@ const ChatRowItem = memo(function ChatRowItem({
               ) : null}
               {row.title}
             </span>
-            {row.sourceKind && row.sourceKind !== 'chat' ? <span className="row-source">{sourceName(row.sourceKind)}</span> : null}
+            {row.sourceKind && row.sourceKind !== 'chat' ? (
+              deskSource && botName ? (
+                <span className="row-source row-source-desk" title={botName}>
+                  <span>{sourceName(row.sourceKind)}</span>
+                  <span className="row-source-owner">{` · ${botName}`}</span>
+                </span>
+              ) : <span className="row-source">{sourceName(row.sourceKind)}</span>
+            ) : null}
             <span className="meta row-time">{timeLabel(row.activeAt, today)}</span>
           </span>
           {waits ? (
@@ -1643,9 +1652,9 @@ const ChatRowItem = memo(function ChatRowItem({
               {t('Running')}
               {status ? ` · ${status}` : ''}
             </span>
-          ) : row.preview || botName ? (
+          ) : row.preview || (!deskSource && botName) ? (
             <span className="meta">
-              {botName ? `${botName} · ` : ''}
+              {!deskSource && botName ? `${botName} · ` : ''}
               {row.preview ?? ''}
             </span>
           ) : null}

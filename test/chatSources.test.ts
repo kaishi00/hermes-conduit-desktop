@@ -30,7 +30,21 @@ describe('chat sources', () => {
     expect(classifySource({ source: 'scheduled:daily' })).toBe('cron')
   })
 
+  it('files decision desk sessions and assigned conversations apart from plain API', () => {
+    expect(classifySource({ source: 'api_server', id: 'desk-abc123' })).toBe('dds')
+    expect(classifySource({ source: 'api_server', session_id: 'desk-session-9' })).toBe('dds')
+    expect(classifySource({ source: 'api_server', id: 'desk-conv-0a1b' })).toBe('ddc')
+    expect(classifySource({ source: 'api_server', session_id: 'desk-conv-xyz' })).toBe('ddc')
+    expect(classifySource({ id: 'desk-conv-only' })).toBe('ddc')
+    expect(classifySource({ source: 'api_server', id: 'api-plain-1' })).toBe('api')
+    expect(classifySource({ source: 'api_server', id: 'sess_abc' })).toBe('api')
+    expect(classifySource({ source: 'api_server' })).toBe('api')
+    // desk-* without an api source stays where it started
+    expect(classifySource({ source: 'desktop', id: 'desk-not-api' })).toBe('chat')
+  })
+
   it("lists the rows' sources in the filter's order", () => {
     expect(sourcesIn([{ sourceKind: 'telegram' }, {}, { sourceKind: 'discord' }, { sourceKind: 'telegram' }])).toEqual(['chat', 'discord', 'telegram'])
+    expect(sourcesIn([{ sourceKind: 'api' }, { sourceKind: 'dds' }, { sourceKind: 'ddc' }])).toEqual(['api', 'dds', 'ddc'])
   })
 })

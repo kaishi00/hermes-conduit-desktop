@@ -10,6 +10,7 @@
  *
  * CHROMIUM_PATH points at another Chromium than Playwright's own.
  */
+import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { extname, join, resolve, sep } from 'node:path'
@@ -45,7 +46,7 @@ page.on('console', m => m.type() === 'error' && !/Failed to load resource/.test(
 page.on('response', r => r.status() >= 400 && problems.push(`${r.status()} for ${r.url()}`))
 
 let step = 0
-async function check(name, run) {
+async function check(name, run, shotPage = page) {
   step++
   try {
     await run()
@@ -54,7 +55,7 @@ async function check(name, run) {
     problems.push(`${name}: ${e.message.split('\n')[0]}`)
     console.log(`not ok ${step} ${name}`)
   }
-  if (shots) await page.screenshot({ path: join(shots, `${String(step).padStart(2, '0')}.png`) })
+  if (shots) await shotPage.screenshot({ path: join(shots, `${String(step).padStart(2, '0')}.png`) })
 }
 const see = (text, timeout = 8000) => page.getByText(text, { exact: false }).first().waitFor({ timeout })
 const rail = name => page.locator(`nav button[aria-label^="${name}"]`).first().click()
@@ -101,6 +102,89 @@ await check('a call hears the made-up caller and answers', async () => {
   await see("What's on my calendar this afternoon?", 15000)
   await see('Two things this afternoon', 15000)
 })
+
+// Keep the regression data out of the public demo. Feed fixture session-list
+// responses through the demo bridge so the app still classifies and draws them.
+const layout = await browser.newPage({ viewport: { width: 1280, height: 820 } })
+layout.on('pageerror', e => problems.push(`narrow chat rows: ${e.message}`))
+const owner = 'operations-and-cross-team-coordination-and-service-reliability'
+const deskRows = [
+  { id: 'desk-layout-dds', title: 'Desk agent session', source: 'api_server', marker: 'DDS' },
+  { id: 'desk-conv-layout-ddc', title: 'Desk assigned conversation', source: 'api_server', marker: 'DDC' }
+]
+await layout.addInitScript(({ owner, deskRows }) => {
+  Object.defineProperty(window, 'conduit', {
+    configurable: true,
+    set(bridge) {
+      const http = bridge.httpOutcome
+      bridge.httpOutcome = async (method, path, body) => {
+        const result = await http(method, path, body)
+        if (method === 'GET' && path.startsWith('/api/profiles/sessions?') && result.ok && result.result.sessions.length) {
+          const { sessions, total } = result.result
+          return {
+            ...result,
+            result: {
+              ...result.result,
+              sessions: [...deskRows.map(({ id, title, source }) => ({
+                ...sessions[0], id, title, source, profile: owner, pinned: false
+              })), ...sessions],
+              total: total + deskRows.length
+            }
+          }
+        }
+        return result
+      }
+      Object.defineProperty(window, 'conduit', { value: bridge, writable: true, configurable: true })
+    }
+  })
+}, { owner, deskRows })
+await layout.goto(url)
+await layout.locator('nav button[aria-label^="Chats"]').first().click()
+// Hover swaps the timestamp for the row menu; test the normal resting row.
+await layout.mouse.move(0, 0)
+for (const width of [240, 260]) {
+  await check(`chat titles, source markers and times fit ${width}px rows`, async () => {
+    for (const { title, marker } of [...deskRows, { title: 'Compare e-bikes under $2,000' }]) {
+      const row = layout.locator('.row').filter({ has: layout.locator('.row-title', { hasText: title }) })
+      await row.waitFor({ timeout: 8000 })
+      const sizes = await row.evaluate((button, width) => {
+        button.parentElement.style.width = `${width}px`
+        const top = button.querySelector('.row-top').getBoundingClientRect()
+        const title = button.querySelector('.row-title').getBoundingClientRect()
+        const badge = button.querySelector('.row-source')
+        const time = button.querySelector('.row-time')
+        // Measure the marker glyphs even if the badge text would be clipped.
+        let markerFits = null
+        if (badge) {
+          const firstText = document.createTreeWalker(badge, NodeFilter.SHOW_TEXT).nextNode()
+          const marker = document.createRange()
+          marker.setStart(firstText, 0)
+          marker.setEnd(firstText, 3)
+          markerFits = marker.getBoundingClientRect().right <= badge.getBoundingClientRect().right
+        }
+        const timeBox = time.getBoundingClientRect()
+        return {
+          width: button.getBoundingClientRect().width,
+          titleWidth: title.width,
+          markerFits,
+          timeFits: timeBox.right <= top.right && timeBox.width > 0 && getComputedStyle(time).visibility === 'visible',
+          timeText: time.textContent,
+          badge: badge?.textContent ?? null
+        }
+      }, width)
+      assert.equal(sizes.width, width)
+      assert.ok(sizes.titleWidth >= 24 && sizes.timeFits && sizes.timeText, `${title}: ${JSON.stringify(sizes)}`)
+      if (marker) {
+        assert.ok(sizes.markerFits, `${marker} was clipped`)
+        assert.equal(sizes.badge, `${marker} · ${owner}`)
+        assert.match(await row.ariaSnapshot(), new RegExp(`${marker} · ${owner}`))
+      } else {
+        assert.equal(sizes.badge, null)
+      }
+    }
+  }, layout)
+}
+await layout.close()
 
 await browser.close()
 server.close()

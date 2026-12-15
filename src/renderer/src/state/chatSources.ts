@@ -36,6 +36,8 @@ export type ChatSource =
   | 'ntfy'
   | 'a2a'
   | 'api'
+  | 'dds'
+  | 'ddc'
   | 'webhook'
   | 'cron'
   | 'other'
@@ -71,6 +73,8 @@ export const SOURCE_ORDER: ChatSource[] = [
   'ntfy',
   'a2a',
   'api',
+  'dds',
+  'ddc',
   'webhook',
   'cron',
   'other'
@@ -101,7 +105,9 @@ const NAMES: Partial<Record<ChatSource, string>> = {
   raft: 'Raft',
   ntfy: 'ntfy',
   a2a: 'A2A',
-  api: 'API'
+  api: 'API',
+  dds: 'DDS',
+  ddc: 'DDC'
 }
 
 export function sourceName(source: ChatSource): string {
@@ -172,7 +178,10 @@ export function classifySource(row: Record<string, unknown>): ChatSource {
     reported.some(s => s === 'cron' || s === 'scheduled' || s === 'scheduler' || s.startsWith('cron:') || s.startsWith('cron_') || s.startsWith('scheduled:'))
   )
     return 'cron'
+  // Decision desk assigned conversations (desk-conv-*), then agent sessions (api + desk-*).
+  if (id.startsWith('desk-conv-')) return 'ddc'
   const classified = direct.map(platform).find(Boolean) ?? (handoff ? platform(handoff) : null)
+  if (classified === 'api' && id.startsWith('desk-')) return 'dds'
   if (classified) return classified
   return CHAT_SOURCES.includes(direct[0] ?? handoff) ? 'chat' : 'other'
 }

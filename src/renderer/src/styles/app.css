@@ -463,6 +463,19 @@ a:hover {
   white-space: nowrap;
 }
 
+/* Reserve room for the title and time; only the Desk owner's name can clip. */
+.row-source-desk {
+  display: inline-flex;
+  max-inline-size: 45%;
+}
+
+.row-source-owner {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+
 .row[aria-current='true'] .row-time {
   color: var(--accent-time);
 }
