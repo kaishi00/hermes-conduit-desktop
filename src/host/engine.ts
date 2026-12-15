@@ -72,6 +72,8 @@ export class HostEngine {
   private movesTimer: ReturnType<typeof setInterval> | null = null
   /** How many passes in a row each open film's folder has been missing. */
   private goneMisses = new Map<string, number>()
+  /** How many passes in a row each listed (not open) film's folder has been missing. */
+  private listedMisses = new Map<string, number>()
 
   /** Whether two paths name the same folder, folded where the file system ignores case. */
   private get folds(): boolean {
@@ -157,6 +159,7 @@ export class HostEngine {
   /** Lets an open film whose folder went close, with no copy for the phone left behind. */
   private letGo(p: { id: string; folder: string }): void {
     this.goneMisses.delete(p.id)
+    this.listedMisses.delete(p.id)
     this.films.forget(p.id)
     void this.mirror.forget(p.id, join(p.folder, DATA_DIR)).catch(() => {})
   }
@@ -211,11 +214,21 @@ export class HostEngine {
       this.letGo(p)
     }
     // listed films too: one whose folder went while the engine was stopped never opens again, and would otherwise
-    // keep its copy for the phone, and keep the engine wanted, for good
+    // keep its copy for the phone, and keep the engine wanted, for good; it too is let go only after the folder
+    // has been missing on several passes in a row, so a folder on a volume that mounts late keeps its film
+    const listed = new Set(this.films.list().map(e => e.id))
+    for (const id of [...this.listedMisses.keys()]) if (!listed.has(id) || this.films.open.has(id)) this.listedMisses.delete(id)
     for (const e of this.films.list()) {
-      if (this.films.open.has(e.id) || existsSync(join(e.folder, DATA_DIR))) continue
-      this.films.forget(e.id)
-      void this.mirror.forget(e.id, join(e.folder, DATA_DIR)).catch(() => {})
+      if (this.films.open.has(e.id) || existsSync(join(e.folder, DATA_DIR))) {
+        this.listedMisses.delete(e.id)
+        continue
+      }
+      const misses = (this.listedMisses.get(e.id) ?? 0) + 1
+      if (misses < GONE_PASSES) {
+        this.listedMisses.set(e.id, misses)
+        continue
+      }
+      this.letGo(e)
     }
     // a send of a gone film, or into its folder name, steps the old open film aside before the arrival moves in: its
     // close would otherwise write its old record over the one just sent

@@ -272,11 +272,38 @@ describe('HostEngine', () => {
     mkdirSync(join(root, 'engine'), { recursive: true })
     const engine = new HostEngine({ root, link: plugin(() => ({ ok: true, value: {} })).link, tools: null, watch: false })
     stops.push(() => engine.stop())
+    // listed films get the same grace as open ones: one missing pass is not enough to let it go
+    engine.moves()
+    engine.moves()
+    expect(engine.films.list().map(e => e.id)).toEqual(['d1d2d3d4d5'])
     engine.moves()
     expect(engine.films.list()).toEqual([])
     // and its copy for the phone is asked off, as an open film's is
     const forgotten = JSON.parse(readFileSync(join(root, 'engine', 'forgotten-films.json'), 'utf8')) as { id: string }[]
     expect(forgotten.map(f => f.id)).toContain('d1d2d3d4d5')
+  })
+
+  it('keeps a listed film whose folder is briefly missing, and starts the count again when it is back', () => {
+    const root = tmp()
+    const away = join(root, 'films', 'Away')
+    writeFileSync(join(root, 'registry.json'), JSON.stringify([{ id: 'd1d2d3d4d5', title: 'Away', folder: away, opened: 1 }]))
+    mkdirSync(join(root, 'engine'), { recursive: true })
+    const engine = new HostEngine({ root, link: plugin(() => ({ ok: true, value: {} })).link, tools: null, watch: false })
+    stops.push(() => engine.stop())
+    // a folder on a volume that mounts late: one pass finds it missing, the next finds it there again
+    engine.moves()
+    mkdirSync(join(away, '.conduit-studio'), { recursive: true })
+    writeFileSync(join(away, '.conduit-studio', 'state.json'), JSON.stringify({ id: 'd1d2d3d4d5', title: 'Away' }))
+    engine.moves()
+    expect(engine.films.list().map(e => e.id)).toEqual(['d1d2d3d4d5'])
+    expect(existsSync(join(root, 'engine', 'forgotten-films.json'))).toBe(false)
+    // gone again: the count starts over, so two more misses do not let it go
+    rmSync(away, { recursive: true, force: true })
+    engine.moves()
+    engine.moves()
+    expect(engine.films.list().map(e => e.id)).toEqual(['d1d2d3d4d5'])
+    engine.moves()
+    expect(engine.films.list()).toEqual([])
   })
 
   it('passes over a hand-edited registry entry with no folder instead of stopping every pass', () => {
