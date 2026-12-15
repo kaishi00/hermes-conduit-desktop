@@ -92,13 +92,14 @@ export function electronSceneRenderer(): SceneRenderer {
     async render(url, out, { tools, size, fps, isStale, onProgress, full }) {
       const p = await open(url, size)
       const tmp = out + '.part.mp4'
+      let enc: ReturnType<typeof encoder> | null = null
       try {
         const own = (await p.win.webContents.executeJavaScript('({ w: window.__studio.w, h: window.__studio.h })', true)) as { w?: number; h?: number }
         if (own.w && own.h && (own.w !== size.w || own.h !== size.h)) return { size: { w: own.w, h: own.h } }
         const dur = Number(await p.win.webContents.executeJavaScript('window.__studio.dur', true))
         const frames = Math.round(dur * fps)
         if (!(frames > 0)) throw new Error('the scene reports no duration')
-        const enc = encoder(tools, tmp, previewSize(size, full), fps)
+        enc = encoder(tools, tmp, previewSize(size, full), fps)
         for (let i = 0; i < frames; i++) {
           if (isStale() || p.win.isDestroyed()) {
             await enc.abort()
@@ -118,6 +119,8 @@ export function electronSceneRenderer(): SceneRenderer {
         renameSync(tmp, out)
         return { frames }
       } catch (e) {
+        // a page that stopped drawing leaves FFmpeg waiting on frames: stopped, so its slot is given back
+        await enc?.abort()
         rmSync(tmp, { force: true })
         throw e
       } finally {

@@ -145,24 +145,31 @@ export async function toolVersion(cmd: string): Promise<string | null> {
 export function encoder(tools: Tools, out: string, size: { w: number; h: number }, fps: number) {
   let stdin: Writable | null = null
   let ready!: () => void
-  const opened = new Promise<void>(r => (ready = r))
+  const started = new Promise<void>(r => (ready = r))
   const done = ff(tools, ['-f', 'image2pipe', '-framerate', rateArg(fps), '-c:v', 'mjpeg', '-i', '-', '-vf', `scale=${size.w}:${size.h}:out_color_matrix=bt709`, ...encodeArgs(fps), '-an', '-movflags', '+faststart', out], s => {
     stdin = s
+    // FFmpeg gone mid-render: `done` says why, a write to it never throws
+    s.on('error', () => {})
     ready()
   })
+  done.catch(() => {})
+  // an FFmpeg that never started (no such command) settles `done` without opening stdin
+  const opened = Promise.race([started, done.then(() => {}, () => {})])
   return {
     async frame(jpeg: Buffer) {
       await opened
-      if (!stdin!.write(jpeg)) await new Promise(r => stdin!.once('drain', r))
+      if (!stdin) return void (await done)
+      // a dead FFmpeg never drains: its exit fails the frame instead of leaving the render waiting
+      if (!stdin!.write(jpeg)) await Promise.race([new Promise(r => stdin!.once('drain', r)), done])
     },
     async finish() {
       await opened
-      stdin!.end()
+      stdin?.end()
       await done
     },
     async abort() {
       await opened
-      stdin!.destroy()
+      stdin?.destroy()
       await done.catch(() => {})
     }
   }

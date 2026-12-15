@@ -5,7 +5,7 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { FF_SLOTS, ff, ffSlot } from '../src/main/studio/media'
+import { encoder, FF_SLOTS, ff, ffSlot } from '../src/main/studio/media'
 
 const dir = mkdtempSync(join(tmpdir(), 'studio-ff-slots-'))
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
@@ -54,5 +54,24 @@ describe('FFmpeg slots', () => {
     const t0 = Date.now()
     await Promise.all(Array.from({ length: FF_SLOTS * 2 }, () => ff({ ffmpeg: fake, ffprobe: fake }, ['-i', 'x', 'y'])))
     expect(Date.now() - t0).toBeGreaterThanOrEqual(550)
+  })
+
+  it.skipIf(process.platform === 'win32')('an encoder given up mid-render gives its slot back', async () => {
+    // a stand-in FFmpeg that reads frames until its stdin closes, as a render's encoder waits on a page
+    const fake = join(dir, 'ffmpeg-reads')
+    writeFileSync(fake, '#!/bin/sh\ncat > /dev/null\n')
+    chmodSync(fake, 0o755)
+    const encs = Array.from({ length: FF_SLOTS + 1 }, () => encoder({ ffmpeg: fake, ffprobe: fake }, join(dir, 'x.mp4'), { w: 2, h: 2 }, 30))
+    await encs[0].frame(Buffer.from('frame'))
+    for (const e of encs) await e.abort()
+    let ran = false
+    await Promise.race([ffSlot(async () => (ran = true)), new Promise(r => setTimeout(r, 2000))])
+    expect(ran).toBe(true)
+  })
+
+  it('an encoder whose FFmpeg never started fails its frames instead of waiting', async () => {
+    const enc = encoder({ ffmpeg: join(dir, 'no-such-ffmpeg'), ffprobe: 'ffprobe' }, join(dir, 'y.mp4'), { w: 2, h: 2 }, 30)
+    await expect(enc.frame(Buffer.from('frame'))).rejects.toThrow()
+    await enc.abort()
   })
 })
