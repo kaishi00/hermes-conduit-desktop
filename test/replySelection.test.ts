@@ -91,4 +91,32 @@ describe('replySelection', () => {
     select(card, 0, second!, 6)
     expect(replySelection()).toEqual({ key: 'r1', text: 'Second' })
   })
+
+  it("leaves the other cards' chrome out, keeps table cells apart with tabs and doesn't double a paragraph's ending break (desktop#1903)", () => {
+    document.body.innerHTML =
+      '<div class="assistant" data-key="r1"><p>First line</p>' +
+      '<div class="file-card"><span>report.pdf</span><button>Open</button></div>' +
+      '<div class="page-preview"><div class="page-preview-head"><span>Page</span><button>Open full screen</button></div></div>' +
+      '<div class="work-links"><button>W3</button></div>' +
+      '<span class="desktop-card-wrap"><button>A card</button></span>' +
+      '<p>Second line<br></p>' +
+      '<p>Third line<span class="pulse-added-line">Added to Pulse.</span></p>' +
+      '<table><tr><th>Thu</th><th>9</th></tr><tr><td>Mon</td><td>3</td></tr></table>' +
+      '<div class="reply-foot"><span class="time">14:32</span></div></div>'
+    const first = document.querySelector('p')!.firstChild as Text
+    const time = document.querySelector('.time')!.firstChild as Text
+    select(first, 0, time, time.length)
+    expect(replySelection()).toEqual({
+      key: 'r1',
+      text: 'First line\n\nSecond line\n\nThird line\n\nThu\t9\nMon\t3'
+    })
+    for (const selector of ['.file-card span', '.page-preview-head span', '.work-links button', '.desktop-card-wrap button', '.pulse-added-line']) {
+      const node = document.querySelector(selector)!.firstChild as Text
+      select(node, 0, node, node.length)
+      expect(replySelection()).toBeNull()
+    }
+    const report = document.querySelector('.file-card span')!.firstChild as Text
+    select(first, 0, report, report.length)
+    expect(replySelection()).toEqual({ key: 'r1', text: 'First line' })
+  })
 })

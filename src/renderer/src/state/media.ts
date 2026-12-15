@@ -10,6 +10,8 @@ import { pageAt, startsPageAt } from './htmlInReplies'
 import { pageDirectives } from './livePages'
 import { baseName } from './text'
 import { isPulseAddedLine, withoutPulseAddedAmongWords } from './pulseAdded'
+import { splitWorkLinks } from './workLinks'
+import { withoutDesktopCards } from './desktopCards'
 
 export type ReplyBlock =
   | { kind: 'markdown'; text: string }
@@ -366,6 +368,24 @@ export function withoutBoardLines(text: string): string {
     kept.push(line)
   }
   return kept.join('\n').replace(/\n{3,}/g, '\n\n').trim()
+}
+
+/**
+ * A reply's source as the words it draws, for finding a quote's words in it (desktop#1903): the same cards that
+ * stay out of a selection and a passage search (NOT_REPLY_TEXT) are left out here, each by its own rule. A board
+ * line and the Pulse line go as withoutBoardLines leaves them; a work link becomes its ref, or nothing, as
+ * splitWorkLinks draws it; a Desktop card directive goes as withoutDesktopCards leaves it; and a file tag, a
+ * `::preview`, a reply's HTML page and its delivery directives go with splitReply's blocks, keeping only Markdown.
+ */
+export function withoutDrawnCards(text: string): string {
+  let words = withoutBoardLines(text)
+  const work = splitWorkLinks(words)
+  if (work) words = work.text
+  words = withoutDesktopCards(words)
+  return splitReply(words)
+    .filter((block): block is Extract<ReplyBlock, { kind: 'markdown' }> => block.kind === 'markdown')
+    .map(block => block.text)
+    .join('\n\n')
 }
 
 /** A cron report's `@image:` / `@file:` line as a `MEDIA:` tag the reply renderer already draws (desktop#895). */

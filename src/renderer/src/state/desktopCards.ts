@@ -249,3 +249,43 @@ export function remarkDesktopCards() {
   }
   return (tree: Node) => walk(tree)
 }
+
+/**
+ * `text` without the directives the drawing turns into cards (or the Pulse line or a board's hidden line): the
+ * reply's words as a selection sees them, for finding a quote in the reply's source (desktop#1903). A directive in a
+ * quote, a table cell or a link's words stays, as the drawing keeps it text (KEEPS_TEXT).
+ */
+export function withoutDesktopCards(text: string): string {
+  if (!text.includes('::')) return text
+  const cuts: [number, number][] = []
+  const walk = (node: SpokenNode) => {
+    if (!node.children || KEEPS_TEXT.has(node.type)) return
+    for (const child of node.children) {
+      if (child.type !== 'text') {
+        walk(child)
+        continue
+      }
+      const start = child.position?.start.offset
+      const end = child.position?.end.offset
+      if (typeof start !== 'number' || typeof end !== 'number' || !child.value?.includes('::')) continue
+      let at = start
+      for (const part of segments(text.slice(start, end))) {
+        if (typeof part === 'string') at += part.length
+        else {
+          cuts.push([at, at + part.source.length])
+          at += part.source.length
+        }
+      }
+    }
+  }
+  walk(replyMarkdownAsWritten(text) as unknown as SpokenNode)
+  if (!cuts.length) return text
+  let out = ''
+  let cursor = 0
+  for (const [from, to] of cuts) {
+    if (from < cursor) continue
+    out += text.slice(cursor, from)
+    cursor = to
+  }
+  return out + text.slice(cursor)
+}

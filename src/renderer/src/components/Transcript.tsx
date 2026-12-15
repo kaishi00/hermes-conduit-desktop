@@ -3,7 +3,7 @@ import { useEnterSends } from '../state/returnKey'
 import { drawKeys } from '../state/drawKeys'
 import { chatScaleNow, keepPlaceOnScale, rescaledTop } from '../state/chatScale'
 import { flushSync } from 'react-dom'
-import { cronReportMediaTags, cronReportPreview, joinReplyPictures, livePageBlockKeys, mediaKind, splitReply, withoutBoardLines } from '../state/media'
+import { cronReportMediaTags, cronReportPreview, joinReplyPictures, livePageBlockKeys, mediaKind, splitReply, withoutBoardLines, withoutDrawnCards } from '../state/media'
 import { PagePreview, ReplyPage } from './PagePreview'
 import { baseName, namesHostFile, type Attachment } from '../state/text'
 import { displayName } from '../state/attachments'
@@ -1854,8 +1854,8 @@ export function Transcript({
         const replies = latest.current.state.items.filter(i => i.kind === 'assistant')
         // The whole reply, else the one a selected passage came from.
         const target =
-          replies.find(i => sameQuotedText(withoutBoardLines(i.text), withoutBoardLines(quote))) ??
-          replies.find(i => holdsPassage(withoutBoardLines(i.text), withoutBoardLines(quote)))
+          replies.find(i => sameQuotedText(withoutDrawnCards(i.text), withoutDrawnCards(quote))) ??
+          replies.find(i => holdsPassage(withoutDrawnCards(i.text), withoutDrawnCards(quote)))
         if (!target) return undefined
         return () => {
           // As a pin's jump does: the window it opens isn't given back as the reader at the bottom's.

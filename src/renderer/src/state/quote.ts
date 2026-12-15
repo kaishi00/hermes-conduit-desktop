@@ -14,7 +14,7 @@
  * and the quote and the name are defanged so only the user's own words
  * mention anyone.
  */
-import { splitReply, withoutBoardLines } from './media'
+import { splitReply, withoutBoardLines, withoutDrawnCards } from './media'
 
 /** Protocol text, not translated: Hermes and its model read it, and every Conduit parses it. */
 export const REPLY_MARKER = '[Replying to your earlier message]'
@@ -314,12 +314,12 @@ export function givenBackSource(
   text: string,
   replies: readonly { key: string; text: string }[]
 ): { source: string; passage: boolean; at?: number } | null {
-  const quote = withoutBoardLines(text)
+  const quote = withoutDrawnCards(text)
   for (let i = replies.length - 1; i >= 0; i--) {
-    if (sameQuotedText(withoutBoardLines(replies[i]!.text), quote)) return { source: replies[i]!.key, passage: false }
+    if (sameQuotedText(withoutDrawnCards(replies[i]!.text), quote)) return { source: replies[i]!.key, passage: false }
   }
   for (let i = replies.length - 1; i >= 0; i--) {
-    const reply = withoutBoardLines(replies[i]!.text)
+    const reply = withoutDrawnCards(replies[i]!.text)
     if (!holdsPassage(reply, quote)) continue
     // A short one is found as a whole line: marked there, not where its letters start a longer word earlier.
     const at = wholeLineShowing(reply, quote)

@@ -101,4 +101,35 @@ describe('several quotes', () => {
     const second = passageRange(row, 'No', 1)!
     expect(second.startContainer.parentElement?.tagName).toBe('LI')
   })
+
+  it("finds a passage across a file, a preview, a work link, a Desktop card and a Pulse line (desktop#1903)", () => {
+    const replies = [
+      { key: 'r1', text: 'First line.\n\nMEDIA:/home/mike/report.pdf\n\nSecond line.' },
+      { key: 'r2', text: 'First line.\n\n::preview{file="/home/mike/page.html"}\n\nSecond line.' },
+      { key: 'r3', text: 'First line.\n\n[Open W3](conduit://session/s1?profile=default)\n\nSecond line.' },
+      { key: 'r4', text: 'First line.\n\n::richui{id="ru-0123456789ab"}\n\nSecond line.' },
+      { key: 'r5', text: 'Start. First line. ::conduit-pulse{id="12" at="1796720400"}\n\nSecond line. End.' }
+    ]
+    for (const reply of replies) {
+      expect(givenBackSource('First line.\n\nSecond line.', [reply])).toEqual({ source: reply.key, passage: true })
+    }
+    // A directive the drawing keeps as text (in a quote) is still the reply's words.
+    const quoted = { key: 'r6', text: '> First line. ::richui{id="ru-0123456789ab"}' }
+    expect(givenBackSource('First line. ::richui{id="ru-0123456789ab"}', [quoted])).toEqual({ source: 'r6', passage: true })
+  })
+
+  it("counts no showing in a file, page, work link, Desktop card or Pulse line (desktop#1903)", () => {
+    const row = document.createElement('div')
+    row.innerHTML =
+      '<div class="file-card"><span>No.pdf</span></div>' +
+      '<div class="page-preview"><div class="page-preview-head"><span>No</span></div></div>' +
+      '<div class="work-links"><button>No</button></div>' +
+      '<span class="desktop-card-wrap"><button>No</button></span>' +
+      '<span class="pulse-added-line">No</span>' +
+      '<p>Nobody minds:</p><ol><li>No</li></ol>'
+    const first = passageRange(row, 'No', 0)!
+    expect(first.startContainer.parentElement?.tagName).toBe('P')
+    const second = passageRange(row, 'No', 1)!
+    expect(second.startContainer.parentElement?.tagName).toBe('LI')
+  })
 })

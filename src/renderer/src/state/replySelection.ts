@@ -34,11 +34,13 @@ function outermostNotWords(node: Node, row: HTMLElement): Element | null {
   return found
 }
 
-const BLOCKS = 'p, li, pre, blockquote, h1, h2, h3, h4, h5, h6, tr, dt, dd, div, figcaption'
+const BLOCKS = 'p, li, pre, blockquote, h1, h2, h3, h4, h5, h6, tr, td, th, dt, dd, div, figcaption'
+const CELLS = new Set(['TD', 'TH'])
 
 /**
  * A range's words with what isn't the reply's words left out, a line break between blocks (two around a paragraph)
- * as a selection's text has them.
+ * as a selection's text has them, a tab between the cells of a table's row (as Chromium's own selection text has
+ * them; desktop#1903), and a paragraph-ending `<br>` not adding a third newline before the next block.
  */
 function wordsOf(range: Range): string {
   const root = range.commonAncestorContainer
@@ -64,11 +66,14 @@ function wordsOf(range: Range): string {
     const piece = text.data.slice(begin, end)
     const here = text.parentElement?.closest(BLOCKS)
     if (!piece || (!piece.trim() && here !== block)) continue
-    if (out && block !== undefined && here !== block) out += block?.tagName === 'P' || here?.tagName === 'P' ? '\n\n' : '\n'
+    if (out && block !== undefined && here !== block) {
+      const cells = block && here && CELLS.has(block.tagName) && CELLS.has(here.tagName) && block.closest('tr') === here.closest('tr')
+      out += cells ? '\t' : block?.tagName === 'P' || here?.tagName === 'P' ? '\n\n' : '\n'
+    }
     block = here
     out += piece
   }
-  return out
+  return out.replace(/\n{3,}/g, '\n\n')
 }
 
 function withAt(row: HTMLElement, key: string, text: string, range: Range): { key: string; text: string; at?: number } {
