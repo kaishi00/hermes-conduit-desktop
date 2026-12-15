@@ -25,6 +25,7 @@ import { actOn, NOT_HERE, type Act, type ActHooks } from '../main/studio/acts'
 import { localReach } from '../main/studio/reach'
 import { StudioServer } from '../main/studio/server'
 import { freeFolder, settleMove, takeArrivals } from '../main/studio/move'
+import { FOLDS_CASE, samePath } from '../main/studio/sources'
 
 /** The engine as a computer to the plugin. */
 export const HOST_COMPUTER = { id: 'hermes-host', name: 'Hermes host' } as const
@@ -51,6 +52,8 @@ export interface HostEngineDeps {
   tools: Tools | null
   /** Off in tests: no fs.watch on films. */
   watch?: boolean
+  /** Fold source paths where the file system ignores case (tests on a case-sensitive host). */
+  foldCase?: boolean
 }
 
 /** The plugin's words for a platform (studio_store.py's PLATFORMS), from Node's. */
@@ -69,6 +72,11 @@ export class HostEngine {
   private movesTimer: ReturnType<typeof setInterval> | null = null
   /** How many passes in a row each open film's folder has been missing. */
   private goneMisses = new Map<string, number>()
+
+  /** Whether two paths name the same folder, folded where the file system ignores case. */
+  private get folds(): boolean {
+    return this.deps.foldCase ?? FOLDS_CASE
+  }
 
   constructor(private deps: HostEngineDeps) {
     const { root, link } = deps
@@ -209,7 +217,7 @@ export class HostEngine {
     if (waiting.length) {
       for (const p of [...this.films.open.values()]) {
         if (!goneOpen.has(p.id)) continue
-        if (waiting.some(a => a.film === p.id || freeFolder(filmsDir, a.folder) === resolve(p.folder))) this.letGo(p)
+        if (waiting.some(a => a.film === p.id || samePath(freeFolder(filmsDir, a.folder), resolve(p.folder), this.folds))) this.letGo(p)
       }
     }
     // an open film whose own folder is gone doesn't hold the film id: a send of it opens here rather than be refused

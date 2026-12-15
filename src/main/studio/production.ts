@@ -417,6 +417,8 @@ export class Production extends EventEmitter {
       if ((e as NodeJS.ErrnoException).code === 'ENOENT' && !existsSync(this.data)) return false
       throw e
     }
+    // a folder that came back (or a fresh one that holds the same data) can be reported gone again later
+    this.saidGone = false
     return true
   }
 
@@ -521,6 +523,8 @@ export class Production extends EventEmitter {
   }
 
   setPlan(plan: Plan): void {
+    // a folder removed outside Studio is refused, not written into (an ENOENT here would leak the path, no word of it)
+    if (!existsSync(this.data)) throw new Error(FOLDER_GONE)
     writeFileSync(join(this.data, 'cut.json'), JSON.stringify(plan, null, 1))
     this.cutRead = null
     this.planChanged()
@@ -3280,9 +3284,10 @@ export class Production extends EventEmitter {
   trySuggestion(id: string): Note {
     const n = this.suggestion(id)
     if (n.suggest.state !== 'open' || !n.suggest.plan) throw new Error('this suggestion is not waiting to be tried')
+    // a folder removed outside Studio is refused before anything is kept, so a refused try leaves no pass behind
+    if (!existsSync(this.data)) throw new Error(FOLDER_GONE)
     if (n.suggest.base !== this.planVersion()) throw new Error('The plan changed since this was suggested. Reply to ask for it on the plan as it is now.')
     const by = this.s.agents[n.by ?? '']?.name ?? 'an agent'
-    // checked before anything is kept, so a refused try leaves no pass behind
     const plan = this.planFrom({ ...n.suggest.plan, base_version: n.suggest.base }, { files: !!n.suggest.files })
     this.savePass(`Before ${n.id}`, { when: 'before', batch: n.id })
     const file = join(this.data, 'cut.json')
@@ -3319,6 +3324,7 @@ export class Production extends EventEmitter {
     // so the plan stands and the agent hears its change may still be in it
     const stayed = n.suggest.state === 'trying' && n.suggest.tried !== this.planVersion()
     if (n.suggest.state === 'trying' && !stayed) {
+      if (!existsSync(this.data)) throw new Error(FOLDER_GONE)
       writeFileSync(join(this.data, 'cut.json'), n.suggest.was ?? '')
       this.cutRead = null
       this.planChanged()
