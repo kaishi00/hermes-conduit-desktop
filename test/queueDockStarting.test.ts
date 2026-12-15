@@ -23,8 +23,8 @@ describe('the queue dock and a send Hermes is starting', () => {
     const host = document.createElement('div')
     document.body.append(host)
     const root = createRoot(host)
-    const show = (rows: QueuedPrompt[]) =>
-      act(() => root.render(createElement(ChatQueueDock as never, { rows, chatKey: 'c', onSendNow: done, onEdit: done, onCancel: done, onDiscard: done, onResend: done })))
+    const show = (rows: QueuedPrompt[], chatKey = 'c') =>
+      act(() => root.render(createElement(ChatQueueDock as never, { rows, chatKey, onSendNow: done, onEdit: done, onCancel: done, onDiscard: done, onResend: done })))
     const texts = () => [...host.querySelectorAll('.queue-text')].map(each => each.textContent)
     const summary = () => host.querySelector('.queue-summary')?.textContent ?? null
     return { show, texts, summary, unmount: () => act(() => root.unmount()) }
@@ -54,6 +54,64 @@ describe('the queue dock and a send Hermes is starting', () => {
     dock.show([])
     act(() => vi.advanceTimersByTime(STARTING_GRACE_MS * 2))
     expect(dock.texts()).toEqual([])
+    dock.unmount()
+  })
+
+  it('keeps a row\'s moment when the wall clock steps back while it is held', () => {
+    const dock = draw()
+    dock.show([row('a', true)])
+    act(() => vi.advanceTimersByTime(STARTING_GRACE_MS / 2))
+    // NTP or a manual change steps the wall clock a minute back; the row's own moment hasn't moved.
+    vi.setSystemTime(Date.now() - 60_000)
+    act(() => vi.advanceTimersByTime(STARTING_GRACE_MS / 2))
+    expect(dock.texts()).toEqual(['words a'])
+    dock.unmount()
+  })
+
+  it('arms the timer again when it fires before the row\'s own clock is due', () => {
+    const clock = performance.now.bind(performance)
+    let behind = 0
+    const spy = vi.spyOn(performance, 'now').mockImplementation(() => clock() - behind)
+    try {
+      const dock = draw()
+      dock.show([row('a', true)])
+      // The timer fires while the row's own clock still reads half its grace behind.
+      behind = STARTING_GRACE_MS / 2
+      act(() => vi.advanceTimersByTime(STARTING_GRACE_MS))
+      expect(dock.texts()).toEqual([])
+      behind = 0
+      act(() => vi.advanceTimersByTime(STARTING_GRACE_MS / 2))
+      expect(dock.texts()).toEqual(['words a'])
+      dock.unmount()
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('forgets the rows it settled when the chat changes', () => {
+    const dock = draw()
+    dock.show([row('a', true)], 'one')
+    act(() => vi.advanceTimersByTime(STARTING_GRACE_MS))
+    expect(dock.texts()).toEqual(['words a'])
+    // Another chat starts over: a row under its name gets its own moment again.
+    dock.show([row('a', true)], 'two')
+    expect(dock.texts()).toEqual([])
+    act(() => vi.advanceTimersByTime(STARTING_GRACE_MS))
+    expect(dock.texts()).toEqual(['words a'])
+    dock.unmount()
+  })
+
+  it('prunes a settled row once the queue no longer lists it', () => {
+    const dock = draw()
+    dock.show([row('a', true)])
+    act(() => vi.advanceTimersByTime(STARTING_GRACE_MS))
+    expect(dock.texts()).toEqual(['words a'])
+    dock.show([])
+    // The same row listed again later is held back once more, not drawn from the old settled id.
+    dock.show([row('a', true)])
+    expect(dock.texts()).toEqual([])
+    act(() => vi.advanceTimersByTime(STARTING_GRACE_MS))
+    expect(dock.texts()).toEqual(['words a'])
     dock.unmount()
   })
 })

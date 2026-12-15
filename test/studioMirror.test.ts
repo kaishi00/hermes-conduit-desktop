@@ -648,6 +648,46 @@ describe('FilmMirror forget', () => {
   })
 })
 
+describe('FilmMirror forget, then opened again', () => {
+  it('doesn’t put back a film opened again while its copy was being asked off, nor ask the host again', async () => {
+    const dir = folder()
+    const data = join(dir, '.conduit-studio')
+    writeMirror(data, { host: 'https://h', done: [], previews: {} })
+    const calls: string[] = []
+    let fail: (e: Error) => void = () => {}
+    const link = {
+      isOpen: () => true,
+      http: async (m: string, path: string) => {
+        calls.push(`${m} ${path.split('?')[0]}`)
+        await new Promise<void>((_, no) => (fail = no))
+      }
+    } as unknown as HermesLink
+    const file = join(dir, 'forgotten-films.json')
+    const mirror = new FilmMirror({
+      hosts: () => ['https://h'],
+      link: () => link,
+      computer: () => ({ id: 'asuka-computer-1' }),
+      serves: () => true,
+      film: (id: string) => ({ id, view: () => ({}) }) as unknown as MirrorFilm,
+      tools: () => null,
+      incoming: () => dir,
+      forgottenFile: () => file
+    })
+    const forgetting = mirror.forget('f1', data)
+    await new Promise(r => setTimeout(r, 10))
+    // sent back and adopted in the same pass: open again before the host answered
+    mirror.unforget('f1')
+    // the host then fails for a moment (a 5xx), which would keep a forgotten film for a retry
+    fail(Object.assign(new Error('busy'), { code: 503 }))
+    await forgetting
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual([])
+    // a pass after that asks nothing off
+    await mirror.tryForgotten()
+    expect(calls).toEqual(['DELETE /api/plugins/conduit_push/studio/films/f1'])
+    mirror.stop()
+  })
+})
+
 describe('FilmMirror forget during a push', () => {
   it('takes the copy a PUT still out made when the film was forgotten', async () => {
     const dir = folder()

@@ -151,7 +151,8 @@ describe('moving a film', () => {
     writeFileSync(join(bad, 'cccccccccccccccccccc', 'manifest.json'), JSON.stringify({ film: 'c1c2c3c4c5', folder: 'Broken' }))
     writeFileSync(join(bad, 'cccccccccccccccccccc', 'ready.json'), JSON.stringify({ from: '/pc/Broken' }))
     expect(takeArrivals(bad, join(root, 'films'), 'hermes-host')).toEqual([])
-    expect(existsSync(join(bad, 'cccccccccccccccccccc', 'failed.json'))).toBe(true)
+    // in words the computer shows in its own language, not the parser's
+    expect(JSON.parse(readFileSync(join(bad, 'cccccccccccccccccccc', 'failed.json'), 'utf8')).why).toBe('Studio couldn’t read the film’s record. Try again in a moment.')
     expect(existsSync(join(root, 'films', 'Broken'))).toBe(false)
   })
 

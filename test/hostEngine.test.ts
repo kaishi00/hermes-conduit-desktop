@@ -265,6 +265,33 @@ describe('HostEngine', () => {
     expect(engine.films.list().some(e => e.id === 'b1b2b3b4b5')).toBe(false)
   })
 
+  it('lets a listed film go whose folder was removed while the engine was stopped', () => {
+    const root = tmp()
+    // Home's list names it, its folder gone before this engine started: it never opens
+    writeFileSync(join(root, 'registry.json'), JSON.stringify([{ id: 'd1d2d3d4d5', title: 'Away', folder: join(root, 'films', 'Away'), opened: 1 }]))
+    mkdirSync(join(root, 'engine'), { recursive: true })
+    const engine = new HostEngine({ root, link: plugin(() => ({ ok: true, value: {} })).link, tools: null, watch: false })
+    stops.push(() => engine.stop())
+    engine.moves()
+    expect(engine.films.list()).toEqual([])
+    // and its copy for the phone is asked off, as an open film's is
+    const forgotten = JSON.parse(readFileSync(join(root, 'engine', 'forgotten-films.json'), 'utf8')) as { id: string }[]
+    expect(forgotten.map(f => f.id)).toContain('d1d2d3d4d5')
+  })
+
+  it('passes over a hand-edited registry entry with no folder instead of stopping every pass', () => {
+    const root = tmp()
+    const kept = join(root, 'films', 'Kept')
+    mkdirSync(join(kept, '.conduit-studio'), { recursive: true })
+    writeFileSync(join(root, 'registry.json'), JSON.stringify([{ id: 'e1e2e3e4e5', title: 'Broken' }, { id: 'a9a8a7a6a5', folder: kept }]))
+    const engine = new HostEngine({ root, link: plugin(() => ({ ok: true, value: {} })).link, tools: null, watch: false })
+    stops.push(() => engine.stop())
+    expect(() => engine.moves()).not.toThrow()
+    // one with no title or time is kept, with empty ones a title search can read
+    expect(engine.films.list()).toEqual([{ id: 'a9a8a7a6a5', folder: kept, title: '', opened: 0 }])
+    expect(engine.films.byTitle('Anything')).toBeUndefined()
+  })
+
   it('gives another film sent into a gone film’s folder name its own record, not the gone one', () => {
     const root = tmp()
     const engine = new HostEngine({ root, link: plugin(() => ({ ok: true, value: {} })).link, tools: null, watch: false })

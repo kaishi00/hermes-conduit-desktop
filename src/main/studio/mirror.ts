@@ -348,6 +348,8 @@ export class FilmMirror {
     const computer = encodeURIComponent(this.deps.computer().id)
     const left: Forgotten[] = []
     for (const f of list) {
+      // opened again meanwhile (sent back here, or its folder opened): its copy stays
+      if (!this.gone.has(f.id)) continue
       const hosts = f.host ? [f.host] : this.deps.hosts()
       let done = false
       for (const host of hosts) {
@@ -368,9 +370,11 @@ export class FilmMirror {
     }
     // read again: another film may have been forgotten meanwhile
     const tried = new Set(list.map(f => f.id))
-    this.writeForgotten([...left, ...this.readForgotten().filter(f => !tried.has(f.id))])
+    // and one opened again while its copy was being asked off isn't put back, nor asked about again
+    const kept = left.filter(f => this.gone.has(f.id))
+    this.writeForgotten([...kept, ...this.readForgotten().filter(f => !tried.has(f.id))])
     // a host that is there but didn't take it (a timeout, a 5xx) is asked again, as a failed push is
-    if (left.length && !this.stopped && !this.forgetRetry) {
+    if (kept.length && !this.stopped && !this.forgetRetry) {
       this.forgetRetry = setTimeout(() => {
         this.forgetRetry = null
         void this.tryForgotten()

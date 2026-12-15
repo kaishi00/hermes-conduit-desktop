@@ -136,6 +136,43 @@ describe("a card in the chat on screen, for a screen reader", () => {
     focused.mockRestore()
   })
 
+  it('in a hidden page whose window kept focus, waits to be said until the page is shown again', () => {
+    let hidden = true
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => (hidden ? 'hidden' : 'visible'))
+    const { show } = chat()
+    show([question('p1', 'Which day?')])
+    expect(alert()).toBe('')
+    expect(document.activeElement).not.toBe(title())
+    hidden = false
+    act(() => document.dispatchEvent(new Event('visibilitychange')))
+    expect(alert()).toBe('Hermes asks: Which day?')
+    expect(document.activeElement).toBe(title())
+    visibility.mockRestore()
+  })
+
+  it('says the card as it is now when its question changed under the same id', () => {
+    const focused = vi.spyOn(document, 'hasFocus').mockReturnValue(false)
+    const { show } = chat()
+    show([question('p1', 'Which day?')])
+    show([question('p1', 'What time?')])
+    focused.mockReturnValue(true)
+    act(() => window.dispatchEvent(new Event('focus')))
+    expect(alert()).toBe('Hermes asks: What time?')
+    focused.mockRestore()
+  })
+
+  it('a card answered while the window was hidden says nothing when the page is shown again', () => {
+    let hidden = true
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => (hidden ? 'hidden' : 'visible'))
+    const { show } = chat()
+    show([question('p1', 'Which day?')])
+    show([])
+    hidden = false
+    act(() => document.dispatchEvent(new Event('visibilitychange')))
+    expect(alert()).toBeNull()
+    visibility.mockRestore()
+  })
+
   it('empties its live line after a while, so reading the card meets the question once', () => {
     vi.useFakeTimers()
     const { show } = chat()

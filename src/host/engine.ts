@@ -210,6 +210,13 @@ export class HostEngine {
       }
       this.letGo(p)
     }
+    // listed films too: one whose folder went while the engine was stopped never opens again, and would otherwise
+    // keep its copy for the phone, and keep the engine wanted, for good
+    for (const e of this.films.list()) {
+      if (this.films.open.has(e.id) || existsSync(join(e.folder, DATA_DIR))) continue
+      this.films.forget(e.id)
+      void this.mirror.forget(e.id, join(e.folder, DATA_DIR)).catch(() => {})
+    }
     // a send of a gone film, or into its folder name, steps the old open film aside before the arrival moves in: its
     // close would otherwise write its old record over the one just sent
     const filmsDir = join(this.deps.root, 'films')

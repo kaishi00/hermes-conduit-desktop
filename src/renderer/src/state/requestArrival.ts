@@ -77,6 +77,9 @@ export function forgetArrivals(): void {
 export function useRequestArrival(request: PendingRequest, target: RefObject<HTMLElement | null>, enabled: boolean): string {
   const [said, setSaid] = useState('')
   const from = useRef<HTMLElement | null>(null)
+  // The latest render for this id: a retry once the window is usable again says the card as it is then, not as it mounted.
+  const latest = useRef(request)
+  latest.current = request
   // Said once: the line empties after a while, so reading down the card later doesn't meet the question twice.
   useEffect(() => {
     if (!said) return
@@ -94,7 +97,7 @@ export function useRequestArrival(request: PendingRequest, target: RefObject<HTM
       if (!doc.hasFocus() || doc.visibilityState === 'hidden') return false
       met.add(request.id)
       // Filled after the line is drawn empty, so the screen reader hears it change.
-      setSaid(requestAnnouncement(request))
+      setSaid(requestAnnouncement(latest.current))
       if (mayTakeFocus(doc.activeElement, target.current)) {
         from.current = doc.activeElement instanceof HTMLElement && doc.activeElement !== doc.body ? doc.activeElement : null
         target.current?.focus({ preventScroll: false })
@@ -102,11 +105,19 @@ export function useRequestArrival(request: PendingRequest, target: RefObject<HTM
       return true
     }
     if (arrive()) return
-    const onFocus = () => {
-      if (arrive()) win.removeEventListener('focus', onFocus)
+    // The window may keep focus while its page is hidden (another tab, a covered window): being shown again is a retry too.
+    const retry = () => {
+      if (arrive()) {
+        win.removeEventListener('focus', retry)
+        doc.removeEventListener('visibilitychange', retry)
+      }
     }
-    win.addEventListener('focus', onFocus)
-    return () => win.removeEventListener('focus', onFocus)
+    win.addEventListener('focus', retry)
+    doc.addEventListener('visibilitychange', retry)
+    return () => {
+      win.removeEventListener('focus', retry)
+      doc.removeEventListener('visibilitychange', retry)
+    }
   }, [enabled, request.id])
   // A layout effect: its cleanup runs while the card is still on the page, so it can tell it held the keyboard.
   useLayoutEffect(() => {

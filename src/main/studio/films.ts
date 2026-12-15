@@ -53,8 +53,13 @@ export class Films implements StudioHub {
 
   list(): ProductionEntry[] {
     try {
-      const r = JSON.parse(readFileSync(this.deps.registryFile(), 'utf8')) as ProductionEntry[]
-      return Array.isArray(r) ? r : []
+      const r: unknown = JSON.parse(readFileSync(this.deps.registryFile(), 'utf8'))
+      if (!Array.isArray(r)) return []
+      // an entry edited by hand without its id or folder is left out, and one without a title or time gets an empty
+      // one, so nothing breaks the callers that read them (a title search, Home's posters, catch-up)
+      return r
+        .filter(e => !!e && typeof e === 'object' && typeof e.id === 'string' && typeof e.folder === 'string')
+        .map(e => ({ ...e, title: typeof e.title === 'string' ? e.title : '', opened: typeof e.opened === 'number' ? e.opened : 0 }))
     } catch {
       return []
     }
