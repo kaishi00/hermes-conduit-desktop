@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { BENCH_COLUMN, CHAT_BESIDE_BENCH, benchHold, benchPlace, codeFolder, DRAWER_DEFAULT, readBenchOpen, readDrawer, shownBenchWidth, shownView, writeBenchOpen, writeDrawer } from '../src/renderer/src/state/workbench'
+import { BENCH_COLUMN, CHAT_BESIDE_BENCH, benchHold, benchPlace, chatBelongs, codeFolder, DRAWER_DEFAULT, readBenchOpen, readDrawer, shownBenchWidth, shownView, writeBenchOpen, writeDrawer } from '../src/renderer/src/state/workbench'
 import { RAIL_WIDTH } from '../src/renderer/src/state/columnWidths'
 
 const store = new Map<string, string>()
@@ -97,9 +97,27 @@ describe('the folder Code shows for the chat on screen (#1873)', () => {
     expect(codeFolder(null, { storedId: 'c1', cwd: '/srv/a' }, false, kept({ c1: '/srv/a' }))).toBeUndefined()
   })
 
+  it('offline never trusts a mismatched chat state, and the known-folder write checks the same rule', () => {
+    // Host down: the frame before the open effect resets the state still holds the previous chat and its folder.
+    expect(codeFolder('c3', { storedId: 'c2', cwd: '/srv/a' }, false, kept({ c2: '/srv/a', c3: '/srv/b' }), false)).toBe('/srv/b')
+    expect(codeFolder('c3', { storedId: 'c2', cwd: '/srv/a' }, false, kept({ c2: '/srv/a' }), false)).toBeUndefined()
+    // Offline a matched state, or the draft, still counts.
+    expect(codeFolder('c2', { storedId: 'c2', cwd: '/srv/a' }, false, kept({}), false)).toBe('/srv/a')
+    expect(codeFolder(null, { storedId: null, cwd: '/srv/draft' }, false, kept({}), false)).toBe('/srv/draft')
+    // The write's own condition: a matched state, or a divergence that landed while connected.
+    expect(chatBelongs('c3', null, false, false)).toBe(false) // a draft's state offline, the selection is a stored chat
+    expect(chatBelongs('c3', 'c2', false, false)).toBe(false) // the previous chat offline
+    expect(chatBelongs('c2', 'b2', false, true)).toBe(true) // a resume landed another stored id while connected
+    expect(chatBelongs('c2', 'b2', false, false)).toBe(false)
+    expect(chatBelongs(null, 'c1', false, true)).toBe(false) // a draft never takes a state that carries a stored id
+    expect(chatBelongs('c1', 'c1', true, true)).toBe(false) // opening: the state is the previous chat's
+  })
+
   it('is what the Code screen and the Workbench read, and the unmount gate the terminal round trip relies on', () => {
     const app = readFileSync(join(__dirname, '../src/renderer/src/App.tsx'), 'utf8')
-    expect(app).toContain('const openFolderKey = chatOpening ? null : folderKeyFor(chat.storedId ?? selected.id)')
+    expect(app).toContain('const openFolderKey = chatBelongs(selected.id, chat.storedId, chatOpening, connected) ? folderKeyFor(chat.storedId ?? selected.id) : null')
+    // A resume under another stored id than the selection records the folder under the selection's key too.
+    expect(app).toContain('if (selectedKey && selectedKey !== openFolderKey) knownFolders.current.set(selectedKey, chat.cwd)')
     expect(app).toContain('const chatFolder = codeFolder(selected.id, chat, chatOpening, id => {')
     expect(app).toContain("const codeRoot = workbenchOn && section === 'code' && !dockedChat ? (chatFolder ?? null) : null")
     // Leaving Code for Chats with the bench closed lets the Workbench unmount (and its sockets close); the drawer

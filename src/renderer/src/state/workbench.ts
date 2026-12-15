@@ -146,19 +146,31 @@ export function benchHold(shownRoot: string | null, shown: boolean, loading: boo
 }
 
 /**
+ * Whether the chat state on screen is the selected chat's own: not opening, and either carrying the selection's id
+ * or, connected, a resume that landed another stored id than the selection. Offline the state before the open
+ * effect resets it is always the previous chat's, and a new-chat draft never takes a state that carries a stored id.
+ */
+export function chatBelongs(selectedId: string | null, storedId: string | null | undefined, opening: boolean, connected: boolean): boolean {
+  const stored = storedId ?? null
+  if (opening) return false
+  if (selectedId === null && stored !== null) return false
+  return stored === selectedId || connected
+}
+
+/**
  * The folder the Code screen shows for the chat on screen: its open folder, or the folder kept from when it was
  * last open whenever the chat state has no cwd. While the selected chat is opening (no chat state of its own yet,
  * or the one of the chat before it) only the folder kept for it counts, so the previous chat's folder never shows;
- * once its resume lands the chat state is authoritative even when it carries another stored id than the selection.
+ * once its resume lands the chat state is authoritative even when it carries another stored id than the selection,
+ * while connected (offline a mismatched state is always the previous chat's).
  */
 export function codeFolder(
   selectedId: string | null,
   chat: { storedId?: string | null; cwd?: string },
   opening: boolean,
-  kept: (id: string | null) => string | undefined
+  kept: (id: string | null) => string | undefined,
+  connected = true
 ): string | undefined {
-  // A new-chat draft has no stored id: a chat state with one belongs to the chat before it.
-  const belongs = !opening && (selectedId !== null || (chat.storedId ?? null) === null)
-  if (!belongs) return kept(selectedId)
+  if (!chatBelongs(selectedId, chat.storedId, opening, connected)) return kept(selectedId)
   return chat.cwd ?? kept(chat.storedId ?? selectedId)
 }

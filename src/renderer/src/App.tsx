@@ -77,7 +77,7 @@ import { baseName, pathForDraft } from './state/workspace'
 import { useLinkOpener } from './state/linkOpener'
 import { HeaderMenu, useHeaderMenu, type HeaderMenuItem } from './components/HeaderMenu'
 import { Workbench } from './components/Workbench'
-import { BENCH_COLUMN, benchHold, benchPlace, codeFolder, readBenchOpen, shownBenchWidth, writeBenchOpen } from './state/workbench'
+import { BENCH_COLUMN, benchHold, benchPlace, chatBelongs, codeFolder, readBenchOpen, shownBenchWidth, writeBenchOpen } from './state/workbench'
 import { botPanelKey, readBotPanelTab, writeBotPanelTab } from './state/botPanelTab'
 import { BROWSER_COLUMN, askedDraft, browserBounds, readBrowserOpen, shownBrowserWidth, useChatBrowser, writeBrowserOpen } from './state/sharedBrowser'
 import { SharedBrowserPanel } from './components/SharedBrowser'
@@ -1160,13 +1160,20 @@ function Shell({
   const knownFolders = useRef(new Map<string, string>())
   const folderKeyFor = (id: string | null) => (id ? `${status.url ?? ''}\n${id}` : null)
   // Kept for the chat whose resume answered, which may carry another stored id than the selection; while the
-  // selected chat is opening, its chat state is still the previous chat's and lends it no folder.
-  const openFolderKey = chatOpening ? null : folderKeyFor(chat.storedId ?? selected.id)
-  if (openFolderKey && chat.cwd) knownFolders.current.set(openFolderKey, chat.cwd)
+  // selected chat is opening, its chat state is still the previous chat's and lends it no folder. Offline a
+  // mismatch is always the previous chat's (or a draft's), so only a matched or connected state may write.
+  const openFolderKey = chatBelongs(selected.id, chat.storedId, chatOpening, connected) ? folderKeyFor(chat.storedId ?? selected.id) : null
+  if (openFolderKey && chat.cwd) {
+    knownFolders.current.set(openFolderKey, chat.cwd)
+    // A resume that landed another stored id than the selection records the folder under the selection's own
+    // key too, so re-opening the chat finds it while its resume is still out.
+    const selectedKey = folderKeyFor(selected.id)
+    if (selectedKey && selectedKey !== openFolderKey) knownFolders.current.set(selectedKey, chat.cwd)
+  }
   const chatFolder = codeFolder(selected.id, chat, chatOpening, id => {
     const key = folderKeyFor(id)
     return key ? knownFolders.current.get(key) : undefined
-  })
+  }, connected)
   // While another chat or bot opens, its folder isn't known until its resume answers: the workbench keeps its place
   // meanwhile, its contents faded, rather than closing and bringing the chat list back for a moment (Eric, 2026-11-26).
   const lastBenchRoot = useRef<string | null>(null)
