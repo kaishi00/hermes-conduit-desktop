@@ -41,6 +41,7 @@ export interface WaitingRow {
   profile?: string
   /** A wait in a group room this Hermes hosts: the room, which its row opens (the phone's NeedsYouItem.roomID). */
   roomId?: string
+  approval?: { command: string; choices: NativeApprovalChoice[] }
   /** A question that waits past its turn: its card, drawn in the chat that asked. */
   question?: WorkQuestion
   /**
@@ -56,6 +57,22 @@ export function waitingPath(profile?: string): string {
 
 export function waitingAnswerPath(profile?: string): string {
   return profile ? `${WAITING_ANSWER_PATH}?profile=${encodeURIComponent(profile)}` : WAITING_ANSWER_PATH
+}
+
+export type NativeApprovalChoice = 'once' | 'deny'
+
+function nativeApproval(id: string, value: unknown): WaitingRow['approval'] {
+  if (!/^[a-f0-9]{32}$/.test(id) || !value || typeof value !== 'object') return undefined
+  const { command, choices } = value as Record<string, unknown>
+  if (typeof command !== 'string' || !Array.isArray(choices) || !choices.includes('deny')) return undefined
+  return { command, choices: command.trim() && choices.includes('once') ? ['once', 'deny'] : ['deny'] }
+}
+
+export function nativeApprovalAnswer(row: WaitingRow, choice: NativeApprovalChoice) {
+  const sessionId = row.sessionIds[0]
+  if (!/^[a-f0-9]{32}$/.test(row.id) || !sessionId || !row.approval?.choices.includes(choice)) return null
+  const suffix = row.profile ? `?profile=${encodeURIComponent(row.profile)}` : ''
+  return { path: `${WAITING_PATH}/${row.id}/answer${suffix}`, body: { session_id: sessionId, choice } }
 }
 
 /** A row's `decision` as the card's questions: its batch, or the one question it asks. */
@@ -93,6 +110,7 @@ export function waitingFromResponse(body: unknown, profile?: string): WaitingRow
       at: at > 0 && at < 1e11 ? at * 1000 : at,
       profile,
       ...(room ? { roomId: room } : {}),
+      ...(item.kind === 'approval' && !room ? { approval: nativeApproval(item.id, item.approval) } : {}),
       ...(cards && item.kind === 'question' && rowDecision(item.decision) ? { decision: rowDecision(item.decision) } : {})
     })
   }

@@ -51,6 +51,7 @@ export function keptWritable(path: string): boolean {
   } catch {
     return false
   }
+  if (/^\/api\/plugins\/conduit_push\/waiting\/[a-f0-9]{32}\/answer$/.test(resolved)) return true
   return KEPT_WRITE_PATHS.some(prefix => (prefix.endsWith('/') ? resolved.startsWith(prefix) : resolved === prefix || resolved.startsWith(`${prefix}/`)))
 }
 /**

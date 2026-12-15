@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { PendingRequest } from '../src/shared/ipc'
 import {
   approvalView,
+  nativeApprovalAnswer,
   clarifyQuestions,
   lockedAnswers,
   requestSummary,
@@ -164,4 +165,24 @@ describe('the waiting list', () => {
     expect(block).toContain('- P5: «Untimed»\n')
     expect(block).toContain('- P6: «Timed» A yes or no.')
   })
+})
+
+
+it('preserves the exact preview and routes a tap to the listed request and bot', () => {
+  const id = 'a'.repeat(32)
+  const command = "printf 'a   b'\n  printf '%s' ok"
+  const payload = { waiting: [{ id, kind: 'approval', session_ids: ['stored', 'live'],
+    approval: { command, choices: ['once', 'deny', 'always'] } }] }
+  const [beeper] = waitingFromResponse(payload, 'beeper')
+  const [second] = waitingFromResponse(payload, 'another bot')
+  expect(beeper.approval?.command).toBe(command)
+  expect(beeper.approval?.choices).toEqual(['once', 'deny'])
+  expect(nativeApprovalAnswer(beeper, 'once')).toEqual({
+    path: `/api/plugins/conduit_push/waiting/${id}/answer?profile=beeper`, body: { session_id: 'stored', choice: 'once' }
+  })
+  expect(nativeApprovalAnswer(second, 'deny')?.path).toContain('profile=another%20bot')
+  payload.waiting[0].approval.command = ''
+  const [unsafe] = waitingFromResponse(payload, 'beeper')
+  expect(nativeApprovalAnswer(unsafe, 'once')).toBeNull()
+  expect(nativeApprovalAnswer(unsafe, 'deny')).not.toBeNull()
 })

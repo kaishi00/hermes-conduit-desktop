@@ -1,12 +1,14 @@
 import type { PendingRequest } from '@shared/ipc'
 import { timeLabel } from '../state/chats'
-import type { WaitingRow } from '../state/needsYou'
+import { nativeApprovalAnswer, type NativeApprovalChoice, type WaitingRow } from '../state/needsYou'
+import { keptGateway, shownHostHttp } from '../gateway'
+import { WAITING_CHANGED } from '../state/lockAnswer'
 import type { HostBadge, KeptWaitingRow } from '../state/keptHosts'
 import { HostBadgeMark } from './CombinedDashboards'
 import { Icon } from './icons'
 import { RequestCard } from './RequestCard'
 import { t } from '@shared/i18n'
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import { useListMotion } from '../state/listMotion'
 
 interface Props {
@@ -23,9 +25,10 @@ interface Props {
   onOpenOther?: (row: KeptWaitingRow) => void
   onOpenLive: (sessionId: string) => void
   openLiveId: string | null
+  shownHost: string
 }
 
-export function NeedsYou({ requests, waiting, listAvailable, titleFor, onOpen, otherWaiting = [], badgeFor, onOpenOther, onOpenLive, openLiveId }: Props) {
+export function NeedsYou({ requests, waiting, listAvailable, titleFor, onOpen, otherWaiting = [], badgeFor, onOpenOther, onOpenLive, openLiveId, shownHost }: Props) {
   const empty = requests.length === 0 && waiting.length === 0 && otherWaiting.length === 0
   const rows: (WaitingRow | KeptWaitingRow)[] = [...waiting, ...otherWaiting].sort((a, b) => b.at - a.at)
   // A card eases in as it arrives and out once it's answered, and the rest glide to close the gap.
@@ -59,6 +62,11 @@ export function NeedsYou({ requests, waiting, listAvailable, titleFor, onOpen, o
         ))}
         {rows.map(row => {
           const badge = 'host' in row ? (badgeFor?.(row.host) ?? null) : null
+          const key = `${'host' in row ? row.host : shownHost}\n${row.profile ?? ''}\n${row.id}`
+          if (row.approval) return (
+            <NativeApprovalCard key={key} row={row} shownHost={shownHost} badge={badge}
+              onOpen={() => ('host' in row ? onOpenOther?.(row) : onOpen(row))} />
+          )
           return (
           <button
             key={'host' in row ? `${row.host}\n${row.id}` : row.id}
@@ -89,4 +97,38 @@ export function NeedsYou({ requests, waiting, listAvailable, titleFor, onOpen, o
       </div>
     </main>
   )
+}
+
+function NativeApprovalCard({ row, shownHost, badge, onOpen }: {
+  row: WaitingRow | KeptWaitingRow; shownHost: string; badge: HostBadge | null; onOpen: () => void
+}) {
+  const locked = useRef(false)
+  const [outcome, setOutcome] = useState<string | null>(null)
+  const respond = async (choice: NativeApprovalChoice) => {
+    const request = nativeApprovalAnswer(row, choice)
+    if (!request || locked.current) return
+    locked.current = true
+    setOutcome(t('Sending…'))
+    try {
+      const http = 'host' in row ? keptGateway(row.host).http : shownHostHttp(shownHost)
+      const data = await http<{ ok?: boolean; status?: string }>('POST', request.path, request.body)
+      setOutcome(data?.ok === true && data.status === 'answered'
+        ? t('Answered') : t('Open the chat'))
+    } catch {
+      setOutcome(t('Open the chat'))
+    } finally {
+      window.dispatchEvent(new Event(WAITING_CHANGED))
+    }
+  }
+  return <article className="needs-item" data-motion-key={`native\n${row.id}`}>
+    <div className="needs-top">{badge ? <HostBadgeMark badge={badge} /> : null}
+      <strong>{row.profile ?? 'default'} · {row.title}</strong></div>
+    <p>{row.summary}</p>
+    {row.approval?.command ? <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{row.approval.command}</pre>
+      : <p>{t('This card can’t show all of it. Approve it in its chat, or deny it here.')}</p>}
+    {row.approval?.choices.map(choice => <button key={choice} className="link" disabled={outcome !== null}
+      onClick={() => void respond(choice)}>{choice === 'once' ? t('Allow once') : t('Decline')}</button>)}
+    <button className="link" onClick={onOpen}>{t('Go to the chat')}</button>
+    {outcome && <p role="status">{outcome}</p>}
+  </article>
 }

@@ -3983,6 +3983,7 @@ function Shell({
             badgeFor={badgeFor}
             onOpenOther={openOtherWaiting}
             listAvailable={waiting.available}
+            shownHost={status.url ?? ''}
             titleFor={titleFor}
             onOpen={openWaiting}
             onOpenLive={sessionId => {
