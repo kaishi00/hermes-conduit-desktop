@@ -344,6 +344,7 @@ export class Production extends EventEmitter {
     for (const d of ['renders', 'frames', 'parts', 'cuts', 'shelf']) mkdirSync(join(this.data, d), { recursive: true })
     this.s = this.load()
     this.pages = new Pages(this.folder, this.data, this.now)
+    this.seedPlanWrote()
     if (deps.watch !== false) this.startWatch()
   }
 
@@ -4025,15 +4026,30 @@ export class Production extends EventEmitter {
     const words = text.trim().slice(0, CHAT_LINE_CHARS)
     if (!words) return { ok: false, why: 'Nothing to send.' }
     this.chatLine(a.id, 'you', words)
-    // words that weren't delivered don't count, so a nudge that went with them comes with the next ones
+    // counted before the poke, so words sent while an earlier poke is still out count on from it; words that
+    // weren't delivered are taken back, so a nudge that went with them comes with the next ones
     const said = (a.planSaid ?? 0) + 1
+    a.planSaid = said
     const nudge = this.planNudge(a, said)
     const r = await this.deps.reach.poke(a, nudge ? `${words}\n\n${nudge}` : words)
-    if (r.ok) {
-      a.planSaid = said
-      this.push()
-    } else this.chatLine(a.id, 'studio', `Not delivered: ${r.why ?? 'the agent didn’t take it'}`)
+    if (!r.ok) {
+      // a page the agent wrote meanwhile already started the count again
+      if ((a.planSaid ?? 0) > 0) a.planSaid = (a.planSaid ?? 1) - 1
+      this.chatLine(a.id, 'studio', `Not delivered: ${r.why ?? 'the agent didn’t take it'}`)
+    } else this.push()
     return r
+  }
+
+  /** An agent kept from before Studio noted who wrote the Plan learns whether it did, from the pages' versions by its name. */
+  private seedPlanWrote(): void {
+    const unknown = Object.values(this.s.agents).filter(a => a.planWrote === undefined)
+    if (!unknown.length) return
+    try {
+      const writers = new Set(this.pages.names().flatMap(n => this.pages.versions(n).map(v => v.by)))
+      for (const a of unknown) a.planWrote = writers.has(a.name)
+    } catch {
+      // a Plan folder that can't be read now: the wording says "yet" until the agent writes
+    }
   }
 
   /**
@@ -4041,7 +4057,7 @@ export class Production extends EventEmitter {
    * Plan, so what they settle in the conversation lands on the Plan as they go (Eric, 2026-12-16: nothing reminded the
    * agent to fill in the pages); null on the words between. The person's line in the Room shows their words alone.
    */
-  planNudge(a: Agent, since: number): string | null {
+  planNudge(a: Pick<Agent, 'planWrote'>, since: number): string | null {
     if (since < PLAN_NUDGE_EVERY || since % PLAN_NUDGE_EVERY) return null
     const unwritten = PAGE_STARTERS.filter(n => {
       const found = this.pages.find(n)

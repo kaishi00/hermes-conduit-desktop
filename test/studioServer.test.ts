@@ -138,6 +138,39 @@ describe('changes are collected and sent together', () => {
     expect(pokes.at(-1)!.text).toContain('Characters and look is not written yet.')
   })
 
+  it('counts Room words sent while an earlier poke is still out, and learns who wrote the Plan before it kept count', async () => {
+    const folder = tmp()
+    const { p, pokes, reach } = production(folder)
+    const a = p.join({ kind: 'claude-code', sessionId: 'studio-claude-plan03', name: 'Claude' })
+    await p.chatSay(a.id, 'one')
+    // the first poke of a turn resolves only when the model answers: the next words go meanwhile
+    const poke = reach.poke
+    let answer: () => void = () => {}
+    reach.poke = (agent, text) => {
+      pokes.push({ agent: agent.id, text })
+      return new Promise(r => (answer = () => r({ ok: true })))
+    }
+    const second = p.chatSay(a.id, 'two')
+    reach.poke = poke
+    await p.chatSay(a.id, 'three')
+    answer()
+    await second
+    expect(pokes.filter(x => x.text.includes('[Studio:'))).toHaveLength(1)
+    expect(pokes.at(-1)!.text).toContain('has said 3 things')
+    // a production saved before agents kept planWrote: one that wrote a page is told "since you last wrote"
+    p.writePage('Claude', 'Script', '# Script', { agent: a.id })
+    p.close()
+    const saved = JSON.parse(readFileSync(join(folder, '.conduit-studio', 'state.json'), 'utf8'))
+    for (const x of Object.values(saved.agents) as { planWrote?: boolean; planSaid?: number }[]) {
+      delete x.planWrote
+      x.planSaid = 2
+    }
+    writeFileSync(join(folder, '.conduit-studio', 'state.json'), JSON.stringify(saved))
+    const { p: q, pokes: later } = production(folder)
+    await q.chatSay(a.id, 'four')
+    expect(later.at(-1)!.text).toContain('since you last wrote a page of the Plan')
+  })
+
   it('tells agents to write the Plan down in the turn a thing is settled, in both briefs and studio_page', () => {
     const { p } = production()
     const a = p.join({ kind: 'claude-code', sessionId: 'studio-claude-plan02', name: 'Claude' })
