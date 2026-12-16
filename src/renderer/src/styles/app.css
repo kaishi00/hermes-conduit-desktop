@@ -2061,8 +2061,10 @@ a:hover {
   opacity: 0.7;
 }
 
-.conduit-select-menu {
-  z-index: 1000;
+/* Above the sheets (backdrop 1000) and notice dialogs (1100) whose fields open it; `.host-menu` sets
+   z-index: 50 later in this file and would win at the same one-class specificity. */
+.host-menu.conduit-select-menu {
+  z-index: 1200;
   max-width: min(420px, calc(100vw - 16px));
   overflow-y: auto;
   gap: 1px;
