@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { mcpReloadFailure, reloadAsked, reloadMcp, reloadSkills } from '../src/renderer/src/state/reload'
+import { mcpReloadFailure, refusesAlways, reloadAsked, reloadMcp, reloadSkills } from '../src/renderer/src/state/reload'
 import { GatewayError } from '../src/renderer/src/gateway'
 
 const recorder = (answer: unknown) => {
@@ -38,11 +38,45 @@ describe('/reload-mcp (issue 987)', () => {
     expect(note).toBe('MCP servers reloaded.')
   })
 
-  it("names the chat's profile on the Webapp's listener, which refuses always", async () => {
+  it("names the chat's profile on the Webapp's listener and sends always there too (issue 1950)", async () => {
     const { calls, rpc } = recorder({ status: 'reloaded', message: 'Reloaded 2 servers.' })
     const note = await reloadMcp(rpc, 's1', 'furina', true, 'always')
-    expect(calls).toEqual([['reload.mcp', { session_id: 's1', confirm: true, profile: 'furina' }]])
+    expect(calls).toEqual([['reload.mcp', { session_id: 's1', confirm: true, always: true, profile: 'furina' }]])
     expect(note).toBe('Reloaded 2 servers.')
+  })
+
+  it("goes again without always where the listener refuses the key as invalid_params (v1.0.4 and earlier)", async () => {
+    const calls: [string, Record<string, unknown> | undefined][] = []
+    const rpc = async <T,>(method: string, params?: Record<string, unknown>): Promise<T> => {
+      calls.push([method, params])
+      if (params?.always) throw new GatewayError('invalid_params', 4001, 'invalid_params')
+      return { status: 'reloaded', message: 'Reloaded 2 servers.' } as T
+    }
+    expect(await reloadMcp(rpc, 's1', 'furina', true, 'always')).toBe('Reloaded 2 servers.')
+    expect(calls).toEqual([
+      ['reload.mcp', { session_id: 's1', confirm: true, always: true, profile: 'furina' }],
+      ['reload.mcp', { session_id: 's1', confirm: true, profile: 'furina' }]
+    ])
+  })
+
+  it('does not retry a call that sent no always, nor another refusal', async () => {
+    const tried: (Record<string, unknown> | undefined)[] = []
+    const refusing = (error: GatewayError) => async <T,>(_method: string, params?: Record<string, unknown>): Promise<T> => {
+      tried.push(params)
+      throw error
+    }
+    await expect(reloadMcp(refusing(new GatewayError('invalid_params', 4001, 'invalid_params')), 's1', undefined, true, 'now')).rejects.toThrow('invalid_params')
+    expect(tried).toEqual([{ session_id: 's1', confirm: true }])
+    tried.length = 0
+    await expect(reloadMcp(refusing(new GatewayError('session_busy', 4001, 'session_busy')), 's1', undefined, true, 'always')).rejects.toThrow('session_busy')
+    expect(tried).toEqual([{ session_id: 's1', confirm: true, always: true }])
+  })
+
+  it("reads the authority's invalid_params, which names no field on the wire", () => {
+    expect(refusesAlways(new GatewayError('invalid_params', 4001, 'invalid_params'))).toBe(true)
+    expect(refusesAlways(new Error('invalid params: unknown field always'))).toBe(true)
+    expect(refusesAlways(new GatewayError('session_busy', 4001, 'session_busy'))).toBe(false)
+    expect(refusesAlways(new Error('boom'))).toBe(false)
   })
 
   it('says when the chat takes the change only after its reply, as the listener defers it', async () => {
