@@ -432,9 +432,20 @@ export function coordinatorFollowUp(raw: string): { bot: string; task: string; w
 }
 
 /** Whether the row says it is Hermes' summary (`_compressed_summary`, on the row or its metadata). */
-function flaggedSummary(row: HistoryRow): boolean {
+export function flaggedSummary(row: HistoryRow): boolean {
   const flag = (value: unknown) => value === true || value === 1
   return flag(row._compressed_summary) || flag(metadataOf(row.metadata)?._compressed_summary)
+}
+
+/** A user row's own words as the transcript draws them (Edit and resend, `/undo`'s prefill): the
+ *  compaction scaffolding and a summary carrier dropped, Hermes' `typed_ask` preferred, stored
+ *  attachment markers cleaned. Null when nothing of the person's is left. */
+export function userWords(row: HistoryRow): string | null {
+  const own = withoutCompaction(rowText(row), flaggedSummary(row))
+  if (own === null) return null
+  const asked = metadataOf(row.display_metadata)?.typed_ask
+  if (typeof asked === 'string' && asked.trim()) return cleanUserText(asked).text
+  return cleanUserText(own, true).text
 }
 
 /** A user row: a cron report's note, a workstream's brief or what its bot passed on after it, or a message of yours. */

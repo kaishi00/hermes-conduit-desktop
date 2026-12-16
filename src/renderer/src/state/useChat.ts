@@ -1780,9 +1780,24 @@ export function useChat(storedId: string | null, profile: string | undefined, se
         const turns = retry ? (arg.trim() ? null : 1) : undoCount(arg)
         const back = turns === null ? null : undoTarget(transcriptRef.current.items, turns)
         if (turns !== null && (back || sessionAuthority)) {
+          // /retry sends the words again, never takes a rewrite back without them: a turn with no
+          // words to send (a picture alone) is refused before the rewind, as the phone refuses it.
+          if (retry && sessionAuthority && back && !back.text.trim()) {
+            output(t('Nothing to retry.'))
+            return done
+          }
           try {
             const answer = sessionAuthority
-              ? await rewindChat(gateway.rpc, gateway.http, owner ?? sid, profile, turns, back?.text ?? '')
+              ? await rewindChat(
+                  gateway.rpc,
+                  gateway.http,
+                  owner ?? sid,
+                  profile,
+                  turns,
+                  back?.text ?? '',
+                  back ? (back.rowId ?? null) : undefined,
+                  resumeSettled
+                )
               : await undoChat(gateway.rpc, sid, profile, turns, back!.text, retry ? 'retry' : 'undo')
             await reloadHistory()
             if (!answer.removed) {

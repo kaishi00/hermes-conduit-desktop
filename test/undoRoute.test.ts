@@ -207,6 +207,19 @@ describe('the turns a rewind snapshot holds', () => {
     expect(rewindTarget(rewindTurns(messages), 3)).toBeNull()
   })
 
+  it('reads a row the way the transcript draws it: its text field, its typed words, and a flagged summary', () => {
+    const messages = [
+      { role: 'user', row_id: 21, text: 'from the text field' },
+      { role: 'user', row_id: 23, content: 'scaffold --- user said: typed words', display_metadata: { typed_ask: 'typed words' } },
+      { role: 'user', row_id: 25, content: 'hidden carrier', metadata: { _compressed_summary: 1 } },
+      { role: 'user', row_id: 27, content: 'summary carrier', _compressed_summary: 1 }
+    ]
+    expect(rewindTurns(messages)).toEqual([
+      { rowId: 21, text: 'from the text field' },
+      { rowId: 23, text: 'typed words' }
+    ])
+  })
+
   it('answers nothing taken on a status nothing rewind and reads the receipt’s target words', async () => {
     const rpc = async <T,>(method: string): Promise<T> => {
       if (method === 'session.resume') return { messages: [{ role: 'user', row_id: 4, content: 'from snapshot' }] } as T
@@ -220,6 +233,126 @@ describe('the turns a rewind snapshot holds', () => {
       return { rewound_count: 2, target_message: { content: 'receipt words' } } as T
     }
     expect(await rewindChat(words, http, 'a', undefined, 1, '')).toEqual({ message: 'receipt words', removed: 2 })
+  })
+})
+
+describe('the rewind target comes from the message the transcript names (issue 1947’s review)', () => {
+  it('rewinds to the row the transcript names when the snapshot has an extra turn the chat never drew', async () => {
+    resumes.a = rows(1, 'one', 'two')
+    const mutations = authority()
+    const hook = mountAuthority({ storedId: 'a' })
+    await settle()
+    // The snapshot now also lists a turn sent elsewhere (row 5): `/undo` on row 3 must take
+    // row 3 back (and with it row 5), never take row 5 as if it were the message edited.
+    resumes.a = [
+      { role: 'user', row_id: 3, content: 'two' },
+      { role: 'user', row_id: 5, content: 'sent elsewhere' }
+    ]
+    let outcome: unknown
+    await act(async () => {
+      outcome = await hook.result().command('/undo', [])
+    })
+    expect(mutations[0]).toMatchObject({ operation: 'rewind', payload: { target_message_id: 3 } })
+    expect(outcome).toEqual({ kind: 'prefill', text: 'two', created: null })
+  })
+
+  it('rewinds to a message the snapshot ordinal would have missed because it skips an archived row', async () => {
+    resumes.a = rows(1, 'one', 'two', 'three')
+    const mutations = authority()
+    const hook = mountAuthority({ storedId: 'a' })
+    await settle()
+    resumes.a = [
+      { role: 'user', row_id: 1, content: 'one' },
+      { role: 'user', row_id: 3, content: 'two', archived: true },
+      { role: 'user', row_id: 5, content: 'three' }
+    ]
+    let outcome: unknown
+    await act(async () => {
+      outcome = await hook.result().command('/undo 3', [])
+    })
+    expect(mutations[0]).toMatchObject({ operation: 'rewind', payload: { target_message_id: 1 } })
+    expect(outcome).toEqual({ kind: 'prefill', text: 'one', created: null })
+  })
+
+  it('refuses a drawn message with no durable row id instead of rewinding the snapshot’s last turn', async () => {
+    resumes.a = [{ role: 'user', content: 'one' }]
+    const mutations = authority()
+    const hook = mountAuthority({ storedId: 'a' })
+    await settle()
+    resumes.a = [{ role: 'user', row_id: 4, content: 'four' }]
+    let outcome: unknown
+    await act(async () => {
+      outcome = await hook.result().command('/undo', [])
+    })
+    expect(mutations).toHaveLength(0)
+    expect(outcome).toEqual({ kind: 'done', created: null })
+    const note = hook.result().transcript.items.findLast(item => item.kind === 'output')
+    expect(note && 'text' in note ? note.text : null).toBe('Nothing to undo.')
+  })
+
+  it('refuses a message whose own row is not a rewind turn in the snapshot', async () => {
+    resumes.a = rows(1, 'one')
+    const mutations = authority()
+    const hook = mountAuthority({ storedId: 'a' })
+    await settle()
+    resumes.a = [
+      { role: 'user', row_id: 1, content: 'one', archived: true },
+      { role: 'user', row_id: 3, content: 'two' }
+    ]
+    let outcome: unknown
+    await act(async () => {
+      outcome = await hook.result().command('/undo', [])
+    })
+    expect(mutations).toHaveLength(0)
+    expect(outcome).toEqual({ kind: 'done', created: null })
+    const note = hook.result().transcript.items.findLast(item => item.kind === 'output')
+    expect(note && 'text' in note ? note.text : null).toBe('Nothing to undo.')
+  })
+
+  it('refuses /retry on a turn with no words to send before taking it back', async () => {
+    resumes.a = [
+      { role: 'user', row_id: 1, content: 'one' },
+      { role: 'assistant', row_id: 2, content: 're: one' },
+      { role: 'user', row_id: 3, content: '@image:/tmp/pic.png' },
+      { role: 'assistant', row_id: 4, content: 're: picture' }
+    ]
+    const mutations = authority()
+    const hook = mountAuthority({ storedId: 'a' })
+    await settle()
+    let outcome: unknown
+    await act(async () => {
+      outcome = await hook.result().command('/retry', [])
+    })
+    expect(mutations).toHaveLength(0)
+    expect(outcome).toEqual({ kind: 'done', created: null })
+    const note = hook.result().transcript.items.findLast(item => item.kind === 'output')
+    expect(note && 'text' in note ? note.text : null).toBe('Nothing to retry.')
+  })
+
+  it('asks the snapshot again when the resume says the chat is between two states', async () => {
+    resumes.a = rows(1, 'one', 'two')
+    const mutations = authority()
+    const hook = mountAuthority({ storedId: 'a' })
+    await settle()
+    const conduit = (window as unknown as {
+      conduit: { rpcOutcome: (method: string, params?: Record<string, unknown>) => Promise<unknown> }
+    }).conduit
+    const base = conduit.rpcOutcome
+    let unsettled = false
+    conduit.rpcOutcome = (method, params) => {
+      if (method === 'session.resume' && params?.source === 'desktop' && !unsettled) {
+        unsettled = true
+        return Promise.resolve({ ok: false, error: 'session between two states', code: 4009 })
+      }
+      return base(method, params)
+    }
+    let outcome: unknown
+    await act(async () => {
+      outcome = await hook.result().command('/undo', [])
+    })
+    expect(unsettled).toBe(true)
+    expect(mutations[0]).toMatchObject({ operation: 'rewind', payload: { target_message_id: 3 } })
+    expect(outcome).toEqual({ kind: 'prefill', text: 'two', created: null })
   })
 })
 
@@ -360,14 +493,16 @@ describe('the words /undo reads', () => {
   it('picks the Nth message of yours from the end, skipping one still on its way', () => {
     const item = (key: string, text: string, extra: Record<string, unknown> = {}) => ({ kind: 'user' as const, key, text, ...extra })
     const items = [
-      item('u1', 'one'),
+      item('u1', 'one', { rowId: 11 }),
       { kind: 'assistant' as const, key: 'a1', text: 're: one', streaming: false },
-      item('u2', 'two'),
+      item('u2', 'two', { rowId: 13 }),
       item('u3', 'three', { pending: true })
     ] as never
-    expect(undoTarget(items, 1)).toEqual({ text: 'two' })
-    expect(undoTarget(items, 2)).toEqual({ text: 'one' })
+    expect(undoTarget(items, 1)).toEqual({ text: 'two', rowId: 13 })
+    expect(undoTarget(items, 2)).toEqual({ text: 'one', rowId: 11 })
     expect(undoTarget(items, 3)).toBeNull()
+    const unnumbered = [item('u4', 'four')] as never
+    expect(undoTarget(unnumbered, 1)).toEqual({ text: 'four' })
   })
 
   it('answers with nothing taken when Hermes’ transcript is already empty', async () => {

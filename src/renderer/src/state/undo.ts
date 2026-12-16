@@ -9,11 +9,12 @@
  * per call, so N turns take N calls — and only one without that method too
  * (`-32601`) goes back to `slash.exec`.
  */
-import type { TranscriptItem } from './transcript'
+import { flaggedSummary, userWords, type HistoryRow, type TranscriptItem } from './transcript'
 import { authorityMutation } from './chatActions'
 
 type Rpc = <T = unknown>(method: string, params?: Record<string, unknown>) => Promise<T>
 type Http = <T = unknown>(method: 'GET' | 'PATCH' | 'DELETE', path: string, body?: unknown) => Promise<T>
+type Resume = (params: Record<string, unknown>) => Promise<{ messages?: readonly unknown[] | null }>
 
 /**
  * How many turns a `/undo [N]` takes back (Hermes' own reading: N, at least one),
@@ -29,16 +30,17 @@ export function undoCount(arg: string): number | null {
 /**
  * The message `/undo N` gives back to the composer: the Nth message of yours from
  * the end, counting as the chat draws them (a steer is part of its turn, a message
- * still on its way is not sent yet). Null when the chat holds fewer: the command
- * then stays Hermes' own.
+ * still on its way is not sent yet), with its durable row id when the chat holds
+ * one (the rewind's target). Null when the chat holds fewer: the command then stays
+ * Hermes' own.
  */
-export function undoTarget(items: readonly TranscriptItem[], turns: number): { text: string } | null {
+export function undoTarget(items: readonly TranscriptItem[], turns: number): { text: string; rowId?: number } | null {
   let seen = 0
   for (let i = items.length - 1; i >= 0; i--) {
     const item = items[i]!
     if (item.kind !== 'user' || item.pending) continue
     if (++seen !== turns) continue
-    return { text: item.text }
+    return item.rowId ? { text: item.text, rowId: item.rowId } : { text: item.text }
   }
   return null
 }
@@ -77,14 +79,14 @@ export async function undoChat(
   return { message, removed }
 }
 
-/** One user turn of a rewind snapshot: its durable row id and its words, when they were text. */
+/** One user turn of a rewind snapshot: its durable row id and its words, when it held text. */
 export interface RewindTurn {
   rowId: number
   text: string | null
 }
 
-/** A rewind snapshot's text content: the row's string, or the text parts of a structured content list. */
-function snapshotText(content: unknown): string | null {
+/** A rewind receipt's text content: a string, or the text parts of a structured content list. */
+function contentText(content: unknown): string | null {
   if (typeof content === 'string') return content
   if (!Array.isArray(content)) return null
   const parts = content.flatMap(part => {
@@ -98,7 +100,9 @@ function snapshotText(content: unknown): string | null {
 /**
  * The user turns a `session.resume` snapshot holds, oldest first, as the phone's
  * SessionRewindSnapshot.userTurn reads them: a live user row with a durable id, a
- * person's own turn (a steer too), never an archived or compaction row.
+ * person's own turn (a steer too), never an archived or compaction row. The words
+ * are the transcript's own reading of the row (`userWords`), so the prefill and a
+ * retry send what the chat shows rather than Hermes' stored scaffolding.
  */
 export function rewindTurns(messages: readonly unknown[] | null | undefined): RewindTurn[] {
   const turns: RewindTurn[] = []
@@ -107,10 +111,10 @@ export function rewindTurns(messages: readonly unknown[] | null | undefined): Re
     const row = raw as Record<string, unknown>
     if (row.role !== 'user') continue
     const rowId = typeof row.row_id === 'number' && Number.isInteger(row.row_id) && row.row_id > 0 ? row.row_id : null
-    if (!rowId || row.archived === true || row._compressed_summary === true) continue
+    if (!rowId || row.archived === true || flaggedSummary(raw as HistoryRow)) continue
     const kind = row.display_kind
     if (kind !== undefined && kind !== null && kind !== '' && kind !== 'steer') continue
-    turns.push({ rowId, text: snapshotText(row.content) })
+    turns.push({ rowId, text: userWords(raw as HistoryRow) || null })
   }
   return turns
 }
@@ -122,9 +126,15 @@ export function rewindTarget(turns: readonly RewindTurn[], count: number): Rewin
 
 /**
  * Takes `turns` user turns back on the session authority: its `session.mutate` rewind
- * (`operation: rewind`, `payload.target_message_id`) on the Nth user row from the end of
- * a fresh `session.resume` snapshot, as the phone's rewindSession does. `message` is the
- * chat's own copy of the words being edited, the fallback when the snapshot has none.
+ * (`operation: rewind`, `payload.target_message_id`) on the target user row of a fresh
+ * `session.resume` snapshot, as the phone's rewindSession does. `message` is the chat's
+ * own copy of the words being edited, the fallback when the snapshot has none.
+ *
+ * `targetRowId` is the durable row the transcript's message names: a number picks that
+ * row in the snapshot's turns, whatever ordinal the transcript counted it at (the two
+ * lists can filter differently, so an ordinal drawn from the transcript must never pick
+ * another turn), null refuses when the drawn message has no row a rewind can name, and
+ * undefined counts `turns` in the snapshot itself (a typed `/undo N` past the drawn page).
  */
 export async function rewindChat(
   rpc: Rpc,
@@ -132,12 +142,20 @@ export async function rewindChat(
   sessionId: string,
   profile: string | undefined,
   turns: number,
-  message: string
+  message: string,
+  targetRowId?: number | null,
+  resume?: Resume
 ): Promise<UndoAnswer> {
   const params: Record<string, unknown> = { session_id: sessionId, cols: 96, source: 'desktop' }
   if (profile) params.profile = profile
-  const snapshot = await rpc<{ messages?: unknown[] }>('session.resume', params)
-  const target = rewindTarget(rewindTurns(snapshot?.messages), turns)
+  const snapshot = resume ? await resume(params) : await rpc<{ messages?: readonly unknown[] }>('session.resume', params)
+  const held = rewindTurns(snapshot?.messages)
+  const target =
+    targetRowId === undefined
+      ? rewindTarget(held, turns)
+      : typeof targetRowId === 'number'
+        ? (held.find(turn => turn.rowId === targetRowId) ?? null)
+        : null
   if (!target) return { message: '', removed: 0 }
   const answer = (await authorityMutation<{ rewound_count?: unknown; status?: unknown; target_message?: unknown }>(
     rpc,
@@ -156,7 +174,7 @@ export async function rewindChat(
         : 1
   if (count <= 0) return { message: '', removed: 0 }
   const carried = answer.target_message && typeof answer.target_message === 'object'
-    ? snapshotText((answer.target_message as { content?: unknown }).content)
+    ? contentText((answer.target_message as { content?: unknown }).content)
     : null
   return { message: message || carried || target.text || '', removed: count }
 }
