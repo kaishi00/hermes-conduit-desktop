@@ -415,11 +415,11 @@ export async function runTalkClick(request: { text?: unknown; mode?: unknown; ap
   const text = typeof request?.text === 'string' ? request.text.slice(0, 2100) : ''
   const mode: TalkMode = request?.mode === 'live' ? 'live' : 'dry-run'
   const app = typeof request?.app === 'string' ? request.app.slice(0, 120) : ''
-  if (!text.trim()) return { ok: false, code: 'empty', message: 'Say what to do.' }
-  if (!pcControlSettings().on) return { ok: false, code: 'off', message: 'Turn on Control from Hermes in Settings first.' }
-  if (!driverPath()) return { ok: false, code: 'unavailable', message: 'The driver isn’t downloaded on this computer yet.' }
-  if (asking.size) return { ok: false, code: 'busy', message: 'A bot is waiting for your answer.' }
-  if (talkInFlight) return { ok: false, code: 'busy', message: 'Another voice command is in progress.' }
+  if (!text.trim()) return { ok: false, code: 'empty', message: t('Say what to do.') }
+  if (!pcControlSettings().on) return { ok: false, code: 'off', message: t('Turn on Control from Hermes in Settings first.') }
+  if (!driverPath()) return { ok: false, code: 'unavailable', message: t('The driver isn’t downloaded on this computer yet.') }
+  if (asking.size) return { ok: false, code: 'busy', message: t('A bot is waiting for your answer.') }
+  if (talkInFlight) return { ok: false, code: 'busy', message: t('Another voice command is in progress.') }
   const command = new AbortController()
   talkInFlight = command
   const stopsAtStart = stops
@@ -428,16 +428,16 @@ export async function runTalkClick(request: { text?: unknown; mode?: unknown; ap
   window.once('closed', close)
   running++
   try {
-    if (!current()) return { ok: false, code: 'stopped', message: 'Stopped.' }
+    if (!current()) return { ok: false, code: 'stopped', message: t('Stopped.') }
     if (mode === 'live') {
       try {
         showBar(t('Talk, it clicks'), '', '')
       } catch {
-        return { ok: false, code: 'failed', message: 'Conduit couldn’t show its control bar.' }
+        return { ok: false, code: 'failed', message: t('Conduit couldn’t show its control bar.') }
       }
     }
     executor ??= new Executor(await driver())
-    if (!current()) return { ok: false, code: 'stopped', message: 'Stopped.' }
+    if (!current()) return { ok: false, code: 'stopped', message: t('Stopped.') }
     if (process.platform === 'linux') executor.aroundScreenCapture = barOutOfCapture
     return await runTalk(text, {
       executor,
@@ -460,7 +460,7 @@ export async function runTalkClick(request: { text?: unknown; mode?: unknown; ap
   } catch (error) {
     executor = null
     stopDriver()
-    return { ok: false, code: 'driver', message: `The driver failed: ${(error as Error).message}` }
+    return { ok: false, code: 'driver', message: t('The driver failed: {message}', { message: (error as Error).message }) }
   } finally {
     window.removeListener('closed', close)
     executor?.forget(TALK_SESSION)

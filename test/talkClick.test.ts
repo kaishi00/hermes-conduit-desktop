@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { setLanguage } from '../src/shared/i18n'
 import { gate, matchInstant, parseChord, planIntent, routeUtterance } from '../src/shared/talkClick'
 import { runTalk, type TalkMemory } from '../src/main/talkClick'
 import { Executor, type DriverClient } from '../src/main/pcExecutor'
@@ -36,7 +37,12 @@ describe('Talk, it clicks: the instant grammar', () => {
     const lastScroll = { at: 1000, notches: 4 }
     expect(matchInstant('again', { lastScroll, now: 5000, ...mac })).toEqual({ kind: 'repeat', notches: 4, scale: 1 })
     expect(matchInstant('a little more', { lastScroll, now: 5000, ...mac })).toEqual({ kind: 'repeat', notches: 4, scale: 0.5 })
+    expect(matchInstant('another', { lastScroll, now: 5000, ...mac })).toEqual({ kind: 'repeat', notches: 4, scale: 1 })
     expect(matchInstant('again', { lastScroll, now: 20_000, ...mac })).toBeNull()
+    // A page named stays a page: "next page" after a small scroll pages, it doesn't repeat the scroll.
+    for (const text of ['next page', 'another page', 'one more screen', 'another full page'])
+      expect(matchInstant(text, { lastScroll, now: 5000, ...mac })).toEqual({ kind: 'scroll', notches: 0, pages: 1 })
+    expect(matchInstant('next page', mac)).toEqual({ kind: 'scroll', notches: 0, pages: 1 })
   })
 })
 
@@ -158,8 +164,9 @@ describe('Talk, it clicks: running', () => {
   it('refuses unidentified pointer clicks and remembers a scroll for "again"', async () => {
     const driver = new FakeDriver()
     const memory: TalkMemory = { lastScroll: null }
-    expect(await runTalk('click', deps(driver, 'live', { memory }))).toMatchObject({ ok: false })
-    expect(driver.calls).toEqual([])
+    const click = await runTalk('click', deps(driver, 'live', { memory }))
+    expect(click).toMatchObject({ ok: false, message: expect.stringContaining('Pointer clicks are unavailable') })
+    expect(driver.calls.filter(c => INPUT.has(c.name))).toEqual([])
     let t = 1000
     await runTalk('scroll down 4', deps(driver, 'live', { memory, now: () => t }))
     t = 3000
@@ -171,5 +178,19 @@ describe('Talk, it clicks: running', () => {
     const driver = new FakeDriver()
     expect(await runTalk('find Jev in the directory', deps(driver, 'live'))).toMatchObject({ route: 'hermes', prompt: 'find Jev in the directory' })
     expect(driver.calls).toEqual([])
+  })
+
+  it('says its refusals and results in the chosen language', async () => {
+    setLanguage('de')
+    try {
+      const driver = new FakeDriver()
+      const dry = await runTalk('type hello', deps(driver, 'dry-run'))
+      expect(dry.steps[0]!.description).toBe('"hello" tippen')
+      expect(dry.message).toContain('Probelauf in Fixture')
+      const refused = await runTalk('type "sudo rm -rf ~"', deps(driver, 'live'))
+      expect(refused.message).toBe('Abgelehnt: gefährlicher Shell-Text.')
+    } finally {
+      setLanguage('en')
+    }
   })
 })

@@ -11,6 +11,7 @@
  * `stillCurrent` says a Stop came in.
  */
 import type { PcAction, PcResult } from './pcExecutor'
+import { t } from '../shared/i18n'
 import { describeAction, gate, InstantError, planIntent, routeUtterance, type TalkAction, type Verdict } from '../shared/talkClick'
 
 export type TalkMode = 'dry-run' | 'live'
@@ -62,21 +63,16 @@ export async function runTalk(text: string, deps: TalkDeps): Promise<TalkRun> {
   const memory = deps.memory ?? { lastScroll: null }
   const routed = routeUtterance(text, { lastScroll: memory.lastScroll, now: now(), platform: deps.platform })
   if (routed.route === 'hermes') {
-    return { route: 'hermes', prompt: routed.prompt, mode: deps.mode, steps: [], ok: true, message: 'Not an instant command: it goes to Hermes.' }
+    return { route: 'hermes', prompt: routed.prompt, mode: deps.mode, steps: [], ok: true, message: t('Not an instant command: it goes to Hermes.') }
   }
   const intent = routed.intent
   const current = deps.stillCurrent ?? (() => true)
   let frame = { width: 1, height: 1 }
   let app = deps.app
-  // A point is not an identified control. A click could land on Send, Delete or Pay.
-  // Until the driver can prove the target, don't offer or execute pointer clicks.
-  if (intent.kind === 'click') {
-    return { route: 'instant', mode: deps.mode, app, steps: [], ok: false, message: 'Pointer clicks are unavailable until the target control can be identified.' }
-  }
   if (intent.kind !== 'open') {
     // A read of the window: what to act on, its size and its elements. Nothing is posted.
     const capture = await deps.executor.run(deps.session, { action: 'capture', args: { mode: 'som', app: deps.app } })
-    if (!capture.ok) return { route: 'instant', mode: deps.mode, steps: [], ok: false, message: capture.message ?? 'Couldn’t capture the window.' }
+    if (!capture.ok) return { route: 'instant', mode: deps.mode, steps: [], ok: false, message: capture.message ?? t('Couldn’t capture the window.') }
     frame = { width: capture.width ?? 0, height: capture.height ?? 0 }
     app = capture.app ?? app
   }
@@ -91,13 +87,19 @@ export async function runTalk(text: string, deps: TalkDeps): Promise<TalkRun> {
     const v = gate(action, { platform: deps.platform, confirmations: deps.confirmations })
     return { description: describeAction(action), action, verdict: v.verdict, reason: v.reason, ran: false }
   })
+  const where = app || t('the front window')
   if (deps.mode === 'dry-run') {
-    const lines = steps.map(s => `${s.description}${s.verdict === 'allow' ? '' : ` (${s.verdict === 'deny' ? 'refused' : 'would ask'}: ${s.reason})`}`)
-    return { route: 'instant', mode: 'dry-run', app, steps, ok: true, message: `Dry run in ${app || 'the front window'}, nothing posted: ${lines.join('; ')}` }
+    const lines = steps.map(s => {
+      if (s.verdict === 'allow') return s.description
+      return s.verdict === 'deny'
+        ? t('{description} (refused: {reason})', { description: s.description, reason: s.reason })
+        : t('{description} (would ask: {reason})', { description: s.description, reason: s.reason })
+    })
+    return { route: 'instant', mode: 'dry-run', app, steps, ok: true, message: t('Dry run in {app}, nothing posted: {lines}', { app: where, lines: lines.join('; ') }) }
   }
   for (const step of steps) {
-    if (!current()) return { route: 'instant', mode: 'live', app, steps, ok: false, message: 'Stopped.' }
-    if (step.verdict === 'deny') return { route: 'instant', mode: 'live', app, steps, ok: false, message: `Refused: ${step.reason}.` }
+    if (!current()) return { route: 'instant', mode: 'live', app, steps, ok: false, message: t('Stopped.') }
+    if (step.verdict === 'deny') return { route: 'instant', mode: 'live', app, steps, ok: false, message: t('Refused: {reason}.', { reason: step.reason }) }
     if (step.verdict === 'confirm') {
       let yes = false
       try {
@@ -105,16 +107,16 @@ export async function runTalk(text: string, deps: TalkDeps): Promise<TalkRun> {
       } catch {
         yes = false
       }
-      if (!yes) return { route: 'instant', mode: 'live', app, steps, ok: false, message: `Not done: ${step.reason}, and it wasn’t confirmed.` }
-      if (!current()) return { route: 'instant', mode: 'live', app, steps, ok: false, message: 'Stopped.' }
+      if (!yes) return { route: 'instant', mode: 'live', app, steps, ok: false, message: t('Not done: {reason}, and it wasn’t confirmed.', { reason: step.reason }) }
+      if (!current()) return { route: 'instant', mode: 'live', app, steps, ok: false, message: t('Stopped.') }
     }
     step.ran = true
     step.result = await deps.executor.run(deps.session, { action: step.action.action, args: step.action.args })
-    if (!step.result.ok) return { route: 'instant', mode: 'live', app, steps, ok: false, message: step.result.message ?? 'The action failed.' }
+    if (!step.result.ok) return { route: 'instant', mode: 'live', app, steps, ok: false, message: step.result.message ?? t('The action failed.') }
     if (step.action.action === 'scroll') {
       const sign = step.action.args.direction === 'up' ? -1 : 1
       memory.lastScroll = { at: now(), notches: sign * Number(step.action.args.amount) }
     }
   }
-  return { route: 'instant', mode: 'live', app, steps, ok: true, message: `Done in ${app || 'the front window'}: ${steps.map(s => s.description).join('; ')}` }
+  return { route: 'instant', mode: 'live', app, steps, ok: true, message: t('Done in {app}: {steps}', { app: where, steps: steps.map(s => s.description).join('; ') }) }
 }

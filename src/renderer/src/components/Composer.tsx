@@ -41,6 +41,15 @@ const onMac = () => window.conduit.platform === 'darwin'
 import { promptCacheChipLabel, promptCacheChipTitle } from '../state/promptCache'
 import { usePromptCacheInComposer, usePromptCacheState } from '../state/usePromptCache'
 
+/**
+ * Whether a composer element is on screen: connected, outside any hidden or
+ * inert pane (a kept chat, a Code workspace over the same Workbench), and
+ * visibly laid out (a chat covered by a docked one is display:none).
+ */
+export function composerShown(el: HTMLElement | null | undefined): el is HTMLElement {
+  return !!el && el.isConnected && !el.closest('[hidden], [inert]') && (typeof el.checkVisibility !== 'function' || el.checkVisibility())
+}
+
 /** The last folder of a path, the way the phone's chip shows it. */
 function folderName(path: string): string {
   const parts = path.split(/[\\/]+/).filter(Boolean)
@@ -918,11 +927,7 @@ export function Composer({
     const surface: ComposerSurface = {
       sessions: () => (bus.current.sessions ? bus.current.sessions.split('\n') : []),
       primary: pluginPrimary,
-      visible: () => {
-        const el = area.current
-        // A chat covered by a docked one is display:none, not hidden: checkVisibility sees both.
-        return !!el && el.isConnected && !el.closest('[hidden], [inert]') && (typeof el.checkVisibility !== 'function' || el.checkVisibility())
-      },
+      visible: () => composerShown(area.current),
       getDraft: () => bus.current.text,
       setDraft: words => place(words, words.length),
       insertText: (words, mode) => {
@@ -1216,8 +1221,7 @@ export function Composer({
       if (!sendsVoice(event, onMac())) return
       // A kept chat can be inert or hidden by CSS while Code uses the same Workbench.
       // Leave the key to the visible pane rather than sending its hidden recording.
-      const el = wrap.current
-      if (!el?.isConnected || el.closest('[hidden], [inert]') || (typeof el.checkVisibility === 'function' && !el.checkVisibility())) return
+      if (!composerShown(wrap.current)) return
       event.preventDefault()
       voiceKey.current()
     }

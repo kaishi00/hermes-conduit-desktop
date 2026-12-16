@@ -4801,8 +4801,8 @@ function Shell({
             farHosts={livePages.far}
             onCreatePresentation={() => {
               // A new chat with the request in its composer, unsent, as the phone's Create presentation.
-              setSelected({ id: null, profile: newChatBot(), draft: ++draftCount.current })
-              setSection('chats')
+              // Through newChat so a draft opened before the roster was read still takes All's one bot.
+              newChat()
               setQuote(quoteRequest({ draft: PRESENTATION_PROMPT }))
             }}
           />

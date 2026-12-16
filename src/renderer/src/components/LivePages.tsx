@@ -298,11 +298,19 @@ export function LivePageFull({
   const url = loaded && 'url' in loaded ? loaded.url : undefined
   const deck = loaded && 'html' in loaded && presentsAsSlides(loaded.html) ? loaded.html : null
   const [presenting, setPresenting] = useState<string | null>(null)
+  const [presentFailed, setPresentFailed] = useState(false)
   const present = useCallback(async (html: string) => {
     // The version shown, frozen as Present slides is pressed, without the page's storage (the phone's rule).
     const prelude = presentationPrelude({ previous: t('Previous slide'), next: t('Next slide'), count: t('Slide') })
-    const address = await window.conduit.pageUrl(html + prelude, false)
-    if (address) setPresenting(address)
+    setPresentFailed(false)
+    try {
+      const address = await window.conduit.pageUrl(html + prelude, false)
+      if (address) setPresenting(address)
+      else setPresentFailed(true)
+    } catch {
+      // A deck near the size cap can make the main process refuse: say so instead of doing nothing.
+      setPresentFailed(true)
+    }
   }, [])
   if (presenting) return <PageFull url={presenting} name={meta?.title ?? title} onClose={() => setPresenting(null)} />
   return (
@@ -312,7 +320,9 @@ export function LivePageFull({
       onClose={onClose}
       storage={storage}
       note={
-        loaded && 'gone' in loaded ? (
+        presentFailed ? (
+          <div className="empty">{t('This page is too large to show here.')}</div>
+        ) : loaded && 'gone' in loaded ? (
           <div className="empty">{t('Page no longer on the host')}</div>
         ) : loaded && 'failed' in loaded ? (
           <div className="empty">

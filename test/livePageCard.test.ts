@@ -1,8 +1,11 @@
 // @vitest-environment happy-dom
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { FunctionComponent } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
+import { presentationPrelude } from '../src/shared/livePresentation'
 import { settle } from './hookHarness'
 
 afterEach(() => {
@@ -237,5 +240,76 @@ describe('a Live Page card in a reply (leftovers of #1489)', () => {
     expect(m.host.innerHTML).not.toContain('#one')
     expect(m.host.textContent).toContain('Update the Conduit plugin')
     act(() => m.root.unmount())
+  })
+
+  const DECK = `<!doctype html>\n<!-- conduit:slides-v1 -->\n<html><body><main data-conduit-deck><section data-conduit-slide><h1>One</h1></section><section data-conduit-slide><h1>Two</h1></section></main></body></html>`
+
+  type PageUrl = (html: string, storage?: boolean) => Promise<string | null>
+  const pageUrlOf = () => (window as unknown as { conduit: { pageUrl: PageUrl } }).conduit
+
+  it('presents a marked deck without storage and returns to the storage-backed frame on Done', async () => {
+    const m = hostWith({ html: () => DECK, data: () => ({ count: 7 }) })
+    const calls: { html: string; storage: boolean }[] = []
+    pageUrlOf().pageUrl = async (html, storage) => {
+      calls.push({ html, storage: !!storage })
+      return storage ? 'about:blank#card' : 'about:blank#present'
+    }
+    const Card = await livePageCard()
+    await act(async () => m.root.render(renderer(Card, { id: 'deck', version: null })))
+    await settle()
+    expect(calls).toEqual([{ html: DECK, storage: true }])
+    const open = [...m.host.querySelectorAll('button')].find(button => button.textContent === 'Open full screen') as HTMLButtonElement
+    act(() => open.click())
+    await settle()
+    // Full screen reads its own address of the page again, storage-backed.
+    expect(calls.map(call => call.storage)).toEqual([true, true])
+    const present = [...document.querySelectorAll('.page-full button')].find(button => button.textContent === 'Present slides') as HTMLButtonElement
+    expect(present).not.toBeUndefined()
+    act(() => present.click())
+    await settle()
+    expect(calls).toHaveLength(3)
+    expect(calls[2]!.storage).toBe(false)
+    expect(calls[2]!.html).toBe(
+      DECK + presentationPrelude({ previous: 'Previous slide', next: 'Next slide', count: 'Slide' })
+    )
+    expect(document.querySelector('iframe')!.getAttribute('src')).toContain('#present')
+    const done = [...document.querySelectorAll('.page-full button')].find(button => button.textContent === 'Done') as HTMLButtonElement
+    act(() => done.click())
+    await settle()
+    expect(document.querySelector('iframe')!.getAttribute('src')).toContain('#card')
+    // The card's frame still carries the page's storage, as before presenting.
+    expect(await frameCount()).toEqual(['7', '7'])
+    act(() => m.root.unmount())
+  })
+
+  it('says the deck is too large when Present slides gets no address or a rejected one, and can try again', async () => {
+    for (const answer of [() => Promise.resolve(null), () => Promise.reject(new Error('too large'))]) {
+      const m = hostWith({ html: () => DECK })
+      let presenting = false
+      pageUrlOf().pageUrl = async (_html, storage) => (storage ? 'about:blank#card' : (presenting = true, answer()))
+      const Card = await livePageCard()
+      await act(async () => m.root.render(renderer(Card, { id: 'deck', version: null })))
+      await settle()
+      const open = [...m.host.querySelectorAll('button')].find(button => button.textContent === 'Open full screen') as HTMLButtonElement
+      act(() => open.click())
+      await settle()
+      const present = [...document.querySelectorAll('.page-full button')].find(button => button.textContent === 'Present slides') as HTMLButtonElement
+      act(() => present.click())
+      await settle()
+      expect(document.querySelector('.page-full')!.textContent).toContain('This page is too large to show here.')
+      expect(document.querySelector('iframe')!.getAttribute('src')).toContain('#card')
+      // No presented view took over: the deck's own view with Reload is still there.
+      expect([...document.querySelectorAll('.page-full button')].some(button => button.textContent === 'Reload')).toBe(true)
+      expect(presenting).toBe(true)
+      act(() => m.root.unmount())
+    }
+  })
+
+  it('opens Create presentation as a new chat draft, so the roster bot still lands in it', () => {
+    const app = readFileSync(join(__dirname, '../src/renderer/src/App.tsx'), 'utf8')
+    const create = app.slice(app.indexOf('onCreatePresentation={() => {'))
+    expect(create).toContain('newChat()')
+    expect(create).toContain('setQuote(quoteRequest({ draft: PRESENTATION_PROMPT }))')
+    expect(create).not.toContain('setSelected({ id: null, profile: newChatBot()')
   })
 })
