@@ -101,6 +101,36 @@ describe('changes are collected and sent together', () => {
     expect(await p.submit(null, a.id)).toBeNull()
   })
 
+  it('nudges an agent in the Room to write the Plan down every few of the person’s words since it last wrote a page', async () => {
+    const { p, pokes } = production()
+    const a = p.join({ kind: 'claude-code', sessionId: 'studio-claude-plan01', name: 'Claude' })
+    await p.chatSay(a.id, 'It opens on the moon')
+    await p.chatSay(a.id, 'The narrator is a child')
+    expect(pokes.at(-1)!.text).toBe('The narrator is a child')
+    await p.chatSay(a.id, 'Keep it under a minute')
+    const third = pokes.at(-1)!.text
+    expect(third.startsWith('Keep it under a minute\n\n[Studio: Eric has said 3 things')).toBe(true)
+    expect(third).toContain('Start here, Script, Characters and look and Decisions are not written yet.')
+    expect(third).toContain('studio_page')
+    // the person's line in the Room is their words alone
+    expect((p.view('', null).chats?.[a.id] ?? []).at(-1)!.text).toBe('Keep it under a minute')
+    await p.chatSay(a.id, 'Warm colours')
+    expect(pokes.at(-1)!.text).toBe('Warm colours')
+    // a page the agent writes starts the count again, and a written page is no longer named
+    p.writePage('Claude', 'Script', '# Script\n\nNarrator (a child): ...')
+    await p.chatSay(a.id, 'one')
+    await p.chatSay(a.id, 'two')
+    expect(pokes.at(-1)!.text).toBe('two')
+    await p.chatSay(a.id, 'three')
+    expect(pokes.at(-1)!.text).toContain('[Studio: Eric has said 3 things')
+    expect(pokes.at(-1)!.text).toContain('Start here, Characters and look and Decisions are not written yet.')
+    // a page someone else writes doesn't count as this agent's
+    p.writePage('you', 'Decisions', '# Decisions\n\nUnder a minute.')
+    for (const w of ['four', 'five', 'six']) await p.chatSay(a.id, w)
+    expect(pokes.at(-1)!.text).toContain('has said 6 things')
+    expect(pokes.at(-1)!.text).toContain('Start here and Characters and look are not written yet.')
+  })
+
   it('keeps the Room’s conversation with an agent Studio runs: the person’s words as its turn, its own words, and what Studio sent', async () => {
     const { p, pokes } = production()
     const a = p.join({ kind: 'claude-code', sessionId: 'studio-claude-abc123', name: 'Claude' })

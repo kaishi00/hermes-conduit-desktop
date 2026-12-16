@@ -334,13 +334,18 @@ header {
   background: color-mix(in srgb, var(--warning) 14%, transparent);
   color: var(--ink);
 }
+/* the rows stand apart, so the address field and the buttons under it never touch (Eric, 2026-12-16) */
 .setup {
-  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  gap: 10px;
+  padding: 14px 16px;
   border-bottom: 1px solid var(--hair);
   background: var(--glass);
 }
 .setup p {
-  margin: 0 0 8px;
+  margin: 0;
   color: var(--ink-2);
 }
 /* the top bar: the production and what it holds, the three places in the middle, the agents and the cut's approval on the right */

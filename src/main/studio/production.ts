@@ -17,6 +17,7 @@ import { tmpdir } from 'node:os'
 import { copyFileSync, createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, watch, writeFileSync, type FSWatcher } from 'node:fs'
 import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import {
+  PAGE_STARTERS,
   START_HERE,
   STILL,
   STUDIO_FPS,
@@ -228,6 +229,8 @@ export const MAX_IDEA = 600
 const FACTS_EVERY_MS = 5000
 /** Most of Start here studio_join hands over; the rest is a page read away. */
 const HANDOVER_CHARS = 20_000
+/** The person's words in the Room between nudges to write the Plan down, counted since the agent last wrote a page. */
+export const PLAN_NUDGE_EVERY = 3
 const AUDIO_FILE = /\.(mp3|wav|m4a|aac|ogg|flac)$/i
 
 export interface ProductionDeps {
@@ -3818,7 +3821,7 @@ export class Production extends EventEmitter {
             : `${cap(this.person)} stays in Studio and doesn't read your chat while working there: ask a question about a note, or answer one they wrote on its thread, with reply (id, text), and say something about the whole film with reply and no id.`
         } Each note's thread comes with it in notes. When a call is ${this.person}'s (taste, timing, what to cut), suggest it with suggest instead of changing the plan: it shows on the picture in blue, pointing where you mean, and they try it, keep it or dismiss it there.`,
         `When you need an asset you can't make (a still, a shot, a sound), ask ${this.person} with need (slot, prompt, kind, shape, seconds, note, beat: the shot it is for, tool: the generator): it shows on that shot in the Plan's shot list, they make it elsewhere and drop it on that slot in Studio, and you're told with your notes. Find other agents' work with find and copy it here with fetch. sources lists the footage and audio, which stretches the Cut uses and which it leaves out; rhythm gives the music's beats and hits and how far each cut is from a beat; transcript reads or writes a source's transcript, so ${this.person} can point at lines. board reads or lays out the beats (the Plan's shot list, each with camera and seconds), when ${this.person} wants to plan first. Say what you are doing with status.`,
-        `The film's Plan is pages anyone joining reads: start_here (in this answer) and the others with page. Keep them true as you work (decisions on Decisions as they're made, the script on Script), so the next agent knows the film without asking ${this.person}.`,
+        `The film's Plan is pages anyone joining reads, and ${this.person} reads them in the Plan tab: start_here (in this answer) and the others with page. When you and ${this.person} settle something, in your film's chat or anywhere, write it on its page in that same turn, not at the end: what the film is, where it stands, what's next and its rules on Start here; dialogue, narration, lyrics and on-screen text on Script; who is in it and how it looks on Characters and look; what was chosen or turned down and why on Decisions. So the next agent knows the film without asking ${this.person}.`,
         pins.length ? `Pinned now: ${pins.map(describeAnchor).join('; ')}.` : ''
       ]
         .filter(Boolean)
@@ -3834,7 +3837,7 @@ export class Production extends EventEmitter {
           : `${cap(this.person)} stays in Studio and doesn't read your chat while working there: ask a question about a note, or answer one they wrote on its thread, with studio_reply (id, text), and say something about the whole film with studio_reply and no id.`
       } Each note's thread comes with it in studio_notes. When a call is ${this.person}'s (taste, timing, what to cut), suggest it with studio_suggest instead of changing the plan: it shows on the picture in blue, pointing where you mean, and they try it, keep it or dismiss it there.`,
       `Put finished assets on the shelf with studio_publish. When you need an asset you can't make (a still, a shot, a sound), ask ${this.person} with studio_need (slot, prompt, kind, shape, seconds, note, beat: the shot it is for, tool: the generator): it shows on that shot in the Plan's shot list, they make it elsewhere and drop it on that slot, and you're told. Find other agents' work with studio_find and copy it into your project with studio_fetch. studio_sources lists the footage and audio and what the Cut leaves out; studio_rhythm gives the music's beats and hits and how far each cut is from a beat; studio_transcript reads or writes a source's transcript; studio_board reads or lays out the beats (the Plan's shot list, each with camera and seconds), when ${this.person} wants to plan first.`,
-      `The film's Plan is pages anyone joining reads: start_here (in this answer) and the others with studio_page. Keep them true as you work (decisions on Decisions as they're made, the script on Script), so the next agent knows the film without asking ${this.person}.`,
+      `The film's Plan is pages anyone joining reads, and ${this.person} reads them in the Plan tab: start_here (in this answer) and the others with studio_page. When you and ${this.person} settle something, write it on its page in that same turn, not at the end: what the film is, where it stands, what's next and its rules on Start here; dialogue, narration, lyrics and on-screen text on Script; who is in it and how it looks on Characters and look; what was chosen or turned down and why on Decisions. So the next agent knows the film without asking ${this.person}.`,
       pins.length ? `Pinned now: ${pins.map(describeAnchor).join('; ')}.` : ''
     ]
       .filter(Boolean)
@@ -4016,9 +4019,27 @@ export class Production extends EventEmitter {
     const words = text.trim().slice(0, CHAT_LINE_CHARS)
     if (!words) return { ok: false, why: 'Nothing to send.' }
     this.chatLine(a.id, 'you', words)
-    const r = await this.deps.reach.poke(a, words)
+    const nudge = this.planNudge(a)
+    const r = await this.deps.reach.poke(a, nudge ? `${words}\n\n${nudge}` : words)
     if (!r.ok) this.chatLine(a.id, 'studio', `Not delivered: ${r.why ?? 'the agent didn’t take it'}`)
     return r
+  }
+
+  /**
+   * What the Room adds to the person's words every PLAN_NUDGE_EVERY of them since the agent last wrote a page of the
+   * Plan, so what they settle in the conversation lands on the Plan as they go (Eric, 2026-12-16: nothing reminded the
+   * agent to fill in the pages); null on the words between. The person's line in the Room shows their words alone.
+   */
+  planNudge(a: Agent): string | null {
+    const wrote = Math.max(0, ...this.pages.names().map(n => this.pages.versions(n).find(v => v.by === a.name)?.at ?? 0))
+    const since = (this.s.chats?.[a.id] ?? []).filter(l => l.by === 'you' && l.t >= wrote).length
+    if (since < PLAN_NUDGE_EVERY || since % PLAN_NUDGE_EVERY) return null
+    const unwritten = PAGE_STARTERS.filter(n => {
+      const found = this.pages.find(n)
+      return !found || !(this.pages.read(found) ?? '').trim()
+    })
+    const names = unwritten.length > 1 ? `${unwritten.slice(0, -1).join(', ')} and ${unwritten.at(-1)}` : (unwritten[0] ?? '')
+    return `[Studio: ${this.person} has said ${since} things in this conversation since you last wrote a page of the Plan.${names ? ` ${names} ${unwritten.length === 1 ? 'is' : 'are'} not written yet.` : ''} If anything was settled since (a line of the script, a look, a decision), write it on its page with studio_page now; if nothing was, carry on.]`
   }
 
   /**
