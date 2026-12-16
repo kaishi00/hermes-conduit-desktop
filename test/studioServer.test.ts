@@ -1617,6 +1617,38 @@ describe('the shelf', () => {
     expect(p.shelfItems()).toHaveLength(2)
   })
 
+  it('says where the Cut lags behind what was approved, to agents in notes, the plan and the Room', async () => {
+    const { p, pokes } = production()
+    const src = tmp()
+    for (const [f, b] of [['one.mp4', 'one'], ['two.mp4', 'two'], ['song.mp3', 'la'], ['ref.png', 'look']]) writeFileSync(join(src, f), b)
+    const a = p.join({ kind: 'codex', sessionId: 'codex-steps01-aaaaaa', name: 'Codex' })
+    const v1 = p.publish('Codex', join(src, 'one.mp4'), { title: 'Opening', slot: 'Opening', agent: a.id })
+    p.approveAsset(v1.id)
+    p.setPlanFrom({ scenes: [{ id: 's1', asset: 'Opening', version: 1 }] }, { files: true, by: 'Codex' })
+    expect(p.outOfStep()).toEqual([])
+    // a newer take the person approves doesn't reach the Cut by itself
+    const v2 = p.publish('Codex', join(src, 'two.mp4'), { title: 'Opening', slot: 'Opening', agent: a.id })
+    p.approveAsset(v2.id)
+    // approved music nothing plays; a still that's only a reference never counts
+    p.approveAsset(p.publish('Codex', join(src, 'song.mp3'), { title: 'Song', slot: 'Song', agent: a.id }).id)
+    p.approveAsset(p.publish('Codex', join(src, 'ref.png'), { title: 'Look', slot: 'Look', agent: a.id }).id)
+    const lag = p.outOfStep()
+    expect(lag).toEqual(['Shot s1 plays version 1 of “Opening”; Eric approved version 2.', 'Approved and not in the Cut: “Song”.'])
+    expect(p.facts()).toEqual(expect.arrayContaining(lag))
+    expect(p.view('', null).outOfStep).toEqual(lag)
+    expect((p.openNotes(a.id) as { out_of_step?: { lines: string[] } }).out_of_step?.lines).toEqual(lag)
+    // the Room says it once, and again only when it changes
+    await p.chatSay(a.id, 'hi')
+    expect(pokes.at(-1)!.text).toContain('[Studio: the Cut is behind what Eric approved. Shot s1 plays version 1')
+    await p.chatSay(a.id, 'and?')
+    expect(pokes.at(-1)!.text).toBe('and?')
+    p.setPlanFrom({ scenes: [{ id: 's1', asset: 'Opening', version: 2 }], music: 'Song' }, { files: true, by: 'Codex' })
+    expect(p.outOfStep()).toEqual([])
+    await p.chatSay(a.id, 'good')
+    expect(pokes.at(-1)!.text).toContain('[Studio: Eric has said 3 things')
+    expect(pokes.at(-1)!.text).not.toContain('the Cut is behind')
+  })
+
   it('keeps what an agent says was approved in its chat apart until the person confirms it', () => {
     const { p } = production()
     const src = tmp()

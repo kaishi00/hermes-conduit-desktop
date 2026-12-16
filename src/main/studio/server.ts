@@ -826,7 +826,8 @@ export class StudioServer {
         // a whole-plan replace (or a remove) says which scenes it took out, so a dropped one is never a surprise
         const now = new Set(p.plan().scenes.map(x => x.id))
         const dropped = before.filter(id => !now.has(id))
-        return { ...(p.planView() as unknown as Out), ...(dropped.length ? { dropped } : {}) }
+        const lag = p.outOfStep()
+        return { ...(p.planView() as unknown as Out), ...(dropped.length ? { dropped } : {}), ...(lag.length ? { out_of_step: lag } : {}) }
       }
       case 'studio_rhythm':
         return (await p.rhythmView(a, { files: !remote })) as unknown as Out

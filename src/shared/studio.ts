@@ -665,6 +665,8 @@ export interface Agent {
   planSaid?: number
   /** Whether it has written a page of the Plan, so the nudge says "since you last wrote" only when it did. */
   planWrote?: boolean
+  /** What the Room last told it of where the Cut lags (outOfStep, joined), so it's told again only when that changes. */
+  stepTold?: string
 }
 
 /** The title Studio gives a bot's chat for a film (Hermes keeps it when it compacts the chat into a new one). */
@@ -793,6 +795,8 @@ export interface StudioView {
   pages: PlanPage[]
   /** Where the film stands, as Studio keeps it at the top of Start here and hands it to every agent that joins. */
   facts: string[]
+  /** Where the Cut lags behind what the person approved (Production.outOfStep), also among the facts; empty when in step. */
+  outOfStep?: string[]
   agents: AgentView[]
   /** The Room's conversation with each agent Studio runs, by agent id, oldest first. */
   chats?: Record<string, ChatLine[]>
