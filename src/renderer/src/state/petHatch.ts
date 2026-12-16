@@ -12,7 +12,7 @@
  */
 import { atom } from 'nanostores'
 import { t } from '../../../shared/i18n'
-import { HOST_NOT_SHOWN_MESSAGE } from '../../../shared/ipc'
+import { HOST_NOT_SHOWN } from '../../../shared/ipc'
 import { pinnedRpc } from '../gateway'
 import { isMissingMethod } from './missingMethod'
 import { rereadPets, type PetInfo } from './pets'
@@ -129,11 +129,16 @@ function listen(type: string, take: (payload: Record<string, unknown>) => void):
   })
 }
 
-const failure = (error: unknown) => (error instanceof Error ? error.message : String(error))
+/** A call refused because another Hermes is shown (main's fence): its reason code says so, never its wording. */
+const refusedOnHost = (error: unknown) => (error as { reason?: unknown } | null)?.reason === HOST_NOT_SHOWN
 
-/** A call refused because another Hermes is shown (main's fence): the away note already names that, not a hatch failure. */
+/** A refusal is stored as its reason code, not its message, so rewording it can't turn it into a hatch failure. */
+const failure = (error: unknown) =>
+  refusedOnHost(error) ? HOST_NOT_SHOWN : error instanceof Error ? error.message : String(error)
+
+/** Whether a stored hatch error is a host refusal: the away note already names that, not a hatch failure. */
 export function isHostRefusal(error: string | null | undefined): boolean {
-  return error === HOST_NOT_SHOWN_MESSAGE
+  return error === HOST_NOT_SHOWN
 }
 
 /** Drops a stored hatch error: a refusal is stale once the hatch's own Hermes is shown again. */

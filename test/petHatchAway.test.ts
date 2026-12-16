@@ -7,6 +7,7 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { setLanguage } from '../src/shared/i18n'
+import { HOST_NOT_SHOWN } from '../src/shared/ipc'
 import { pinnedHostMatches } from '../src/main/keptHosts'
 import { $petHatch, letGo } from '../src/renderer/src/state/petHatch'
 import type { PetHatch as PetHatchState } from '../src/renderer/src/state/petHatch'
@@ -37,7 +38,7 @@ beforeEach(() => {
     rpcOutcome: async (method: string, _params?: Record<string, unknown>, pinnedHost?: string) => {
       if (!pinnedHostMatches(pinnedHost, shown)) {
         refused.push(method)
-        return { ok: false, error: 'That Hermes is no longer shown.' }
+        return { ok: false, error: 'That Hermes is no longer shown.', reason: 'host_not_shown' }
       }
       if (method === 'pet.generate.status') return { ok: true, result: { available: true } }
       return { ok: true, result: {} }
@@ -116,7 +117,7 @@ describe('a pet hatch viewed from another Hermes', () => {
       await letGo()
       for (let i = 0; i < 5; i++) await Promise.resolve()
     })
-    expect($petHatch.get()).toMatchObject({ step: 'hatched', host: HOST_A, error: 'That Hermes is no longer shown.' })
+    expect($petHatch.get()).toMatchObject({ step: 'hatched', host: HOST_A, error: HOST_NOT_SHOWN })
     expect(host.textContent).toContain('Hatching a pet for Hermes on another Hermes. Switch back to that Hermes to continue.')
     expect(host.textContent).not.toContain('That Hermes is no longer shown.')
 
@@ -128,6 +129,26 @@ describe('a pet hatch viewed from another Hermes', () => {
     expect($petHatch.get().error).toBeNull()
     expect(host.textContent).not.toContain('That Hermes is no longer shown.')
     expect(buttonNamed('Let It Go')?.disabled).toBe(false)
+  })
+
+  it('tells a refusal by its reason code, not its message, so a rewording still hides it', async () => {
+    shown = HOST_B
+    hatchedOn(HOST_A)
+    ;(window as unknown as { conduit: { rpcOutcome: unknown } }).conduit.rpcOutcome = async () => ({
+      ok: false,
+      error: 'Another Hermes is shown now.',
+      reason: 'host_not_shown'
+    })
+    await act(async () => {
+      await letGo()
+      for (let i = 0; i < 5; i++) await Promise.resolve()
+    })
+    expect($petHatch.get().error).toBe(HOST_NOT_SHOWN)
+    await draw(HOST_B)
+    expect(host.textContent).not.toContain('Another Hermes is shown now.')
+    await act(async () => {
+      for (let i = 0; i < 5; i++) await Promise.resolve()
+    })
   })
 
   it('keeps a genuine failure shown on its own Hermes, hiding it only while away', async () => {
