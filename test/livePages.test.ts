@@ -227,6 +227,41 @@ describe('a Live Page’s storage', () => {
     expect(await card.answer({ op: 'set', key: 'count', value: '3' })).toEqual({ ok: false, error: 'read_only' })
   })
 
+  it('waits for a save from the previous frame before reloading the data', async () => {
+    let finish!: () => void
+    let count = 1
+    const saving = new Promise<void>(resolve => { finish = resolve })
+    const data = new PageData('habits', undefined, async method => {
+      if (method === 'GET') return { data: { count } }
+      await saving
+      count = 2
+      return { ok: true }
+    })
+    expect(await data.read()).toEqual({ count: 1 })
+    const write = data.change('count', { value: 2 })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    data.invalidate()
+    const next = data.read()
+    await new Promise(resolve => setTimeout(resolve, 0))
+    finish()
+    await write
+    expect(await next).toEqual({ count: 2 })
+  })
+
+  it('does not let a late failure clear the next frame’s data', async () => {
+    let fail!: (reason: Error) => void
+    const first = new Promise<unknown>((_, reject) => { fail = reject })
+    let gets = 0
+    const data = new PageData('habits', undefined, async () => ++gets === 1 ? first : { data: { count: gets } })
+    const old = data.read()
+    await new Promise(resolve => setTimeout(resolve, 0))
+    data.invalidate()
+    expect(await data.read()).toEqual({ count: 2 })
+    fail(new Error('offline'))
+    await expect(old).rejects.toThrow('offline')
+    expect(await data.read()).toEqual({ count: 2 })
+  })
+
   it('tells a page the host no longer has that it is gone', async () => {
     const http: PageHttp = async () => {
       throw Object.assign(new Error('missing'), { code: 404 })

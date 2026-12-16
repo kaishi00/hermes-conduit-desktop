@@ -22,8 +22,10 @@ const HTML = '/api/plugins/conduit_push/pages/'
  * The card's host: a page's HTML read by its route, its title from the page's own route, an address from
  * `pageUrl`, and whether that address is still served from `pageServed`.
  */
-function hostWith({ html, served = () => Promise.resolve(true), url = (id: string) => `about:blank#${id}` }: {
+function hostWith({ html, data, versions = [1], served = () => Promise.resolve(true), url = (id: string) => `about:blank#${id}` }: {
   html: (id: string) => string
+  data?: () => Record<string, unknown>
+  versions?: number[]
   served?: (address: string) => Promise<boolean>
   url?: (id: string) => string
 }) {
@@ -32,10 +34,15 @@ function hostWith({ html, served = () => Promise.resolve(true), url = (id: strin
   const conduit = {
     httpOutcome: async (_method: string, path: string) => {
       const id = path.startsWith(HTML) ? path.slice(HTML.length).split('/')[0]! : ''
-      if (path.endsWith('/html')) reads.push(id)
+      const isHtml = path.split('?')[0]!.endsWith('/html')
+      if (isHtml) reads.push(id)
       try {
-        if (path.endsWith('/html')) return { ok: true, result: html(id) }
-        if (path === `${HTML}${id}`) return { ok: true, result: { ok: true, page: { id, title: `Page ${id}`, current: 1, versions: [{ n: 1 }] } } }
+        if (isHtml) return { ok: true, result: html(id) }
+        if (path.endsWith('/data') && data) return { ok: true, result: { ok: true, data: data() } }
+        if (path === `${HTML}${id}`) {
+          const page = { id, title: `Page ${id}`, current: versions[0], versions: versions.map(n => ({ n })) }
+          return { ok: true, result: { ok: true, page } }
+        }
         return { ok: true, result: { ok: true } }
       } catch (error) {
         return { ok: false, error: (error as Error).message }
@@ -137,6 +144,54 @@ describe('a Live Page card in a reply (leftovers of #1489)', () => {
     act(() => again!.click())
     await settle()
     expect(m.host.innerHTML).toContain('#one')
+    act(() => m.root.unmount())
+  })
+
+  it('reads host data again on full screen, Reload and a version pick, not on every get', async () => {
+    let count = 1
+    let gets = 0
+    const m = hostWith({
+      html: () => '<p>one</p>',
+      versions: [2, 1],
+      data: () => {
+        gets++
+        return { count }
+      }
+    })
+    const Card = await livePageCard()
+    await act(async () => m.root.render(renderer(Card, { id: 'habits', version: null })))
+    await settle()
+
+    // happy-dom doesn't load the frame. Send its storage messages to the real listener.
+    async function readCount() {
+      const frame = document.querySelector('iframe')!
+      const answers: string[] = []
+      const source = {
+        postMessage: (message: { conduitPageStorageReply: { value: string } }) => answers.push(message.conduitPageStorageReply.value)
+      }
+      Object.defineProperty(frame, 'contentWindow', { configurable: true, value: source })
+      for (const id of [1, 2]) {
+        const data = { conduitPageStorage: { id, op: 'get', key: 'count' } }
+        window.dispatchEvent(new MessageEvent('message', { source: source as never, data }))
+        await settle()
+      }
+      return answers
+    }
+    const counts = [await readCount()]
+    for (const label of ['Open full screen', 'Reload']) {
+      count++
+      const button = [...document.querySelectorAll('button')].find(b => b.textContent === label)!
+      act(() => button.click())
+      await settle()
+      counts.push(await readCount())
+    }
+    count++
+    act(() => document.querySelector<HTMLButtonElement>('button[aria-label="Version"]')!.click())
+    act(() => document.querySelectorAll<HTMLElement>('[role="option"]')[1]!.click())
+    await settle()
+    counts.push(await readCount())
+    expect(counts).toEqual([['1', '1'], ['2', '2'], ['3', '3'], ['4', '4']])
+    expect(gets).toBe(4)
     act(() => m.root.unmount())
   })
 

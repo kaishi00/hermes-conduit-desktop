@@ -186,7 +186,7 @@ type Loaded = PageFound & { page: string }
  * A version's HTML read from its store and handed to the page scheme with
  * its storage; `reads` counts Reload. Undefined while it's read.
  */
-function usePageAddress(store: PageStore, id: string, version: number | null, reads: number): Loaded | undefined {
+function usePageAddress(store: PageStore, id: string, version: number | null, reads: number, viewerData?: PageData): Loaded | undefined {
   const [loaded, setLoaded] = useState<Loaded | undefined>(undefined)
   const page = `${storeKey(store)}\u0000${id}\u0000${version ?? ''}`
   const key = `${page}\u0000${reads}`
@@ -201,6 +201,8 @@ function usePageAddress(store: PageStore, id: string, version: number | null, re
         if (!live) return
         const url = await window.conduit.pageUrl(html, true)
         if (!live) return
+        // Like the phone's viewer, full screen, Reload and a version pick read the host's data again.
+        if (url) viewerData?.invalidate()
         setLoaded(url ? { page, url } : { page, failed: t('This page is too large to show here.') })
       } catch (error) {
         if (!live) return
@@ -212,7 +214,7 @@ function usePageAddress(store: PageStore, id: string, version: number | null, re
       live = false
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key])
+  }, [key, viewerData])
   return loaded
 }
 
@@ -269,7 +271,7 @@ export function LivePageFull({
   const [reads, setReads] = useState(0)
   const [meta, setMeta] = useState<PageMeta | null>(null)
   const [metaFailed, setMetaFailed] = useState(false)
-  const loaded = usePageAddress(store, id, version, reads)
+  const loaded = usePageAddress(store, id, version, reads, data)
   useEffect(() => {
     let live = true
     setMetaFailed(false)

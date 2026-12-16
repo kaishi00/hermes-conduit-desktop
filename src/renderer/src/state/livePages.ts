@@ -231,14 +231,13 @@ const refusalOf = (error: unknown): StorageRefusal => {
 }
 
 /**
- * A page's data as its views share it: read from the host once, changed on the
+ * A page's data as its views share it: read once per drawing, changed on the
  * host first, so what it holds is what the host took. A reply's card and its
  * full screen view hold the same one, so the card shows what was saved full
  * screen; a read waits for the changes still on their way.
  */
 export class PageData {
-  private data: Record<string, unknown> | null = null
-  private reading: Promise<Record<string, unknown>> | null = null
+  private data: Promise<Record<string, unknown>> | null = null
   private changes: Promise<unknown> = Promise.resolve()
 
   constructor(
@@ -246,6 +245,11 @@ export class PageData {
     private readonly profile: string | undefined,
     private readonly http: PageHttp
   ) {}
+
+  /** The next frame reads afresh, still waiting for any saves from the last one. */
+  invalidate(): void {
+    this.data = null
+  }
 
   /** The data, once every change asked before this has landed or failed. */
   async read(): Promise<Record<string, unknown>> {
@@ -273,17 +277,16 @@ export class PageData {
 
   /** Read from the host the first time it's asked for; calls that ask together share the read. */
   private loaded(): Promise<Record<string, unknown>> {
-    if (this.data) return Promise.resolve(this.data)
-    this.reading ??= this.http('GET', pagesPath(this.profile, this.pageId, 'data'))
-      .then(response => {
-        const data = isRow(response) && isRow(response.data) ? { ...response.data } : {}
-        this.data = data
-        return data
-      })
-      .finally(() => {
-        this.reading = null
-      })
-    return this.reading
+    if (this.data) return this.data
+    const read = this.http('GET', pagesPath(this.profile, this.pageId, 'data')).then(response =>
+      isRow(response) && isRow(response.data) ? { ...response.data } : {}
+    )
+    this.data = read
+    // A failed read can be retried. An older frame's late failure can't drop the newer read.
+    void read.catch(() => {
+      if (this.data === read) this.data = null
+    })
+    return read
   }
 }
 
