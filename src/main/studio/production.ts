@@ -232,6 +232,8 @@ const HANDOVER_CHARS = 20_000
 /** The person's words in the Room between nudges to write the Plan down, counted since the agent last wrote a page. */
 export const PLAN_NUDGE_EVERY = 3
 const AUDIO_FILE = /\.(mp3|wav|m4a|aac|ogg|flac)$/i
+/** Why a poke failed when it threw: an Error's message, or what was thrown if it wasn't one. */
+const pokeReason = (e: unknown): string => (e as { message?: string } | null | undefined)?.message || String(e)
 
 export interface ProductionDeps {
   folder: string
@@ -1289,7 +1291,7 @@ export class Production extends EventEmitter {
     if (writer) {
       writer.planSaid = 0
       writer.planWrote = true
-      this.planTurn(writer.id)
+      this.planDeliveredAt(writer.id, this.planTurn(writer.id))
     }
     this.log(`${by === 'you' ? cap(this.person) : by} ${r.created ? 'started' : o.append ? 'added to' : 'changed'} ${r.name}`)
     this.push()
@@ -3128,7 +3130,12 @@ export class Production extends EventEmitter {
       // before the poke: Claude's poke resolves on its first words, which belong under this line
       const shown = roomTalk(a) === 'stream' && (answer !== undefined || ns.some(x => !x.pokes))
       if (shown) this.chatLine(a.id, 'studio', answer !== undefined ? `You answered on ${n.id}` : `Sent ${n.batch ?? n.id}: ${ns.length} change${ns.length > 1 ? 's' : ''}`)
-      const r = await this.deps.reach.poke(a, text)
+      let r: { ok: boolean; why?: string }
+      try {
+        r = await this.deps.reach.poke(a, text)
+      } catch (e) {
+        r = { ok: false, why: pokeReason(e) }
+      }
       ns.forEach(x => (x.pokes = (x.pokes || 0) + 1))
       set(r.ok ? 'sent to the session' : `queued (${r.why}); the agent gets it when it next checks`)
       if (shown && !r.ok) this.chatLine(a.id, 'studio', `Not delivered yet: ${r.why}. ${a.name} gets it when it next checks.`)
@@ -4039,23 +4046,32 @@ export class Production extends EventEmitter {
     try {
       r = await this.deps.reach.poke(a, nudge ? `${words}\n\n${nudge}` : words)
     } catch (e) {
-      r = { ok: false, why: (e as Error).message }
+      r = { ok: false, why: pokeReason(e) }
     }
     if (!r.ok) {
-      // only while nothing came since: later words (or a page the agent wrote) counted on from this one already
+      // only while no delivered send or page write came since: one that did counted on from this one already
       const now = this.s.agents[agentId]
-      if (now && this.planTurns.get(agentId) === turn && (now.planSaid ?? 0) > 0) now.planSaid = (now.planSaid ?? 1) - 1
+      if (now && (this.planDelivered.get(agentId) ?? 0) < turn && (now.planSaid ?? 0) > 0) now.planSaid = (now.planSaid ?? 0) - 1
       this.chatLine(agentId, 'studio', `Not delivered: ${r.why ?? 'the agent didn’t take it'}`)
-    } else this.push()
+    } else {
+      this.planDeliveredAt(a.id, turn)
+      this.push()
+    }
     return r
   }
 
-  /** Each agent's sends and Plan writes, in order, so a failed send gives its count back only while it's the last. */
+  /** Each agent's sends and Plan writes, numbered in order, so a failed send can tell whether anything came after it. */
   private planTurns = new Map<string, number>()
   private planTurn(agentId: string): number {
     const n = (this.planTurns.get(agentId) ?? 0) + 1
     this.planTurns.set(agentId, n)
     return n
+  }
+
+  /** The turn of each agent's latest delivered send or written page: a failed send before it was counted on from. */
+  private planDelivered = new Map<string, number>()
+  private planDeliveredAt(agentId: string, turn: number): void {
+    this.planDelivered.set(agentId, Math.max(this.planDelivered.get(agentId) ?? 0, turn))
   }
 
   /** An agent kept from before Studio noted who wrote the Plan learns whether it did, from the pages' versions by its name. */

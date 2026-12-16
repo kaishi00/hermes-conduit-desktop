@@ -214,6 +214,87 @@ describe('changes are collected and sent together', () => {
     expect(later.at(-1)!.text).toContain('you haven’t written a page of the Plan yet')
   })
 
+  it('gives back both counts when two sends in a row fail, and a non-Error rejection keeps its reason', async () => {
+    const { p, pokes, reach } = production()
+    const a = p.join({ kind: 'codex', sessionId: 'codex-plan06-aaaaaa', name: 'Codex' })
+    const poke = reach.poke
+    const fails: (() => void)[] = []
+    reach.poke = (agent, text) => {
+      pokes.push({ agent: agent.id, text })
+      return new Promise(r => fails.push(() => r({ ok: false, why: 'asleep' })))
+    }
+    const first = p.chatSay(a.id, 'one')
+    const second = p.chatSay(a.id, 'two')
+    fails.shift()!()
+    await first
+    fails.shift()!()
+    await second
+    reach.poke = poke
+    // neither was delivered, so the count starts again at zero: the nudge waits for three more words
+    await p.chatSay(a.id, 'three')
+    expect(pokes.at(-1)!.text).toBe('three')
+    await p.chatSay(a.id, 'four')
+    expect(pokes.at(-1)!.text).toBe('four')
+    await p.chatSay(a.id, 'five')
+    expect(pokes.at(-1)!.text).toContain('has said 3 things')
+    reach.poke = async () => {
+      throw 'asleep'
+    }
+    expect(await p.chatSay(a.id, 'six')).toEqual({ ok: false, why: 'asleep' })
+    expect((p.view('', null).chats?.[a.id] ?? []).at(-1)!.text).toBe('Not delivered: asleep')
+  })
+
+  it('lands a failed send’s give-back on the agent record a same-id join replaced mid-poke', async () => {
+    const { p, pokes, reach } = production()
+    const a = p.join({ kind: 'codex', sessionId: 'codex-plan07-aaaaaa', name: 'Codex' })
+    const poke = reach.poke
+    let fail: () => void = () => {}
+    reach.poke = (agent, text) => {
+      pokes.push({ agent: agent.id, text })
+      return new Promise(r => (fail = () => r({ ok: false, why: 'asleep' })))
+    }
+    const first = p.chatSay(a.id, 'one')
+    // the same session joins again while the poke is out: its record is replaced
+    const fresh = p.join({ kind: 'codex', sessionId: 'codex-plan07-aaaaaa', name: 'Codex' })
+    expect(fresh).not.toBe(a)
+    fail()
+    await first
+    reach.poke = poke
+    await p.chatSay(a.id, 'two')
+    await p.chatSay(a.id, 'three')
+    expect(pokes.at(-1)!.text).toBe('three')
+    await p.chatSay(a.id, 'four')
+    expect(pokes.at(-1)!.text).toContain('has said 3 things')
+  })
+
+  it('carries a gone agent’s planWrote to the same-name agent that rejoins under a new id', async () => {
+    const { p, pokes, gone } = production()
+    const a = p.join({ kind: 'codex', sessionId: 'codex-plan08-aaaaaa', name: 'Codex' })
+    p.writePage('Codex', 'Script', '# Script', { agent: a.id })
+    gone.add(a.id)
+    const b = p.join({ kind: 'codex', sessionId: 'codex-plan08-bbbbbb', name: 'Codex' })
+    expect(b.id).not.toBe(a.id)
+    expect(b.planWrote).toBe(true)
+    for (const w of ['one', 'two', 'three']) await p.chatSay(b.id, w)
+    expect(pokes.at(-1)!.text).toContain('has said 3 things in this conversation since you last wrote a page of the Plan')
+  })
+
+  it('queues a note when deliver’s poke throws instead of leaving the rejection unhandled', async () => {
+    const { p, reach } = production()
+    const a = p.join({ kind: 'claude-code', sessionId: 'studio-claude-throw1', name: 'Claude' })
+    reach.poke = async () => {
+      throw new Error('gone')
+    }
+    await p.addChange({ where: 'stage', t: 1, text: 'Brighter', now: true, to: a.id })
+    const note = p.view('', null).notes[0]
+    expect(note.delivery).toBe('queued (gone); the agent gets it when it next checks')
+    expect(note.pokes).toBe(1)
+    expect((p.view('', null).chats?.[a.id] ?? []).slice(-2).map(l => l.text)).toEqual([
+      'Sent B-1: 1 change',
+      'Not delivered yet: gone. Claude gets it when it next checks.'
+    ])
+  })
+
   it('tells agents to write the Plan down in the turn a thing is settled, in both briefs and studio_page', () => {
     const { p } = production()
     const a = p.join({ kind: 'claude-code', sessionId: 'studio-claude-plan02', name: 'Claude' })
