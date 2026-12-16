@@ -1289,6 +1289,7 @@ export class Production extends EventEmitter {
     if (writer) {
       writer.planSaid = 0
       writer.planWrote = true
+      this.planTurn(writer.id)
     }
     this.log(`${by === 'you' ? cap(this.person) : by} ${r.created ? 'started' : o.append ? 'added to' : 'changed'} ${r.name}`)
     this.push()
@@ -3705,6 +3706,8 @@ export class Production extends EventEmitter {
       }
       // what it already read of the person's decisions isn't told again
       if (!prev && o.decisionsRead) a.decisionsRead = Math.max(a.decisionsRead ?? 0, o.decisionsRead)
+      // and that it wrote on the Plan before, so its nudge doesn't say "yet"
+      if (o.planWrote) a.planWrote = true
       // the Bot Chat notes it's owed still go. Not the ones it was left: a new id is another Hermes (or profile),
       // whose Bot Chat never got them, the moved note above all
       if (o.owed || a.owed) {
@@ -4030,14 +4033,29 @@ export class Production extends EventEmitter {
     // weren't delivered are taken back, so a nudge that went with them comes with the next ones
     const said = (a.planSaid ?? 0) + 1
     a.planSaid = said
+    const turn = this.planTurn(a.id)
     const nudge = this.planNudge(a, said)
-    const r = await this.deps.reach.poke(a, nudge ? `${words}\n\n${nudge}` : words)
+    let r: { ok: boolean; why?: string }
+    try {
+      r = await this.deps.reach.poke(a, nudge ? `${words}\n\n${nudge}` : words)
+    } catch (e) {
+      r = { ok: false, why: (e as Error).message }
+    }
     if (!r.ok) {
-      // a page the agent wrote meanwhile already started the count again
-      if ((a.planSaid ?? 0) > 0) a.planSaid = (a.planSaid ?? 1) - 1
-      this.chatLine(a.id, 'studio', `Not delivered: ${r.why ?? 'the agent didn’t take it'}`)
+      // only while nothing came since: later words (or a page the agent wrote) counted on from this one already
+      const now = this.s.agents[agentId]
+      if (now && this.planTurns.get(agentId) === turn && (now.planSaid ?? 0) > 0) now.planSaid = (now.planSaid ?? 1) - 1
+      this.chatLine(agentId, 'studio', `Not delivered: ${r.why ?? 'the agent didn’t take it'}`)
     } else this.push()
     return r
+  }
+
+  /** Each agent's sends and Plan writes, in order, so a failed send gives its count back only while it's the last. */
+  private planTurns = new Map<string, number>()
+  private planTurn(agentId: string): number {
+    const n = (this.planTurns.get(agentId) ?? 0) + 1
+    this.planTurns.set(agentId, n)
+    return n
   }
 
   /** An agent kept from before Studio noted who wrote the Plan learns whether it did, from the pages' versions by its name. */
@@ -4046,7 +4064,10 @@ export class Production extends EventEmitter {
     if (!unknown.length) return
     try {
       const writers = new Set(this.pages.names().flatMap(n => this.pages.versions(n).map(v => v.by)))
-      for (const a of unknown) a.planWrote = writers.has(a.name)
+      // a name two agents share (Studio's Claude Code sessions are all "Claude") can't say which one wrote
+      const named = new Map<string, number>()
+      for (const a of Object.values(this.s.agents)) named.set(a.name, (named.get(a.name) ?? 0) + 1)
+      for (const a of unknown) a.planWrote = named.get(a.name) === 1 && writers.has(a.name)
     } catch {
       // a Plan folder that can't be read now: the wording says "yet" until the agent writes
     }

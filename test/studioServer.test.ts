@@ -171,6 +171,49 @@ describe('changes are collected and sent together', () => {
     expect(later.at(-1)!.text).toContain('since you last wrote a page of the Plan')
   })
 
+  it('gives a failed send’s count back only while nothing came after it, and a rejected poke is not delivered', async () => {
+    const folder = tmp()
+    const { p, pokes, reach } = production(folder)
+    const a = p.join({ kind: 'claude-code', sessionId: 'plan0004-studio', name: 'Claude' })
+    const poke = reach.poke
+    let fail: () => void = () => {}
+    reach.poke = (agent, text) => {
+      pokes.push({ agent: agent.id, text })
+      return new Promise(r => (fail = () => r({ ok: false, why: 'asleep' })))
+    }
+    const first = p.chatSay(a.id, 'one')
+    reach.poke = poke
+    await p.chatSay(a.id, 'two')
+    await p.chatSay(a.id, 'three')
+    expect(pokes.at(-1)!.text).toContain('has said 3 things')
+    fail()
+    await first
+    // the nudge already went with "three": a late failure of "one" doesn't bring it round again
+    await p.chatSay(a.id, 'four')
+    expect(pokes.at(-1)!.text).toBe('four')
+    reach.poke = async () => {
+      throw new Error('gone')
+    }
+    expect(await p.chatSay(a.id, 'five')).toEqual({ ok: false, why: 'gone' })
+    expect((p.view('', null).chats?.[a.id] ?? []).at(-1)!.text).toBe('Not delivered: gone')
+    reach.poke = poke
+    await p.chatSay(a.id, 'six')
+    expect(pokes.at(-1)!.text).toBe('six')
+    // two agents of one name, saved before agents kept planWrote: neither is taken for the one that wrote
+    const b = p.join({ kind: 'claude-code', sessionId: 'plan0005-studio', name: 'Claude' })
+    p.writePage('Claude', 'Script', '# Script', { agent: b.id })
+    p.close()
+    const saved = JSON.parse(readFileSync(join(folder, '.conduit-studio', 'state.json'), 'utf8'))
+    for (const x of Object.values(saved.agents) as { planWrote?: boolean; planSaid?: number }[]) {
+      delete x.planWrote
+      x.planSaid = 2
+    }
+    writeFileSync(join(folder, '.conduit-studio', 'state.json'), JSON.stringify(saved))
+    const { p: q, pokes: later } = production(folder)
+    await q.chatSay(a.id, 'seven')
+    expect(later.at(-1)!.text).toContain('you haven’t written a page of the Plan yet')
+  })
+
   it('tells agents to write the Plan down in the turn a thing is settled, in both briefs and studio_page', () => {
     const { p } = production()
     const a = p.join({ kind: 'claude-code', sessionId: 'studio-claude-plan02', name: 'Claude' })
