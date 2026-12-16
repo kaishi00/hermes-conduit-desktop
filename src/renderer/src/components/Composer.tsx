@@ -1214,8 +1214,10 @@ export function Composer({
     if (!recorder.recording || !canAttach) return
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (!sendsVoice(event, onMac())) return
-      // Not from another section while this one is kept away (KeptPane): ⌘⇧R ends it there, as Dictate.
-      if (wrap.current?.closest('[inert]')) return
+      // A kept chat can be inert or hidden by CSS while Code uses the same Workbench.
+      // Leave the key to the visible pane rather than sending its hidden recording.
+      const el = wrap.current
+      if (!el?.isConnected || el.closest('[hidden], [inert]') || (typeof el.checkVisibility === 'function' && !el.checkVisibility())) return
       event.preventDefault()
       voiceKey.current()
     }

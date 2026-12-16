@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -93,5 +95,31 @@ describe('⌘Enter while recording', () => {
     })
     await settle()
     expect(stop).not.toHaveBeenCalled()
+  })
+  it('does not intercept the shortcut when the composer is hidden, and resumes when it returns', async () => {
+    const host = await draw()
+    const wrap = host.querySelector('.composer-wrap') as HTMLElement
+    expect(wrap).toBeTruthy()
+    let visible = false
+    Object.defineProperty(wrap, 'checkVisibility', { value: () => visible })
+    const hidden = ctrlEnter()
+    act(() => { window.dispatchEvent(hidden) })
+    await settle()
+    expect(stop).not.toHaveBeenCalled()
+    expect(hidden.defaultPrevented).toBe(false)
+
+    visible = true
+    const shown = ctrlEnter()
+    act(() => { window.dispatchEvent(shown) })
+    await settle()
+    expect(stop).toHaveBeenCalledTimes(1)
+    expect(shown.defaultPrevented).toBe(true)
+  })
+
+  it('makes only the hidden chat inert when Code reuses the mounted Workbench', () => {
+    const app = readFileSync(resolve(__dirname, '../src/renderer/src/App.tsx'), 'utf8')
+    expect(app).toContain("away={section !== 'chats' && !codeRoot}")
+    expect(app).toContain('<main className="chat" ref={chatPane} inert={!!codeRoot || !!dockedChat}')
+    expect(app).toContain('const workspaceRoot = codeRoot || (benchShown ? benchRoot : null)')
   })
 })
