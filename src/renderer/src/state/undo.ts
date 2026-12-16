@@ -31,8 +31,10 @@ export function undoCount(arg: string): number | null {
  * The message `/undo N` gives back to the composer: the Nth message of yours from
  * the end, counting as the chat draws them (a steer is part of its turn, a message
  * still on its way is not sent yet), with its durable row id when the chat holds
- * one (the rewind's target). Null when the chat holds fewer: the command then stays
- * Hermes' own.
+ * one (the rewind's target). Null when the chat holds fewer: an older gateway then
+ * leaves the command to Hermes' own `/undo`, while the session authority counts
+ * beyond the drawn page in its snapshot and answers "Nothing to undo." when the
+ * snapshot holds fewer too.
  */
 export function undoTarget(items: readonly TranscriptItem[], turns: number): { text: string; rowId?: number } | null {
   let seen = 0
@@ -85,16 +87,14 @@ export interface RewindTurn {
   text: string | null
 }
 
-/** A rewind receipt's text content: a string, or the text parts of a structured content list. */
-function contentText(content: unknown): string | null {
-  if (typeof content === 'string') return content
-  if (!Array.isArray(content)) return null
-  const parts = content.flatMap(part => {
-    if (!part || typeof part !== 'object') return []
-    const text = (part as { text?: unknown }).text
-    return typeof text === 'string' ? [text] : []
-  })
-  return parts.length ? parts.join('') : null
+/** A rewind receipt's words: read as the transcript reads the row (scaffolding and summary carrier
+ *  dropped, `typed_ask` preferred, stored markers cleaned), so neither prefill nor `/retry` sends
+ *  Hermes' stored text. */
+function receiptWords(targetMessage: unknown): string | null {
+  if (!targetMessage || typeof targetMessage !== 'object') return null
+  const row = targetMessage as Record<string, unknown>
+  if (typeof row.text === 'string' || row.content !== undefined) return userWords(row as HistoryRow) || null
+  return null
 }
 
 /**
@@ -135,6 +135,9 @@ export function rewindTarget(turns: readonly RewindTurn[], count: number): Rewin
  * lists can filter differently, so an ordinal drawn from the transcript must never pick
  * another turn), null refuses when the drawn message has no row a rewind can name, and
  * undefined counts `turns` in the snapshot itself (a typed `/undo N` past the drawn page).
+ *
+ * A `retry` takes a turn back only to send its words again, so a target with no words
+ * (a picture alone) is refused before the mutation, as the phone refuses it.
  */
 export async function rewindChat(
   rpc: Rpc,
@@ -144,7 +147,8 @@ export async function rewindChat(
   turns: number,
   message: string,
   targetRowId?: number | null,
-  resume?: Resume
+  resume?: Resume,
+  retry = false
 ): Promise<UndoAnswer> {
   const params: Record<string, unknown> = { session_id: sessionId, cols: 96, source: 'desktop' }
   if (profile) params.profile = profile
@@ -157,6 +161,7 @@ export async function rewindChat(
         ? (held.find(turn => turn.rowId === targetRowId) ?? null)
         : null
   if (!target) return { message: '', removed: 0 }
+  if (retry && !(message || target.text || '').trim()) return { message: '', removed: 0 }
   const answer = (await authorityMutation<{ rewound_count?: unknown; status?: unknown; target_message?: unknown }>(
     rpc,
     http,
@@ -173,8 +178,6 @@ export async function rewindChat(
         ? 0
         : 1
   if (count <= 0) return { message: '', removed: 0 }
-  const carried = answer.target_message && typeof answer.target_message === 'object'
-    ? contentText((answer.target_message as { content?: unknown }).content)
-    : null
+  const carried = receiptWords(answer.target_message)
   return { message: message || carried || target.text || '', removed: count }
 }

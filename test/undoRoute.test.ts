@@ -354,6 +354,34 @@ describe('the rewind target comes from the message the transcript names (issue 1
     expect(mutations[0]).toMatchObject({ operation: 'rewind', payload: { target_message_id: 3 } })
     expect(outcome).toEqual({ kind: 'prefill', text: 'two', created: null })
   })
+
+  it('refuses /retry without a drawn turn when the snapshot’s last turn has no words', async () => {
+    resumes.a = [{ role: 'assistant', row_id: 1, content: 'hello' }]
+    const mutations = authority()
+    const hook = mountAuthority({ storedId: 'a' })
+    await settle()
+    resumes.a = [{ role: 'user', row_id: 4, content: '@image:/tmp/pic.png' }]
+    let outcome: unknown
+    await act(async () => {
+      outcome = await hook.result().command('/retry', [])
+    })
+    expect(mutations).toHaveLength(0)
+    expect(outcome).toEqual({ kind: 'done', created: null })
+    const note = hook.result().transcript.items.findLast(item => item.kind === 'output')
+    expect(note && 'text' in note ? note.text : null).toBe('Nothing to retry.')
+  })
+
+  it('reads the receipt’s target words as the transcript reads the row', async () => {
+    const http = async <T,>(): Promise<T> => ({ runtime_revision: 1, runtime_generation: 1 }) as T
+    const rpc = async <T,>(method: string): Promise<T> => {
+      if (method === 'session.resume') return { messages: [{ role: 'user', row_id: 4, content: 'from snapshot' }] } as T
+      return {
+        rewound_count: 2,
+        target_message: { content: 'shown\n[END OF PRIOR CONTEXT \u2014 COMPACTION SUMMARY BELOW]\nsummarized away' }
+      } as T
+    }
+    expect(await rewindChat(rpc, http, 'a', undefined, 1, '')).toEqual({ message: 'shown', removed: 2 })
+  })
 })
 
 describe('/undo through the session authority (issue 1619)', () => {
