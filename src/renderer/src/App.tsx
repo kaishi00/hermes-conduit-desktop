@@ -103,6 +103,7 @@ import { liveDoing, stepTitle } from './state/liveDoing'
 import { FloatingPet } from './components/FloatingPet'
 import { $petsOut, $petsShown, dockPet, forgetPets, takeDropPoint, useStore as usePetStore } from './state/pets'
 import { petsOutList, petsOutOn } from './state/petsOutList'
+import { usePetsOutWhileShellGone } from './state/petsOutShell'
 import { usePetSaid } from './state/petSaid'
 import { petOutKey } from '@shared/petWindows'
 import { lastReplyOf } from './state/transcriptReads'
@@ -457,6 +458,9 @@ export function App() {
     !(repairing && status.phase !== 'open') &&
     !(status.phase === 'signed-out' && status.choosing && status.hosts?.length) &&
     !(signedOut || status.phase === 'failed')
+  // Signed out, locked or failed, the shell goes and its pets' windows with it; a dashboard switch remounts the
+  // keyed Shell but keeps the windows, which follow the new dashboard through the host in their state.
+  usePetsOutWhileShellGone(inShell)
   const switchTo = async (url: string) => {
     if (!(await switchEndingCall(hostName(url)))) return
     setRepairing(null)
@@ -3139,8 +3143,6 @@ function Shell({
     petsSent.current = key
     window.conduit.setPetsOut?.(list)
   }, [petsOutNow, connected, roster.bots, petsShown, petsOut.length])
-  // Signed out or locked, the shell goes, and its pets' windows with it.
-  useEffect(() => () => window.conduit.setPetsOut?.([]), [])
   useEffect(
     () =>
       window.conduit.onPetAction?.(action => {

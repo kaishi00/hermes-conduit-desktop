@@ -156,6 +156,22 @@ describe('a popped-out pet’s main-process window', () => {
     expect(window.titles).toEqual(['Hermes A’s pet', 'Hermes B’s pet'])
     expect(window.webContents.sent.at(-1)).toEqual({ channel: IPC.petWindowState, args: [second] })
   })
+
+  it('hides a petless window for a host switch and anchors the next pet where it stood, not at its saved place', () => {
+    const petWindows = make()
+    const pet = { profile: 'default', botTitle: 'Hermes A', host, activity: {}, needs: 0 }
+    petWindows.set([pet])
+    const window = electron.windows[0]!
+    petWindows.size(window.webContents as never, { width: 80, height: 90 })
+    expect(window.showInactive).toHaveBeenCalledTimes(1)
+    // The window stands where its pet was dropped; the new dashboard's pet is measured wider (a bubble).
+    window.bounds = { x: 300, y: 500, width: 80, height: 90 }
+    petWindows.size(window.webContents as never, null)
+    expect(window.hide).toHaveBeenCalledTimes(1)
+    petWindows.size(window.webContents as never, { width: 120, height: 90 })
+    expect(window.showInactive).toHaveBeenCalledTimes(2)
+    expect(window.setBounds).toHaveBeenLastCalledWith({ x: 280, y: 500, width: 120, height: 90 })
+  })
 })
 
 describe('what each popped-out pet hears', () => {

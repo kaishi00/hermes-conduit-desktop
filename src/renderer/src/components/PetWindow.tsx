@@ -45,7 +45,8 @@ export function PetWindow({ profile }: { profile: string }) {
   const press = useRef<{ x: number; y: number; moved: boolean } | null>(null)
   const clickTimer = useRef<number | undefined>(undefined)
   const activity = pet?.activity ?? {}
-  const beat = useTurnBeat(activity, profile.toLowerCase())
+  // Another dashboard shown is another Hermes, so a beat from the old bot's turn does not carry over.
+  const beat = useTurnBeat(activity, `${profile.toLowerCase()}\n${pet?.host ?? ''}`)
 
   useEffect(() => {
     const off = window.conduit.onPetWindowState?.(setPet)

@@ -35,8 +35,10 @@ interface Shown {
   state: PetOut
   /** A drag under way: where the window and the pointer were when it started. */
   drag?: { from: Rect; pointer: { x: number; y: number } }
-  /** The page has said how big its pet is, so the window shows. */
+  /** The page has said how big its pet is, so the window shows (kept when a host switch hides it for a moment). */
   sized: boolean
+  /** The window is up; hidden while its bot has no pet to show after a host switch, shown again with the next size. */
+  visible: boolean
   /** Where it was dropped, for its first bounds. */
   at?: { x: number; y: number }
 }
@@ -104,8 +106,10 @@ export class PetWindows {
     if (!shown) return
     const window = shown.window
     if (!size) {
+      // No pet to show for now (a host switch cleared it): hide, but keep the bounds state, so the new dashboard's
+      // pet anchors where the pet stood instead of jumping back to its saved place.
       window.hide()
-      shown.sized = false
+      shown.visible = false
       return
     }
     const wanted = { width: Math.min(MOST.width, Math.max(24, size.width)), height: Math.min(MOST.height, Math.max(24, size.height)) }
@@ -113,8 +117,9 @@ export class PetWindows {
     const area = screen.getDisplayMatching(was).workArea
     const next = shown.sized ? anchoredBounds(was, wanted, area) : this.firstBounds(shown, wanted, was, area)
     if (next.x !== was.x || next.y !== was.y || next.width !== was.width || next.height !== was.height) window.setBounds(next)
-    if (!shown.sized) {
-      shown.sized = true
+    shown.sized = true
+    if (!shown.visible) {
+      shown.visible = true
       window.showInactive()
     }
   }
@@ -230,7 +235,7 @@ export class PetWindows {
       if (shown?.window !== window) return
       this.shown.delete(key)
     })
-    this.shown.set(key, { window, state: pet, sized: false, at: pet.at })
+    this.shown.set(key, { window, state: pet, sized: false, visible: false, at: pet.at })
     this.deps.load(window, petWindowHash(pet.profile))
   }
 
