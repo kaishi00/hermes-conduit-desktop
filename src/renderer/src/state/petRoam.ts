@@ -83,6 +83,12 @@ export const withinHop = (a: Ledge, b: Ledge, reach: number) => Math.min(a.right
 /** Whether the pet at `x` stands on `ledge` (not off its end, in a stretch something solid covers). */
 export const standsOn = (ledge: Ledge, x: number) => !ledge.covered && x >= ledge.left - 2 && x <= ledge.right + 2
 
+/**
+ * Whether a pet at `x` on a floor something covers end to end stays put there: only inside that floor's span (out of
+ * its room, over a side panel, it walks back in).
+ */
+export const restsOnCovered = (ledge: Ledge, x: number) => !!ledge.covered && x >= ledge.left - 2 && x <= ledge.right + 2
+
 /** The surface a pet at `x`, `y` stands on right now, or null (in the air, behind something, off its end). */
 export function standingOn(ledges: readonly Ledge[], x: number, y: number, petHeight: number): Ledge | null {
   const under = resolveLedge(ledges, x, y, petHeight)

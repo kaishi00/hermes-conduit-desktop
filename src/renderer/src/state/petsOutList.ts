@@ -4,6 +4,8 @@ import { petOutKey } from '../../../shared/petWindows'
 interface Inputs {
   /** The bots whose pets are popped out ($petsOut). */
   out: readonly string[]
+  /** The dashboard on screen (its URL), so a pet's window forgets its pets when another one is shown. */
+  host: string
   /** The bots of the dashboard on screen, for their names. */
   bots: readonly { name: string; title: string }[]
   /** Every bot answering in some chat, with the step it's on (useAnsweringBots). */
@@ -29,7 +31,7 @@ export function petsOutOn(out: readonly string[], bots: readonly { name?: string
  * chat on screen's live, any other chat's from the plugin), whether it failed (the chat on screen's turn alone), and
  * how much of its waits on you. A bot no longer on the dashboard has no pet out.
  */
-export function petsOutList({ out, bots, answering, waiting, shown, said }: Inputs): PetOut[] {
+export function petsOutList({ out, host, bots, answering, waiting, shown, said }: Inputs): PetOut[] {
   const same = (a: string | undefined, b: string) => petOutKey(a || 'default') === petOutKey(b)
   return out.flatMap(profile => {
     const bot = bots.find(b => same(b.name, profile))
@@ -43,6 +45,7 @@ export function petsOutList({ out, bots, answering, waiting, shown, said }: Inpu
     return [{
       profile: bot.name,
       botTitle: bot.title,
+      host,
       activity: { running, doing, needsYou: needs > 0 || (onScreen && shown.requests > 0), failed: onScreen && shown.failed },
       needs: Math.max(needs, onScreen ? shown.requests : 0),
       ...(line ? { said: line } : {})

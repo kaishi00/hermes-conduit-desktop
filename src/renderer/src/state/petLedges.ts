@@ -8,8 +8,39 @@ import { TOP_BAND } from './pets'
 
 /** The app's own furniture a pet climbs onto. */
 const PERCHES = ['.composer']
-/** The chat's: only where the chat shows them (inside its scrolled box, not under its top bar or past its foot). */
-const CHAT_PERCHES = ['.bubble', '.step-run', '.card', '.review-card', '.ask', '.quoted-card', '.cron-report']
+/**
+ * Pages drawn in a web view (another dashboard's chat docked here, a docked room or Pulse): their composer is out of
+ * reach, so the whole page only blocks, and a pet on the floor in front of it stays put rather than walk across it.
+ */
+const WALLS = '.docked-chat, .docked-pulse'
+
+/**
+ * The chat's: only where the chat shows them (inside its scrolled box, not under its top bar or past its foot). Every
+ * box the chat draws counts: bubbles, step rows, asks, cron reports, notices (Conduit's and Hermes'), command output,
+ * teammate notes, boards, page previews and
+ * its cards (work, delegation, call, brief, file, review and quoted cards); only the outermost box of a nest stands for
+ * it, so the pet never stands inside a card. (Call screens, room invites and room approval asks are drawn outside it.)
+ */
+const CHAT_PERCHES = [
+  '.bubble',
+  '.step-run',
+  '.ask',
+  '.cron-report',
+  '.notice',
+  '.hermes-notice',
+  '.command-output',
+  '.teammate-note',
+  '.card',
+  '.work-link-card',
+  '.delegation-card',
+  '.call-card',
+  '.brief-card',
+  '.file-card',
+  '.review-card',
+  '.quoted-card',
+  '.shown-card',
+  '.page-preview'
+].join(',')
 /** The most surfaces read at once, nearest the floor first. */
 const MOST = 40
 
@@ -29,7 +60,7 @@ export interface Rect {
  * flush with the floor or another surface already listed at the same height and span.
  */
 export function ledgesFrom(
-  perches: readonly { rect: Rect; clip?: Rect }[],
+  perches: readonly { rect: Rect; clip?: Rect; solidOnly?: boolean }[],
   view: { width: number; height: number; left?: number },
   pet: { width: number; height: number }
 ): Ledge[] {
@@ -37,12 +68,18 @@ export function ledgesFrom(
   const floorY = view.height - STROLL_EDGE - FEET_DROP_PX
   const maxX = Math.max(minX, (view.left ?? 0) + view.width - pet.width - STROLL_EDGE)
   const ledges: Ledge[] = [{ y: floorY, left: minX, right: maxX }]
-  // What shows, so what blocks: a pet doesn't stand behind the composer or a bubble, it stands on top.
+  // Whether each surface is the chat's (else the floor's or the composer's).
+  const inChat: boolean[] = [false]
+  // What shows, so what blocks: a pet doesn't stand behind the composer or a bubble, it stands on top. The chat's
+  // boxes block only the chat's surfaces: one hanging just over the composer (a tall step run scrolled half out of
+  // sight) mustn't take the composer's top away, or the pet would be left on the floor in front of it.
   const solid: Rect[] = []
-  for (const { rect, clip } of perches) {
+  const chatSolid: Rect[] = []
+  for (const { rect, clip, solidOnly } of perches) {
     if (rect.width < 1 || rect.height < 1) continue
     if (clip && (rect.bottom < clip.top + 4 || rect.top > clip.bottom - 4)) continue
-    solid.push(rect)
+    ;(clip ? chatSolid : solid).push(rect)
+    if (solidOnly) continue
     const y = Math.round(rect.top)
     // Under the title bar's band, with no room above for the pet, or about on the floor.
     if (y - pet.height + FEET_DROP_PX < TOP_BAND || y > floorY - 12) continue
@@ -54,8 +91,9 @@ export function ledgesFrom(
     if (right <= left + 2) continue
     if (ledges.some(l => Math.abs(l.y - y) <= 2 && Math.abs(l.left - left) <= 2 && Math.abs(l.right - right) <= 2)) continue
     ledges.push({ y, left, right })
+    inChat.push(!!clip)
   }
-  const carved = ledges.map(l => carve(l, solid, pet))
+  const carved = ledges.map((l, i) => carve(l, inChat[i] ? [...solid, ...chatSolid] : solid, pet))
   // A floor wholly covered stays, marked, as something to fall to: a pet on it climbs out on top.
   const floor = carved[0]!.length ? carved[0]! : [{ ...ledges[0]!, covered: true }]
   const rest = carved.slice(1).flat()
@@ -92,13 +130,19 @@ export function carve(ledge: Ledge, solid: readonly Rect[], pet: { width: number
 /** Whether an element shows: not in a pane kept mounted behind another section (inert, hidden content). */
 const shows = (el: Element) => !el.closest('[inert]') && (typeof el.checkVisibility !== 'function' || el.checkVisibility())
 
+/** Whether `el` is the outermost chat box at its place: no box it sits inside, short of the transcript itself. */
+export function outermost(el: Element, transcript: Element): boolean {
+  const outer = el.parentElement?.closest(CHAT_PERCHES)
+  return !outer || outer === transcript || !transcript.contains(outer)
+}
+
 const box = (el: Element): Rect => {
   const r = el.getBoundingClientRect()
   return { top: r.top, left: r.left, right: r.right, bottom: r.bottom, width: r.width, height: r.height }
 }
 
-/** The chat columns a pet can roam (a room's too). */
-const ROOMS = 'main.chat'
+/** The columns a pet can roam: a chat (a room's too), or a docked page, where it can only stand still (it's all wall). */
+const ROOMS = 'main.chat, main.docked-chat, main.docked-pulse'
 
 /**
  * The pet's room: of the chat columns showing, the one under the pet at `x` (or nearest it), down to the window's
@@ -122,13 +166,14 @@ export function roomFor(columns: readonly Rect[], x: number, pet: { width: numbe
 
 /** The surfaces on this page now, for a pet `pet` big standing at `x`. */
 export function snapshotLedges(pet: { width: number; height: number }, x: number): Ledge[] {
-  const perches: { rect: Rect; clip?: Rect }[] = []
+  const perches: { rect: Rect; clip?: Rect; solidOnly?: boolean }[] = []
   for (const selector of PERCHES) for (const el of document.querySelectorAll(selector)) if (shows(el)) perches.push({ rect: box(el) })
+  for (const el of document.querySelectorAll(WALLS)) if (shows(el)) perches.push({ rect: box(el), solidOnly: true })
   for (const transcript of document.querySelectorAll('.transcript')) {
     if (!shows(transcript)) continue
     const clip = box(transcript)
     if (clip.width < 1 || clip.height < 1) continue
-    for (const el of transcript.querySelectorAll(CHAT_PERCHES.join(','))) perches.push({ rect: box(el), clip })
+    for (const el of transcript.querySelectorAll(CHAT_PERCHES)) if (outermost(el, transcript)) perches.push({ rect: box(el), clip })
   }
   const columns = [...document.querySelectorAll(ROOMS)].filter(shows).map(box)
   return ledgesFrom(perches, roomFor(columns, x, pet, { width: window.innerWidth, height: window.innerHeight }), pet)

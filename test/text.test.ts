@@ -266,5 +266,26 @@ describe('clips Hermes 1.0.4 sent natively', () => {
     // Cut off inside a hint: never the markup, the chat's name instead (or a whole clip before it).
     expect(previewText('[Audio attached at: /root/.hermes/cache/images/clip_s')).toBe('')
     expect(previewText('[Audio attached at: /c/a.mp3 | 1s] [Video attached at: /c/clip_w')).toBe('a.mp3')
+    // Cut off inside a frame marker, a clip line's head or Hermes' caption: no fragment of it survives.
+    expect(previewText('[Video frames from /c/w.mov | 2 frames] [image] [image] Here')).toBe('Here')
+    expect(previewText('[Video frames from /c/w.mov | 2 frames] [screenshot det')).toBe('')
+    expect(previewText('[Video frames from /c/w.mov | 2 frames] [screenshot detail=high] [image')).toBe('')
+    expect(previewText('[Audio att')).toBe('')
+    expect(previewText('[The user att')).toBe('')
+    expect(previewText('[Video frames fr')).toBe('')
+    expect(previewText("[Audio attached at: /c/a.mp3 | 1s] What's in this a")).toBe('a.mp3')
+    expect(
+      previewText(
+        "[The user sent an audio file attachment: 'memo.m4a'. It is saved at: /tmp/memo.m4a. Its content is not inlined here. Ask for it.] What's in this"
+      )
+    ).toBe('memo.m4a')
+  })
+
+  it('lifts the inbound clip note on its own line, as stored rows carry it', () => {
+    const raw = [
+      "What's in this attachment?",
+      "[The user sent an audio file attachment: 'memo.m4a'. It is saved at: /tmp/memo.m4a. Its content is not inlined here. Ask for it.]"
+    ].join('\n')
+    expect(cleanUserText(raw)).toEqual({ text: '', attachments: [{ kind: 'file', value: '/tmp/memo.m4a' }] })
   })
 })

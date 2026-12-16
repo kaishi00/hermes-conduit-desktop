@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
 import type { PetOut } from '@shared/petWindows'
-import { DEFAULT_FRAME_H, DEFAULT_FRAME_W, DEFAULT_PET_SCALE, $petBubble, $petSize, petStateFor, usePet, usePetRead, useStore } from '../state/pets'
+import { DEFAULT_FRAME_H, DEFAULT_FRAME_W, DEFAULT_PET_SCALE, $petBubble, $petSize, forgetPets, petStateFor, usePet, usePetRead, useStore } from '../state/pets'
 import { PetSprite } from './PetSprite'
 import { useTurnBeat } from './FloatingPet'
 
@@ -9,6 +9,21 @@ import { useTurnBeat } from './FloatingPet'
 const DRAG_SLOP = 4
 /** How long a click waits to see whether it's the first of a double click. */
 const DOUBLE_CLICK_MS = 260
+
+/**
+ * The dashboard a pet window was last told is shown. When the main window says another one is shown, this page's
+ * pets are the new Hermes' bots', so the shown host's pets are forgotten and read again at once, as App.tsx does on
+ * a dashboard switch; the window's page itself never reloads, so this is its only news of the switch.
+ */
+export function usePetWindowHost(host: string | undefined): void {
+  const seen = useRef<string | undefined>(undefined)
+  useEffect(() => {
+    if (!host) return
+    const last = seen.current
+    seen.current = host
+    if (last !== undefined && last !== host) forgetPets('')
+  }, [host])
+}
 
 /**
  * A bot's pet popped out of the main window (pets stage 2): alone in a small
@@ -21,6 +36,7 @@ const DOUBLE_CLICK_MS = 260
  */
 export function PetWindow({ profile }: { profile: string }) {
   const [pet, setPet] = useState<PetOut | null>(null)
+  usePetWindowHost(pet?.host)
   const info = usePet(profile)
   const read = usePetRead(profile)
   const size = useStore($petSize)
@@ -29,7 +45,8 @@ export function PetWindow({ profile }: { profile: string }) {
   const press = useRef<{ x: number; y: number; moved: boolean } | null>(null)
   const clickTimer = useRef<number | undefined>(undefined)
   const activity = pet?.activity ?? {}
-  const beat = useTurnBeat(activity, profile.toLowerCase())
+  // Another dashboard shown is another Hermes, so a beat from the old bot's turn does not carry over.
+  const beat = useTurnBeat(activity, `${profile.toLowerCase()}\n${pet?.host ?? ''}`)
 
   useEffect(() => {
     const off = window.conduit.onPetWindowState?.(setPet)

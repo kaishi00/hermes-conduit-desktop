@@ -1698,6 +1698,68 @@ describe('the shelf', () => {
     expect(p.shelfItems()).toHaveLength(2)
   })
 
+  it('says where the Cut lags behind what was approved, to agents in notes, the plan and the Room', async () => {
+    const { p, pokes, reach } = production()
+    const src = tmp()
+    for (const [f, b] of [['one.mp4', 'one'], ['two.mp4', 'two'], ['song.mp3', 'la'], ['ref.png', 'look']]) writeFileSync(join(src, f), b)
+    const a = p.join({ kind: 'codex', sessionId: 'codex-steps01-aaaaaa', name: 'Codex' })
+    const v1 = p.publish('Codex', join(src, 'one.mp4'), { title: 'Opening', slot: 'Opening', agent: a.id })
+    expect(p.outOfStep()).toEqual([])
+    p.approveAsset(v1.id)
+    // approved work and no Cut at all says so, whatever the work is
+    p.setBoardFrom([{ id: 'b1', title: 'Door opens' }, { id: 'b2', title: 'She looks up' }], 'Codex')
+    expect(p.outOfStep()).toEqual(['There\'s no Cut yet: the plan has no shots, though Eric approved 1 shelf asset (“Opening”) and the shot list has 2 shots. Make the Cut from them.'])
+    expect(p.facts().join('\n')).not.toContain('Nothing is made yet')
+    p.setPlanFrom({ scenes: [{ id: 's1', asset: 'Opening', version: 1 }] }, { files: true, by: 'Codex' })
+    expect(p.outOfStep()).toEqual([])
+    // a newer take the person approves doesn't reach the Cut by itself
+    const v2 = p.publish('Codex', join(src, 'two.mp4'), { title: 'Opening', slot: 'Opening', agent: a.id })
+    p.approveAsset(v2.id)
+    // approved music nothing plays; a still that's only a reference never counts
+    p.approveAsset(p.publish('Codex', join(src, 'song.mp3'), { title: 'Song', slot: 'Song', agent: a.id }).id)
+    p.approveAsset(p.publish('Codex', join(src, 'ref.png'), { title: 'Look', slot: 'Look', agent: a.id }).id)
+    const lag = p.outOfStep()
+    expect(lag).toEqual(['Shot s1 plays version 1 of “Opening”; Eric approved version 2.', 'Approved and not in the Cut: “Song”.'])
+    expect(p.facts()).toEqual(expect.arrayContaining(lag))
+    expect(p.view('', null).outOfStep).toEqual(lag)
+    expect((p.openNotes(a.id) as { out_of_step?: { lines: string[] } }).out_of_step?.lines).toEqual(lag)
+    // the Room says it once, and again only when it changes
+    await p.chatSay(a.id, 'hi')
+    expect(pokes.at(-1)!.text).toContain('[Studio: the Cut is behind what Eric approved. Shot s1 plays version 1')
+    await p.chatSay(a.id, 'and?')
+    expect(pokes.at(-1)!.text).toBe('and?')
+    p.setPlanFrom({ scenes: [{ id: 's1', asset: 'Opening', version: 2 }], music: 'Song' }, { files: true, by: 'Codex' })
+    expect(p.outOfStep()).toEqual([])
+    // a clip layered over a shot plays too, and lags like a shot when a newer take is approved
+    writeFileSync(join(src, 'glow.mp4'), 'glow')
+    writeFileSync(join(src, 'glow2.mp4'), 'glow2')
+    p.approveAsset(p.publish('Codex', join(src, 'glow.mp4'), { title: 'Glow', slot: 'Glow', agent: a.id }).id)
+    expect(p.outOfStep()).toEqual(['Approved and not in the Cut: “Glow”.'])
+    p.setPlanFrom({ scenes: [{ id: 's1', asset: 'Opening', version: 2, ops: [{ op: 'layer', asset: 'Glow', version: 1 }] }], music: 'Song' }, { files: true, by: 'Codex' })
+    expect(p.outOfStep()).toEqual([])
+    p.approveAsset(p.publish('Codex', join(src, 'glow2.mp4'), { title: 'Glow', slot: 'Glow', agent: a.id }).id)
+    expect(p.outOfStep()).toEqual(['The layer on shot s1 plays version 1 of “Glow”; Eric approved version 2.'])
+    p.setPlanFrom({ scenes: [{ id: 's1', asset: 'Opening', version: 2, ops: [{ op: 'layer', asset: 'Glow', version: 2 }] }], music: 'Song' }, { files: true, by: 'Codex' })
+    expect(p.outOfStep()).toEqual([])
+    await p.chatSay(a.id, 'good')
+    expect(pokes.at(-1)!.text).toContain('[Studio: Eric has said 3 things')
+    expect(pokes.at(-1)!.text).not.toContain('the Cut is behind')
+    // a send that fails just after the lag cleared gives the old one back, so its return isn't told twice
+    const layered = (version: number) =>
+      p.setPlanFrom({ scenes: [{ id: 's1', asset: 'Opening', version: 2, ops: [{ op: 'layer', asset: 'Glow', version }] }], music: 'Song' }, { files: true, by: 'Codex' })
+    layered(1)
+    await p.chatSay(a.id, 'the glow?')
+    expect(pokes.at(-1)!.text).toContain('the Cut is behind')
+    layered(2)
+    const poke = reach.poke
+    reach.poke = async () => ({ ok: false, why: 'asleep' })
+    await p.chatSay(a.id, 'lost')
+    reach.poke = poke
+    layered(1)
+    await p.chatSay(a.id, 'still?')
+    expect(pokes.at(-1)!.text).not.toContain('the Cut is behind')
+  })
+
   it('keeps what an agent says was approved in its chat apart until the person confirms it', () => {
     const { p } = production()
     const src = tmp()
@@ -2037,6 +2099,16 @@ describe('the MCP server', () => {
     expect(r.error).toBe(true)
     expect(r.text).toContain('plain words in this conversation')
     expect(p.view('', null).notes).toHaveLength(0)
+  })
+
+  it('answers studio_plan with what the Cut lacks of what was approved', async () => {
+    writeFileSync(join(cwd, 'song.wav'), 'song')
+    const pub = await call('studio_publish', { path: 'song.wav', title: 'Song', slot: 'Song' })
+    p.approveAsset(pub.json.id)
+    expect((await call('studio_plan')).json.out_of_step).toEqual(['There\'s no Cut yet: the plan has no shots, though Eric approved 1 shelf asset (“Song”). Make the Cut from them.'])
+    writeFileSync(join(cwd, 'a.mp4'), 'clip')
+    expect((await call('studio_plan', { scenes: [{ id: 'a', file: 'a.mp4' }] })).json.out_of_step).toEqual(['Approved and not in the Cut: “Song”.'])
+    expect((await call('studio_plan', { music: 'Song' })).json).not.toHaveProperty('out_of_step')
   })
 
   it('reads and changes the Cut\'s plan with studio_plan: files in the folder, code scenes and shelf music', async () => {

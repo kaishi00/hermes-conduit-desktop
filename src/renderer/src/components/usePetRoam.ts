@@ -8,6 +8,7 @@ import {
   hopMs,
   hopPoint,
   resolveLedge,
+  restsOnCovered,
   standingOn,
   standsOn,
   stillThere,
@@ -82,14 +83,24 @@ export function usePetRoam({
     // Walking back into its room from over a side panel: off every surface until it's in, so the support check lets it walk.
     let rescuing = false
     const ledges = () => snapshotLedges({ width, height }, cur.x)
-    const show = (pose: Roam['pose']) => setRoam({ x: Math.round(cur.x), y: Math.round(cur.y), dir, pose })
+    const show = (pose: Roam['pose']) => {
+      const x = Math.round(cur.x)
+      const y = Math.round(cur.y)
+      // Nothing new to draw: keep the state as it is (no re-render).
+      setRoam(was => (was && was.x === x && was.y === y && was.dir === dir && was.pose === pose ? was : { x, y, dir, pose }))
+    }
 
+    let kept = ''
     const rest = (now: number) => {
       rescuing = false
       phase = { kind: 'pause', until: now + restMs() }
       dir = 0
       show('stand')
-      keep.current({ x: Math.round(cur.x), y: Math.round(cur.y) })
+      // Kept once per place: a pet resting on where it rested saves nothing again.
+      const place = { x: Math.round(cur.x), y: Math.round(cur.y) }
+      if (`${place.x},${place.y}` === kept) return
+      kept = `${place.x},${place.y}`
+      keep.current(place)
     }
     const goTo = (onto: Ledge) => {
       rescuing = false
@@ -108,7 +119,9 @@ export function usePetRoam({
       const all = ledges()
       const under = resolveLedge(all, cur.x, cur.y, height)
       if (Math.abs(cur.y - groundTop(under, height)) <= GROUND_EPS) {
+        // On a floor something covers end to end, with nothing to climb onto (a docked page), it stays put.
         if (rescuing || standingOn(all, cur.x, cur.y, height)) return true
+        if (restsOnCovered(under, cur.x) && !coverOver(all, cur.x, cur.y, width, height)) return true
         // At the right height but behind something or out of its room (the window narrowed): sort it out now.
         plan(now)
         return false
@@ -133,6 +146,8 @@ export function usePetRoam({
         // Behind something (kept there before the composer grew, or put down on the floor under it): climb out on top.
         const cover = coverOver(all, cur.x, cur.y, width, height)
         if (cover) return goTo(cover)
+        // On a floor something covers end to end, with nothing to climb onto: stay put (never stroll in front of it).
+        if (restsOnCovered(on, cur.x)) return rest(now)
         // Outside its room (over the side panel or the sidebar): walk back in now, not after a rest.
         const to = Math.min(on.right, Math.max(on.left, cur.x))
         dir = to > cur.x ? 1 : to < cur.x ? -1 : 0

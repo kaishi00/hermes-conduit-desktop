@@ -10,6 +10,7 @@ import {
   hopPoint,
   overlapsX,
   resolveLedge,
+  restsOnCovered,
   standingOn,
   standsOn,
   stillThere,
@@ -20,7 +21,7 @@ import {
   withinHop,
   type Ledge
 } from '../src/renderer/src/state/petRoam'
-import { carve, ledgesFrom, roomFor, snapshotLedges } from '../src/renderer/src/state/petLedges'
+import { carve, ledgesFrom, outermost, roomFor, snapshotLedges } from '../src/renderer/src/state/petLedges'
 import { DEFAULT_STATE_ROWS, TOP_BAND, petWalk, type PetInfo } from '../src/renderer/src/state/pets'
 
 const floor: Ledge = { y: 800, left: 8, right: 900 }
@@ -98,6 +99,10 @@ describe('the floating pet’s wandering', () => {
     expect(standsOn(left, 100)).toBe(true)
     expect(standsOn(left, 400)).toBe(false)
     expect(standsOn({ ...left, covered: true }, 100)).toBe(false)
+    // On a covered floor it stays put inside its span, and walks back in from outside it.
+    expect(restsOnCovered({ ...left, covered: true }, 100)).toBe(true)
+    expect(restsOnCovered({ ...left, covered: true }, 600)).toBe(false)
+    expect(restsOnCovered(left, 100)).toBe(false)
     // On the floor behind the composer: the composer, not the bubble higher up.
     expect(coverOver(ledges, 400, groundTop(left, h), 60, h)).toBe(composer)
     // In the corner past the composer's last standing place, still under it.
@@ -193,6 +198,18 @@ describe('what the pet stands on', () => {
       [808, 288, 339],
       [700, 400, 932]
     ])
+    // A tall chat box hanging just over the composer (its top scrolled out of the chat) leaves the composer's top be.
+    const clip = { top: 50, left: 280, right: 1000, bottom: 690, width: 720, height: 640 }
+    const tall = { top: 0, left: 300, right: 900, bottom: 690, width: 600, height: 690 }
+    const kept = ledgesFrom([{ rect: composerBox }, { rect: tall, clip }], view, pet)
+    expect(kept.map(l => [l.y, l.left, l.right])).toContainEqual([700, 300, 840])
+    // A web page docked over the chat only blocks: no surface on its top, and the floor before it is covered.
+    const docked = ledgesFrom([{ rect: { top: 200, left: 0, right: 1000, bottom: 820, width: 1000, height: 620 }, solidOnly: true }], view, pet)
+    expect(docked).toEqual([{ ...floorLedge, covered: true }])
+    // A docked page beside the chat list is its own room, so the floor in front of it is wholly covered (the pet rests).
+    const pane = { top: 10, left: 400, right: 1000, bottom: 820, width: 600, height: 810 }
+    const inPane = ledgesFrom([{ rect: pane, solidOnly: true }], roomFor([pane], 600, pet, view), pet)
+    expect(inPane).toEqual([{ y: 808, left: 408, right: 932, covered: true }])
     // A floor covered end to end is kept whole, to fall to.
     expect(ledgesFrom([{ rect: { ...composerBox, left: 0, right: 1000, width: 1000 } }], view, pet)[0]).toEqual({ ...floorLedge, covered: true })
   })
@@ -223,6 +240,20 @@ describe('reading the page', () => {
       [808, 8, 1212],
       [300, 500, 840]
     ])
+  })
+})
+
+describe('the chat’s boxes', () => {
+  it('counts only the outermost box of a nest, so the pet stands on a card, not inside it', () => {
+    const transcript = { contains: (n: unknown) => n === card }
+    const card = { closest: () => null }
+    const title = { parentElement: { closest: () => card } }
+    const lone = { parentElement: { closest: () => null } }
+    // A box whose nearest box is the transcript (it matches a class too) still counts.
+    const inChat = { parentElement: { closest: () => transcript } }
+    expect(outermost(title as unknown as Element, transcript as unknown as Element)).toBe(false)
+    expect(outermost(lone as unknown as Element, transcript as unknown as Element)).toBe(true)
+    expect(outermost(inChat as unknown as Element, transcript as unknown as Element)).toBe(true)
   })
 })
 

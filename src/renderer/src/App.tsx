@@ -103,6 +103,7 @@ import { liveDoing, stepTitle } from './state/liveDoing'
 import { FloatingPet } from './components/FloatingPet'
 import { $petsOut, $petsShown, dockPet, forgetPets, takeDropPoint, useStore as usePetStore } from './state/pets'
 import { petsOutList, petsOutOn } from './state/petsOutList'
+import { usePetsOutWhileShellGone } from './state/petsOutShell'
 import { usePetSaid } from './state/petSaid'
 import { petOutKey } from '@shared/petWindows'
 import { lastReplyOf } from './state/transcriptReads'
@@ -447,16 +448,21 @@ export function App() {
       }),
     []
   )
-  if (!status) return <div className="app" />
-  const signedOut = status.phase === 'signed-out' || (status.phase === 'failed' && !status.url)
+  const signedOut = !!status && (status.phase === 'signed-out' || (status.phase === 'failed' && !status.url))
   // The open window: everything but the lock, sign-in and dashboard pick, which keep the brand in the title bar.
   const inShell =
+    !!status &&
     status.phase !== 'locked' &&
     !editing &&
     !adding &&
     !(repairing && status.phase !== 'open') &&
     !(status.phase === 'signed-out' && status.choosing && status.hosts?.length) &&
     !(signedOut || status.phase === 'failed')
+  // Signed out, locked or failed, the shell goes and its pets' windows with it; a dashboard switch remounts the
+  // keyed Shell but keeps the windows, which follow the new dashboard through the host in their state. Called
+  // before the early return below so every render runs the same hooks (status starts null on a launch).
+  usePetsOutWhileShellGone(inShell)
+  if (!status) return <div className="app" />
   const switchTo = async (url: string) => {
     if (!(await switchEndingCall(hostName(url)))) return
     setRepairing(null)
@@ -3117,13 +3123,14 @@ function Shell({
     () =>
       petsOutList({
         out: petsShown ? petsOut : [],
+        host: status.url ?? '',
         bots: roster.bots ?? [],
         answering,
         waiting: waiting.rows,
         shown: { profile: shownPetBot, running, doing: liveDoingNow, failed: lastTurnFailed, requests: openRequests.length },
         said: petSaid
       }),
-    [petsShown, petsOut, roster.bots, answering, waiting.rows, shownPetBot, running, liveDoingNow, lastTurnFailed, openRequests.length, petSaid]
+    [petsShown, petsOut, status.url, roster.bots, answering, waiting.rows, shownPetBot, running, liveDoingNow, lastTurnFailed, openRequests.length, petSaid]
   )
   const petsSent = useRef('')
   useEffect(() => {
@@ -3138,8 +3145,6 @@ function Shell({
     petsSent.current = key
     window.conduit.setPetsOut?.(list)
   }, [petsOutNow, connected, roster.bots, petsShown, petsOut.length])
-  // Signed out or locked, the shell goes, and its pets' windows with it.
-  useEffect(() => () => window.conduit.setPetsOut?.([]), [])
   useEffect(
     () =>
       window.conduit.onPetAction?.(action => {
