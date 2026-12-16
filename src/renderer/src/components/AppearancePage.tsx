@@ -323,7 +323,7 @@ export function AppearancePage({
         </div>
       </section>
 
-      <PetsSetting bot={bot} />
+      <PetsSetting bot={bot} host={host} />
 
       {children}
 

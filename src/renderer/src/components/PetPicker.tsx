@@ -194,7 +194,7 @@ export function PetPicker({ profile, botTitle, host }: { profile: string; botTit
             ))}
           </div>
           {gallery && !query && gallery.pets.length > shown.length ? <p className="meta">{t('Search to see all {count} pets.', { count: gallery.pets.length })}</p> : null}
-          <PetHatch profile={profile} botTitle={botTitle} onKept={() => setReads(n => n + 1)} />
+          <PetHatch profile={profile} botTitle={botTitle} host={host} onKept={() => setReads(n => n + 1)} />
         </div>
       ) : null}
     </div>
@@ -346,7 +346,7 @@ function petBubbleTitle(look: PetBubble): string {
   }
 }
 
-export function PetsSetting({ bot }: { bot: { name: string; title: string } | null }) {
+export function PetsSetting({ bot, host }: { bot: { name: string; title: string } | null; host?: string }) {
   const shown = useStore($petsShown)
   const pictures = useStore($petsAsPictures)
   const size = useStore($petSize)
@@ -406,7 +406,7 @@ export function PetsSetting({ bot }: { bot: { name: string; title: string } | nu
         </label>
       ) : null}
       <p className="pet-for">{t("{bot}’s pet", { bot: title })}</p>
-      <PetPicker profile={profile} botTitle={title} />
+      <PetPicker profile={profile} botTitle={title} host={host} />
     </section>
   )
 }

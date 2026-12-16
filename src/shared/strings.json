@@ -71759,4 +71759,20 @@
     "zh-Hans": "使用百炼 Token Plan 时，Qwen 用套餐自带的音色说话（默认 longanqian，除非你的 Hermes 服务器另行设置），且看不到图片。如果套餐无法签发短期凭证，这台电脑会在通话中使用套餐密钥。",
     "zh-Hant": "使用百煉 Token Plan 時，Qwen 以方案內建的音色說話（預設 longanqian，除非你的 Hermes 伺服器另行設定），且看不到圖片。如果方案無法簽發短期憑證，這台電腦會在通話中使用方案金鑰。"
   }
+,
+  "Hatching a pet for {bot} on another Hermes. Switch back to that Hermes to continue.": {
+    "de": "Ein Mascottchen für {bot} wird auf einem anderen Hermes ausgebrütet. Wechsle zu diesem Hermes zurück, um fortzufahren.",
+    "es": "Incubando una mascota para {bot} en otro Hermes. Vuelve a ese Hermes para continuar.",
+    "fr": "Une mascotte éclot pour {bot} sur un autre Hermes. Reviens sur cet Hermes pour continuer.",
+    "id": "Menetaskan peliharaan untuk {bot} di Hermes lain. Kembali ke Hermes itu untuk melanjutkan.",
+    "it": "Sto schiudendo una mascotte per {bot} su un altro Hermes. Torna su quell'Hermes per continuare.",
+    "ja": "{bot} のペットを別の Hermes で孵化中です。続けるにはその Hermes に戻ってください。",
+    "ko": "{bot}의 펫을 다른 Hermes에서 부화하는 중입니다. 계속하려면 그 Hermes로 돌아가세요.",
+    "pl": "Wykluwa się zwierzak dla {bot} na innym Hermesie. Wróć na tego Hermesa, aby kontynuować.",
+    "pt-BR": "Chocando um mascote para {bot} em outro Hermes. Volte para esse Hermes para continuar.",
+    "ru": "Питомец для {bot} вылупляется на другом Hermes. Вернитесь на того Hermes, чтобы продолжить.",
+    "tr": "{bot} için bir evcil hayvan başka bir Hermes'te çıkarılıyor. Devam etmek için o Hermes'e dönün.",
+    "zh-Hans": "正在另一台 Hermes 上为 {bot} 孵化宠物。请切回那台 Hermes 以继续。",
+    "zh-Hant": "正在另一台 Hermes 上為 {bot} 孵化寵物。請切回那台 Hermes 以繼續。"
+  }
 }
