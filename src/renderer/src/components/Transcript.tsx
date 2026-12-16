@@ -24,8 +24,6 @@ import { Markdown, StreamingMarkdown } from './Markdown'
 import { useCronReportsOpenInFull } from '../state/cronReports'
 import { GatewayPicture, PictureGallery, PictureImage, PictureMosaic, PictureProfile, gatewaySource, pictureFrom, useGatewaySources } from './Picture'
 import { chatPictures } from '../state/chatPictures'
-import { gateway } from '../gateway'
-import { readDataUrlPath } from '../state/gatewayPictures'
 import { openPageInBrowser, saveHostFile, sayIfFailed } from '../state/saveMedia'
 import { FileViewer, viewerKind } from './FileViewer'
 import { locale, t } from '@shared/i18n'
@@ -501,23 +499,32 @@ const MEDIA_ICONS: Record<ReturnType<typeof mediaKind>, IconName> = { image: 'im
  * with the full path on hover. Open shows it in the viewer, as the phone's
  * card opens it; a page also opens in the browser (desktop#554).
  */
-function FileCard({ path, label, link }: { path: string; label?: string; link?: boolean }) {
+export function FileCard({ path, label, link }: { path: string; label?: string; link?: boolean }) {
   const profile = useContext(PictureProfile)
   const [audio, setAudio] = useState<'loading' | 'failed' | { src: string } | null>(null)
   const [saving, setSaving] = useState(false)
   const [viewing, setViewing] = useState(false)
+  // The copy a Play is bringing down, by its ticket: another file in this block's place, or the card going, stops it.
+  const playing = useRef<string | null>(null)
   const name = label || (link ? path : baseName(path))
   const folder = path.slice(0, Math.max(0, path.length - baseName(path).length)).replace(/[\\/]+$/, '')
   const kind = mediaKind(path)
   const page = viewerKind(path) === 'page'
   const play = async () => {
     setAudio('loading')
+    const ticket = crypto.randomUUID()
+    playing.current = ticket
     try {
-      const answer = (await gateway.http('GET', readDataUrlPath(path, profile))) as { dataUrl?: unknown } | null
-      const src = typeof answer?.dataUrl === 'string' && answer.dataUrl.startsWith('data:') ? answer.dataUrl : null
-      setAudio(src ? { src } : 'failed')
+      // Played from the same host copy Open gets: a file served from the host's download stream, which seeks and
+      // takes files past the data URL's 16 MB cap, with an older host's data URL as the copy's fallback. The phone's
+      // MEDIA: sound cards play the same way (hermes-conduit's file card ruling).
+      const answer = await window.conduit.viewHostFile(path, profile, ticket)
+      if (playing.current !== ticket) return
+      setAudio('url' in answer ? { src: answer.url } : 'failed')
     } catch {
-      setAudio('failed')
+      if (playing.current === ticket) setAudio('failed')
+    } finally {
+      if (playing.current === ticket) playing.current = null
     }
   }
   const download = async () => {
@@ -529,8 +536,22 @@ function FileCard({ path, label, link }: { path: string; label?: string; link?: 
     }
   }
   const closeViewer = useCallback(() => setViewing(false), [])
-  // A streaming reply can put another file in this block's place: its viewer doesn't follow.
-  useEffect(() => setViewing(false), [path])
+  // A streaming reply can put another file in this block's place: its viewer and its sound don't follow, and a copy
+  // still on its way is stopped.
+  useEffect(() => {
+    setViewing(false)
+    setAudio(null)
+    if (playing.current) {
+      window.conduit.cancelViewHostFile(playing.current)
+      playing.current = null
+    }
+  }, [path])
+  useEffect(
+    () => () => {
+      if (playing.current) window.conduit.cancelViewHostFile(playing.current)
+    },
+    []
+  )
   return (
     <div className="file-card" title={path}>
       <div className="file-card-row">
@@ -564,7 +585,9 @@ function FileCard({ path, label, link }: { path: string; label?: string; link?: 
       </div>
       {audio === 'loading' ? <span className="meta">{t('Loading…')}</span> : null}
       {audio === 'failed' ? <span className="meta error-text">{t("Couldn't open this file")}</span> : null}
-      {audio && typeof audio === 'object' ? <audio className="file-audio" controls autoPlay src={audio.src} /> : null}
+      {audio && typeof audio === 'object' ? (
+        <audio className="file-audio" controls autoPlay src={audio.src} onError={() => setAudio('failed')} />
+      ) : null}
       {viewing ? (
         <FileViewer file={{ path, profile, saving, onDownload: () => void download() }} name={name} onClose={closeViewer} />
       ) : null}
