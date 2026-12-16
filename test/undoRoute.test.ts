@@ -7,7 +7,7 @@ import { forgetTranscripts } from '../src/renderer/src/state/transcriptCache'
 import { forgetChatLengths } from '../src/renderer/src/state/chatLength'
 import { useTranscript } from '../src/renderer/src/state/transcriptStore'
 import { forgetChatNotes } from '../src/renderer/src/state/chatNotes'
-import { undoChat, undoCount, undoTarget } from '../src/renderer/src/state/undo'
+import { rewindChat, rewindTarget, rewindTurns, undoChat, undoCount, undoTarget } from '../src/renderer/src/state/undo'
 
 type Event = { type: string; session_id?: string; payload?: unknown }
 type Call = { method: string; params?: Record<string, unknown> }
@@ -80,6 +80,148 @@ const mount = (props: Props) => {
 }
 const methods = () => calls.map(call => call.method)
 const undoCall = (at = 0) => calls.filter(call => call.method === 'session.undo')[at]
+
+/** A chat on the session authority (`sessionAuthority` true): its session.mutate answers the rewind. */
+const chatOnAuthority = ({ storedId }: Props) => {
+  const chat = useChat(storedId, undefined, true, true, false, undefined, 'h1')
+  return { ...chat, transcript: useTranscript(chat.transcriptStore) }
+}
+const mountAuthority = (props: Props) => {
+  const rendered = renderHook(chatOnAuthority, props)
+  mounted.push(rendered)
+  return rendered
+}
+/** The authority's session.mutate, fenced by a mutation snapshot the test's HTTP mock answers. */
+const authority = (rewindAnswer: Record<string, unknown> = { rewound_count: 4, target_message: { content: 'two' } }) => {
+  const conduit = (window as unknown as {
+    conduit: {
+      rpcOutcome: (method: string, params?: Record<string, unknown>) => Promise<unknown>
+      httpOutcome: (method: string, path: string, body?: unknown) => Promise<unknown>
+    }
+  }).conduit
+  const base = conduit.rpcOutcome
+  const mutations: Record<string, unknown>[] = []
+  let revision = 7
+  conduit.rpcOutcome = (method, params) => {
+    if (method === 'session.mutate') {
+      calls.push({ method, params })
+      mutations.push(params ?? {})
+      return Promise.resolve({ ok: true, result: rewindAnswer })
+    }
+    return base(method, params)
+  }
+  conduit.httpOutcome = async (method, path) => {
+    if (method === 'GET' && path.includes('/mutation-snapshot')) {
+      return { ok: true, result: { runtime_revision: revision++, runtime_generation: 3 } }
+    }
+    return { ok: false, error: 'none', code: 404 }
+  }
+  return mutations
+}
+
+describe('/undo on the session authority (issue 1947)', () => {
+  it('takes the turn back with a session.mutate rewind, not a refused slash.exec, and hands the words back', async () => {
+    resumes.a = rows(1, 'one', 'two')
+    const mutations = authority()
+    const hook = mountAuthority({ storedId: 'a' })
+    await settle()
+    let outcome: unknown
+    await act(async () => {
+      outcome = await hook.result().command('/undo', [])
+    })
+    expect(methods()).not.toContain('session.undo')
+    expect(methods()).not.toContain('slash.exec')
+    expect(mutations).toHaveLength(1)
+    expect(mutations[0]).toMatchObject({
+      session_id: 'a',
+      operation: 'rewind',
+      payload: { target_message_id: 3 },
+      expected_revision: 7,
+      expected_generation: 3
+    })
+    expect(outcome).toEqual({ kind: 'prefill', text: 'two', created: null })
+  })
+
+  it('rewinds to the Nth user turn from the end', async () => {
+    resumes.a = rows(1, 'one', 'two')
+    const mutations = authority()
+    const hook = mountAuthority({ storedId: 'a' })
+    await settle()
+    let outcome: unknown
+    await act(async () => {
+      outcome = await hook.result().command('/undo 2', [])
+    })
+    expect(mutations[0]).toMatchObject({ operation: 'rewind', payload: { target_message_id: 1 } })
+    expect(outcome).toEqual({ kind: 'prefill', text: 'one', created: null })
+  })
+
+  it('retries by rewinding the last turn and sending its words again', async () => {
+    resumes.a = rows(1, 'one', 'two')
+    const mutations = authority()
+    const hook = mountAuthority({ storedId: 'a' })
+    await settle()
+    let outcome: unknown
+    await act(async () => {
+      outcome = await hook.result().command('/retry', [])
+    })
+    expect(mutations[0]).toMatchObject({ operation: 'rewind', payload: { target_message_id: 3 } })
+    expect(outcome).toEqual({ kind: 'done', created: null })
+    const sent = calls.find(call => call.method === 'prompt.submit')
+    expect(sent?.params).toMatchObject({ session_id: 'live-a', text: 'two' })
+  })
+
+  it('says there is nothing to undo when the snapshot holds fewer turns, without slash.exec', async () => {
+    resumes.a = rows(1, 'one')
+    const mutations = authority()
+    const hook = mountAuthority({ storedId: 'a' })
+    await settle()
+    let outcome: unknown
+    await act(async () => {
+      outcome = await hook.result().command('/undo 9', [])
+    })
+    expect(mutations).toHaveLength(0)
+    expect(methods()).not.toContain('slash.exec')
+    expect(outcome).toEqual({ kind: 'done', created: null })
+    const note = hook.result().transcript.items.findLast(item => item.kind === 'output')
+    expect(note && 'text' in note ? note.text : null).toBe('Nothing to undo.')
+  })
+})
+
+describe('the turns a rewind snapshot holds', () => {
+  it('keeps live user turns only, in order, with their row ids and words', () => {
+    const messages = [
+      { role: 'user', row_id: 4, content: 'one' },
+      { role: 'assistant', row_id: 5, content: 're: one' },
+      { role: 'user', row_id: 9, content: [{ type: 'text', text: 'two' }], display_kind: 'steer' },
+      { role: 'user', row_id: 11, content: 'gone', archived: true },
+      { role: 'user', row_id: 13, content: 'summary', _compressed_summary: true },
+      { role: 'user', row_id: 15, content: 'brief', display_kind: 'internal_notification' },
+      { role: 'user', content: 'no row id' }
+    ]
+    expect(rewindTurns(messages)).toEqual([
+      { rowId: 4, text: 'one' },
+      { rowId: 9, text: 'two' }
+    ])
+    expect(rewindTarget(rewindTurns(messages), 1)).toEqual({ rowId: 9, text: 'two' })
+    expect(rewindTarget(rewindTurns(messages), 2)).toEqual({ rowId: 4, text: 'one' })
+    expect(rewindTarget(rewindTurns(messages), 3)).toBeNull()
+  })
+
+  it('answers nothing taken on a status nothing rewind and reads the receipt’s target words', async () => {
+    const rpc = async <T,>(method: string): Promise<T> => {
+      if (method === 'session.resume') return { messages: [{ role: 'user', row_id: 4, content: 'from snapshot' }] } as T
+      return { status: 'nothing' } as T
+    }
+    const http = async <T,>(): Promise<T> => ({ runtime_revision: 1, runtime_generation: 1 }) as T
+    expect(await rewindChat(rpc, http, 'a', undefined, 1, '')).toEqual({ message: '', removed: 0 })
+    const words = async <T,>(method: string, params?: Record<string, unknown>): Promise<T> => {
+      void params
+      if (method === 'session.resume') return { messages: [{ role: 'user', row_id: 4, content: 'from snapshot' }] } as T
+      return { rewound_count: 2, target_message: { content: 'receipt words' } } as T
+    }
+    expect(await rewindChat(words, http, 'a', undefined, 1, '')).toEqual({ message: 'receipt words', removed: 2 })
+  })
+})
 
 describe('/undo through the session authority (issue 1619)', () => {
   it('takes the turn back with session.undo instead of a refused slash.exec, and hands the words back', async () => {

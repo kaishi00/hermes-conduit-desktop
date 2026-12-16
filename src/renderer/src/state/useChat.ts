@@ -70,7 +70,7 @@ import { promptText, releaseHeldImages, titlePreview, uploadAttachments, type St
 import { voicePromptText, type SendExtras } from './voice'
 import type { Attachment } from './text'
 import { mcpReloadFailure, reloadAsked, reloadMcp, reloadSkills } from './reload'
-import { undoChat, undoCount, undoTarget } from './undo'
+import { rewindChat, undoChat, undoCount, undoTarget } from './undo'
 import { catalogChanged } from './useCommands'
 import { applyQueuePlan } from './queueSlash'
 import { composerSlash, helpText, parseSlashCommand, parseSlashResult, wantsDispatch, type SlashCommand, type SlashResult } from './slash'
@@ -1772,15 +1772,18 @@ export function useChat(storedId: string | null, profile: string | undefined, se
       }
 
       // `/undo [N]` (Edit and resend, and a typed one) and `/retry`: never through slash.exec, which the
-      // session authority refuses for an app's chat (`unsupported_command`, issue 1619), but through its
-      // own `session.undo` — one user turn per call, as Hermes' clients run both.
+      // session authority refuses for an app's chat (`unsupported_command`, issue 1619). The authority
+      // takes them back with its `session.mutate` rewind (issue 1947: `session.undo` is `-32601` there);
+      // an older gateway keeps `session.undo` — one user turn per call, as Hermes' clients run both.
       if (name === 'undo' || name === 'retry') {
         const retry = name === 'retry'
         const turns = retry ? (arg.trim() ? null : 1) : undoCount(arg)
         const back = turns === null ? null : undoTarget(transcriptRef.current.items, turns)
-        if (turns !== null && back) {
+        if (turns !== null && (back || sessionAuthority)) {
           try {
-            const answer = await undoChat(gateway.rpc, sid, profile, turns, back.text, retry ? 'retry' : 'undo')
+            const answer = sessionAuthority
+              ? await rewindChat(gateway.rpc, gateway.http, owner ?? sid, profile, turns, back?.text ?? '')
+              : await undoChat(gateway.rpc, sid, profile, turns, back!.text, retry ? 'retry' : 'undo')
             await reloadHistory()
             if (!answer.removed) {
               output(retry ? t('Nothing to retry.') : t('Nothing to undo.'))
