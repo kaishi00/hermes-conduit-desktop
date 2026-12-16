@@ -116,4 +116,31 @@ describe("a chat file card's inline Play", () => {
     expect(cancelled.length).toBe(1)
     root = createRoot(host)
   })
+
+  it('drops the sound and stops its copy when another file takes the card place', async () => {
+    const cancelled: string[] = []
+    let ticket: string | undefined
+    ;(window as unknown as { conduit: { cancelViewHostFile: (ticket: string) => void } }).conduit.cancelViewHostFile = t =>
+      cancelled.push(t)
+    ;(window as unknown as { conduit: { viewHostFile: unknown } }).conduit.viewHostFile = (_p: string, _pr?: string, tk?: string) => {
+      ticket = tk
+      return new Promise(() => {})
+    }
+    await draw('/tmp/A_antes.m4a')
+    await clickPlay()
+    expect(host.textContent).toContain('Loading…')
+
+    await draw('/tmp/B_depois.m4a')
+
+    expect(typeof ticket).toBe('string')
+    expect(cancelled).toEqual([ticket])
+    expect(host.textContent).not.toContain('Loading…')
+    expect(host.querySelector('audio.file-audio')).toBeNull()
+  })
+
+  it('offers no Play for an audio kind the host copy cannot serve', async () => {
+    await draw('/tmp/notas.caf')
+    expect(host.querySelector('.file-card')).toBeTruthy()
+    expect(buttonNamed('Play')).toBeUndefined()
+  })
 })

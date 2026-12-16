@@ -27,6 +27,7 @@ import { chatPictures } from '../state/chatPictures'
 import { openPageInBrowser, saveHostFile, sayIfFailed } from '../state/saveMedia'
 import { FileViewer, viewerKind } from './FileViewer'
 import { locale, t } from '@shared/i18n'
+import { viewedType } from '@shared/viewFileRules'
 import { sentTime } from '../state/sentTime'
 import { passageRange } from '../state/passageRange'
 import { replySelection } from '../state/replySelection'
@@ -564,7 +565,7 @@ export function FileCard({ path, label, link }: { path: string; label?: string; 
         </span>
         {link ? null : (
           <span className="file-actions">
-            {kind === 'audio' && (audio === null || audio === 'failed') ? (
+            {kind === 'audio' && viewedType(path) !== null && (audio === null || audio === 'failed') ? (
               <button className="secondary" onClick={() => void play()}>
                 {t('Play')}
               </button>
