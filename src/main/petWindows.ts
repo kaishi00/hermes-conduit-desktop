@@ -77,6 +77,8 @@ export class PetWindows {
     for (const [key, pet] of wanted) {
       const shown = this.shown.get(key)
       if (shown && !shown.window.isDestroyed()) {
+        // The window's page is reused, so its OS title (Exposé, Alt-Tab, VoiceOver) follows the bot shown now.
+        if (shown.state.botTitle !== pet.botTitle) shown.window.setTitle(t('{bot}’s pet', { bot: pet.botTitle }))
         shown.state = pet
         shown.window.webContents.send(IPC.petWindowState, pet)
         continue

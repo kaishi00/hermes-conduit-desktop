@@ -3117,13 +3117,14 @@ function Shell({
     () =>
       petsOutList({
         out: petsShown ? petsOut : [],
+        host: status.url ?? '',
         bots: roster.bots ?? [],
         answering,
         waiting: waiting.rows,
         shown: { profile: shownPetBot, running, doing: liveDoingNow, failed: lastTurnFailed, requests: openRequests.length },
         said: petSaid
       }),
-    [petsShown, petsOut, roster.bots, answering, waiting.rows, shownPetBot, running, liveDoingNow, lastTurnFailed, openRequests.length, petSaid]
+    [petsShown, petsOut, status.url, roster.bots, answering, waiting.rows, shownPetBot, running, liveDoingNow, lastTurnFailed, openRequests.length, petSaid]
   )
   const petsSent = useRef('')
   useEffect(() => {

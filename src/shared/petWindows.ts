@@ -28,6 +28,8 @@ export interface PetOut {
   /** The bot's profile on the dashboard on screen. */
   profile: string
   botTitle: string
+  /** The dashboard on screen (its URL): a pet window knows another Hermes is shown and forgets the old pets. */
+  host: string
   activity: PetOutActivity
   /** How many things of this bot's wait on you. */
   needs: number

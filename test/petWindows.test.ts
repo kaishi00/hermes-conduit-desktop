@@ -1,7 +1,79 @@
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { anchoredBounds, droppedBounds, inside, keptOn, keptPetsOut, petWindowHash, petWindowProfile, popsOut } from '../src/shared/petWindows'
 import { petsOutList, petsOutOn } from '../src/renderer/src/state/petsOutList'
 import { aimedPlace } from '../src/renderer/src/state/quickAskPlace'
+import { IPC } from '../src/shared/ipc'
+
+// Main-process pet windows: a fake Electron keeps the windows the class makes, their titles and what they're sent.
+const electron = vi.hoisted(() => {
+  interface Sent {
+    channel: string
+    args: unknown[]
+  }
+  class Contents {
+    sent: Sent[] = []
+    handlers = new Map<string, (...args: unknown[]) => void>()
+    setWindowOpenHandler = vi.fn()
+    on = (name: string, listener: (...args: unknown[]) => void) => {
+      this.handlers.set(name, listener)
+    }
+    send = (channel: string, ...args: unknown[]) => {
+      this.sent.push({ channel, args })
+    }
+  }
+  class PetWin {
+    options: Record<string, unknown>
+    webContents = new Contents()
+    titles: string[] = []
+    closed?: () => void
+    destroyed = false
+    bounds = { x: 0, y: 0, width: 96, height: 104 }
+    constructor(options: Record<string, unknown>) {
+      this.options = options
+      if (typeof options.title === 'string') this.titles.push(options.title)
+      windows.push(this)
+    }
+    setAlwaysOnTop = vi.fn()
+    setVisibleOnAllWorkspaces = vi.fn()
+    setTitle = vi.fn((title: string) => {
+      this.titles.push(title)
+    })
+    on = (name: string, listener: () => void) => {
+      if (name === 'closed') this.closed = listener
+    }
+    isDestroyed = () => this.destroyed
+    destroy = () => {
+      this.destroyed = true
+      this.closed?.()
+    }
+    hide = vi.fn()
+    showInactive = vi.fn()
+    setBounds = vi.fn()
+    getBounds = () => this.bounds
+  }
+  const windows: PetWin[] = []
+  const loads: string[] = []
+  const area = { x: 0, y: 0, width: 1440, height: 900 }
+  return {
+    windows,
+    loads,
+    api: {
+      app: { getPath: () => '/tmp/conduit-test' },
+      BrowserWindow: PetWin,
+      Menu: { buildFromTemplate: () => ({ popup: () => {} }) },
+      screen: {
+        getDisplayMatching: () => ({ workArea: area }),
+        getDisplayNearestPoint: () => ({ workArea: area })
+      },
+      shell: { openExternal: () => Promise.resolve() }
+    }
+  }
+})
+vi.mock('electron', () => electron.api)
+
+import { PetWindows } from '../src/main/petWindows'
+
+const host = 'https://hermes-a.example'
 
 const area = { x: 0, y: 0, width: 1440, height: 900 }
 
@@ -42,6 +114,50 @@ describe('a popped-out pet’s window', () => {
   })
 })
 
+describe('a popped-out pet’s main-process window', () => {
+  beforeEach(() => {
+    electron.windows.length = 0
+    electron.loads.length = 0
+  })
+
+  function make() {
+    return new PetWindows({
+      preload: '/preload.js',
+      load: (_window, hash) => electron.loads.push(hash),
+      mainWindow: () => null,
+      tell: vi.fn(),
+      ask: vi.fn(),
+      toggleApp: vi.fn()
+    })
+  }
+
+  it('reuses its page when the same bot is still out, re-titling only when the bot’s name changes', () => {
+    const petWindows = make()
+    const first = { profile: 'default', botTitle: 'Hermes A', host, activity: {}, needs: 0 }
+    petWindows.set([first])
+    expect(electron.windows).toHaveLength(1)
+    expect(electron.loads).toEqual(['#pet=default'])
+    const window = electron.windows[0]!
+    expect(window.titles).toEqual(['Hermes A’s pet'])
+    petWindows.set([{ ...first, activity: { running: true } }])
+    expect(window.titles).toEqual(['Hermes A’s pet'])
+    expect(window.webContents.sent).toEqual([{ channel: IPC.petWindowState, args: [{ ...first, activity: { running: true } }] }])
+  })
+
+  it('tells the reused window which dashboard is shown now, and re-titles it for the new bot name', () => {
+    const petWindows = make()
+    const first = { profile: 'default', botTitle: 'Hermes A', host: 'https://a.example', activity: {}, needs: 0 }
+    petWindows.set([first])
+    const second = { ...first, botTitle: 'Hermes B', host: 'https://b.example', activity: { running: true } }
+    petWindows.set([second])
+    expect(electron.windows).toHaveLength(1)
+    expect(electron.loads).toEqual(['#pet=default'])
+    const window = electron.windows[0]!
+    expect(window.titles).toEqual(['Hermes A’s pet', 'Hermes B’s pet'])
+    expect(window.webContents.sent.at(-1)).toEqual({ channel: IPC.petWindowState, args: [second] })
+  })
+})
+
 describe('what each popped-out pet hears', () => {
   const bots = [
     { name: 'default', title: 'Hermes' },
@@ -53,20 +169,21 @@ describe('what each popped-out pet hears', () => {
   it('takes the chat on screen’s turn live and every other bot’s from the plugin', () => {
     const list = petsOutList({
       out: ['Furina', 'nahida'],
+      host,
       bots,
       answering: new Map([['nahida', 'Running a command']]),
       waiting: [{ profile: 'nahida' }, { profile: 'nahida' }],
       shown
     })
     expect(list).toEqual([
-      { profile: 'furina', botTitle: 'Furina', activity: { running: true, doing: 'Thinking…', needsYou: true, failed: false }, needs: 1 },
-      { profile: 'nahida', botTitle: 'Nahida', activity: { running: true, doing: 'Running a command', needsYou: true, failed: false }, needs: 2 }
+      { profile: 'furina', botTitle: 'Furina', host, activity: { running: true, doing: 'Thinking…', needsYou: true, failed: false }, needs: 1 },
+      { profile: 'nahida', botTitle: 'Nahida', host, activity: { running: true, doing: 'Running a command', needsYou: true, failed: false }, needs: 2 }
     ])
   })
 
   it('leaves out a bot no longer on the dashboard, and an idle bot is idle', () => {
-    const list = petsOutList({ out: ['zhongli', 'default'], bots, answering: new Map(), waiting: [{}], shown })
-    expect(list).toEqual([{ profile: 'default', botTitle: 'Hermes', activity: { running: false, doing: null, needsYou: true, failed: false }, needs: 1 }])
+    const list = petsOutList({ out: ['zhongli', 'default'], host, bots, answering: new Map(), waiting: [{}], shown })
+    expect(list).toEqual([{ profile: 'default', botTitle: 'Hermes', host, activity: { running: false, doing: null, needsYou: true, failed: false }, needs: 1 }])
   })
 })
 
@@ -122,6 +239,7 @@ describe('what a bot says through its pet', () => {
     const said = new Map([['furina', { id: 'a', text: 'On it', until: 10 }]])
     const [pet] = petsOutList({
       out: ['furina'],
+      host,
       bots: [{ name: 'Furina', title: 'Furina' }],
       answering: new Map(),
       waiting: [],
