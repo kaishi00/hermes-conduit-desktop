@@ -12,6 +12,7 @@
  */
 import { atom } from 'nanostores'
 import { t } from '../../../shared/i18n'
+import { HOST_NOT_SHOWN_MESSAGE } from '../../../shared/ipc'
 import { pinnedRpc } from '../gateway'
 import { isMissingMethod } from './missingMethod'
 import { rereadPets, type PetInfo } from './pets'
@@ -129,6 +130,16 @@ function listen(type: string, take: (payload: Record<string, unknown>) => void):
 }
 
 const failure = (error: unknown) => (error instanceof Error ? error.message : String(error))
+
+/** A call refused because another Hermes is shown (main's fence): the away note already names that, not a hatch failure. */
+export function isHostRefusal(error: string | null | undefined): boolean {
+  return error === HOST_NOT_SHOWN_MESSAGE
+}
+
+/** Drops a stored hatch error: a refusal is stale once the hatch's own Hermes is shown again. */
+export function clearHatchError(): void {
+  if ($petHatch.get().error !== null) patch({ error: null })
+}
 
 /**
  * Four first looks for the bot's new pet, from words, a picture or both. A hatched pet not yet kept goes first.

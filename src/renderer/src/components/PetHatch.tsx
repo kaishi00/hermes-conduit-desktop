@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
 import { useStore } from '../state/pets'
-import { $petHatch, REFERENCE_MAX_BYTES, canHatch, draftPet, hatchPet, keepHatched, letGo, nameHatch, pickDraft } from '../state/petHatch'
+import { $petHatch, REFERENCE_MAX_BYTES, canHatch, clearHatchError, draftPet, hatchPet, isHostRefusal, keepHatched, letGo, nameHatch, pickDraft } from '../state/petHatch'
 import { PetSprite } from './PetSprite'
 
 /**
@@ -32,9 +32,16 @@ export function PetHatch({ profile, botTitle, host, onKept }: { profile: string;
   }, [profile, host])
 
   const running = hatch.step !== 'idle'
-  if (!able && !running) return null
   // A hatch belongs to the Hermes it was started on: shown from another one, its actions wait for a switch back.
   const away = running && hatch.step !== 'failed' && !!hatch.host && !!host && hatch.host !== host
+  // A call refused because another Hermes is shown only says that: hidden while away, dropped once this one returns.
+  const error = !away && !isHostRefusal(hatch.error) ? hatch.error : null
+  useEffect(() => {
+    if (away || !isHostRefusal(hatch.error)) return
+    clearHatchError()
+  }, [away, hatch.error])
+
+  if (!able && !running) return null
   const forOther = running && !away && hatch.profile !== profile
 
   if (!running && !open) {
@@ -115,7 +122,7 @@ export function PetHatch({ profile, botTitle, host, onKept }: { profile: string;
             </button>
           </div>
           {refError ? <p className="meta warns">{refError}</p> : null}
-          {hatch.error ? <p className="meta warns">{hatch.error}</p> : null}
+          {error ? <p className="meta warns">{error}</p> : null}
         </>
       ) : null}
       {hatch.step === 'drafting' || hatch.step === 'picking' || hatch.step === 'hatching' ? (
@@ -164,7 +171,7 @@ export function PetHatch({ profile, botTitle, host, onKept }: { profile: string;
               </button>
             ) : null}
           </div>
-          {hatch.error ? <p className="meta warns">{hatch.error}</p> : null}
+          {error ? <p className="meta warns">{error}</p> : null}
         </>
       ) : null}
       {hatch.step === 'hatched' || hatch.step === 'keeping' ? (
@@ -196,7 +203,7 @@ export function PetHatch({ profile, botTitle, host, onKept }: { profile: string;
               })}
             </button>
           </div>
-          {hatch.error ? <p className="meta warns">{hatch.error}</p> : null}
+          {error ? <p className="meta warns">{error}</p> : null}
         </>
       ) : null}
     </div>

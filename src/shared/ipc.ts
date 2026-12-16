@@ -96,6 +96,8 @@ export interface AppLockState {
 
 /** The reason main gives a call pinned to a host that's no longer shown (gateway.ts's shownHostRpc): final, never a blip. */
 export const HOST_NOT_SHOWN = 'host_not_shown'
+/** Main's message for that refusal: a renderer can tell it apart from a real failure of the call. */
+export const HOST_NOT_SHOWN_MESSAGE = 'That Hermes is no longer shown.'
 
 export interface ConnectionStatus {
   phase: ConnectionPhase

@@ -137,7 +137,7 @@ import { jsonRpcErrorReason } from '../vendor/hermes-shared/json-rpc-channel'
  */
 /** A call pinned to a host that's no longer shown, refused here: its reason says that's final, not a blip (desktop issue 1589). */
 function hostNotShown(): Error {
-  return Object.assign(new Error('That Hermes is no longer shown.'), { data: { reason: HOST_NOT_SHOWN } })
+  return Object.assign(new Error(HOST_NOT_SHOWN_MESSAGE), { data: { reason: HOST_NOT_SHOWN } })
 }
 
 function rpcFailure(error: unknown): RpcOutcome {
@@ -153,7 +153,7 @@ function rpcFailure(error: unknown): RpcOutcome {
     ...(typeof detail === 'string' ? { detail } : {})
   }
 }
-import { HOST_NOT_SHOWN, LIVE_TOKEN_PATHS, mintedSocket, type LiveSocketEvent } from '../shared/ipc'
+import { HOST_NOT_SHOWN, HOST_NOT_SHOWN_MESSAGE, LIVE_TOKEN_PATHS, mintedSocket, type LiveSocketEvent } from '../shared/ipc'
 import { setLanguage, t } from '../shared/i18n'
 import { STALLED_CLOSE_CODE, STALLED_REASON, liveSendDecision } from './liveBacklog'
 import { trustSystemRoots } from './systemRoots'
