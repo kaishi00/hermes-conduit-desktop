@@ -64,6 +64,7 @@ import {
   DEFAULT_MODEL as QWEN_MODEL,
   DEFAULT_VOICE as QWEN_VOICE,
   QwenAdapter,
+  callVoice,
   QwenIdleClose,
   QwenLiveError,
   TOKEN_PATH as QWEN_TOKEN_PATH,
@@ -745,12 +746,12 @@ export function GeminiLiveCall({
       if (asHandoff) return handoff.current.accept(opened.id, handoffToken)
       model = opened.model ?? (qwen ? QWEN_MODEL : DEFAULT_MODEL)
       // The voice picked here, else the host's.
-      voice = (qwen ? qwenVoice() : geminiVoice()) || opened.voice
+      voice = qwen ? callVoice(qwenVoice(), opened.voice, opened.tokenPlan === true) : geminiVoice() || opened.voice
       thinking = qwen || !modelThinks(model) || thinkingStalledRecently(model) ? null : geminiThinking()
       thinks.current = thinking !== null
       if (qwen) {
         const id = opened.id
-        adapter.current = new QwenAdapter(voice || QWEN_VOICE, event => window.conduit.liveSend(id, JSON.stringify(event)))
+        adapter.current = new QwenAdapter(voice || QWEN_VOICE, event => window.conduit.liveSend(id, JSON.stringify(event)), undefined, undefined, opened.tokenPlan === true)
       }
       socket.current = opened.id
       if (startedOpen) restartTimer()
@@ -1122,7 +1123,8 @@ export function GeminiLiveCall({
   // A picture on the call's chat: Gemini and Qwen are sent it as a frame, and hear that Hermes has it too.
   useEffect(() => {
     if (!pictureNote || ended.current) return
-    const seen = pictureNote.change === 'shown' && !!pictureNote.frame && ready.current && !!socket.current
+    // The Bailian Token Plan's qwen-audio takes voice only: it hears of the picture, unseen.
+    const seen = pictureNote.change === 'shown' && !!pictureNote.frame && ready.current && !!socket.current && adapter.current?.tokenPlan !== true
     if (seen) send(imageFrame(pictureNote.frame!))
     updates.current.push(pictureNoteText(pictureNote, seen))
   }, [pictureNote?.id])

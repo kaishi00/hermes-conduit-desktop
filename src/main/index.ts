@@ -2278,7 +2278,7 @@ function registerIpc(): void {
       const minted = mintedSocket(await through.http('POST', path, {}, 20_000))
       if (!minted.ok) return minted
       const socket = new WebSocket(minted.url, { maxPayload: 16 * 1024 * 1024, headers: minted.headers }) as unknown as WebSocketLike
-      return { ok: true, id: keepLive(event.sender, socket), model: minted.model, voice: minted.voice }
+      return { ok: true, id: keepLive(event.sender, socket), model: minted.model, voice: minted.voice, tokenPlan: minted.tokenPlan === true }
     } catch (error) {
       const code = (error as { code?: unknown }).code
       return { ok: false, error: error instanceof Error ? error.message : String(error), code: typeof code === 'number' ? code : undefined }

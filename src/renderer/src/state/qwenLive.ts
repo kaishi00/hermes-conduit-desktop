@@ -15,6 +15,8 @@ export const WEB_SEARCH_STATUS_PATH = '/api/plugins/conduit_push/web-search/stat
 export const WEB_SEARCH_PATH = '/api/plugins/conduit_push/web-search'
 export const DEFAULT_MODEL = 'qwen3.8-omni-flash-realtime'
 export const DEFAULT_VOICE = 'Tina'
+/** The Bailian (百炼) Token Plan's realtime model speaks only its own voices; this is its default. */
+export const TOKEN_PLAN_VOICE = 'longanqian'
 /** The Omni Realtime client-events contract fixes this model value. */
 export const TRANSCRIPTION_MODEL = 'qwen3-asr-flash-realtime'
 
@@ -104,6 +106,46 @@ export function sessionUpdate(setup: Row, voice: string): Row {
   }
 }
 
+/**
+ * The Token Plan's qwen-audio settings, after the phone's
+ * QwenLiveSocket.tokenPlanSessionUpdate: its flat audio formats, its `longan`
+ * voice, the plan page's server VAD and the same function tools. No
+ * transcription model: qwen-audio transcribes the user's words itself.
+ */
+export function tokenPlanSessionUpdate(setup: Row, voice: string): Row {
+  const omni = sessionUpdate(setup, voice).session as Row
+  return {
+    type: 'session.update',
+    session: {
+      modalities: ['audio', 'text'],
+      voice,
+      instructions: omni.instructions,
+      input_audio_format: 'pcm',
+      output_audio_format: 'pcm',
+      turn_detection: { type: 'server_vad', threshold: 0.5, silence_duration_ms: 800 },
+      tools: omni.tools
+    }
+  }
+}
+
+/** The Token Plan's keepalive: the setup's settings without the voice and turn detection, which qwen-audio takes only at setup. */
+export function keepaliveUpdate(settings: Row): Row {
+  const { voice: _voice, turn_detection: _turns, ...session } = (settings.session ?? {}) as Row
+  return { type: 'session.update', session }
+}
+
+/**
+ * The voice a call asks for: the one picked here, else the host's, else the
+ * default. The Token Plan's model speaks only its own (`longan…`) voices, so a
+ * pick made for the omni model gives way to the host's there.
+ */
+export function callVoice(picked: string, hosts: string | null, tokenPlan: boolean): string {
+  const fallback = hosts || (tokenPlan ? TOKEN_PLAN_VOICE : DEFAULT_VOICE)
+  if (!picked) return fallback
+  if (tokenPlan && !picked.toLowerCase().startsWith('longan')) return fallback
+  return picked
+}
+
 /** A second of silence at 16 kHz (32,000 zero bytes): Qwen ends a muted utterance through its VAD. */
 let secondOfSilence = ''
 const SECOND_OF_SILENCE = () => (secondOfSilence ||= btoa('\0'.repeat(32_000)))
@@ -155,7 +197,9 @@ export class QwenAdapter {
     private readonly voice: string,
     private readonly emit: (event: Row) => void,
     private readonly eventId: () => string = () => crypto.randomUUID(),
-    private readonly now: () => number = Date.now
+    private readonly now: () => number = Date.now,
+    /** A Bailian Token Plan call (qwen-audio): its own settings, voice only. */
+    readonly tokenPlan = false
   ) {
     this.lastActivity = now()
   }
@@ -188,14 +232,14 @@ export class QwenAdapter {
     if (!this.settings || !this.setUp || this.activeResponse || this.userSpeaking || now - this.lastActivity < KEEPALIVE_MS) return false
     this.lastActivity = now
     this.keepaliveAcks += 1
-    this.out(this.settings)
+    this.out(this.tokenPlan ? keepaliveUpdate(this.settings) : this.settings)
     return true
   }
 
   /** One frame the Gemini call would send. */
   send(frame: Row): void {
     if (frame.setup && typeof frame.setup === 'object') {
-      this.settings = sessionUpdate(frame.setup as Row, this.voice)
+      this.settings = (this.tokenPlan ? tokenPlanSessionUpdate : sessionUpdate)(frame.setup as Row, this.voice)
       this.lastActivity = this.now()
       return this.out(this.settings)
     }
@@ -207,7 +251,8 @@ export class QwenAdapter {
         this.out({ type: 'input_audio_buffer.append', audio })
       }
       // A picture: Qwen takes one after some audio, so a second of silence goes first when none went yet.
-      const image = str((input.video as Row | undefined)?.data)
+      // The Token Plan's qwen-audio takes no picture.
+      const image = this.tokenPlan ? null : str((input.video as Row | undefined)?.data)
       if (image) {
         if (!this.sentAudio) this.out({ type: 'input_audio_buffer.append', audio: SECOND_OF_SILENCE() })
         this.sentAudio = true
@@ -367,11 +412,11 @@ function write(key: string, value: string): void {
   }
 }
 
-/** The voice typed here; '' leaves the host's (or Tina). */
+/** The voice typed here; '' leaves the host's (or Tina, longanqian on a Token Plan). */
 export const qwenVoice = () => read(VOICE_KEY)
 export const setQwenVoice = (voice: string) => write(VOICE_KEY, voice.trim())
-/** Letters, digits, - or _, as the plugin bounds it. */
-export const validVoice = (voice: string) => /^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(voice)
+/** Letters, digits, ., - or _, as the plugin bounds it (a Token Plan voice may be longanqian_v3.1). */
+export const validVoice = (voice: string) => /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(voice)
 export const qwenSendsMemory = () => read(MEMORY_KEY) === 'true'
 export const qwenSendsPersona = () => read(PERSONA_KEY) === 'true'
 export const setQwenSendsMemory = (on: boolean) => write(MEMORY_KEY, on ? 'true' : '')

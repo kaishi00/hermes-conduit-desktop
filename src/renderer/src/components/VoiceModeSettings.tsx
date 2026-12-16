@@ -351,7 +351,10 @@ export function VoiceModeSettings({
               }}
             />
           </label>
-          <p className="meta settings-caption">{t('The voice Qwen speaks with. Applies to the next conversation.')}</p>
+          <p className="meta settings-caption">
+            {t('The voice Qwen speaks with. Applies to the next conversation.')}{' '}
+            {t("On a Bailian (百炼) Token Plan, Qwen speaks the plan's own voices (longanqian unless your Hermes server sets another) and sees no pictures. If the plan can't give a short-lived credential, this computer uses the plan key for the call.")}
+          </p>
           <div className="voice-mode-pick" data-setting="voice.webLookups">
             <span className="meta">{t('Web lookups')}</span>
             <Select segments aria-label={t('Web lookups')}

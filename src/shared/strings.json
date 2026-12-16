@@ -71743,5 +71743,20 @@
     "tr": "Şeker",
     "zh-Hans": "糖果",
     "zh-Hant": "糖果"
+  },
+  "On a Bailian (百炼) Token Plan, Qwen speaks the plan's own voices (longanqian unless your Hermes server sets another) and sees no pictures. If the plan can't give a short-lived credential, this computer uses the plan key for the call.": {
+    "de": "Mit einem Bailian (百炼) Token Plan spricht Qwen mit den eigenen Stimmen des Plans (longanqian, sofern dein Hermes-Server keine andere festlegt) und sieht keine Bilder. Kann der Plan keinen kurzlebigen Zugang ausstellen, nutzt dieser Computer für den Anruf den Plan-Schlüssel.",
+    "es": "Con un Bailian (百炼) Token Plan, Qwen habla con las voces propias del plan (longanqian, salvo que tu servidor Hermes indique otra) y no ve imágenes. Si el plan no puede dar una credencial de corta duración, este ordenador usa la clave del plan para la llamada.",
+    "fr": "Avec un Bailian (百炼) Token Plan, Qwen parle avec les voix propres au forfait (longanqian, sauf si ton serveur Hermes en définit une autre) et ne voit pas les images. Si le forfait ne peut pas fournir d'identifiant temporaire, cet ordinateur utilise la clé du forfait pour l'appel.",
+    "id": "Dengan Bailian (百炼) Token Plan, Qwen berbicara dengan suara bawaan paket (longanqian, kecuali server Hermes kamu menetapkan yang lain) dan tidak melihat gambar. Jika paket tidak dapat memberikan kredensial berumur pendek, komputer ini memakai kunci paket untuk panggilan itu.",
+    "it": "Con un Bailian (百炼) Token Plan, Qwen parla con le voci proprie del piano (longanqian, a meno che il tuo server Hermes ne imposti un'altra) e non vede immagini. Se il piano non può fornire una credenziale di breve durata, questo computer usa la chiave del piano per la chiamata.",
+    "ja": "Bailian（百炼）Token Plan では、Qwen はプランの専用音声（Hermes サーバーで別の音声を設定していなければ longanqian）で話し、画像は見ません。プランが短期間の認証情報を発行できない場合、このコンピュータは通話にプランキーを使います。",
+    "ko": "Bailian(百炼) Token Plan에서는 Qwen이 플랜 전용 음성(Hermes 서버에서 다른 음성을 지정하지 않으면 longanqian)으로 말하며 이미지는 보지 않습니다. 플랜이 단기 자격 증명을 발급할 수 없으면 이 컴퓨터가 통화에 플랜 키를 사용합니다.",
+    "pl": "W planie Bailian (百炼) Token Plan Qwen mówi głosami tego planu (longanqian, chyba że serwer Hermes ustawia inny) i nie widzi obrazów. Jeśli plan nie może wydać krótkotrwałego poświadczenia, ten komputer używa do rozmowy klucza planu.",
+    "pt-BR": "Com um Bailian (百炼) Token Plan, o Qwen fala com as vozes próprias do plano (longanqian, a menos que seu servidor Hermes defina outra) e não vê imagens. Se o plano não puder fornecer uma credencial de curta duração, este computador usa a chave do plano na chamada.",
+    "ru": "С Bailian (百炼) Token Plan Qwen говорит голосами самого плана (longanqian, если сервер Hermes не задаёт другой) и не видит изображений. Если план не может выдать краткосрочный ключ, этот компьютер использует для звонка ключ плана.",
+    "tr": "Bailian (百炼) Token Plan ile Qwen, planın kendi sesleriyle konuşur (Hermes sunucun başka bir ses belirlemedikçe longanqian) ve görüntü görmez. Plan kısa ömürlü bir kimlik bilgisi veremezse bu bilgisayar arama için plan anahtarını kullanır.",
+    "zh-Hans": "使用百炼 Token Plan 时，Qwen 用套餐自带的音色说话（默认 longanqian，除非你的 Hermes 服务器另行设置），且看不到图片。如果套餐无法签发短期凭证，这台电脑会在通话中使用套餐密钥。",
+    "zh-Hant": "使用百煉 Token Plan 時，Qwen 以方案內建的音色說話（預設 longanqian，除非你的 Hermes 伺服器另行設定），且看不到圖片。如果方案無法簽發短期憑證，這台電腦會在通話中使用方案金鑰。"
   }
 }
