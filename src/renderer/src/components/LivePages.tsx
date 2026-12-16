@@ -397,7 +397,10 @@ export function LivePageCard({ page }: { page: PageDirective }) {
   // Read again each time its full screen view closes: the main process keeps only the newest 40 addresses, so
   // the one this card had may be gone by then, and the page may have been published again meanwhile.
   const [reads, setReads] = useState(0)
-  const loaded = usePageAddress(store, page.id, page.version, reads)
+  // Its full screen view shares the data: back from there, the card's frame loads again and reads the host's data
+  // again, as its own Reload does, so a value saved elsewhere meanwhile is shown.
+  const data = usePageData(store, page.id)
+  const loaded = usePageAddress(store, page.id, page.version, reads, data)
   const pageKey = `${storeKey(store)}\u0000${page.id}\u0000${page.version ?? ''}`
   const mine = loaded && loaded.page === pageKey ? loaded : undefined
   // The frame the card drew last for this page, kept for a read again that failed (the host didn't answer for a
@@ -407,8 +410,6 @@ export function LivePageCard({ page }: { page: PageDirective }) {
   // the card says what failed rather than draw its Not found frame with no reason and no Try Again.
   const [unserved, setUnserved] = useState<string | null>(null)
   const kept = lastUrl.current?.page === pageKey && lastUrl.current.url !== unserved ? lastUrl.current.url : undefined
-  // Its full screen view shares the data: back from there, the card's frame loads again and shows what was saved.
-  const data = usePageData(store, page.id)
   const storage = usePageStorage(data, page.version !== null)
   const [title, setTitle] = useState<string | null>(null)
   useEffect(() => {

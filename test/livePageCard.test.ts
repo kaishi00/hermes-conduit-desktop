@@ -63,6 +63,22 @@ function hostWith({ html, data, versions = [1], served = () => Promise.resolve(t
 const renderer = (Card: FunctionComponent<{ page: Directive }>, page: Directive) =>
   createElement(Card, { page })
 
+/** Asks the frame on screen for its `count` twice; happy-dom doesn't load the frame, so the messages go to the real listener. */
+async function frameCount(): Promise<string[]> {
+  const frame = document.querySelector('iframe')!
+  const answers: string[] = []
+  const source = {
+    postMessage: (message: { conduitPageStorageReply: { value: string } }) => answers.push(message.conduitPageStorageReply.value)
+  }
+  Object.defineProperty(frame, 'contentWindow', { configurable: true, value: source })
+  for (const id of [1, 2]) {
+    const data = { conduitPageStorage: { id, op: 'get', key: 'count' } }
+    window.dispatchEvent(new MessageEvent('message', { source: source as never, data }))
+    await settle()
+  }
+  return answers
+}
+
 describe('a Live Page card in a reply (leftovers of #1489)', () => {
   it('says what failed when the first read does, and Try Again reads again', async () => {
     let fails = true
@@ -162,36 +178,50 @@ describe('a Live Page card in a reply (leftovers of #1489)', () => {
     await act(async () => m.root.render(renderer(Card, { id: 'habits', version: null })))
     await settle()
 
-    // happy-dom doesn't load the frame. Send its storage messages to the real listener.
-    async function readCount() {
-      const frame = document.querySelector('iframe')!
-      const answers: string[] = []
-      const source = {
-        postMessage: (message: { conduitPageStorageReply: { value: string } }) => answers.push(message.conduitPageStorageReply.value)
-      }
-      Object.defineProperty(frame, 'contentWindow', { configurable: true, value: source })
-      for (const id of [1, 2]) {
-        const data = { conduitPageStorage: { id, op: 'get', key: 'count' } }
-        window.dispatchEvent(new MessageEvent('message', { source: source as never, data }))
-        await settle()
-      }
-      return answers
-    }
-    const counts = [await readCount()]
+    const counts = [await frameCount()]
     for (const label of ['Open full screen', 'Reload']) {
       count++
       const button = [...document.querySelectorAll('button')].find(b => b.textContent === label)!
       act(() => button.click())
       await settle()
-      counts.push(await readCount())
+      counts.push(await frameCount())
     }
     count++
     act(() => document.querySelector<HTMLButtonElement>('button[aria-label="Version"]')!.click())
     act(() => document.querySelectorAll<HTMLElement>('[role="option"]')[1]!.click())
     await settle()
-    counts.push(await readCount())
+    counts.push(await frameCount())
     expect(counts).toEqual([['1', '1'], ['2', '2'], ['3', '3'], ['4', '4']])
     expect(gets).toBe(4)
+    act(() => m.root.unmount())
+  })
+
+  it('reads the host’s data again when the card redraws after full screen', async () => {
+    let count = 1
+    let gets = 0
+    const m = hostWith({
+      html: () => '<p>one</p>',
+      data: () => {
+        gets++
+        return { count }
+      }
+    })
+    const Card = await livePageCard()
+    await act(async () => m.root.render(renderer(Card, { id: 'habits', version: null })))
+    await settle()
+    expect(await frameCount()).toEqual(['1', '1'])
+    count = 2
+    const open = [...document.querySelectorAll('button')].find(button => button.textContent === 'Open full screen')!
+    act(() => open.click())
+    await settle()
+    expect(await frameCount()).toEqual(['2', '2'])
+    // The host's value changes while full screen is open: back on the card the page shows it.
+    count = 3
+    const done = [...document.querySelectorAll('.page-full button')].find(button => button.textContent === 'Done') as HTMLButtonElement
+    act(() => done.click())
+    await settle()
+    expect(await frameCount()).toEqual(['3', '3'])
+    expect(gets).toBe(3)
     act(() => m.root.unmount())
   })
 

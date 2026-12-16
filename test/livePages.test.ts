@@ -262,6 +262,62 @@ describe('a Live Page’s storage', () => {
     expect(await data.read()).toEqual({ count: 2 })
   })
 
+  it('keeps a __proto__ key as an ordinary value on the host and in what it answers', async () => {
+    const { calls, http } = host()
+    const storage = new PageStorage('habits', undefined, http)
+    expect(await storage.answer({ op: 'set', key: '__proto__', value: '{"a":1}' })).toEqual({ ok: true, value: null })
+    expect(await storage.answer({ op: 'get', key: '__proto__' })).toEqual({ ok: true, value: '{"a":1}' })
+    expect(await storage.answer({ op: 'keys' })).toEqual({ ok: true, value: '["__proto__"]' })
+    expect(({} as { a?: unknown }).a).toBeUndefined()
+    expect(calls).toContain('PUT /api/plugins/conduit_push/pages/habits/data/__proto__ {"value":{"a":1}}')
+  })
+
+  it('lands a write queued after invalidate in the new data, while the first save is still on its way', async () => {
+    let release!: () => void
+    let gets = 0
+    const kept: Record<string, unknown> = {}
+    const http: PageHttp = async (method, path, body) => {
+      if (method === 'GET') {
+        gets++
+        return { ok: true, data: { ...kept } }
+      }
+      const key = path.split('/').pop()!
+      if (key === 'a') await new Promise<void>(resolve => { release = resolve })
+      kept[key] = (body as { value: unknown }).value
+      return { ok: true }
+    }
+    const data = new PageData('habits', undefined, http)
+    const before = await data.read()
+    const first = data.change('a', { value: 1 })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    data.invalidate()
+    const second = data.change('b', { value: 2 })
+    release()
+    await Promise.all([first, second])
+    const after = await data.read()
+    expect(after).not.toBe(before)
+    expect(before).not.toHaveProperty('b')
+    expect(after).toEqual({ a: 1, b: 2 })
+    expect(gets).toBe(2)
+  })
+
+  it('does not let a late successful read replace the next frame’s data', async () => {
+    let finish!: (value: unknown) => void
+    let gets = 0
+    const data = new PageData('habits', undefined, async () => {
+      if (++gets === 1) return new Promise<unknown>(resolve => { finish = resolve })
+      return { data: { count: gets } }
+    })
+    const old = data.read()
+    await new Promise(resolve => setTimeout(resolve, 0))
+    data.invalidate()
+    expect(await data.read()).toEqual({ count: 2 })
+    finish({ data: { count: 1 } })
+    expect(await old).toEqual({ count: 1 })
+    expect(await data.read()).toEqual({ count: 2 })
+    expect(gets).toBe(2)
+  })
+
   it('tells a page the host no longer has that it is gone', async () => {
     const http: PageHttp = async () => {
       throw Object.assign(new Error('missing'), { code: 404 })

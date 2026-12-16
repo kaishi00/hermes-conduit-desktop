@@ -278,9 +278,13 @@ export class PageData {
   /** Read from the host the first time it's asked for; calls that ask together share the read. */
   private loaded(): Promise<Record<string, unknown>> {
     if (this.data) return this.data
-    const read = this.http('GET', pagesPath(this.profile, this.pageId, 'data')).then(response =>
-      isRow(response) && isRow(response.data) ? { ...response.data } : {}
-    )
+    const read = this.http('GET', pagesPath(this.profile, this.pageId, 'data')).then(response => {
+      // A null-prototype object, so a `__proto__` key the host keeps is an ordinary key here too: assigning it on a
+      // plain object would run the prototype setter, and `get` and `keys` would never see what was saved.
+      const data: Record<string, unknown> = Object.create(null)
+      if (isRow(response) && isRow(response.data)) Object.assign(data, response.data)
+      return data
+    })
     this.data = read
     // A failed read can be retried. An older frame's late failure can't drop the newer read.
     void read.catch(() => {
