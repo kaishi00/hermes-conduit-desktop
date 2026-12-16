@@ -11,7 +11,7 @@ vi.mock('electron', () => ({
   shell: {}
 }))
 
-import { viewHostFile, serveViewedFiles } from '../src/main/viewFiles'
+import { viewHostFile, serveViewedFiles, watched } from '../src/main/viewFiles'
 import { rangeTotal, streamsType } from '../src/shared/viewFileRules'
 
 const FILM = Buffer.from('0123456789abcdefghij')
@@ -78,5 +78,65 @@ describe('a video the chat’s file card opens plays as it arrives (Eric 2026-12
     const host = rangedHost()
     await viewHostFile('/srv/out/report.pdf', host.download, async () => null)
     expect(host.asked).toEqual([undefined])
+  })
+})
+
+describe('a streamed stretch the host answers oddly', () => {
+  it('passes a stretch the host sent whole, and a 416 as a 416', async () => {
+    serveViewedFiles()
+    let mode: 'probe' | 'whole' | 'gone' = 'probe'
+    const download = async (_signal: AbortSignal, range?: string) => {
+      if (mode === 'probe') {
+        mode = 'whole'
+        return new Response(FILM.subarray(0, 2), { status: 206, headers: { 'content-range': `bytes 0-1/${FILM.length}` } })
+      }
+      if (mode === 'gone') return new Response(null, { status: 416, headers: { 'content-range': 'bytes */12' } })
+      expect(range).toBe('bytes=10-14')
+      return new Response(FILM, { status: 200, headers: { 'content-length': String(FILM.length) } })
+    }
+    const url = await viewHostFile('/srv/out/clip.mp4', download, async () => null)
+    const whole = await handler!(new Request(url!, { headers: { range: 'bytes=10-14' } }))
+    expect(whole.status).toBe(200)
+    expect(whole.headers.get('content-range')).toBeNull()
+    expect(Buffer.from(await whole.arrayBuffer()).toString()).toBe(FILM.toString())
+    mode = 'gone'
+    const gone = await handler!(new Request(url!, { headers: { range: 'bytes=10-14' } }))
+    expect(gone.status).toBe(416)
+    expect(gone.headers.get('content-range')).toBe('bytes */12')
+  })
+
+  it('gives the host’s own Content-Range for the stretch it sent', async () => {
+    serveViewedFiles()
+    let probed = false
+    const download = async () => {
+      if (!probed) {
+        probed = true
+        return new Response(FILM.subarray(0, 2), { status: 206, headers: { 'content-range': `bytes 0-1/${FILM.length}` } })
+      }
+      return new Response(FILM.subarray(10, 13), { status: 206, headers: { 'content-range': `bytes 10-12/${FILM.length}`, 'content-length': '3' } })
+    }
+    const url = await viewHostFile('/srv/out/clip.mp4', download, async () => null)
+    const answer = await handler!(new Request(url!, { headers: { range: 'bytes=10-14' } }))
+    expect(answer.headers.get('content-range')).toBe('bytes 10-12/20')
+    expect(answer.headers.get('content-length')).toBe('3')
+  })
+
+  it('ends a stretch with an error when the host goes quiet while the player waits, not as a finished one', async () => {
+    const stop = new AbortController()
+    let sentOne = false
+    const stalled = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (!sentOne) {
+          sentOne = true
+          controller.enqueue(new Uint8Array([1]))
+        }
+        // then nothing more ever comes
+        return new Promise(() => undefined)
+      }
+    })
+    const reader = watched(stalled, stop, 30).getReader()
+    expect((await reader.read()).value).toEqual(new Uint8Array([1]))
+    await expect(reader.read()).rejects.toThrow(/stopped sending/)
+    expect(stop.signal.aborted).toBe(true)
   })
 })

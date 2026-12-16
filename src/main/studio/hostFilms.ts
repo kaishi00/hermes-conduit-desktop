@@ -17,6 +17,7 @@ import { readFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { t } from '../../shared/i18n'
 import { STUDIO_FPS, type ProductionCard, type ProductionGlance, type StudioView } from '../../shared/studio'
+import { streamsType, viewedType } from '../../shared/viewFileRules'
 import { streamToFile } from '../hostFiles'
 import { capped, type HermesLink } from './hermes'
 import { PHONE_OPS } from './mirror'
@@ -30,9 +31,12 @@ export const HOST_COMPUTER = 'hermes-host'
 const FILE_REL = /^(?:cuts|renders|shelf|frames|beats)\/[^\0]+$/
 /** A film id as the plugin keeps them (studio_store.py's ID_RE); it names this computer's cache folder, so nothing else passes. */
 const FILM_ID = /^[A-Za-z0-9_-]{8,64}$/
-/** A host film's files the window's players stream rather than copy down. */
-const STREAMED = /\.(?:mp4|m4v|mov|webm|mkv|mp3|m4a|wav|aac|ogg|flac)$/i
-/** How long one streamed stretch may take: a whole film watched from the start is one request. */
+/** A host film's files the window's players stream rather than copy down: every video and sound the viewer streams. */
+const streamed = (rel: string) => streamsType(viewedType(rel) ?? '')
+/**
+ * How long one streamed stretch may take: a whole film watched from the start is one request. One held open while
+ * the film sits paused past it ends there, and the player asks again from where it was.
+ */
 const STREAM_MS = 6 * 3600_000
 /** Fields of the record that name one of the film's files. */
 const FILE_KEYS = new Set(['file', 'frame', 'music'])
@@ -396,7 +400,7 @@ export class HostFilms {
    */
   async stream(id: string, rel: string, range: string, signal: AbortSignal): Promise<{ file: string } | { response: Response } | null> {
     const f = this.films.get(id)
-    if (!f || !STREAMED.test(rel) || !FILE_REL.test(rel) || rel.split('/').some(x => x === '' || x === '.' || x === '..')) return null
+    if (!f || !streamed(rel) || !FILE_REL.test(rel) || rel.split('/').some(x => x === '' || x === '.' || x === '..')) return null
     const kept = join(this.deps.cacheDir(), id, createHash('sha256').update(`file:${rel}`).digest('hex').slice(0, 32) + (/\.[A-Za-z0-9]{1,5}$/.exec(rel)?.[0] ?? ''))
     if (existsSync(kept)) return { file: kept }
     const link = this.deps.link(f.host)

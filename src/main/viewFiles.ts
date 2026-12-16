@@ -16,7 +16,7 @@ import { mkdir, rm, stat, writeFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
-import { copyDown, hostFileName, type DataUrl, type Download, type ReadText } from './hostFiles'
+import { DOWNLOAD_IDLE_MS, copyDown, hostFileName, type DataUrl, type Download, type ReadText } from './hostFiles'
 import { wallpaperRequestFile } from '../shared/backgroundRules'
 import { wallpaperFolder } from './wallpaper'
 import { FILE_SCHEME, KEPT_VIEWS, byteRange, isPagePath, pageReadResult, rangeTotal, stagedViewName, streamsType, viewedFileUrl, viewedType } from '../shared/viewFileRules'
@@ -88,13 +88,61 @@ async function streamed(type: string, stream: NonNullable<View['stream']>, reque
   const stop = new AbortController()
   request.signal?.addEventListener('abort', () => stop.abort())
   const upstream = await stream.fetch(stop.signal, `bytes=${start}-${end}`).catch(() => null)
-  if (!upstream?.body || upstream.status !== 206) {
+  if (upstream?.status === 416) {
+    void upstream.body?.cancel().catch(() => undefined)
+    const total = /\/(\d+)$/.exec(upstream.headers.get('content-range') ?? '')?.[1] ?? String(size)
+    return new Response(null, { status: 416, headers: { ...headers, 'Content-Range': `bytes */${total}` } })
+  }
+  if (!upstream?.body || (upstream.status !== 206 && upstream.status !== 200)) {
     void upstream?.body?.cancel().catch(() => undefined)
     return new Response('The file is no longer on your Hermes host', { status: 502 })
   }
-  headers['Content-Length'] = String(end - start + 1)
-  if (range) headers['Content-Range'] = `bytes ${start}-${end}/${size}`
-  return new Response(upstream.body as unknown as globalThis.ReadableStream, { status: range ? 206 : 200, headers })
+  const body = watched(upstream.body as unknown as ReadableStream<Uint8Array>, stop)
+  const length = upstream.headers.get('content-length')
+  if (upstream.status === 200) {
+    // the host sent this stretch whole after all: the player gets the whole file, as from any server ignoring ranges
+    if (length) headers['Content-Length'] = length
+    return new Response(body as unknown as globalThis.ReadableStream, { status: 200, headers })
+  }
+  // the host's own word on the stretch it sent, so the headers match the body
+  headers['Content-Length'] = length ?? String(end - start + 1)
+  if (!range) return new Response(body as unknown as globalThis.ReadableStream, { status: 200, headers })
+  headers['Content-Range'] = upstream.headers.get('content-range') ?? `bytes ${start}-${end}/${size}`
+  return new Response(body as unknown as globalThis.ReadableStream, { status: 206, headers })
+}
+
+/**
+ * `body` passed on as it comes, aborting `stop` when the host goes quiet for `idleMs` while the player waits on it,
+ * as a copy down is bounded (hostFiles' DOWNLOAD_IDLE_MS). A player that stops asking (paused) isn't the host going
+ * quiet: the clock runs only while a chunk is awaited.
+ */
+export function watched(body: ReadableStream<Uint8Array>, stop: AbortController, idleMs = DOWNLOAD_IDLE_MS): ReadableStream<Uint8Array> {
+  const reader = body.getReader()
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      let quiet = false
+      const timer = setTimeout(() => {
+        quiet = true
+        stop.abort()
+        void reader.cancel().catch(() => undefined)
+      }, idleMs)
+      try {
+        const { done, value } = await reader.read()
+        // a stretch cut short must not read as one that ended
+        if (quiet) controller.error(new Error('The Hermes host stopped sending this file'))
+        else if (done) controller.close()
+        else controller.enqueue(value)
+      } catch (error) {
+        controller.error(error)
+      } finally {
+        clearTimeout(timer)
+      }
+    },
+    cancel(reason) {
+      stop.abort()
+      return reader.cancel(reason)
+    }
+  })
 }
 
 /** The file's size when its host streams it (answers a range), else null: it's copied down instead. */
