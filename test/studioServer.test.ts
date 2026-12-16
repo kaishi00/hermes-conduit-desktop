@@ -1644,6 +1644,17 @@ describe('the shelf', () => {
     expect(pokes.at(-1)!.text).toBe('and?')
     p.setPlanFrom({ scenes: [{ id: 's1', asset: 'Opening', version: 2 }], music: 'Song' }, { files: true, by: 'Codex' })
     expect(p.outOfStep()).toEqual([])
+    // a clip layered over a shot plays too, and lags like a shot when a newer take is approved
+    writeFileSync(join(src, 'glow.mp4'), 'glow')
+    writeFileSync(join(src, 'glow2.mp4'), 'glow2')
+    p.approveAsset(p.publish('Codex', join(src, 'glow.mp4'), { title: 'Glow', slot: 'Glow', agent: a.id }).id)
+    expect(p.outOfStep()).toEqual(['Approved and not in the Cut: “Glow”.'])
+    p.setPlanFrom({ scenes: [{ id: 's1', asset: 'Opening', version: 2, ops: [{ op: 'layer', asset: 'Glow', version: 1 }] }], music: 'Song' }, { files: true, by: 'Codex' })
+    expect(p.outOfStep()).toEqual([])
+    p.approveAsset(p.publish('Codex', join(src, 'glow2.mp4'), { title: 'Glow', slot: 'Glow', agent: a.id }).id)
+    expect(p.outOfStep()).toEqual(['The layer on shot s1 plays version 1 of “Glow”; Eric approved version 2.'])
+    p.setPlanFrom({ scenes: [{ id: 's1', asset: 'Opening', version: 2, ops: [{ op: 'layer', asset: 'Glow', version: 2 }] }], music: 'Song' }, { files: true, by: 'Codex' })
+    expect(p.outOfStep()).toEqual([])
     await p.chatSay(a.id, 'good')
     expect(pokes.at(-1)!.text).toContain('[Studio: Eric has said 3 things')
     expect(pokes.at(-1)!.text).not.toContain('the Cut is behind')
@@ -1988,6 +1999,14 @@ describe('the MCP server', () => {
     expect(r.error).toBe(true)
     expect(r.text).toContain('plain words in this conversation')
     expect(p.view('', null).notes).toHaveLength(0)
+  })
+
+  it('answers studio_plan with what the Cut lacks of what was approved', async () => {
+    writeFileSync(join(cwd, 'song.wav'), 'song')
+    const pub = await call('studio_publish', { path: 'song.wav', title: 'Song', slot: 'Song' })
+    p.approveAsset(pub.json.id)
+    expect((await call('studio_plan')).json.out_of_step).toEqual(['Approved and not in the Cut: “Song”.'])
+    expect((await call('studio_plan', { music: 'Song' })).json).not.toHaveProperty('out_of_step')
   })
 
   it('reads and changes the Cut\'s plan with studio_plan: files in the folder, code scenes and shelf music', async () => {

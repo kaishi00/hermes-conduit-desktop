@@ -1227,12 +1227,17 @@ export class Production extends EventEmitter {
     const shelfOf = (f: string | null | undefined) => {
       if (!f) return undefined
       const abs = resolve(isAbsolute(f) ? f : join(this.folder, f))
-      return this.s.shelf.find(e => resolve(e.file) === abs)
+      return this.s.shelf.find(e => samePath(resolve(e.file), abs, this.folds))
     }
     const uses: { what: string; e: ShelfItem }[] = []
     for (const sc of plan.scenes) {
       const e = shelfOf(sc.file)
       if (e) uses.push({ what: `Shot ${sc.id}`, e })
+      // a clip layered over the shot plays too
+      for (const op of sc.ops ?? []) {
+        const l = op.op === 'layer' ? shelfOf(op.file) : undefined
+        if (l) uses.push({ what: `The layer on shot ${sc.id}`, e: l })
+      }
     }
     const music = shelfOf(plan.music)
     if (music) uses.push({ what: 'The music', e: music })
@@ -4084,7 +4089,10 @@ export class Production extends EventEmitter {
     const lag = this.outOfStep()
     const told = lag.join(' ')
     // what the Cut lacks of what was approved, each time that changes (not every turn while it stands)
-    const behind = told && told !== a.stepTold ? this.stepNote(lag) : null
+    const before = a.stepTold
+    const behind = told && told !== before ? this.stepNote(lag) : null
+    // marked told before the poke, so words sent while it's still out don't carry the same note again
+    a.stepTold = told || undefined
     const nudge = [this.planNudge(a, said), behind].filter(Boolean).join('\n\n')
     let r: { ok: boolean; why?: string }
     try {
@@ -4096,10 +4104,10 @@ export class Production extends EventEmitter {
       // only while nothing came since: later words (or a page the agent wrote) counted on from this one already
       const now = this.s.agents[agentId]
       if (now && this.planTurns.get(agentId) === turn && (now.planSaid ?? 0) > 0) now.planSaid = (now.planSaid ?? 1) - 1
+      // a note that didn't go out is told with the next words
+      if (now && behind && now.stepTold === (told || undefined)) now.stepTold = before
       this.chatLine(agentId, 'studio', `Not delivered: ${r.why ?? 'the agent didn’t take it'}`)
     } else {
-      const now = this.s.agents[agentId]
-      if (now) now.stepTold = told || undefined
       this.push()
     }
     return r
