@@ -114,4 +114,21 @@ describe('the popped-out pet windows when the shell goes or is merely remounted'
       hook.unmount()
     }
   })
+
+  it('sends nothing when a freshly mounted window’s status has not arrived yet (inShell false at launch)', async () => {
+    const sent: unknown[] = []
+    ;(window as unknown as { conduit: unknown }).conduit = { setPetsOut: (pets: unknown) => sent.push(pets) }
+    const { usePetsOutWhileShellGone } = await import('../src/renderer/src/state/petsOutShell')
+    const hook = renderHook(({ inShell }: { inShell: boolean }) => usePetsOutWhileShellGone(inShell), { inShell: false })
+    try {
+      // A new dashboard window mounts with status still null: it must not clear pets another window popped out.
+      expect(sent).toEqual([])
+      hook.rerender({ inShell: true })
+      expect(sent).toEqual([])
+      hook.rerender({ inShell: false })
+      expect(sent).toEqual([[]])
+    } finally {
+      hook.unmount()
+    }
+  })
 })
