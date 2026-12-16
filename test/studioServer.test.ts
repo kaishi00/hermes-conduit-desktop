@@ -174,7 +174,7 @@ describe('changes are collected and sent together', () => {
   it('gives a failed send’s count back only while nothing came after it, and a rejected poke is not delivered', async () => {
     const folder = tmp()
     const { p, pokes, reach } = production(folder)
-    const a = p.join({ kind: 'claude-code', sessionId: 'plan0004-studio', name: 'Claude' })
+    const a = p.join({ kind: 'codex', sessionId: 'codex-plan04-aaaaaa', name: 'Codex' })
     const poke = reach.poke
     let fail: () => void = () => {}
     reach.poke = (agent, text) => {
@@ -200,8 +200,8 @@ describe('changes are collected and sent together', () => {
     await p.chatSay(a.id, 'six')
     expect(pokes.at(-1)!.text).toBe('six')
     // two agents of one name, saved before agents kept planWrote: neither is taken for the one that wrote
-    const b = p.join({ kind: 'claude-code', sessionId: 'plan0005-studio', name: 'Claude' })
-    p.writePage('Claude', 'Script', '# Script', { agent: b.id })
+    const b = p.join({ kind: 'codex', sessionId: 'codex-plan05-bbbbbb', name: 'Codex' })
+    p.writePage('Codex', 'Script', '# Script', { agent: b.id })
     p.close()
     const saved = JSON.parse(readFileSync(join(folder, '.conduit-studio', 'state.json'), 'utf8'))
     for (const x of Object.values(saved.agents) as { planWrote?: boolean; planSaid?: number }[]) {
