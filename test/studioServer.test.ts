@@ -3274,3 +3274,26 @@ describe('copies where the file system ignores case', () => {
     expect(readCopies(join(folder, '.conduit-studio'), true)).toEqual({ 'x9.mp4': 'keep9.mp4' })
   })
 })
+
+it('passes a host film’s video on to the window’s player as it arrives, with the player’s range (Eric 2026-12-16)', async () => {
+  const s = new StudioServer({ byId: () => undefined, forAgent: () => undefined, start: () => { throw new Error('no') }, byTitle: () => undefined, startRemote: () => { throw new Error('no') } } as unknown as StudioHub)
+  const asked: string[] = []
+  s.hostStream = async (_id, rel, range) => {
+    asked.push(`${rel} ${range}`)
+    return { response: new Response('2345', { status: 206, headers: { 'content-type': 'video/mp4', 'content-length': '4', 'content-range': 'bytes 2-5/10' } }) }
+  }
+  s.hostFile = async () => {
+    throw new Error('a streamed file is never copied down')
+  }
+  await s.start()
+  try {
+    const answer = await fetch(`${s.hostFilesBase('a1b2c3d4e5').replace('/file?', '/file/shelf/take.mp4?')}`, { headers: { range: 'bytes=2-5' } })
+    expect(answer.status).toBe(206)
+    expect(answer.headers.get('content-range')).toBe('bytes 2-5/10')
+    expect(answer.headers.get('content-type')).toBe('video/mp4')
+    expect(await answer.text()).toBe('2345')
+    expect(asked).toEqual(['shelf/take.mp4 bytes=2-5'])
+  } finally {
+    s.stop()
+  }
+})

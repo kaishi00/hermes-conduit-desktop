@@ -3,7 +3,9 @@
  * the phone's card opens them in its viewers: a picture, a sound, a video or
  * a PDF is copied down to a folder of Conduit's own in the system's temporary
  * folder and served from the file scheme, which answers byte ranges so a
- * player can seek. The last six copies are kept and the rest removed; the
+ * player can seek. A video or a sound plays as it arrives instead, where
+ * Hermes answers ranges: the scheme asks the host for each stretch the
+ * player wants, and nothing is copied down (Eric 2026-12-16). The last six copies are kept and the rest removed; the
  * folder is emptied as Conduit starts and as it quits. A page opened in the
  * browser is copied there too. The rules are in
  * src/shared/viewFileRules.ts.
@@ -17,11 +19,14 @@ import { Readable } from 'node:stream'
 import { copyDown, hostFileName, type DataUrl, type Download, type ReadText } from './hostFiles'
 import { wallpaperRequestFile } from '../shared/backgroundRules'
 import { wallpaperFolder } from './wallpaper'
-import { FILE_SCHEME, KEPT_VIEWS, byteRange, isPagePath, pageReadResult, stagedViewName, viewedFileUrl, viewedType } from '../shared/viewFileRules'
+import { FILE_SCHEME, KEPT_VIEWS, byteRange, isPagePath, pageReadResult, rangeTotal, stagedViewName, streamsType, viewedFileUrl, viewedType } from '../shared/viewFileRules'
 
 interface View {
+  /** The copy on disk; '' for a streamed view. */
   file: string
   type: string
+  /** A video or sound streamed from the host: its size, and a stretch of it asked for there. */
+  stream?: { size: number; fetch: Download }
 }
 
 const views = new Map<string, View>()
@@ -48,7 +53,8 @@ export function serveViewedFiles(): void {
     const url = new URL(request.url)
     // The background pictures' addresses (wallpaper.ts): the Everywhere copy and bots' own, apart from the temporary copies.
     const wallpaper = wallpaperRequestFile(url)
-    const view = wallpaper ? { file: join(wallpaperFolder(), wallpaper), type: 'image/png' } : views.get(url.hostname)
+    const view: View | undefined = wallpaper ? { file: join(wallpaperFolder(), wallpaper), type: 'image/png' } : views.get(url.hostname)
+    if (view?.stream) return streamed(view.type, view.stream, request)
     const size = view ? await stat(view.file).then(s => s.size, () => null) : null
     if (!view || size === null) return new Response('Not found', { status: 404 })
     const headers: Record<string, string> = {
@@ -67,15 +73,63 @@ export function serveViewedFiles(): void {
   })
 }
 
+/** A stretch of a streamed video or sound, asked of the host as the player asks for it. */
+async function streamed(type: string, stream: NonNullable<View['stream']>, request: Request): Promise<Response> {
+  const { size } = stream
+  const headers: Record<string, string> = {
+    'Content-Type': type,
+    'Accept-Ranges': 'bytes',
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff'
+  }
+  const range = byteRange(request.headers.get('range'), size)
+  if (range === 'unsatisfiable') return new Response(null, { status: 416, headers: { ...headers, 'Content-Range': `bytes */${size}` } })
+  const { start, end } = range ?? { start: 0, end: size - 1 }
+  const stop = new AbortController()
+  request.signal?.addEventListener('abort', () => stop.abort())
+  const upstream = await stream.fetch(stop.signal, `bytes=${start}-${end}`).catch(() => null)
+  if (!upstream?.body || upstream.status !== 206) {
+    void upstream?.body?.cancel().catch(() => undefined)
+    return new Response('The file is no longer on your Hermes host', { status: 502 })
+  }
+  headers['Content-Length'] = String(end - start + 1)
+  if (range) headers['Content-Range'] = `bytes ${start}-${end}/${size}`
+  return new Response(upstream.body as unknown as globalThis.ReadableStream, { status: range ? 206 : 200, headers })
+}
+
+/** The file's size when its host streams it (answers a range), else null: it's copied down instead. */
+async function streamSize(download: Download, cancel?: AbortSignal): Promise<number | null> {
+  if (cancel?.aborted) return null
+  const stop = new AbortController()
+  const onCancel = () => stop.abort()
+  cancel?.addEventListener('abort', onCancel)
+  try {
+    const response = await download(stop.signal, 'bytes=0-1')
+    const size = rangeTotal(response.status, response.headers.get('content-range'))
+    // only the headers were wanted: a host that ignored the range would send the whole file
+    stop.abort()
+    void response.body?.cancel().catch(() => undefined)
+    return size
+  } catch {
+    // the copy says why, or reads it as a data URL
+    return null
+  } finally {
+    cancel?.removeEventListener('abort', onCancel)
+  }
+}
+
 /** Copies `path` down for the viewer and gives its address; null when the viewer doesn't show this kind of file from a copy. */
 export async function viewHostFile(path: string, download: Download, dataUrl: DataUrl, cancel?: AbortSignal): Promise<string | null> {
   const type = viewedType(path)
   if (!type) return null
-  await mkdir(folder(), { recursive: true })
   const id = randomUUID()
+  // a video or a sound plays as it arrives, never copied down whole first
+  const size = streamsType(type) ? await streamSize(download, cancel) : null
+  if (size !== null) return keepView(id, { file: '', type, stream: { size, fetch: download } }, path)
+  await mkdir(folder(), { recursive: true })
   const file = join(folder(), id)
   await copyDown(file, download, dataUrl, cancel)
-  return keepView(id, file, type, path)
+  return keepView(id, { file, type }, path)
 }
 
 /**
@@ -92,16 +146,16 @@ export async function viewStagedFile(name: string, mime: string, base64: string)
   const id = randomUUID()
   const file = join(folder(), id)
   await writeFile(file, Buffer.from(base64, 'base64'))
-  return keepView(id, file, type, viewed)
+  return keepView(id, { file, type }, viewed)
 }
 
-/** Serves a copy under `id`, removing the oldest past the six kept. */
-function keepView(id: string, file: string, type: string, path: string): string {
-  views.set(id, { file, type })
+/** Serves a copy (or a stream) under `id`, removing the oldest past the six kept. */
+function keepView(id: string, view: View, path: string): string {
+  views.set(id, view)
   while (views.size > KEPT_VIEWS) {
-    const [oldest, view] = views.entries().next().value!
+    const [oldest, gone] = views.entries().next().value!
     views.delete(oldest)
-    void rm(view.file, { force: true }).catch(() => undefined)
+    if (gone.file) void rm(gone.file, { force: true }).catch(() => undefined)
   }
   return viewedFileUrl(id, path)
 }

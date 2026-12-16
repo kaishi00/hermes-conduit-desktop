@@ -1955,7 +1955,7 @@ function registerIpc(): void {
     if (!through) return null
     const shownProfile = typeof profile === 'string' ? profile : undefined
     return {
-      download: (signal: AbortSignal) => through.download(hostFilePath('download', path, shownProfile), signal),
+      download: (signal: AbortSignal, range?: string) => through.download(hostFilePath('download', path, shownProfile), signal, range),
       dataUrl: async (signal?: AbortSignal) => {
         const answer = await through.http<{ dataUrl?: unknown; data_url?: unknown }>('GET', hostFilePath('read-data-url', path, shownProfile), undefined, 30_000, signal)
         return dataUrlBytes(answer?.dataUrl ?? answer?.data_url)

@@ -752,6 +752,7 @@ export function startStudio(): Promise<void> {
     })
     const hosted = hostFilms
     s.hostFile = (id, rel) => hosted.file(id, rel)
+    s.hostStream = (id, rel, range, signal) => hosted.stream(id, rel, range, signal)
     hosted.start()
     filmChats = new FilmChats({ link: host => hermesHosts.link(host) })
     codex = new CodexHost({

@@ -20,6 +20,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { copyFileSync, createReadStream, existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { Readable } from 'node:stream'
 import { cleanSteps, describeAnchor, filmChatTitle, roomTalk, type AgentDid, type AgentKind } from '../../shared/studio'
 import { KIT_FILE, KIT_SOURCE } from './kit'
 import { EditError } from './edits'
@@ -484,6 +485,8 @@ export class StudioServer {
 
   /** A file of a film that lives on the Hermes host, fetched to this computer (hostFilms.ts), else null. */
   hostFile: ((id: string, rel: string) => Promise<string | null>) | null = null
+  /** A host film's video or sound, streamed from the host as the player asks for it (hostFilms.ts), else null. */
+  hostStream: ((id: string, rel: string, range: string, signal: AbortSignal) => Promise<{ file: string } | { response: Response } | null>) | null = null
 
   constructor(private hub: StudioHub) {}
 
@@ -545,9 +548,25 @@ export class StudioServer {
     if (req.method === 'GET' && file) return this.serveFile(req, res, decodeURIComponent(file[1]), file[2].split('/').map(decodeURIComponent).join('/'))
     const hosted = /^\/h\/([^/]+)\/file\/(.+)$/.exec(url.pathname)
     if (req.method === 'GET' && hosted) {
+      const id = decodeURIComponent(hosted[1])
+      const rel = hosted[2].split('/').map(decodeURIComponent).join('/')
+      // a video or a sound plays as it arrives from the host, never copied down whole first
+      const stop = new AbortController()
+      res.on('close', () => stop.abort())
+      let streamed: { file: string } | { response: Response } | null = null
+      try {
+        streamed = (await this.hostStream?.(id, rel, String(req.headers.range ?? ''), stop.signal)) ?? null
+      } catch (e) {
+        const code = (e as { code?: number }).code
+        if (code === 404) return send(res, 404, { error: 'no such file' })
+        if (code === 416) return send(res, 416, { error: 'range not satisfiable' })
+        return send(res, 502, { error: (e as Error).message })
+      }
+      if (streamed && 'file' in streamed) return this.serveAbs(req, res, streamed.file)
+      if (streamed) return relay(res, streamed.response, MIME[extname(rel).toLowerCase()] ?? 'application/octet-stream')
       let f: string | null = null
       try {
-        f = (await this.hostFile?.(decodeURIComponent(hosted[1]), hosted[2].split('/').map(decodeURIComponent).join('/'))) ?? null
+        f = (await this.hostFile?.(id, rel)) ?? null
       } catch (e) {
         return send(res, 502, { error: (e as Error).message })
       }
@@ -920,6 +939,24 @@ addEventListener('message', e => {
 </script>`
 }
 
+
+/** The host's answer to a streamed stretch, passed on to the window's player as it arrives. */
+function relay(res: ServerResponse, response: Response, type: string): void {
+  const headers: Record<string, string> = { 'content-type': response.headers.get('content-type') ?? type, 'accept-ranges': 'bytes', 'cache-control': 'no-cache' }
+  for (const name of ['content-length', 'content-range']) {
+    const value = response.headers.get(name)
+    if (value) headers[name] = value
+  }
+  res.writeHead(response.status, headers)
+  if (!response.body) {
+    res.end()
+    return
+  }
+  const body = Readable.fromWeb(response.body as import('node:stream/web').ReadableStream<Uint8Array>)
+  body.on('error', () => res.destroy())
+  res.on('close', () => body.destroy())
+  body.pipe(res)
+}
 function send(res: ServerResponse, status: number, b: object): void {
   if (res.headersSent) return void res.end()
   res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(b))
