@@ -23,6 +23,7 @@ import {
   nextRunLine,
   pinsModel,
   previewSchedule,
+  pushOutcomeText,
   runTime,
   scheduleText,
   statusLabel,
@@ -500,6 +501,7 @@ function JobDetails({
               {/* Named by its title alone: the output is shown below, once. */}
               <RunTop run={run} title={run.title ?? t('Run')} />
               <span className="job-run-output-peek">{run.preview ?? t('No output recorded.')}</span>
+              <RunPushOutcome run={run} />
             </summary>
             <p className="job-run-output-text">{run.preview ?? t('No output recorded.')}</p>
           </details>
@@ -509,12 +511,19 @@ function JobDetails({
               <RunTop run={run} title={run.title ?? run.preview ?? t('Run')} />
               {/* The model, as the phone shows it: a run's preview is Hermes' own instructions to the job. */}
               {run.model ? <span className="meta">{run.model}</span> : null}
+              <RunPushOutcome run={run} />
             </span>
           </button>
         ))}
       </section>
     </>
   )
+}
+
+/** What a run's notification came to (notifier issue 1490), when the plugin has a record of it. */
+function RunPushOutcome({ run }: { run: CronRun }) {
+  if (!run.pushOutcome) return null
+  return <span className={`meta job-run-push job-run-push-${run.pushOutcome.kind}`}>{pushOutcomeText(run.pushOutcome)}</span>
 }
 
 /** A Run history row's name and when it ran. */
