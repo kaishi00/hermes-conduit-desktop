@@ -1,6 +1,6 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
-import { gateway, shownHostHttp, shownHostRpc } from '../gateway'
+import { gateway, keptGateway, shownHostHttp, shownHostRpc } from '../gateway'
 import { SummaryHost } from '../state/useStepSummaries'
 import { BOTS_META_KEY, keptColor, rosterFromProfiles, type Bot } from '../state/bots'
 import {
@@ -27,7 +27,7 @@ import { REASONING_LEVELS } from '../state/models'
 import { saveProfileReasoning } from '../state/profileReasoning'
 import { ModelCatalogNote, RefreshModelsButton } from './ModelCatalogNote'
 import { mayMove, movingPicture, TooLargeError } from '../state/movingPicture'
-import type { HostBadge, NewBotCarry } from '../state/keptHosts'
+import type { HostBadge } from '../state/keptHosts'
 import { HostBadgeMark } from './CombinedDashboards'
 import { Select } from './Select'
 
@@ -48,14 +48,13 @@ interface Props {
   /** The shown dashboard's address: pins creates and follow-up writes across a switch (issue 1312). */
   host?: string
   onClose: () => void
-  /** The bot was made: `introduce` when it can reach a model and should say hello in its Bot Chat. */
-  onCreated: (bot: Bot | null, introduce: boolean, warning: string | null) => void
+  /**
+   * The bot was made: `introduce` when it can reach a model and should say hello in its Bot Chat; `host` when it was
+   * made on another combined dashboard, in place through its kept connection.
+   */
+  onCreated: (bot: Bot | null, introduce: boolean, warning: string | null, host?: string) => void
   /** In a combined group: where the bot can be made, the one on screen first. */
   dashboards?: NewBotDashboard[]
-  /** Another dashboard picked: switch there and make the bot with these. */
-  onCreateElsewhere?: (url: string, bot: NewBotCarry) => void
-  /** Carried over a switch from another dashboard's sheet: filled in, and made at once. */
-  carried?: NewBotCarry | null
 }
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
@@ -66,7 +65,7 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
  * with a composed SOUL, then its face, color and picture. It says hello in
  * its Bot Chat once its profile can reach a model.
  */
-export function NewBot({ bots, protocol, host: hostProp, onClose, onCreated, dashboards, onCreateElsewhere, carried }: Props) {
+export function NewBot({ bots, protocol, host: hostProp, onClose, onCreated, dashboards }: Props) {
   const contextHost = useContext(SummaryHost)
   const pageHost = hostProp ?? (contextHost || dashboards?.[0]?.url || undefined)
   /** This sheet's calls, pinned to the dashboard it was drawn for: refused by main once another is shown (issue 1312). */
@@ -78,16 +77,16 @@ export function NewBot({ bots, protocol, host: hostProp, onClose, onCreated, das
     leaving.current = controller
     return () => controller.abort()
   }, [])
-  const [name, setName] = useState(carried?.name ?? '')
-  const [description, setDescription] = useState(carried?.description ?? '')
-  const [soul, setSoul] = useState(carried?.soul ?? '')
-  const [face, setFace] = useState(() => carried?.face ?? nextFreeFace(bots))
-  const [picture, setPicture] = useState<string | null>(carried?.picture ?? null)
+  const [name, setName] = useState('')
+  const [description, setDescription] = useState('')
+  const [soul, setSoul] = useState('')
+  const [face, setFace] = useState(() => nextFreeFace(bots))
+  const [picture, setPicture] = useState<string | null>(null)
   const [pick, setPick] = useState('')
   /** The new bot's reasoning; '' keeps its Start From profile's. */
   const [reasoning, setReasoning] = useState('')
   const [cloneFrom, setCloneFrom] = useState(MAIN_PROFILE)
-  const [shareAuth, setShareAuth] = useState(carried?.shareAuth ?? true)
+  const [shareAuth, setShareAuth] = useState(true)
   // The dashboard it's made on: the one on screen until another is picked.
   const [target, setTarget] = useState(dashboards?.[0]?.url ?? '')
   const elsewhere = !!dashboards?.length && target !== dashboards[0]!.url ? dashboards.find(d => d.url === target) : undefined
@@ -130,27 +129,40 @@ export function NewBot({ bots, protocol, host: hostProp, onClose, onCreated, das
 
   const create = async () => {
     if (!canCreate) return
-    if (elsewhere && onCreateElsewhere) {
-      // What this sheet read (models, profiles to start from) is this dashboard's, so there it starts from its main profile with its own defaults.
-      onCreateElsewhere(elsewhere.url, { name, description: description.trim(), soul, face, picture, shareAuth })
-      return
-    }
     const signal = leaving.current?.signal
     setSaving(true)
     setError(null)
+    // Another dashboard picked: made there in place, through its kept connection, with no switch (the phone's
+    // BotEditorSheet). What this sheet read (models, profiles to start from) is this dashboard's, so there it starts
+    // from its main profile with its own defaults, and its SOUL names that dashboard's bots.
+    const far = elsewhere ? keptGateway(elsewhere.url) : null
+    const on = far ?? { rpc, http }
     const title = titleFor(name)
     const mission = description.trim()
     const [provider = '', model = ''] = pick.split('\n')
-    const draft: NewBotDraft = { name, description: mission, soul, provider: pick ? provider : '', model: pick ? model : '', cloneFrom, shareAuth, noSkills }
-    const params = createParams(
-      slug,
-      mission,
-      composeSoul({ name: slug, title, description: mission, customSoul: soul, serverInjectsProtocol: protocol, roster: bots }),
-      draft
-    )
+    const draft: NewBotDraft = far
+      ? { name, description: mission, soul, provider: '', model: '', cloneFrom: MAIN_PROFILE, shareAuth, noSkills: false }
+      : { name, description: mission, soul, provider: pick ? provider : '', model: pick ? model : '', cloneFrom, shareAuth, noSkills }
     let created: unknown
+    let pinWarning: string | null = null
     try {
-      created = await rpc('profiles.create', params)
+      const there = far ? rosterFromProfiles(await far.rpc('profiles.list', {})) : null
+      if (signal?.aborted) return
+      const params = createParams(
+        slug,
+        mission,
+        composeSoul({
+          name: slug,
+          title,
+          description: mission,
+          customSoul: soul,
+          serverInjectsProtocol: there ? there.protocol : protocol,
+          roster: there ? [...there.bots, ...there.hidden] : bots
+        }),
+        draft
+      )
+      created = await on.rpc('profiles.create', params)
+      if (!modelPinned(params, created)) pinWarning = t('The model was not saved.')
     } catch (e) {
       if (!signal?.aborted) {
         setError(t('Could not create the bot: {error}', { error: message(e) }))
@@ -164,7 +176,7 @@ export function NewBot({ bots, protocol, host: hostProp, onClose, onCreated, das
     let photoSaved = false
     if (picture) {
       try {
-        await rpc('profiles.set_asset', { name: slug, asset: 'avatar', data: picture })
+        await on.rpc('profiles.set_asset', { name: slug, asset: 'avatar', data: picture })
         photoSaved = true
         avatarChanged(slug)
       } catch {
@@ -177,27 +189,27 @@ export function NewBot({ bots, protocol, host: hostProp, onClose, onCreated, das
     if (photoSaved) Object.assign(meta, { imageKind: 'photo', custom: true })
     let lookSaved = true
     try {
-      lookSaved = metaOutcome(await rpc('profiles.configure', { name: slug, ui_meta: { [BOTS_META_KEY]: meta } })) !== 'failed'
+      lookSaved = metaOutcome(await on.rpc('profiles.configure', { name: slug, ui_meta: { [BOTS_META_KEY]: meta } })) !== 'failed'
     } catch {
       lookSaved = false
     }
     if (signal?.aborted) return
     if (!lookSaved || (picture && !photoSaved)) warnings.push(t('The bot was created, but its picture or look was not saved. Edit the bot to try again.'))
-    if (!modelPinned(params, created)) warnings.push(t('The model was not saved.'))
+    if (pinWarning) warnings.push(pinWarning)
     // In its config, as Edit Bot saves it: `profiles.create` takes no level.
-    if (reasoning) {
+    if (reasoning && !far) {
       await saveProfileReasoning(http, slug, reasoning).catch(() => warnings.push(t('The reasoning was not saved.')))
       if (signal?.aborted) return
     }
     // The bot can use Conduit's features from the start: its profile gets the plugin turned on (issue 2803).
-    const pluginWarning = await turnOnPluginForNewBot(http, slug, !cloneFrom.trim())
+    const pluginWarning = await turnOnPluginForNewBot(on.http, slug, !draft.cloneFrom.trim())
     if (signal?.aborted) return
     if (pluginWarning) warnings.push(pluginWarning)
     // The hello is a real model turn: a bot that can't reach a model skips it and says so.
-    const missing = needsModel(await rpc('setup.runtime_check', { profile: slug }).catch(() => null))
+    const missing = needsModel(await on.rpc('setup.runtime_check', { profile: slug }).catch(() => null))
     if (signal?.aborted) return
     if (missing) warnings.push(t('No model is ready for this bot yet, so it skipped its introduction. Edit the bot and pick a model.'))
-    const fresh = await rpc('profiles.list', { include_sessions: true })
+    const fresh = await on.rpc('profiles.list', { include_sessions: true })
       .then(body => {
         const roster = rosterFromProfiles(body)
         return [...roster.bots, ...roster.hidden].find(b => b.name === slug) ?? null
@@ -205,17 +217,8 @@ export function NewBot({ bots, protocol, host: hostProp, onClose, onCreated, das
       .catch(() => null)
     if (signal?.aborted) return
     setSaving(false)
-    onCreated(fresh, !missing, warnings.length ? warnings.join(' ') : null)
+    onCreated(fresh, !missing, warnings.length ? warnings.join(' ') : null, elsewhere?.url)
   }
-
-  // Carried over a switch: made as soon as the sheet opens here; a failure stays on the sheet to try again.
-  const madeCarried = useRef(false)
-  useEffect(() => {
-    if (!carried || madeCarried.current) return
-    madeCarried.current = true
-    void create()
-    // Once, with the carried words.
-  }, [])
 
   const color = keptColor(faceHex(starterFace(face)))
 
@@ -256,7 +259,7 @@ export function NewBot({ bots, protocol, host: hostProp, onClose, onCreated, das
               ))}
             </div>
             {elsewhere ? (
-              <p className="meta">{t('Create switches to {host} and makes the bot there, from its main profile with its default model, skills and tools.', { host: elsewhere.name })}</p>
+              <p className="meta">{t('Create makes the bot on {host}, from its main profile with its default model, skills and tools.', { host: elsewhere.name })}</p>
             ) : null}
           </section>
         ) : null}

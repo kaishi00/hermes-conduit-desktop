@@ -68,8 +68,8 @@ export function keptGateway(host: string) {
     async rpc<T = unknown>(method: string, params?: Record<string, unknown>): Promise<T> {
       return settled(await window.conduit.keptRpc<T>(host, method, params))
     },
-    async http<T = unknown>(method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<T> {
-      return settled(await window.conduit.keptHttp<T>(host, path, method === 'GET' ? undefined : method, body))
+    async http<T = unknown>(method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', path: string, body?: unknown, timeoutMs?: number): Promise<T> {
+      return settled(await window.conduit.keptHttp<T>(host, path, method === 'GET' ? undefined : method, body, timeoutMs))
     }
   }
 }

@@ -186,11 +186,12 @@ describe('combined dashboards in the main process', () => {
     // Only reads go over a kept socket.
     await expect(h.kept.rpc('https://b.example', 'prompt.submit', {})).rejects.toThrow(/Only reads/)
     await expect(h.kept.rpc('https://b.example', 'profiles.set_asset', {})).rejects.toThrow(/Only reads/)
+    await expect(h.kept.rpc('https://b.example', 'profiles.delete', { name: 'x' })).rejects.toThrow(/Only reads/)
     // A bot's look is the one change: nothing else rides along in that call.
     await expect(h.kept.rpc('https://b.example', 'profiles.configure', { name: 'x', soul: 'y' })).rejects.toThrow(/Only reads/)
     await expect(h.kept.rpc('https://b.example', 'profiles.configure', { name: 'x', ui_meta: { other: {} } })).rejects.toThrow(/Only reads/)
     // Its bots' pictures are a read, and so are its list of group chats and its models (a scheduled job's there).
-    expect(KEPT_RPC_METHODS).toEqual(['profiles.list', 'profiles.get_asset', 'groups.list', 'model.options', 'pet.info.meta', 'pet.info'])
+    expect(KEPT_RPC_METHODS).toEqual(['profiles.list', 'profiles.get_asset', 'groups.list', 'model.options', 'pet.info.meta', 'pet.info', 'setup.runtime_check'])
     await expect(h.kept.rpc('https://d.example', 'profiles.list')).rejects.toThrow(/Not connected/)
     // One not connected now says the request never left, as the dashboard showing does (desktop#744 review).
     await expect(h.kept.rpc('https://d.example', 'profiles.list')).rejects.toMatchObject({ data: { reason: 'not_connected' } })
@@ -725,37 +726,15 @@ describe('group chats in a combined group', () => {
   })
 })
 
-describe('New Bot on another combined dashboard', () => {
-  it('carries the sheet over the switch to that host only, once', async () => {
-    const { newBotAfterSwitch, takeNewBotAfterSwitch } = await import('../src/renderer/src/state/keptHosts')
-    const bot = { name: 'Scout', description: 'Finds things', soul: '', face: 3, picture: null, shareAuth: true }
-    newBotAfterSwitch('https://b.example', bot)
-    expect(takeNewBotAfterSwitch('https://a.example')).toBeNull()
-    expect(takeNewBotAfterSwitch('https://b.example')).toEqual(bot)
-    expect(takeNewBotAfterSwitch('https://b.example')).toBeNull()
-  })
-
-  it('drops the sheet when its switch never lands, so a much later visit doesn’t reopen it (#324)', async () => {
-    const { newBotAfterSwitch, takeNewBotAfterSwitch, AFTER_SWITCH_MS } = await import('../src/renderer/src/state/keptHosts')
-    const bot = { name: 'Scout', description: '', soul: '', face: 3, picture: null, shareAuth: true }
-    newBotAfterSwitch('https://b.example', bot, 1_000)
-    expect(takeNewBotAfterSwitch('https://a.example', 1_000 + AFTER_SWITCH_MS + 1)).toBeNull()
-    expect(takeNewBotAfterSwitch('https://b.example', 1_000 + AFTER_SWITCH_MS + 2)).toBeNull()
-    newBotAfterSwitch('https://b.example', bot, 1_000)
-    expect(takeNewBotAfterSwitch('https://b.example', 1_000 + AFTER_SWITCH_MS)).toEqual(bot)
-  })
-})
-
 describe('a switch a dashboard window took', () => {
   it('drops what waited for it, so a later switch there opens none of it', async () => {
-    const { forgetAfterSwitch, newBotAfterSwitch, takeNewBotAfterSwitch, showProfileAfterSwitch, takeProfileAfterSwitch } = await import(
+    const { forgetAfterSwitch, showProfileAfterSwitch, takeProfileAfterSwitch, newChatAfterSwitch, takeNewChatAfterSwitch } = await import(
       '../src/renderer/src/state/keptHosts'
     )
-    const bot = { name: 'Scout', description: '', soul: '', face: 3, picture: null, shareAuth: true }
-    newBotAfterSwitch('https://b.example', bot)
+    newChatAfterSwitch('https://b.example', { text: 'Hi', profile: 'default', sends: false } as never)
     showProfileAfterSwitch({ host: 'https://c.example', bot: { name: 'raiden' } } as never)
     forgetAfterSwitch('https://b.example')
-    expect(takeNewBotAfterSwitch('https://b.example')).toBeNull()
+    expect(takeNewChatAfterSwitch('https://b.example')).toBeNull()
     // Another host's carry stays.
     expect(takeProfileAfterSwitch('https://c.example', [{ name: 'raiden' }] as never)?.name).toBe('raiden')
   })
@@ -804,6 +783,15 @@ describe('keptRpcWritable', () => {
     expect(keptRpcWritable('profiles.configure', { name: 'a', ui_meta: { 'hermes-bots': {} }, ui_meta_expected_revisions: { other: 1 } })).toBe(false)
     expect(keptRpcWritable('profiles.configure', { ui_meta: { 'hermes-bots': {} } })).toBe(false)
     expect(keptRpcWritable('profiles.configure', { name: 'a', ui_meta: [] })).toBe(false)
-    expect(keptRpcWritable('profiles.create', { name: 'a', ui_meta: { 'hermes-bots': {} } })).toBe(false)
+  })
+
+  it('takes New Bot made there in place: the profile and its picture, nothing else of a profile', () => {
+    expect(keptRpcWritable('profiles.create', { name: 'scout', description: 'Finds things', clone_from: 'default' })).toBe(true)
+    expect(keptRpcWritable('profiles.create', { description: 'no name' })).toBe(false)
+    expect(keptRpcWritable('profiles.create', { name: '' })).toBe(false)
+    expect(keptRpcWritable('profiles.set_asset', { name: 'scout', asset: 'avatar', data: 'data:image/png;base64,AA' })).toBe(true)
+    expect(keptRpcWritable('profiles.set_asset', { name: 'scout', asset: 'soul', data: 'x' })).toBe(false)
+    expect(keptRpcWritable('profiles.set_asset', { name: 'scout', asset: 'avatar', data: 'x', path: '/etc' })).toBe(false)
+    for (const method of ['profiles.delete', 'profiles.rename', 'config.set']) expect(keptRpcWritable(method, { name: 'scout' })).toBe(false)
   })
 })

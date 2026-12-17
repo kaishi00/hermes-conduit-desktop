@@ -156,6 +156,11 @@ describe('chat windows of their own', () => {
     // A Pulse card's Do it carries its words; one from no chat asks for a new chat.
     const chat = { id: 'new-1', host: 'https://b.example', profile: 'ops', draft: 'Book it', fresh: true }
     expect(dockedChatRequest(dockedChatUrl(main, chat), main)).toEqual({ ...chat, docked: true })
+    // A new bot's hello is sent by itself only in a fresh Bot Chat (New Bot on another dashboard).
+    const hello = { id: 'new-2', host: 'https://b.example', profile: 'scout', botChat: true, fresh: true, ask: 'Hey, tell me about yourself!' }
+    expect(dockedChatRequest(dockedChatUrl(main, hello), main)).toEqual({ ...hello, docked: true })
+    expect(dockedChatRequest(dockedChatUrl(main, { ...hello, botChat: false }), main)?.ask).toBeUndefined()
+    expect(dockedChatRequest(dockedChatUrl(main, { ...hello, fresh: false }), main)?.ask).toBeUndefined()
   })
 
   it('titles a window by its chat, then its bot', () => {

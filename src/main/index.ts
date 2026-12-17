@@ -2127,13 +2127,15 @@ function registerIpc(): void {
       return rpcFailure(error)
     }
   })
-  ipcMain.handle(IPC.keptHttp, async (event, url: unknown, path: unknown, method: unknown, body: unknown): Promise<RpcOutcome> => {
+  ipcMain.handle(IPC.keptHttp, async (event, url: unknown, path: unknown, method: unknown, body: unknown, timeoutMs?: unknown): Promise<RpcOutcome> => {
     if (typeof url !== 'string' || typeof path !== 'string' || !path.startsWith('/api/')) return { ok: false, error: 'Only dashboard API paths can be read.' }
     if (method !== undefined && typeof method !== 'string') return { ok: false, error: 'Bad request.' }
     // Only the main window's Tasks changes another dashboard; a docked chat or a chat window only reads.
     if (method !== undefined && method !== 'GET' && event.sender !== mainWindow?.webContents) return { ok: false, error: 'Only reads can go to another dashboard.' }
     try {
-      return { ok: true, result: await keptHosts.http(url, path, method ?? 'GET', body) }
+      // A longer wait only for what asks for it (New Bot turning its plugin on there), never past ten minutes.
+      const timeout = typeof timeoutMs === 'number' && Number.isFinite(timeoutMs) ? Math.min(600_000, Math.max(1_000, timeoutMs)) : undefined
+      return { ok: true, result: await keptHosts.http(url, path, method ?? 'GET', body, timeout) }
     } catch (error) {
       return rpcFailure(error)
     }

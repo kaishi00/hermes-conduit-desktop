@@ -877,31 +877,6 @@ export type KeptArtifact = ArtifactItem & { dashboard: string; dashboardProfile?
 /** A kept artifact's key, unique across hosts: one path on a host is one artifact, whichever of its profiles lists it. */
 export const keptArtifactKey = (host: string, id: string) => `${host}\u0000${id}`
 
-/** New Bot made on another combined host: the sheet's words and look, carried over the switch. */
-export interface NewBotCarry {
-  name: string
-  description: string
-  soul: string
-  face: number
-  picture: string | null
-  shareAuth: boolean
-}
-
-let pendingNewBot: { host: string; bot: NewBotCarry; at: number } | null = null
-
-export function newBotAfterSwitch(host: string, bot: NewBotCarry, now = Date.now()): void {
-  pendingNewBot = { host, bot, at: now }
-}
-
-/** The New Bot sheet to reopen on `host`; one whose switch didn't land in `AFTER_SWITCH_MS` is dropped. */
-export function takeNewBotAfterSwitch(host: string, now = Date.now()): NewBotCarry | null {
-  if (expired(pendingNewBot, now)) pendingNewBot = null
-  if (!pendingNewBot || pendingNewBot.host !== host) return null
-  const bot = pendingNewBot.bot
-  pendingNewBot = null
-  return bot
-}
-
 /** A new chat to start on another combined host, with its words (Inbox feeds' Ask Hermes on a report kept there). */
 let pendingNewChat: { host: string; chat: NewChatLink; at: number } | null = null
 
@@ -926,7 +901,6 @@ export function forgetAfterSwitch(host: string): void {
   if (pendingRoom?.host === host) pendingRoom = null
   if (pendingBot?.host === host) pendingBot = null
   if (pendingProfile?.host === host) pendingProfile = null
-  if (pendingNewBot?.host === host) pendingNewBot = null
   if (pendingNewChat?.host === host) pendingNewChat = null
 }
 

@@ -223,9 +223,6 @@ import {
   forgetAfterSwitch,
   type HostBadge,
   openRoomAfterSwitch,
-  newBotAfterSwitch,
-  takeNewBotAfterSwitch,
-  type NewBotCarry,
   otherHostsChats,
   otherHostsWaiting,
   patchKeptChat,
@@ -1534,8 +1531,6 @@ function Shell({
   const [newBot, setNewBot] = useState(false)
   /** A group chat being started from the Bots list: kept here, so leaving Bots for another section and coming back keeps it (desktop#336). */
   const [botsDraft, setBotsDraft] = useState<BotsDraft | null>(null)
-  // New Bot made on another combined dashboard: the sheet's words, carried over the switch.
-  const [carriedBot, setCarriedBot] = useState<NewBotCarry | null>(null)
   const [botNotice, setBotNotice] = useState<string | null>(null)
   // A call belongs to the chat it started in, and keeps running while another chat or
   // another section opens. Its own chat's session, transcript and send are kept by
@@ -1563,7 +1558,6 @@ function Shell({
   /** The phone's Profiles card Edit (and Settings > Edit profile): Edit Bot for any profile, Bots or not, then back where it was opened. */
   const editProfile = (bot: Bot) => {
     setNewBot(false)
-    setCarriedBot(null)
     if (section !== 'bots') {
       profileEditReturn.current = section
       keepEditor.current = true
@@ -1574,7 +1568,6 @@ function Shell({
   /** New Bot from the bots sidebar: it opens on Bots wherever the sidebar is. */
   const newBotFromSide = () => {
     setEditingBot(null)
-    setCarriedBot(null)
     profileEditReturn.current = null
     if (section !== 'bots') setSection('bots')
     setNewBot(true)
@@ -3581,15 +3574,6 @@ function Shell({
     },
     [chatWindowIds, openOtherChat]
   )
-  // New Bot picked another dashboard: its sheet opens here with the words, once the roster is read.
-  useEffect(() => {
-    if (!connected || roster.bots === undefined) return
-    const bot = takeNewBotAfterSwitch(statusUrl)
-    if (!bot) return
-    setCarriedBot(bot)
-    setSection('bots')
-    setNewBot(true)
-  }, [connected, statusUrl, roster.bots])
   // Ask Hermes about a feed's report: a new chat in the profile that keeps the feed, on the dashboard that keeps it.
   const askAboutFeedReport = useCallback(
     async (store: FeedStore, text: string) => {
@@ -3606,11 +3590,22 @@ function Shell({
     const chat = takeNewChatAfterSwitch(statusUrl)
     if (chat) void openNewChatLink(chat)
   }, [connected, statusUrl, roster.bots, openNewChatLink])
-  const createBotElsewhere = useCallback(async (url: string, bot: NewBotCarry) => {
-    if (!(await switchEndingCall(hostName(url)))) return
-    newBotAfterSwitch(url, bot)
-    switchCarrying(url)
-  }, [])
+  /** A bot New Bot just made on another combined dashboard: its new Bot Chat docked, with its hello sent as it opens. */
+  const openNewOtherBot = useCallback(
+    (other: OtherBot, ask?: string) => {
+      openDocked({
+        host: other.host,
+        id: `new-${Date.now()}`,
+        fresh: true,
+        profile: other.bot.name,
+        title: other.bot.title,
+        author: other.bot.title,
+        botChat: true,
+        ...(ask ? { ask } : {})
+      })
+    },
+    [openDocked]
+  )
   const openOtherBot = useCallback((other: OtherBot) => {
     // Its Bot Chat opens in place; a bot with none yet starts one there, made on its own dashboard by the first send.
     // A second click while that fresh one is shown keeps it, and what's typed in it.
@@ -4804,16 +4799,16 @@ function Shell({
             protocol={roster.protocol}
             host={status.url}
             dashboards={newBotDashboards}
-            onCreateElsewhere={createBotElsewhere}
-            carried={carriedBot}
-            onClose={() => {
+            onClose={() => setNewBot(false)}
+            onCreated={(bot, introduce, warning, host) => {
               setNewBot(false)
-              setCarriedBot(null)
-            }}
-            onCreated={(bot, introduce, warning) => {
-              setNewBot(false)
-              setCarriedBot(null)
               setBotNotice(warning)
+              // Made on another combined dashboard in place: its Bot Chat opens there in place too, docked, and says
+              // hello as one made here does.
+              if (host) {
+                if (bot) openNewOtherBot({ host, bot }, introduce ? t('Hey, tell me about yourself!') : undefined)
+                return
+              }
               void roster.refresh()
               if (bot) {
                 if (introduce) askBot(bot, t('Hey, tell me about yourself!'))

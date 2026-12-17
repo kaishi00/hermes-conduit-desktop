@@ -24,13 +24,17 @@ import type { ConnectionStatus, GatewayEventMessage, KeptHost, KeptHostState, Pe
  */
 export const MAX_KEPT = 11
 /** What the window may ask a kept host over its socket. */
-export const KEPT_RPC_METHODS: readonly string[] = ['profiles.list', 'profiles.get_asset', 'groups.list', 'model.options', 'pet.info.meta', 'pet.info']
+export const KEPT_RPC_METHODS: readonly string[] = ['profiles.list', 'profiles.get_asset', 'groups.list', 'model.options', 'pet.info.meta', 'pet.info', 'setup.runtime_check']
 /**
- * The one change a kept socket takes: a bot's look in Hermes' `ui_meta['hermes-bots']` and nothing
+ * The changes a kept socket takes: a bot's look in Hermes' `ui_meta['hermes-bots']` and nothing
  * else in that call, so a category filed or renamed on the combined Bots grid reaches another
- * dashboard's bots without a switch, as the phone writes them.
+ * dashboard's bots without a switch, as the phone writes them; and New Bot made there in place
+ * (the phone's BotEditorSheet, no switch): the profile itself and its picture.
  */
 export function keptRpcWritable(method: string, params: Record<string, unknown>): boolean {
+  if (method === 'profiles.create') return typeof params.name === 'string' && !!params.name
+  if (method === 'profiles.set_asset')
+    return typeof params.name === 'string' && params.asset === 'avatar' && Object.keys(params).every(key => key === 'name' || key === 'asset' || key === 'data')
   if (method !== 'profiles.configure' || typeof params.name !== 'string') return false
   if (!Object.keys(params).every(key => key === 'name' || key === 'ui_meta' || key === 'ui_meta_expected_revisions')) return false
   const botsOnly = (value: unknown) =>
@@ -44,10 +48,11 @@ export function keptRpcWritable(method: string, params: Record<string, unknown>)
  * Conduit plugin starts there (Eric, 2026-11-28), its Live Pages, which the Live Pages list deletes
  * and whose own data a page opened from it saves (Eric, 2026-12-08: the list reaches every combined
  * dashboard), its Inbox feeds, which the Inbox creates, changes, deletes and marks read in place (Eric,
- * 2026-12-11: feeds reach every combined dashboard), and a chat's pin flag, synced pinned order (`keptPinWritable`, issue 1427) or synced chat categories
+ * 2026-12-11: feeds reach every combined dashboard), a new bot's Conduit plugin, which New Bot turns on
+ * when it makes the bot there in place, and a chat's pin flag, synced pinned order (`keptPinWritable`, issue 1427) or synced chat categories
  * (issue 3899).
  */
-export const KEPT_WRITE_PATHS: readonly string[] = ['/api/cron/jobs', '/api/plugins/kanban/', '/api/plugins/conduit_push/self/update', '/api/plugins/conduit_push/pages/', '/api/plugins/conduit_push/feeds']
+export const KEPT_WRITE_PATHS: readonly string[] = ['/api/cron/jobs', '/api/plugins/kanban/', '/api/plugins/conduit_push/self/update', '/api/plugins/conduit_push/pages/', '/api/plugins/conduit_push/feeds', '/api/plugins/conduit_push/profiles/plugin']
 const KEPT_WRITE_METHODS: readonly string[] = ['POST', 'PUT', 'PATCH', 'DELETE']
 const KEPT_PIN_SESSION_KEYS = new Set(['pinned', 'profile', 'request_id', 'expected_revision', 'expected_generation'])
 const KEPT_PIN_PREFS_KEYS = new Set(['installation_id', 'device', 'changes'])
@@ -236,18 +241,18 @@ export class KeptHosts {
    * A request through a kept host's connection: a GET for anything it shows, and a change only to
    * what Tasks changes in place there (KEPT_WRITE_PATHS); the rest opens through a switch.
    */
-  async http<T>(url: string, path: string, method = 'GET', body?: unknown): Promise<T> {
+  async http<T>(url: string, path: string, method = 'GET', body?: unknown, timeoutMs?: number): Promise<T> {
     if (method !== 'GET' && !(KEPT_WRITE_METHODS.includes(method) && keptWritable(path)) && !keptPinWritable(method, path, body))
       throw new Error('Only reads can go to another dashboard.')
     const kept = this.kept.get(url)
     if (!kept || kept.state !== 'live') throw notConnected()
-    return method === 'GET' ? kept.connection.http<T>('GET', path, undefined, 6_000) : kept.connection.http<T>(method, path, body)
+    return method === 'GET' ? kept.connection.http<T>('GET', path, undefined, timeoutMs ?? 6_000) : kept.connection.http<T>(method, path, body, timeoutMs)
   }
 
   /**
    * A read over a kept host's socket: only what lists that host's bots, reads their pictures, lists its group chats
    * and lists its models (a far scheduled job's model picker), reads its bots' pets (the small pet by a far bot's
-   * face); and a bot's look (keptRpcWritable).
+   * face), reads whether a new bot reaches a model; and a bot's look and a new bot (keptRpcWritable).
    */
   async rpc<T>(url: string, method: string, params: Record<string, unknown> = {}): Promise<T> {
     if (!KEPT_RPC_METHODS.includes(method) && !keptRpcWritable(method, params)) throw new Error('Only reads can go to another dashboard.')
