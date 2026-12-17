@@ -79,7 +79,48 @@ export interface SignInRequest {
   token?: string
   /** Headers for a proxy in front of the dashboard, sent over HTTPS only. */
   headers?: Record<string, string>
+  /**
+   * The client certificate a proxy in front of the dashboard asks for (mTLS), presented to its host only, over HTTPS.
+   * Edit Connection: undefined keeps the saved one, null removes it.
+   */
+  certificate?: ClientCertificate | null
 }
+
+/** A file the person chose for a client certificate: its name and its bytes as base64. */
+export interface ClientCertificateFile {
+  name: string
+  data: string
+}
+
+/**
+ * A client certificate (mTLS) for one dashboard: a PKCS #12 file, or a PEM certificate (with its chain) and its key,
+ * with the password that opens it, and what it says for Settings.
+ */
+export interface ClientCertificate {
+  /** PKCS #12 (.p12, .pfx), base64. */
+  pfx?: string
+  /** PEM: the certificate first, then its chain. */
+  cert?: string
+  key?: string
+  passphrase?: string
+  /** Who it names (its common name). */
+  subject: string
+  /** Who issued it. */
+  issuer: string
+  /** ISO date its validity ends. */
+  expires: string
+  /** SHA-256, colon-separated, as Node writes it. */
+  fingerprint: string
+}
+
+/** A client certificate read from the files chosen, or why it couldn't be; null when nothing was chosen. */
+export type ClientCertificateRead =
+  | { ok: true; certificate: ClientCertificate }
+  | { ok: false; reason: 'passphrase' | 'noKey' | 'noCertificate' | 'unreadable' | 'mismatch'; error: string; files: ClientCertificateFile[] }
+  | null
+
+/** A client certificate as the window shows it: without its key or password. */
+export type ClientCertificateCard = Pick<ClientCertificate, 'subject' | 'issuer' | 'expires' | 'fingerprint'>
 
 /** `locked`: the saved hosts wait for Touch ID or Windows Hello (Settings > Windows & startup > Lock). */
 export type ConnectionPhase = 'signed-out' | 'locked' | 'connecting' | 'open' | 'reconnecting' | 'failed'
@@ -168,6 +209,8 @@ export interface HostSummary {
   name?: string
   /** The person named it, so Rename starts from that name. */
   named?: boolean
+  /** The client certificate it presents (mTLS), for Connection Setup. */
+  certificate?: ClientCertificateCard
 }
 
 /** How a combined host beside the open one is doing, in the phone's words. */
@@ -385,8 +428,16 @@ export interface ConduitApi {
     /** Stop was pressed (the bar, the hotkey): tell each allowed bot's plugin. */
     onStopped(listener: () => void): () => void
   }
-  /** `headers` are for a proxy in front of the dashboard (Cloudflare Access and the like). */
-  probe(url: string, headers?: Record<string, string>): Promise<HostProbe>
+  /**
+   * `headers` are for a proxy in front of the dashboard (Cloudflare Access and the like), `certificate` for one that
+   * asks for a client certificate. `editing`: Connection Setup's dashboard, whose saved certificate an undefined one keeps.
+   */
+  probe(url: string, headers?: Record<string, string>, certificate?: ClientCertificate | null, editing?: string): Promise<HostProbe>
+  /**
+   * A client certificate for a dashboard: `files` undefined asks the person to choose them (PKCS #12, or PEM
+   * certificate and key); the files come back with an answer that needs their password, to try again with it.
+   */
+  readClientCertificate(files?: ClientCertificateFile[], passphrase?: string): Promise<ClientCertificateRead>
   /** Reads the root certificate the server at `url` sends, trusting it for nothing. */
   checkCertificate(url: string): Promise<CertificateCheck>
   /** Saves the root certificate last read for `url` where the person picks; false when they didn't. */
@@ -904,6 +955,7 @@ export const IPC = {
   callWindowChat: 'conduit:call-window-chat',
   windowShow: 'conduit:window-show',
   probe: 'conduit:probe',
+  readClientCertificate: 'conduit:read-client-certificate',
   signIn: 'conduit:sign-in',
   cancelSignIn: 'conduit:cancel-sign-in',
   editHost: 'conduit:edit-host',

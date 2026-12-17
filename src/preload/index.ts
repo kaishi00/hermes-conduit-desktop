@@ -151,7 +151,8 @@ const api: ConduitApi = {
     onStopped: listener => listen<void>(IPC.pcControlStopped, () => listener())
   },
   unlock: () => ipcRenderer.invoke(IPC.unlock),
-  probe: (url, headers) => ipcRenderer.invoke(IPC.probe, url, headers),
+  probe: (url, headers, certificate, editing) => ipcRenderer.invoke(IPC.probe, url, headers, certificate, editing),
+  readClientCertificate: (files, passphrase) => ipcRenderer.invoke(IPC.readClientCertificate, files, passphrase),
   checkCertificate: url => ipcRenderer.invoke(IPC.checkCertificate, url),
   saveCertificate: url => ipcRenderer.invoke(IPC.saveCertificate, url),
   saveHostFile: (path, profile) => ipcRenderer.invoke(IPC.saveHostFile, path, profile),

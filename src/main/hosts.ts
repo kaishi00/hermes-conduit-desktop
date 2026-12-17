@@ -1,6 +1,7 @@
 /** The signed-in hosts, kept in memory and handed whole to `persist` on every change. */
 import type { ConnectionStore, SavedConnection } from './connection'
 import { cleanHostName, hostDisplayName } from '../shared/hostNames'
+import { certificateCard } from './clientCertificates'
 
 export function createHostList(persist: (hosts: SavedConnection[], active: string | null) => void, initial: { hosts: SavedConnection[]; active: string | null }) {
   let hosts = initial.hosts
@@ -56,7 +57,8 @@ export function createHostList(persist: (hosts: SavedConnection[], active: strin
         username: h.username,
         ...(h.combined ? { combined: true } : {}),
         name: hostDisplayName(h),
-        ...(cleanHostName(h.name) ? { named: true } : {})
+        ...(cleanHostName(h.name) ? { named: true } : {}),
+        ...(h.certificate ? { certificate: certificateCard(h.certificate) } : {})
       })),
     get: url => hosts.find(h => h.url === url) ?? null,
     update(connection) {

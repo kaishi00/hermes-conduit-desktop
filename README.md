@@ -183,6 +183,13 @@ install.
    accessible without them.
    For other sign-in methods behind Cloudflare Access or another proxy,
    enter its service token or headers under **Behind Cloudflare Access or another proxy?**
+   A proxy that asks for a client certificate (mTLS: Caddy's or nginx's
+   client auth, Traefik, a company gateway) takes one there too: choose
+   **Choose Certificate…** and pick a `.p12` or `.pfx` file, or a PEM
+   certificate with its key. Conduit presents it only to that dashboard's
+   address, over HTTPS, and keeps it encrypted with the sign-in. Browser
+   sign-in's system browser uses the certificates installed on the computer
+   instead.
    A dashboard behind a login page of its own (oauth2-proxy, Google IAP,
    Authelia, Cloudflare Access without a service token), or an older Hermes
    that only signs in on its own page, offers **Open Sign-In Page**: you sign

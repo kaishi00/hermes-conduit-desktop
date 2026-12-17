@@ -1,7 +1,8 @@
 import { useRef, useState, type FormEvent } from 'react'
-import type { HostSummary, SignInMethod, TroubleshootingTopic } from '@shared/ipc'
+import type { ClientCertificate, HostSummary, SignInMethod, TroubleshootingTopic } from '@shared/ipc'
 import { t } from '@shared/i18n'
 import { ServerCertificate } from './ServerCertificate'
+import { ClientCertificateField } from './ClientCertificateField'
 import { PairWithPhone } from './PairWithPhone'
 import { IPhoneAppPanel } from './IPhoneApp'
 import { Troubleshooting } from './Troubleshooting'
@@ -72,7 +73,9 @@ export function SignIn({
   const [savedAs, setSavedAs] = useState<string | null>(null)
   const [pairing, setPairing] = useState(false)
   const [gettingApp, setGettingApp] = useState(false)
-  const [proxyOpen, setProxyOpen] = useState(false)
+  const [proxyOpen, setProxyOpen] = useState(!!editing?.certificate)
+  /** The client certificate chosen (mTLS); undefined keeps Connection Setup's saved one, null takes it off. */
+  const [certificate, setCertificate] = useState<ClientCertificate | null | undefined>(undefined)
   const [accessId, setAccessId] = useState('')
   const [accessSecret, setAccessSecret] = useState('')
   const [otherHeaders, setOtherHeaders] = useState('')
@@ -110,7 +113,7 @@ export function SignIn({
       setError(proxy.error)
       return
     }
-    const probe = await window.conduit.probe(address, proxy.headers)
+    const probe = await window.conduit.probe(address, proxy.headers, certificate, editing?.url)
     setBusy(false)
     if (!probe.ok) {
       setError(probe.error)
@@ -138,7 +141,7 @@ export function SignIn({
     if (editing) {
       // What this computer keeps for the host goes to its new address before that window opens.
       const copied = copyHostData(editing.url, target)
-      const result = await window.conduit.editHost(editing.url, { url: target, method: chosen, username, password, token, headers })
+      const result = await window.conduit.editHost(editing.url, { url: target, method: chosen, username, password, token, headers, certificate })
       if (currentAttempt !== attempt.current) {
         undoHostCopy(copied)
         return
@@ -162,7 +165,7 @@ export function SignIn({
     // what this computer keeps for it goes to the new address first, as for Edit Connection.
     const moving = hostOnOtherScheme(savedHostUrls(), target)
     const copied = moving ? copyHostData(moving, target) : []
-    const result = await window.conduit.signIn({ url: target, method: chosen, username, password, token, headers })
+    const result = await window.conduit.signIn({ url: target, method: chosen, username, password, token, headers, ...(certificate ? { certificate } : {}) })
     if (currentAttempt !== attempt.current) {
       undoHostCopy(copied)
       return
@@ -272,6 +275,7 @@ export function SignIn({
                   autoCapitalize="off"
                 />
               </label>
+              <ClientCertificateField value={certificate} saved={editing?.certificate} onChange={setCertificate} disabled={busy} />
             </fieldset>
           ) : null}
           {error ? <div className="error-text" role="alert">{error}</div> : null}

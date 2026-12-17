@@ -1559,6 +1559,50 @@ a:hover {
   font-weight: 600;
 }
 
+/* Proxy sign-in's client certificate (ClientCertificateField.tsx). */
+.client-certificate {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.client-certificate-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.client-certificate .hint {
+  margin: 0;
+}
+
+.client-certificate-card {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--field);
+  border: 1px solid var(--line);
+  min-width: 0;
+}
+
+.client-certificate-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.client-certificate-card .hint {
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.client-certificate-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.client-certificate-actions .link-button {
+  margin: 0;
+}
+
 /* The size of .secondary, so a Save beside its Cancel matches it; the sign-in and lock screens' lone button is taller. */
 .primary {
   height: 34px;
