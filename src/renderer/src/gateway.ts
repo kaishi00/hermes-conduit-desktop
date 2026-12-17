@@ -61,7 +61,8 @@ export type DashboardHttp = <T = unknown>(method: 'GET' | 'POST' | 'PATCH' | 'PU
 
 /**
  * Another combined dashboard's calls, through its kept connection: any read, and changes only to
- * its scheduled jobs, task board and plugin update (main's KEPT_WRITE_PATHS).
+ * its scheduled jobs, task board, plugin update and a new bot's plugin turn-on (main's KEPT_WRITE_PATHS), and New Bot
+ * made there (main's keptRpcWritable).
  */
 export function keptGateway(host: string) {
   return {
