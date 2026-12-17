@@ -4806,7 +4806,10 @@ function Shell({
               // Made on another combined dashboard in place: its Bot Chat opens there in place too, docked, and says
               // hello as one made here does.
               if (host) {
+                // Its Bots grid and the sheet's taken names read that dashboard again now, not at the next minute's read.
+                window.dispatchEvent(new Event(KEPT_BOTS_CHANGED))
                 if (bot) openNewOtherBot({ host, bot }, introduce ? t('Hey, tell me about yourself!') : undefined)
+                else if (!warning) setBotNotice(t('The bot was created on {host}. Open it from Bots.', { host: hostName(host) }))
                 return
               }
               void roster.refresh()

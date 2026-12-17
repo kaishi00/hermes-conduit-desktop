@@ -73828,5 +73828,20 @@
     "tr": "Pulse {day} tarihinden beri {device} cihazından nerede olduğunu öğrenemedi. Orada Conduit'i açman onu günceller.",
     "zh-Hans": "Pulse 自 {day} 起没有从 {device} 得知你的位置。在那台设备上打开 Conduit 即可同步。",
     "zh-Hant": "Pulse 自 {day} 起沒有從 {device} 得知你的位置。在那台裝置上打開 Conduit 即可同步。"
+  },
+  "The bot was created on {host}. Open it from Bots.": {
+    "de": "Der Bot wurde auf {host} erstellt. Öffne ihn unter Bots.",
+    "es": "El bot se creó en {host}. Ábrelo desde Bots.",
+    "fr": "Le bot a été créé sur {host}. Ouvrez-le depuis Bots.",
+    "id": "Bot dibuat di {host}. Buka dari Bot.",
+    "it": "Il bot è stato creato su {host}. Aprilo da Bot.",
+    "ja": "ボットは {host} に作成されました。ボットから開いてください。",
+    "ko": "봇이 {host}에 만들어졌습니다. 봇에서 여세요.",
+    "pl": "Bot został utworzony na {host}. Otwórz go w sekcji Boty.",
+    "pt-BR": "O bot foi criado em {host}. Abra-o em Bots.",
+    "ru": "Бот создан на {host}. Откройте его в разделе «Боты».",
+    "tr": "Bot {host} üzerinde oluşturuldu. Botlar'dan açın.",
+    "zh-Hans": "机器人已在 {host} 上创建。请从“机器人”中打开。",
+    "zh-Hant": "機器人已在 {host} 上建立。請從「機器人」中開啟。"
   }
 }

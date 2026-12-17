@@ -489,9 +489,9 @@ export interface ConduitApi {
   setCombined(url: string, on: boolean): Promise<void>
   /** Settings' Rename for a saved host: '' goes back to the automatic name. */
   renameHost(url: string, name: string): Promise<void>
-  /** A GET through a kept host's connection, or a change to its scheduled jobs, task board or plugin update (KEPT_WRITE_PATHS). */
+  /** A GET through a kept host's connection, or a change to its scheduled jobs, task board, plugin update or a new bot's plugin turn-on (KEPT_WRITE_PATHS). */
   keptHttp<T = unknown>(url: string, path: string, method?: string, body?: unknown, timeoutMs?: number): Promise<RpcOutcome<T>>
-  /** A read over a kept host's socket (its bots: `profiles.list`). */
+  /** A read over a kept host's socket (its bots: `profiles.list`; whether a bot reaches a model), or New Bot made there and a bot's look (keptRpcWritable). */
   keptRpc<T = unknown>(url: string, method: string, params?: Record<string, unknown>): Promise<RpcOutcome<T>>
   /** Pairing from the phone: the QR code's link, then events as the phone answers. */
   pairStart(): Promise<{ ok: true; link: string; expires: number } | { ok: false; error: string }>
