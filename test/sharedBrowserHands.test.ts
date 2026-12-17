@@ -18,6 +18,7 @@ import {
   RELOAD_NOT_COMMITTED,
   RELOAD_NOT_PAINTING,
   SETTLE_MAX_MS,
+  UNANSWERED,
   UNANSWERED_AFTER_RELOAD,
   bottomGrew,
   HOVER_WAIT_MS,
@@ -1187,6 +1188,62 @@ describe('a page that stopped painting a frame', () => {
     expect(page.sent).toEqual([])
   })
 
+  it('says the plain unanswered text when the guest cannot reload', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation(() => 1)
+    document.body.innerHTML = '<button>Go</button>'
+    const page = realPage()
+    const recovery = vi.fn(() => false)
+    page.recoverUnanswered = recovery
+    const answer = actOnPage(page, { kind: 'click', selector: 'button' }, live())
+    await vi.advanceTimersByTimeAsync(FRAME_WAIT_MS + 1)
+    expect(await answer).toEqual({ success: false, error: UNANSWERED })
+    expect(recovery).toHaveBeenCalledTimes(1)
+    expect(page.sent).toEqual([])
+  })
+
+  it('gives the scroll its time again when the frame arrives while the page is still scrolling', async () => {
+    vi.useFakeTimers()
+    const frames: FrameRequestCallback[] = []
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => {
+      frames.push(callback)
+      return frames.length
+    })
+    document.body.innerHTML = '<button>Go</button>'
+    // A page whose scrolling is the test's: the locate's own scroll into view changes nothing.
+    const root = document.documentElement
+    let top = 0
+    Object.defineProperty(root, 'scrollTop', { get: () => top, configurable: true })
+    Object.defineProperty(document, 'scrollingElement', { get: () => root, configurable: true })
+    let located = false
+    const page = fakePage()
+    try {
+      page.run = async code => {
+        if (!code.includes('var locate =')) return JSON.stringify({ success: true, delta: { same: 1 }, hit: { tag: 'BUTTON' } })
+        const answer = (await (0, eval)(code)) as string
+        located = true
+        return answer
+      }
+      const answer = actOnPage(page, { kind: 'click', selector: 'button' }, live())
+      await vi.advanceTimersByTimeAsync(200)
+      // The page's own watcher ring may ask for a frame too: the settle's is the one that is not its `tick`.
+      const settle = frames.find(callback => callback.name !== 'tick')
+      expect(settle).toBeTypeOf('function')
+      // The scroll is still moving when the frame comes: the settle is given its 350 ms again from here.
+      top = 240
+      settle?.(0)
+      // Past the 350 ms from the locate's start (490 ms in all), before the 350 ms from the frame are up.
+      await vi.advanceTimersByTimeAsync(FRAME_WAIT_MS - 60)
+      expect(located).toBe(false)
+      await vi.advanceTimersByTimeAsync(200)
+      expect(located).toBe(true)
+      expect(await answer).toMatchObject({ success: true, acted: 'clicked button "Go"' })
+    } finally {
+      delete (root as unknown as Record<string, unknown>).scrollTop
+      delete (document as unknown as Record<string, unknown>).scrollingElement
+    }
+  })
+
   it('requests recovery when a locate goes silent', async () => {
     vi.useFakeTimers()
     const page = fakePage()
@@ -1293,20 +1350,23 @@ describe('an explicit reload', () => {
     vi.useRealTimers()
   })
 
-  function reloadPage(options: { navigateDuringHealth?: boolean; navigateDuringLanding?: boolean; suspendDuringLanding?: () => void } = {}) {
+  function reloadPage(options: { navigateDuringHealth?: boolean; navigateDuringLanding?: boolean; suspendDuringLanding?: () => void; closeDuringHealth?: boolean; closeDuringLanding?: boolean } = {}) {
     const page = fakePage()
     let loads = 0
     let document = 4
     let ready = true
     let loading = false
+    let gone = false
     let navigatedDuringLanding = false
     page.loads = () => loads
-    page.document = () => document
-    page.ready = () => ready
-    page.loading = () => loading
+    page.document = () => (gone ? undefined : document)
+    page.ready = () => !gone && ready
+    page.loading = () => !gone && loading
+    page.gone = () => gone
     page.run = async code => {
       if (code.includes(SETTLE_PROBE)) {
         options.suspendDuringLanding?.()
+        if (options.closeDuringLanding) gone = true
         if (options.navigateDuringLanding && !navigatedDuringLanding) {
           navigatedDuringLanding = true
           loads += 1
@@ -1315,6 +1375,7 @@ describe('an explicit reload', () => {
         return AT_REST
       }
       if (code.includes(FRAME_HEALTH_SCRIPT)) {
+        if (options.closeDuringHealth) gone = true
         if (options.navigateDuringHealth) {
           loads += 1
           document += 1
@@ -1336,7 +1397,10 @@ describe('an explicit reload', () => {
       finishLoad: () => commit({ loads: 1, document: 5, ready: true }),
       cancelLoad: () => commit({ loads: 1, document: 5, ready: false }),
       staleLoad: () => commit({ loads: 1, document: 4, ready: true }),
-      reload: { document: () => loads === 1 && document === 5 && ready ? 5 : undefined, failed: () => false }
+      close: () => {
+        gone = true
+      },
+      reload: { document: () => (loads === 1 && document === 5 && ready ? 5 : undefined), failed: () => false }
     }
   }
 
@@ -1425,5 +1489,28 @@ describe('an explicit reload', () => {
     await finishLoad()
     expect(await answer).toEqual({ success: false, error: RELOAD_CHANGED })
     expect(page.scripts).toEqual([])
+  })
+
+  it('says the page closed, not that it navigated, when its tab closes while the frame is checked', async () => {
+    const { page, finishLoad, reload } = reloadPage({ closeDuringHealth: true })
+    const answer = reloaded(page, reload)
+    await finishLoad()
+    expect(await answer).toEqual(stopped('gone'))
+  })
+
+  it('says the page closed, not that it navigated, when its tab closes during the landing look', async () => {
+    const { page, finishLoad, reload } = reloadPage({ closeDuringLanding: true })
+    const answer = reloaded(page, reload)
+    await finishLoad()
+    expect(await answer).toEqual(stopped('gone'))
+    expect(page.scripts).toEqual([])
+  })
+
+  it('says the page closed when its tab closes before the reload commits', async () => {
+    const { page, close, reload } = reloadPage()
+    const answer = reloaded(page, reload)
+    await new Promise(resolve => setTimeout(resolve, 20))
+    close()
+    expect(await answer).toEqual(stopped('gone'))
   })
 })

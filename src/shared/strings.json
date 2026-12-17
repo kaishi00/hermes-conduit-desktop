@@ -33449,6 +33449,21 @@
     "zh-Hans": "页面还有更多内容。全屏打开即可查看其余部分。",
     "zh-Hant": "頁面還有更多內容。全螢幕打開即可查看其餘部分。"
   },
+  "The page was reloaded because it stopped responding": {
+    "de": "Die Seite wurde neu geladen, weil sie nicht mehr reagierte.",
+    "es": "La página se volvió a cargar porque dejó de responder.",
+    "fr": "La page a été rechargée parce qu’elle ne répondait plus.",
+    "id": "Halaman dimuat ulang karena berhenti merespons.",
+    "it": "La pagina è stata ricaricata perché non rispondeva più.",
+    "ja": "ページが応答しなくなったため、再読み込みしました。",
+    "ko": "페이지가 응답하지 않아 다시 불러왔습니다.",
+    "pl": "Strona została ponownie wczytana, ponieważ przestała odpowiadać.",
+    "pt-BR": "A página foi recarregada porque parou de responder.",
+    "ru": "Страница перезагружена, потому что перестала отвечать.",
+    "tr": "Sayfa yanıt vermeyi bıraktığı için yeniden yüklendi.",
+    "zh-Hans": "页面已重新加载，因为它停止响应了。",
+    "zh-Hant": "頁面已重新載入，因為它停止回應了。"
+  },
   "The people in your rooms see it beside your messages, and beside your agents' names. Their pictures and glow colors for their bots show for you the same way.": {
     "de": "Die Personen in deinen Räumen sehen es neben deinen Nachrichten und neben den Namen deiner Agenten. Ihre Bilder und Leuchtfarben für ihre Bots siehst du genauso.",
     "es": "Las personas de tus salas la ven junto a tus mensajes y junto a los nombres de tus agentes. Sus fotos y colores de brillo para sus bots se te muestran igual.",

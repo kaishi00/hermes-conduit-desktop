@@ -94,8 +94,15 @@ interface Tab {
   marks?: PageMark[]
   /** One guest-only recovery reload the bot's hands may request for this tab, once. */
   handsRecoveryUsed?: boolean
-  /** The bot's explicit reload: only its own load can confirm it. */
-  handsReload?: { failed: boolean }
+  /** The bot's explicit reload: only the navigation it started can confirm it. */
+  handsReload?: ReloadWatch
+}
+
+/** The bot's explicit reload: the navigation it started (its load count) and the document that navigation committed. */
+interface ReloadWatch {
+  failed: boolean
+  loads?: number
+  document?: number
 }
 
 interface Presenter {
@@ -628,21 +635,27 @@ export class SharedBrowser {
         } catch {
           return false
         }
-        // Spent only by a reload that was asked for.
+        // Spent only by a reload that was asked for. The page is the user's too, so say it went.
         tab.handsRecoveryUsed = true
+        this.deps.onNote?.(space.key, t('The page was reloaded because it stopped responding'))
         return true
       },
       reload: () => this.hardReload(tab, contents),
       document: () => (contents.isDestroyed() || tab.view?.webContents !== contents ? undefined : tab.document),
+      gone: () => contents.isDestroyed() || tab.view?.webContents !== contents,
       ready: () => !contents.isDestroyed() && tab.view?.webContents === contents && tab.ready === true && !contents.isLoadingMainFrame()
     }
     return { tabId: tab.id, contents, page }
   }
 
-  /** Reloads the tab through its own load request so its promise identifies this reload. */
+  /**
+   * Reloads the tab through its own reload request: the page it has comes back as it was, a page that came from
+   * a form POST included, with its cache bypassed. Its navigation is followed through the tab's own load events
+   * (wire), the load count it reaches being the one this reload started.
+   */
   private hardReload(tab: Tab, contents: WebContents): HandsReload {
     if (tab.handsReload) tab.handsReload.failed = true
-    const reload = { failed: false, document: undefined as number | undefined }
+    const reload: ReloadWatch = { failed: false }
     tab.handsReload = reload
     const failed = (): boolean =>
       reload.failed ||
@@ -655,21 +668,9 @@ export class SharedBrowser {
       return { document: () => reload.document, failed }
     }
     if (!tab.url || contents.isDestroyed() || tab.view?.webContents !== contents) return refuse()
+    if (typeof contents.reloadIgnoringCache !== 'function') return refuse()
     try {
-      const load = contents.loadURL(tab.url, { extraHeaders: 'Cache-Control: no-cache, no-store\nPragma: no-cache' })
-      void load.then(
-        () => {
-          if (failed()) return
-          if (!tab.ready) {
-            reload.failed = true
-            return
-          }
-          reload.document = tab.document
-        },
-        () => {
-          reload.failed = true
-        }
-      )
+      contents.reloadIgnoringCache()
     } catch {
       return refuse()
     }
@@ -1086,6 +1087,11 @@ export class SharedBrowser {
       // What was pinned to the page before stops here, before the next page is in.
       tab.ready = false
       tab.document = ++this.documents
+      // The bot's explicit reload is the navigation it started: the first one after it asked. Another one replaces it.
+      if (tab.handsReload) {
+        if (tab.handsReload.loads === undefined) tab.handsReload.loads = tab.loads
+        else tab.handsReload.failed = true
+      }
       // The user's marks were on that page's things: they go with it.
       if (tab.marking || tab.marks?.length) {
         tab.marking = false
@@ -1096,6 +1102,16 @@ export class SharedBrowser {
     contents.on('dom-ready', () => {
       tab.ready = true
       tab.document = ++this.documents
+    })
+    contents.on('did-finish-load', () => {
+      // The bot's reload committed: the ready document it started is the one on the tab now, and its load count is still its own.
+      const reload = tab.handsReload
+      if (!reload || reload.loads === undefined || reload.document !== undefined) return
+      if ((tab.loads ?? 0) !== reload.loads || !tab.ready) {
+        reload.failed = true
+        return
+      }
+      reload.document = tab.document
     })
     contents.on('did-navigate', (_event, url) => {
       // A new document starts untitled: one with no <title> never sends page-title-updated, so the last page's title would stay on the tab.
@@ -1136,6 +1152,8 @@ export class SharedBrowser {
       )
     })
     contents.on('did-fail-load', (_event, code, description, _url, isMainFrame) => {
+      // A load the bot's reload started that fails or is cut short stops being confirmable, even an abort (-3).
+      if (isMainFrame && tab.handsReload?.loads !== undefined && tab.handsReload.document === undefined) tab.handsReload.failed = true
       // -3 is a load another one cut short (a redirect, a new address).
       if (!alive() || !isMainFrame || code === -3) return
       tab.loading = false

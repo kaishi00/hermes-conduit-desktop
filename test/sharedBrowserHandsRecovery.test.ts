@@ -41,7 +41,8 @@ function contents(id: number) {
 
 /** A browser whose only tab is the bot's page on screen. */
 function ready(document = 4, loads = 2) {
-  const browser = new SharedBrowser({ onState: vi.fn(), onHere: vi.fn(), onStill: vi.fn() })
+  const onNote = vi.fn()
+  const browser = new SharedBrowser({ onState: vi.fn(), onHere: vi.fn(), onStill: vi.fn(), onNote })
   const page = contents(1)
   const view = { webContents: page, getBounds: () => ({ x: 0, y: 0, width: 640, height: 480 }) }
   const tab = {
@@ -81,73 +82,83 @@ function ready(document = 4, loads = 2) {
   }
   ;(browser as unknown as { wire(space: unknown, tab: unknown, contents: unknown): void }).wire(space, tab, page)
   const start = () => emit('did-start-navigation', { isMainFrame: true, isSameDocument: false, url: tab.url })
-  const requests: { resolve: () => void; reject: (error?: unknown) => void }[] = []
-  page.loadURL.mockImplementation(() => new Promise<void>((resolve, reject) => {
-    requests.push({ resolve, reject })
-  }))
-  return { browser, space, tab, page, emit, start, requests }
-}
-
-const flush = async () => {
-  await Promise.resolve()
-  await Promise.resolve()
+  return { browser, space, tab, page, emit, start, onNote }
 }
 
 describe('the navigation an explicit hard reload requested', () => {
-  it('records the ready document only when its own load resolves', async () => {
-    const { browser, page, tab, emit, start, requests } = ready()
+  it('reloads the page through the tab’s own reload so a page that came from a POST keeps its data', () => {
+    const { browser, page, emit, start, tab } = ready()
     const reload = browser.hands(key)!.page.reload!()
-    expect(page.loadURL).toHaveBeenCalledWith(tab.url, { extraHeaders: 'Cache-Control: no-cache, no-store\nPragma: no-cache' })
-    expect(page.reloadIgnoringCache).not.toHaveBeenCalled()
+    expect(page.reloadIgnoringCache).toHaveBeenCalledTimes(1)
+    // A fresh loadURL would send a GET of the address: what the form posted would be gone.
+    expect(page.loadURL).not.toHaveBeenCalled()
+    expect(page.reload).not.toHaveBeenCalled()
     expect(reload.failed()).toBe(false)
     expect(reload.document()).toBeUndefined()
     start()
     emit('dom-ready')
+    emit('did-finish-load')
+    expect(reload.document()).toBe(tab.document)
+  })
+
+  it('records the ready document only once its own navigation has finished loading', () => {
+    const { browser, emit, start, tab } = ready()
+    const reload = browser.hands(key)!.page.reload!()
     expect(reload.document()).toBeUndefined()
-    requests[0].resolve()
-    await flush()
+    start()
+    emit('dom-ready')
+    // The frame is in, but the load has not finished: the reload is not confirmed yet.
+    expect(reload.document()).toBeUndefined()
+    emit('did-finish-load')
     expect(reload.document()).toBe(tab.document)
     expect(reload.failed()).toBe(false)
   })
 
-  it('fails when its load is aborted or replaced before finishing', async () => {
-    const { browser, emit, start, requests } = ready()
+  it('fails when its load is aborted or replaced before finishing', () => {
+    const { browser, emit, start, tab } = ready()
     const reload = browser.hands(key)!.page.reload!()
     start()
     emit('dom-ready')
-    requests[0].reject(new Error('ERR_ABORTED'))
-    await flush()
+    emit('did-fail-load', undefined, -3, 'ERR_ABORTED', tab.url, true)
     expect(reload.failed()).toBe(true)
     expect(reload.document()).toBeUndefined()
   })
 
-  it('fails when the load request throws', () => {
+  it('fails when another navigation replaces the one it started', () => {
+    const { browser, start } = ready()
+    const reload = browser.hands(key)!.page.reload!()
+    start()
+    expect(reload.failed()).toBe(false)
+    start()
+    expect(reload.failed()).toBe(true)
+  })
+
+  it('fails when the reload request throws', () => {
     const { browser, page } = ready()
-    page.loadURL.mockImplementationOnce(() => { throw new Error('destroyed') })
+    page.reloadIgnoringCache.mockImplementationOnce(() => { throw new Error('destroyed') })
     expect(browser.hands(key)!.page.reload!().failed()).toBe(true)
   })
 
-  it('fails when the load finishes without a ready document', async () => {
-    const { browser, tab, requests } = ready()
+  it('fails when the load finishes without a ready document', () => {
+    const { browser, emit, start } = ready()
     const reload = browser.hands(key)!.page.reload!()
-    tab.ready = false
-    requests[0].resolve()
-    await flush()
+    start()
+    emit('did-finish-load')
     expect(reload.failed()).toBe(true)
     expect(reload.document()).toBeUndefined()
   })
 
-  it('refuses a user stop', async () => {
-    const { browser, page, requests } = ready()
+  it('refuses a user stop', () => {
+    const { browser, page, emit, start, tab } = ready()
     const reload = browser.hands(key)!.page.reload!()
+    start()
     browser.command(key, { kind: 'stop', tabId: 't1' })
-    requests[0].reject(new Error('ERR_ABORTED'))
-    await flush()
+    emit('did-fail-load', undefined, -3, 'ERR_ABORTED', tab.url, true)
     expect(page.stop).toHaveBeenCalledTimes(1)
     expect(reload.failed()).toBe(true)
   })
 
-  it('refuses a replaced guest and a newer reload token', async () => {
+  it('refuses a replaced guest and a newer reload token', () => {
     const { browser, tab, page } = ready()
     const hands = browser.hands(key)!.page
     const first = hands.reload!()
@@ -157,26 +168,37 @@ describe('the navigation an explicit hard reload requested', () => {
     tab.view = { ...tab.view, webContents: contents(2) }
     expect(second.failed()).toBe(true)
     expect(browser.hands(key)!.page.reload!().failed()).toBe(false)
-    expect(page.loadURL).toHaveBeenCalledTimes(2)
+    expect(page.reloadIgnoringCache).toHaveBeenCalledTimes(2)
   })
 })
 
 describe('one pre-input recovery reload per tab', () => {
   it('reloads the guest ignoring cache once, then refuses another automatic recovery', () => {
-    const { browser, page } = ready()
+    const { browser, page, onNote } = ready()
     const hands = browser.hands(key)!
     expect(hands.page.recoverUnanswered?.()).toBe(true)
     expect(page.reloadIgnoringCache).toHaveBeenCalledTimes(1)
     expect(hands.page.recoverUnanswered?.()).toBe(false)
     expect(page.reloadIgnoringCache).toHaveBeenCalledTimes(1)
+    expect(onNote).toHaveBeenCalledTimes(1)
+  })
+
+  it('says on the browser bar that the page was reloaded for it', () => {
+    const { browser, page, onNote } = ready()
+    const hands = browser.hands(key)!
+    expect(hands.page.recoverUnanswered?.()).toBe(true)
+    // The page is the user's too: a half-filled form can go with the reload.
+    expect(onNote).toHaveBeenCalledWith(key, 'The page was reloaded because it stopped responding')
+    expect(page.reloadIgnoringCache).toHaveBeenCalledTimes(1)
   })
 
   it('does not reload after the tab has already navigated since the page was pinned', () => {
-    const { browser, tab, page } = ready()
+    const { browser, tab, page, onNote } = ready()
     const hands = browser.hands(key)!
     tab.document = 5
     expect(hands.page.recoverUnanswered?.()).toBe(false)
     expect(page.reloadIgnoringCache).not.toHaveBeenCalled()
+    expect(onNote).not.toHaveBeenCalled()
   })
 
   it('refuses recovery when only the load count moved without a new pinned document', () => {
@@ -198,8 +220,8 @@ describe('one pre-input recovery reload per tab', () => {
   it('makes the bot reload cache-bypassing while the bar Reload stays ordinary', () => {
     const { browser, page } = ready()
     browser.command(key, { kind: 'reload', tabId: 't1', ignoreCache: true })
-    expect(page.loadURL).toHaveBeenCalledTimes(1)
-    expect(page.reloadIgnoringCache).not.toHaveBeenCalled()
+    expect(page.reloadIgnoringCache).toHaveBeenCalledTimes(1)
+    expect(page.loadURL).not.toHaveBeenCalled()
     expect(page.reload).not.toHaveBeenCalled()
     browser.command(key, { kind: 'reload', tabId: 't1' })
     expect(page.reload).toHaveBeenCalledTimes(1)

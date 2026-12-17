@@ -149,7 +149,9 @@ export interface HandsPage {
   recoverUnanswered?(): boolean
   /** The document this tab currently shows; undefined when the guest was replaced or destroyed. */
   document?(): number | undefined
-  /** Requests a cache-bypassing reload and keeps its navigation identity. */
+  /** Whether this page's guest is closed or replaced: nothing in it can be read or confirmed any more. */
+  gone?(): boolean
+  /** Requests a cache-bypassing reload of the page it has (a page that came from a POST keeps its data) and keeps its navigation identity. */
   reload?(): HandsReload
   /** Whether that document is in and the tab has finished loading it. */
   ready?(): boolean
@@ -1132,7 +1134,7 @@ export const RELOAD_CHANGED =
   'The page navigated again while the reload was being checked, so it could not be confirmed. Call elements to see what the page shows.'
 export const RELOAD_NOT_PAINTING =
   'The page reloaded but no animation frame answered, so input would not be trusted. Refresh the browser pane or reopen its URL, then call elements.'
-const UNANSWERED = 'The page did not answer in time, so no input was sent. Call elements to see whether it is still the same page.'
+export const UNANSWERED = 'The page did not answer in time, so no input was sent. Call elements to see whether it is still the same page.'
 const TYPE_FAILED_CLEAR =
   'The field kept refilling while it was being cleared, so nothing was typed — typing would only append to its old value. Click it again and retype.'
 export const SECRET_FIELD =
@@ -1420,7 +1422,7 @@ export async function reloaded(
     const until = Date.now() + LOAD_WAIT_MS
     for (;;) {
       const now = current()
-      if (signal?.aborted || !reload || reload.failed()) return undefined
+      if (signal?.aborted || !reload || reload.failed() || page.gone?.() === true) return undefined
       // Only the document committed by this requested reload, never a later load.
       if (now.document !== undefined && now.document === reload.document() && now.ready && !now.loading) {
         return now.document
@@ -1432,25 +1434,29 @@ export async function reloaded(
 
   const target = await settledDocument()
   if (signal?.aborted) return stopped(reasonOf(signal))
-  if (target === undefined) return { success: false, error: RELOAD_NOT_COMMITTED }
+  // The guest being closed (its tab or window gone) is not a page that navigated again.
+  const gone = (): boolean => page.gone?.() === true
+  /** Why the reload could not be confirmed once the page is no longer the one it committed. */
+  const lost = (): HandsResult => (gone() ? stopped('gone') : { success: false, error: page.loading() ? RELOAD_NOT_COMMITTED : RELOAD_CHANGED })
+  if (target === undefined) return gone() ? stopped('gone') : { success: false, error: RELOAD_NOT_COMMITTED }
   // Check frame health before landed() reads the page: that read advances the
   // element baseline, and a failed probe must not consume refs the bot never saw.
   const blocked = (): HandsResult | null => {
     if (signal?.aborted) return stopped(reasonOf(signal))
-    if (!stillOn(target)) return { success: false, error: page.loading() ? RELOAD_NOT_COMMITTED : RELOAD_CHANGED }
+    if (!stillOn(target)) return lost()
     return null
   }
   const health = await trip(page, FRAME_HEALTH_SCRIPT)
   if (signal?.aborted) return stopped(reasonOf(signal))
   if (!stillOn(target)) {
-    return { success: false, error: page.loading() ? RELOAD_NOT_COMMITTED : RELOAD_CHANGED }
+    return lost()
   }
   if (health.kind !== 'answered' || !health.result.success) return { success: false, error: RELOAD_NOT_PAINTING }
   const result = await landed(page, acted, note, blocked)
   if (signal?.aborted) return stopped(reasonOf(signal))
   if (!result.success) return result
   if (!stillOn(target)) {
-    return { success: false, error: page.loading() ? RELOAD_NOT_COMMITTED : RELOAD_CHANGED }
+    return lost()
   }
   return result
 }
