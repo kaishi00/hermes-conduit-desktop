@@ -36,8 +36,16 @@ export function ClientCertificateField({
   async function read(chosen?: ClientCertificateFile[], secret?: string) {
     setReading(true)
     setError(null)
-    const result = await window.conduit.readClientCertificate(chosen, secret)
-    setReading(false)
+    let result: Awaited<ReturnType<typeof window.conduit.readClientCertificate>>
+    try {
+      result = await window.conduit.readClientCertificate(chosen, secret)
+    } catch {
+      setError(t('Conduit couldn’t read this certificate. Choose a .p12 or .pfx file, or a PEM certificate and its key.'))
+      setFiles(null)
+      return
+    } finally {
+      setReading(false)
+    }
     if (!result) return
     if (result.ok) {
       setFiles(null)

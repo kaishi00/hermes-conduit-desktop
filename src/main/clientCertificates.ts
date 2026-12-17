@@ -11,6 +11,7 @@
  * through an undici Agent made for it, `ws` straight on its options.
  */
 import tls from 'node:tls'
+import { X509Certificate, createPrivateKey } from 'node:crypto'
 import { Duplex } from 'node:stream'
 import { isIP } from 'node:net'
 import { Agent, buildConnector } from 'undici'
@@ -109,10 +110,10 @@ export function readClientCertificate(files: ClientCertificateFile[], passphrase
   const key = all.match(PEM_KEY)?.[0]
   if (!certs.length) return failure('noCertificate')
   if (!key) return failure('noKey')
-  // The leaf first, as the file lists it; the rest go with it as its chain.
-  const cert = certs.join('\n') + '\n'
   const encrypted = /ENCRYPTED PRIVATE KEY|Proc-Type: 4,ENCRYPTED/.test(key)
   if (encrypted && !secret) return failure('passphrase')
+  // The leaf first, whatever order the files came in; the rest go with it as its chain.
+  const cert = leafFirst(certs, key, secret).join('\n') + '\n'
   const read = describe({ cert, key, passphrase: secret })
   if (!read.ok) return failure(read.reason, secret !== undefined)
   return { ok: true, certificate: { cert, key: key + '\n', ...(secret ? { passphrase: secret } : {}), ...summary(read) } }
@@ -264,8 +265,27 @@ export function askedForClientCertificate(url: string, certificate?: ClientCerti
   })
 }
 
-/** A certificate whose dates have passed, or not come yet, for Settings to say. */
-export function certificateExpired(certificate: Pick<ClientCertificate, 'expires'>, now = Date.now()): boolean {
-  const at = Date.parse(certificate.expires)
-  return Number.isFinite(at) && at < now
+/**
+ * Puts the certificate the private key belongs to first. A chain picked as
+ * ca.crt then client.crt, or a bundle that lists the CA first, would
+ * otherwise present the CA. When the key can't be read here, the one that
+ * issued none of the others goes first.
+ */
+function leafFirst(certs: string[], key: string, passphrase?: string): string[] {
+  if (certs.length < 2) return certs
+  let parsed: X509Certificate[]
+  try {
+    parsed = certs.map(pem => new X509Certificate(pem))
+  } catch {
+    return certs
+  }
+  let leaf = -1
+  try {
+    const privateKey = createPrivateKey({ key, ...(passphrase ? { passphrase } : {}) })
+    leaf = parsed.findIndex(cert => cert.checkPrivateKey(privateKey))
+  } catch {
+    // An unreadable key fails in describe() with its own reason.
+  }
+  if (leaf < 0) leaf = parsed.findIndex(cert => !parsed.some(other => other !== cert && other.checkIssued(cert)))
+  return leaf <= 0 ? certs : [certs[leaf], ...certs.filter((_, i) => i !== leaf)]
 }

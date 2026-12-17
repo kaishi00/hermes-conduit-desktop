@@ -125,6 +125,12 @@ describe.skipIf(!hasOpenssl)('client certificates (mTLS)', () => {
       }
     })
 
+    it('puts the leaf first when the CA comes before it', () => {
+      const read = readClientCertificate([file('ca.crt', certs.ca), file('client.crt', certs.clientCert), file('client.key', certs.clientKey)])
+      expect(read).toMatchObject({ ok: true, certificate: { subject: 'Eric’s laptop' } })
+      if (read.ok) expect(read.certificate.cert?.indexOf(certs.clientCert.trim())).toBe(0)
+    })
+
     it('needs the password of an encrypted key', () => {
       expect(readClientCertificate([file('c.crt', certs.clientCert), file('c.key', certs.encryptedKey)])).toMatchObject({ ok: false, reason: 'passphrase' })
       expect(readClientCertificate([file('c.crt', certs.clientCert), file('c.key', certs.encryptedKey)], 'keypass')).toMatchObject({ ok: true, certificate: { passphrase: 'keypass' } })

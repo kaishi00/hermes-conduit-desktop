@@ -1815,6 +1815,8 @@ function registerIpc(): void {
       chosen = read.map(file => ({ name: basename(file.path), data: file.bytes.toString('base64') }))
     } else if (Array.isArray(files) && files.every(f => f && typeof f.name === 'string' && typeof f.data === 'string')) {
       chosen = (files as ClientCertificateFile[]).slice(0, 4)
+      // The same 1 MB cap as a picked file, in base64.
+      if (chosen.some(file => file.data.length > 1_400_000)) return { ok: false, reason: 'unreadable', error: t('Conduit couldn’t read this certificate. Choose a .p12 or .pfx file, or a PEM certificate and its key.'), files: [] }
     } else return null
     const result = readClientCertificate(chosen, typeof passphrase === 'string' ? passphrase : undefined)
     return result.ok ? result : { ...result, files: chosen }
