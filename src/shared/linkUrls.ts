@@ -22,7 +22,42 @@ export function linkUrlFromArgs(argv: readonly string[]): string | null {
 export function linkUrl(text: string): string | null {
   const trimmed = text.trim()
   if (/^conduit:\/\/link\/\S+$/i.test(trimmed)) return trimmed
+  if (callLink(trimmed)) return trimmed
   return newChatLink(trimmed) ? trimmed : null
+}
+
+const CALL_TOKEN = /^[A-Za-z0-9_.:-]{1,128}$/
+
+/** What a call link asks for: a call in one existing chat. */
+export interface CallLink {
+  session: string
+  profile?: string
+}
+
+/** Whether the text is shaped as a call link, read or refused. */
+export const isCallUrl = (text: string) => /^conduit:\/\/call(?:[/?]|$)/i.test(text.trim())
+
+function callToken(value: string | null | undefined): string | null {
+  const token = value?.trim() ?? ''
+  if (!token || !CALL_TOKEN.test(token) || token.startsWith('read-only:')) return null
+  return token
+}
+
+/** A call link's parts; null unless it names a real session. */
+export function callLink(text: string): CallLink | null {
+  const trimmed = text.trim()
+  if (!/^conduit:\/\/call\/?(?:\?[^#]*)?$/i.test(trimmed)) return null
+  let params: URLSearchParams
+  try {
+    params = new URLSearchParams(trimmed.includes('?') ? trimmed.slice(trimmed.indexOf('?') + 1) : '')
+  } catch {
+    return null
+  }
+  const session = callToken(params.get('session'))
+  if (!session) return null
+  const profile = callToken(params.get('profile'))
+  if (params.get('profile')?.trim() && !profile) return null
+  return profile ? { session, profile } : { session }
 }
 
 /** Whether the text is shaped as a new chat link, read or refused: never a Link invite. */

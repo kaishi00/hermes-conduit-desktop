@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isNewChatUrl, linkUrl, linkUrlFromArgs, newChatLink, NEW_CHAT_TITLE_MAX } from '../src/shared/linkUrls'
+import { callLink, isCallUrl, isNewChatUrl, linkUrl, linkUrlFromArgs, newChatLink, NEW_CHAT_TITLE_MAX } from '../src/shared/linkUrls'
 
 describe('Link invites from other apps', () => {
   it('finds the invite among a launch’s arguments', () => {
@@ -36,5 +36,22 @@ describe('New chat links (hermes-conduit issue 3389)', () => {
     expect(isNewChatUrl('conduit://new')).toBe(true)
     expect(isNewChatUrl('conduit://newer')).toBe(false)
     expect(isNewChatUrl('conduit://link/abc')).toBe(false)
+  })
+})
+
+describe('This conversation call links', () => {
+  it('reads the session and profile, and hands the link to Conduit', () => {
+    const url = 'conduit://call?session=20260929_122546_aaa6ab&profile=thot'
+    expect(linkUrlFromArgs(['/Applications/Conduit', url])).toBe(url)
+    expect(callLink(url)).toEqual({ session: '20260929_122546_aaa6ab', profile: 'thot' })
+    expect(isCallUrl(url)).toBe(true)
+  })
+
+  it('refuses a read-only session, a missing session, and an odd profile', () => {
+    expect(callLink('conduit://call?session=read-only:abc')).toBeNull()
+    expect(callLink('conduit://call')).toBeNull()
+    expect(callLink('conduit://call?session=ok&profile=a%20b')).toBeNull()
+    expect(isCallUrl('conduit://call?session=a%20b')).toBe(true)
+    expect(linkUrl('conduit://evil')).toBeNull()
   })
 })

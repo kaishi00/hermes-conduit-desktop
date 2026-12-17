@@ -284,7 +284,7 @@ import { CallTranscriptSheet } from './components/CallTranscriptSheet'
 import { loadChatCalls, type CallTranscript, type ChatCall } from './state/voiceCalls'
 import { LANGUAGES, LANGUAGE_NAMES, t } from '@shared/i18n'
 import { ask, askText, tell } from './state/dialogs'
-import { isNewChatUrl, newChatLink, NEW_CHAT_PREVIEW_MAX, type NewChatLink } from '@shared/linkUrls'
+import { callLink, isCallUrl, isNewChatUrl, newChatLink, NEW_CHAT_PREVIEW_MAX, type CallLink, type NewChatLink } from '@shared/linkUrls'
 import { Select } from './components/Select'
 import { ChatWidthSetting } from './components/ChatWidthSetting'
 import { KeptPane } from './components/KeptPane'
@@ -709,6 +709,7 @@ function Shell({
       }
     })
   }, [linkSend, selected.id, selected.draft, send, list])
+  const [incomingCall, setIncomingCall] = useState<CallLink | null>(null)
   // A Link invite opened from another app opens in Settings > Multiplayer, as on the phone.
   const [linkRequest, setLinkRequest] = useState<{ url: string; at: number } | null>(null)
   useEffect(() => {
@@ -718,6 +719,11 @@ function Shell({
       if (isNewChatUrl(url)) {
         const newChat = newChatLink(url)
         if (newChat) void openNewChatLink(newChat)
+        return
+      }
+      if (isCallUrl(url)) {
+        const call = callLink(url)
+        if (call) setIncomingCall(call)
         return
       }
       setLinkRequest({ url, at: Date.now() })
@@ -1183,6 +1189,54 @@ function Shell({
     if (!answered || answered.id !== selected.id || section !== 'chats') return
     answeredCall.current = null
     startCallHere(answered.ring)
+  }, [selected.id, selected.profile, section])
+  // A This conversation link from Hermes Desktop: confirm, open that chat, then start the call.
+  const armedCall = useRef<CallLink | null>(null)
+  useEffect(() => {
+    if (!incomingCall) return
+    let cancelled = false
+    void (async () => {
+      if (!connected) {
+        void tell(t("Connect before starting a call."))
+        if (!cancelled) setIncomingCall(null)
+        return
+      }
+      if (chatCall.calling) {
+        void tell(t("A call is already running."))
+        if (!cancelled) setIncomingCall(null)
+        return
+      }
+      const ok = await ask(t("Start a call in this conversation?"), { confirm: t("Start") })
+      if (!ok || cancelled) {
+        if (!cancelled) setIncomingCall(null)
+        return
+      }
+      const already =
+        section === "chats" &&
+        selected.id === incomingCall.session &&
+        (!incomingCall.profile || selected.profile === incomingCall.profile)
+      if (already) {
+        armedCall.current = null
+        setIncomingCall(null)
+        startCallHere()
+        return
+      }
+      armedCall.current = incomingCall
+      setArchivedOpen(false)
+      setSection("chats")
+      setSelected({ id: incomingCall.session, profile: incomingCall.profile ?? selected.profile })
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [incomingCall])
+  useEffect(() => {
+    const armed = armedCall.current
+    if (!armed || section !== "chats" || selected.id !== armed.session) return
+    if (armed.profile && selected.profile !== armed.profile) return
+    armedCall.current = null
+    setIncomingCall(null)
+    startCallHere()
   }, [selected.id, selected.profile, section])
   // Edit Bot closes when another section opens.
   /** Edit profile from Settings or the profile strip: the section to go back to, and a switch to Bots that keeps the editor. */
