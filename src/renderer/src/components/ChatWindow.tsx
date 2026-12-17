@@ -786,7 +786,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
   // A new bot's hello in the fresh Bot Chat New Bot opened for it on another dashboard: sent once, as the phone's is.
   const askedOnOpen = useRef(false)
   useEffect(() => {
-    if (askedOnOpen.current || !request.ask || !connected || loading || chatOpening || roster.bots === undefined) return
+    if (askedOnOpen.current || !request.ask || !connected || loading || chatOpening || roster.bots == null) return
     askedOnOpen.current = true
     void onSend(request.ask)
   }, [request.ask, connected, loading, chatOpening, roster.bots, onSend])

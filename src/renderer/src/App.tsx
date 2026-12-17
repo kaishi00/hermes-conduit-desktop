@@ -3593,10 +3593,10 @@ function Shell({
   /** A bot New Bot just made on another combined dashboard: its new Bot Chat docked, with its hello sent as it opens. */
   const openNewOtherBot = useCallback(
     (other: OtherBot, ask?: string) => {
+      // Its one Bot Chat when Hermes made it with the bot; else a fresh one its first send makes.
       openDocked({
         host: other.host,
-        id: `new-${Date.now()}`,
-        fresh: true,
+        ...(other.bot.botChatId ? { id: other.bot.botChatId } : { id: `new-${Date.now()}`, fresh: true }),
         profile: other.bot.name,
         title: other.bot.title,
         author: other.bot.title,

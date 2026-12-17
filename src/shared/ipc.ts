@@ -799,7 +799,7 @@ export interface ChatWindowRequest {
   studio?: boolean
   /** Words the message box starts with (a Pulse card's Do it). */
   draft?: string
-  /** Words sent once as a fresh Bot Chat opens: a new bot's hello, made on another combined dashboard in place. */
+  /** Words sent once as a Bot Chat opens: a new bot's hello, made on another combined dashboard in place. */
   ask?: string
   /** A new chat in its profile (a Pulse card from no chat): `id` only names the pane. */
   fresh?: boolean

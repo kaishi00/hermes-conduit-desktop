@@ -160,7 +160,8 @@ describe('chat windows of their own', () => {
     const hello = { id: 'new-2', host: 'https://b.example', profile: 'scout', botChat: true, fresh: true, ask: 'Hey, tell me about yourself!' }
     expect(dockedChatRequest(dockedChatUrl(main, hello), main)).toEqual({ ...hello, docked: true })
     expect(dockedChatRequest(dockedChatUrl(main, { ...hello, botChat: false }), main)?.ask).toBeUndefined()
-    expect(dockedChatRequest(dockedChatUrl(main, { ...hello, fresh: false }), main)?.ask).toBeUndefined()
+    // Its one Bot Chat, when Hermes made it with the bot, takes the hello too.
+    expect(dockedChatRequest(dockedChatUrl(main, { ...hello, id: 'stored-1', fresh: false }), main)?.ask).toBe(hello.ask)
   })
 
   it('titles a window by its chat, then its bot', () => {

@@ -54,8 +54,8 @@ export function chatWindowRequest(hash: string): ChatWindowRequest | null {
       ...(raw.docked === true && raw.studio === true ? { studio: true } : {}),
       ...(typeof raw.draft === 'string' && raw.draft ? { draft: raw.draft } : {}),
       ...(raw.fresh === true ? { fresh: true } : {}),
-      // Sent by itself only in a fresh Bot Chat, the one New Bot opens for a bot it made on another dashboard.
-      ...(raw.fresh === true && raw.botChat === true && typeof raw.ask === 'string' && raw.ask ? { ask: raw.ask } : {}),
+      // Sent by itself only in a Bot Chat, the one New Bot opens for a bot it made on another dashboard.
+      ...(raw.botChat === true && typeof raw.ask === 'string' && raw.ask ? { ask: raw.ask } : {}),
       ...(raw.call === true ? { call: true } : {}),
       ...(raw.reopened === true ? { reopened: true } : {})
     }
