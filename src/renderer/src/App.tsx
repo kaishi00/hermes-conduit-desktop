@@ -279,7 +279,7 @@ import { landsWithBots, openWorkLink } from './state/workLinks'
 import { HermesCallSettings } from './components/HermesCallSettings'
 import { WakePhraseSettings } from './components/WakePhraseSettings'
 import { IncomingCall } from './components/IncomingCall'
-import { declineOnHost, useRings, type Ring } from './state/rings'
+import { answerOnHost, declineOnHost, useRings, type Ring } from './state/rings'
 import { isTestRing, testCallSpokenLine } from './state/callSettings'
 import { computerCanSpeak, speakOnComputer } from './state/speechOutput'
 import { VoiceLink, VoiceModeSettings } from './components/VoiceModeSettings'
@@ -1378,13 +1378,14 @@ function Shell({
    * Starts a call in the chat on screen, keeping that chat as the call's own; `ringId` when it answers Hermes' call,
    * `scheduled` when a scheduled job's run placed it (its requests then run in a new chat; hermes-conduit issue 4376).
    */
-  const startCallHere = (ringId?: string, scheduled = false) => {
+  const startCallHere = (ring?: Ring) => {
     if (!connected || chatCall.calling) return
+    if (ring) answerOnHost(ring)
     setCallTurnsDone(0)
     callWasRunning.current = false
     setBridgeCall(null)
     setCallTarget(callTargetForSelection())
-    chatCall.start(ringId, scheduled)
+    chatCall.start(ring?.id, ring?.scheduled ?? false)
   }
   /** Brings the call's chat back on screen, from wherever the reader went. */
   const openCallChat = () => {
@@ -1540,12 +1541,12 @@ function Shell({
   // CallChatBridge while that chat is off screen; only End call, another bot's
   // dashboard or quitting the app ends it.
   // A call from Hermes answered here: its chat opens, then the call starts in it.
-  const answeredCall = useRef<{ id: string; ring: string; scheduled: boolean } | null>(null)
+  const answeredCall = useRef<{ id: string; ring: Ring } | null>(null)
   useEffect(() => {
     const answered = answeredCall.current
     if (!answered || answered.id !== selected.id || section !== 'chats') return
     answeredCall.current = null
-    startCallHere(answered.ring, answered.scheduled)
+    startCallHere(answered.ring)
   }, [selected.id, selected.profile, section])
   // Edit Bot closes when another section opens.
   /** Edit profile from Settings or the profile strip: the section to go back to, and a switch to Bots that keeps the editor. */
@@ -3803,11 +3804,11 @@ function Shell({
     const profile = known?.profile ?? call.profile
     if (selected.id === id && section === 'chats' && (selected.profile ?? '') === (profile ?? '')) {
       if (!calling) {
-        startCallHere(call.id, call.scheduled)
+        startCallHere(call)
       }
       return
     }
-    answeredCall.current = { id, ring: call.id, scheduled: call.scheduled }
+    answeredCall.current = { id, ring: call }
     setSelected({ id, profile, title: known?.title ?? call.title })
     setSection('chats')
   }
@@ -4801,8 +4802,8 @@ function Shell({
             farHosts={livePages.far}
             onCreatePresentation={() => {
               // A new chat with the request in its composer, unsent, as the phone's Create presentation.
-              setSelected({ id: null, profile: newChatBot(), draft: ++draftCount.current })
-              setSection('chats')
+              // Through newChat so a draft opened before the roster was read still takes All's one bot.
+              newChat()
               setQuote(quoteRequest({ draft: PRESENTATION_PROMPT }))
             }}
           />

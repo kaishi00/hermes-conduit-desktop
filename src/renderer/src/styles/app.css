@@ -17089,8 +17089,10 @@ main.docked-pulse.pulse-page {
  * The open section's list joins the rail: one island, no seam. It's the
  * Chats pane's (Chats, Projects, Bots beside a Bot Chat), the Bots list
  * beside a group chat or a bot being edited, or Scheduled tasks' list.
+ * Code gives the bench the whole pane and hides the list, so the rail keeps
+ * its own edge there.
  */
-.body:has(> .chats-section:not(.away) > .list-keeper:not([hidden]) > .chatlist, > .list-keeper:not([hidden]) > .chatlist, > .chatlist) > .rail {
+.body:not(.code-open):has(> .chats-section:not(.away) > .list-keeper:not([hidden]) > .chatlist, > .list-keeper:not([hidden]) > .chatlist, > .chatlist) > .rail {
   border-right: 0;
   border-top-right-radius: 0;
   border-bottom-right-radius: 0;

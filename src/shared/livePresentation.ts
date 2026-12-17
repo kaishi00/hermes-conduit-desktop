@@ -40,7 +40,7 @@ const RUNTIME = `function(labels) {
     let index = 0;
     const bar = document.createElement('nav');
     bar.id = 'conduit-slide-controls';
-    bar.setAttribute('aria-label', labels[2]);
+    bar.setAttribute('aria-label', labels[3]);
     const control = (label, symbol) => {
       const button = document.createElement('button');
       button.type = 'button';
@@ -101,7 +101,7 @@ const RUNTIME = `function(labels) {
 }`
 
 /** What Present slides adds to the page: the controls' style and script, its labels kept out of a closing script tag. */
-export function presentationPrelude(labels: { previous: string; next: string; count: string }): string {
-  const safe = JSON.stringify([labels.previous, labels.next, labels.count]).replace(/</g, '\\u003c')
+export function presentationPrelude(labels: { previous: string; next: string; count: string; navigation: string }): string {
+  const safe = JSON.stringify([labels.previous, labels.next, labels.count, labels.navigation]).replace(/</g, '\\u003c')
   return `${CSS}<script>\n(${RUNTIME})(${safe});\n</script>`
 }

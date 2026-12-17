@@ -122,4 +122,29 @@ describe('⌘Enter while recording', () => {
     expect(app).toContain('<main className="chat" ref={chatPane} inert={!!codeRoot || !!dockedChat}')
     expect(app).toContain('const workspaceRoot = codeRoot || (benchShown ? benchRoot : null)')
   })
+
+  it('shares one visibility predicate for the plugin bus and the voice key', async () => {
+    const path = '../src/renderer/src/components/Composer'
+    const { composerShown } = (await import(/* @vite-ignore */ path)) as { composerShown: (el: HTMLElement | null) => boolean }
+    const host = await draw()
+    const wrap = host.querySelector('.composer-wrap') as HTMLElement
+    expect(composerShown(wrap)).toBe(true)
+    // An ancestor hidden or inert (a kept chat under Code) puts it off screen.
+    const away = document.createElement('div')
+    away.setAttribute('inert', '')
+    const inner = document.createElement('div')
+    away.append(inner)
+    document.body.append(away)
+    expect(composerShown(inner)).toBe(false)
+    const hidden = document.createElement('div')
+    hidden.setAttribute('hidden', '')
+    const inHidden = document.createElement('div')
+    hidden.append(inHidden)
+    document.body.append(hidden)
+    expect(composerShown(inHidden)).toBe(false)
+    expect(composerShown(document.createElement('div'))).toBe(false)
+    expect(composerShown(null)).toBe(false)
+    Object.defineProperty(wrap, 'checkVisibility', { value: () => false })
+    expect(composerShown(wrap)).toBe(false)
+  })
 })

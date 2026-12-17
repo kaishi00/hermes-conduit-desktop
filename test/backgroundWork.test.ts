@@ -181,4 +181,14 @@ describe("an agent's Live output (issue 4544)", () => {
     expect(box.querySelector('.agent-tool')).toBeNull()
     act(() => root.unmount())
   })
+
+  it("keys a row Hermes kept without an id by what it shows, so an opened row never passes to a neighbour", async () => {
+    const path = '../src/renderer/src/components/BackgroundWorkCards.tsx'
+    const { tailRowKey } = (await import(/* @vite-ignore */ path)) as { tailRowKey: (e: unknown) => string }
+    expect(tailRowKey({ kind: 'tool', key: 'call-c1', name: 'terminal', preview: 'x' })).toBe('call-c1')
+    const before = tailRowKey({ kind: 'tool', key: 'index-1', name: 'terminal', preview: '3 passed' })
+    const after = tailRowKey({ kind: 'tool', key: 'index-1', name: 'web_search', preview: 'results' })
+    expect(before).not.toBe(after)
+    expect(tailRowKey({ kind: 'tool', key: 'index-1', name: 'terminal', preview: '3 passed' })).toBe(before)
+  })
 })

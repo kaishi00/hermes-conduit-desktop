@@ -21,7 +21,7 @@ describe('Live Pages presentations (the phone’s LivePresentation)', () => {
   })
 
   it('keeps a label out of a closing script tag', () => {
-    const prelude = presentationPrelude({ previous: '</script><img>', next: 'Next', count: 'Slide' })
+    const prelude = presentationPrelude({ previous: '</script><img>', next: 'Next', count: 'Slide', navigation: 'Slide navigation' })
     expect(prelude).not.toContain('</script><img>')
     expect(prelude).toContain('\\u003c')
     expect(prelude.match(/<\/script>/g)).toHaveLength(1)
@@ -30,13 +30,15 @@ describe('Live Pages presentations (the phone’s LivePresentation)', () => {
   it('steps through the slides with its controls', () => {
     document.body.innerHTML = deck.slice(deck.indexOf('<main'), deck.indexOf('</main>') + 7)
     window.scrollTo = () => {}
-    const prelude = presentationPrelude({ previous: 'Previous', next: 'Next', count: 'Slide' })
+    const prelude = presentationPrelude({ previous: 'Previous', next: 'Next', count: 'Slide', navigation: 'Slide navigation' })
     const script = prelude.slice(prelude.indexOf('<script>') + 8, prelude.lastIndexOf('</script>'))
     new Function(script)()
     const slides = [...document.querySelectorAll('section')]
     const count = document.getElementById('conduit-slide-count')
     expect(slides.map(slide => slide.hidden)).toEqual([false, true])
     expect(count?.textContent).toBe('1 / 2')
+    // the bar has its own name, not the counter's word
+    expect(document.getElementById('conduit-slide-controls')?.getAttribute('aria-label')).toBe('Slide navigation')
     ;(document.querySelector('[aria-label="Next"]') as HTMLButtonElement).click()
     expect(slides.map(slide => slide.hidden)).toEqual([true, false])
     expect(count?.textContent).toBe('2 / 2')

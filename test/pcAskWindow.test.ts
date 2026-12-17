@@ -747,4 +747,21 @@ describe('runTalkClick', () => {
     drive.runs[0]!.done(captured)
     await expect(next).resolves.toMatchObject({ ok: true })
   })
+
+  it('is busy while a bot’s ask is open, and runs once the ask is denied', async () => {
+    const ask = askPc(request('s50'))
+    await tick()
+    const window = target()
+    await expect(runTalkClick({ text: 'scroll down', app: 'Fixture' }, window)).resolves.toMatchObject({
+      ok: false, code: 'busy', message: 'A bot is waiting for your answer.'
+    })
+    expect(drive.runs).toEqual([])
+    windows[0].navigate('conduit-ask://deny')
+    await expect(ask).resolves.toBe('denied')
+    await tick()
+    const run = runTalkClick({ text: 'scroll down', app: 'Fixture' }, window)
+    await tick()
+    drive.runs[0]!.done(captured)
+    await expect(run).resolves.toMatchObject({ ok: true, mode: 'dry-run' })
+  })
 })

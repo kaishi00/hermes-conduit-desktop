@@ -22,6 +22,8 @@
  *   WITHOUT WARRANTY OF ANY KIND.
  */
 
+import { t } from './i18n'
+
 /** One Control from Hermes action (main/pcExecutor.ts PcAction). */
 export interface TalkAction {
   action: string
@@ -180,10 +182,11 @@ export function matchInstant(
   })()
 
   if (ANOTHER_PAGE.test(low)) {
+    // "next page", "another page", "one more screen" page by a page, whatever the last scroll was;
+    // only the bare "another" repeats that scroll.
+    if (/\b(?:page|screen)\b/.test(low)) return { kind: 'scroll', notches: 0, pages: 1 }
     if (recent) return { kind: 'repeat', notches: recent.notches, scale: 1 }
-    // A bare "another" means nothing without a scroll just before.
-    if (low.startsWith('another') && !low.includes('page') && !low.includes('screen')) return null
-    return { kind: 'scroll', notches: 0, pages: 1 }
+    return null
   }
 
   m = TAB.exec(low)
@@ -225,7 +228,7 @@ export class InstantError extends Error {}
 /** Plans actions for the captured window. Scrolls land at its centre. */
 export function planIntent(intent: TalkIntent, frame: { width: number; height: number }): TalkAction[] {
   const { width, height } = frame
-  if (!(width > 0 && height > 0)) throw new InstantError('No window was captured yet.')
+  if (!(width > 0 && height > 0)) throw new InstantError(t('No window was captured yet.'))
   const at = [Math.floor(width / 2), Math.floor(height / 2)]
   const scroll = (notches: number): TalkAction[] => [
     {
@@ -253,7 +256,9 @@ export function planIntent(intent: TalkIntent, frame: { width: number; height: n
     case 'open':
       return [{ action: 'launch_app', args: { app: intent.name } }]
     case 'click':
-      throw new InstantError('Pointer clicks are unavailable until the target control can be identified.')
+      // A point is not an identified control. A click could land on Send, Delete or Pay;
+      // until the driver can prove the target, pointer clicks are refused here and nowhere else.
+      throw new InstantError(t('Pointer clicks are unavailable until the target control can be identified.'))
   }
 }
 
@@ -305,7 +310,7 @@ export function gate(
 ): Verdict {
   const platform = options.platform ?? hostPlatform()
   const v = rawGate(action, options.target, platform)
-  if (v.verdict === 'confirm' && options.confirmations === false) return { verdict: 'allow', reason: `${v.reason} (confirmations off)` }
+  if (v.verdict === 'confirm' && options.confirmations === false) return { verdict: 'allow', reason: t('{reason} (confirmations off)', { reason: v.reason }) }
   return v
 }
 
@@ -313,8 +318,8 @@ function rawGate(action: TalkAction, target: { label?: string; dialog?: string }
   const a = action.args ?? {}
   if (action.action === 'type' || action.action === 'set_value') {
     const text = String(a.text ?? a.value ?? '')
-    if (DENY_TEXT.test(forDeny(text))) return { verdict: 'deny', reason: 'dangerous shell text' }
-    if (LINE_BREAKS.test(text)) return { verdict: 'confirm', reason: 'the text has a line break, which presses Return' }
+    if (DENY_TEXT.test(forDeny(text))) return { verdict: 'deny', reason: t('dangerous shell text') }
+    if (LINE_BREAKS.test(text)) return { verdict: 'confirm', reason: t('the text has a line break, which presses Return') }
   }
   if (action.action === 'key') {
     const keys = new Set(
@@ -325,13 +330,13 @@ function rawGate(action: TalkAction, target: { label?: string; dialog?: string }
         .filter(Boolean)
     )
     const mac = platform === 'darwin'
-    if ((mac ? MAC_DELETE : [...MAC_DELETE, ...PC_DELETE]).some(c => includesAll(keys, c))) return { verdict: 'confirm', reason: `deletes: ${[...keys].join('+')}` }
-    if ((mac ? MAC_SEND : PC_SEND).some(c => includesAll(keys, c))) return { verdict: 'confirm', reason: `sends: ${[...keys].join('+')}` }
-    if ([...keys].some(k => FOCUS_KEYS.has(k)) && !target?.label) return { verdict: 'confirm', reason: 'presses whatever has focus, and the focus is unknown' }
+    if ((mac ? MAC_DELETE : [...MAC_DELETE, ...PC_DELETE]).some(c => includesAll(keys, c))) return { verdict: 'confirm', reason: t('deletes: {keys}', { keys: [...keys].join('+') }) }
+    if ((mac ? MAC_SEND : PC_SEND).some(c => includesAll(keys, c))) return { verdict: 'confirm', reason: t('sends: {keys}', { keys: [...keys].join('+') }) }
+    if ([...keys].some(k => FOCUS_KEYS.has(k)) && !target?.label) return { verdict: 'confirm', reason: t('presses whatever has focus, and the focus is unknown') }
   }
-  if (target?.label && RISKY.test(target.label)) return { verdict: 'confirm', reason: `target is “${target.label.slice(0, 80)}”` }
+  if (target?.label && RISKY.test(target.label)) return { verdict: 'confirm', reason: t('target is “{label}”', { label: target.label.slice(0, 80) }) }
   if (target?.dialog && RISKY.test(target.dialog) && !BACKS_OUT.test(target.label ?? '')) {
-    return { verdict: 'confirm', reason: `target is in a dialog “${target.dialog.slice(0, 80)}”` }
+    return { verdict: 'confirm', reason: t('target is in a dialog “{dialog}”', { dialog: target.dialog.slice(0, 80) }) }
   }
   return { verdict: 'allow', reason: '' }
 }
@@ -339,16 +344,24 @@ function rawGate(action: TalkAction, target: { label?: string; dialog?: string }
 /** One line a person reads: what the action does. */
 export function describeAction(action: TalkAction): string {
   const a = action.args ?? {}
-  const at = Array.isArray(a.coordinate) ? ` at ${a.coordinate.join(', ')}` : typeof a.element === 'number' ? ` on element ${a.element}` : ''
+  const at = Array.isArray(a.coordinate)
+    ? t(' at {coordinates}', { coordinates: a.coordinate.join(', ') })
+    : typeof a.element === 'number'
+      ? t(' on element {element}', { element: String(a.element) })
+      : ''
   switch (action.action) {
     case 'scroll':
-      return `scroll ${String(a.direction)} ${String(a.amount)}${at}`
+      return t('scroll {direction} {amount}{at}', {
+        direction: String(a.direction) === 'up' ? t('up') : t('down'),
+        amount: String(a.amount),
+        at
+      })
     case 'key':
-      return `press ${String(a.keys)}`
+      return t('press {keys}', { keys: String(a.keys) })
     case 'type':
-      return `type ${JSON.stringify(String(a.text))}`
+      return t('type {text}', { text: JSON.stringify(String(a.text)) })
     case 'launch_app':
-      return `open ${String(a.app)}`
+      return t('open {app}', { app: String(a.app) })
     default:
       return `${action.action.replace('_', ' ')}${at}`
   }
