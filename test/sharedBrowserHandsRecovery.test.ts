@@ -188,8 +188,24 @@ describe('one pre-input recovery reload per tab', () => {
     const hands = browser.hands(key)!
     expect(hands.page.recoverUnanswered?.()).toBe(true)
     // The page is the user's too: a half-filled form can go with the reload.
-    expect(onNote).toHaveBeenCalledWith(key, 'The page was reloaded because it stopped responding')
+    expect(onNote).toHaveBeenCalledWith(key, 'The page was reloaded because it stopped responding', 'recovery')
     expect(page.reloadIgnoringCache).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the note off the bar while the reloaded tab sits beneath the user’s own', () => {
+    const { browser, space, page, onNote } = ready()
+    const bare = space as unknown as { activeId: string; attached?: unknown; beneath?: unknown; tabs: { id: string }[] }
+    const win = (space as unknown as { attached: { window: unknown } }).attached.window
+    bare.tabs.push({ id: 't-user' })
+    bare.activeId = 't-user'
+    bare.attached = undefined
+    bare.beneath = { window: win, tabId: 't1', shown: true }
+    const hands = browser.hands(key)!
+    expect(hands.tabId).toBe('t1')
+    expect(hands.page.recoverUnanswered?.()).toBe(true)
+    expect(page.reloadIgnoringCache).toHaveBeenCalledTimes(1)
+    // The user is looking at their own tab: a note about the bot's hidden one would sit under the wrong page.
+    expect(onNote).not.toHaveBeenCalled()
   })
 
   it('does not reload after the tab has already navigated since the page was pinned', () => {

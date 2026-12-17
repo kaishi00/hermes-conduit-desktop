@@ -635,9 +635,12 @@ export class SharedBrowser {
         } catch {
           return false
         }
-        // Spent only by a reload that was asked for. The page is the user's too, so say it went.
+        // Spent only by a reload that was asked for. The page is the user's too, so say it went: a tab beneath the
+        // user's own is not the page they see, so its reload is not announced on the bar they are looking at.
         tab.handsRecoveryUsed = true
-        this.deps.onNote?.(space.key, t('The page was reloaded because it stopped responding'))
+        if (space.attached?.tabId === tab.id && space.still !== tab.id) {
+          this.deps.onNote?.(space.key, t('The page was reloaded because it stopped responding'), 'recovery')
+        }
         return true
       },
       reload: () => this.hardReload(tab, contents),

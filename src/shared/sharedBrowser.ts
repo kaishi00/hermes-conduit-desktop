@@ -418,8 +418,9 @@ export interface BrowserNote {
   /**
    * Mark's "still loading": over once the page is in or marking starts, where other notes stay (#899).
    * A passkey the page asked for where none can open: the note offers Open in Browser (desktop#1143).
+   * The recovery reload before a locate: stays once the page is back, but gives way to an error line.
    */
-  kind?: 'loading' | 'passkey'
+  kind?: 'loading' | 'passkey' | 'recovery'
 }
 
 /** A browser on this computer whose sign-ins can be copied into a bot's: Firefox, Chrome, Edge, Brave or Chromium. */
