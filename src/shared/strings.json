@@ -31664,21 +31664,6 @@
     "zh-Hans": "推荐",
     "zh-Hant": "推薦"
   },
-  "Suggested replies": {
-    "de": "Vorgeschlagene Antworten",
-    "es": "Respuestas sugeridas",
-    "fr": "Réponses suggérées",
-    "id": "Balasan yang disarankan",
-    "it": "Risposte suggerite",
-    "ja": "返信の候補",
-    "ko": "추천 답장",
-    "pl": "Podpowiadane odpowiedzi",
-    "pt-BR": "Respostas sugeridas",
-    "ru": "Предлагаемые ответы",
-    "tr": "Önerilen yanıtlar",
-    "zh-Hans": "建议的回复",
-    "zh-Hant": "建議的回覆"
-  },
   "Suggested replies and draft guesses in Conduit, when Predictive uses the fast model.": {
     "de": "Antwortvorschläge und Entwurfsvorschläge in Conduit, wenn Predictive das schnelle Modell nutzt.",
     "es": "Respuestas sugeridas y sugerencias de borrador en Conduit, cuando Predictive usa el modelo rápido.",
@@ -72238,5 +72223,20 @@
     "tr": "Eklentide yaptığınız kendi değişiklikler güncellemeyle çakıştı, bu yüzden Hermes onları ana makinede bir git stash içinde sakladı.",
     "zh-Hans": "你对插件的修改与此次更新冲突，因此 Hermes 已将其保存在主机上的 git stash 中。",
     "zh-Hant": "你對外掛的修改與這次更新衝突，因此 Hermes 已將其保存在主機上的 git stash 中。"
+  },
+  "Send a suggestion": {
+    "de": "Vorschlag senden",
+    "es": "Enviar una sugerencia",
+    "fr": "Envoyer une suggestion",
+    "id": "Kirim saran",
+    "it": "Invia un suggerimento",
+    "ja": "候補を送信",
+    "ko": "제안 보내기",
+    "pl": "Wyślij sugestię",
+    "pt-BR": "Enviar uma sugestão",
+    "ru": "Отправить подсказку",
+    "tr": "Bir öneri gönder",
+    "zh-Hans": "发送建议",
+    "zh-Hant": "傳送建議"
   }
 }

@@ -308,3 +308,13 @@ export function followedUpKeys(items: TranscriptItem[], ids: Set<string> | undef
   }
   return new Set(last.values())
 }
+
+/** One suggestion in the composer's list: a paused draft's next words, or a whole message. */
+export type SuggestionItem = { kind: 'next' | 'reply'; text: string }
+
+/** The suggestion a key press picks, counted from 0: Alt+1 to Alt+9, Option on a Mac, by the key's place, not the character Option types. */
+export function suggestionKey(event: Pick<KeyboardEvent, 'altKey' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'code'>): number | null {
+  if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return null
+  const match = /^(?:Digit|Numpad)([1-9])$/.exec(event.code ?? '')
+  return match ? Number(match[1]) - 1 : null
+}

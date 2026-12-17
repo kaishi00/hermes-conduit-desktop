@@ -131,7 +131,7 @@ describe('glyphs and groups', () => {
 
   it('lists Quick Ask with its keys, and leaves it out without any', () => {
     expect(shortcutGroups(true, undefined, '⌥Space')[0].rows.at(-1)?.keys).toEqual(['⌥Space'])
-    expect(shortcutGroups(true)[0].rows).toHaveLength(12)
+    expect(shortcutGroups(true)[0].rows).toHaveLength(13)
   })
 
   it('lists Start Live Call with its keys after Quick Ask, and leaves it out without any', () => {
@@ -140,7 +140,7 @@ describe('glyphs and groups', () => {
       ['Quick Ask', 'Alt+Space'],
       ['Start Live Call', 'Ctrl+Alt+L']
     ])
-    expect(shortcutGroups(false, undefined, 'Alt+Space', null)[0].rows).toHaveLength(13)
+    expect(shortcutGroups(false, undefined, 'Alt+Space', null)[0].rows).toHaveLength(14)
   })
 
   it('lists Call in This Chat with its keys after Start Live Call, and leaves it out without any', () => {
@@ -149,7 +149,7 @@ describe('glyphs and groups', () => {
       ['Start Live Call', 'Ctrl+Alt+L'],
       ['Call in This Chat', 'Ctrl+Alt+K']
     ])
-    expect(shortcutGroups(false, undefined, 'Alt+Space', 'Ctrl+Alt+L', null)[0].rows).toHaveLength(14)
+    expect(shortcutGroups(false, undefined, 'Alt+Space', 'Ctrl+Alt+L', null)[0].rows).toHaveLength(15)
   })
 
   it('lists the chat tabs’ keys, Ctrl on a Mac too', () => {

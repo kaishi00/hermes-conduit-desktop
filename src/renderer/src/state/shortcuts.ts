@@ -170,6 +170,8 @@ export function shortcutGroups(
         // Pressed again it ends the recording as Enter does, Dictate; ⌘Enter while it records sends it (issue 1173).
         row(t('Record'), 'record'),
         { title: t('Send voice message'), keys: [voiceSendKey(mac)] },
+        // Predictive's list in the composer, by its place (Ctrl and a digit go to the sections).
+        { title: t('Send a suggestion'), keys: [mac ? '⌥1–⌥9' : 'Alt+1–9'] },
         row(t('Show or Hide Sidebar'), 'toggle-sidebar'),
         // The workbench beside a chat with a folder, and its terminals, as an editor's keys.
         row(t('Show or Hide Workbench'), 'toggle-workbench'),
