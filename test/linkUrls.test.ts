@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+
 import { describe, expect, it } from 'vitest'
 import { callLink, isCallUrl, isNewChatUrl, linkUrl, linkUrlFromArgs, newChatLink, NEW_CHAT_TITLE_MAX } from '../src/shared/linkUrls'
 
@@ -53,5 +56,23 @@ describe('This conversation call links', () => {
     expect(callLink('conduit://call?session=ok&profile=a%20b')).toBeNull()
     expect(isCallUrl('conduit://call?session=a%20b')).toBe(true)
     expect(linkUrl('conduit://evil')).toBeNull()
+  })
+})
+
+describe('session-call link bridge', () => {
+  const app = readFileSync(join(__dirname, '../src/renderer/src/App.tsx'), 'utf8')
+
+  it('confirms link, selects target, and starts existing bridge', () => {
+    expect(app).toContain('if (isCallUrl(url))')
+    expect(app).toContain('const call = callLink(url)')
+    expect(app).toContain('setIncomingCall(call)')
+    expect(app).toContain('ask(t("Start a call in this conversation?"), { confirm: t("Start") })')
+    expect(app).toContain('setSelected({ id: incomingCall.session, profile: incomingCall.profile ?? selected.profile })')
+    expect(app).toContain('startCallHere()')
+  })
+
+  it('does not start cancelled, invalid, or active calls', () => {
+    expect(app).toContain('if (!ok || cancelled) {')
+    expect(app).toContain('if (chatCall.calling) {')
   })
 })
