@@ -305,6 +305,76 @@ describe('a Live Page card in a reply (leftovers of #1489)', () => {
     }
   })
 
+  it('drops the too-large note when Reload or a version pick reads the page again', async () => {
+    for (const reread of ['Reload', 'version'] as const) {
+      const m = hostWith({ html: () => DECK, versions: [2, 1] })
+      let refusals = 1
+      pageUrlOf().pageUrl = async (_html, storage) => {
+        if (storage) return 'about:blank#card'
+        return refusals-- > 0 ? null : 'about:blank#present'
+      }
+      const Card = await livePageCard()
+      await act(async () => m.root.render(renderer(Card, { id: 'deck', version: null })))
+      await settle()
+      const open = [...m.host.querySelectorAll('button')].find(button => button.textContent === 'Open full screen') as HTMLButtonElement
+      act(() => open.click())
+      await settle()
+      const present = [...document.querySelectorAll('.page-full button')].find(button => button.textContent === 'Present slides') as HTMLButtonElement
+      act(() => present.click())
+      await settle()
+      expect(document.querySelector('.page-full')!.textContent).toContain('This page is too large to show here.')
+      if (reread === 'Reload') {
+        const reload = [...document.querySelectorAll('.page-full button')].find(button => button.textContent === 'Reload') as HTMLButtonElement
+        act(() => reload.click())
+      } else {
+        act(() => document.querySelector<HTMLButtonElement>('button[aria-label="Version"]')!.click())
+        act(() => document.querySelectorAll<HTMLElement>('[role="option"]')[1]!.click())
+      }
+      await settle()
+      expect(document.querySelector('.page-full')!.textContent).not.toContain('This page is too large to show here.')
+      // The read that now succeeds presents on the next press.
+      const again = [...document.querySelectorAll('.page-full button')].find(button => button.textContent === 'Present slides') as HTMLButtonElement
+      act(() => again.click())
+      await settle()
+      expect(document.querySelector('iframe')!.getAttribute('src')).toContain('#present')
+      act(() => m.root.unmount())
+    }
+  })
+
+  it('does not show the note when an earlier failed Present slides answers after a later one worked', async () => {
+    const m = hostWith({ html: () => DECK })
+    let rejectFirst: ((error: Error) => void) | undefined
+    let called = 0
+    pageUrlOf().pageUrl = async (_html, storage) => {
+      if (storage) return 'about:blank#card'
+      called++
+      if (called === 1) return new Promise<string | null>((_resolve, reject) => { rejectFirst = reject })
+      return 'about:blank#present'
+    }
+    const Card = await livePageCard()
+    await act(async () => m.root.render(renderer(Card, { id: 'deck', version: null })))
+    await settle()
+    const open = [...m.host.querySelectorAll('button')].find(button => button.textContent === 'Open full screen') as HTMLButtonElement
+    act(() => open.click())
+    await settle()
+    const press = () => {
+      const button = [...document.querySelectorAll('.page-full button')].find(entry => entry.textContent === 'Present slides') as HTMLButtonElement
+      act(() => button.click())
+    }
+    press()
+    press()
+    await settle()
+    expect(document.querySelector('iframe')!.getAttribute('src')).toContain('#present')
+    await act(async () => { rejectFirst!(new Error('too large')) })
+    await settle()
+    const done = [...document.querySelectorAll('.page-full button')].find(button => button.textContent === 'Done') as HTMLButtonElement
+    act(() => done.click())
+    await settle()
+    expect(document.querySelector('iframe')!.getAttribute('src')).toContain('#card')
+    expect(document.querySelector('.page-full')!.textContent).not.toContain('This page is too large to show here.')
+    act(() => m.root.unmount())
+  })
+
   it('opens Create presentation as a new chat draft, so the roster bot still lands in it', () => {
     const app = readFileSync(join(__dirname, '../src/renderer/src/App.tsx'), 'utf8')
     const create = app.slice(app.indexOf('onCreatePresentation={() => {'))

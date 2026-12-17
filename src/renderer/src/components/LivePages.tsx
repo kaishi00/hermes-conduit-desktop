@@ -296,20 +296,27 @@ export function LivePageFull({
   const versions = meta?.versions ?? []
   const shown = version ?? meta?.current ?? null
   const url = loaded && 'url' in loaded ? loaded.url : undefined
-  const deck = loaded && 'html' in loaded && presentsAsSlides(loaded.html) ? loaded.html : null
+  const deckRead = loaded && 'html' in loaded && presentsAsSlides(loaded.html) ? loaded : null
+  const deck = deckRead ? deckRead.html : null
   const [presenting, setPresenting] = useState<string | null>(null)
-  const [presentFailed, setPresentFailed] = useState(false)
-  const present = useCallback(async (html: string) => {
+  // The read whose Present slides attempt failed, by identity: a re-read (version pick, Reload) drops the note.
+  const [presentFailedOn, setPresentFailedOn] = useState<Loaded | null>(null)
+  const presentRun = useRef(0)
+  const presentFailed = presentFailedOn !== null && presentFailedOn === loaded
+  const present = useCallback(async (html: string, read: Loaded) => {
     // The version shown, frozen as Present slides is pressed, without the page's storage (the phone's rule).
     const prelude = presentationPrelude({ previous: t('Previous slide'), next: t('Next slide'), count: t('Slide') })
-    setPresentFailed(false)
+    const run = ++presentRun.current
+    setPresentFailedOn(null)
     try {
       const address = await window.conduit.pageUrl(html + prelude, false)
+      // Only the newest press answers: an earlier attempt that fails late never notes over a later one.
+      if (run !== presentRun.current) return
       if (address) setPresenting(address)
-      else setPresentFailed(true)
+      else setPresentFailedOn(read)
     } catch {
       // A deck near the size cap can make the main process refuse: say so instead of doing nothing.
-      setPresentFailed(true)
+      if (run === presentRun.current) setPresentFailedOn(read)
     }
   }, [])
   if (presenting) return <PageFull url={presenting} name={meta?.title ?? title} onClose={() => setPresenting(null)} />
@@ -357,8 +364,8 @@ export function LivePageFull({
           ))}
         </Select>
       ) : null}
-      {deck ? (
-        <button className="secondary" onClick={() => void present(deck)}>
+      {deck && deckRead ? (
+        <button className="secondary" onClick={() => void present(deck, deckRead)}>
           {t('Present slides')}
         </button>
       ) : null}
