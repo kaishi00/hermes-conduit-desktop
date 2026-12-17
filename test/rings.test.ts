@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { declineBody, freshRings, holdCallPresence, PRESENCE_CAPABILITY, PRESENCE_S, ringChanges, ringsFrom, startOver } from '../src/renderer/src/state/rings'
+import { answerBody, declineBody, freshRings, holdCallPresence, PRESENCE_CAPABILITY, PRESENCE_S, ringChanges, ringsFrom, startOver } from '../src/renderer/src/state/rings'
 import { askPluginStatus, type PluginStatus } from '../src/renderer/src/state/plugin'
 
 describe('calls from Hermes on this computer', () => {
@@ -75,6 +75,7 @@ describe('calls from Hermes on this computer', () => {
 
   it('declines as the iPhone reports a decline', () => {
     const [ring] = ringsFrom({ now: 1, rings: [{ id: 'watch_a', kind: 'done', title: 'Deploy', reason: 'Shipped', session_ids: ['s1'], at: 1 }] }).rings
+    expect(answerBody(ring)).toEqual({ call_id: 'watch_a', device: 'computer', hold_s: PRESENCE_S })
     expect(declineBody(ring)).toEqual({
       call_id: 'watch_a',
       session_ids: ['s1'],

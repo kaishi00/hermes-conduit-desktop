@@ -32,6 +32,7 @@ import { readPicks, savePick, subscribePicks } from '../state/glowColors'
 import { GlowContext } from './GlowColors'
 import { BotPluginRow } from './BotPluginRow'
 import { BotWorkSettings } from './BotWorkSettings'
+import { BotEvents } from './BotEvents'
 import { BotDefaultFolder } from './BotDefaultFolder'
 import { PetPicker } from './PetPicker'
 import { BotHolds } from './BotHolds'
@@ -586,6 +587,7 @@ export function BotEditor({ bot, among = [], host: hostProp, onClose, onSaved }:
         ) : null}
         <BotDefaultFolder bot={bot.name} botName={draft.title.trim() || bot.title} host={pageHost} />
         <BotWorkSettings bot={bot.name} botName={draft.title.trim() || bot.title} providers={providers} host={pageHost} />
+        <BotEvents bot={bot.name} botName={draft.title.trim() || bot.title} host={pageHost} />
         <BotHolds bot={bot.name} botName={draft.title.trim() || bot.title} host={pageHost} />
         <BotPluginRow bot={bot.name} botName={draft.title.trim() || bot.title} host={pageHost} />
       </div>

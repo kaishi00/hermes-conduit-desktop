@@ -53,7 +53,14 @@ export interface WorkItem {
   /** The model the bot named for this workstream at its start, as the user's words asked (app issue 2788),
    *  with its reasoning ("claude-opus-5-5 · xhigh"); "" when it runs on the Workstream Model. */
   model: string
+  /** The other bot of an ask; one on the user's other Hermes is named with it ("Nahida on Linux"). */
   bot: string
+  /** The user's other Hermes an ask's other bot is on, over a Link they marked as their own (notifier issue
+   *  1617); "" for a bot here. */
+  far: string
+  /** An ask to the other Hermes has reached that bot's Bot Chat; false until its receipt comes. Always true for
+   *  a bot here, and for an ask from there. */
+  delivered: boolean
   screenAsk: string
   approval: WorkApproval | null
   actions: WorkAction[]
@@ -145,6 +152,8 @@ export function parseItem(row: Row): WorkItem | null {
     branch: str(row.branch),
     model: modelLabel(row.model),
     bot: str(row.bot),
+    far: row.kind === 'workstream' ? '' : str(row.far).trim(),
+    delivered: row.kind !== 'ask_out' || row.delivered !== false,
     screenAsk: str(row.screen_ask),
     approval:
       approval && str(approval.request_id)
@@ -339,7 +348,7 @@ export function statusText(item: WorkItem): string {
   if (item.kind === 'workstream' && !item.closed && item.screenAsk) return t('Needs you')
   const other = item.bot || t('Another bot')
   if (item.kind === 'ask_out') {
-    if (item.status === 'waiting') return t('Waiting on {bot}', { bot: other })
+    if (item.status === 'waiting') return item.delivered ? t('Waiting on {bot}', { bot: other }) : t('Not delivered to {bot} yet', { bot: other })
     if (item.status === 'done') return t('{bot} answered', { bot: other })
     return statusWord(item.status)
   }

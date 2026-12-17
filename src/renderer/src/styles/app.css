@@ -5816,6 +5816,15 @@ html[data-window='quick'] body {
   opacity: 0.85;
 }
 
+/* What a run's notification came to (notifier issue 1490): a failure stands out. */
+.job-run-push {
+  display: block;
+}
+
+.job-run-push-failed {
+  color: var(--warning);
+}
+
 /* A script's run: its output, not a conversation (issue 3455). */
 .job-run-output {
   padding: 12px 14px;
@@ -11067,6 +11076,24 @@ div.agent-tool {
   max-width: 100%;
   overflow-x: auto;
 }
+/* A connector event's words: the sender's plain text, never Markdown; folded to four lines until Show all. */
+.connector-event-headline {
+  font-size: 14px;
+}
+.connector-event-words {
+  white-space: pre-wrap;
+  line-height: 1.45;
+}
+.connector-event-words.folded {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.bot-event-editor {
+  display: grid;
+  gap: 8px;
+}
 /* A card's folded text, drawn as markdown at one size (FoldedMarkdown), cut at --folded-lines. */
 .folded-markdown {
   line-height: 1.45;
@@ -12717,34 +12744,74 @@ div.agent-tool {
   margin: 0;
 }
 
-.suggested-replies {
-  width: 100%;
-  max-width: var(--chat-column);
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 0 0 8px;
+/*
+ * Predictive's suggestions, one per line inside the top of the composer (Eric 2026-12-16, mockup F). The list grows
+ * in and folds away over 180 ms (grid rows 0fr to 1fr), taking back the composer's 8 px gap as it folds, so the
+ * message box never jumps.
+ */
+.suggestion-tray {
+  display: grid;
+  grid-template-rows: 0fr;
+  margin-bottom: -8px;
+  opacity: 0;
+  transition: grid-template-rows 180ms ease-out, margin-bottom 180ms ease-out, opacity 140ms ease-out;
 }
-.suggested-reply {
-  max-width: min(100%, 420px);
-  padding: 6px 12px;
-  border-radius: 14px;
-  border: 1px solid var(--line-strong);
-  background: var(--field);
+.suggestion-tray.open {
+  grid-template-rows: 1fr;
+  margin-bottom: 0;
+  opacity: 1;
+}
+.suggestion-tray-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+.suggestion-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 0 0 0 -8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line-strong);
+}
+.suggestion {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
   color: var(--text);
   font-size: 13px;
   line-height: 18px;
   text-align: left;
-  white-space: normal;
   overflow-wrap: anywhere;
   cursor: pointer;
 }
-.suggested-reply:hover {
-  border-color: var(--accent);
+.suggestion:first-child {
+  background: var(--field);
 }
-.suggested-reply.continuation {
-  color: var(--text-2);
-  font-style: italic;
+.suggestion:hover,
+.suggestion:focus-visible {
+  background: var(--accent-soft);
+}
+.suggestion.continuation .suggestion-text {
+  color: color-mix(in srgb, var(--aura) 78%, var(--text));
+}
+.suggestion-key {
+  flex: none;
+  padding: 0 5px;
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  color: var(--text-3);
+  font: inherit;
+  font-size: 11px;
+  line-height: 16px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .suggestion-tray {
+    transition: none;
+  }
 }
 .followed-up {
   display: inline-flex;
@@ -12882,7 +12949,7 @@ div.agent-tool {
   color: var(--success, #2e9e5b);
 }
 .connection-row .meta.warns {
-  color: var(--warning, #c77700);
+  color: var(--warning);
 }
 .connection-row-head {
   display: flex;
@@ -15282,7 +15349,7 @@ button.secondary.danger {
 
 /* Settings > Wake phrase */
 .wake-settings .warns {
-  color: var(--warning, #c77700);
+  color: var(--warning);
 }
 .wake-download {
   display: flex;
@@ -15551,6 +15618,22 @@ button.secondary.danger {
 .bot-side-face .bot-tile-badge {
   right: -4px;
   bottom: -4px;
+}
+/* A reply not seen yet (hermes-conduit issue 4349): the chat list's gold dot on the face's top corner. */
+.bot-side-face .bot-unread-dot {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  margin: 0;
+  width: 10px;
+  height: 10px;
+  box-shadow: 0 0 0 2px var(--menu);
+}
+.bot-side-pin .bot-side-face .bot-unread-dot {
+  top: 0;
+  right: 2px;
+  width: 12px;
+  height: 12px;
 }
 .bot-side-face .bot-tile-badge .host-badge {
   width: 14px;
@@ -21340,3 +21423,9 @@ html[data-window='pet'][data-platform='linux'] body {
   gap: 12px;
 }
 
+/* A folded category's heading wears the dot for an unread bot or group chat it hides (issue 4349). */
+.bot-category-head .bot-category-unread {
+  width: 8px;
+  height: 8px;
+  flex: none;
+}

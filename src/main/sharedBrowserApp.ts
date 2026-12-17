@@ -30,7 +30,7 @@ import {
   type GuardLevel,
   type PressProbe
 } from './sharedBrowserGuard'
-import { HIDE_SECRETS, RELOADED, SHOW_SECRETS, actOnPage, actionFrom, landed, restScript, stopped, type HandsAction, type HandsGuard, type HandsResult, type StopReason } from './sharedBrowserHands'
+import { HIDE_SECRETS, SHOW_SECRETS, actOnPage, actionFrom, landed, reloaded, restScript, stopped, type HandsAction, type HandsGuard, type HandsResult, type StopReason } from './sharedBrowserHands'
 import { clearUploads, copyDown, uploadPaths } from './sharedBrowserFiles'
 import { hostFilePath } from './hostFiles'
 import { MARKING_NOTE } from './sharedBrowserMarks'
@@ -169,9 +169,11 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
   const chatWindows = (key: string): number[] => [...chats].filter(([, chat]) => chat.key === key).map(([id]) => id)
 
   /** The bot's action in flight in each browser, to stop it. */
-  const acting = new Map<string, { id: string | undefined; stop: AbortController }>()
+  const acting = new Map<string, { id: string | undefined; host: string; sessionId: string; stop: AbortController }>()
   /** The bot's actions asked for and not yet over, by dashboard and request: one Hermes gave up on while it waited isn't started. */
-  const waiting = new Map<string, { cancelled: boolean }>()
+  const waiting = new Map<string, { host: string; sessionId: string; cancelled: boolean }>()
+  /** Every action asked for and not yet over, including ones without a request id, so an interruption reaches them while queued. */
+  const pending = new Set<{ host: string; sessionId: string; cancelled: boolean }>()
   /** One action at a time in a browser: the next waits for the one before. */
   const queue = new Map<string, Promise<unknown>>()
   /** What the user did in a browser's page since its bot last acted there, and when they last did anything. */
@@ -753,8 +755,9 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
    */
   const lookInTurn = (found: { key: string; contentsId: number; host: string; sessionId: string }, id: string | undefined): Promise<Record<string, unknown>> => {
     const before = queue.get(found.key) ?? Promise.resolve()
-    const ticket = { cancelled: false }
+    const ticket = { host: found.host, sessionId: found.sessionId, cancelled: false }
     const waits = id ? `${found.host}\u001f${id}` : null
+    pending.add(ticket)
     if (waits) waiting.set(waits, ticket)
     const mine = before.then(() => look(found, () => ticket.cancelled)).catch(err => {
       console.warn('[shared browser] a look failed:', err)
@@ -763,6 +766,7 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
     queue.set(found.key, mine)
     void mine.finally(() => {
       if (queue.get(found.key) === mine) queue.delete(found.key)
+      pending.delete(ticket)
       if (waits && waiting.get(waits) === ticket) waiting.delete(waits)
     })
     return mine
@@ -811,16 +815,23 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
       if (asked.nav !== 'reload' && !(asked.nav === 'back' ? tab?.canGoBack : tab?.canGoForward)) {
         return { success: false, error: asked.nav === 'back' ? 'This tab has no page to go back to.' : 'This tab has no page to go forward to.' }
       }
+      const stop = new AbortController()
+      acting.set(key, { id, host: found.host, sessionId: found.sessionId, stop })
       line.began(key, { host: found.host, sessionId: found.sessionId })
       try {
-        browser.command(key, { kind: asked.nav, tabId: hands.tabId })
-        result = asked.nav === 'reload' ? await landed(hands.page, 'reloaded the page', RELOADED) : await landed(hands.page, `went ${asked.nav}`)
+        if (asked.nav === 'reload') {
+          result = await reloaded(hands.page, hands.page.reload?.(), stop.signal)
+        } else {
+          browser.command(key, { kind: asked.nav, tabId: hands.tabId })
+          result = await landed(hands.page, `went ${asked.nav}`)
+        }
       } finally {
+        acting.delete(key)
         line.ended(key)
       }
     } else {
       const stop = new AbortController()
-      acting.set(key, { id, stop })
+      acting.set(key, { id, host: found.host, sessionId: found.sessionId, stop })
       pointing.add(key)
       line.began(key, { host: found.host, sessionId: found.sessionId })
       try {
@@ -871,8 +882,9 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
   const act = (found: { key: string; contentsId: number; host: string; sessionId: string }, params: Record<string, unknown>, id: string | undefined): Promise<Record<string, unknown>> => {
     const before = queue.get(found.key) ?? Promise.resolve()
     // Known from the moment it's asked, so a cancel reaches it while it still waits behind another.
-    const ticket = { cancelled: false }
+    const ticket = { host: found.host, sessionId: found.sessionId, cancelled: false }
     const waits = id ? `${found.host}\u001f${id}` : null
+    pending.add(ticket)
     if (waits) waiting.set(waits, ticket)
     const mine = before.then(() => actNow(found, params, id, () => ticket.cancelled)).then(
       result => {
@@ -887,6 +899,7 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
     queue.set(found.key, mine)
     void mine.finally(() => {
       if (queue.get(found.key) === mine) queue.delete(found.key)
+      pending.delete(ticket)
       if (waits && waiting.get(waits) === ticket) waiting.delete(waits)
     })
     return mine
@@ -964,6 +977,15 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
         const ticket = waiting.get(`${host}\u001f${id}`)
         if (ticket) ticket.cancelled = true
         return
+      }
+      if (!event.replayed && (event.type === 'message.interrupted' || event.type === 'session.interrupted')) {
+        // Stop before the working line releases the turn's tab: no late locate may recover it.
+        for (const [key, action] of acting) {
+          if (action.host === host && action.sessionId && action.sessionId === event.session_id) stopActing(key, 'cancelled')
+        }
+        for (const ticket of pending) {
+          if (ticket.host === host && ticket.sessionId && ticket.sessionId === event.session_id) ticket.cancelled = true
+        }
       }
       line.event(host, event)
       if (event.type !== 'preview.open' && event.type !== 'preview.close') return

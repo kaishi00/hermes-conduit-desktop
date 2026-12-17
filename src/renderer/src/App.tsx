@@ -279,7 +279,7 @@ import { landsWithBots, openWorkLink } from './state/workLinks'
 import { HermesCallSettings } from './components/HermesCallSettings'
 import { WakePhraseSettings } from './components/WakePhraseSettings'
 import { IncomingCall } from './components/IncomingCall'
-import { declineOnHost, useRings, type Ring } from './state/rings'
+import { answerOnHost, declineOnHost, useRings, type Ring } from './state/rings'
 import { isTestRing, testCallSpokenLine } from './state/callSettings'
 import { computerCanSpeak, speakOnComputer } from './state/speechOutput'
 import { VoiceLink, VoiceModeSettings } from './components/VoiceModeSettings'
@@ -300,6 +300,7 @@ import { CHAT_MOVED_KEY } from './state/projects'
 import { useAnsweringBots, useLiveStatus } from './state/liveStatus'
 import { loadPins, newPin, pinsOfChat, savePins, withoutChat, type PinnedReply } from './state/pinnedReplies'
 import { PinnedRepliesSheet, type PinControls } from './components/PinnedReplies'
+import { botSeenKey, botUnread as isBotUnread, roomUnread as isRoomUnread, seeBot, seeRoom, seedRooms, useBotsSeen, useSeesBotChat } from './state/botsUnread'
 import { loadMarks, saveMarksSoon, toggleStar, isStarred, isUnread as isRowUnread, showsUnread, projectChatUnread as projectChatUnreadIn, type ChatMarks } from './state/chatMarks'
 import { BADGE_MODE_EVENT, badgeCount, badgeImage, badgeWaitingIds, loadBadgeMode, type BadgeMode } from './state/appBadge'
 import { LIST_HIDING_EVENT, LIST_HIDING_KEYS, unreadListedIds, wantsProjectTree } from './state/listedChats'
@@ -1378,13 +1379,14 @@ function Shell({
    * Starts a call in the chat on screen, keeping that chat as the call's own; `ringId` when it answers Hermes' call,
    * `scheduled` when a scheduled job's run placed it (its requests then run in a new chat; hermes-conduit issue 4376).
    */
-  const startCallHere = (ringId?: string, scheduled = false) => {
+  const startCallHere = (ring?: Ring) => {
     if (!connected || chatCall.calling) return
+    if (ring) answerOnHost(ring)
     setCallTurnsDone(0)
     callWasRunning.current = false
     setBridgeCall(null)
     setCallTarget(callTargetForSelection())
-    chatCall.start(ringId, scheduled)
+    chatCall.start(ring?.id, ring?.scheduled ?? false)
   }
   /** Brings the call's chat back on screen, from wherever the reader went. */
   const openCallChat = () => {
@@ -1540,12 +1542,12 @@ function Shell({
   // CallChatBridge while that chat is off screen; only End call, another bot's
   // dashboard or quitting the app ends it.
   // A call from Hermes answered here: its chat opens, then the call starts in it.
-  const answeredCall = useRef<{ id: string; ring: string; scheduled: boolean } | null>(null)
+  const answeredCall = useRef<{ id: string; ring: Ring } | null>(null)
   useEffect(() => {
     const answered = answeredCall.current
     if (!answered || answered.id !== selected.id || section !== 'chats') return
     answeredCall.current = null
-    startCallHere(answered.ring, answered.scheduled)
+    startCallHere(answered.ring)
   }, [selected.id, selected.profile, section])
   // Edit Bot closes when another section opens.
   /** Edit profile from Settings or the profile strip: the section to go back to, and a switch to Bots that keeps the editor. */
@@ -2903,6 +2905,82 @@ function Shell({
   dockedRoomRef.current = dockedRoom
   /** The open room when someone else hosts it: read from this Hermes' copy, by its Link and room. */
   const [openCopy, setOpenCopy] = useState<string | null>(null)
+  // The bots list's unread dots (state/botsUnread, hermes-conduit issue 4349): a Bot Chat read up to
+  // its activity while it's on screen, here or docked from another dashboard, a room up to the newest
+  // event its log shows, and each room first listed read up to what it holds.
+  const [botsSeen, updateBotsSeen] = useBotsSeen()
+  const seenHost = status.url ?? ''
+  const openBotChatSeen = section === 'chats' && !dockedChat ? openBotChat : undefined
+  const dockedBotSeen =
+    section === 'chats' && dockedChat?.botChat ? otherBots.find(o => o.host === dockedChat.host && sameProfileAs(o.bot.name, dockedChat.profile)) : undefined
+  useEffect(() => {
+    if (openBotChatSeen) updateBotsSeen(current => seeBot(current, seenHost, openBotChatSeen.name, openBotChatSeen.lastActive))
+  }, [openBotChatSeen?.name, openBotChatSeen?.lastActive, seenHost, updateBotsSeen])
+  // Read up to now as its replies land and when it's left, as a chat window's is: the roster's activity time comes
+  // from a debounced read that can land after a switch away.
+  const openBotChatItems = useTranscriptValue(transcriptStore, state => state.items.length)
+  useSeesBotChat(openBotChatSeen && seenHost ? seenHost : undefined, openBotChatSeen?.name, [openBotChatItems, running])
+  useEffect(() => {
+    if (dockedBotSeen) updateBotsSeen(current => seeBot(current, dockedBotSeen.host, dockedBotSeen.bot.name, dockedBotSeen.bot.lastActive))
+  }, [dockedBotSeen?.host, dockedBotSeen?.bot.name, dockedBotSeen?.bot.lastActive, updateBotsSeen])
+  // A Bot Chat in a window of its own is open too: read as its activity moves, and no dot meanwhile.
+  // Another dashboard's too, by its host. Matched by key, as the list's tiles are copies of the roster's bots.
+  const windowedBots = useMemo(() => {
+    const windowed = (bot: Bot) => !!bot.botChatId && chatWindowIds.includes(bot.botChatId)
+    return [
+      ...(roster.bots ?? []).filter(windowed).map(bot => ({ host: seenHost, bot })),
+      ...otherBots.filter(other => windowed(other.bot)).map(other => ({ host: other.host, bot: other.bot }))
+    ]
+  }, [roster.bots, otherBots, chatWindowIds, seenHost])
+  const windowedKeys = useMemo(() => new Set(windowedBots.map(w => botSeenKey(w.host, w.bot.name))), [windowedBots])
+  const windowedSeenKey = windowedBots.map(w => `${w.host}\t${w.bot.name}\t${w.bot.lastActive ?? 0}`).join('\n')
+  useEffect(() => {
+    if (windowedBots.length)
+      updateBotsSeen(current => windowedBots.reduce((seen, w) => seeBot(seen, w.host, w.bot.name, w.bot.lastActive), current))
+    // windowedSeenKey: only when a windowed Bot Chat's activity moves.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [windowedSeenKey, updateBotsSeen])
+  useEffect(() => {
+    if (seenHost && groupRooms.rooms) updateBotsSeen(current => seedRooms(current, seenHost, groupRooms.rooms ?? []))
+  }, [groupRooms.rooms, seenHost, updateBotsSeen])
+  const openRoomSeen = section === 'room' ? openRoom : null
+  const openRoomListedSeq = openRoomSeen ? groupRooms.rooms?.find(r => r.roomId === openRoomSeen.roomId)?.latestSeq : undefined
+  useEffect(() => {
+    if (openRoomSeen) updateBotsSeen(current => seeRoom(current, seenHost, openRoomSeen.roomId, openRoomListedSeq ?? openRoomSeen.latestSeq))
+  }, [openRoomSeen?.roomId, openRoomListedSeq, seenHost, updateBotsSeen])
+  const openRoomSeenId = openRoomSeen?.roomId
+  const seeOpenRoomLog = useCallback(
+    (seq: number) => {
+      if (openRoomSeenId) updateBotsSeen(current => seeRoom(current, seenHost, openRoomSeenId, seq))
+    },
+    [openRoomSeenId, seenHost, updateBotsSeen]
+  )
+  const botFaceUnread = useCallback(
+    (tile: MixedTile) => {
+      const host = tile.own ? seenHost : tile.host
+      return isBotUnread(botsSeen, host, tile.bot, windowedKeys.has(botSeenKey(host, tile.bot.name)))
+    },
+    [botsSeen, seenHost, windowedKeys]
+  )
+  // Another dashboard's rooms wear none: they open docked, where nothing marks them seen (the map's Bots Home gap).
+  const roomFaceUnread = useCallback(
+    (room: Room, host?: string) => (!host || host === seenHost) && isRoomUnread(botsSeen, seenHost, room),
+    [botsSeen, seenHost]
+  )
+  /** What wears a dot in the bots list, for the app icon's number: each Bot Chat by its id, so one that also waits counts once. */
+  const botsUnreadIds = useMemo(() => {
+    const ids: string[] = []
+    for (const bot of roster.bots ?? []) {
+      if (bot !== openBotChatSeen && !windowedKeys.has(botSeenKey(seenHost, bot.name)) && isBotUnread(botsSeen, seenHost, bot)) ids.push(bot.botChatId ?? `bot:${seenHost}\t${bot.name}`)
+    }
+    for (const other of otherBots) {
+      if (other !== dockedBotSeen && !windowedKeys.has(botSeenKey(other.host, other.bot.name)) && isBotUnread(botsSeen, other.host, other.bot)) ids.push(other.bot.botChatId ?? `bot:${other.host}\t${other.bot.name}`)
+    }
+    for (const room of groupRooms.rooms ?? []) {
+      if (room.roomId !== openRoomSeen?.roomId && isRoomUnread(botsSeen, seenHost, room)) ids.push(`room:${room.roomId}`)
+    }
+    return ids
+  }, [roster.bots, otherBots, groupRooms.rooms, botsSeen, seenHost, openBotChatSeen, dockedBotSeen, openRoomSeen?.roomId, windowedKeys])
   const shownCopy = openCopy ? roomCopies.copies.find(c => c.id === openCopy) : undefined
   const shownCopyRoom = useMemo(() => (shownCopy ? copyRoom(shownCopy) : null), [shownCopy])
   const shownCopyApprovals = useMemo(
@@ -3334,9 +3412,10 @@ function Shell({
       host: markHost
     }
     const unreadIds = unreadListedIds(listedRows, scope, hiding, row => showsUnread(marks, row, row.id === readRow?.id))
-    return badgeCount(badgeMode, needsCount, badgeWaiting, unreadIds)
+    // And what wears the unread dot in the bots list: Bot Chats and group chats (hermes-conduit issue 4349).
+    return badgeCount(badgeMode, needsCount, badgeWaiting, [...unreadIds, ...botsUnreadIds])
     // listHiding: read Show in All and the filters' choices again once the list changes one.
-  }, [badgeMode, needsCount, waitingIds, requests, chat.liveId, chat.storedId, waiting.rows, otherWaiting, listedRows, marks, readRow, chatProfile, botNames, projectFilter, markHost, listHiding])
+  }, [badgeMode, needsCount, waitingIds, requests, chat.liveId, chat.storedId, waiting.rows, otherWaiting, listedRows, marks, readRow, chatProfile, botNames, projectFilter, markHost, listHiding, botsUnreadIds])
   // The dashboard windows' own Hermes' share (a window per Hermes, stage 2b), which the main window draws with its own.
   const [windowsBadge, setWindowsBadge] = useState(0)
   useEffect(() => (DASHBOARD_WINDOW ? undefined : window.conduit.onWindowsBadge?.(setWindowsBadge)), [])
@@ -3803,11 +3882,11 @@ function Shell({
     const profile = known?.profile ?? call.profile
     if (selected.id === id && section === 'chats' && (selected.profile ?? '') === (profile ?? '')) {
       if (!calling) {
-        startCallHere(call.id, call.scheduled)
+        startCallHere(call)
       }
       return
     }
-    answeredCall.current = { id, ring: call.id, scheduled: call.scheduled }
+    answeredCall.current = { id, ring: call }
     setSelected({ id, profile, title: known?.title ?? call.title })
     setSection('chats')
   }
@@ -3975,6 +4054,8 @@ function Shell({
     // The group chat being started outlives the Bots list, which goes with its section (desktop#336).
     draft: botsDraft,
     onDraft: setBotsDraft,
+    botUnread: botFaceUnread,
+    roomUnread: roomFaceUnread,
     onOpenAppearance: () => {
       setSection('settings')
       setAppearanceRequest(Date.now())
@@ -4934,6 +5015,7 @@ function Shell({
             onSettingsRequestHandled={() => setRoomSettingsFor(null)}
             canContinueDiscussions={groupRooms.capabilities?.canContinue === true}
             canApprove={groupRooms.capabilities?.canApprove === true}
+            onSeen={seeOpenRoomLog}
           />
         ) : section === 'needs' ? (
           <NeedsYou

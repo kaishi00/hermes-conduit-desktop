@@ -110,6 +110,12 @@ export function startOver(state: { after: Map<string, number>; served: Map<strin
   state.seen.clear()
 }
 
+export const answerBody = (ring: Ring) => ({ call_id: ring.id, device: 'computer', hold_s: PRESENCE_S })
+
+export function answerOnHost(ring: Ring): void {
+  void gateway.http('PUT', withProfile(PRESENCE_PATH, ring.profile), answerBody(ring), 10_000).catch(() => undefined)
+}
+
 export const OUTCOMES_PATH = '/api/plugins/conduit_push/calls/outcomes'
 export const PRESENCE_PATH = '/api/plugins/conduit_push/calls/presence'
 export const PRESENCE_CAPABILITY = 'hermes-call-presence'

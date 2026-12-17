@@ -9,6 +9,7 @@ import { baseName, namesHostFile, type Attachment } from '../state/text'
 import { displayName } from '../state/attachments'
 import type { PendingRequest } from '@shared/ipc'
 import { editTurns, TAPBACKS, runningTurnStart, type Reaction, type ToolItem, type TranscriptItem, type TranscriptState } from '../state/transcript'
+import { eventByline, type ConnectorEvent } from '../state/connectorEvents'
 import { useTranscript, type TranscriptStore } from '../state/transcriptStore'
 import type { DelegationEntry } from '../state/timeline'
 import { ExpiredClarifyCard, RequestCard } from './RequestCard'
@@ -1004,6 +1005,40 @@ export function CronReportCard({ job, report, acted, at }: { job: string; report
 }
 
 /**
+ * An event a bot's rule brought to its Bot Chat (Edit Bot > Events), after the phone's ConnectorEventCard: who sent
+ * it, where, its headline and the sender's words. The words are outside content, so they show as plain text, never
+ * as Markdown. One that woke the bot has its reply right below, so folded it is one line, as a report it acts on is.
+ */
+export function ConnectorEventCard({ event, at }: { event: ConnectorEvent; at?: number }) {
+  const [open, setOpen] = useState(false)
+  const oneLine = event.woke && !open
+  const byline = eventByline(event) || event.source
+  const meta = `${byline}${at ? ` · ${clock(at)}` : ''}`
+  return (
+    <div className={oneLine ? 'cron-report one-line' : 'cron-report'}>
+      <div className="cron-report-head">
+        <Icon name="envelope" />
+        <strong>{event.rule}</strong>
+        {oneLine ? <span className="meta">{meta}</span> : null}
+        <span className="spacer" />
+        {event.words || event.woke ? (
+          <button className="link" aria-expanded={open} onClick={() => setOpen(!open)}>
+            {open ? t('Show less') : t('Show all')}
+          </button>
+        ) : null}
+      </div>
+      {oneLine ? null : (
+        <>
+          {event.headline ? <strong className="connector-event-headline">{event.headline}</strong> : null}
+          {event.words ? <div className={open ? 'cron-report-body connector-event-words' : 'cron-report-body connector-event-words folded'}>{event.words}</div> : null}
+          <span className="meta">{meta}</span>
+        </>
+      )}
+    </div>
+  )
+}
+
+/**
  * A workstream's brief from the bot coordinating it, or what the bot passed on after it (`followUp`), after the
  * phone's WorkstreamBriefCard: the task folded to a few lines, Show all opens it.
  */
@@ -1321,6 +1356,8 @@ const Item = memo(function Item({
       return <CallCard startedAt={item.startedAt} endedAt={item.endedAt} onOpen={onOpenCall ? () => onOpenCall(item.callId) : undefined} />
     case 'cron':
       return <CronReportCard job={item.job} report={item.report} acted={item.acted} at={item.at} />
+    case 'event':
+      return <ConnectorEventCard event={item} at={item.at} />
     case 'brief':
       return <BriefCard bot={item.bot} task={item.task} words={item.words} followUp={item.followUp} at={item.at} />
     case 'review':

@@ -19,7 +19,9 @@ import {
 } from '../state/roomLinks'
 import { RoomSetupSection } from './RoomSetupSection'
 import { LinkAsksSection } from './LinkAsksSection'
+import { OwnPeersSection } from './OwnPeersSection'
 import { LINK_ASKS_CAPABILITY } from '../state/linkAsks'
+import { ROOM_OWN_PEERS_CAPABILITY } from '../state/roomOwnPeers'
 import { YourPicture } from './YourPicture'
 import type { PersonPicture } from '../state/useRoomLooks'
 import { ROOM_DASHBOARD_PROFILES_CAPABILITY, ROOM_SETUP_CAPABILITY } from '../state/roomSetup'
@@ -306,6 +308,9 @@ export function MultiplayerPage({
 
       {/* What each linked person's Hermes may ask yours, on a plugin that answers asks. */}
       {capabilities.includes(LINK_ASKS_CAPABILITY) && linkedIds.length ? <LinkAsksSection host={host} linkIds={linkedIds} bots={bots} /> : null}
+
+      {/* Hermes peers in rooms this Hermes hosts, marked as yours here (notifier#1644). */}
+      {capabilities.includes(ROOM_OWN_PEERS_CAPABILITY) ? <OwnPeersSection key={host} host={host} /> : null}
 
       {list?.invites.length ? (
         <section className="pset-section">

@@ -20,6 +20,7 @@ import { Shape, toolWord } from './Held'
 import { ago, DidLine } from './did'
 import { AgentFace, useLookOf } from './looks'
 import { WEBVIEW_POPUPS } from '../state/webviewPopups'
+import { useFrameAt, type TellFrameAt } from '../state/frameAt'
 
 const AUDIO = /^(mp3|wav|m4a|aac|ogg|flac)$/
 const PICTURE = /^(png|jpe?g|webp|gif)$/
@@ -807,6 +808,9 @@ function AgentChat({ v, agent }: { v: StudioView; agent: AgentView }) {
   )
 }
 
+/** The Studio window says where a film chat's frame sits, as the main window does for a docked chat. */
+const tellStudio: TellFrameAt = (frameId, at) => host().frameAt?.(frameId, at)
+
 /**
  * A Hermes bot's chat for this film, as Conduit's own chat page docked here: the same messages and composer as
  * Conduit's chats (attachments, voice, slash commands, the model, Stop, approvals). Studio makes the chat the first
@@ -844,6 +848,8 @@ function FilmChat({ v, agent }: { v: StudioView; agent: AgentView }) {
     el.addEventListener('did-fail-load', failed)
     return () => el.removeEventListener('did-fail-load', failed)
   }, [url, agent.name])
+  // the chat's Browser panel lays its page beside the chat here, so the bot's tab draws and its hands reach it
+  useFrameAt(view, tellStudio)
   if (url) return <webview ref={view} className="film-chat" {...WEBVIEW_POPUPS} src={url} />
   return (
     <div className="film-chat waiting">

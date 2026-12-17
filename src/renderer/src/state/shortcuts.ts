@@ -69,6 +69,8 @@ export function reservedCombos(mac: boolean, hotkeys: readonly (string | null | 
   for (const key of ['c', 'x', 'v', 'a', 'z', 'shift+z', 'y', 'w', 'q', 'm', 'h', 'r', 'p', 'shift+i']) names.add(`mod+${key}`)
   // Terminals, the composer's send keys, and the chat column's tabs (Ctrl on a Mac too).
   for (const name of ['mod+`', 'mod+enter', 'mod+shift+enter', mac ? 'ctrl+tab' : 'mod+tab', mac ? 'ctrl+shift+tab' : 'mod+shift+tab']) names.add(name)
+  // The composer's suggestion list sends its rows with Alt (Option) and a number.
+  for (let digit = 1; digit <= 9; digit++) names.add(`alt+${digit}`)
   for (const accelerator of hotkeys) {
     const name = acceleratorComboName(accelerator, mac)
     if (name) names.add(name)
@@ -170,6 +172,8 @@ export function shortcutGroups(
         // Pressed again it ends the recording as Enter does, Dictate; ⌘Enter while it records sends it (issue 1173).
         row(t('Record'), 'record'),
         { title: t('Send voice message'), keys: [voiceSendKey(mac)] },
+        // Predictive's list in the composer, by its place (Ctrl and a digit go to the sections).
+        { title: t('Send a suggestion'), keys: [mac ? '⌥1–⌥9' : 'Alt+1–9'] },
         row(t('Show or Hide Sidebar'), 'toggle-sidebar'),
         // The workbench beside a chat with a folder, and its terminals, as an editor's keys.
         row(t('Show or Hide Workbench'), 'toggle-workbench'),

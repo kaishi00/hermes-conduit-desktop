@@ -89,6 +89,8 @@ interface Props {
   looks?: RoomLooks;
   /** Opens a private chat about the room with one of your agents (plugin room-chats), asking for notes with `wrapUp`. */
   onOpenRoomChat?: (agent: RoomChatAgent, wrapUp: boolean) => Promise<void>;
+  /** The newest event of the hosted room's log on screen, as it comes: its unread dot in the bots list goes (state/botsUnread, hermes-conduit issue 4349). */
+  onSeen?: (seq: number) => void;
 }
 
 const noRefresh = async () => undefined;
@@ -252,7 +254,7 @@ function FileChips({ files, roomId, eventId, readsStored, opensStored }: { files
 }
 
 /** A group chat: the user's messages and each bot's under its face and name, read from the room's log. */
-export function RoomView({ room: givenRoom, storesFiles = false, readsStoredFiles = false, opensStoredFiles = false, people, bots, connected, canStop, canAttach, canEditSettings, openSettingsRequest, onSettingsRequestHandled, canContinueDiscussions, canApprove, copy, onRefreshCopies, onDeleteCopy, canPostInCopy = false, copyApprovals = [], copyAnswers = {}, onAnswerCopyApproval, onLeaveCopy, looks, onOpenRoomChat }: Props) {
+export function RoomView({ room: givenRoom, storesFiles = false, readsStoredFiles = false, opensStoredFiles = false, people, bots, connected, canStop, canAttach, canEditSettings, openSettingsRequest, onSettingsRequestHandled, canContinueDiscussions, canApprove, copy, onRefreshCopies, onDeleteCopy, canPostInCopy = false, copyApprovals = [], copyAnswers = {}, onAnswerCopyApproval, onLeaveCopy, looks, onOpenRoomChat, onSeen }: Props) {
   // Who's who in a room this Hermes hosts with linked people: owners, and who left or was taken out.
   const [whosWho, setWhosWho] = useState<{ roomId: string; people: Map<string, RoomPerson> } | null>(null);
   const [peopleRead, setPeopleRead] = useState(0);
@@ -277,6 +279,11 @@ export function RoomView({ room: givenRoom, storesFiles = false, readsStoredFile
   );
   // A copy reads its log from this Hermes' plugin; a room this Hermes hosts, from the gateway.
   const hosted = useRoom(copy ? null : givenRoom, connected, storesFiles);
+  // What the log shows is read, its newest event first among them.
+  const newestSeq = hosted.events.length ? hosted.events[hosted.events.length - 1].seq : 0;
+  useEffect(() => {
+    if (newestSeq > 0) onSeen?.(newestSeq);
+  }, [newestSeq, onSeen]);
   const copied = useRoomCopy(copy ?? null, connected, onRefreshCopies ?? noRefresh);
   const { pending, send, stop, saveContext, changeMembers, continueDiscussion, approvals, answers, approve } = hosted;
   const { events, status, loading, error } = copy ? copied : hosted;

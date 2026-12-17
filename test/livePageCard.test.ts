@@ -270,7 +270,7 @@ describe('a Live Page card in a reply (leftovers of #1489)', () => {
     expect(calls).toHaveLength(3)
     expect(calls[2]!.storage).toBe(false)
     expect(calls[2]!.html).toBe(
-      DECK + presentationPrelude({ previous: 'Previous slide', next: 'Next slide', count: 'Slide' })
+      DECK + presentationPrelude({ previous: 'Previous slide', next: 'Next slide', count: 'Slide', navigation: 'Slide navigation' })
     )
     expect(document.querySelector('iframe')!.getAttribute('src')).toContain('#present')
     const done = [...document.querySelectorAll('.page-full button')].find(button => button.textContent === 'Done') as HTMLButtonElement

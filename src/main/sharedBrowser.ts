@@ -45,7 +45,7 @@ import { hasOwnMenu, pageMenuTemplate } from './editMenu'
 import { firefoxHeaders, GoogleSignInPages, googleSignInUserAgent, nameAfterLoad, plainUserAgent } from './browserSignInRules'
 import { browserGoes, errorPage, namesThisComputer } from './hostPageRules'
 import { openedPageServed, serveOpenedPages } from './pages'
-import { realInput, type HandsPage } from './sharedBrowserHands'
+import { realInput, type HandsPage, type HandsReload } from './sharedBrowserHands'
 import { pageFiles } from './sharedBrowserFiles'
 import { PASSKEY_WAITING_MESSAGE } from '../preload/passkeyPage'
 import { Traffic } from './sharedBrowserTraffic'
@@ -92,6 +92,17 @@ interface Tab {
   marking?: boolean
   /** The user's marks on this tab's page, as the page last said them. */
   marks?: PageMark[]
+  /** One guest-only recovery reload the bot's hands may request for this tab, once. */
+  handsRecoveryUsed?: boolean
+  /** The bot's explicit reload: only the navigation it started can confirm it. */
+  handsReload?: ReloadWatch
+}
+
+/** The bot's explicit reload: the navigation it started (its load count) and the document that navigation committed. */
+interface ReloadWatch {
+  failed: boolean
+  loads?: number
+  document?: number
 }
 
 interface Presenter {
@@ -566,6 +577,8 @@ export class SharedBrowser {
     const contents = view.webContents
     if (contents.isDestroyed()) return null
     const window = (onTop ? space.attached : space.beneath)!.window
+    const document = tab.document
+    const loadsAtOpen = tab.loads ?? 0
     const page: HandsPage = {
       run: code => contents.executeJavaScript(code, false),
       send: event => {
@@ -612,9 +625,59 @@ export class SharedBrowser {
       mac: isMac,
       who: this.botNames.get(key) ?? '',
       // The bot's files go in through the tab's DevTools protocol, with no picker to answer (sharedBrowserFiles.ts).
-      files: pageFiles(() => (contents.isDestroyed() ? null : contents))
+      files: pageFiles(() => (contents.isDestroyed() ? null : contents)),
+      recoverUnanswered: () => {
+        if (tab.handsRecoveryUsed) return false
+        if (contents.isDestroyed() || tab.view?.webContents !== contents || tab.document !== document || (tab.loads ?? 0) !== loadsAtOpen) return false
+        if (typeof contents.reloadIgnoringCache !== 'function') return false
+        try {
+          contents.reloadIgnoringCache()
+        } catch {
+          return false
+        }
+        // Spent only by a reload that was asked for. The page is the user's too, so say it went: a tab beneath the
+        // user's own is not the page they see, so its reload is not announced on the bar they are looking at.
+        tab.handsRecoveryUsed = true
+        if (space.attached?.tabId === tab.id && space.still !== tab.id) {
+          this.deps.onNote?.(space.key, t('The page was reloaded because it stopped responding'), 'recovery')
+        }
+        return true
+      },
+      reload: () => this.hardReload(tab, contents),
+      document: () => (contents.isDestroyed() || tab.view?.webContents !== contents ? undefined : tab.document),
+      gone: () => contents.isDestroyed() || tab.view?.webContents !== contents,
+      ready: () => !contents.isDestroyed() && tab.view?.webContents === contents && tab.ready === true && !contents.isLoadingMainFrame()
     }
     return { tabId: tab.id, contents, page }
+  }
+
+  /**
+   * Reloads the tab through its own reload request: the page it has comes back as it was, a page that came from
+   * a form POST included, with its cache bypassed. Its navigation is followed through the tab's own load events
+   * (wire), the load count it reaches being the one this reload started.
+   */
+  private hardReload(tab: Tab, contents: WebContents): HandsReload {
+    if (tab.handsReload) tab.handsReload.failed = true
+    const reload: ReloadWatch = { failed: false }
+    tab.handsReload = reload
+    const failed = (): boolean =>
+      reload.failed ||
+      tab.handsReload !== reload ||
+      contents.isDestroyed() ||
+      tab.view?.webContents !== contents ||
+      (reload.document !== undefined && (!tab.ready || tab.document !== reload.document))
+    const refuse = (): HandsReload => {
+      reload.failed = true
+      return { document: () => reload.document, failed }
+    }
+    if (!tab.url || contents.isDestroyed() || tab.view?.webContents !== contents) return refuse()
+    if (typeof contents.reloadIgnoringCache !== 'function') return refuse()
+    try {
+      contents.reloadIgnoringCache()
+    } catch {
+      return refuse()
+    }
+    return { document: () => reload.document, failed }
   }
 
   private documents = 0
@@ -808,8 +871,10 @@ export class SharedBrowser {
     }
     if (command.kind === 'back') contents.navigationHistory.goBack()
     else if (command.kind === 'forward') contents.navigationHistory.goForward()
-    else if (command.kind === 'reload') contents.reload()
-    else contents.stop()
+    else if (command.kind === 'reload') {
+      if (command.ignoreCache) this.hardReload(tab, contents)
+      else contents.reload()
+    } else contents.stop()
   }
 
   /** The page size chip's menu or a key: Fit Width, 100%, or a size up or down, for every page of this browser. */
@@ -1025,6 +1090,11 @@ export class SharedBrowser {
       // What was pinned to the page before stops here, before the next page is in.
       tab.ready = false
       tab.document = ++this.documents
+      // The bot's explicit reload is the navigation it started: the first one after it asked. Another one replaces it.
+      if (tab.handsReload) {
+        if (tab.handsReload.loads === undefined) tab.handsReload.loads = tab.loads
+        else tab.handsReload.failed = true
+      }
       // The user's marks were on that page's things: they go with it.
       if (tab.marking || tab.marks?.length) {
         tab.marking = false
@@ -1035,6 +1105,16 @@ export class SharedBrowser {
     contents.on('dom-ready', () => {
       tab.ready = true
       tab.document = ++this.documents
+    })
+    contents.on('did-finish-load', () => {
+      // The bot's reload committed: the ready document it started is the one on the tab now, and its load count is still its own.
+      const reload = tab.handsReload
+      if (!reload || reload.loads === undefined || reload.document !== undefined) return
+      if ((tab.loads ?? 0) !== reload.loads || !tab.ready) {
+        reload.failed = true
+        return
+      }
+      reload.document = tab.document
     })
     contents.on('did-navigate', (_event, url) => {
       // A new document starts untitled: one with no <title> never sends page-title-updated, so the last page's title would stay on the tab.
@@ -1075,6 +1155,8 @@ export class SharedBrowser {
       )
     })
     contents.on('did-fail-load', (_event, code, description, _url, isMainFrame) => {
+      // A load the bot's reload started that fails or is cut short stops being confirmable, even an abort (-3).
+      if (isMainFrame && tab.handsReload?.loads !== undefined && tab.handsReload.document === undefined) tab.handsReload.failed = true
       // -3 is a load another one cut short (a redirect, a new address).
       if (!alive() || !isMainFrame || code === -3) return
       tab.loading = false

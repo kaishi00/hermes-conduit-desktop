@@ -15,11 +15,12 @@ import {
   type SignInRequest,
   type HostSummary
 } from '../shared/ipc'
-import { jsonRpcErrorReason, type ServerRequest } from '../vendor/hermes-shared/json-rpc-channel'
+import { JsonRpcGatewayError, jsonRpcErrorReason, type ServerRequest } from '../vendor/hermes-shared/json-rpc-channel'
 import { clarifyAnswer, promptRequest, promptsGone, type AuthorityPrompt, type PromptKind } from './authorityPrompts'
 import { JsonRpcGatewayClient, type WebSocketLike } from '../vendor/hermes-shared/json-rpc-gateway'
 import type { UserDeviceAnswer, UserDeviceDeclaration } from '../vendor/hermes-shared/user-device'
 import { reconnectBackoffDelayMs, isStableOpen } from '../vendor/hermes-shared/reconnect-backoff'
+import { ReplayCursors, REPLAY_TIMEOUT_MS } from './replayCursors'
 import {
   AuthError,
   CONDUIT_HEADERS,
@@ -219,6 +220,11 @@ export interface HandedSocket {
   profiles?: [string, string][]
   /** Its bots' display names, by profile, so the ask and the bar still name them after the hand-over. */
   botTitles?: [string, string][]
+  /** The chats it resumed and the device and window requests it took, so neither is done again on it. */
+  resumed: string[]
+  answered: string[]
+  /** Where its chats' events stood (`ReplayCursors.groups`), so the next socket to that host still replays them. */
+  cursors: ReturnType<ReplayCursors['groups']>
 }
 
 /** The chats whose profile a connection keeps for answering the authority's prompts. */
@@ -247,12 +253,26 @@ export function withSubmissionId(method: string, params: Record<string, unknown>
   return { ...params, submission_id: randomUUID() }
 }
 
+/** The device and window requests a socket remembers having taken, and the chats it holds, newest kept. */
+const ANSWERED_ON_SOCKET = 256
+
 export class Connection {
   private saved: SavedConnection | null = null
   /** Clients whose gateway.ready has come (or was waited for once), so it is known whether they own their sessions. */
   private readied = new WeakSet<JsonRpcGatewayClient>()
   private readyWaiters: { client: JsonRpcGatewayClient; go: () => void }[] = []
   private client: JsonRpcGatewayClient | null = null
+  /** Each chat's replay cursor on each dashboard (`replayCursors.ts`): kept across sockets for the next one's resume. */
+  private cursors = new ReplayCursors()
+  /** The chats a client's socket has resumed: a resume of one of them sends no reconnect replay. */
+  private resumedOn = new WeakMap<JsonRpcGatewayClient, Set<string>>()
+  /** The chats held only because their replay went out, until a resume of them lands. */
+  private heldByReplay = new WeakMap<JsonRpcGatewayClient, Set<string>>()
+  /**
+   * The device and window requests a socket is answering, by id: the reconnect replay's answer and the resume's both
+   * carry a chat's open requests, so the same request can come twice, and it is answered once.
+   */
+  private answering = new WeakMap<JsonRpcGatewayClient, Set<string>>()
   /** Takes this connection's handlers off its client, so the client can be handed on. */
   private unbind: (() => void)[] = []
   private status: ConnectionStatus = { phase: 'signed-out' }
@@ -718,7 +738,7 @@ export class Connection {
   handOver(): HandedSocket | null {
     const { client, saved } = this
     if (this.status.phase !== 'open' || !client || !saved) return null
-    const handed: HandedSocket = { url: saved.url, client, openToken: this.openToken, sessionAuthority: this.status.sessionAuthority, readied: this.readied.has(client), pending: [...this.pending.values()], profiles: this.profilesHost === saved.url ? [...this.profiles] : [], botTitles: this.botTitlesHost === saved.url ? [...this.botTitles] : [] }
+    const handed: HandedSocket = { url: saved.url, client, openToken: this.openToken, sessionAuthority: this.status.sessionAuthority, readied: this.readied.has(client), pending: [...this.pending.values()], profiles: this.profilesHost === saved.url ? [...this.profiles] : [], botTitles: this.botTitlesHost === saved.url ? [...this.botTitles] : [], resumed: [...(this.resumedOn.get(client) ?? [])], answered: [...(this.answering.get(client) ?? [])], cursors: this.cursors.groups(saved.url) }
     this.unbindClient()
     this.client = null
     this.pending.clear()
@@ -755,6 +775,9 @@ export class Connection {
     for (const [session, profile] of handed.profiles ?? []) this.noteProfile(session, profile)
     this.botTitles = new Map(handed.botTitles ?? [])
     this.botTitlesHost = handed.url
+    if (handed.resumed.length) this.resumedOn.set(handed.client, new Set(handed.resumed))
+    if (handed.answered.length) this.answering.set(handed.client, new Set(handed.answered))
+    for (const [sessions, cursor] of handed.cursors) this.cursors.note(handed.url, sessions, cursor)
     // Later declarations (a bot ticked, Hermes asking again) read the bot list for this connection now.
     if (handed.client instanceof DeviceGatewayClient) handed.client.declare = this.declaration(saved.url, () => handed.client)
     // A list that hadn't come in when the socket was handed over is read now, not at the next dial.
@@ -837,9 +860,84 @@ export class Connection {
     // a socket replaced meanwhile (another host, a sign-out): never sent on the new one
     if (!this.client || this.client !== asked || this.status.phase !== 'open') throw Object.assign(new Error(t('Not connected to Hermes.')), { data: { reason: 'not_connected' } })
     const sent = withSubmissionId(method, params, this.status.sessionAuthority === true)
-    const result = await this.client.request<T>(method, sent, rpcTimeoutMs(method, sent))
+    const client = this.client
+    const authority = this.status.sessionAuthority === true
+    const replayed = method === 'session.resume' && authority && this.sendReconnectReplay(client, sent)
+    let result: T
+    try {
+      result = await client.request<T>(method, sent, rpcTimeoutMs(method, sent))
+    } catch (error) {
+      // A resume that didn't land: its chat isn't held, and the next resume may replay again. One that raced
+      // this one and landed holds it still.
+      const sessionId = sent.session_id as string
+      if (replayed && this.heldByReplay.get(client)?.delete(sessionId)) this.resumedOn.get(client)?.delete(sessionId)
+      throw error
+    }
+    if (method === 'session.resume') this.noteResumed(client, sent, result, authority)
     this.noteChat(sent, result, askedAt)
     return result
+  }
+
+  /**
+   * Hermes' live reconnect, as the phone sends it (hermes-conduit's map entry Reconnecting to Hermes): a chat
+   * this socket hasn't resumed yet, with a cursor an earlier socket kept, gets `session.events.since` from that
+   * cursor just ahead of its resume. Hermes then reopens it as the same viewer coming back, skipping the settings
+   * re-read and reusing the tool inventory, which a plain resume after 30 s away rebuilt. Hermes answers a socket's
+   * session requests one at a time in order, so the frame isn't waited for; its answer is dropped, as a plain
+   * reconnect drops the events between sockets (the chat's rows are read again), and a refusal leaves a plain open.
+   */
+  private sendReconnectReplay(client: JsonRpcGatewayClient, params: Record<string, unknown>): boolean {
+    const sessionId = params.session_id
+    if (typeof sessionId !== 'string' || !sessionId || this.resumedOn.get(client)?.has(sessionId)) return false
+    const cursor = this.cursors.cursor(this.saved?.url ?? '', sessionId)
+    if (!cursor) return false
+    // Held from the send, so a second resume racing this one sends no second replay.
+    this.holdResumed(client, [sessionId])
+    let byReplay = this.heldByReplay.get(client)
+    if (!byReplay) this.heldByReplay.set(client, (byReplay = new Set()))
+    byReplay.add(sessionId)
+    const profile = typeof params.profile === 'string' && params.profile ? { profile: params.profile } : {}
+    const dashboard = this.saved?.url ?? ''
+    // A cursor Hermes can't replay (refused, or a snapshot asked for) goes, so the next resume doesn't ask again;
+    // a timeout or a dropped socket keeps it.
+    void client
+      .request<{ snapshot_required?: unknown }>('session.events.since', { session_id: sessionId, last_seen: cursor.sequence, replay_epoch: cursor.epoch, ...profile }, REPLAY_TIMEOUT_MS)
+      .then(
+        result => {
+          if (result?.snapshot_required === true) this.cursors.forget(dashboard, sessionId)
+        },
+        error => {
+          if (error instanceof JsonRpcGatewayError) this.cursors.forget(dashboard, sessionId)
+        }
+      )
+    return true
+  }
+
+  /** The chats `client`'s socket holds, newest kept. */
+  private holdResumed(client: JsonRpcGatewayClient, ids: string[]): void {
+    let held = this.resumedOn.get(client)
+    if (!held) this.resumedOn.set(client, (held = new Set()))
+    for (const id of ids) {
+      held.delete(id)
+      held.add(id)
+    }
+    for (const oldest of held) {
+      if (held.size <= ANSWERED_ON_SOCKET) break
+      held.delete(oldest)
+    }
+  }
+
+  /** A resume's answer: its cursor under every id it answered for, and the chat held by this socket. */
+  private noteResumed(client: JsonRpcGatewayClient, params: Record<string, unknown>, result: unknown, authority: boolean): void {
+    const row = result && typeof result === 'object' && !Array.isArray(result) ? (result as Record<string, unknown>) : null
+    const ids = [params.session_id, row?.session_id, row?.stored_session_id].filter((id): id is string => typeof id === 'string' && id !== '')
+    this.holdResumed(client, ids)
+    for (const id of ids) this.heldByReplay.get(client)?.delete(id)
+    if (!authority || !row) return
+    const epoch = row.replay_epoch
+    const sequence = row.last_sequence
+    if (typeof epoch !== 'string' || !epoch || typeof sequence !== 'number' || !Number.isInteger(sequence) || sequence < 0) return
+    this.cursors.note(this.saved?.url ?? '', ids, { epoch, sequence })
   }
 
   /**
@@ -1191,6 +1289,7 @@ export class Connection {
         const id = (event.payload as { prompt_id?: unknown } | undefined)?.prompt_id
         if (typeof id === 'string' && this.pending.get(id)?.prompt) this.dropRequest(id)
       }
+      if (this.status.sessionAuthority && event.session_id && typeof event.seq === 'number') this.cursors.advance(this.saved?.url ?? '', event.session_id, event.seq)
       const admission = (event as { admission_id?: unknown }).admission_id
       this.deps.onEvent({
         type: event.type,
@@ -1206,11 +1305,23 @@ export class Connection {
     // counts declines hears that no window here does.
     unbind.push(client.onRequest(request => {
       if (this.client !== client) return true
+      let answering = this.answering.get(client)
+      if (!answering) this.answering.set(client, (answering = new Set()))
+      // Already taken on this socket: the first delivery answers it.
+      if (answering.has(request.id)) return true
+      const once = (): void => {
+        answering.add(request.id)
+        for (const oldest of answering) {
+          if (answering.size <= ANSWERED_ON_SOCKET) break
+          answering.delete(oldest)
+        }
+      }
       // Run on this computer: the authority answers, with the error codes Hermes reads.
       const url = this.saved?.url ?? ''
       const listed = this.hosts().find(h => h.url === url)
       const device = this.deps.deviceRequest?.(url, listed ? hostDisplayName(listed) : hermesLabel(url), request.method, request.params, request.id, profile => (this.botTitlesHost === url ? this.botTitles.get(profile) : undefined) ?? profile)
       if (device) {
+        once()
         void device.then(
           answer => (answer.ok ? request.respond(answer.result as Record<string, unknown>) : request.fail(answer.code, answer.message)),
           () => request.fail(-32603, 'Conduit desktop couldn’t answer this request')
@@ -1219,9 +1330,10 @@ export class Connection {
       }
       if (!ANSWERED_REQUEST_METHODS.includes(request.method as AnsweredRequestMethod)) {
         // The shared browser's reads and actions, for a chat a window here shows.
-        const answering = this.deps.windowRequest?.(request.method, request.params, request.id)
-        if (answering) {
-          void answering.then(
+        const windowAnswer = this.deps.windowRequest?.(request.method, request.params, request.id)
+        if (windowAnswer) {
+          once()
+          void windowAnswer.then(
             result => request.respond(result),
             () => request.fail(-32603, 'Conduit desktop couldn’t answer this request')
           )

@@ -105,6 +105,16 @@ export function AgentCard({ agent, now, steer, stop, tail }: { agent: DelegateAg
 }
 
 /**
+ * A row's React key: its id, and for a row Hermes kept without one (`index-`) what it shows too, so an opened
+ * row's state never passes to the neighbour that takes its index when the window shifts (#4739's review).
+ */
+export function tailRowKey(entry: TailEntry): string {
+  if (!entry.key.startsWith('index-')) return entry.key
+  const shown = entry.kind === 'said' ? entry.text : `${entry.name}\n${entry.preview ?? ''}`
+  return `${entry.key}:${Array.from(shown).slice(0, 80).join('')}`
+}
+
+/**
  * An agent's stored output with each tool call as a compact row, as the chat draws its own steps: the tool's
  * done title and the first line of its result, opening to the tool's name and the whole result (issue 4544).
  */
@@ -113,17 +123,17 @@ export function TailRows({ entries, older }: { entries: TailEntry[]; older: bool
     <div className="agent-output agent-output-rows">
       {older ? <div className="meta">…</div> : null}
       {entries.map(entry => {
-        if (entry.kind === 'said') return <p key={entry.key} className="agent-said">{entry.text}</p>
+        if (entry.kind === 'said') return <p key={tailRowKey(entry)} className="agent-said">{entry.text}</p>
         const title = toolTitle(entry.name, true)
         if (!entry.preview) {
           return (
-            <div key={entry.key} className="agent-tool">
+            <div key={tailRowKey(entry)} className="agent-tool">
               <span className="agent-tool-title">{title}</span>
             </div>
           )
         }
         return (
-          <details key={entry.key} className="agent-tool">
+          <details key={tailRowKey(entry)} className="agent-tool">
             <summary>
               <span className="agent-tool-title">{title}</span>
               <span className="agent-tool-about">{entry.preview.trim().split('\n')[0]}</span>

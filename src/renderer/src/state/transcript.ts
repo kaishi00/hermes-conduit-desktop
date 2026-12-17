@@ -16,6 +16,7 @@ import { appliedOver, connectionFrom, type ConnectionCard } from './connections'
 import { TIMELINE_KINDS, delegationReport, timelineNotice, type DelegationEntry } from './timeline'
 import { silenceShown, streamShown } from './silence'
 import { shownToolName } from './liveDoing'
+import { connectorEvent, type ConnectorEvent } from './connectorEvents'
 
 export interface UserItem {
   kind: 'user'
@@ -290,6 +291,13 @@ export interface CronReportItem {
   at?: number
 }
 
+/** An email or chat message one of the bot's event rules brought to its Bot Chat (Edit Bot > Events), notice or turn. */
+export interface ConnectorEventItem extends ConnectorEvent {
+  kind: 'event'
+  key: string
+  at?: number
+}
+
 /** A workstream's first message, the brief its coordinating bot wrote (the plugin's WORKER_PROMPT): not something the user typed. */
 export interface BriefItem {
   kind: 'brief'
@@ -332,6 +340,7 @@ export type TranscriptItem =
   | OutputItem
   | ReviewItem
   | CronReportItem
+  | ConnectorEventItem
   | BriefItem
   | DelegationItem
   | CallItem
@@ -449,10 +458,12 @@ export function userWords(row: HistoryRow): string | null {
 }
 
 /** A user row: a cron report's note, a workstream's brief or what its bot passed on after it, or a message of yours. */
-function userRow(key: string, raw: string, at?: number, typed?: string, stored = false): UserItem | CronReportItem | BriefItem | null {
+function userRow(key: string, raw: string, at?: number, typed?: string, stored = false): UserItem | CronReportItem | ConnectorEventItem | BriefItem | null {
   if (isContextEngineSummary(raw)) return null
   const cron = cronReport(raw)
   if (cron) return { kind: 'cron', key, ...cron, at }
+  const event = connectorEvent(raw.trim())
+  if (event) return { kind: 'event', key, ...event, at }
   const brief = workstreamBrief(raw)
   if (brief) return { kind: 'brief', key, ...brief, at }
   const followUp = coordinatorFollowUp(raw)
@@ -681,6 +692,11 @@ export function fromHistory(rows: HistoryRow[]): TranscriptItem[] {
       const cron = row.display_kind === 'internal_notification' ? cronReport((projected ?? raw).trim()) : null
       if (cron) {
         items.push({ kind: 'cron', key, ...cron, at })
+        continue
+      }
+      const event = row.display_kind === 'internal_notification' ? connectorEvent((projected ?? raw).trim()) : null
+      if (event) {
+        items.push({ kind: 'event', key, ...event, at })
         continue
       }
       const title = timelineNotice(row.display_kind, raw, row.display_metadata, projected)!

@@ -305,7 +305,7 @@ export function LivePageFull({
   const presentFailed = presentFailedOn !== null && presentFailedOn === loaded
   const present = useCallback(async (html: string, read: Loaded) => {
     // The version shown, frozen as Present slides is pressed, without the page's storage (the phone's rule).
-    const prelude = presentationPrelude({ previous: t('Previous slide'), next: t('Next slide'), count: t('Slide') })
+    const prelude = presentationPrelude({ previous: t('Previous slide'), next: t('Next slide'), count: t('Slide'), navigation: t('Slide navigation') })
     const run = ++presentRun.current
     setPresentFailedOn(null)
     try {

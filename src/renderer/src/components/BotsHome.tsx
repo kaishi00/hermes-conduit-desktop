@@ -281,6 +281,10 @@ interface Props {
   categories?: BotCategories;
   /** Settings > Appearance, from the avatar shape's tip. */
   onOpenAppearance?: () => void;
+  /** Whether a bot's Bot Chat has a reply not seen here, for the gold dot on its face (state/botsUnread, hermes-conduit issue 4349). */
+  botUnread?: (tile: MixedTile) => boolean;
+  /** Whether a group chat has messages since it was last on screen; `host`: another combined dashboard's room. */
+  roomUnread?: (room: Room, host?: string) => boolean;
 }
 
 export interface BotCategories {
@@ -381,6 +385,8 @@ export function BotsHome({
   onDraft,
   categories,
   onOpenAppearance,
+  botUnread,
+  roomUnread,
 }: Props) {
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -890,12 +896,22 @@ export function BotsHome({
       </div>
     );
   })() : null;
+  /** Whether the tile's Bot Chat is the one on screen. */
+  const tileOpen = (tile: MixedTile) =>
+    (side.openHost ? !tile.own && tile.host === side.openHost : tile.own) &&
+    !side.openRoomId &&
+    !!side.openProfile &&
+    side.openProfile.toLowerCase() === tile.bot.name.toLowerCase();
   /** A category's heading: a click folds it; folded, its faces small and what its bots wait on you for. A bot dropped on it files there. */
   const heading = (section: CategorySection<MixedTile>) => {
     const isFolded = !sectionOpen(folded, section.key, searching ? botQuery : "");
     const waiting = isFolded
       ? section.items.reduce((sum, tile) => sum + ((tile.own ? work?.get(tile.bot.name) : otherWork?.get(keptWorkKey(tile.host, tile.bot.name)))?.needsYou ?? 0), 0)
       : 0;
+    // Folded, a heading wears the dot for what it hides (GLM, desktop#2005), as the chat list's do.
+    const unreadInside = isFolded
+      && (section.items.some((tile) => !tileOpen(tile) && (botUnread?.(tile) ?? false))
+        || roomsIn(section.name).some((room) => !(!side.openHost && side.openRoomId === room.roomId) && (roomUnread?.(room) ?? false)));
     const title = section.name ?? t("Other");
     const editable = !!(section.name && onEdit && categories);
     const menuOpen = !!(section.name && headingMenu && sameCategory(headingMenu.name, section.name));
@@ -932,6 +948,7 @@ export function BotsHome({
           </span>
         ) : null}
         {waiting ? <span className="bot-category-waiting" title={t("Needs you")}>{waiting}</span> : null}
+        {unreadInside ? <span className="unread-dot bot-category-unread" role="img" aria-label={t("Unread")} /> : null}
         {editable ? (
           <button
             type="button"
@@ -1087,7 +1104,7 @@ export function BotsHome({
         </div>
       ) : headingMenuEl ?? roomMenuEl;
 
-  const roomRow = (key: string, faces: ReactNode, name: string, line: string | null, onClick: () => void, extra?: { className?: string; current?: boolean; waiting?: boolean; sorts?: boolean; onContextMenu?: (e: MouseEvent) => void }) => (
+  const roomRow = (key: string, faces: ReactNode, name: string, line: string | null, onClick: () => void, extra?: { className?: string; current?: boolean; waiting?: boolean; sorts?: boolean; unread?: boolean; onContextMenu?: (e: MouseEvent) => void }) => (
     <SortableButton
       key={key}
       id={extra?.sorts ? key : `still:${key}`}
@@ -1099,7 +1116,10 @@ export function BotsHome({
       onClick={onClick}
       onContextMenu={extra?.onContextMenu}
     >
-      <span className="bot-side-face">{faces}</span>
+      <span className="bot-side-face">
+        {faces}
+        {extra?.unread && !extra.current ? <span className="unread-dot bot-unread-dot" role="img" aria-label={t("Unread")} /> : null}
+      </span>
       <span className="bot-side-text">
         <span className="row-title">{name}</span>
         {line ? <span className={`meta${extra?.waiting ? " bot-side-pill needs" : ""}`}>{line}</span> : null}
@@ -1125,6 +1145,7 @@ export function BotsHome({
       {
         current: !side.openHost && side.openRoomId === room.roomId,
         sorts: canMoveRooms,
+        unread: roomUnread?.(room),
         onContextMenu: categories?.fileRoom || onRoomSettings || roomDisband || canMoveRooms
           ? (e) => {
               e.preventDefault();
@@ -1155,18 +1176,18 @@ export function BotsHome({
       room.name,
       other.kind === "copy" ? copyLine(other.copy) : room.updatedAt ? timeLabel(room.updatedAt) : null,
       () => onOpenOtherRoom?.(other),
-      { className: other.kind === "copy" && isOver(other.copy) ? "over" : undefined, current: side.openHost === other.host && side.openRoomId === room.roomId },
+      {
+        className: other.kind === "copy" && isOver(other.copy) ? "over" : undefined,
+        current: side.openHost === other.host && side.openRoomId === room.roomId,
+        unread: other.kind === "room" ? roomUnread?.(other.room, other.host) : false,
+      },
     );
   };
   /** A bot's row; `pinned`: its larger tile in the Pinned band, its face, name and state under it. */
   const botRow = (tile: MixedTile, pinned = false) => {
     const { bot } = tile;
 
-    const open =
-      (side.openHost ? !tile.own && tile.host === side.openHost : tile.own) &&
-      !side.openRoomId &&
-      !!side.openProfile &&
-      side.openProfile.toLowerCase() === bot.name.toLowerCase();
+    const open = tileOpen(tile);
     const picked = tile.own ? (draft?.members.includes(bot.name) ?? false) : draftFar.some((m) => m.key === tile.key);
     const pill = workPill(tile.own ? work?.get(bot.name) : otherWork?.get(keptWorkKey(tile.host, bot.name)));
     const badge = tile.own ? ownBadge : (badgeFor?.(tile.host) ?? null);
@@ -1175,6 +1196,8 @@ export function BotsHome({
     const needs = pill?.needs ? botWork!.needsYou : 0;
     const busy = !needs && (!!pill || (tile.own && runningProfiles.has(bot.name)));
     const status = pill?.text ?? (busy ? t("Working") : null);
+    // A reply not seen yet (hermes-conduit issue 4349): a gold dot where nothing needs you.
+    const unread = !needs && !open && (botUnread?.(tile) ?? false);
     // The step it's on: the open chat's live step, else another chat's (the plugin's live steps), else its workstream's; never the chat's last message (Eric, 2026-11-26).
     const doingNow =
       (tile.own && liveDoing?.bot.toLowerCase() === bot.name.toLowerCase() ? liveDoing.text : null) || (tile.own ? otherChatsDoing?.get(bot.name) : null) || botWork?.doing || null;
@@ -1208,6 +1231,7 @@ export function BotsHome({
             </span>
           ) : null}
           {badge ? <span className="bot-tile-badge">{<HostBadgeMark badge={badge} />}</span> : null}
+          {unread ? <span className="unread-dot bot-unread-dot" role="img" aria-label={t("Unread")} /> : null}
         </FaceDrop>
         {pinned ? (
           <span className="bot-side-text">

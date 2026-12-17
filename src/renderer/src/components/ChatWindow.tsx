@@ -88,6 +88,7 @@ import { screenKey } from '@shared/screenWindows'
 import { useTurnSurfaceHost } from '../state/useTurnSurfaceHost'
 import { useChatFolder } from './ChatFolder'
 import { useQuoteDesk } from '../state/quoteDesk'
+import { useSeesBotChat } from '../state/botsUnread'
 
 const pageWatched = () => window.conduit.pageWatched()
 const muteHttp = (method: 'GET' | 'PUT', path: string, body?: unknown) => gateway.http(method, path, body)
@@ -349,6 +350,12 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
     wasRunning.current = running
   }, [running])
   const outputs = useTranscriptValue(transcriptStore, state => state.items.filter(item => item.kind === 'output').length)
+  // A Bot Chat read here is read in the bots list's dots too (hermes-conduit issue 4349): up to now, as each reply
+  // lands and when the window goes, so closing it before the main window's next roster read lights nothing.
+  // Docked too, while it shows: the lists' activity times come from polls that can land after it's left.
+  const shownItems = useTranscriptValue(transcriptStore, state => state.items.length)
+  const seesBotChat = botChat && !!host && (!docked || dockedShown)
+  useSeesBotChat(seesBotChat ? host : undefined, seesBotChat ? (profile ?? 'default') : undefined, [shownItems, running])
 
   // The chat's id on its dashboard: a new chat's once Hermes has stored it.
   const chatId = request.fresh ? (chat.storedId ?? null) : (chat.storedId ?? request.id)

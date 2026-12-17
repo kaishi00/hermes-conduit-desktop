@@ -15,7 +15,7 @@ import { stageFile } from '../state/picture'
 import { useRecorder } from '../state/useRecorder'
 import { blobToBase64, durationLabel, transcribe, voiceFileName, voicePromptText, type SendExtras } from '../state/voice'
 import { looksLikeSlashCommand, sendDidNotGo, suggestCommands, type SlashCommand } from '../state/slash'
-import { INSTRUCTIONS_EVENT, TAP_GUARD_MS, askable, instructionsKey, pauseDelay, type DraftGuesses } from '../state/predictive'
+import { INSTRUCTIONS_EVENT, TAP_GUARD_MS, askable, instructionsKey, pauseDelay, suggestionKey, type DraftGuesses, type SuggestionItem } from '../state/predictive'
 import { composerDrafts, draftStoreKey, joinDrafts, sameDraftTab, type ComposerDraft } from '../state/composerDrafts'
 import { SummaryHost } from '../state/useStepSummaries'
 import { ClipInbox, indexedClipStore, keepsAfter, memoryClipStore, withRetries, type DictationClip } from '../state/dictationClips'
@@ -726,6 +726,9 @@ export function Composer({
 
   // While I pause: the draft, asked about once after the chosen pause; its guesses count only while it stays the same.
   const [draftGuess, setDraftGuess] = useState<(DraftGuesses & { draft: string }) | null>(null)
+  // The suggestion list on show, for Alt (Option) 1 to 9, and when it changed: a click or key in its first 0.4 s is ignored.
+  const trayItemsRef = useRef<SuggestionItem[] | null>(null)
+  const trayShownAt = useRef(0)
   const askedDraft = useRef<string | null>(null)
   const latestText = useRef(text)
   const drafting = !!text.trim()
@@ -1125,6 +1128,14 @@ export function Composer({
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    // Alt+1 to Alt+9 (Option on a Mac) picks a suggestion: Ctrl+1 to Ctrl+7 already go to the sections.
+    const keyed = suggestionKey(event.nativeEvent)
+    const suggestion = keyed !== null ? trayItemsRef.current?.[keyed] : undefined
+    if (suggestion && !event.nativeEvent.isComposing) {
+      event.preventDefault()
+      pickSuggestion(suggestion)
+      return
+    }
     // ⌘Enter while it records is the voice message's, answered by the recording's own listener (state/recordKey.ts),
     // before an open suggestion list could take it too.
     if (recorder.recording && canAttach && sendsVoice(event.nativeEvent, onMac())) return
@@ -1248,35 +1259,30 @@ export function Composer({
     })
   }
   const paused = draftGuess && draftGuess.draft === text && onSuggestion && !chips && !staged && !running && !disabled ? draftGuess : null
+  // Every suggestion sits in one list inside the composer (Eric 2026-12-16, mockup F): continuations, then replies.
+  const trayItems: SuggestionItem[] | null = chips
+    ? chips.map(reply => ({ kind: 'reply' as const, text: reply }))
+    : paused
+      ? [...paused.next.map(words => ({ kind: 'next' as const, text: words })), ...paused.replies.map(reply => ({ kind: 'reply' as const, text: reply }))]
+      : null
+  trayItemsRef.current = trayItems
+  const trayKey = trayItems?.map(item => `${item.kind}:${item.text}`).join('\n') ?? ''
+  useEffect(() => {
+    trayShownAt.current = performance.now()
+  }, [trayKey])
+  const pickSuggestion = (item: SuggestionItem, edit = false) => {
+    if (performance.now() - trayShownAt.current < TAP_GUARD_MS) return
+    if (item.kind === 'next') fill(text + item.text)
+    else if (edit) fill(item.text)
+    else {
+      setText('')
+      sendSuggestion!(item.text)
+      // A row picked with the mouse leaves focus in the field, so Alt+1 sends from the next list too.
+      requestAnimationFrame(() => area.current?.focus())
+    }
+  }
   return (
     <div className="composer-wrap" ref={wrap} data-recording={recorder.recording ? '' : undefined}>
-      {chips ? <SuggestedReplies replies={chips} onSend={sendSuggestion!} onEdit={fill} /> : null}
-      {paused ? (
-        <div className="suggested-replies" role="group" aria-label={t('Suggestions')}>
-          {paused.next.map(words => (
-            <button key={`n${words}`} className="suggested-reply continuation" title={t('Add to your message')} onClick={() => fill(text + words)}>
-              …{words.trim()}
-            </button>
-          ))}
-          {paused.replies.map(reply => (
-            <button
-              key={`r${reply}`}
-              className="suggested-reply"
-              title={t('Click to send. Right-click to edit it first.')}
-              onClick={() => {
-                setText('')
-                sendSuggestion!(reply)
-              }}
-              onContextMenu={e => {
-                e.preventDefault()
-                fill(reply)
-              }}
-            >
-              {reply}
-            </button>
-          ))}
-        </div>
-      ) : null}
       <div
         className={`composer${dragging || draggingReference ? ' dropping' : ''}`}
         onDragOver={onReferenceDragOver}
@@ -1289,6 +1295,7 @@ export function Composer({
             {draggingReference ? t('Drop to reference') : t('Drop to attach')}
           </div>
         ) : null}
+        <SuggestionTray items={trayItems} onPick={pickSuggestion} />
         {attachments.length || references.length || staging || browserPage ? (
           <div className="staged">
             {browserPage ? (
@@ -1856,33 +1863,41 @@ export function ContextRing({ percent, size = 14 }: { percent: number; size?: nu
   )
 }
 
-/** One row of suggested replies, after the phone's PredictiveRow: click sends, right-click (or Alt-click) puts it in the draft to edit first. */
-function SuggestedReplies({ replies, onSend, onEdit }: { replies: string[]; onSend: (text: string) => void; onEdit: (text: string) => void }) {
-  const shownAt = useRef(performance.now())
-  const joined = replies.join('\n')
-  useEffect(() => {
-    shownAt.current = performance.now()
-  }, [joined])
+/**
+ * The suggestions inside the top of the composer, after the phone's PredictiveRow: a paused draft's next words (blue,
+ * they add to the draft), then whole messages, best first, each on its own line with its Alt (Option) key. Click sends,
+ * right-click (or Alt-click) puts a message in the draft to edit first. The list grows in and folds away over 180 ms,
+ * so the composer never jumps; while it folds it keeps showing what it showed.
+ */
+function SuggestionTray({ items, onPick }: { items: SuggestionItem[] | null; onPick: (item: SuggestionItem, edit?: boolean) => void }) {
+  const last = useRef(items)
+  if (items) last.current = items
+  const shown = items ?? last.current ?? []
+  const open = !!items?.length
+  const mac = onMac()
   return (
-    <div className="suggested-replies" role="group" aria-label={t('Suggested replies')}>
-      {replies.map(reply => (
-        <button
-          key={reply}
-          className="suggested-reply"
-          title={t('Click to send. Right-click to edit it first.')}
-          onClick={e => {
-            if (performance.now() - shownAt.current < TAP_GUARD_MS) return
-            if (e.altKey) onEdit(reply)
-            else onSend(reply)
-          }}
-          onContextMenu={e => {
-            e.preventDefault()
-            onEdit(reply)
-          }}
-        >
-          {reply}
-        </button>
-      ))}
+    <div className={`suggestion-tray${open ? ' open' : ''}`} aria-hidden={open ? undefined : true} inert={!open}>
+      <div className="suggestion-tray-inner">
+        <div className="suggestion-list" role="group" aria-label={t('Suggestions')}>
+          {shown.map((item, index) => (
+            <button
+              key={`${item.kind}:${item.text}`}
+              className={`suggestion${item.kind === 'next' ? ' continuation' : ''}`}
+              title={item.kind === 'next' ? t('Add to your message') : t('Click to send. Right-click or Alt-click to edit it first.')}
+              tabIndex={open ? undefined : -1}
+              onClick={e => onPick(item, item.kind === 'reply' && e.altKey)}
+              onContextMenu={e => {
+                if (item.kind === 'next') return
+                e.preventDefault()
+                onPick(item, true)
+              }}
+            >
+              {index < 9 ? <kbd className="suggestion-key">{mac ? `⌥${index + 1}` : `Alt+${index + 1}`}</kbd> : null}
+              <span className="suggestion-text">{item.kind === 'next' ? `…${item.text.trim()}` : item.text}</span>
+            </button>
+          ))}
+        </div>
+      </div>
     </div>
   )
 }

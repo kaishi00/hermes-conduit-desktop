@@ -278,8 +278,8 @@ describe('the pane’s composer is the chat’s own (Eric 2026-12-05)', () => {
       // A chat of its own: an earlier test's words may still sit in s1's draft.
       const { host, root } = await draw({ onBack: vi.fn(), onOpenChat: vi.fn(), chat: { id: 's2', profile: 'carl' } })
       expect(chatState.predictedFor.at(-1)).toBe('r1')
-      const chips = [...host.querySelectorAll<HTMLButtonElement>('.suggested-replies .suggested-reply')]
-      expect(chips.map(c => c.textContent)).toEqual(['Ship it', 'Not yet'])
+      const chips = [...host.querySelectorAll<HTMLButtonElement>('.suggestion-tray.open .suggestion')]
+      expect(chips.map(c => c.querySelector('.suggestion-text')?.textContent)).toEqual(['Ship it', 'Not yet'])
       now = 10_000
       act(() => chips[0].click())
       await settle()
@@ -294,7 +294,7 @@ describe('the pane’s composer is the chat’s own (Eric 2026-12-05)', () => {
     chatState.replies = ['Ship it']
     const { host, root } = await draw({ onBack: vi.fn(), onOpenChat: vi.fn(), connected: false })
     expect(chatState.predictedFor.at(-1)).toBeUndefined()
-    expect(host.querySelector('.suggested-replies')).toBeNull()
+    expect(host.querySelector('.suggestion-tray.open')).toBeNull()
     act(() => root.unmount())
   })
 
