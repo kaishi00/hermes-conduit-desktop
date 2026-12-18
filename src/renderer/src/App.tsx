@@ -280,6 +280,7 @@ import { HermesCallSettings } from './components/HermesCallSettings'
 import { WakePhraseSettings } from './components/WakePhraseSettings'
 import { IncomingCall } from './components/IncomingCall'
 import { answerOnHost, declineOnHost, useRings, type Ring } from './state/rings'
+import { ringBrief } from './state/callBrief'
 import { isTestRing, testCallSpokenLine } from './state/callSettings'
 import { computerCanSpeak, speakOnComputer } from './state/speechOutput'
 import { VoiceLink, VoiceModeSettings } from './components/VoiceModeSettings'
@@ -1391,7 +1392,7 @@ function Shell({
     callWasRunning.current = false
     setBridgeCall(null)
     setCallTarget(callTargetForSelection())
-    chatCall.start(ring?.id, ring?.scheduled ?? false)
+    chatCall.start(ring?.id, ring?.scheduled ?? false, ring ? ringBrief(ring) : null)
   }
   /** Brings the call's chat back on screen, from wherever the reader went. */
   const openCallChat = () => {

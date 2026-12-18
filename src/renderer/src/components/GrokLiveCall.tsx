@@ -44,6 +44,7 @@ import { ANSWER_APPROVAL, ANSWER_QUESTION, answerApproval, answerQuestion, reque
 import { Icon } from './icons'
 import { MicLevelBars } from './MicLevelBars'
 import { openingTurn } from '../state/liveGreeting'
+import { briefBlock, briefOpeningTurn, type CallBrief } from '../state/callBrief'
 import { AskFirst, SEND_REQUEST, SET_ASK_FIRST, liveAsksFirst, switchedNote } from '../state/askFirst'
 import { AskFirstButton } from './AskFirstButton'
 import { CallCards } from './CallCards'
@@ -96,6 +97,8 @@ interface Props {
   resume?: CallResume
   /** The ring of a call from Hermes this call answers, sent with its save. */
   ringId?: string | null
+  /** Why Hermes called, for a call answered from its ring: the call opens by saying so (issue 2040). */
+  brief?: CallBrief | null
 }
 
 type Phase = 'starting' | 'reconnecting' | 'listening' | 'speaking' | 'ending' | 'failed'
@@ -144,7 +147,8 @@ export function GrokLiveCall({
   onLeft,
   requests = [],
   resume,
-  ringId
+  ringId,
+  brief = null
 }: Props) {
   const [phase, setPhase] = useState<Phase>('starting')
   const [problem, setProblem] = useState<string | null>(null)
@@ -515,7 +519,7 @@ export function GrokLiveCall({
   }
 
   const sendOpening = () => {
-    const opening = openingTurn()
+    const opening = brief ? briefOpeningTurn(brief) : openingTurn()
     if (opened.current || !opening) return
     opened.current = true
     trace.current?.step('Opening sent')
@@ -716,7 +720,7 @@ export function GrokLiveCall({
           loadPhoneReads(profile, 'grok-live'),
           loadCallBrowser()
         ])
-        const asked = await askedQuestionsForCall(profile)
+        const asked = (await askedQuestionsForCall(profile)) + (brief ? briefBlock(brief, false) : '')
         if (over()) return
         recall = memory.recall
         browserRef.current = browser

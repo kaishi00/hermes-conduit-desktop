@@ -66,6 +66,7 @@ import { Icon } from './icons'
 import { pictureNoteText, type PictureNote } from '../state/callPicture'
 import { MicLevelBars } from './MicLevelBars'
 import { openingTurn } from '../state/liveGreeting'
+import { briefBlock, briefOpeningTurn, type CallBrief } from '../state/callBrief'
 import { DelegatedAskFirst, liveAsksFirst, switchedNote, type DelegatedStep } from '../state/askFirst'
 import { AskFirstButton } from './AskFirstButton'
 import { NO_PHONE_READS, delegatedPhoneReply, gptLivePhoneRules, loadPhoneReads, markedPhoneRead, type PhoneReads } from '../state/phoneReads'
@@ -113,6 +114,8 @@ interface Props {
   resume?: CallResume
   /** The ring of a call from Hermes this call answers, sent with its save. */
   ringId?: string | null
+  /** Why Hermes called, for a call answered from its ring: the call opens by saying so (issue 2040). */
+  brief?: CallBrief | null
 }
 
 type Phase = 'starting' | 'reconnecting' | 'listening' | 'speaking' | 'ending' | 'failed'
@@ -168,7 +171,8 @@ export function GptLiveCall({
   onLeft,
   requests = [],
   resume,
-  ringId
+  ringId,
+  brief = null
 }: Props) {
   const [phase, setPhase] = useState<Phase>('starting')
   const [problem, setProblem] = useState<string | null>(null)
@@ -552,7 +556,7 @@ export function GptLiveCall({
   // The greeting as Conduit's own turn: gpt-live-1-codex doesn't speak first from its instructions, so it's asked
   // for once the conversation starts, and once more if neither side has spoken 4 seconds later, as on the phone.
   const sendOpening = () => {
-    const opening = openingTurn()
+    const opening = brief ? briefOpeningTurn(brief) : openingTurn()
     if (opened.current || !opening) return
     opened.current = append(opening, 'speakable', null)
     trace.current?.step(opened.current ? 'Opening asked for as a turn' : 'Opening not sent')
@@ -864,7 +868,7 @@ export function GptLiveCall({
           loadPhoneReads(profile, 'gpt-live'),
           loadCallBrowser()
         ])
-        const asked = await askedQuestionsForCall(profile)
+        const asked = (await askedQuestionsForCall(profile)) + (brief ? briefBlock(brief, true) : '')
         if (over()) return
         // The browser beside the chat is one more marker, taught and answered where the phone's are.
         const phone = withCallBrowser(phoneOnly, browser)
