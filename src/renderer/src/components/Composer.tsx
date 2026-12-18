@@ -19,7 +19,7 @@ import { INSTRUCTIONS_EVENT, TAP_GUARD_MS, askable, instructionsKey, pauseDelay,
 import { composerDrafts, draftStoreKey, joinDrafts, sameDraftTab, type ComposerDraft } from '../state/composerDrafts'
 import { SummaryHost } from '../state/useStepSummaries'
 import { ClipInbox, indexedClipStore, keepsAfter, memoryClipStore, withRetries, type DictationClip } from '../state/dictationClips'
-import { forgetDictated, learnCorrection, noteDictated, syncVocabularyOnce, takeCorrections, type DictationCorrection } from '../state/dictationVocabulary'
+import { forgetDictated, learnCorrection, noteDictated, takeCorrections, type DictationCorrection } from '../state/dictationVocabulary'
 import { botMentionChoices, filterMentionChoices, insertingMention, mentionQueryAt, mentionTag, type MentionChoice } from '../state/botMentions'
 import type { Bot } from '../state/bots'
 import { addingQuote, carriesReply, quoteIndex, excerpt, insertQuote, quotedMessage, type QuoteRequest, type ReplyReference } from '../state/quote'
@@ -376,6 +376,8 @@ export function Composer({
     setAttachments(kept?.attachments ?? [])
     setReferences(kept?.references ?? [])
     setNotice(null)
+    // An offer to remember a correction belongs to the chat it was sent in.
+    setCorrectionOffer([])
     setQuotes(kept?.quotes ?? [])
     setEditingQuote(null)
     // Words coming back to this chat land here while it's on screen, from whichever composer they left (desktop#1112).
@@ -1056,8 +1058,6 @@ export function Composer({
   async function dictate() {
     const recording = await recorder.stop()
     if (!recording) return
-    // A change made on the phone since reaches this computer's fix-ups.
-    syncVocabularyOnce(host)
     const clip: DictationClip = {
       id: `clip-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       host,

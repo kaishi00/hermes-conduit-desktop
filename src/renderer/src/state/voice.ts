@@ -10,7 +10,7 @@ import { gateway } from '../gateway'
 import type { BusyMode } from './busyMode'
 import { withSpokenCards } from './desktopCards'
 import { withPagesSaid } from './htmlInReplies'
-import { applyCorrections } from './dictationVocabulary'
+import { applyCorrections, vocabularyReady } from './dictationVocabulary'
 
 /** The file name a voice message gets, as the phone names it, so the chat shows it as one. */
 export const VOICE_FILE_PREFIX = 'voice-message-'
@@ -80,6 +80,8 @@ export async function blobToBase64(blob: Blob): Promise<string> {
 /** What Hermes heard: "" for silence, which isn't an error. */
 export async function transcribe(base64: string, mime: string, profile?: string, signal?: AbortSignal): Promise<string> {
   const dataUrl = `data:${mime};base64,${base64}`
+  // A change made on the phone since reaches the fix-ups, read while Hermes listens.
+  const ready = vocabularyReady()
   const answer = await gateway.http<{ transcript?: unknown; text?: unknown; error?: unknown }>(
     'POST',
     withProfile('/api/audio/transcribe', profile),
@@ -90,6 +92,7 @@ export async function transcribe(base64: string, mime: string, profile?: string,
   if (typeof answer?.error === 'string' && answer.error) throw new Error(answer.error)
   const words = typeof answer?.transcript === 'string' ? answer.transcript : typeof answer?.text === 'string' ? answer.text : ''
   // The person's corrections, whatever the words are for (issue 4858).
+  await ready
   return applyCorrections(words.trim())
 }
 

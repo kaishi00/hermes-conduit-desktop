@@ -88,7 +88,19 @@ describe('dictation words and corrections (issue 4858)', () => {
     expect(parseVocabulary({ ok: true })).toBeNull()
     expect(
       mergedVocabulary({ words: ['Conduit'], corrections: [pair('milan', 'Milim')] }, { words: ['conduit', 'Hermes'], corrections: [pair('Milan', 'Milan Kundera'), pair('zt', 'ZD')] })
-    ).toEqual({ words: ['Conduit', 'Hermes'], corrections: [pair('zt', 'ZD'), pair('milan', 'Milim')] })
+    ).toEqual({ words: ['Conduit', 'Hermes'], corrections: [pair('milan', 'Milim'), pair('zt', 'ZD')] })
+  })
+
+  it('merges into full lists without losing what only this computer had', () => {
+    const words = Array.from({ length: 100 }, (_, i) => `word${i}`)
+    const corrections = Array.from({ length: 100 }, (_, i) => pair(`heard${i}`, `written${i}`))
+    const merged = mergedVocabulary({ words, corrections }, { words: ['word5', 'Offline'], corrections: [pair('heard5', 'other'), pair('zt', 'ZD')] })
+    expect(merged.words).toHaveLength(100)
+    expect(merged.words.at(-1)).toBe('Offline')
+    expect(merged.words).not.toContain('word0')
+    expect(merged.corrections).toHaveLength(100)
+    expect(merged.corrections.at(-1)).toEqual(pair('zt', 'ZD'))
+    expect(merged.corrections).toContainEqual(pair('heard5', 'written5'))
   })
 
   it('finds the words typed over a dictation', () => {
@@ -106,6 +118,8 @@ describe('dictation words and corrections (issue 4858)', () => {
     expect(correctionCandidates('send it to Milan', 'send it to Milim', [pair('Milan', 'Milim')])).toEqual([])
     expect(correctionCandidates('one two three four five six seven eight', 'completely different words written over the whole thing instead', [])).toEqual([])
     expect(correctionCandidates('a b c d e f g h', 'x b y d z f w h', [])).toEqual([])
+    // A short message rewritten is another message too.
+    expect(correctionCandidates('hello there', 'hi friend', [])).toEqual([])
   })
 
   it('keeps joiners inside words', () => {
@@ -167,9 +181,37 @@ describe('dictation words and corrections (issue 4858)', () => {
     expect(readVocabulary().words).toEqual(['A', 'B'])
   })
 
+  it('never merges one Hermes’ list into another’s', async () => {
+    const lists: Record<string, { words: string[]; corrections: DictationCorrection[] }> = {
+      a: { words: ['Alpha'], corrections: [] },
+      b: { words: ['Beta'], corrections: [] }
+    }
+    const httpFor = (host: string) =>
+      (async (method: string, _path: string, body?: unknown) => {
+        if (method === 'PUT') lists[host] = body as never
+        return { vocabulary: lists[host] }
+      }) as never
+    expect(await syncVocabulary('a', httpFor('a'))).toBe(true)
+    expect(await syncVocabulary('b', httpFor('b'))).toBe(true)
+    expect(lists.b!.words).toEqual(['Beta'])
+    expect(readVocabulary().words).toEqual(['Beta'])
+    // Back on A: its own list again.
+    expect(await syncVocabulary('a', httpFor('a'))).toBe(true)
+    expect(readVocabulary().words).toEqual(['Alpha'])
+  })
+
+  it('stays shared through a failed read', async () => {
+    await syncVocabulary('h', (async () => ({ vocabulary: { words: ['Conduit'], corrections: [] } })) as never)
+    const failing = (async () => {
+      throw Object.assign(new Error('timed out'), { code: 503 })
+    }) as never
+    expect(await syncVocabulary('h', failing)).toBe(false)
+    expect(isShared('h')).toBe(true)
+  })
+
   it('keeps the list on this computer for a Hermes without the route', async () => {
     const http = (async () => {
-      throw new Error('404')
+      throw Object.assign(new Error('Not found'), { code: 404 })
     }) as never
     expect(await syncVocabulary('old', http)).toBe(false)
     expect(isShared('old')).toBe(false)
