@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { researchBrief, researchLinks } from '../src/renderer/src/state/researchDraft'
+import { researchBrief, researchLinks, researchTarget } from '../src/renderer/src/state/researchDraft'
 
 describe('research draft', () => {
   it('requires both a question and an editable plan and asks for evidence next to claims', () => {
@@ -19,3 +19,11 @@ describe('research draft', () => {
   })
 })
 
+
+it('keeps a pinned default chat on its own dashboard even when All offers only Atlas', () => {
+  const pinned = researchTarget('https://one.example', undefined)
+  expect(pinned.profile ?? 'atlas').toBe('default')
+  expect(pinned.scope).toBe(researchTarget('https://one.example', 'default').scope)
+  expect(pinned.scope).not.toBe(researchTarget('https://one.example', 'atlas').scope)
+  expect(pinned.scope).not.toBe(researchTarget('https://two.example', undefined).scope)
+})

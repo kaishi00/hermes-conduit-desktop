@@ -22,5 +22,13 @@
   font: inherit;
 }
 .research-draft textarea { resize: vertical; }
+.research-draft summary { cursor: pointer; }
+.research-draft pre {
+  max-height: 26dvh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+}
 .research-draft footer { display: flex; gap: .5rem; justify-content: end; }
 

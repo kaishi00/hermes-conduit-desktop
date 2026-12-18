@@ -47,7 +47,14 @@ export function researchBrief(input: ResearchInputs): string | null {
     `Approved plan:\n${plan}`,
     ...(links.length ? ['', 'Reference URLs:', ...links.map(link => `- ${link}`)] : []),
     '',
+    'Give brief progress updates in chat as you complete plan steps. Identify sources actually reviewed and flag blocked steps or gaps.',
     'Return a Markdown report with a short answer, key findings, uncertainties, and a numbered sources section. Cite claims inline against the numbered sources and label inferences. Include usable URLs and relevant dates. Do not say a source confirms a claim unless you read it.'
   ].join('\n')
 }
 
+
+/** Pinned default chats omit their profile. Give the draft an explicit target before list defaults apply. */
+export function researchTarget(dashboard: string | null | undefined, selectedProfile?: string) {
+  const profile = selectedProfile ?? 'default'
+  return { profile, scope: JSON.stringify([dashboard, profile]) }
+}

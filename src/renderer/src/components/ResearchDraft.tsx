@@ -4,7 +4,7 @@ import { researchBrief, researchLinks, RESEARCH_LINKS_MAX, RESEARCH_PLAN_MAX, RE
 import './researchDraft.css'
 
 /** Drafts a read-only research request. The app does not dispatch or grant tools here. */
-export function ResearchDraft({ onClose, onStage }: { onClose: () => void; onStage: (brief: string) => void }) {
+export function ResearchDraft({ profile, onClose, onStage }: { profile: string; onClose: () => void; onStage: (brief: string) => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [input, setInput] = useState<ResearchInputs>({
     question: '', plan: t('Find primary sources. Check competing explanations. Summarize evidence and uncertainty.'), links: '', scope: 'web'
@@ -23,6 +23,7 @@ export function ResearchDraft({ onClose, onStage }: { onClose: () => void; onSta
       <form onSubmit={event => { event.preventDefault(); if (draft) onStage(draft) }}>
         <h2 id="research-title">{t('Research')}</h2>
         <p>{t('Review the plan and sources first. Nothing runs until you send the draft in chat.')}</p>
+        <p>{t('Profile')} <strong dir="auto">{profile}</strong></p>
         <label>{t('Research question')}
           <textarea autoFocus required rows={3} value={input.question} maxLength={RESEARCH_QUESTION_MAX} onChange={event => setInput({ ...input, question: event.target.value })} />
         </label>
@@ -40,6 +41,10 @@ export function ResearchDraft({ onClose, onStage }: { onClose: () => void; onSta
         </label>
         {invalidLinks ? <p id="research-links-error" role="alert">{t('Enter the required public HTTPS links, separated by spaces or new lines.')}</p> : null}
         <p>{t('Source scope is an instruction to Hermes, not a tool permission.')}</p>
+        {draft ? <details>
+          <summary>{t('Preview')} · {t('Sources')} ({allowed?.length ?? 0}/8)</summary>
+          <pre dir="auto">{draft}</pre>
+        </details> : null}
         <footer>
           <button className="secondary" type="button" onClick={onClose}>{t('Cancel')}</button>
           <button className="primary" type="submit" disabled={!draft}>{t('Open draft')}</button>

@@ -318,6 +318,7 @@ import { muteOf, muteOfTarget, muteProfilesToAsk, turnNotifies, useChatMute, typ
 import { SCALES, applyScale, nextScale, readScale, reservedCombos, scaleFromStorage, shortcutFor, wheelSteps } from './state/shortcuts'
 import { pressRecord, recordsHere } from './state/recordKey'
 import { ShortcutsSheet } from './components/ShortcutsSheet'
+import { researchTarget } from './state/researchDraft'
 import { ResearchDraft } from './components/ResearchDraft'
 import { HotkeySetting } from './components/HotkeySetting'
 import { LoginItemSetting } from './components/LoginItemSetting'
@@ -2655,7 +2656,7 @@ function Shell({
   // New Tab are skipped: the chat is the one on screen, and its tab or the column already shows it (`openRow` can have
   // another id than `selected.id` when a resume took a different stored id, so this isn't left to an id comparison).
   const [researchOpen, setResearchOpen] = useState<string | null>(null)
-  const researchScope = JSON.stringify([status.url, selected.profile])
+  const { profile: researchProfile, scope: researchScope } = researchTarget(status.url, selected.profile)
   useEffect(() => setResearchOpen(null), [connected, researchScope])
   const headerMenu = section === 'chats' && !dockedChat
     ? [
@@ -5196,9 +5197,9 @@ function Shell({
       </div>
       <PanelPresence edge="pop">{shortcutsOpen ? <ShortcutsSheet sections={visiblePinnedRail} onClose={closeShortcuts} /> : null}</PanelPresence>
       {connected && researchOpen === researchScope ? (
-        <ResearchDraft onClose={() => setResearchOpen(null)} onStage={text => {
+        <ResearchDraft profile={researchProfile} onClose={() => setResearchOpen(null)} onStage={text => {
           setResearchOpen(null)
-          void openNewChatLink({ text, title: t('Research'), profile: selected.profile, sends: false })
+          void openNewChatLink({ text, title: t('Research'), profile: researchProfile, sends: false })
         }} />
       ) : null}
       {archivedOpen && section === 'chats' && connected ? (
