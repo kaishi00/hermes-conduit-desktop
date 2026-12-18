@@ -263,7 +263,7 @@ export function FileViewer({ file, name, onClose }: { file: ViewedFile; name: st
               // The Folder editor's Tab: two spaces where the caret is, as code is indented.
               e.preventDefault()
               const el = e.currentTarget
-              const next = insertTwoSpaces(draftRef.current ?? '', el.selectionStart, el.selectionEnd)
+              const next = insertTwoSpaces(draft, el.selectionStart, el.selectionEnd)
               setDraft(next.draft)
               requestAnimationFrame(() => el.setSelectionRange(next.caret, next.caret))
             }

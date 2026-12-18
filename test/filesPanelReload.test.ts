@@ -13,12 +13,19 @@ vi.mock('../src/renderer/src/gateway', () => ({
   gateway: {
     http: async (_method: string, path: string) => {
       const url = new URL(path, 'http://x')
-      if (url.pathname.endsWith('/list')) return { entries: [{ name: 'notes.md', path: '/r/notes.md', mtime: version }] }
+      if (url.pathname.endsWith('/list'))
+        return {
+          entries: [
+            { name: 'notes.md', path: '/r/notes.md', mtime: version },
+            { name: 'notes.txt', path: '/r/notes.txt', mtime: 1 }
+          ]
+        }
       if (url.pathname.endsWith('/read-text')) {
-        reads.push(url.searchParams.get('path')!)
+        const file = url.searchParams.get('path')!
+        reads.push(file)
         const text = `version ${version}`
         if (holdReads) await new Promise<void>(resolve => (held = resolve))
-        return { path: '/r/notes.md', text }
+        return { path: file, text }
       }
       if (url.pathname.endsWith('/save')) return { entry: { mtime: 100 } }
       return {}
@@ -253,6 +260,41 @@ describe('a file open in the Folder shows what the host has now', () => {
     await settle()
     expect(host.querySelector('.ws-code')?.textContent).toContain('version 1')
     expect(toggle().textContent).toBe('Show Formatted')
+    act(() => root.unmount())
+  })
+
+  it('the Folder plain-text editor indents two spaces on a bare Tab and leaves Shift+Tab to the window (desktop#2098)', async () => {
+    const path = '../src/renderer/src/components/FilesPanel.tsx'
+    const { FilesPanel } = (await import(/* @vite-ignore */ path)) as { FilesPanel: unknown }
+    const host = document.createElement('div')
+    document.body.append(host)
+    const root = createRoot(host)
+    act(() => root.render(createElement(FilesPanel as never, { root: '/r', refreshKey: 0, onInsertPath: () => {}, onClose: () => {} } as never)))
+    await settle()
+    const row = [...host.querySelectorAll('.ws-tree .ws-row')].find(b => b.textContent?.includes('notes.txt')) as HTMLButtonElement
+    act(() => row.click())
+    await settle()
+    act(() => ([...host.querySelectorAll('.ws-viewer-head button')].find(b => b.textContent === 'Edit') as HTMLButtonElement).click())
+    await settle()
+    const editor = host.querySelector<HTMLTextAreaElement>('.ws-editor')!
+    expect(editor.value).toBe('version 1')
+    editor.setSelectionRange(0, 0)
+    let tabCanceled = false
+    act(() => {
+      tabCanceled = !editor.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }))
+    })
+    await settle()
+    expect(tabCanceled).toBe(true)
+    const indented = host.querySelector<HTMLTextAreaElement>('.ws-editor')!
+    expect(indented.value).toBe('  version 1')
+    expect([indented.selectionStart, indented.selectionEnd]).toEqual([2, 2])
+    let shiftCanceled = true
+    act(() => {
+      shiftCanceled = !indented.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }))
+    })
+    await settle()
+    expect(shiftCanceled).toBe(false)
+    expect(host.querySelector<HTMLTextAreaElement>('.ws-editor')!.value).toBe('  version 1')
     act(() => root.unmount())
   })
 })
